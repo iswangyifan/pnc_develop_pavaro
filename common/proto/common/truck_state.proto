@@ -1,0 +1,47 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "vehicle_signal.proto";
+
+message TruckState {
+  optional double timestamp = 1 [default = 0.0];
+  optional DrivingMode driving_mode = 2;
+  optional TractorState tractor_state = 3;
+  optional TrailerState trailer_state = 4;
+  optional double mass = 5;
+  optional double slope = 6;
+  optional bool trailer_jointed = 7 [default = true];
+  optional bool trailer_state_valid = 8 [default = false];
+}
+
+message TractorState {
+  optional double x = 1 [default = 0.0];
+  optional double y = 2 [default = 0.0];
+  optional double z = 3 [default = 0.0];
+  optional double heading = 4 [default = 0.0];
+  optional double roll = 5 [default = 0.0];
+  optional double pitch = 6 [default = 0.0];
+  optional double yaw = 7 [default = 0.0];
+  optional double kappa = 8 [default = 0.0];
+  optional double linear_velocity = 9 [default = 0.0];
+  optional double angular_velocity = 10 [default = 0.0];
+  optional double linear_acceleration = 11 [default = 0.0];
+  optional GearPosition gear = 12;
+  optional double steering_angle = 13;
+  optional double front_wheel_angle = 14;
+}
+
+message TrailerState {
+  optional double x = 1 [default = 0.0];
+  optional double y = 2 [default = 0.0];
+  optional double z = 3 [default = 0.0];
+  optional double heading = 4 [default = 0.0];
+}
+
+message TruckStateConfig {
+  optional double mean_filter_window = 1;
+  optional double process_nosie_covariance = 2;
+  optional double measure_covariance = 3;
+  optional double go_straight_distance = 4;
+}

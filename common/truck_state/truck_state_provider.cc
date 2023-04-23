@@ -1,0 +1,427 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "common/truck_state/truck_state_provider.h"
+
+#include <cmath>
+
+#include "common/logger/logger.h"
+#include "common/math/euler_angles_zxy.h"
+#include "common/math/math_utils.h"
+#include "common/time/time.h"
+#include "common/math/math_utils.h"
+
+namespace deepway {
+namespace pnc {
+
+TruckState TruckStateProvider::truck_state_;
+TruckState TruckStateProvider::last_truck_state_;
+double TruckStateProvider::last_trailer_heading_ = 0.0;
+TruckStateConfig TruckStateProvider::truck_state_config_;
+TruckConfig TruckStateProvider::truck_config_;
+double TruckStateProvider::p_ = 0.0;
+MeanFilter TruckStateProvider::mean_filter_;
+double TruckStateProvider::go_straight_distance_ = 0.0;
+bool TruckStateProvider::is_first_compute_ = true;
+
+void TruckStateProvider::Init(const TruckStateConfig& config) {
+  truck_config_ = TruckConfigProvider::GetConfig();
+  truck_state_config_ = config;
+  mean_filter_ = MeanFilter(truck_state_config_.mean_filter_window());
+  go_straight_distance_ = 0.0;
+  is_first_compute_ = true;
+}
+
+void TruckStateProvider::Clear() {
+  mean_filter_.Clear();
+  is_first_compute_ = true;
+  go_straight_distance_ = 0.0;
+  p_ = 0.0;
+}
+
+bool TruckStateProvider::Update(
+    const Localization& localization,
+    const Chassis& chassis,
+    const double trailer_heading,
+    const bool trailer_state_valid) {
+
+  if (!ConstructFromeLocalization(localization, chassis)) {
+    Clear();
+    return false;
+  }
+
+  if (!ConstructFromeChassis(chassis)) {
+    Clear();
+    return false;
+  }
+
+  if (is_first_compute_) {
+    last_truck_state_ = truck_state_;
+    last_trailer_heading_ = trailer_heading;
+    is_first_compute_ = false;
+  } else {
+    last_truck_state_ = truck_state_;
+  }
+
+  bool truck_go_straight = IsTruckGoStraight();
+
+  if (truck_state_.trailer_jointed()) {
+    
+    if (trailer_state_valid) {
+      double smoothed_trailer_heading = SmoothTrailerHeadingWithKalman(trailer_heading);
+      UpdataTrailerState(smoothed_trailer_heading);
+      truck_state_.set_trailer_state_valid(true);
+    } else {
+      if (truck_go_straight) {
+        UpdataTrailerState(tractor_heading());
+        truck_state_.set_trailer_state_valid(true);
+      } else {
+        last_trailer_heading_ = CalculateTrailerHeadingWithTractor();
+        UpdataTrailerState(last_trailer_heading_);
+        truck_state_.set_trailer_state_valid(true);
+      }
+    }
+    
+  } else {
+    truck_state_.set_trailer_state_valid(false);
+  }
+
+  return true;
+}
+
+const TruckState& TruckStateProvider::GetTruckState() {
+  return truck_state_;
+}
+
+const TractorState TruckStateProvider::tractor_state() {
+  return truck_state_.tractor_state();
+}
+  
+const double TruckStateProvider::tractor_x() {
+  return truck_state_.tractor_state().x();
+}
+
+const double TruckStateProvider::tractor_y() {
+  return truck_state_.tractor_state().y();
+}
+
+const double TruckStateProvider::tractor_heading() {
+  return truck_state_.tractor_state().heading();
+}
+
+const double TruckStateProvider::roll() {
+  return truck_state_.tractor_state().roll();
+}
+
+const double TruckStateProvider::pitch() {
+  return truck_state_.tractor_state().pitch();
+}
+
+const double TruckStateProvider::yaw() {
+  return truck_state_.tractor_state().yaw();
+}
+
+const double TruckStateProvider::kappa() {
+  return truck_state_.tractor_state().kappa();
+}
+
+const double TruckStateProvider::speed() {
+  return truck_state_.tractor_state().linear_velocity();
+}
+
+const double TruckStateProvider::front_wheel_angle() {
+  return truck_state_.tractor_state().front_wheel_angle();
+}
+
+const double TruckStateProvider::acceleration() {
+  return truck_state_.tractor_state().linear_acceleration();
+}
+
+const double TruckStateProvider::mass() {
+  return truck_state_.mass();
+}
+
+const double TruckStateProvider::slope() {
+  return truck_state_.slope();
+}
+
+const double TruckStateProvider::timestamp() {
+  return truck_state_.timestamp();
+}
+
+const DrivingMode TruckStateProvider::driving_mode() {
+  return truck_state_.driving_mode();
+}
+
+const bool TruckStateProvider::is_trailer_jointed() {
+  return truck_state_.trailer_jointed();
+}
+
+const bool TruckStateProvider::trailer_state_valid() {
+  return truck_state_.trailer_jointed() &&
+         truck_state_.trailer_state_valid();
+}
+
+const TrailerState TruckStateProvider::trailer_state() {
+  return truck_state_.trailer_state();
+}
+
+const double TruckStateProvider::trailer_x() {
+  return truck_state_.trailer_state().x();
+}
+
+const double TruckStateProvider::trailer_y() {
+  return truck_state_.trailer_state().y();
+}
+
+const double TruckStateProvider::trailer_heading() {
+  return truck_state_.trailer_state().heading();
+}
+
+bool TruckStateProvider::ConstructFromeLocalization(
+    const Localization& localization, const Chassis& chassis) {
+  if (!localization.has_position()) {
+    AERROR << "Invalid localization input.";
+    return false;
+  }
+
+  auto mutable_tractor_state = truck_state_.mutable_tractor_state();
+  mutable_tractor_state->set_x(localization.position().x());
+  mutable_tractor_state->set_y(localization.position().y());
+  mutable_tractor_state->set_z(localization.position().z());
+  
+  if (localization.has_header()) {
+    truck_state_.set_timestamp(localization.header().timestamp_sec());
+  } else {
+    AERROR << "Invalid localization input. localization header is empty.";
+    // return false;
+    if (chassis.has_header()) {
+      truck_state_.set_timestamp(chassis.header().timestamp_sec());
+    } else {
+      AERROR << "Invalid chassis input. chassis header is empty.";
+      return false;
+    }
+  }
+
+  if (!localization.has_orientation()) {
+    AERROR << "Invalid localization input. localization orientation is empty.";
+    return false;
+  }
+  const auto& orientation = localization.orientation();
+  if (localization.has_heading()) {
+    mutable_tractor_state->set_heading(localization.heading());
+  } else {
+    mutable_tractor_state->set_heading(
+        QuaternionToHeading(orientation.qw(), orientation.qx(),
+                            orientation.qy(), orientation.qz()));
+  }
+
+  if (localization.has_linear_velocity()) {
+    mutable_tractor_state->set_linear_velocity(localization.linear_velocity().y());
+  } else {
+    AERROR << "Invalid localization input. localization linear_velocity is empty.";
+    // return false;
+    if (chassis.has_speed_ms()) {
+      mutable_tractor_state->set_linear_velocity(chassis.speed_ms());
+    } else {
+      AERROR << "Invalid chassis input. chassis speed_ms is empty.";
+      return false;
+    }
+  }
+
+  if (localization.has_linear_acceleration()) {
+    mutable_tractor_state->set_linear_acceleration(localization.linear_acceleration().y());
+  } else {
+    AERROR << "Invalid localization input. localization linear_acceleration is empty.";
+    if (chassis.has_acceleration()) {
+      mutable_tractor_state->set_linear_acceleration(chassis.acceleration());
+    } else {
+      AERROR << "Invalid chassis input. chassis acceleration is empty.";
+      return false;
+    }
+  }
+
+  if (localization.has_angular_velocity()) {
+    mutable_tractor_state->set_angular_velocity(localization.angular_velocity().z());
+  } else {
+    AERROR << "Invalid localization input. localization angular_velocity is empty.";
+    return false;
+  }
+
+  if (localization.has_eular_angles()) {
+    mutable_tractor_state->set_roll(localization.eular_angles().y());
+    mutable_tractor_state->set_pitch(localization.eular_angles().x());
+    mutable_tractor_state->set_yaw(localization.eular_angles().z());
+  } else {
+    AERROR << "Invalid localization input. localization eular_angles is empty.";
+    EulerAnglesZXYd euler_angle(orientation.qw(), orientation.qx(),
+                                orientation.qy(), orientation.qz());
+    mutable_tractor_state->set_roll(euler_angle.roll());
+    mutable_tractor_state->set_pitch(euler_angle.pitch());
+    mutable_tractor_state->set_yaw(euler_angle.yaw());
+  }
+
+  return true;
+}
+
+bool TruckStateProvider::ConstructFromeChassis(const Chassis& chassis) {
+  auto mutable_tractor_state = truck_state_.mutable_tractor_state();
+  if (chassis.has_gear_position()) {
+    mutable_tractor_state->set_gear(chassis.gear_position());
+  } else {
+    AERROR << "Invalid chassis input. chassis gear_position is empty.";
+    mutable_tractor_state->set_gear(GearPosition::NONE);
+    return false;
+  }
+
+  if (chassis.has_steering_angle()) {
+    mutable_tractor_state->set_steering_angle(chassis.steering_angle());
+    double steer_ratio = truck_config_.tractor_config().steer_ratio();
+    mutable_tractor_state->set_front_wheel_angle(ToRadian(chassis.steering_angle() / steer_ratio));
+  } else {
+    AERROR << "Invalid chassis input. chassis steering_angle is empty.";
+    return false;
+  }
+
+  if (std::abs(mutable_tractor_state->linear_velocity() < kMathEpsilon)) {
+    mutable_tractor_state->set_kappa(0.0);
+  } else {
+    mutable_tractor_state->set_kappa(
+        mutable_tractor_state->angular_velocity() / mutable_tractor_state->linear_velocity());
+  }
+
+  if (chassis.has_driving_mode()) {
+    truck_state_.set_driving_mode(chassis.driving_mode());
+  } else {
+    AERROR << "Invalid chassis input. chassis driving_mode is empty.";
+    return false;
+  }
+
+  if (chassis.has_trailer_jointed()) {
+    truck_state_.set_trailer_jointed(chassis.trailer_jointed());
+  } else {
+    AERROR << "Invalid chassis input. chassis trailer_jointed is empty.";
+    return false;
+  }
+
+  if (chassis.has_mass()) {
+    truck_state_.set_mass(chassis.mass());
+  } else {
+    AERROR << "Invalid chassis input. chassis mass is empty.";
+    return false;
+  }
+
+  if (chassis.has_slope()) {
+    truck_state_.set_mass(chassis.slope());
+  } else {
+    AERROR << "Invalid chassis input. chassis slope is empty.";
+    return false;
+  }
+  return true;
+}
+
+double TruckStateProvider::SmoothTrailerHeadingWithKalman(const double trailer_heading) {
+  static auto& tractor_config = truck_config_.tractor_config();
+  static auto& trailer_config = truck_config_.trailer_config();
+
+  double lambda = NormalizeAngle(tractor_heading() - last_trailer_heading_);
+  
+  double ds = std::hypot(tractor_x() - last_truck_state_.tractor_state().x(), 
+                         tractor_y() - last_truck_state_.tractor_state().y());
+  if (ds > 120.0 / 3.6 * 0.1 || ds < kMathEpsilon) {
+    ds = 0.0;
+  }
+  ds = mean_filter_.Update(ds);
+
+  // model
+  double f = 1.0 / trailer_config.wheel_base() * (std::sin(lambda) - truck_config_.tractor_rear_axle_to_hitch() /
+               tractor_config.wheel_base() * std::cos(lambda) * std::tan(front_wheel_angle()));
+
+  // Jacobi matrix
+  double F = 1 - ds / trailer_config.wheel_base() * (std::cos(lambda) + truck_config_.tractor_rear_axle_to_hitch() / 
+               tractor_config.wheel_base() * std::sin(lambda) * std::tan(front_wheel_angle()));
+
+  // predticion
+  double theta_prediction = last_trailer_heading_ + f * ds;
+  // predticion variable covariance
+  p_ = F * p_ * F + truck_state_config_.process_nosie_covariance();
+  double K = p_ / (p_ + truck_state_config_.measure_covariance());
+  double trailer_heading_filter = NormalizeAngle(theta_prediction + K * (trailer_heading - theta_prediction));
+  p_ = (1.0 - K) * p_;
+  last_trailer_heading_ = trailer_heading_filter;
+  return trailer_heading;
+}
+
+double TruckStateProvider::SmoothTrailerHeadingOnlyChassis(const double trailer_heading) {
+  return 0.0;
+}
+
+void TruckStateProvider::UpdataTrailerState(const double trailer_heading) {
+  const double tractor_rear_axle_to_hitch = truck_config_.tractor_rear_axle_to_hitch();
+  const double hitch_x = tractor_x() + tractor_rear_axle_to_hitch * std::sin(tractor_heading());
+  const double hitch_y = tractor_y() + tractor_rear_axle_to_hitch * std::cos(tractor_heading());
+
+  const double trailer_wheel_base = truck_config_.trailer_config().wheel_base();
+  const double x = hitch_x - trailer_wheel_base * std::sin(trailer_heading);
+  const double y = hitch_y - trailer_wheel_base * std::cos(trailer_heading);
+
+  auto* mutable_trailer_state = truck_state_.mutable_trailer_state();
+  mutable_trailer_state->set_x(x);
+  mutable_trailer_state->set_y(y);
+  mutable_trailer_state->set_heading(trailer_heading);
+}
+
+bool TruckStateProvider::IsTruckGoStraight() {
+  double last_speed = last_truck_state_.tractor_state().linear_velocity();
+  double last_timestamp = last_truck_state_.timestamp();
+  double distance = (speed() + last_speed) * (timestamp() - last_timestamp) / 2.0;
+  if (speed() > 0.1 && std::fabs(kappa()) < 0.01) {
+    go_straight_distance_ += distance;
+  } else {
+    go_straight_distance_ -= distance;
+  }
+  go_straight_distance_ = (go_straight_distance_ > kMathEpsilon)
+                              ? go_straight_distance_ : 0;
+  return go_straight_distance_ >= truck_state_config_.go_straight_distance();
+}
+
+double TruckStateProvider::CalculateTrailerHeadingWithTractor() {
+  const double trailer_wb = truck_config_.trailer_config().wheel_base();
+  const double tractor_rear_axle_to_hitch = truck_config_.tractor_rear_axle_to_hitch();
+
+  const double pre_tractor_x = last_truck_state_.tractor_state().x();
+  const double pre_tractor_y = last_truck_state_.tractor_state().y();
+  const double pre_tractor_heading = last_truck_state_.tractor_state().heading();
+  const double delta_tractor_heading = AngleDiff(pre_tractor_heading, tractor_heading());
+  const double delta_length = std::hypot(tractor_x() - pre_tractor_x,
+                                         tractor_y() - pre_tractor_y);
+  
+  double trailer_heading = last_trailer_heading_;
+  double delta_trailer_heading = 0.0;
+  if (std::abs(delta_tractor_heading >= 0.01)) {
+    const int min_num = 3;
+    double arc_length = delta_length / 2.0 / std::sin(delta_tractor_heading / 2.0) * delta_tractor_heading;
+    double step_arc_length = 0.1;
+    int step_num = std::floor(arc_length / step_arc_length) > min_num 
+                       ? std::floor(arc_length / step_arc_length) : min_num;
+    step_arc_length = arc_length / step_num;
+    double step_delta_heading = delta_tractor_heading / step_num;
+
+    for (int i = 0; i < step_num; ++i) {
+      double current_step_heanding = pre_tractor_heading + i * step_delta_heading;
+      delta_trailer_heading = step_arc_length / trailer_wb * std::sin(current_step_heanding - trailer_heading) 
+          - tractor_rear_axle_to_hitch * step_delta_heading / trailer_wb * std::cos(current_step_heanding - trailer_heading);
+      trailer_heading += delta_trailer_heading;
+    }
+  } else {
+    delta_trailer_heading = delta_length / trailer_wb * std::sin(pre_tractor_heading - trailer_heading) - 
+        tractor_rear_axle_to_hitch * delta_trailer_heading / trailer_wb * std::sin(pre_tractor_heading - trailer_heading);
+    trailer_heading += delta_trailer_heading;
+  }
+
+  return NormalizeAngle(trailer_heading);
+}
+
+} // namespace pnc
+} // namespace deepway

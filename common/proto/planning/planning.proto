@@ -1,0 +1,27 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+import "header.proto";
+import "pnc_point.proto";
+import "align.proto";
+import "estop.proto";
+import "vehicle_signal.proto";
+import "debug.proto";
+import "planning_status.proto";
+
+message ADCTrajectory {
+  optional pnc.Header header = 1;
+  optional double total_path_length = 2;
+  optional double total_path_time = 3;
+  optional pnc.EStop estop = 4;
+  optional bool is_replan = 5 [default = false];
+  repeated pnc.PathPoint path_point = 6;
+  repeated pnc.TrajectoryPoint trajectory_point = 7;
+  optional pnc.Align align = 8;
+  optional ScenarioStatus scenario_status = 9;
+  optional pnc.TurnSignal turn_signal = 10;
+  optional bool emergency_light = 11;
+  optional pnc.Direction direction = 12 [default = FORWARD];
+  optional pnc.Debug debug = 13;
+}

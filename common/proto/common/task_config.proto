@@ -1,0 +1,33 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "planning_task_config.proto";
+import "control_task_config.proto";
+
+message TaskConfig {
+  optional TaskType task_type = 1;
+  oneof task_config {
+    // planning
+    planning.LateralShiftDeciderConfig lateral_shift_decider_config = 2;
+    planning.PathBoundDeciderConfig path_bound_decider_config = 3;
+    planning.PathOptimizerConfig path_optimizer_config = 4;
+    planning.SpeedDeciderConfig speed_decider_config = 5;
+    planning.SpeedBoundDeciderConfig speed_bound_decider_config = 6;
+    planning.SpeedOptimizerConfig speed_optimizer_config = 7;
+
+    // control
+  }
+}
+
+enum TaskType {
+  // planning
+  LATERAL_SHIFT_DECIDER = 1;
+  PATH_BOUND_DECIDER = 2;
+  PATH_OPTIMIZER = 3;
+  SPEED_DECIDER = 4;
+  SPEED_BOUND_DECIDER = 5;
+  SPEED_OPTIMIZER = 6;
+
+  // control
+};

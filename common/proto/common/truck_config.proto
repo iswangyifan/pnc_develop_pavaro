@@ -1,0 +1,73 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+message TruckConfig {
+  optional TruckID truck_id = 1;
+  optional TractorConfig tractor_config = 2;
+  optional TrailerConfig trailer_config = 3;
+
+  // negative: hitch is front of tactor rear axle
+  // positive: hitch is back of tractor rear axle
+  optional double tractor_rear_axle_to_hitch = 4;
+}
+
+message TruckID {
+  optional string vin = 1;
+  optional string id = 2;
+}
+
+message SteerRatioPair {
+  optional double steering_wheel_angle = 1;
+  optional double front_wheel_angle = 2;
+}
+
+message TractorConfig {
+  optional double front_edge_to_center = 1;
+  optional double back_edge_to_center = 2;
+  optional double left_edge_to_center = 3;
+  optional double right_edge_to_center = 4;
+
+  optional double front_overhang_length = 5;
+  optional double wheel_base = 6;
+  optional double back_overhang_length = 7;
+
+  optional double length = 9;
+  optional double width = 10;
+  optional double heigth = 11;
+  optional double chassis_heigth = 12;
+
+  optional double min_turn_radius = 13;
+  optional double max_acceleration = 14;
+  optional double max_deceleration = 15;
+  optional double max_torque = 16;
+
+  optional double max_steer_angle = 17;
+  optional double max_steer_angle_rate = 18;
+  optional double steer_ratio = 19;
+  repeated SteerRatioPair steer_ratio_map = 20;
+
+  optional double max_abs_speed_when_stopped = 21;
+
+  optional double brake_deadzone = 22;
+  optional double throttle_deadzone = 23;
+  optional double torque_deadzone = 24;
+  optional double steer_deadzone = 25;
+}
+
+message TrailerConfig {
+  optional double front_edge_to_center = 1;
+  optional double back_edge_to_center = 2;
+  optional double left_edge_to_center = 3;
+  optional double right_edge_to_center = 4;
+
+  optional double front_overhang_length = 5;
+  optional double wheel_base = 6;
+  optional double back_overhang_length = 7;
+
+  optional double length = 9;
+  optional double width = 10;
+  optional double heigth = 11;
+  
+  optional double chassis_heigth = 12;
+}

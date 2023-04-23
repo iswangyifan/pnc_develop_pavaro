@@ -1,0 +1,45 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef PLANNING_TASK_TASK_H_
+#define PLANNING_TASK_TASK_H_
+
+#include <memory>
+#include <string>
+
+#include "planning/common/frame/frame.h"
+#include "planning/common/reference_line_info/reference_line_info.h"
+#include "planning/common/planning_internal/planning_internal.h"
+#include "task_config.pb.h"
+
+namespace deepway {
+namespace planning {
+
+class Task {
+ public:
+  Task(const pnc::TaskConfig& config, 
+       const std::shared_ptr<PlanningInternal>& internal);
+  virtual ~Task() = default;
+  virtual void Init(const pnc::TaskConfig& config) = 0;
+  virtual void Reset() = 0;
+
+  virtual bool Process(ReferenceLineInfo* const reference_line_info, Frame* frame);
+  virtual bool Process(Frame* frame);
+  const std::string& name() const {
+    return name_;
+  }
+
+ protected:
+  std::string name_;
+  pnc::TaskConfig config_;
+  std::shared_ptr<PlanningInternal> internal_;
+  Frame* frame_;
+  ReferenceLineInfo* reference_line_info_ = nullptr;
+};
+
+} // namespace planning
+} // namespace deepway
+
+
+#endif // PLANNING_TASK_TASK_H_

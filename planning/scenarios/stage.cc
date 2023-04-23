@@ -1,0 +1,74 @@
+
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "planning/scenarios/stage.h"
+
+#include <unordered_map>
+
+#include "planning/tasks/task_factory.h"
+
+namespace deepway {
+namespace planning {
+
+Stage::Stage(const pnc::StageConfig& config,
+             const std::shared_ptr<PlanningInternal>& internal) 
+             : config_(config), internal_(internal) {
+  name_ = pnc::StageType_Name(config.stage_type());
+  next_stage_type_ = config_.stage_type();
+
+  std::unordered_map<pnc::TaskType, const pnc::TaskConfig*, std::hash<int>> task_config_map;
+  for (const auto& task_config : config_.task_config()) {
+    task_config_map[task_config.task_type()] = &task_config;
+  }
+
+  for (int i = 0; i < config_.task_type_size(); ++i) {
+    auto task_type = config_.task_type(i);
+    auto iter = task_map_.find(task_type);
+    if (iter == task_map_.end()) {
+      std::shared_ptr<Task>task_ptr = nullptr;
+      if (task_config_map.find(task_type) != task_config_map.end()) {
+        task_ptr = TaskFactory::CreateTask(*task_config_map[task_type]);
+      } else {
+        task_ptr = TaskFactory::CreateTask(task_type);
+      }
+      task_list_.push_back(task_ptr.get());
+      task_map_[task_type] = std::move(task_ptr);
+    } else {
+      task_list_.push_back(iter->second.get());
+    }
+  }
+}
+
+bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_info, Frame* frame) {
+ 
+  if (!reference_line_info->drivable()) {
+    return false;
+  }
+
+  bool status = false;
+  for (auto* task_ptr : task_list_) {
+    status = task_ptr->Process(reference_line_info, frame);
+    if (status == false) {
+      reference_line_info->set_drivable(false);
+      return false;
+    }
+  }
+
+  return true;
+}
+
+bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
+
+  for (auto* task_ptr : task_list_) {
+    bool status = task_ptr->Process(frame);
+    if (status == false) {
+      return false;
+    }
+  }
+  return true;
+}
+
+} // namespace planning
+} // namespace deepway

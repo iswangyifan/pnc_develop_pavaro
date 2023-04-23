@@ -1,0 +1,8 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+message EStop {
+  optional bool enabled = 1 [default = true];
+  optional string reason = 2;
+}

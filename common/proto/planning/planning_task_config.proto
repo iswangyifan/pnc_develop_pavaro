@@ -1,0 +1,27 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+message LateralShiftDeciderConfig {
+  optional bool enabled = 1;
+}
+
+message PathBoundDeciderConfig {
+  optional bool enabled = 1;
+}
+
+message PathOptimizerConfig {
+  optional bool enabled = 1;
+}
+
+message SpeedDeciderConfig {
+  optional bool enabled = 1;
+}
+
+message SpeedBoundDeciderConfig {
+  optional bool enabled = 1;
+}
+
+message SpeedOptimizerConfig {
+  optional bool enabled = 1;
+}

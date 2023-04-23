@@ -1,0 +1,9 @@
+syntax = "proto2";
+
+package deepway.control;
+
+import "task_config.proto";
+
+message ConctolConfig {
+  repeated pnc.TaskConfig default_task_config = 1;
+}

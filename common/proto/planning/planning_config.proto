@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+import "task_config.proto";
+import "truck_state.proto";
+
+message PlanningConfig {
+  repeated pnc.TaskConfig default_task_config = 1;
+  optional pnc.TruckStateConfig truck_state_config = 2;
+}

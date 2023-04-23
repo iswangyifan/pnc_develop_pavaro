@@ -1,0 +1,37 @@
+syntax = "proto2";
+
+package deepway.control;
+
+import "header.proto";
+import "vehicle_signal.proto";
+
+message ControlCommand {
+  optional pnc.Header header = 1;
+
+  // target throttle in percentage [0, 100]
+  optional double throttle = 2;
+
+  // target torque in Nm
+  optional double torque = 3;
+
+  // target brake in percentage [0, 100]
+  optional double brake = 4;
+
+  // target decelerate
+  optional double decelerate = 5;
+
+  // target steering angle, in percentage of full scale [-100, 100]
+  optional double steering = 6;
+
+  // target non-directional steering rate, in percentage of full scale per second [0, 100]
+  optional double steering_rate = 7;
+
+  // parking brake engage. true: engaged
+  optional bool parking_brake = 8;
+
+  optional pnc.TurnSignal turn_signal = 9;
+
+  optional pnc.GearPosition gear_position = 10;
+
+  optional bool emergency_light = 11;
+}

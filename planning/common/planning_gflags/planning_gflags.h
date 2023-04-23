@@ -1,0 +1,24 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef PLANNING_COMMON_PLANNING_GFLAGS_PLANNING_GFLAGS_H_
+#define PLANNING_COMMON_PLANNING_GFLAGS_PLANNING_GFLAGS_H_
+
+#include "gflags/gflags.h"
+
+namespace deepway {
+namespace planning {
+
+DECLARE_double(planning_loop_rate);
+
+// scenario config file
+DECLARE_string(scenario_lane_follow_config_file);
+
+// lane decider default config file
+DECLARE_string(lane_decider_default_config_file);
+
+} // namespace planning
+} // namesapce deepway
+
+#endif // PLANNING_COMMON_PLANNING_GFLAGS_PLANNING_GFLAGS_H_

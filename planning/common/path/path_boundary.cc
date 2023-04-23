@@ -1,0 +1,65 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "planning/common/path/path_boundary.h"
+
+namespace deepway {
+namespace planning {
+
+PathBoundary::PathBoundary(
+    const double start_s, const double delta_s,
+    const std::vector<std::pair<double, double>>& lane_boundary,
+    const std::vector<std::pair<double, double>>& obstacle_boundary) 
+    : start_s_(start_s)
+    , delta_s_(delta_s)
+    , lane_boundary_(std::move(lane_boundary))
+    , obstacle_boundary_(std::move(obstacle_boundary)) {
+  MergeBoundary();
+}
+
+PathBoundary::PathBoundary(
+    const double start_s, const double delta_s,
+    const std::vector<std::pair<double, double>>& path_boundary)
+    : start_s_(start_s)
+    , delta_s_(delta_s)
+    , path_boundary_(std::move(path_boundary)) {}
+
+const double PathBoundary::start_s() const { return start_s_; }
+
+const double PathBoundary::delta_s() const { return delta_s_; }
+
+void PathBoundary::set_lane_boundary(
+    const std::vector<std::pair<double, double>>& boundary) {
+  lane_boundary_ = boundary;
+}
+
+void PathBoundary::set_obstacle_boundary(
+    const std::vector<std::pair<double, double>>& boundary) {
+  obstacle_boundary_ = boundary;
+}
+
+void PathBoundary::set_path_boundary(
+    const std::vector<std::pair<double, double>>& boundary) {
+  path_boundary_ = boundary;
+}
+
+const std::vector<std::pair<double, double>>& 
+PathBoundary::lane_boundary() const {
+  return lane_boundary_;
+}
+
+const std::vector<std::pair<double, double>>& 
+PathBoundary::obstacle_boundary() const {
+  return obstacle_boundary_;
+}
+
+const std::vector<std::pair<double, double>>& 
+PathBoundary::path_boundary() const {
+  return path_boundary_;
+}
+
+void PathBoundary::MergeBoundary() {}
+
+} // namespace planning 
+} // namespace deepway

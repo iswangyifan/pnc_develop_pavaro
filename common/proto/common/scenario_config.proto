@@ -1,0 +1,29 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "stage_config.proto";
+
+import "planning_scenario_config.proto";
+import "control_scenario_config.proto";
+
+message ScenarioConfig {
+  
+  optional ScenarioType scenario_type = 1;
+  oneof scenario_config {
+    // planning
+    planning.LaneFollowScenarioConfig lane_follow_scenario_config = 2;
+
+    // control
+
+  }
+  repeated StageType stage_type = 4;
+  repeated StageConfig stage_config = 5;
+}
+
+enum ScenarioType {
+  // planning
+  LANE_FOLLOW = 0;
+
+  // control
+};

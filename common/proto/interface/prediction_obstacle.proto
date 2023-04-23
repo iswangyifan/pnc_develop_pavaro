@@ -1,0 +1,27 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+import "pnc_point.proto";
+import "perception_obstacle.proto";
+
+message PredicitonTrajectory {
+  optional double probability = 1;
+  optional Trajectory trajectory = 2;
+}
+
+message PredictionObstacle {
+  optional PerceptionObstacle perception_obstacle = 1;
+  repeated PredicitonTrajectory prediction_trajectory = 2;
+  optional bool is_static = 3;
+  optional bool is_caution = 4;
+}
+
+message PredictionObstacles {
+  optional Header header = 1;
+  repeated PredictionObstacle prediction_obstacle = 2;
+  optional bool trailer_state_valid = 3;
+  // UTM coordinate
+  optional bool trailer_heading = 4;
+}

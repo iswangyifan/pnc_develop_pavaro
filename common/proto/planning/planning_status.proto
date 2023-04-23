@@ -1,0 +1,39 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+import "pnc_point.proto";
+import "scenario_config.proto";
+import "stage_config.proto";
+
+message PlanningStatus {
+  optional ScenarioStatus scenario_status = 1;
+  optional LaneChangeStatus lane_change_status = 2;
+  optional LateralShiftStatus lateral_shift_status = 3;
+}
+
+message ScenarioStatus {
+  optional pnc.ScenarioType scenario_type = 1;
+  optional pnc.StageType stage_type = 2;
+}
+
+message LaneChangeStatus {
+  enum Status {
+    LANE_FOLLOW = 1;
+    LANE_CHANGE_PREPARE = 2;
+    LANE_CHANGE = 3;        // during change lane state
+  }
+
+  optional Status status = 1;
+  optional string path_id = 2;
+  optional double timestamp = 3;
+}
+
+message LateralShiftStatus {
+  enum Type {
+    LEFT = 1;
+    RIGHT = 2;
+  }
+  optional Type type = 1;
+  optional double distance_m = 2;
+}

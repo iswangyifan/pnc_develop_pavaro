@@ -1,0 +1,39 @@
+cmake_minimum_required(VERSION 3.5)
+
+project(pnc_common)
+
+add_subdirectory(proto)
+
+find_package(Protobuf REQUIRED)
+find_package(gflags REQUIRED)
+find_package(glog REQUIRED)
+find_package(Eigen3 REQUIRED)
+find_package(Boost REQUIRED)
+find_package(osqp REQUIRED)
+
+set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
+
+file(GLOB PNC_COMMON_FILES
+     */*.c
+     */*.cc
+     ${proto_gen_folder}/*.pb.cc)
+
+include_directories(
+    ${CMAKE_CURRENT_LIST_DIR}/../
+    ${proto_gen_folder})
+
+
+include_directories(${Boost_INCLUDE_DIRS})
+
+add_library(${PROJECT_NAME} STATIC
+            ${PNC_COMMON_FILES})
+
+target_link_libraries(${PROJECT_NAME} gflags
+                      glog::glog
+                      Eigen3::Eigen
+                      ${Boost_LIBRARIES}
+                      osqp::osqp
+                      ${PROTOBUF_LIBRARIES})
+
+set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
+install(TARGETS ${PROJECT_NAME} DESTINATION ${lib_file})
