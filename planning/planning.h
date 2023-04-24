@@ -31,6 +31,7 @@ class Planning {
                ADCTrajectory* const ptr_trajectory_pb);
 
  private:
+  void Init();
   bool CheckInput();
   bool Plan(const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
             ADCTrajectory* const ptr_trajectory_pb);

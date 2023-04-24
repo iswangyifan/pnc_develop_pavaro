@@ -13,11 +13,16 @@
 
 #include "gflags/gflags.h"
 
+#include <iostream>
+
 namespace deepway {
 namespace pnc {
 
 bool File::GetGflagConfig(const std::string& file_name) {
+  std::cout << "GetGflagConfig" << std::endl;
+  std::cout << file_name.c_str() << std::endl;
   google::SetCommandLineOption("flagfile", file_name.c_str());
+  std::cout << "GetGflagConfig11" << std::endl;
   return true;
 }
 

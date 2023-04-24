@@ -3,5 +3,5 @@ syntax = "proto2";
 package deepway.planning;
 
 message LaneDeciderConfig {
-  
+  optional double test = 1;
 }

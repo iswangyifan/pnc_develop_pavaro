@@ -21,7 +21,8 @@ void PathOptimizer::Reset() {
 
 bool PathOptimizer::Process(
     ReferenceLineInfo* const reference_line_info, Frame* frame) {
-
+  Task::Process(reference_line_info, frame);
+  return true;
 }
 
 } // namespace planning

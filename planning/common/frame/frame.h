@@ -60,7 +60,7 @@ class Frame {
   bool BuildReferenceLineInfo(
       const std::list<pnc_map::ReferenceLine>& reference_lines);
   void BuilObstacleMap();
-  bool AddObstacle(const Obstacle& obstacle);
+  void AddObstacle(const Obstacle& obstacle);
  
  private:
   double planning_start_time_;

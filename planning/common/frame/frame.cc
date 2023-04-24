@@ -6,6 +6,8 @@
 
 #include <cmath>
 
+#include "common/logger/logger.h"
+
 namespace deepway {
 namespace planning {
 
@@ -17,19 +19,23 @@ bool Frame::Init(const double current_timestamp,
                  const pnc::TrajectoryPoint& planning_start_point,
                  const pnc::TruckState& truck_state,
                  const std::list<ReferenceLine>& reference_lines,
-                 const LocalView& local_view) { 
+                 const LocalView& local_view) {
   planning_start_time_ = current_timestamp;
   planning_start_point_ = planning_start_point;
   truck_state_ = truck_state;
   local_view_ = local_view;
   BuilObstacleMap();
   BuildReferenceLineInfo(reference_lines);
+
+  // debug
+  ReferenceLineInfo ref_info;
+  reference_line_infos_.push_back(ref_info);
+  prioritized_reference_line_info_ptrs_.push_back(&reference_line_infos_.front());
+  // debug
 }
 
 void Frame::BuilObstacleMap() {
-  std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles =
-      local_view_.prediction_obstacles;
-  for (auto& ptr : Obstacle::CreateObstacles(*prediction_obstacles)) {
+  for (auto& ptr : Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
     AddObstacle(*ptr);
   }
 }
@@ -61,8 +67,8 @@ bool Frame::BuildReferenceLineInfo(
   }
 }
 
-bool Frame::AddObstacle(const Obstacle& obstacle) {
-  return true;
+void Frame::AddObstacle(const Obstacle& obstacle) {
+
 }
 
 } // namespace planning

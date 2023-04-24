@@ -1,0 +1,55 @@
+default_task_config: {
+  task_type: LATERAL_SHIFT_DECIDER
+  lateral_shift_decider_config {
+    enabled: true
+  }
+}
+
+default_task_config: {
+  task_type: PATH_BOUND_DECIDER
+  path_bound_decider_config {
+    enabled: false
+  }
+}
+
+default_task_config: {
+  task_type: PATH_OPTIMIZER
+  path_optimizer_config {
+    enabled: true
+  }
+}
+
+default_task_config: {
+  task_type: PATH_DECIDER
+  path_decider_config {
+    enabled: true
+  }
+}
+
+default_task_config: {
+  task_type: ST_GRAPH_DECIDER
+  st_graph_decider_config {
+    enabled: false
+  }
+}
+
+default_task_config: {
+  task_type: SPEED_DECIDER
+  speed_decider_config {
+    enabled: true
+  }
+}
+
+default_task_config: {
+  task_type: SPEED_OPTIMIZER
+  speed_optimizer_config {
+    enabled: true
+  }
+}
+
+truck_state_config {
+  mean_filter_window: 10
+  process_nosie_covariance: 0.2
+  measure_covariance: 0.1
+  go_straight_distance: 100
+}

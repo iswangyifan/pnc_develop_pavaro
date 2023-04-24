@@ -7,6 +7,7 @@
 #include "planning/scenarios/lane_follow/lane_follow_scenario.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning_scenario_config.pb.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace planning {
@@ -42,15 +43,12 @@ void ScenarioManager::UpdatePlanningInternal(
 }
 
 bool ScenarioManager::RegisterScenarios() {
-
   ACHECK(Scenario::LoadConfig(FLAGS_scenario_lane_follow_config_file, &scenario_config_map_[pnc::ScenarioType::LANE_FOLLOW]));
   return true;
 }
 
 std::unique_ptr<Scenario> ScenarioManager::CreateScenario(const pnc::ScenarioType& scenario_type) {
-
   std::unique_ptr<Scenario> ptr;
-
   switch(scenario_type) {
     case pnc::ScenarioType::LANE_FOLLOW:
       ptr.reset(new LaneFollowScenario(scenario_config_map_[scenario_type], internal_));
@@ -64,7 +62,6 @@ std::unique_ptr<Scenario> ScenarioManager::CreateScenario(const pnc::ScenarioTyp
   }
 
   return ptr;
-  
 }
 
 } // namespace planning

@@ -5,6 +5,7 @@
 #include "planning/scenarios/scenario.h"
 
 #include "common/file/file.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace planning {

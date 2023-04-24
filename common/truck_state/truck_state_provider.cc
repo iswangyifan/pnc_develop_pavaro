@@ -26,6 +26,7 @@ double TruckStateProvider::go_straight_distance_ = 0.0;
 bool TruckStateProvider::is_first_compute_ = true;
 
 void TruckStateProvider::Init(const TruckStateConfig& config) {
+  AINFO << config.ShortDebugString();
   truck_config_ = TruckConfigProvider::GetConfig();
   truck_state_config_ = config;
   mean_filter_ = MeanFilter(truck_state_config_.mean_filter_window());
@@ -45,7 +46,7 @@ bool TruckStateProvider::Update(
     const Chassis& chassis,
     const double trailer_heading,
     const bool trailer_state_valid) {
-
+      
   if (!ConstructFromeLocalization(localization, chassis)) {
     Clear();
     return false;

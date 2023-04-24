@@ -14,11 +14,15 @@ message PathOptimizerConfig {
   optional bool enabled = 1;
 }
 
-message SpeedDeciderConfig {
+message PathDeciderConfig {
   optional bool enabled = 1;
 }
 
-message SpeedBoundDeciderConfig {
+message StGraphDeciderConfig {
+  optional bool enabled = 1;
+}
+
+message SpeedDeciderConfig {
   optional bool enabled = 1;
 }
 

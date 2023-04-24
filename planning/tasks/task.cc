@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "planning/tasks/task.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace planning {
@@ -14,6 +15,7 @@ Task::Task(const pnc::TaskConfig& config,
 }
 
 bool Task::Process(ReferenceLineInfo* const reference_line_info, Frame* frame) {
+  AINFO << name_ << " Process";
   frame_ = frame;
   reference_line_info_ = reference_line_info;
   return true;

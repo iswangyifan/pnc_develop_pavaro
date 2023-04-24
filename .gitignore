@@ -13,6 +13,9 @@ slprj/
 # emacs
 **/.#*
 
+# log
+log/
+
 # build
 build-special/
 output/
@@ -20,7 +23,8 @@ CMakeCache.txt
 CMakeFiles
 cmake_install.cmake
 Makefile
-build
+build/
+intall/
 install_manifest.txt
 cmake-build-debug/
 **/CMakeCache.txt

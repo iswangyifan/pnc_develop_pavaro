@@ -67,7 +67,7 @@ class Stage {
   pnc::StageConfig config_;
   Status status_ = Status::UNKNOWN;
   std::map<pnc::TaskType, std::shared_ptr<Task>> task_map_;
-  std::vector<Task*> task_list_;
+  std::vector<std::shared_ptr<Task>> task_list_;
   pnc::StageType next_stage_type_;
   std::shared_ptr<PlanningInternal> internal_;
 };

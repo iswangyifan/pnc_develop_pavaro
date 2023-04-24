@@ -7,6 +7,7 @@
 
 #include "planning_status.pb.h"
 #include "planning.pb.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace planning {

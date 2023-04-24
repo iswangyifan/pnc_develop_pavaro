@@ -1,0 +1,46 @@
+truck_id {
+  vin: "11111"
+  id: "1"
+}
+
+tractor_config {
+  front_edge_to_center: 3.755
+  back_edge_to_center: 3.755
+  left_edge_to_center: 1.275
+  right_edge_to_center: 1.275
+  front_overhang_length: 1.20
+  wheel_base: 5.50
+  back_overhang_length: 0.81
+  length: 7.51 
+  width:2.55
+  heigth: 3.0
+  chassis_heigth: 0.4
+  min_turn_radius: 10.0
+  max_acceleration: 5.0
+  max_deceleration: 5.0
+  max_torque: 1600.0
+  max_steer_angle: 850.0
+  max_steer_angle_rate: 160.0
+  steer_ratio: 16.0
+  max_abs_speed_when_stopped: 0.5
+  brake_deadzone: 0.01
+  throttle_deadzone: 0.01
+  torque_deadzone: 1.0
+  steer_deadzone: 1.0
+}
+
+trailer_config {
+  front_edge_to_center: 6.46
+  back_edge_to_center: 6.46
+  left_edge_to_center: 1.275
+  right_edge_to_center: 1.275
+  front_overhang_length: 0.85
+  wheel_base: 9.0
+  back_overhang_length: 3.07
+  length: 12.92
+  width: 2.55
+  heigth: 3.5
+  chassis_heigth: 0.5
+}
+
+tractor_rear_axle_to_hitch: 0.3

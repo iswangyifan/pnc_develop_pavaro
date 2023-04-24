@@ -3,7 +3,7 @@
  *****************************************************************************/
 
 #include "planning/common/reference_line_info/reference_line_info.h"
-
+#include "common/logger/logger.h"
 namespace deepway {
 namespace planning {
 
@@ -14,9 +14,15 @@ namespace {
 ReferenceLineInfo::ReferenceLineInfo(
     const pnc::TruckState& truck_state,
     const pnc::TrajectoryPoint& planning_start_point,
-    const pnc_map::ReferenceLine& reference_line) {}
+    const pnc_map::ReferenceLine& reference_line) {
+  
+}
 
-pnc::SLPoint ReferenceLineInfo::TruckDistance() {}
+pnc::SLPoint ReferenceLineInfo::TruckDistance() {
+  // for debug
+  pnc::SLPoint sl_pt;
+  return sl_pt;
+}
 
 bool ReferenceLineInfo::Init(const std::vector<Obstacle>& obstacles) {
   return true;

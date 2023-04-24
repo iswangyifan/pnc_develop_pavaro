@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 #include "planning/tasks/task_factory.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace planning {
@@ -17,7 +18,6 @@ Stage::Stage(const pnc::StageConfig& config,
              : config_(config), internal_(internal) {
   name_ = pnc::StageType_Name(config.stage_type());
   next_stage_type_ = config_.stage_type();
-
   std::unordered_map<pnc::TaskType, const pnc::TaskConfig*, std::hash<int>> task_config_map;
   for (const auto& task_config : config_.task_config()) {
     task_config_map[task_config.task_type()] = &task_config;
@@ -27,29 +27,26 @@ Stage::Stage(const pnc::StageConfig& config,
     auto task_type = config_.task_type(i);
     auto iter = task_map_.find(task_type);
     if (iter == task_map_.end()) {
-      std::shared_ptr<Task>task_ptr = nullptr;
+      std::shared_ptr<Task> task_ptr;
       if (task_config_map.find(task_type) != task_config_map.end()) {
         task_ptr = TaskFactory::CreateTask(*task_config_map[task_type]);
       } else {
         task_ptr = TaskFactory::CreateTask(task_type);
       }
-      task_list_.push_back(task_ptr.get());
+      task_list_.push_back(task_ptr);
       task_map_[task_type] = std::move(task_ptr);
     } else {
-      task_list_.push_back(iter->second.get());
+      task_list_.push_back(iter->second);
     }
   }
 }
 
 bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_info, Frame* frame) {
- 
-  if (!reference_line_info->drivable()) {
-    return false;
-  }
-
-  bool status = false;
-  for (auto* task_ptr : task_list_) {
-    status = task_ptr->Process(reference_line_info, frame);
+  // if (!reference_line_info->drivable()) {
+  //   return false;
+  // }
+  for (const auto& task_ptr : task_list_) {
+    bool status = task_ptr->Process(reference_line_info, frame);
     if (status == false) {
       reference_line_info->set_drivable(false);
       return false;
@@ -61,7 +58,7 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
 
 bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
 
-  for (auto* task_ptr : task_list_) {
+  for (const auto& task_ptr : task_list_) {
     bool status = task_ptr->Process(frame);
     if (status == false) {
       return false;

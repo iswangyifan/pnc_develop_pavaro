@@ -40,7 +40,7 @@ message TrailerState {
 }
 
 message TruckStateConfig {
-  optional double mean_filter_window = 1;
+  optional int32 mean_filter_window = 1;
   optional double process_nosie_covariance = 2;
   optional double measure_covariance = 3;
   optional double go_straight_distance = 4;

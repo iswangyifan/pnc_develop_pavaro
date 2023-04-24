@@ -10,6 +10,7 @@
 
 #include "pnc_map/reference_line.h"
 #include "truck_state.pb.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace pnc_map {
@@ -27,7 +28,12 @@ class ReferenceLineProvider {
 
   bool CreateReferenceLines(
       const pnc::TruckState& truck_state, 
-      std::list<ReferenceLine>* reference_lines) {}
+      std::list<ReferenceLine>* reference_lines) {
+    // for debug
+    ReferenceLine ref_line;
+    reference_lines->push_back(ref_line);
+    return true;
+  }
 
  private:
   pnc::TruckState truck_state_;

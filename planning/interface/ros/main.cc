@@ -42,7 +42,6 @@ int main(int argc, char** argv) {
 
   rclcpp::init(argc, argv);
   auto planning_node = std::make_shared<PlanningNode>("planning");
-  // auto planning_node = std::make_shared<rclcpp::Node>("planning");
   
   rclcpp::WallRate loop_rate(10);
   while (rclcpp::ok()) {

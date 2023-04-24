@@ -6,6 +6,7 @@
 
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "common/file/file.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace planning {

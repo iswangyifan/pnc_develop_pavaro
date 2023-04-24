@@ -5,6 +5,7 @@
 #include "planning/scenarios/lane_follow/lane_follow_scenario.h"
 
 #include "planning/scenarios/lane_follow/lane_follow_stage.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace planning {
@@ -12,7 +13,6 @@ namespace planning {
 std::unique_ptr<Stage> LaneFollowScenario::CreateStage(
     const pnc::StageConfig& stage_config, 
     std::shared_ptr<PlanningInternal>& internal) {
-  
   std::unique_ptr<Stage> stage_ptr = nullptr;
   pnc::StageType stage_type = stage_config.stage_type();
   switch (stage_type) {
