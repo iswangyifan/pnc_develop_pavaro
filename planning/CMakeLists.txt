@@ -102,10 +102,11 @@ include_directories(${Boost_INCLUDE_DIRS})
 # add_library(${PROJECT_NAME} SHARED
 #             ${PLANNING_FILES})
 
-add_executable(${PROJECT_NAME} interface/ros/main.cc
+set(PROJECT_NAME_NODE ${PROJECT_NAME}_node)
+add_executable(${PROJECT_NAME_NODE} interface/ros/main.cc
                ${PLANNING_FILES})
 
-target_link_libraries(${PROJECT_NAME} gflags
+target_link_libraries(${PROJECT_NAME_NODE} gflags
                       Eigen3::Eigen
                       ${Boost_LIBRARIES}
                       osqp::osqp
@@ -114,7 +115,7 @@ target_link_libraries(${PROJECT_NAME} gflags
 
 # install configs
 set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
-install(TARGETS ${PROJECT_NAME} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node/)
+install(TARGETS ${PROJECT_NAME_NODE} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node/)
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/configs)
 
-ament_target_dependencies(${PROJECT_NAME} rclcpp)
+ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
