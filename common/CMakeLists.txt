@@ -35,9 +35,17 @@ target_link_libraries(${PROJECT_NAME} gflags
                       osqp::osqp
                       ${PROTOBUF_LIBRARIES})
 
-set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
-install(TARGETS ${PROJECT_NAME} DESTINATION ${lib_file})
+# set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
+# install(TARGETS ${PROJECT_NAME} DESTINATION ${lib_file})
 
-# install configs
-set(PNC_COMMON_CONFIGS_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/common DESTINATION ${PNC_COMMON_CONFIGS_SAVED_FOLDER}/configs)
+# # install configs
+# set(PNC_COMMON_CONFIGS_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
+# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/common DESTINATION ${PNC_COMMON_CONFIGS_SAVED_FOLDER}/configs)
+
+
+# install to default directory using colcon
+install(TARGETS ${PROJECT_NAME} 
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})

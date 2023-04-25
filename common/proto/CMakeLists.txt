@@ -101,7 +101,14 @@ PROTOBUF_GENERATE_CPP(${proto_gen_folder} PROTO_SRCS PROTO_HDRS "${PNC_PROTO_FIL
 add_library(${PROJECT_NAME} STATIC
             ${PROTO_SRCS})
 
-install(TARGETS ${PROJECT_NAME} DESTINATION ${proto_lib_folder})
+# install(TARGETS ${PROJECT_NAME} DESTINATION ${proto_lib_folder})
+
+# install to default directory using colcon
+install(TARGETS ${PROJECT_NAME} 
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 message(STATUS "<-------------------->")
 message(STATUS "${PROJECT_NAME} Build SUCCESS!")

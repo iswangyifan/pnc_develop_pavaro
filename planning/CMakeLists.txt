@@ -114,8 +114,16 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${PROTOBUF_LIBRARIES})
 
 # install configs
-set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
-install(TARGETS ${PROJECT_NAME_NODE} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node/)
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/configs)
+# set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
+# install(TARGETS ${PROJECT_NAME_NODE} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node)
+# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION lib/${PLANNIG_PACKAGE_SAVED_FOLDER}/configs)
+
+# install to default directory using colcon
+install(TARGETS ${PROJECT_NAME_NODE}
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
+ament_package()
