@@ -125,5 +125,13 @@ install(TARGETS ${PROJECT_NAME_NODE}
         LIBRARY DESTINATION lib/${PROJECT_NAME}
         RUNTIME DESTINATION lib/${PROJECT_NAME})
 
+# Install launch files.
+install(DIRECTORY
+        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
+        DESTINATION share/${PROJECT_NAME}/)
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
+        DESTINATION share/${PROJECT_NAME}/configs/)
+
 ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
 ament_package()

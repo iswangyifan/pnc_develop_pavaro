@@ -12,6 +12,8 @@
 
 PlanningNode::PlanningNode(const std::string& name) 
     : Node(name) {
+  this->declare_parameter<std::string>("proto_config_file_path", "");
+  this->declare_parameter<std::string>("gflag_config_file_path", "");
   // First Load Yaml file!
   LoadYamlConfig();
   // Second Init glog!
@@ -33,11 +35,8 @@ PlanningNode::PlanningNode(const std::string& name)
 }
 
 void PlanningNode::LoadYamlConfig() {
-  this->get_parameter("/proto_config_file_path", proto_config_file_path_);
-  this->get_parameter("/gflag_config_file_path", gflag_config_file_path_);
-
-  proto_config_file_path_ = "/deepway/src/pnc/configs/planning/planning.pb.txt";
-  gflag_config_file_path_ = "/deepway/src/pnc/configs/planning/planning.conf";
+  this->get_parameter("proto_config_file_path", proto_config_file_path_);
+  this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
 }
 
 void PlanningNode::topic1_callback(const std_msgs::msg::String::SharedPtr topic1) {
