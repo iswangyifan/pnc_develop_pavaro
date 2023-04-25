@@ -20,6 +20,7 @@ set(CMAKE_BUILD_TYPE "Relese")
 find_package(Protobuf REQUIRED)
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)
+find_package(Eigen3 REQUIRED)
 find_package(osqp REQUIRED)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -27,8 +28,7 @@ find_package(std_msgs REQUIRED)
 find_package(Boost REQUIRED COMPONENTS
   system
   thread
-  program_options
-  )
+  program_options)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
