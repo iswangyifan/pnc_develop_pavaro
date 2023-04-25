@@ -6,6 +6,7 @@
 #define PLANNING_COMMON_PATH_PATH_BOUNDARY_H_
 
 #include <vector>
+#include <string>
 
 namespace deepway {
 namespace planning {
@@ -19,16 +20,24 @@ class PathBoundary {
   PathBoundary(const double start_s, const double delta_s,
                const std::vector<std::pair<double, double>>& path_boundary);
 
+  void set_start_s(const double& start_s);
   const double start_s() const;
+
+  void set_delta_s(const double& delta_s);
   const double delta_s() const;
 
   void set_lane_boundary(const std::vector<std::pair<double, double>>& boundary);
-  void set_obstacle_boundary(const std::vector<std::pair<double, double>>& boundary);
-  void set_path_boundary(const std::vector<std::pair<double, double>>& boundary);
-
   const std::vector<std::pair<double, double>>& lane_boundary() const;
+
+  void set_obstacle_boundary(const std::vector<std::pair<double, double>>& boundary);
   const std::vector<std::pair<double, double>>& obstacle_boundary() const;
+
+  void set_path_boundary(const std::vector<std::pair<double, double>>& boundary);
   const std::vector<std::pair<double, double>>& path_boundary() const;
+
+  void set_blocking_obstacle_id(const std::string& obs_id);
+  const std::string& blocking_obstacle_id() const;
+
  private:
   void MergeBoundary();
  private:
@@ -38,6 +47,7 @@ class PathBoundary {
   std::vector<std::pair<double, double>> obstacle_boundary_;
   // merge lane_boundary_ and obstacle_boundary_
   std::vector<std::pair<double, double>> path_boundary_;
+  std::string blocking_obstacle_id_ = "";
 };
 
 } // namespace planning 

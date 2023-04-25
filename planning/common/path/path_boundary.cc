@@ -29,6 +29,14 @@ const double PathBoundary::start_s() const { return start_s_; }
 
 const double PathBoundary::delta_s() const { return delta_s_; }
 
+void PathBoundary::set_start_s(const double& start_s) { 
+  start_s_ = start_s;
+}
+
+void PathBoundary::set_delta_s(const double& delta_s) { 
+  delta_s_ = delta_s;
+}
+
 void PathBoundary::set_lane_boundary(
     const std::vector<std::pair<double, double>>& boundary) {
   lane_boundary_ = boundary;
@@ -57,6 +65,14 @@ PathBoundary::obstacle_boundary() const {
 const std::vector<std::pair<double, double>>& 
 PathBoundary::path_boundary() const {
   return path_boundary_;
+}
+
+void PathBoundary::set_blocking_obstacle_id(const std::string& obs_id) {
+  blocking_obstacle_id_ = obs_id;
+}
+
+const std::string& PathBoundary::blocking_obstacle_id() const {
+  return blocking_obstacle_id_;
 }
 
 void PathBoundary::MergeBoundary() {}

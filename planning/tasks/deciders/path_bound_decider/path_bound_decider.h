@@ -16,7 +16,7 @@ class PathBoundDecider : public Task {
                    const std::shared_ptr<PlanningInternal>& internal);
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(ReferenceLineInfo* const reference_line_info, Frame* frame) override;
+  bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame) override;
 };
 
 } // namespace planning

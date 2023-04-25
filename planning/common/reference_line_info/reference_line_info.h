@@ -40,25 +40,25 @@ class ReferenceLineInfo {
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
 
-  const pnc_map::ReferenceLine& reference_line() const;
+  const pnc_map::ReferenceLine& reference_line() const {return reference_line_; };
   pnc_map::ReferenceLine* mutable_reference_line();
 
   const PathData& path_data() const;
-  PathData* mutable_path_data() const;
+  PathData* mutable_path_data();
 
   const SpeedData& speed_data() const;
-  SpeedData* mutable_speed_data() const;
+  SpeedData* mutable_speed_data();
 
   const PathBoundary& path_boundary() const;
-  PathBoundary* mutable_path_boundary() const;
+  PathBoundary* mutable_path_boundary() { return &path_boundary_; };
 
   const StGraphData& st_graph_data() const;
-  StGraphData* mutable_st_graph_data() const;
+  StGraphData* mutable_st_graph_data();
 
-  Obstacle* FindObstacle(const std::string& id);
-  std::vector<Obstacle>& obstacles() const;
+  const Obstacle* FindObstacle(const std::string& id) const;
+  const std::vector<Obstacle>& obstacles() const { return obstacles_; };
 
-  const bool drivable() const {
+  bool drivable() const {
     return drivable_;
   }
 

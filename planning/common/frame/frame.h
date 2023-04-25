@@ -51,7 +51,7 @@ class Frame {
   void set_recommended_lane_id();
 
   const pnc::TruckState& truck_state() const;
-  const pnc::TrajectoryPoint& planning_start_point() const;
+  const pnc::TrajectoryPoint& planning_start_point() const { return planning_start_point_; };
 
   Obstacle* FindObstacle(const std::string& id);
   std::vector<Obstacle>& obstacles() const;

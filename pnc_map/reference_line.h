@@ -28,17 +28,17 @@ class ReferenceLine {
   ReferenceLine() = default;
   ~ReferenceLine() = default;
 
-  const std::string& id() const;
-  const std::string& left_lane_id() const;
-  const std::string& right_lane_id() const;
-  const bool is_emergency_lane() const;
-  const bool is_death_lane() const;
-  const bool is_recommended_lane() const;
-
+  std::string id() const;
+  std::string left_lane_id() const;
+  std::string right_lane_id() const;
+  bool is_emergency_lane() const;
+  bool is_death_lane() const;
+  bool is_recommended_lane() const;
+  double length() const { return length_; };
   const std::vector<pnc::PathPoint>& reference_points() const;
   
-  bool GetLaneWidth(const double s, double& left, double& right);
-  bool GetRoadWidth(const double s, double& left, double& right);
+  bool GetLaneWidth(const double s, double& left, double& right) const;
+  bool GetRoadWidth(const double s, double& left, double& right) const;
 
   const double max_speed_limit() const;
   const double min_speed_limit() const;
@@ -52,7 +52,10 @@ class ReferenceLine {
 
   pnc::PathPoint GetReferencePoint(const double s) const;
   pnc::SLPoint GetFrenetPoint(const pnc::PathPoint& path_point);
-  pnc::SLPoint GetFrenetPoint(const pnc::TrajectoryPoint& trajectory_point);
+
+ std::pair<std::array<double, 3>, std::array<double, 3>>
+    GetFrenetPoint(const pnc::TrajectoryPoint& trajectory_point) const;
+
   pnc::SLPoint GetFrenetPoint(const pnc::Box2d& box);
   pnc::PathPoint GetCartesianPoint(const pnc::SLPoint& sl_point);
 
@@ -71,6 +74,7 @@ class ReferenceLine {
 
   std::vector<pnc::PathPoint> path_points_;
   
+  double length_;
   double lane_width_;
   double left_road_width_;
   double right_road_width_;

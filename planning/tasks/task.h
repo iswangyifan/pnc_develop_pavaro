@@ -24,7 +24,7 @@ class Task {
   virtual void Init(const pnc::TaskConfig& config) = 0;
   virtual void Reset() = 0;
 
-  virtual bool Process(ReferenceLineInfo* const reference_line_info, Frame* frame);
+  virtual bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame);
   virtual bool Process(Frame* frame);
   const std::string& name() const {
     return name_;
