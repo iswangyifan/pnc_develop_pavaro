@@ -1,0 +1,104 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef DYNAMIC_MODEL_H_
+#define DYNAMIC_MODEL_H_
+
+#include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
+
+using namespace std::chrono_literals;
+
+namespace deepway {
+namespace simulator {
+
+class DynamicModeNode : public rclcpp::Node {
+ public:
+  DynamicModeNode() : Node("DynamicModeNode") {
+    l_1_ = 2.0;
+    d_ = 1.0;  // d>0 lizhou //d<0 guozhou
+    l_2_ = 8.0;
+    Reset();
+
+    loc_pub_ = this->create_publisher<geometry_msgs::msg::PoseStamped>(
+        "/localization/loc", 1);
+
+    marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
+        "/dynamic_model/viz/ego_model", 1);
+
+    loc_timer_ = this->create_wall_timer(
+        20ms, std::bind(&DynamicModeNode::LocTimerCallback, this));
+
+    chassis_timer_ = this->create_wall_timer(
+        20ms, std::bind(&DynamicModeNode::ChassisTimerCallback, this));
+
+    marker_timer_ = this->create_wall_timer(
+        100ms, std::bind(&DynamicModeNode::MarkerTimerCallback, this));
+
+    reset_localization_sub_ = this->create_subscription<
+        geometry_msgs::msg::PoseWithCovarianceStamped>(
+        "/initialpose", 10,
+        std::bind(&DynamicModeNode::ResetLocalizationCallback, this,
+                  std::placeholders::_1));
+  }
+  ~DynamicModeNode() = default;
+
+ private:
+  void Reset();
+  void UpdateDynamicModel();
+  void CalculateTrailerPose();
+  // void ControlCmdCallback();
+  void ResetLocalizationCallback(
+      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+  void LocTimerCallback();
+  void ChassisTimerCallback();
+  void MarkerTimerCallback();
+  void PublishTF();
+
+ private:
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+      reset_localization_sub_;
+  rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr loc_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      marker_pub_;
+  rclcpp::TimerBase::SharedPtr loc_timer_, chassis_timer_, marker_timer_;
+
+  double x_1_;
+  double y_1_;
+  double theta_1_;
+  double l_1_;
+  double v_x1_;
+
+  double x_2_;
+  double y_2_;
+  double theta_2_;
+  double l_2_;
+  double v_x2_;
+
+  double delta_;  // tractor front wheel angle
+  double d_;
+  double v_p_;  // hinge speed
+
+  // tractor and trailer size
+  double tractor_rear_to_front_ = 3.0;
+  double tractor_rear_to_back_ = 1.5;
+  double tractor_width_ = 2.0;
+  double tractor_height_ = 3.0;
+
+  double trailer_rear_to_front_ = 9.0;
+  double trailer_rear_to_back_ = 2.0;
+  double trailer_width_ = 2.5;
+  double trailer_height_ = 2.0;
+
+  // command
+  double steer_angle_cmd_ = M_PI / 9.0;
+  double acc_cmd_ = 0.05;
+};
+
+}  // namespace simulation
+}  // namespace deepway
+
+#endif
