@@ -1,3 +1,0 @@
-<launch>
-    <node name="dynamic_model_simulator_node" pkg="dynamic_model_simulator" exec="dynamic_model_simulator_node"/>
-</launch>

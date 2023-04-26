@@ -4,6 +4,7 @@
  *****************************************************************************/
 #include "dynamic_model.h"
 
+#include "common/file/file.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
@@ -13,15 +14,23 @@ namespace deepway {
 namespace simulator {
 
 void DynamicModeNode::InitVehicleParam() {
-  auto truck_config = pnc::TruckConfigProvider::GetConfig();
+  // load yaml param
+  this->declare_parameter<std::string>("gflag_config_file_path", "");
+  std::string gflag_config_file_path;
+  this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+
+  // init gflag param
+  deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
+  // get truck config
+  auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
 
   d_ = truck_config.tractor_rear_axle_to_hitch();  // d>0 lizhou //d<0 guozhou
-
   tractor_rear_to_back_ = truck_config.tractor_config().back_overhang_length();
   tractor_length_ = truck_config.tractor_config().length();
   tractor_width_ = truck_config.tractor_config().width();
   tractor_height_ = truck_config.tractor_config().heigth();
   l_1_ = truck_config.tractor_config().wheel_base();
+  steer_ratio_ = truck_config.tractor_config().steer_ratio();
 
   trailer_rear_to_back_ = truck_config.trailer_config().back_overhang_length();
   trailer_length_ = truck_config.trailer_config().length();
@@ -46,17 +55,20 @@ void DynamicModeNode::Reset() {
 }
 
 void DynamicModeNode::UpdateDynamicModel() {
+  auto temp_time = this->get_clock()->now();
+  auto t = (temp_time - sim_time_).seconds();
+  sim_time_ = temp_time;
+
   double lamda = theta_1_ - theta_2_;
-  double t = 0.02;  // sec
   // delta_ = steer_angle_cmd_ * sin(rand());
   delta_ = steer_angle_cmd_;
 
   // tractor
-  double tractor_v_x = v_x1_ * cos(theta_1_);
-  double tractor_acc_x = acc_cmd_ * cos(theta_1_);
-  double tractor_v_y = v_x1_ * sin(theta_1_);
-  double tractor_acc_y = acc_cmd_ * sin(theta_1_);
-  double d_theta_1 = v_x1_ * tan(delta_) / l_1_;
+  double tractor_v_x = v_x1_ * std::cos(theta_1_);
+  double tractor_acc_x = acc_cmd_ * std::cos(theta_1_);
+  double tractor_v_y = v_x1_ * std::sin(theta_1_);
+  double tractor_acc_y = acc_cmd_ * std::sin(theta_1_);
+  double d_theta_1 = v_x1_ * std::tan(delta_) / l_1_;
 
   v_x1_ += acc_cmd_ * t;  // update v_x1_
   x_1_ = x_1_ + tractor_v_x * t +
@@ -66,12 +78,15 @@ void DynamicModeNode::UpdateDynamicModel() {
   theta_1_ += d_theta_1 * t;
 
   // trailer
-  double trailer_v_x = v_x1_ * cos(theta_1_ - lamda) *
-                       (cos(lamda) + d_ * sin(lamda) * tan(delta_) / l_1_);
-  double trailer_v_y = v_x1_ * sin(theta_1_ - lamda) *
-                       (cos(lamda) + d_ * sin(lamda) * tan(delta_) / l_1_);
+  double trailer_v_x =
+      v_x1_ * std::cos(theta_1_ - lamda) *
+      (std::cos(lamda) + d_ * std::sin(lamda) * std::tan(delta_) / l_1_);
+  double trailer_v_y =
+      v_x1_ * sin(theta_1_ - lamda) *
+      (std::cos(lamda) + d_ * std::sin(lamda) * std::tan(delta_) / l_1_);
   double d_theta_2 =
-      v_x1_ * (sin(lamda) - d_ * cos(lamda) * tan(delta_) / l_1_) / l_2_;
+      v_x1_ *
+      (std::sin(lamda) - d_ * std::cos(lamda) * std::tan(delta_) / l_1_) / l_2_;
 
   x_2_ += trailer_v_x * t;
   y_2_ += trailer_v_y * t;
@@ -79,28 +94,28 @@ void DynamicModeNode::UpdateDynamicModel() {
   v_x2_ = std::hypot(trailer_v_x, trailer_v_y);
 
   // hinge_point
-  double hinge_x = x_1_ - d_ * cos(theta_1_);
-  double hinge_y = y_1_ - d_ * sin(theta_1_);
-  x_2_ = hinge_x - l_2_ * cos(theta_2_);
-  y_2_ = hinge_y - l_2_ * sin(theta_2_);
+  double hinge_x = x_1_ - d_ * std::cos(theta_1_);
+  double hinge_y = y_1_ - d_ * std::sin(theta_1_);
+  x_2_ = hinge_x - l_2_ * std::cos(theta_2_);
+  y_2_ = hinge_y - l_2_ * std::sin(theta_2_);
 }
 
 void DynamicModeNode::CalculateTrailerPose() {
   // update x_2_ y_2_ theta_2_
   double new_d = -d_;
-  double anchor_x = x_1_ + new_d * cos(theta_1_);
-  double anchor_y = y_1_ + new_d * sin(theta_1_);
+  double anchor_x = x_1_ + new_d * std::cos(theta_1_);
+  double anchor_y = y_1_ + new_d * std::sin(theta_1_);
 
   double new_l_2 = l_2_;
-  x_2_ = anchor_x - new_l_2 * cos(theta_1_);
-  y_2_ = anchor_y - new_l_2 * sin(theta_1_);
+  x_2_ = anchor_x - new_l_2 * std::cos(theta_1_);
+  y_2_ = anchor_y - new_l_2 * std::sin(theta_1_);
 
   theta_2_ = theta_1_;
 }
 
 void DynamicModeNode::ResetLocalizationCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
-  RCLCPP_INFO(this->get_logger(), "receive reset loc command !!!");
+  AINFO << "Receive reset loc command !";
   Reset();
   x_1_ = msg->pose.pose.position.x;
   y_1_ = msg->pose.pose.position.y;
@@ -153,8 +168,8 @@ void DynamicModeNode::MarkerTimerCallback() {
   tractor_marker.color.a = 0.5;
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
-  double tractor_box_center_x = x_1_ + shift_dis * cos(theta_1_);
-  double tractor_box_center_y = y_1_ + shift_dis * sin(theta_1_);
+  double tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
+  double tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
   tractor_marker.pose.position.x = tractor_box_center_x;
   tractor_marker.pose.position.y = tractor_box_center_y;
   tractor_marker.pose.position.z = 0.0;
@@ -186,8 +201,8 @@ void DynamicModeNode::MarkerTimerCallback() {
   trailer_marker.color.a = 0.4;
 
   shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
-  double trailer_box_center_x = x_2_ + shift_dis * cos(theta_2_);
-  double trailer_box_center_y = y_2_ + shift_dis * sin(theta_2_);
+  double trailer_box_center_x = x_2_ + shift_dis * std::cos(theta_2_);
+  double trailer_box_center_y = y_2_ + shift_dis * std::sin(theta_2_);
   trailer_marker.pose.position.x = trailer_box_center_x;
   trailer_marker.pose.position.y = trailer_box_center_y;
   trailer_marker.pose.position.z = 0.0;

@@ -29,7 +29,6 @@ void PerceptionNode::UpdateObject() {
   // update object according to time
   auto temp_time = this->get_clock()->now();
   auto time = temp_time - start_sim_time_;
-  // RCLCPP_INFO(this->get_logger(), "t: %f s", time.seconds());
 
   for (const auto &obj : objects_) {
     // update remaining time

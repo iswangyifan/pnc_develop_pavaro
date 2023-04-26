@@ -5,21 +5,23 @@
 #ifndef SIMULATOR_DYNAMIC_MODEL_H_
 #define SIMULATOR_DYNAMIC_MODEL_H_
 
+#include "common/logger/logger.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
-using namespace std::chrono_literals;
+// using namespace std::chrono_literals;
 
 namespace deepway {
 namespace simulator {
 
 class DynamicModeNode : public rclcpp::Node {
  public:
-  DynamicModeNode() : Node("DynamicModeNode") {
+  DynamicModeNode() : Node("dynamic_model_simulator") {
     InitVehicleParam();
+
     Reset();
 
     loc_pub_ = this->create_publisher<geometry_msgs::msg::PoseStamped>(
@@ -29,19 +31,24 @@ class DynamicModeNode : public rclcpp::Node {
         "/dynamic_model/viz/ego_model", 1);
 
     loc_timer_ = this->create_wall_timer(
-        20ms, std::bind(&DynamicModeNode::LocTimerCallback, this));
+        std::chrono::milliseconds(20),
+        std::bind(&DynamicModeNode::LocTimerCallback, this));
 
     chassis_timer_ = this->create_wall_timer(
-        20ms, std::bind(&DynamicModeNode::ChassisTimerCallback, this));
+        std::chrono::milliseconds(20),
+        std::bind(&DynamicModeNode::ChassisTimerCallback, this));
 
     marker_timer_ = this->create_wall_timer(
-        100ms, std::bind(&DynamicModeNode::MarkerTimerCallback, this));
+        std::chrono::milliseconds(100),
+        std::bind(&DynamicModeNode::MarkerTimerCallback, this));
 
     reset_localization_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
         "/initialpose", 10,
         std::bind(&DynamicModeNode::ResetLocalizationCallback, this,
                   std::placeholders::_1));
+
+    sim_time_ = this->get_clock()->now();
   }
   ~DynamicModeNode() = default;
 
@@ -98,6 +105,9 @@ class DynamicModeNode : public rclcpp::Node {
   // command
   double steer_angle_cmd_ = M_PI / 9.0;
   double acc_cmd_ = 0.05;
+  double steer_ratio_;
+
+  builtin_interfaces::msg::Time sim_time_;
 };
 
 }  // namespace simulator

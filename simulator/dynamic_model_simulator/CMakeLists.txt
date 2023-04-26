@@ -50,10 +50,13 @@ ament_auto_add_executable(dynamic_model_simulator_node
                           ${PLANNING_FILES}
                           )
 
-target_link_libraries(dynamic_model_simulator_node 
+target_link_libraries(dynamic_model_simulator_node
                       ${PROTOBUF_LIBRARIES}
                       glog::glog)
 
 ament_auto_package()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
+        DESTINATION share/${PROJECT_NAME}/configs/)
