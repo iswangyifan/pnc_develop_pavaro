@@ -1,4 +1,4 @@
-source ../../install/setup.bash
+source ../../../install/setup.bash
 
 ros2 launch dynamic_model_simulator dynamic_model_simulator.launch &
 

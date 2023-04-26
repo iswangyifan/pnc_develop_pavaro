@@ -12,6 +12,24 @@
 namespace deepway {
 namespace simulator {
 
+void DynamicModeNode::InitVehicleParam() {
+  auto truck_config = pnc::TruckConfigProvider::GetConfig();
+
+  d_ = truck_config.tractor_rear_axle_to_hitch();  // d>0 lizhou //d<0 guozhou
+
+  tractor_rear_to_back_ = truck_config.tractor_config().back_overhang_length();
+  tractor_length_ = truck_config.tractor_config().length();
+  tractor_width_ = truck_config.tractor_config().width();
+  tractor_height_ = truck_config.tractor_config().heigth();
+  l_1_ = truck_config.tractor_config().wheel_base();
+
+  trailer_rear_to_back_ = truck_config.trailer_config().back_overhang_length();
+  trailer_length_ = truck_config.trailer_config().length();
+  trailer_width_ = truck_config.trailer_config().width();
+  trailer_height_ = truck_config.trailer_config().heigth();
+  l_2_ = truck_config.trailer_config().wheel_base();
+}
+
 void DynamicModeNode::Reset() {
   x_1_ = 0.0;
   y_1_ = 0.0;
@@ -126,7 +144,7 @@ void DynamicModeNode::MarkerTimerCallback() {
   }
   tractor_marker.type = 1;
   tractor_marker.action = 0;
-  tractor_marker.scale.x = tractor_rear_to_back_ + tractor_rear_to_front_;
+  tractor_marker.scale.x = tractor_length_;
   tractor_marker.scale.y = tractor_width_;
   tractor_marker.scale.z = tractor_height_;
   tractor_marker.color.b = 0.0;
@@ -134,8 +152,7 @@ void DynamicModeNode::MarkerTimerCallback() {
   tractor_marker.color.r = 1.0;
   tractor_marker.color.a = 0.5;
 
-  double shift_dis = (tractor_rear_to_back_ + tractor_rear_to_front_) / 2.0 -
-                     tractor_rear_to_back_;
+  double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
   double tractor_box_center_x = x_1_ + shift_dis * cos(theta_1_);
   double tractor_box_center_y = y_1_ + shift_dis * sin(theta_1_);
   tractor_marker.pose.position.x = tractor_box_center_x;
@@ -160,7 +177,7 @@ void DynamicModeNode::MarkerTimerCallback() {
   }
   trailer_marker.type = 1;
   trailer_marker.action = 0;
-  trailer_marker.scale.x = trailer_rear_to_back_ + trailer_rear_to_front_;
+  trailer_marker.scale.x = trailer_length_;
   trailer_marker.scale.y = trailer_width_;
   trailer_marker.scale.z = trailer_height_;
   trailer_marker.color.b = 1.0;
@@ -168,8 +185,7 @@ void DynamicModeNode::MarkerTimerCallback() {
   trailer_marker.color.r = 1.0;
   trailer_marker.color.a = 0.4;
 
-  shift_dis = (trailer_rear_to_back_ + trailer_rear_to_front_) / 2.0 -
-              trailer_rear_to_back_;
+  shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
   double trailer_box_center_x = x_2_ + shift_dis * cos(theta_2_);
   double trailer_box_center_y = y_2_ + shift_dis * sin(theta_2_);
   trailer_marker.pose.position.x = trailer_box_center_x;
@@ -210,5 +226,5 @@ void DynamicModeNode::PublishTF() {
   br->sendTransform(t);
 }
 
-}  // namespace simulation
+}  // namespace simulator
 }  // namespace deepway

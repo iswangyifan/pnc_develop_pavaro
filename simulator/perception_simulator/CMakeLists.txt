@@ -4,6 +4,22 @@ project(perception_simulator)
 find_package(ament_cmake_auto REQUIRED)
 ament_auto_find_build_dependencies()
 
+execute_process(
+        COMMAND git rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+
+execute_process(
+        COMMAND git symbolic-ref --short -q HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_BRANCH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+
+add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
+
 ament_auto_add_executable(perception_simulator_node
                src/main.cpp
                src/object.cpp

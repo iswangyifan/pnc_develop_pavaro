@@ -2,9 +2,10 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef DYNAMIC_MODEL_H_
-#define DYNAMIC_MODEL_H_
+#ifndef SIMULATOR_DYNAMIC_MODEL_H_
+#define SIMULATOR_DYNAMIC_MODEL_H_
 
+#include "common/truck_config/truck_config_provider.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -18,9 +19,7 @@ namespace simulator {
 class DynamicModeNode : public rclcpp::Node {
  public:
   DynamicModeNode() : Node("DynamicModeNode") {
-    l_1_ = 2.0;
-    d_ = 1.0;  // d>0 lizhou //d<0 guozhou
-    l_2_ = 8.0;
+    InitVehicleParam();
     Reset();
 
     loc_pub_ = this->create_publisher<geometry_msgs::msg::PoseStamped>(
@@ -47,6 +46,7 @@ class DynamicModeNode : public rclcpp::Node {
   ~DynamicModeNode() = default;
 
  private:
+  void InitVehicleParam();
   void Reset();
   void UpdateDynamicModel();
   void CalculateTrailerPose();
@@ -83,13 +83,15 @@ class DynamicModeNode : public rclcpp::Node {
   double v_p_;  // hinge speed
 
   // tractor and trailer size
-  double tractor_rear_to_front_ = 3.0;
+  // double tractor_rear_to_front_ = 3.0;
   double tractor_rear_to_back_ = 1.5;
+  double tractor_length_ = 4.5;
   double tractor_width_ = 2.0;
   double tractor_height_ = 3.0;
 
-  double trailer_rear_to_front_ = 9.0;
+  // double trailer_rear_to_front_ = 9.0;
   double trailer_rear_to_back_ = 2.0;
+  double trailer_length_ = 11.0;
   double trailer_width_ = 2.5;
   double trailer_height_ = 2.0;
 
@@ -98,7 +100,7 @@ class DynamicModeNode : public rclcpp::Node {
   double acc_cmd_ = 0.05;
 };
 
-}  // namespace simulation
+}  // namespace simulator
 }  // namespace deepway
 
-#endif
+#endif  // SIMULATOR_DYNAMIC_MODEL_H_

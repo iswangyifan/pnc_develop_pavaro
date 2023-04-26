@@ -71,15 +71,14 @@ void PerceptionNode::PublishObject() {
 void PerceptionNode::PublishObjectMarker() {
   visualization_msgs::msg::MarkerArray marker_array;
 
-  // clear old marker
-  visualization_msgs::msg::Marker delete_marker;
-  delete_marker.action = 3;
-  marker_array.markers.push_back(delete_marker);
-  object_marker_pub_->publish(marker_array);
-
-  if (!start_simulation_flag_) return;
-
-  marker_array.markers.clear();
+  if (!start_simulation_flag_) {
+    // clear old marker
+    visualization_msgs::msg::Marker delete_marker;
+    delete_marker.action = 3;
+    marker_array.markers.push_back(delete_marker);
+    object_marker_pub_->publish(marker_array);
+    return;
+  }
 
   // model
   for (const auto &obj : objects_) {
