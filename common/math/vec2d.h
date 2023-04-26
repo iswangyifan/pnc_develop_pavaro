@@ -93,9 +93,6 @@ class Vec2d {
   //! Compares two Vec2d
   bool operator==(const Vec2d &other) const;
 
-  //! Returns a human-readable string representing this object
-  std::string DebugString() const;
-
  protected:
   double x_ = 0.0;
   double y_ = 0.0;
