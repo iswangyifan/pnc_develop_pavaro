@@ -19,12 +19,18 @@ execute_process(
 )
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
+set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
+
+include_directories(
+    ${INCLUDE_DIRECTORIES}
+    )
+
 ament_auto_add_executable(perception_simulator_node
                src/main.cpp
                src/object.cpp
                src/perception_node.cpp)
-               
-target_link_libraries(dynamic_model_simulator_node
+
+target_link_libraries(perception_simulator_node
                       glog::glog)
 
 ament_auto_package()

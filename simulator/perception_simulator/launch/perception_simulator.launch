@@ -1,3 +1,0 @@
-<launch>
-    <node name="perception_simulator_node" pkg="perception_simulator" exec="perception_simulator_node"/>
-</launch>
