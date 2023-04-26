@@ -34,22 +34,25 @@ void PerceptionNode::UpdateObject() {
     // update remaining time
     obj.second->remaining_time_ =
         obj.second->start_time_ + obj.second->life_time_ - time.seconds();
-    if (obj.second->remaining_time_ <= 0.0) {
+    if (obj.second->remaining_time_ <= 0.0 ||
+        obj.second->remaining_time_ > obj.second->life_time_) {
       continue;
     }
     // update x_ y_ heading
     if (obj.second->object_path_class_ == ObjectPathClass::LINE) {
-      obj.second->x_ += obj.second->v_ * cos(obj.second->heading_) *
+      obj.second->x_ += obj.second->v_ * std::cos(obj.second->heading_) *
                         (temp_time - sim_time_).seconds();
-      obj.second->y_ += obj.second->v_ * sin(obj.second->heading_) *
+      obj.second->y_ += obj.second->v_ * std::sin(obj.second->heading_) *
                         (temp_time - sim_time_).seconds();
       // traj
       obj.second->trajectory_.clear();
       for (double t = 0.0; t <= obj.second->traj_time_;
            t += obj.second->traj_time_resolution_) {
         obj.second->trajectory_.emplace_back(
-            obj.second->x_ + obj.second->v_ * cos(obj.second->heading_) * t,
-            obj.second->y_ + obj.second->v_ * sin(obj.second->heading_) * t,
+            obj.second->x_ +
+                obj.second->v_ * std::cos(obj.second->heading_) * t,
+            obj.second->y_ +
+                obj.second->v_ * std::sin(obj.second->heading_) * t,
             obj.second->heading_, obj.second->v_);
       }
     } else if (obj.second->object_path_class_ == ObjectPathClass::LANE) {
@@ -179,8 +182,7 @@ void PerceptionNode::PublishObjectMarker() {
 
 void PerceptionNode::ObjectCommandCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
-  RCLCPP_INFO(this->get_logger(), "object command: " + msg->header.frame_id);
-
+  AINFO << "Receive obj cmd: " << msg->header.frame_id;
   int id = int(msg->pose.covariance[0]);
   if (msg->header.frame_id == "delete_object") {
     if (objects_.find(id) != objects_.end()) {

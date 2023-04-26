@@ -2,8 +2,8 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef OBJECT_H_
-#define OBJECT_H_
+#ifndef SIMULATOR_OBJECT_H_
+#define SIMULATOR_OBJECT_H_
 
 #include <vector>
 
@@ -90,4 +90,4 @@ class Object {
 }  // namespace simulator
 }  // namespace deepway
 
-#endif
+#endif  // SIMULATOR_OBJECT_H_

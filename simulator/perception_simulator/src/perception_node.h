@@ -2,25 +2,24 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef PERCEPTION_NODE_H_
-#define PERCEPTION_NODE_H_
+#ifndef SIMULATOR_PERCEPTION_NODE_H_
+#define SIMULATOR_PERCEPTION_NODE_H_
 
 #include <vector>
 
+#include "common/logger/logger.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "object.h"
 #include "rclcpp/rclcpp.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
-using namespace std::chrono_literals;
-
 namespace deepway {
 namespace simulator {
 
 class PerceptionNode : public rclcpp::Node {
  public:
-  PerceptionNode() : Node("PerceptionNode") {
+  PerceptionNode() : Node("perception_simulator") {
     start_simulation_flag_ = false;
 
     object_command_sub_ = this->create_subscription<
@@ -34,7 +33,8 @@ class PerceptionNode : public rclcpp::Node {
             "/perception_node/viz/object", 1);
 
     object_timer_ = this->create_wall_timer(
-        100ms, std::bind(&PerceptionNode::ObjectTimerCallback, this));
+        std::chrono::milliseconds(100),
+        std::bind(&PerceptionNode::ObjectTimerCallback, this));
   }
   ~PerceptionNode() = default;
 
@@ -60,4 +60,4 @@ class PerceptionNode : public rclcpp::Node {
 }  // namespace simulator
 }  // namespace deepway
 
-#endif
+#endif  // SIMULATOR_PERCEPTION_NODE_H_
