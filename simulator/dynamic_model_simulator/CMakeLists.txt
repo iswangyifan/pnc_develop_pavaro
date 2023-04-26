@@ -42,8 +42,6 @@ include_directories(
     ${INCLUDE_DIRECTORIES}
     ${proto_gen_folder})
 
-# include_directories(${Boost_INCLUDE_DIRS})
-
 ament_auto_add_executable(dynamic_model_simulator_node
                           src/main.cpp
                           src/dynamic_model.cpp
