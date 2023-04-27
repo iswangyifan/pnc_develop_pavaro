@@ -47,12 +47,13 @@ enum class ObjectPathClass {
 
 struct TrajectoryPoint {
   TrajectoryPoint() {}
-  TrajectoryPoint(double _x, double _y, double _theta, double _v)
-      : x(_x), y(_y), theta(_theta), v(_v) {}
+  TrajectoryPoint(double _x, double _y, double _theta, double _v, double _t)
+      : x(_x), y(_y), theta(_theta), v(_v), t(_t) {}
   double x;
   double y;
   double theta;
   double v;
+  double t;
 };
 
 class Object {
@@ -85,6 +86,8 @@ class Object {
   double traj_time_ = 3.0;
   double traj_time_resolution_ = 0.1;
   std::vector<TrajectoryPoint> trajectory_;
+
+  int nearest_lane_id_ = -1;
 };
 
 }  // namespace simulator

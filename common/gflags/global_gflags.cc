@@ -5,3 +5,5 @@
 #include "common/gflags/global_gflags.h"
 
 DEFINE_string(truck_config_file, "pnc/configs/common/truck_config.pb.txt", "truck config file.");
+
+DEFINE_string(hdmap_config_file, "pnc/configs/pnc_map/hdmap/Town01.osm", "hdmap config file.");
