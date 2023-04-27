@@ -18,6 +18,9 @@ DECLARE_string(scenario_lane_follow_config_file);
 // lane decider default config file
 DECLARE_string(lane_decider_default_config_file);
 
+DECLARE_double(speed_lon_decision_horizon);
+
+
 } // namespace planning
 } // namesapce deepway
 

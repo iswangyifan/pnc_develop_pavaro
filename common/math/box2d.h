@@ -8,7 +8,7 @@
 #include <vector>
 #include <limits>
 
-#include "pnc_point.pb.h"
+#include "common/math/vec2d.h"
 
 namespace deepway {
 namespace pnc {
@@ -37,7 +37,7 @@ class Box2d {
 
   void LateralExtend(const double extension_width);
 
-  const std::vector<Point2D>& corners() const {
+  const std::vector<Vec2d>& corners() const {
     return corners_;
   }
 
@@ -107,7 +107,7 @@ class Box2d {
   double cos_heading_ = .0;
   double sin_heading_ = .0;
 
-  std::vector<Point2D> corners_;
+  std::vector<Vec2d> corners_;
 
   double max_x_ = std::numeric_limits<double>::lowest();
   double min_x_ = std::numeric_limits<double>::max();

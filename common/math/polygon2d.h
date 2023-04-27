@@ -9,7 +9,6 @@
 #include <limits>
 
 #include "common/math/box2d.h"
-#include "pnc_point.pb.h"
 
 namespace deepway {
 namespace pnc {
@@ -19,7 +18,7 @@ class Polygon2d {
   Polygon2d() = default;
   ~Polygon2d() = default;
   
-  explicit Polygon2d(const std::vector<Point2D>& points);
+  explicit Polygon2d(const std::vector<Vec2d>& points);
   explicit Polygon2d(const Box2d& box);
 
   bool IsOverlap(Polygon2d& polygon);
@@ -38,7 +37,7 @@ class Polygon2d {
     return num_of_corners_;
   }
 
-  const std::vector<Point2D>& corners() const {
+  const std::vector<Vec2d>& corners() const {
     return corners_;
   }
 
@@ -69,7 +68,7 @@ class Polygon2d {
  private:
   bool is_convex_ = false;
   int num_of_corners_;
-  std::vector<Point2D> corners_;
+  std::vector<Vec2d> corners_;
   
   double max_x_ = std::numeric_limits<double>::lowest();
   double min_x_ = std::numeric_limits<double>::max();

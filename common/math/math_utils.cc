@@ -41,6 +41,16 @@ double InnerProd(const double x0, const double y0, const double x1,
   return x0 * x1 + y0 * y1;
 }
 
+double CrossProd(const Vec2d& start_point, const Vec2d& end_point_1,
+                 const Vec2d& end_point_2) {
+  return (end_point_1 - start_point).CrossProd(end_point_2 - start_point);
+}
+
+double InnerProd(const Vec2d& start_point, const Vec2d& end_point_1,
+                 const Vec2d& end_point_2) {
+  return (end_point_1 - start_point).InnerProd(end_point_2 - start_point);
+}
+
 double QuaternionToHeading(const double qw, const double qx,
                            const double qy, const double qz) {
   EulerAnglesZXYd euler_angles(qw, qx, qy, qz);
