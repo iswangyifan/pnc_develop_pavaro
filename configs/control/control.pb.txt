@@ -1,0 +1,40 @@
+control_test_duration: -1
+enable_csv_debug: false
+enable_speed_station_preview: false
+is_control_test_mode: false
+use_preview_speed_for_table: false
+enable_input_timestamp_check: false
+max_localization_miss_num : 20
+max_planning_miss_num: 20
+max_acceleration_when_stopped: 0.01
+max_path_remain_when_stopped: 0.3
+steer_angle_rate: 100
+enable_gain_scheduler: true
+set_steer_limit: true
+enable_slope_offset: false
+control_period: 0.01
+trajectory_period: 0.1
+chassis_period: 0.01
+localization_period: 0.01
+max_status_interval_sec: 0.1
+max_planning_interval_sec: 0.2
+max_planning_delay_threshold: 4.0
+soft_estop_brake: 50.0
+max_steering_percentage_allowed: 100
+minimum_speed_resolution: 0.2
+query_relative_time: 0.8
+minimum_speed_protection: 0.1
+
+default_task_config: {
+  task_type: MPC_CONTROL
+  mpc_config {
+    ts:1
+  }
+}
+
+truck_state_config {
+  mean_filter_window: 10
+  process_nosie_covariance: 0.2
+  measure_covariance: 0.1
+  go_straight_distance: 100
+}
