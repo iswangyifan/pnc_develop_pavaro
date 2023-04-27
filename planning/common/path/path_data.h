@@ -17,21 +17,32 @@ class PathData {
   PathData() = default;
   ~PathData() = default;
 
-  void set_reference_points(const std::vector<pnc::PathPoint>& points);
+  void set_reference_points(const std::vector<pnc::PathPoint>& points) {
+    reference_points_ = points;
+  }
 
   bool set_frenet_points(const std::vector<pnc::FrenetFramePoint>& points);
 
-  const std::vector<pnc::PathPoint>& planned_path() const;
+  const std::vector<pnc::PathPoint>& planned_path() const {
+    return planned_path_;
+  }
 
   double TotalLength() const;
 
-  pnc::PathPoint GetPathPointByS(const double) const;
+  pnc::PathPoint GetPathPointByS(const double s) const;
   
  private:
   bool FrenetPathToCartesianPath();
-  bool FrenetPointToCartesianPoint(
+  void UpdatePlannedPath();
+  pnc::PathPoint FrenetPointToCartesianPoint(
       const pnc::FrenetFramePoint& frenet_point,
-      const pnc::PathPoint& path_point);
+      const pnc::PathPoint& ref_point);
+  
+  std::vector<pnc::PathPoint>::const_iterator QueryLowerBound(
+    const std::vector<pnc::PathPoint>& points, const double s) const;
+
+  std::vector<pnc::PathPoint>::const_iterator QueryUpperBound(
+    const std::vector<pnc::PathPoint>& points, const double s) const;
 
  private:
   std::vector<pnc::PathPoint> reference_points_;

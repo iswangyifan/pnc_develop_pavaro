@@ -45,6 +45,9 @@ double InnerProd(const T& start_point, const T& end_point_1,
 double QuaternionToHeading(const double qw, const double qx,
                            const double qy, const double qz);
 
+double Distance(const PathPoint& pt0, const PathPoint& pt1);
+double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1);
+
 } // namespace pnc
 } // namespace deepway
 
