@@ -20,4 +20,7 @@ enum StageType {
   LANE_FOLLOW_DEFAULT_STAGE = 1;
   
   // control
+  CONTROL_DEFAULT_STAGE = 10;
+
+
 };

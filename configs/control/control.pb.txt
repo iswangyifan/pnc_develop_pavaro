@@ -1,0 +1,22 @@
+
+default_task_config: {
+  task_type: MPC_CONTROL
+  mpc_config {
+    ts:1
+  }
+}
+
+truck_state_config {
+  mean_filter_window: 10
+  process_nosie_covariance: 0.2
+  measure_covariance: 0.1
+  go_straight_distance: 100
+}
+
+pre_processor_config {
+
+}
+
+post_processor_config {
+
+}
