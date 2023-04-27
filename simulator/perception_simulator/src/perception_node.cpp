@@ -182,7 +182,7 @@ void PerceptionNode::PublishObjectMarker() {
 
 void PerceptionNode::ObjectCommandCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
-  AINFO << "Receive obj cmd: " << msg->header.frame_id;
+  AINFO << "Receive rviz cmd: " << msg->header.frame_id;
   int id = int(msg->pose.covariance[0]);
   if (msg->header.frame_id == "delete_object") {
     if (objects_.find(id) != objects_.end()) {
@@ -200,8 +200,10 @@ void PerceptionNode::ObjectCommandCallback(
     for (const auto &obj : objects_) {
       obj.second->Reset();
     }
-  } else {
+  } else if (msg->header.frame_id == "add_object") {
     objects_[id] = std::make_shared<Object>(*msg);
+  } else {
+    // TODO
   }
 }
 

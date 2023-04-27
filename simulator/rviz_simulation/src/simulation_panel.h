@@ -26,7 +26,7 @@ namespace simulator {
 // Object Command Msg
 // geometry_msgs::msg::PoseWithCovarianceStamped
 // psd: header:
-//          frame_id: //object_class //delete_object
+//          frame_id: //command: add_object delete_object start_simulation stop_simulation
 //      pose:
 //            pose:
 //              pose:
@@ -40,15 +40,16 @@ namespace simulator {
 //                [4]: length
 //                [5]: width
 //                [6]: height
-//                [7]: path_type
+//                [7]: path_type   line lane curve
+//                [8]: object_type   car truck people bicycle static
 
-#define DEFALUT_MOVING_OBSTACLE_ID "20001"
+#define DEFALUT_OBJECT_ID "20001"
 
-#define DEFALUT_MOVING_OBSTACLE_LABEL "car"
-#define DEFALUT_MOVING_OBSTACLE_LENGTH "4.2"
-#define DEFALUT_MOVING_OBSTACLE_WIDTH "1.7"
-#define DEFALUT_MOVING_OBSTACLE_HEIGHT "1.5"
-#define DEFALUT_MOVING_OBSTACLE_SPEED "18.0"
+#define DEFALUT_CAR_LABEL "car"
+#define DEFALUT_CAR_LENGTH "4.2"
+#define DEFALUT_CAR_WIDTH "1.7"
+#define DEFALUT_CAR_HEIGHT "1.5"
+#define DEFALUT_CAR_SPEED "18.0"
 
 #define DEFALUT_TRUCK_LABEL "truck"
 #define DEFALUT_TRUCK_LENGTH "6.0"

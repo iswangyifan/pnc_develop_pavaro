@@ -11,15 +11,15 @@ namespace simulator {
 
 Object::Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd) {
   id_ = (int)psd.pose.covariance[0];
-  if (psd.header.frame_id == "car") {
+  if ((int)psd.pose.covariance[8] == 0) {
     object_class_ = ObjectClass::CAR;
-  } else if (psd.header.frame_id == "truck") {
+  } else if ((int)psd.pose.covariance[8] == 1) {
     object_class_ = ObjectClass::TRUCK;
-  } else if (psd.header.frame_id == "people") {
+  } else if ((int)psd.pose.covariance[8] == 2) {
     object_class_ = ObjectClass::PEOPLE;
-  } else if (psd.header.frame_id == "bicycle") {
+  } else if ((int)psd.pose.covariance[8] == 3) {
     object_class_ = ObjectClass::BICYCLE;
-  } else if (psd.header.frame_id == "static") {
+  } else if ((int)psd.pose.covariance[8] == 4) {
     object_class_ = ObjectClass::STATIC;
   } else {
     object_class_ = ObjectClass::UNKNOW;

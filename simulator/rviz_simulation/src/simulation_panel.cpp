@@ -55,7 +55,7 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   // 0
   grid->addWidget(new QLabel("id:"), 0, 0);
   text_id_ = new QLineEdit();
-  text_id_->setText(DEFALUT_MOVING_OBSTACLE_ID);
+  text_id_->setText(DEFALUT_OBJECT_ID);
   grid->addWidget(text_id_, 0, 1);
   grid->addWidget(new QLabel("v:"), 0, 2);
   text_v_ = new QLineEdit();
@@ -129,12 +129,12 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
 
   setLayout(grid);
 
-  box_label_->addItem(QString(""));
-  box_label_->addItem(QString(DEFALUT_MOVING_OBSTACLE_LABEL));
+  box_label_->addItem(QString(DEFALUT_CAR_LABEL));
   box_label_->addItem(QString(DEFALUT_TRUCK_LABEL));
   box_label_->addItem(QString(DEFALUT_PEOPLE_LABEL));
   box_label_->addItem(QString(DEFALUT_BICYCLE_LABEL));
   box_label_->addItem(QString(DEFALUT_STATIC_LABEL));
+  SetDefalutParam(QString(DEFALUT_CAR_LABEL));
 
   box_path_label_->addItem("line");   // 0
   box_path_label_->addItem("lane");   // 1
@@ -164,10 +164,10 @@ void SimulationPanel::onInitialize() {
 
 void SimulationPanel::SetDefalutParam(const QString &label) {
   if (label == "car") {
-    text_length_->setText(DEFALUT_MOVING_OBSTACLE_LENGTH);
-    text_width_->setText(DEFALUT_MOVING_OBSTACLE_WIDTH);
-    text_height_->setText(DEFALUT_MOVING_OBSTACLE_HEIGHT);
-    text_v_->setText(DEFALUT_MOVING_OBSTACLE_SPEED);
+    text_length_->setText(DEFALUT_CAR_LENGTH);
+    text_width_->setText(DEFALUT_CAR_WIDTH);
+    text_height_->setText(DEFALUT_CAR_HEIGHT);
+    text_v_->setText(DEFALUT_CAR_SPEED);
   } else if (label == "truck") {
     text_length_->setText(DEFALUT_TRUCK_LENGTH);
     text_width_->setText(DEFALUT_TRUCK_WIDTH);
@@ -190,7 +190,7 @@ void SimulationPanel::SetDefalutParam(const QString &label) {
     text_v_->setText(DEFALUT_STATIC_SPEED);
   }
   // auto set id
-  int id = QString(DEFALUT_MOVING_OBSTACLE_ID).toInt();
+  int id = QString(DEFALUT_OBJECT_ID).toInt();
   for (int i = 0; i < 10000; i++) {
     if (objects_.find(id) == objects_.end()) {
       break;
@@ -202,7 +202,7 @@ void SimulationPanel::SetDefalutParam(const QString &label) {
 
 void SimulationPanel::ClickAddButton() {
   geometry_msgs::msg::PoseWithCovarianceStamped psd;
-  psd.header.frame_id = box_label_->currentText().toStdString();
+  psd.header.frame_id = "add_object";
   psd.pose.pose.position.x = text_x_->text().toDouble();
   psd.pose.pose.position.y = text_y_->text().toDouble();
 
@@ -221,13 +221,13 @@ void SimulationPanel::ClickAddButton() {
   psd.pose.covariance[5] = text_width_->text().toDouble();       // width
   psd.pose.covariance[6] = text_height_->text().toDouble();      // height
   psd.pose.covariance[7] = box_path_label_->currentIndex();      // path_type
+  psd.pose.covariance[8] = box_label_->currentIndex();           // object_type
 
   // check if vaild
   if (objects_.find(psd.pose.covariance[0]) != objects_.end() ||
       psd.pose.covariance[1] < 0.0 || psd.pose.covariance[2] < 0.0 ||
       psd.pose.covariance[3] < 0.0 || psd.pose.covariance[4] < 0.001 ||
       psd.pose.covariance[5] < 0.001 || psd.pose.covariance[6] < 0.001) {
-    // RCLCPP_INFO(node_->get_logger(), "add object error !!!");
     QMessageBox::information(this, "", "add object error !");
     return;
   }
@@ -376,8 +376,21 @@ void SimulationPanel::PublishObjectPreview(bool flag) {
       marker.pose.position.y = obj.second.pose.pose.position.y;
       marker.pose.position.z = 0;
       std::stringstream ss;
-      ss << "id:" << std::to_string((int)obj.second.pose.covariance[0])
-         << " type:" << obj.second.header.frame_id;
+      ss << "id:" << std::to_string((int)obj.second.pose.covariance[0]);
+      ss << " type:";
+      if ((int)obj.second.pose.covariance[8] == 0) {
+        ss << "car";
+      } else if ((int)obj.second.pose.covariance[8] == 1) {
+        ss << "truck";
+      } else if ((int)obj.second.pose.covariance[8] == 2) {
+        ss << "people";
+      } else if ((int)obj.second.pose.covariance[8] == 3) {
+        ss << "bicycle";
+      } else if ((int)obj.second.pose.covariance[8] == 4) {
+        ss << "static";
+      } else {
+        // TODO
+      }
       marker.text = ss.str();
       marker_array.markers.push_back(std::move(marker));
     }
