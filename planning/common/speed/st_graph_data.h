@@ -23,10 +23,10 @@ class StGraphData {
                 const double min_s_on_st_graph,
                 const pnc::TrajectoryPoint& init_point,
                 const SpeedLimit& speed_limit,
-                const std::vector<std::string>& obs_id_set,
+                const std::vector<std::string>& obstacles_id_set,
                 const double cruise_speed);
 
-  bool is_initialized() const { return init_; }
+  bool is_initialized() const;
 
   const std::vector<const STBoundary*>& st_boundaries() const;
 
@@ -34,18 +34,16 @@ class StGraphData {
 
   const pnc::TrajectoryPoint& init_point() const;
 
-  const double cruise_speed() const;
+  double cruise_speed() const;
 
   double path_length() const;
 
-  double GetSpeedLimitByS(const double s) const;
-
-  const std::vector<std::string>& obstacles_is_st() const;
+  const std::vector<std::string>& obstacles_id_set() const;
 
  private:
   bool init_ = false;
   std::vector<const STBoundary*> st_boundaries_;
-  std::vector<std::string> obstacles_is_st_;
+  std::vector<std::string> obstacles_id_set_;
   double min_s_on_st_graph_ = 0.0;
   pnc::TrajectoryPoint init_point_;
   SpeedLimit speed_limit_;

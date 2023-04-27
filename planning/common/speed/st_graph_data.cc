@@ -1,9 +1,43 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-
+#include "planning/common/speed/st_graph_data.h"
 namespace deepway {
 namespace planning {
+
+void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,
+                           const double min_s_on_st_graph,
+                           const pnc::TrajectoryPoint& init_point,
+                           const SpeedLimit& speed_limit,
+                           const std::vector<std::string>& obstacles_id_set,
+                           const double cruise_speed) {
+  init_ = true;
+  st_boundaries_ = st_boundaries;
+  min_s_on_st_graph_ = min_s_on_st_graph;
+  init_point_ = init_point;
+  speed_limit_ = speed_limit;
+  obstacles_id_set_ = obstacles_id_set;
+  cruise_speed_ = cruise_speed;
+}
+
+  bool StGraphData::is_initialized() const { return init_; }
+
+  const std::vector<const STBoundary*>& 
+  StGraphData::st_boundaries() const {
+    return st_boundaries_;
+  }
+
+  double StGraphData::min_s_on_st_graph() const { return min_s_on_st_graph_; }
+
+  const pnc::TrajectoryPoint& StGraphData::init_point() const { return init_point_; } 
+
+  double StGraphData::cruise_speed() const { return cruise_speed_; }
+
+  double StGraphData::path_length() const { return path_data_length_; }
+
+  const std::vector<std::string>& StGraphData::obstacles_id_set() const {
+    return obstacles_id_set_;
+  }
 
 
 } // namespace planning
