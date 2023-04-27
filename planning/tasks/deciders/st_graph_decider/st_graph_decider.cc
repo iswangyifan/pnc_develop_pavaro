@@ -20,7 +20,7 @@ void StGraphDecider::Reset() {
 }
 
 bool StGraphDecider::Process(
-    ReferenceLineInfo* const reference_line_info, Frame* frame) {
+    ReferenceLineInfo* const reference_line_info, Frame* const frame) {
   Task::Process(reference_line_info, frame);
   return true;
 }

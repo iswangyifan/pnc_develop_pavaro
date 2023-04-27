@@ -49,5 +49,14 @@ double QuaternionToHeading(const double qw, const double qx,
   return NormalizeAngle(euler_angles.yaw() + M_PI_2);
 }
 
+double Distance(const PathPoint& pt0, const PathPoint& pt1) {
+  return std::hypot(pt0.x() - pt1.x(), pt0.y() - pt1.y());
+}
+
+double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1) {
+  return std::hypot(pt0.path_point().x() - pt1.path_point().x(), 
+                    pt0.path_point().y() - pt1.path_point().y());
+}
+
 } // namespace pnc
 } // namespace deepway

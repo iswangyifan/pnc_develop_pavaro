@@ -1,2 +1,4 @@
-gflag_config_file_path: "ddd"
-proto_config_file_path: "ccc"
+planning:
+  ros__parameters:
+    gflag_config_file_path: "/deepway/src/pnc/configs/planning/planning.conf"
+    proto_config_file_path: "/deepway/src/pnc/configs/planning/planning.pb.txt"

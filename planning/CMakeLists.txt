@@ -21,11 +21,14 @@ find_package(Protobuf REQUIRED)
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)
 find_package(Eigen3 REQUIRED)
-find_package(Boost REQUIRED)
 find_package(osqp REQUIRED)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(Boost REQUIRED COMPONENTS
+  system
+  thread
+  program_options)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -40,22 +43,26 @@ find_package(std_msgs REQUIRED)
 
 # ament_package()
 
-# 定义GCC 参数VERSION=${PROJECT_VERSION}.${GIT_COMMIT_HASH}
-# 其中PROJECT_NAME, ${PROJECT_NAME}_VERSION两个参数在执行完catkin_package之后会被自动赋值，值为package.xml中的name和version字段。
-# 例如，假设commit hash = 93b4a56,
-# catkin_package command执行完之后，PROJECT_NAME=example, example_VERSION=1.0.0，
-# 那么VERSION=1.0.0.93b4a56
-add_definitions("-DVERSION=\"${${PROJECT_NAME}_VERSION}.${GIT_COMMIT_HASH}\"")
+execute_process(
+        COMMAND git rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+
+execute_process(
+        COMMAND git symbolic-ref --short -q HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_BRANCH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+
+add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
 set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(pnc_map_folder ${CMAKE_CURRENT_LIST_DIR}/../pnc_map)
-
-# message(STATUS "====================================")
-# message(STATRS ${CMAKE_CURRENT_LIST_DIR})
-# message(STATRS ${pnc_common_folder})
-# message(STATRS ${pnc_map_folder})
 
 file(GLOB PLANNING_FILES
      ${CMAKE_CURRENT_LIST_DIR}/*.c
@@ -80,8 +87,6 @@ file(GLOB PLANNING_FILES
      ${pnc_map_folder}/*/*.c
      ${pnc_map_folder}/*/*.cc)
 
-# message("${PLANNING_FILES}")
-
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_main[.]+cc") #remove *_test.cc
@@ -92,19 +97,16 @@ include_directories(
     ${INCLUDE_DIRECTORIES}
     ${proto_gen_folder})
 
-# message("${CMAKE_CURRENT_LIST_DIR} ${proto_gen_folder} ${pnc_common_folder} ${pnc_map_folder}")
-
-# message(STATUS "====================================")
-# message(STATUS ${CMAKE_CURRENT_LIST_DIR})
 include_directories(${Boost_INCLUDE_DIRS})
 
 # add_library(${PROJECT_NAME} SHARED
 #             ${PLANNING_FILES})
 
-add_executable(${PROJECT_NAME} interface/ros/main.cc
+set(PROJECT_NAME_NODE ${PROJECT_NAME}_node)
+add_executable(${PROJECT_NAME_NODE} interface/ros/main.cc
                ${PLANNING_FILES})
 
-target_link_libraries(${PROJECT_NAME} gflags
+target_link_libraries(${PROJECT_NAME_NODE} gflags
                       Eigen3::Eigen
                       ${Boost_LIBRARIES}
                       osqp::osqp
@@ -112,8 +114,24 @@ target_link_libraries(${PROJECT_NAME} gflags
                       ${PROTOBUF_LIBRARIES})
 
 # install configs
-set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
-install(TARGETS ${PROJECT_NAME} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node/)
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/configs)
+# set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
+# install(TARGETS ${PROJECT_NAME_NODE} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node)
+# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION lib/${PLANNIG_PACKAGE_SAVED_FOLDER}/configs)
 
-ament_target_dependencies(${PROJECT_NAME} rclcpp)
+# install to default directory using colcon
+install(TARGETS ${PROJECT_NAME_NODE}
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})
+
+# Install launch files.
+install(DIRECTORY
+        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
+        DESTINATION share/${PROJECT_NAME}/)
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
+        DESTINATION share/${PROJECT_NAME}/configs/)
+
+ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
+ament_package()

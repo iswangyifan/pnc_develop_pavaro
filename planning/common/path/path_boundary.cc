@@ -4,6 +4,10 @@
 
 #include "planning/common/path/path_boundary.h"
 
+#include <cmath>
+
+#include "common/logger/logger.h"
+
 namespace deepway {
 namespace planning {
 
@@ -28,6 +32,14 @@ PathBoundary::PathBoundary(
 const double PathBoundary::start_s() const { return start_s_; }
 
 const double PathBoundary::delta_s() const { return delta_s_; }
+
+void PathBoundary::set_start_s(const double& start_s) { 
+  start_s_ = start_s;
+}
+
+void PathBoundary::set_delta_s(const double& delta_s) { 
+  delta_s_ = delta_s;
+}
 
 void PathBoundary::set_lane_boundary(
     const std::vector<std::pair<double, double>>& boundary) {
@@ -59,7 +71,33 @@ PathBoundary::path_boundary() const {
   return path_boundary_;
 }
 
-void PathBoundary::MergeBoundary() {}
+void PathBoundary::set_blocking_obstacle_id(const std::string& obs_id) {
+  blocking_obstacle_id_ = obs_id;
+}
+
+const std::string& PathBoundary::blocking_obstacle_id() const {
+  return blocking_obstacle_id_;
+}
+
+void PathBoundary::MergeBoundary() {
+  path_boundary_.clear();
+  if (lane_boundary_.empty() || obstacle_boundary_.empty()) {
+    AERROR << "Lane Boundary or obstacle boundary is empty.";
+    return;
+  }
+
+  if (lane_boundary_.size() != obstacle_boundary_.size()) {
+    AERROR << "Lane Boundary size is not equal to obstacle boundary is empty.";
+    return;
+  }
+
+  for (int i = 0; i < lane_boundary_.size(); ++i) {
+    std::pair<double, double> path_bound;
+    path_bound.first = std::fmax(lane_boundary_[i].first, obstacle_boundary_[i].first);
+    path_bound.second = std::fmax(lane_boundary_[i].second, obstacle_boundary_[i].second);
+    path_boundary_.push_back(path_bound);
+  }
+}
 
 } // namespace planning 
 } // namespace deepway

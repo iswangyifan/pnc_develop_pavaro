@@ -7,15 +7,15 @@
 namespace deepway {
 namespace pnc_map {
 
-const std::string& ReferenceLine::id() const {
+std::string ReferenceLine::id() const {
   return id_;
 }
 
-const std::string& ReferenceLine::left_lane_id() const {
+std::string ReferenceLine::left_lane_id() const {
   return left_lane_id_;
 }
 
-const std::string& ReferenceLine::right_lane_id() const {
+std::string ReferenceLine::right_lane_id() const {
   return right_lane_id_;
 }
 
@@ -24,20 +24,20 @@ ReferenceLine::reference_points() const {
   return path_points_;
 }
 
-const bool ReferenceLine::is_emergency_lane() const {
+bool ReferenceLine::is_emergency_lane() const {
   return is_emergency_lane_;
 }
 
-const bool ReferenceLine::is_death_lane() const {
+bool ReferenceLine::is_death_lane() const {
   return is_death_lane_;
 }
 
-const bool ReferenceLine::is_recommended_lane() const {
+bool ReferenceLine::is_recommended_lane() const {
   return is_emergency_lane_;
 }
   
 bool ReferenceLine::GetLaneWidth(
-    const double s, double& left, double& right) {
+    const double s, double& left, double& right) const{
   if (lane_width_section_.empty()) {
     left = lane_width_ / 2.0;
     right = lane_width_ / 2.0;
@@ -48,7 +48,7 @@ bool ReferenceLine::GetLaneWidth(
 }
 
 bool ReferenceLine::GetRoadWidth(
-    const double s, double& left, double& right) {
+    const double s, double& left, double& right) const{
   if (road_width_section_.empty()) {
     left = left_road_width_;
     right = right_road_width_;
@@ -96,8 +96,9 @@ pnc::SLPoint ReferenceLine::GetFrenetPoint(
 
 }
 
-pnc::SLPoint ReferenceLine::GetFrenetPoint(
-    const pnc::TrajectoryPoint& trajectory_point) {
+std::pair<std::array<double, 3>, std::array<double, 3>>
+ReferenceLine::GetFrenetPoint(
+    const pnc::TrajectoryPoint& trajectory_point) const{
 
 }
 
