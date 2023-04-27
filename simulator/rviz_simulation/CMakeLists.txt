@@ -92,7 +92,7 @@ ament_target_dependencies(${PROJECT_NAME}
 # prevent pluginlib from using boost
 # target_compile_definitions(${PROJECT_NAME} PUBLIC "PLUGINLIB__DISABLE_BOOST_FUNCTIONS")
 
-# pluginlib_export_plugin_description_file(rviz_common plugin_description.xml)
+pluginlib_export_plugin_description_file(rviz_common plugin_description.xml)
 
 # ament_export_targets(${PROJECT_NAME})
 # ament_export_dependencies(

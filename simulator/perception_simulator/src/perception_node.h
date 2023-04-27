@@ -18,9 +18,10 @@ namespace deepway {
 namespace simulator {
 
 class PerceptionNode : public rclcpp::Node {
- public:
+public:
   PerceptionNode() : Node("perception_simulator") {
     start_simulation_flag_ = false;
+    old_obj_size_ = 0;
 
     object_command_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
@@ -38,7 +39,7 @@ class PerceptionNode : public rclcpp::Node {
   }
   ~PerceptionNode() = default;
 
- private:
+private:
   void ObjectTimerCallback();
   void UpdateObject();
   void PublishObject();
@@ -46,18 +47,20 @@ class PerceptionNode : public rclcpp::Node {
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
- private:
+private:
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       object_marker_pub_;
   rclcpp::TimerBase::SharedPtr object_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
   std::unordered_map<int, std::shared_ptr<Object>> objects_;
+  std::vector<std::shared_ptr<Object>> running_objects_;
   bool start_simulation_flag_;
+  int old_obj_size_;
   builtin_interfaces::msg::Time start_sim_time_, sim_time_;
 };
 
-}  // namespace simulator
-}  // namespace deepway
+} // namespace simulator
+} // namespace deepway
 
-#endif  // SIMULATOR_PERCEPTION_NODE_H_
+#endif // SIMULATOR_PERCEPTION_NODE_H_
