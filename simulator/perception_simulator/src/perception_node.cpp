@@ -24,8 +24,10 @@ void PerceptionNode::ObjectTimerCallback() {
 }
 
 void PerceptionNode::UpdateObject() {
+  old_obj_size_ = running_objects_.size();
   running_objects_.clear();
-  if (!start_simulation_flag_) return;
+  if (!start_simulation_flag_)
+    return;
   // TODO
   // update object according to time
   auto temp_time = this->get_clock()->now();
@@ -53,7 +55,7 @@ void PerceptionNode::UpdateObject() {
                 obj.second->v_ * std::cos(obj.second->heading_) * t,
             obj.second->y_ +
                 obj.second->v_ * std::sin(obj.second->heading_) * t,
-            obj.second->heading_, obj.second->v_);
+            obj.second->heading_, obj.second->v_, t);
       }
     } else if (obj.second->object_path_class_ == ObjectPathClass::LANE) {
       // TODO
@@ -74,19 +76,20 @@ void PerceptionNode::PublishObject() {
 void PerceptionNode::PublishObjectMarker() {
   visualization_msgs::msg::MarkerArray marker_array;
 
-  if (!start_simulation_flag_) {
+  if (!start_simulation_flag_ ||
+      (old_obj_size_ != (int)(running_objects_.size()))) {
     // clear old marker
     visualization_msgs::msg::Marker delete_marker;
     delete_marker.action = 3;
     marker_array.markers.push_back(delete_marker);
     object_marker_pub_->publish(marker_array);
-    return;
+    if (!start_simulation_flag_)
+      return;
   }
+  marker_array.markers.clear();
 
   // model
   for (const auto &obj : running_objects_) {
-    // ignore remaining_time <0
-    // if (obj->remaining_time_ <= 0.0) continue;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_model";
@@ -118,8 +121,6 @@ void PerceptionNode::PublishObjectMarker() {
 
   // info
   for (const auto &obj : running_objects_) {
-    // ignore remaining_time <0
-    // if (obj->remaining_time_ <= 0.0) continue;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_info";
@@ -150,8 +151,6 @@ void PerceptionNode::PublishObjectMarker() {
 
   // trajectory
   for (const auto &obj : running_objects_) {
-    // ignore remaining_time > life_time object
-    // if (obj->remaining_time_ <= 0.0) continue;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_trajectory";
@@ -176,7 +175,6 @@ void PerceptionNode::PublishObjectMarker() {
     }
     marker_array.markers.push_back(std::move(marker));
   }
-
   object_marker_pub_->publish(marker_array);
 }
 
@@ -207,5 +205,5 @@ void PerceptionNode::ObjectCommandCallback(
   }
 }
 
-}  // namespace simulator
-}  // namespace deepway
+} // namespace simulator
+} // namespace deepway
