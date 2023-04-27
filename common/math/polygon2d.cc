@@ -13,7 +13,7 @@
 namespace deepway {
 namespace pnc {
 
-Polygon2d::Polygon2d(const std::vector<Point2D>& points) 
+Polygon2d::Polygon2d(const std::vector<Vec2d>& points) 
     : corners_(std::move(points)) {
   BuildFromPoints();
 }
@@ -65,8 +65,8 @@ bool Polygon2d::ComputeConvexHull() {
   }
   std::sort(sorted_indices.begin(), sorted_indices.end(),
             [&](const int idx1, const int idx2) {
-              const Point2D& pt1 = corners_[idx1];
-              const Point2D& pt2 = corners_[idx2];
+              const Vec2d& pt1 = corners_[idx1];
+              const Vec2d& pt2 = corners_[idx2];
               const double dx = pt1.x() - pt2.x();
               if (std::abs(dx) > kMathEpsilon) {
                 return dx < 0.0;
@@ -82,7 +82,7 @@ bool Polygon2d::ComputeConvexHull() {
       last_count = count;
     }
     const int idx = sorted_indices[(i < num_of_corners_) ? i : (2 * num_of_corners_ - 1 - i)];
-    const Point2D &pt = corners_[idx];
+    const Vec2d &pt = corners_[idx];
     while (count > last_count &&
            CrossProd(corners_[results[count - 2]], corners_[results[count - 1]],
                      pt) <= kMathEpsilon) {
@@ -96,7 +96,7 @@ bool Polygon2d::ComputeConvexHull() {
   if (count < 3) {
     return false;
   }
-  std::vector<Point2D> result_points;
+  std::vector<Vec2d> result_points;
   result_points.reserve(count);
   for (int i = 0; i < count; ++i) {
     result_points.push_back(corners_[results[i]]);

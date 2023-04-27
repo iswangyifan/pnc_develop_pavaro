@@ -113,32 +113,15 @@ void Box2d::LateralExtend(const double extension_width) {
 }
 
 void Box2d::InitCorners() {
+  const double dx1 = cos_heading_ * half_length_;
+  const double dy1 = sin_heading_ * half_length_;
+  const double dx2 = sin_heading_ * half_width_;
+  const double dy2 = -cos_heading_ * half_width_;
   corners_.clear();
-  double x, y = .0;
-  pnc::Point2D point;
-  x = center_x_ + half_length_ * cos_heading_ - half_width_ * sin_heading_;
-  y = center_y_ + half_length_ * sin_heading_ + half_width_ * cos_heading_;
-  point.set_x(x);
-  point.set_y(y);
-  corners_.push_back(point);
-
-  x = center_x_ - half_length_ * cos_heading_ - half_width_ * sin_heading_;
-  y = center_y_ - half_length_ * sin_heading_ + half_width_ * cos_heading_;
-  point.set_x(x);
-  point.set_y(y);
-  corners_.push_back(point);
-
-  x = center_x_ - half_length_ * cos_heading_ + half_width_ * sin_heading_;
-  y = center_y_ - half_length_ * sin_heading_ - half_width_ * cos_heading_;
-  point.set_x(x);
-  point.set_y(y);
-  corners_.push_back(point);
-
-  x = center_x_ + half_length_ * cos_heading_ + half_width_ * sin_heading_;
-  y = center_y_ + half_length_ * sin_heading_ - half_width_ * cos_heading_;
-  point.set_x(x);
-  point.set_y(y);
-  corners_.push_back(point);
+  corners_.emplace_back(center_x_ + dx1 + dx2, center_y_ + dy1 + dy2);
+  corners_.emplace_back(center_x_ + dx1 - dx2, center_y_ + dy1 - dy2);
+  corners_.emplace_back(center_x_ - dx1 - dx2, center_y_ - dy1 - dy2);
+  corners_.emplace_back(center_x_ - dx1 + dx2, center_y_ - dy1 + dy2);
 
   for (const auto& corner : corners_) {
     min_x_ = std::min(min_x_, corner.x());

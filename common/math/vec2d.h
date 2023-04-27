@@ -8,10 +8,10 @@
 #include <cmath>
 #include <string>
 
-#include "common/math/math_utils.h"
-
 namespace deepway {
 namespace pnc {
+
+constexpr double kMathEpsilon = 1e-10;
 
 class Vec2d {
  public:

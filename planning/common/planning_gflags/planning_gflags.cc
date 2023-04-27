@@ -17,5 +17,7 @@ DEFINE_string(scenario_lane_follow_config_file,
 DEFINE_string(lane_decider_default_config_file,
     "configs/planning/lane_decider_default_config_file.pb.txt", "lane follow scenario config file.");
 
+DEFINE_double(speed_lon_decision_horizon, 200.0,
+              "Longitudinal horizon for speed decision making (meter)");
 } // namespace planning
 } // namesapce deepway
