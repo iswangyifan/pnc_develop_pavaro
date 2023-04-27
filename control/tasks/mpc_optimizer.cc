@@ -15,10 +15,6 @@ MpcOptimizer::MpcOptimizer(const pnc::TaskConfig &config,
 
 MpcOptimizer::~MpcOptimizer() {}
 
-bool MpcOptimizer::LoadMpcConfig() {
-  // load mpc configs...
-  return true;
-}
 
 bool MpcOptimizer::Init() {
   // mpc controller init.
@@ -29,7 +25,7 @@ bool MpcOptimizer::Init() {
 }
 
 bool MpcOptimizer::Init(const pnc::TaskConfig &config) {
-  task_conf_ = config;
+  config_ = config;
   // AINFO <<"task config: "<< task_conf_.ShortDebugString();
   Init();
 

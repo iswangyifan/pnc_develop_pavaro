@@ -4,30 +4,28 @@
 #ifndef CONTROL_PROCESSORS_POST_PROCESSOR_H_
 #define CONTROL_PROCESSORS_POST_PROCESSOR_H_
 
-#include "control/common/local_view.h"
 #include "control.pb.h"
-#include "control_config.pb.h"
-#include "control/common/dependency_injector.h"
 #include "control/common/control_gflags.h"
-
+#include "control/common/dependency_injector.h"
+#include "control/common/local_view.h"
+#include "control_config.pb.h"
 
 namespace deepway {
 namespace control {
 
 class PostProcessor {
  public:
-  bool Init(const ControlConfig& control_conf);
-  bool Init(const ControlConfig& control_conf,
+  bool Init(const PostProcessorConfig& control_conf);
+  bool Init(const PostProcessorConfig& control_conf,
             const std::shared_ptr<DependencyInjector>& injector);
   bool Proc(ControlCommand* control_command);
 
  private:
-  ControlConfig control_conf_;
+  PostProcessorConfig control_conf_;
   std::shared_ptr<DependencyInjector> injector_;
-
 };
 
-} // namespace control
-} // namespace deepway
+}  // namespace control
+}  // namespace deepway
 
-#endif // CONTROL_PROCESSORS_POST_PROCESSOR_H_
+#endif  // CONTROL_PROCESSORS_POST_PROCESSOR_H_

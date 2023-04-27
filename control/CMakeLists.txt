@@ -45,12 +45,27 @@ find_package(std_msgs REQUIRED)
 # 例如，假设commit hash = 93b4a56,
 # catkin_package command执行完之后，PROJECT_NAME=example, example_VERSION=1.0.0，
 # 那么VERSION=1.0.0.93b4a56
+
+execute_process(
+        COMMAND git rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+
+execute_process(
+        COMMAND git symbolic-ref --short -q HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_BRANCH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+
+
 add_definitions("-DVERSION=\"${${PROJECT_NAME}_VERSION}.${GIT_COMMIT_HASH}\"")
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
 set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
-set(pnc_map_folder ${CMAKE_CURRENT_LIST_DIR}/../pnc_map)
 
 # message(STATUS "====================================")
 # message(STATRS ${CMAKE_CURRENT_LIST_DIR})
@@ -74,11 +89,7 @@ file(GLOB CONTROL_FILES
      ${pnc_common_folder}/*/*.c
      ${pnc_common_folder}/*/*.cc
      ${pnc_common_folder}/*/*/*.c
-     ${pnc_common_folder}/*/*/*.cc
-     ${pnc_map_folder}/*.c
-     ${pnc_map_folder}/*.cc
-     ${pnc_map_folder}/*/*.c
-     ${pnc_map_folder}/*/*.cc)
+     ${pnc_common_folder}/*/*/*.cc)
 
 # message("${CONTROL_FILES}")
 
@@ -100,11 +111,11 @@ include_directories(${Boost_INCLUDE_DIRS})
 
 # add_library(${PROJECT_NAME} SHARED
 #             ${CONTROL_FILES})
-
-add_executable(${PROJECT_NAME} interface/ros/main.cc
+set(PROJECT_NAME_NODE ${PROJECT_NAME}_node)
+add_executable(${PROJECT_NAME_NODE} interface/ros/main.cc
                ${CONTROL_FILES})
 
-target_link_libraries(${PROJECT_NAME} gflags
+target_link_libraries(${PROJECT_NAME_NODE} gflags
                       Eigen3::Eigen
                       ${Boost_LIBRARIES}
                       osqp::osqp
@@ -112,8 +123,25 @@ target_link_libraries(${PROJECT_NAME} gflags
                       ${PROTOBUF_LIBRARIES})
 
 # install configs
-set(CONTROL_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
-install(TARGETS ${PROJECT_NAME} DESTINATION ${CONTROL_PACKAGE_SAVED_FOLDER}/node/)
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION ${CONTROL_PACKAGE_SAVED_FOLDER}/configs)
+# set(CONTROL_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
+# install(TARGETS ${PROJECT_NAME} DESTINATION ${CONTROL_PACKAGE_SAVED_FOLDER}/node/)
+# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION ${CONTROL_PACKAGE_SAVED_FOLDER}/configs)
 
-ament_target_dependencies(${PROJECT_NAME} rclcpp)
+# install to default directory using colcon
+install(TARGETS ${PROJECT_NAME_NODE}
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})
+
+# Install launch files.
+install(DIRECTORY
+        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
+        DESTINATION share/${PROJECT_NAME}/)
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/control
+        DESTINATION share/${PROJECT_NAME}/configs/)
+
+
+ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
+ament_package()

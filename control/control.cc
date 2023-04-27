@@ -10,7 +10,6 @@
 #include "control/common/control_gflags.h"
 #include "control/tasks/task_factory.h"
 
-
 namespace deepway {
 namespace control {
 
@@ -37,12 +36,12 @@ bool Control::Init(const std::string& proto_config_file_path) {
   }
 
   // pre and post processor init
-  if (!pre_processor_.Init(control_conf_, injector_)) {
+  if (!pre_processor_.Init(control_conf_.pre_processor_config(), injector_)) {
     AERROR << "PreProcessor::Init Failed. ";
     return false;
   }
 
-  if (!post_processor_.Init(control_conf_, injector_)) {
+  if (!post_processor_.Init(control_conf_.post_processor_config(), injector_)) {
     AERROR << "PostProcessor::Init Failed. ";
     return false;
   }

@@ -5,7 +5,7 @@
 #ifndef CONTROL_SCENARIOS_SCENARIO_H_
 #define CONTROL_SCENARIOS_SCENARIO_H_
 
-#include <map>
+#include <unordered_map>
 #include <memory>
 #include <string>
 
@@ -40,14 +40,13 @@ class Scenario {
 
   const std::string& name() const { return name_; }
 
-  const std::vector<Task*>& TaskList() const { return task_list_; }
 
  protected:
   std::string name_;
   pnc::ScenarioConfig config_;
   std::shared_ptr<Task> current_task_;
   std::shared_ptr<DependencyInjector> injector_;
-  std::map<pnc::TaskType, std::shared_ptr<Task>> tasks_;
+  std::unordered_map<pnc::TaskType, std::shared_ptr<Task>> tasks_;
   std::vector<Task*> task_list_;
 };
 

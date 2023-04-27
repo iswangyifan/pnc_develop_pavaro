@@ -26,13 +26,7 @@ class MpcOptimizer : public Task {
 
  private:
   bool Init();
-  bool LoadMpcConfig();
   bool ComputeControlCommand(const LocalView &local_view, ControlCommand *cmd);
-
- private:
-  pnc::TaskConfig task_conf_;
-  std::shared_ptr<DependencyInjector> injector_;
-  
 };
 
 }  // namespace control

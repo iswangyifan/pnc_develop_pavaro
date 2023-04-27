@@ -9,16 +9,22 @@
 #include "common/logger/logger.h"
 
 void ControlNode::LoadYamlConfig() {
-  this->get_parameter("/proto_config_file_path", proto_config_file_path_);
-  this->get_parameter("/gflag_config_file_path", gflag_config_file_path_);
+//   this->get_parameter("/proto_config_file_path", proto_config_file_path_);
+//   this->get_parameter("/gflag_config_file_path", gflag_config_file_path_);
 
-  proto_config_file_path_ =
-      "/deepway/src/pnc/output/configs/control/control.pb.txt";
-  gflag_config_file_path_ =
-      "/deepway/src/pnc/output/configs/control/control.conf";
+//   proto_config_file_path_ =
+//       "/deepway/src/pnc/output/configs/control/control.pb.txt";
+//   gflag_config_file_path_ =
+//       "/deepway/src/pnc/output/configs/control/control.conf";
+  this->get_parameter("proto_config_file_path", proto_config_file_path_);
+  this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
+
 }
 
 ControlNode::ControlNode(const std::string& name) : Node(name) {
+  this->declare_parameter<std::string>("proto_config_file_path", "");
+  this->declare_parameter<std::string>("gflag_config_file_path", "");
+  
   LoadYamlConfig();
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
 

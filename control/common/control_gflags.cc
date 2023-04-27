@@ -15,8 +15,5 @@ DEFINE_string(control_scenario_lane_follow_config_file,
 DEFINE_string(control_scenario_algin_config_file,
               "/deepway/src/pnc/configs/control/scenarios/algin_config.pb.txt",
               "The algin scenario configuration file");
-DEFINE_string(mpc_optimizer_default_config_file,
-              "configs/control/mpc_optimizer_default_config.pb.txt",
-              "The task configuration file");
 }  // namespace control
 }  // namespace deepway

@@ -12,7 +12,6 @@ namespace control {
 DECLARE_double(control_loop_rate);
 DECLARE_string(control_scenario_lane_follow_config_file);
 DECLARE_string(control_scenario_algin_config_file);
-DECLARE_string(mpc_optimizer_default_config_file);
 
 }  // namespace control
 }  // namespace deepway

@@ -9,13 +9,13 @@
 namespace deepway {
 namespace control {
 
-bool PreProcessor::Init(const ControlConfig& control_conf) {
+bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
   AINFO << "PreProcessor::Init Success.";
   return true;
 }
 
-bool PreProcessor::Init(const ControlConfig& control_conf,
+bool PreProcessor::Init(const PreProcessorConfig& control_conf,
                         const std::shared_ptr<DependencyInjector>& injector) {
   injector_ = injector;
   return Init(control_conf);
@@ -100,11 +100,11 @@ bool PreProcessor::CheckInput(LocalView* local_view) {
 }
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
-    if (!control_conf_.enable_input_timestamp_check() ||
-        control_conf_.is_control_test_mode()) {
-      AINFO << "Skip input timestamp check by gflags";
-      return true;
-    }
+  // if (!control_conf_.enable_input_timestamp_check() ||
+  //     control_conf_.is_control_test_mode()) {
+  //   AINFO << "Skip input timestamp check by gflags";
+  //   return true;
+  // }
 
   //   double current_timestamp = time::NowInSeconds();
   //   double localization_diff =
