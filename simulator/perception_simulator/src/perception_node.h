@@ -53,6 +53,7 @@ class PerceptionNode : public rclcpp::Node {
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
   std::unordered_map<int, std::shared_ptr<Object>> objects_;
+  std::vector<std::shared_ptr<Object>> running_objects_;
   bool start_simulation_flag_;
   builtin_interfaces::msg::Time start_sim_time_, sim_time_;
 };

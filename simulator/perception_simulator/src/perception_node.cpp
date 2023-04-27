@@ -24,6 +24,7 @@ void PerceptionNode::ObjectTimerCallback() {
 }
 
 void PerceptionNode::UpdateObject() {
+  running_objects_.clear();
   if (!start_simulation_flag_) return;
   // TODO
   // update object according to time
@@ -32,12 +33,11 @@ void PerceptionNode::UpdateObject() {
 
   for (const auto &obj : objects_) {
     // update remaining time
+    if (time.seconds() < obj.second->start_time_ ||
+        time.seconds() > obj.second->start_time_ + obj.second->life_time_)
+      continue;
     obj.second->remaining_time_ =
         obj.second->start_time_ + obj.second->life_time_ - time.seconds();
-    if (obj.second->remaining_time_ <= 0.0 ||
-        obj.second->remaining_time_ > obj.second->life_time_) {
-      continue;
-    }
     // update x_ y_ heading
     if (obj.second->object_path_class_ == ObjectPathClass::LINE) {
       obj.second->x_ += obj.second->v_ * std::cos(obj.second->heading_) *
@@ -60,6 +60,7 @@ void PerceptionNode::UpdateObject() {
     } else {
       // TODO
     }
+    running_objects_.push_back(obj.second);
   }
 
   // update sim_time
@@ -83,9 +84,9 @@ void PerceptionNode::PublishObjectMarker() {
   }
 
   // model
-  for (const auto &obj : objects_) {
+  for (const auto &obj : running_objects_) {
     // ignore remaining_time <0
-    if (obj.second->remaining_time_ <= 0.0) continue;
+    // if (obj->remaining_time_ <= 0.0) continue;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_model";
@@ -96,18 +97,18 @@ void PerceptionNode::PublishObjectMarker() {
     }
     marker.type = 1;
     marker.action = 0;
-    marker.scale.x = obj.second->length_;
-    marker.scale.y = obj.second->width_;
-    marker.scale.z = obj.second->height_;
+    marker.scale.x = obj->length_;
+    marker.scale.y = obj->width_;
+    marker.scale.z = obj->height_;
     marker.color.b = 1.0;
     marker.color.g = 1.0;
     marker.color.r = 1.0;
     marker.color.a = 0.7;
-    marker.pose.position.x = obj.second->x_;
-    marker.pose.position.y = obj.second->y_;
+    marker.pose.position.x = obj->x_;
+    marker.pose.position.y = obj->y_;
     marker.pose.position.z = 0.0;
     tf2::Quaternion temp_qua;
-    temp_qua.setRPY(0.0, 0.0, obj.second->heading_);
+    temp_qua.setRPY(0.0, 0.0, obj->heading_);
     marker.pose.orientation.x = temp_qua.x();
     marker.pose.orientation.y = temp_qua.y();
     marker.pose.orientation.z = temp_qua.z();
@@ -116,9 +117,9 @@ void PerceptionNode::PublishObjectMarker() {
   }
 
   // info
-  for (const auto &obj : objects_) {
+  for (const auto &obj : running_objects_) {
     // ignore remaining_time <0
-    if (obj.second->remaining_time_ <= 0.0) continue;
+    // if (obj->remaining_time_ <= 0.0) continue;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_info";
@@ -135,22 +136,22 @@ void PerceptionNode::PublishObjectMarker() {
     marker.color.g = 1.0;
     marker.color.b = 1.0;
     marker.color.a = 1.0;
-    marker.pose.position.x = obj.second->x_;
-    marker.pose.position.y = obj.second->y_;
+    marker.pose.position.x = obj->x_;
+    marker.pose.position.y = obj->y_;
     marker.pose.position.z = 0.0;
     std::stringstream ss;
-    ss << "id:" << std::to_string(obj.second->id_)
-       << " type:" << Name(obj.second->object_class_) << "\n"
-       << "t:" << std::to_string(obj.second->remaining_time_)
-       << " v:" << std::to_string(obj.second->v_);
+    ss << "id:" << std::to_string(obj->id_)
+       << " type:" << Name(obj->object_class_) << "\n"
+       << "t:" << std::to_string(obj->remaining_time_)
+       << " v:" << std::to_string(obj->v_);
     marker.text = ss.str();
     marker_array.markers.push_back(std::move(marker));
   }
 
   // trajectory
-  for (const auto &obj : objects_) {
+  for (const auto &obj : running_objects_) {
     // ignore remaining_time > life_time object
-    if (obj.second->remaining_time_ <= 0.0) continue;
+    // if (obj->remaining_time_ <= 0.0) continue;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_trajectory";
@@ -167,13 +168,12 @@ void PerceptionNode::PublishObjectMarker() {
     marker.color.g = 0.0;
     marker.color.b = 0.0;
     marker.color.a = 0.6;
-    for (const auto &traj_point : obj.second->trajectory_) {
+    for (const auto &traj_point : obj->trajectory_) {
       geometry_msgs::msg::Point point;
       point.x = traj_point.x;
       point.y = traj_point.y;
       marker.points.emplace_back(std::move(point));
     }
-
     marker_array.markers.push_back(std::move(marker));
   }
 
