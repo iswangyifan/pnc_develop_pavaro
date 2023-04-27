@@ -4,6 +4,10 @@
 
 #include "planning/common/path/path_boundary.h"
 
+#include <cmath>
+
+#include "common/logger/logger.h"
+
 namespace deepway {
 namespace planning {
 
@@ -75,7 +79,25 @@ const std::string& PathBoundary::blocking_obstacle_id() const {
   return blocking_obstacle_id_;
 }
 
-void PathBoundary::MergeBoundary() {}
+void PathBoundary::MergeBoundary() {
+  path_boundary_.clear();
+  if (lane_boundary_.empty() || obstacle_boundary_.empty()) {
+    AERROR << "Lane Boundary or obstacle boundary is empty.";
+    return;
+  }
+
+  if (lane_boundary_.size() != obstacle_boundary_.size()) {
+    AERROR << "Lane Boundary size is not equal to obstacle boundary is empty.";
+    return;
+  }
+
+  for (int i = 0; i < lane_boundary_.size(); ++i) {
+    std::pair<double, double> path_bound;
+    path_bound.first = std::fmax(lane_boundary_[i].first, obstacle_boundary_[i].first);
+    path_bound.second = std::fmax(lane_boundary_[i].second, obstacle_boundary_[i].second);
+    path_boundary_.push_back(path_bound);
+  }
+}
 
 } // namespace planning 
 } // namespace deepway
