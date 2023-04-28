@@ -9,7 +9,6 @@
 
 namespace deepway {
 namespace planning {
-
 DECLARE_double(planning_loop_rate);
 
 // scenario config file
@@ -17,6 +16,9 @@ DECLARE_string(scenario_lane_follow_config_file);
 
 // lane decider default config file
 DECLARE_string(lane_decider_default_config_file);
+
+DECLARE_double(longitudinal_acceleration_lower_bound);
+DECLARE_double(longitudinal_acceleration_upper_bound);
 
 } // namespace planning
 } // namesapce deepway

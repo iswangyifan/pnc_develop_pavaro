@@ -10,14 +10,34 @@
 namespace deepway {
 namespace planning {
 
-class SpeedDecider : public Task {
+class SpeedDecider : public Decider {
  public:
   SpeedDecider(const pnc::TaskConfig& config, 
                const std::shared_ptr<PlanningInternal>& internal);
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame) override;
-};
+  bool Process(ReferenceLineInfo* const reference_line_info, Frame* frame) override;
+  
+
+
+ private: 
+  enum STLocation {
+    ABOVE = 1,
+    BELOW = 2,
+    CROSS = 3,
+  };
+  
+  ReferenceLineInfo* reference_line_info_;
+  Frame* frame;
+
+  SpeedDecider::STLocation GetSTLocation(const STBoundary& st_boundary,
+      const pnc::PolynomialXOrder& final_poly);
+  
+  bool MakeObjectDecision(const pnc::PolynomialXOrder& final_poly);
+
+  bool GenerateLonPolynomial(
+      std::shared_ptr<pnc::PolynomialXOrder> ptr_final_poly);
+  bool UpdateSpeedData(const pnc::PolynomialXOrder& final_poly);
 
 } // namespace planning
 } // namespace deepway

@@ -17,5 +17,10 @@ DEFINE_string(scenario_lane_follow_config_file,
 DEFINE_string(lane_decider_default_config_file,
     "configs/planning/lane_decider_default_config_file.pb.txt", "lane follow scenario config file.");
 
+DEFINE_double(longitudinal_acceleration_lower_bound, -4.5,
+              "The lowest longitudinal acceleration allowed.");
+DEFINE_double(longitudinal_acceleration_upper_bound, 4.0,
+              "The highest longitudinal acceleration allowed.");
+
 } // namespace planning
 } // namesapce deepway

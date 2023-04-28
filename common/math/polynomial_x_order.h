@@ -1,0 +1,42 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+#ifndef COMMON_MATH_POLYNOMIAL_X_ORDER_H_
+#define COMMON_MATH_POLYNOMIAL_X_ORDER_H_
+#include <vector>
+#include <array>
+
+namespace deepway {
+namespace pnc {
+
+class PolynomialXOrder {
+ public:
+  //coef in reverse order 
+  PolynomialXOrder() : x_norm_(1.0) {}
+  ~PolynomialXOrder() = default;
+  void Init(const std::vector<double> &coef);
+  double Eval(int order, double x);
+  
+  const std::vector<double>& Coef(int order = 0) const;
+
+  const std::array<double, 3>& start_state() const {
+    return start_state_;
+  }
+  const std::array<double, 3>&end_state() const {
+    return end_state_;
+  }
+
+  void set_start_state(const std::array<double, 3>& start_state);
+
+
+  void set_end_state(const std::array<double, 3>& end_state);
+
+ private:
+  std::vector<std::vector<double>> coef_at_order_;
+  double x_norm_;
+  std::array<double, 3> start_state_{{0.0, 0.0, 0.0}};
+  std::array<double, 3> end_state_{{0.0, 0.0, 0.0}};
+}; 
+} // namespace pnc  
+} // namespace deepway
+#endif // COMMON_MATH_POLYNOMIAL_X_ORDER_H_
