@@ -48,5 +48,5 @@ int PlanningNode::Run() {
   local_view_.chassis = std::make_shared<deepway::pnc::Chassis>();
   local_view_.localization = std::make_shared<deepway::pnc::Localization>();
   local_view_.pad_msg = std::make_shared<deepway::pnc::PadMessage>();
-  planning_.Process(local_view_, ptr_trajectory_pb_);
+  planning_.Process(local_view_, &ptr_trajectory_pb_);
 }

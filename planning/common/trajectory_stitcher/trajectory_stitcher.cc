@@ -4,18 +4,130 @@
 
 #include "planning/common//trajectory_stitcher/trajectory_stitcher.h"
 
+#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/math/vec2d.h"
 #include "common/logger/logger.h"
+#include "vehicle_signal.pb.h"
 
 namespace deepway {
 namespace planning {
 
 std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory (
     const pnc::TruckState& truck_state, const double current_timestamp,
-    const double planning_cycle_time, const ADCTrajectory& prev_trajectory) {
-  // for debug
-  pnc::TrajectoryPoint pt;
-  return {pt};
-  // for debug
+    const double planning_cycle_time, const PublishableTrajectory* prev_trajectory) {
+  if (!FLAGS_enable_trajectory_stitcher) {
+    AINFO << "stitch is disabled by gflags.";
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
+
+  if (!prev_trajectory || prev_trajectory->empty()) {
+    AINFO << "replan for nor previous trajectory.";
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
+  
+  if (truck_state.driving_mode() != pnc::DrivingMode::COMPLETE_AUTO_DRIVE) {
+    AINFO << "replan for nor not in auto driving mode.";
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
+  
+  const double veh_relative_time = 
+      current_timestamp - prev_trajectory->header_time();
+  size_t prev_trajectory_size = prev_trajectory->NumOfPoints();
+
+  size_t time_matched_index =
+      prev_trajectory->QueryLowerBoundPoint(veh_relative_time);
+  if (time_matched_index == 0 &&
+      veh_relative_time < prev_trajectory->StartPoint().relative_time()) {
+    AINFO << "current time smaller than the previous trajectory's first time";
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
+
+  auto time_matched_point = prev_trajectory->TrajectoryPointAt(
+      static_cast<uint32_t>(time_matched_index));
+  if (!time_matched_point.has_path_point()) {
+    AINFO << "replan for previous trajectory missed path point.";
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
+
+  size_t position_matched_index = prev_trajectory->QueryNearestPoint(
+      {truck_state.tractor_state().x(), truck_state.tractor_state().y()});
+
+  auto frenet_sd = ComputePositionProjection(
+      truck_state.tractor_state().x(), truck_state.tractor_state().y(),
+      prev_trajectory->TrajectoryPointAt(position_matched_index));
+  
+  auto lon_diff = time_matched_point.path_point().s() - frenet_sd.first;
+  auto lat_diff = frenet_sd.second;
+
+  AINFO << "Control lateral diff: " << lat_diff
+        << ", longitudinal diff: " << lon_diff;
+  
+  if (std::fabs(lat_diff) > FLAGS_replan_lateral_distance_threshold) {
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
+
+  if (std::fabs(lon_diff) > FLAGS_replan_longitudinal_distance_threshold) {
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
+
+  double forward_rel_time = veh_relative_time + planning_cycle_time;
+  size_t forward_time_index =
+      prev_trajectory->QueryLowerBoundPoint(forward_rel_time);
+  ADEBUG << "Position matched index:\t" << position_matched_index;
+  ADEBUG << "Time matched index:\t" << time_matched_index;
+
+  auto matched_index = std::min(time_matched_index, position_matched_index);
+
+  std::vector<pnc::TrajectoryPoint> stitching_trajectory(
+      prev_trajectory->begin() +
+          std::max(0, static_cast<int>(matched_index - FLAGS_trajectory_stitching_preserved_length)),
+      prev_trajectory->begin() + forward_time_index + 1);
+  ADEBUG << "stitching_trajectory size: " << stitching_trajectory.size();
+
+  const double zero_s = stitching_trajectory.back().path_point().s();
+  for (auto& tp : stitching_trajectory) {
+    if (!tp.has_path_point()) {
+      AINFO << "replan for previous trajectory missed path point";
+      return ComputeReinitStitchingTrajectory(planning_cycle_time,
+                                              truck_state);
+    }
+    tp.set_relative_time(tp.relative_time() + prev_trajectory->header_time() -
+                         current_timestamp);
+    tp.mutable_path_point()->set_s(tp.path_point().s() - zero_s);
+  }
+  return stitching_trajectory;
+}
+
+std::vector<pnc::TrajectoryPoint> 
+TrajectoryStitcher::ComputeReinitStitchingTrajectory(
+    const double current_timestamp, const pnc::TruckState& truck_state) {
+  pnc::TrajectoryPoint reinit_point;
+  reinit_point.mutable_path_point()->set_s(0.0);
+  reinit_point.mutable_path_point()->set_x(truck_state.tractor_state().x());
+  reinit_point.mutable_path_point()->set_y(truck_state.tractor_state().y());
+  reinit_point.mutable_path_point()->set_z(truck_state.tractor_state().z());
+  reinit_point.mutable_path_point()->set_theta(truck_state.tractor_state().heading());
+  reinit_point.mutable_path_point()->set_kappa(truck_state.tractor_state().kappa());
+  reinit_point.set_v(truck_state.tractor_state().linear_velocity());
+  reinit_point.set_a(truck_state.tractor_state().linear_acceleration());
+  reinit_point.set_relative_time(current_timestamp);
+  if (truck_state.trailer_state_valid()) {
+    reinit_point.mutable_path_point()->set_theta_sub(truck_state.trailer_state().heading());
+  } else {
+    reinit_point.mutable_path_point()->set_theta_sub(truck_state.tractor_state().heading());
+  }
+  return std::vector<pnc::TrajectoryPoint>(1, reinit_point);
+}
+
+std::pair<double, double> TrajectoryStitcher::ComputePositionProjection(
+    const double x, const double y, const pnc::TrajectoryPoint& p) {
+  pnc::Vec2d v(x - p.path_point().x(), y - p.path_point().y());
+  pnc::Vec2d n(std::cos(p.path_point().theta()), std::sin(p.path_point().theta()));
+
+  std::pair<double, double> frenet_sd;
+  frenet_sd.first = v.InnerProd(n) + p.path_point().s();
+  frenet_sd.second = v.CrossProd(n);
+  return frenet_sd;
 }
 
 } // namespace planning

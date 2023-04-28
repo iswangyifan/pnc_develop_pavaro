@@ -18,8 +18,12 @@ DECLARE_string(scenario_lane_follow_config_file);
 // lane decider default config file
 DECLARE_string(lane_decider_default_config_file);
 
+// replan
+DECLARE_bool(enable_trajectory_stitcher);
+DECLARE_double(replan_longitudinal_distance_threshold);
+DECLARE_double(replan_lateral_distance_threshold);
+DECLARE_uint64(trajectory_stitching_preserved_length);
 DECLARE_double(speed_lon_decision_horizon);
-
 
 } // namespace planning
 } // namesapce deepway

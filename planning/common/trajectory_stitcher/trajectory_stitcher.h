@@ -7,9 +7,8 @@
 
 #include <vector>
 
-#include "pnc_point.pb.h"
+#include "planning/common/trajectory/publishable_trajectory.h"
 #include "truck_state.pb.h"
-#include "planning.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -19,9 +18,15 @@ class TrajectoryStitcher {
  public:
   static std::vector<pnc::TrajectoryPoint> ComputeStitchingTrajectory (
     const pnc::TruckState& Truck_state, const double current_timestamp,
-    const double planning_cycle_time, const ADCTrajectory& prev_trajectory);
+    const double planning_cycle_time, const PublishableTrajectory* prev_trajectory);
 
  private:
+  static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
+      const double current_timestamp, const pnc::TruckState& truck_state);
+
+  static std::pair<double, double> ComputePositionProjection(
+    const double x, const double y, const pnc::TrajectoryPoint& p);
+
   TrajectoryStitcher() = delete;
   TrajectoryStitcher(const TrajectoryStitcher&) = delete;
   TrajectoryStitcher &operator=(const TrajectoryStitcher&) = delete;
