@@ -21,6 +21,10 @@ class Box2d {
   Box2d(const double center_x, const double center_y,
         const double heading, const double length,
         const double width);
+
+  Box2d(const Vec2d& center,
+        const double heading, const double length,
+        const double width);
   
   bool IsOverlap(const Box2d& box);
 
@@ -39,6 +43,12 @@ class Box2d {
 
   const std::vector<Vec2d>& corners() const {
     return corners_;
+  }
+
+  void GetAllCorners(std::vector<Vec2d> *const corners) const;
+
+  const Vec2d center() const {
+    return center_;
   }
 
   const double center_x() const {
@@ -97,6 +107,7 @@ class Box2d {
   void InitCorners();
 
  private:
+  Vec2d center_;
   double center_x_ = .0;
   double center_y_ = .0;
   double heading_ = .0;

@@ -18,18 +18,45 @@ Box2d::Box2d(
     const double center_x, const double center_y,
     const double heading, const double length,
     const double width) 
-  : center_x_(center_x)
-  , center_y_(center_y)
-  , heading_(heading)
-  , length_(length)
-  , width_(width) 
-  , half_length_(length / 2.0)
-  , half_width_(width / 2.0) {
+    : center_(Vec2d(center_x, center_y))
+    , center_x_(center_x)
+    , center_y_(center_y)
+    , heading_(heading)
+    , length_(length)
+    , width_(width) 
+    , half_length_(length / 2.0)
+    , half_width_(width / 2.0) {
   CHECK_GT(length_, -kMathEpsilon);
   CHECK_GT(width_, -kMathEpsilon);
   sin_heading_ = std::sin(heading);
   cos_heading_ = std::cos(heading);
   InitCorners();
+}
+
+Box2d::Box2d(
+    const Vec2d& center,
+    const double heading, const double length,
+    const double width) 
+    : center_(center)
+    , center_x_(center.x())
+    , center_y_(center.y())
+    , heading_(heading)
+    , length_(length)
+    , width_(width) 
+    , half_length_(length / 2.0)
+    , half_width_(width / 2.0) {
+  CHECK_GT(length_, -kMathEpsilon);
+  CHECK_GT(width_, -kMathEpsilon);
+  sin_heading_ = std::sin(heading);
+  cos_heading_ = std::cos(heading);
+  InitCorners();
+}
+
+void Box2d::GetAllCorners(std::vector<Vec2d> *const corners) const {
+  if (corners == nullptr) {
+    return;
+  }
+  *corners = corners_;
 }
 
 bool Box2d::IsOverlap(const Box2d& box) {
