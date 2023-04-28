@@ -11,11 +11,21 @@ DEFINE_double(planning_loop_rate, 10, "planning module loop rate, hz");
 
 // scenario config file
 DEFINE_string(scenario_lane_follow_config_file, 
-    "configs/planning/scenarios/lane_follow_scenario_config.pb.txt", "lane follow scenario config file.");
+    "configs/planning/scenarios/lane_follow_scenario_config.pb.txt", 
+    "lane follow scenario config file.");
 
 // lane decider default config file
 DEFINE_string(lane_decider_default_config_file,
-    "configs/planning/lane_decider_default_config_file.pb.txt", "lane follow scenario config file.");
+    "configs/planning/lane_decider_default_config_file.pb.txt", 
+    "lane follow scenario config file.");
+
+DEFINE_bool(enable_trajectory_stitcher, true, "enable stitching trajectory.");
+DEFINE_double(replan_longitudinal_distance_threshold, 2.0, 
+    "The longitudinal distance threshold of replan.");
+DEFINE_double(replan_lateral_distance_threshold, 0.5, 
+    "The lateral distance threshold of replan.");
+DEFINE_uint64(trajectory_stitching_preserved_length, 20,
+              "preserved points number in trajectory stitching");
 
 DEFINE_double(speed_lon_decision_horizon, 200.0,
               "Longitudinal horizon for speed decision making (meter)");
