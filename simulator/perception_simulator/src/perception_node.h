@@ -1,0 +1,66 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SIMULATOR_PERCEPTION_NODE_H_
+#define SIMULATOR_PERCEPTION_NODE_H_
+
+#include <vector>
+
+#include "common/logger/logger.h"
+#include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "object.h"
+#include "rclcpp/rclcpp.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
+
+namespace deepway {
+namespace simulator {
+
+class PerceptionNode : public rclcpp::Node {
+public:
+  PerceptionNode() : Node("perception_simulator") {
+    start_simulation_flag_ = false;
+    old_obj_size_ = 0;
+
+    object_command_sub_ = this->create_subscription<
+        geometry_msgs::msg::PoseWithCovarianceStamped>(
+        "/rviz_simulation/command", 10,
+        std::bind(&PerceptionNode::ObjectCommandCallback, this,
+                  std::placeholders::_1));
+
+    object_marker_pub_ =
+        this->create_publisher<visualization_msgs::msg::MarkerArray>(
+            "/perception_node/viz/object", 1);
+
+    object_timer_ = this->create_wall_timer(
+        std::chrono::milliseconds(100),
+        std::bind(&PerceptionNode::ObjectTimerCallback, this));
+  }
+  ~PerceptionNode() = default;
+
+private:
+  void ObjectTimerCallback();
+  void UpdateObject();
+  void PublishObject();
+  void PublishObjectMarker();
+  void ObjectCommandCallback(
+      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+
+private:
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      object_marker_pub_;
+  rclcpp::TimerBase::SharedPtr object_timer_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+      object_command_sub_;
+  std::unordered_map<int, std::shared_ptr<Object>> objects_;
+  std::vector<std::shared_ptr<Object>> running_objects_;
+  bool start_simulation_flag_;
+  int old_obj_size_;
+  builtin_interfaces::msg::Time start_sim_time_, sim_time_;
+};
+
+} // namespace simulator
+} // namespace deepway
+
+#endif // SIMULATOR_PERCEPTION_NODE_H_

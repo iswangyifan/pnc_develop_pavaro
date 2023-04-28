@@ -1,0 +1,60 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "control/tasks/task_factory.h"
+
+#include "control/tasks/mpc_optimizer.h"
+
+namespace deepway {
+namespace control {
+
+std::unordered_map<pnc::TaskType, pnc::TaskConfig, std::hash<int>>
+    TaskFactory::default_task_config_map_;
+std::unordered_map<pnc::TaskType, std::shared_ptr<Task>> TaskFactory::task_map_;
+
+void TaskFactory::RegisterTasks(
+    const std::shared_ptr<DependencyInjector>& injector) {
+  task_map_[pnc::TaskType::MPC_CONTROL] = std::make_shared<MpcOptimizer>(
+      default_task_config_map_[pnc::TaskType::MPC_CONTROL], injector);
+  // other task...
+}
+
+bool TaskFactory::Init(const ControlConfig& config,
+                       const std::shared_ptr<DependencyInjector>& injector) {
+  for (const auto& default_task_config : config.default_task_config()) {
+    default_task_config_map_[default_task_config.task_type()] =
+        default_task_config;
+  }
+  RegisterTasks(injector);
+  AINFO << "TaskFactory::Init Success";
+  return true;
+}
+
+std::shared_ptr<Task> TaskFactory::CreateTask(
+    const pnc::TaskConfig& config,
+    const std::shared_ptr<DependencyInjector>& injector) {
+  auto task_iter = task_map_.find(config.task_type());
+  if (task_iter == task_map_.end()) {
+    return nullptr;
+  }
+  auto default_task_config_iter =
+      default_task_config_map_.find(config.task_type());
+  if (default_task_config_iter == default_task_config_map_.end()) {
+    return nullptr;
+  }
+  pnc::TaskConfig task_config = default_task_config_iter->second;
+  task_config.MergeFrom(config);
+  auto task_ptr = task_iter->second;
+  task_ptr->Reset();
+
+  if (!task_ptr->Init(task_config)) {
+    AERROR << "task_ptr->Init(task_config) Failed !";
+    return nullptr;
+  }
+
+  return task_ptr;
+}
+
+}  // namespace control
+}  // namespace deepway

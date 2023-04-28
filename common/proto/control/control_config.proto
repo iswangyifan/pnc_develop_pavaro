@@ -3,7 +3,22 @@ syntax = "proto2";
 package deepway.control;
 
 import "task_config.proto";
+import "truck_state.proto";
 
-message ConctolConfig {
-  repeated pnc.TaskConfig default_task_config = 1;
+message ControlConfig {
+  optional bool enable_csv_debug = 1;
+  // default task config, it will be used if there is no scenario-specific task
+  // config.
+  optional PreProcessorConfig pre_processor_config = 18;
+  optional PostProcessorConfig post_processor_config = 19;
+  repeated pnc.TaskConfig default_task_config = 20;
+  optional pnc.TruckStateConfig truck_state_config = 21;
+}
+
+message PreProcessorConfig {
+  optional bool is_control_test_mode = 1 [default = false];
+}
+
+message PostProcessorConfig {
+  optional double control_period = 1;
 }

@@ -19,6 +19,8 @@ DECLARE_string(lane_decider_default_config_file);
 
 DECLARE_double(longitudinal_acceleration_lower_bound);
 DECLARE_double(longitudinal_acceleration_upper_bound);
+DECLARE_double(speed_lon_decision_horizon);
+
 
 } // namespace planning
 } // namesapce deepway

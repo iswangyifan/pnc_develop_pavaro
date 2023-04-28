@@ -41,12 +41,31 @@ double InnerProd(const double x0, const double y0, const double x1,
   return x0 * x1 + y0 * y1;
 }
 
+double CrossProd(const Vec2d& start_point, const Vec2d& end_point_1,
+                 const Vec2d& end_point_2) {
+  return (end_point_1 - start_point).CrossProd(end_point_2 - start_point);
+}
+
+double InnerProd(const Vec2d& start_point, const Vec2d& end_point_1,
+                 const Vec2d& end_point_2) {
+  return (end_point_1 - start_point).InnerProd(end_point_2 - start_point);
+}
+
 double QuaternionToHeading(const double qw, const double qx,
                            const double qy, const double qz) {
   EulerAnglesZXYd euler_angles(qw, qx, qy, qz);
   // euler_angles.yaw() is zero when the car is pointing North, but
   // the heading is zero when the car is pointing East.
   return NormalizeAngle(euler_angles.yaw() + M_PI_2);
+}
+
+double Distance(const PathPoint& pt0, const PathPoint& pt1) {
+  return std::hypot(pt0.x() - pt1.x(), pt0.y() - pt1.y());
+}
+
+double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1) {
+  return std::hypot(pt0.path_point().x() - pt1.path_point().x(), 
+                    pt0.path_point().y() - pt1.path_point().y());
 }
 
 } // namespace pnc

@@ -22,5 +22,7 @@ DEFINE_double(longitudinal_acceleration_lower_bound, -4.5,
 DEFINE_double(longitudinal_acceleration_upper_bound, 4.0,
               "The highest longitudinal acceleration allowed.");
 
+DEFINE_double(speed_lon_decision_horizon, 200.0,
+              "Longitudinal horizon for speed decision making (meter)");
 } // namespace planning
 } // namesapce deepway
