@@ -43,7 +43,7 @@ double PolynomialXOrder::Eval(int order, double x) {
 
 };
 
-const std::vector<double>& PolynomialXOrder::Coef(int order = 0) const {
+const std::vector<double>& PolynomialXOrder::Coef(int order) const {
   if (order >= MAX_ORDER) {
     order = 0;
   }

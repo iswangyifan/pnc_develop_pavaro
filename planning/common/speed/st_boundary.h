@@ -67,10 +67,17 @@ class STBoundary : public pnc::Polygon2d {
   STBoundary ExpandByS(const double s) const;
   STBoundary ExpandByT(const double t) const;
 
+  STPoint upper_left_point() const;
+  STPoint upper_right_point() const;
+  STPoint bottom_left_point() const;
+  STPoint bottom_right_point() const;
+
   void set_upper_left_point(const STPoint& st_point);
   void set_upper_right_point(const STPoint& st_point);
   void set_bottom_left_point(const STPoint& st_point);
   void set_bottom_right_point(const STPoint& st_point);
+
+
 
   void SetCharacteristicLength(const double characteristic_length);
 

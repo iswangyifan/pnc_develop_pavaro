@@ -30,19 +30,19 @@ class Trajectory1dGenerator {
       std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* ptr_lon_trajectory_bundle);
 
   void GenerateSpeedProfilesForStopping(
-      const TruckConfig& truck_config, const STBoundary& st_boundary,
+      const pnc::TruckConfig& truck_config, const STBoundary& st_boundary,
       std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* ptr_lon_trajectory_bundle);
 
-  void GenerateSpeedProfilesForCruising(const double speed_limit,
+  bool GenerateSpeedProfilesForCruising(const double speed_limit,
         std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* ptr_lon_trajectory_bundle);
 
   void GenerateSpeedProfilesForFollow(
-      const double speed_limit, const TruckConfig& truck_config,
+      const double speed_limit, const pnc::TruckConfig& truck_config,
       const STBoundary& st_boundary,
       std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* ptr_lon_trajectory_bundle);
 
   void GenerateSpeedProfilesForOvertake(
-      const double speed_limit, const TruckConfig& truck_config, 
+      const double speed_limit, const pnc::TruckConfig& truck_config, 
       const STBoundary& st_boundary,
       std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* ptr_lon_trajectory_bundle);
  
@@ -52,11 +52,12 @@ class Trajectory1dGenerator {
       const double t_min_density, std::vector<STPoint>& st_points); 
   
   bool TrajectoryEvaluate(
-      const std::vector<std::shared_ptr<pnc::PolynomialXOrder>>&lon_trajectory_bundle,
+      std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* lon_trajectory_bundle,
       std::shared_ptr<pnc::PolynomialXOrder> ptr_final_poly);
 
   double CalLonTrajCost(
-      const std::shared_ptr<pnc::PolynomialXOrder>& ptr_s_poly);
+      const std::shared_ptr<pnc::PolynomialXOrder>& ptr_s_poly,
+      const std::vector<double>& ref_s_dot);
 
   double LonVelocityCost(
       const std::shared_ptr<pnc::PolynomialXOrder>& ptr_s_poly, 
@@ -73,23 +74,23 @@ class Trajectory1dGenerator {
 
   std::vector<double> ComputeStopGuideVelocity();
 
-  void CalQuinticPolyCurve(
-      std::array<double, 3> init_s, std::array<double, 3>end_s,
-      double t, pnc::PolynomialXOrder* s_poly);
-  
-  void CalQuarticPolyCurve(
-      std::array<double, 3> init_s, std::array<double, 3>end_s,
-      double t, pnc::PolynomialXOrder* s_poly);
+
    
   void CalQuinticPolyCurve(
       double x_0, double dx_0, double ddx_0, double x_1, 
-      double dx_1, double ddx_1, double t, pnc::PolynomialXOrder* s_poly);
+      double dx_1, double ddx_1, double t, std::shared_ptr<pnc::PolynomialXOrder> s_poly);
 
   void CalQuarticPolyCurve(
       double x_0, double dx_0, double ddx_0, double dx_1,
-      double ddx_1, double t, pnc::PolynomialXOrder* s_poly);
+      double ddx_1, double t, std::shared_ptr<pnc::PolynomialXOrder> s_poly);
   
-
+//   void CalQuinticPolyCurve(
+//       std::array<double, 3> init_s, std::array<double, 3>end_s,
+//       double t, pnc::PolynomialXOrder* s_poly);
+  
+//   void CalQuarticPolyCurve(
+//       std::array<double, 3> init_s, std::array<double, 3>end_s,
+//       double t, pnc::PolynomialXOrder* s_poly);
 
   
 

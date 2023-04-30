@@ -21,7 +21,7 @@ void ConstantAccelerationModelT::Init(float s0, float v0, float a) {
     this->brake_time_ = std::numeric_limits<float>::max();
     this->brake_dis_ = std::numeric_limits<float>::max();
     this->vmax_time_ = (v_max_ - v0) / a; 
-    this->vmax_dis_ = (v_max_ * v_max_ - v0 * v0) / (2.0f * a)
+    this->vmax_dis_ = (v_max_ * v_max_ - v0 * v0) / (2.0f * a);
   }
     this->s0_ = s0;
     this->v0_ = v0;

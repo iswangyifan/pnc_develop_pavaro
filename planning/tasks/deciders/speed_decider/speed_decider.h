@@ -6,6 +6,7 @@
 #define PLANNING_TASKS_DECIDERS_SPEED_DECIDER_SPEED_DECIDER_H_
 
 #include "planning/tasks/task.h"
+#include "common/math/polynomial_x_order.h"
 
 namespace deepway {
 namespace planning {
@@ -28,16 +29,17 @@ class SpeedDecider : public Decider {
   };
   
   ReferenceLineInfo* reference_line_info_;
-  Frame* frame;
+  Frame* frame_;
 
   SpeedDecider::STLocation GetSTLocation(const STBoundary& st_boundary,
-      const pnc::PolynomialXOrder& final_poly);
+      pnc::PolynomialXOrder* final_poly);
   
-  bool MakeObjectDecision(const pnc::PolynomialXOrder& final_poly);
+  bool MakeObjectDecision(pnc::PolynomialXOrder* final_poly);
 
   bool GenerateLonPolynomial(
       std::shared_ptr<pnc::PolynomialXOrder> ptr_final_poly);
-  bool UpdateSpeedData(const pnc::PolynomialXOrder& final_poly);
+  bool UpdateSpeedData(pnc::PolynomialXOrder* final_poly);
+};
 
 } // namespace planning
 } // namespace deepway

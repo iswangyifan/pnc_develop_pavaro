@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 #include <cmath>
+#include <utility>
 #include "common/truck_config/truck_config_provider.h"
 #include "planning/common/lattice/trajectory1d_generator.h"
 #include "planning/common/lattice/kinematics_model.h"
@@ -21,6 +22,11 @@ namespace {
   const double kDenseTimeResolution = 0.1;
   const double kMaxAcceleration = 5.0;
   const double kMaxJerk = 10.0;
+  const double kWeightLonVelocity = 1.0;
+  const double kWeightLonAcce = 1.0;
+  const double kWeightLonJerk = 1.0;
+  const double kWeightLonJerkCollision = 1.0;
+
 
 } // namespace 
 
@@ -57,15 +63,17 @@ bool Trajectory1dGenerator::GenerateLongitudinalTrajetoryBoundle(
     for (const auto& ptr_st_boundary : 
          ptr_st_graph_data_->st_boundaries()) {
       const STBoundary& st_boundary = *ptr_st_boundary;
-      if (st_boundary.boundary_type == STBoundary::BoundaryType::STOP) {
+      if (st_boundary.boundary_type() == STBoundary::BoundaryType::STOP) {
         has_stop_point_ = true;
         stop_point_s_ = st_boundary.bottom_left_point().s();
         GenerateSpeedProfilesForStopping(
             truck_config, st_boundary, ptr_lon_trajectory_bundle);
         continue;
       }
-      GenerateSpeedProfilesForFollow(speed_limit, truck_config, st_boundary);
-      GenerateSpeedProfilesForOvertake(speed_limit, truck_config, st_boundary);
+      GenerateSpeedProfilesForFollow(
+          speed_limit, truck_config, st_boundary, ptr_lon_trajectory_bundle);
+      GenerateSpeedProfilesForOvertake(
+          speed_limit, truck_config, st_boundary, ptr_lon_trajectory_bundle);
     }
   }
 
@@ -73,13 +81,13 @@ bool Trajectory1dGenerator::GenerateLongitudinalTrajetoryBoundle(
 } 
 
 void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
-    const TruckConfig& truck_config, const STBoundary& st_boundary,
+    const pnc::TruckConfig& truck_config, const STBoundary& st_boundary,
     Trajectory1DBundle* ptr_lon_trajectory_bundle) {
 
   static constexpr size_t num_of_time_sample = 9;
   std::array<double, num_of_time_sample> time_samples;
   for (size_t i = 1; i < num_of_time_sample; ++i) {
-    auto ratio = static_cast<doble>(i) / 
+    auto ratio = static_cast<double>(i) / 
                  static_cast<double>(num_of_time_sample - 1);
     time_samples[i] = kPlanningHorizon * ratio;
   }
@@ -93,7 +101,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
     SampleState end_sample_state = std::make_pair(end_state, time);
     auto s_poly = std::make_shared<pnc::PolynomialXOrder>();
     CalQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2],
-                 end_state[0], end_state[1], end_state[2], time, &s_poly);
+                 end_state[0], end_state[1], end_state[2], time, s_poly);
     ptr_lon_trajectory_bundle->push_back(s_poly);
   }
   return;
@@ -117,19 +125,20 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
 
   time_samples[0] = kSampleMinTime;
   std::vector<SampleState> end_sample_states;
-  for (const auto& time : time_samples) {
+  for (size_t j = 0; j < time_samples.size(); ++j) {
+    double time = time_samples[j];
     end_sample_states.emplace_back(
-        std::make_pair({0.0, init_s_[1], 0.0}, time));
+        std::pair<State, double>({0.0, init_s_[1], 0.0}, time));
     end_sample_states.emplace_back(
-        std::make_pair({0.0, speed_limit, 0.0}, time));
-    double v_upper = std::min(feasible_region_.VUpper(), speed_limit);
-    double v_lower = feasible_region_.VLower();
+        std::pair<State, double>({0.0, speed_limit, 0.0}, time));
+    double v_upper = std::min(feasible_region_.VUpper(time), speed_limit);
+    double v_lower = feasible_region_.VLower(time);
     double v_step = (v_upper - v_lower) / 
-                    static_cast<double>(kMinNumVelocitySample);
+                    static_cast<double>(kMinVelocityResolution);
     v_step = std::min(kMinVelocityResolution, v_step);
     for (double v_tmp = v_upper; v_tmp <= v_lower; v_tmp -= v_step) {
       State end_state = {0.0, v_tmp, 0.0};
-      SampleState end_sample_state = std::make_pair(state, time);
+      SampleState end_sample_state = std::make_pair(end_state, time);
       end_sample_states.push_back(end_sample_state);
     }
   }
@@ -147,12 +156,13 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
 
 
 void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
-    const double speed_limit, const TruckConfig& truck_config, 
-    const STBoundary& st_boundary, pnc::PolynomialXOrder
+    const double speed_limit, const pnc::TruckConfig& truck_config, 
+    const STBoundary& st_boundary, 
     Trajectory1DBundle* ptr_lon_trajectory_bundle) {
 
   std::vector<STPoint> st_points;
-  if(GetStBoundarySurroundingPoints(st_boundary, -kDoubleEpsilonm, st_points)) {
+  if(GetStBoundarySurroundingPoints(  
+      st_boundary, -kDoubleEpsilon, kDenseTimeResolution, st_points)) {
     for (const auto& st_point : st_points) {
       double t = st_point.t();
       double v_lower = 0.0; 
@@ -168,12 +178,12 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
       if (s_upper - s_lower < 1e-3) {
         continue;; 
       }
-      for(double end_s = s_upper; end_s <= s_lower; s -= kMinSResolution) {
+      for(double end_s = s_upper; end_s <= s_lower; end_s -= kMinSResolution) {
         State end_state = {end_s, end_v, 0.0};
         SampleState end_sample_state = std::make_pair(end_state, t);
         auto s_poly = std::make_shared<pnc::PolynomialXOrder>();
         CalQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2],
-                    end_state[0], end_state[1], end_state[2], time, &s_poly);
+                    end_state[0], end_state[1], end_state[2], t, s_poly);
         ptr_lon_trajectory_bundle->push_back(s_poly);
       }
     }
@@ -183,12 +193,13 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
 
 
 void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
-    const double speed_limit, const TruckConfig& truck_config,
+    const double speed_limit, const pnc::TruckConfig& truck_config,
     const STBoundary& st_boundary, Trajectory1DBundle* ptr_lon_trajectory_bundle) {
 
                            
   std::vector<STPoint> st_points;
-  if(GetStBoundarySurroundingPoints(st_boundary, kDoubleEpsilonm, st_points)) {
+  if(GetStBoundarySurroundingPoints(
+      st_boundary, kDoubleEpsilon, kDenseTimeResolution,st_points)) {
     for (const auto& st_point : st_points) {
       double t = st_point.t();
       double v_lower = 0.0; 
@@ -205,12 +216,12 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
       if (s_upper - s_lower < 1e-3) {
         continue;; 
       }
-      for(double end_s = s_lower; end_s <= s_upper; s += kMinSResolution) {
+      for(double end_s = s_lower; end_s <= s_upper; end_s += kMinSResolution) {
         State end_state = {end_s, end_v, 0.0};
         SampleState end_sample_state = std::make_pair(end_state, t);
         auto s_poly = std::make_shared<pnc::PolynomialXOrder>();
         CalQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2],
-                    end_state[0], end_state[1], end_state[2], time, &s_poly);
+                    end_state[0], end_state[1], end_state[2], t, s_poly);
         ptr_lon_trajectory_bundle->push_back(s_poly);
       }
     }
@@ -250,47 +261,47 @@ bool Trajectory1dGenerator::GetStBoundarySurroundingPoints(
 }
 
 bool Trajectory1dGenerator::TrajectoryEvaluate(
-    const Trajectory1DBundle& lon_trajectory_bundle,
+    Trajectory1DBundle* lon_trajectory_bundle,
     PtrTrajectory1d ptr_final_poly) {
 
-  if (lon_trajectory_bundle.empty()) {
+  if (lon_trajectory_bundle->empty()) {
     return false;
   }
   std::vector<double> ref_s_dot = ComputeStopGuideVelocity();
 
   std::vector<std::pair<double, PtrTrajectory1d>>cost_sample_poly_vec_;
-  for (auto it = lon_trajectory_bundle.begin(); 
-      it != lon_trajectory_bundle.end(); ++it) {
-    double cost_tmp = CalLonTrajCost(*it);
+  for (auto it = lon_trajectory_bundle->begin(); 
+      it != lon_trajectory_bundle->end(); ++it) {
+    double cost_tmp = CalLonTrajCost(*it, ref_s_dot);
     if (cost_tmp < -1e-3) {
-      it = lon_trajectory_bundle.erase(it);
+      it = lon_trajectory_bundle->erase(it);
       --it;
     } else {
       cost_sample_poly_vec_.push_back(
-        std::pair<double, PtrTrajectory1d>(cost_tmp, *it))
+        std::pair<double, PtrTrajectory1d>(cost_tmp, *it));
     }
   }
   if (!cost_sample_poly_vec_.empty()) {
     std::sort(
         cost_sample_poly_vec_.begin(),
         cost_sample_poly_vec_.end(),
-        [](std::pair<double, pnc::PolynomialXOrder> s1,
-           std::pair<double, pnc::PolynomialXOrder> s2) {
+        [](std::pair<double, PtrTrajectory1d> s1,
+           std::pair<double, PtrTrajectory1d> s2) {
           return std::get<0>(s1) < std::get<0>(s2);
         });
-    ptr_final_poly = cost_sample_poly_vec_.front().second();
+    ptr_final_poly = cost_sample_poly_vec_.front().second;
   } else {
     return false;
   }
 };
 
 double Trajectory1dGenerator::CalLonTrajCost(
-    const PtrTrajectory1d& ptr_s_poly) {
+    const PtrTrajectory1d& ptr_s_poly, const std::vector<double>& ref_s_dot) {
   if (!ptr_s_poly) {
     return -1.0;
   }
 
-  double lon_velocity_cost = LonVelocityCost(ptr_s_poly);
+  double lon_velocity_cost = LonVelocityCost(ptr_s_poly, ref_s_dot);
   if (lon_velocity_cost <1e-3) return -1.0;
   double lon_collision_cost = LonCollisionCost(ptr_s_poly);
   if (lon_collision_cost < 1e-3) return -1.0;
@@ -300,10 +311,10 @@ double Trajectory1dGenerator::CalLonTrajCost(
   if (lon_jerk_cost < 1e-3) return -1.0;
 
 
-  return lon_velocity_cost * FLAGS_weight_lon_velocity +
-         lon_acce_cost * FLAGS_weight_lon_acce +
-         lon_jerk_cost * FLAGS_weight_lon_jerk +
-         lon_collision_cost * FLAGS_weight_lon_collision; 
+  return lon_velocity_cost * kWeightLonVelocity +
+         lon_acce_cost * kWeightLonAcce +
+         lon_jerk_cost * kWeightLonJerk +
+         lon_collision_cost * kWeightLonJerkCollision; 
 }
 
 double Trajectory1dGenerator::LonVelocityCost(
@@ -315,9 +326,10 @@ double Trajectory1dGenerator::LonVelocityCost(
     double t = static_cast<double>(i) * kDenseTimeResolution;
     if(!has_stop_point_) {
       double traj_s = ptr_s_poly->Eval(0, t);
-      cost = ptr_st_graph_data_->GetSpeedLimitByS(traj_s) - ptr_s_poly->Eval(1, t);
+      cost = ptr_st_graph_data_->speed_limit().GetSpeedLimitByS(traj_s) - 
+             ptr_s_poly->Eval(1, t);
     } else {
-      cost = ref_s_dot[i] - ptr_s_poly->Eval(1. t);
+      cost = ref_s_dot[i] - ptr_s_poly->Eval(1, t);
     }
     speed_cost_sqr_sum += t * t * std::fabs(cost);
     speed_cost_weight_sum += t * t;
@@ -328,7 +340,7 @@ double Trajectory1dGenerator::LonVelocityCost(
 
 double Trajectory1dGenerator::LonCollisionCost(
     const PtrTrajectory1d& ptr_s_poly) {
-  static constexpr kLonCollisionCostStd = 0.5;
+  static constexpr double kLonCollisionCostStd = 0.5;
   double cost_sqr_sum = 0.0;
   double cost_abs_sum = 0.0;
   for (double t = 0.0; t <= kPlanningHorizon; t += kDenseTimeResolution) {
@@ -387,7 +399,7 @@ double Trajectory1dGenerator::LonJerkCost(
     if (std::fabs(jerk) > kMaxJerk) {
       return -1.0;
     }
-    doubel cost = jerk / kMaxJerk;
+    double cost = jerk / kMaxJerk;
     cost_sqr_sum += cost * cost;
     cost_abs_sum += std::fabs(cost);
     return cost_sqr_sum / (cost_abs_sum + kDoubleEpsilon); 
@@ -406,7 +418,7 @@ std::vector<double> Trajectory1dGenerator::ComputeStopGuideVelocity() {
   if (dist < stop_point_s_ - kStopLonDistBuffer) {
     motion.Init(0.0, init_s_[1], -d_comfortable);
   } else {
-    double  = std::min(0.0, stop_point_s_ - kStopLonDistBuffer);
+    double safe_dist = std::min(0.0, stop_point_s_ - kStopLonDistBuffer);
     double d_cmd  = -init_s_[1] * init_s_[1] / (2 * safe_dist + kDoubleEpsilon);
     motion.Init(0.0, init_s_[1], d_cmd);
   } 
@@ -417,24 +429,13 @@ std::vector<double> Trajectory1dGenerator::ComputeStopGuideVelocity() {
   return ref_s_dot;
 };
 
-void Trajectory1dGenerator::CalQuinticPolyCurve(
-    std::array<double, 3> init_s, std::array<double, 3>end_s,
-    double t, pnc::PolynomialXOrder* s_poly) {
-  return CalQuinticPolyCurve(init_s[0], init_s[1], init_s[2], 
-                             end_s[0], end_s[1], end_s[2], t, s_poly);
-};
 
-void Trajectory1dGenerator::CalQuarticPolyCurve(
-    std::array<double, 3> init_s, std::array<double, 3>end_s,
-    double t, pnc::PolynomialXOrder* s_poly) {
-  return CalQuinticPolyCurve(init_s[0], init_s[1], init_s[2], 
-                             end_s[1], end_s[2], t, s_poly);
-    };
 
 
 void Trajectory1dGenerator::CalQuinticPolyCurve(
     double x_0, double dx_0, double ddx_0, double x_1, 
-    double dx_1, double ddx_1, double t, pnc::PolynomialXOrder* s_poly) {
+    double dx_1, double ddx_1, double t, 
+    std::shared_ptr<pnc::PolynomialXOrder> s_poly) {
 
   double t_2 = t * t;
   double t_3 = t_2 * t;
@@ -447,11 +448,12 @@ void Trajectory1dGenerator::CalQuinticPolyCurve(
   double rb = (30 * (x_0 - x_1) + (14  * dx_1 + 16 * dx_0) * t + (3 * ddx_0 - 2 * ddx_1) * t_2) / 2.0 / t_4;
   double ra = (12 * (x_1 - x_0) - 6 * (dx_1 + dx_0) * t + (ddx_1 - ddx_0) * t_2) / 2.0/ t_5;
   s_poly->Init({ra, rb, rc, rd, re, rf});
-}
+};
 
 void Trajectory1dGenerator::CalQuarticPolyCurve(
     double x_0, double dx_0, double ddx_0, double dx_1,
-    double ddx_1, double t, pnc::PolynomialXOrder* s_poly) {
+    double ddx_1, double t, 
+    std::shared_ptr<pnc::PolynomialXOrder> s_poly) {
 
   double t_2 = t * t;
   double t_3 = t_2 * t;
@@ -461,7 +463,21 @@ void Trajectory1dGenerator::CalQuarticPolyCurve(
   double rb = (3 * (dx_1 - dx_0) - 4 * rc * t -ddx_1 * t) / 3.0 / t_2;
   double ra = (dx_0 - dx_1 + rc * t + 0.5 * ddx_1 * t) / 2.0 / t_3;
   s_poly->Init({ra, rb, rc, rd, re}); 
-}
+};
+
+// void Trajectory1dGenerator::CalQuinticPolyCurve(
+//     std::array<double, 3> init_s, std::array<double, 3>end_s,
+//     double t, pnc::PolynomialXOrder* s_poly) {
+//   return CalQuinticPolyCurve(init_s[0], init_s[1], init_s[2], 
+//                              end_s[0], end_s[1], end_s[2], t, s_poly);
+// };
+
+// void Trajectory1dGenerator::CalQuarticPolyCurve(
+//     std::array<double, 3> init_s, std::array<double, 3>end_s,
+//     double t, pnc::PolynomialXOrder* s_poly) {
+//   return CalQuarticPolyCurve(init_s[0], init_s[1], init_s[2], 
+//                              end_s[1], end_s[2], t, s_poly);
+// };
 
 } // namespace planning
 

@@ -40,6 +40,8 @@ class StGraphData {
 
   const std::vector<std::string>& obstacles_id_set() const;
 
+  const SpeedLimit& speed_limit() const ;
+
  private:
   bool init_ = false;
   std::vector<const STBoundary*> st_boundaries_;

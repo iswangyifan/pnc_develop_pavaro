@@ -1,8 +1,9 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-
+#include <cmath>
 #include "planning/common/lattice/feasible_region.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -11,7 +12,6 @@ FeasibleRegion::FeasibleRegion(const std::array<double, 3>& init_s) {
   init_s_ = init_s;
   double v = init_s[1];
   if (v < 1e-3) v = 0.0;
-  double v = init_s[1];
 
   const double max_deceleration = -FLAGS_longitudinal_acceleration_lower_bound;
   t_at_zero_speed_ = v / max_deceleration;
