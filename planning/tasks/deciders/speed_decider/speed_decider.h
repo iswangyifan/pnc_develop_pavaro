@@ -27,9 +27,7 @@ class SpeedDecider : public Task {
     BELOW = 2,
     CROSS = 3,
   };
-  
-  ReferenceLineInfo* reference_line_info_;
-  Frame* frame_;
+
 
   SpeedDecider::STLocation GetSTLocation(const STBoundary& st_boundary,
       pnc::PolynomialXOrder final_poly);

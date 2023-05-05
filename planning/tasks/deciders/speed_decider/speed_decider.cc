@@ -32,12 +32,12 @@ void SpeedDecider::Reset() {
 
 bool SpeedDecider::Process(
   ReferenceLineInfo* const reference_line_info, Frame* frame) {
+  Reset();
   if (reference_line_info == nullptr || frame == nullptr) {
     AERROR << "ptr reference line info is nullptr";
     return false;
   }
-  reference_line_info_ = reference_line_info;
-  frame_ = frame;
+  Task::Process(reference_line_info, frame);
 
   std::shared_ptr<pnc::PolynomialXOrder> ptr_final_poly;
   if (!GenerateLonPolynomial(ptr_final_poly)) {
