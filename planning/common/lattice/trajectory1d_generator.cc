@@ -7,6 +7,7 @@
 #include "planning/common/lattice/trajectory1d_generator.h"
 #include "planning/common/lattice/kinematics_model.h"
 
+
 namespace {
   const double kPlanningHorizon = 8.0;
   const double kSampleMinTime = 0.1;

@@ -346,6 +346,22 @@ STBoundary STBoundary::ExpandByT(const double t) const {
   return STBoundary(std::move(point_pairs));
 }
 
+STPoint STBoundary::upper_left_point() const {
+  return upper_points_.front();
+}
+
+STPoint STBoundary::upper_right_point() const {
+  return upper_points_.back();
+}
+
+STPoint STBoundary::bottom_left_point() const {
+  return lower_points_.front();
+}
+
+STPoint STBoundary::bottom_right_point() const {
+  return lower_points_.back();
+}
+
 void STBoundary::set_upper_left_point(const STPoint& st_point) {
   upper_left_point_ = std::move(st_point);
 }

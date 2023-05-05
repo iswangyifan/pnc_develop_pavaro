@@ -18,7 +18,7 @@ namespace planning {
 
 SpeedDecider::SpeedDecider(
     const pnc::TaskConfig& config, const std::shared_ptr<PlanningInternal>& internal)
-    : Decider(config, internal) {}
+    : Task(config, internal) {}
 
 void SpeedDecider::Init(const pnc::TaskConfig& config) {
   config_ = config;
@@ -44,11 +44,11 @@ bool SpeedDecider::Process(
     AERROR << "Generate longitudinal polynomial failed";
     return false;
   }
-  if(!MakeObjectDecision(ptr_final_poly)) {
+  if(!MakeObjectDecision(*ptr_final_poly)) {
     return false;
   };
 
-  if (!UpdateSpeedData (ptr_final_poly)) {
+  if (!UpdateSpeedData (*ptr_final_poly)) {
     return false;
   }
 
@@ -85,7 +85,7 @@ bool SpeedDecider::GenerateLonPolynomial(
   return true;
 }
 
-bool SpeedDecider::MakeObjectDecision(pnc::PolynomialXOrder* final_poly) {
+bool SpeedDecider::MakeObjectDecision(pnc::PolynomialXOrder final_poly) {
   if (final_poly.Coef().empty()) {
     return false;
   }
@@ -121,7 +121,7 @@ bool SpeedDecider::MakeObjectDecision(pnc::PolynomialXOrder* final_poly) {
 }
 
 SpeedDecider::STLocation SpeedDecider::GetSTLocation(
-    const STBoundary& st_boundary, pnc::PolynomialXOrder* final_poly) {
+    const STBoundary& st_boundary, pnc::PolynomialXOrder final_poly) {
   
   if (st_boundary.IsEmpty()) {
     return BELOW;
@@ -129,12 +129,12 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   double t_0 = st_boundary.bottom_left_point().t();
   double s_lower = st_boundary.bottom_left_point().s();
   double s_upper = st_boundary.upper_left_point().s();
-  double traj_s = final_poly->Eval(0, t_0);
+  double traj_s = final_poly.Eval(0, t_0);
   return (traj_s > s_upper) ? ABOVE : BELOW; 
 }
 
-bool SpeedDecider::UpdateSpeedData(pnc::PolynomialXOrder* final_poly) {
-  if (final_poly->Coef().empty()) {
+bool SpeedDecider::UpdateSpeedData(pnc::PolynomialXOrder final_poly) {
+  if (final_poly.Coef().empty()) {
     return false;
   }
   SpeedData* ptr_speed_data = reference_line_info_->mutable_speed_data();
@@ -142,11 +142,11 @@ bool SpeedDecider::UpdateSpeedData(pnc::PolynomialXOrder* final_poly) {
   
   for (double t = 0; t <= kPlanningHorizon; t += kDenseTimeResolution) {
     pnc::SpeedPoint tmp_speed_point;
-    tmp_speed_point.t() = t;
-    tmp_speed_point.s() = final_poly->Eval(0, t);
-    tmp_speed_point.v() = final_poly->Eval(1, t);
-    tmp_speed_point.a() = final_poly->Eval(2, t);
-    tmp_speed_point.da() = final_poly->Eval(3, t);
+    tmp_speed_point.set_t(t);
+    tmp_speed_point.set_s(final_poly.Eval(0, t));
+    tmp_speed_point.set_v(final_poly.Eval(1, t));
+    tmp_speed_point.set_a(final_poly.Eval(2, t));
+    tmp_speed_point.set_da(final_poly.Eval(3, t));
     speed_profile.push_back(std::move(tmp_speed_point));
   }
   *ptr_speed_data = SpeedData(speed_profile);
