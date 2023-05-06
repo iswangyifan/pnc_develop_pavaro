@@ -6,6 +6,7 @@
 
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
+#include "common/math/xy_sl_projection.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
@@ -220,6 +221,38 @@ void PerceptionNode::UpdateObject() {
              hdmap_server_->GetHDMap()->hdmap_lanes_map[succ_id].center_line) {
           points.push_back(point);
         }
+      }
+
+      // cal projection s on lane_center
+      double s, l;
+      int index;
+      deepway::pnc::xy2sli({obj.second->x_, obj.second->y_}, points, &s, &l,
+                           &index);
+      double next_s = s + obj.second->v_ * (temp_time - sim_time_).seconds();
+      double ratio;
+      deepway::pnc::Vec2d next_point;
+      deepway::pnc::s2xyir(next_s, points, &next_point, &index, &ratio);
+      obj.second->heading_ =
+          (next_point - deepway::pnc::Vec2d(obj.second->x_, obj.second->y_))
+              .Angle();
+      obj.second->x_ = next_point.x();
+      obj.second->y_ = next_point.y();
+
+      // traj
+      obj.second->trajectory_.clear();
+      for (double t = 0.0; t <= obj.second->traj_time_;
+           t += obj.second->traj_time_resolution_) {
+        double step_s = next_s + obj.second->v_ * t;
+        deepway::pnc::Vec2d step_point;
+        deepway::pnc::s2xyir(step_s, points, &step_point, &index, &ratio);
+        double step_heading = 0.0;
+        if (index < points.size() - 1) {
+          step_heading = (points[index + 1] - points[index]).Angle();
+        } else {
+          step_heading = (points[index] - points[index - 1]).Angle();
+        }
+        obj.second->trajectory_.emplace_back(step_point.x(), step_point.y(),
+                                             step_heading, obj.second->v_, t);
       }
 
     } else {
