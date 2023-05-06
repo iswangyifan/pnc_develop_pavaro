@@ -24,10 +24,21 @@ add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_H
 
 set(pnc_map_folder ${CMAKE_CURRENT_LIST_DIR}/../../pnc_map)
 set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
+set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
+file(GLOB PLANNING_FILES
+     ${proto_gen_folder}/*.pb.cc
+     ${pnc_common_folder}/*.c
+     ${pnc_common_folder}/*.cc
+     ${pnc_common_folder}/*/*.c
+     ${pnc_common_folder}/*/*.cc
+     ${pnc_common_folder}/*/*/*.c
+     ${pnc_common_folder}/*/*/*.cc
+    )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
 include_directories(
     ${INCLUDE_DIRECTORIES}
+    ${proto_gen_folder}
     )
 
 ament_auto_add_executable(perception_simulator_node
@@ -35,9 +46,7 @@ ament_auto_add_executable(perception_simulator_node
                src/object.cpp
                src/perception_node.cpp
                ${pnc_map_folder}/hdmap_server/hdmap_server.cc
-               ${pnc_common_folder}/math/vec2d.cc
-               ${pnc_common_folder}/file/file.cc
-               ${pnc_common_folder}/gflags/global_gflags.cc
+               ${PLANNING_FILES}
                )
 
 target_link_libraries(perception_simulator_node

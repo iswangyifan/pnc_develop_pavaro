@@ -48,7 +48,7 @@ void xyi2sli(const Vec2d &point, int32_t lower_i, int32_t upper_i,
     double seg_s, seg_l, seg_angle;
     double signed_dist = xy2sla(point, polyline.at(i - 1), polyline.at(i),
                                 &seg_s, &seg_l, &seg_angle);
-    if ((Equals(signed_dist, min_signed_distance, kMathEpsilon) &&
+    if (((std::fabs(signed_dist - min_signed_distance) < kMathEpsilon) &&
          seg_angle < min_angle) ||
         std::abs(signed_dist) < std::abs(min_signed_distance)) {
       min_signed_distance = signed_dist;
