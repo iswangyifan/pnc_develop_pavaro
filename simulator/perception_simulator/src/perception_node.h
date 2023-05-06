@@ -20,7 +20,7 @@ namespace deepway {
 namespace simulator {
 
 class PerceptionNode : public rclcpp::Node {
- public:
+public:
   PerceptionNode() : Node("perception_simulator") {
     start_simulation_flag_ = false;
     old_obj_size_ = 0;
@@ -60,7 +60,7 @@ class PerceptionNode : public rclcpp::Node {
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
- private:
+private:
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       object_marker_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
@@ -77,7 +77,7 @@ class PerceptionNode : public rclcpp::Node {
   std::shared_ptr<deepway::pnc_map::HDMapServer> hdmap_server_;
 };
 
-}  // namespace simulator
-}  // namespace deepway
+} // namespace simulator
+} // namespace deepway
 
-#endif  // SIMULATOR_PERCEPTION_NODE_H_
+#endif // SIMULATOR_PERCEPTION_NODE_H_

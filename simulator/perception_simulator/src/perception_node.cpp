@@ -222,9 +222,6 @@ void PerceptionNode::UpdateObject() {
         }
       }
 
-
-      
-
     } else {
       // TODO
     }

@@ -29,7 +29,7 @@ class PlanningNode : public rclcpp::Node {
 
   deepway::planning::Planning planning_;
   deepway::planning::LocalView local_view_;
-  deepway::planning::ADCTrajectory* ptr_trajectory_pb_;
+  deepway::planning::ADCTrajectory ptr_trajectory_pb_;
 
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;

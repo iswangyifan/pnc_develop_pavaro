@@ -18,6 +18,7 @@ namespace deepway {
 namespace planning {
 
 namespace {
+  using TrajectoryPoint = pnc::TrajectoryPoint;
   using ReferenceLine = pnc_map::ReferenceLine;
   using ReferenceLineProvider = pnc_map::ReferenceLineProvider;
 } // namespace 
@@ -73,7 +74,7 @@ bool Planning::Process(const LocalView& local_view,
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, start_timestamp, planning_cycle_time,
-          internal_->adc_trajectory());
+          internal_->mutable_publishable_trajectory());
 
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();
 
@@ -89,7 +90,8 @@ bool Planning::Process(const LocalView& local_view,
   status = Plan(stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {
-    FillPlanningPb(start_timestamp, ptr_trajectory_pb);
+    FillPlanningPb(
+        start_timestamp, stitching_trajectory.size() == 1, ptr_trajectory_pb);
   }
 }
 
@@ -105,13 +107,17 @@ bool Planning::Plan(
   auto scenario = scenario_manager_.current_scenario();
   Scenario::Status status = scenario->Process(frame_.get());
   if (status == Scenario::Status::UNKNOWN) {
+    internal_->clear_publishable_trajectory();
     return false;
   }
   auto best_reference_line_info = frame_->FindTargetReferenceLineInfo();
-  std::vector<pnc::TrajectoryPoint> trajectory = 
+  std::vector<TrajectoryPoint> trajectory = 
       best_reference_line_info->trajectory();
-  StitchTrajectory(stitching_trajectory, trajectory);
-  TransformToADCTjectory(trajectory, ptr_trajectory_pb);
+  internal_->mutable_publishable_trajectory()->PrependTrajectoryPoints(
+    std::vector<TrajectoryPoint>(stitching_trajectory.begin(),
+                                 stitching_trajectory.end() - 1));
+  internal_->mutable_publishable_trajectory()->PopulateTrajectoryProtobuf(
+      ptr_trajectory_pb);
   return true;
 }
 
@@ -119,23 +125,17 @@ std::pair<bool, double> Planning::CalculateTrailerInfo() {
   
 }
 
-void Planning::StitchTrajectory(
-    const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
-    std::vector<pnc::TrajectoryPoint>& planned_trajectory) {
-  planned_trajectory.insert(planned_trajectory.begin(), 
-      stitching_trajectory.begin(), stitching_trajectory.end() - 1);
-}
-
-void Planning::TransformToADCTjectory(
-    const std::vector<pnc::TrajectoryPoint>& trajectory,
-    ADCTrajectory* const ptr_trajectory_pb) {
-
-}
-
 void Planning::FillPlanningPb(
     const double timestamp,
+    const bool replan,
     ADCTrajectory* const ptr_trajectory_pb) {
-
+  ptr_trajectory_pb->set_is_replan(replan);
+  ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
+      internal_->planning_status().scenario_status());
+  pnc::TurnSignal turn_signal = internal_->
+      planning_status().lane_change_status().turn_signal();
+  ptr_trajectory_pb->set_turn_signal(turn_signal);
+  ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
 }
 
 } // namespace planning

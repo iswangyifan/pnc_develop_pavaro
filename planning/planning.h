@@ -38,12 +38,8 @@ class Planning {
   
   std::pair<bool, double> CalculateTrailerInfo();
 
-  void StitchTrajectory(const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
-                        std::vector<pnc::TrajectoryPoint>& planned_trajectory);
-  
-  void TransformToADCTjectory(const std::vector<pnc::TrajectoryPoint>& trajectory,
-                              ADCTrajectory* const ptr_trajectory_pb);
   void FillPlanningPb(const double timestamp,
+                      const bool replan,
                       ADCTrajectory* const ptr_trajectory_pb);
 
  private:
