@@ -37,7 +37,6 @@ void PerceptionNode::InitHDMap() {
 
 void PerceptionNode::PublishHDMapMarker() {
   if (!hdmap_server_) return;
-
   auto hdmap = hdmap_server_->GetHDMap();
   // hdmap display
   visualization_msgs::msg::MarkerArray marker_array;
@@ -105,14 +104,14 @@ void PerceptionNode::PublishHDMapMarker() {
     } else {
       marker.id = marker_array.markers.back().id + 1;
     }
-    marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    marker.type = visualization_msgs::msg::Marker::POINTS;
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.scale.x = 0.1;
     marker.scale.y = 0.1;
     marker.color.r = 0.0;
     marker.color.g = 1.0;
     marker.color.b = 0.0;
-    marker.color.a = 0.1;
+    marker.color.a = 0.3;
     for (const auto &vec_point : it.center_line) {
       geometry_msgs::msg::Point point;
       point.x = vec_point.x();

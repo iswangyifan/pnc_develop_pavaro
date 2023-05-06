@@ -4,6 +4,7 @@
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
 #include "common/logger/logger.h"
+#include "common/math/xy_sl_projection.h"
 namespace deepway {
 namespace pnc_map {
 
@@ -127,12 +128,44 @@ bool HDMapServer::UpdateHDMap() {
 
     hdmap_->hdmap_lanes.push_back(std::move(lane));
   }
-
+  ReSampleBoundaryAndCenterLine();
   UpdateLanesRelation();
   for (const auto& it : hdmap_->hdmap_lanes) {
     hdmap_->hdmap_lanes_map[it.id] = it;
   }
   return true;
+}
+
+void HDMapServer::ReSampleBoundaryAndCenterLine() {
+  if (!hdmap_) return;
+  auto resample = [](std::vector<deepway::pnc::Vec2d>& points,
+                     double resolution) {
+    std::vector<deepway::pnc::Vec2d> new_points;
+    for (int i = 0; i < points.size() - 1; i++) {
+      new_points.push_back(points[i]);
+      double length = (points[i + 1] - points[i]).Length();
+      int point_num = int(length / resolution);
+      if (point_num > 0) {
+        double step_s = length / (point_num + 1);
+        for (int num = 1; num <= point_num; num++) {
+          deepway::pnc::Vec2d t_point;
+          double ratio;
+          deepway::pnc::s2xyr(num * step_s, points[i], points[i + 1], &t_point,
+                              &ratio);
+          new_points.push_back(std::move(t_point));
+        }
+      }
+    }
+    if (!points.empty()) new_points.push_back(points.back());
+    points.swap(new_points);
+  };
+
+  double resolution = 1.0;
+  for (auto& lane : hdmap_->hdmap_lanes) {
+    resample(lane.center_line, resolution);
+    resample(lane.left_boundary, resolution);
+    resample(lane.right_boundary, resolution);
+  }
 }
 
 void HDMapServer::UpdateLanesRelation() {

@@ -27,6 +27,7 @@ class HDMapServer {
 
  private:
   void UpdateLanesRelation();
+  void ReSampleBoundaryAndCenterLine();
 
   std::shared_ptr<HDMap> hdmap_;
 };
