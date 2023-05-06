@@ -13,7 +13,7 @@
 namespace deepway {
 namespace simulator {
 
-void DynamicModeNode::InitVehicleParam() {
+void DynamicModeNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   std::string gflag_config_file_path;

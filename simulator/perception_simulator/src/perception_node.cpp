@@ -4,6 +4,8 @@
 
 #include "perception_node.h"
 
+#include "common/file/file.h"
+#include "common/gflags/global_gflags.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
@@ -11,6 +13,146 @@
 
 namespace deepway {
 namespace simulator {
+
+void PerceptionNode::InitParam() {
+  // load yaml param
+  this->declare_parameter<std::string>("gflag_config_file_path", "");
+  std::string gflag_config_file_path;
+  this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+
+  // init gflag param
+  deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
+}
+
+void PerceptionNode::InitHDMap() {
+  hdmap_server_ = std::make_shared<deepway::pnc_map::HDMapServer>();
+  if (!hdmap_server_->LoadHDMap(FLAGS_hdmap_config_file.c_str())) {
+    return;
+  }
+  if (!hdmap_server_->UpdateHDMap()) {
+    return;
+  }
+}
+
+void PerceptionNode::PublishHDMapMarker() {
+  if (!hdmap_server_) return;
+
+  auto hdmap = hdmap_server_->GetHDMap();
+  // hdmap display
+  visualization_msgs::msg::MarkerArray marker_array;
+  // left_lane_boundary
+  for (const auto &it : hdmap->hdmap_lanes) {
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "map";
+    marker.ns = "left_boundary";
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
+    marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.scale.x = 0.1;
+    marker.scale.y = 0.1;
+    marker.color.r = 1.0;
+    marker.color.g = 1.0;
+    marker.color.b = 1.0;
+    marker.color.a = 0.5;
+    for (const auto &vec_point : it.left_boundary) {
+      geometry_msgs::msg::Point point;
+      point.x = vec_point.x();
+      point.y = vec_point.y();
+      marker.points.emplace_back(std::move(point));
+    }
+    marker_array.markers.push_back(marker);
+  }
+
+  // left_lane_boundary
+  for (const auto &it : hdmap->hdmap_lanes) {
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "map";
+    marker.ns = "right_boundary";
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
+    marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.scale.x = 0.1;
+    marker.scale.y = 0.1;
+    marker.color.r = 1.0;
+    marker.color.g = 1.0;
+    marker.color.b = 1.0;
+    marker.color.a = 0.6;
+    for (const auto &vec_point : it.right_boundary) {
+      geometry_msgs::msg::Point point;
+      point.x = vec_point.x();
+      point.y = vec_point.y();
+      marker.points.emplace_back(std::move(point));
+    }
+    marker_array.markers.push_back(marker);
+  }
+
+  // lane_center
+  for (const auto it : hdmap->hdmap_lanes) {
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "map";
+    marker.ns = "center_line";
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
+    marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.scale.x = 0.1;
+    marker.scale.y = 0.1;
+    marker.color.r = 0.0;
+    marker.color.g = 1.0;
+    marker.color.b = 0.0;
+    marker.color.a = 0.1;
+    for (const auto &vec_point : it.center_line) {
+      geometry_msgs::msg::Point point;
+      point.x = vec_point.x();
+      point.y = vec_point.y();
+      marker.points.emplace_back(std::move(point));
+    }
+    marker_array.markers.push_back(marker);
+  }
+
+  // lane_id
+  for (const auto it : hdmap->hdmap_lanes) {
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "map";
+    marker.ns = "id";
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
+    marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.scale.z = 0.6;
+    marker.color.r = 0.0;
+    marker.color.g = 1.0;
+    marker.color.b = 1.0;
+    marker.color.a = 1.0;
+    marker.pose.position.x = it.center_line.front().x();
+    marker.pose.position.y = it.center_line.front().y();
+    marker.pose.position.z = 0.0;
+    // std::stringstream ss;
+    // ss << "id:" << std::to_string(obj->id_)
+    //    << " type:" << Name(obj->object_class_) << "\n"
+    //    << "t:" << std::to_string(obj->remaining_time_)
+    //    << " v:" << std::to_string(obj->v_);
+    // marker.text = ss.str();
+    marker.text = std::to_string(it.id);
+    marker_array.markers.push_back(marker);
+  }
+
+  hdmap_marker_pub_->publish(marker_array);
+}
 
 void PerceptionNode::ObjectTimerCallback() {
   // update object
@@ -26,8 +168,7 @@ void PerceptionNode::ObjectTimerCallback() {
 void PerceptionNode::UpdateObject() {
   old_obj_size_ = running_objects_.size();
   running_objects_.clear();
-  if (!start_simulation_flag_)
-    return;
+  if (!start_simulation_flag_) return;
   // TODO
   // update object according to time
   auto temp_time = this->get_clock()->now();
@@ -59,9 +200,40 @@ void PerceptionNode::UpdateObject() {
       }
     } else if (obj.second->object_path_class_ == ObjectPathClass::LANE) {
       // TODO
+      // cal current lane
+      // update lane id if first update
+      if (obj.second->nearest_lane_id_ < 0) {
+        obj.second->nearest_lane_id_ = hdmap_server_->GetNearestLaneId(
+            obj.second->x_, obj.second->y_, obj.second->heading_,
+            obj.second->nearest_lane_id_);
+      }
+
+      auto points = hdmap_server_->GetHDMap()
+                        ->hdmap_lanes_map[obj.second->nearest_lane_id_]
+                        .center_line;
+      if (!hdmap_server_->GetSuccessorIds(obj.second->nearest_lane_id_)
+               .empty()) {
+        auto succ_id =
+            hdmap_server_->GetSuccessorIds(obj.second->nearest_lane_id_)
+                .front();
+        for (const auto &point :
+             hdmap_server_->GetHDMap()->hdmap_lanes_map[succ_id].center_line) {
+          points.push_back(point);
+        }
+      }
+
     } else {
       // TODO
     }
+
+    // obj lane id
+    if (hdmap_server_) {
+      auto id = hdmap_server_->GetNearestLaneId(obj.second->x_, obj.second->y_,
+                                                obj.second->heading_,
+                                                obj.second->nearest_lane_id_);
+      obj.second->nearest_lane_id_ = id;
+    }
+
     running_objects_.push_back(obj.second);
   }
 
@@ -83,8 +255,7 @@ void PerceptionNode::PublishObjectMarker() {
     delete_marker.action = 3;
     marker_array.markers.push_back(delete_marker);
     object_marker_pub_->publish(marker_array);
-    if (!start_simulation_flag_)
-      return;
+    if (!start_simulation_flag_) return;
   }
   marker_array.markers.clear();
 
@@ -144,7 +315,8 @@ void PerceptionNode::PublishObjectMarker() {
     ss << "id:" << std::to_string(obj->id_)
        << " type:" << Name(obj->object_class_) << "\n"
        << "t:" << std::to_string(obj->remaining_time_)
-       << " v:" << std::to_string(obj->v_);
+       << " v:" << std::to_string(obj->v_) << "\n"
+       << "lane_id:" << std::to_string(obj->nearest_lane_id_);
     marker.text = ss.str();
     marker_array.markers.push_back(std::move(marker));
   }
@@ -205,5 +377,5 @@ void PerceptionNode::ObjectCommandCallback(
   }
 }
 
-} // namespace simulator
-} // namespace deepway
+}  // namespace simulator
+}  // namespace deepway

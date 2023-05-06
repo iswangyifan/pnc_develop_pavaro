@@ -22,9 +22,9 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   auto layout = new QVBoxLayout();
   layout->setContentsMargins(0, 0, 0, 0);
 
-  auto text = new QLabel("This is a demo");
-  auto lineEdit = new QLineEdit();
-  auto radio = new QRadioButton();
+  // auto text = new QLabel("This is a demo");
+  // auto lineEdit = new QLineEdit();
+  // auto radio = new QRadioButton();
 
   //   layout->addWidget(text);
   //   layout->addWidget(lineEdit);
@@ -121,11 +121,19 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   grid->addWidget(delete_object_, 4, 3);
 
   // 5
+  grid->addWidget(new QLabel("des_x:"), 5, 0);
+  text_destination_x_ = new QLineEdit();
+  text_destination_x_->setText("0.0");
+  grid->addWidget(text_destination_x_, 5, 1);
+  grid->addWidget(new QLabel("des_y:"), 5, 2);
+  text_destination_y_ = new QLineEdit();
+  text_destination_y_->setText("0.0");
+  grid->addWidget(text_destination_y_, 5, 3);
   start_simulation_ = new QPushButton();
   start_simulation_->setText("START");
   connect(start_simulation_, SIGNAL(clicked()), this,
           SLOT(ClickStartSimulationButton()));
-  grid->addWidget(start_simulation_, 5, 0);
+  grid->addWidget(start_simulation_, 5, 5);
 
   setLayout(grid);
 
@@ -147,19 +155,24 @@ void SimulationPanel::onInitialize() {
               ->getRosNodeAbstraction()
               .lock()
               ->get_raw_node();
-  point_grabber_sub_ =
+  goal_pose_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
+      "/goal_pose", 1,
+      std::bind(&SimulationPanel::GoalPoseCallback, this,
+                std::placeholders::_1));
+
+  pose_grabber_sub_ =
       node_->create_subscription<geometry_msgs::msg::PoseStamped>(
-          "/goal_pose", 1,
-          std::bind(&SimulationPanel::PointGrabberCallback, this,
+          "/pose_grabber", 1,
+          std::bind(&SimulationPanel::PoseGrabberCallback, this,
                     std::placeholders::_1));
 
   command_pub_ =
       node_->create_publisher<geometry_msgs::msg::PoseWithCovarianceStamped>(
-          "/rviz_simulation/command", 1);
+          "/rviz_deepway_panel/command", 1);
 
   object_preview_pub_ =
       node_->create_publisher<visualization_msgs::msg::MarkerArray>(
-          "/rviz_simulation/object_preview", 1);
+          "/rviz_deepway_panel/object_preview", 1);
 }
 
 void SimulationPanel::SetDefalutParam(const QString &label) {
@@ -275,6 +288,8 @@ void SimulationPanel::ClickStartSimulationButton() {
     add_object_->setEnabled(false);
     delete_object_->setEnabled(false);
     box_object_list_->setEnabled(false);
+    text_destination_x_->setEnabled(false);
+    text_destination_y_->setEnabled(false);
 
     // publish obj cmd
     geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
@@ -300,6 +315,8 @@ void SimulationPanel::ClickStartSimulationButton() {
     add_object_->setEnabled(true);
     delete_object_->setEnabled(true);
     box_object_list_->setEnabled(true);
+    text_destination_x_->setEnabled(true);
+    text_destination_y_->setEnabled(true);
 
     // publish obj cmd
     geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
@@ -314,12 +331,20 @@ void SimulationPanel::ClickStartSimulationButton() {
   // publish start command
 }
 
-void SimulationPanel::PointGrabberCallback(
+void SimulationPanel::GoalPoseCallback(
     const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
+  if (start_simulation_->text().toStdString() == "STOP") return;
   text_x_->setText(std::to_string(msg->pose.position.x).c_str());
   text_y_->setText(std::to_string(msg->pose.position.y).c_str());
   double heading = tf2::getYaw(msg->pose.orientation);
   text_heading_->setText(std::to_string(heading).c_str());
+}
+
+void SimulationPanel::PoseGrabberCallback(
+    const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
+  if (start_simulation_->text().toStdString() == "STOP") return;
+  text_destination_x_->setText(std::to_string(msg->pose.position.x).c_str());
+  text_destination_y_->setText(std::to_string(msg->pose.position.y).c_str());
 }
 
 void SimulationPanel::PublishObjectPreview(bool flag) {
