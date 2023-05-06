@@ -9,5 +9,6 @@
 
 DECLARE_string(truck_config_file);
 
+DECLARE_string(hdmap_config_file);
 
 #endif // COMMON_GFLAGS_GLOBAL_GFLAGS_H_

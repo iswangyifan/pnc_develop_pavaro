@@ -5,9 +5,17 @@ from launch import LaunchDescription
 from launch_ros.actions import Node
 
 def generate_launch_description():
+  config = os.path.join(
+    get_package_share_directory("perception_simulator"),
+    "configs",
+    "simulator",
+    "simulator.yaml"
+  )
+  
   return LaunchDescription([
     Node(
       package='perception_simulator',
       executable='perception_simulator_node',
+      parameters=[config]
     )
   ])

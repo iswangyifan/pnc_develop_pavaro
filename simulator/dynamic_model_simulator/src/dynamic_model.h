@@ -20,7 +20,7 @@ namespace simulator {
 class DynamicModeNode : public rclcpp::Node {
  public:
   DynamicModeNode() : Node("dynamic_model_simulator") {
-    InitVehicleParam();
+    InitParam();
 
     Reset();
 
@@ -53,7 +53,7 @@ class DynamicModeNode : public rclcpp::Node {
   ~DynamicModeNode() = default;
 
  private:
-  void InitVehicleParam();
+  void InitParam();
   void Reset();
   void UpdateDynamicModel();
   void CalculateTrailerPose();

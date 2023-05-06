@@ -111,7 +111,9 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
-                      ${PROTOBUF_LIBRARIES})
+                      ${PROTOBUF_LIBRARIES}
+                      /usr/lib/x86_64-linux-gnu/libtinyxml.so
+                      )
 
 # install configs
 # set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)

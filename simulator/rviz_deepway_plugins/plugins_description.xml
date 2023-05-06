@@ -1,0 +1,25 @@
+<library path="rviz_deepway_plugins">
+
+  <class
+    name="rviz_deepway_plugins/PoseGrabber"
+    type="deepway::simulator::GoalTool"
+    base_class_type="rviz_common::Tool"
+  >
+    <description>
+      Publish a goal pose for the robot.  After one use, reverts to default tool.
+    </description>
+  </class>
+
+
+
+  <!-- <class
+    name="rviz_deepway_plugins/SetInitialPose"
+    type="deepway::simulator::InitialPoseTool"
+    base_class_type="rviz_common::Tool"
+  >
+    <description>
+      Publish an initial pose for the robot.  After one use, reverts to default tool.
+    </description>
+  </class> -->
+
+</library>
