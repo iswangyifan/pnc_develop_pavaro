@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-#include "common/math/gjk.h"
+#include "common/third_party/gjk.h"
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 
@@ -154,7 +154,7 @@ int Polygon2d::Prev(int at) const {
 }
 
 bool Polygon2d::GjkLevel1(const Polygon2d& polygon) {
-  gjk::Gjk::Polygon p, q;
+  Gjk::Polygon p, q;
   p.num_vertex = num_of_corners_;
   q.num_vertex = polygon.num_of_corners();
 
@@ -173,7 +173,7 @@ bool Polygon2d::GjkLevel1(const Polygon2d& polygon) {
     q.vertices[i][1] = polygon.corners()[i].y();
   }
 
-  bool level_1 = gjk::Gjk::GjkLevel1(p, q);
+  bool level_1 = Gjk::GjkLevel1(p, q);
 
   for (int i = 0; i < p.num_vertex; ++i) {
     delete p.vertices[i];
@@ -188,7 +188,7 @@ bool Polygon2d::GjkLevel1(const Polygon2d& polygon) {
 }
 
 bool Polygon2d::GjkLevel1(const Box2d& box) {
-  gjk::Gjk::Polygon p, q;
+  Gjk::Polygon p, q;
   p.num_vertex = num_of_corners_;
   q.num_vertex = 4;
 
@@ -207,7 +207,7 @@ bool Polygon2d::GjkLevel1(const Box2d& box) {
     q.vertices[i][1] = box.corners()[i].y();
   }
 
-  bool level_1 = gjk::Gjk::GjkLevel1(p, q);
+  bool level_1 = Gjk::GjkLevel1(p, q);
 
   for (int i = 0; i < p.num_vertex; ++i) {
     delete p.vertices[i];
@@ -222,7 +222,7 @@ bool Polygon2d::GjkLevel1(const Box2d& box) {
 }
 
 double Polygon2d::GjkLevel2(const Polygon2d& polygon) {
-  gjk::Gjk::Polygon p, q;
+  Gjk::Polygon p, q;
   p.num_vertex = num_of_corners_;
   q.num_vertex = polygon.num_of_corners();
 
@@ -241,7 +241,7 @@ double Polygon2d::GjkLevel2(const Polygon2d& polygon) {
     q.vertices[i][1] = polygon.corners()[i].y();
   }
 
-  double level_2 = gjk::Gjk::GjkLevel2(p, q);
+  double level_2 = Gjk::GjkLevel2(p, q);
 
   for (int i = 0; i < p.num_vertex; ++i) {
     delete p.vertices[i];
