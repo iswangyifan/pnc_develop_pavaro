@@ -13,6 +13,7 @@
 #include "stdint.h"
 #include <iostream>
 #include <cmath>
+#include <limits>
 
 namespace gjk {
 
@@ -275,8 +276,8 @@ double Gjk::GjkLevel2(const Polygon& polygon_p, const Polygon& polygon_q) {
 // maybe use hill-climbing algorithm
 void Gjk::Support(const Polygon& polygon, const double* direction, double* s) {
   int index = -1;
-  double max_projection = DOTPRODUCT(s, direction);
-  for (int i = 1; i < polygon.num_vertex; ++i) {
+  double max_projection = std::numeric_limits<double>::lowest();
+  for (int i = 0; i < polygon.num_vertex; ++i) {
     double projection = DOTPRODUCT(polygon.vertices[i], direction);
     if (projection > max_projection) {
       max_projection = projection;
