@@ -28,30 +28,8 @@ double Time::NowInNanoSeconds() {
 }
 
 std::string Time::NowInDate() {
-  uint16_t now = Now();
-  auto t_now = std::chrono::nanoseconds(now);
-  system_clock::time_point tp(t_now);
-  auto time = system_clock::to_time_t(tp);
-  struct tm stm;
-  auto ret = localtime_r(&time, &stm);
-  if (ret == nullptr) {
-    return std::to_string(NowInSecondes());
-  }
-  double now_sec = static_cast<double>(now / 1000000000UL);
-  int ms_rec = static_cast<int>(now_sec - static_cast<int>(now_sec) * 1e3);
-
-  char date[60] = {0};
-  sprintf(
-    date,
-    "%d-%02d-%02d_%02d:%02d:%02d.%04d",
-    stm.tm_year + 1900,
-    stm.tm_mon + 1,
-    stm.tm_mday,
-    stm.tm_hour,
-    stm.tm_min,
-    stm.tm_sec,
-    ms_rec);
-  return std::string(date);
+  double now_seconds = NowInSecondes();
+  return NowInDateWithSec(now_seconds);
 }
 
 std::string Time::NowInDateWithSec(const double sec) {
@@ -67,7 +45,7 @@ std::string Time::NowInDateWithSec(const double sec) {
   char date[60] = {0};
   sprintf(
     date,
-    "%d-%02d-%02d_%02d:%02d:%02d.%04d",
+    "%d-%02d-%02d_%02d:%02d:%02d.%02d",
     stm.tm_year + 1900,
     stm.tm_mon + 1,
     stm.tm_mday,
@@ -78,12 +56,12 @@ std::string Time::NowInDateWithSec(const double sec) {
   return std::string(date);
 }
 
-uint16_t Time::Now() {
+uint64_t Time::Now() {
   auto now = high_resolution_clock::now();
   auto nano_time_point = 
       std::chrono::time_point_cast<std::chrono::nanoseconds>(now);
   auto epoch = nano_time_point.time_since_epoch();
-  uint16_t now_nano = std::chrono::duration_cast<std::chrono::nanoseconds>(epoch).count();
+  uint64_t now_nano = std::chrono::duration_cast<std::chrono::nanoseconds>(epoch).count();
   return now_nano;
 }
 
