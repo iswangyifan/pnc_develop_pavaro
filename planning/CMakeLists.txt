@@ -89,7 +89,7 @@ file(GLOB PLANNING_FILES
 
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
-LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_main[.]+cc") #remove *_test.cc
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main[.]+cc") #remove *_test.cc
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../)
 

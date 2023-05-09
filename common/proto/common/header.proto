@@ -4,5 +4,5 @@ package deepway.pnc;
 
 message Header {
   optional double timestamp_sec = 1;
-  optional double module_name = 2;
+  optional string module_name = 2;
 }
