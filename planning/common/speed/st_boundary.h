@@ -29,7 +29,7 @@ class STBoundary : public pnc::Polygon2d {
   explicit STBoundary(const std::vector<pnc::Vec2d>& points) = delete;
 
   static STBoundary CreateInstance(
-      const std::vector<STPoint>& lowr_points,
+      const std::vector<STPoint>& lower_points,
       const std::vector<STPoint>& upper_points);
 
   bool IsEmpty() const { return lower_points_.empty(); };

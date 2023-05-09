@@ -64,6 +64,8 @@ class Obstacle {
   static bool IsVailedPerceptionObstacle(
       const pnc::PerceptionObstacle& perception_obstacle);
   
+  bool HasLongitudinalDecision() const;
+  bool HasLateralDecision() const;
   const ObjectDecisionType& longitudinal_decision() const;
   const ObjectDecisionType& lateral_decision() const;
 
