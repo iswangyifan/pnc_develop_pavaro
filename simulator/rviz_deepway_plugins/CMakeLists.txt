@@ -3,20 +3,20 @@ cmake_minimum_required(VERSION 3.5)
 project(rviz_deepway_plugins)
 
 find_package(ament_cmake REQUIRED)
-
 find_package(rviz_common REQUIRED)
 find_package(rviz_rendering REQUIRED)
 find_package(rviz_ogre_vendor REQUIRED)
-
 find_package(Qt5 REQUIRED COMPONENTS Widgets Test)
-
 find_package(geometry_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
+# find_package(rviz_default_plugins REQUIRED)
+find_package(visualization_msgs REQUIRED)
 
 set(rviz_deepway_plugins_headers_to_moc
   include/goal_tool.hpp
   include/initial_pose_tool.hpp
   include/pose_tool.hpp
+  include/curve_display.hpp
 )
 
 foreach(header "${rviz_deepway_plugins_headers_to_moc}")
@@ -27,6 +27,7 @@ set(rviz_deepway_plugins_source_files
   src/goal_tool.cpp
   src/pose_tool.cpp
   src/initial_pose_tool.cpp
+  src/curve_display.cpp
 )
 
 add_library(rviz_deepway_plugins SHARED
@@ -60,6 +61,8 @@ ament_target_dependencies(rviz_deepway_plugins
   rclcpp
   rviz_common
   rviz_rendering
+  # rviz_default_plugins
+  visualization_msgs
 )
 
 ament_export_include_directories(include)
@@ -69,6 +72,8 @@ ament_export_dependencies(
   geometry_msgs
   rclcpp
   rviz_ogre_vendor
+  # rviz_default_plugins
+  visualization_msgs
 )
 
 install(

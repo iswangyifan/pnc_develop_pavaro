@@ -87,11 +87,6 @@ bool HDMapServer::LoadHDMap(const char* file_path) {
     }
     node = node->NextSiblingElement();
   }
-
-  //   AINFO << hdmap_->points_map.size();
-  //   AINFO << hdmap_->lines_map.size();
-  //   AINFO << hdmap_->lanes_map.size();
-
   return true;
 }
 
