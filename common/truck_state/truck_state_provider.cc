@@ -26,7 +26,7 @@ double TruckStateProvider::go_straight_distance_ = 0.0;
 bool TruckStateProvider::is_first_compute_ = true;
 
 void TruckStateProvider::Init(const TruckStateConfig& config) {
-  AINFO << config.ShortDebugString();
+  // AINFO << config.ShortDebugString();
   truck_config_ = TruckConfigProvider::GetConfig();
   truck_state_config_ = config;
   mean_filter_ = MeanFilter(truck_state_config_.mean_filter_window());
@@ -59,10 +59,12 @@ bool TruckStateProvider::Update(
 
   if (is_first_compute_) {
     last_truck_state_ = truck_state_;
-    last_trailer_heading_ = trailer_heading;
+    if (trailer_state_valid) {
+      last_trailer_heading_ = trailer_heading;
+    } else {
+      last_trailer_heading_ = truck_state_.tractor_state().heading();
+    }
     is_first_compute_ = false;
-  } else {
-    last_truck_state_ = truck_state_;
   }
 
   bool truck_go_straight = IsTruckGoStraight();
@@ -285,7 +287,7 @@ bool TruckStateProvider::ConstructFromeChassis(const Chassis& chassis) {
     return false;
   }
 
-  if (std::abs(mutable_tractor_state->linear_velocity() < kMathEpsilon)) {
+  if (std::fabs(mutable_tractor_state->linear_velocity()) < kMathEpsilon) {
     mutable_tractor_state->set_kappa(0.0);
   } else {
     mutable_tractor_state->set_kappa(
@@ -360,12 +362,12 @@ double TruckStateProvider::SmoothTrailerHeadingOnlyChassis(const double trailer_
 
 void TruckStateProvider::UpdataTrailerState(const double trailer_heading) {
   const double tractor_rear_axle_to_hitch = truck_config_.tractor_rear_axle_to_hitch();
-  const double hitch_x = tractor_x() + tractor_rear_axle_to_hitch * std::sin(tractor_heading());
-  const double hitch_y = tractor_y() + tractor_rear_axle_to_hitch * std::cos(tractor_heading());
+  const double hitch_x = tractor_x() - tractor_rear_axle_to_hitch * std::cos(tractor_heading());
+  const double hitch_y = tractor_y() - tractor_rear_axle_to_hitch * std::sin(tractor_heading());
 
   const double trailer_wheel_base = truck_config_.trailer_config().wheel_base();
-  const double x = hitch_x - trailer_wheel_base * std::sin(trailer_heading);
-  const double y = hitch_y - trailer_wheel_base * std::cos(trailer_heading);
+  const double x = hitch_x - trailer_wheel_base * std::cos(trailer_heading);
+  const double y = hitch_y - trailer_wheel_base * std::sin(trailer_heading);
 
   auto* mutable_trailer_state = truck_state_.mutable_trailer_state();
   mutable_trailer_state->set_x(x);
@@ -384,6 +386,8 @@ bool TruckStateProvider::IsTruckGoStraight() {
   }
   go_straight_distance_ = (go_straight_distance_ > kMathEpsilon)
                               ? go_straight_distance_ : 0;
+  go_straight_distance_ = std::fmin(go_straight_distance_, 
+                                    truck_state_config_.go_straight_distance() + 20.0);
   return go_straight_distance_ >= truck_state_config_.go_straight_distance();
 }
 
@@ -400,7 +404,7 @@ double TruckStateProvider::CalculateTrailerHeadingWithTractor() {
   
   double trailer_heading = last_trailer_heading_;
   double delta_trailer_heading = 0.0;
-  if (std::abs(delta_tractor_heading >= 0.01)) {
+  if (std::fabs(delta_tractor_heading) >= 0.01) {
     const int min_num = 3;
     double arc_length = delta_length / 2.0 / std::sin(delta_tractor_heading / 2.0) * delta_tractor_heading;
     double step_arc_length = 0.1;
@@ -417,7 +421,7 @@ double TruckStateProvider::CalculateTrailerHeadingWithTractor() {
     }
   } else {
     delta_trailer_heading = delta_length / trailer_wb * std::sin(pre_tractor_heading - trailer_heading) - 
-        tractor_rear_axle_to_hitch * delta_trailer_heading / trailer_wb * std::sin(pre_tractor_heading - trailer_heading);
+        tractor_rear_axle_to_hitch * delta_tractor_heading / trailer_wb * std::cos(pre_tractor_heading - trailer_heading);
     trailer_heading += delta_trailer_heading;
   }
 
