@@ -65,6 +65,70 @@ class ReferenceLine {
 
   const pnc::LaneOrder lane_order() const;
 
+  void set_id(const std::string& id) {
+    id_ = id;
+  }
+
+  void set_left_lane_id(const std::string& id) {
+    left_lane_id_ = id;
+  }
+
+  void set_right_lane_id(const std::string& id) {
+    right_lane_id_ = id;
+  }
+
+  void set_path_points(const std::vector<pnc::PathPoint>& points) {
+    path_points_ = points;
+  }
+
+  void set_lane_width(const double width) {
+    lane_width_ = width;
+  }
+
+  void set_left_road_width(const double width) {
+    left_road_width_ = width;
+  }
+
+  void set_right_road_width(const double width) {
+    right_road_width_ = width;
+  }
+
+  void set_min_speed_limit(const double limit) {
+    min_speed_limit_ = limit;
+  }
+
+  void set_max_speed_limit(const double limit) {
+    max_speed_limit_ = limit;
+  }
+
+  void set_left_lane_marking_type(const pnc::LaneMarkingType& type) {
+    left_lane_marking_type_ = type;
+  }
+
+  void set_right_lane_marking_type(const pnc::LaneMarkingType& type) {
+    right_lane_marking_type_ = type;
+  }
+
+  void set_accommodation_lane_type(const pnc::AccommodationLaneType& type) {
+    accommodation_lane_type_ = type;
+  }
+
+  void set_lane_order(const pnc::LaneOrder& order) {
+    lane_order_ = order;
+  }
+
+  void set_is_emergency_lane(const bool value) {
+    is_emergency_lane_ = value;
+  }
+
+  void set_is_death_lane(const bool value) {
+    is_death_lane_ = value;
+  }
+
+  void set_is_recommended_lane(const bool value) {
+    is_recommended_lane_ = value;
+  }
+
  private:
   // private member function
  private:
