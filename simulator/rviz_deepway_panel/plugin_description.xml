@@ -1,0 +1,8 @@
+<library path="rviz_deepway_panel">
+    <class name="SimulationPanel" type="deepway::simulator::SimulationPanel" base_class_type="rviz_common::Panel">
+        <description>
+            simulation_panel
+        </description>
+    </class>
+
+</library>

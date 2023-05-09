@@ -1,3 +1,7 @@
 dynamic_model_simulator:  #node name
   ros__parameters:
     gflag_config_file_path: "/deepway/src/pnc/configs/simulator/simulator.conf"
+
+perception_simulator:  #node name
+  ros__parameters:
+    gflag_config_file_path: "/deepway/src/pnc/configs/simulator/simulator.conf"

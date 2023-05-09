@@ -21,7 +21,6 @@ execute_process(
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
-set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/lib)
 set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
 file(GLOB PLANNING_FILES
      ${proto_gen_folder}/*.pb.cc
