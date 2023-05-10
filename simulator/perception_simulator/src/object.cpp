@@ -53,6 +53,7 @@ void Object::Reset() {
   y_ = start_y_;
   heading_ = start_heading_;
   v_ = start_v_;
+  nearest_lane_id_ = -1;
 }
 
 }  // namespace simulator

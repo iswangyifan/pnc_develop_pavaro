@@ -18,6 +18,9 @@ file(GLOB PNC_COMMON_FILES
      */*.cc
      ${proto_gen_folder}/*.pb.cc)
 
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
+
 include_directories(
     ${CMAKE_CURRENT_LIST_DIR}/../
     ${proto_gen_folder})
@@ -49,3 +52,20 @@ install(TARGETS ${PROJECT_NAME}
         ARCHIVE DESTINATION lib/${PROJECT_NAME}
         LIBRARY DESTINATION lib/${PROJECT_NAME}
         RUNTIME DESTINATION lib/${PROJECT_NAME})
+
+# find_package(GTest REQUIRED)
+# add_executable(common_test 
+#                math/box2d_test.cc 
+#                math/polygon2d_test.cc
+#                truck_state/truck_state_provider_test.cc
+#                ${PNC_COMMON_FILES})
+# target_link_libraries(common_test 
+#                       gflags
+#                       glog::glog
+#                       Eigen3::Eigen
+#                       ${Boost_LIBRARIES}
+#                       osqp::osqp
+#                       ${PROTOBUF_LIBRARIES}
+#                       GTest::GTest
+#                       GTest::Main
+#                       ${GTEST_MAIN_LIBRARIES})

@@ -207,18 +207,17 @@ std::unique_ptr<Obstacle> Obstacle::CreateStaticVirtualObstacles(
   perception_obstacle.set_id(static_cast<int32_t>(negative_id));
   perception_obstacle.mutable_position()->set_x(obstacle_box.center().x());
   perception_obstacle.mutable_position()->set_y(obstacle_box.center().y());
-  perception_obstacle.set_theta(obstacle_box.heading());
+  perception_obstacle.set_heading(obstacle_box.heading());
   perception_obstacle.mutable_velocity()->set_x(0);
   perception_obstacle.mutable_velocity()->set_y(0);
   perception_obstacle.set_length(obstacle_box.length());
   perception_obstacle.set_width(obstacle_box.width());
-  perception_obstacle.set_height(FLAGS_virtual_stop_wall_height);
+  perception_obstacle.set_height(1);
   perception_obstacle.set_type(
       pnc::PerceptionObstacle::UNKNOWN_UNMOVABLE);
-  perception_obstacle.set_tracking_time(1.0);
 
   std::vector<pnc::Vec2d> corner_points;
-  corner_points = obstacle_box.GetAllCorners();
+  obstacle_box.GetAllCorners(&corner_points);
   for (const auto& corner_point : corner_points) {
     auto* point = perception_obstacle.add_polygon_point();
     point->set_x(corner_point.x());

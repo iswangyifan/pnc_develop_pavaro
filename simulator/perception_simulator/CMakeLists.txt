@@ -3,6 +3,7 @@ project(perception_simulator)
 
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
+find_package(Protobuf REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
@@ -19,20 +20,49 @@ execute_process(
 )
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
-set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
 
+
+set(pnc_map_folder ${CMAKE_CURRENT_LIST_DIR}/../../pnc_map)
+set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
+set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
+file(GLOB PLANNING_FILES
+     ${proto_gen_folder}/*.pb.cc
+     ${pnc_common_folder}/*.c
+     ${pnc_common_folder}/*.cc
+     ${pnc_common_folder}/*/*.c
+     ${pnc_common_folder}/*/*.cc
+     ${pnc_common_folder}/*/*/*.c
+     ${pnc_common_folder}/*/*/*.cc
+    )
+
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
+
+set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
 include_directories(
     ${INCLUDE_DIRECTORIES}
+    ${proto_gen_folder}
     )
 
 ament_auto_add_executable(perception_simulator_node
                src/main.cpp
                src/object.cpp
-               src/perception_node.cpp)
+               src/perception_node.cpp
+               ${pnc_map_folder}/hdmap_server/hdmap_server.cc
+               ${PLANNING_FILES}
+               )
 
 target_link_libraries(perception_simulator_node
-                      glog::glog)
+                      glog::glog
+                      ${PROTOBUF_LIBRARIES}
+                      /usr/lib/x86_64-linux-gnu/libtinyxml.so
+                      )
 
 ament_auto_package()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
+        DESTINATION share/${PROJECT_NAME}/configs/)
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/pnc_map
+        DESTINATION share/${PROJECT_NAME}/configs/)

@@ -1,0 +1,318 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+#include "pnc_map/hdmap_server/hdmap_server.h"
+
+#include "common/logger/logger.h"
+#include "common/math/xy_sl_projection.h"
+namespace deepway {
+namespace pnc_map {
+
+bool HDMapServer::InitHDMap(const char* file_path) {
+  if (!LoadHDMap(file_path)) {
+    return false;
+  }
+  if (!UpdateHDMap()) {
+    return false;
+  }
+  return true;
+}
+
+bool HDMapServer::LoadHDMap(const char* file_path) {
+  if (!file_path) {
+    AERROR << "File path null";
+    return false;
+  }
+
+  TiXmlDocument file(file_path);
+  if (!file.LoadFile()) {
+    AERROR << "Load xml file failed";
+    return false;
+  }
+
+  // root
+  TiXmlElement* root = file.RootElement();  // osm tag
+
+  if (!root) {
+    AERROR << "Root error";
+    return false;
+  }
+
+  // node
+  TiXmlElement* first_child_node = root->FirstChildElement("node");
+  if (!first_child_node) {
+    AERROR << "First_child_node error";
+    return false;
+  }
+
+  TiXmlElement* node = first_child_node;
+  while (node) {
+    if (strcmp(node->Value(), "node") == 0) {
+      int id = atoi(node->Attribute("id"));
+      double x, y;
+      //   TiXmlElement* c_node = node->FirstChildElement("tag");
+      TiXmlElement* c_node = node->FirstChildElement();
+      while (c_node) {
+        if (strcmp(c_node->Value(), "tag") == 0) {
+          if (strcmp(c_node->Attribute("k"), "local_x") == 0) {
+            x = atof(c_node->Attribute("v"));
+          } else if (strcmp(c_node->Attribute("k"), "local_y") == 0) {
+            y = atof(c_node->Attribute("v"));
+          }
+        }
+        c_node = c_node->NextSiblingElement();
+      }
+      hdmap_->points_map[std::move(id)] =
+          pnc::Vec2d(std::move(x), std::move(y));
+    } else if (strcmp(node->Value(), "way") == 0) {
+      int id = atoi(node->Attribute("id"));
+      std::vector<int> points_ids;
+      //   auto c_node = node->FirstChildElement("nd");
+      auto c_node = node->FirstChildElement();
+      while (c_node) {
+        if (strcmp(c_node->Value(), "nd") == 0) {
+          points_ids.push_back(atoi(c_node->Attribute("ref")));
+        }
+        c_node = c_node->NextSiblingElement();
+      }
+      hdmap_->lines_map[std::move(id)] = std::move(points_ids);
+    } else if (strcmp(node->Value(), "relation") == 0) {
+      int id = atoi(node->Attribute("id"));
+      int left_line_id, right_line_id;
+      //   auto c_node = node->FirstChildElement("member");
+      auto c_node = node->FirstChildElement();
+      while (c_node) {
+        if (strcmp(c_node->Value(), "member") == 0) {
+          if (strcmp(c_node->Attribute("role"), "left") == 0) {
+            left_line_id = atoi(c_node->Attribute("ref"));
+            // AINFO << left_line_id;
+          } else if (strcmp(c_node->Attribute("role"), "right") == 0) {
+            right_line_id = atoi(c_node->Attribute("ref"));
+            // AINFO << right_line_id;
+          }
+        }
+        c_node = c_node->NextSiblingElement();
+      }
+      hdmap_->lanes_map[std::move(id)] = {left_line_id, right_line_id};
+    }
+    node = node->NextSiblingElement();
+  }
+  return true;
+}
+
+bool HDMapServer::UpdateHDMap() {
+  for (const auto& it : hdmap_->lanes_map) {
+    Lane lane;
+    // id
+    lane.id = it.first;
+
+    // boundary
+    int left_line_id = it.second[0];
+    int right_line_id = it.second[1];
+    auto left_boundary_size = hdmap_->lines_map[left_line_id].size();
+    auto right_boundary_size = hdmap_->lines_map[right_line_id].size();
+
+    if (left_boundary_size != right_boundary_size) {
+      AERROR << "HDMap error";
+      return false;
+    }
+    // left_points
+    for (const auto& point_id : hdmap_->lines_map[left_line_id]) {
+      lane.left_boundary.push_back(hdmap_->points_map[point_id]);
+    }
+    // right_points
+    for (const auto& point_id : hdmap_->lines_map[right_line_id]) {
+      lane.right_boundary.push_back(hdmap_->points_map[point_id]);
+    }
+
+    // center
+    for (int i = 0; i < lane.right_boundary.size(); i++) {
+      lane.center_line.push_back(
+          (lane.left_boundary[i] + lane.right_boundary[i]) / 2.0);
+    }
+
+    hdmap_->hdmap_lanes.push_back(std::move(lane));
+  }
+  ReSampleBoundaryAndCenterLine();
+  UpdateLanesRelation();
+  for (const auto& it : hdmap_->hdmap_lanes) {
+    hdmap_->hdmap_lanes_map[it.id] = it;
+  }
+  return true;
+}
+
+void HDMapServer::ReSampleBoundaryAndCenterLine() {
+  if (!hdmap_) return;
+  auto resample = [](std::vector<pnc::Vec2d>& points,
+                     double resolution) {
+    std::vector<pnc::Vec2d> new_points;
+    for (int i = 0; i < points.size() - 1; i++) {
+      new_points.push_back(points[i]);
+      double length = (points[i + 1] - points[i]).Length();
+      int point_num = int(length / resolution);
+      if (point_num > 0) {
+        double step_s = length / (point_num + 1);
+        for (int num = 1; num <= point_num; num++) {
+          pnc::Vec2d t_point;
+          double ratio;
+          pnc::s2xyr(num * step_s, points[i], points[i + 1], &t_point,
+                              &ratio);
+          new_points.push_back(std::move(t_point));
+        }
+      }
+    }
+    if (!points.empty()) new_points.push_back(points.back());
+    points.swap(new_points);
+  };
+
+  double resolution = 1.0;
+  for (auto& lane : hdmap_->hdmap_lanes) {
+    resample(lane.center_line, resolution);
+    resample(lane.left_boundary, resolution);
+    resample(lane.right_boundary, resolution);
+  }
+}
+
+void HDMapServer::UpdateLanesRelation() {
+  int size = hdmap_->hdmap_lanes.size();
+  for (int i = 0; i < size - 1; i++) {
+    auto i_front = hdmap_->hdmap_lanes[i].center_line.front();
+    auto i_back = hdmap_->hdmap_lanes[i].center_line.back();
+    for (int j = i + 1; j < size; j++) {
+      auto j_front = hdmap_->hdmap_lanes[j].center_line.front();
+      auto j_back = hdmap_->hdmap_lanes[j].center_line.back();
+      if (i_back.DistanceTo(j_front) < 1.0) {
+        hdmap_->hdmap_lanes[i].successor_ids.push_back(
+            hdmap_->hdmap_lanes[j].id);
+        hdmap_->hdmap_lanes[j].predecessor_ids.push_back(
+            hdmap_->hdmap_lanes[i].id);
+        continue;
+      }
+      if (i_front.DistanceTo(j_back) < 1.0) {
+        hdmap_->hdmap_lanes[i].predecessor_ids.push_back(
+            hdmap_->hdmap_lanes[j].id);
+        hdmap_->hdmap_lanes[j].successor_ids.push_back(
+            hdmap_->hdmap_lanes[i].id);
+        continue;
+      }
+      if (i_front.DistanceTo(j_front) > 2.5 &&
+          i_front.DistanceTo(j_front) < 4.5 &&
+          i_back.DistanceTo(j_back) > 2.5 && i_back.DistanceTo(j_back) < 4.5) {
+        // judge left or right
+        auto new_i_vec = i_back - i_front;
+        auto new_vec = j_back - i_front;
+        if (new_i_vec.CrossProd(new_vec) > 0) {
+          // j is in the left
+          hdmap_->hdmap_lanes[i].left_id = hdmap_->hdmap_lanes[j].id;
+          hdmap_->hdmap_lanes[j].right_id = hdmap_->hdmap_lanes[i].id;
+        } else {
+          // j is in the right
+          hdmap_->hdmap_lanes[i].right_id = hdmap_->hdmap_lanes[j].id;
+          hdmap_->hdmap_lanes[j].left_id = hdmap_->hdmap_lanes[i].id;
+        }
+      }
+    }
+  }
+}
+
+const std::vector<int>& HDMapServer::GetSuccessorIds(int id) {
+  if (!hdmap_) return {};
+  if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
+    return {};
+  return hdmap_->hdmap_lanes_map[id].successor_ids;
+}
+
+const std::vector<int>& HDMapServer::GetPredecessorIds(int id) {
+  if (!hdmap_) return {};
+  if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
+    return {};
+  return hdmap_->hdmap_lanes_map[id].predecessor_ids;
+}
+
+int HDMapServer::GetLeftId(int id) {
+  if (!hdmap_) return -1;
+  return hdmap_->hdmap_lanes_map[id].left_id;
+}
+
+int HDMapServer::GetRightId(int id) {
+  if (!hdmap_) return -1;
+  return hdmap_->hdmap_lanes_map[id].right_id;
+}
+
+const Lane& HDMapServer::GetLane(int id) { return hdmap_->hdmap_lanes_map[id]; }
+
+const Lane& HDMapServer::GetNearestLane(double x, double y, double theta,
+                                        int id) {
+  int current_id = GetNearestLaneId(x, y, theta, id);
+  return GetLane(current_id);
+}
+
+int HDMapServer::GetNearestLaneId(double x, double y, double theta, int id) {
+  pnc::Vec2d vec_point(x, y);
+  double dis = std::numeric_limits<double>::max();
+  int nearest_lane_id = -1;
+  if (id > 0) {
+    // current
+    if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
+      return id;
+    for (const auto& point : hdmap_->hdmap_lanes_map[id].center_line) {
+      double t_dis = vec_point.DistanceSquareTo(point);
+      if (t_dis < dis) {
+        dis = t_dis;
+        nearest_lane_id = id;
+      }
+    }
+    // successor
+    for (int succ_id : hdmap_->hdmap_lanes_map[id].successor_ids) {
+      for (const auto& point : hdmap_->hdmap_lanes_map[succ_id].center_line) {
+        double t_dis = vec_point.DistanceSquareTo(point);
+        if (t_dis < dis) {
+          dis = t_dis;
+          nearest_lane_id = succ_id;
+        } else {
+          // break;
+        }
+      }
+    }
+    // left
+    auto left_id = hdmap_->hdmap_lanes_map[id].left_id;
+    if (left_id > 0) {
+      for (const auto& point : hdmap_->hdmap_lanes_map[left_id].center_line) {
+        double t_dis = vec_point.DistanceSquareTo(point);
+        if (t_dis < dis) {
+          dis = t_dis;
+          nearest_lane_id = left_id;
+        }
+      }
+    }
+
+    // right
+    auto right_id = hdmap_->hdmap_lanes_map[id].right_id;
+    if (right_id > 0) {
+      for (const auto& point : hdmap_->hdmap_lanes_map[right_id].center_line) {
+        double t_dis = vec_point.DistanceSquareTo(point);
+        if (t_dis < dis) {
+          dis = t_dis;
+          nearest_lane_id = right_id;
+        }
+      }
+    }
+    // predecessor
+    // TODO
+
+  } else {
+    for (const auto& lane : hdmap_->hdmap_lanes) {
+      for (const auto& point : lane.center_line) {
+        double t_dis = vec_point.DistanceSquareTo(point);
+        if (t_dis < dis) {
+          dis = t_dis;
+          nearest_lane_id = lane.id;
+        }
+      }
+    }
+  }
+  return nearest_lane_id;
+}
+
+}  // namespace pnc_map
+}  // namespace deepway

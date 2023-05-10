@@ -9,6 +9,7 @@
 #include "common/logger/logger.h"
 #include "common/logger/glog_helper.h"
 #include "common/file/file.h"
+#include "pnc_map/hdmap_server/hdmap_server.h"
 
 PlanningNode::PlanningNode(const std::string& name) 
     : Node(name) {
@@ -21,6 +22,12 @@ PlanningNode::PlanningNode(const std::string& name)
   static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr {
       new deepway::pnc::GlogHelper {"planning"}};
   AINFO << name << " Node Created!";
+
+  //Load and Init HDMap
+  auto hdmap_server = deepway::pnc_map::HDMapServer::GetInstance();
+  if (!hdmap_server || !hdmap_server->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
+    AERROR << "HDMap init failed !";
+  }
   
   // Create Subscriptions
   std::string topic1_name = "topic1";

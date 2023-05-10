@@ -1,0 +1,36 @@
+<library path="rviz_deepway_plugins">
+
+  <class
+    name="rviz_deepway_plugins/PoseGrabber"
+    type="deepway::simulator::GoalTool"
+    base_class_type="rviz_common::Tool"
+  >
+    <description>
+      Publish a goal pose for the robot.  After one use, reverts to default tool.
+    </description>
+  </class>
+
+
+
+  <!-- <class
+    name="rviz_deepway_plugins/SetInitialPose"
+    type="deepway::simulator::InitialPoseTool"
+    base_class_type="rviz_common::Tool"
+  >
+    <description>
+      Publish an initial pose for the robot.  After one use, reverts to default tool.
+    </description>
+  </class> -->
+
+
+  <!-- <class
+    name="rviz_deepway_plugins/MarkerArray"
+    type="rviz_deepway_plugins::simulator::MarkerArrayDisplay"
+    base_class_type="rviz_common::Display">
+      <description>
+          Displays visualization_msgs::MarkerArray messages without presuming the topic name ends in "_array".
+      </description>
+      <message_type>visualization_msgs/msg/MarkerArray</message_type>
+  </class> -->
+
+</library>

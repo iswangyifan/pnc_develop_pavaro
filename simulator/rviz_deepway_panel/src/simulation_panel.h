@@ -26,7 +26,8 @@ namespace simulator {
 // Object Command Msg
 // geometry_msgs::msg::PoseWithCovarianceStamped
 // psd: header:
-//          frame_id: //command: add_object delete_object start_simulation stop_simulation
+//          frame_id: //command: add_object delete_object start_simulation
+//          stop_simulation
 //      pose:
 //            pose:
 //              pose:
@@ -109,15 +110,20 @@ class SimulationPanel : public rviz_common::Panel {
   QPushButton *add_object_;
   QPushButton *delete_object_;
   QComboBox *box_object_list_;
+  QLineEdit *text_destination_x_;
+  QLineEdit *text_destination_y_;
   QPushButton *start_simulation_;
 
  private:
-  void PointGrabberCallback(
+  void PoseGrabberCallback(
       const geometry_msgs::msg::PoseStamped::SharedPtr msg);
+  void GoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
   void PublishObjectPreview(bool flag);
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
-      point_grabber_sub_;
+      goal_pose_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
+      pose_grabber_sub_;
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       command_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
