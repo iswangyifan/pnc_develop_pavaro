@@ -46,6 +46,8 @@ class Box2d {
     return corners_;
   }
 
+  void GetAllCorners(std::vector<Vec2d> *const corners) const;
+
   const Vec2d center() const {
     return center_;
   }

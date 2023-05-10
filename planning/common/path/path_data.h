@@ -21,6 +21,10 @@ class PathData {
     reference_points_ = points;
   }
 
+  const std::vector<pnc::FrenetFramePoint>& frenet_points() const {
+    return frenet_points_;
+  }
+
   bool set_frenet_points(const std::vector<pnc::FrenetFramePoint>& points);
 
   const std::vector<pnc::PathPoint>& planned_path() const {

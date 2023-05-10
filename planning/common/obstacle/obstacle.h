@@ -35,56 +35,78 @@ class Obstacle {
            const pnc::Trajectory& tajectory,
            const bool is_static);
 
-  const std::string& id() const;
-  void set_id();
-  double speed() const;
-  bool is_static() const;
-  bool is_virtual() const;
-  bool is_caution() const;
+  const std::string& id() const { return id_; }
+  void set_id(const std::string id) { id_ = id; }
+  double speed() const { return speed_; }
+  bool is_static() const { return is_static_; }
+  bool is_virtual() const { return is_virtual_; }
+  bool is_caution() const { return is_caution_; }
 
-  pnc::Box2d bounding_box();
+  pnc::Box2d bounding_box() { return bounding_box_; }
   pnc::Box2d GetBoundingBoxAtTime(const double t);
-  pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point);
-  pnc::Box2d GetBoundingBox(const pnc::PathPoint& point);
+  pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
+  pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
 
-  pnc::TrajectoryPoint GetPointAtTime(const double t);
+  pnc::TrajectoryPoint GetPointAtTime(const double relative_time) const;
 
-  pnc::Polygon2d polygon() const;
+  pnc::Polygon2d polygon() const { return polygon_; }
 
-  pnc::Trajectory trajectory() const;
-  bool HasTrajectory() const;
-  pnc::PerceptionObstacle perception_obstacle() const;
+  pnc::Trajectory trajectory() const { return trajectory_; }
+  bool HasTrajectory() const {
+    return !(trajectory_.trajectory_point().empty());
+  }
+  pnc::PerceptionObstacle perception_obstacle() const {
+    return perception_obstacle_;
+  }
 
   static std::list<std::unique_ptr<Obstacle>> CreateObstacles(
-      const pnc::PredictionObstacles& prediction_obstacles);
+      const pnc::PredictionObstacles& predictions);
 
-  static std::unique_ptr<Obstacle> CreateStaticVirtualObstacle(
-      const std::string& id, const pnc::Box2d& box);
+  static std::unique_ptr<Obstacle> CreateStaticVirtualObstacles(
+      const std::string& id, const pnc::Box2d& obstacle_box);
 
-  static bool IsVailedPerceptionObstacle(
+  static bool IsValidPerceptionObstacle(
       const pnc::PerceptionObstacle& perception_obstacle);
   
   bool HasLongitudinalDecision() const;
   bool HasLateralDecision() const;
-  const ObjectDecisionType& longitudinal_decision() const;
-  const ObjectDecisionType& lateral_decision() const;
 
-  void set_longitudinal_decision(const ObjectDecisionType& type);
-  void set_lateral_decision(const ObjectDecisionType& type);
+  static bool IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point);
+  
+  const ObjectDecisionType& longitudinal_decision() const {
+    return longitudinal_decision_;
+  }
+  const ObjectDecisionType& lateral_decision() const {
+    return lateral_decision_;
+  }
 
-  void set_sl_boundary(const SLBoundary& sl_boundary);
-  const SLBoundary& sl_boundary() const;
-  void set_st_boundary(const STBoundary& st_boundary);
-  const STBoundary& st_boundary() const;
+  void set_longitudinal_decision(const ObjectDecisionType& type) {
+    longitudinal_decision_ = type;
+  }
+  void set_lateral_decision(const ObjectDecisionType& type) {
+    lateral_decision_ = type;
+  }
+
+  void set_sl_boundary(const SLBoundary& sl_boundary) { 
+    sl_boundary_ = sl_boundary;
+  }
+  const SLBoundary& sl_boundary() const { return sl_boundary_; }
+  void set_st_boundary(const STBoundary& st_boundary) { 
+    st_boundary_ = st_boundary;
+  }
+  const STBoundary& st_boundary() const { return st_boundary_; }
 
   bool IsIgnore() const;
   bool IsLongitudinalIgnore() const;
   bool IsLateralIgnore() const;
 
+  std::string DebugString() const;
+
   STBoundary CalculateSTBoundary(const std::vector<pnc::PathPoint>& path);
 
  private:
   std::string id_;
+  int32_t perception_id_ = 0;
   bool is_static_ = false;
   bool is_virtual_ = false;
   bool is_caution_ = false;
