@@ -2,12 +2,11 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include <string>
+#include "planning/common/obstacle/obstacle.h"
 
 #include "common/logger/logger.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
-#include "planning/common/obstacle/obstacle.h"
 
 namespace deepway {
 namespace planning {
@@ -25,10 +24,10 @@ Obstacle::Obstacle(const std::string& id,
       perception_id_(perception_obstacle.id()),
       perception_obstacle_(perception_obstacle),
       bounding_box_(perception_obstacle_.position().x(),
-                               perception_obstacle_.position().y(),
-                               perception_obstacle_.heading(),
-                               perception_obstacle_.length(),
-                               perception_obstacle_.width()) {
+                    perception_obstacle_.position().y(),
+                    perception_obstacle_.heading(),
+                    perception_obstacle_.length(),
+                    perception_obstacle_.width()) {
   is_static_ = is_static;
   is_virtual_ = (perception_obstacle.id() < 0);
   speed_ = std::hypot(perception_obstacle.velocity().x(),
@@ -97,17 +96,17 @@ pnc::TrajectoryPoint Obstacle::GetPointAtTime(
 pnc::Box2d Obstacle::GetBoundingBox(
     const pnc::TrajectoryPoint& point) const {
   return pnc::Box2d({point.path_point().x(), point.path_point().y()},
-                          point.path_point().theta(),
-                          perception_obstacle_.length(),
-                          perception_obstacle_.width());
+                    point.path_point().theta(),
+                    perception_obstacle_.length(),
+                    perception_obstacle_.width());
 }
 
 pnc::Box2d Obstacle::GetBoundingBox(
     const pnc::PathPoint& point) const {
   return pnc::Box2d({point.x(), point.y()},
-                          point.theta(),
-                          perception_obstacle_.length(),
-                          perception_obstacle_.width());
+                    point.theta(),
+                    perception_obstacle_.length(),
+                    perception_obstacle_.width());
 }
 
 std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
@@ -148,6 +147,7 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
           perception_id + "_" + std::to_string(trajectory_index);
       obstacles.emplace_back(
           new Obstacle(obstacle_id, prediction_obstacle.perception_obstacle(),
+                       prediction_trajectory.trajectory(),
                        prediction_obstacle.is_static()));
       ++trajectory_index;
     }
