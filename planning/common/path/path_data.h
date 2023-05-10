@@ -21,7 +21,7 @@ class PathData {
     reference_points_ = points;
   }
 
-  const FrenetFramePoint& get_frenet_points() const {
+  const std::vector<pnc::FrenetFramePoint>& get_frenet_points() const {
     return frenet_points_;
   }
 
