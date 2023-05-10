@@ -316,7 +316,7 @@ bool TruckStateProvider::ConstructFromeChassis(const Chassis& chassis) {
   }
 
   if (chassis.has_slope()) {
-    truck_state_.set_mass(chassis.slope());
+    truck_state_.set_slope(chassis.slope());
   } else {
     AERROR << "Invalid chassis input. chassis slope is empty.";
     return false;
@@ -368,7 +368,6 @@ void TruckStateProvider::UpdataTrailerState(const double trailer_heading) {
   const double trailer_wheel_base = truck_config_.trailer_config().wheel_base();
   const double x = hitch_x - trailer_wheel_base * std::cos(trailer_heading);
   const double y = hitch_y - trailer_wheel_base * std::sin(trailer_heading);
-
   auto* mutable_trailer_state = truck_state_.mutable_trailer_state();
   mutable_trailer_state->set_x(x);
   mutable_trailer_state->set_y(y);
