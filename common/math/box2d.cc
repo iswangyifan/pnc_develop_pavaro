@@ -55,7 +55,7 @@ Box2d::Box2d(
 bool Box2d::IsOverlap(const Box2d& box) {
   if (box.max_x() < min_x_ || box.min_x() > max_x_ ||
       box.max_y() < min_y_ || box.min_y() > max_y_) {
-        return false;
+      return false;
   }
 
   const double shift_x = box.center_x() - center_x_;
@@ -138,10 +138,10 @@ void Box2d::InitCorners() {
   const double dx2 = sin_heading_ * half_width_;
   const double dy2 = -cos_heading_ * half_width_;
   corners_.clear();
-  corners_.emplace_back(center_x_ + dx1 + dx2, center_y_ + dy1 + dy2);
   corners_.emplace_back(center_x_ + dx1 - dx2, center_y_ + dy1 - dy2);
   corners_.emplace_back(center_x_ - dx1 - dx2, center_y_ - dy1 - dy2);
   corners_.emplace_back(center_x_ - dx1 + dx2, center_y_ - dy1 + dy2);
+  corners_.emplace_back(center_x_ + dx1 + dx2, center_y_ + dy1 + dy2);
 
   for (const auto& corner : corners_) {
     min_x_ = std::min(min_x_, corner.x());

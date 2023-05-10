@@ -20,7 +20,7 @@ class Time {
   static std::string NowInDateWithSec(const double sec);
 
  private:
-  static uint16_t Now();
+  static uint64_t Now();
 };
 
 } // namespace pnc

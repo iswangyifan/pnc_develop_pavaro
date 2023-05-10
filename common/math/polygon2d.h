@@ -57,15 +57,14 @@ class Polygon2d {
     return max_y_;
   }
 
- private:
+ protected:
+  void BuildFromPoints();
   bool GjkLevel1(const Polygon2d& polygon);
   bool GjkLevel1(const Box2d& box);
   double GjkLevel2(const Polygon2d& polygon);
-  void BuildFromPoints();
   int Next(int at) const;
   int Prev(int at) const;
 
- private:
   bool is_convex_ = false;
   int num_of_corners_;
   std::vector<Vec2d> corners_;

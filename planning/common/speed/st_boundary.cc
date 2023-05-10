@@ -17,7 +17,31 @@ STBoundary::STBoundary(
   std::vector<std::pair<STPoint, STPoint>> reduced_pairs(point_pairs);
   if (!is_accurate_boundary) {
     RemoveRedundantPoints(&reduced_pairs);
-  }  
+  } 
+  for (const auto& item : reduced_pairs) {
+    // use same t for both points
+    const double t = item.first.t();
+    lower_points_.emplace_back(item.first.s(), t);
+    upper_points_.emplace_back(item.second.s(), t);
+  }
+
+  for (const auto& point : lower_points_) {
+    corners_.emplace_back(point.t(), point.s());
+  } 
+  for (auto rit = upper_points_.rbegin(); rit != upper_points_.rend(); ++rit) {
+    corners_.emplace_back(rit->t(), rit->s());
+  }
+
+  BuildFromPoints();
+
+  for (const auto& point : lower_points_) {
+    min_s_ = std::fmin(min_s_, point.s());
+  }
+  for (const auto& point : upper_points_) {
+    max_s_ = std::fmax(max_s_, point.s());
+  }
+  min_t_ = lower_points_.front().t();
+  max_t_ = lower_points_.back().t();
 }
 
 STBoundary STBoundary::CreateInstance(

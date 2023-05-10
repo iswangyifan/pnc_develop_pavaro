@@ -35,6 +35,9 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/*/*/*.cc
     )
 
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
+
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
 include_directories(
     ${INCLUDE_DIRECTORIES}

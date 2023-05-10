@@ -89,7 +89,7 @@ file(GLOB PLANNING_FILES
 
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
-LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_main[.]+cc") #remove *_test.cc
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main[.]+cc") #remove *_test.cc
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../)
 
@@ -137,3 +137,22 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
 
 ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
 ament_package()
+ 
+# find_package(GTest REQUIRED)
+# LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main.cc") 
+# add_executable(planning_test 
+#                common/speed/speed_data_test.cc 
+#                common/speed/st_boundary_test.cc 
+#                ${PLANNING_FILES})
+# target_link_libraries(planning_test 
+#                       gflags
+#                       glog::glog
+#                       Eigen3::Eigen
+#                       ${Boost_LIBRARIES}
+#                       osqp::osqp
+#                       ${PROTOBUF_LIBRARIES}
+#                       GTest::GTest
+#                       GTest::Main
+#                       ${GTEST_MAIN_LIBRARIES}
+#                       /usr/lib/x86_64-linux-gnu/libtinyxml.so)
+# ament_target_dependencies(planning_test rclcpp) 
