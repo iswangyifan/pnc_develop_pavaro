@@ -4,8 +4,12 @@
 
 #include "common/math/xy_sl_projection.h"
 
+#include "common/logger/logger.h"
+
 namespace deepway {
 namespace pnc {
+
+using Polyline = std::vector<Vec2d>;
 
 double xy2sla(const Vec2d &point, const Vec2d &begin, const Vec2d &end,
               double *s, double *l, double *angle) {
@@ -14,7 +18,7 @@ double xy2sla(const Vec2d &point, const Vec2d &begin, const Vec2d &end,
   Vec2d v2 = end - begin;
 
   double v2_length = v2.Length();
-  assert(v2_length > kMathEpsilon);
+  ACHECK(v2_length > kMathEpsilon);
   *l = v2.CrossProd(v1) / v2_length;
   *s = v2.InnerProd(v1) / v2_length;
 
@@ -33,9 +37,9 @@ double xy2sla(const Vec2d &point, const Vec2d &begin, const Vec2d &end,
 
 void xyi2sli(const Vec2d &point, int32_t lower_i, int32_t upper_i,
              const Polyline &polyline, double *s, double *l, int32_t *index) {
-  assert(lower_i < upper_i);
-  assert(lower_i >= 0 && lower_i <= (int32_t)polyline.size() - 2);
-  assert(upper_i >= 1 && upper_i <= (int32_t)polyline.size() - 1);
+  ACHECK(lower_i < upper_i);
+  ACHECK(lower_i >= 0 && lower_i <= static_cast<int32_t>(polyline.size()) - 2);
+  ACHECK(upper_i >= 1 && upper_i <= static_cast<int32_t>(polyline.size()) - 1);
   double accumulated_len = 0.0;
   double min_signed_distance = std::numeric_limits<double>::max();
   double min_angle = std::numeric_limits<double>::max();
@@ -91,7 +95,7 @@ void sl2xy(double s, double l, const Vec2d &begin, const Vec2d &end,
            Vec2d *point) {
   Vec2d vec = end - begin;
   double len = vec.Length();
-  assert(len > kMathEpsilon);
+  ACHECK(len > kMathEpsilon);
   *point = begin + vec * (s / len);
   *point += vec.rotate(M_PI_2) / len * l;
 }
@@ -105,22 +109,22 @@ void s2xyr(double s, const Vec2d &begin, const Vec2d &end, Vec2d *point,
            double *ratio) {
   Vec2d vec = end - begin;
   double len = vec.Length();
-  assert(len > kMathEpsilon);
+  ACHECK(len > kMathEpsilon);
   *ratio = s / len;
   *point = begin + vec * *ratio;
 }
 
 double s2i(double s, const Polyline &polyline, int32_t *index) {
-  assert(polyline.size() > 1);
+  ACHECK(polyline.size() > 1);
   double accumulated_len = 0.0;
   int32_t i = 0;
-  for (i += 1; i < (int32_t)polyline.size(); ++i) {
+  for (i += 1; i < polyline.size(); ++i) {
     accumulated_len += polyline.at(i - 1).DistanceTo(polyline.at(i));
     if (s < accumulated_len + kMathEpsilon) {
       break;
     }
   }
-  if (i == (int32_t)polyline.size()) {
+  if (i == polyline.size()) {
     i -= 2;
   } else {
     --i;
@@ -132,10 +136,10 @@ double s2i(double s, const Polyline &polyline, int32_t *index) {
 
 void s2i(double s, int32_t lower_i, int32_t upper_i, const Polyline &polyline,
          const std::vector<double> &accumulated_s, int32_t *index) {
-  assert(polyline.size() > 1 && accumulated_s.size() == polyline.size());
-  assert(lower_i < upper_i);
-  assert(lower_i >= 0 && lower_i <= (int32_t)polyline.size() - 2);
-  assert(upper_i >= 1 && upper_i <= (int32_t)polyline.size() - 1);
+  ACHECK(polyline.size() > 1 && accumulated_s.size() == polyline.size());
+  ACHECK(lower_i < upper_i);
+  ACHECK(lower_i >= 0 && lower_i <= static_cast<int32_t>(polyline.size()) - 2);
+  ACHECK(upper_i >= 1 && upper_i <= static_cast<int32_t>(polyline.size()) - 1);
   if (s < accumulated_s.at(lower_i) + kMathEpsilon) {
     *index = lower_i;
   } else if (s > accumulated_s.at(upper_i) - kMathEpsilon) {
@@ -144,14 +148,15 @@ void s2i(double s, int32_t lower_i, int32_t upper_i, const Polyline &polyline,
     auto iter = std::upper_bound(accumulated_s.begin() + lower_i,
                                  accumulated_s.begin() + upper_i + 1, s);
     *index = std::distance(accumulated_s.begin(), iter) - 1;
-    assert(*iter > s);
-    assert(*index >= lower_i && *index < upper_i);
+    ACHECK(*iter > s);
+    ACHECK(*index >= lower_i && *index < upper_i);
   }
 }
 
 void s2i(double s, const Polyline &polyline,
          const std::vector<double> &accumulated_s, int32_t *index) {
-  s2i(s, 0, (int32_t)polyline.size() - 1, polyline, accumulated_s, index);
+  s2i(s, 0, static_cast<int32_t>(polyline.size()) - 1, polyline, accumulated_s,
+      index);
 }
 
 void s2xyir(double s, const Polyline &polyline, Vec2d *point, int32_t *index,
@@ -172,8 +177,8 @@ void si2xyir(double s, int32_t lower_i, int32_t upper_i,
 void s2xyir(double s, const Polyline &polyline,
             const std::vector<double> &accumulated_s, Vec2d *point,
             int32_t *index, double *ratio) {
-  si2xyir(s, 0, (int32_t)polyline.size() - 1, polyline, accumulated_s, point,
-          index, ratio);
+  si2xyir(s, 0, static_cast<int32_t>(polyline.size()) - 1, polyline,
+          accumulated_s, point, index, ratio);
 }
 
 }  // namespace pnc

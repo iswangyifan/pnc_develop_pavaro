@@ -20,7 +20,7 @@ namespace deepway {
 namespace simulator {
 
 class PerceptionNode : public rclcpp::Node {
-public:
+ public:
   PerceptionNode() : Node("perception_simulator") {
     start_simulation_flag_ = false;
     old_obj_size_ = 0;
@@ -44,14 +44,16 @@ public:
         std::bind(&PerceptionNode::ObjectTimerCallback, this));
 
     InitParam();
-    InitHDMap();
+    hdmap_server_ = pnc_map::HDMapServer::GetInstance();
+    if (!hdmap_server_->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
+      AERROR << "HDMap init failed !";
+    }
     PublishHDMapMarker();
   }
   ~PerceptionNode() = default;
 
  private:
   void InitParam();
-  void InitHDMap();
   void ObjectTimerCallback();
   void UpdateObject();
   void PublishObject();
@@ -60,7 +62,7 @@ public:
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
-private:
+ private:
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       object_marker_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
@@ -74,10 +76,10 @@ private:
   int old_obj_size_;
   builtin_interfaces::msg::Time start_sim_time_, sim_time_;
 
-  std::shared_ptr<deepway::pnc_map::HDMapServer> hdmap_server_;
+  std::shared_ptr<pnc_map::HDMapServer> hdmap_server_;
 };
 
-} // namespace simulator
-} // namespace deepway
+}  // namespace simulator
+}  // namespace deepway
 
-#endif // SIMULATOR_PERCEPTION_NODE_H_
+#endif  // SIMULATOR_PERCEPTION_NODE_H_
