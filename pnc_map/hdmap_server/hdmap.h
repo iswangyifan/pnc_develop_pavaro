@@ -11,9 +11,9 @@ namespace pnc_map {
 
 struct Lane {
   int id;
-  std::vector<deepway::pnc::Vec2d> left_boundary;
-  std::vector<deepway::pnc::Vec2d> right_boundary;
-  std::vector<deepway::pnc::Vec2d> center_line;
+  std::vector<pnc::Vec2d> left_boundary;
+  std::vector<pnc::Vec2d> right_boundary;
+  std::vector<pnc::Vec2d> center_line;
   int left_id = -1;
   int right_id = -1;
   std::vector<int> successor_ids;
@@ -26,7 +26,7 @@ struct HDMap {
   std::unordered_map<int,Lane> hdmap_lanes_map;
 
   //  origin data
-  std::unordered_map<int, deepway::pnc::Vec2d> points_map;
+  std::unordered_map<int, pnc::Vec2d> points_map;
   std::unordered_map<int, std::vector<int>> lines_map;
   std::unordered_map<int, std::vector<int>> lanes_map;  // left right
 };
