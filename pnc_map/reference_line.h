@@ -96,6 +96,8 @@ class ReferenceLine {
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
   std::vector<AccommodationLaneTypeSection> accomodation_lane_type_section_;
+
+  friend class ReferenceLineProvider;
 };
 
 } // namespace pnc_map

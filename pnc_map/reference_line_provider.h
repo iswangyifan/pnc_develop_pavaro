@@ -8,9 +8,9 @@
 #include <list>
 #include <queue>
 
+#include "common/logger/logger.h"
 #include "pnc_map/reference_line.h"
 #include "truck_state.pb.h"
-#include "common/logger/logger.h"
 
 namespace deepway {
 namespace pnc_map {
@@ -22,18 +22,20 @@ class ReferenceLineProvider {
 
   // void UpdateTruckState(const pnc::TruckState& truck_state);
 
-  bool Start() {}
+  bool Start() { return false; }
 
   void Stop() {}
 
-  bool CreateReferenceLines(
-      const pnc::TruckState& truck_state, 
-      std::list<ReferenceLine>* reference_lines) {
-    // for debug
-    ReferenceLine ref_line;
-    reference_lines->push_back(ref_line);
-    return true;
-  }
+  bool CreateReferenceLines(const pnc::TruckState& truck_state,
+                            std::list<ReferenceLine>* reference_lines);
+
+ private:
+  bool ComputePathPointsProfile(const std::vector<pnc::Vec2d>& points,
+                                std::vector<double>* headings,
+                                std::vector<double>* accu_s,
+                                std::vector<double>* kappa,
+                                std::vector<double>* dkappa,
+                                std::vector<double>* ddkappa);
 
  private:
   pnc::TruckState truck_state_;
@@ -41,7 +43,7 @@ class ReferenceLineProvider {
   std::queue<std::list<ReferenceLine>> reference_lines_history_;
 };
 
-} // namespace pnc_map
-} // namespace deepway
+}  // namespace pnc_map
+}  // namespace deepway
 
-#endif // PNC_MAP_REFERENCE_LINE_PROVIDER_H_
+#endif  // PNC_MAP_REFERENCE_LINE_PROVIDER_H_

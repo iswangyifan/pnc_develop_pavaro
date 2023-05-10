@@ -8,6 +8,16 @@
 namespace deepway {
 namespace pnc_map {
 
+bool HDMapServer::InitHDMap(const char* file_path) {
+  if (!LoadHDMap(file_path)) {
+    return false;
+  }
+  if (!UpdateHDMap()) {
+    return false;
+  }
+  return true;
+}
+
 bool HDMapServer::LoadHDMap(const char* file_path) {
   if (!file_path) {
     AERROR << "File path null";
@@ -53,7 +63,7 @@ bool HDMapServer::LoadHDMap(const char* file_path) {
         c_node = c_node->NextSiblingElement();
       }
       hdmap_->points_map[std::move(id)] =
-          deepway::pnc::Vec2d(std::move(x), std::move(y));
+          pnc::Vec2d(std::move(x), std::move(y));
     } else if (strcmp(node->Value(), "way") == 0) {
       int id = atoi(node->Attribute("id"));
       std::vector<int> points_ids;
@@ -133,9 +143,9 @@ bool HDMapServer::UpdateHDMap() {
 
 void HDMapServer::ReSampleBoundaryAndCenterLine() {
   if (!hdmap_) return;
-  auto resample = [](std::vector<deepway::pnc::Vec2d>& points,
+  auto resample = [](std::vector<pnc::Vec2d>& points,
                      double resolution) {
-    std::vector<deepway::pnc::Vec2d> new_points;
+    std::vector<pnc::Vec2d> new_points;
     for (int i = 0; i < points.size() - 1; i++) {
       new_points.push_back(points[i]);
       double length = (points[i + 1] - points[i]).Length();
@@ -143,9 +153,9 @@ void HDMapServer::ReSampleBoundaryAndCenterLine() {
       if (point_num > 0) {
         double step_s = length / (point_num + 1);
         for (int num = 1; num <= point_num; num++) {
-          deepway::pnc::Vec2d t_point;
+          pnc::Vec2d t_point;
           double ratio;
-          deepway::pnc::s2xyr(num * step_s, points[i], points[i + 1], &t_point,
+          pnc::s2xyr(num * step_s, points[i], points[i + 1], &t_point,
                               &ratio);
           new_points.push_back(std::move(t_point));
         }
@@ -205,15 +215,40 @@ void HDMapServer::UpdateLanesRelation() {
   }
 }
 
-std::vector<int> HDMapServer::GetSuccessorIds(int id) {
+const std::vector<int>& HDMapServer::GetSuccessorIds(int id) {
   if (!hdmap_) return {};
   if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
     return {};
   return hdmap_->hdmap_lanes_map[id].successor_ids;
 }
 
+const std::vector<int>& HDMapServer::GetPredecessorIds(int id) {
+  if (!hdmap_) return {};
+  if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
+    return {};
+  return hdmap_->hdmap_lanes_map[id].predecessor_ids;
+}
+
+int HDMapServer::GetLeftId(int id) {
+  if (!hdmap_) return -1;
+  return hdmap_->hdmap_lanes_map[id].left_id;
+}
+
+int HDMapServer::GetRightId(int id) {
+  if (!hdmap_) return -1;
+  return hdmap_->hdmap_lanes_map[id].right_id;
+}
+
+const Lane& HDMapServer::GetLane(int id) { return hdmap_->hdmap_lanes_map[id]; }
+
+const Lane& HDMapServer::GetNearestLane(double x, double y, double theta,
+                                        int id) {
+  int current_id = GetNearestLaneId(x, y, theta, id);
+  return GetLane(current_id);
+}
+
 int HDMapServer::GetNearestLaneId(double x, double y, double theta, int id) {
-  deepway::pnc::Vec2d vec_point(x, y);
+  pnc::Vec2d vec_point(x, y);
   double dis = std::numeric_limits<double>::max();
   int nearest_lane_id = -1;
   if (id > 0) {

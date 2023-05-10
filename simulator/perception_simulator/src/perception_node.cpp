@@ -22,17 +22,7 @@ void PerceptionNode::InitParam() {
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
 
   // init gflag param
-  deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
-}
-
-void PerceptionNode::InitHDMap() {
-  hdmap_server_ = std::make_shared<deepway::pnc_map::HDMapServer>();
-  if (!hdmap_server_->LoadHDMap(FLAGS_hdmap_config_file.c_str())) {
-    return;
-  }
-  if (!hdmap_server_->UpdateHDMap()) {
-    return;
-  }
+  pnc::File::GetGflagConfig(gflag_config_file_path);
 }
 
 void PerceptionNode::PublishHDMapMarker() {
@@ -225,14 +215,14 @@ void PerceptionNode::UpdateObject() {
       // cal projection s on lane_center
       double s, l;
       int index;
-      deepway::pnc::xy2sli({obj.second->x_, obj.second->y_}, points, &s, &l,
+      pnc::xy2sli({obj.second->x_, obj.second->y_}, points, &s, &l,
                            &index);
       double next_s = s + obj.second->v_ * (temp_time - sim_time_).seconds();
       double ratio;
-      deepway::pnc::Vec2d next_point;
-      deepway::pnc::s2xyir(next_s, points, &next_point, &index, &ratio);
+      pnc::Vec2d next_point;
+      pnc::s2xyir(next_s, points, &next_point, &index, &ratio);
       obj.second->heading_ =
-          (next_point - deepway::pnc::Vec2d(obj.second->x_, obj.second->y_))
+          (next_point - pnc::Vec2d(obj.second->x_, obj.second->y_))
               .Angle();
       obj.second->x_ = next_point.x();
       obj.second->y_ = next_point.y();
@@ -242,8 +232,8 @@ void PerceptionNode::UpdateObject() {
       for (double t = 0.0; t <= obj.second->traj_time_;
            t += obj.second->traj_time_resolution_) {
         double step_s = next_s + obj.second->v_ * t;
-        deepway::pnc::Vec2d step_point;
-        deepway::pnc::s2xyir(step_s, points, &step_point, &index, &ratio);
+        pnc::Vec2d step_point;
+        pnc::s2xyir(step_s, points, &step_point, &index, &ratio);
         double step_heading = 0.0;
         if (index < points.size() - 1) {
           step_heading = (points[index + 1] - points[index]).Angle();
