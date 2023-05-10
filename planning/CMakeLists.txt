@@ -139,7 +139,6 @@ ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
 ament_package()
  
 # find_package(GTest REQUIRED)
-# LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main.cc") 
 # add_executable(planning_test 
 #                common/speed/speed_data_test.cc 
 #                common/speed/st_boundary_test.cc 

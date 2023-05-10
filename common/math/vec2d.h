@@ -11,7 +11,7 @@
 namespace deepway {
 namespace pnc {
 
-constexpr double kMathEpsilon = 1e-10;
+constexpr double kMathEpsilon = 1e-5;
 
 class Vec2d {
  public:
