@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "pnc_point.pb.h"
+#include "planning/common/path/discretized_path.h"
 
 namespace deepway {
 namespace planning {

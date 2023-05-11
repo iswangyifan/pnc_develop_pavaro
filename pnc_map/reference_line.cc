@@ -7,21 +7,29 @@
 namespace deepway {
 namespace pnc_map {
 
-std::string ReferenceLine::id() const {
+const std::string ReferenceLine::id() const {
   return id_;
 }
 
-std::string ReferenceLine::left_lane_id() const {
+const std::string ReferenceLine::left_lane_id() const {
   return left_lane_id_;
 }
 
-std::string ReferenceLine::right_lane_id() const {
+const std::string ReferenceLine::right_lane_id() const {
   return right_lane_id_;
 }
 
 const std::vector<pnc::PathPoint>& 
 ReferenceLine::reference_points() const {
   return path_points_;
+}
+
+double ReferenceLine::Length() const {
+  if (path_points_.empty()) {
+    return 0.0;
+  }
+
+  return path_points_.back().s() - path_points_.front().s();
 }
 
 bool ReferenceLine::is_emergency_lane() const {
@@ -91,24 +99,18 @@ pnc::PathPoint ReferenceLine::GetReferencePoint(
 
 }
 
-pnc::SLPoint ReferenceLine::GetFrenetPoint(
-    const pnc::PathPoint& path_point) {
-
-}
-
 std::pair<std::array<double, 3>, std::array<double, 3>>
 ReferenceLine::GetFrenetPoint(
     const pnc::TrajectoryPoint& trajectory_point) const{
 
 }
 
-pnc::SLPoint ReferenceLine::GetFrenetPoint(
-    const pnc::Box2d& box) {
+pnc::PathPoint ReferenceLine::GetCartesianPoint(
+    const pnc::SLPoint& sl_point) {
 
 }
 
-pnc::PathPoint ReferenceLine::GetCartesianPoint(
-    const pnc::SLPoint& sl_point) {
+pnc::SLPoint ReferenceLine::GetSLPoint(const double x, const double y) const {
 
 }
 

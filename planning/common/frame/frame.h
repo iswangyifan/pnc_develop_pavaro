@@ -37,29 +37,31 @@ class Frame {
   }
 
   void SetPrioritizedReferenceLineInfos(
-      const std::list<ReferenceLineInfo*>& reference_line_infos);
+      const std::list<ReferenceLineInfo*>& reference_line_infos) {
+    prioritized_reference_line_info_ptrs_ = reference_line_infos;
+  }
   
   std::list<ReferenceLineInfo>* GetReferenceLineInfos() {
     return &reference_line_infos_;
   }
 
-  ReferenceLineInfo *FindTargetReferenceLineInfo() {}
-  const double planning_start_time() const {}
+  const ReferenceLineInfo* FindDriveReferenceLineInfo();
+
+  const std::vector<const Obstacle*> obstacles() const;
+
+  const double planning_start_time() const;
   const std::string& ego_lane_id() const;
-  const std::string& target_lane_id() const;
   const std::string& recommended_lane_id() const;
-  void set_recommended_lane_id();
 
   const pnc::TruckState& truck_state() const;
-  const pnc::TrajectoryPoint& planning_start_point() const { return planning_start_point_; };
-
-  Obstacle* FindObstacle(const std::string& id);
-  std::vector<Obstacle>& obstacles() const;
+  const pnc::TrajectoryPoint& planning_start_point() const;
 
  private:
+  void Reset(); 
   bool BuildReferenceLineInfo(
       const std::list<pnc_map::ReferenceLine>& reference_lines);
-  void BuilObstacleMap();
+  bool InitFrameData();
+  void AlignPredictionTime();
   void AddObstacle(const Obstacle& obstacle);
  
  private:
@@ -67,12 +69,10 @@ class Frame {
   LocalView local_view_;
   pnc::TrajectoryPoint planning_start_point_;
   pnc::TruckState truck_state_;
-  std::unordered_map<std::string, Obstacle*> obstacle_map_;
-  std::vector<Obstacle> obstacles_;
+  IndexedObstacles obstacles_;
   std::list<ReferenceLineInfo> reference_line_infos_;
   std::list<ReferenceLineInfo*> prioritized_reference_line_info_ptrs_;
   std::string ego_lane_id_;
-  std::string target_lane_id_;
   std::string recommended_lane_id_;
 };
 

@@ -93,6 +93,11 @@ pnc::TrajectoryPoint Obstacle::GetPointAtTime(
   }
 }
 
+pnc::Box2d Obstacle::GetBoundingBoxAtTime(const double t) {
+  pnc::TrajectoryPoint point = GetPointAtTime(t);
+  return GetBoundingBox(point);
+}
+
 pnc::Box2d Obstacle::GetBoundingBox(
     const pnc::TrajectoryPoint& point) const {
   return pnc::Box2d({point.path_point().x(), point.path_point().y()},
@@ -240,6 +245,44 @@ bool Obstacle::IsLongitudinalIgnore() const {
 
 bool Obstacle::IsLateralIgnore() const {
   return lateral_decision_.has_ignore();
+}
+
+bool Obstacle::set_longitudinal_decision(const ObjectDecisionType& decision) {
+  if (!IsLongitudinalDecision(decision)) {
+    AERROR << decision.ShortDebugString() << " is not longitudinal.";
+    return false;
+  }
+  longitudinal_decision_ = decision;
+  return true;
+}
+
+bool Obstacle::set_lateral_decision(const ObjectDecisionType& decision) {
+  if (!IsLateralDecision(decision)) {
+    AERROR << decision.ShortDebugString() << " is not lateral.";
+    return false;
+  }
+  lateral_decision_ = decision;
+  return true;
+}
+
+bool Obstacle::IsLongitudinalDecision(const ObjectDecisionType& decision) {
+  return decision.has_ignore() || decision.has_stop() || 
+         decision.has_follow() || decision.has_yield();
+}
+
+bool Obstacle::IsLateralDecision(const ObjectDecisionType& decision) {
+  return decision.has_ignore() || decision.has_overtake() || 
+         decision.has_nudge();
+}
+
+bool Obstacle::HasLongitudinalDecision() const {
+  return longitudinal_decision_.object_tag_case() !=
+      ObjectDecisionType::OBJECT_TAG_NOT_SET;
+}
+
+bool Obstacle::HasLateralDecision() const {
+  return lateral_decision_.object_tag_case() !=
+      ObjectDecisionType::OBJECT_TAG_NOT_SET;
 }
 
 std::string Obstacle::DebugString() const {

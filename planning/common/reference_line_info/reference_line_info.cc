@@ -3,28 +3,215 @@
  *****************************************************************************/
 
 #include "planning/common/reference_line_info/reference_line_info.h"
+
+#include <cmath>
+
 #include "common/logger/logger.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common/util/truck_helper.h"
+#include "common/math/vec2d.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
+
 namespace deepway {
 namespace planning {
 
 namespace {
   using ReferenceLine = pnc_map::ReferenceLine;
+  using pnc::Box2d;
+  using pnc::TruckConfigProvider;
+
+  constexpr double kOutOfReferenceLineL = 10.0;  // in meters
 }  // namespace
 
-ReferenceLineInfo::ReferenceLineInfo(
-    const pnc::TruckState& truck_state,
-    const pnc::TrajectoryPoint& planning_start_point,
-    const pnc_map::ReferenceLine& reference_line) {
+
+ReferenceLineInfo::ReferenceLineInfo(const pnc::TruckState& truck_state,
+                                     const pnc::TrajectoryPoint& planning_start_point,
+                                     const pnc_map::ReferenceLine& reference_line)
+    : truck_state_(truck_state),
+      planning_start_point_(planning_start_point),
+      reference_line_(reference_line){
+}
+
+bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
+  const auto& path_point = planning_start_point_.path_point();
+  Box2d tractor_box = pnc::TruckHelper::TractorBox(path_point);
   
+  if (!reference_line_.GetSLBoundary(tractor_box, tractor_sl_boundary_)) {
+    AERROR << "Failed to get Tractor boundary from box: " << tractor_box.DebugString();
+    return false;
+  }
+
+  adc_sl_boundary_ = tractor_sl_boundary_;
+
+  if (adc_sl_boundary_.end_s() < 0 ||
+      adc_sl_boundary_.start_s() > reference_line_.Length()) {
+    AWARN << "Tractor SL " << adc_sl_boundary_.ShortDebugString()
+          << " is not on reference line:[0, " << reference_line_.Length()
+          << "]";
+  }
+
+  if (adc_sl_boundary_.start_l() > kOutOfReferenceLineL ||
+      adc_sl_boundary_.end_l() < -kOutOfReferenceLineL) {
+    AERROR << "Truck is too far away from reference line.";
+    return false;
+  }
+
+  if (truck_state_.trailer_state_valid() && path_point.has_theta_sub()) {
+    Box2d trailer_box = pnc::TruckHelper::TrailerBox(path_point);
+    if (!reference_line_.GetSLBoundary(trailer_box, trailer_sl_boundary_)) {
+      AERROR << "Failed to get Trailer boundary from box: " << trailer_box.DebugString();
+      trailer_sl_boundary_vailed_ = false;
+      return false;
+    }
+    trailer_sl_boundary_vailed_ = true;
+  } else {
+    AWARN << "Failed to Get Trailer Box.";
+  }
+
+  is_adc_on_reference_line_ = reference_line_.IsOnLane(adc_sl_boundary_);
+  if (!AddObstacles(obstacles)) {
+    AERROR << "Failed to add obstacles to reference line";
+    return false;
+  }
+
+  return true;
 }
 
-pnc::SLPoint ReferenceLineInfo::TruckDistance() {
-  // for debug
-  pnc::SLPoint sl_pt;
-  return sl_pt;
+Obstacle* ReferenceLineInfo::AddObstacle(const Obstacle* obstacle) {
+  if (!obstacle) {
+    AERROR << "The provided obstacle is empty";
+    return nullptr;
+  }
+  auto* mutable_obstacle = path_decision_.AddObstacle(*obstacle);
+  if (!mutable_obstacle) {
+    AERROR << "failed to add obstacle " << obstacle->id();
+    return nullptr;
+  }
+
+  SLBoundary perception_sl;
+  if (!reference_line_.GetSLBoundary(obstacle->bounding_box(),
+                                     perception_sl)) {
+    AERROR << "Failed to get sl boundary for obstacle: " << obstacle->id();
+    return mutable_obstacle;
+  }
+  mutable_obstacle->set_sl_boundary(perception_sl);
+
+  if (IsIrrelevantObstacle(*mutable_obstacle)) {
+    ObjectDecisionType ignore;
+    ignore.mutable_ignore();
+    path_decision_.SetLateralDecision(obstacle->id(), ignore);
+    path_decision_.SetLongitudinalDecision(obstacle->id(), ignore);
+    ADEBUG << "Irrelevant Obstacle id: " << obstacle->id();
+  }
+  return mutable_obstacle;
 }
 
-bool ReferenceLineInfo::Init(const std::vector<Obstacle>& obstacles) {
+bool ReferenceLineInfo::AddObstacles(
+    const std::vector<const Obstacle*>& obstacles) {
+  //TODO(mpt): add multi thread to add obstacles
+  for (const auto* obstacle : obstacles) {
+    if (!AddObstacle(obstacle)) {
+      AERROR << "Failed to add obstacle " << obstacle->id();
+      return false;
+    }
+  }
+  return true;
+}
+
+bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
+  if (obstacle.is_caution()) {
+    return false;
+  }
+  // if adc is on the road, and obstacle behind adc, ignore
+  const auto& obstacle_boundary = obstacle.sl_boundary();
+  if (obstacle_boundary.end_s() > reference_line_.Length()) {
+    return true;
+  }
+  //TODO(mpt): refine
+  if (obstacle_boundary.start_l() > kOutOfReferenceLineL ||
+      obstacle_boundary.end_l() < -kOutOfReferenceLineL) {
+    return true;
+  }
+  return false;
+}
+
+const pnc::TruckState& ReferenceLineInfo::truck_state() const { 
+  return truck_state_; 
+}
+
+const pnc::TrajectoryPoint& ReferenceLineInfo::planning_start_point() const { 
+  return planning_start_point_; 
+}
+
+const PathData& ReferenceLineInfo::path_data() const { 
+  return path_data_;
+}
+
+PathData* ReferenceLineInfo::mutable_path_data() { 
+  return &path_data_; 
+}
+
+const SpeedData& ReferenceLineInfo::speed_data() const { 
+  return speed_data_; 
+}
+
+SpeedData* ReferenceLineInfo::mutable_speed_data() { 
+  return &speed_data_; 
+}
+
+const ReferenceLine& ReferenceLineInfo::reference_line() const {
+  return reference_line_;
+}
+
+const std::string ReferenceLineInfo::path_id() const {
+  return reference_line_.id();
+}
+
+const std::vector<pnc::TrajectoryPoint>& ReferenceLineInfo::trajectory() const {
+  return trajectory_;
+}
+
+bool ReferenceLineInfo::CombinePathAndSpeedProfile(
+    const double relative_time, const double start_s,
+    DiscretizedTrajectory* ptr_discretized_trajectory) {
+  ACHECK(ptr_discretized_trajectory != nullptr);
+
+  const double kDenseTimeResoltuion = FLAGS_trajectory_time_min_interval;
+  const double kSparseTimeResolution = FLAGS_trajectory_time_max_interval;
+  const double kDenseTimeSec = FLAGS_trajectory_time_high_density_period;
+
+  if (path_data_.planned_path().empty()) {
+    AERROR << "path data is empty.";
+    return false;
+  }
+
+  if (speed_data_.empty()) {
+    AERROR << "speed data is empty.";
+    return false;
+  }
+
+  for (double cur_rel_time = 0.0; cur_rel_time < speed_data_.TotalTime(); ) {
+    pnc::SpeedPoint speed_point;
+    if (!speed_data_.EvaluateByTime(cur_rel_time, &speed_point)) {
+      AERROR << "Fail to get speed point with relative time " << cur_rel_time;
+      return false;
+    }
+
+    if (speed_point.s() > path_data_.TotalLength()) {
+      break;
+    }
+    pnc::PathPoint path_point = path_data_.GetPathPointByS(speed_point.s());
+    path_point.set_s(speed_point.s() + start_s);
+    pnc::TrajectoryPoint trajectory_point;
+    trajectory_point.mutable_path_point()->CopyFrom(path_point);
+    trajectory_point.set_v(speed_point.v());
+    trajectory_point.set_a(speed_point.a());
+    trajectory_point.set_relative_time(speed_point.t() + relative_time);
+    ptr_discretized_trajectory->AppendTrajectoryPoint(trajectory_point);
+
+    cur_rel_time += (cur_rel_time < kDenseTimeSec ? kDenseTimeResoltuion
+                                                  : kSparseTimeResolution);
+  }
   return true;
 }
 

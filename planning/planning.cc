@@ -110,7 +110,7 @@ bool Planning::Plan(
     internal_->clear_publishable_trajectory();
     return false;
   }
-  auto best_reference_line_info = frame_->FindTargetReferenceLineInfo();
+  auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
   std::vector<TrajectoryPoint> trajectory = 
       best_reference_line_info->trajectory();
   internal_->mutable_publishable_trajectory()->PrependTrajectoryPoints(

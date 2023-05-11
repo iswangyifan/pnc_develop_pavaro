@@ -5,7 +5,7 @@ package deepway.planning;
 import "pnc_point.proto";
 
 message ObjectDecisionType {
-  oneof object_decision {
+  oneof object_tag {
     ObjectIgnore ignore = 1;
     ObjectStop stop = 2;
     ObjectFollow follow = 3;
