@@ -1,11 +1,14 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
+
+#ifndef COMMON_UTIL_POINT_FACTORY_H_
+#define COMMON_UTIL_POINT_FACTORY_H_
+
 #include "common/math/vec2d.h"
 #include "pnc_point.pb.h"
 
 namespace deepway {
-
 namespace pnc {
 class PointFactory {
  public:
@@ -60,3 +63,5 @@ class PointFactory {
 
 } //namespace pnc
 } //namespace deepway
+
+#endif // COMMON_UTIL_POINT_FACTORY_H_

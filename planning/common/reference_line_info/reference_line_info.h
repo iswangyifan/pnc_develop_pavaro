@@ -11,14 +11,16 @@
 #include <unordered_map>
 
 #include "planning/common/path/path_data.h"
+#include "planning/common/obstacle/path_decision.h"
 #include "planning/common/speed/speed_data.h"
 #include "planning/common/obstacle/obstacle.h"
 #include "pnc_map/reference_line.h"
 #include "planning/common/path/path_boundary.h"
 #include "planning/common/speed/st_graph_data.h"
 #include "pnc_point.pb.h"
-#include "sl_boudary.pb.h"
+#include "sl_boundary.pb.h"
 #include "truck_state.pb.h"
+#include "planning/common/trajectory/discretized_trajectory.h"
 
 namespace deepway {
 namespace planning {
@@ -31,17 +33,15 @@ class ReferenceLineInfo {
   ReferenceLineInfo(const pnc::TruckState& truck_state,
                     const pnc::TrajectoryPoint& planning_start_point,
                     const pnc_map::ReferenceLine& reference_line);
-  pnc::SLPoint TruckDistance();
 
-  bool Init(const std::vector<Obstacle>& obstacles);
+  bool Init(const std::vector<const Obstacle*>& obstacles);
   bool AddObstacles(const std::vector<const Obstacle*>& obstacles);
-  bool AddObstacle(const Obstacle* obstacle);
+  bool IsIrrelevantObstacle(const Obstacle& obstacle);
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
 
-  const pnc_map::ReferenceLine& reference_line() const {return reference_line_; };
-  pnc_map::ReferenceLine* mutable_reference_line();
+  const pnc_map::ReferenceLine& reference_line() const;
 
   const PathData& path_data() const;
   PathData* mutable_path_data();
@@ -50,15 +50,16 @@ class ReferenceLineInfo {
   SpeedData* mutable_speed_data();
 
   const PathBoundary& path_boundary() const;
-  PathBoundary* mutable_path_boundary() { return &path_boundary_; };
+  PathBoundary* mutable_path_boundary() const;
 
-  const StGraphData& st_graph_data() const;
-  StGraphData* mutable_st_graph_data();
+  const StGraphData& st_graph_data() { return st_graph_data_; };
+  StGraphData* mutable_st_graph_data() { return &st_graph_data_; };
 
-  const Obstacle* FindObstacle(const std::string& id) const;
-  const std::vector<Obstacle>& obstacles() const { return obstacles_; };
-
-  bool drivable() const {
+  PathDecision* path_decision();
+  const PathDecision& path_decision() const;
+  //TODO(mpt): should ro remove
+  bool is_change_lane() {}
+  const bool drivable() const {
     return drivable_;
   }
 
@@ -74,25 +75,37 @@ class ReferenceLineInfo {
     return cost_;
   }
 
-  bool const is_change_lane() const {
-    return is_change_lane_;
+  bool const is_adc_on_reference_line() {
+    return is_adc_on_reference_line_;
   }
 
-  std::string path_id() const {}
+  const std::string path_id() const;
 
-  std::vector<pnc::TrajectoryPoint> trajectory() {}
+  const std::vector<pnc::TrajectoryPoint>& trajectory() const;
+
+  bool CombinePathAndSpeedProfile(
+      const double relative_time, const double start_s,
+      DiscretizedTrajectory* ptr_discretized_trajectory);
+
+ private:
+  Obstacle* AddObstacle(const Obstacle* obstacle);
 
  private:
   bool drivable_ = true;
   double cost_ = std::numeric_limits<double>::infinity();
   bool is_change_lane_ = false;
+  bool is_adc_on_reference_line_ = false;
   
   pnc::TruckState truck_state_;
   pnc::TrajectoryPoint planning_start_point_;
   pnc_map::ReferenceLine reference_line_;
-  std::unordered_map<std::string, Obstacle*> obstacle_map_;
-  std::vector<Obstacle> obstacles_;
   SLBoundary adc_sl_boundary_;
+  
+  bool trailer_sl_boundary_vailed_ = false;
+  SLBoundary tractor_sl_boundary_;
+  SLBoundary trailer_sl_boundary_;
+  
+  PathDecision path_decision_;
 
   PathBoundary path_boundary_;
   StGraphData st_graph_data_;

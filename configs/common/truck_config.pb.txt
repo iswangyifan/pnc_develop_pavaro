@@ -35,6 +35,7 @@ trailer_config {
   back_edge_to_center: 6.46
   left_edge_to_center: 1.275
   right_edge_to_center: 1.275
+  front_axle_to_center: 5.61
   rear_axle_to_center: 3.39
   front_overhang_length: 0.85
   wheel_base: 9.0

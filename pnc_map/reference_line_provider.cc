@@ -112,9 +112,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
       ref_line.path_points_.push_back(std::move(path_point));
     }
 
-    // length_
-    ref_line.length_ = accu_s.back();
-
     // lane_width_section_
     for (const auto& it : accu_s) {
       ref_line.lane_width_section_.emplace_back(it, std::make_pair(1.75, 1.75));

@@ -25,6 +25,10 @@ DECLARE_double(replan_lateral_distance_threshold);
 DECLARE_uint64(trajectory_stitching_preserved_length);
 DECLARE_double(speed_lon_decision_horizon);
 
+DECLARE_double(trajectory_time_min_interval);
+DECLARE_double(trajectory_time_max_interval);
+DECLARE_double(trajectory_time_high_density_period);
+
 } // namespace planning
 } // namesapce deepway
 
