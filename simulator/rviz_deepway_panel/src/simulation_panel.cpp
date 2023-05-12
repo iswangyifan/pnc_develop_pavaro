@@ -135,6 +135,19 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
           SLOT(ClickStartSimulationButton()));
   grid->addWidget(start_simulation_, 5, 5);
 
+  // 6
+  checkbox_xy_chart_ = new QCheckBox;
+  checkbox_xy_chart_->setText("xy_chart");
+  connect(checkbox_xy_chart_, SIGNAL(clicked()), this,
+          SLOT(ClickCheckBoxXYChart()));
+  grid->addWidget(checkbox_xy_chart_, 6, 0);
+
+  checkbox_ttheta_chart_ = new QCheckBox;
+  checkbox_ttheta_chart_->setText("ttheta_chart");
+  connect(checkbox_ttheta_chart_, SIGNAL(clicked()), this,
+          SLOT(ClickCheckBoxTThetaChart()));
+  grid->addWidget(checkbox_ttheta_chart_, 6, 1);
+
   setLayout(grid);
 
   box_label_->addItem(QString(DEFALUT_CAR_LABEL));
@@ -211,6 +224,28 @@ void SimulationPanel::SetDefalutParam(const QString &label) {
     id++;
   }
   text_id_->setText(std::to_string(id).c_str());
+}
+
+void SimulationPanel::ClickCheckBoxXYChart() {
+  geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
+  psd_obj_cmd.header.frame_id = "chart_x_y";
+  if (checkbox_xy_chart_->isChecked()) {
+    psd_obj_cmd.pose.covariance[0] = 1;
+  } else {
+    psd_obj_cmd.pose.covariance[0] = -1;
+  }
+  command_pub_->publish(psd_obj_cmd);
+}
+
+void SimulationPanel::ClickCheckBoxTThetaChart() {
+  geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
+  psd_obj_cmd.header.frame_id = "chart_t_theta";
+  if (checkbox_ttheta_chart_->isChecked()) {
+    psd_obj_cmd.pose.covariance[0] = 1;
+  } else {
+    psd_obj_cmd.pose.covariance[0] = -1;
+  }
+  command_pub_->publish(psd_obj_cmd);
 }
 
 void SimulationPanel::ClickAddButton() {

@@ -6,6 +6,7 @@
 
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QMessageBox>
@@ -89,6 +90,8 @@ class SimulationPanel : public rviz_common::Panel {
   void ClickDelButton();
   void SetDefalutParam(const QString &label);
   void ClickStartSimulationButton();
+  void ClickCheckBoxXYChart();
+  void ClickCheckBoxTThetaChart();
 
  private:
   // QButtonGroup *add_or_modify_;
@@ -113,6 +116,8 @@ class SimulationPanel : public rviz_common::Panel {
   QLineEdit *text_destination_x_;
   QLineEdit *text_destination_y_;
   QPushButton *start_simulation_;
+  QCheckBox *checkbox_xy_chart_;
+  QCheckBox *checkbox_ttheta_chart_;
 
  private:
   void PoseGrabberCallback(
