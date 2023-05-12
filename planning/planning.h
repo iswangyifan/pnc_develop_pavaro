@@ -33,13 +33,14 @@ class Planning {
  private:
   void Init();
   bool CheckInput();
-  bool Plan(const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
-            ADCTrajectory* const ptr_trajectory_pb);
+  bool Plan(
+      const double timestamp,
+      const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
+      ADCTrajectory* const ptr_trajectory_pb);
   
   std::pair<bool, double> CalculateTrailerInfo();
 
-  void FillPlanningPb(const double timestamp,
-                      const bool replan,
+  void FillPlanningPb(const bool replan,
                       ADCTrajectory* const ptr_trajectory_pb);
 
  private:

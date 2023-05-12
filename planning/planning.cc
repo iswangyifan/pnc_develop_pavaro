@@ -13,6 +13,7 @@
 #include "planning/common//trajectory_stitcher/trajectory_stitcher.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "common/logger/logger.h"
+#include "planning/common/trajectory/publishable_trajectory.h"
 
 namespace deepway {
 namespace planning {
@@ -87,11 +88,10 @@ bool Planning::Process(const LocalView& local_view,
 
   frame_->Init(start_timestamp, planning_start_point, truck_state, reference_lines, local_view_);
 
-  status = Plan(stitching_trajectory, ptr_trajectory_pb);
+  status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {
-    FillPlanningPb(
-        start_timestamp, stitching_trajectory.size() == 1, ptr_trajectory_pb);
+    FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
   }
 }
 
@@ -100,6 +100,7 @@ bool Planning::CheckInput() {
 }
 
 bool Planning::Plan(
+    const double timestamp,
     const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
     ADCTrajectory* const ptr_trajectory_pb) {
   
@@ -111,13 +112,16 @@ bool Planning::Plan(
     return false;
   }
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
-  std::vector<TrajectoryPoint> trajectory = 
-      best_reference_line_info->trajectory();
-  internal_->mutable_publishable_trajectory()->PrependTrajectoryPoints(
+  DiscretizedTrajectory trajectory = best_reference_line_info->trajectory();    
+  trajectory.PrependTrajectoryPoints(
     std::vector<TrajectoryPoint>(stitching_trajectory.begin(),
                                  stitching_trajectory.end() - 1));
-  internal_->mutable_publishable_trajectory()->PopulateTrajectoryProtobuf(
-      ptr_trajectory_pb);
+  
+  auto publishable_trajectory = PublishableTrajectory(timestamp, trajectory);
+  
+  internal_->set_publishable_trajectory(publishable_trajectory);
+
+  publishable_trajectory.PopulateTrajectoryProtobuf(ptr_trajectory_pb);
   return true;
 }
 
@@ -126,7 +130,6 @@ std::pair<bool, double> Planning::CalculateTrailerInfo() {
 }
 
 void Planning::FillPlanningPb(
-    const double timestamp,
     const bool replan,
     ADCTrajectory* const ptr_trajectory_pb) {
   ptr_trajectory_pb->set_is_replan(replan);
