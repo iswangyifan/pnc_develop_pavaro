@@ -153,6 +153,9 @@ void PerceptionNode::ObjectTimerCallback() {
 
   // publish object marker
   PublishObjectMarker();
+
+  // publish debug tool topic
+  PublishDebugToolTestTopic();
 }
 
 void PerceptionNode::UpdateObject() {
@@ -215,15 +218,13 @@ void PerceptionNode::UpdateObject() {
       // cal projection s on lane_center
       double s, l;
       int index;
-      pnc::xy2sli({obj.second->x_, obj.second->y_}, points, &s, &l,
-                           &index);
+      pnc::xy2sli({obj.second->x_, obj.second->y_}, points, &s, &l, &index);
       double next_s = s + obj.second->v_ * (temp_time - sim_time_).seconds();
       double ratio;
       pnc::Vec2d next_point;
       pnc::s2xyir(next_s, points, &next_point, &index, &ratio);
       obj.second->heading_ =
-          (next_point - pnc::Vec2d(obj.second->x_, obj.second->y_))
-              .Angle();
+          (next_point - pnc::Vec2d(obj.second->x_, obj.second->y_)).Angle();
       obj.second->x_ = next_point.x();
       obj.second->y_ = next_point.y();
 
@@ -397,6 +398,27 @@ void PerceptionNode::ObjectCommandCallback(
   } else {
     // TODO
   }
+}
+
+void PerceptionNode::PublishDebugToolTestTopic() {
+  if (running_objects_.empty()) {
+    return;
+  }
+  auto obj = running_objects_.front();
+  if (!obj) {
+    return;
+  }
+
+  nav_msgs::msg::Path path;
+  for (const auto &it : obj->trajectory_) {
+    geometry_msgs::msg::PoseStamped psd;
+    psd.pose.position.x = it.x;
+    psd.pose.position.y = it.y;
+    psd.pose.orientation.x = it.t;
+    psd.pose.orientation.y = it.theta;
+    path.poses.push_back(std::move(psd));
+  }
+  debug_tool_test_pub_->publish(path);
 }
 
 }  // namespace simulator
