@@ -104,6 +104,8 @@ class Box2d {
     return max_y_;
   }
 
+  std::string DebugString() {}
+
  private:
   void InitCorners();
 

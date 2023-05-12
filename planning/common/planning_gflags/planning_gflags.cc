@@ -34,5 +34,15 @@ DEFINE_double(longitudinal_acceleration_upper_bound, 4.0,
 
 DEFINE_double(speed_lon_decision_horizon, 200.0,
               "Longitudinal horizon for speed decision making (meter)");
+
+DEFINE_double(
+    trajectory_time_min_interval, 0.02,
+    "(seconds) Trajectory time interval when publish. The is the min value.");
+DEFINE_double(
+    trajectory_time_max_interval, 0.1,
+    "(seconds) Trajectory time interval when publish. The is the max value.");
+DEFINE_double(
+    trajectory_time_high_density_period, 1.0,
+    "(seconds) Keep high density in the next this amount of seconds. ");
 } // namespace planning
 } // namesapce deepway

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "common/math/box2d.h"
+#include "sl_boundary.pb.h"
 #include "pnc_point.pb.h"
 #include "pnc_map.pb.h"
 
@@ -28,13 +29,13 @@ class ReferenceLine {
   ReferenceLine() = default;
   ~ReferenceLine() = default;
 
-  std::string id() const;
-  std::string left_lane_id() const;
-  std::string right_lane_id() const;
+  const std::string id() const;
+  const std::string left_lane_id() const;
+  const std::string right_lane_id() const;
   bool is_emergency_lane() const;
   bool is_death_lane() const;
   bool is_recommended_lane() const;
-  double length() const { return length_; };
+  double Length() const;
   const std::vector<pnc::PathPoint>& reference_points() const;
   
   bool GetLaneWidth(const double s, double& left, double& right) const;
@@ -51,17 +52,21 @@ class ReferenceLine {
   bool GetAccommodationLaneType(const double s, pnc::AccommodationLaneType& type);
 
   pnc::PathPoint GetReferencePoint(const double s) const;
-  pnc::SLPoint GetFrenetPoint(const pnc::PathPoint& path_point);
+  pnc::SLPoint GetSLPoint(const pnc::PathPoint& path_point);
 
- std::pair<std::array<double, 3>, std::array<double, 3>>
+  std::pair<std::array<double, 3>, std::array<double, 3>>
     GetFrenetPoint(const pnc::TrajectoryPoint& trajectory_point) const;
 
-  pnc::SLPoint GetFrenetPoint(const pnc::Box2d& box);
+  pnc::SLPoint GetSLPoint(const double x, const double y) const;
   pnc::PathPoint GetCartesianPoint(const pnc::SLPoint& sl_point);
 
   bool MatchPoint(const pnc::PathPoint& point, pnc::PathPoint& match_point);
 
   bool MatchPoint(const double s, pnc::PathPoint& match_point);
+
+  bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const {}
+
+  bool IsOnLane(const planning::SLBoundary& sl_boundary) {}
 
   const pnc::LaneOrder lane_order() const;
 
@@ -138,7 +143,6 @@ class ReferenceLine {
 
   std::vector<pnc::PathPoint> path_points_;
   
-  double length_;
   double lane_width_;
   double left_road_width_;
   double right_road_width_;

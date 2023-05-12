@@ -16,7 +16,8 @@
 #include "perception_obstacle.pb.h"
 #include "prediction_obstacle.pb.h"
 #include "object_decision.pb.h"
-#include "sl_boudary.pb.h"
+#include "sl_boundary.pb.h"
+#include "planning/common/indexed_list.h"
 
 namespace deepway {
 namespace planning {
@@ -42,7 +43,7 @@ class Obstacle {
   bool is_virtual() const { return is_virtual_; }
   bool is_caution() const { return is_caution_; }
 
-  pnc::Box2d bounding_box() { return bounding_box_; }
+  const pnc::Box2d bounding_box() const { return bounding_box_; }
   pnc::Box2d GetBoundingBoxAtTime(const double t);
   pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
   pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
@@ -79,19 +80,16 @@ class Obstacle {
   };
 
   static bool IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point);
+
+  bool set_longitudinal_decision(const ObjectDecisionType& decision);
+
+  bool set_lateral_decision(const ObjectDecisionType& decision);
   
   const ObjectDecisionType& longitudinal_decision() const {
     return longitudinal_decision_;
   }
   const ObjectDecisionType& lateral_decision() const {
     return lateral_decision_;
-  }
-
-  void set_longitudinal_decision(const ObjectDecisionType& type) {
-    longitudinal_decision_ = type;
-  }
-  void set_lateral_decision(const ObjectDecisionType& type) {
-    lateral_decision_ = type;
   }
 
   void set_sl_boundary(const SLBoundary& sl_boundary) { 
@@ -106,10 +104,15 @@ class Obstacle {
   bool IsIgnore() const;
   bool IsLongitudinalIgnore() const;
   bool IsLateralIgnore() const;
+  bool IsLongitudinalDecision(const ObjectDecisionType& decision);
+  bool IsLateralDecision(const ObjectDecisionType& decision);
+  bool HasLongitudinalDecision() const;
+  bool HasLateralDecision() const;
 
   std::string DebugString() const;
 
   STBoundary CalculateSTBoundary(const std::vector<pnc::PathPoint>& path);
+  void EraseStBoundary() { st_boundary_ = STBoundary(); }
 
  private:
   std::string id_;
@@ -131,6 +134,9 @@ class Obstacle {
   ObjectDecisionType lateral_decision_;
   
 };
+
+typedef IndexedList<std::string, Obstacle> IndexedObstacles;
+typedef ThreadSafeIndexedList<std::string, Obstacle> ThreadSafeIndexedObstacles;
 
 } // namespace planning
 } // namespace deepway

@@ -30,6 +30,8 @@ message TractorState {
   optional GearPosition gear = 12;
   optional double steering_angle = 13;
   optional double front_wheel_angle = 14;
+  optional double center_x = 15;
+  optional double center_y = 16;
 }
 
 message TrailerState {
@@ -37,6 +39,8 @@ message TrailerState {
   optional double y = 2 [default = 0.0];
   optional double z = 3 [default = 0.0];
   optional double heading = 4 [default = 0.0];
+  optional double center_x = 5;
+  optional double center_y = 6;
 }
 
 message TruckStateConfig {

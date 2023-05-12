@@ -1,0 +1,73 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef COMMON_UTIL_TRUCK_HELPER_H_
+#define COMMON_UTIL_TRUCK_HELPER_H_
+
+#include <cmath>
+
+#include "common/math/vec2d.h"
+#include "common/math/box2d.h"
+#include "pnc_point.pb.h"
+#include "common/truck_config/truck_config_provider.h"
+
+namespace deepway {
+namespace pnc {
+
+class TruckHelper {
+ public:
+  TruckHelper() = delete;
+  ~TruckHelper() = default;
+
+  static Vec2d TractorCenter(const PathPoint& pt) {
+    const TruckConfig& truck_config = TruckConfigProvider::GetConfig();
+    const double rear_axle_to_center = truck_config.tractor_config().rear_axle_to_center();
+    double x = pt.x() + rear_axle_to_center * std::cos(pt.theta());
+    double y = pt.y() + rear_axle_to_center * std::sin(pt.theta());
+    return {x, y};
+  }
+
+  static Vec2d TrailerCenter(const PathPoint& pt) {
+    const TruckConfig& truck_config = TruckConfigProvider::GetConfig();
+    const double tractor_rear_axle_to_hitch = truck_config.tractor_rear_axle_to_hitch();
+    const double hitch_x = pt.x() - tractor_rear_axle_to_hitch * std::cos(pt.theta());
+    const double hitch_y = pt.y() - tractor_rear_axle_to_hitch * std::sin(pt.theta());
+
+    const double front_axle_to_center = truck_config.trailer_config().front_axle_to_center();
+    double x = hitch_x - tractor_rear_axle_to_hitch * std::cos(pt.theta_sub());
+    double y = hitch_y - tractor_rear_axle_to_hitch * std::sin(pt.theta_sub());
+    return {x, y};
+  }
+
+  static Box2d TractorBox(const PathPoint& pt) {
+    const TruckConfig& truck_config = TruckConfigProvider::GetConfig();
+    const double rear_axle_to_center = truck_config.tractor_config().rear_axle_to_center();
+    static const double tractor_length = truck_config.tractor_config().length();
+    static const double tractor_width = truck_config.tractor_config().width();
+    double x = pt.x() + rear_axle_to_center * std::cos(pt.theta());
+    double y = pt.y() + rear_axle_to_center * std::sin(pt.theta());
+    return Box2d(x, y, pt.theta(), tractor_length, tractor_width);
+  }
+
+  static Box2d TrailerBox(const PathPoint& pt) {
+    const TruckConfig& truck_config = TruckConfigProvider::GetConfig();
+    const double tractor_rear_axle_to_hitch = truck_config.tractor_rear_axle_to_hitch();
+    const double hitch_x = pt.x() - tractor_rear_axle_to_hitch * std::cos(pt.theta());
+    const double hitch_y = pt.y() - tractor_rear_axle_to_hitch * std::sin(pt.theta());
+
+    const double front_axle_to_center = truck_config.trailer_config().front_axle_to_center();
+    double x = hitch_x - tractor_rear_axle_to_hitch * std::cos(pt.theta_sub());
+    double y = hitch_y - tractor_rear_axle_to_hitch * std::sin(pt.theta_sub());
+
+    static const double trailer_length = truck_config.trailer_config().length();
+    static const double trailer_width = truck_config.trailer_config().width();
+    return Box2d(x, y, pt.theta_sub(), trailer_length, trailer_width);
+  }
+
+};
+
+} //namespace pnc
+} //namespace deepway
+
+#endif // COMMON_UTIL_TRUCK_HELPER_H_

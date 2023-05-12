@@ -219,6 +219,10 @@ bool TruckStateProvider::ConstructFromeLocalization(
         QuaternionToHeading(orientation.qw(), orientation.qx(),
                             orientation.qy(), orientation.qz()));
   }
+  
+  const double rear_axle_to_center = truck_config_.tractor_config().rear_axle_to_center();
+  mutable_tractor_state->set_center_x(tractor_x() + rear_axle_to_center * std::cos(tractor_heading()));
+  mutable_tractor_state->set_center_y(tractor_y() + rear_axle_to_center * std::sin(tractor_heading()));
 
   if (localization.has_linear_velocity()) {
     mutable_tractor_state->set_linear_velocity(localization.linear_velocity().y());
@@ -372,6 +376,10 @@ void TruckStateProvider::UpdataTrailerState(const double trailer_heading) {
   mutable_trailer_state->set_x(x);
   mutable_trailer_state->set_y(y);
   mutable_trailer_state->set_heading(trailer_heading);
+
+  const double rear_axle_to_center = truck_config_.trailer_config().rear_axle_to_center();
+  mutable_trailer_state->set_center_x(trailer_x() + rear_axle_to_center * std::cos(trailer_heading));
+  mutable_trailer_state->set_center_y(trailer_y() + rear_axle_to_center * std::sin(trailer_heading));
 }
 
 bool TruckStateProvider::IsTruckGoStraight() {
