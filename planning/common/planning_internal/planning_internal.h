@@ -50,6 +50,10 @@ class PlanningInternal {
     publishable_trajectory_.Clear();
   }
 
+  void set_publishable_trajectory(const PublishableTrajectory& trajectory) {
+    publishable_trajectory_ = trajectory;
+  }
+
  private:
   PlanningStatus planning_status_;
   PublishableTrajectory publishable_trajectory_;
