@@ -44,9 +44,9 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   adc_sl_boundary_ = tractor_sl_boundary_;
 
   if (adc_sl_boundary_.end_s() < 0 ||
-      adc_sl_boundary_.start_s() > reference_line_.Length()) {
+      adc_sl_boundary_.start_s() > reference_line_.length()) {
     AWARN << "Tractor SL " << adc_sl_boundary_.ShortDebugString()
-          << " is not on reference line:[0, " << reference_line_.Length()
+          << " is not on reference line:[0, " << reference_line_.length()
           << "]";
   }
 
@@ -124,7 +124,7 @@ bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
   }
   // if adc is on the road, and obstacle behind adc, ignore
   const auto& obstacle_boundary = obstacle.sl_boundary();
-  if (obstacle_boundary.end_s() > reference_line_.Length()) {
+  if (obstacle_boundary.end_s() > reference_line_.length()) {
     return true;
   }
   //TODO(mpt): refine

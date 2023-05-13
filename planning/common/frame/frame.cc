@@ -82,6 +82,9 @@ bool Frame::BuildReferenceLineInfo(
     const std::list<ReferenceLine>& reference_lines) {
   reference_line_infos_.clear();
   double min_dis = std::numeric_limits<double>::infinity();
+  
+  pnc::Vec2d truck_xy(truck_state_.tractor_state().x(), truck_state_.tractor_state().y());
+  pnc::SLPoint truck_sl;
 
   for (const ReferenceLine& reference_line : reference_lines) {
     ReferenceLineInfo reference_line_info(truck_state_, planning_start_point_, reference_line);
@@ -90,8 +93,9 @@ bool Frame::BuildReferenceLineInfo(
       recommended_lane_id_ = reference_line.id();
     }
 
-    pnc::SLPoint truck_sl = reference_line.GetSLPoint(
-        truck_state_.tractor_state().x(), truck_state_.tractor_state().y());
+    if (!reference_line.XYToSL(truck_xy, &truck_sl)) {
+      continue;
+    }
     
     if (std::fabs(truck_sl.l()) < min_dis) {
       min_dis = std::fabs(truck_sl.l());
