@@ -5,7 +5,6 @@
 #include "common/math/linear_interpolation.h"
 
 namespace deepway {
-
 namespace pnc {
 
 double AngleSlerp(const double a0, const double t0, const double a1, 
@@ -28,6 +27,24 @@ double AngleSlerp(const double a0, const double t0, const double a1,
   return NormalizeAngle(a);
 }
 
+double AngleSlerp(const double a0, const double a1, const double t) {
+  if (std::fabs(t) <= kMathEpsilon) {
+    ADEBUG << "input time difference is too small";
+    return NormalizeAngle(a0);
+  }
+  const double a0_n = NormalizeAngle(a0);
+  const double a1_n = NormalizeAngle(a1);
+  double d = a1_n - a0_n;
+  if (d > M_PI) {
+    d = d - 2 * M_PI;
+  } else if (d < -M_PI) {
+    d = d + 2 * M_PI;
+  }
+
+  const double a = a0_n + d * t;
+  return NormalizeAngle(a);
+}
+
 SLPoint Interpolate(const SLPoint& p0, 
                     const SLPoint& p1, const double w) {
   CHECK_GE(w, 0.0);
@@ -37,6 +54,20 @@ SLPoint Interpolate(const SLPoint& p0,
   p.set_dl((1 - w) * p0.dl() + w * p1.dl());
   p.set_ddl((1 - w) * p0.ddl() + w * p1.ddl());
   return p;
+}
+
+PathPoint InterpolateByRatio(
+    const PathPoint& p0, const PathPoint& p1, const double r) {
+  PathPoint pt;
+  pt.set_x((1 - r) * p0.x() + r * p1.x());
+  pt.set_y((1 - r) * p0.y() + r * p1.y());
+  pt.set_theta(AngleSlerp(p0.theta(), p1.theta(), r));
+  pt.set_kappa((1 - r) * p0.kappa() + r * p1.kappa());
+  pt.set_dkappa((1 - r) * p0.dkappa() + r * p1.dkappa());
+  pt.set_dkappa((1 - r) * p0.ddkappa() + r * p1.ddkappa());
+  pt.set_s(p0.s() + r * (p1.s() - p0.s()));
+  pt.set_theta_sub(AngleSlerp(p0.theta_sub(), p1.theta_sub(), r));
+  return pt;
 }
 
 PathPoint Interpolate(const PathPoint& p0, 

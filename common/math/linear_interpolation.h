@@ -25,11 +25,27 @@ T lerp(const T& x0, const double t0, const T& x1, const double t1,
   return x; 
 }
 
+template <typename T>
+T lerp(const T& x0, const T& x1, const double t) {
+  if (std::fabs(t) <= kMathEpsilon) {
+    AERROR << "input time difference is too small";
+    return x0;
+  }
+  const T x = x0 + t * (x1 - x0);
+  return x; 
+}
+
 double AngleSlerp(const double a0, const double t0, const double a1, 
                   const double t1, const double t);
 
+double AngleSlerp(const double a0, const double a1, 
+                  const double t);
+
 SLPoint Interpolate(const SLPoint& p0, 
                     const SLPoint& p1, const double w);
+
+PathPoint InterpolateByRatio(
+    const PathPoint& p0, const PathPoint& p1, const double r);
 
 PathPoint Interpolate(const PathPoint& p0, 
                       const PathPoint& p1, const double s);

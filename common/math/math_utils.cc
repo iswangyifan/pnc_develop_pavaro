@@ -5,11 +5,11 @@
 #include "common/math/math_utils.h"
 
 #include <cmath>
-
 #include "Eigen/Dense"
 #include "Eigen/Geometry"
 
 #include "common/math/euler_angles_zxy.h"
+#include "common/math/linear_interpolation.h"
 
 namespace deepway {
 namespace pnc {
@@ -51,6 +51,24 @@ double InnerProd(const Vec2d& start_point, const Vec2d& end_point_1,
   return (end_point_1 - start_point).InnerProd(end_point_2 - start_point);
 }
 
+double CrossProd(const PathPoint &start_point, const PathPoint &end_point_1,
+                 const PathPoint &end_point_2) {
+  double x0 = end_point_1.x() - start_point.x();
+  double y0 = end_point_1.y() - start_point.y();
+  double x1 = end_point_2.x() - start_point.x();
+  double y1 = end_point_2.y() - start_point.y();
+  return x0 * y1 - x1 * y0;
+}
+
+double InnerProd(const PathPoint &start_point, const PathPoint &end_point_1,
+                 const PathPoint &end_point_2) {
+  double x0 = end_point_1.x() - start_point.x();
+  double y0 = end_point_1.y() - start_point.y();
+  double x1 = end_point_2.x() - start_point.x();
+  double y1 = end_point_2.y() - start_point.y();
+  return x0 * x1 + y0 * y1;
+}
+
 double QuaternionToHeading(const double qw, const double qx,
                            const double qy, const double qz) {
   EulerAnglesZXYd euler_angles(qw, qx, qy, qz);
@@ -66,6 +84,22 @@ double Distance(const PathPoint& pt0, const PathPoint& pt1) {
 double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1) {
   return std::hypot(pt0.path_point().x() - pt1.path_point().x(), 
                     pt0.path_point().y() - pt1.path_point().y());
+}
+
+PathPoint ProjectPoint(const PathPoint& pt0, const PathPoint& pt1,
+                       const double x, const double y) {
+  double v0x = x - pt0.x();
+  double v0y = y - pt0.y();
+
+  double v1x = pt1.x() - pt0.x();
+  double v1y = pt1.y() - pt0.y();
+
+  double v1_norm = std::sqrt(v1x * v1x + v1y * v1y);
+  double dot = v0x * v1x + v0y * v1y;
+
+  double delta_s = dot / v1_norm / v1_norm;
+
+  return InterpolateByRatio(pt0, pt1, delta_s);
 }
 
 } // namespace pnc

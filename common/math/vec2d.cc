@@ -105,6 +105,9 @@ bool Vec2d::operator==(const Vec2d &other) const {
 
 Vec2d operator*(const double ratio, const Vec2d &vec) { return vec * ratio; }
 
+std::string Vec2d::DebugString() const {
+  // return absl::StrCat("vec2d ( x = ", x_, "  y = ", y_, " )");
+}
 
 } // namespace pnc
 } // namespace deepway

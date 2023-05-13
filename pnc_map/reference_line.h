@@ -8,6 +8,7 @@
 #include <vector>
 #include <string>
 
+#include "common/math/line_segments.h"
 #include "common/math/box2d.h"
 #include "sl_boundary.pb.h"
 #include "pnc_point.pb.h"
@@ -20,8 +21,7 @@ namespace {
   using WidthSection = std::pair<double, std::pair<double, double>>;
   using LaneMarkingTypeSection = std::pair<double, 
       std::pair<pnc::LaneMarkingType, pnc::LaneMarkingType>>;
-  using AccommodationLaneTypeSection = std::pair<double, 
-      std::pair<pnc::AccommodationLaneType, pnc::AccommodationLaneType>>;
+  using AccommodationLaneTypeSection = std::pair<double, pnc::AccommodationLaneType>;
 }
 
 class ReferenceLine {
@@ -35,7 +35,9 @@ class ReferenceLine {
   bool is_emergency_lane() const;
   bool is_death_lane() const;
   bool is_recommended_lane() const;
-  double Length() const;
+  double length() const;
+  const pnc::LaneOrder lane_order() const;
+
   const std::vector<pnc::PathPoint>& reference_points() const;
   
   bool GetLaneWidth(const double s, double& left, double& right) const;
@@ -52,96 +54,97 @@ class ReferenceLine {
   bool GetAccommodationLaneType(const double s, pnc::AccommodationLaneType& type);
 
   pnc::PathPoint GetReferencePoint(const double s) const;
-  pnc::SLPoint GetSLPoint(const pnc::PathPoint& path_point);
+  pnc::PathPoint GetReferencePoint(const double x, const double y) const;
+
+  bool XYToSL(const pnc::Vec2d& xy_point, pnc::SLPoint* const sl_point) const;
+
+  template <class XYPoint>
+  bool XYToSL(const XYPoint& xy, pnc::SLPoint* const sl_point) const {
+    return XYToSL(pnc::Vec2d(xy.x(), xy.y()), sl_point);
+  }
+
+  bool SLToXY(const pnc::SLPoint& sl_point, pnc::Vec2d* const xy_point) const;
+
+  pnc::FrenetFramePoint GetFrenetPoint(const pnc::PathPoint& path_point) const;
 
   std::pair<std::array<double, 3>, std::array<double, 3>>
-    GetFrenetPoint(const pnc::TrajectoryPoint& trajectory_point) const;
+    ToFrenetFrame(const pnc::TrajectoryPoint& trajectory_point) const;
 
   pnc::SLPoint GetSLPoint(const double x, const double y) const;
-  pnc::PathPoint GetCartesianPoint(const pnc::SLPoint& sl_point);
 
-  bool MatchPoint(const pnc::PathPoint& point, pnc::PathPoint& match_point);
-
-  bool MatchPoint(const double s, pnc::PathPoint& match_point);
-
-  bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const {}
-
-  bool IsOnLane(const planning::SLBoundary& sl_boundary) {}
-
-  const pnc::LaneOrder lane_order() const;
-
-  void set_id(const std::string& id) {
-    id_ = id;
+  bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const;
+  
+  bool IsOnLane(const pnc::Vec2d& xy) const;
+  
+  template <class XYPoint> 
+  bool IsOnLane(const XYPoint& xy) const {
+    return IsOnLane(pnc::Vec2d(xy.x(), xy.y()));
   }
 
-  void set_left_lane_id(const std::string& id) {
-    left_lane_id_ = id;
+  bool IsOnLane(const pnc::SLPoint& sl_point) const;
+
+  bool IsOnLane(const planning::SLBoundary& sl_boundary) const;
+
+  bool IsOnRoad(const pnc::Vec2d& xy) const;
+  
+  template <class XYPoint> 
+  bool IsOnRoad(const XYPoint& xy) const {
+    return IsOnRoad(pnc::Vec2d(xy.x(), xy.y()));
   }
 
-  void set_right_lane_id(const std::string& id) {
-    right_lane_id_ = id;
-  }
+  bool IsOnRoad(const pnc::SLPoint& sl_point) const;
+  
+  bool IsOnRoad(const planning::SLBoundary& sl_boundary) const;
 
-  void set_path_points(const std::vector<pnc::PathPoint>& points) {
-    path_points_ = points;
-  }
+  void set_id(const std::string& id);
 
-  void set_lane_width(const double width) {
-    lane_width_ = width;
-  }
+  void set_left_lane_id(const std::string& id);
 
-  void set_left_road_width(const double width) {
-    left_road_width_ = width;
-  }
+  void set_right_lane_id(const std::string& id);
 
-  void set_right_road_width(const double width) {
-    right_road_width_ = width;
-  }
+  void set_path_points(const std::vector<pnc::PathPoint>& points);
 
-  void set_min_speed_limit(const double limit) {
-    min_speed_limit_ = limit;
-  }
+  void set_lane_width(const double width);
 
-  void set_max_speed_limit(const double limit) {
-    max_speed_limit_ = limit;
-  }
+  void set_left_road_width(const double width);
 
-  void set_left_lane_marking_type(const pnc::LaneMarkingType& type) {
-    left_lane_marking_type_ = type;
-  }
+  void set_right_road_width(const double width);
 
-  void set_right_lane_marking_type(const pnc::LaneMarkingType& type) {
-    right_lane_marking_type_ = type;
-  }
+  void set_min_speed_limit(const double limit);
 
-  void set_accommodation_lane_type(const pnc::AccommodationLaneType& type) {
-    accommodation_lane_type_ = type;
-  }
+  void set_max_speed_limit(const double limit);
 
-  void set_lane_order(const pnc::LaneOrder& order) {
-    lane_order_ = order;
-  }
+  void set_left_lane_marking_type(const pnc::LaneMarkingType& type);
 
-  void set_is_emergency_lane(const bool value) {
-    is_emergency_lane_ = value;
-  }
+  void set_right_lane_marking_type(const pnc::LaneMarkingType& type);
 
-  void set_is_death_lane(const bool value) {
-    is_death_lane_ = value;
-  }
+  void set_accommodation_lane_type(const pnc::AccommodationLaneType& type);
 
-  void set_is_recommended_lane(const bool value) {
-    is_recommended_lane_ = value;
-  }
+  void set_lane_order(const pnc::LaneOrder& order);
+
+  void set_is_emergency_lane(const bool value);
+
+  void set_is_death_lane(const bool value);
+
+  void set_is_recommended_lane(const bool value);
 
  private:
-  // private member function
+  void LookUpWidthByS(
+      const std::vector<WidthSection>& width_section, const double s,
+      double& left, double& right) const;
+
  private:
   std::string id_;
   std::string left_lane_id_;
   std::string right_lane_id_;
-
+  double length_;
+  
+  int num_of_points_;
   std::vector<pnc::PathPoint> path_points_;
+  // the size is equal to (num_of_points_ - 1)
+  pnc::LineSegments segments_;
+  // the size is equal to num_of_points_
+  std::vector<double> accumulated_s_;
   
   double lane_width_;
   double left_road_width_;
