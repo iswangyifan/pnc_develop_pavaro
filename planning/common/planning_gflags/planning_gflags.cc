@@ -35,6 +35,7 @@ DEFINE_double(longitudinal_acceleration_upper_bound, 4.0,
 DEFINE_double(speed_lon_decision_horizon, 200.0,
               "Longitudinal horizon for speed decision making (meter)");
 
+DEFINE_double(trajectory_time_length, 8.0, "Trajectory time length");
 DEFINE_double(
     trajectory_time_min_interval, 0.02,
     "(seconds) Trajectory time interval when publish. The is the min value.");
@@ -44,5 +45,24 @@ DEFINE_double(
 DEFINE_double(
     trajectory_time_high_density_period, 1.0,
     "(seconds) Keep high density in the next this amount of seconds. ");
+
+DEFINE_double(speed_lower_bound, -0.1, "The lowest speed allowed.");
+DEFINE_double(speed_upper_bound, 40.0, "The highest speed allowed.");
+
+DEFINE_double(longitudinal_acceleration_lower_bound, -6.0,
+              "The lowest longitudinal acceleration allowed.");
+DEFINE_double(longitudinal_acceleration_upper_bound, 4.0,
+              "The highest longitudinal acceleration allowed.");
+DEFINE_double(lateral_acceleration_bound, 4.0,
+              "Bound of lateral acceleration; symmetric for left and right");
+
+DEFINE_double(longitudinal_jerk_lower_bound, -4.0,
+              "The lower bound of longitudinal jerk.");
+DEFINE_double(longitudinal_jerk_upper_bound, 2.0,
+              "The upper bound of longitudinal jerk.");
+DEFINE_double(lateral_jerk_bound, 4.0,
+              "Bound of lateral jerk; symmetric for left and right");
+
+DEFINE_double(kappa_bound, 0.1979, "The bound for trajectory curvature");
 } // namespace planning
 } // namesapce deepway

@@ -44,9 +44,9 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   adc_sl_boundary_ = tractor_sl_boundary_;
 
   if (adc_sl_boundary_.end_s() < 0 ||
-      adc_sl_boundary_.start_s() > reference_line_.Length()) {
+      adc_sl_boundary_.start_s() > reference_line_.length()) {
     AWARN << "Tractor SL " << adc_sl_boundary_.ShortDebugString()
-          << " is not on reference line:[0, " << reference_line_.Length()
+          << " is not on reference line:[0, " << reference_line_.length()
           << "]";
   }
 
@@ -124,7 +124,7 @@ bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
   }
   // if adc is on the road, and obstacle behind adc, ignore
   const auto& obstacle_boundary = obstacle.sl_boundary();
-  if (obstacle_boundary.end_s() > reference_line_.Length()) {
+  if (obstacle_boundary.end_s() > reference_line_.length()) {
     return true;
   }
   //TODO(mpt): refine
@@ -167,15 +167,12 @@ const std::string ReferenceLineInfo::path_id() const {
   return reference_line_.id();
 }
 
-const std::vector<pnc::TrajectoryPoint>& ReferenceLineInfo::trajectory() const {
-  return trajectory_;
-}
-
 bool ReferenceLineInfo::CombinePathAndSpeedProfile(
-    const double relative_time, const double start_s,
     DiscretizedTrajectory* ptr_discretized_trajectory) {
   ACHECK(ptr_discretized_trajectory != nullptr);
-
+  
+  const double relative_time = planning_start_point_.relative_time();
+  const double start_s = planning_start_point_.path_point().s();
   const double kDenseTimeResoltuion = FLAGS_trajectory_time_min_interval;
   const double kSparseTimeResolution = FLAGS_trajectory_time_max_interval;
   const double kDenseTimeSec = FLAGS_trajectory_time_high_density_period;
@@ -213,6 +210,15 @@ bool ReferenceLineInfo::CombinePathAndSpeedProfile(
                                                   : kSparseTimeResolution);
   }
   return true;
+}
+
+void ReferenceLineInfo::set_trajectory(
+    const DiscretizedTrajectory& trajectory) {
+  trajectory_ = trajectory;
+}
+
+const DiscretizedTrajectory& ReferenceLineInfo::trajectory() const {
+  return trajectory_;
 }
 
 } // namespace planning

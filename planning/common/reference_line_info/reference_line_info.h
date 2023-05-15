@@ -80,12 +80,10 @@ class ReferenceLineInfo {
   }
 
   const std::string path_id() const;
+  void set_trajectory(const DiscretizedTrajectory& trajectory);
+  const DiscretizedTrajectory& trajectory() const;
 
-  const std::vector<pnc::TrajectoryPoint>& trajectory() const;
-
-  bool CombinePathAndSpeedProfile(
-      const double relative_time, const double start_s,
-      DiscretizedTrajectory* ptr_discretized_trajectory);
+  bool CombinePathAndSpeedProfile(DiscretizedTrajectory* ptr_discretized_trajectory);
 
  private:
   Obstacle* AddObstacle(const Obstacle* obstacle);
@@ -113,7 +111,7 @@ class ReferenceLineInfo {
   PathData path_data_;
   SpeedData speed_data_;
 
-  std::vector<pnc::TrajectoryPoint> trajectory_;
+  DiscretizedTrajectory trajectory_;
 };
 
 } // namespace planning

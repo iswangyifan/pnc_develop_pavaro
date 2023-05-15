@@ -26,9 +26,26 @@ DECLARE_double(replan_lateral_distance_threshold);
 DECLARE_uint64(trajectory_stitching_preserved_length);
 DECLARE_double(speed_lon_decision_horizon);
 
+// parameters for trajectory planning
+DECLARE_double(trajectory_time_length);
 DECLARE_double(trajectory_time_min_interval);
 DECLARE_double(trajectory_time_max_interval);
 DECLARE_double(trajectory_time_high_density_period);
+
+// parameters for trajectory sanity check
+DECLARE_double(speed_lower_bound);
+DECLARE_double(speed_upper_bound);
+
+DECLARE_double(longitudinal_acceleration_lower_bound);
+DECLARE_double(longitudinal_acceleration_upper_bound);
+
+DECLARE_double(lateral_acceleration_bound);
+
+DECLARE_double(longitudinal_jerk_lower_bound);
+DECLARE_double(longitudinal_jerk_upper_bound);
+DECLARE_double(lateral_jerk_bound);
+
+DECLARE_double(kappa_bound);
 
 } // namespace planning
 } // namesapce deepway

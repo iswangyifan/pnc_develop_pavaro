@@ -9,6 +9,7 @@
 
 #include "planning/tasks/task_factory.h"
 #include "common/logger/logger.h"
+#include "planning/common/constraint_checker/constraint_checker.h"
 
 namespace deepway {
 namespace planning {
@@ -53,6 +54,17 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
     }
   }
 
+  DiscretizedTrajectory trajectory;
+  if (!reference_line_info->CombinePathAndSpeedProfile(&trajectory)) {
+    AERROR << "Fail to aggregate planning trajectory.";
+    return false;
+  }
+  if (!ConstraintChecker::ValidTrajectroy(trajectory)) {
+    AERROR << "Current planning trajectory is not valid.";
+    return false;
+  }
+  reference_line_info->set_trajectory(trajectory);
+  reference_line_info->set_drivable(true);
   return true;
 }
 

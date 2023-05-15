@@ -29,7 +29,6 @@ double CurveMath::ComputeCurvatureDerivative(const double dx, const double d2x,
   const double b = dx * d3y - dy * d3x;
   const double c = dx * d2x + dy * d2y;
   const double d = dx * dx + dy * dy;
-
   return (b * d - 3.0 * a * c) / (d * d * d);
 }
 
@@ -56,16 +55,16 @@ double CurveMath::ComputeDiscretePointCurvature(const Vec2d p1, const Vec2d p2,
                                                 const Vec2d p3) {
   double curvature = 0;
   double a, b, c, s, K;
-
   a = p1.DistanceTo(p2);
   b = p2.DistanceTo(p3);
   c = p1.DistanceTo(p3);
   s = (a + b + c) / 2;
   K = sqrt(fabs(s * (s - a) * (s - b) * (s - c)));
-  if (a * b * c)
+  if (a * b * c) {
     curvature = 4 * K / (a * b * c);
-  else
+  } else {
     curvature = 0;
+  }
   return curvature * ComputeDiscretePointCurvatureDirection(p1, p2, p3);
 }
 
@@ -83,5 +82,5 @@ double CurveMath::ComputeDiscretePointCurvatureDirection(const Vec2d p1,
   }
 }
 
-} // namespace math
-} // namespace planning
+}  // namespace pnc
+}  // namespace deepway

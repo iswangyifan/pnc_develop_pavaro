@@ -8,6 +8,8 @@
 #include <cmath>
 #include <string>
 
+#include "pnc_point.pb.h"
+
 namespace deepway {
 namespace pnc {
 
@@ -20,6 +22,9 @@ class Vec2d {
 
   //! Constructor returning the zero vector.
   constexpr Vec2d() noexcept : Vec2d(0, 0) {}
+  
+  //! Constructor by PathPoint.
+  Vec2d(const PathPoint& pt) noexcept : x_(pt.x()), y_(pt.y()) {}
 
   //! Creates a unit-vector with a given angle to the positive x semi-axis
   static Vec2d CreateUnitVec2d(const double angle);
@@ -92,6 +97,8 @@ class Vec2d {
 
   //! Compares two Vec2d
   bool operator==(const Vec2d &other) const;
+
+  std::string DebugString() const;
 
  protected:
   double x_ = 0.0;
