@@ -69,15 +69,6 @@ class Obstacle {
   static bool IsValidPerceptionObstacle(
       const pnc::PerceptionObstacle& perception_obstacle);
   
-  bool HasLongitudinalDecision() const {
-    return longitudinal_decision_.object_decision_case () != 
-           ObjectDecisionType::OBJECT_DECISION_NOT_SET;
-
-  };
-  bool HasLateralDecision() const {
-    return lateral_decision_.object_decision_case () != 
-           ObjectDecisionType::OBJECT_DECISION_NOT_SET;
-  };
 
   static bool IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point);
 
