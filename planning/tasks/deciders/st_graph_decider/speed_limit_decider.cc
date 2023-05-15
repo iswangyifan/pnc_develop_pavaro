@@ -1,10 +1,13 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
+#include "planning/tasks/deciders/st_graph_decider/speed_limit_decider.h"
+
 #include <cmath>
 #include <limits>
+
 #include "common/truck_config/truck_config_provider.h"
-#include "planning/tasks/deciders/st_graph_decider/speed_limit_decider.h"
+#include "common/math/vec2d.h"
 
 namespace {
   const double kMaxCentricAccelerationLimit = 2.0;
@@ -35,9 +38,9 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* speed_limit) {
     double path_point_s = path_point.s();
     // speed limit from map
     //TODO:get referecen line point s
-    const pnc::SLPoint frenet_point = reference_line.GetFrenetPoint(path_point); 
-    double frenet_point_s = frenet_point.s();
-
+    const pnc::SLPoint sl_point;
+    bool ret = reference_line.XYToSL(pnc::Vec2d(path_point), &sl_point);
+    double frenet_point_s = sl_point.s();
     double speed_limit_from_reference_line = 
         reference_line.GetSpeedLimitFromS(frenet_point_s);
     // speed limit from
@@ -48,11 +51,12 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* speed_limit) {
     //speed limit from nudge
     double speed_limit_from_nudge = 
         std::numeric_limits<double>::max();
-    for (const auto& obstacle : reference_line_info_->obstacles()) {
-      if(obstacle.is_virtual()) {
+    auto obstacles = reference_line_info_.path_decision().obstacles();
+    for (const auto* ptr_obstacle : obstacles) {
+      if(ptr_obstacle->is_virtual()) {
         continue;
       }
-      if(!obstacle.lateral_decision().has_nudge()) {
+      if(!ptr_obstacle->lateral_decision().has_nudge()) {
         continue;
       }
       double veh_rear_axle_to_front = 
@@ -70,17 +74,17 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* speed_limit) {
       double veh_back_s = frenet_point_s - std::cos(path_point.theta()) * 
                           veh_rear_axle_to_back;
 
-      double obs_front_s = obstacle.sl_boundary().end_s();
-      double obs_back_s = obstacle.sl_boundary().start_s();
+      double obs_front_s = ptr_obstacle->sl_boundary().end_s();
+      double obs_back_s = ptr_obstacle->sl_boundary().start_s();
       if (veh_front_s < obs_back_s || veh_back_s > obs_front_s) {
         continue;
       }
-      const auto& nudge_decision = obstacle.lateral_decision().nudge();
+      const auto& nudge_decision = ptr_obstacle->lateral_decision().nudge();
       
       if (nudge_decision.type() == ObjectNudge::LEFT_NUDGE || 
           nudge_decision.type() == ObjectNudge::RIGHT_NUDGE) {
         double nudge_speed_ratio = 1.0;
-        if (obstacle.is_static()) {
+        if (ptr_obstacle->is_static()) {
           nudge_speed_ratio =
               kNudgeStaticObstaclSpeedLimitRatio;
         }

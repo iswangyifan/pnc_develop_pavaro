@@ -48,7 +48,8 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries(
   double min_stop_obs_s = std::numeric_limits<double>::max();
   std::string nearest_stop_obs_id = "NULL";
   std::vector<std::string> stop_obstacle_ids;
-
+  
+  
   for (Obstacle& obstacle : frame_->obstacles()) {
     if (!obstacle.HasLongitudinalDecision()) {
       const STBoundary* ptr_st_boundary = ComputeSTBoundary(&obstacle);
