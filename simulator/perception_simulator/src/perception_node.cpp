@@ -6,7 +6,7 @@
 
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
-#include "common/math/xy_sl_projection.h"
+#include "common/math/line_segments.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
@@ -216,32 +216,35 @@ void PerceptionNode::UpdateObject() {
       }
 
       // cal projection s on lane_center
+      pnc::LineSegments line_segs(points);
+
       double s, l;
       int index;
-      pnc::xy2sli({obj.second->x_, obj.second->y_}, points, &s, &l, &index);
+      line_segs.GetProjection({obj.second->x_, obj.second->y_}, &s, &l);
       double next_s = s + obj.second->v_ * (temp_time - sim_time_).seconds();
-      double ratio;
-      pnc::Vec2d next_point;
-      pnc::s2xyir(next_s, points, &next_point, &index, &ratio);
-      obj.second->heading_ =
-          (next_point - pnc::Vec2d(obj.second->x_, obj.second->y_)).Angle();
-      obj.second->x_ = next_point.x();
-      obj.second->y_ = next_point.y();
+      double next_x, next_y;
+      line_segs.GetXY(next_s, &next_x, &next_y);
+      obj.second->heading_ = (pnc::Vec2d(next_x, next_y) -
+                              pnc::Vec2d(obj.second->x_, obj.second->y_))
+                                 .Angle();
+      obj.second->x_ = next_x;
+      obj.second->y_ = next_y;
 
       // traj
       obj.second->trajectory_.clear();
       for (double t = 0.0; t <= obj.second->traj_time_;
            t += obj.second->traj_time_resolution_) {
         double step_s = next_s + obj.second->v_ * t;
-        pnc::Vec2d step_point;
-        pnc::s2xyir(step_s, points, &step_point, &index, &ratio);
+
+        line_segs.GetXY(step_s,&next_x,&next_y,&index);
+
         double step_heading = 0.0;
         if (index < points.size() - 1) {
           step_heading = (points[index + 1] - points[index]).Angle();
         } else {
           step_heading = (points[index] - points[index - 1]).Angle();
         }
-        obj.second->trajectory_.emplace_back(step_point.x(), step_point.y(),
+        obj.second->trajectory_.emplace_back(next_x, next_y,
                                              step_heading, obj.second->v_, t);
       }
 

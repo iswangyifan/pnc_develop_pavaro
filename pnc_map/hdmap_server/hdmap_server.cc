@@ -4,7 +4,6 @@
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
 #include "common/logger/logger.h"
-#include "common/math/xy_sl_projection.h"
 namespace deepway {
 namespace pnc_map {
 
@@ -143,8 +142,7 @@ bool HDMapServer::UpdateHDMap() {
 
 void HDMapServer::ReSampleBoundaryAndCenterLine() {
   if (!hdmap_) return;
-  auto resample = [](std::vector<pnc::Vec2d>& points,
-                     double resolution) {
+  auto resample = [](std::vector<pnc::Vec2d>& points, double resolution) {
     std::vector<pnc::Vec2d> new_points;
     for (int i = 0; i < points.size() - 1; i++) {
       new_points.push_back(points[i]);
@@ -152,11 +150,11 @@ void HDMapServer::ReSampleBoundaryAndCenterLine() {
       int point_num = int(length / resolution);
       if (point_num > 0) {
         double step_s = length / (point_num + 1);
+        double v_length = points[i].DistanceTo(points[i+1]);
+        auto v = points[i+1] - points[i];
         for (int num = 1; num <= point_num; num++) {
-          pnc::Vec2d t_point;
-          double ratio;
-          pnc::s2xyr(num * step_s, points[i], points[i + 1], &t_point,
-                              &ratio);
+          double ratio = num * step_s / v_length;
+          pnc::Vec2d t_point = points[i] + v * ratio;
           new_points.push_back(std::move(t_point));
         }
       }
