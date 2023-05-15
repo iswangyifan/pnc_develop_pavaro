@@ -27,6 +27,7 @@ DEFINE_double(replan_lateral_distance_threshold, 0.5,
 DEFINE_uint64(trajectory_stitching_preserved_length, 20,
               "preserved points number in trajectory stitching");
 
+
 DEFINE_double(speed_lon_decision_horizon, 200.0,
               "Longitudinal horizon for speed decision making (meter)");
 

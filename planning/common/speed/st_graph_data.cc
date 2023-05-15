@@ -38,7 +38,8 @@ void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,
   const std::vector<std::string>& StGraphData::obstacles_id_set() const {
     return obstacles_id_set_;
   }
-
+  
+    const SpeedLimit& StGraphData::speed_limit() const { return speed_limit_; }
 
 } // namespace planning
 } // namespace deepway

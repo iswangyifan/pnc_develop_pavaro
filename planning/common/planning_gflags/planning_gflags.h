@@ -9,7 +9,6 @@
 
 namespace deepway {
 namespace planning {
-
 DECLARE_double(planning_loop_rate);
 
 // scenario config file

@@ -68,6 +68,7 @@ class Obstacle {
 
   static bool IsValidPerceptionObstacle(
       const pnc::PerceptionObstacle& perception_obstacle);
+  
 
   static bool IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point);
 
