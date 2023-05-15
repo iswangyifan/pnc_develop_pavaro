@@ -6,7 +6,7 @@
 
 #include "common/logger/logger.h"
 #include "common/math/curve_math.h"
-#include "common/math/xy_sl_projection.h"
+#include "common/math/line_segments.h"
 #include "pnc_map.pb.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
@@ -58,8 +58,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
         pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE;
     ref_line.right_lane_marking_type_ =
         pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE;
-    ref_line.accommodation_lane_type_ =
-        pnc::AccommodationLaneType::CAR;
+    ref_line.accommodation_lane_type_ = pnc::AccommodationLaneType::CAR;
     ref_line.lane_order_ = pnc::LaneOrder(lane_order);
 
     // path_points
@@ -80,17 +79,24 @@ bool ReferenceLineProvider::CreateReferenceLines(
       points.insert(points.end(), succ_lane.center_line.begin(),
                     succ_lane.center_line.end());
     }
+
     double s, l;
-    int i;
-    pnc::xy2sli(
-        {truck_state.tractor_state().x(), truck_state.tractor_state().y()},
-        points, &s, &l, &i);
+    pnc::LineSegments line_segments(points);
+    line_segments.GetProjection(
+        {truck_state.tractor_state().x(), truck_state.tractor_state().y()}, &s,
+        &l);
+
+    std::vector<double> t_accu_s = line_segments.GetAccumulatedS();
+
+    double x, y;
     double start_s = s - 20.0;
-    int start_index;
-    pnc::s2i(start_s, points, &start_index);
+    int start_index = 0;
+    line_segments.GetXY(start_s, &x, &y, &start_index);
+
     double end_s = s + 100.0;
-    int end_index;
-    pnc::s2i(end_s, points, &end_index);
+    int end_index = 0;
+    line_segments.GetXY(end_s, &x, &y, &end_index);
+
     std::vector<double> headings, accu_s, kappa, dkappa, ddkappa;
     std::vector<pnc::Vec2d> new_points(points.begin() + start_index,
                                        points.begin() + end_index + 1);
@@ -112,6 +118,20 @@ bool ReferenceLineProvider::CreateReferenceLines(
       ref_line.path_points_.push_back(std::move(path_point));
     }
 
+    // length_
+    ref_line.length_ = accu_s.back();
+
+    // num_of_points_
+    ref_line.num_of_points_ = new_points.size();
+
+    // segments_
+    for (std::size_t i = 0; i < new_points.size() - 1; i++) {
+      ref_line.segments_.emplace_back(new_points[i], new_points[i + 1]);
+    }
+
+    // accumulated_s_
+    ref_line.accumulated_s_.swap(accu_s);
+
     // lane_width_section_
     for (const auto& it : accu_s) {
       ref_line.lane_width_section_.emplace_back(it, std::make_pair(1.75, 1.75));
@@ -131,6 +151,32 @@ bool ReferenceLineProvider::CreateReferenceLines(
       break;
     }
     lane_order++;
+  }
+
+  // update refline_id
+  int index = 0;
+  for (auto iter = reference_lines->begin(); iter != reference_lines->end();
+       iter++) {
+    auto last_iter = reference_lines->end();
+    last_iter--;
+    // current id
+    iter->id_ = std::to_string(index);
+
+    // right_id
+    if (iter == reference_lines->begin()) {
+      iter->right_lane_id_ = "";
+    } else {
+      iter->right_lane_id_ = std::to_string(index - 1);
+    }
+
+    // left_id
+    if (iter == last_iter) {
+      iter->left_lane_id_ = "";
+    } else {
+      iter->left_lane_id_ = std::to_string(index + 1);
+    }
+
+    index++;
   }
 
   return true;
