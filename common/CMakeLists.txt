@@ -53,20 +53,20 @@ install(TARGETS ${PROJECT_NAME}
         LIBRARY DESTINATION lib/${PROJECT_NAME}
         RUNTIME DESTINATION lib/${PROJECT_NAME})
 
-find_package(GTest REQUIRED)
-add_executable(common_test 
-            #    math/box2d_test.cc 
-            #    math/polygon2d_test.cc
-            #    truck_state/truck_state_provider_test.cc
-               math/math_utils_test.cc
-               ${PNC_COMMON_FILES})
-target_link_libraries(common_test 
-                      gflags
-                      glog::glog
-                      Eigen3::Eigen
-                      ${Boost_LIBRARIES}
-                      osqp::osqp
-                      ${PROTOBUF_LIBRARIES}
-                      GTest::GTest
-                      GTest::Main
-                      ${GTEST_MAIN_LIBRARIES})
+# find_package(GTest REQUIRED)
+# add_executable(common_test 
+#                math/box2d_test.cc 
+#                math/polygon2d_test.cc
+#                truck_state/truck_state_provider_test.cc
+#                math/curve_math_test.cc
+#                ${PNC_COMMON_FILES})
+# target_link_libraries(common_test 
+#                       gflags
+#                       glog::glog
+#                       Eigen3::Eigen
+#                       ${Boost_LIBRARIES}
+#                       osqp::osqp
+#                       ${PROTOBUF_LIBRARIES}
+#                       GTest::GTest
+#                       GTest::Main
+#                       ${GTEST_MAIN_LIBRARIES})

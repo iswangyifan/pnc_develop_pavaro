@@ -1,4 +1,3 @@
-
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
@@ -39,22 +38,24 @@ class CurveMath {
    * @param d3y d(d2y) / dt
    * @return the curvature change rate
    */
-  static double ComputeCurvatureDerivative(const double dx, const double d2x,
-                                           const double d3x, const double dy,
-                                           const double d2y, const double d3y);
+  static double ComputeCurvatureDerivative(
+      const double dx, const double d2x,
+      const double d3x, const double dy,
+      const double d2y, const double d3y);
 
   // y(x)
   static double ComputeCurvature(const double dy, const double d2y);
 
-  static double ComputeCurvatureDerivative(const double dy, const double d2y,
-                                           const double d3y);
+  static double ComputeCurvatureDerivative(
+      const double dy, const double d2y, const double d3y);
 
   // Use discerete point calculate curvature
-  static double ComputeDiscretePointCurvature(const Vec2d p1, const Vec2d p2,
-                                              const Vec2d p3);
-  static double ComputeDiscretePointCurvatureDirection(const Vec2d p1,
-                                                       const Vec2d p2,
-                                                       const Vec2d p3);
+  static double ComputeCurvature(
+      const Vec2d p1, const Vec2d p2, const Vec2d p3);
+
+ private:
+  static double ComputeCurvatureDirection(
+      const Vec2d p1, const Vec2d p2, const Vec2d p3);
 };
 
 }  // namespace pnc
