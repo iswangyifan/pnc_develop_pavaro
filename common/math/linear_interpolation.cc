@@ -88,7 +88,7 @@ PathPoint Interpolate(const PathPoint& p0,
 }
 
 TrajectoryPoint Interpolate(const TrajectoryPoint& p0, 
-                            const TrajectoryPoint& p1, const double t) {                     
+                            const TrajectoryPoint& p1, const double t) {
   if (!p0.has_path_point() || !p1.has_path_point()) {
     TrajectoryPoint pt;
     pt.mutable_path_point()->CopyFrom(PathPoint());
