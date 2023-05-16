@@ -94,7 +94,7 @@ void PathBoundary::MergeBoundary() {
   for (int i = 0; i < lane_boundary_.size(); ++i) {
     std::pair<double, double> path_bound;
     path_bound.first = std::fmax(lane_boundary_[i].first, obstacle_boundary_[i].first);
-    path_bound.second = std::fmax(lane_boundary_[i].second, obstacle_boundary_[i].second);
+    path_bound.second = std::fmin(lane_boundary_[i].second, obstacle_boundary_[i].second);
     path_boundary_.push_back(path_bound);
   }
 }

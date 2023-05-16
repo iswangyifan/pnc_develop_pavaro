@@ -141,7 +141,8 @@ ament_package()
 # find_package(GTest REQUIRED)
 # add_executable(planning_test 
 #                common/speed/speed_data_test.cc 
-#                common/speed/st_boundary_test.cc 
+#                common/speed/st_boundary_test.cc
+#                common/path/path_test.cc
 #                ${PLANNING_FILES})
 # target_link_libraries(planning_test 
 #                       gflags
