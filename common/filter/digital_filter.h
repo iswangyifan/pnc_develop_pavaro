@@ -9,6 +9,8 @@
 #include <vector>
 #include <cmath>
 
+#include "common/logger/logger.h"
+
 /**
  * @file
  * @brief Defines Universal DigitalFilter class
@@ -50,6 +52,12 @@ class DigitalFilter {
   void set_denominators(const std::vector<double>& denominators) {
     denominators_ = denominators;
     y_values_.resize(denominators_.size(), 0.0);
+  }
+
+  void set_coefficients(const std::vector<double> &denominators,
+                        const std::vector<double> &numerators) {
+    set_denominators(denominators);
+    set_numerators(numerators);
   }
 
   void set_dead_zone(const double dead_zone) { dead_zone_ = std::fabs(dead_zone); }
@@ -123,11 +131,9 @@ inline double DigitalFilter::Compute(const std::deque<double>& values,
                                      const std::vector<double>& coefficients,
                                      const std::size_t coeff_start,
                                      const std::size_t coeff_end) {
-  if (coeff_end >= coefficients.size() ||
-      coeff_start > coeff_end ||
-      coeff_end - coeff_start + 1 == coefficients.size()) {
-    return 0.0;
-  }
+  CHECK(coeff_start <= coeff_end && coeff_end < coefficients.size());
+  CHECK((coeff_end - coeff_start + 1) == values.size());
+
   double sum = 0.0;
   auto i = coeff_start;
   for (const double& value : values) {
@@ -142,7 +148,7 @@ inline double DigitalFilter::UpdateLast(const double input) {
   if (diff < dead_zone_) {
     return last_;
   }
-    last_ = input;
+  last_ = input;
   return input;
 }
 
