@@ -49,11 +49,6 @@ double Distance(const PathPoint& pt0, const PathPoint& pt1);
 double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1);
 double DistanceSquare(const PathPoint& pt0, const PathPoint& pt1);
 
-// Perpendicular point pt to pt0-pt1
-bool ProjectPoint(const PathPoint& pt0, const PathPoint& pt1,
-                  const double x, const double y,
-                  PathPoint* project_point);
-
 } // namespace pnc
 } // namespace deepway
 

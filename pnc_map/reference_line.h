@@ -49,9 +49,9 @@ class ReferenceLine {
   const double GetSpeedLimitFromS(const double s) const;
 
   bool GetLaneMarkingType(
-      const double s, pnc::LaneMarkingType& left,  pnc::LaneMarkingType& right);
+      const double s, pnc::LaneMarkingType& left,  pnc::LaneMarkingType& right) const;
 
-  bool GetAccommodationLaneType(const double s, pnc::AccommodationLaneType& type);
+  bool GetAccommodationLaneType(const double s, pnc::AccommodationLaneType& type) const;
 
   pnc::PathPoint GetReferencePoint(const double s) const;
   pnc::PathPoint GetReferencePoint(const double x, const double y) const;
@@ -69,8 +69,6 @@ class ReferenceLine {
 
   std::pair<std::array<double, 3>, std::array<double, 3>>
     ToFrenetFrame(const pnc::TrajectoryPoint& trajectory_point) const;
-
-  pnc::SLPoint GetSLPoint(const double x, const double y) const;
 
   bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const;
   
@@ -167,8 +165,6 @@ class ReferenceLine {
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
   std::vector<AccommodationLaneTypeSection> accomodation_lane_type_section_;
-
-  friend class ReferenceLineProvider;
 };
 
 } // namespace pnc_map
