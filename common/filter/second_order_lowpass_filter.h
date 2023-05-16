@@ -5,9 +5,10 @@
 #ifndef COMMON_FILTER_SECOND_ORDER_LOWPASS_FILTER_H_
 #define COMMON_FILTER_SECOND_ORDER_LOWPASS_FILTER_H_
 
-#include "common/filter/digital_filter.h"
-
 #include <vector>
+
+#include "common/filter/digital_filter.h"
+#include "common/logger/logger.h"
 /**
  * @file
  * @brief Defines Second Order DigitalFilter(ButterWorth Filter) class
@@ -24,9 +25,9 @@ class SecondOrderLowPassFilter{
  public:
   SecondOrderLowPassFilter() = default;
   ~SecondOrderLowPassFilter() = default;
-  SecondOrderLowPassFilter(const double sample_time,
-                           const double cutoff_freq,
-                           const double dead_zone = 0.0) {
+  SecondOrderLowPassFilter(
+      const double sample_time, const double cutoff_freq,
+      const double dead_zone = 0.0) {
     Init(sample_time, cutoff_freq, dead_zone);
   }
   void Init(const double sample_time,
@@ -39,7 +40,7 @@ class SecondOrderLowPassFilter{
 
   std::vector<double> numerators() const { return numerators_; }
 
-  std::vector<double> fenominators() const { return denominators_; }
+  std::vector<double> denominators() const { return denominators_; }
   
   double sample_time() const { return sample_time_; }
 
@@ -60,10 +61,11 @@ class SecondOrderLowPassFilter{
   DigitalFilter digital_filter_;
 };
 
-void SecondOrderLowPassFilter::Init(const double sample_time,
-                                   const double cutoff_freq,
-                                   const double dead_zone) {
+void SecondOrderLowPassFilter::Init(
+    const double sample_time, const double cutoff_freq,
+    const double dead_zone) {
   if (sample_time <= 0.0 || cutoff_freq <= 0.0) {
+    AERROR << "Sample time or Cutoff Freq cannot be negative";
     return;
   }
   

@@ -59,6 +59,7 @@ install(TARGETS ${PROJECT_NAME}
 #                math/polygon2d_test.cc
 #                truck_state/truck_state_provider_test.cc
 #                math/curve_math_test.cc
+#                filter/filter_test.cc
 #                ${PNC_COMMON_FILES})
 # target_link_libraries(common_test 
 #                       gflags
