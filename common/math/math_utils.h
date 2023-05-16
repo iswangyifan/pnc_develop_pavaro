@@ -28,6 +28,9 @@ double InnerProd(const double x0, const double y0, const double x1,
 double CrossProd(const Vec2d &start_point, const Vec2d &end_point_1,
                  const Vec2d &end_point_2);
 
+double InnerProd(const Vec2d &start_point, const Vec2d &end_point_1,
+                 const Vec2d &end_point_2);
+
 double CrossProd(const PathPoint &start_point, const PathPoint &end_point_1,
                  const PathPoint &end_point_2);
 
@@ -47,8 +50,9 @@ double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1);
 double DistanceSquare(const PathPoint& pt0, const PathPoint& pt1);
 
 // Perpendicular point pt to pt0-pt1
-PathPoint ProjectPoint(const PathPoint& pt0, const PathPoint& pt1,
-                       const double x, const double y);
+bool ProjectPoint(const PathPoint& pt0, const PathPoint& pt1,
+                  const double x, const double y,
+                  PathPoint* project_point);
 
 } // namespace pnc
 } // namespace deepway
