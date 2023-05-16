@@ -3,7 +3,6 @@
  *****************************************************************************/
 
 #include "common/math/linear_interpolation.h"
-
 namespace deepway {
 namespace pnc {
 
@@ -64,7 +63,7 @@ PathPoint InterpolateByRatio(
   pt.set_theta(AngleSlerp(p0.theta(), p1.theta(), r));
   pt.set_kappa((1 - r) * p0.kappa() + r * p1.kappa());
   pt.set_dkappa((1 - r) * p0.dkappa() + r * p1.dkappa());
-  pt.set_dkappa((1 - r) * p0.ddkappa() + r * p1.ddkappa());
+  pt.set_ddkappa((1 - r) * p0.ddkappa() + r * p1.ddkappa());
   pt.set_s(p0.s() + r * (p1.s() - p0.s()));
   pt.set_theta_sub(AngleSlerp(p0.theta_sub(), p1.theta_sub(), r));
   return pt;
@@ -82,20 +81,19 @@ PathPoint Interpolate(const PathPoint& p0,
   pt.set_theta(AngleSlerp(p0.theta(), p0.s(), p1.theta(), p1.s(), s));
   pt.set_kappa((1 - r) * p0.kappa() + r * p1.kappa());
   pt.set_dkappa((1 - r) * p0.dkappa() + r * p1.dkappa());
-  pt.set_dkappa((1 - r) * p0.ddkappa() + r * p1.ddkappa());
+  pt.set_ddkappa((1 - r) * p0.ddkappa() + r * p1.ddkappa());
   pt.set_s(s);
   pt.set_theta_sub(AngleSlerp(p0.theta_sub(), p0.s(), p1.theta_sub(), p1.s(), s));
   return pt;
 }
 
 TrajectoryPoint Interpolate(const TrajectoryPoint& p0, 
-                            const TrajectoryPoint& p1, const double t) {
-  if (!p0.has_path_point() || p1.has_path_point()) {
+                            const TrajectoryPoint& p1, const double t) {                     
+  if (!p0.has_path_point() || !p1.has_path_point()) {
     TrajectoryPoint pt;
     pt.mutable_path_point()->CopyFrom(PathPoint());
     return pt;
   }
-
   const PathPoint pp0 = p0.path_point();
   const PathPoint pp1 = p1.path_point();
   double t0 = p0.relative_time();

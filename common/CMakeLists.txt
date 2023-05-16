@@ -60,6 +60,7 @@ install(TARGETS ${PROJECT_NAME}
 #                truck_state/truck_state_provider_test.cc
 #                math/curve_math_test.cc
 #                filter/filter_test.cc
+#                math/linear_interpolation_test.cc
 #                ${PNC_COMMON_FILES})
 # target_link_libraries(common_test 
 #                       gflags
