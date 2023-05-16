@@ -61,6 +61,7 @@ install(TARGETS ${PROJECT_NAME}
 #                math/curve_math_test.cc
 #                filter/filter_test.cc
 #                math/linear_interpolation_test.cc
+#                math/line_segments_test.cc
 #                ${PNC_COMMON_FILES})
 # target_link_libraries(common_test 
 #                       gflags
