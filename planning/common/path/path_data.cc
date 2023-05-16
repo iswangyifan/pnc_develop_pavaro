@@ -36,7 +36,7 @@ pnc::PathPoint PathData::GetPathPointByS(const double s) const {
 
 bool PathData::set_frenet_points(const std::vector<pnc::FrenetFramePoint>& points) {
   frenet_points_ = std::move(points);
-  if (reference_points_.empty() || frenet_points_.size()) {
+  if (reference_points_.empty() || frenet_points_.empty()) {
     AERROR << "Reference points or frenent points is empty.";
     return false;
   }
