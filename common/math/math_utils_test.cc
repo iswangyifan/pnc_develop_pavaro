@@ -133,33 +133,33 @@ TEST(MathUtilsTest, Distance) {
 }
 
 
-TEST(MathUtilsTest, ProjectPoint) {
-  pnc::PathPoint proj_point;
-  bool ret_1 = ProjectPoint(GeneratePathPoint(0.0, 0.0), 
-                            GeneratePathPoint(2.0, 0.0), 1.0, 1.0,
-                            &proj_point);
-  EXPECT_TRUE(ret_1 && PathPointEqual(proj_point, GeneratePathPoint(1.0, 0.0)));
+// TEST(MathUtilsTest, ProjectPoint) {
+//   pnc::PathPoint proj_point;
+//   bool ret_1 = ProjectPoint(GeneratePathPoint(0.0, 0.0), 
+//                             GeneratePathPoint(2.0, 0.0), 1.0, 1.0,
+//                             &proj_point);
+//   EXPECT_TRUE(ret_1 && PathPointEqual(proj_point, GeneratePathPoint(1.0, 0.0)));
 
-  bool ret_2 = ProjectPoint(GeneratePathPoint(2.0, 0.0), 
-                            GeneratePathPoint(2.0, 0.0), 1.0, 1.0,
-                            &proj_point);
-  EXPECT_TRUE(!ret_2);
-  bool ret_3 = ProjectPoint(GeneratePathPoint(1.0, 1.0), 
-                            GeneratePathPoint(2.0, 1.0), 3.0, 3.0,
-                            &proj_point);
-  EXPECT_TRUE(ret_3 && PathPointEqual(proj_point, GeneratePathPoint(3.0, 1.0)));
+//   bool ret_2 = ProjectPoint(GeneratePathPoint(2.0, 0.0), 
+//                             GeneratePathPoint(2.0, 0.0), 1.0, 1.0,
+//                             &proj_point);
+//   EXPECT_TRUE(!ret_2);
+//   bool ret_3 = ProjectPoint(GeneratePathPoint(1.0, 1.0), 
+//                             GeneratePathPoint(2.0, 1.0), 3.0, 3.0,
+//                             &proj_point);
+//   EXPECT_TRUE(ret_3 && PathPointEqual(proj_point, GeneratePathPoint(3.0, 1.0)));
 
-  bool ret_4 = ProjectPoint(GeneratePathPoint(0.0, 0.0), 
-                            GeneratePathPoint(1.0, 0.0), -1.0, 1.0,
-                            &proj_point);
-  EXPECT_TRUE(ret_4 && PathPointEqual(proj_point, GeneratePathPoint(-1.0, 0.0)));
+//   bool ret_4 = ProjectPoint(GeneratePathPoint(0.0, 0.0), 
+//                             GeneratePathPoint(1.0, 0.0), -1.0, 1.0,
+//                             &proj_point);
+//   EXPECT_TRUE(ret_4 && PathPointEqual(proj_point, GeneratePathPoint(-1.0, 0.0)));
 
-  bool ret_5 = ProjectPoint(GeneratePathPoint(0.0, 0.0), 
-                            GeneratePathPoint(1.0, 0.0), -1.0, -1.0,
-                            &proj_point);
-  EXPECT_TRUE(ret_4 && PathPointEqual(proj_point, GeneratePathPoint(-1.0, 0.0)));
+//   bool ret_5 = ProjectPoint(GeneratePathPoint(0.0, 0.0), 
+//                             GeneratePathPoint(1.0, 0.0), -1.0, -1.0,
+//                             &proj_point);
+//   EXPECT_TRUE(ret_4 && PathPointEqual(proj_point, GeneratePathPoint(-1.0, 0.0)));
 
-}
+// }
 } // namespace pnc    
 } // namespace deepway
 

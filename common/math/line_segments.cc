@@ -13,7 +13,7 @@ namespace pnc {
 LineSegments::LineSegments(const std::vector<Vec2d>& points) {
   points_ = points;
   for (std::size_t i = 0; i < points.size() - 1; i++) {
-    emplace_back(points[i], points[i + 1]);
+    std::vector<LineSegment2d>::emplace_back(points[i], points[i + 1]);
   }
   for (auto i = 0; i < points.size(); i++) {
     if (i == 0) {
@@ -35,7 +35,7 @@ void LineSegments::PushBack(const LineSegment2d& line_seg) {
     points_.push_back(line_seg.end());
     accumulated_s_.push_back(accumulated_s_.back() + line_seg.length());
   }
-  push_back(std::move(line_seg));
+  std::vector<LineSegment2d>::push_back(std::move(line_seg));
 }
 
 void LineSegments::EmplaceBack(const LineSegment2d& line_seg) {
@@ -52,7 +52,7 @@ void LineSegments::EmplaceBack(const Vec2d& start, const Vec2d& end) {
     points_.push_back(end);
     accumulated_s_.push_back(accumulated_s_.back() + start.DistanceTo(end));
   }
-  emplace_back(start, end);
+  std::vector<LineSegment2d>::emplace_back(start, end);
 }
 
 std::vector<double> LineSegments::GetAccumulatedS() const {

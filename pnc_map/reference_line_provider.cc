@@ -46,20 +46,23 @@ bool ReferenceLineProvider::CreateReferenceLines(
     // generate refline
     ReferenceLine ref_line;
 
-    ref_line.id_ = std::to_string(current_id);
-    ref_line.left_lane_id_ = left_id > 0.0 ? std::to_string(left_id) : "";
-    ref_line.right_lane_id_ = right_id > 0.0 ? std::to_string(right_id) : "";
-    ref_line.lane_width_ = 3.5;  // m
-    // ref_line.left_road_width =
-    // ref_line.right_road_width =
-    ref_line.min_speed_limit_ = 0.0;   // m/s
-    ref_line.max_speed_limit_ = 28.0;  // m/s  (100km/h)
-    ref_line.left_lane_marking_type_ =
-        pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE;
-    ref_line.right_lane_marking_type_ =
-        pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE;
-    ref_line.accommodation_lane_type_ = pnc::AccommodationLaneType::CAR;
-    ref_line.lane_order_ = pnc::LaneOrder(lane_order);
+    ref_line.set_id(std::to_string(current_id));
+    ref_line.set_left_lane_id(left_id > 0.0 ? std::to_string(left_id) : "");
+    ref_line.set_right_lane_id(right_id > 0.0 ? std::to_string(right_id) : "");
+    ref_line.set_lane_width(3.5);  // m
+    ref_line.set_left_road_width(10.0);
+    ref_line.set_right_road_width(10.0);
+    ref_line.set_min_speed_limit(0.0);   // m/s
+    ref_line.set_max_speed_limit(28.0);  // m/s  (100km/h)
+    ref_line.set_left_lane_marking_type(
+        pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE);
+    ref_line.set_right_lane_marking_type(
+        pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE);
+    ref_line.set_accommodation_lane_type(pnc::AccommodationLaneType::CAR);
+    ref_line.set_lane_order(pnc::LaneOrder(lane_order));
+    ref_line.set_is_emergency_lane(false);
+    ref_line.set_is_death_lane(false);
+    ref_line.set_is_recommended_lane(false);
 
     // path_points
     std::vector<pnc::Vec2d> points;
@@ -105,6 +108,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
       AINFO << "ComputePathPointProfile failed";
       return false;
     }
+    std::vector<pnc::PathPoint> path_points;
     for (std::size_t i = 0; i < new_points.size(); i++) {
       pnc::PathPoint path_point;
       path_point.set_x(new_points[i].x());
@@ -115,31 +119,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
       path_point.set_dkappa(dkappa[i]);
       path_point.set_ddkappa(ddkappa[i]);
       path_point.set_s(accu_s[i]);
-      ref_line.path_points_.push_back(std::move(path_point));
+      path_points.push_back(std::move(path_point));
     }
-
-    // length_
-    ref_line.length_ = accu_s.back();
-
-    // num_of_points_
-    ref_line.num_of_points_ = new_points.size();
-
-    // segments_
-    for (std::size_t i = 0; i < new_points.size() - 1; i++) {
-      ref_line.segments_.emplace_back(new_points[i], new_points[i + 1]);
-    }
-
-    // accumulated_s_
-    ref_line.accumulated_s_.swap(accu_s);
-
-    // lane_width_section_
-    for (const auto& it : accu_s) {
-      ref_line.lane_width_section_.emplace_back(it, std::make_pair(1.75, 1.75));
-    }
-
-    // road_width_section_
-    // lane_marking_type_section_
-    // accomodation_lane_type_section_
+    ref_line.set_path_points(path_points);
 
     reference_lines->push_back(ref_line);
 
@@ -160,20 +142,20 @@ bool ReferenceLineProvider::CreateReferenceLines(
     auto last_iter = reference_lines->end();
     last_iter--;
     // current id
-    iter->id_ = std::to_string(index);
+    iter->set_id(std::to_string(index));
 
     // right_id
     if (iter == reference_lines->begin()) {
-      iter->right_lane_id_ = "";
+      iter->set_right_lane_id("");
     } else {
-      iter->right_lane_id_ = std::to_string(index - 1);
+      iter->set_right_lane_id(std::to_string(index - 1));
     }
 
     // left_id
     if (iter == last_iter) {
-      iter->left_lane_id_ = "";
+      iter->set_left_lane_id("");
     } else {
-      iter->left_lane_id_ = std::to_string(index + 1);
+      iter->set_left_lane_id(std::to_string(index + 1));
     }
 
     index++;

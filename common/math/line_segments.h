@@ -47,6 +47,11 @@ class LineSegments : public std::vector<LineSegment2d> {
   std::vector<Vec2d> points_;  // size()+1
 
   std::vector<double> accumulated_s_;  // size()+1
+
+ private:
+  void push_back() = delete;
+
+  void emplace_back() = delete;
 };
 
 }  // namespace pnc
