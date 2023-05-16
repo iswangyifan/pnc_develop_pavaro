@@ -205,8 +205,10 @@ pnc::PathPoint ReferenceLine::GetReferencePoint(
   if (index_start == index_end) {
     return path_points_[index_start];
   }
-  
-  return pnc::ProjectPoint(path_points_[index_start], path_points_[index_end], x, y);
+  pnc::PathPoint project_point;
+  bool ret = pnc::ProjectPoint(path_points_[index_start], 
+                               path_points_[index_end], x, y, &project_point);
+  return project_point;
 }
 
 pnc::FrenetFramePoint ReferenceLine::GetFrenetPoint(

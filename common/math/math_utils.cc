@@ -86,20 +86,25 @@ double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1) {
                     pt0.path_point().y() - pt1.path_point().y());
 }
 
-PathPoint ProjectPoint(const PathPoint& pt0, const PathPoint& pt1,
-                       const double x, const double y) {
+bool ProjectPoint(const PathPoint& pt0, const PathPoint& pt1,
+                  const double x, const double y,
+                  PathPoint* project_point) {
   double v0x = x - pt0.x();
   double v0y = y - pt0.y();
 
   double v1x = pt1.x() - pt0.x();
   double v1y = pt1.y() - pt0.y();
-
+  if (v1x < 1e-5 && v1y < 1e-5) {
+    return false;
+  }
+  
   double v1_norm = std::sqrt(v1x * v1x + v1y * v1y);
   double dot = v0x * v1x + v0y * v1y;
 
   double delta_s = dot / v1_norm / v1_norm;
 
-  return InterpolateByRatio(pt0, pt1, delta_s);
+  *project_point = InterpolateByRatio(pt0, pt1, delta_s);
+  return true;
 }
 
 } // namespace pnc
