@@ -46,8 +46,6 @@ class ReferenceLine {
   const double max_speed_limit() const;
   const double min_speed_limit() const;
 
-  const double GetSpeedLimitFromS(const double s) const;
-
   bool GetLaneMarkingType(
       const double s, pnc::LaneMarkingType& left,  pnc::LaneMarkingType& right) const;
 
