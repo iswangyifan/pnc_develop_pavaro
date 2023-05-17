@@ -7,6 +7,7 @@
 #include "common/logger/logger.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
+#include "common/math/polygon2d.h"
 
 namespace deepway {
 namespace planning {
@@ -28,6 +29,11 @@ Obstacle::Obstacle(const std::string& id,
                     perception_obstacle_.heading(),
                     perception_obstacle_.length(),
                     perception_obstacle_.width()) {
+  std::vector<pnc::Vec2d> polygon_points;
+  for (const auto& point : perception_obstacle.polygon_point()) {
+    polygon_points.emplace_back(point.x(), point.y());
+  }
+  polygon_ = pnc::Polygon2d(polygon_points);
   is_static_ = is_static;
   is_virtual_ = (perception_obstacle.id() < 0);
   speed_ = std::hypot(perception_obstacle.velocity().x(),
@@ -74,6 +80,7 @@ pnc::TrajectoryPoint Obstacle::GetPointAtTime(
     point.mutable_path_point()->set_ddkappa(0.0);
     point.set_v(0.0);
     point.set_a(0.0);
+    point.set_da(0.0);
     point.set_relative_time(0.0);
     return point;
   } else {
@@ -164,11 +171,10 @@ bool Obstacle::IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point) {
   return !((!point.has_path_point()) || std::isnan(point.path_point().x()) ||
            std::isnan(point.path_point().y()) ||
            std::isnan(point.path_point().z()) ||
-           std::isnan(point.path_point().kappa()) ||
-           std::isnan(point.path_point().s()) ||
-           std::isnan(point.path_point().dkappa()) ||
-           std::isnan(point.path_point().ddkappa()) || std::isnan(point.v()) ||
-           std::isnan(point.a()) || std::isnan(point.relative_time()));
+           std::isnan(point.path_point().theta()) ||
+           std::isnan(point.v()) ||
+           std::isnan(point.a()) ||
+           std::isnan(point.da()) || std::isnan(point.relative_time()));
 }
 
 bool Obstacle::IsValidPerceptionObstacle(const pnc::PerceptionObstacle& obstacle) {

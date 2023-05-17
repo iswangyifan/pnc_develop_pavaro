@@ -12,12 +12,12 @@
 #include "common/math/box2d.h"
 #include "common/math/polygon2d.h"
 #include "planning/common/speed/st_boundary.h"
+#include "planning/common/indexed_list.h"
 #include "pnc_point.pb.h"
 #include "perception_obstacle.pb.h"
 #include "prediction_obstacle.pb.h"
 #include "object_decision.pb.h"
 #include "sl_boundary.pb.h"
-#include "planning/common/indexed_list.h"
 
 namespace deepway {
 namespace planning {
@@ -43,7 +43,7 @@ class Obstacle {
   bool is_virtual() const { return is_virtual_; }
   bool is_caution() const { return is_caution_; }
 
-  const pnc::Box2d bounding_box() const { return bounding_box_; }
+  pnc::Box2d bounding_box() const { return bounding_box_; }
   pnc::Box2d GetBoundingBoxAtTime(const double t);
   pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
   pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
@@ -59,6 +59,8 @@ class Obstacle {
   pnc::PerceptionObstacle perception_obstacle() const {
     return perception_obstacle_;
   }
+
+  int32_t perception_id() const { return perception_id_; }
 
   static std::list<std::unique_ptr<Obstacle>> CreateObstacles(
       const pnc::PredictionObstacles& predictions);

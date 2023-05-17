@@ -84,7 +84,7 @@ bool ReferenceLine::GetRoadWidth(
 }
 
 bool ReferenceLine::GetLaneMarkingType(
-    const double s, pnc::LaneMarkingType& left,  pnc::LaneMarkingType& right) {
+    const double s, pnc::LaneMarkingType& left,  pnc::LaneMarkingType& right) const {
   if (lane_marking_type_section_.empty()) {
     left = left_lane_marking_type_;
     right = right_lane_marking_type_;
@@ -122,7 +122,7 @@ bool ReferenceLine::GetLaneMarkingType(
 }
 
 bool ReferenceLine::GetAccommodationLaneType(
-    const double s, pnc::AccommodationLaneType& type) {
+    const double s, pnc::AccommodationLaneType& type) const {
   if (accomodation_lane_type_section_.empty()) {
     type = accommodation_lane_type_;
     return true;
@@ -159,6 +159,10 @@ pnc::PathPoint ReferenceLine::GetReferencePoint(
     const double s) const {
   CHECK_GE(num_of_points_, 0U);
 
+  if (num_of_points_ < 2) {
+    return path_points_.front();
+  }
+
   auto func = [](const pnc::PathPoint& pt, const double s) {
     return pt.s() < s;
   };
@@ -181,34 +185,9 @@ pnc::PathPoint ReferenceLine::GetReferencePoint(
     return path_points_.front();
   }
   
-  auto func_distance_square = [](const pnc::PathPoint& point, const double x,
-                                 const double y) {
-    double dx = point.x() - x;
-    double dy = point.y() - y;
-    return dx * dx + dy * dy;
-  };
-
-  double min_dis = std::numeric_limits<double>::infinity();
-  int index_min = 0;
-  for (int i = 0; i < num_of_points_; ++i) {
-    const double dis = func_distance_square(path_points_[i], x, y);
-    if (dis < min_dis) {
-      min_dis = dis;
-      index_min = i;
-    }
-  }
-
-  size_t index_start = index_min == 0 ? index_min : index_min - 1;
-  size_t index_end =
-      index_min == num_of_points_ - 1 ? index_min : index_min + 1;
-
-  if (index_start == index_end) {
-    return path_points_[index_start];
-  }
-  pnc::PathPoint project_point;
-  bool ret = pnc::ProjectPoint(path_points_[index_start], 
-                               path_points_[index_end], x, y, &project_point);
-  return project_point;
+  pnc::SLPoint sl_point;
+  XYToSL({x,y}, &sl_point);
+  return GetReferencePoint(sl_point.s());
 }
 
 pnc::FrenetFramePoint ReferenceLine::GetFrenetPoint(
@@ -475,7 +454,7 @@ void ReferenceLine::set_path_points(
   }
   
   for (int i = 1; i < num_of_points_; ++i) {
-    segments_.emplace_back(path_points_[i - 1], path_points_[i]);
+    segments_.EmplaceBack(path_points_[i - 1], path_points_[i]);
     s += pnc::Distance(path_points_[i - 1], path_points_[i]);
     accumulated_s_.push_back(s);
   }
