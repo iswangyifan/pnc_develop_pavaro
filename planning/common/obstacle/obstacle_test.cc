@@ -12,7 +12,7 @@
 #include "pad.pb.h"
 #include "planning_config.pb.h"
 #include "planning/common/frame/frame.h"
-#include "planning/common/indexed_list/indexed_list.h"
+#include "planning/common/indexed_list.h"
 #include "planning/common/local_view.h"
 #include "common/file/file.h"
 #include "common/time/time.h"
