@@ -45,6 +45,7 @@ DECLARE_double(lateral_jerk_bound);
 
 DECLARE_double(kappa_bound);
 
+DECLARE_double(virtual_stop_wall_length);
 } // namespace planning
 } // namesapce deepway
 

@@ -135,6 +135,9 @@ bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
   return false;
 }
 
+PathDecision* ReferenceLineInfo::path_decision(){
+  return &path_decision_;
+}
 const pnc::TruckState& ReferenceLineInfo::truck_state() const { 
   return truck_state_; 
 }

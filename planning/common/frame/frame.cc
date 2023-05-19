@@ -3,7 +3,7 @@
  *****************************************************************************/
 
 #include "planning/common/frame/frame.h"
-
+#include "planning/common/planning_gflags/planning_gflags.h"
 #include <cmath>
 #include <limits>
 
@@ -37,7 +37,7 @@ bool Frame::Init(const double current_timestamp,
 }
 
 bool Frame::InitFrameData() {
-  if (pnc::IsTruckStateValid(truck_state_)) {
+  if (!pnc::IsTruckStateValid(truck_state_)) {
     AERROR << "truck state is not valided.";
     return false;
   }
@@ -120,6 +120,57 @@ const ReferenceLineInfo* Frame::FindDriveReferenceLineInfo() {
     }
   }
   return drive_reference_line_info;
+}
+
+ReferenceLineInfo* Frame::CurrentReferenceLineInfo() {
+  for(auto &reference_line_info : reference_line_infos_) {
+    pnc::TrajectoryPoint trajectory_point = reference_line_info.planning_start_point();
+    pnc::SLPoint truck_sl;
+    reference_line_info.reference_line().XYToSL({trajectory_point.path_point().x(), trajectory_point.path_point().y()}, &truck_sl);
+    double left_width = 0, right_width = 0;
+    if(reference_line_info.reference_line().GetLaneWidth(truck_sl.s(),left_width, right_width)) {
+      if(truck_sl.l() > -right_width && truck_sl.l() < left_width) {
+        return &reference_line_info;
+      } else {
+        continue;
+      }
+    }
+  }
+  return nullptr;
+}
+
+const Obstacle *Frame::CreateStopObstacle(
+    ReferenceLineInfo *const reference_line_info,
+    const std::string &obstacle_id, const double obstacle_s) {
+  if (reference_line_info == nullptr) {
+    AERROR << "reference_line_info nullptr";
+    return nullptr;
+  }
+
+  const auto &reference_line = reference_line_info->reference_line();
+  const double box_center_s = obstacle_s + FLAGS_virtual_stop_wall_length / 2.0;
+  auto box_center = reference_line.GetReferencePoint(box_center_s);
+  double heading = reference_line.GetReferencePoint(obstacle_s).theta();
+  static constexpr double kStopWallWidth = 4.0;
+  pnc::Box2d stop_wall_box{box_center, heading, FLAGS_virtual_stop_wall_length,
+                      kStopWallWidth};
+
+  return CreateStaticVirtualObstacle(obstacle_id, stop_wall_box);
+}
+
+const Obstacle *Frame::CreateStaticVirtualObstacle(const std::string &id,
+                                                   const pnc::Box2d &box) {
+  const auto *object = obstacles_.Find(id);
+  if (object) {
+    AWARN << "obstacle " << id << " already exist.";
+    return object;
+  }
+  auto *ptr =
+      obstacles_.Add(id, *Obstacle::CreateStaticVirtualObstacles(id, box));
+  if (!ptr) {
+    AERROR << "Failed to create virtual obstacle " << id;
+  }
+  return ptr;
 }
 
 void Frame::AddObstacle(const Obstacle& obstacle) {

@@ -60,5 +60,7 @@ DEFINE_double(lateral_jerk_bound, 4.0,
               "Bound of lateral jerk; symmetric for left and right");
 
 DEFINE_double(kappa_bound, 0.1979, "The bound for trajectory curvature");
+
+DEFINE_double(virtual_stop_wall_length, 0.5,"virtual_stop_wall_length");
 } // namespace planning
 } // namesapce deepway

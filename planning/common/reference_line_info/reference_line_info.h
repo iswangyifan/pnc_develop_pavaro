@@ -85,7 +85,6 @@ class ReferenceLineInfo {
 
   bool CombinePathAndSpeedProfile(DiscretizedTrajectory* ptr_discretized_trajectory);
 
- private:
   Obstacle* AddObstacle(const Obstacle* obstacle);
 
  private:

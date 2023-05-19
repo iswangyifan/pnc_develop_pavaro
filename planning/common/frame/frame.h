@@ -45,6 +45,15 @@ class Frame {
     return &reference_line_infos_;
   }
 
+  const Obstacle *CreateStopObstacle(
+      ReferenceLineInfo *const reference_line_info,
+      const std::string &obstacle_id, const double obstacle_s);
+
+  const Obstacle *CreateStaticVirtualObstacle(const std::string &id,
+                                              const pnc::Box2d &box);
+
+  ReferenceLineInfo* CurrentReferenceLineInfo();
+
   const ReferenceLineInfo* FindDriveReferenceLineInfo();
 
   const std::vector<const Obstacle*> obstacles() const;
