@@ -56,9 +56,9 @@ class ReferenceLineInfo {
   StGraphData* mutable_st_graph_data() { return &st_graph_data_; };
 
   PathDecision* path_decision();
-  const PathDecision& path_decision() const;
+  const PathDecision& path_decision() const { return path_decision_; };
   //TODO(mpt): should ro remove
-  bool is_change_lane() {}
+  bool is_change_lane() { return is_change_lane_; };
   const bool drivable() const {
     return drivable_;
   }
