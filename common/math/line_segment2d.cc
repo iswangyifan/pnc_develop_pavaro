@@ -11,7 +11,6 @@
 #include "common/math/math_utils.h"
 
 namespace deepway { 
-
 namespace pnc {
 
 namespace {
@@ -31,7 +30,7 @@ LineSegment2d::LineSegment2d(const Vec2d &start, const Vec2d &end)
     : start_(start), end_(end) {
   const double dx = end_.x() - start_.x();
   const double dy = end_.y() - start_.y();
-  length_ = hypot(dx, dy);
+  length_ = std::hypot(dx, dy);
   unit_direction_ =
       (length_ <= kMathEpsilon ? Vec2d(0, 0)
                                : Vec2d(dx / length_, dy / length_));
@@ -56,7 +55,7 @@ double LineSegment2d::DistanceTo(const Vec2d &point) const {
   const double y0 = point.y() - start_.y();
   const double proj = x0 * unit_direction_.x() + y0 * unit_direction_.y();
   if (proj <= 0.0) {
-    return hypot(x0, y0);
+    return std::hypot(x0, y0);
   }
   if (proj >= length_) {
     return point.DistanceTo(end_);
@@ -76,7 +75,7 @@ double LineSegment2d::DistanceTo(const Vec2d &point,
   const double proj = x0 * unit_direction_.x() + y0 * unit_direction_.y();
   if (proj < 0.0) {
     *nearest_pt = start_;
-    return hypot(x0, y0);
+    return std::hypot(x0, y0);
   }
   if (proj > length_) {
     *nearest_pt = end_;

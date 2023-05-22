@@ -38,6 +38,10 @@ class PathBoundary {
   void set_blocking_obstacle_id(const std::string& obs_id);
   const std::string& blocking_obstacle_id() const;
 
+  bool Vailed() const;
+
+  double Length() const;
+
  private:
   void MergeBoundary();
  private:

@@ -35,7 +35,7 @@ target_link_libraries(${PROJECT_NAME} gflags
                       glog::glog
                       Eigen3::Eigen
                       ${Boost_LIBRARIES}
-                      osqp::osqp
+                      osqp
                       ${PROTOBUF_LIBRARIES})
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)

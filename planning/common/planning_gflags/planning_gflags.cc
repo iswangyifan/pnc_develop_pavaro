@@ -4,6 +4,8 @@
 
 #include "planning/common/planning_gflags/planning_gflags.h"
 
+#include <cmath>
+
 namespace deepway {
 namespace planning {
 
@@ -60,5 +62,16 @@ DEFINE_double(lateral_jerk_bound, 4.0,
               "Bound of lateral jerk; symmetric for left and right");
 
 DEFINE_double(kappa_bound, 0.1979, "The bound for trajectory curvature");
+
+// parameters for path optimization
+DEFINE_bool(enable_gradually_discretization, false, 
+            "enable gradually discretization in path optimization");
+DEFINE_double(gradually_discretization_splice, 50.0, 
+            "gradually discretization splice distance");
+DEFINE_double(tractor_heading_error_bound, M_PI_2, 
+            "heading error between tractor and reference line");
+DEFINE_double(trailer_heading_error_bound, M_PI_2,
+            "heading error between trailer and tractor");
+
 } // namespace planning
 } // namesapce deepway
