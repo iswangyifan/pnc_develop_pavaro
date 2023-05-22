@@ -57,6 +57,9 @@ class ReferenceLineInfo {
   
   PathDecision* path_decision();
   const PathDecision& path_decision() const;
+ 
+  const double cruise_speed() const;
+  void set_cruise_speed(const double speed);
   
   //TODO(mpt): should ro remove
   bool is_change_lane() { return is_change_lane_; };
@@ -93,6 +96,7 @@ class ReferenceLineInfo {
   double cost_ = std::numeric_limits<double>::infinity();
   bool is_change_lane_ = false;
   bool is_adc_on_reference_line_ = false;
+  double cruise_speed_ = -1.0;
   
   pnc::TruckState truck_state_;
   pnc::TrajectoryPoint planning_start_point_;

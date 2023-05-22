@@ -183,6 +183,14 @@ const PathDecision& ReferenceLineInfo::path_decision() const {
   return path_decision_;
 }
 
+const double ReferenceLineInfo::cruise_speed() const {
+  return cruise_speed_ > 0.0 ? cruise_speed_ : FLAGS_default_cruise_speed;
+}
+
+void ReferenceLineInfo::set_cruise_speed(const double speed) {
+  cruise_speed_ = speed; 
+}
+
 const ReferenceLine& ReferenceLineInfo::reference_line() const {
   return reference_line_;
 }

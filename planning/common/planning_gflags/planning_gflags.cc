@@ -31,6 +31,7 @@ DEFINE_uint64(trajectory_stitching_preserved_length, 20,
 DEFINE_double(speed_lon_decision_horizon, 200.0,
               "Longitudinal horizon for speed decision making (meter)");
 
+DEFINE_double(default_cruise_speed, 5.0, "default cruise speed");
 DEFINE_double(trajectory_time_length, 8.0, "Trajectory time length");
 DEFINE_double(
     trajectory_time_min_interval, 0.02,
