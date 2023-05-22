@@ -50,13 +50,14 @@ class ReferenceLineInfo {
   SpeedData* mutable_speed_data();
 
   const PathBoundary& path_boundary() const;
-  PathBoundary* mutable_path_boundary() const;
+  PathBoundary* mutable_path_boundary();
 
-  const StGraphData& st_graph_data() { return st_graph_data_; };
-  StGraphData* mutable_st_graph_data() { return &st_graph_data_; };
-
+  const StGraphData& st_graph_data() const;
+  StGraphData* mutable_st_graph_data();
+  
   PathDecision* path_decision();
-  const PathDecision& path_decision() const { return path_decision_; };
+  const PathDecision& path_decision() const;
+  
   //TODO(mpt): should ro remove
   bool is_change_lane() { return is_change_lane_; };
   const bool drivable() const {
