@@ -5,8 +5,11 @@
 #ifndef PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_ST_GRAPH_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_ST_GRAPH_DECIDER_H_
 
-
+#include "pnc_point.pb.h"
 #include "planning/tasks/task.h"
+#include "planning/common/path/path_data.h"
+#include "planning/common/speed/speed_limit.h"
+#include "planning_task_config.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -18,6 +21,12 @@ class StGraphDecider : public Task {
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
   bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame) override;
+  double GetMinSonSTGraph(
+      const std::vector<const STBoundary*>& st_boundaries);
+
+ private:
+  StGraphDeciderConfig st_graph_decider_config_;
+  PathData* path_data_;
 
 };
 } // namespace planning

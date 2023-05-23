@@ -1,0 +1,69 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+#ifndef PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_ST_BOUNDARY_MAPPER_H_
+#define PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_ST_BOUNDARY_MAPPER_H_
+
+#include "common/math/box2d.h"
+#include "planning/common/frame/frame.h"
+#include "planning/common/obstacle/obstacle.h"
+#include "planning/common/path/path_data.h"
+#include "planning/common/reference_line_info/reference_line_info.h"
+#include "planning/common/speed/st_boundary.h"
+#include "truck_config.pb.h"
+
+namespace deepway {
+namespace planning {
+class StBoundaryMapper {
+ public:
+  StBoundaryMapper(
+      StGraphDeciderConfig st_graph_decider_config,
+      ReferenceLineInfo* const reference_line_info, 
+      Frame* const frame); 
+
+  virtual ~StBoundaryMapper() =default;
+
+  bool MapObstaclesToSTBoundaries();
+
+  void ComputeSTBoundary(Obstacle* ptr_obstacle);
+  bool IsDangerousStopObs(Obstacle* ptr_obstacle);
+
+  void GenerateEmptyStBoundary(Obstacle* ptr_obstacle);
+
+  bool GetOverlapBoundaryPoints(
+    const std::vector<pnc::PathPoint>& planned_path, 
+    Obstacle* ptr_obstacle, 
+    std::vector<STPoint>* upper_st_points, 
+    std::vector<STPoint>* lower_st_points);
+
+  
+
+  double CalculateDistance(const pnc::PathPoint& path_point, 
+                           const pnc::Box2d& obs_box);
+
+  bool CheckOverlap(const pnc::PathPoint& path_point, 
+                    pnc::Box2d* obs_box);
+
+ 
+
+  pnc::Box2d GenerateTractorBox(
+    const pnc::PathPoint& path_point, double l_buffer);
+  
+  pnc::Box2d GenerateTrailerBox(
+    const pnc::PathPoint& path_point, double l_buffer);
+
+
+ private:
+  const StGraphDeciderConfig& st_graph_config_;
+  ReferenceLineInfo* reference_line_info_;
+  Frame* frame_;
+  PathData path_data_;
+  pnc::TruckConfig truck_config_;
+
+};
+} // namespace planning
+    
+} // namespace deepway
+
+
+#endif // PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_ST_BOUNDARY_MAPPER_H_

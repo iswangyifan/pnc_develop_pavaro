@@ -20,6 +20,14 @@ message PathDeciderConfig {
 
 message StGraphDeciderConfig {
   optional bool enabled = 1;
+  optional double max_planning_distance = 2 [default = 100.0];
+  optional double total_time = 3 [default = 7.0];
+  optional double boundary_buffer_l = 4 [default = 0.1];
+  optional double max_centric_acceleration_limit = 5 [default = 2.0];
+  optional double minimal_kappa = 6 [default = 0.00001];
+  optional double lowest_speed = 7 [default = 2.5];
+  optional double static_obs_nudge_speed_ratio = 8 [default = 1.0];
+  optional double dynamic_obs_nudge_speed_ratio = 9 [default = 1.0];
 }
 
 message SpeedDeciderConfig {
