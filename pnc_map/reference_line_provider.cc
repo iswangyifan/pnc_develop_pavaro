@@ -89,8 +89,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
         {truck_state.tractor_state().x(), truck_state.tractor_state().y()}, &s,
         &l);
 
-    std::vector<double> t_accu_s = line_segments.GetAccumulatedS();
-
     double x, y;
     double start_s = s - 20.0;
     int start_index = 0;
@@ -122,6 +120,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
       path_points.push_back(std::move(path_point));
     }
     ref_line.set_path_points(path_points);
+
+    //speed_limit
+    ref_line.AddSpeedLimit(0.0,ref_line.length(),28.0);
 
     reference_lines->push_back(ref_line);
 
