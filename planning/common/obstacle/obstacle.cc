@@ -154,7 +154,6 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
       if (!is_valid_trajectory) {
         continue;
       }
-
       const std::string obstacle_id =
           perception_id + "_" + std::to_string(trajectory_index);
       obstacles.emplace_back(

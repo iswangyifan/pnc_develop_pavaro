@@ -147,6 +147,10 @@ class ObstacleTest : public ::testing::Test {
     // test
     auto obstacles = Obstacle::CreateObstacles(prediction_obstacles_);
     ASSERT_EQ(2, obstacles.size());
+    for (auto& obstacle : obstacles) {
+      const auto id = obstacle->id();
+      indexed_obstacles_.Add(id, *obstacle);
+    }
 
     AINFO << "mass = " << chassis_.mass();
     AINFO << "obstacle num is " << prediction_obstacles_.prediction_obstacle_size();
