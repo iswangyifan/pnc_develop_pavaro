@@ -333,6 +333,73 @@ bool ReferenceLine::GetSLBoundary(
   return true;
 }
 
+double ReferenceLine::GetSpeedLimitFromS(const double s) const{
+  ACHECK(!speed_limit_.empty());
+  for(const auto& speed_limit : speed_limit_){
+    if(s >= speed_limit.start_s && s <= speed_limit.end_s){
+      return speed_limit.speed_limit;
+    }
+  }
+  //TODO:
+  if(s < speed_limit_.front().start_s){
+    return speed_limit_.front().speed_limit;
+  }
+  if(s > speed_limit_.back().end_s){
+    return speed_limit_.back().speed_limit;
+  }
+}
+
+void ReferenceLine::AddSpeedLimit(double start_s, double end_s,
+                                  double speed_limit) {
+  std::vector<SpeedLimit> new_speed_limit;
+  for (const auto& limit : speed_limit_) {
+    if (start_s >= limit.end_s || end_s <= limit.start_s) {
+      new_speed_limit.emplace_back(limit);
+    } else {
+      // start_s < speed_limit.end_s && end_s > speed_limit.start_s
+      double min_speed = std::min(limit.speed_limit, speed_limit);
+      if (start_s >= limit.start_s) {
+        new_speed_limit.emplace_back(limit.start_s, start_s, min_speed);
+        if (end_s <= limit.end_s) {
+          new_speed_limit.emplace_back(start_s, end_s, min_speed);
+          new_speed_limit.emplace_back(end_s, limit.end_s, limit.speed_limit);
+        } else {
+          new_speed_limit.emplace_back(start_s, limit.end_s, min_speed);
+        }
+      } else {
+        new_speed_limit.emplace_back(start_s, limit.start_s, speed_limit);
+        if (end_s <= limit.end_s) {
+          new_speed_limit.emplace_back(limit.start_s, end_s, min_speed);
+          new_speed_limit.emplace_back(end_s, limit.end_s, limit.speed_limit);
+        } else {
+          new_speed_limit.emplace_back(limit.start_s, limit.end_s, min_speed);
+        }
+      }
+      start_s = limit.end_s;
+      end_s = std::max(end_s, limit.end_s);
+    }
+  }
+  speed_limit_.clear();
+  if (end_s > start_s) {
+    new_speed_limit.emplace_back(start_s, end_s, speed_limit);
+  }
+  for (const auto& limit : new_speed_limit) {
+    if (limit.start_s < limit.end_s) {
+      speed_limit_.emplace_back(limit);
+    }
+  }
+  std::sort(speed_limit_.begin(), speed_limit_.end(),
+            [](const SpeedLimit& a, const SpeedLimit& b) {
+              if (a.start_s != b.start_s) {
+                return a.start_s < b.start_s;
+              }
+              if (a.end_s != b.end_s) {
+                return a.end_s < b.end_s;
+              }
+              return a.speed_limit < b.speed_limit;
+            });
+}
+
 bool ReferenceLine::IsOnLane(const pnc::Vec2d& xy) const {
   pnc::SLPoint sl_point;
   if (!XYToSL(xy, &sl_point)) {
