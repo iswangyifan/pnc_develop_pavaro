@@ -69,6 +69,19 @@ class ReferenceLineTest : public ::testing::Test {
   ReferenceLine refline_;
 };
 
+TEST_F(ReferenceLineTest, simple_set_function_test) {
+  EXPECT_EQ(refline_.id(), "1");
+  EXPECT_EQ(refline_.left_lane_id(), "");
+  EXPECT_EQ(refline_.right_lane_id(), "");
+  EXPECT_FALSE(refline_.is_emergency_lane());
+  EXPECT_FALSE(refline_.is_death_lane());
+  EXPECT_FALSE(refline_.is_recommended_lane());
+  EXPECT_NEAR(refline_.length(),9.0,pnc::kMathEpsilon);
+  EXPECT_EQ(refline_.lane_order(),pnc::LaneOrder(1));
+  EXPECT_NEAR(refline_.max_speed_limit(),28.0,pnc::kMathEpsilon);
+  EXPECT_NEAR(refline_.min_speed_limit(),0.0,pnc::kMathEpsilon);
+}
+
 TEST_F(ReferenceLineTest, XYToSL) {
   pnc::Vec2d v(3.0, 1.5);
   pnc::SLPoint sl_point;

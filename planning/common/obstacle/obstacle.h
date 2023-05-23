@@ -115,9 +115,10 @@ class Obstacle {
   bool is_caution_ = false;
   double speed_ = 0.0;
 
+  pnc::PerceptionObstacle perception_obstacle_;
   pnc::Box2d bounding_box_;
   pnc::Polygon2d polygon_;
-  pnc::PerceptionObstacle perception_obstacle_;
+
   pnc::Trajectory trajectory_;
 
   SLBoundary sl_boundary_;

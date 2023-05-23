@@ -135,11 +135,13 @@ install(DIRECTORY
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
         DESTINATION share/${PROJECT_NAME}/configs/)
 
-ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
+ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp std_msgs)
 ament_package()
  
 # find_package(GTest REQUIRED)
 # add_executable(planning_test 
+#                common/reference_line_info/reference_line_info_test.cc
+#                common/obstacle/obstacle_test.cc
 #                common/speed/speed_data_test.cc 
 #                common/speed/st_boundary_test.cc 
 #                ${PLANNING_FILES})

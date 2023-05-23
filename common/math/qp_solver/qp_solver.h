@@ -24,7 +24,6 @@ class QPSolver {
   
   std::vector<double> solution();
   
- private:
   virtual void CalculateKernelAndOffset(
       std::vector<c_float>* P_data, std::vector<c_int>* P_indices, 
       std::vector<c_int>* P_indptr, std::vector<c_float>* q) = 0;
@@ -37,7 +36,6 @@ class QPSolver {
   virtual OSQPSettings* SolverDefaultSetting();
   virtual void SetWarmStartX() = 0;
 
- private:
   OSQPData* FormulateProblem();
   void FreeData(OSQPData* data);
   void WarmStart(OSQPWorkspace* work);

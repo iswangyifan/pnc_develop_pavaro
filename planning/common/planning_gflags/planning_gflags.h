@@ -25,6 +25,7 @@ DECLARE_uint64(trajectory_stitching_preserved_length);
 DECLARE_double(speed_lon_decision_horizon);
 
 // parameters for trajectory planning
+DECLARE_double(default_cruise_speed);
 DECLARE_double(trajectory_time_length);
 DECLARE_double(trajectory_time_min_interval);
 DECLARE_double(trajectory_time_max_interval);
@@ -51,6 +52,7 @@ DECLARE_double(gradually_discretization_splice);
 DECLARE_double(tractor_heading_error_bound);
 DECLARE_double(trailer_heading_error_bound);
 
+DECLARE_double(virtual_stop_wall_length);
 } // namespace planning
 } // namesapce deepway
 

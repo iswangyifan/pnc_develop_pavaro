@@ -199588,12 +199588,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="1013" visible="true" version="1">
-    <member type="way" ref="1008" role="left" />
-    <member type="way" ref="1007" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="1140" visible="true" version="1">
     <member type="way" ref="1015" role="left" />
     <member type="way" ref="1014" role="right" />
@@ -199630,30 +199625,10 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="1302" visible="true" version="1">
-    <member type="way" ref="1297" role="left" />
-    <member type="way" ref="1296" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="1309" visible="true" version="1">
-    <member type="way" ref="1304" role="left" />
-    <member type="way" ref="1303" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="1406" visible="true" version="1">
-    <member type="way" ref="1311" role="left" />
-    <member type="way" ref="1310" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="1503" visible="true" version="1">
-    <member type="way" ref="1408" role="left" />
-    <member type="way" ref="1407" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+
+
+
   <relation id="1566" visible="true" version="1">
     <member type="way" ref="1505" role="left" />
     <member type="way" ref="1504" role="right" />
@@ -199678,54 +199653,9 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="1818" visible="true" version="1">
-    <member type="way" ref="1757" role="left" />
-    <member type="way" ref="1756" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="1881" visible="true" version="1">
-    <member type="way" ref="1820" role="left" />
-    <member type="way" ref="1819" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="1944" visible="true" version="1">
-    <member type="way" ref="1883" role="left" />
-    <member type="way" ref="1882" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="2007" visible="true" version="1">
-    <member type="way" ref="1946" role="left" />
-    <member type="way" ref="1945" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="2014" visible="true" version="1">
-    <member type="way" ref="2009" role="left" />
-    <member type="way" ref="2008" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="2021" visible="true" version="1">
-    <member type="way" ref="2016" role="left" />
-    <member type="way" ref="2015" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="2028" visible="true" version="1">
-    <member type="way" ref="2023" role="left" />
-    <member type="way" ref="2022" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="2035" visible="true" version="1">
-    <member type="way" ref="2030" role="left" />
-    <member type="way" ref="2029" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+
+
   <relation id="2042" visible="true" version="1">
     <member type="way" ref="2037" role="left" />
     <member type="way" ref="2036" role="right" />
@@ -199738,12 +199668,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="2056" visible="true" version="1">
-    <member type="way" ref="2051" role="left" />
-    <member type="way" ref="2050" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="2063" visible="true" version="1">
     <member type="way" ref="2058" role="left" />
     <member type="way" ref="2057" role="right" />
@@ -199756,12 +199681,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="2077" visible="true" version="1">
-    <member type="way" ref="2072" role="left" />
-    <member type="way" ref="2071" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="2084" visible="true" version="1">
     <member type="way" ref="2079" role="left" />
     <member type="way" ref="2078" role="right" />
@@ -199798,12 +199718,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="2126" visible="true" version="1">
-    <member type="way" ref="2121" role="left" />
-    <member type="way" ref="2120" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="2133" visible="true" version="1">
     <member type="way" ref="2128" role="left" />
     <member type="way" ref="2127" role="right" />
@@ -199816,12 +199731,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="2147" visible="true" version="1">
-    <member type="way" ref="2142" role="left" />
-    <member type="way" ref="2141" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="2154" visible="true" version="1">
     <member type="way" ref="2149" role="left" />
     <member type="way" ref="2148" role="right" />
@@ -199846,85 +199756,18 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="2416" visible="true" version="1">
-    <member type="way" ref="2411" role="left" />
-    <member type="way" ref="2410" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="2423" visible="true" version="1">
     <member type="way" ref="2418" role="left" />
     <member type="way" ref="2417" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="2430" visible="true" version="1">
-    <member type="way" ref="2425" role="left" />
-    <member type="way" ref="2424" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="2437" visible="true" version="1">
-    <member type="way" ref="2432" role="left" />
-    <member type="way" ref="2431" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="3138" visible="true" version="1">
-    <member type="way" ref="2439" role="left" />
-    <member type="way" ref="2438" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="3839" visible="true" version="1">
-    <member type="way" ref="3140" role="left" />
-    <member type="way" ref="3139" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="4656" visible="true" version="1">
-    <member type="way" ref="3841" role="left" />
-    <member type="way" ref="3840" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5473" visible="true" version="1">
-    <member type="way" ref="4658" role="left" />
-    <member type="way" ref="4657" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5480" visible="true" version="1">
-    <member type="way" ref="5475" role="left" />
-    <member type="way" ref="5474" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5487" visible="true" version="1">
-    <member type="way" ref="5482" role="left" />
-    <member type="way" ref="5481" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5550" visible="true" version="1">
-    <member type="way" ref="5489" role="left" />
-    <member type="way" ref="5488" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5613" visible="true" version="1">
-    <member type="way" ref="5552" role="left" />
-    <member type="way" ref="5551" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5620" visible="true" version="1">
-    <member type="way" ref="5615" role="left" />
-    <member type="way" ref="5614" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5627" visible="true" version="1">
+
+
+
+
+  <!-- <relation id="5627" visible="true" version="1">
     <member type="way" ref="5622" role="left" />
     <member type="way" ref="5621" role="right" />
     <tag k="subtype" v="road" />
@@ -199935,79 +199778,33 @@
     <member type="way" ref="5628" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5641" visible="true" version="1">
-    <member type="way" ref="5636" role="left" />
-    <member type="way" ref="5635" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5648" visible="true" version="1">
-    <member type="way" ref="5643" role="left" />
-    <member type="way" ref="5642" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  </relation> -->
+
+
   <relation id="5655" visible="true" version="1">
     <member type="way" ref="5650" role="left" />
     <member type="way" ref="5649" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="5662" visible="true" version="1">
-    <member type="way" ref="5657" role="left" />
-    <member type="way" ref="5656" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="5669" visible="true" version="1">
-    <member type="way" ref="5664" role="left" />
-    <member type="way" ref="5663" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+
   <relation id="5676" visible="true" version="1">
     <member type="way" ref="5671" role="left" />
     <member type="way" ref="5670" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="5683" visible="true" version="1">
-    <member type="way" ref="5678" role="left" />
-    <member type="way" ref="5677" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="6036" visible="true" version="1">
-    <member type="way" ref="5685" role="left" />
-    <member type="way" ref="5684" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+  
   <relation id="6087" visible="true" version="1">
     <member type="way" ref="6038" role="left" />
     <member type="way" ref="6037" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="6136" visible="true" version="1">
-    <member type="way" ref="6089" role="left" />
-    <member type="way" ref="6088" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="6475" visible="true" version="1">
-    <member type="way" ref="6138" role="left" />
-    <member type="way" ref="6137" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="6838" visible="true" version="1">
-    <member type="way" ref="6477" role="left" />
-    <member type="way" ref="6476" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+  
   <relation id="7313" visible="true" version="1">
     <member type="way" ref="6840" role="left" />
     <member type="way" ref="6839" role="right" />
@@ -200032,30 +199829,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="9213" visible="true" version="1">
-    <member type="way" ref="8740" role="left" />
-    <member type="way" ref="8739" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="9688" visible="true" version="1">
-    <member type="way" ref="9215" role="left" />
-    <member type="way" ref="9214" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="10163" visible="true" version="1">
-    <member type="way" ref="9690" role="left" />
-    <member type="way" ref="9689" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="10638" visible="true" version="1">
-    <member type="way" ref="10165" role="left" />
-    <member type="way" ref="10164" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  
   <relation id="10647" visible="true" version="1">
     <member type="way" ref="10640" role="left" />
     <member type="way" ref="10639" role="right" />
@@ -200080,30 +199854,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="10683" visible="true" version="1">
-    <member type="way" ref="10676" role="left" />
-    <member type="way" ref="10675" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="10692" visible="true" version="1">
-    <member type="way" ref="10685" role="left" />
-    <member type="way" ref="10684" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="10701" visible="true" version="1">
-    <member type="way" ref="10694" role="left" />
-    <member type="way" ref="10693" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="10710" visible="true" version="1">
-    <member type="way" ref="10703" role="left" />
-    <member type="way" ref="10702" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="10741" visible="true" version="1">
     <member type="way" ref="10712" role="left" />
     <member type="way" ref="10711" role="right" />
@@ -200128,30 +199879,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="10867" visible="true" version="1">
-    <member type="way" ref="10836" role="left" />
-    <member type="way" ref="10835" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="10900" visible="true" version="1">
-    <member type="way" ref="10869" role="left" />
-    <member type="way" ref="10868" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="10933" visible="true" version="1">
-    <member type="way" ref="10902" role="left" />
-    <member type="way" ref="10901" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="10966" visible="true" version="1">
-    <member type="way" ref="10935" role="left" />
-    <member type="way" ref="10934" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  
   <relation id="11039" visible="true" version="1">
     <member type="way" ref="10968" role="left" />
     <member type="way" ref="10967" role="right" />
@@ -200176,30 +199904,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="11329" visible="true" version="1">
-    <member type="way" ref="11260" role="left" />
-    <member type="way" ref="11259" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11400" visible="true" version="1">
-    <member type="way" ref="11331" role="left" />
-    <member type="way" ref="11330" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11471" visible="true" version="1">
-    <member type="way" ref="11402" role="left" />
-    <member type="way" ref="11401" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11542" visible="true" version="1">
-    <member type="way" ref="11473" role="left" />
-    <member type="way" ref="11472" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  
   <relation id="11551" visible="true" version="1">
     <member type="way" ref="11544" role="left" />
     <member type="way" ref="11543" role="right" />
@@ -200224,30 +199929,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="11587" visible="true" version="1">
-    <member type="way" ref="11580" role="left" />
-    <member type="way" ref="11579" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11596" visible="true" version="1">
-    <member type="way" ref="11589" role="left" />
-    <member type="way" ref="11588" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11605" visible="true" version="1">
-    <member type="way" ref="11598" role="left" />
-    <member type="way" ref="11597" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11614" visible="true" version="1">
-    <member type="way" ref="11607" role="left" />
-    <member type="way" ref="11606" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="11627" visible="true" version="1">
     <member type="way" ref="11616" role="left" />
     <member type="way" ref="11615" role="right" />
@@ -200272,30 +199954,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="11679" visible="true" version="1">
-    <member type="way" ref="11668" role="left" />
-    <member type="way" ref="11667" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11692" visible="true" version="1">
-    <member type="way" ref="11681" role="left" />
-    <member type="way" ref="11680" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11705" visible="true" version="1">
-    <member type="way" ref="11694" role="left" />
-    <member type="way" ref="11693" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="11718" visible="true" version="1">
-    <member type="way" ref="11707" role="left" />
-    <member type="way" ref="11706" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="11957" visible="true" version="1">
     <member type="way" ref="11720" role="left" />
     <member type="way" ref="11719" role="right" />
@@ -200320,30 +199979,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="12915" visible="true" version="1">
-    <member type="way" ref="12676" role="left" />
-    <member type="way" ref="12675" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13156" visible="true" version="1">
-    <member type="way" ref="12917" role="left" />
-    <member type="way" ref="12916" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13397" visible="true" version="1">
-    <member type="way" ref="13158" role="left" />
-    <member type="way" ref="13157" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13640" visible="true" version="1">
-    <member type="way" ref="13399" role="left" />
-    <member type="way" ref="13398" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="13649" visible="true" version="1">
     <member type="way" ref="13642" role="left" />
     <member type="way" ref="13641" role="right" />
@@ -200368,30 +200004,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="13685" visible="true" version="1">
-    <member type="way" ref="13678" role="left" />
-    <member type="way" ref="13677" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13694" visible="true" version="1">
-    <member type="way" ref="13687" role="left" />
-    <member type="way" ref="13686" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13703" visible="true" version="1">
-    <member type="way" ref="13696" role="left" />
-    <member type="way" ref="13695" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13712" visible="true" version="1">
-    <member type="way" ref="13705" role="left" />
-    <member type="way" ref="13704" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+ 
   <relation id="13731" visible="true" version="1">
     <member type="way" ref="13714" role="left" />
     <member type="way" ref="13713" role="right" />
@@ -200416,36 +200029,8 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="13807" visible="true" version="1">
-    <member type="way" ref="13790" role="left" />
-    <member type="way" ref="13789" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13826" visible="true" version="1">
-    <member type="way" ref="13809" role="left" />
-    <member type="way" ref="13808" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13845" visible="true" version="1">
-    <member type="way" ref="13828" role="left" />
-    <member type="way" ref="13827" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="13864" visible="true" version="1">
-    <member type="way" ref="13847" role="left" />
-    <member type="way" ref="13846" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="14223" visible="true" version="1">
-    <member type="way" ref="13866" role="left" />
-    <member type="way" ref="13865" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  
+
   <relation id="15156" visible="true" version="1">
     <member type="way" ref="14225" role="left" />
     <member type="way" ref="14224" role="right" />
@@ -200470,30 +200055,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="18888" visible="true" version="1">
-    <member type="way" ref="17957" role="left" />
-    <member type="way" ref="17956" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="19823" visible="true" version="1">
-    <member type="way" ref="18890" role="left" />
-    <member type="way" ref="18889" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="20758" visible="true" version="1">
-    <member type="way" ref="19825" role="left" />
-    <member type="way" ref="19824" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="21693" visible="true" version="1">
-    <member type="way" ref="20760" role="left" />
-    <member type="way" ref="20759" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="21820" visible="true" version="1">
     <member type="way" ref="21695" role="left" />
     <member type="way" ref="21694" role="right" />
@@ -200518,30 +200080,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="22326" visible="true" version="1">
-    <member type="way" ref="22203" role="left" />
-    <member type="way" ref="22202" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22451" visible="true" version="1">
-    <member type="way" ref="22328" role="left" />
-    <member type="way" ref="22327" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22576" visible="true" version="1">
-    <member type="way" ref="22453" role="left" />
-    <member type="way" ref="22452" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22701" visible="true" version="1">
-    <member type="way" ref="22578" role="left" />
-    <member type="way" ref="22577" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+ 
   <relation id="22708" visible="true" version="1">
     <member type="way" ref="22703" role="left" />
     <member type="way" ref="22702" role="right" />
@@ -200566,30 +200105,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="22736" visible="true" version="1">
-    <member type="way" ref="22731" role="left" />
-    <member type="way" ref="22730" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22743" visible="true" version="1">
-    <member type="way" ref="22738" role="left" />
-    <member type="way" ref="22737" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22750" visible="true" version="1">
-    <member type="way" ref="22745" role="left" />
-    <member type="way" ref="22744" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22757" visible="true" version="1">
-    <member type="way" ref="22752" role="left" />
-    <member type="way" ref="22751" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+ 
   <relation id="22764" visible="true" version="1">
     <member type="way" ref="22759" role="left" />
     <member type="way" ref="22758" role="right" />
@@ -200614,30 +200130,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="22792" visible="true" version="1">
-    <member type="way" ref="22787" role="left" />
-    <member type="way" ref="22786" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22799" visible="true" version="1">
-    <member type="way" ref="22794" role="left" />
-    <member type="way" ref="22793" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22806" visible="true" version="1">
-    <member type="way" ref="22801" role="left" />
-    <member type="way" ref="22800" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22813" visible="true" version="1">
-    <member type="way" ref="22808" role="left" />
-    <member type="way" ref="22807" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="22826" visible="true" version="1">
     <member type="way" ref="22815" role="left" />
     <member type="way" ref="22814" role="right" />
@@ -200662,30 +200155,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="22880" visible="true" version="1">
-    <member type="way" ref="22867" role="left" />
-    <member type="way" ref="22866" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22895" visible="true" version="1">
-    <member type="way" ref="22882" role="left" />
-    <member type="way" ref="22881" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22910" visible="true" version="1">
-    <member type="way" ref="22897" role="left" />
-    <member type="way" ref="22896" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="22925" visible="true" version="1">
-    <member type="way" ref="22912" role="left" />
-    <member type="way" ref="22911" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="23284" visible="true" version="1">
     <member type="way" ref="22927" role="left" />
     <member type="way" ref="22926" role="right" />
@@ -200710,48 +200180,9 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="24720" visible="true" version="1">
-    <member type="way" ref="24363" role="left" />
-    <member type="way" ref="24362" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="25079" visible="true" version="1">
-    <member type="way" ref="24722" role="left" />
-    <member type="way" ref="24721" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="25438" visible="true" version="1">
-    <member type="way" ref="25081" role="left" />
-    <member type="way" ref="25080" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="25797" visible="true" version="1">
-    <member type="way" ref="25440" role="left" />
-    <member type="way" ref="25439" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="26136" visible="true" version="1">
-    <member type="way" ref="25799" role="left" />
-    <member type="way" ref="25798" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="26475" visible="true" version="1">
-    <member type="way" ref="26138" role="left" />
-    <member type="way" ref="26137" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="26668" visible="true" version="1">
-    <member type="way" ref="26477" role="left" />
-    <member type="way" ref="26476" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+
+
   <relation id="26861" visible="true" version="1">
     <member type="way" ref="26670" role="left" />
     <member type="way" ref="26669" role="right" />
@@ -200830,24 +200261,12 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="27252" visible="true" version="1">
-    <member type="way" ref="27163" role="left" />
-    <member type="way" ref="27162" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="27385" visible="true" version="1">
-    <member type="way" ref="27254" role="left" />
-    <member type="way" ref="27253" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
   <relation id="27532" visible="true" version="1">
     <member type="way" ref="27387" role="left" />
     <member type="way" ref="27386" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
+  </relation> 
   <relation id="27679" visible="true" version="1">
     <member type="way" ref="27534" role="left" />
     <member type="way" ref="27533" role="right" />
@@ -200866,30 +200285,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="28120" visible="true" version="1">
-    <member type="way" ref="27975" role="left" />
-    <member type="way" ref="27974" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="28267" visible="true" version="1">
-    <member type="way" ref="28122" role="left" />
-    <member type="way" ref="28121" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="28414" visible="true" version="1">
-    <member type="way" ref="28269" role="left" />
-    <member type="way" ref="28268" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="28561" visible="true" version="1">
-    <member type="way" ref="28416" role="left" />
-    <member type="way" ref="28415" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  
   <relation id="28590" visible="true" version="1">
     <member type="way" ref="28563" role="left" />
     <member type="way" ref="28562" role="right" />
@@ -200986,30 +200382,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="28960" visible="true" version="1">
-    <member type="way" ref="28955" role="left" />
-    <member type="way" ref="28954" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="28967" visible="true" version="1">
-    <member type="way" ref="28962" role="left" />
-    <member type="way" ref="28961" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="28974" visible="true" version="1">
-    <member type="way" ref="28969" role="left" />
-    <member type="way" ref="28968" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="29005" visible="true" version="1">
-    <member type="way" ref="28976" role="left" />
-    <member type="way" ref="28975" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  
   <relation id="29034" visible="true" version="1">
     <member type="way" ref="29007" role="left" />
     <member type="way" ref="29006" role="right" />
@@ -201286,36 +200659,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="30084" visible="true" version="1">
-    <member type="way" ref="30055" role="left" />
-    <member type="way" ref="30054" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30115" visible="true" version="1">
-    <member type="way" ref="30086" role="left" />
-    <member type="way" ref="30085" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30122" visible="true" version="1">
-    <member type="way" ref="30117" role="left" />
-    <member type="way" ref="30116" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30129" visible="true" version="1">
-    <member type="way" ref="30124" role="left" />
-    <member type="way" ref="30123" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30136" visible="true" version="1">
-    <member type="way" ref="30131" role="left" />
-    <member type="way" ref="30130" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="30143" visible="true" version="1">
     <member type="way" ref="30138" role="left" />
     <member type="way" ref="30137" role="right" />
@@ -201340,30 +200684,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="30171" visible="true" version="1">
-    <member type="way" ref="30166" role="left" />
-    <member type="way" ref="30165" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30178" visible="true" version="1">
-    <member type="way" ref="30173" role="left" />
-    <member type="way" ref="30172" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30185" visible="true" version="1">
-    <member type="way" ref="30180" role="left" />
-    <member type="way" ref="30179" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30192" visible="true" version="1">
-    <member type="way" ref="30187" role="left" />
-    <member type="way" ref="30186" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+ 
   <relation id="30199" visible="true" version="1">
     <member type="way" ref="30194" role="left" />
     <member type="way" ref="30193" role="right" />
@@ -201388,30 +200709,9 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="30227" visible="true" version="1">
-    <member type="way" ref="30222" role="left" />
-    <member type="way" ref="30221" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30326" visible="true" version="1">
-    <member type="way" ref="30229" role="left" />
-    <member type="way" ref="30228" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30333" visible="true" version="1">
-    <member type="way" ref="30328" role="left" />
-    <member type="way" ref="30327" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30438" visible="true" version="1">
-    <member type="way" ref="30335" role="left" />
-    <member type="way" ref="30334" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+
+
   <relation id="30445" visible="true" version="1">
     <member type="way" ref="30440" role="left" />
     <member type="way" ref="30439" role="right" />
@@ -201484,24 +200784,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="30753" visible="true" version="1">
-    <member type="way" ref="30748" role="left" />
-    <member type="way" ref="30747" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30760" visible="true" version="1">
-    <member type="way" ref="30755" role="left" />
-    <member type="way" ref="30754" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30767" visible="true" version="1">
-    <member type="way" ref="30762" role="left" />
-    <member type="way" ref="30761" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="30774" visible="true" version="1">
     <member type="way" ref="30769" role="left" />
     <member type="way" ref="30768" role="right" />
@@ -201532,12 +200815,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="30863" visible="true" version="1">
-    <member type="way" ref="30830" role="left" />
-    <member type="way" ref="30829" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="30870" visible="true" version="1">
     <member type="way" ref="30865" role="left" />
     <member type="way" ref="30864" role="right" />
@@ -201556,24 +200834,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="30919" visible="true" version="1">
-    <member type="way" ref="30914" role="left" />
-    <member type="way" ref="30913" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30926" visible="true" version="1">
-    <member type="way" ref="30921" role="left" />
-    <member type="way" ref="30920" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="30933" visible="true" version="1">
-    <member type="way" ref="30928" role="left" />
-    <member type="way" ref="30927" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="30940" visible="true" version="1">
     <member type="way" ref="30935" role="left" />
     <member type="way" ref="30934" role="right" />
@@ -201598,18 +200859,8 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="30994" visible="true" version="1">
-    <member type="way" ref="30963" role="left" />
-    <member type="way" ref="30962" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31025" visible="true" version="1">
-    <member type="way" ref="30996" role="left" />
-    <member type="way" ref="30995" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+
   <relation id="31032" visible="true" version="1">
     <member type="way" ref="31027" role="left" />
     <member type="way" ref="31026" role="right" />
@@ -201718,30 +200969,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="31556" visible="true" version="1">
-    <member type="way" ref="31551" role="left" />
-    <member type="way" ref="31550" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31563" visible="true" version="1">
-    <member type="way" ref="31558" role="left" />
-    <member type="way" ref="31557" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31570" visible="true" version="1">
-    <member type="way" ref="31565" role="left" />
-    <member type="way" ref="31564" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31577" visible="true" version="1">
-    <member type="way" ref="31572" role="left" />
-    <member type="way" ref="31571" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+ 
   <relation id="31584" visible="true" version="1">
     <member type="way" ref="31579" role="left" />
     <member type="way" ref="31578" role="right" />
@@ -201766,54 +200994,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="31712" visible="true" version="1">
-    <member type="way" ref="31607" role="left" />
-    <member type="way" ref="31606" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31719" visible="true" version="1">
-    <member type="way" ref="31714" role="left" />
-    <member type="way" ref="31713" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31726" visible="true" version="1">
-    <member type="way" ref="31721" role="left" />
-    <member type="way" ref="31720" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31833" visible="true" version="1">
-    <member type="way" ref="31728" role="left" />
-    <member type="way" ref="31727" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31852" visible="true" version="1">
-    <member type="way" ref="31835" role="left" />
-    <member type="way" ref="31834" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31871" visible="true" version="1">
-    <member type="way" ref="31854" role="left" />
-    <member type="way" ref="31853" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31890" visible="true" version="1">
-    <member type="way" ref="31873" role="left" />
-    <member type="way" ref="31872" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="31909" visible="true" version="1">
-    <member type="way" ref="31892" role="left" />
-    <member type="way" ref="31891" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="31928" visible="true" version="1">
     <member type="way" ref="31911" role="left" />
     <member type="way" ref="31910" role="right" />
@@ -201838,30 +201019,8 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="31992" visible="true" version="1">
-    <member type="way" ref="31987" role="left" />
-    <member type="way" ref="31986" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="32107" visible="true" version="1">
-    <member type="way" ref="31994" role="left" />
-    <member type="way" ref="31993" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="32222" visible="true" version="1">
-    <member type="way" ref="32109" role="left" />
-    <member type="way" ref="32108" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="32229" visible="true" version="1">
-    <member type="way" ref="32224" role="left" />
-    <member type="way" ref="32223" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
+  
   <relation id="32236" visible="true" version="1">
     <member type="way" ref="32231" role="left" />
     <member type="way" ref="32230" role="right" />
@@ -201880,7 +201039,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="32315" visible="true" version="1">
+  <!-- <relation id="32315" visible="true" version="1">
     <member type="way" ref="32284" role="left" />
     <member type="way" ref="32283" role="right" />
     <tag k="subtype" v="road" />
@@ -201891,55 +201050,20 @@
     <member type="way" ref="32316" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
+  </relation> -->
   <relation id="32383" visible="true" version="1">
     <member type="way" ref="32352" role="left" />
     <member type="way" ref="32351" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="32502" visible="true" version="1">
+  <!-- <relation id="32502" visible="true" version="1">
     <member type="way" ref="32385" role="left" />
     <member type="way" ref="32384" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="32663" visible="true" version="1">
-    <member type="way" ref="32504" role="left" />
-    <member type="way" ref="32503" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="32672" visible="true" version="1">
-    <member type="way" ref="32665" role="left" />
-    <member type="way" ref="32664" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="32823" visible="true" version="1">
-    <member type="way" ref="32674" role="left" />
-    <member type="way" ref="32673" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="32974" visible="true" version="1">
-    <member type="way" ref="32825" role="left" />
-    <member type="way" ref="32824" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="33125" visible="true" version="1">
-    <member type="way" ref="32976" role="left" />
-    <member type="way" ref="32975" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="33276" visible="true" version="1">
-    <member type="way" ref="33127" role="left" />
-    <member type="way" ref="33126" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  </relation> -->
+
   <relation id="33427" visible="true" version="1">
     <member type="way" ref="33278" role="left" />
     <member type="way" ref="33277" role="right" />
@@ -201964,30 +201088,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="33887" visible="true" version="1">
-    <member type="way" ref="33882" role="left" />
-    <member type="way" ref="33881" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="33894" visible="true" version="1">
-    <member type="way" ref="33889" role="left" />
-    <member type="way" ref="33888" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="33901" visible="true" version="1">
-    <member type="way" ref="33896" role="left" />
-    <member type="way" ref="33895" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="33908" visible="true" version="1">
-    <member type="way" ref="33903" role="left" />
-    <member type="way" ref="33902" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+ 
   <relation id="33915" visible="true" version="1">
     <member type="way" ref="33910" role="left" />
     <member type="way" ref="33909" role="right" />
@@ -202012,66 +201113,24 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="33943" visible="true" version="1">
-    <member type="way" ref="33938" role="left" />
-    <member type="way" ref="33937" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34044" visible="true" version="1">
-    <member type="way" ref="33945" role="left" />
-    <member type="way" ref="33944" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34051" visible="true" version="1">
-    <member type="way" ref="34046" role="left" />
-    <member type="way" ref="34045" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34158" visible="true" version="1">
-    <member type="way" ref="34053" role="left" />
-    <member type="way" ref="34052" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34165" visible="true" version="1">
-    <member type="way" ref="34160" role="left" />
-    <member type="way" ref="34159" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34172" visible="true" version="1">
-    <member type="way" ref="34167" role="left" />
-    <member type="way" ref="34166" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34205" visible="true" version="1">
+
+ 
+
+
+
+  <!-- <relation id="34205" visible="true" version="1">
     <member type="way" ref="34174" role="left" />
     <member type="way" ref="34173" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="34236" visible="true" version="1">
-    <member type="way" ref="34207" role="left" />
-    <member type="way" ref="34206" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34265" visible="true" version="1">
-    <member type="way" ref="34238" role="left" />
-    <member type="way" ref="34237" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="34294" visible="true" version="1">
     <member type="way" ref="34267" role="left" />
     <member type="way" ref="34266" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
+  </relation> -->
   <relation id="34301" visible="true" version="1">
     <member type="way" ref="34296" role="left" />
     <member type="way" ref="34295" role="right" />
@@ -202168,60 +201227,32 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="34607" visible="true" version="1">
-    <member type="way" ref="34602" role="left" />
-    <member type="way" ref="34601" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34614" visible="true" version="1">
-    <member type="way" ref="34609" role="left" />
-    <member type="way" ref="34608" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34621" visible="true" version="1">
-    <member type="way" ref="34616" role="left" />
-    <member type="way" ref="34615" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34628" visible="true" version="1">
-    <member type="way" ref="34623" role="left" />
-    <member type="way" ref="34622" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34715" visible="true" version="1">
+
+  <!-- <relation id="34715" visible="true" version="1">
     <member type="way" ref="34630" role="left" />
     <member type="way" ref="34629" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34808" visible="true" version="1">
+  </relation> -->
+  <!-- <relation id="34808" visible="true" version="1">
     <member type="way" ref="34717" role="left" />
     <member type="way" ref="34716" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="34909" visible="true" version="1">
+  </relation> -->
+  <!-- <relation id="34909" visible="true" version="1">
     <member type="way" ref="34810" role="left" />
     <member type="way" ref="34809" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="35018" visible="true" version="1">
+  </relation> -->
+  <!-- <relation id="35018" visible="true" version="1">
     <member type="way" ref="34911" role="left" />
     <member type="way" ref="34910" role="right" />
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="35095" visible="true" version="1">
-    <member type="way" ref="35020" role="left" />
-    <member type="way" ref="35019" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  </relation> -->
+
   <relation id="35102" visible="true" version="1">
     <member type="way" ref="35097" role="left" />
     <member type="way" ref="35096" role="right" />
@@ -202294,18 +201325,7 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="35480" visible="true" version="1">
-    <member type="way" ref="35389" role="left" />
-    <member type="way" ref="35388" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="35573" visible="true" version="1">
-    <member type="way" ref="35482" role="left" />
-    <member type="way" ref="35481" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+
   <relation id="35660" visible="true" version="1">
     <member type="way" ref="35575" role="left" />
     <member type="way" ref="35574" role="right" />
@@ -202330,28 +201350,5 @@
     <tag k="subtype" v="road" />
     <tag k="type" v="lanelet" />
   </relation>
-  <relation id="36008" visible="true" version="1">
-    <member type="way" ref="35923" role="left" />
-    <member type="way" ref="35922" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="36095" visible="true" version="1">
-    <member type="way" ref="36010" role="left" />
-    <member type="way" ref="36009" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="36182" visible="true" version="1">
-    <member type="way" ref="36097" role="left" />
-    <member type="way" ref="36096" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
-  <relation id="36269" visible="true" version="1">
-    <member type="way" ref="36184" role="left" />
-    <member type="way" ref="36183" role="right" />
-    <tag k="subtype" v="road" />
-    <tag k="type" v="lanelet" />
-  </relation>
+  
 </osm>

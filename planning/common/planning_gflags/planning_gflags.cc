@@ -33,6 +33,7 @@ DEFINE_uint64(trajectory_stitching_preserved_length, 20,
 DEFINE_double(speed_lon_decision_horizon, 200.0,
               "Longitudinal horizon for speed decision making (meter)");
 
+DEFINE_double(default_cruise_speed, 5.0, "default cruise speed");
 DEFINE_double(trajectory_time_length, 8.0, "Trajectory time length");
 DEFINE_double(
     trajectory_time_min_interval, 0.02,
@@ -73,5 +74,6 @@ DEFINE_double(tractor_heading_error_bound, M_PI_2,
 DEFINE_double(trailer_heading_error_bound, M_PI_2,
             "heading error between trailer and tractor");
 
+DEFINE_double(virtual_stop_wall_length, 0.5,"virtual_stop_wall_length");
 } // namespace planning
 } // namesapce deepway

@@ -50,15 +50,19 @@ class ReferenceLineInfo {
   SpeedData* mutable_speed_data();
 
   const PathBoundary& path_boundary() const;
-  PathBoundary* mutable_path_boundary() const;
+  PathBoundary* mutable_path_boundary();
 
-  const StGraphData& st_graph_data() { return st_graph_data_; };
-  StGraphData* mutable_st_graph_data() { return &st_graph_data_; };
-
+  const StGraphData& st_graph_data() const;
+  StGraphData* mutable_st_graph_data();
+  
   PathDecision* path_decision();
   const PathDecision& path_decision() const;
+ 
+  const double cruise_speed() const;
+  void set_cruise_speed(const double speed);
+  
   //TODO(mpt): should ro remove
-  bool is_change_lane() {}
+  bool is_change_lane() { return is_change_lane_; };
   const bool drivable() const {
     return drivable_;
   }
@@ -85,7 +89,6 @@ class ReferenceLineInfo {
 
   bool CombinePathAndSpeedProfile(DiscretizedTrajectory* ptr_discretized_trajectory);
 
- private:
   Obstacle* AddObstacle(const Obstacle* obstacle);
 
  private:
@@ -93,6 +96,7 @@ class ReferenceLineInfo {
   double cost_ = std::numeric_limits<double>::infinity();
   bool is_change_lane_ = false;
   bool is_adc_on_reference_line_ = false;
+  double cruise_speed_ = -1.0;
   
   pnc::TruckState truck_state_;
   pnc::TrajectoryPoint planning_start_point_;

@@ -143,5 +143,5 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/control
         DESTINATION share/${PROJECT_NAME}/configs/)
 
 
-ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
+ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp std_msgs)
 ament_package()

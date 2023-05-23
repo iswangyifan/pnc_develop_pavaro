@@ -4,6 +4,7 @@ project(perception_simulator)
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
+find_package(osqp REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
@@ -56,6 +57,7 @@ target_link_libraries(perception_simulator_node
                       glog::glog
                       ${PROTOBUF_LIBRARIES}
                       /usr/lib/x86_64-linux-gnu/libtinyxml.so
+                      osqp::osqp
                       )
 
 ament_auto_package()

@@ -62,12 +62,11 @@ class TruckModelOptimizer : public pnc::QPSolver {
 
   bool GetOptimizePath(PathData* const path_data);
 
- private:
+ protected:
   void CalculateLoacalVirables(
       const pnc::PathPoint& start_point,
       const PathBoundary& boundary);
 
-  void CalculateStartPointConstraint(const pnc::PathPoint& start_point);
   void CalculateKernelAndOffset(
       std::vector<c_float>* P_data, std::vector<c_int>* P_indices, 
       std::vector<c_int>* P_indptr, std::vector<c_float>* q) override;
@@ -77,9 +76,13 @@ class TruckModelOptimizer : public pnc::QPSolver {
       std::vector<c_int>* A_indptr, std::vector<c_float>* lower_bounds, 
       std::vector<c_float>* upper_bounds) override;
 
-  OSQPSettings* SolverDefaultSetting();
+//   OSQPSettings* SolverDefaultSetting();
   void SetWarmStartX() override;
 
+ private:
+  void CalculateStartPointConstraint(
+      const pnc::PathPoint& start_point);
+      
   void CalculateTractorCornerTheta();
   void CalculateTrailerCornerTheta();
 

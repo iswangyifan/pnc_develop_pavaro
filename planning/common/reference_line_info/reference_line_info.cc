@@ -159,6 +159,38 @@ SpeedData* ReferenceLineInfo::mutable_speed_data() {
   return &speed_data_; 
 }
 
+const PathBoundary& ReferenceLineInfo::path_boundary() const {
+  return path_boundary_;
+}
+
+PathBoundary* ReferenceLineInfo::mutable_path_boundary() {
+  return &path_boundary_;
+}
+
+const StGraphData& ReferenceLineInfo::st_graph_data() const { 
+  return st_graph_data_; 
+}
+
+StGraphData* ReferenceLineInfo::mutable_st_graph_data() { 
+  return &st_graph_data_; 
+}
+
+PathDecision* ReferenceLineInfo::path_decision() {
+  return &path_decision_;
+}
+
+const PathDecision& ReferenceLineInfo::path_decision() const {
+  return path_decision_;
+}
+
+const double ReferenceLineInfo::cruise_speed() const {
+  return cruise_speed_ > 0.0 ? cruise_speed_ : FLAGS_default_cruise_speed;
+}
+
+void ReferenceLineInfo::set_cruise_speed(const double speed) {
+  cruise_speed_ = speed; 
+}
+
 const ReferenceLine& ReferenceLineInfo::reference_line() const {
   return reference_line_;
 }
