@@ -69,6 +69,10 @@ class ReferenceLine {
     ToFrenetFrame(const pnc::TrajectoryPoint& trajectory_point) const;
 
   bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const;
+
+  double GetSpeedLimitFromS(const double s) const;
+
+  void AddSpeedLimit(double start_s, double end_s, double speed_limit);
   
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
@@ -163,6 +167,17 @@ class ReferenceLine {
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
   std::vector<AccommodationLaneTypeSection> accomodation_lane_type_section_;
+
+  struct SpeedLimit
+  {
+    double start_s = 0.0;
+    double end_s = 0.0;
+    double speed_limit = 0.0;
+    SpeedLimit() = default;
+    SpeedLimit(double _start_s, double _end_s, double _speed_limit)
+        : start_s(_start_s), end_s(_end_s), speed_limit(_speed_limit) {}
+  };
+  std::vector<SpeedLimit> speed_limit_;
 };
 
 } // namespace pnc_map
