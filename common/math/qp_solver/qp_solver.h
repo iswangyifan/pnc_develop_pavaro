@@ -47,6 +47,8 @@ class QPSolver {
     return data;
   }
 
+  void LogOsqpSolverStatus(const int status);
+
  protected:
   int max_iter_;
   size_t kernel_dim_;

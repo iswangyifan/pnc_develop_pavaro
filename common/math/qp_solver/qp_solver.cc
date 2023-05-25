@@ -32,7 +32,7 @@ bool QPSolver::Optimize() {
     osqp_cleanup(osqp_work);
     FreeData(data);
     c_free(settings);
-    AERROR << "failed optimization status: " << status;
+    LogOsqpSolverStatus(status);
     return false;
   } else if (osqp_work->solution == nullptr) {
     osqp_cleanup(osqp_work);
@@ -125,6 +125,34 @@ void QPSolver::WarmStart(OSQPWorkspace* work) {
 
 std::vector<double> QPSolver::solution() { 
   return solution_;
+}
+
+void QPSolver::LogOsqpSolverStatus(const int status) {
+  if (status == 1) {
+    AERROR << "OSQP sloved.";
+  } else if (status == 2) {
+    AERROR << "OSQP solved inaccurate.";
+  } else if (status == 3) {
+    AERROR << "OSQP primal infeasible inaccurate.";
+  } else if (status == 4) {
+    AERROR << "OSQP dual infeasible inaccurate.";
+  } else if (status == -2) {
+    AERROR << "OSQP maximum iterations reached.";
+  } else if (status == -3) {
+    AERROR << "OSQP primal infeasible.";
+  } else if (status == -4) {
+    AERROR << "OSQP dual infeasible.";
+  } else if (status == -5) {
+    AERROR << "OSQP interrupted by user.";
+  } else if (status == -6) {
+    AERROR << "OSQP run time limit reached.";
+  } else if (status == -7) {
+    AERROR << "OSQP problem non convex.";
+  } else if (status == -10) {
+    AERROR << "OSQP unsolved.";
+  } else {
+    AERROR << "OSQP Unknown Status.";
+  }
 }
 
 } // namespace pnc

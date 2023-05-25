@@ -53,7 +53,8 @@ class TruckModelOptimizer : public pnc::QPSolver {
   ~TruckModelOptimizer() = default;
 
   void Init();
-  void SetWeights(const PathOptimizerWeights& weights);
+  void set_weights(const PathOptimizerWeights& weights);
+  void set_cruise_speed(const double speed);
 
   bool OptimizePath(
       const pnc_map::ReferenceLine& reference_line,
@@ -118,8 +119,9 @@ class TruckModelOptimizer : public pnc::QPSolver {
   void UintQuadraticForm(const size_t index,
                          Eigen::MatrixXd& H, Eigen::MatrixXd& G);
   void CalculateTruckStateSpace(
-      const double& kappa, Eigen::MatrixXd& sys,
-      Eigen::MatrixXd& control, Eigen::MatrixXd& dis);
+      const double& kappa, const double delta_s,
+      Eigen::MatrixXd& sys, Eigen::MatrixXd& control, 
+      Eigen::MatrixXd& dis);
 
   double CalculateTractorStationByInIndex(
       const size_t index, const double length);
@@ -136,6 +138,7 @@ class TruckModelOptimizer : public pnc::QPSolver {
  private:
   pnc::TruckConfig truck_config_;
   PathOptimizerWeights weights_;
+  double cruise_speed_ = 0.0;
 
   int num_of_knots_;
   double delta_s_;
@@ -144,7 +147,6 @@ class TruckModelOptimizer : public pnc::QPSolver {
   double boundary_start_s_;
   double boundary_delta_s_;
   double boundary_end_s_;
-  double planning_start_s_;
   double planning_end_s_;
 
   std::unordered_map<int, double> index_delta_s_map_;

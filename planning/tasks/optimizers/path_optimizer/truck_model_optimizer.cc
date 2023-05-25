@@ -30,19 +30,28 @@ TruckModelOptimizer::TruckModelOptimizer()
 
 void TruckModelOptimizer::Init() {
   truck_config_ = TruckConfigProvider::GetConfig();
-  kappa_limit_ = 
-      std::tan(truck_config_.tractor_config().max_steer_angle()) / 
+  const double max_steer_angle = pnc::ToRadian(
+      truck_config_.tractor_config().max_steer_angle() /
+      truck_config_.tractor_config().steer_ratio());
+  const double max_steer_angle_rate = pnc::ToRadian(
+      truck_config_.tractor_config().max_steer_angle_rate() /
+      truck_config_.tractor_config().steer_ratio());
+  kappa_limit_ = std::tan(max_steer_angle) / 
       truck_config_.tractor_config().wheel_base();
-  dkappa_limit_ = 
-      std::tan(truck_config_.tractor_config().max_steer_angle_rate()) / 
+  dkappa_limit_ = std::tan(max_steer_angle_rate) / 
       truck_config_.tractor_config().wheel_base();
   CalculateTractorCornerTheta();
   CalculateTrailerCornerTheta();
 }
 
-void TruckModelOptimizer::SetWeights(
+void TruckModelOptimizer::set_weights(
     const PathOptimizerWeights& weights) {
   weights_ = weights;
+}
+
+void TruckModelOptimizer::set_cruise_speed(
+    const double speed) {
+  cruise_speed_ = speed;
 }
 
 bool TruckModelOptimizer::OptimizePath(
@@ -52,14 +61,14 @@ bool TruckModelOptimizer::OptimizePath(
   // 1. calculate local virables
   CalculateLoacalVirables(start_point, boundary);
 
-  // 2. check
+  // 2. calculate reference points
+  CalculateReferencePoints(reference_line);
+
+  // 3. check
   if (!Check()) {
     AERROR << "Input of TruckModelOptimizer ERROR.";
     return false;
   }
-
-  // 3. calculate reference points
-  CalculateReferencePoints(reference_line);
 
   // 4. calculate equilibrium points
   CalculateEquilibriumPoints(start_point);
@@ -80,12 +89,12 @@ bool TruckModelOptimizer::GetOptimizePath(
     PathData* const path_data) {
 
   std::vector<pnc::FrenetFramePoint> frenet_points;
-  for (int i = 0; i < kernel_dim_; ++i) {
+  for (int i = 0; i < num_of_knots_; ++i) {
     pnc::FrenetFramePoint pt;
     pt.set_l(solution_[3 * i]);
     pt.set_tractor_heading_error(solution_[3 * i + 1]);
     pt.set_trailer_heading_error(solution_[3 * i + 2]);
-    if (i < kernel_dim_ - 1) {
+    if (i < num_of_knots_ - 1) {
       pt.set_kappa(solution_[3 * num_of_knots_ + i]);
     } else {
       pt.set_kappa(solution_.back());
@@ -112,7 +121,7 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   start_point_constraint_.set_tractor_heading_error(
     pnc::NormalizeAngle(start_point.theta() - ref_pt.theta()));
   start_point_constraint_.set_trailer_heading_error(
-    pnc::NormalizeAngle(start_point.theta() - start_point.theta_sub()));
+    pnc::NormalizeAngle(start_point.theta_sub() - start_point.theta()));
   start_point_constraint_.set_kappa(start_point.kappa());
 }
 
@@ -219,8 +228,8 @@ void TruckModelOptimizer::CalculateAffineConstraint(
   Eigen::MatrixXd sys(3, 3), control(3, 1), dis(3, 1);
   for (int i = 1; i < num_of_knots_; ++i) {
     double kappa = reference_points_[i].kappa();
-    delta_s_ = index_delta_s_map_.find(i)->second;
-    CalculateTruckStateSpace(kappa, sys, control, dis);
+    double delta_s = index_delta_s_map_.find(i)->second;
+    CalculateTruckStateSpace(kappa, delta_s, sys, control, dis);
 
     // error y
     variables[3 * i - 3].emplace_back(constraint_index, sys(0, 0));
@@ -251,7 +260,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     ++constraint_index;
   }
 
-  //TODO(mpt)::end state constraint, do not set now
+  // TODO(mpt)::end state constraint, do not set now
 
   // Tractor and Trailer heading constraints: 2N
   for (int i = 0; i < num_of_knots_; ++i) {
@@ -275,8 +284,9 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     ++constraint_index;
   }
 
-  // dkappa constraints: N - 2
-  const double v = TruckStateProvider::speed();
+  // dkappa constraints, convert to time domain: N - 2
+  const double v = (TruckStateProvider::speed() + cruise_speed_) / 2.0 + 
+      pnc::kMathEpsilon;
   for (int i = 1; i < num_of_knots_ - 1; ++i) {
     variables[3 * num_of_knots_ + i - 1].emplace_back(constraint_index, -1.0);
     variables[3 * num_of_knots_ + i].emplace_back(constraint_index, 1.0);
@@ -390,7 +400,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // ++constraint_index;
   }
 
-  // tractor and trailer corner position constraints, in lane: 6(N-1)
+  // tractor and trailer corner position constraints, no obstalce collision: 6(N-1)
   const double foh_tractor = wheel_base_tractor + 
       truck_config_.tractor_config().front_overhang_length();
   const double roh_tractor = truck_config_.tractor_config().back_overhang_length();
@@ -401,8 +411,8 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // left front corner of Tractor
     s_hat = CalculateTractorStationByInIndex(i, foh_tractor);
     patial = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::LEFT_FRONT_CORNER);
-    bound = CalculateBoundByS(path_boundary_.lane_boundary(), s_hat);
-    
+    bound = CalculateBoundByS(path_boundary_.obstacle_boundary(), s_hat);
+
     variables[3 * i].emplace_back(constraint_index, patial.error_y);
     variables[3 * i + 1].emplace_back(constraint_index, patial.error_theta);
     variables[3 * i + 2].emplace_back(constraint_index, patial.beta);
@@ -413,7 +423,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // left rear corner of Tractor
     s_hat = CalculateTractorStationByInIndex(i, -roh_tractor);
     patial = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::LEFT_REAR_CORNER);
-    bound = CalculateBoundByS(path_boundary_.lane_boundary(), s_hat);
+    bound = CalculateBoundByS(path_boundary_.obstacle_boundary(), s_hat);
     
     variables[3 * i].emplace_back(constraint_index, patial.error_y);
     variables[3 * i + 1].emplace_back(constraint_index, patial.error_theta);
@@ -425,7 +435,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // right rear corner of Tractor
     s_hat = CalculateTractorStationByInIndex(i, -roh_tractor);
     patial = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::RIGHT_REAR_CORNER);
-    bound = CalculateBoundByS(path_boundary_.lane_boundary(), s_hat);
+    bound = CalculateBoundByS(path_boundary_.obstacle_boundary(), s_hat);
     
     variables[3 * i].emplace_back(constraint_index, patial.error_y);
     variables[3 * i + 1].emplace_back(constraint_index, patial.error_theta);
@@ -437,7 +447,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // right front corner of Tractor
     s_hat = CalculateTractorStationByInIndex(i, foh_tractor);
     patial = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::RIGHT_FRONT_CORNER);
-    bound = CalculateBoundByS(path_boundary_.lane_boundary(), s_hat);
+    bound = CalculateBoundByS(path_boundary_.obstacle_boundary(), s_hat);
     
     variables[3 * i].emplace_back(constraint_index, patial.error_y);
     variables[3 * i + 1].emplace_back(constraint_index, patial.error_theta);
@@ -449,7 +459,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // // left front corner of Trailer
     // s_hat = CalculateTrailerStationByInIndex(i, foh_trailer);
     // patial = CalculateTrailerEdgeLaterOffsetCoeff(i, CornerType::LEFT_FRONT_CORNER);
-    // bound = CalculateBoundByS(path_boundary_.lane_boundary(), s_hat);
+    // bound = CalculateBoundByS(path_boundary_.obstacle_boundary(), s_hat);
     
     // variables[3 * i].emplace_back(constraint_index, patial.error_y);
     // variables[3 * i + 1].emplace_back(constraint_index, patial.error_theta);
@@ -461,7 +471,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // left rear axle of Trailer
     s_hat = CalculateTrailerStationByInIndex(i, -roh_trailer);
     patial = CalculateTrailerEdgeLaterOffsetCoeff(i, CornerType::LEFT_REAR_CORNER);
-    bound = CalculateBoundByS(path_boundary_.lane_boundary(), s_hat);
+    bound = CalculateBoundByS(path_boundary_.obstacle_boundary(), s_hat);
     
     variables[3 * i].emplace_back(constraint_index, patial.error_y);
     variables[3 * i + 1].emplace_back(constraint_index, patial.error_theta);
@@ -473,7 +483,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // right rear axle of Trailer
     s_hat = CalculateTrailerStationByInIndex(i, -roh_trailer);
     patial = CalculateTrailerEdgeLaterOffsetCoeff(i, CornerType::RIGHT_REAR_CORNER);
-    bound = CalculateBoundByS(path_boundary_.lane_boundary(), s_hat);
+    bound = CalculateBoundByS(path_boundary_.obstacle_boundary(), s_hat);
     
     variables[3 * i].emplace_back(constraint_index, patial.error_y);
     variables[3 * i + 1].emplace_back(constraint_index, patial.error_theta);
@@ -485,7 +495,7 @@ void TruckModelOptimizer::CalculateAffineConstraint(
     // // right front corner of Trailer
     // s_hat = CalculateTrailerStationByInIndex(i, foh_trailer);
     // patial = CalculateTrailerEdgeLaterOffsetCoeff(i, CornerType::RIGHT_FRONT_CORNER);
-    // bound = CalculateBoundByS(path_boundary_.lane_boundary(), s_hat);
+    // bound = CalculateBoundByS(path_boundary_.obstacle_boundary(), s_hat);
     
     // variables[3 * i].emplace_back(constraint_index, patial.error_y);
     // variables[3 * i + 1].emplace_back(constraint_index, patial.error_theta);
@@ -514,14 +524,14 @@ void TruckModelOptimizer::CalculateTractorCornerTheta() {
   const double rear_oh = -tractor_param.back_overhang_length();
   const double width = tractor_param.width() / 2;
 
-  const double theta_1 = -std::atan(-width / (wheel_base + front_oh));
-  const double theta_2 = -std::atan(-width / wheel_base);
+  const double theta_1 = std::atan(width / (wheel_base + front_oh));
+  const double theta_2 = std::atan(width / wheel_base);
   const double theta_7 = -std::atan(width / wheel_base);
   const double theta_8 = -std::atan(width / (wheel_base + front_oh));
   const double theta_3 = M_PI_2;
   const double theta_6 = -M_PI_2;
   const double theta_4 = std::atan(width / rear_oh);
-  const double theta_5 = std::atan(-width / rear_oh);
+  const double theta_5 = -std::atan(width / rear_oh);
   tractor_corner_theta_ = 
       {theta_1, theta_2, theta_3, theta_4, theta_5, theta_6, theta_7, theta_8};
 }
@@ -533,14 +543,14 @@ void TruckModelOptimizer::CalculateTrailerCornerTheta() {
   const double rear_oh = -trailer_param.back_overhang_length();
   const double width = trailer_param.width() / 2;
 
-  const double theta_1 = -std::atan(-width / front_oh);
+  const double theta_1 = std::atan(width / front_oh);
   const double theta_8 = -std::atan(width / front_oh);
   const double theta_2 = M_PI_2;
-  const double theta_7 = M_PI_2;
+  const double theta_7 = -M_PI_2;
   const double theta_3 = std::atan(width / wheel_base);
-  const double theta_6 = std::atan(-width / wheel_base);
+  const double theta_6 = -std::atan(width / wheel_base);
   const double theta_4 = std::atan(width / (wheel_base + rear_oh));
-  const double theta_5 = std::atan(-width / (wheel_base + rear_oh));
+  const double theta_5 = -std::atan(width / (wheel_base + rear_oh));
   trailer_corner_theta_ = 
       {theta_1, theta_2, theta_3, theta_4, theta_5, theta_6, theta_7, theta_8};
 }
@@ -550,10 +560,11 @@ void TruckModelOptimizer::CalculateReferencePoints(
   reference_points_.clear();
 
   const PathPoint& ref_start_pt = 
-    reference_line.GetReferencePoint(planning_start_s_);
+    reference_line.GetReferencePoint(
+        planning_start_point_.x(), planning_start_point_.y());
   const PathPoint& ref_end_pt = 
     reference_line.GetReferencePoint(planning_end_s_);
-  
+
   reference_points_.push_back(ref_start_pt);
   int index = 1;
   const double splice = FLAGS_gradually_discretization_splice;
@@ -561,7 +572,8 @@ void TruckModelOptimizer::CalculateReferencePoints(
   const auto& ref_pts = reference_line.reference_points();
   for (int i = 0, splice_index = 1; i < ref_pts.size();) {
     const auto& pt = ref_pts[i];
-    if (pt.s() < planning_start_s_ + kMathEpsilon) {
+    if (pt.s() < ref_start_pt.s() + kMathEpsilon) {
+      i += splice_index;
       continue;
     }
     if (pt.s() > planning_end_s_ - kMathEpsilon) {
@@ -612,7 +624,8 @@ void TruckModelOptimizer::CalculateEquilibriumPoints(
   }
 }
 
-TruckModelOptimizer::Partial TruckModelOptimizer::CalculateTrailerLaterOffsetCoeffByIndex(
+TruckModelOptimizer::Partial 
+TruckModelOptimizer::CalculateTrailerLaterOffsetCoeffByIndex(
     const size_t index) {
   const auto& trailer_param = truck_config_.trailer_config();
   const double wheel_base = -trailer_param.wheel_base();
@@ -624,8 +637,8 @@ TruckModelOptimizer::Partial TruckModelOptimizer::CalculateTrailerLaterOffsetCoe
   const double road_kappa = reference_points_[index].kappa();
   if (std::fabs(road_kappa) < pnc::kMathEpsilon) {
     coeff.error_y = 1.0;
-    coeff.error_theta = 1.0;
-    coeff.beta = 1.0;
+    coeff.error_theta = wheel_base;
+    coeff.beta = wheel_base;
     coeff.kappa = 0.0;
     coeff.constant = 0.0;
   } else if (road_kappa > 0.0) {
@@ -644,7 +657,8 @@ TruckModelOptimizer::Partial TruckModelOptimizer::CalculateTrailerLaterOffsetCoe
   return coeff;
 }
 
-TruckModelOptimizer::Partial TruckModelOptimizer::CalculateTractorEdgeLaterOffsetCoeff(
+TruckModelOptimizer::Partial 
+TruckModelOptimizer::CalculateTractorEdgeLaterOffsetCoeff(
     const size_t index, const CornerType& type) {
   const double road_kappa = reference_points_[index].kappa();
   double l, w, d;
@@ -685,7 +699,8 @@ TruckModelOptimizer::Partial TruckModelOptimizer::CalculateTractorEdgeLaterOffse
   return partial;
 }
   
-TruckModelOptimizer::Partial TruckModelOptimizer::CalculateTrailerEdgeLaterOffsetCoeff(
+TruckModelOptimizer::Partial 
+TruckModelOptimizer::CalculateTrailerEdgeLaterOffsetCoeff(
     const size_t index, const CornerType& type) {
   const double road_kappa = reference_points_[index].kappa();
   double l, w, d;
@@ -732,7 +747,7 @@ void TruckModelOptimizer::GetTractorCornerParams(
   const auto& tractor_param = truck_config_.tractor_config();
   const double wheel_base = tractor_param.wheel_base();
   const double front_oh = tractor_param.front_overhang_length();
-  const double rear_oh = -tractor_param.back_overhang_length();
+  const double rear_oh = tractor_param.back_overhang_length();
   const double width = tractor_param.width() / 2;
 
   if (type == CornerType::LEFT_FRONT_CORNER) {
@@ -748,11 +763,11 @@ void TruckModelOptimizer::GetTractorCornerParams(
     w = -width;
     d = std::hypot(l, w); 
   } else if (type == CornerType::LEFT_REAR_CORNER) {
-    l = rear_oh;
+    l = -rear_oh;
     w = -width;
     d = -std::hypot(l, w); 
   } else if (type == CornerType::RIGHT_REAR_CORNER) {
-    l = rear_oh;
+    l = -rear_oh;
     w = width;
     d = -std::hypot(l, w); 
   } else if (type == CornerType::RIGHT_REAR_AXLE) {
@@ -774,9 +789,9 @@ void TruckModelOptimizer::GetTrailerCornerParams(
     const CornerType& type,
     double& l, double& w, double& d) {
   const auto& trailer_param = truck_config_.trailer_config();
-  const double wheel_base = -trailer_param.wheel_base();
+  const double wheel_base = trailer_param.wheel_base();
   const double front_oh = trailer_param.front_overhang_length();
-  const double rear_oh = -trailer_param.back_overhang_length();
+  const double rear_oh = trailer_param.back_overhang_length();
   const double width = trailer_param.width() / 2;
 
   if (type == CornerType::LEFT_FRONT_CORNER) {
@@ -788,19 +803,19 @@ void TruckModelOptimizer::GetTrailerCornerParams(
     w = -width;
     d = std::hypot(l, w);
   } else if (type == CornerType::LEFT_REAR_AXLE) {
-    l = wheel_base;
+    l = -wheel_base;
     w = -width;
     d = -std::hypot(l, w); 
   } else if (type == CornerType::LEFT_REAR_CORNER) {
-    l = wheel_base + rear_oh;
+    l = -wheel_base - rear_oh;
     w = -width;
     d = -std::hypot(l, w); 
   } else if (type == CornerType::RIGHT_REAR_CORNER) {
-    l = wheel_base + rear_oh;
+    l = -wheel_base - rear_oh;
     w = width;
     d = -std::hypot(l, w); 
   } else if (type == CornerType::RIGHT_REAR_AXLE) {
-    l = wheel_base;
+    l = -wheel_base;
     w = width;
     d = -std::hypot(l, w); 
   } else if (type == CornerType::RIGHT_FRONT_AXLE) {
@@ -846,8 +861,9 @@ void TruckModelOptimizer::UintQuadraticForm(
 }
 
 void TruckModelOptimizer::CalculateTruckStateSpace(
-    const double& kappa, Eigen::MatrixXd& sys,
-    Eigen::MatrixXd& control, Eigen::MatrixXd& dis) {
+    const double& kappa, const double delta_s,
+    Eigen::MatrixXd& sys, Eigen::MatrixXd& control, 
+    Eigen::MatrixXd& dis) {
   
   const double tractor_wb = truck_config_.tractor_config().wheel_base();
   const double trailer_wb = truck_config_.trailer_config().wheel_base();
@@ -855,23 +871,23 @@ void TruckModelOptimizer::CalculateTruckStateSpace(
       truck_config_.tractor_rear_axle_to_hitch();
   
   // in highway, let bate = 0, so donot need equilibrium point
-  sys(0, 0) = 1;
-  sys(0, 1) = -delta_s_ * kappa * kappa;
+  sys(0, 0) = 1.0;
+  sys(0, 1) = delta_s;
   sys(0, 2) = 0.0;
-  sys(1, 0) = delta_s_;
-  sys(1, 1) = 1;
+  sys(1, 0) = -delta_s * kappa * kappa;
+  sys(1, 1) = 1.0;
   sys(1, 2) = 0.0;
-  sys(2, 0) = 0.0;
-  sys(2, 1) = delta_s_ * kappa * kappa * (trailer_wb + tractor_rear_axle_to_hitch) / trailer_wb;
-  sys(2, 2) = -delta_s_ / trailer_wb + 1.0;
+  sys(2, 0) = delta_s * kappa * kappa * (trailer_wb + tractor_rear_axle_to_hitch) / trailer_wb;
+  sys(2, 1) = 0.0;
+  sys(2, 2) = 1.0 - delta_s / trailer_wb;
 
-  control(0, 0) = delta_s_ / std::pow(std::cos(std::atan(tractor_wb * kappa)), 2);
-  control(1, 0) = 0.0;
-  control(2, 0) = -delta_s_ * (tractor_rear_axle_to_hitch + trailer_wb) / trailer_wb;
+  control(0, 0) = 0.0;
+  control(1, 0) = delta_s;
+  control(2, 0) = -delta_s * (tractor_rear_axle_to_hitch + trailer_wb) / trailer_wb;
 
-  dis(0, 0) = -control(0, 0) * kappa;
-  dis(1, 0) = 0.0;
-  dis(2, 0) = 0;
+  dis(0, 0) = 0.0;
+  dis(1, 0) = -delta_s * kappa;
+  dis(2, 0) = 0.0;
 }
 
 double TruckModelOptimizer::CalculateTractorStationByInIndex(
@@ -915,22 +931,21 @@ void TruckModelOptimizer::CalculateLoacalVirables(
   path_boundary_ = boundary;
   boundary_start_s_ = boundary.start_s();
   boundary_delta_s_ = boundary.delta_s();
-  boundary_end_s_ = boundary.Length();
+  boundary_end_s_ = boundary_start_s_ + boundary.Length();
 
   planning_start_point_ = start_point;
-  planning_start_s_ = planning_start_point_.s();
-  planning_end_s_ = planning_start_s_ + boundary_end_s_ - 
+  planning_end_s_ = boundary_end_s_ - 
       truck_config_.tractor_config().wheel_base() -
       truck_config_.tractor_config().front_overhang_length();
 }
 
 bool TruckModelOptimizer::Check() {
-  if (boundary_start_s_ < boundary_end_s_ - kMathEpsilon) {
+  if (boundary_start_s_ > boundary_end_s_ - kMathEpsilon) {
     AERROR << "Start_s >= End_s of boundary";
     return false;
   }
-  if (planning_start_s_ < planning_end_s_ - kMathEpsilon) {
-    AERROR << "Start_s >= End_s of planning horizon";
+  if (reference_points_.size() < 2) {
+    AERROR << "Reference Points size < 2";
     return false;
   }
   return true;

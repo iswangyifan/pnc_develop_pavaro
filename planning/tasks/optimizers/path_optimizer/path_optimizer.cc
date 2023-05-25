@@ -35,6 +35,11 @@ bool PathOptimizer::Process(
     ReferenceLineInfo* const reference_line_info, Frame* const frame) {
   Task::Process(reference_line_info, frame);
 
+  if (!config_.path_optimizer_config().enabled()) {
+    AERROR << "Skip PathOptimizer according config.";
+    return true;
+  }
+
   const PathBoundary& path_boundary = reference_line_info_->path_boundary();
   if (!path_boundary.Vailed()) {
     AERROR << "Path Optimizer Failed, because path boundary error.";
@@ -52,12 +57,15 @@ bool PathOptimizer::Process(
 
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
   if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
-    truck_model_optimizer_.SetWeights(
+    truck_model_optimizer_.set_weights(
         config_.path_optimizer_config().lane_change_weights());
   } else {
-    truck_model_optimizer_.SetWeights(
+    truck_model_optimizer_.set_weights(
         config_.path_optimizer_config().defalut_weights());
   }
+
+  const double cruise_speed = reference_line_info->cruise_speed();
+  truck_model_optimizer_.set_cruise_speed(cruise_speed);
 
   bool status = truck_model_optimizer_.OptimizePath(
       reference_line, planning_start_point, path_boundary);
