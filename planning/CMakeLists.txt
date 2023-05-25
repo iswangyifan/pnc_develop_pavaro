@@ -145,6 +145,7 @@ ament_package()
 #                common/speed/speed_data_test.cc 
 #                common/speed/st_boundary_test.cc 
 #                tasks/optimizers/path_optimizer/truck_model_optimizer_test.cc
+#                tasks/optimizers/path_optimizer/path_optimizer_test.cc
 #                ${PLANNING_FILES})
 # target_link_libraries(planning_test 
 #                       gflags

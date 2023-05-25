@@ -19,7 +19,7 @@ PathOptimizer::PathOptimizer(
     const pnc::TaskConfig& config, 
     const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {
-  truck_model_optimizer_.Init(); 
+  truck_model_optimizer_.Init();
 }
 
 void PathOptimizer::Init(const pnc::TaskConfig& config) {
