@@ -135,7 +135,7 @@ install(DIRECTORY
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
         DESTINATION share/${PROJECT_NAME}/configs/)
 
-ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
+ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp std_msgs)
 ament_package()
  
 # find_package(GTest REQUIRED)
@@ -144,6 +144,8 @@ ament_package()
 #                common/obstacle/obstacle_test.cc
 #                common/speed/speed_data_test.cc 
 #                common/speed/st_boundary_test.cc 
+#                tasks/optimizers/path_optimizer/truck_model_optimizer_test.cc
+#                tasks/optimizers/path_optimizer/path_optimizer_test.cc
 #                ${PLANNING_FILES})
 # target_link_libraries(planning_test 
 #                       gflags

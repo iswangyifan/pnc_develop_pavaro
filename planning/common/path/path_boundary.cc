@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "common/logger/logger.h"
+#include "common/math/math_utils.h"
 
 namespace deepway {
 namespace planning {
@@ -87,7 +88,7 @@ void PathBoundary::MergeBoundary() {
   }
 
   if (lane_boundary_.size() != obstacle_boundary_.size()) {
-    AERROR << "Lane Boundary size is not equal to obstacle boundary is empty.";
+    AERROR << "Lane Boundary size is not equal to obstacle boundary.";
     return;
   }
 
@@ -97,6 +98,27 @@ void PathBoundary::MergeBoundary() {
     path_bound.second = std::fmin(lane_boundary_[i].second, obstacle_boundary_[i].second);
     path_boundary_.push_back(path_bound);
   }
+}
+
+bool PathBoundary::Vailed() const {
+  if (delta_s_ < pnc::kMathEpsilon) {
+    AERROR << "Path Boundary is not valiled, delta_s: " << delta_s_ << " < 0.0";
+    return false;
+  }
+
+  if (path_boundary_.empty()) {
+    AERROR << "Path Boundary is not valiled, path boundary is empty.";
+    return false;
+  }
+
+  return true;
+}
+
+double PathBoundary::Length() const {
+  if (path_boundary_.empty()) {
+    return 0.0;
+  }
+  return delta_s_ * (path_boundary_.size() - 1);
 }
 
 } // namespace planning 

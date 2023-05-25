@@ -59,7 +59,7 @@ double CurveMath::ComputeCurvature(
   b = p2.DistanceTo(p3);
   c = p1.DistanceTo(p3);
   s = (a + b + c) / 2;
-  K = sqrt(fabs(s * (s - a) * (s - b) * (s - c)));
+  K = std::sqrt(std::fabs(s * (s - a) * (s - b) * (s - c)));
   if (a * b * c) {
     curvature = 4 * K / (a * b * c);
   } else {

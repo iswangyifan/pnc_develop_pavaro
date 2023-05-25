@@ -4,6 +4,7 @@ project(dynamic_model_simulator)
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
+find_package(osqp REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
@@ -49,7 +50,8 @@ ament_auto_add_executable(dynamic_model_simulator_node
 
 target_link_libraries(dynamic_model_simulator_node
                       ${PROTOBUF_LIBRARIES}
-                      glog::glog)
+                      glog::glog
+                      osqp::osqp)
 
 ament_auto_package()
 

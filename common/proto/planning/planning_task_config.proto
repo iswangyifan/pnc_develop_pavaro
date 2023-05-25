@@ -12,6 +12,8 @@ message PathBoundDeciderConfig {
 
 message PathOptimizerConfig {
   optional bool enabled = 1;
+  optional PathOptimizerWeights defalut_weights = 2;
+  optional PathOptimizerWeights lane_change_weights = 3;
 }
 
 message PathDeciderConfig {
@@ -28,4 +30,13 @@ message SpeedDeciderConfig {
 
 message SpeedOptimizerConfig {
   optional bool enabled = 1;
+}
+
+message PathOptimizerWeights {
+  optional double area = 1 [default = 1.0];
+  optional double y = 2 [default = 1.0];
+  optional double theta = 3 [default = 1.0];
+  optional double beta = 4 [default = 1.0];
+  optional double kappa = 5 [default = 1.0];
+  optional double dkappa = 6 [default = 1.0];
 }

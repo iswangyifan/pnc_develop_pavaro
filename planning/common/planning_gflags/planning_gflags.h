@@ -46,6 +46,12 @@ DECLARE_double(lateral_jerk_bound);
 
 DECLARE_double(kappa_bound);
 
+// parameters for path optimization
+DECLARE_bool(enable_gradually_discretization);
+DECLARE_double(gradually_discretization_splice);
+DECLARE_double(tractor_heading_error_bound);
+DECLARE_double(trailer_heading_error_bound);
+
 DECLARE_double(virtual_stop_wall_length);
 } // namespace planning
 } // namesapce deepway

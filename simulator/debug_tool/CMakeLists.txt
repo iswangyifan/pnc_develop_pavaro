@@ -3,6 +3,7 @@ project(debug_tool)
 
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
+find_package(osqp REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(Python3 COMPONENTS Interpreter Development)
 include_directories(${Python3_INCLUDE_DIRS})
@@ -54,7 +55,8 @@ ament_auto_add_executable(debug_tool_node
 target_link_libraries(debug_tool_node
                       ${PROTOBUF_LIBRARIES}
                       glog::glog
-                      python3.8)
+                      python3.8
+                      osqp::osqp)
 
 ament_auto_package()
 
