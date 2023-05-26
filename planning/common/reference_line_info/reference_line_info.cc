@@ -67,7 +67,9 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   } else {
     AWARN << "Failed to Get Trailer Box.";
   }
-
+  
+  is_change_lane_ = reference_line_.IsOnLane(
+      pnc::Vec2d(truck_state_.tractor_state().x(), truck_state_.tractor_state().y()));
   is_adc_on_reference_line_ = reference_line_.IsOnLane(adc_sl_boundary_);
   if (!AddObstacles(obstacles)) {
     AERROR << "Failed to add obstacles to reference line";
