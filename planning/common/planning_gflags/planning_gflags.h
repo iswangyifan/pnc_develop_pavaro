@@ -53,6 +53,8 @@ DECLARE_double(tractor_heading_error_bound);
 DECLARE_double(trailer_heading_error_bound);
 
 DECLARE_double(virtual_stop_wall_length);
+
+DECLARE_double(max_centripetal_acceleration);
 } // namespace planning
 } // namesapce deepway
 
