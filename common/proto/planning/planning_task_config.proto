@@ -4,10 +4,33 @@ package deepway.planning;
 
 message LateralShiftDeciderConfig {
   optional bool enabled = 1;
+  optional double lat_safe_buff = 2;
+  optional double backward_safe_buff = 3;
+  optional double backward_check_distance = 4;
+  optional double forward_check_distance = 5;
+  optional double lat_check_threshold = 6;
+  optional double default_lane_width = 7;
+  optional double forward_detection_zone_min = 8;
+  optional double backward_detection_zone_min = 9;
+  optional double check_time_on_same_direction = 10;
+  optional double check_time_on_opposite_direction = 11;
+  optional double lateral_shift_distance_max = 12;
+  optional int32 safe_count = 13;
+  optional int32 hold_on_count = 14;
 }
 
 message PathBoundDeciderConfig {
   optional bool enabled = 1;
+  optional double path_bound_decider_horizon = 2;
+  optional double path_bound_decider_resolution = 3;
+  optional double default_lane_width = 4;
+  optional double max_lateral_acceleration = 5;
+  optional double adc_edge_buffer = 6;
+  optional double vehicle_half_width = 7;
+  optional double adc_buff_coeff = 8;
+  optional double obstacles_bound_lat_max = 9;
+  optional int32 num_extra_tail_bound_point = 10;
+
 }
 
 message PathOptimizerConfig {
