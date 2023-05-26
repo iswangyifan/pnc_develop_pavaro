@@ -53,7 +53,13 @@ DECLARE_double(tractor_heading_error_bound);
 DECLARE_double(trailer_heading_error_bound);
 
 DECLARE_double(virtual_stop_wall_length);
+DECLARE_double(static_obstacle_speed_threshold);
 
+DECLARE_double(obstacle_lat_buffer);
+
+DECLARE_double(obstacle_lon_start_buffer);
+
+DECLARE_double(obstacle_lon_end_buffer);
 DECLARE_double(max_centripetal_acceleration);
 } // namespace planning
 } // namesapce deepway

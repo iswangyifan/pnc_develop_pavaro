@@ -33,8 +33,9 @@ message LaneChangeStatus {
 
 message LateralShiftStatus {
   enum Type {
-    LEFT = 1;
-    RIGHT = 2;
+    NONE = 1;
+    LEFT = 2;
+    RIGHT = 3;
   }
   optional Type type = 1;
   optional double distance_m = 2;

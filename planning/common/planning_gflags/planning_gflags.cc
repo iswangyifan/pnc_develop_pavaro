@@ -77,5 +77,20 @@ DEFINE_double(trailer_heading_error_bound, M_PI_2,
 DEFINE_double(virtual_stop_wall_length, 0.5,"virtual_stop_wall_length");
 
 DEFINE_double(max_centripetal_acceleration,20.0,"max_centripetal_acceleration");
+
+DEFINE_double(static_obstacle_speed_threshold, 0.5,
+              "The speed threshold to decide whether an obstacle is static "
+              "or not.");
+              
+DEFINE_double(obstacle_lat_buffer, 0.4,
+              "obstacle lateral buffer (meters) for deciding path boundaries");
+
+DEFINE_double(obstacle_lon_start_buffer, 3.0,
+              "obstacle longitudinal start buffer (meters) for deciding "
+              "path boundaries");
+
+DEFINE_double(obstacle_lon_end_buffer, 2.0,
+              "obstacle longitudinal end buffer (meters) for deciding "
+              "path boundaries");
 } // namespace planning
 } // namesapce deepway
