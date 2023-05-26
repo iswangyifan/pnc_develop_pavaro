@@ -42,11 +42,18 @@ class LateralShiftDeciderTest : public ::testing::Test {
     auto lateral_shift_status = internal_->mutable_planning_status()->mutable_lateral_shift_status();
     auto lane_change_status = internal_->mutable_planning_status()->mutable_lane_change_status();
     lane_change_status->set_status(LaneChangeStatus::LANE_FOLLOW);
+    // test 1
     lateral_shift_status->set_type(LateralShiftStatus::RIGHT);
     lateral_shift_status->set_distance_m(0.3);
+    // test 2
+    // lateral_shift_status->set_type(LateralShiftStatus::RIGHT);
+    // lateral_shift_status->set_distance_m(0.2);
+    // test 3
+    // lateral_shift_status->set_type(LateralShiftStatus::LEFT);
+    // lateral_shift_status->set_distance_m(0.3);
   } 
 
-  // generare three streight reference line, y = x
+  // generare three streight reference line, y = x 
   std::list<pnc_map::ReferenceLine> GenerateReferenceLines() {
     std::list<pnc_map::ReferenceLine> ref_lines;
     for (int k = 0; k < 3; ++k) {
@@ -150,10 +157,14 @@ class LateralShiftDeciderTest : public ::testing::Test {
   }
 
   void LoadInput() {
-    std::string prediction_file = "/deepway/src/pnc/lateral_shift_test_data/prediction_obstacles.pb.txt";
-    std::string chassis_file = "/deepway/src/pnc/lateral_shift_test_data/chassis.pb.txt";
-    std::string localization_file = "/deepway/src/pnc/lateral_shift_test_data/localization.pb.txt";
-    std::string pad_file = "/deepway/src/pnc/lateral_shift_test_data/pad_message.pb.txt";
+    std::string prediction_file = 
+      "/deepway/src/pnc/planning/tasks/deciders/lateral_shift_decider/lateral_shift_test_data/prediction_obstacles.pb.txt";
+    std::string chassis_file = 
+      "/deepway/src/pnc/planning/tasks/deciders/lateral_shift_decider/lateral_shift_test_data/chassis.pb.txt";
+    std::string localization_file = 
+      "/deepway/src/pnc/planning/tasks/deciders/lateral_shift_decider/lateral_shift_test_data/localization.pb.txt";
+    std::string pad_file = 
+      "/deepway/src/pnc/planning/tasks/deciders/lateral_shift_decider/lateral_shift_test_data/pad_message.pb.txt";
     pnc::File::GetProtoConfig(prediction_file, &prediction_obstacles_);
     pnc::File::GetProtoConfig(chassis_file, &chassis_);
     pnc::File::GetProtoConfig(localization_file, &localization_);
@@ -182,8 +193,6 @@ class LateralShiftDeciderTest : public ::testing::Test {
 TEST_F(LateralShiftDeciderTest, Process) {
   auto lateral_shift_decider_task = std::make_shared<LateralShiftDecider>(task_config_, internal_);
   auto reference_line_info = frame_.GetReferenceLineInfos()->front();
-  reference_line_info.set_is_change_lane(false);
-
   lateral_shift_decider_task->Init(task_config_);
   bool status = lateral_shift_decider_task->Process(&reference_line_info, &frame_);
   EXPECT_TRUE(status);
