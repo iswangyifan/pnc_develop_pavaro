@@ -75,5 +75,7 @@ DEFINE_double(trailer_heading_error_bound, M_PI_2,
             "heading error between trailer and tractor");
 
 DEFINE_double(virtual_stop_wall_length, 0.5,"virtual_stop_wall_length");
+
+DEFINE_double(max_centripetal_acceleration,20.0,"max_centripetal_acceleration");
 } // namespace planning
 } // namesapce deepway
