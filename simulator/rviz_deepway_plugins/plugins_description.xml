@@ -23,14 +23,4 @@
   </class> -->
 
 
-  <!-- <class
-    name="rviz_deepway_plugins/MarkerArray"
-    type="rviz_deepway_plugins::simulator::MarkerArrayDisplay"
-    base_class_type="rviz_common::Display">
-      <description>
-          Displays visualization_msgs::MarkerArray messages without presuming the topic name ends in "_array".
-      </description>
-      <message_type>visualization_msgs/msg/MarkerArray</message_type>
-  </class> -->
-
 </library>

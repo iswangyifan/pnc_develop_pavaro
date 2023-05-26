@@ -16,7 +16,6 @@ set(rviz_deepway_plugins_headers_to_moc
   include/goal_tool.hpp
   include/initial_pose_tool.hpp
   include/pose_tool.hpp
-  include/curve_display.hpp
 )
 
 foreach(header "${rviz_deepway_plugins_headers_to_moc}")
@@ -27,7 +26,6 @@ set(rviz_deepway_plugins_source_files
   src/goal_tool.cpp
   src/pose_tool.cpp
   src/initial_pose_tool.cpp
-  src/curve_display.cpp
 )
 
 add_library(rviz_deepway_plugins SHARED
