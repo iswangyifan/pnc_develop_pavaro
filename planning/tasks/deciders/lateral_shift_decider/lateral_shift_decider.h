@@ -23,7 +23,7 @@ class LateralShiftDecider : public Task {
  private:
   bool UpdateState(const ReferenceLineInfo& reference_line_info, 
       const Frame& frame);
-  bool IsNeedPayAttention(const Obstacle& obstacle,
+  bool NeedPayAttention(const Obstacle& obstacle,
     const ReferenceLineInfo& reference_line_info) const;
  private:
   const Obstacle* target_obstacle_ = NULL;

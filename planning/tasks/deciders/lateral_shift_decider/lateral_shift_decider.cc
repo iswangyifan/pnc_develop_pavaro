@@ -47,18 +47,28 @@ bool LateralShiftDecider::Process(
     lateral_shift_status.set_distance_m(0.0);
     return true;
   }
+#ifdef UNIT_TEST_DEBUG
+  if (reference_line_info->is_change_lane() && 0) {
+    AINFO << "Reference lane is not current lane.";
+    lateral_shift_status.set_type(LateralShiftStatus::NONE);
+    lateral_shift_status.set_distance_m(0.0);
+    return true;
+  }
+#elif
   if (reference_line_info->is_change_lane()) {
     AINFO << "Reference lane is not current lane.";
     lateral_shift_status.set_type(LateralShiftStatus::NONE);
     lateral_shift_status.set_distance_m(0.0);
     return true;
   }
-  if (reference_line_info->path_decision()->obstacles().Items().empty()) {
-    AINFO << " Obstacle is empty, and there is no need to shift.";
-    lateral_shift_status.set_type(LateralShiftStatus::NONE);
-    lateral_shift_status.set_distance_m(0.0);
-    return true;
-  }
+#endif //UNIT_TEST_DEBUG
+  //不能覆蓋障礙物突然消失的情況，需要刪掉
+  // if (reference_line_info->path_decision()->obstacles().Items().empty()) {
+  //   AINFO << " Obstacle is empty, and there is no need to shift.";
+  //   lateral_shift_status.set_type(LateralShiftStatus::NONE);
+  //   lateral_shift_status.set_distance_m(0.0);
+  //   return true;
+  // }
 
   const auto& decider_config = config_.lateral_shift_decider_config();
   // 2. Update Adc state and target_obstacle state
@@ -118,7 +128,7 @@ bool LateralShiftDecider::Process(
 
     double distance_to_bound = 0.0;
 
-    if (IsNeedPayAttention(*obstacle, *reference_line_info)) {
+    if (NeedPayAttention(*obstacle, *reference_line_info)) {
       AINFO << "This obstacle is need pay attention to.";
       if (obj_sl_boundary.start_l() + obj_sl_boundary.end_l() > 0) {
         distance_to_bound = obj_sl_boundary.start_l() - lane_width_left;
@@ -198,17 +208,28 @@ bool LateralShiftDecider::Process(
   double shift_distance_tp = 0.0;
   const Obstacle* target_obstacle_tp = NULL;
   if (lateral_shift_distance_left > 0.0 && lateral_shift_distance_right > 0.0) {
-
+    AINFO << "left and right are both dangerous, can't shift.";
   } else if (lateral_shift_distance_left > 0.0) {
+    AINFO << "shift to left.";
     type_tp = LateralShiftStatus::LEFT;
     shift_distance_tp = lateral_shift_distance_left;
     target_obstacle_tp = target_obstacle_left;
   } else if (lateral_shift_distance_right > 0.0) {
+    AINFO << "shift to right.";
     type_tp = LateralShiftStatus::RIGHT;
     shift_distance_tp = lateral_shift_distance_right;
     target_obstacle_tp = target_obstacle_right;    
   }
+#ifdef UNIT_TEST_DEBUG
+  AINFO << "shift direction is " << type_tp;
+  AINFO << "shift distance is " << shift_distance_tp;
+  
+#endif // UNIT_TEST_DEBUG
+
   // 7.Update status
+#ifdef UNIT_TEST_DEBUG
+  safe_count_ = 5;
+#endif // UNIT_TEST_DEBUG
   auto* planning_status = internal_->mutable_planning_status()
                ->mutable_lateral_shift_status();
   if (last_lateral_shift_status.type() != LateralShiftStatus::NONE 
@@ -264,7 +285,7 @@ bool LateralShiftDecider::Process(
   return true;
 }
 
-bool LateralShiftDecider::IsNeedPayAttention(const Obstacle& obstacle,
+bool LateralShiftDecider::NeedPayAttention(const Obstacle& obstacle,
     const ReferenceLineInfo& reference_line_info) const {
   const auto& decider_config = config_.lateral_shift_decider_config();
   const auto& obj_sl_boundary = obstacle.sl_boundary();
@@ -347,7 +368,8 @@ bool LateralShiftDecider::UpdateState(
   adc_frenet_s_ = adc_sl_info.s();
   adc_frenet_l_ = adc_sl_info.l();
 #ifdef UNIT_TEST_DEBUG
-  AINFO << "adc_frenet_s is " << adc_frenet_s_ << ", adc_frenet_l is " << adc_frenet_l_;
+  AINFO << "adc_frenet_s is " << adc_frenet_s_ << ", adc_frenet_l is " 
+    << adc_frenet_l_;
 #endif // UNIT_TEST_DEBUG
   adc_speed_ = reference_line_info.truck_state().tractor_state().
     linear_velocity();
