@@ -12,7 +12,7 @@
 namespace deepway {
 namespace planning {
 
-#define UNIT_TEST_DEBUG
+// #define UNIT_TEST_DEBUG
 class PathBoundDecider : public Task {
  public:
   PathBoundDecider(const pnc::TaskConfig& config, 

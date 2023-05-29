@@ -10,7 +10,7 @@
 namespace deepway {
 namespace planning {
 
-#define UNIT_TEST_DEBUG
+// #define UNIT_TEST_DEBUG
 class LateralShiftDecider : public Task {
  public:
   LateralShiftDecider(const pnc::TaskConfig& config, 
