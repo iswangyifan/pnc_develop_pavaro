@@ -47,21 +47,21 @@ bool LateralShiftDecider::Process(
     lateral_shift_status.set_distance_m(0.0);
     return true;
   }
-#ifdef UNIT_TEST_DEBUG
-  if (reference_line_info->is_change_lane() && 0) {
-    AINFO << "Reference lane is not current lane.";
-    lateral_shift_status.set_type(LateralShiftStatus::NONE);
-    lateral_shift_status.set_distance_m(0.0);
-    return true;
-  }
-#elif
-  if (reference_line_info->is_change_lane()) {
-    AINFO << "Reference lane is not current lane.";
-    lateral_shift_status.set_type(LateralShiftStatus::NONE);
-    lateral_shift_status.set_distance_m(0.0);
-    return true;
-  }
-#endif //UNIT_TEST_DEBUG
+// #ifdef UNIT_TEST_DEBUG
+//   if (reference_line_info->is_change_lane() && 0) {
+//     AINFO << "Reference lane is not current lane.";
+//     lateral_shift_status.set_type(LateralShiftStatus::NONE);
+//     lateral_shift_status.set_distance_m(0.0);
+//     return true;
+//   }
+// #elif
+//   if (reference_line_info->is_change_lane()) {
+//     AINFO << "Reference lane is not current lane.";
+//     lateral_shift_status.set_type(LateralShiftStatus::NONE);
+//     lateral_shift_status.set_distance_m(0.0);
+//     return true;
+//   }
+// #endif //UNIT_TEST_DEBUG
   //不能覆蓋障礙物突然消失的情況，需要刪掉
   // if (reference_line_info->path_decision()->obstacles().Items().empty()) {
   //   AINFO << " Obstacle is empty, and there is no need to shift.";

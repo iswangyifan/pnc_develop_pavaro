@@ -103,25 +103,27 @@ class TruckModelOptimizer : public pnc::QPSolver {
 
   void GetTractorCornerParams(
       const CornerType& type,
-      double& l, double& w, double& d);
+      double* const l, double* const w, double* const d);
 
   void GetTrailerCornerParams(
       const CornerType& type,
-      double& l, double& w, double& d);
+      double* const l, double* const w, double* const d);
 
-  inline double Denominator(
+  double Denominator(
       const double kappa, const double length, const double theta) {
     return std::sqrt(length * length + 1.0 / (kappa * kappa) - 2.0 * 
                      length * std::sin(theta) / kappa);
   }
 
   double CalculateBestLaterOffsetParam(const size_t index);
-  void UintQuadraticForm(const size_t index,
-                         Eigen::MatrixXd& H, Eigen::MatrixXd& G);
+
+  void UintQuadraticForm(
+    const size_t index, Eigen::MatrixXd* const H, Eigen::MatrixXd* const G);
+
   void CalculateTruckStateSpace(
-      const double& kappa, const double delta_s,
-      Eigen::MatrixXd& sys, Eigen::MatrixXd& control, 
-      Eigen::MatrixXd& dis);
+      const double kappa, const double delta_s,
+      Eigen::MatrixXd* const sys, Eigen::MatrixXd* const control, 
+      Eigen::MatrixXd* const dis);
 
   double CalculateTractorStationByInIndex(
       const size_t index, const double length);
@@ -134,6 +136,48 @@ class TruckModelOptimizer : public pnc::QPSolver {
       const double s);
 
   bool Check();
+
+  void AddStartPointConstraints(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
+      std::vector<c_float>* lower_bounds, 
+      std::vector<c_float>* upper_bounds,
+      int* constraint_index);
+  
+  void AddKinematicsConstraints(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
+      std::vector<c_float>* lower_bounds, 
+      std::vector<c_float>* upper_bounds,
+      int* constraint_index);
+
+  void AddUpperAndLowerConstraints(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
+      std::vector<c_float>* lower_bounds, 
+      std::vector<c_float>* upper_bounds,
+      int* constraint_index);
+
+  void AddTractorEdgeInLaneAndNoConllision(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
+      std::vector<c_float>* lower_bounds, 
+      std::vector<c_float>* upper_bounds,
+      int* constraint_index);
+
+  void AddTrailerEdgeInLaneAndNoConllision(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
+      std::vector<c_float>* lower_bounds, 
+      std::vector<c_float>* upper_bounds,
+      int* constraint_index);
+
+  void AddTractorEdgeNoConllision(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
+      std::vector<c_float>* lower_bounds, 
+      std::vector<c_float>* upper_bounds,
+      int* constraint_index);
+
+  void AddTrailerEdgeNoConllision(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
+      std::vector<c_float>* lower_bounds, 
+      std::vector<c_float>* upper_bounds,
+      int* constraint_index);
 
  private:
   pnc::TruckConfig truck_config_;
