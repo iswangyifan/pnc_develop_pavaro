@@ -149,7 +149,8 @@ ament_package()
 #               #  common/speed/speed_data_test.cc 
 #               #  common/speed/st_boundary_test.cc 
 #               #  tasks/deciders/path_bound_decider/path_bound_decider_test.cc 
-#                tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
+#               #  tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
+#               tasks/optimizers/path_optimizer/truck_model_optimizer_test.cc
 #                ${PLANNING_FILES})
 # target_link_libraries(planning_test 
 #                       gflags
