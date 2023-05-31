@@ -71,4 +71,7 @@ message SpeedOptimizerWeights {
   optional double a_c = 3 [default = 1.0];
   optional double s_ref = 4 [default = 1.0];
   optional double ds_ref = 5 [default = 1.0];
+  optional double ds_stack = 6 [default = 1.0];
+  optional double dds_stack = 7 [default = 1.0];
+  optional double ddds_stack = 8 [default = 1.0];
 }
