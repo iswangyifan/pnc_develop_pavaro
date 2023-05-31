@@ -94,10 +94,6 @@ class SimulationPanel : public rviz_common::Panel {
   void ClickCheckBoxTThetaChart();
 
  private:
-  // QButtonGroup *add_or_modify_;
-  // QRadioButton *button_add_;
-  // QRadioButton *button_modify_;
-
   QLineEdit *text_id_;
   QComboBox *box_label_;
   QComboBox *box_path_label_;
