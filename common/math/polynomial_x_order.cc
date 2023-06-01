@@ -50,12 +50,20 @@ const std::vector<double>& PolynomialXOrder::Coef(int order) const {
   return coef_at_order_[order];
 };
 
+const std::array<double, 3>& PolynomialXOrder::start_state() const {
+    return start_state_;
+}
+
+const std::array<double, 3>& PolynomialXOrder::end_state() const {
+    return end_state_;
+}
 void PolynomialXOrder::set_start_state(const std::array<double, 3>& start_state) {
   start_state_ = start_state;
 }
 void PolynomialXOrder::set_end_state(const std::array<double, 3>& end_state) {
   end_state_ = end_state;  
 }
+
 
 } // namespace pnc  
 } // namespace deepway

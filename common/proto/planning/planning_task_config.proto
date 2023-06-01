@@ -32,6 +32,23 @@ message StGraphDeciderConfig {
 
 message SpeedDeciderConfig {
   optional bool enabled = 1;
+  optional double total_time = 2 [default = 8.0];
+  optional double min_sample_time = 3 [default = 0.1];
+  optional double num_velocity_sample = 4 [default = 9.0];
+  optional double min_velocity_resolution = 5 [default = 1.0];
+  optional double stop_lon_deceision_distance_buffer = 6; 
+  optional double follow_lon_deceision_distance_buffer = 7 [default = 5.0];
+  optional double overtake_lon_deceision_distance_buffer = 8 [default = 5.0];
+  optional double default_s_sample_buffer = 9 [default = 10.0];
+  optional double min_s_resolution = 10 [default = 1.0];
+  optional double dense_time_resolution = 11 [default = 0.1];
+  optional double max_acceleration = 12 [default = 5.0];
+  optional double max_jerk = 13 [default = 10.0];
+  optional double weight_lon_velocity = 14 [default = 1.0];
+  optional double weight_lon_accelerate = 15 [default = 1.0];
+  optional double weight_lon_jerk = 16 [default = 1.0];
+  optional double weight_lon_collision = 17 [default = 1.0];
+  optional bool enable_speed_limit = 18 [default = true];
 }
 
 message SpeedOptimizerConfig {

@@ -73,13 +73,14 @@ bool StGraphDecider::Process(
   const double time_2 =  pnc::Time::NowInSecondes();
   ADEBUG << "The cost time for st_boundayies mapping = " 
          << time_2 - time_1 << " s";
-  PathDecision* path_decision = reference_line_info_->mutable_path_decision();
+  PathDecision* path_decision = reference_line_info_->path_decision();
   for (const auto* ptr_obstacle : path_decision->obstacles().Items()) {
     if (!ptr_obstacle->st_boundary().IsEmpty()) {
       boundaries.push_back(&(ptr_obstacle->st_boundary()));
       obstacles_id_set.push_back(ptr_obstacle->id());
     }
   }
+  ADEBUG << "map obstacle to St_Graph size: " << boundaries.size();
   //2. generate min s on st_graph
   double min_s_on_st_graph = GetMinSonSTGraph(boundaries);
   //3. Create speed limit along path

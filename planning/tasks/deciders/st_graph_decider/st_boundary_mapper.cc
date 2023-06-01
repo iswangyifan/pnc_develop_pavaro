@@ -46,7 +46,7 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   double min_stop_obs_s = std::numeric_limits<double>::max();
   std::string nearest_stop_obs_id;
   std::vector<std::string> stop_obstacle_ids;
-  PathDecision* path_decision = reference_line_info_->mutable_path_decision();
+  PathDecision* path_decision = reference_line_info_->path_decision();
   for (const auto* ptr_obstacle_item : path_decision->obstacles().Items()) {
     Obstacle* ptr_obstacle = path_decision->Find(ptr_obstacle_item->id());
     CHECK(ptr_obstacle != nullptr);
@@ -107,6 +107,10 @@ bool StBoundaryMapper::IsDangerousStopObs(Obstacle* ptr_obstacle) {
   const pnc::Box2d& obs_box = ptr_obstacle->bounding_box();
   std::vector<STPoint> upper_st_points;
   std::vector<STPoint> lower_st_points;
+  if (ptr_obstacle->HasTrajectory()) {
+    AERROR << "obstacle is not static";
+    return false;
+  }
   for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
     if (pt_s > st_graph_config_.max_planning_distance()) {
       break;
@@ -114,13 +118,15 @@ bool StBoundaryMapper::IsDangerousStopObs(Obstacle* ptr_obstacle) {
     pnc::PathPoint path_point = path_data_.GetPathPointByS(pt_s);
     pt_s = path_point.s();
     distance = CalculateDistance(path_point, obs_box);
+    ADEBUG << "The distance between path_point and obs_obs is : " << distance; 
     if (distance <= kDoubleEpsilon) {
-      double lower_s = pt_s - 
-                       truck_config_.tractor_config().wheel_base()-
-                       truck_config_.tractor_config().front_overhang_length();
-      lower_s = std::max(0.0, lower_s);
+      double lower_s = std::max(0.0, pt_s);
+      ADEBUG << "stop obs:" << ptr_obstacle->id() 
+             << "st_graph lower_s is " << lower_s;
       double upper_s = pt_s + obs_box.length();
       upper_s = std::min(st_graph_config_.max_planning_distance(), upper_s);
+      ADEBUG << "stop obs: " << ptr_obstacle->id() 
+             <<"st_graph upper_s is: " << upper_s;
       lower_st_points.emplace_back(lower_s, 0.0);
       lower_st_points.emplace_back(lower_s, st_graph_config_.total_time());
       upper_st_points.emplace_back(upper_s, 0.0);
@@ -153,33 +159,34 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
     std::vector<STPoint>* lower_st_points) {
  
   if (!ptr_obstacle->HasTrajectory()) {
-    double init_s = planned_path.front().s();
-    double end_s = planned_path.back().s();
-    double distance = 0.0;
-    const pnc::Box2d& obs_box = ptr_obstacle->bounding_box();
-    for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
-      if (pt_s > st_graph_config_.max_planning_distance()) {
-        break;
-      }
-      const pnc::PathPoint path_point = path_data_.GetPathPointByS(pt_s);
-      pt_s = path_point.s();
-      distance = CalculateDistance(path_point, obs_box);
-      if (distance <= kDoubleEpsilon) {
-        double lower_s = pt_s - 
-                         truck_config_.tractor_config().wheel_base()-
-                         truck_config_.tractor_config().front_overhang_length();
-        lower_s = std::max(0.0, lower_s);
-        double upper_s = pt_s + obs_box.length();
-        upper_s = std::min(st_graph_config_.max_planning_distance(), upper_s);
+    AERROR << "obs: " << ptr_obstacle->id() << "is static obs";
+    // double init_s = planned_path.front().s();
+    // double end_s = planned_path.back().s();
+    // double distance = 0.0;
+    // const pnc::Box2d& obs_box = ptr_obstacle->bounding_box();
+    // for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
+    //   if (pt_s > st_graph_config_.max_planning_distance()) {
+    //     break;
+    //   }
+    //   const pnc::PathPoint path_point = path_data_.GetPathPointByS(pt_s);
+    //   pt_s = path_point.s();
+    //   distance = CalculateDistance(path_point, obs_box);
+    //   if (distance <= kDoubleEpsilon) {
+    //     double lower_s = pt_s - 
+    //                      truck_config_.tractor_config().wheel_base()-
+    //                      truck_config_.tractor_config().front_overhang_length();
+    //     lower_s = std::max(0.0, lower_s);
+    //     double upper_s = pt_s + obs_box.length();
+    //     upper_s = std::min(st_graph_config_.max_planning_distance(), upper_s);
 
-        lower_st_points->emplace_back(lower_s, 0.0);
-        lower_st_points->emplace_back(lower_s, st_graph_config_.total_time());
-        upper_st_points->emplace_back(upper_s, 0.0);
-        upper_st_points->emplace_back(upper_s, st_graph_config_.total_time());
-        break;
-      }
-      distance = std::max(distance, kMinSampleDistance);
-    } 
+    //     lower_st_points->emplace_back(lower_s, 0.0);
+    //     lower_st_points->emplace_back(lower_s, st_graph_config_.total_time());
+    //     upper_st_points->emplace_back(upper_s, 0.0);
+    //     upper_st_points->emplace_back(upper_s, st_graph_config_.total_time());
+    //     break;
+    //   }
+    //   distance = std::max(distance, kMinSampleDistance);
+     
   } else {
       pnc::Trajectory obs_trajectory = ptr_obstacle->trajectory();
       for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
@@ -188,6 +195,8 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         if (traj_point_time < -1.0) {
           continue;
         }
+        //TODO: get projection of obs trajectory point in planned path
+        
         pnc::Box2d obs_box = ptr_obstacle->GetBoundingBox(obs_trajectory_point);
         double init_s = planned_path.front().s();
         double end_s = planned_path.back().s();
@@ -199,6 +208,9 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           const pnc::PathPoint path_point = path_data_.GetPathPointByS(pt_s);
           pt_s = path_point.s();
           distance = CalculateDistance(path_point, obs_box);
+          ADEBUG << "The distance between path_point_s: "<< pt_s 
+                 <<" and obs id: " << ptr_obstacle->id() 
+                 <<" 's trajectory point: " << i << " is: " << distance; 
           if (distance <= kDoubleEpsilon) {
             bool find_low = false;
             bool find_up = false;
@@ -206,7 +218,8 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
             const double forward_distance = 
                 truck_config_.tractor_config().length() + 
                 truck_config_.tractor_config().width() + 
-                obs_box.length() + obs_box.width();
+                truck_config_.trailer_config().length() + 
+                truck_config_.trailer_config().width();
             const double fine_tuning_step_length = 0.1;
             double lower_s = std::max(0.0, pt_s + backward_distance);
             double upper_s = std::min(
@@ -234,7 +247,13 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
             }
             if (find_low && find_up) {
               lower_st_points->emplace_back(lower_s, traj_point_time);
+              ADEBUG << "obs st_graph lower st point info: "
+                     << "lower_s: " << lower_s
+                     << " lower_t: " << traj_point_time;
               upper_st_points->emplace_back(upper_s, traj_point_time);
+              ADEBUG << "obs st_graph upper st point info: "
+                     << "upper_s: " << upper_s
+                     << " upper_t: " << traj_point_time;
             }
             break;
           }
@@ -280,8 +299,8 @@ pnc::Box2d StBoundaryMapper::GenerateTractorBox(
 pnc::Box2d StBoundaryMapper::GenerateTrailerBox(
     const pnc::PathPoint& path_point, double l_buffer) {
   double l = truck_config_.tractor_rear_axle_to_hitch();
-  double hitch_x = path_point.x() + cos(path_point.theta()) * l;
-  double hitch_y = path_point.y() + sin(path_point.theta()) * l;
+  double hitch_x = path_point.x() - cos(path_point.theta()) * l;
+  double hitch_y = path_point.y() - sin(path_point.theta()) * l;
   
   l = truck_config_.trailer_config().front_edge_to_center() - 
       truck_config_.trailer_config().front_overhang_length();
@@ -292,10 +311,6 @@ pnc::Box2d StBoundaryMapper::GenerateTrailerBox(
                truck_config_.trailer_config().length(), 
                truck_config_.trailer_config().width() + l_buffer);
 }
-
-
-
-
 
 } // namespace planning
 } // namespace deepway

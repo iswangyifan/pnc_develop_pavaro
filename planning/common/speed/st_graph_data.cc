@@ -22,8 +22,7 @@ void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,
 
   bool StGraphData::is_initialized() const { return init_; }
 
-  const std::vector<const STBoundary*>& 
-  StGraphData::st_boundaries() const {
+  const std::vector<const STBoundary*>& StGraphData::st_boundaries() const {
     return st_boundaries_;
   }
 

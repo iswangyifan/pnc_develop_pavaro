@@ -63,15 +63,12 @@ bool SpeedDecider::GenerateLonPolynomial(
   pnc::TrajectoryPoint planning_start_point = frame_->planning_start_point();
   std::array<double, 3>init_s{
       0.0, planning_start_point.v(), planning_start_point.a()};
-  auto ptr_st_graph_data = std::make_shared<StGraphData>(
-      reference_line_info_->st_graph_data());
-  
-  double start_s = planning_start_point.path_point().s();
+  StGraphData st_graph_data = reference_line_info_->st_graph_data();
   double speed_limit = 
       reference_line_info_->reference_line().max_speed_limit();
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
   Trajectory1dGenerator trajectory1d_generator(
-      speed_decider_config_, truck_config, init_s, ptr_st_graph_data);
+      speed_decider_config_, truck_config, init_s, &st_graph_data);
   std::vector<pnc::PolynomialXOrder*> lon_trajectory_boundle;
   if (!trajectory1d_generator.GenerateLonTrajectoryBoundle(
       speed_limit, &lon_trajectory_boundle)) {

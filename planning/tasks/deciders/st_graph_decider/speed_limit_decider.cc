@@ -32,9 +32,11 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* speed_limit) {
     const pnc::PathPoint path_point = planned_path.at(i);
     double path_point_s = path_point.s();
     // speed limit from map
-    //TODO:get referecen line point s
     pnc::SLPoint sl_point;
     bool ret = reference_line.XYToSL(pnc::Vec2d(path_point), &sl_point);
+    if (!ret) {
+      return false;
+    }
     double frenet_point_s = sl_point.s();
     double speed_limit_from_reference_line = 
         reference_line.GetSpeedLimitFromS(frenet_point_s);
@@ -46,8 +48,8 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* speed_limit) {
     //speed limit from nudge
     double speed_limit_from_nudge = 
         std::numeric_limits<double>::max();
-    const PathDecision path_decision = reference_line_info_->path_decision();
-    for (const auto* ptr_obstacle : path_decision.obstacles().Items()) {
+    auto path_decision = reference_line_info_->path_decision();
+    for (const auto* ptr_obstacle : path_decision->obstacles().Items()) {
       if(ptr_obstacle->is_virtual()) {
         ADEBUG << "obstacle: " << ptr_obstacle->id() << " is virtual";
         continue;
@@ -105,6 +107,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* speed_limit) {
     }
     speed_limit->AppendSpeedLimit(path_point_s, current_speed_limit);
   }
+  return true;
 }
 
 } // namespace planning

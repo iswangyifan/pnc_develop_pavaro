@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "common/math/polynomial_x_order.h"
-#include "planning/common/lattice/feasible_region.h"
 #include "planning/common/speed/st_graph_data.h"
 #include "planning/common/speed/st_boundary.h"
 #include "planning_config.pb.h"
+#include "planning/tasks/deciders/speed_decider/feasible_region.h"
 #include "truck_config.pb.h"
 
 namespace deepway {
@@ -21,11 +21,11 @@ namespace planning {
 class Trajectory1dGenerator {
 
  public:
-  Trajectory1dGenerator(
+   Trajectory1dGenerator(
       const SpeedDeciderConfig& speed_decider_config,
       const pnc::TruckConfig& truck_config,
       const std::array<double, 3>& init_s,
-      std::shared_ptr<StGraphData>ptr_st_graph_data);
+      StGraphData* const ptr_st_graph_data);
 
   virtual ~Trajectory1dGenerator() = default;
 
@@ -100,13 +100,16 @@ class Trajectory1dGenerator {
   
 
  private:
+
   const SpeedDeciderConfig& speed_decider_config_;
   const pnc::TruckConfig& truck_config_;
   std::array<double, 3> init_s_;
-  std::shared_ptr<StGraphData> ptr_st_graph_data_;
+  StGraphData* ptr_st_graph_data_;
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
   FeasibleRegion feasible_region_;
+  //config
+  //load_config();
   
 };
 } // namespace planning

@@ -1,8 +1,8 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#ifndef PLANNING_COMMON_LATTICE_FEASIBLE_REGION_H_
-#define PLANNING_COMMON_LATTICE_FEASIBLE_REGION_H_
+#ifndef PLANNING_TASKS_DECIDERS_SPEED_DEICEIR_FEASIBLE_REGION_H_
+#define PLANNING_TASKS_DECIDERS_SPEED_DEICEIR_FEASIBLE_REGION_H_
 
 #include <array>
 
@@ -31,4 +31,4 @@ class FeasibleRegion {
 };
 } // namespace planning
 } // namespace deepway
-#endif // PLANNING_COMMON_LATTICE_FEASIBLE_REGION_H_
+#endif // PLANNING_TASKS_DECIDERS_SPEED_DEICEIR_FEASIBLE_REGION_H_
