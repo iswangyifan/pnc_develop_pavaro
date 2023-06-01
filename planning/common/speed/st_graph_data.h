@@ -24,7 +24,8 @@ class StGraphData {
                 const pnc::TrajectoryPoint& init_point,
                 const SpeedLimit& speed_limit,
                 const std::vector<std::string>& obstacles_id_set,
-                const double cruise_speed);
+                const double cruise_speed,
+                const double path_data_length);
 
   bool is_initialized() const;
 
