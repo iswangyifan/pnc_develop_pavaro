@@ -53,7 +53,7 @@ class Trajectory1dGeneratorTest : public testing::Test {
     SpeedDeciderConfig speed_decider_config = task_config_.speed_decider_config();
     auto truck_config = pnc::TruckConfigProvider::GetConfig();
     std::array<double, 3> init_s{0.0, 0.0, 0.0};
-    Trajectory1dGenerator tmp(speed_decider_config, truck_config, init_s, &st_graph_data_);
+    Trajectory1dGenerator tmp(speed_decider_config, truck_config, init_s, st_graph_data_);
     trajectory1d_generator_ = &tmp;
   }
   
@@ -75,42 +75,41 @@ class Trajectory1dGeneratorTest : public testing::Test {
   }
 
   void GenerateStGraphData() {
-  std::vector<const STBoundary*> st_boundaries;
-  std::vector<std::string> obstacles_id_set;
-  std::vector<STPoint> upper_st_points;
-  std::vector<STPoint> lower_st_points;
-  lower_st_points.emplace_back(80, 0.0);
-  lower_st_points.emplace_back(80, 8.0);
-  upper_st_points.emplace_back(85, 0.0);
-  upper_st_points.emplace_back(85, 8.0);
-    
-    
-  st_boundaries.push_back(new STBoundary(STBoundary::CreateInstance(
-      lower_st_points, upper_st_points)));
-  obstacles_id_set.push_back("1");
-  lower_st_points.clear();
-  upper_st_points.clear();
-    
-  lower_st_points.emplace_back(35, 0.0);
-  lower_st_points.emplace_back(70, 8.0);
-  upper_st_points.emplace_back(40, 0.0);
-  upper_st_points.emplace_back(75, 8.0);
+    std::vector<const STBoundary*> st_boundaries;
+    std::vector<std::string> obstacles_id_set;
+    std::vector<STPoint> upper_st_points;
+    std::vector<STPoint> lower_st_points;
+    lower_st_points.emplace_back(80, 0.0);
+    lower_st_points.emplace_back(80, 8.0);
+    upper_st_points.emplace_back(85, 0.0);
+    upper_st_points.emplace_back(85, 8.0);
+      
+      
+    st_boundaries.push_back(new STBoundary(STBoundary::CreateInstance(
+        lower_st_points, upper_st_points)));
+    obstacles_id_set.push_back("1");
+    lower_st_points.clear();
+    upper_st_points.clear();
+      
+    lower_st_points.emplace_back(35, 0.0);
+    lower_st_points.emplace_back(70, 8.0);
+    upper_st_points.emplace_back(40, 0.0);
+    upper_st_points.emplace_back(75, 8.0);
 
-  st_boundaries.push_back(new STBoundary(STBoundary::CreateInstance(
-      lower_st_points, upper_st_points)));
-  obstacles_id_set.push_back("2_0");
+    st_boundaries.push_back(new STBoundary(STBoundary::CreateInstance(
+        lower_st_points, upper_st_points)));
+    obstacles_id_set.push_back("2_0");
 
-  SpeedLimit speed_limit;
-  for(int s = 0; s <= 100; s += 5) {
-    speed_limit.AppendSpeedLimit(s, 120 / 3.6);
-  }
-  auto init_point = PlanningStartPoint();
-  st_graph_data_.LoadData(st_boundaries, 35.0, init_point,
-     speed_limit, obstacles_id_set, 90 / 3.6);
-    
+    SpeedLimit speed_limit;
+    for(int s = 0; s <= 100; s += 5) {
+      speed_limit.AppendSpeedLimit(s, 120 / 3.6);
+    }
+    auto init_point = PlanningStartPoint();
+    st_graph_data_.LoadData(st_boundaries, 35.0, init_point,
+      speed_limit, obstacles_id_set, 90 / 3.6);
+      
 
 }
-
   planning::PlanningConfig config_;
   pnc::TaskConfig task_config_;
   StGraphData st_graph_data_;

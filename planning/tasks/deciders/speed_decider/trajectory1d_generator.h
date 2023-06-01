@@ -21,11 +21,11 @@ namespace planning {
 class Trajectory1dGenerator {
 
  public:
-   Trajectory1dGenerator(
+  explicit Trajectory1dGenerator(
       const SpeedDeciderConfig& speed_decider_config,
       const pnc::TruckConfig& truck_config,
       const std::array<double, 3>& init_s,
-      StGraphData* const ptr_st_graph_data);
+      const StGraphData& st_graph_data);
 
   virtual ~Trajectory1dGenerator() = default;
 
@@ -101,10 +101,10 @@ class Trajectory1dGenerator {
 
  private:
 
-  const SpeedDeciderConfig& speed_decider_config_;
-  const pnc::TruckConfig& truck_config_;
+  SpeedDeciderConfig speed_decider_config_;
+  pnc::TruckConfig truck_config_;
   std::array<double, 3> init_s_;
-  StGraphData* ptr_st_graph_data_;
+  StGraphData st_graph_data_;
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
   FeasibleRegion feasible_region_;

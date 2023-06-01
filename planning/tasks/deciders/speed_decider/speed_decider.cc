@@ -68,7 +68,7 @@ bool SpeedDecider::GenerateLonPolynomial(
       reference_line_info_->reference_line().max_speed_limit();
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
   Trajectory1dGenerator trajectory1d_generator(
-      speed_decider_config_, truck_config, init_s, &st_graph_data);
+      speed_decider_config_, truck_config, init_s, st_graph_data);
   std::vector<pnc::PolynomialXOrder*> lon_trajectory_boundle;
   if (!trajectory1d_generator.GenerateLonTrajectoryBoundle(
       speed_limit, &lon_trajectory_boundle)) {

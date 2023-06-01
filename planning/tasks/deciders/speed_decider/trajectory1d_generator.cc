@@ -45,21 +45,18 @@ Trajectory1dGenerator::Trajectory1dGenerator(
     const SpeedDeciderConfig& speed_decider_config,
     const pnc::TruckConfig& truck_config,
     const std::array<double, 3>& init_s,
-    StGraphData* const ptr_st_graph_data)
+    const StGraphData&  st_graph_data)
     : speed_decider_config_(speed_decider_config),
       truck_config_(truck_config),
       init_s_(init_s), 
-      ptr_st_graph_data_(ptr_st_graph_data),
+      st_graph_data_(st_graph_data),
       feasible_region_(init_s){};
 
 bool Trajectory1dGenerator::GenerateLonTrajectoryBoundle(
     double crusing_speed, 
     std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle) {
-  if(!ptr_st_graph_data_) {
-    AERROR << "ptr_st_graph_data is null";
-    return false;
-  }
-  auto st_boundaries = ptr_st_graph_data_->st_boundaries();
+
+  auto st_boundaries = st_graph_data_.st_boundaries();
   if (!GenerateSpeedProfilesForCruising(
       crusing_speed, ptr_lon_trajectory_bundle)) {
     return false;
@@ -162,7 +159,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
     std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle) {
 
   std::vector<STPoint> st_points;
-  auto speed_limit = ptr_st_graph_data_->speed_limit();
+  auto speed_limit = st_graph_data_.speed_limit();
   if(GetStBoundarySurroundingPoints(  
       st_boundary, -kDoubleEpsilon, kDenseTimeResolution, st_points)) {
     for (const auto& st_point : st_points) {
@@ -197,6 +194,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
     const STBoundary& st_boundary, 
     std::vector<pnc::PolynomialXOrder*>* ptr_lon_trajectory_bundle) {                    
   std::vector<STPoint> st_points;
+  auto speed_limit = st_graph_data_.speed_limit();
   if(GetStBoundarySurroundingPoints(
       st_boundary, kDoubleEpsilon, kDenseTimeResolution,st_points)) {
     for (const auto& st_point : st_points) {
@@ -212,7 +210,6 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
       }
       for(double end_s = s_lower; end_s <= s_upper; end_s += kMinSResolution) {
         if (kEnableSpeedLimit) {
-          auto speed_limit = ptr_st_graph_data_->speed_limit();
           crusing_speed = speed_limit.GetSpeedLimitByS(end_s);
         }
         double end_v = std::min((v_lower + v_upper) / 2.0, crusing_speed);
@@ -321,7 +318,7 @@ double Trajectory1dGenerator::LonVelocityCost(
     double t = static_cast<double>(i) * kDenseTimeResolution;
     if(!has_stop_point_) {
       double traj_s = ptr_s_poly->Eval(0, t);
-      cost = ptr_st_graph_data_->speed_limit().GetSpeedLimitByS(traj_s) - 
+      cost = st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s) - 
              ptr_s_poly->Eval(1, t);
     } else {
       cost = ref_s_dot[i] - ptr_s_poly->Eval(1, t);
@@ -344,7 +341,7 @@ double Trajectory1dGenerator::LonCollisionCost(
       return -1.0;
     }
     double sigma = kLonCollisionCostStd;
-    for (const auto& prt_st_boundary :ptr_st_graph_data_->st_boundaries()) {
+    for (const auto& prt_st_boundary :st_graph_data_.st_boundaries()) {
       STBoundary st_boundary = *prt_st_boundary;
       double obs_s_lower = 0.0;
       double obs_s_upper = 0.0;
