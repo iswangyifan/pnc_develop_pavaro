@@ -12,7 +12,7 @@ namespace pnc {
 
 LineSegments::LineSegments(const std::vector<Vec2d>& points) {
   points_ = points;
-  for (std::size_t i = 0; i < points.size() - 1; i++) {
+  for (std::size_t i = 0; i < (int)points.size() - 1; i++) {
     std::vector<LineSegment2d>::emplace_back(points[i], points[i + 1]);
   }
   for (auto i = 0; i < points.size(); i++) {

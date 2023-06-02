@@ -9,37 +9,38 @@
 #include <vector>
 
 #include "common/math/qp_solver/qp_solver.h"
+#include "planning_task_config.pb.h"
 
 namespace deepway {
 namespace planning {
 
 class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
  public:
-  PiecewiseJerkSpeedOptimizer(const size_t& num_of_knots, const double& delta_t,
+  PiecewiseJerkSpeedOptimizer(const size_t num_of_knots, const double delta_t,
                               const std::array<double, 3>& s_init);
   ~PiecewiseJerkSpeedOptimizer() = default;
 
-  bool Optimize(std::vector<double>& s, std::vector<double>& ds,
-                std::vector<double>& dds);
+  bool Optimize(std::vector<double>* const s, std::vector<double>* const ds,
+                std::vector<double>* const dds);
 
   void set_s_bounds(const std::vector<std::pair<double, double>>& s_bounds);
 
   void set_ds_bounds(const std::vector<std::pair<double, double>>& ds_bounds);
 
-  void set_dds_bounds(const double& dds_lower_bound,
-                      const double& dds_upper_bound);
+  void set_dds_bounds(const double dds_lower_bound,
+                      const double dds_upper_bound);
 
-  void set_ddds_bounds(const double& ddds_lower_bound,
-                       const double& ddds_upper_bounds);
+  void set_ddds_bounds(const double ddds_lower_bound,
+                       const double ddds_upper_bounds);
 
-  void set_ds_stack_bounds(const double& stack_lower_bound = 0.0,
-                           const double& stack_upper_bound = 1.0e10);
+  void set_ds_stack_bounds(const double stack_lower_bound,
+                           const double stack_upper_bound);
 
-  void set_dds_stack_bounds(const double& stack_lower_bound = -1.0e2,
-                            const double& stack_upper_bound = 1.0e2);
+  void set_dds_stack_bounds(const double stack_lower_bound,
+                            const double stack_upper_bound);
 
-  void set_ddds_stack_bounds(const double& stack_lower_bound = -1.0e2,
-                             const double& stack_upper_bound = 1.0e2);
+  void set_ddds_stack_bounds(const double stack_lower_bound,
+                             const double stack_upper_bound);
 
   void set_s_ref(const std::vector<double>& s_ref);
 
@@ -47,33 +48,7 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
 
   void set_kappa_ref(const std::vector<double>& kappa_ref);
 
-  void set_weight_dds(const double& weight_dds) { weight_dds_ = weight_dds; }
-
-  void set_weight_ddds(const double& weight_ddds) {
-    weight_ddds_ = weight_ddds;
-  }
-
-  void set_weight_a_c(const double& weight_a_c) { weight_a_c_ = weight_a_c; }
-
-  void set_weight_s_ref(const double& weight_s_ref) {
-    weight_s_ref_ = weight_s_ref;
-  }
-
-  void set_weight_ds_ref(const double& weight_ds_ref) {
-    weight_ds_ref_ = weight_ds_ref;
-  }
-
-  void set_weight_ds_stack(const double& weight_ds_stack) {
-    weight_ds_stack_ = weight_ds_stack;
-  }
-
-  void set_weight_dds_stack(const double& weight_dds_stack) {
-    weight_dds_stack_ = weight_dds_stack;
-  }
-
-  void set_weight_ddds_stack(const double& weight_ddds_stack) {
-    weight_ddds_stack_ = weight_ddds_stack;
-  }
+  void set_weight(const SpeedOptimizerWeights& config);
 
   // warm start
   void set_start_s(const std::vector<double>& start_s) { start_s_ = start_s; }
@@ -94,11 +69,20 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   void SetWarmStartX() override;
 
  private:
-  std::vector<double> get_s();
+  void CalculateAffineInequalityConstraint(
+      std::vector<c_float>* lower_bounds, std::vector<c_float>* upper_bounds,
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables,
+      int* constraint_index);
 
-  std::vector<double> get_ds();
+  void CalculateAffineEquationConstraint(
+      std::vector<c_float>* lower_bounds, std::vector<c_float>* upper_bounds,
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables,
+      int* constraint_index);
 
-  std::vector<double> get_dds();
+  void CalculateAffineStartConstraint(
+      std::vector<c_float>* lower_bounds, std::vector<c_float>* upper_bounds,
+      std::vector<std::vector<std::pair<c_int, c_float>>>* variables,
+      int* constraint_index);
 
  private:
   int num_of_knots_;

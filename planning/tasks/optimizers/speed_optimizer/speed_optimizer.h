@@ -18,9 +18,6 @@ class SpeedOptimizer : public Task {
   void Reset() override;
   bool Process(ReferenceLineInfo* const reference_line_info,
                Frame* const frame) override;
-
- private:
-  double max_ac_;
 };
 
 }  // namespace planning

@@ -84,6 +84,16 @@ default_task_config: {
   task_type: SPEED_OPTIMIZER
   speed_optimizer_config {
     enabled: true
+    default_weights {
+      dds: 1.0
+      ddds: 1.0
+      a_c: 1.0
+      s_ref: 1.0
+      ds_ref: 1.0
+      ds_stack: 1.0
+      dds_stack: 1.0
+      ddds_stack: 1.0
+    }
   }
 }
 
