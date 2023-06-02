@@ -44,6 +44,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   auto st_graph_data = reference_line_info->st_graph_data();
   std::array<double, 3> init_s = {0.0, st_graph_data.init_point().v(),
                                   st_graph_data.init_point().a()};
+
   double delta_t = 0.1;
   double total_time = FLAGS_trajectory_time_length;  // 8.0
   int num_of_knots = static_cast<int>(total_time / delta_t) + 1;
@@ -52,16 +53,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
                                                              delta_t, init_s);
   // weight
   auto weight_config = config_.speed_optimizer_config().default_weights();
-  piecewise_jerk_speed_optimizer.set_weight_dds(weight_config.dds());
-  piecewise_jerk_speed_optimizer.set_weight_ddds(weight_config.ddds());
-  piecewise_jerk_speed_optimizer.set_weight_a_c(weight_config.a_c());
-  piecewise_jerk_speed_optimizer.set_weight_s_ref(weight_config.s_ref());
-  piecewise_jerk_speed_optimizer.set_weight_ds_ref(weight_config.ds_ref());
-  piecewise_jerk_speed_optimizer.set_weight_ds_stack(weight_config.ds_stack());
-  piecewise_jerk_speed_optimizer.set_weight_dds_stack(
-      weight_config.dds_stack());
-  piecewise_jerk_speed_optimizer.set_weight_ddds_stack(
-      weight_config.ddds_stack());
+  piecewise_jerk_speed_optimizer.set_weight(weight_config);
 
   // s bounds
   std::vector<std::pair<double, double>> s_bounds;
@@ -103,23 +95,24 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
 
   // dds bounds
   piecewise_jerk_speed_optimizer.set_dds_bounds(
-      FLAGS_longitudinal_acceleration_lower_bound,
-      FLAGS_longitudinal_acceleration_upper_bound);
+      FLAGS_comfortable_longitudinal_acceleration_lower_bound,
+      FLAGS_comfortable_longitudinal_acceleration_upper_bound);
 
   // ddds_bounds //jerk
   piecewise_jerk_speed_optimizer.set_ddds_bounds(
-      FLAGS_longitudinal_jerk_lower_bound, FLAGS_longitudinal_jerk_upper_bound);
+      FLAGS_comfortable_longitudinal_jerk_lower_bound,
+      FLAGS_comfortable_longitudinal_jerk_upper_bound);
 
   // stack_bounds
-   piecewise_jerk_speed_optimizer.set_ds_stack_bounds();
-   piecewise_jerk_speed_optimizer.set_dds_stack_bounds();
-   piecewise_jerk_speed_optimizer.set_ddds_stack_bounds();
+  piecewise_jerk_speed_optimizer.set_ds_stack_bounds(0.0, 1e10);
+  piecewise_jerk_speed_optimizer.set_dds_stack_bounds(-1e2, 1e10);
+  piecewise_jerk_speed_optimizer.set_ddds_stack_bounds(-1e2, 1e10);
 
   // s_ref   // ds_ref  // kappa_ref  // start_s
   std::vector<double> s_ref(num_of_knots);
   std::vector<double> ds_ref(num_of_knots);
   std::vector<double> kappa_ref(num_of_knots);
-  std::vector<double> start_s(6 * num_of_knots-1,0.0);
+  std::vector<double> start_s(6 * num_of_knots - 1, 0.0);
   for (int i = 0; i < num_of_knots; i++) {
     double t = i * delta_t;
 
@@ -136,9 +129,6 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     start_s[i] = speed_point.s();
     start_s[num_of_knots + i] = speed_point.v();
     start_s[2 * num_of_knots + i] = speed_point.a();
-    // start_s[3 * num_of_knots + i] = 0.0;
-    // start_s[4 * num_of_knots + i] = 0.0;
-    // start_s[5 * num_of_knots + i] = 0.0;
   }
   piecewise_jerk_speed_optimizer.set_s_ref(s_ref);
   piecewise_jerk_speed_optimizer.set_ds_ref(ds_ref);
@@ -157,8 +147,8 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
       ac_speed_limit = std::sqrt(
           std::fabs(FLAGS_max_centripetal_acceleration / kappa_ref[i]));
     }
-    upper_bound = std::min(upper_bound, speed_limit);
-    upper_bound = std::min(upper_bound, ac_speed_limit);
+    upper_bound = std::fmin(upper_bound, speed_limit);
+    upper_bound = std::fmin(upper_bound, ac_speed_limit);
     ds_bounds.emplace_back(0.0, std::fmax(upper_bound, 0.0));
   }
   piecewise_jerk_speed_optimizer.set_ds_bounds(ds_bounds);
@@ -167,7 +157,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   std::vector<double> opt_s;
   std::vector<double> opt_ds;
   std::vector<double> opt_dds;
-  if (!piecewise_jerk_speed_optimizer.Optimize(opt_s, opt_ds, opt_dds)) {
+  if (!piecewise_jerk_speed_optimizer.Optimize(&opt_s, &opt_ds, &opt_dds)) {
     AERROR << "Optimize of PiecewiseJerkSpeedOptimizer ERROR";
     speed_data->clear();
     return false;
