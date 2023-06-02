@@ -42,15 +42,15 @@ class LateralShiftDeciderTest : public ::testing::Test {
     auto lateral_shift_status = internal_->mutable_planning_status()->mutable_lateral_shift_status();
     auto lane_change_status = internal_->mutable_planning_status()->mutable_lane_change_status();
     lane_change_status->set_status(LaneChangeStatus::LANE_FOLLOW);
-    // test 1
-    lateral_shift_status->set_type(LateralShiftStatus::RIGHT);
-    lateral_shift_status->set_distance_m(0.3);
+    // // test 1
+    // lateral_shift_status->set_type(LateralShiftStatus::RIGHT);
+    // lateral_shift_status->set_distance_m(0.3);
     // test 2
     // lateral_shift_status->set_type(LateralShiftStatus::RIGHT);
     // lateral_shift_status->set_distance_m(0.2);
     // test 3
-    // lateral_shift_status->set_type(LateralShiftStatus::LEFT);
-    // lateral_shift_status->set_distance_m(0.3);
+    lateral_shift_status->set_type(LateralShiftStatus::LEFT);
+    lateral_shift_status->set_distance_m(0.3);
   } 
 
   // generare three streight reference line, y = x 
