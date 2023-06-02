@@ -103,7 +103,7 @@ OSQPData* QPSolver::FormulateProblem() {
   return data;
 }
 
-void QPSolver::FreeData(OSQPData* data) {
+void QPSolver::FreeData(OSQPData* const data) {
   delete[] data->q;
   delete[] data->l;
   delete[] data->u;
@@ -117,7 +117,7 @@ void QPSolver::FreeData(OSQPData* data) {
   delete[] data->A->x;
 }
 
-void QPSolver::WarmStart(OSQPWorkspace* work) {
+void QPSolver::WarmStart(OSQPWorkspace* const work) {
   if (start_x_.size() != kernel_dim_) return;
   c_float* star_x = CopyData(start_x_);
   osqp_warm_start_x(work, star_x);
