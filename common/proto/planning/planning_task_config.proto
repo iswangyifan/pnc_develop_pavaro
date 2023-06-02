@@ -58,7 +58,7 @@ message SpeedOptimizerConfig {
 
 message PathOptimizerWeights {
   optional double area = 1 [default = 1.0];
-  optional double y = 2 [default = 1.0];
+  optional double l = 2 [default = 1.0];
   optional double theta = 3 [default = 1.0];
   optional double beta = 4 [default = 1.0];
   optional double kappa = 5 [default = 1.0];

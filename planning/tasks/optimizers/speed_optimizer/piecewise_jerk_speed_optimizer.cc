@@ -143,8 +143,10 @@ void PiecewiseJerkSpeedOptimizer::set_kappa_ref(
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
-    std::vector<c_float>* P_data, std::vector<c_int>* P_indices,
-    std::vector<c_int>* P_indptr, std::vector<c_float>* q) {
+    std::vector<c_float>* const P_data, 
+    std::vector<c_int>* const P_indices,
+    std::vector<c_int>* const P_indptr, 
+    std::vector<c_float>* const q) {
   const int n = static_cast<int>(num_of_knots_);
   const int num_of_variables = 6 * n - 1;
   const int num_of_nonzeros = 6 * n - 1 + (n - 1);
@@ -242,9 +244,11 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
-    std::vector<c_float>* A_data, std::vector<c_int>* A_indices,
-    std::vector<c_int>* A_indptr, std::vector<c_float>* lower_bounds,
-    std::vector<c_float>* upper_bounds) {
+    std::vector<c_float>* const A_data, 
+    std::vector<c_int>* const A_indices,
+    std::vector<c_int>* const A_indptr, 
+    std::vector<c_float>* const lower_bounds,
+    std::vector<c_float>* const upper_bounds) {
   const int n = static_cast<int>(num_of_knots_);
   const int num_of_variables =
       6 * n - 1;  // s s' s'' ds_stack dds_stack ddds_stack

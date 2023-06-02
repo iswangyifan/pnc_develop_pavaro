@@ -69,13 +69,17 @@ class TruckModelOptimizer : public pnc::QPSolver {
       const PathBoundary& boundary);
 
   void CalculateKernelAndOffset(
-      std::vector<c_float>* P_data, std::vector<c_int>* P_indices, 
-      std::vector<c_int>* P_indptr, std::vector<c_float>* q) override;
+      std::vector<c_float>* const P_data, 
+      std::vector<c_int>* const P_indices, 
+      std::vector<c_int>* const P_indptr, 
+      std::vector<c_float>* const q) override;
 
   void CalculateAffineConstraint(
-      std::vector<c_float>* A_data, std::vector<c_int>* A_indices, 
-      std::vector<c_int>* A_indptr, std::vector<c_float>* lower_bounds, 
-      std::vector<c_float>* upper_bounds) override;
+      std::vector<c_float>* const A_data, 
+      std::vector<c_int>* const A_indices, 
+      std::vector<c_int>* const A_indptr,
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds) override;
 
 //   OSQPSettings* SolverDefaultSetting();
   void SetWarmStartX() override;
@@ -137,47 +141,56 @@ class TruckModelOptimizer : public pnc::QPSolver {
 
   bool Check();
 
+  void CalculateStateCostTerm(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
+      int* const value_index,
+      std::vector<c_float>* const q);
+
+  void CalculateControlCostTerm(
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
+      int* const value_index);
+
   void AddStartPointConstraints(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
-      std::vector<c_float>* lower_bounds, 
-      std::vector<c_float>* upper_bounds,
-      int* constraint_index);
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds,
+      int* const constraint_index);
   
   void AddKinematicsConstraints(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
-      std::vector<c_float>* lower_bounds, 
-      std::vector<c_float>* upper_bounds,
-      int* constraint_index);
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds,
+      int* const constraint_index);
 
   void AddUpperAndLowerConstraints(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
-      std::vector<c_float>* lower_bounds, 
-      std::vector<c_float>* upper_bounds,
-      int* constraint_index);
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds,
+      int* const constraint_index);
 
   void AddTractorEdgeInLaneAndNoConllision(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
-      std::vector<c_float>* lower_bounds, 
-      std::vector<c_float>* upper_bounds,
-      int* constraint_index);
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds,
+      int* const constraint_index);
 
   void AddTrailerEdgeInLaneAndNoConllision(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
-      std::vector<c_float>* lower_bounds, 
-      std::vector<c_float>* upper_bounds,
-      int* constraint_index);
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds,
+      int* const constraint_index);
 
   void AddTractorEdgeNoConllision(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
-      std::vector<c_float>* lower_bounds, 
-      std::vector<c_float>* upper_bounds,
-      int* constraint_index);
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds,
+      int* const constraint_index);
 
   void AddTrailerEdgeNoConllision(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables, 
-      std::vector<c_float>* lower_bounds, 
-      std::vector<c_float>* upper_bounds,
-      int* constraint_index);
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds,
+      int* const constraint_index);
 
  private:
   pnc::TruckConfig truck_config_;
@@ -185,6 +198,7 @@ class TruckModelOptimizer : public pnc::QPSolver {
   double cruise_speed_ = 0.0;
 
   int num_of_knots_;
+  int num_of_state_;
   double delta_s_;
   double kappa_limit_;
   double dkappa_limit_;

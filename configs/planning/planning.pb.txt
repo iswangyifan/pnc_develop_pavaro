@@ -40,7 +40,7 @@ default_task_config: {
     enabled: true
     defalut_weights {
       area: 1.5
-      y: 0.0
+      l: 0.0
       theta: 0.0
       beta: 0.0
       kappa: 0.0
@@ -48,7 +48,7 @@ default_task_config: {
     }
     lane_change_weights {
       area: 1.5
-      y: 0.0
+      l: 0.0
       theta: 0.0
       beta: 0.0
       kappa: 0.0
