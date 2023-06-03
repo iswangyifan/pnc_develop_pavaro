@@ -4,6 +4,8 @@
 
 #include "planning/common/planning_gflags/planning_gflags.h"
 
+#include <cmath>
+
 namespace deepway {
 namespace planning {
 
@@ -50,6 +52,10 @@ DEFINE_double(longitudinal_acceleration_lower_bound, -6.0,
               "The lowest longitudinal acceleration allowed.");
 DEFINE_double(longitudinal_acceleration_upper_bound, 4.0,
               "The highest longitudinal acceleration allowed.");
+DEFINE_double(comfortable_longitudinal_acceleration_lower_bound, -2.0,
+              "The comfortable longitudinal acceleration.");
+DEFINE_double(comfortable_longitudinal_acceleration_upper_bound, 1.0,
+              "The comfortable longitudinal acceleration.");
 DEFINE_double(lateral_acceleration_bound, 4.0,
               "Bound of lateral acceleration; symmetric for left and right");
 
@@ -57,11 +63,42 @@ DEFINE_double(longitudinal_jerk_lower_bound, -4.0,
               "The lower bound of longitudinal jerk.");
 DEFINE_double(longitudinal_jerk_upper_bound, 2.0,
               "The upper bound of longitudinal jerk.");
+DEFINE_double(comfortable_longitudinal_jerk_lower_bound, -2.0,
+              "The comfortable bound of longitudinal jerk.");
+DEFINE_double(comfortable_longitudinal_jerk_upper_bound, 1.0,
+              "The comfortable bound of longitudinal jerk.");
 DEFINE_double(lateral_jerk_bound, 4.0,
               "Bound of lateral jerk; symmetric for left and right");
 
 DEFINE_double(kappa_bound, 0.1979, "The bound for trajectory curvature");
 
+// parameters for path optimization
+DEFINE_bool(enable_gradually_discretization, false, 
+            "enable gradually discretization in path optimization");
+DEFINE_double(gradually_discretization_splice, 50.0, 
+            "gradually discretization splice distance");
+DEFINE_double(tractor_heading_error_bound, M_PI_2, 
+            "heading error between tractor and reference line");
+DEFINE_double(trailer_heading_error_bound, M_PI_2,
+            "heading error between trailer and tractor");
+
 DEFINE_double(virtual_stop_wall_length, 0.5,"virtual_stop_wall_length");
+
+DEFINE_double(max_centripetal_acceleration,20.0,"max_centripetal_acceleration");
+
+DEFINE_double(static_obstacle_speed_threshold, 0.5,
+              "The speed threshold to decide whether an obstacle is static "
+              "or not.");
+              
+DEFINE_double(obstacle_lat_buffer, 0.4,
+              "obstacle lateral buffer (meters) for deciding path boundaries");
+
+DEFINE_double(obstacle_lon_start_buffer, 3.0,
+              "obstacle longitudinal start buffer (meters) for deciding "
+              "path boundaries");
+
+DEFINE_double(obstacle_lon_end_buffer, 2.0,
+              "obstacle longitudinal end buffer (meters) for deciding "
+              "path boundaries");
 } // namespace planning
 } // namesapce deepway

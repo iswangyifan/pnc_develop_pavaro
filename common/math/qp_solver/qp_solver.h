@@ -1,0 +1,67 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef COMMON_MATH_QP_SOLVER_QP_SOLVER_H_
+#define COMMON_MATH_QP_SOLVER_QP_SOLVER_H_
+
+
+#include <vector>
+
+#include "Eigen/Core"
+#include "osqp/osqp.h"
+
+namespace deepway {
+namespace pnc {
+
+class QPSolver {
+ public:
+  QPSolver() = delete;
+  explicit QPSolver(const int max_iter);
+
+ protected:
+  virtual bool Optimize();
+  
+  std::vector<double> solution();
+  
+  virtual void CalculateKernelAndOffset(
+      std::vector<c_float>* const P_data, 
+      std::vector<c_int>* const P_indices, 
+      std::vector<c_int>* const P_indptr, 
+      std::vector<c_float>* const q) = 0;
+
+  virtual void CalculateAffineConstraint(
+      std::vector<c_float>* const A_data, 
+      std::vector<c_int>* const A_indices, 
+      std::vector<c_int>* const A_indptr, 
+      std::vector<c_float>* const lower_bounds, 
+      std::vector<c_float>* const upper_bounds) = 0;
+
+  virtual OSQPSettings* SolverDefaultSetting();
+  virtual void SetWarmStartX() = 0;
+
+  OSQPData* FormulateProblem();
+  void FreeData(OSQPData* const data);
+  void WarmStart(OSQPWorkspace* const work);
+
+  template <typename T>
+  T* CopyData(const std::vector<T>& vec) {
+    T* data = new T[vec.size()];
+    memcpy(data, vec.data(), sizeof(T) * vec.size());
+    return data;
+  }
+
+  void LogOsqpSolverStatus(const int status);
+
+ protected:
+  int max_iter_;
+  size_t kernel_dim_;
+  std::vector<double> solution_;
+  std::vector<c_float> start_x_;
+  std::vector<c_float> start_y_;
+};
+
+} // namespace pnc
+} // namespace deepway
+
+#endif // COMMON_MATH_QP_SOLVER_QP_SOLVER_H_

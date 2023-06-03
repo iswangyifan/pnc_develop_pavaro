@@ -19,38 +19,7 @@ namespace deepway {
 namespace simulator {
 
 SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
-  auto layout = new QVBoxLayout();
-  layout->setContentsMargins(0, 0, 0, 0);
-
-  // auto text = new QLabel("This is a demo");
-  // auto lineEdit = new QLineEdit();
-  // auto radio = new QRadioButton();
-
-  //   layout->addWidget(text);
-  //   layout->addWidget(lineEdit);
-  //   layout->addWidget(radio);
-
-  //   setLayout(layout);
-
   QGridLayout *grid = new QGridLayout();
-
-  // 0
-  // grid->addWidget(new QLabel("test 1"), 0, 0);
-
-  // // 1
-  // auto add_or_modify_ = new QButtonGroup;
-  // auto button_add_ = new QRadioButton;
-  // button_add_->setText("Add");
-  // connect(button_add_, SIGNAL(clicked()), this, SLOT(clickToAdd()));
-  // auto button_modify_ = new QRadioButton;
-  // button_modify_->setText("Modify");
-  // connect(button_modify_, SIGNAL(clicked()), this, SLOT(clickToModify()));
-  // add_or_modify_->addButton(button_add_);
-  // add_or_modify_->addButton(button_modify_);
-  // QVBoxLayout *vlayout_add_or_modify = new QVBoxLayout();
-  // vlayout_add_or_modify->addWidget(button_add_);
-  // vlayout_add_or_modify->addWidget(button_modify_);
-  // grid->addLayout(vlayout_add_or_modify, 0, 1);
 
   // 0
   grid->addWidget(new QLabel("id:"), 0, 0);

@@ -37,16 +37,35 @@ DECLARE_double(speed_upper_bound);
 
 DECLARE_double(longitudinal_acceleration_lower_bound);
 DECLARE_double(longitudinal_acceleration_upper_bound);
+DECLARE_double(comfortable_longitudinal_acceleration_lower_bound);
+DECLARE_double(comfortable_longitudinal_acceleration_upper_bound);
+DECLARE_double(longitudinal_acceleration_upper_bound);
 
 DECLARE_double(lateral_acceleration_bound);
 
 DECLARE_double(longitudinal_jerk_lower_bound);
 DECLARE_double(longitudinal_jerk_upper_bound);
+DECLARE_double(comfortable_longitudinal_jerk_lower_bound);
+DECLARE_double(comfortable_longitudinal_jerk_upper_bound);
 DECLARE_double(lateral_jerk_bound);
 
 DECLARE_double(kappa_bound);
 
+// parameters for path optimization
+DECLARE_bool(enable_gradually_discretization);
+DECLARE_double(gradually_discretization_splice);
+DECLARE_double(tractor_heading_error_bound);
+DECLARE_double(trailer_heading_error_bound);
+
 DECLARE_double(virtual_stop_wall_length);
+DECLARE_double(static_obstacle_speed_threshold);
+
+DECLARE_double(obstacle_lat_buffer);
+
+DECLARE_double(obstacle_lon_start_buffer);
+
+DECLARE_double(obstacle_lon_end_buffer);
+DECLARE_double(max_centripetal_acceleration);
 } // namespace planning
 } // namesapce deepway
 

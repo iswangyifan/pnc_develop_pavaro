@@ -2,6 +2,21 @@ default_task_config: {
   task_type: LATERAL_SHIFT_DECIDER
   lateral_shift_decider_config {
     enabled: true
+    lat_safe_buff: 0.5
+    backward_safe_buff: 10.0
+    backward_check_distance: 0.0
+    forward_check_distance: 100
+    lat_check_threshold: 1.0
+    default_lane_width: 3.75
+    forward_detection_zone_min: 15.0
+    backward_detection_zone_min: 0.0
+    check_time_on_same_direction: 3.0
+    check_time_on_opposite_direction: 5.0
+    lateral_shift_distance_max: 0.3
+    safe_count: 20
+    hold_on_direction_count: 5
+    hold_on_distance_count: 5
+    warnning_count: 4
   }
 }
 
@@ -9,6 +24,15 @@ default_task_config: {
   task_type: PATH_BOUND_DECIDER
   path_bound_decider_config {
     enabled: false
+    path_bound_decider_horizon: 100.0
+    path_bound_decider_resolution: 0.5
+    default_lane_width: 5.0
+    max_lateral_acceleration: 1.5
+    adc_edge_buffer: 0.0
+    vehicle_half_width: 1.4
+    adc_buff_coeff: 1.0
+    obstacles_bound_lat_max: 8.0
+    num_extra_tail_bound_point: 20
   }
 }
 
@@ -16,6 +40,22 @@ default_task_config: {
   task_type: PATH_OPTIMIZER
   path_optimizer_config {
     enabled: true
+    defalut_weights {
+      area: 1.5
+      l: 0.0
+      theta: 0.0
+      beta: 0.0
+      kappa: 0.0
+      dkappa: 10.0
+    }
+    lane_change_weights {
+      area: 1.5
+      l: 0.0
+      theta: 0.0
+      beta: 0.0
+      kappa: 0.0
+      dkappa: 10.0
+    }
   }
 }
 
@@ -44,6 +84,16 @@ default_task_config: {
   task_type: SPEED_OPTIMIZER
   speed_optimizer_config {
     enabled: true
+    default_weights {
+      dds: 1.0
+      ddds: 1.0
+      a_c: 1.0
+      s_ref: 1.0
+      ds_ref: 1.0
+      ds_stack: 1.0
+      dds_stack: 1.0
+      ddds_stack: 1.0
+    }
   }
 }
 

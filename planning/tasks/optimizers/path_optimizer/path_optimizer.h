@@ -6,6 +6,7 @@
 #define PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIER_PATH_OPTIMIZER_H_
 
 #include "planning/tasks/task.h"
+#include "planning/tasks/optimizers/path_optimizer/truck_model_optimizer.h"
 
 namespace deepway {
 namespace planning {
@@ -16,7 +17,11 @@ class PathOptimizer : public Task {
                 const std::shared_ptr<PlanningInternal>& internal);
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame) override;
+  bool Process(ReferenceLineInfo* const reference_line_info, 
+               Frame* const frame) override;
+
+ private:
+  TruckModelOptimizer truck_model_optimizer_;
 };
 
 } // namespace planning

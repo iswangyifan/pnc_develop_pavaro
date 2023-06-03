@@ -4,14 +4,42 @@ package deepway.planning;
 
 message LateralShiftDeciderConfig {
   optional bool enabled = 1;
+  optional double lat_safe_buff = 2;
+  optional double backward_safe_buff = 3;
+  optional double backward_check_distance = 4;
+  optional double forward_check_distance = 5;
+  optional double lat_check_threshold = 6;
+  optional double default_lane_width = 7;
+  optional double forward_detection_zone_min = 8;
+  optional double backward_detection_zone_min = 9;
+  optional double forward_detection_time_length = 10;
+  optional double check_time_on_same_direction = 11;
+  optional double check_time_on_opposite_direction = 12;
+  optional double lateral_shift_distance_max = 13;
+  optional int32 safe_count = 14;
+  optional int32 hold_on_direction_count = 15;
+  optional int32 hold_on_distance_count = 16;
+  optional int32 warnning_count = 17;
 }
 
 message PathBoundDeciderConfig {
   optional bool enabled = 1;
+  optional double path_bound_decider_horizon = 2;
+  optional double path_bound_decider_resolution = 3;
+  optional double default_lane_width = 4;
+  optional double max_lateral_acceleration = 5;
+  optional double adc_edge_buffer = 6;
+  optional double vehicle_half_width = 7;
+  optional double adc_buff_coeff = 8;
+  optional double obstacles_bound_lat_max = 9;
+  optional int32 num_extra_tail_bound_point = 10;
+
 }
 
 message PathOptimizerConfig {
   optional bool enabled = 1;
+  optional PathOptimizerWeights defalut_weights = 2;
+  optional PathOptimizerWeights lane_change_weights = 3;
 }
 
 message PathDeciderConfig {
@@ -53,4 +81,25 @@ message SpeedDeciderConfig {
 
 message SpeedOptimizerConfig {
   optional bool enabled = 1;
+  optional SpeedOptimizerWeights default_weights = 2;
+}
+
+message PathOptimizerWeights {
+  optional double area = 1 [default = 1.0];
+  optional double l = 2 [default = 1.0];
+  optional double theta = 3 [default = 1.0];
+  optional double beta = 4 [default = 1.0];
+  optional double kappa = 5 [default = 1.0];
+  optional double dkappa = 6 [default = 1.0];
+}
+
+message SpeedOptimizerWeights {
+  optional double dds = 1 [default = 1.0];
+  optional double ddds = 2 [default = 1.0];
+  optional double a_c = 3 [default = 1.0];
+  optional double s_ref = 4 [default = 1.0];
+  optional double ds_ref = 5 [default = 1.0];
+  optional double ds_stack = 6 [default = 1.0];
+  optional double dds_stack = 7 [default = 1.0];
+  optional double ddds_stack = 8 [default = 1.0];
 }

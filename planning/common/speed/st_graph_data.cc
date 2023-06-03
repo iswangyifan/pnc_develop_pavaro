@@ -10,7 +10,8 @@ void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,
                            const pnc::TrajectoryPoint& init_point,
                            const SpeedLimit& speed_limit,
                            const std::vector<std::string>& obstacles_id_set,
-                           const double cruise_speed) {
+                           const double cruise_speed,
+                           const double path_data_length) {
   init_ = true;
   st_boundaries_ = st_boundaries;
   min_s_on_st_graph_ = min_s_on_st_graph;
@@ -18,6 +19,7 @@ void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,
   speed_limit_ = speed_limit;
   obstacles_id_set_ = obstacles_id_set;
   cruise_speed_ = cruise_speed;
+  path_data_length_ = path_data_length;
 }
 
   bool StGraphData::is_initialized() const { return init_; }

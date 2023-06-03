@@ -12,14 +12,15 @@ namespace planning {
 
 class SpeedOptimizer : public Task {
  public:
-  SpeedOptimizer(const pnc::TaskConfig& config, 
+  SpeedOptimizer(const pnc::TaskConfig& config,
                  const std::shared_ptr<PlanningInternal>& internal);
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame) override;
+  bool Process(ReferenceLineInfo* const reference_line_info,
+               Frame* const frame) override;
 };
 
-} // namespace planning
-} // namespace deepway
+}  // namespace planning
+}  // namespace deepway
 
-#endif // PLANNING_TASKS_OPTIMIZERS_SPEED_OPTIMIER_SPEED_OPTIMIZER_H_
+#endif  // PLANNING_TASKS_OPTIMIZERS_SPEED_OPTIMIER_SPEED_OPTIMIZER_H_

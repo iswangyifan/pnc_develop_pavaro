@@ -28,7 +28,8 @@ Stage::Status LaneFollowStage::Process(Frame* frame) {
   const double now_time = frame->planning_start_time();
   for (auto& reference_line_info : *reference_line_infos) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
-    if (reference_line_info->is_change_lane() && !status) {
+    if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
+        !status) {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
       continue;
     }
