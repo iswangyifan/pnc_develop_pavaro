@@ -77,7 +77,7 @@ bool SpeedDecider::GenerateLonPolynomial(
   }
 
   if (!trajectory1d_generator.TrajectoryEvaluate(
-      &lon_trajectory_boundle, ptr_final_poly)) {
+      speed_limit, &lon_trajectory_boundle, ptr_final_poly)) {
     AINFO << "the cost of all longitudianl trajectories is less than zero";
     return false;
   }  

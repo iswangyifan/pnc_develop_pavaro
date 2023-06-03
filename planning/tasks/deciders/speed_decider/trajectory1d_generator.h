@@ -55,16 +55,17 @@ class Trajectory1dGenerator {
       const double t_min_density, std::vector<STPoint>& st_points); 
   
   bool TrajectoryEvaluate(
+      double crusing_speed,
       std::vector<pnc::PolynomialXOrder*>* lon_trajectory_bundle,
-      pnc::PolynomialXOrder* ptr_final_poly);
+      pnc::PolynomialXOrder* const ptr_final_poly);
 
   double CalLonTrajCost(
       pnc::PolynomialXOrder* ptr_s_poly,
-      const std::vector<double>& ref_s_dot);
+      const std::vector<std::pair<double, double>>& ref_s_dot);
 
   double LonVelocityCost(
       pnc::PolynomialXOrder* ptr_s_poly, 
-      const std::vector<double>& ref_s_dot);
+      const std::vector<std::pair<double, double>>& ref_s_dot);
 
   double LonCollisionCost(
       pnc::PolynomialXOrder* ptr_s_poly);
@@ -75,17 +76,18 @@ class Trajectory1dGenerator {
   double LonJerkCost(
       pnc::PolynomialXOrder* ptr_s_poly);
 
-  std::vector<double> ComputeStopGuideVelocity();
+  std::vector<std::pair<double, double>> 
+  ComputeGuideVelocity(double crusing_speed);
 
 
    
   void CalQuinticPolyCurve(
-      double x_0, double dx_0, double ddx_0, double x_1, 
-      double dx_1, double ddx_1, double t, pnc::PolynomialXOrder* s_poly);
+      double start_s, double start_v, double start_a, double end_s,
+      double end_v, double end_a, double dt, pnc::PolynomialXOrder* result);
 
   void CalQuarticPolyCurve(
-      double x_0, double dx_0, double ddx_0, double dx_1,
-      double ddx_1, double t, pnc::PolynomialXOrder* s_poly);
+      double start_s, double start_v, double start_a, 
+      double end_v, double end_a, double dt, pnc::PolynomialXOrder* result);
   
 //   void CalQuinticPolyCurve(
 //       std::array<double, 3> init_s, std::array<double, 3>end_s,

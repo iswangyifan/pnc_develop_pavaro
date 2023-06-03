@@ -37,7 +37,7 @@ pnc::TrajectoryPoint PlanningStartPoint() {
   path_point->set_s(0.0);
   path_point->set_theta_sub(M_PI_2);
 
-  tp.set_v(0.0);
+  tp.set_v(5.0);
   tp.set_a(0.0);
   tp.set_da(0.0);
   tp.set_relative_time(0.0);
@@ -52,9 +52,8 @@ class Trajectory1dGeneratorTest : public testing::Test {
     GenerateStGraphData();
     SpeedDeciderConfig speed_decider_config = task_config_.speed_decider_config();
     auto truck_config = pnc::TruckConfigProvider::GetConfig();
-    std::array<double, 3> init_s{0.0, 0.0, 0.0};
-    Trajectory1dGenerator tmp(speed_decider_config, truck_config, init_s, st_graph_data_);
-    trajectory1d_generator_ = &tmp;
+    std::array<double, 3> init_s{0.0, 5.0, 0.0};
+    trajectory1d_generator_ = new Trajectory1dGenerator(speed_decider_config, truck_config, init_s, st_graph_data_);
   }
   
   void LoadPlanningConfig() {
@@ -83,10 +82,12 @@ class Trajectory1dGeneratorTest : public testing::Test {
     lower_st_points.emplace_back(80, 8.0);
     upper_st_points.emplace_back(85, 0.0);
     upper_st_points.emplace_back(85, 8.0);
-      
-      
-    st_boundaries.push_back(new STBoundary(STBoundary::CreateInstance(
-        lower_st_points, upper_st_points)));
+    auto st_boundary_1 = new STBoundary(STBoundary::CreateInstance(
+        lower_st_points, upper_st_points));
+    st_boundary_1->set_boundary_type(STBoundary::BoundaryType::STOP);
+
+    st_boundaries.push_back(st_boundary_1);
+
     obstacles_id_set.push_back("1");
     lower_st_points.clear();
     upper_st_points.clear();
@@ -95,9 +96,9 @@ class Trajectory1dGeneratorTest : public testing::Test {
     lower_st_points.emplace_back(70, 8.0);
     upper_st_points.emplace_back(40, 0.0);
     upper_st_points.emplace_back(75, 8.0);
-
-    st_boundaries.push_back(new STBoundary(STBoundary::CreateInstance(
-        lower_st_points, upper_st_points)));
+    auto st_boundary_2 = new STBoundary(STBoundary::CreateInstance(
+        lower_st_points, upper_st_points));
+    st_boundaries.push_back(st_boundary_2);
     obstacles_id_set.push_back("2_0");
 
     SpeedLimit speed_limit;
@@ -106,10 +107,8 @@ class Trajectory1dGeneratorTest : public testing::Test {
     }
     auto init_point = PlanningStartPoint();
     st_graph_data_.LoadData(st_boundaries, 35.0, init_point,
-      speed_limit, obstacles_id_set, 90 / 3.6);
-      
-
-}
+      speed_limit, obstacles_id_set, 90 / 3.6, 100);
+  }
   planning::PlanningConfig config_;
   pnc::TaskConfig task_config_;
   StGraphData st_graph_data_;
@@ -119,9 +118,8 @@ class Trajectory1dGeneratorTest : public testing::Test {
 
 TEST_F(Trajectory1dGeneratorTest, CalQuarticPolyCurve) {
 
-  pnc::PolynomialXOrder s_poly;
-  trajectory1d_generator_->CalQuarticPolyCurve(0.0, 0.0, 0.0, 0.0, 0.0, 0.1, &s_poly);
-
+  pnc::PolynomialXOrder* s_poly = new pnc::PolynomialXOrder();
+  trajectory1d_generator_->CalQuarticPolyCurve(0.0, 0.0, 0.0, 0.0, 0.0, 0.1, s_poly);
 
 }
 
@@ -168,6 +166,20 @@ TEST_F(Trajectory1dGeneratorTest, GenerateSpeedProfilesForFollow) {
   }
 }
 
+TEST_F(Trajectory1dGeneratorTest, GenerateSpeedProfilesForOvertake) {
+
+  double crusing_speed = 33;
+  std::vector<pnc::PolynomialXOrder*> lon_trajectory_bundle;
+  lon_trajectory_bundle.clear(); 
+  if (!st_graph_data_.st_boundaries().empty()) {
+    auto st_boundary = st_graph_data_.st_boundaries().back();
+    trajectory1d_generator_->GenerateSpeedProfilesForOvertake(
+        crusing_speed, *st_boundary, &lon_trajectory_bundle);
+    AERROR << lon_trajectory_bundle.size();
+  }
+}
+
+
 TEST_F(Trajectory1dGeneratorTest, GenerateLonTrajectoryBoundle) {
 
   double crusing_speed = 33;
@@ -175,8 +187,35 @@ TEST_F(Trajectory1dGeneratorTest, GenerateLonTrajectoryBoundle) {
   lon_trajectory_bundle.clear(); 
   trajectory1d_generator_->GenerateLonTrajectoryBoundle(
       crusing_speed, &lon_trajectory_bundle);
-  AERROR << lon_trajectory_bundle.size();
+  AINFO << lon_trajectory_bundle.size();
 }
+
+
+TEST_F(Trajectory1dGeneratorTest, ComputeStopGuideVelocity) {
+
+  double crusing_speed = 33;
+  std::vector<pnc::PolynomialXOrder*> lon_trajectory_bundle;
+  lon_trajectory_bundle.clear(); 
+  trajectory1d_generator_->GenerateLonTrajectoryBoundle(
+      crusing_speed, &lon_trajectory_bundle);
+  auto ref_s_dot = trajectory1d_generator_->ComputeGuideVelocity(crusing_speed);
+  AINFO << ref_s_dot.size();
+}
+
+TEST_F(Trajectory1dGeneratorTest, TrajectoryEvaluate) {
+
+double crusing_speed = 33;
+  std::vector<pnc::PolynomialXOrder*> lon_trajectory_bundle;
+  lon_trajectory_bundle.clear(); 
+  trajectory1d_generator_->GenerateLonTrajectoryBoundle(
+      crusing_speed, &lon_trajectory_bundle);
+
+  pnc::PolynomialXOrder final_poly;
+  trajectory1d_generator_->TrajectoryEvaluate(crusing_speed, &lon_trajectory_bundle, &final_poly);
+  AINFO << final_poly.end_state().first[0] << " " << final_poly.end_state().first[1]
+        << " t = " <<final_poly.end_state().second;
+}
+
 
 } // namespace planning
 } // namespace deepway

@@ -95,9 +95,10 @@ bool StGraphDecider::Process(
   // Load generated st graph data 
   double cruise_speed = reference_line.max_speed_limit();
   StGraphData* st_graph_data = reference_line_info_->mutable_st_graph_data();
+  double path_data_length = reference_line_info_->path_data().TotalLength();
   st_graph_data->LoadData(boundaries, min_s_on_st_graph, 
     planning_start_point, speed_limit, obstacles_id_set,
-    cruise_speed);
+    cruise_speed, path_data_length);
   return true;
 }
 
