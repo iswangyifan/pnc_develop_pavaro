@@ -24,15 +24,14 @@ default_task_config: {
   task_type: PATH_BOUND_DECIDER
   path_bound_decider_config {
     enabled: false
-    path_bound_decider_horizon: 100.0
-    path_bound_decider_resolution: 0.5
+    s_horizon: 100.0
+    s_resolution: 0.5
     default_lane_width: 5.0
     max_lateral_acceleration: 1.5
     adc_edge_buffer: 0.0
-    vehicle_half_width: 1.4
-    adc_buff_coeff: 1.0
+    adc_bound_buffer: 0.5
+    adc_buff_coeff: 0.0
     obstacles_bound_lat_max: 8.0
-    num_extra_tail_bound_point: 20
   }
 }
 
