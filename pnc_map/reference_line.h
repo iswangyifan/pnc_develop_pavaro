@@ -65,8 +65,8 @@ class ReferenceLine {
 
   pnc::FrenetFramePoint GetFrenetPoint(const pnc::PathPoint& path_point) const;
 
-  std::pair<std::array<double, 3>, std::array<double, 3>>
-    ToFrenetFrame(const pnc::TrajectoryPoint& trajectory_point) const;
+  std::pair<std::array<double, 3>, std::array<double, 3>> 
+  ToFrenetFrame(const pnc::TrajectoryPoint& trajectory_point) const;
 
   bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const;
 

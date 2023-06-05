@@ -24,15 +24,14 @@ message LateralShiftDeciderConfig {
 
 message PathBoundDeciderConfig {
   optional bool enabled = 1;
-  optional double path_bound_decider_horizon = 2;
-  optional double path_bound_decider_resolution = 3;
+  optional double s_horizon = 2;
+  optional double s_resolution = 3;
   optional double default_lane_width = 4;
   optional double max_lateral_acceleration = 5;
   optional double adc_edge_buffer = 6;
-  optional double vehicle_half_width = 7;
+  optional double adc_bound_buffer = 7;
   optional double adc_buff_coeff = 8;
   optional double obstacles_bound_lat_max = 9;
-  optional int32 num_extra_tail_bound_point = 10;
 
 }
 
