@@ -28,16 +28,13 @@ set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 file(GLOB PLANNING_FILES
      ${proto_gen_folder}/*.pb.cc
-     ${pnc_common_folder}/*.c
-     ${pnc_common_folder}/*.cc
-     ${pnc_common_folder}/*/*.c
-     ${pnc_common_folder}/*/*.cc
-     ${pnc_common_folder}/*/*/*.c
-     ${pnc_common_folder}/*/*/*.cc
+     ${pnc_common_folder}/file/file.cc
+     ${pnc_common_folder}/gflags/global_gflags.cc
+     ${pnc_common_folder}/math/line_segment2d.cc
+     ${pnc_common_folder}/math/line_segments.cc
+     ${pnc_common_folder}/math/math_utils.cc
+     ${pnc_common_folder}/math/vec2d.cc
     )
-
-LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
-LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
 include_directories(

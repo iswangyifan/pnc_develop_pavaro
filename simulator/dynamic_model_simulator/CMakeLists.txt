@@ -25,16 +25,10 @@ set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
 file(GLOB PLANNING_FILES
      ${proto_gen_folder}/*.pb.cc
-     ${pnc_common_folder}/*.c
-     ${pnc_common_folder}/*.cc
-     ${pnc_common_folder}/*/*.c
-     ${pnc_common_folder}/*/*.cc
-     ${pnc_common_folder}/*/*/*.c
-     ${pnc_common_folder}/*/*/*.cc
+     ${pnc_common_folder}/file/file.cc
+     ${pnc_common_folder}/gflags/global_gflags.cc
+     ${pnc_common_folder}/truck_config/truck_config_provider.cc
     )
-LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
-LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
-LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_main[.]+cc") #remove *_test.cc
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
 
