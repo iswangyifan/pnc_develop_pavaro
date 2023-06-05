@@ -10,7 +10,7 @@ prediction_obstacle {
       y: 60.0
       z: 0.0
     }
-    heading: 0.0
+    heading: 1.57
     velocity {
       x: 0.0
       y: 0.0
@@ -57,7 +57,7 @@ prediction_obstacle {
       y: 30.0
       z: 0.0
     }
-    heading: 0.0
+    heading: 1.57
     velocity {
       x: 0.0
       y: 5.0
@@ -218,7 +218,7 @@ prediction_obstacle {
 //       y: 30.0
 //       z: 0.0
 //     }
-//     heading: 0.0
+//     heading: 1.57
 //     velocity {
 //       x: 0.0
 //       y: 5.0
