@@ -13,7 +13,7 @@ namespace pnc {
 
 class Time {
  public:
-  static double NowInSecondes();
+  static double NowInSeconds();
   static double NowInMilliSeconds();
   static double NowInNanoSeconds();
   static std::string NowInDate();
