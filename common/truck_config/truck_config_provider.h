@@ -21,7 +21,7 @@ class TruckConfigProvider {
  private:
   static bool is_init_;
   static TruckConfig truck_config_;
-  DECLARE_SINGLETON(TruckConfigProvider)
+  DISALLOW_COPY_AND_ASSIGN(TruckConfigProvider)
 };
 
 } // namespace pnc
