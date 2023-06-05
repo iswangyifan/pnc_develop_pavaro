@@ -15,7 +15,7 @@ using std::chrono::high_resolution_clock;
 using std::chrono::steady_clock;
 using std::chrono::system_clock;
 
-double Time::NowInSecondes() {
+double Time::NowInSeconds() {
   return static_cast<double>(Now()) / 1000000000UL;
 }
 
@@ -28,7 +28,7 @@ double Time::NowInNanoSeconds() {
 }
 
 std::string Time::NowInDate() {
-  double now_seconds = NowInSecondes();
+  double now_seconds = NowInSeconds();
   return NowInDateWithSec(now_seconds);
 }
 
