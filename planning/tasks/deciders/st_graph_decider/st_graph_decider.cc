@@ -61,7 +61,7 @@ bool StGraphDecider::Process(
   auto reference_line = reference_line_info_->reference_line();
   auto planning_start_point = reference_line_info_->planning_start_point();
   // 1. Map obstacles into st graph
-  const double time_1 =  pnc::Time::NowInSecondes();
+  const double time_1 =  pnc::Time::NowInSeconds();
   std::vector<const STBoundary *> boundaries;
   std::vector<std::string> obstacles_id_set;
   StBoundaryMapper boundary_mapper(
@@ -70,7 +70,7 @@ bool StGraphDecider::Process(
     AERROR << "Map obstacles to st boundaries failed";
     return false;
   } 
-  const double time_2 =  pnc::Time::NowInSecondes();
+  const double time_2 =  pnc::Time::NowInSeconds();
   ADEBUG << "The cost time for st_boundayies mapping = " 
          << time_2 - time_1 << " s";
   PathDecision* path_decision = reference_line_info_->path_decision();
