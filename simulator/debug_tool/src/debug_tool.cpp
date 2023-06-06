@@ -11,9 +11,9 @@ void DebugTool::CommandCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
   AINFO << msg->header.frame_id << "   " << msg->pose.covariance[0];
   if (msg->header.frame_id == "chart_x_y") {
-    chart_map_["chart_x_y"] = msg->pose.covariance[0] > 0 ? true : false;
+    chart_map_["chart_x_y"] = msg->pose.covariance[0] > 0;
   } else if (msg->header.frame_id == "chart_t_theta") {
-    chart_map_["chart_t_theta"] = msg->pose.covariance[0] > 0 ? true : false;
+    chart_map_["chart_t_theta"] = msg->pose.covariance[0] > 0;
   }
 
   realtime_plot_->Clear();
