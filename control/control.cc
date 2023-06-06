@@ -52,7 +52,7 @@ bool Control::Init(const std::string& proto_config_file_path) {
 
 bool Control::Proc(LocalView& local_view, ControlCommand* cmd) {
   local_view_ = local_view;
-  // const double start_timestamp = Time::NowInSecondes();
+  // const double start_timestamp = Time::NowInSeconds();
 
   // pre processor execute
   pre_processor_.Proc(&local_view_);

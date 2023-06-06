@@ -82,7 +82,7 @@ class TruckStateProvider {
   static double go_straight_distance_;
   static bool is_first_compute_;
 
-  DECLARE_SINGLETON(TruckStateProvider)
+  DISALLOW_COPY_AND_ASSIGN(TruckStateProvider)
 };
 
 } // namespace pnc

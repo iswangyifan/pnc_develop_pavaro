@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "common/logger/logger.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
 
@@ -14,13 +15,13 @@ namespace deepway {
 namespace planning {
 
 namespace {
-  // PathBoundPoint contains: (s, l_min, l_max).
-  using PathBoundPoint = std::tuple<double, double, double>;
-  // PathBound contains a vector of PathBoundPoint.
-  using PathBound = std::vector<PathBoundPoint>;
-  // ObstacleEdge contains: (is_start_s, s, l_min, l_max, obstacle_id).
-  using ObstacleEdge = std::tuple<int, double, double, double, std::string>;
-} // namespace
+// PathBoundPoint contains: (s, l_min, l_max).
+using PathBoundPoint = std::tuple<double, double, double>;
+// PathBound contains a vector of PathBoundPoint.
+using PathBound = std::vector<PathBoundPoint>;
+// ObstacleEdge contains: (is_start_s, s, l_min, l_max, obstacle_id).
+using ObstacleEdge = std::tuple<int, double, double, double, std::string>;
+}  // namespace
 
 bool IsWithinPathDeciderScopeObstacle(const Obstacle& obstacle) {
   // Obstacle should be non-virtual.
@@ -34,9 +35,8 @@ bool IsWithinPathDeciderScopeObstacle(const Obstacle& obstacle) {
     return false;
   }
   // Obstacle should not be moving obstacle.
-  if (!obstacle.is_static() ||
-      obstacle.speed() > FLAGS_static_obstacle_speed_threshold) {
-    AINFO << "obstacle(" << obstacle.id() << ") is not static, and speed is " 
+  if (obstacle.speed() > FLAGS_static_obstacle_speed_threshold) {
+    AINFO << "obstacle(" << obstacle.id() << ") is not static, and speed is "
           << obstacle.speed();
     return false;
   }
@@ -44,19 +44,16 @@ bool IsWithinPathDeciderScopeObstacle(const Obstacle& obstacle) {
 }
 
 PathBoundDecider::PathBoundDecider(
-    const pnc::TaskConfig& config, const std::shared_ptr<PlanningInternal>& internal)
+    const pnc::TaskConfig& config,
+    const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {}
 
-void PathBoundDecider::Init(const pnc::TaskConfig& config) {
-  config_ = config;
-}
+void PathBoundDecider::Init(const pnc::TaskConfig& config) { config_ = config; }
 
-void PathBoundDecider::Reset() {
+void PathBoundDecider::Reset() {}
 
-}
-
-bool PathBoundDecider::Process(
-    ReferenceLineInfo* const reference_line_info, Frame* const frame) {
+bool PathBoundDecider::Process(ReferenceLineInfo* const reference_line_info,
+                               Frame* const frame) {
   PathBound lane_bound;
   PathBound obstacles_bound;
   if (frame == nullptr) {
@@ -67,21 +64,19 @@ bool PathBoundDecider::Process(
   if (reference_line_info == nullptr) {
     AINFO << " reference_line_info is null";
     return false;
-  } 
+  }
 
   // Initialization
   InitPathBoundDecider(*frame, *reference_line_info);
-  //Initialize the path boundaries to be an indefinitely large area.
+  // Initialize the path boundaries to be an indefinitely large area.
   if (!InitPathBound(*reference_line_info, &lane_bound, &obstacles_bound)) {
     AERROR << "Failed to initialize fallback path boundaries.";
     return false;
   }
   // Generate the lane bound (without obstacle).
-#ifdef UNIT_TEST_DEBUG
   AINFO << "-------Calculate lane bound------";
-#endif // UNIT_TEST_DEBUG
   bool ret = GenerateLaneBound(*reference_line_info, &lane_bound);
-  if(!ret) {
+  if (!ret) {
     AERROR << "Can't generate lane bound.";
     return false;
   }
@@ -89,63 +84,73 @@ bool PathBoundDecider::Process(
     AERROR << "Failed to get a valid lane boundary.";
     return false;
   }
-  if (!lane_bound.empty()) {
-    if(adc_frenet_l_ < std::get<1>(lane_bound[0]) || 
-       adc_frenet_l_ > std::get<2>(lane_bound[0])) {
-      AERROR << "lane boundary is error.";
-      return false;
-    }
+
+  if (adc_frenet_l_ < std::get<1>(lane_bound[0]) ||
+      adc_frenet_l_ > std::get<2>(lane_bound[0])) {
+    AERROR << "lane boundary is error.";
+    return false;
   }
-  // Update the lane bound into the reference_line_info
-  std::vector<std::pair<double, double>> lane_bound_pair;
-  for(size_t i = 0; i < lane_bound.size(); ++i) {
-    lane_bound_pair.emplace_back(std::get<1>(lane_bound[i]),
-                                 std::get<2>(lane_bound[i]));
-  }
-#ifdef UNIT_TEST_DEBUG
+
   AINFO << "-------Calculate obstacle bound------";
-#endif // UNIT_TEST_DEBUG
-  
-  //Generate the obstacles bound
+  // Generate the obstacles bound
   std::string blocking_obstacle_id;
   PathBound temp_obstacles_bound = obstacles_bound;
   ret = GenerateObstaclesBound(*reference_line_info, &obstacles_bound,
-    &blocking_obstacle_id);
-  
+                               &blocking_obstacle_id);
   if (!ret) {
     AERROR << " Failed to generate obstacles bound.";
     return false;
   }
 
-  // Append some extra obstacles bound points to avoid zero-length path data.
-  int counter = 0;
-  while (!blocking_obstacle_id.empty() &&
-         obstacles_bound.size() < temp_obstacles_bound.size() &&
-         counter < config_.path_bound_decider_config().num_extra_tail_bound_point()) {
-    obstacles_bound.push_back(temp_obstacles_bound[obstacles_bound.size()]);
-    counter++;
-  }  
-  
+  if (obstacles_bound.empty()) {
+    AERROR << "Failed to get a valid obstacles boundary.";
+    return false;
+  }
+
+  if (lane_bound.size() > obstacles_bound.size()) {
+    int size_diff =
+        static_cast<int>(lane_bound.size() - obstacles_bound.size());
+    for (int i = 0; i < size_diff; ++i) {
+      lane_bound.pop_back();
+    }
+  } else if (lane_bound.size() < obstacles_bound.size()) {
+    int size_diff =
+        static_cast<int>(obstacles_bound.size() - lane_bound.size());
+    for (int i = 0; i < size_diff; ++i) {
+      obstacles_bound.pop_back();
+    }
+  }
+  // Update the bound into the reference_line_info
+  std::vector<std::pair<double, double>> lane_bound_pair;
+  for (size_t i = 0; i < lane_bound.size(); ++i) {
+    lane_bound_pair.emplace_back(std::get<1>(lane_bound[i]),
+                                 std::get<2>(lane_bound[i]));
+  }
 
   std::vector<std::pair<double, double>> obstacles_bound_pair;
-  for(size_t i = 0; i < obstacles_bound.size(); ++i) {
+  for (size_t i = 0; i < obstacles_bound.size(); ++i) {
     obstacles_bound_pair.emplace_back(std::get<1>(obstacles_bound[i]),
-                                 std::get<2>(obstacles_bound[i]));
+                                      std::get<2>(obstacles_bound[i]));
   }
+
+  std::vector<std::pair<double, double>> path_bound_pair;
+  GeneratePathBoundary(lane_bound_pair, obstacles_bound_pair, &path_bound_pair);
 
   auto* path_boundary = reference_line_info->mutable_path_boundary();
   path_boundary->set_start_s(std::get<0>(lane_bound[0]));
   path_boundary->set_delta_s(
-    config_.path_bound_decider_config().path_bound_decider_resolution());
+      config_.path_bound_decider_config().s_resolution());
   path_boundary->set_lane_boundary(lane_bound_pair);
   path_boundary->set_obstacle_boundary(obstacles_bound_pair);
-
+  path_boundary->set_blocking_obstacle_id(blocking_obstacle_id);
+  path_boundary->set_path_boundary(path_bound_pair);
   return true;
 }
 
 void PathBoundDecider::InitPathBoundDecider(
     const Frame& frame, const ReferenceLineInfo& reference_line_info) {
-  const pnc_map::ReferenceLine& reference_line = reference_line_info.reference_line();
+  const pnc_map::ReferenceLine& reference_line =
+      reference_line_info.reference_line();
   pnc::TrajectoryPoint planning_start_point = frame.planning_start_point();
   AINFO << "Plan at the starting point: x = "
         << planning_start_point.path_point().x()
@@ -154,42 +159,35 @@ void PathBoundDecider::InitPathBoundDecider(
 
   // Initialize some private variables.
   // ADC s/l info.
-  auto adc_sl_info = reference_line.GetFrenetPoint(planning_start_point.path_point());
-  adc_frenet_s_ = adc_sl_info.s();
-  adc_frenet_l_ = adc_sl_info.l();
-  adc_frenet_sd_ = adc_sl_info.ds();
-  adc_frenet_ld_ = adc_sl_info.dl() * adc_frenet_sd_;
-  adc_l_to_lane_center_ = adc_frenet_l_;
-#ifdef UNIT_TEST_DEBUG
-  AINFO << " adc_frenet_s_ = " << adc_frenet_s_
-        << " adc_frenet_l_ = " << adc_frenet_l_
-        << " adc_frenet_sd_ = " << adc_frenet_sd_
-        << " adc_frenet_ld_ = " << adc_frenet_ld_
-        << " adc_l_to_lane_center_ = " << adc_l_to_lane_center_;
-#endif // UNIT_TEST_DEBUG
-
-  double lane_left_width = 0.0;
-  double lane_right_width = 0.0;
-
-  if (!reference_line.GetLaneWidth(adc_frenet_s_, lane_left_width,
-                                   lane_right_width)) {
-    AWARN << "Failed to get lane width at planning start point.";
-    adc_lane_width_ = config_.path_bound_decider_config().default_lane_width();
-  } else {
-    adc_lane_width_ = lane_left_width + lane_right_width;
+  auto adc_sl_info = reference_line.ToFrenetFrame(planning_start_point);
+  adc_frenet_s_ = adc_sl_info.first.at(0);
+  adc_frenet_l_ = adc_sl_info.second.at(0);
+  adc_frenet_sd_ = adc_sl_info.first.at(1);
+  adc_frenet_ld_ = adc_sl_info.second.at(1) * adc_frenet_sd_;
+  trailer_start_s_ = adc_frenet_s_;
+  const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+  if (reference_line_info.truck_state().trailer_state_valid()) {
+    trailer_start_s_ -= truck_config.trailer_config().length();
+    trailer_start_s_ = std::fmax(trailer_start_s_, 0.0);
   }
-#ifdef UNIT_TEST_DEBUG
-  AINFO << "adc_frenet_s_ lane_left_width = " << lane_left_width << ", lane_right_width = " << lane_right_width << " , adc_lane_width_ = " << adc_lane_width_;
-#endif // UNIT_TEST_DEBUG
+  tractor_width_ = truck_config.tractor_config().width();
+  ADEBUG << " adc_frenet_s_ = " << adc_frenet_s_
+         << " adc_frenet_l_ = " << adc_frenet_l_
+         << " adc_frenet_sd_ = " << adc_frenet_sd_
+         << " adc_frenet_ld_ = " << adc_frenet_ld_
+         << " trailer_start_s_ = " << trailer_start_s_
+         << " tractor_width_ = " << tractor_width_;
+  // ADEBUG << "tracker heading : " << reference_line_info.truck_state().tractor_state().
+  //   heading() << " , trailer heading :" << reference_line_info.truck_state().trailer_state().
+  //   heading();
 }
 
 bool PathBoundDecider::GenerateLaneBound(
     const ReferenceLineInfo& reference_line_info, PathBound* const lane_bound) {
-  //Decide a rough boundary based on lane info and ADC's position
-  std::string dummy_borrow_lane_type;
-  if (!GetBoundaryFromLanesAndADC(reference_line_info, 0.5, lane_bound)) {
+  // Decide a rough boundary based on lane info and ADC's position
+  if (!GetBoundaryFromLanesAndADC(reference_line_info, lane_bound)) {
     AERROR << "Failed to decide a rough fallback boundary based on "
-        "road information.";
+              "road information.";
     return false;
   }
 
@@ -198,18 +196,15 @@ bool PathBoundDecider::GenerateLaneBound(
 }
 
 bool PathBoundDecider::GenerateObstaclesBound(
-  const ReferenceLineInfo& reference_line_info, 
-  PathBound* const obstacles_bound,
-  std::string* const blocking_obstacle_id) {
-  if(obstacles_bound->empty()) {
+    const ReferenceLineInfo& reference_line_info,
+    PathBound* const obstacles_bound, std::string* const blocking_obstacle_id) {
+  if (obstacles_bound->empty()) {
     AERROR << "obstacles_bound is empty.";
     return false;
   }
   // sort obstacles
   auto obstacles = reference_line_info.path_decision().obstacles();
-#ifdef UNIT_TEST_DEBUG
-  AINFO << "obstacles size is " << obstacles.Items().size();
-#endif // UNIT_TEST_DEBUG
+  ADEBUG << "obstacles size is " << obstacles.Items().size();
   auto sorted_obstacles = SortObstaclesForSweepLine(obstacles);
 
   double center_line = adc_frenet_l_;
@@ -241,20 +236,23 @@ bool PathBoundDecider::GenerateObstaclesBound(
               << "] curr_obstacle_l_max[" << curr_obstacle_l_max
               << "] center_line[" << center_line << "]";
 
-        if (std::get<0>(curr_obstacle) == 1) {//新出现一个障碍物
+        if (std::get<0>(curr_obstacle) == 1) {  // 新出现一个障碍物
           // A new obstacle enters into our scope:
           //   - Decide which direction for the ADC to pass.
           //   - Update the left/right bound accordingly.
           //   - If boundaries blocked, then decide whether can side-pass.
           //   - If yes, then borrow neighbor lane to side-pass.
-          if (curr_obstacle_l_min + curr_obstacle_l_max < center_line * 2 + pnc::kMathEpsilon) {
+          if (curr_obstacle_l_min + curr_obstacle_l_max <
+              center_line * 2 + pnc::kMathEpsilon) {
             // Obstacle is to the right of center-line, should pass from left.
-            AINFO << "Obstacle is to the right of center-line, should pass from left";
+            AINFO << "Obstacle is to the right of center-line, should pass "
+                     "from left";
             obs_id_to_direction[curr_obstacle_id] = true;
             right_bounds.insert(curr_obstacle_l_max);
           } else {
             // Obstacle is to the left of center-line, should pass from right.
-            AINFO << "Obstacle is to the left of center-line, should pass from right";
+            AINFO << "Obstacle is to the left of center-line, should pass from "
+                     "right";
             obs_id_to_direction[curr_obstacle_id] = false;
             left_bounds.insert(curr_obstacle_l_min);
           }
@@ -277,8 +275,8 @@ bool PathBoundDecider::GenerateObstaclesBound(
         // Update the bounds and center_line.
         std::get<1>((*obstacles_bound)[i]) = std::fmax(
             std::get<1>((*obstacles_bound)[i]), *right_bounds.begin());
-        std::get<2>((*obstacles_bound)[i]) = std::fmin(
-            std::get<2>((*obstacles_bound)[i]), *left_bounds.begin());
+        std::get<2>((*obstacles_bound)[i]) =
+            std::fmin(std::get<2>((*obstacles_bound)[i]), *left_bounds.begin());
         if (std::get<1>((*obstacles_bound)[i]) >
             std::get<2>((*obstacles_bound)[i])) {
           ADEBUG << "Path is blocked at s = " << curr_s;
@@ -292,17 +290,14 @@ bool PathBoundDecider::GenerateObstaclesBound(
                          std::get<2>((*obstacles_bound)[i])) /
                         2.0;
         }
-
         ++obs_idx;
       }
     } else {
       // If no obstacle change, update the bounds and center_line.
       std::get<1>((*obstacles_bound)[i]) =
-          std::fmax(std::get<1>((*obstacles_bound)[i]),
-                    *right_bounds.begin());
+          std::fmax(std::get<1>((*obstacles_bound)[i]), *right_bounds.begin());
       std::get<2>((*obstacles_bound)[i]) =
-          std::fmin(std::get<2>((*obstacles_bound)[i]),
-                    *left_bounds.begin());
+          std::fmin(std::get<2>((*obstacles_bound)[i]), *left_bounds.begin());
       if (std::get<1>((*obstacles_bound)[i]) >
           std::get<2>((*obstacles_bound)[i])) {
         ADEBUG << "Path is blocked at s = " << curr_s;
@@ -322,19 +317,15 @@ bool PathBoundDecider::GenerateObstaclesBound(
       break;
     }
   }
-#ifdef UNIT_TEST_DEBUG
-  AINFO << "obstacles bound size is " << obstacles_bound->size();
+  ADEBUG << "obstacles bound size is " << obstacles_bound->size();
   // for(int i = 0; i < obstacles_bound->size(); ++i) {
-  //   AINFO << std::get<0>((*obstacles_bound)[i]) << " , " 
+  //   ADEBUG << std::get<0>((*obstacles_bound)[i]) << " , "
   //         << std::get<1>((*obstacles_bound)[i]) << " , "
   //         << std::get<2>((*obstacles_bound)[i]);
   // }
-#endif // UNIT_TEST_DEBUG
   TrimPathBounds(path_blocked_idx, obstacles_bound);
 
-#ifdef UNIT_TEST_DEBUG
-  AINFO << "trim obstacles bound size is " << obstacles_bound->size();
-#endif // UNIT_TEST_DEBUG
+  ADEBUG << "trim obstacles bound size is " << obstacles_bound->size();
   return true;
 }
 
@@ -351,35 +342,35 @@ bool PathBoundDecider::InitPathBound(
   obstacles_bound->clear();
 
   const auto& reference_line = reference_line_info.reference_line();
-
+  const auto& task_config = config_.path_bound_decider_config();
   // Starting from ADC's current position, increment until the horizon, and
   // set lateral bounds to be infinite at every spot.
-#ifdef UNIT_TEST_DEBUG
-  AINFO << "s range is (" << adc_frenet_s_ << ", " <<
-    std::fmin(adc_frenet_s_ +
-              std::fmax(config_.path_bound_decider_config().path_bound_decider_horizon(),
-                        reference_line.max_speed_limit() * FLAGS_trajectory_time_length),
-                        reference_line.length()) << ")"; 
-  AINFO << "config_.path_bound_decider_config().path_bound_decider_horizon() " << config_.path_bound_decider_config().path_bound_decider_horizon();
-  AINFO << "reference_line.max_speed_limit() " << reference_line.max_speed_limit();
-  AINFO << "FLAGS_trajectory_time_length " << FLAGS_trajectory_time_length;
-  AINFO << "reference_line.length() " << reference_line.length();
-  AINFO << "s resolution is " << config_.path_bound_decider_config().path_bound_decider_resolution();
-  AINFO << "obstacle init boundaty is (" << -config_.path_bound_decider_config().obstacles_bound_lat_max()
-    << ", " << config_.path_bound_decider_config().obstacles_bound_lat_max() << ")";
-#endif // UNIT_TEST_DEBUG
 
-  for (double curr_s = adc_frenet_s_;
-       curr_s < std::fmin(adc_frenet_s_ +
-        std::fmax(config_.path_bound_decider_config().path_bound_decider_horizon(),
-                  reference_line.max_speed_limit() * FLAGS_trajectory_time_length),
-                  reference_line.length());
-       curr_s += config_.path_bound_decider_config().path_bound_decider_resolution()) {
+  const double s_range_start = trailer_start_s_;
+  const auto& s_range_end =
+      std::fmin(adc_frenet_s_ + std::fmax(task_config.s_horizon(),
+                                          reference_line.max_speed_limit() *
+                                              FLAGS_trajectory_time_length),
+                reference_line.length());
+  ADEBUG << "s range is (" << adc_frenet_s_ << ", " << s_range_end << ")";
+  ADEBUG << "task_config.s_horizon() " << task_config.s_horizon();
+  ADEBUG << "reference_line.max_speed_limit() "
+         << reference_line.max_speed_limit();
+  ADEBUG << "FLAGS_trajectory_time_length " << FLAGS_trajectory_time_length;
+  ADEBUG << "reference_line.length() " << reference_line.length();
+  ADEBUG << "s resolution is " << task_config.s_resolution();
+  ADEBUG << "obstacle init boundaty is ("
+         << -task_config.obstacles_bound_lat_max() << ", "
+         << task_config.obstacles_bound_lat_max() << ")";
+  // attention: curr_s start from traliler
+
+  for (double curr_s = s_range_start; curr_s < s_range_end;
+       curr_s += task_config.s_resolution()) {
     lane_bound->emplace_back(curr_s, std::numeric_limits<double>::lowest(),
                              std::numeric_limits<double>::max());
-    obstacles_bound->emplace_back(curr_s, 
-      -config_.path_bound_decider_config().obstacles_bound_lat_max(), 
-      config_.path_bound_decider_config().obstacles_bound_lat_max());
+    obstacles_bound->emplace_back(curr_s,
+                                  -task_config.obstacles_bound_lat_max(),
+                                  task_config.obstacles_bound_lat_max());
   }
 
   // Return.
@@ -391,28 +382,35 @@ bool PathBoundDecider::InitPathBound(
 }
 
 bool PathBoundDecider::GetBoundaryFromLanesAndADC(
-    const ReferenceLineInfo& reference_line_info,
-    double ADC_buffer, PathBound* const lane_bound) {
+    const ReferenceLineInfo& reference_line_info, PathBound* const lane_bound) {
   // Sanity checks.
   if (lane_bound == NULL || lane_bound->empty()) {
     return false;
   }
-  const pnc_map::ReferenceLine& reference_line = reference_line_info.reference_line();
+  const pnc_map::ReferenceLine& reference_line =
+      reference_line_info.reference_line();
+  constexpr double kBoundaryBuffer = 0.05;  // meter
   bool is_left_lane_boundary = true;
   bool is_right_lane_boundary = true;
-  const double boundary_buffer = 0.05;  // meter
-
   // Go through every point, update the boundary based on lane info and
   // ADC's position.
-  double past_lane_left_width = adc_lane_width_ / 2.0;
-  double past_lane_right_width = adc_lane_width_ / 2.0;
+  double past_lane_left_width =
+      config_.path_bound_decider_config().default_lane_width() / 2.0;
+  double past_lane_right_width =
+      config_.path_bound_decider_config().default_lane_width() / 2.0;
+
+  double adc_speed_buffer =
+      (adc_frenet_ld_ > 0 ? 1.0 : -1.0) * adc_frenet_ld_ * adc_frenet_ld_ /
+      config_.path_bound_decider_config().max_lateral_acceleration() / 2.0;
+  AINFO << "adc_speed_buffer = " << adc_speed_buffer;
+
+  double curr_left_bound_adc = 0.0;
+  double curr_right_bound_adc = 0.0;
+  double adc_buffer =
+      adc_speed_buffer + config_.path_bound_decider_config().adc_bound_buffer();
+  ADCBoundWithBuffer(reference_line_info, adc_buffer, &curr_left_bound_adc,
+                     &curr_right_bound_adc);
   int path_blocked_idx = -1;
-
-  double ADC_speed_buffer = (adc_frenet_ld_ > 0 ? 1.0 : -1.0) *
-    adc_frenet_ld_ * adc_frenet_ld_ /
-    config_.path_bound_decider_config().max_lateral_acceleration() / 2.0;
-  AINFO << "ADC_speed_buffer = " << ADC_speed_buffer;
-
   for (size_t i = 0; i < lane_bound->size(); ++i) {
     double curr_s = std::get<0>((*lane_bound)[i]);
     // 1. Get the current lane width at current point.
@@ -424,140 +422,120 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
       AERROR << "Failed to get lane width at s = " << curr_s;
       curr_lane_left_width = past_lane_left_width;
       curr_lane_right_width = past_lane_right_width;
-    } else {
-      // check if lane boundary is also road boundary
-      double curr_road_left_width = 0.0;
-      double curr_road_right_width = 0.0;
-      if (reference_line.GetRoadWidth(curr_s, curr_road_left_width,
-                                      curr_road_right_width)) {
-        is_left_lane_boundary =
-            (std::abs(curr_road_left_width - curr_lane_left_width) >
-             boundary_buffer);
-        is_right_lane_boundary =
-            (std::abs(curr_road_right_width - curr_lane_right_width) >
-             boundary_buffer);
-      }
-      past_lane_left_width = curr_lane_left_width;
-      past_lane_right_width = curr_lane_right_width;
     }
-#ifdef UNIT_TEST_DEBUG
+
+    // check if lane boundary is also road boundary
+    double curr_road_left_width = 0.0;
+    double curr_road_right_width = 0.0;
+    if (reference_line.GetRoadWidth(curr_s, curr_road_left_width,
+                                    curr_road_right_width)) {
+      is_left_lane_boundary =
+          (std::fabs(curr_road_left_width - curr_lane_left_width) >
+           kBoundaryBuffer);
+      is_right_lane_boundary =
+          (std::fabs(curr_road_right_width - curr_lane_right_width) >
+           kBoundaryBuffer);
+    }
+
+    past_lane_left_width = curr_lane_left_width;
+    past_lane_right_width = curr_lane_right_width;
+
     if (i == 0) {
-      AINFO << "curr_s = " << curr_s;
-      AINFO << " curr_lane_left_width = " << curr_lane_left_width 
-            << ", curr_lane_right_width = " << curr_lane_right_width
-            << ", is_left_lane_boundary = " << is_left_lane_boundary
-            << ", is_right_lane_boundary = " << is_right_lane_boundary;
+      ADEBUG << "curr_s = " << curr_s;
+      ADEBUG << " curr_lane_left_width = " << curr_lane_left_width
+             << ", curr_lane_right_width = " << curr_lane_right_width
+             << ", is_left_lane_boundary = " << is_left_lane_boundary
+             << ", is_right_lane_boundary = " << is_right_lane_boundary;
     }
-#endif
     // 2. Calculate the proper boundary based on lane-width, ADC's position,
     //    and ADC's velocity.
-    // Move to the front of the for_loop (zhangzhuo)
-
-    // double ADC_speed_buffer = (adc_frenet_ld_ > 0 ? 1.0 : -1.0) *
-    //   adc_frenet_ld_ * adc_frenet_ld_ /
-    //   config_.path_bound_decider_config().max_lateral_acceleration() / 2.0;
-
     double curr_left_bound_lane = curr_lane_left_width;
     double curr_right_bound_lane = -curr_lane_right_width;
 
-    double curr_left_bound = 0.0;
-    double curr_right_bound = 0.0;
-
     // extend path bounds to include ADC .
-    double curr_left_bound_adc =
-        std::fmax(adc_l_to_lane_center_,
-                  adc_l_to_lane_center_ + ADC_speed_buffer) 
-        + GetBufferBetweenADCCenterAndEdge() 
-        + ADC_buffer;
-    curr_left_bound =
+
+    double curr_left_bound =
         std::fmax(curr_left_bound_lane, curr_left_bound_adc);
-    double curr_right_bound_adc =
-        std::fmin(adc_l_to_lane_center_,
-                  adc_l_to_lane_center_ + ADC_speed_buffer) 
-        - GetBufferBetweenADCCenterAndEdge() 
-        - ADC_buffer;
-    curr_right_bound =
+    double curr_right_bound =
         std::fmin(curr_right_bound_lane, curr_right_bound_adc);
 
-#ifdef UNIT_TEST_DEBUG
     if (i == 0) {
-      AINFO << " curr_left_bound_adc = " << curr_left_bound_adc
-            << ", curr_right_bound_adc = " << curr_right_bound_adc;
-      AINFO << "GetBufferBetweenADCCenterAndEdge " << GetBufferBetweenADCCenterAndEdge();      
-      AINFO << "ADC_buffer " << ADC_buffer;      
-      AINFO << " curr_left_bound = " << curr_left_bound
-            << ", curr_right_bound = " << curr_right_bound; 
-    }
-   
-#endif
-    // 3. Update the boundary.
-    if (!UpdatePathBoundWithBuffer(i, curr_left_bound, curr_right_bound,
-                                      lane_bound, is_left_lane_boundary,
-                                      is_right_lane_boundary)) {
-      path_blocked_idx = static_cast<int>(i);
+      ADEBUG << " curr_left_bound_adc = " << curr_left_bound_adc
+             << ", curr_right_bound_adc = " << curr_right_bound_adc;
+      ADEBUG << "adc_buffer " << adc_buffer;
+      ADEBUG << " curr_left_bound = " << curr_left_bound
+             << ", curr_right_bound = " << curr_right_bound;
     }
 
+    // // 3. Update the boundary.
+    is_left_lane_boundary = false;
+    is_right_lane_boundary = false;
+    if (!UpdatePathBoundWithBuffer(i, curr_left_bound, curr_right_bound,
+                                   lane_bound, is_left_lane_boundary,
+                                   is_right_lane_boundary)) {
+      path_blocked_idx = static_cast<int>(i);
+    }
+    
     if (path_blocked_idx != -1) {
       AINFO << "path blocked index is : " << path_blocked_idx;
       break;
     }
-#ifdef UNIT_TEST_DEBUG
-    if(i == 0) {
-      AINFO << "final bound is " << std::get<0>((*lane_bound).front()) << " : " 
-          << std::get<1>((*lane_bound).front()) << " ~ " << std::get<2>((*lane_bound).front());
+    if (i == 0) {
+      ADEBUG << "final bound is " << std::get<0>((*lane_bound).front()) << " : "
+             << std::get<1>((*lane_bound).front()) << " ~ "
+             << std::get<2>((*lane_bound).front());
     }
-#endif
   }
 
   AINFO << "lane_bound size = " << lane_bound->size();
   TrimPathBounds(path_blocked_idx, lane_bound);
   AINFO << "Trim lane_bound size = " << lane_bound->size();
-
   return true;
 }
 
-double PathBoundDecider::GetBufferBetweenADCCenterAndEdge() {
-  double adc_half_width = config_.path_bound_decider_config().vehicle_half_width();
-      //VehicleConfigHelper::GetConfig().vehicle_param().width() / 2.0;
-
-  // TODO(all): currently it's a fixed number. But it can take into account many
-  // factors such as: ADC length, possible turning angle, speed, etc.
-  return (adc_half_width + config_.path_bound_decider_config().adc_edge_buffer());
-}
-
-void PathBoundDecider::TrimPathBounds(const int path_blocked_idx,
-                                       PathBound* const path_boundaries) {
-  if (path_blocked_idx != -1) {
-    if (path_blocked_idx == 0) {
-      AINFO << "Completely blocked. Cannot move at all";
-    }
-    int range = static_cast<int>(path_boundaries->size()) - path_blocked_idx;
-    for (int i = 0; i < range; ++i) {
-      path_boundaries->pop_back();
-    }
+void PathBoundDecider::ADCBoundWithBuffer(
+    const ReferenceLineInfo& reference_line_info, const double& adc_buffer,
+    double* adc_bound_left, double* adc_bound_right) {
+  *adc_bound_left = reference_line_info.tractor_sl_boundary().end_l();
+  *adc_bound_right = reference_line_info.tractor_sl_boundary().start_l();
+  ADEBUG << "tractor l bound is " << *adc_bound_left << ", "
+         << *adc_bound_right;
+  if (reference_line_info.trailer_sl_boundary_vailed()) {
+    *adc_bound_left = std::fmax(
+        *adc_bound_left, reference_line_info.trailer_sl_boundary().end_l());
+    *adc_bound_right = std::fmin(
+        *adc_bound_right, reference_line_info.trailer_sl_boundary().start_l());
+    ADEBUG << "trailer l bound is " << *adc_bound_left << ", "
+           << *adc_bound_right;
   }
+  *adc_bound_left += adc_buffer;
+  *adc_bound_right -= adc_buffer;
+  ADEBUG << "adc l bound is " << *adc_bound_left << ", " << *adc_bound_right;
 }
 
-bool PathBoundDecider::UpdatePathBoundWithBuffer(
-    size_t idx, double left_bound, double right_bound,
-    PathBound* const lane_bound, bool is_left_lane_bound,
-    bool is_right_lane_bound) {
+bool PathBoundDecider::UpdatePathBoundWithBuffer(size_t idx, double left_bound,
+                                                 double right_bound,
+                                                 PathBound* const lane_bound,
+                                                 bool is_left_lane_bound,
+                                                 bool is_right_lane_bound) {
   // substract vehicle width when bound does not come from the lane boundary
-  const double default_adc_buffer_coeff = 1.0;
+  constexpr double kDefaultAdcBufferCoeff = 1.0;
   double left_adc_buffer_coeff =
-      (is_left_lane_bound
-           ? config_.path_bound_decider_config().adc_buff_coeff()
-           : default_adc_buffer_coeff);
+      (is_left_lane_bound ? config_.path_bound_decider_config().adc_buff_coeff()
+                          : kDefaultAdcBufferCoeff);
   double right_adc_buffer_coeff =
       (is_right_lane_bound
            ? config_.path_bound_decider_config().adc_buff_coeff()
-           : default_adc_buffer_coeff);
+           : kDefaultAdcBufferCoeff);
 
   // Update the right bound (l_min):
-  double new_l_min = std::fmax(std::get<1>((*lane_bound)[idx]),
-    right_bound + right_adc_buffer_coeff * GetBufferBetweenADCCenterAndEdge());
+  double new_l_min =
+      std::fmax(std::get<1>((*lane_bound)[idx]),
+                right_bound + right_adc_buffer_coeff *
+                                  GetBufferBetweenADCCenterAndEdge());
   // Update the left bound (l_max):
-  double new_l_max = std::fmin(std::get<2>((*lane_bound)[idx]),
+  double new_l_max = std::fmin(
+      std::get<2>((*lane_bound)[idx]),
       left_bound - left_adc_buffer_coeff * GetBufferBetweenADCCenterAndEdge());
   // Check if ADC is blocked.
   // If blocked, don't update anything, return false.
@@ -571,11 +549,30 @@ bool PathBoundDecider::UpdatePathBoundWithBuffer(
   return true;
 }
 
+double PathBoundDecider::GetBufferBetweenADCCenterAndEdge() {
+  double adc_half_width = tractor_width_ / 2.0;
+
+  return (adc_half_width +
+          config_.path_bound_decider_config().adc_edge_buffer());
+}
+
+void PathBoundDecider::TrimPathBounds(const int path_blocked_idx,
+                                      PathBound* const path_boundaries) {
+  if (path_blocked_idx != -1) {
+    if (path_blocked_idx == 0) {
+      AINFO << "Completely blocked. Cannot move at all";
+    }
+    int range = static_cast<int>(path_boundaries->size()) - path_blocked_idx;
+    for (int i = 0; i < range; ++i) {
+      path_boundaries->pop_back();
+    }
+  }
+}
+
 // The tuple contains (is_start_s, s, l_min, l_max, obstacle_id)
 std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
     const IndexedList<std::string, Obstacle>& indexed_obstacles) {
   std::vector<ObstacleEdge> sorted_obstacles;
-
   // Go through every obstacle and preprocess it.
   for (const auto* obstacle : indexed_obstacles.Items()) {
     // Only focus on those within-scope obstacles.
@@ -583,6 +580,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
       continue;
     }
     // Only focus on obstacles that are ahead of ADC.
+    // TODO: end_s from trailer
     if (obstacle->sl_boundary().end_s() < adc_frenet_s_) {
       AINFO << "obstacle(" << obstacle->id() << ") is behind ADC.";
       continue;
@@ -591,15 +589,15 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
     // Decompose each obstacle's rectangle into two edges: one at
     // start_s; the other at end_s.
     const auto obstacle_sl = obstacle->sl_boundary();
-#ifdef UNIT_TEST_DEBUG
-    AINFO << "obstacle info :";
-    AINFO << "id = " << obstacle->id() 
-          << ", s(" << obstacle_sl.start_s() << "," << obstacle_sl.end_s() << ")"
-          << ", l(" << obstacle_sl.start_l() << "," << obstacle_sl.end_l() << ")";
-    AINFO << "FLAGS_obstacle_lon_start_buffer " << FLAGS_obstacle_lon_start_buffer;
-    AINFO << "FLAGS_obstacle_lon_end_buffer " << FLAGS_obstacle_lon_end_buffer;
-    AINFO << "FLAGS_obstacle_lat_buffer " << FLAGS_obstacle_lat_buffer;
-#endif // UNIT_TEST_DEBUG
+    ADEBUG << "obstacle info :";
+    ADEBUG << "id = " << obstacle->id() << ", s(" << obstacle_sl.start_s()
+           << "," << obstacle_sl.end_s() << ")"
+           << ", l(" << obstacle_sl.start_l() << "," << obstacle_sl.end_l()
+           << ")";
+    ADEBUG << "FLAGS_obstacle_lon_start_buffer "
+           << FLAGS_obstacle_lon_start_buffer;
+    ADEBUG << "FLAGS_obstacle_lon_end_buffer " << FLAGS_obstacle_lon_end_buffer;
+    ADEBUG << "FLAGS_obstacle_lat_buffer " << FLAGS_obstacle_lat_buffer;
     sorted_obstacles.emplace_back(
         1, obstacle_sl.start_s() - FLAGS_obstacle_lon_start_buffer,
         obstacle_sl.start_l() - FLAGS_obstacle_lat_buffer,
@@ -619,35 +617,50 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
                 return std::get<0>(lhs) > std::get<0>(rhs);
               }
             });
-#ifdef UNIT_TEST_DEBUG
-  for(size_t i = 0; i < sorted_obstacles.size(); ++i) {
-    AINFO << "sorted_obstacles is ";
-    AINFO << "No." << i << " index is " << std::get<4>(sorted_obstacles[i])
-                        << " is_start? " << std::get<0>(sorted_obstacles[i])
-                        << " s is " << std::get<1>(sorted_obstacles[i])
-                        << " l(" << std::get<1>(sorted_obstacles[i])
-                        << "," << std::get<2>(sorted_obstacles[i])
-                        << ")";
+  for (size_t i = 0; i < sorted_obstacles.size(); ++i) {
+    ADEBUG << "sorted_obstacles is ";
+    ADEBUG << "No." << i << " index is " << std::get<4>(sorted_obstacles[i])
+           << " is_start? " << std::get<0>(sorted_obstacles[i]) << " s is "
+           << std::get<1>(sorted_obstacles[i]) << " l is"
+           << std::get<1>(sorted_obstacles[i]);
   }
-#endif // UNIT_TEST_DEBUG
   return sorted_obstacles;
 }
 
 bool PathBoundDecider::UpdateObstaclesBoundaryAndCenterLineWithBuffer(
     size_t idx, double left_bound, double right_bound,
     PathBound* const path_boundaries, double* const center_line) {
-  // UpdatePathBoundWithBuffer(idx, left_bound, right_bound, path_boundaries);
-  double new_l_min = std::fmax(std::get<1>((*path_boundaries)[idx]), right_bound);
-  double new_l_max = std::fmin(std::get<2>((*path_boundaries)[idx]), left_bound);
+  double new_l_min =
+      std::fmax(std::get<1>((*path_boundaries)[idx]), right_bound);
+  double new_l_max =
+      std::fmin(std::get<2>((*path_boundaries)[idx]), left_bound);
 
   std::get<1>((*path_boundaries)[idx]) = new_l_min;
   std::get<2>((*path_boundaries)[idx]) = new_l_max;
 
   *center_line = (std::get<1>((*path_boundaries)[idx]) +
                   std::get<2>((*path_boundaries)[idx])) /
-                  2.0;
+                 2.0;
   return true;
 }
 
-} // namespace planning
-} // namespace deepway
+bool PathBoundDecider::GeneratePathBoundary(
+    const std::vector<std::pair<double, double>>& lane_bound_pair,
+    const std::vector<std::pair<double, double>>& obstacles_bound_pair,
+    std::vector<std::pair<double, double>>* const path_bound_pair) {
+  if (lane_bound_pair.size() != obstacles_bound_pair.size()) {
+    return false;
+  }
+  size_t bound_size = lane_bound_pair.size();
+  for (size_t i = 0; i < bound_size; ++i) {
+    double l_min =
+        std::fmin(lane_bound_pair[i].first, obstacles_bound_pair[i].first);
+    double l_max =
+        std::fmax(lane_bound_pair[i].second, obstacles_bound_pair[i].second);
+    path_bound_pair->emplace_back(l_min, l_max);
+  }
+  return true;
+}
+
+}  // namespace planning
+}  // namespace deepway

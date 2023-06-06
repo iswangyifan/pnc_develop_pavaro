@@ -29,7 +29,7 @@ class LateralShiftDeciderTest : public ::testing::Test {
     LoadInput();
     double current_timestamp = 1173545122.22;
     bool status = pnc::TruckStateProvider::Update(
-        *(local_view_.localization), *(local_view_.chassis), 0.0, true);
+        *(local_view_.localization), *(local_view_.chassis), M_PI_2, true);
     pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
     auto reference_lines = GenerateReferenceLines();
     pnc::TrajectoryPoint planning_start_point = PlanningStartPoint();
@@ -42,6 +42,9 @@ class LateralShiftDeciderTest : public ::testing::Test {
     auto lateral_shift_status = internal_->mutable_planning_status()->mutable_lateral_shift_status();
     auto lane_change_status = internal_->mutable_planning_status()->mutable_lane_change_status();
     lane_change_status->set_status(LaneChangeStatus::LANE_FOLLOW);
+    // test 0
+    lateral_shift_status->set_type(LateralShiftStatus::NONE);
+    lateral_shift_status->set_distance_m(0.0);    
     // // test 1
     // lateral_shift_status->set_type(LateralShiftStatus::RIGHT);
     // lateral_shift_status->set_distance_m(0.3);
@@ -125,12 +128,12 @@ class LateralShiftDeciderTest : public ::testing::Test {
     path_point->set_x(0.0);
     path_point->set_y(0.0);
     path_point->set_z(0.0);
-    path_point->set_theta(0.0);
+    path_point->set_theta(M_PI_2);
     path_point->set_kappa(0.0);
     path_point->set_dkappa(0.0);
     path_point->set_ddkappa(0.0);
     path_point->set_s(0.0);
-    path_point->set_theta_sub(0.0);
+    path_point->set_theta_sub(M_PI_2);
 
     tp.set_v(0.0);
     tp.set_a(0.0);

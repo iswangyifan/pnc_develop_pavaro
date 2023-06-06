@@ -87,6 +87,16 @@ class ReferenceLineInfo {
   void set_trajectory(const DiscretizedTrajectory& trajectory);
   const DiscretizedTrajectory& trajectory() const;
 
+  const bool& trailer_sl_boundary_vailed() const { 
+    return trailer_sl_boundary_vailed_; 
+  }
+  const SLBoundary& tractor_sl_boundary() const { 
+    return tractor_sl_boundary_; 
+  }
+  const SLBoundary& trailer_sl_boundary() const { 
+    return trailer_sl_boundary_; 
+  }
+  
   bool CombinePathAndSpeedProfile(DiscretizedTrajectory* ptr_discretized_trajectory);
 
   Obstacle* AddObstacle(const Obstacle* obstacle);

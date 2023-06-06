@@ -54,35 +54,37 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   void set_start_s(const std::vector<double>& start_s) { start_s_ = start_s; }
 
  protected:
-  void CalculateKernelAndOffset(
-      std::vector<c_float>* const P_data,
-      std::vector<c_int>* const P_indices,
-      std::vector<c_int>* const P_indptr,
-      std::vector<c_float>* const q) override;
+  void CalculateKernelAndOffset(std::vector<c_float>* const P_data,
+                                std::vector<c_int>* const P_indices,
+                                std::vector<c_int>* const P_indptr,
+                                std::vector<c_float>* const q) override;
 
   void CalculateAffineConstraint(
-      std::vector<c_float>* const A_data,
-      std::vector<c_int>* const A_indices,
+      std::vector<c_float>* const A_data, std::vector<c_int>* const A_indices,
       std::vector<c_int>* const A_indptr,
       std::vector<c_float>* const lower_bounds,
       std::vector<c_float>* const upper_bounds) override;
+
   void SetWarmStartX() override;
 
  private:
   void CalculateAffineInequalityConstraint(
-      std::vector<c_float>* lower_bounds, std::vector<c_float>* upper_bounds,
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables,
-      int* constraint_index);
+      std::vector<c_float>* const lower_bounds,
+      std::vector<c_float>* const upper_bounds,
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
+      int* const constraint_index);
 
   void CalculateAffineEquationConstraint(
-      std::vector<c_float>* lower_bounds, std::vector<c_float>* upper_bounds,
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables,
-      int* constraint_index);
+      std::vector<c_float>* const lower_bounds,
+      std::vector<c_float>* const upper_bounds,
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
+      int* const constraint_index);
 
   void CalculateAffineStartConstraint(
-      std::vector<c_float>* lower_bounds, std::vector<c_float>* upper_bounds,
-      std::vector<std::vector<std::pair<c_int, c_float>>>* variables,
-      int* constraint_index);
+      std::vector<c_float>* const lower_bounds,
+      std::vector<c_float>* const upper_bounds,
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
+      int* const constraint_index);
 
  private:
   int num_of_knots_;

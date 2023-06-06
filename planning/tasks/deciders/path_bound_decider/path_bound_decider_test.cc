@@ -114,12 +114,12 @@ class PathBoundDeciderTest : public ::testing::Test {
     path_point->set_x(0.0);
     path_point->set_y(0.0);
     path_point->set_z(0.0);
-    path_point->set_theta(0.0);
+    path_point->set_theta(M_PI_2);
     path_point->set_kappa(0.0);
     path_point->set_dkappa(0.0);
     path_point->set_ddkappa(0.0);
     path_point->set_s(0.0);
-    path_point->set_theta_sub(0.0);
+    path_point->set_theta_sub(M_PI_2);
 
     tp.set_v(0.0);
     tp.set_a(0.0);
