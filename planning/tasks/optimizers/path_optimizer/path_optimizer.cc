@@ -68,7 +68,7 @@ bool PathOptimizer::Process(
   truck_model_optimizer_.set_cruise_speed(cruise_speed);
 
   bool status = truck_model_optimizer_.OptimizePath(
-      reference_line, planning_start_point, path_boundary);
+      reference_line, planning_start_point, &path_boundary);
   if (!status) {
     AERROR << "Truck Model Optimizer Failed.";
     return false;
