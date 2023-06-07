@@ -161,4 +161,4 @@ target_link_libraries(planning_test
                       GTest::Main
                       ${GTEST_MAIN_LIBRARIES}
                       /usr/lib/x86_64-linux-gnu/libtinyxml.so)
-ament_target_dependencies(planning_test rclcpp) 
+ament_target_dependencies(planning_test rclcpp std_msgs) 

@@ -17,41 +17,36 @@ namespace planning {
 class StBoundaryMapper {
  public:
   StBoundaryMapper(
-      StGraphDeciderConfig st_graph_decider_config,
+      const StGraphDeciderConfig& st_graph_decider_config,
       ReferenceLineInfo* const reference_line_info, 
       Frame* const frame); 
 
-  virtual ~StBoundaryMapper() =default;
+  ~StBoundaryMapper() = default;
 
   bool MapObstaclesToSTBoundaries();
 
-  void ComputeSTBoundary(Obstacle* ptr_obstacle);
-  bool IsDangerousStopObs(Obstacle* ptr_obstacle);
+ private:
+  void ComputeSTBoundary(Obstacle* const ptr_obstacle);
 
-  void GenerateEmptyStBoundary(Obstacle* ptr_obstacle);
+  void GenerateStopStBoundary(Obstacle* const ptr_obstacle, const double lower_s);
 
   bool GetOverlapBoundaryPoints(
     const std::vector<pnc::PathPoint>& planned_path, 
-    Obstacle* ptr_obstacle, 
-    std::vector<STPoint>* upper_st_points, 
-    std::vector<STPoint>* lower_st_points);
-
-  
+    Obstacle* const ptr_obstacle, 
+    std::vector<STPoint>* const upper_st_points, 
+    std::vector<STPoint>* const lower_st_points);
 
   double CalculateDistance(const pnc::PathPoint& path_point, 
                            const pnc::Box2d& obs_box);
 
   bool CheckOverlap(const pnc::PathPoint& path_point, 
-                    pnc::Box2d* obs_box);
-
- 
+                    pnc::Box2d* const obs_box);
 
   pnc::Box2d GenerateTractorBox(
-    const pnc::PathPoint& path_point, double l_buffer);
+    const pnc::PathPoint& path_point, const double l_buffer);
   
   pnc::Box2d GenerateTrailerBox(
-    const pnc::PathPoint& path_point, double l_buffer);
-
+    const pnc::PathPoint& path_point, const double l_buffer);
 
  private:
   const StGraphDeciderConfig& st_graph_config_;

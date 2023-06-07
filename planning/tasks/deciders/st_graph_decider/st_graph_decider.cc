@@ -33,7 +33,8 @@ using PathPoint = pnc::PathPoint;
 using Box2d = pnc::Box2d;
 
 StGraphDecider::StGraphDecider(
-    const pnc::TaskConfig& config, const std::shared_ptr<PlanningInternal>& internal)
+    const pnc::TaskConfig& config, 
+    const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {
   CHECK(config.has_st_graph_decider_config());
   st_graph_decider_config_ = config.st_graph_decider_config();
@@ -56,14 +57,14 @@ bool StGraphDecider::Process(
     AERROR << "ptr reference line info is nullptr";
     return false;
   }
-  Reset();
   Task::Process(reference_line_info, frame);
-  auto reference_line = reference_line_info_->reference_line();
-  auto planning_start_point = reference_line_info_->planning_start_point();
+  const auto& reference_line = reference_line_info_->reference_line();
+  const auto& planning_start_point = reference_line_info_->planning_start_point();
   // 1. Map obstacles into st graph
   const double time_1 =  pnc::Time::NowInSeconds();
-  std::vector<const STBoundary *> boundaries;
+  std::vector<const STBoundary*> boundaries;
   std::vector<std::string> obstacles_id_set;
+  
   StBoundaryMapper boundary_mapper(
       st_graph_decider_config_, reference_line_info, frame);
   if (!boundary_mapper.MapObstaclesToSTBoundaries()) {

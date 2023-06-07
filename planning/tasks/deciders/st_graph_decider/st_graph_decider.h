@@ -21,6 +21,8 @@ class StGraphDecider : public Task {
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
   bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame) override;
+  
+ private:
   double GetMinSonSTGraph(
       const std::vector<const STBoundary*>& st_boundaries);
 
