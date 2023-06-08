@@ -84,14 +84,14 @@ default_task_config: {
   speed_optimizer_config {
     enabled: true
     default_weights {
-      dds: 1.0
+      dds: 100.0
       ddds: 1.0
-      a_c: 1.0
+      a_c: 1000.0
       s_ref: 1.0
-      ds_ref: 1.0
-      ds_stack: 1.0
-      dds_stack: 1.0
-      ddds_stack: 1.0
+      ds_ref: 10.0
+      ds_stack: 100000.0
+      dds_stack: 10000.0
+      ddds_stack: 10000.0
     }
   }
 }
