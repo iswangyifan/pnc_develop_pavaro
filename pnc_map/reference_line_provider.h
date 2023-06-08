@@ -31,11 +31,11 @@ class ReferenceLineProvider {
 
  private:
   bool ComputePathPointsProfile(const std::vector<pnc::Vec2d>& points,
-                                std::vector<double>* headings,
-                                std::vector<double>* accu_s,
-                                std::vector<double>* kappa,
-                                std::vector<double>* dkappa,
-                                std::vector<double>* ddkappa);
+                                std::vector<double>* const headings,
+                                std::vector<double>* const accu_s,
+                                std::vector<double>* const kappa,
+                                std::vector<double>* const dkappa,
+                                std::vector<double>* const ddkappa);
 
  private:
   pnc::TruckState truck_state_;

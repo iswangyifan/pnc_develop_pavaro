@@ -14,6 +14,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "pnc_map/reference_line.h"
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace planning {
@@ -33,7 +34,7 @@ class TruckModelOptimizerTest : public ::testing::Test {
     pnc_map::ReferenceLine ref_line;
     std::vector<pnc::PathPoint> points;
 
-    for (int i = 0; i < 200; ++i) {
+    for (int i = 0; i < 500; ++i) {
       pnc::PathPoint pt;
       pt.set_x(i / 2.0);
       pt.set_y(i / 2.0);
@@ -114,11 +115,11 @@ class TruckModelOptimizerTest : public ::testing::Test {
       // lane_boundary.emplace_back(-1.75, 1.75);
       // obstacle_boundary.emplace_back(-5, 5);
 
-      lane_boundary.emplace_back(-1.75, 3.0);
+      lane_boundary.emplace_back(-1.75 + 1.25, 3.0 - 1.25);
       if (i < 150) {
-        obstacle_boundary.emplace_back(-5, 5);
+        obstacle_boundary.emplace_back(-5 + 1.25, 5 - 1.25);
       } else {
-        obstacle_boundary.emplace_back(-1.0, 5);
+        obstacle_boundary.emplace_back(-1.0 + 1.25, 5 - 1.25);
       }
       
     }
@@ -140,8 +141,7 @@ TEST_F(TruckModelOptimizerTest, OptimizePath) {
   truck_model_optimizer_.Init();
   truck_model_optimizer_.set_weights(weights_);
   bool status = truck_model_optimizer_.OptimizePath(
-      reference_line_, planning_start_point_.path_point(), path_boundary_);
-
+      reference_line_, planning_start_point_.path_point(), &path_boundary_);
   EXPECT_TRUE(status);
   PathData path_data;
   if (status) {

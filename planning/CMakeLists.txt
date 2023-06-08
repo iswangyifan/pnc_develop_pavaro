@@ -138,6 +138,7 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
 ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp std_msgs)
 ament_package()
  
+<<<<<<< HEAD
 find_package(GTest REQUIRED)
 add_executable(planning_test 
         #        tasks/deciders/st_graph_decider/st_boundary_mapper_test.cc
@@ -162,3 +163,33 @@ target_link_libraries(planning_test
                       ${GTEST_MAIN_LIBRARIES}
                       /usr/lib/x86_64-linux-gnu/libtinyxml.so)
 ament_target_dependencies(planning_test rclcpp std_msgs) 
+=======
+# find_package(GTest REQUIRED)
+
+# SET(CMAKE_BUILD_TYPE "Debug")
+# SET(CMAKE_CXX_FLAGS_DEBUG "$ENV{CXXFLAGS} -O0 -Wall -g2 -ggdb")
+# SET(CMAKE_CXX_FLAGS_RELEASE "$ENV{CXXFLAGS} -O3 -Wall")
+
+# LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main.cc") 
+# add_executable(planning_test 
+#               #  common/speed/speed_data_test.cc 
+#               #  common/speed/st_boundary_test.cc 
+#               #  tasks/deciders/path_bound_decider/path_bound_decider_test.cc 
+#               #  tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
+#               #  tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
+#         #       tasks/optimizers/speed_optimizer/speed_optimizer_test.cc
+#                tasks/optimizers/path_optimizer/truck_model_optimizer_test.cc
+#                ${PLANNING_FILES})
+# target_link_libraries(planning_test 
+#                       gflags
+#                       glog::glog
+#                       Eigen3::Eigen
+#                       ${Boost_LIBRARIES}
+#                       osqp::osqp
+#                       ${PROTOBUF_LIBRARIES}
+#                       GTest::GTest
+#                       GTest::Main
+#                       ${GTEST_MAIN_LIBRARIES}
+#                       /usr/lib/x86_64-linux-gnu/libtinyxml.so)
+# ament_target_dependencies(planning_test rclcpp std_msgs) 
+>>>>>>> develop

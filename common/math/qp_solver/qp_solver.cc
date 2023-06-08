@@ -5,6 +5,7 @@
 #include "common/math/qp_solver/qp_solver.h"
 
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace pnc {
@@ -14,7 +15,6 @@ QPSolver::QPSolver(const int max_iter)
 
 bool QPSolver::Optimize() {
   OSQPData* data = FormulateProblem();
-
   OSQPSettings* settings = SolverDefaultSetting();
   settings->max_iter = max_iter_;
 
@@ -25,7 +25,6 @@ bool QPSolver::Optimize() {
   WarmStart(osqp_work);
 
   osqp_solve(osqp_work);
-
   auto status = osqp_work->info->status_val;
 
   if (status < 0 || (status != 1 && status != 2)) {
@@ -59,8 +58,8 @@ OSQPSettings* QPSolver::SolverDefaultSetting() {
       reinterpret_cast<OSQPSettings*>(c_malloc(sizeof(OSQPSettings)));
   osqp_set_default_settings(settings);
   settings->polish = true;
-  settings->verbose = false;
-  settings->scaled_termination = false;
+  settings->verbose = true;
+  settings->scaled_termination = true;
   return settings;
 }
 
