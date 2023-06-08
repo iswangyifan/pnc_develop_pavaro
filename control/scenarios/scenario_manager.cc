@@ -12,12 +12,12 @@ namespace control {
 
 // load configs of different scenarios and store in table config_map_
 bool ScenarioManager::RegisterScenarios() {
-  // AINFO << FLAGS_control_scenario_lane_follow_config_file;
+  AINFO << FLAGS_control_scenario_lane_follow_config_file;
   auto ret = Scenario::LoadConfig(
       FLAGS_control_scenario_lane_follow_config_file,
       &config_map_[pnc::ScenarioType::CONTROL_LANE_FOLLOW]);
   if (!ret) {
-    AERROR << "register CONTROL_LANE_FOLLOW Failed.";
+    AERROR << "[ScenarioManager] register CONTROL_LANE_FOLLOW Failed.";
     return false;
   }
 
@@ -25,7 +25,7 @@ bool ScenarioManager::RegisterScenarios() {
       Scenario::LoadConfig(FLAGS_control_scenario_algin_config_file,
                            &config_map_[pnc::ScenarioType::CONTROL_ALIGN]);
   if (!ret2) {
-    AERROR << "register CONTROL_ALIGN Failed.";
+    AERROR << "[ScenarioManager] register CONTROL_ALIGN Failed.";
     return false;
   }
 
@@ -40,7 +40,7 @@ std::unique_ptr<Scenario> ScenarioManager::CreateScenario(
   std::unique_ptr<Scenario> ptr;
   switch (scenario_type) {
     case pnc::ScenarioType::CONTROL_LANE_FOLLOW: {
-      ptr.reset(new LaneFollowScenario(config_map_[scenario_type], injector_));
+      ptr.reset(new LaneFollowScenario(config_map_[scenario_type], injector_)); //
       break;
     }
     default:
@@ -49,7 +49,7 @@ std::unique_ptr<Scenario> ScenarioManager::CreateScenario(
 
   if (ptr != nullptr) {
     if (!ptr->Init()) {
-      AERROR << "scenario init Failed!";
+      AERROR << "[ScenarioManager] scenario init Failed!";
       return nullptr;
     }
   }
@@ -62,12 +62,14 @@ bool ScenarioManager::Init(
     const std::shared_ptr<DependencyInjector> &injector) {
   control_config_ = control_config;
   injector_ = injector;
+  // AINFO << "before RegisterScenarios";
   if (!RegisterScenarios()) {
-    AERROR << "RegisterScenarios Failed!";
+    AERROR << "[ScenarioManager] RegisterScenarios Failed!";
     return false;
   }
 
   default_scenario_type_ = pnc::ScenarioType::CONTROL_LANE_FOLLOW;
+  AINFO << "[ScenarioManager] before CreateScenario";
   current_scenario_ = CreateScenario(default_scenario_type_);
   return true;
 }

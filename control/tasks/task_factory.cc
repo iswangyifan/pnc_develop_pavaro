@@ -5,6 +5,8 @@
 #include "control/tasks/task_factory.h"
 
 #include "control/tasks/mpc_optimizer.h"
+#include "control/tasks/wheel_torque_optimizer.h"
+#include "control/tasks/steer_angle_optimizer.h"
 
 namespace deepway {
 namespace control {
@@ -15,8 +17,15 @@ std::unordered_map<pnc::TaskType, std::shared_ptr<Task>> TaskFactory::task_map_;
 
 void TaskFactory::RegisterTasks(
     const std::shared_ptr<DependencyInjector>& injector) {
-  task_map_[pnc::TaskType::MPC_CONTROL] = std::make_shared<MpcOptimizer>(
-      default_task_config_map_[pnc::TaskType::MPC_CONTROL], injector);
+  task_map_[pnc::TaskType::MPC_OPTIMIZER] = std::make_shared<MpcOptimizer>(
+      default_task_config_map_[pnc::TaskType::MPC_OPTIMIZER], injector);
+
+  task_map_[pnc::TaskType::WHEEL_TORQUE_OPTIMIZER] = std::make_shared<WheelTorqueOptimizer>(
+      default_task_config_map_[pnc::TaskType::WHEEL_TORQUE_OPTIMIZER], injector);
+
+  task_map_[pnc::TaskType::STEER_ANGLE_OPTIMIZER] = std::make_shared<SteerAngleOptimizer>(
+      default_task_config_map_[pnc::TaskType::STEER_ANGLE_OPTIMIZER], injector);
+
   // other task...
 }
 
@@ -27,7 +36,7 @@ bool TaskFactory::Init(const ControlConfig& config,
         default_task_config;
   }
   RegisterTasks(injector);
-  AINFO << "TaskFactory::Init Success";
+  AINFO << "[TaskFactory] TaskFactory::Init Success";
   return true;
 }
 
@@ -49,7 +58,7 @@ std::shared_ptr<Task> TaskFactory::CreateTask(
   task_ptr->Reset();
 
   if (!task_ptr->Init(task_config)) {
-    AERROR << "task_ptr->Init(task_config) Failed !";
+    AERROR << "[TaskFactory] task_ptr->Init(task_config) Failed !";
     return nullptr;
   }
 

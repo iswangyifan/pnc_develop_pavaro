@@ -13,6 +13,10 @@ DECLARE_double(control_loop_rate);
 DECLARE_string(control_scenario_lane_follow_config_file);
 DECLARE_string(control_scenario_algin_config_file);
 
+DECLARE_bool(query_forward_time_point_only);
+
+DECLARE_bool(enable_gain_scheduler);
+
 }  // namespace control
 }  // namespace deepway
 
