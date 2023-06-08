@@ -27,14 +27,14 @@ class Task {
   virtual bool Execute(const LocalView& local_view, ControlCommand* cmd);
 
   const pnc::TaskConfig& Config() const { return config_; }
-  const std::string& Name() const { return name_; };
+  virtual const std::string& Name() const = 0;
+
   // const pnc::TaskType NextTask() const {
   //  return next_task_;}
 
  protected:
   LocalView local_view_;
   pnc::TaskConfig config_;
-  std::string name_;
   std::shared_ptr<DependencyInjector> injector_;
   // pnc::TaskType next_task_;
 };

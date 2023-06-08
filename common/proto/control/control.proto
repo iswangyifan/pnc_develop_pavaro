@@ -4,34 +4,68 @@ package deepway.control;
 
 import "header.proto";
 import "vehicle_signal.proto";
+import "pnc_point.proto";
 
 message ControlCommand {
   optional pnc.Header header = 1;
-
-  // target throttle in percentage [0, 100]
-  optional double throttle = 2;
-
   // target torque in Nm
-  optional double torque = 3;
+  optional double wheel_torque = 2;
+  // target decelerate in m/s2
+  optional double decelerate = 3;
+  // target steering angle, in deg
+  optional double steering_target = 4;
+  // target non-directional steering rate, in rad/s
+  optional double steering_rate = 5;
 
-  // target brake in percentage [0, 100]
-  optional double brake = 4;
+  // parking brake engage. true: engaged ??
+  optional bool parking_brake = 6;
+  optional pnc.TurnSignal turn_signal = 7;
+  optional pnc.GearPosition gear_position = 8;
+  optional bool emergency_light = 9;
 
-  // target decelerate
-  optional double decelerate = 5;
+  // raw acceleration from mpc solver
+  optional double raw_acceleration = 10;
+  // raw steering from mpc solver
+  optional double raw_steering = 11;
+  optional double jerk_raw = 12;
+  optional double steer_angle_rate_raw = 13;
 
-  // target steering angle, in percentage of full scale [-100, 100]
-  optional double steering = 6;
+  optional ControlProcessInfo control_process_info = 14;
+  optional double max_acceleration = 15;
+  optional double max_deceleration = 16;
+  optional double jerk_limit = 17;
+}
 
-  // target non-directional steering rate, in percentage of full scale per second [0, 100]
-  optional double steering_rate = 7;
+message ControlProcessInfo {
+  optional MpcProcessInfo mpc_process_info = 1;
+  optional PostProcessInfo post_process_info = 2;
+  optional PreProcessInfo pre_process_info = 3;
+  optional LongitudinalProcessInfo longitudinal_process_info = 4;
+}
 
-  // parking brake engage. true: engaged
-  optional bool parking_brake = 8;
+message MpcProcessInfo {
 
-  optional pnc.TurnSignal turn_signal = 9;
+  repeated deepway.pnc.TrajectoryPoint mpc_predicted_trajectory = 1;
+  repeated double matrix_q_updated = 2;  // matrix_q_updated_ size = 4
+  repeated double matrix_r_updated = 3;  // matrix_r_updated_ size = 2
+  repeated double matrix_state = 4;  // matrix_q_updated_ size = 4
+  repeated deepway.pnc.TrajectoryPoint mpc_resample_trajectory = 5;
+  optional deepway.pnc.TrajectoryPoint matched_point = 6;
+  optional double mpc_calculated_cost_time = 7; //[ms]
+  
 
-  optional pnc.GearPosition gear_position = 10;
+}
 
-  optional bool emergency_light = 11;
+message PostProcessInfo {
+  optional double test = 1;
+}
+
+message PreProcessInfo {
+  optional double test = 1;
+}
+
+message LongitudinalProcessInfo {
+  optional bool is_full_stop = 1;
+  optional double path_remain = 2;
+  optional double vehicle_mass = 3;
 }
