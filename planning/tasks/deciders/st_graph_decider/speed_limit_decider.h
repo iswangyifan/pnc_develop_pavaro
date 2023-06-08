@@ -17,8 +17,10 @@ class SpeedLimitDecider {
       ReferenceLineInfo* const reference_line_info, 
       Frame* const frame);
 
-  bool GetSpeedLimit(SpeedLimit* speed_limit);
+  bool GetSpeedLimit(SpeedLimit* const speed_limit);
  private:
+   SpeedLimitDecider() = default;
+   SpeedLimitDecider(const SpeedLimitDecider& speed_limit_decider);
    const StGraphDeciderConfig& st_graph_config_;
    ReferenceLineInfo* reference_line_info_;
    Frame* frame_;

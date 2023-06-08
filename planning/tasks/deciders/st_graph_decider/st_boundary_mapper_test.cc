@@ -170,6 +170,7 @@ class StBoundaryMapperTest : public testing::Test {
     std::vector<pnc::FrenetFramePoint> frenet_points;
     for (int i = 0; i < 150; ++i) {
         pnc::FrenetFramePoint pt;
+        pt.set_s(i / 2.0);
         pt.set_l(0);
         pt.set_tractor_heading_error(0);
         pt.set_trailer_heading_error(0);
@@ -202,16 +203,16 @@ class StBoundaryMapperTest : public testing::Test {
     PathData* mutable_path_data = reference_line_info->mutable_path_data();
     *mutable_path_data = path_data;
 
-    PathDecision* path_decision = reference_line_info->path_decision();
-    CHECK_NOTNULL(path_decision);
-    for (auto* ptr_obstacle : path_decision->obstacles().Items()) {
-      CHECK_NOTNULL(ptr_obstacle);
-      if (ptr_obstacle->is_static()) {
-          ObjectDecisionType stop_decision;
-          stop_decision.mutable_stop();
-          path_decision->SetLongitudinalDecision(ptr_obstacle->id(), stop_decision);
-      }
-    }
+    // PathDecision* path_decision = reference_line_info->path_decision();
+    // CHECK_NOTNULL(path_decision);
+    // for (auto* ptr_obstacle : path_decision->obstacles().Items()) {
+    //   CHECK_NOTNULL(ptr_obstacle);
+    //   if (ptr_obstacle->is_static()) {
+    //       ObjectDecisionType stop_decision;
+    //       stop_decision.mutable_stop();
+    //       path_decision->SetLongitudinalDecision(ptr_obstacle->id(), stop_decision);
+    //   }
+    // }
   }
  protected:
     planning::PlanningConfig config_;
@@ -259,7 +260,7 @@ TEST_F(StBoundaryMapperTest, MapObstaclesToSTBoundaries) {
   StBoundaryMapper st_boundary_mapper(
       st_graph_config, &reference_line_info_, &frame_);
   bool ret = st_boundary_mapper.MapObstaclesToSTBoundaries();
-  AERROR << ret;
+  AERROR << "MapObstaclesToSTBoundaries"  << ret;
   EXPECT_TRUE(ret);
 }
 

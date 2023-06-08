@@ -10,7 +10,6 @@
 #include "pnc_point.pb.h"
 
 namespace {
-  const double kPlanningHorizon = 8.0;
   const double kDenseTimeResolution = 0.1;
 } // namespace
 namespace deepway {
@@ -38,89 +37,104 @@ bool SpeedDecider::Process(
     AERROR << "ptr reference line info is nullptr";
     return false;
   }
-  Reset();
   Task::Process(reference_line_info, frame);
 
-  pnc::PolynomialXOrder* ptr_final_poly;
+  pnc::PolynomialXOrder* ptr_final_poly = new pnc::PolynomialXOrder() ;
   if (!GenerateLonPolynomial(ptr_final_poly)) {
     AERROR << "Generate longitudinal polynomial failed";
+    delete ptr_final_poly;
     return false;
   }
-  if(!MakeObjectsDecision(*ptr_final_poly)) {
+
+  if(!MakeObjectsDecision(ptr_final_poly)) {
+    AERROR << "Make Objects Decision failed";
+    delete ptr_final_poly;
     return false;
   };
-
-  if (!UpdateSpeedData (*ptr_final_poly)) {
+  if (!UpdateSpeedData (ptr_final_poly)) {
+    AERROR << "Update Speed Data failed";
+    delete ptr_final_poly;
     return false;
   }
-
+  delete ptr_final_poly;
   return true;
 }
 
 
 bool SpeedDecider::GenerateLonPolynomial(
   pnc::PolynomialXOrder* const ptr_final_poly) {
-  pnc::TrajectoryPoint planning_start_point = frame_->planning_start_point();
+  const pnc::TrajectoryPoint& planning_start_point = frame_->planning_start_point();
   std::array<double, 3>init_s{
       0.0, planning_start_point.v(), planning_start_point.a()};
-  StGraphData st_graph_data = reference_line_info_->st_graph_data();
-  double speed_limit = 
-      reference_line_info_->reference_line().max_speed_limit();
+  const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
+  double cruising_speed = reference_line_info_->cruise_speed();
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
   Trajectory1dGenerator trajectory1d_generator(
-      speed_decider_config_, truck_config, init_s, st_graph_data);
+      cruising_speed, speed_decider_config_, truck_config, init_s, st_graph_data);
+
   std::vector<pnc::PolynomialXOrder*> lon_trajectory_boundle;
   if (!trajectory1d_generator.GenerateLonTrajectoryBoundle(
-      speed_limit, &lon_trajectory_boundle)) {
+      &lon_trajectory_boundle)) {
     AINFO << "generate longitudianl trajectory boundle failed";
     return false;
   }
+  ADEBUG << "longitudianl trajectory boundle size is: " 
+         << lon_trajectory_boundle.size(); 
 
   if (!trajectory1d_generator.TrajectoryEvaluate(
-      speed_limit, &lon_trajectory_boundle, ptr_final_poly)) {
+      &lon_trajectory_boundle, ptr_final_poly)) {
     AINFO << "the cost of all longitudianl trajectories is less than zero";
     return false;
   }  
+  ADEBUG << "final polynomial end state: s = " 
+         << ptr_final_poly->end_state().first[0] 
+         << "m ,v= " << ptr_final_poly->end_state().first[1]
+         << "m/s ,t = " << ptr_final_poly->end_state().second;
   return true;
 }
 
-bool SpeedDecider::MakeObjectsDecision(pnc::PolynomialXOrder final_poly) {
-  if (final_poly.Coef().empty()) {
+bool SpeedDecider::MakeObjectsDecision(
+    pnc::PolynomialXOrder* const final_poly) {
+  if (final_poly->Coef().empty()) {
     return false;
   }
-  auto st_graph_data = reference_line_info_->st_graph_data();
+  const auto& st_graph_data = reference_line_info_->st_graph_data();
   for (const auto& ptr_st_bounary : 
       st_graph_data.st_boundaries()) {
     if (!ptr_st_bounary) continue;
     STBoundary st_boundary = *ptr_st_bounary;
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
-        st_boundary.max_t() < 0.0 || st_boundary.min_t() > kPlanningHorizon) {
+        st_boundary.max_t() < 0.0 || 
+        st_boundary.min_t() > speed_decider_config_.total_time()) {
       // st_boundary.set_boundary_type(STBoundary::BoundaryType::IGNORE);
       continue;  
     }
     if (st_boundary.boundary_type() == STBoundary::BoundaryType::STOP) {
       continue;
     }
-    SpeedDecider::STLocation location = GetSTLocation(st_boundary, final_poly);
+    const SpeedDecider::STLocation& location = GetSTLocation(st_boundary, final_poly);
     switch (location) {
     case SpeedDecider::STLocation::BELOW:
       st_boundary.set_boundary_type(STBoundary::BoundaryType::FOLLOW);
       break;
     case SpeedDecider::STLocation::ABOVE:
       st_boundary.set_boundary_type(STBoundary::BoundaryType::OVERTAKE);
-    case SpeedDecider::STLocation::CROSS:
-      st_boundary.set_boundary_type(STBoundary::BoundaryType::FOLLOW);
-      break;
+    // case SpeedDecider::STLocation::CROSS:
+    //   st_boundary.set_boundary_type(STBoundary::BoundaryType::FOLLOW);
+    //   break;
     default:
       break;
     }
+    ADEBUG <<"st_boundary id: " << st_boundary.id() 
+           <<" boundary_type is: " << st_boundary.boundary_type(); 
   }
   return true;
 
 }
 
 SpeedDecider::STLocation SpeedDecider::GetSTLocation(
-    const STBoundary& st_boundary, pnc::PolynomialXOrder final_poly) {
+    const STBoundary& st_boundary, 
+    pnc::PolynomialXOrder* const final_poly) {
   
   if (st_boundary.IsEmpty()) {
     return BELOW;
@@ -128,30 +142,30 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   double t_0 = st_boundary.bottom_left_point().t();
   double s_lower = st_boundary.bottom_left_point().s();
   double s_upper = st_boundary.upper_left_point().s();
-  double traj_s = final_poly.Eval(0, t_0);
+  double traj_s = final_poly->Eval(0, t_0);
   return (traj_s > s_upper) ? ABOVE : BELOW; 
 }
 
-bool SpeedDecider::UpdateSpeedData(pnc::PolynomialXOrder final_poly) {
-  if (final_poly.Coef().empty()) {
+bool SpeedDecider::UpdateSpeedData(pnc::PolynomialXOrder* const final_poly) {
+  if (final_poly->Coef().empty()) {
+    AERROR << "get final polynomial failed";
     return false;
   }
-  SpeedData* ptr_speed_data = reference_line_info_->mutable_speed_data();
-  std::vector<pnc::SpeedPoint> speed_profile;
-  
-  for (double t = 0; t <= kPlanningHorizon; t += kDenseTimeResolution) {
-    pnc::SpeedPoint tmp_speed_point;
-    tmp_speed_point.set_t(t);
-    tmp_speed_point.set_s(final_poly.Eval(0, t));
-    tmp_speed_point.set_v(final_poly.Eval(1, t));
-    tmp_speed_point.set_a(final_poly.Eval(2, t));
-    tmp_speed_point.set_da(final_poly.Eval(3, t));
-    speed_profile.push_back(std::move(tmp_speed_point));
+  SpeedData* speed_data = reference_line_info_->mutable_speed_data();
+  speed_data->clear();
+  double s = 0.0, v = 0.0, a = 0.0, da =0.0;
+  for (double t = 0; t <= speed_decider_config_.total_time(); 
+      t += speed_decider_config_.dense_time_resolution()) {
+    s = final_poly->Eval(0, t);
+    v = final_poly->Eval(1, t);
+    a = final_poly->Eval(2, t);
+    da =final_poly->Eval(3, t);
+    speed_data->AppendSpeedPoint(t, s, v, a, da);
   }
-  *ptr_speed_data = SpeedData(speed_profile);
-  if (ptr_speed_data->size() < 2) {
+  if (speed_data->size() < 2) {
     return false;
   }
+  return true;
 };
 } // namespace planning
 } // namespace deepway

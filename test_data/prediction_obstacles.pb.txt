@@ -7,7 +7,7 @@ prediction_obstacle {
     id: 1
     position {
       x: 0.0
-      y: 80.0
+      y: 120.0
       z: 0.0
     }
     heading: 1.57
@@ -26,22 +26,22 @@ prediction_obstacle {
     height: 2.0
     polygon_point {
       x: -1.0
-      y: 62.0
+      y: 122.0
       z: 0.0
     }
     polygon_point {
       x: -1.0
-      y: 58.0
+      y: 118.0
       z: 0.0
     }
     polygon_point {
       x: 1.0
-      y: 58.0
+      y: 118.0
       z: 0.0
     }
     polygon_point {
       x: 1.0
-      y: 62.0
+      y: 122.0
       z: 0.0
     }
     type: VEHICLE
@@ -54,7 +54,7 @@ prediction_obstacle {
     id: 2
     position {
       x: 0.0
-      y: 30.0
+      y: 60.0
       z: 0.0
     }
     heading: 1.57
@@ -73,22 +73,22 @@ prediction_obstacle {
     height: 2.0
     polygon_point {
       x: 2.0
-      y: 32.0
+      y: 62.0
       z: 0.0
     }
     polygon_point {
       x: 2.0
-      y: 28.0
+      y: 58.0
       z: 0.0
     }
     polygon_point {
       x: 6.0
-      y: 28.0
+      y: 58.0
       z: 0.0
     }
     polygon_point {
       x: 6.0
-      y: 32.0
+      y: 62.0
       z: 0.0
     }
     type: VEHICLE
@@ -100,7 +100,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 30.0
+          y: 60.0
           z: 0.0
           theta: 1.57
         }
@@ -112,7 +112,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 35.0
+          y: 65.0
           z: 0.0
           theta: 1.57
         }
@@ -124,7 +124,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 40.0
+          y: 70.0
           z: 0.0
           theta: 1.57
         }
@@ -136,7 +136,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 45.0
+          y: 75.0
           z: 0.0
           theta: 1.57
         }
@@ -148,7 +148,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 50.0
+          y: 80.0
           z: 0.0
           theta: 1.57
         }
@@ -160,7 +160,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 55.0
+          y: 85.0
           z: 0.0
           theta: 1.57
         }
@@ -172,7 +172,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 60.0
+          y: 90.0
           z: 0.0
           theta: 1.57
         }
@@ -184,7 +184,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 65.0
+          y: 95.0
           z: 0.0
           theta: 1.57
         }
@@ -196,7 +196,7 @@ prediction_obstacle {
       trajectory_point {
         path_point {
           x: 0.0
-          y: 70.0
+          y: 100.0
           z: 0.0
           theta: 1.57
         }

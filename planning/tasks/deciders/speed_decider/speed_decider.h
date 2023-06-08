@@ -21,20 +21,23 @@ class SpeedDecider : public Task {
   bool Process(ReferenceLineInfo* const reference_line_info, Frame* frame) override;
   
  private: 
-  SpeedDeciderConfig speed_decider_config_;
+
   enum STLocation {
     ABOVE = 1,
     BELOW = 2,
     CROSS = 3,
   };
-
   SpeedDecider::STLocation GetSTLocation(const STBoundary& st_boundary,
-      pnc::PolynomialXOrder final_poly);
+      pnc::PolynomialXOrder* const final_poly);
   
-  bool MakeObjectsDecision(pnc::PolynomialXOrder final_poly);
+  bool MakeObjectsDecision(pnc::PolynomialXOrder* const final_poly);
 
   bool GenerateLonPolynomial(pnc::PolynomialXOrder* const ptr_final_poly);
-  bool UpdateSpeedData(pnc::PolynomialXOrder final_poly);
+
+  bool UpdateSpeedData(pnc::PolynomialXOrder* const final_poly);
+
+private:
+  SpeedDeciderConfig speed_decider_config_;
 };
 
 } // namespace planning

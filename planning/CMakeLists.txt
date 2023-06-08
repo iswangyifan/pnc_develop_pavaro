@@ -143,8 +143,8 @@ add_executable(planning_test
         #        tasks/deciders/st_graph_decider/st_boundary_mapper_test.cc
         #        tasks/deciders/st_graph_decider/speed_limit_decider_test.cc
                 #  tasks/deciders/st_graph_decider/st_graph_decider_test.cc
-                 tasks/deciders/speed_decider/trajectory1d_generator_test.cc
-                #  tasks/deciders/speed_decider/speed_decider_test.cc
+                #  tasks/deciders/speed_decider/trajectory1d_generator_test.cc
+                 tasks/deciders/speed_decider/speed_decider_test.cc
         #        common/reference_line_info/reference_line_info_test.cc
         #        common/obstacle/obstacle_test.cc
         #        common/speed/speed_data_test.cc 

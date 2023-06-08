@@ -21,32 +21,42 @@ namespace planning {
 class Trajectory1dGenerator {
 
  public:
-  explicit Trajectory1dGenerator(
+   Trajectory1dGenerator(
+      const double cruising_speed,
       const SpeedDeciderConfig& speed_decider_config,
       const pnc::TruckConfig& truck_config,
       const std::array<double, 3>& init_s,
       const StGraphData& st_graph_data);
 
-  virtual ~Trajectory1dGenerator() = default;
+   ~Trajectory1dGenerator() = default;
 
   bool GenerateLonTrajectoryBoundle(
-      double crusing_speed,
       std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
 
-  bool GenerateSpeedProfilesForCruising(double crusing_speed,
+  bool TrajectoryEvaluate(
+      std::vector<pnc::PolynomialXOrder*>* lon_trajectory_bundle,
+      pnc::PolynomialXOrder* const ptr_final_poly);
+
+ private:
+  
+  Trajectory1dGenerator() = default;
+  Trajectory1dGenerator(const Trajectory1dGenerator& trajectory1d_generator);
+
+  bool GenerateSpeedProfilesForCruising(
       std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
 
+  void GenerateSpeedProfilesWithDecision(
+      const STBoundary& st_boundary, 
+      std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
   void GenerateSpeedProfilesForStopping(
       const STBoundary& st_boundary,
       std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
 
   void GenerateSpeedProfilesForFollow(
-      double crusing_speed, 
       const STBoundary& st_boundary,
       std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
 
-  void GenerateSpeedProfilesForOvertake(
-      double crusing_speed,  
+  void GenerateSpeedProfilesForOvertake( 
       const STBoundary& st_boundary,
       std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
  
@@ -54,33 +64,27 @@ class Trajectory1dGenerator {
       const STBoundary& st_boundary, const double s_dist, 
       const double t_min_density, std::vector<STPoint>& st_points); 
   
-  bool TrajectoryEvaluate(
-      double crusing_speed,
-      std::vector<pnc::PolynomialXOrder*>* lon_trajectory_bundle,
-      pnc::PolynomialXOrder* const ptr_final_poly);
-
   double CalLonTrajCost(
-      pnc::PolynomialXOrder* ptr_s_poly,
-      const std::vector<std::pair<double, double>>& ref_s_dot);
+      const std::vector<std::pair<double, double>>& ref_s_dot,
+      pnc::PolynomialXOrder* const ptr_s_poly);
 
-  double LonVelocityCost(
-      pnc::PolynomialXOrder* ptr_s_poly, 
-      const std::vector<std::pair<double, double>>& ref_s_dot);
+  bool IsCollision(pnc::PolynomialXOrder* const ptr_s_poly); 
 
-  double LonCollisionCost(
-      pnc::PolynomialXOrder* ptr_s_poly);
+//   double LonVelocityCost(
+//       pnc::PolynomialXOrder* ptr_s_poly, 
+//       const std::vector<std::pair<double, double>>& ref_s_dot);
+
+//   double LonCollisionCost(
+//       pnc::PolynomialXOrder* const ptr_s_poly);
   
-  double LonAcceCost(
-      pnc::PolynomialXOrder* ptr_s_poly);
+//   double LonAcceCost(
+//       pnc::PolynomialXOrder* ptr_s_poly);
    
-  double LonJerkCost(
-      pnc::PolynomialXOrder* ptr_s_poly);
+//   double LonJerkCost(
+//       pnc::PolynomialXOrder* ptr_s_poly);
 
-  std::vector<std::pair<double, double>> 
-  ComputeGuideVelocity(double crusing_speed);
+  std::vector<std::pair<double, double>> ComputeGuideVelocity();
 
-
-   
   void CalQuinticPolyCurve(
       double start_s, double start_v, double start_a, double end_s,
       double end_v, double end_a, double dt, pnc::PolynomialXOrder* result);
@@ -89,17 +93,6 @@ class Trajectory1dGenerator {
       double start_s, double start_v, double start_a, 
       double end_v, double end_a, double dt, pnc::PolynomialXOrder* result);
   
-//   void CalQuinticPolyCurve(
-//       std::array<double, 3> init_s, std::array<double, 3>end_s,
-//       double t, pnc::PolynomialXOrder* s_poly);
-  
-//   void CalQuarticPolyCurve(
-//       std::array<double, 3> init_s, std::array<double, 3>end_s,
-//       double t, pnc::PolynomialXOrder* s_poly);
-
-  
-
-  
 
  private:
 
@@ -107,11 +100,10 @@ class Trajectory1dGenerator {
   pnc::TruckConfig truck_config_;
   std::array<double, 3> init_s_;
   StGraphData st_graph_data_;
+  const double cruising_speed_;
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
   FeasibleRegion feasible_region_;
-  //config
-  //load_config();
   
 };
 } // namespace planning

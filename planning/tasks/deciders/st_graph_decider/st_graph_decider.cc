@@ -19,18 +19,8 @@
 #include "planning/tasks/deciders/st_graph_decider/speed_limit_decider.h"
 #include "planning/tasks/deciders/st_graph_decider/st_boundary_mapper.h"
 
-
-
-
-namespace {
-
-}
 namespace deepway {
 namespace planning {
-  
-using TrajectoryPoint = pnc::TrajectoryPoint;
-using PathPoint = pnc::PathPoint;
-using Box2d = pnc::Box2d;
 
 StGraphDecider::StGraphDecider(
     const pnc::TaskConfig& config, 
@@ -48,7 +38,6 @@ void StGraphDecider::Reset() {
   reference_line_info_ = nullptr;
   frame_ = nullptr;
   path_data_ = nullptr;
-  
 }
 
 bool StGraphDecider::Process(
@@ -64,7 +53,7 @@ bool StGraphDecider::Process(
   const double time_1 =  pnc::Time::NowInSeconds();
   std::vector<const STBoundary*> boundaries;
   std::vector<std::string> obstacles_id_set;
-  
+
   StBoundaryMapper boundary_mapper(
       st_graph_decider_config_, reference_line_info, frame);
   if (!boundary_mapper.MapObstaclesToSTBoundaries()) {
@@ -94,12 +83,12 @@ bool StGraphDecider::Process(
   }
 
   // Load generated st graph data 
-  double cruise_speed = reference_line.max_speed_limit();
+  double cruising_speed = reference_line_info_->cruise_speed();
   StGraphData* st_graph_data = reference_line_info_->mutable_st_graph_data();
   double path_data_length = reference_line_info_->path_data().TotalLength();
   st_graph_data->LoadData(boundaries, min_s_on_st_graph, 
     planning_start_point, speed_limit, obstacles_id_set,
-    cruise_speed, path_data_length);
+    cruising_speed, path_data_length);
   return true;
 }
 
@@ -110,7 +99,7 @@ double StGraphDecider::GetMinSonSTGraph(
   for (const auto& ptr_boundary : st_boundaries) {
     const double left_bottom_point_s = ptr_boundary->bottom_left_point().s();
     const double right_bottom_point_s = ptr_boundary->bottom_right_point().s();
-    const double lowest_s = std::min(left_bottom_point_s, 
+    const double lowest_s = std::fmin(left_bottom_point_s, 
                                      right_bottom_point_s);
     if (min_s_on_graph > lowest_s) {
         min_s_on_graph = lowest_s;

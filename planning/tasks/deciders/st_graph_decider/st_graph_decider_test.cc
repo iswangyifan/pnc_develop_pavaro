@@ -183,6 +183,7 @@ class StGraphDeciderTest : public testing::Test {
     std::vector<pnc::FrenetFramePoint> frenet_points;
     for (int i = 0; i < 150; ++i) {
         pnc::FrenetFramePoint pt;
+        pt.set_s(i / 2.0);
         pt.set_l(0);
         pt.set_tractor_heading_error(0);
         pt.set_trailer_heading_error(0);

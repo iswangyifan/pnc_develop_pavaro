@@ -11,26 +11,26 @@
 
 
 namespace {
-  constexpr double kPlanningHorizon = 8.0;
-  constexpr double kSampleMinTime = 0.1;
-  constexpr size_t kNumVelocitySample = 2;
-  constexpr double kMinVelocityResolution = 1.0;
-  constexpr double kStopLonDistBuffer = 5.0;
+  // constexpr double kPlanningHorizon = 8.0;
+  // constexpr double kSampleMinTime = 0.1;
+  // constexpr size_t kNumVelocitySample = 2;
+  // constexpr double kMinVelocityResolution = 1.0;
+  // constexpr double kStopLonDistBuffer = 5.0;
   constexpr double kDoubleEpsilon = 1e-6;
-  constexpr double kFollowLonDistBuffer = 1.0;
-  constexpr double kOvertakeLonDistBuffer = 1.0;
-  constexpr double kDefaultLonBuffer = 10.0;
-  constexpr double kMinSResolution = 1.0;
-  constexpr double kDenseTimeResolution = 0.1;
-  constexpr double kMaxDeltaV = 33;
-  constexpr double kMaxAcceleration = 5.0;
-  constexpr double kMaxJerk = 10.0;
-  constexpr double kWeightSampleT = 1.0;
-  constexpr double kWeightLonVelocity = 1.0;
-  constexpr double kWeightLonAcce = 10;
-  constexpr double kWeightLonJerk = 10;
-  constexpr double kWeightLonJerkCollision = 1.0;
-  constexpr bool kEnableSpeedLimit = true;
+  // constexpr double kFollowLonDistBuffer = 1.0;
+  // constexpr double kOvertakeLonDistBuffer = 1.0;
+  // constexpr double kDefaultLonBuffer = 10.0;
+  // constexpr double kMinSResolution = 1.0;
+  // constexpr double kDenseTimeResolution = 0.1;
+  // constexpr double kMaxDeltaV = 33;
+  // constexpr double kMaxAcceleration = 5.0;
+  // constexpr double kMaxJerk = 10.0;
+  // constexpr double kWeightSampleT = 1.0;
+  // constexpr double kWeightLonVelocity = 1.0;
+  // constexpr double kWeightLonAcce = 10;
+  // constexpr double kWeightLonJerk = 10;
+  // constexpr double kWeightLonJerkCollision = 1.0;
+  // constexpr bool kEnableSpeedLimit = true;
   
 
 
@@ -42,9 +42,10 @@ namespace planning {
 using PolynomialXOrder = pnc::PolynomialXOrder;
 using State = std::array<double, 3>; //(s,v,a)
 using SampleState = std::pair<State, double>; //((s,v,a),t)
-
+using BoundaryType = STBoundary::BoundaryType;
 
 Trajectory1dGenerator::Trajectory1dGenerator(
+    const double cruising_speed, 
     const SpeedDeciderConfig& speed_decider_config,
     const pnc::TruckConfig& truck_config,
     const std::array<double, 3>& init_s,
@@ -53,15 +54,14 @@ Trajectory1dGenerator::Trajectory1dGenerator(
       truck_config_(truck_config),
       init_s_(init_s), 
       st_graph_data_(st_graph_data),
+      cruising_speed_(cruising_speed),
       feasible_region_(init_s){};
 
 bool Trajectory1dGenerator::GenerateLonTrajectoryBoundle(
-    double crusing_speed, 
     std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle) {
 
-  auto st_boundaries = st_graph_data_.st_boundaries();
-  if (!GenerateSpeedProfilesForCruising(
-      crusing_speed, ptr_lon_trajectory_bundle)) {
+  const auto& st_boundaries = st_graph_data_.st_boundaries();
+  if (!GenerateSpeedProfilesForCruising(ptr_lon_trajectory_bundle)) {
     return false;
   }
   if (!st_boundaries.empty()) {
@@ -69,26 +69,23 @@ bool Trajectory1dGenerator::GenerateLonTrajectoryBoundle(
       if (ptr_st_boundary->IsEmpty()) {
         continue;
       }
-      if (ptr_st_boundary->boundary_type() == STBoundary::BoundaryType::STOP) {
-        has_stop_point_ = true;
-        stop_point_s_ = ptr_st_boundary->bottom_left_point().s();
-        GenerateSpeedProfilesForStopping(
+      if(ptr_st_boundary->boundary_type() != BoundaryType::UNKNOWN) {
+        GenerateSpeedProfilesWithDecision(
             *ptr_st_boundary, ptr_lon_trajectory_bundle);
-        continue;
+      } else {
+        GenerateSpeedProfilesForFollow(
+            *ptr_st_boundary, ptr_lon_trajectory_bundle);
+        GenerateSpeedProfilesForOvertake(
+            *ptr_st_boundary, ptr_lon_trajectory_bundle);
       }
-      GenerateSpeedProfilesForFollow(
-          crusing_speed, *ptr_st_boundary, ptr_lon_trajectory_bundle);
-      GenerateSpeedProfilesForOvertake(
-          crusing_speed, *ptr_st_boundary, ptr_lon_trajectory_bundle);
     }
   }
   return true;
 } 
 
 bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
-    double crusing_speed, 
-    std::vector<PolynomialXOrder*>* const ptr_lon_trajectory_bundle) {
-  if (crusing_speed < -1e-3) {
+    std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle) {
+  if (cruising_speed_ < -1e-3) {
     return false;
   }
   static constexpr size_t num_of_t_sample = 9;
@@ -96,23 +93,23 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
   for (size_t i = 1; i < num_of_t_sample; ++i) {
     auto ratio = static_cast<double>(i) /
                  static_cast<double>(num_of_t_sample -1);
-    t_samples[i] = kPlanningHorizon * ratio;
+    t_samples[i] = speed_decider_config_.total_time() * ratio;
   }
-  t_samples[0] = kSampleMinTime;
+  t_samples[0] = speed_decider_config_.min_sample_time();
   std::vector<SampleState> end_sample_states;
   for (size_t j = 0; j < t_samples.size(); ++j) {
     double t = t_samples[j];
     end_sample_states.emplace_back(
         std::pair<State, double>({0.0, init_s_[1], 0.0}, t));
     end_sample_states.emplace_back(
-        std::pair<State, double>({0.0, crusing_speed, 0.0}, t));
-    double v_upper = std::min(feasible_region_.VUpper(t), crusing_speed);
-    double v_lower = std::max(0.0, feasible_region_.VLower(t));
-    size_t num_of_v_sample = 3;
+        std::pair<State, double>({0.0, cruising_speed_, 0.0}, t));
+    double v_upper = std::fmin(feasible_region_.VUpper(t), cruising_speed_);
+    double v_lower = std::fmax(0.0, feasible_region_.VLower(t));
+    static constexpr size_t num_of_v_sample = 5;
     double v_step = (v_upper - v_lower) / 
                     static_cast<double>(num_of_v_sample);
 
-    v_step = std::max(kMinVelocityResolution, v_step);
+    v_step = std::fmax(speed_decider_config_.min_velocity_resolution(), v_step);
     for (double v_tmp = v_upper; v_tmp >= v_lower; v_tmp -= v_step) {
       State end_state = {0.0, v_tmp, 0.0};
       SampleState end_sample_state = std::make_pair(end_state, t);
@@ -127,8 +124,28 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
                         end_sample_state.second, s_poly);                 
     ptr_lon_trajectory_bundle->push_back(s_poly);
   }
-
   return true;
+}
+
+void Trajectory1dGenerator::GenerateSpeedProfilesWithDecision(
+    const STBoundary& st_boundary, 
+    std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle) {
+
+  if (st_boundary.boundary_type() == BoundaryType::STOP) {
+    has_stop_point_ = true;
+    stop_point_s_ = st_boundary.bottom_left_point().s();
+    GenerateSpeedProfilesForStopping(
+        st_boundary, ptr_lon_trajectory_bundle);
+  } else if(st_boundary.boundary_type() == BoundaryType::FOLLOW) {
+    GenerateSpeedProfilesForFollow(
+        st_boundary, ptr_lon_trajectory_bundle);
+  } else if(st_boundary.boundary_type() == BoundaryType::OVERTAKE) {
+    GenerateSpeedProfilesForOvertake(
+      st_boundary, ptr_lon_trajectory_bundle);
+  } else {
+    ADEBUG << "error boundary type ";
+  }
+
 }
 
 void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
@@ -139,48 +156,51 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
   for (size_t i = 1; i < num_of_t_sample; ++i) {
     auto ratio = static_cast<double>(i) / 
                  static_cast<double>(num_of_t_sample - 1);
-    t_samples[i] = kPlanningHorizon * ratio;
+    t_samples[i] = speed_decider_config_.total_time() * ratio;
   }
-  t_samples[0] = 0.1;
+  t_samples[0] = speed_decider_config_.min_sample_time();
   for (const auto& t : t_samples) {
-    double end_s = st_boundary.bottom_left_point().s() -  kStopLonDistBuffer;
+    double end_s = st_boundary.bottom_left_point().s() - 
+                   speed_decider_config_.stop_lon_deceision_distance_buffer();
     State end_state = {end_s, 0.0, 0.0};
     SampleState end_sample_state = std::make_pair(end_state, t);
     pnc::PolynomialXOrder* s_poly = new PolynomialXOrder();
     CalQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2],
                  end_state[0], end_state[1], end_state[2], t, s_poly);
-    ptr_lon_trajectory_bundle->push_back(s_poly);
+    ptr_lon_trajectory_bundle->emplace_back(s_poly);
   }
-
   return;
 }
 
 void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
-    double crusing_speed, 
     const STBoundary& st_boundary, 
     std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle) {
 
   std::vector<STPoint> st_points;
-  auto speed_limit = st_graph_data_.speed_limit();
+  const auto& speed_limit = st_graph_data_.speed_limit();
   if(GetStBoundarySurroundingPoints(  
       st_boundary, -kDoubleEpsilon, 1.0, st_points)) {
+    double limit_speed = cruising_speed_;
     for (const auto& st_point : st_points) {
       double t = st_point.t();
       double v_lower = 0.0; 
       double v_upper = 0.0; 
       st_boundary.GetBoundarySlopes(t, v_lower, v_upper);
       
-      double s_upper = st_point.s() - kFollowLonDistBuffer;
-      s_upper = std::min(feasible_region_.SUpper(t), s_upper);
-      double s_lower = std::max(feasible_region_.SLower(t), s_upper - kDefaultLonBuffer);
+      double s_upper = st_point.s() - 
+                       speed_decider_config_.follow_lon_deceision_distance_buffer();
+      s_upper = std::fmin(feasible_region_.SUpper(t), s_upper);
+      double s_lower = s_upper - speed_decider_config_.default_s_sample_buffer();
+      s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
       if (s_upper - s_lower < 1e-3) {
         continue;; 
       }
-      for(double end_s = s_upper; end_s >= s_lower; end_s -= kMinSResolution) {
-        if (kEnableSpeedLimit) {
-          crusing_speed = speed_limit.GetSpeedLimitByS(end_s);
+      for (double end_s = s_lower; end_s <= s_upper; 
+          end_s += speed_decider_config_.min_s_resolution()) {
+        if (speed_decider_config_.enable_speed_limit()) {
+          limit_speed = speed_limit.GetSpeedLimitByS(end_s);
         }
-        double end_v = std::min((v_lower + v_upper) / 2.0, crusing_speed);
+        double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
         pnc::PolynomialXOrder* s_poly = new PolynomialXOrder();
         CalQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2],
             end_s, end_v, 0.0, t, s_poly);
@@ -192,32 +212,33 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
 }
 
 void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
-    double crusing_speed, 
     const STBoundary& st_boundary, 
     std::vector<pnc::PolynomialXOrder*>* ptr_lon_trajectory_bundle) {                    
   std::vector<STPoint> st_points;
-  auto speed_limit = st_graph_data_.speed_limit();
+  const auto& speed_limit = st_graph_data_.speed_limit();
   if(GetStBoundarySurroundingPoints(
       st_boundary, kDoubleEpsilon, 1.0, st_points)) {
+    double limit_speed = cruising_speed_;
     for (const auto& st_point : st_points) {
       double t = st_point.t();
       double v_lower = 0.0; 
       double v_upper = 0.0; 
       st_boundary.GetBoundarySlopes(t, v_lower, v_upper);
-      double s_lower = st_point.s() + kOvertakeLonDistBuffer;
-      s_lower = std::max(feasible_region_.SLower(t), s_lower);
-      double s_upper = std::min(feasible_region_.SUpper(t), 
-                                s_lower + kDefaultLonBuffer);
+      double s_lower = st_point.s() + 
+                       speed_decider_config_.overtake_lon_deceision_distance_buffer();
+      s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
+      double s_upper = s_lower + speed_decider_config_.default_s_sample_buffer();
+      s_upper = std::fmin(feasible_region_.SUpper(t), s_upper);
       if (s_upper - s_lower < 1e-3) {
         continue;; 
       }
-      for(double end_s = s_lower; end_s <= s_upper; end_s += kMinSResolution) {
-        if (kEnableSpeedLimit) {
-
-          crusing_speed = speed_limit.GetSpeedLimitByS(end_s);
+      for(double end_s = s_lower; end_s <= s_upper; 
+          end_s += speed_decider_config_.min_s_resolution()) {
+        if (speed_decider_config_.enable_speed_limit()) {
+          limit_speed = speed_limit.GetSpeedLimitByS(end_s);
         }
-        double end_v = std::min((v_lower + v_upper) / 2.0, crusing_speed);
-        pnc::PolynomialXOrder* s_poly = new PolynomialXOrder();
+        double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
+        pnc::PolynomialXOrder* s_poly = new pnc::PolynomialXOrder();
         CalQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2],
             end_s, end_v, 0.0, t, s_poly);
         ptr_lon_trajectory_bundle->push_back(s_poly);
@@ -240,10 +261,12 @@ bool Trajectory1dGenerator::GetStBoundarySurroundingPoints(
     t_0 = st_boundary.bottom_left_point().t();
     t_1 = st_boundary.bottom_right_point().t();
   }
+  // t_0 = std::fmax(t_0, speed_decider_config_.min_sample_time());
   double t_gap = t_1 - t_0;
   if (t_gap < 1e-6) {
     return false;
   }
+
   for(double t = t_0; t <= t_1; t += t_min_density) {
     double s_lower = 0, s_upper = 0;
     st_boundary.GetBoundarySRange(t, s_lower, s_upper);
@@ -257,18 +280,17 @@ bool Trajectory1dGenerator::GetStBoundarySurroundingPoints(
 }
 
 bool Trajectory1dGenerator::TrajectoryEvaluate(
-    double crusing_speed,
-    std::vector<pnc::PolynomialXOrder*>* lon_trajectory_bundle,
+    std::vector<pnc::PolynomialXOrder*>* const lon_trajectory_bundle,
     PolynomialXOrder* const ptr_final_poly) {
 
   if (lon_trajectory_bundle->empty()) {
     return false;
   }
-  auto ref_s_dot = ComputeGuideVelocity(crusing_speed);
+  auto ref_s_dot = ComputeGuideVelocity();
   std::vector<std::pair<double, PolynomialXOrder*>>cost_sample_poly_vec;
   for (auto it = lon_trajectory_bundle->begin(); 
       it != lon_trajectory_bundle->end(); ++it) {
-    double cost_tmp = CalLonTrajCost(*it, ref_s_dot);
+    double cost_tmp = CalLonTrajCost(ref_s_dot, *it);
 
     ADEBUG << "sample end state: " << (*it)->end_state().first[0]
            << " ," << (*it)->end_state().first[1]
@@ -293,15 +315,24 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
            std::pair<double, PolynomialXOrder*> s2) {
           return std::get<0>(s1) < std::get<0>(s2);
         });
-    *ptr_final_poly = *cost_sample_poly_vec.front().second;
-  } else {
-    return false;
+    for (const auto& cost_sample_poly : cost_sample_poly_vec) {
+      if (!IsCollision(cost_sample_poly.second)) {
+        *ptr_final_poly = *cost_sample_poly.second;
+        ADEBUG << "final polynomial end state: s = " 
+               << ptr_final_poly->end_state().first[0] 
+               << "m ,v= " << ptr_final_poly->end_state().first[1]
+               << "m/s ,t = " << ptr_final_poly->end_state().second;
+        break;
+      }
+    }
   }
+  return ptr_final_poly;
+
 }
 
 double Trajectory1dGenerator::CalLonTrajCost(
-    PolynomialXOrder* ptr_s_poly, 
-    const std::vector<std::pair<double, double>>& ref_s_dot) {
+    const std::vector<std::pair<double, double>>& ref_s_dot,
+    pnc::PolynomialXOrder* const ptr_s_poly) {
   if (!ptr_s_poly) {
     return -1.0;
   }
@@ -320,28 +351,34 @@ double Trajectory1dGenerator::CalLonTrajCost(
     double delta_v = 0.0;
     double v_tmp = ptr_s_poly->Eval(1, t);
     double a_tmp = ptr_s_poly->Eval(2, t);
-    if (std::fabs(a_tmp) > kMaxAcceleration) {
+    if (std::fabs(a_tmp) > speed_decider_config_.max_acceleration()) {
       return -1.0;
     }
     double jerk_tmp = ptr_s_poly->Eval(3, t);
-    if (std::fabs(a_tmp) > kMaxJerk) {
+    if (std::fabs(a_tmp) > speed_decider_config_.max_jerk()) {
       return -1.0;
     }
-    if(!has_stop_point_&&kEnableSpeedLimit) {
+    if(!has_stop_point_ && speed_decider_config_.enable_speed_limit()) {
       double traj_s = ptr_s_poly->Eval(0, t);
+      traj_s = std::fmax(0.0, traj_s);
       delta_v = st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s) - v_tmp;
     } else {
       delta_v = ref_s_dot[i].second - v_tmp;
     }
-    speed_cost += std::fabs(delta_v) /kMaxDeltaV;
-    acc_cost += std::fabs(a_tmp) / kMaxAcceleration;
-    jerk_cost += std::fabs(jerk_tmp) / kMaxJerk;
+    speed_cost += std::fabs(delta_v) / speed_decider_config_.max_delta_v();
+    acc_cost += std::fabs(a_tmp) / speed_decider_config_.max_acceleration();
+    jerk_cost += std::fabs(jerk_tmp) / speed_decider_config_.max_jerk();
 
   }
-  t_sample_cost = (kPlanningHorizon - t_sample) * kWeightSampleT;
-  speed_cost = speed_cost / static_cast<double>(num) * kWeightLonVelocity;
-  acc_cost = acc_cost / static_cast<double>(num) * kWeightLonAcce;
-  jerk_cost = jerk_cost / static_cast<double>(num) * kWeightLonJerk;
+  t_sample_cost = (speed_decider_config_.total_time() - t_sample) /
+                   speed_decider_config_.total_time() * 
+                   speed_decider_config_.weigh_sample_t();
+  speed_cost = speed_cost / static_cast<double>(num) * 
+               speed_decider_config_.weight_lon_velocity();
+  acc_cost = acc_cost / static_cast<double>(num) * 
+             speed_decider_config_.weight_lon_accelerate();
+  jerk_cost = jerk_cost / static_cast<double>(num) * 
+              speed_decider_config_.weight_lon_jerk();
   double cost_sum = t_sample_cost + speed_cost + acc_cost + jerk_cost;
   ADEBUG << "cost_sum: " << cost_sum
          << " , t_sample_cost: " << t_sample_cost
@@ -351,66 +388,99 @@ double Trajectory1dGenerator::CalLonTrajCost(
   return cost_sum;
 }
 
-double Trajectory1dGenerator::LonCollisionCost(
-    PolynomialXOrder* ptr_s_poly) {
-  static constexpr double kLonCollisionCostStd = 0.5;
-  double cost_sqr_sum = 0.0;
-  double cost_abs_sum = 0.0;
-  for (double t = 0.1; t <= ptr_s_poly->end_state().second; t += kDenseTimeResolution) {
+bool Trajectory1dGenerator::IsCollision(
+    PolynomialXOrder* const ptr_s_poly) {
+  if (!ptr_s_poly) {
+    AERROR << "ptr_s_poly is nullptr";
+    return true;
+  }
+  for (double t = 0.1; t <= ptr_s_poly->end_state().second; 
+      t += speed_decider_config_.dense_time_resolution()) {
     double s = ptr_s_poly->Eval(0, t);
-    // if (s > feasible_region_.SUpper(t) || s < feasible_region_.SLower(t)) {
-    //   return -1.0;
-    // }
-    double sigma = kLonCollisionCostStd;
-    for (const auto& prt_st_boundary :st_graph_data_.st_boundaries()) {
-      STBoundary st_boundary = *prt_st_boundary;
+    for (const auto* prt_st_boundary :st_graph_data_.st_boundaries()) {
+      // STBoundary st_boundary = *prt_st_boundary;
       double obs_s_lower = 0.0;
       double obs_s_upper = 0.0;
-      double dist = 0.0;
-      st_boundary.GetBoundarySRange(t, obs_s_lower, obs_s_upper);
-
-      if (s < obs_s_lower - kFollowLonDistBuffer){
-        dist = obs_s_lower - kFollowLonDistBuffer - s;
-      } else if (s > obs_s_upper + kOvertakeLonDistBuffer){
-        dist = s - obs_s_upper - kOvertakeLonDistBuffer;
+      prt_st_boundary->GetBoundarySRange(t, obs_s_lower, obs_s_upper);
+      if (s < obs_s_lower || s > obs_s_upper){
+        return false;
       } else {
-        ADEBUG << "has collision with obs, and dist: " << dist;
-        return -1.0;
+        ADEBUG << "has collision with obs: " << prt_st_boundary->id();
+        return true;
       }
-      double cost = std::exp(-dist *dist / (2.0 * sigma *sigma));
-      cost_sqr_sum += cost *cost;
-      cost_abs_sum += std::fabs(cost);
     }
   }
-  return cost_sqr_sum /(cost_abs_sum + kDoubleEpsilon) * kWeightLonJerkCollision;
 }
+// double Trajectory1dGenerator::LonCollisionCost(
+//     PolynomialXOrder* const ptr_s_poly) {
+//   static constexpr double kLonCollisionCostStd = 0.5;
+//   double cost_sqr_sum = 0.0;
+//   double cost_abs_sum = 0.0;
+//   for (double t = 0.1; t <= ptr_s_poly->end_state().second; t += kDenseTimeResolution) {
+//     double s = ptr_s_poly->Eval(0, t);
+//     // if (s > feasible_region_.SUpper(t) || s < feasible_region_.SLower(t)) {
+//     //   return -1.0;
+//     // }
+//     double sigma = kLonCollisionCostStd;
+//     for (const auto& prt_st_boundary :st_graph_data_.st_boundaries()) {
+//       STBoundary st_boundary = *prt_st_boundary;
+//       double obs_s_lower = 0.0;
+//       double obs_s_upper = 0.0;
+//       double dist = 0.0;
+//       st_boundary.GetBoundarySRange(t, obs_s_lower, obs_s_upper);
+
+//       if (s < obs_s_lower - kFollowLonDistBuffer){
+//         dist = obs_s_lower - kFollowLonDistBuffer - s;
+//       } else if (s > obs_s_upper + kOvertakeLonDistBuffer){
+//         dist = s - obs_s_upper - kOvertakeLonDistBuffer;
+//       } else {
+//         ADEBUG << "has collision with obs, and dist: " << dist;
+//         return -1.0;
+//       }
+//       double cost = std::exp(-dist *dist / (2.0 * sigma *sigma));
+//       cost_sqr_sum += cost *cost;
+//       cost_abs_sum += std::fabs(cost);
+//     }
+//   }
+//   return cost_sqr_sum /(cost_abs_sum + kDoubleEpsilon) * kWeightLonJerkCollision;
+// }
 
 
 std::vector<std::pair<double, double>> 
-Trajectory1dGenerator::ComputeGuideVelocity(double crusing_speed) {
+Trajectory1dGenerator::ComputeGuideVelocity() {
   std::vector<std::pair<double, double>> ref_s_dot;
   ConstantAccelerationModelT motion;
   double start_t = 0.0;
   if (!has_stop_point_) {
-    motion.Init(0.0, crusing_speed, 0.0);
-    ADEBUG << "motion init, a = " << 0.0;
+    motion.Init(0.0, cruising_speed_, 0.0);
+    ADEBUG << "motion init, v = " << cruising_speed_ 
+           << " ,a = " << 0.0;
   } else {
     double d_comfortable = -2.0;
     double dist_comfortable = 
         -init_s_[1] * init_s_[1] / (2 * d_comfortable + kDoubleEpsilon);
-    double delta_dist = stop_point_s_ - kStopLonDistBuffer - dist_comfortable;
+    double delta_dist = stop_point_s_ - 
+                        speed_decider_config_.stop_lon_deceision_distance_buffer() - 
+                        dist_comfortable;
     if (delta_dist > kDoubleEpsilon) {
       start_t = delta_dist / init_s_[1];
       motion.Init(delta_dist, init_s_[1], d_comfortable);
-      ADEBUG << "motion init, a = " << d_comfortable;
+      ADEBUG << "motion init: s = " << delta_dist 
+             << " ,v = " << init_s_[1] 
+             << " ,a = " << d_comfortable;
     } else {
-      double safe_dist = std::fmax(0.0, stop_point_s_ - kStopLonDistBuffer);
+      double safe_dist = std::fmax(
+          0.0, stop_point_s_ - speed_decider_config_.stop_lon_deceision_distance_buffer());
       double d_cmd  = -init_s_[1] * init_s_[1] / (2 * safe_dist + kDoubleEpsilon);
       motion.Init(0.0, init_s_[1], d_cmd);
-      ADEBUG << "motion init, a = " << d_cmd;
+      ADEBUG << "motion init: s = " << 0.0 
+             << " ,v = " << init_s_[1] 
+             << " ,a = " << d_cmd;
     } 
   }
-  for (double t = 0.0; t <= kPlanningHorizon; t += kDenseTimeResolution) {
+  for (double t = 0.0; 
+      t <= speed_decider_config_.total_time(); 
+      t += speed_decider_config_.dense_time_resolution()) {
     if (t < start_t) {
       ref_s_dot.emplace_back(
         std::pair<double, double>(t, init_s_[1]));
