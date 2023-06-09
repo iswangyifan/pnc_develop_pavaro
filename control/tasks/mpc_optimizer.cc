@@ -205,7 +205,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   process_info->mutable_matched_point()->CopyFrom(matched_point);
 
   AINFO << "[MpcOptimizer] matched_point: " << matched_point.ShortDebugString();
-
+  injector_->set_s_matched(matched_point.path_point().s()); //
   // set mpc initial time
   mpc_init_start_time_ = matched_point.relative_time();
   // check trajectory length

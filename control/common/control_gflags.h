@@ -17,6 +17,15 @@ DECLARE_bool(query_forward_time_point_only);
 
 DECLARE_bool(enable_gain_scheduler);
 
+DECLARE_bool(enable_ebs_brake);
+
+DECLARE_bool(enable_digital_filter_brake);
+DECLARE_bool(enable_digital_filter_acceleration);
+DECLARE_bool(enable_digital_filter_wheel_torque);
+DECLARE_bool(enable_digital_filter_pitch_angle);
+
+DECLARE_bool(enable_mean_filter_vehicle_mass);
+
 }  // namespace control
 }  // namespace deepway
 

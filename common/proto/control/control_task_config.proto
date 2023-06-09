@@ -28,7 +28,7 @@ message MpcOptimizerConfig {
 }
 
 message WheelTorqueOptimizerConfig {
-  optional double max_path_when_stopped = 1;
+  optional double max_path_when_stopped = 1; // 0.5
   optional double standstill_acceleration = 2;
   optional double wheel_torque_rate_limit = 3;
   optional double wheel_torque_max_limit = 4;
@@ -44,7 +44,11 @@ message WheelTorqueOptimizerConfig {
   optional double coefficient_air_resistance = 13; // 0.8
   optional double frontal_area = 14; // 8.5
   optional double air_density = 15; // 1.2258 kg/m2
-  optional double max_abs_speed_when_stopped = 16;
+  optional double max_abs_speed_when_stopped = 16; // 0.2
+  optional double stop_acceleration = 17; //-4
+  optional double max_abs_acceleration_when_stopped = 18; // 0.01
+  optional double max_path_when_prepared_for_stop = 19; // 5
+  optional int32 vehicle_mass_filter_window_size = 20;
 
 
 }
