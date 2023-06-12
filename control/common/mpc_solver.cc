@@ -7,6 +7,9 @@
 
 namespace deepway {
 namespace control {
+
+static constexpr double kEpsilon = 1e-6;
+
 MpcSolver::MpcSolver(const std::vector<Eigen::MatrixXd>& matrix_a,
                      const std::vector<Eigen::MatrixXd>& matrix_b,
                      const std::vector<Eigen::MatrixXd>& matrix_c,
@@ -67,7 +70,6 @@ void MpcSolver::CalculateKernel(std::vector<c_float>* P_data,
   columns.resize(num_param_);
   size_t value_index = 0;
 
-  static constexpr double kEpsilon = 1e-6;
   Eigen::MatrixXd matrix_kernel = Eigen::MatrixXd::Zero(num_param_, num_param_);
 
   for (size_t i = 0; i <= prediction_horizon_; ++i) {
@@ -174,7 +176,6 @@ void MpcSolver::CalculateGradient() {
 void MpcSolver::CalculateEqualityConstraint(std::vector<c_float>* A_data,
                                             std::vector<c_int>* A_indices,
                                             std::vector<c_int>* A_indptr) {
-  static constexpr double kEpsilon = 1e-6;
   // block matrix
   Eigen::MatrixXd matrix_constraint =
       Eigen::MatrixXd::Zero(state_dim_ * (prediction_horizon_ + 1) +

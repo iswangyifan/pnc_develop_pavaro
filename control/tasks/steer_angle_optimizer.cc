@@ -17,12 +17,6 @@ SteerAngleOptimizer::SteerAngleOptimizer(
 
 SteerAngleOptimizer::~SteerAngleOptimizer() {}
 
-bool SteerAngleOptimizer::Execute(const LocalView &local_view,
-                                  ControlCommand *cmd) {
-  AINFO << "[SteerAngleOptimizer] Execute success";
-  return true;
-}
-
 bool SteerAngleOptimizer::Init(const pnc::TaskConfig &config) {
   control_config_ = config.steer_angle_optimizer_config();
   AINFO << "[MpcOptimizer] task config: " << control_config_.ShortDebugString();
@@ -30,6 +24,18 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig &config) {
   AINFO << "[SteerAngleOptimizer] Execute success";
   return true;
 }
+
+bool SteerAngleOptimizer::Execute(const LocalView &local_view,
+                                  ControlCommand *cmd) {
+
+  double steer_angle = cmd->raw_steering();
+  
+
+
+  AINFO << "[SteerAngleOptimizer] Execute success";
+  return true;
+}
+
 
 void SteerAngleOptimizer::Reset() {}
 
