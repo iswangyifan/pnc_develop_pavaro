@@ -5,6 +5,7 @@
 #include "control/common/trajectory_analyzer.h"
 
 #include "Eigen/Core"
+
 #include "common/math/golden_search.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
@@ -190,53 +191,26 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
   }
 }
 
-// pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByPosition(
-//     const double x, const double y) const {
-//   double d_min = PointDistanceSquare(trajectory_points_.front(), x, y);
-//   size_t index_min = 0;
+pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByPosition(
+    const double x, const double y) const {
+  double d_min = PointDistanceSquare(trajectory_points_.front(), x, y);
+  size_t index_min = 0;
 
-//   for (size_t i = 1; i < trajectory_points_.size(); ++i) {
-//     double d_temp = PointDistanceSquare(trajectory_points_[i], x, y);
-//     if (d_temp < d_min) {
-//       d_min = d_temp;
-//       index_min = i;
-//     }
-//   }
-//   return trajectory_points_[index_min];
-// }
+  for (size_t i = 1; i < trajectory_points_.size(); ++i) {
+    double d_temp = PointDistanceSquare(trajectory_points_[i], x, y);
+    if (d_temp < d_min) {
+      d_min = d_temp;
+      index_min = i;
+    }
+  }
+  return trajectory_points_[index_min];
+}
 
 const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()
     const {
   return trajectory_points_;
 }
 
-// void TrajectoryAnalyzer::TrajectoryTransformToCOM(
-//     const double rear_to_com_distance) {
-//   CHECK_GT(trajectory_points_.size(), 0U);
-//   for (size_t i = 0; i < trajectory_points_.size(); ++i) {
-//     auto com = ComputeCOMPosition(rear_to_com_distance,
-//                                   trajectory_points_[i].path_point());
-//     trajectory_points_[i].mutable_path_point()->set_x(com.x());
-//     trajectory_points_[i].mutable_path_point()->set_y(com.y());
-//   }
-// }
-
-pnc::Vec2d TrajectoryAnalyzer::ComputeCOMPosition(
-    const double rear_to_com_distance, const pnc::PathPoint &path_point) const {
-  // Initialize the vector for coordinate transformation of the position
-  // reference point
-  Eigen::Vector3d v;
-  const double cos_heading = std::cos(path_point.theta());
-  const double sin_heading = std::sin(path_point.theta());
-  v << rear_to_com_distance * cos_heading, rear_to_com_distance * sin_heading,
-      0.0;
-  // Original position reference point at center of rear-axis
-  Eigen::Vector3d pos_vec(path_point.x(), path_point.y(), path_point.z());
-  // Transform original position with vector v
-  Eigen::Vector3d com_pos_3d = v + pos_vec;
-  // Return transfromed x and y
-  return pnc::Vec2d(com_pos_3d[0], com_pos_3d[1]);
-}
 
 bool TrajectoryAnalyzer::ResampleTrajectory(
     const std::vector<double> &ref_time,
