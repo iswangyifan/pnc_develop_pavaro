@@ -6,41 +6,44 @@
 #define PLANNING_TASKS_DECIDERS_SPEED_DECIDER_SPEED_DECIDER_H_
 
 #include "common/math/polynomial_x_order.h"
-#include "planning_task_config.pb.h"
 #include "planning/tasks/task.h"
+#include "planning_task_config.pb.h"
 
 namespace deepway {
 namespace planning {
 
 class SpeedDecider : public Task {
  public:
-  SpeedDecider(const pnc::TaskConfig& config, 
+  SpeedDecider(const pnc::TaskConfig& config,
                const std::shared_ptr<PlanningInternal>& internal);
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(ReferenceLineInfo* const reference_line_info, Frame* frame) override;
-  
- private: 
+  bool Process(ReferenceLineInfo* const reference_line_info,
+               Frame* const frame) override;
 
+ private:
   enum STLocation {
     ABOVE = 1,
     BELOW = 2,
     CROSS = 3,
   };
-  SpeedDecider::STLocation GetSTLocation(const STBoundary& st_boundary,
-      pnc::PolynomialXOrder* const final_poly);
-  
-  bool MakeObjectsDecision(pnc::PolynomialXOrder* const final_poly);
+  STLocation GetSTLocation(
+      const STBoundary& st_boundary,
+      std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
 
-  bool GenerateLonPolynomial(pnc::PolynomialXOrder* const ptr_final_poly);
+  bool MakeObjectsDecision(
+      std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
 
-  bool UpdateSpeedData(pnc::PolynomialXOrder* const final_poly);
+  bool GenerateLonPolynomial(
+      std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
 
-private:
+  bool UpdateSpeedData(std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
+
+ private:
   SpeedDeciderConfig speed_decider_config_;
 };
 
-} // namespace planning
-} // namespace deepway
+}  // namespace planning
+}  // namespace deepway
 
-#endif // PLANNING_TASKS_DECIDERS_SPEED_DECIDER_SPEED_DECIDER_H_
+#endif  // PLANNING_TASKS_DECIDERS_SPEED_DECIDER_SPEED_DECIDER_H_

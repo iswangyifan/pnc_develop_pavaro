@@ -63,17 +63,17 @@ bool StGraphDecider::Process(
   const double time_2 =  pnc::Time::NowInSeconds();
   ADEBUG << "The cost time for st_boundayies mapping = " 
          << time_2 - time_1 << " s";
+         
   PathDecision* path_decision = reference_line_info_->path_decision();
-  for (const auto* ptr_obstacle : path_decision->obstacles().Items()) {
-    if (!ptr_obstacle->st_boundary().IsEmpty()) {
-      boundaries.push_back(&(ptr_obstacle->st_boundary()));
-      obstacles_id_set.push_back(ptr_obstacle->id());
+  for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+    if (!obstacle_ptr->st_boundary().IsEmpty()) {
+      boundaries.push_back(&(obstacle_ptr->st_boundary()));
+      obstacles_id_set.push_back(obstacle_ptr->id());
     }
   }
   ADEBUG << "map obstacle to St_Graph size: " << boundaries.size();
-  //2. generate min s on st_graph
-  double min_s_on_st_graph = GetMinSonSTGraph(boundaries);
-  //3. Create speed limit along path
+
+  //2. Create speed limit along path
   SpeedLimitDecider speed_limit_decider(
       st_graph_decider_config_, reference_line_info, frame);
   SpeedLimit speed_limit;
@@ -86,28 +86,27 @@ bool StGraphDecider::Process(
   double cruising_speed = reference_line_info_->cruise_speed();
   StGraphData* st_graph_data = reference_line_info_->mutable_st_graph_data();
   double path_data_length = reference_line_info_->path_data().TotalLength();
-  st_graph_data->LoadData(boundaries, min_s_on_st_graph, 
-    planning_start_point, speed_limit, obstacles_id_set,
+  st_graph_data->LoadData(
+    boundaries, planning_start_point, speed_limit, obstacles_id_set,
     cruising_speed, path_data_length);
   return true;
 }
 
-double StGraphDecider::GetMinSonSTGraph(
-    const std::vector<const STBoundary*>& st_boundaries) {
-  static constexpr double kDoubleEpsilon = 1e-6;
-  double min_s_on_graph = std::numeric_limits<double>::max();
-  for (const auto& ptr_boundary : st_boundaries) {
-    const double left_bottom_point_s = ptr_boundary->bottom_left_point().s();
-    const double right_bottom_point_s = ptr_boundary->bottom_right_point().s();
-    const double lowest_s = std::fmin(left_bottom_point_s, 
-                                     right_bottom_point_s);
-    if (min_s_on_graph > lowest_s) {
-        min_s_on_graph = lowest_s;
-    }
-  }
-  return min_s_on_graph < kDoubleEpsilon ? 0.0 : min_s_on_graph;
-  
-}
+// double StGraphDecider::GetMinSonSTGraph(
+//     const std::vector<const STBoundary*>& st_boundaries) {
+//   static constexpr double kDoubleEpsilon = 1e-6;
+//   double min_s_on_graph = std::numeric_limits<double>::max();
+//   for (const auto& boundary_ptr : st_boundaries) {
+//     const double left_bottom_point_s = boundary_ptr->bottom_left_point().s();
+//     const double right_bottom_point_s = boundary_ptr->bottom_right_point().s();
+//     const double lowest_s = std::fmin(left_bottom_point_s, 
+//                                      right_bottom_point_s);
+//     if (min_s_on_graph > lowest_s) {
+//         min_s_on_graph = lowest_s;
+//     }
+//   }
+//   return min_s_on_graph < kDoubleEpsilon ? 0.0 : min_s_on_graph;
+// }
 
 
 

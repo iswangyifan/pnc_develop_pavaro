@@ -9,8 +9,6 @@
 #include "common/math/vec2d.h"
 #include "common/truck_config/truck_config_provider.h"
 
-
-
 namespace deepway {
 namespace planning {
 
@@ -36,20 +34,22 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     double speed_limit_from_reference_line = 
         reference_line.GetSpeedLimitFromS(frenet_point_s);
     // speed limit from centripetal acc
-    double speed_limit_from_centripetal_acc = 
+    double speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
+    if (std::fabs(planned_path.at(i).kappa()) > st_graph_config_.minimal_kappa()) {
+        speed_limit_from_centripetal_acc = 
         std::sqrt(st_graph_config_.max_centric_acceleration_limit() / 
-                  std::fmax(std::fabs(planned_path.at(i).kappa()), 
-                           st_graph_config_.minimal_kappa()));
+                  std::fabs(planned_path.at(i).kappa()));
+    }
     //speed limit from nudge
     double speed_limit_from_nudge = 
         std::numeric_limits<double>::max();
     auto path_decision = reference_line_info_->path_decision();
-    for (const auto* ptr_obstacle : path_decision->obstacles().Items()) {
-      if(ptr_obstacle->is_virtual()) {
-        ADEBUG << "obstacle: " << ptr_obstacle->id() << " is virtual";
+    for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+      if(obstacle_ptr->is_virtual()) {
+        ADEBUG << "obstacle: " << obstacle_ptr->id() << " is virtual";
         continue;
       }
-      if(!ptr_obstacle->lateral_decision().has_nudge()) {
+      if(!obstacle_ptr->lateral_decision().has_nudge()) {
         continue;
       }
       double veh_rear_axle_to_front = 
@@ -66,19 +66,18 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
                                 truck_config.trailer_config().back_overhang_length();
       }
       double veh_back_s = frenet_point_s - veh_rear_axle_to_back;
-      double obs_front_s = ptr_obstacle->sl_boundary().end_s();
-      double obs_back_s = ptr_obstacle->sl_boundary().start_s();
+      double obs_front_s = obstacle_ptr->sl_boundary().end_s();
+      double obs_back_s = obstacle_ptr->sl_boundary().start_s();
       if (veh_front_s < obs_back_s || veh_back_s > obs_front_s) {
         continue;
       }
-
       double nudge_speed_ratio = 1.0;
-      if (ptr_obstacle->is_static()) {
+      if (obstacle_ptr->is_static()) {
         nudge_speed_ratio =
             st_graph_config_.static_obs_nudge_speed_ratio();
       } else {
         nudge_speed_ratio = 
-          st_graph_config_.dynamic_obs_nudge_speed_ratio();
+            st_graph_config_.dynamic_obs_nudge_speed_ratio();
       }
       speed_limit_from_nudge =
           nudge_speed_ratio * speed_limit_from_reference_line;

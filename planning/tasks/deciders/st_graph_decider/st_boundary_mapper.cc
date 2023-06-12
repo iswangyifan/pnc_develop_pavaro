@@ -15,12 +15,10 @@
 namespace {
 constexpr double kDoubleEpsilon = 1.0e-6;
 constexpr double kMinSampleDistance = 3.0;
-}
+} //namespace
 
 namespace deepway {
 namespace planning {
-
-
 
 StBoundaryMapper::StBoundaryMapper(
     const StGraphDeciderConfig& st_graph_decider_config,
@@ -34,7 +32,7 @@ StBoundaryMapper::StBoundaryMapper(
 }
 
 bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
-  if (path_data_.TotalLength() < 1e-3) {
+  if (path_data_.TotalLength() < kDoubleEpsilon) {
     AERROR << "path data length is too short.";
     return false;
   }
@@ -51,17 +49,17 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   std::string nearest_stop_obs_id;
   std::vector<std::string> stop_obstacle_ids;
 
-  for (const auto* ptr_obstacle_item : path_decision->obstacles().Items()) {
-    Obstacle* ptr_obstacle = path_decision->Find(ptr_obstacle_item->id());
-    CHECK(ptr_obstacle != nullptr);
-    if (!ptr_obstacle->HasLongitudinalDecision()) {
-      ComputeSTBoundary(ptr_obstacle);
+  for (const auto* obstacle_item_ptr : path_decision->obstacles().Items()) {
+    Obstacle* obstacle_ptr = path_decision->Find(obstacle_item_ptr->id());
+    CHECK(obstacle_ptr != nullptr);
+    if (!obstacle_ptr->HasLongitudinalDecision()) {
+      ComputeSTBoundary(obstacle_ptr);
       continue;
     }
-    const ObjectDecisionType& decision = ptr_obstacle->longitudinal_decision();
+    const ObjectDecisionType& decision = obstacle_ptr->longitudinal_decision();
     if (decision.has_stop()) {
       // find closest stop decision obstacle
-      stop_obstacle_ids.push_back(ptr_obstacle->id());
+      stop_obstacle_ids.push_back(obstacle_ptr->id());
       pnc::SLPoint stop_sl_point;
       reference_line_info_->reference_line().XYToSL(
           decision.stop().stop_point(), &stop_sl_point);
@@ -70,11 +68,11 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
                       truck_config_.tractor_config().front_overhang_length();
       if (stop_s < min_stop_obs_s) {
         min_stop_obs_s = stop_s;
-        nearest_stop_obs_id = ptr_obstacle->id();
+        nearest_stop_obs_id = obstacle_ptr->id();
       }  
     } else if (decision.has_follow() || decision.has_overtake() ||
                decision.has_yield()) {
-        ComputeSTBoundaryWithDecision(decision, ptr_obstacle);
+        ComputeSTBoundaryWithDecision(decision, obstacle_ptr);
     } else if (!decision.has_ignore()) {
 
       ADEBUG << "obstacle no mapping for decision " ;
@@ -83,26 +81,26 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   //generate closest stop obstacle's st_boundary
   if (!stop_obstacle_ids.empty()) {
     for(const auto& obs_id : stop_obstacle_ids) {
-      Obstacle* ptr_stop_obs = path_decision->Find(obs_id);
       if (!nearest_stop_obs_id.empty() && obs_id == nearest_stop_obs_id) {
-        GenerateStopStBoundary(min_stop_obs_s, ptr_stop_obs);
+        Obstacle* stop_obs_ptr = path_decision->Find(obs_id);
+        GenerateStopStBoundary(min_stop_obs_s, stop_obs_ptr);
       } 
     }
   }
   return true;
 }
 
-void StBoundaryMapper::ComputeSTBoundary(Obstacle* const ptr_obstacle) {
+void StBoundaryMapper::ComputeSTBoundary(Obstacle* const obstacle_ptr) {
   std::vector<STPoint> upper_st_points;
   std::vector<STPoint> lower_st_points;
-  if (!GetOverlapBoundaryPoints(path_data_.planned_path(), ptr_obstacle,
+  if (!GetOverlapBoundaryPoints(path_data_.planned_path(), *obstacle_ptr,
                                 &upper_st_points, &lower_st_points)) {
     AINFO << "Failed get overlap boundary points";
   }
   STBoundary st_boundary = STBoundary::CreateInstance(
       lower_st_points, upper_st_points);
-  st_boundary.set_id(ptr_obstacle->id());
-  ptr_obstacle->set_st_boundary(st_boundary);
+  st_boundary.set_id(obstacle_ptr->id());
+  obstacle_ptr->set_st_boundary(st_boundary);
   return;
 }
 
@@ -113,48 +111,47 @@ void StBoundaryMapper::ComputeSTBoundaryWithDecision(
 }
 
 void StBoundaryMapper::GenerateStopStBoundary(
-     const double lower_s, Obstacle* const ptr_obstacle) {
+     const double lower_s, Obstacle* const obstacle_ptr) {
   std::vector<STPoint> upper_st_points;
   std::vector<STPoint> lower_st_points;
 
   lower_st_points.emplace_back(lower_s, 0.0);
   lower_st_points.emplace_back(lower_s, st_graph_config_.total_time());
-  double upper_s = lower_s + ptr_obstacle->bounding_box().length();
+  double upper_s = lower_s + obstacle_ptr->bounding_box().length();
   upper_st_points.emplace_back(upper_s, 0.0);
   upper_st_points.emplace_back(upper_s, st_graph_config_.total_time());
   STBoundary st_boundary = STBoundary::CreateInstance(
       lower_st_points, upper_st_points);
-  st_boundary.set_id(ptr_obstacle->id());
+  st_boundary.set_id(obstacle_ptr->id());
   st_boundary.set_boundary_type(STBoundary::BoundaryType::STOP);
-  ptr_obstacle->set_st_boundary(st_boundary);
+  obstacle_ptr->set_st_boundary(st_boundary);
 }
 
 bool StBoundaryMapper::GetOverlapBoundaryPoints(
     const std::vector<pnc::PathPoint>& planned_path, 
-    Obstacle* const ptr_obstacle, 
+    const Obstacle& obstacle, 
     std::vector<STPoint>* const upper_st_points, 
     std::vector<STPoint>* const lower_st_points) {
 
   double init_s = planned_path.front().s();
   double end_s = planned_path.back().s();
   double distance = 0.0;
-  if (!ptr_obstacle->HasTrajectory()) {
-    ADEBUG << "obs: " << ptr_obstacle->id() << " is static obs";
+  if (!obstacle.HasTrajectory()) {
+    ADEBUG << "obs: " << obstacle.id() << " is static obs";
 
-    const pnc::Box2d& obs_box = ptr_obstacle->bounding_box();
+    const pnc::Box2d& obs_box = obstacle.bounding_box();
     for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
       const pnc::PathPoint path_point = path_data_.GetPathPointByS(pt_s);
-      distance = CalculateDistance(path_point, obs_box);
+      distance = CalculateBoxDistance(path_point, obs_box);
       ADEBUG << "The distance between path_point_s: "<< pt_s 
-             <<" and obs id: " << ptr_obstacle->id() << " is: "
-            << distance; 
+             <<" and obs id: " << obstacle.id() << " is: "
+             << distance; 
       if (distance <= kDoubleEpsilon) {
-
         double lower_s = pt_s;
         lower_s = std::fmax(0.0, lower_s);
         double upper_s = pt_s + obs_box.length();
         upper_s = std::fmin(upper_s, st_graph_config_.max_planning_distance());
-
+      //TODO : st_graph_config_.total_time()-> Flags_;
         lower_st_points->emplace_back(lower_s, 0.0);
         lower_st_points->emplace_back(lower_s, st_graph_config_.total_time());
         upper_st_points->emplace_back(upper_s, 0.0);
@@ -168,11 +165,9 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       // ADEBUG << "path data init s in frenet points is: " << init_s_frenet_point;
       double end_s_frenet_point = path_data_.frenet_points().back().s();
       // ADEBUG << "path data end s in frenet points is: " << end_s_frenet_point;
-      pnc::Trajectory obs_trajectory = ptr_obstacle->trajectory();
+      pnc::Trajectory obs_trajectory = obstacle.trajectory();
       for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
         const auto& obs_trajectory_point = obs_trajectory.trajectory_point(i);
-        double obs_traj_x = obs_trajectory_point.path_point().x();
-        double obs_traj_y = obs_trajectory_point.path_point().y();
         double traj_point_time = obs_trajectory_point.relative_time();
         if (traj_point_time < -1.0) {
           continue;
@@ -184,19 +179,20 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           ADEBUG << "obstacle trajectory point is out of range";
           continue;
         }
+        double obs_traj_x = obs_trajectory_point.path_point().x();
+        double obs_traj_y = obs_trajectory_point.path_point().y();
         auto match_point = pnc::PathMatcher::MatchToPath(
             path_data_.planned_path(), obs_traj_x, obs_traj_y);
-        static constexpr double kOutOfPathDataL = 3.0;
-        if (pnc::Distance(match_point, obs_trajectory_point.path_point()) > kOutOfPathDataL) {
+        const pnc::Box2d& obs_box = obstacle.GetBoundingBox(obs_trajectory_point);       
+        if (!CheckOverlap(match_point, obs_box)) {
           ADEBUG << "obstacle trajectory point is out of range";
           continue;
         }
-        pnc::Box2d obs_box = ptr_obstacle->GetBoundingBox(obs_trajectory_point);
         for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
-          const pnc::PathPoint path_point = path_data_.GetPathPointByS(pt_s);
-          distance = CalculateDistance(path_point, obs_box);
+          const pnc::PathPoint& path_point = path_data_.GetPathPointByS(pt_s);
+          distance = CalculateBoxDistance(path_point, obs_box);
           ADEBUG << "The distance between path_point_s: "<< pt_s 
-                 <<" and obs id: " << ptr_obstacle->id() 
+                 <<" and obs id: " << obstacle.id() 
                  <<" 's trajectory point: " << i << " is: " << distance; 
           if (distance <= kDoubleEpsilon) {
             bool find_low = false;
@@ -219,7 +215,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
               }
               if (!find_low) {
                 const auto& path_point = path_data_.GetPathPointByS(lower_s);
-                if(CheckOverlap(path_point, &obs_box)) {
+                if(CheckOverlap(path_point, obs_box)) {
                   lower_s += fine_tuning_step_length;
                 } else {
                   find_low = true;
@@ -227,7 +223,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
               }
               if (!find_up) {
                 const auto& path_point = path_data_.GetPathPointByS(upper_s);
-                if(CheckOverlap(path_point, &obs_box)) {
+                if(CheckOverlap(path_point, obs_box)) {
                   upper_s -= fine_tuning_step_length;
                 } else {
                   find_up = true;
@@ -253,7 +249,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
 }
 
-double StBoundaryMapper::CalculateDistance(
+double StBoundaryMapper::CalculateBoxDistance(
     const pnc::PathPoint& path_point, const pnc::Box2d& obs_box) {
 
   double l_buffer = st_graph_config_.boundary_buffer_l();
@@ -268,14 +264,14 @@ double StBoundaryMapper::CalculateDistance(
 }
 
 bool StBoundaryMapper::CheckOverlap(const pnc::PathPoint& path_point, 
-                                    pnc::Box2d* const obs_box) {
+                                    const pnc::Box2d& obs_box) {
   double l_buffer = st_graph_config_.boundary_buffer_l();
 
   const pnc::Box2d& tractor_box = GenerateTractorBox(path_point, l_buffer);
-  bool is_overlap = obs_box->IsOverlap(tractor_box);
+  bool is_overlap = obs_box.IsOverlap(tractor_box);
   if (frame_->truck_state().trailer_jointed()) {
     const pnc::Box2d& trailer_box = GenerateTrailerBox(path_point, l_buffer);
-    is_overlap = (is_overlap || obs_box->IsOverlap(trailer_box));
+    is_overlap = (is_overlap || obs_box.IsOverlap(trailer_box));
   }
   return  is_overlap;
 }

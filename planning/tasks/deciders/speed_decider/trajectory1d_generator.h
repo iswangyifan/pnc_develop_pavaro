@@ -8,94 +8,99 @@
 #include <vector>
 
 #include "common/math/polynomial_x_order.h"
-#include "planning/common/speed/st_graph_data.h"
 #include "planning/common/speed/st_boundary.h"
-#include "planning_config.pb.h"
+#include "planning/common/speed/st_graph_data.h"
 #include "planning/tasks/deciders/speed_decider/feasible_region.h"
+#include "planning_config.pb.h"
 #include "truck_config.pb.h"
 
 namespace deepway {
 namespace planning {
 
-
 class Trajectory1dGenerator {
-
  public:
-   Trajectory1dGenerator(
-      const double cruising_speed,
-      const SpeedDeciderConfig& speed_decider_config,
-      const pnc::TruckConfig& truck_config,
-      const std::array<double, 3>& init_s,
-      const StGraphData& st_graph_data);
+  Trajectory1dGenerator(const double cruising_speed,
+                        const SpeedDeciderConfig& speed_decider_config,
+                        const pnc::TruckConfig& truck_config,
+                        const std::array<double, 3>& init_s,
+                        const StGraphData& st_graph_data);
 
-   ~Trajectory1dGenerator() = default;
+  ~Trajectory1dGenerator() = default;
 
   bool GenerateLonTrajectoryBoundle(
-      std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
+      std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
+          lon_trajectory_bundle_ptr);
 
   bool TrajectoryEvaluate(
-      std::vector<pnc::PolynomialXOrder*>* lon_trajectory_bundle,
-      pnc::PolynomialXOrder* const ptr_final_poly);
+      const std::vector<std::shared_ptr<pnc::PolynomialXOrder>>&
+          lon_trajectory_bundle,
+      std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
 
  private:
-  
   Trajectory1dGenerator() = default;
   Trajectory1dGenerator(const Trajectory1dGenerator& trajectory1d_generator);
 
   bool GenerateSpeedProfilesForCruising(
-      std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
+      std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
+          lon_trajectory_bundle_ptr);
 
   void GenerateSpeedProfilesWithDecision(
-      const STBoundary& st_boundary, 
-      std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
+      const STBoundary& st_boundary,
+      std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
+          lon_trajectory_bundle_ptr);
   void GenerateSpeedProfilesForStopping(
       const STBoundary& st_boundary,
-      std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
+      std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
+          lon_trajectory_bundle_ptr);
 
   void GenerateSpeedProfilesForFollow(
       const STBoundary& st_boundary,
-      std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
+      std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
+          lon_trajectory_bundle_ptr);
 
-  void GenerateSpeedProfilesForOvertake( 
+  void GenerateSpeedProfilesForOvertake(
       const STBoundary& st_boundary,
-      std::vector<pnc::PolynomialXOrder*>* const ptr_lon_trajectory_bundle);
- 
-  bool GetStBoundarySurroundingPoints(
-      const STBoundary& st_boundary, const double s_dist, 
-      const double t_min_density, std::vector<STPoint>& st_points); 
-  
-  double CalLonTrajCost(
+      std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
+          lon_trajectory_bundle_ptr);
+
+  bool GetStBoundarySurroundingPoints(const STBoundary& st_boundary,
+                                      const double s_dist,
+                                      const double t_min_density,
+                                      std::vector<STPoint>* const st_points);
+
+  double CalculateTrajectoryCost(
       const std::vector<std::pair<double, double>>& ref_s_dot,
-      pnc::PolynomialXOrder* const ptr_s_poly);
+      const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr);
 
-  bool IsCollision(pnc::PolynomialXOrder* const ptr_s_poly); 
+  bool IsCollision(const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr);
 
-//   double LonVelocityCost(
-//       pnc::PolynomialXOrder* ptr_s_poly, 
-//       const std::vector<std::pair<double, double>>& ref_s_dot);
+  //   double LonVelocityCost(
+  //       std::shared_ptr<pnc::PolynomialXOrder> s_poly_ptr,
+  //       const std::vector<std::pair<double, double>>& ref_s_dot);
 
-//   double LonCollisionCost(
-//       pnc::PolynomialXOrder* const ptr_s_poly);
-  
-//   double LonAcceCost(
-//       pnc::PolynomialXOrder* ptr_s_poly);
-   
-//   double LonJerkCost(
-//       pnc::PolynomialXOrder* ptr_s_poly);
+  //   double LonCollisionCost(
+  //       std::shared_ptr<pnc::PolynomialXOrder> const s_poly_ptr);
+
+  //   double LonAcceCost(
+  //       std::shared_ptr<pnc::PolynomialXOrder> s_poly_ptr);
+
+  //   double LonJerkCost(
+  //       std::shared_ptr<pnc::PolynomialXOrder> s_poly_ptr);
 
   std::vector<std::pair<double, double>> ComputeGuideVelocity();
 
-  void CalQuinticPolyCurve(
-      double start_s, double start_v, double start_a, double end_s,
-      double end_v, double end_a, double dt, pnc::PolynomialXOrder* result);
+  void CalculateQuinticPolyCurve(const double start_s, const double start_v,
+                                 const double start_a, const double end_s,
+                                 const double end_v, const double end_a,
+                                 const double dt,
+                                 pnc::PolynomialXOrder* const result);
 
-  void CalQuarticPolyCurve(
-      double start_s, double start_v, double start_a, 
-      double end_v, double end_a, double dt, pnc::PolynomialXOrder* result);
-  
+  void CalculateQuarticPolyCurve(const double start_s, const double start_v,
+                                 const double start_a, const double end_v,
+                                 const double end_a, const double dt,
+                                 pnc::PolynomialXOrder* const result);
 
  private:
-
   SpeedDeciderConfig speed_decider_config_;
   pnc::TruckConfig truck_config_;
   std::array<double, 3> init_s_;
@@ -104,8 +109,7 @@ class Trajectory1dGenerator {
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
   FeasibleRegion feasible_region_;
-  
 };
-} // namespace planning
-} // namespace deepway
-#endif // PLANNING_TASKS_DECIDERS_SPEED_DECIDER_TRAJECTORY1D_GENERATOR_H_
+}  // namespace planning
+}  // namespace deepway
+#endif  // PLANNING_TASKS_DECIDERS_SPEED_DECIDER_TRAJECTORY1D_GENERATOR_H_

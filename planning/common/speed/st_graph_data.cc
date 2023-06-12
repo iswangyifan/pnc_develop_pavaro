@@ -4,9 +4,7 @@
 #include "planning/common/speed/st_graph_data.h"
 namespace deepway {
 namespace planning {
-
 void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,
-                           const double min_s_on_st_graph,
                            const pnc::TrajectoryPoint& init_point,
                            const SpeedLimit& speed_limit,
                            const std::vector<std::string>& obstacles_id_set,
@@ -14,7 +12,6 @@ void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,
                            const double path_data_length) {
   init_ = true;
   st_boundaries_ = st_boundaries;
-  min_s_on_st_graph_ = min_s_on_st_graph;
   init_point_ = init_point;
   speed_limit_ = speed_limit;
   obstacles_id_set_ = obstacles_id_set;
@@ -28,7 +25,6 @@ void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,
     return st_boundaries_;
   }
 
-  double StGraphData::min_s_on_st_graph() const { return min_s_on_st_graph_; }
 
   const pnc::TrajectoryPoint& StGraphData::init_point() const { return init_point_; } 
 

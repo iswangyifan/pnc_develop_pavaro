@@ -26,24 +26,24 @@ class StBoundaryMapper {
   bool MapObstaclesToSTBoundaries();
 
  private:
-  void ComputeSTBoundary(Obstacle* const ptr_obstacle);
+  void ComputeSTBoundary(Obstacle* const obstacle_ptr);
   
   void ComputeSTBoundaryWithDecision(
     const ObjectDecisionType& decision, 
     Obstacle* const obstacle) const;
-  void GenerateStopStBoundary(const double lower_s, Obstacle* const ptr_obstacle);
+  void GenerateStopStBoundary(const double lower_s, Obstacle* const obstacle_ptr);
 
   bool GetOverlapBoundaryPoints(
     const std::vector<pnc::PathPoint>& planned_path, 
-    Obstacle* const ptr_obstacle, 
+    const Obstacle& obstacle, 
     std::vector<STPoint>* const upper_st_points, 
     std::vector<STPoint>* const lower_st_points);
 
-  double CalculateDistance(const pnc::PathPoint& path_point, 
-                           const pnc::Box2d& obs_box);
+  double CalculateBoxDistance(const pnc::PathPoint& path_point, 
+                              const pnc::Box2d& obs_box);
 
   bool CheckOverlap(const pnc::PathPoint& path_point, 
-                    pnc::Box2d* const obs_box);
+                    const pnc::Box2d&  obs_box);
 
   pnc::Box2d GenerateTractorBox(
     const pnc::PathPoint& path_point, const double l_buffer);

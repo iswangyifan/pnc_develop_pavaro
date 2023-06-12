@@ -22,9 +22,9 @@ class StGraphDecider : public Task {
   void Reset() override;
   bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame) override;
   
- private:
-  double GetMinSonSTGraph(
-      const std::vector<const STBoundary*>& st_boundaries);
+//  private:
+//   double GetMinSonSTGraph(
+//       const std::vector<const STBoundary*>& st_boundaries);
 
  private:
   StGraphDeciderConfig st_graph_decider_config_;

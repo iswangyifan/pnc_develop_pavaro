@@ -203,12 +203,12 @@ class SpeedDeciderTest : public testing::Test {
     reference_line_info->set_cruise_speed(33.0);
     // PathDecision* path_decision = reference_line_info->path_decision();
     // CHECK_NOTNULL(path_decision);
-    // for (auto* ptr_obstacle : path_decision->obstacles().Items()) {
-    //   CHECK_NOTNULL(ptr_obstacle);
-    //   if (ptr_obstacle->is_static()) {
+    // for (auto* obstacle_ptr : path_decision->obstacles().Items()) {
+    //   CHECK_NOTNULL(obstacle_ptr);
+    //   if (obstacle_ptr->is_static()) {
     //       ObjectDecisionType stop_decision;
     //       stop_decision.mutable_stop();
-    //       path_decision->SetLongitudinalDecision(ptr_obstacle->id(), stop_decision);
+    //       path_decision->SetLongitudinalDecision(obstacle_ptr->id(), stop_decision);
     //   }
     // }
   }
