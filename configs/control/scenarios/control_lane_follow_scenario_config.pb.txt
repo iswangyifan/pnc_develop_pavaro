@@ -37,6 +37,7 @@ stage_config: {
       constraint_delta_y: 20
       constraint_delta_speed: 5
       constraint_delta_phi: 1.57
+      vehicle_jerk_limit: 2.0
       heading_gain_scheduler: {
         scheduler {
           speed: 2.5
@@ -115,6 +116,7 @@ stage_config: {
       max_abs_acceleration_when_stopped: 0.01
       max_path_when_prepared_for_stop: 0.5
       vehicle_mass_filter_window_size: 30
+      vehicle_jerk_limit: 2.0
     }
   }
 

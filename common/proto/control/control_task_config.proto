@@ -3,6 +3,7 @@ syntax = "proto2";
 package deepway.control;
 
 import "gain_scheduler_config.proto";
+import "leadlag_config.proto";
 
 message MpcOptimizerConfig {
   optional double ts = 1;  // sample time (dt) 0.01 sec, configurable
@@ -25,6 +26,7 @@ message MpcOptimizerConfig {
   optional bool enable_osqp_print_log = 18;
   optional deepway.control.GainScheduler heading_gain_scheduler = 19;
   optional deepway.control.GainScheduler steer_weight_gain_scheduler = 20;
+  optional double vehicle_jerk_limit = 21;
 }
 
 message WheelTorqueOptimizerConfig {
@@ -49,10 +51,13 @@ message WheelTorqueOptimizerConfig {
   optional double max_abs_acceleration_when_stopped = 18; // 0.01
   optional double max_path_when_prepared_for_stop = 19; // 5
   optional int32 vehicle_mass_filter_window_size = 20;
+  optional double vehicle_jerk_limit = 21;
 
 
 }
 
 message SteerAngleOptimizerConfig {
   optional double ts = 1;
+  optional deepway.control.LeadlagConfig leadlag_config = 2;
+  optional double digital_filter_cutoff_freq = 3;
 }

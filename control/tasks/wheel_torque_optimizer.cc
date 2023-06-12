@@ -32,15 +32,15 @@ bool WheelTorqueOptimizer::Init(const pnc::TaskConfig &config) {
   AINFO << "[MpcOptimizer] load vehicle config";
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   wheel_rolling_radius_ = 0.525;  // read from vehicle config
-  vehicle_jerk_limit_ = 2.0;      // read from vehicle config
+  vehicle_jerk_limit_ = control_config_.vehicle_jerk_limit();
   max_acceleration_ =
       truck_param_.tractor_config().max_acceleration();  // 5m/s^2
   max_deceleration_ =
       truck_param_.tractor_config().max_deceleration();  // 5m/s^2
-  tractor_mass_min_limit_ = 11446 - 500;                 // tractor min mass
-  tractor_mass_max_limit_ = 11446 + 500;                 // tractor max mass
-  tractor_trailer_mass_min_limit_ = 22360;  // tractor + empty trailer
-  tractor_trailer_mass_max_limit_ = 22360;  //
+  tractor_mass_min_limit_ = truck_param_.tractor_config().tractor_mass_min_limit(); // tractor min mass
+  tractor_mass_max_limit_ = truck_param_.tractor_config().tractor_mass_max_limit(); // tractor max mass
+  tractor_trailer_mass_min_limit_ = truck_param_.trailer_config().tractor_trailer_mass_min_limit();  // tractor + empty trailer
+  tractor_trailer_mass_max_limit_ = truck_param_.trailer_config().tractor_trailer_mass_max_limit();  //
 
   // init filers
   InitFilters();
@@ -78,7 +78,7 @@ void WheelTorqueOptimizer::InitFilters() {
 }
 
 bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
-                                   ControlCommand *cmd) {
+                                   ControlCommand* const cmd) {
   trajectory_message_ = local_view.trajectory.get();
   chassis_ = local_view.chassis.get();
   auto process_info =
@@ -88,7 +88,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   double brake_acceleration_cmd = cmd->raw_acceleration();
   double wheel_torque_cmd = 0.0;
 
-  CalculateCommandByPathRemain(process_info, brake_acceleration_cmd);
+  CalculateCommandByPathRemain(process_info, &brake_acceleration_cmd);
   AINFO << "[WheelTorqueOptimizer] brake_acceleration_cmd after PathRemain: "
         << brake_acceleration_cmd;
 
@@ -172,7 +172,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
 void WheelTorqueOptimizer::CalculateCommandByPathRemain(
     LongitudinalProcessInfo *const process_info,
-    double &brake_acceleration_cmd) {
+    double* const brake_acceleration_cmd) {
   // path remain calculation
   GetPathRemain(process_info);
 
@@ -203,7 +203,7 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
       ADEBUG << "[WheelTorqueOptimizer] stop position reached";
     }
     // wheel_torque_cmd = 0.0;
-    brake_acceleration_cmd = control_config_.stop_acceleration();
+    *brake_acceleration_cmd = control_config_.stop_acceleration();
   }
 }
 

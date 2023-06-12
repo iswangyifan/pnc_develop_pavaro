@@ -19,7 +19,7 @@ class WheelTorqueOptimizer : public Task {
   WheelTorqueOptimizer(const pnc::TaskConfig& config,
                        const std::shared_ptr<DependencyInjector>& injector);
   ~WheelTorqueOptimizer();
-  bool Execute(const LocalView& local_view, ControlCommand* cmd) override;
+  bool Execute(const LocalView& local_view, ControlCommand* const cmd) override;
 
   bool Init(const pnc::TaskConfig& config) override;
   void Reset() override;
@@ -29,7 +29,7 @@ class WheelTorqueOptimizer : public Task {
  private:
   void InitFilters();
   void CalculateCommandByPathRemain(LongitudinalProcessInfo* const process_info,
-                                    double& brake_acceleration_cmd);
+                                    double* const brake_acceleration_cmd);
   void GetPathRemain(LongitudinalProcessInfo* const process_info);
 
   double InverseLongitudinalModel(const double& acceleration_cmd);

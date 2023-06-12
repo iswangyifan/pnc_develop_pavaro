@@ -24,7 +24,7 @@ class Task {
   virtual ~Task() = default;
   virtual bool Init(const pnc::TaskConfig& config) = 0;
   virtual void Reset() = 0;
-  virtual bool Execute(const LocalView& local_view, ControlCommand* cmd);
+  virtual bool Execute(const LocalView& local_view, ControlCommand* const cmd);
 
   const pnc::TaskConfig& Config() const { return config_; }
   virtual const std::string& Name() const = 0;
