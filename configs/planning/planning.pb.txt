@@ -93,9 +93,9 @@ default_task_config: {
       a_c: 1000.0
       s_ref: 1.0
       ds_ref: 10.0
-      ds_stack: 100000.0
-      dds_stack: 10000.0
-      ddds_stack: 10000.0
+      ds_slack: 100000.0
+      dds_slack: 10000.0
+      ddds_slack: 10000.0
     }
   }
 }

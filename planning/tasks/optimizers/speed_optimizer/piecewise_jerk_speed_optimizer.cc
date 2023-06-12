@@ -30,10 +30,10 @@ PiecewiseJerkSpeedOptimizer::PiecewiseJerkSpeedOptimizer(
                      std::make_pair(-kMaxVariableRange, kMaxVariableRange));
   ddds_bounds_.resize(num_of_knots - 1,
                       std::make_pair(-kMaxVariableRange, kMaxVariableRange));
-  stack_ds_bounds_.resize(num_of_knots, std::make_pair(0.0, kMaxVariableRange));
-  stack_dds_bounds_.resize(
+  slack_ds_bounds_.resize(num_of_knots, std::make_pair(0.0, kMaxVariableRange));
+  slack_dds_bounds_.resize(
       num_of_knots, std::make_pair(-kMaxVariableRange, kMaxVariableRange));
-  stack_ddds_bounds_.resize(
+  slack_ddds_bounds_.resize(
       num_of_knots - 1, std::make_pair(-kMaxVariableRange, kMaxVariableRange));
 }
 
@@ -83,27 +83,27 @@ void PiecewiseJerkSpeedOptimizer::set_ddds_bounds(
   }
 }
 
-void PiecewiseJerkSpeedOptimizer::set_ds_stack_bounds(
-    const double stack_lower_bound, const double stack_upper_bound) {
-  for (auto& it : stack_ds_bounds_) {
-    it.first = stack_lower_bound;
-    it.second = stack_upper_bound;
+void PiecewiseJerkSpeedOptimizer::set_ds_slack_bounds(
+    const double slack_lower_bound, const double slack_upper_bound) {
+  for (auto& it : slack_ds_bounds_) {
+    it.first = slack_lower_bound;
+    it.second = slack_upper_bound;
   }
 }
 
-void PiecewiseJerkSpeedOptimizer::set_dds_stack_bounds(
-    const double stack_lower_bound, const double stack_upper_bound) {
-  for (auto& it : stack_dds_bounds_) {
-    it.first = stack_lower_bound;
-    it.second = stack_upper_bound;
+void PiecewiseJerkSpeedOptimizer::set_dds_slack_bounds(
+    const double slack_lower_bound, const double slack_upper_bound) {
+  for (auto& it : slack_dds_bounds_) {
+    it.first = slack_lower_bound;
+    it.second = slack_upper_bound;
   }
 }
 
-void PiecewiseJerkSpeedOptimizer::set_ddds_stack_bounds(
-    const double stack_lower_bound, const double stack_upper_bound) {
-  for (auto& it : stack_ddds_bounds_) {
-    it.first = stack_lower_bound;
-    it.second = stack_upper_bound;
+void PiecewiseJerkSpeedOptimizer::set_ddds_slack_bounds(
+    const double slack_lower_bound, const double slack_upper_bound) {
+  for (auto& it : slack_ddds_bounds_) {
+    it.first = slack_lower_bound;
+    it.second = slack_upper_bound;
   }
 }
 
@@ -131,9 +131,9 @@ void PiecewiseJerkSpeedOptimizer::set_weight(
   weight_a_c_ = config.a_c();
   weight_s_ref_ = config.s_ref();
   weight_ds_ref_ = config.ds_ref();
-  weight_ds_stack_ = config.ds_stack();
-  weight_dds_stack_ = config.dds_stack();
-  weight_ddds_stack_ = config.ddds_stack();
+  weight_ds_slack_ = config.ds_slack();
+  weight_dds_slack_ = config.dds_slack();
+  weight_ddds_slack_ = config.ddds_slack();
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
@@ -191,24 +191,24 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
                      (scale_factor_[2] * scale_factor_[2]));
   value_index++;
 
-  // ds_stack ^ 2 * weight_ds_stack_
+  // ds_slack ^ 2 * weight_ds_slack_
   for (int i = 0; i < n; i++) {
     columns[3 * n + i].emplace_back(
-        3 * n + i, weight_ds_stack_ / (scale_factor_[1] * scale_factor_[1]));
+        3 * n + i, weight_ds_slack_ / (scale_factor_[1] * scale_factor_[1]));
     value_index++;
   }
 
-  // dds_stack ^ 2 * weight_dds_stack_
+  // dds_slack ^ 2 * weight_dds_slack_
   for (int i = 0; i < n; i++) {
     columns[4 * n + i].emplace_back(
-        4 * n + i, weight_dds_stack_ / (scale_factor_[2] * scale_factor_[2]));
+        4 * n + i, weight_dds_slack_ / (scale_factor_[2] * scale_factor_[2]));
     value_index++;
   }
 
-  // ddds_stack ^ 2 * weight_ddds_stack_
+  // ddds_slack ^ 2 * weight_ddds_slack_
   for (int i = 0; i < n - 1; i++) {
     columns[5 * n + i].emplace_back(
-        5 * n + i, weight_ddds_stack_ / (scale_factor_[2] * scale_factor_[2]));
+        5 * n + i, weight_ddds_slack_ / (scale_factor_[2] * scale_factor_[2]));
     value_index++;
   }
 
@@ -239,7 +239,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
     std::vector<c_float>* const upper_bounds) {
   ACHECK(A_data && A_indices && A_indptr && lower_bounds && upper_bounds);
   const int num_of_variables =
-      6 * num_of_knots_ - 1;  // s s' s'' ds_stack dds_stack ddds_stack
+      6 * num_of_knots_ - 1;  // s s' s'' ds_slack dds_slack ddds_slack
   const int num_of_constraints = num_of_variables + 3 * (num_of_knots_ - 1) + 3;
   lower_bounds->resize(num_of_constraints);
   upper_bounds->resize(num_of_constraints);
@@ -289,7 +289,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
       upper_bounds->at(*constraint_index) =
           s_bounds_[i].second * scale_factor_[0];
     } else if (i < 2 * n) {
-      // s' - ds_stack
+      // s' - ds_slack
       (*variables)[i].emplace_back(*constraint_index, 1.0);
       (*variables)[2 * n + i].emplace_back(*constraint_index, -1.0);
       lower_bounds->at(*constraint_index) =
@@ -297,7 +297,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
       upper_bounds->at(*constraint_index) =
           ds_bounds_[i - n].second * scale_factor_[1];
     } else if (i < 3 * n) {
-      // s'' - dds_stack
+      // s'' - dds_slack
       (*variables)[i].emplace_back(*constraint_index, 1.0);
       (*variables)[2 * n + i].emplace_back(*constraint_index, -1.0);
       lower_bounds->at(*constraint_index) =
@@ -305,32 +305,32 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
       upper_bounds->at(*constraint_index) =
           dds_bounds_[i - 2 * n].second * scale_factor_[2];
     } else if (i < 4 * n) {
-      // ds_stack
+      // ds_slack
       (*variables)[i].emplace_back(*constraint_index, 1.0);
       lower_bounds->at(*constraint_index) =
-          stack_ds_bounds_[i - 3 * n].first * scale_factor_[1];
+          slack_ds_bounds_[i - 3 * n].first * scale_factor_[1];
       upper_bounds->at(*constraint_index) =
-          stack_ds_bounds_[i - 3 * n].second * scale_factor_[1];
+          slack_ds_bounds_[i - 3 * n].second * scale_factor_[1];
     } else if (i < 5 * n) {
-      // dds_stack
+      // dds_slack
       (*variables)[i].emplace_back(*constraint_index, 1.0);
       lower_bounds->at(*constraint_index) =
-          stack_dds_bounds_[i - 4 * n].first * scale_factor_[2];
+          slack_dds_bounds_[i - 4 * n].first * scale_factor_[2];
       upper_bounds->at(*constraint_index) =
-          stack_dds_bounds_[i - 4 * n].second * scale_factor_[2];
+          slack_dds_bounds_[i - 4 * n].second * scale_factor_[2];
     } else {
-      // ddds_stack
+      // ddds_slack
       (*variables)[i].emplace_back(*constraint_index, 1.0);
       lower_bounds->at(*constraint_index) =
-          stack_ddds_bounds_[i - 5 * n].first * scale_factor_[2];
+          slack_ddds_bounds_[i - 5 * n].first * scale_factor_[2];
       upper_bounds->at(*constraint_index) =
-          stack_ddds_bounds_[i - 5 * n].second * scale_factor_[2];
+          slack_ddds_bounds_[i - 5 * n].second * scale_factor_[2];
     }
     (*constraint_index)++;
   }
 
   // s(i->i+1)''' -ddds_atsck
-  // (s(i+1)'' - s(i)'') / delta_t - ddds_stack
+  // (s(i+1)'' - s(i)'') / delta_t - ddds_slack
   for (int i = 0; i < n - 1; i++) {
     (*variables)[2 * n + i].emplace_back(*constraint_index, -1.0);
     (*variables)[2 * n + i + 1].emplace_back(*constraint_index, 1.0);
