@@ -28,6 +28,8 @@ tractor_config {
   throttle_deadzone: 0.01
   torque_deadzone: 1.0
   steer_deadzone: 1.0
+  tractor_mass_min_limit: 11246
+  tractor_mass_max_limit: 11646
 }
 
 trailer_config {
@@ -44,6 +46,12 @@ trailer_config {
   width: 2.55
   heigth: 3.5
   chassis_heigth: 0.5
+  tractor_trailer_mass_min_limit: 11646
+  tractor_trailer_mass_max_limit: 22360  
 }
 
 tractor_rear_axle_to_hitch: 0.3
+
+min_vehicle_speed: -20
+max_vehicle_speed: 100
+wheel_rolling_radius: 0.525

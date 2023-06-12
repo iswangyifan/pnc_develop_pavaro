@@ -20,7 +20,7 @@ double Time::NowInSeconds() {
 }
 
 double Time::NowInMilliSeconds() {
-  return static_cast<double>(Now()) / 1000.0;
+  return static_cast<double>(Now()) / 1000000.0;
 }
 
 double Time::NowInNanoSeconds() {
