@@ -31,14 +31,13 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   prediction_sampling_time_ = control_config_.prediction_sampling_time();
   prediction_horizon_ = control_config_.prediction_horizon();
   control_horizon_ = control_config_.control_horizon();
-  min_vehicle_speed_ = -20 / 3.6;  // read from vehicle config
-  max_vehicle_speed_ = 100 / 3.6;  // read from vehicle config
   constraint_delta_x_ = control_config_.constraint_delta_x();
   constraint_delta_y_ = control_config_.constraint_delta_y();
   constraint_delta_speed_ = control_config_.constraint_delta_speed();
   constraint_delta_phi_ = control_config_.constraint_delta_phi();  // rad
-
+  vehicle_jerk_limit_ = control_config_.vehicle_jerk_limit();
   AINFO << "[MpcOptimizer] load mpc param";
+
   SetMpcParameters();
 
   AINFO << "[MpcOptimizer] init vehicle model matrix, need change by different "
@@ -47,7 +46,6 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   matrix_bd_ = Eigen::MatrixXd::Zero(basic_state_size_, control_state_size_);
   matrix_bd_(2, 0) = prediction_sampling_time_;
   matrix_cd_ = Eigen::MatrixXd::Zero(basic_state_size_, 1);
-
   // init value
   matrix_state_ = Eigen::MatrixXd::Zero(basic_state_size_, 1);
 
@@ -64,19 +62,6 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   return true;
 }
 
-void MpcOptimizer::SetMpcParameters() {
-  mpc_solver_data_.prediction_horizon = prediction_horizon_;
-  mpc_solver_data_.control_horizon = control_horizon_;
-  mpc_solver_data_.prediction_sampling_time = prediction_sampling_time_;
-  mpc_solver_data_.eps_abs = control_config_.eps_abs();
-  mpc_solver_data_.eps_rel = control_config_.eps_rel();
-  mpc_solver_data_.max_iteration = control_config_.max_iteration();
-  mpc_solver_data_.time_limit = control_config_.time_limit();
-  mpc_solver_data_.polish = control_config_.polish();
-  mpc_solver_data_.enable_osqp_print_log =
-      control_config_.enable_osqp_print_log();
-}
-
 void MpcOptimizer::loadTruckParameter() {
   AINFO << "[MpcOptimizer] load vehicle config";
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
@@ -90,15 +75,28 @@ void MpcOptimizer::loadTruckParameter() {
   max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
   AINFO << "[MpcOptimizer] max_steer_degree: " << max_steer_degree_;  // 5.5
 
+  min_vehicle_speed_ = truck_param_.min_vehicle_speed() / 3.6;
+  max_vehicle_speed_ = truck_param_.max_vehicle_speed() / 3.6;
   max_acceleration_ =
-      truck_param_.tractor_config().max_acceleration();  // 5m/s^2
-  max_deceleration_ =
-      truck_param_.tractor_config().max_deceleration();  // 5m/s^2
-
-  vehicle_jerk_limit_ = 2.0;  // read from vehicle config
+      truck_param_.tractor_config().max_acceleration();  // 5m/s^2 value
+  max_deceleration_ = truck_param_.tractor_config()
+                          .max_deceleration();  // 5m/s^2 value is negative
   max_steer_rate_ = truck_param_.tractor_config().max_steer_angle_rate() /
                     steer_ratio_ / 180.0 * M_PI;
   AINFO << "[MpcOptimizer] max_steer_rate: " << max_steer_rate_;  // 5.5
+}
+
+void MpcOptimizer::SetMpcParameters() {
+  mpc_solver_data_.prediction_horizon = prediction_horizon_;
+  mpc_solver_data_.control_horizon = control_horizon_;
+  mpc_solver_data_.prediction_sampling_time = prediction_sampling_time_;
+  mpc_solver_data_.eps_abs = control_config_.eps_abs();
+  mpc_solver_data_.eps_rel = control_config_.eps_rel();
+  mpc_solver_data_.max_iteration = control_config_.max_iteration();
+  mpc_solver_data_.time_limit = control_config_.time_limit();
+  mpc_solver_data_.polish = control_config_.polish();
+  mpc_solver_data_.enable_osqp_print_log =
+      control_config_.enable_osqp_print_log();
 }
 
 bool MpcOptimizer::LoadInitalQRState() {
@@ -143,14 +141,14 @@ bool MpcOptimizer::LoadInitalQRState() {
 }
 
 bool MpcOptimizer::LoadMpcGainScheduler() {
-  const auto &heading_scheduler = control_config_.heading_gain_scheduler();
-  const auto &steering_scheduler =
+  const auto& heading_scheduler = control_config_.heading_gain_scheduler();
+  const auto& steering_scheduler =
       control_config_.steer_weight_gain_scheduler();
   pnc::Interpolation1D::DataType xy1, xy2;
-  for (const auto &scheduler : heading_scheduler.scheduler()) {
+  for (const auto& scheduler : heading_scheduler.scheduler()) {
     xy1.push_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
-  for (const auto &scheduler : steering_scheduler.scheduler()) {
+  for (const auto& scheduler : steering_scheduler.scheduler()) {
     xy2.push_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
   heading_interpolation_table_.reset(new pnc::Interpolation1D);
@@ -169,7 +167,8 @@ bool MpcOptimizer::LoadMpcGainScheduler() {
   return true;
 }
 
-bool MpcOptimizer::Execute(const LocalView& local_view, ControlCommand* const cmd) {
+bool MpcOptimizer::Execute(const LocalView& local_view,
+                           ControlCommand* const cmd) {
   Task::Execute(local_view, cmd);
   AINFO << "[MpcOptimizer] before ComputeControlCommand";
   auto status = ComputeControlCommand(local_view, cmd);
@@ -205,13 +204,12 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   process_info->mutable_matched_point()->CopyFrom(matched_point);
 
   AINFO << "[MpcOptimizer] matched_point: " << matched_point.ShortDebugString();
-
+  injector_->set_s_matched(matched_point.path_point().s());  //
   // set mpc initial time
-  mpc_init_start_time_ = matched_point.relative_time();
+  double mpc_init_start_time_ = matched_point.relative_time();
   // check trajectory length
   const double mpc_init_end_time =
-      mpc_init_start_time_ +
-      (prediction_horizon_ - 1) * prediction_sampling_time_ + ts_;  // Np - 1 ??
+      mpc_init_start_time_ + prediction_horizon_ * prediction_sampling_time_;
 
   // trajectory_points is nullptr
   if (mpc_init_end_time >
@@ -297,6 +295,19 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   CalculatePredictedTrajectory(&predicted_state, process_info);
 
   return true;
+}
+
+void MpcOptimizer::UpdateStateMatrix(MpcProcessInfo* const process_info) {
+  matrix_state_(0, 0) = pnc::TruckStateProvider::tractor_x();
+  matrix_state_(1, 0) = pnc::TruckStateProvider::tractor_y();
+  matrix_state_(2, 0) = pnc::TruckStateProvider::speed();
+  matrix_state_(3, 0) = pnc::TruckStateProvider::tractor_heading();
+
+  // AINFO << "[MpcOptimizer] matrix_state:" << matrix_state_;
+  process_info->add_matrix_state(matrix_state_(0, 0));
+  process_info->add_matrix_state(matrix_state_(1, 0));
+  process_info->add_matrix_state(matrix_state_(2, 0));
+  process_info->add_matrix_state(matrix_state_(3, 0));
 }
 
 void MpcOptimizer::UpdateMatrixandStateBound(
@@ -400,23 +411,14 @@ void MpcOptimizer::UpdateMatrixandStateBound(
   // " << matrix_c_vec_.size();
 }
 
-void MpcOptimizer::UpdateStateMatrix(MpcProcessInfo* const process_info) {
-  matrix_state_(0, 0) = pnc::TruckStateProvider::tractor_x();
-  matrix_state_(1, 0) = pnc::TruckStateProvider::tractor_y();
-  matrix_state_(2, 0) = pnc::TruckStateProvider::speed();
-  matrix_state_(3, 0) = pnc::TruckStateProvider::tractor_heading();
-
-  // AINFO << "[MpcOptimizer] matrix_state:" << matrix_state_;
-  process_info->add_matrix_state(matrix_state_(0, 0));
-  process_info->add_matrix_state(matrix_state_(1, 0));
-  process_info->add_matrix_state(matrix_state_(2, 0));
-  process_info->add_matrix_state(matrix_state_(3, 0));
-}
-
 void MpcOptimizer::UpdateQRMatrix(MpcProcessInfo* const process_info) {
   if (FLAGS_enable_gain_scheduler) {
-    //-----------------
-    //-----------------
+    matrix_q_updated_(4, 4) =
+        matrix_q_(4, 4) * heading_interpolation_table_->Interpolate_x(
+                              pnc::TruckStateProvider::speed());
+    matrix_r_updated_(1, 1) =
+        matrix_r_(1, 1) * steer_interpolation_table_->Interpolate_x(
+                              pnc::TruckStateProvider::speed());
   } else {
     matrix_r_updated_ = matrix_r_;
     matrix_q_updated_ = matrix_q_;
@@ -475,7 +477,7 @@ void MpcOptimizer::CalculatePredictedTrajectory(
     mpc_predicted_trajectory.push_back(tmp);
     relative_time_debug += prediction_sampling_time_;
   }
-  // 将整个vector类型的变量整体赋值给repeated类型的变量
+
   process_info->mutable_mpc_predicted_trajectory()->CopyFrom(
       {mpc_predicted_trajectory.begin(), mpc_predicted_trajectory.end()});
 }

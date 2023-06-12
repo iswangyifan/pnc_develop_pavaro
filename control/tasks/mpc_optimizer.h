@@ -6,8 +6,8 @@
 #define CONTROL_TASKS_MPC_OPTIMIZER_H_
 
 #include <memory>
-
 #include "Eigen/Core"
+
 #include "common/math/interpolation_1d.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "control/common/mpc_solver.h"
@@ -23,7 +23,7 @@ class MpcOptimizer : public Task {
                const std::shared_ptr<DependencyInjector>& injector);
   ~MpcOptimizer();
 
-  bool Execute(const LocalView& local_view, ControlCommand* cmd) override;
+  bool Execute(const LocalView& local_view, ControlCommand* const cmd) override;
 
   bool Init(const pnc::TaskConfig& config) override;
   void Reset() override;
@@ -36,7 +36,8 @@ class MpcOptimizer : public Task {
   bool LoadInitalQRState();
   bool LoadMpcGainScheduler();
 
-  bool ComputeControlCommand(const LocalView& local_view, ControlCommand* const cmd);
+  bool ComputeControlCommand(const LocalView& local_view,
+                             ControlCommand* const cmd);
   void UpdateMatrixandStateBound(
       const std::vector<pnc::TrajectoryPoint>& mpc_resample_trajectory);
   void UpdateStateMatrix(MpcProcessInfo* const process_info);
@@ -108,8 +109,6 @@ class MpcOptimizer : public Task {
 
   TrajectoryAnalyzer trajectory_analyzer_;
   pnc::TruckConfig truck_param_;
-
-  double mpc_init_start_time_ = 0.0;
 
   std::unique_ptr<pnc::Interpolation1D> heading_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1D> steer_interpolation_table_;

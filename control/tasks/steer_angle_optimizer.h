@@ -7,6 +7,9 @@
 
 #include "common/truck_config/truck_config_provider.h"
 #include "control/tasks/task.h"
+#include "common/filter/first_order_lowpass_filter.h"
+#include "common/math/interpolation_1d.h"
+
 
 namespace deepway {
 namespace control {
@@ -24,6 +27,10 @@ class SteerAngleOptimizer : public Task {
  private:
   std::string name_;
   SteerAngleOptimizerConfig control_config_;
+
+  pnc::FirstOrderLowPassFilter digital_filter_steer_angle_;
+  std::unique_ptr<pnc::Interpolation1D>  steer_angle_limit_table_;
+
 
 
 };

@@ -19,6 +19,16 @@ DEFINE_bool(query_forward_time_point_only, false,
             "only use the trajectory point in future");
 DEFINE_bool(enable_gain_scheduler, false,
             "enable gain scheduler for higher vehicle speed");
+DEFINE_bool(enable_ebs_brake, false, "enable ebs brake");
+
+DEFINE_bool(enable_digital_filter_brake, false, "enable brake digital filter");
+DEFINE_bool(enable_digital_filter_acceleration, false,
+            "enable acceleration digital filter");
+DEFINE_bool(enable_digital_filter_wheel_torque, false,
+            "enable wheel torque digital filter");
+DEFINE_bool(enable_digital_filter_pitch_angle, false,
+            "enable pitch angle digital filter");
+DEFINE_bool(enable_mean_filter_vehicle_mass, false, "enable vehicle mass mean filter");
 
 }  // namespace control
 }  // namespace deepway

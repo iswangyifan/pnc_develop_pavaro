@@ -37,6 +37,7 @@ stage_config: {
       constraint_delta_y: 20
       constraint_delta_speed: 5
       constraint_delta_phi: 1.57
+      vehicle_jerk_limit: 2.0
       heading_gain_scheduler: {
         scheduler {
           speed: 2.5
@@ -101,17 +102,21 @@ stage_config: {
       wheel_torque_rate_limit: 50
       wheel_torque_max_limit: 1500
       wheel_torque_min_limit: 0
-      wheel_torque_filter_cutoff_freq: 10
-      acceleration_filter_cutoff_freq: 10
-      break_filter_cutoff_freq: 10
-      pitch_angle_filter_cutoff_freq: 10
+      wheel_torque_filter_cutoff_freq: 100
+      acceleration_filter_cutoff_freq: 100
+      break_filter_cutoff_freq: 100
+      pitch_angle_filter_cutoff_freq: 100
       pitch_angle_filter_threshold: 0.2
       coefficient_rolling_resistance: 0.015
       coefficient_air_resistance: 0.8
       frontal_area: 8.5
       air_density: 1.2258
-      max_abs_speed_when_stopped: 0.01
-
+      max_abs_speed_when_stopped: 0.2
+      stop_acceleration: -4
+      max_abs_acceleration_when_stopped: 0.01
+      max_path_when_prepared_for_stop: 0.5
+      vehicle_mass_filter_window_size: 30
+      vehicle_jerk_limit: 2.0
     }
   }
 

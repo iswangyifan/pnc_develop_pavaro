@@ -16,14 +16,22 @@ class DependencyInjector {
   ~DependencyInjector() = default;
 
   void set_estop(const bool& estop) { estop_ = estop; }
+  const bool estop() { return estop_; }
   void set_estop_reason(const std::string& reason) { estop_reason_ = reason; }
-  bool estop() { return estop_; }
   std::string estop_reason() { return estop_reason_; }
+  void set_path_remain(const double& path_remain) { path_remain_ = path_remain; }
+  const double path_remain() { return path_remain_; }
+
+  void set_s_matched(const double& s_matched) { s_matched_ = s_matched; }
+  const double s_matched() { return s_matched_; }
 
  private:
   // control status, internal state;
   bool estop_ = false;
   std::string estop_reason_;
+  double path_remain_;
+  double s_matched_;
+
 };
 }  // namespace control
 }  // namespace deepway

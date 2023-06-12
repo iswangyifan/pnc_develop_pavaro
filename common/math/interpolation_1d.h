@@ -10,8 +10,8 @@
 #include <tuple>
 #include <memory>
 #include <utility>
+#include "eigen3/unsupported/Eigen/Splines" // poistion should before Eigen/Core
 #include "Eigen/Core"
-// #include "unsupported/Eigen/Splines"
 
 namespace deepway {
 namespace pnc {
@@ -41,7 +41,7 @@ private:
     double y_end_ = 0.0;
 
     // Spline of one-dimensional "points."
-    // std::unique_ptr<Eigen::Spline<double, 1>> spline_;
+    std::unique_ptr<Eigen::Spline<double, 1>> spline_;
 
 };
 
