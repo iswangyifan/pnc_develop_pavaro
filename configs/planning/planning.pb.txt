@@ -62,6 +62,10 @@ default_task_config: {
   task_type: PATH_DECIDER
   path_decider_config {
     enabled: true
+    lateral_ignore_buffer: 3
+    static_obstacle_buffer: 0.3
+    stop_distance: 8
+    short_path_length_threshold: 20
   }
 }
 

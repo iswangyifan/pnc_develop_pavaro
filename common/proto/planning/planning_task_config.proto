@@ -43,6 +43,10 @@ message PathOptimizerConfig {
 
 message PathDeciderConfig {
   optional bool enabled = 1;
+  optional double lateral_ignore_buffer = 2;
+  optional double static_obstacle_buffer = 3;
+  optional double stop_distance = 4;
+  optional double short_path_length_threshold = 5;
 }
 
 message StGraphDeciderConfig {

@@ -143,7 +143,7 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/control
         DESTINATION share/${PROJECT_NAME}/configs/)
 
 
-ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp)
+ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp std_msgs)
 
 find_package(GTest REQUIRED)
 
@@ -164,7 +164,7 @@ target_link_libraries(${PROJECT_NAME_TEST} gflags
                       GTest::Main
                       ${GTEST_MAIN_LIBRARIES})
 
-ament_target_dependencies(${PROJECT_NAME_TEST}  rclcpp)
+ament_target_dependencies(${PROJECT_NAME_TEST}  rclcpp std_msgs)
 install(TARGETS ${PROJECT_NAME_TEST}
         DESTINATION
         ARCHIVE DESTINATION lib/${PROJECT_NAME_TEST}

@@ -100,7 +100,9 @@ class ReferenceLineInfo {
   bool CombinePathAndSpeedProfile(DiscretizedTrajectory* ptr_discretized_trajectory);
 
   Obstacle* AddObstacle(const Obstacle* obstacle);
-
+  Obstacle* GetBlockingObstacle() const { return blocking_obstacle_; }
+  void SetBlockingObstacle(const std::string& blocking_obstacle_id);
+  
  private:
   bool drivable_ = true;
   double cost_ = std::numeric_limits<double>::infinity();
@@ -118,6 +120,7 @@ class ReferenceLineInfo {
   SLBoundary trailer_sl_boundary_;
   
   PathDecision path_decision_;
+  Obstacle* blocking_obstacle_ = nullptr;
 
   PathBoundary path_boundary_;
   StGraphData st_graph_data_;

@@ -4,4 +4,25 @@ package deepway.planning;
 
 message LaneDeciderConfig {
   optional double test = 1;
+  optional double max_safe_distance_front_time = 2;
+  optional double min_safe_distance_front_time = 3;
+  optional double max_safe_distance_back_time = 4;
+  optional double min_safe_distance_back_time = 5;
+  optional double min_obst_dist_front = 6;
+  optional double min_obst_dist_back = 7;
+  optional double in_safe_speed_front_ratio = 8;
+  optional double max_safe_speed_back_ratio = 9;
+  optional double curv_radius_thr = 10;
+  optional double lane_follow_keep_time = 11;
+  optional double lane_change_prepare_keep_time = 12;
+  optional double lane_change_l_thr = 13;
+  optional double non_right_lane_running_time = 14;
+  optional double static_obstacle_speed_threshold = 15;
+  optional double obs_speed_ratio = 16;
+  optional double obs_distance_thr = 17;
+  optional double traffic_efficiency_ratio = 18;
+  optional double ego_speed_limit_lane_change = 19;
+  optional int32 obs_speed_counter_thr = 20;
+  
+  
 }
