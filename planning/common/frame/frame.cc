@@ -125,10 +125,13 @@ const ReferenceLineInfo* Frame::FindDriveReferenceLineInfo() {
 ReferenceLineInfo* Frame::CurrentReferenceLineInfo() {
   for(auto &reference_line_info : reference_line_infos_) {
     pnc::TrajectoryPoint trajectory_point = reference_line_info.planning_start_point();
+    pnc::Vec2d truck_xy{trajectory_point.path_point().x(), trajectory_point.path_point().y()};
     pnc::SLPoint truck_sl;
-    reference_line_info.reference_line().XYToSL({trajectory_point.path_point().x(), trajectory_point.path_point().y()}, &truck_sl);
+    reference_line_info.reference_line().XYToSL(
+        truck_xy, &truck_sl);
     double left_width = 0, right_width = 0;
-    if(reference_line_info.reference_line().GetLaneWidth(truck_sl.s(),left_width, right_width)) {
+    if(reference_line_info.reference_line().GetLaneWidth(
+        truck_sl.s(),left_width, right_width)) {
       if(truck_sl.l() > -right_width && truck_sl.l() < left_width) {
         return &reference_line_info;
       } else {
@@ -137,6 +140,40 @@ ReferenceLineInfo* Frame::CurrentReferenceLineInfo() {
     }
   }
   return nullptr;
+}
+
+ReferenceLineInfo* Frame::LeftReferenceLineInfo() {
+  const ReferenceLineInfo* cur_reference_line_info = CurrentReferenceLineInfo();
+  auto iter = reference_line_infos_.begin();
+  while(iter != reference_line_infos_.end()) {
+    if(&(*iter) == cur_reference_line_info) {
+      break;
+    } else {
+      iter++;
+    }
+  }
+  if(++iter == reference_line_infos_.end()) {
+    return nullptr;
+  } else {
+    return &(*(iter));
+  }
+}
+
+ReferenceLineInfo* Frame::RightReferenceLineInfo() {
+  const ReferenceLineInfo* cur_reference_line_info = CurrentReferenceLineInfo();
+  auto iter = reference_line_infos_.begin();
+  while(iter != reference_line_infos_.end()) {
+    if(&(*iter) == cur_reference_line_info) {
+      break;
+    } else {
+      iter++;
+    }
+  }
+  if(iter == reference_line_infos_.begin()) {
+    return nullptr;
+  } else {
+    return &(*(--iter));
+  }
 }
 
 const Obstacle *Frame::CreateStopObstacle(

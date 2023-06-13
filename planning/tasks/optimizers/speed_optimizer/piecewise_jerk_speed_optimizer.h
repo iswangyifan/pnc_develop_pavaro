@@ -33,14 +33,14 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   void set_ddds_bounds(const double ddds_lower_bound,
                        const double ddds_upper_bounds);
 
-  void set_ds_stack_bounds(const double stack_lower_bound,
-                           const double stack_upper_bound);
+  void set_ds_slack_bounds(const double slack_lower_bound,
+                           const double slack_upper_bound);
 
-  void set_dds_stack_bounds(const double stack_lower_bound,
-                            const double stack_upper_bound);
+  void set_dds_slack_bounds(const double slack_lower_bound,
+                            const double slack_upper_bound);
 
-  void set_ddds_stack_bounds(const double stack_lower_bound,
-                             const double stack_upper_bound);
+  void set_ddds_slack_bounds(const double slack_lower_bound,
+                             const double slack_upper_bound);
 
   void set_s_ref(const std::vector<double>& s_ref);
 
@@ -97,9 +97,9 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   double weight_a_c_;
   double weight_s_ref_;
   double weight_ds_ref_;
-  double weight_ds_stack_;
-  double weight_dds_stack_;
-  double weight_ddds_stack_;
+  double weight_ds_slack_;
+  double weight_dds_slack_;
+  double weight_ddds_slack_;
 
   std::vector<double> start_s_;  // 6*n-1   //warm start
 
@@ -113,9 +113,9 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   std::vector<std::pair<double, double>> ds_bounds_;          // n
   std::vector<std::pair<double, double>> dds_bounds_;         // n
   std::vector<std::pair<double, double>> ddds_bounds_;        // n-1
-  std::vector<std::pair<double, double>> stack_ds_bounds_;    // n
-  std::vector<std::pair<double, double>> stack_dds_bounds_;   // n
-  std::vector<std::pair<double, double>> stack_ddds_bounds_;  // n-1
+  std::vector<std::pair<double, double>> slack_ds_bounds_;    // n
+  std::vector<std::pair<double, double>> slack_dds_bounds_;   // n
+  std::vector<std::pair<double, double>> slack_ddds_bounds_;  // n-1
 };
 
 }  // namespace planning

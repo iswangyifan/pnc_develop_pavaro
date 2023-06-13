@@ -53,6 +53,8 @@ class Frame {
                                               const pnc::Box2d &box);
 
   ReferenceLineInfo* CurrentReferenceLineInfo();
+  ReferenceLineInfo* LeftReferenceLineInfo();
+  ReferenceLineInfo* RightReferenceLineInfo();
 
   const ReferenceLineInfo* FindDriveReferenceLineInfo();
 

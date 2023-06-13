@@ -26,7 +26,7 @@ class ScenarioManager final {
             const std::shared_ptr<DependencyInjector>& injector);
   void Update(const LocalView& local_view);
 
-  Scenario* scenario_ptr() { return current_scenario_.get(); }  // add  const
+  Scenario* scenario() { return current_scenario_.get(); }  // add  const
 
  private:
   bool RegisterScenarios();

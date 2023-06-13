@@ -32,12 +32,7 @@ class MeanFilter {
    * @param window_size The window size of the MeanFilter.
    * Older measurements are discarded.
    */
-  explicit MeanFilter(const std::uint_fast8_t window_size) 
-      :  window_size_(window_size) {
-    CHECK_GT(window_size_, 0);
-    CHECK_LE(window_size_, std::numeric_limits<std::uint_fast8_t>::max() / 2);
-    initialized_ = true;
-  }
+  explicit MeanFilter(const std::uint_fast8_t window_size);
   /**
    * @brief Default constructor; defers initialization.
    */
@@ -50,86 +45,17 @@ class MeanFilter {
    * @brief Processes a new measurement in amortized constant time.
    * @param measurement The measurement to be processed by the filter.
    */
-  double Update(const double measurement) {
-    ACHECK(initialized_);
-    CHECK_LE(values_.size(), window_size_);
-    CHECK_LE(min_candidates_.size(), window_size_);
-    CHECK_LE(max_candidates_.size(), window_size_);
-    ++time_;
-    time_ %= static_cast<std::uint_fast8_t>(2 * window_size_);
-    if (values_.size() == window_size_) {
-      RemoveEarliest();
-    }
-    Insert(measurement);
-    if (values_.size() > 2) {
-      return (sum_ - GetMin() - GetMax()) /
-          static_cast<double>(values_.size() - 2);
-    } else {
-      return sum_ / static_cast<double>(values_.size());
-    }
-  }
-
-  void Clear() {
-    sum_ = 0.0;
-    values_.clear();
-    min_candidates_.clear();
-    max_candidates_.clear();
-  }
-
+  double Update(const double measurement);
+  void Clear();
  private:
-  void RemoveEarliest() {
-    CHECK_EQ(values_.size(), window_size_);
-    double removed = values_.front();
-    values_.pop_front();
-    sum_ -= removed;
-    if (ShouldPopOldestCandidate(min_candidates_.front().first)) {
-      min_candidates_.pop_front();
-    }
-    if (ShouldPopOldestCandidate(max_candidates_.front().first)) {
-      max_candidates_.pop_front();
-    }
-  }
+  void RemoveEarliest();
 
-  void Insert(const double value) {
-    values_.push_back(value);
-    sum_ += value;
-    while (min_candidates_.size() > 0 && min_candidates_.back().second > value) {
-      min_candidates_.pop_back();
-    }
-    min_candidates_.push_back(std::make_pair(time_, value));
-    while (max_candidates_.size() > 0 && max_candidates_.back().second < value) {
-      max_candidates_.pop_back();
-    }
-    max_candidates_.push_back(std::make_pair(time_, value));
-  }
+  void Insert(const double value);
 
-  double GetMin() const {
-    if (min_candidates_.empty()) {
-      return std::numeric_limits<double>::infinity();
-    } else {
-      return min_candidates_.front().second;
-    }
-  }
+  double GetMin() const;
+  double GetMax() const;
 
-  double GetMax() const {
-    if (max_candidates_.empty()) {
-      return -std::numeric_limits<double>::infinity();
-    } else {
-      return max_candidates_.front().second;
-    }
-  }
-
-  bool ShouldPopOldestCandidate(const std::uint_fast8_t old_time) const {
-    if (old_time < window_size_) {
-      CHECK_LE(time_, old_time + window_size_);
-      return old_time + window_size_ == time_;
-    } else if (time_ < window_size_) {
-      CHECK_GE(old_time, time_ + window_size_);
-      return old_time == time_ + window_size_;
-    } else {
-      return false;
-    }
-  }
+  bool ShouldPopOldestCandidate(const std::uint_fast8_t old_time) const;
 
  private:
   std::uint_fast8_t window_size_ = 0;

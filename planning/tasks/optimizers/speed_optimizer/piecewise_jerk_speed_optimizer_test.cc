@@ -33,9 +33,9 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
     piecewise_jerk_speed_optimizer_->set_weight_a_c(1.0);
     piecewise_jerk_speed_optimizer_->set_weight_s_ref(1.0);
     piecewise_jerk_speed_optimizer_->set_weight_ds_ref(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_ds_stack(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_dds_stack(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_ddds_stack(1.0);
+    piecewise_jerk_speed_optimizer_->set_weight_ds_slack(1.0);
+    piecewise_jerk_speed_optimizer_->set_weight_dds_slack(1.0);
+    piecewise_jerk_speed_optimizer_->set_weight_ddds_slack(1.0);
 
     // s_bounds
     std::vector<std::pair<double, double>> s_bounds;
@@ -57,10 +57,10 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
     // ddds_bounds
     piecewise_jerk_speed_optimizer_->set_ddds_bounds(-10.0, 10.0);
 
-    // stack_bounds
-    piecewise_jerk_speed_optimizer_->set_ds_stack_bounds();
-    piecewise_jerk_speed_optimizer_->set_dds_stack_bounds();
-    piecewise_jerk_speed_optimizer_->set_ddds_stack_bounds();
+    // slack_bounds
+    piecewise_jerk_speed_optimizer_->set_ds_slack_bounds();
+    piecewise_jerk_speed_optimizer_->set_dds_slack_bounds();
+    piecewise_jerk_speed_optimizer_->set_ddds_slack_bounds();
 
     // s_ref   // ds_ref  // kappa_ref  // start_s
     std::vector<double> s_ref(num_of_knots_);

@@ -107,10 +107,10 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
       FLAGS_comfortable_longitudinal_jerk_lower_bound,
       FLAGS_comfortable_longitudinal_jerk_upper_bound);
 
-  // stack_bounds
-  piecewise_jerk_speed_optimizer.set_ds_stack_bounds(0.0, 1e10);
-  piecewise_jerk_speed_optimizer.set_dds_stack_bounds(-1e2, 1e10);
-  piecewise_jerk_speed_optimizer.set_ddds_stack_bounds(-1e2, 1e10);
+  // slack_bounds
+  piecewise_jerk_speed_optimizer.set_ds_slack_bounds(0.0, 1e10);
+  piecewise_jerk_speed_optimizer.set_dds_slack_bounds(-1e2, 1e10);
+  piecewise_jerk_speed_optimizer.set_ddds_slack_bounds(-1e2, 1e10);
 
   // s_ref   // ds_ref  // kappa_ref  // start_s
   std::vector<double> s_ref(num_of_knots);
