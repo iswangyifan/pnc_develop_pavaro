@@ -21,6 +21,11 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig &config) {
   control_config_ = config.steer_angle_optimizer_config();
   AINFO << "[MpcOptimizer] task config: " << control_config_.ShortDebugString();
 
+  ts_ = control_config_.ts();
+
+  // init leadlag controller
+  leadlag_controller_.Init(control_config_.leadlag_config(), ts_);
+
   AINFO << "[SteerAngleOptimizer] Execute success";
   return true;
 }
@@ -32,6 +37,9 @@ bool SteerAngleOptimizer::Execute(const LocalView &local_view,
   
 
 
+  // limit the steering command at curent speed 
+
+  // cmd->set_
   AINFO << "[SteerAngleOptimizer] Execute success";
   return true;
 }

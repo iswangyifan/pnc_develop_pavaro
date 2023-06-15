@@ -52,6 +52,9 @@ message WheelTorqueOptimizerConfig {
   optional double max_path_when_prepared_for_stop = 19; // 5
   optional int32 vehicle_mass_filter_window_size = 20;
   optional double vehicle_jerk_limit = 21;
+  optional int32 quit_full_stop_threshold = 22;
+  optional int32 enter_full_stop_threshold = 23;
+  optional int32 preview_window = 24;
 
 
 }

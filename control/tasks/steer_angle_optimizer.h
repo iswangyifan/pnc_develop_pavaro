@@ -9,7 +9,7 @@
 #include "control/tasks/task.h"
 #include "common/filter/first_order_lowpass_filter.h"
 #include "common/math/interpolation_1d.h"
-
+#include "control/common/leadlag_controller.h"
 
 namespace deepway {
 namespace control {
@@ -26,10 +26,13 @@ class SteerAngleOptimizer : public Task {
 
  private:
   std::string name_;
+  double ts_;
   SteerAngleOptimizerConfig control_config_;
 
   pnc::FirstOrderLowPassFilter digital_filter_steer_angle_;
   std::unique_ptr<pnc::Interpolation1D>  steer_angle_limit_table_;
+  
+  LeadlagController leadlag_controller_;
 
 
 
