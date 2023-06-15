@@ -24,12 +24,7 @@ class PreProcessor {
   void Proc(LocalView* local_view);
 
  private:
-  bool CheckInput(LocalView* local_view);
   bool CheckTimestamp(const LocalView* local_view);
-
- public:
-  bool estop_ = false;
-  std::string estop_reason_;
 
  private:
   std::shared_ptr<DependencyInjector> injector_;

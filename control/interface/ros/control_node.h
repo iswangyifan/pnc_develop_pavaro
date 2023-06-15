@@ -22,9 +22,9 @@ class ControlNode : public rclcpp::Node {
  private:
   void GetTrajectory(const std_msgs::msg::String::SharedPtr trajectory_reader_);
   void GetLocalization(
-      const std_msgs::msg::String::SharedPtr trajectory_reader_);
-  void GetChassis(const std_msgs::msg::String::SharedPtr trajectory_reader_);
-  void GetPad(const std_msgs::msg::String::SharedPtr trajectory_reader_);
+      const std_msgs::msg::String::SharedPtr localization_reader_);
+  void GetChassis(const std_msgs::msg::String::SharedPtr chassis_reader_);
+  void GetPad(const std_msgs::msg::String::SharedPtr pad_reader_);
 
  private:
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr trajectory_reader_;

@@ -1,7 +1,7 @@
 
 default_task_config: {
-  task_type: MPC_CONTROL
-  mpc_config {
+  task_type: MPC_OPTIMIZER
+  mpc_optimizer_config {
     ts:1
   }
 }

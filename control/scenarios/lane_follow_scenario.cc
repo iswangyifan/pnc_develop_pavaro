@@ -10,20 +10,20 @@ namespace control {
 bool LaneFollowScenario::Process(const LocalView& local_view,
                                  ControlCommand* cmd) {
   if (current_task_ == nullptr) {
-    AERROR << "Current task is a null pointer.";
+    AERROR << "[LaneFollowScenario] Current task is a null pointer.";
     return false;
   }
 
   for (auto* task : task_list_) {
-    AINFO << "current task: " << task->Name();
+    AINFO << "[LaneFollowScenario] current task: " << task->Name();
     auto ret = task->Execute(local_view, cmd);
     if (!ret) {
-      AERROR << "Failed to run task: " << task->Name();
+      AERROR << "[LaneFollowScenario] Failed to run task: " << task->Name();
       return false;
       break;
     }
   }
-  AINFO << "LaneFollowScenario::Process Success.";
+  AINFO << "[LaneFollowScenario] LaneFollowScenario::Process Success.";
   return true;
 }
 }  // namespace control

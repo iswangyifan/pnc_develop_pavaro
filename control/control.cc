@@ -22,37 +22,43 @@ bool Control::Init(const std::string& proto_config_file_path) {
   if (control_conf_.has_truck_state_config()) {
     pnc::TruckStateProvider::Init(control_conf_.truck_state_config());
   } else {
-    AERROR << "Loss Truck State Config.";
+    AERROR << "[control] Loss Truck State Config.";
     return false;
   }
-
+  AINFO << "[control] before TaskFactory::Init.";
   // TaskFactory init
   TaskFactory::Init(control_conf_, injector_);
+  AINFO << "[control] before scenario_manager_.Init.";
 
   // scenario manager init
   if (!scenario_manager_.Init(control_conf_, injector_)) {
-    AERROR << "ScenarioManager::Init Failed. ";
+    AERROR << "[control] ScenarioManager::Init Failed. ";
     return false;
   }
+  AINFO << "[control] before pre_processor_.Init.";
 
   // pre and post processor init
   if (!pre_processor_.Init(control_conf_.pre_processor_config(), injector_)) {
-    AERROR << "PreProcessor::Init Failed. ";
+    AERROR << "[control] PreProcessor::Init Failed. ";
     return false;
   }
 
   if (!post_processor_.Init(control_conf_.post_processor_config(), injector_)) {
-    AERROR << "PostProcessor::Init Failed. ";
+    AERROR << "[control] PostProcessor::Init Failed. ";
     return false;
   }
 
-  AINFO << "Control::Init success. ";
+  AINFO << "[control] Control::Init success. ";
   return true;
 }
 
 bool Control::Proc(LocalView& local_view, ControlCommand* cmd) {
   local_view_ = local_view;
   // const double start_timestamp = Time::NowInSeconds();
+
+  // init estop and estop reason
+  injector_->set_estop(false);
+  injector_->estop_reason().clear();
 
   // pre processor execute
   pre_processor_.Proc(&local_view_);
@@ -64,29 +70,30 @@ bool Control::Proc(LocalView& local_view, ControlCommand* cmd) {
   if (!injector_->estop()) {
     auto status = VehicleMotionControl(local_view_, &control_command);
     if (!status) {
-      AERROR << "VehicleMotionControl Failed !";
+      AERROR << "[control] VehicleMotionControl Failed !";
       return false;
     }
   }
   // AINFO << "Control::Proc after task execution. ";
 
-  // post process execution, a, steer angle to controlcommand
+  // post process execution, a, steer angle to control command
   post_processor_.Proc(&control_command);
 
   cmd = &control_command;
 
-  AINFO << "Control::Proc success. ";
+  AINFO << "[control] Control::Proc success. ";
   return true;
 }
 
 bool Control::VehicleMotionControl(const LocalView& local_view,
                                    ControlCommand* cmd) {  // add const?
   scenario_manager_.Update(local_view);
-  scenario_ = scenario_manager_.scenario_ptr();
+  scenario_ = scenario_manager_.scenario();
+  AINFO << "[control] current scenario name:" << scenario_->name();
   auto result = scenario_->Process(local_view, cmd);
 
   if (!result) {
-    AERROR << "scenario_->Process Failed !";
+    AERROR << "[control] scenario_->Process Failed !";
     return false;
   }
 

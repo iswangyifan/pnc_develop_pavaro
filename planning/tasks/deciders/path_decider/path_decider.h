@@ -5,21 +5,47 @@
 #ifndef PLANNING_TASKS_DECIDERS_PATH_DECIDER_PATH_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_PATH_DECIDER_PATH_DECIDER_H_
 
+#include "common/truck_config/truck_config_provider.h"
+#include "planning/common/obstacle/obstacle.h"
 #include "planning/tasks/task.h"
 
 namespace deepway {
 namespace planning {
-
 class PathDecider : public Task {
  public:
-  PathDecider(const pnc::TaskConfig& config, 
-               const std::shared_ptr<PlanningInternal>& internal);
+  PathDecider(const pnc::TaskConfig& config,
+              const std::shared_ptr<PlanningInternal>& internal);
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame) override;
+  bool Process(ReferenceLineInfo* const reference_line_info,
+               Frame* const frame) override;
+
+ private:
+  bool MakeObjectDecision(const PathData& path_data,
+                          const std::string& blocking_obstacle_id,
+                          PathDecision* const path_decision);
+
+  bool MakeStaticObstacleDecision(const PathData& path_data,
+                                  const std::string& blocking_obstacle_id,
+                                  PathDecision* const path_decision);
+
+  ObjectStop GenerateObjectStopDecision(const Obstacle& obstacle) const;
+
+  pnc::FrenetFramePoint GetNearestPoint(
+      const std::vector<pnc::FrenetFramePoint>& frenet_path,
+      const SLBoundary& sl) const;
+  void AddPathEndStop(Frame* const frame,
+                      ReferenceLineInfo* const reference_line_info);
+  int BuildStopDecision(const std::string& stop_wall_id,
+                        const double stop_line_s, const double stop_distance,
+                        Frame* const frame,
+                        ReferenceLineInfo* const reference_line_info);
+
+ private:
+  static constexpr char const* PATH_END_VO_ID_PREFIX = "PATH_END_";
 };
 
-} // namespace planning
-} // namespace deepway
+}  // namespace planning
+}  // namespace deepway
 
-#endif // PLANNING_TASKS_DECIDERS_PATH_DECIDER_PATH_DECIDER_H_
+#endif  // PLANNING_TASKS_DECIDERS_PATH_DECIDER_PATH_DECIDER_H_

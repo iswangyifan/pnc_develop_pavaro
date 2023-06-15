@@ -95,7 +95,8 @@ void PathData::UpdatePlannedPath() {
   }
   pt.set_ddkappa(0.0);
   
-  double s = pt.s();
+  double s = 0.0;
+  planned_path_[0].set_s(s);
   for (int i = 1; i < planned_path_.size(); ++i) {
     double delta_s = pnc::Distance(planned_path_[i - 1], planned_path_[i]);
     s += delta_s;

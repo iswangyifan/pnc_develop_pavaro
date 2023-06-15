@@ -5,8 +5,8 @@
 #define RVIZ_SIMULATION_PANEL_H_
 
 #include <QButtonGroup>
-#include <QComboBox>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QMessageBox>
@@ -79,10 +79,8 @@ namespace simulator {
 
 class SimulationPanel : public rviz_common::Panel {
   Q_OBJECT
-
  public:
   explicit SimulationPanel(QWidget *parent = nullptr);
-
   void onInitialize() override;
 
  protected Q_SLOTS:
@@ -92,6 +90,12 @@ class SimulationPanel : public rviz_common::Panel {
   void ClickStartSimulationButton();
   void ClickCheckBoxXYChart();
   void ClickCheckBoxTThetaChart();
+
+ private:
+  void PoseGrabberCallback(
+      const geometry_msgs::msg::PoseStamped::SharedPtr msg);
+  void GoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
+  void PublishObjectPreview(bool flag);
 
  private:
   QLineEdit *text_id_;
@@ -115,11 +119,6 @@ class SimulationPanel : public rviz_common::Panel {
   QCheckBox *checkbox_xy_chart_;
   QCheckBox *checkbox_ttheta_chart_;
 
- private:
-  void PoseGrabberCallback(
-      const geometry_msgs::msg::PoseStamped::SharedPtr msg);
-  void GoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
-  void PublishObjectPreview(bool flag);
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
       goal_pose_sub_;

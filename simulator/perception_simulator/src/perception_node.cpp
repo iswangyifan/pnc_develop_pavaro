@@ -26,7 +26,9 @@ void PerceptionNode::InitParam() {
 }
 
 void PerceptionNode::PublishHDMapMarker() {
-  if (!hdmap_server_) return;
+  if (!hdmap_server_) {
+    return;
+  }
   auto hdmap = hdmap_server_->GetHDMap();
   // hdmap display
   visualization_msgs::msg::MarkerArray marker_array;
@@ -85,7 +87,7 @@ void PerceptionNode::PublishHDMapMarker() {
   }
 
   // lane_center
-  for (const auto it : hdmap->hdmap_lanes) {
+  for (const auto &it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "center_line";
@@ -112,7 +114,7 @@ void PerceptionNode::PublishHDMapMarker() {
   }
 
   // lane_id
-  for (const auto it : hdmap->hdmap_lanes) {
+  for (const auto &it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "id";
@@ -236,7 +238,7 @@ void PerceptionNode::UpdateObject() {
            t += obj.second->traj_time_resolution_) {
         double step_s = next_s + obj.second->v_ * t;
 
-        line_segs.GetXY(step_s,&next_x,&next_y,&index);
+        line_segs.GetXY(step_s, &next_x, &next_y, &index);
 
         double step_heading = 0.0;
         if (index < points.size() - 1) {
@@ -244,8 +246,8 @@ void PerceptionNode::UpdateObject() {
         } else {
           step_heading = (points[index] - points[index - 1]).Angle();
         }
-        obj.second->trajectory_.emplace_back(next_x, next_y,
-                                             step_heading, obj.second->v_, t);
+        obj.second->trajectory_.emplace_back(next_x, next_y, step_heading,
+                                             obj.second->v_, t);
       }
 
     } else {

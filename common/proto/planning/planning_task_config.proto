@@ -24,15 +24,14 @@ message LateralShiftDeciderConfig {
 
 message PathBoundDeciderConfig {
   optional bool enabled = 1;
-  optional double path_bound_decider_horizon = 2;
-  optional double path_bound_decider_resolution = 3;
+  optional double s_horizon = 2;
+  optional double s_resolution = 3;
   optional double default_lane_width = 4;
   optional double max_lateral_acceleration = 5;
   optional double adc_edge_buffer = 6;
-  optional double vehicle_half_width = 7;
+  optional double adc_bound_buffer = 7;
   optional double adc_buff_coeff = 8;
   optional double obstacles_bound_lat_max = 9;
-  optional int32 num_extra_tail_bound_point = 10;
 
 }
 
@@ -44,6 +43,10 @@ message PathOptimizerConfig {
 
 message PathDeciderConfig {
   optional bool enabled = 1;
+  optional double lateral_ignore_buffer = 2;
+  optional double static_obstacle_buffer = 3;
+  optional double stop_distance = 4;
+  optional double short_path_length_threshold = 5;
 }
 
 message StGraphDeciderConfig {
@@ -74,7 +77,7 @@ message SpeedOptimizerWeights {
   optional double a_c = 3 [default = 1.0];
   optional double s_ref = 4 [default = 1.0];
   optional double ds_ref = 5 [default = 1.0];
-  optional double ds_stack = 6 [default = 1.0];
-  optional double dds_stack = 7 [default = 1.0];
-  optional double ddds_stack = 8 [default = 1.0];
+  optional double ds_slack = 6 [default = 1.0];
+  optional double dds_slack = 7 [default = 1.0];
+  optional double ddds_slack = 8 [default = 1.0];
 }

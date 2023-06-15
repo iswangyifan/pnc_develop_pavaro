@@ -23,8 +23,8 @@ namespace planning {
 class TruckModelOptimizer : public pnc::QPSolver {
  public:
   struct Partial {
-    double error_y;
-    double error_theta;
+    double l;
+    double theta;
     double beta;
     double kappa;
     double constant;
@@ -38,14 +38,10 @@ class TruckModelOptimizer : public pnc::QPSolver {
   };
 
   enum CornerType {
-    LEFT_FRONT_CORNER = 1,
-    LEFT_FRONT_AXLE = 2,
-    LEFT_REAR_AXLE = 3,
-    LEFT_REAR_CORNER= 4,
-    RIGHT_REAR_CORNER= 5,
-    RIGHT_REAR_AXLE = 6,
-    RIGHT_FRONT_AXLE = 7,
-    RIGHT_FRONT_CORNER = 8,
+    FRONT_CORNER = 11,
+    FRONT_AXLE = 12,
+    REAR_AXLE = 13,
+    REAR_CORNER = 14,
   };
 
  public:
@@ -59,15 +55,11 @@ class TruckModelOptimizer : public pnc::QPSolver {
   bool OptimizePath(
       const pnc_map::ReferenceLine& reference_line,
       const pnc::PathPoint& start_point,
-      const PathBoundary& boundary);
+      const PathBoundary* const boundary);
 
   bool GetOptimizePath(PathData* const path_data);
 
  protected:
-  void CalculateLoacalVirables(
-      const pnc::PathPoint& start_point,
-      const PathBoundary& boundary);
-
   void CalculateKernelAndOffset(
       std::vector<c_float>* const P_data, 
       std::vector<c_int>* const P_indices, 
@@ -85,11 +77,12 @@ class TruckModelOptimizer : public pnc::QPSolver {
   void SetWarmStartX() override;
 
  private:
+  void InitLocalVirables(
+      const pnc::PathPoint& start_point,
+      const PathBoundary* const boundary);
+
   void CalculateStartPointConstraint(
       const pnc::PathPoint& start_point);
-      
-  void CalculateTractorCornerTheta();
-  void CalculateTrailerCornerTheta();
 
   void CalculateReferencePoints(
       const pnc_map::ReferenceLine& reference_line);
@@ -97,7 +90,8 @@ class TruckModelOptimizer : public pnc::QPSolver {
   void CalculateEquilibriumPoints(
       const pnc::PathPoint& planning_start_point);
 
-  Partial CalculateTrailerLaterOffsetCoeffByIndex(const size_t index);
+  Partial CalculateTrailerLaterOffsetCoeffByIndex(
+      const size_t index);
 
   Partial CalculateTractorEdgeLaterOffsetCoeff(
       const size_t index, const CornerType& type);
@@ -112,12 +106,6 @@ class TruckModelOptimizer : public pnc::QPSolver {
   void GetTrailerCornerParams(
       const CornerType& type,
       double* const l, double* const w, double* const d);
-
-  double Denominator(
-      const double kappa, const double length, const double theta) {
-    return std::sqrt(length * length + 1.0 / (kappa * kappa) - 2.0 * 
-                     length * std::sin(theta) / kappa);
-  }
 
   double CalculateBestLaterOffsetParam(const size_t index);
 
@@ -199,7 +187,7 @@ class TruckModelOptimizer : public pnc::QPSolver {
 
   int num_of_knots_;
   int num_of_state_;
-  double delta_s_;
+
   double kappa_limit_;
   double dkappa_limit_;
   double boundary_start_s_;
@@ -211,11 +199,10 @@ class TruckModelOptimizer : public pnc::QPSolver {
   pnc::PathPoint planning_start_point_;
   pnc::FrenetFramePoint start_point_constraint_;
   std::vector<pnc::PathPoint> reference_points_;
-  PathBoundary path_boundary_;
+  const PathBoundary* path_boundary_ = nullptr;
   std::vector<EquilibriumPoint> equilibrium_points_;
 
-  std::array<double, 8> tractor_corner_theta_;
-  std::array<double, 8> trailer_corner_theta_;
+  std::array<double, 4> scale_factor_ = {{1.0, 100.0, 100.0, 100.0}};
 };
 
 } // namespace planning

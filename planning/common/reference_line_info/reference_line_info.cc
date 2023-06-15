@@ -137,6 +137,11 @@ bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
   return false;
 }
 
+void ReferenceLineInfo::SetBlockingObstacle(
+    const std::string& blocking_obstacle_id) {
+  blocking_obstacle_ = path_decision_.Find(blocking_obstacle_id);
+}
+
 const pnc::TruckState& ReferenceLineInfo::truck_state() const { 
   return truck_state_; 
 }
