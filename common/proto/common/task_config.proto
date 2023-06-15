@@ -18,9 +18,9 @@ message TaskConfig {
     planning.SpeedOptimizerConfig speed_optimizer_config = 8;
 
     // control
-    control.MPCConfig mpc_config = 10;
-    control.MassIdentificationConfig mass_identification_config = 11;
-    control.StateObserverConfig state_observer_config = 12; 
+    control.MpcOptimizerConfig mpc_optimizer_config = 10;
+    control.WheelTorqueOptimizerConfig wheel_torque_optimizer_config = 11;
+    control.SteerAngleOptimizerConfig steer_angle_optimizer_config = 12; 
   }
 }
 
@@ -35,7 +35,7 @@ enum TaskType {
   SPEED_OPTIMIZER = 7;
 
   // control
-  MPC_CONTROL = 10;
-  MASS_IDENTIFICATION = 11;
-  STATE_OBSERVER = 12;
+  MPC_OPTIMIZER = 10;
+  WHEEL_TORQUE_OPTIMIZER = 11;
+  STEER_ANGLE_OPTIMIZER = 12;
 };

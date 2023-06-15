@@ -61,7 +61,7 @@ execute_process(
 )
 
 
-add_definitions("-DVERSION=\"${${PROJECT_NAME}_VERSION}.${GIT_COMMIT_HASH}\"")
+add_definitions("-DVERSION=\"${PROJECT_NAME}_VERSION}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
@@ -95,7 +95,7 @@ file(GLOB CONTROL_FILES
 
 LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
-LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+_main[.]+cc") #remove *_test.cc
+LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+main[.]+cc") #remove *_test.cc
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../)
 
@@ -120,7 +120,8 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
-                      ${PROTOBUF_LIBRARIES})
+                      ${PROTOBUF_LIBRARIES}
+                      )
 
 # install configs
 # set(CONTROL_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
@@ -144,4 +145,33 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/control
 
 
 ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp std_msgs)
+
+find_package(GTest REQUIRED)
+
+set(PROJECT_NAME_TEST ${PROJECT_NAME}_test)
+
+add_executable(${PROJECT_NAME_TEST} 
+                # common/mpc_solver_test.cc
+                # tasks/mpc_optimizer_test.cc
+                tasks/wheel_torque_optimizer_test.cc
+               ${CONTROL_FILES})
+
+target_link_libraries(${PROJECT_NAME_TEST} gflags
+                      Eigen3::Eigen
+                      ${Boost_LIBRARIES}
+                      osqp::osqp
+                      glog::glog
+                      ${Protobuf_LIBRARIES}
+                      GTest::GTest
+                      GTest::Main
+                      ${GTEST_MAIN_LIBRARIES})
+
+ament_target_dependencies(${PROJECT_NAME_TEST}  rclcpp std_msgs)
+install(TARGETS ${PROJECT_NAME_TEST}
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME_TEST}
+        LIBRARY DESTINATION lib/${PROJECT_NAME_TEST}
+        RUNTIME DESTINATION lib/${PROJECT_NAME_TEST})
+              
+              
 ament_package()

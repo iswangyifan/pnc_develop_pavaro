@@ -4,12 +4,129 @@ stage_type: CONTROL_DEFAULT_STAGE
 stage_config: {
   stage_type: CONTROL_DEFAULT_STAGE
   enabled: true
-  task_type: MPC_CONTROL
+  task_type: MPC_OPTIMIZER
+  task_type: WHEEL_TORQUE_OPTIMIZER
+  task_type: STEER_ANGLE_OPTIMIZER
 
   task_config: {
-    task_type: MPC_CONTROL
-    mpc_config: {
-      ts:1
+    task_type: MPC_OPTIMIZER
+    mpc_optimizer_config: {
+      ts: 0.01
+      prediction_sampling_time: 0.02
+      eps_abs: 0.01     
+      eps_rel: 0.01     
+      max_iteration: 500
+      time_limit: 1
+      polish:true
+      enable_osqp_print_log: true
+      matrix_q: 1
+      matrix_q: 1
+      matrix_q: 1
+      matrix_q: 1
+      matrix_q_f: 1
+      matrix_q_f: 1
+      matrix_q_f: 1
+      matrix_q_f: 1
+      matrix_r: 1
+      matrix_r: 1
+      matrix_rd: 1
+      matrix_rd: 1
+      prediction_horizon: 10
+      control_horizon: 5
+      constraint_delta_x: 20
+      constraint_delta_y: 20
+      constraint_delta_speed: 5
+      constraint_delta_phi: 1.57
+      vehicle_jerk_limit: 2.0
+      heading_gain_scheduler: {
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 0.4
+        }
+        scheduler {
+          speed: 20
+          ratio: 0.35
+        }
+        scheduler {
+          speed: 25
+          ratio: 0.35
+        }
+      }
+
+      steer_weight_gain_scheduler: 
+      {
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 1.1
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.1
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.35
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.55
+        }
+      }
+
+
     }
   }
+
+  task_config: {
+    task_type: WHEEL_TORQUE_OPTIMIZER
+    wheel_torque_optimizer_config: {
+      ts: 0.01
+      max_path_when_stopped: 0.5
+      standstill_acceleration: 0.01
+      wheel_torque_rate_limit: 50
+      wheel_torque_max_limit: 1500
+      wheel_torque_min_limit: 0
+      wheel_torque_filter_cutoff_freq: 100
+      acceleration_filter_cutoff_freq: 100
+      break_filter_cutoff_freq: 100
+      pitch_angle_filter_cutoff_freq: 100
+      pitch_angle_filter_threshold: 0.2
+      coefficient_rolling_resistance: 0.015
+      coefficient_air_resistance: 0.8
+      frontal_area: 8.5
+      air_density: 1.2258
+      max_abs_speed_when_stopped: 0.2
+      stop_acceleration: -4
+      max_abs_acceleration_when_stopped: 0.01
+      max_path_when_prepared_for_stop: 0.5
+      vehicle_mass_filter_window_size: 30
+      vehicle_jerk_limit: 2.0
+    }
+  }
+
+  task_config: {
+    task_type: STEER_ANGLE_OPTIMIZER
+    steer_angle_optimizer_config: {
+      ts: 0.01
+
+
+    }
+  }
+
 }

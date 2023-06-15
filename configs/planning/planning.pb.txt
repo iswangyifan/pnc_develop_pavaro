@@ -24,15 +24,14 @@ default_task_config: {
   task_type: PATH_BOUND_DECIDER
   path_bound_decider_config {
     enabled: false
-    path_bound_decider_horizon: 100.0
-    path_bound_decider_resolution: 0.5
+    s_horizon: 100.0
+    s_resolution: 0.5
     default_lane_width: 5.0
     max_lateral_acceleration: 1.5
     adc_edge_buffer: 0.0
-    vehicle_half_width: 1.4
-    adc_buff_coeff: 1.0
+    adc_bound_buffer: 0.5
+    adc_buff_coeff: 0.0
     obstacles_bound_lat_max: 8.0
-    num_extra_tail_bound_point: 20
   }
 }
 
@@ -42,19 +41,19 @@ default_task_config: {
     enabled: true
     defalut_weights {
       area: 1.5
-      l: 0.0
-      theta: 0.0
+      l: 1.0
+      theta: 10.0
       beta: 0.0
-      kappa: 0.0
-      dkappa: 10.0
+      kappa: 100.0
+      dkappa: 1000.0
     }
     lane_change_weights {
       area: 1.5
-      l: 0.0
-      theta: 0.0
-      beta: 0.0
-      kappa: 0.0
-      dkappa: 10.0
+      l: 1.0
+      theta: 1.0
+      beta: 1.0
+      kappa: 1.0
+      dkappa: 1.0
     }
   }
 }
@@ -63,6 +62,10 @@ default_task_config: {
   task_type: PATH_DECIDER
   path_decider_config {
     enabled: true
+    lateral_ignore_buffer: 3
+    static_obstacle_buffer: 0.3
+    stop_distance: 8
+    short_path_length_threshold: 20
   }
 }
 
@@ -85,14 +88,14 @@ default_task_config: {
   speed_optimizer_config {
     enabled: true
     default_weights {
-      dds: 1.0
+      dds: 100.0
       ddds: 1.0
-      a_c: 1.0
+      a_c: 1000.0
       s_ref: 1.0
-      ds_ref: 1.0
-      ds_stack: 1.0
-      dds_stack: 1.0
-      ddds_stack: 1.0
+      ds_ref: 10.0
+      ds_slack: 100000.0
+      dds_slack: 10000.0
+      ddds_slack: 10000.0
     }
   }
 }

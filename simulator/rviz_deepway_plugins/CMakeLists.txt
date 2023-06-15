@@ -14,7 +14,6 @@ find_package(visualization_msgs REQUIRED)
 
 set(rviz_deepway_plugins_headers_to_moc
   include/goal_tool.hpp
-  include/initial_pose_tool.hpp
   include/pose_tool.hpp
 )
 
@@ -25,7 +24,6 @@ endforeach()
 set(rviz_deepway_plugins_source_files
   src/goal_tool.cpp
   src/pose_tool.cpp
-  src/initial_pose_tool.cpp
 )
 
 add_library(rviz_deepway_plugins SHARED

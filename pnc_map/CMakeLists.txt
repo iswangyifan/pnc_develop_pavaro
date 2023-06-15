@@ -51,7 +51,7 @@ include_directories(${Boost_INCLUDE_DIRS})
 #                       Eigen3::Eigen
 #                       ${Boost_LIBRARIES}
 #                       osqp::osqp
-#                       ${PROTOBUF_LIBRARIES}
+#                       ${Protobuf_LIBRARIES}
 #                       GTest::GTest
 #                       GTest::Main
 #                       ${GTEST_MAIN_LIBRARIES})

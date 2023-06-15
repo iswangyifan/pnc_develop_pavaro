@@ -36,7 +36,8 @@ target_link_libraries(${PROJECT_NAME} gflags
                       Eigen3::Eigen
                       ${Boost_LIBRARIES}
                       osqp::osqp
-                      ${PROTOBUF_LIBRARIES})
+                      ${Protobuf_LIBRARIES}
+                      pnc_proto)
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
 # install(TARGETS ${PROJECT_NAME} DESTINATION ${lib_file})

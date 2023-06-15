@@ -37,13 +37,13 @@ void ControlNode::GetTrajectory(
     const std_msgs::msg::String::SharedPtr trajectory_reader_) {}
 
 void ControlNode::GetLocalization(
-    const std_msgs::msg::String::SharedPtr trajectory_reader_) {}
+    const std_msgs::msg::String::SharedPtr localization_reader_) {}
 
 void ControlNode::GetChassis(
-    const std_msgs::msg::String::SharedPtr trajectory_reader_) {}
+    const std_msgs::msg::String::SharedPtr chassis_reader_) {}
 
 void ControlNode::GetPad(
-    const std_msgs::msg::String::SharedPtr trajectory_reader_) {}
+    const std_msgs::msg::String::SharedPtr pad_reader_) {}
 
 bool ControlNode::Init() {
   // Create Subscriptions

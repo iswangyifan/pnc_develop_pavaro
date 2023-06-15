@@ -5,4 +5,5 @@ package deepway.pnc;
 message EStop {
   optional bool enabled = 1 [default = true];
   optional string reason = 2;
+  optional bool is_estop = 3;
 }

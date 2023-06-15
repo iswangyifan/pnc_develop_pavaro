@@ -49,10 +49,11 @@ ament_auto_add_executable(debug_tool_node
                           )
 
 target_link_libraries(debug_tool_node
-                      ${PROTOBUF_LIBRARIES}
+                      ${Protobuf_LIBRARIES}
                       glog::glog
                       python3.8
-                      osqp::osqp)
+                      osqp::osqp
+                      )
 
 ament_auto_package()
 

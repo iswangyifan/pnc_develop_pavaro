@@ -39,9 +39,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
   int lane_order = 1;
   while (true) {
-    auto lane = hdmap_server->GetLane(current_id);
-    auto left_id = hdmap_server->GetLeftId(current_id);
-    auto right_id = hdmap_server->GetRightId(current_id);
+    const auto& lane = hdmap_server->GetLane(current_id);
+    int left_id = hdmap_server->GetLeftId(current_id);
+    int right_id = hdmap_server->GetRightId(current_id);
 
     // generate refline
     ReferenceLine ref_line;
@@ -66,19 +66,19 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     // path_points
     std::vector<pnc::Vec2d> points;
-    auto predecessor_ids = hdmap_server->GetPredecessorIds(current_id);
+    const std::vector<int>& predecessor_ids = hdmap_server->GetPredecessorIds(current_id);
     if (!predecessor_ids.empty()) {
-      auto id = predecessor_ids.front();
-      auto pre_lane = hdmap_server->GetLane(id);
+      int id = predecessor_ids.front();
+      const auto& pre_lane = hdmap_server->GetLane(id);
       points.insert(points.end(), pre_lane.center_line.begin(),
                     pre_lane.center_line.end());
     }
     points.insert(points.end(), lane.center_line.begin(),
                   lane.center_line.end());
-    auto successor_ids = hdmap_server->GetSuccessorIds(current_id);
+    const std::vector<int>& successor_ids = hdmap_server->GetSuccessorIds(current_id);
     if (!successor_ids.empty()) {
-      auto id = successor_ids.front();
-      auto succ_lane = hdmap_server->GetLane(id);
+      int id = successor_ids.front();
+      const auto& succ_lane = hdmap_server->GetLane(id);
       points.insert(points.end(), succ_lane.center_line.begin(),
                     succ_lane.center_line.end());
     }
@@ -121,8 +121,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     ref_line.set_path_points(path_points);
 
-    //speed_limit
-    ref_line.AddSpeedLimit(0.0,ref_line.length(),28.0);
+    // speed_limit
+    ref_line.AddSpeedLimit(0.0, ref_line.length(), 28.0);
 
     reference_lines->push_back(ref_line);
 
@@ -166,9 +166,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
 }
 
 bool ReferenceLineProvider::ComputePathPointsProfile(
-    const std::vector<pnc::Vec2d>& points, std::vector<double>* headings,
-    std::vector<double>* accu_s, std::vector<double>* kappa,
-    std::vector<double>* dkappa, std::vector<double>* ddkappa) {
+    const std::vector<pnc::Vec2d>& points, std::vector<double>* const headings,
+    std::vector<double>* const accu_s, std::vector<double>* const kappa,
+    std::vector<double>* const dkappa, std::vector<double>* const ddkappa) {
   ACHECK(headings);
   ACHECK(accu_s);
   ACHECK(kappa);
