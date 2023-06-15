@@ -31,5 +31,8 @@ DEFINE_bool(enable_digital_filter_pitch_angle, false,
 DEFINE_bool(enable_mean_filter_vehicle_mass, false,
             "enable vehicle mass mean filter");
 DEFINE_bool(enable_acceleration_preview, true, "enable_acceleration_preview");
+DEFINE_bool(enable_leadlag_controller, false, "enable_leadlag_controller");
+DEFINE_bool(enable_Steer_angle_digital_filter, false,
+            "enable_Steer_angle_digital_filter");
 }  // namespace control
 }  // namespace deepway

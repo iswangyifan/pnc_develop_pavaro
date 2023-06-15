@@ -9,22 +9,21 @@
 #include "common/logger/logger.h"
 
 void ControlNode::LoadYamlConfig() {
-//   this->get_parameter("/proto_config_file_path", proto_config_file_path_);
-//   this->get_parameter("/gflag_config_file_path", gflag_config_file_path_);
+  //   this->get_parameter("/proto_config_file_path", proto_config_file_path_);
+  //   this->get_parameter("/gflag_config_file_path", gflag_config_file_path_);
 
-//   proto_config_file_path_ =
-//       "/deepway/src/pnc/output/configs/control/control.pb.txt";
-//   gflag_config_file_path_ =
-//       "/deepway/src/pnc/output/configs/control/control.conf";
+  //   proto_config_file_path_ =
+  //       "/deepway/src/pnc/output/configs/control/control.pb.txt";
+  //   gflag_config_file_path_ =
+  //       "/deepway/src/pnc/output/configs/control/control.conf";
   this->get_parameter("proto_config_file_path", proto_config_file_path_);
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
-
 }
 
 ControlNode::ControlNode(const std::string& name) : Node(name) {
   this->declare_parameter<std::string>("proto_config_file_path", "");
   this->declare_parameter<std::string>("gflag_config_file_path", "");
-  
+
   LoadYamlConfig();
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
 
@@ -42,8 +41,7 @@ void ControlNode::GetLocalization(
 void ControlNode::GetChassis(
     const std_msgs::msg::String::SharedPtr chassis_reader_) {}
 
-void ControlNode::GetPad(
-    const std_msgs::msg::String::SharedPtr pad_reader_) {}
+void ControlNode::GetPad(const std_msgs::msg::String::SharedPtr pad_reader_) {}
 
 bool ControlNode::Init() {
   // Create Subscriptions
@@ -92,6 +90,32 @@ int ControlNode::Run() {
   local_view_.localization = std::make_shared<deepway::pnc::Localization>();
   local_view_.chassis = std::make_shared<deepway::pnc::Chassis>();
   local_view_.pad_msg = std::make_shared<deepway::pnc::PadMessage>();
+
+  // --------------------for tasks debug--------------------
+  deepway::planning::ADCTrajectory trajectory;
+  deepway::pnc::Localization localization;
+  deepway::pnc::Chassis chassis;
+
+  deepway::pnc::File::GetProtoConfig(
+      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+      "adc_trajectory.pb.txt",
+      &trajectory);
+  deepway::pnc::File::GetProtoConfig(
+      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+      "localization.pb.txt",
+      &localization);
+  deepway::pnc::File::GetProtoConfig(
+      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/chassis.pb.txt",
+      &chassis);
+
+  local_view_.trajectory =
+      std::make_shared<deepway::planning::ADCTrajectory>(trajectory);
+  local_view_.localization =
+      std::make_shared<deepway::pnc::Localization>(localization);
+  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>(chassis);
+  local_view_.pad_msg = std::make_shared<deepway::pnc::PadMessage>();
+
+  // --------------------for tasks debug--------------------
 
   control_.Proc(local_view_, control_command_);
 
