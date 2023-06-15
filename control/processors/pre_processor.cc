@@ -60,8 +60,8 @@ void PreProcessor::Proc(LocalView* local_view) {
   //   }
   // }
   // update truck state
-  // pnc::TruckStateProvider::Update(*(local_view->localization.get()),
-  //                                 *(local_view->chassis.get()));
+  pnc::TruckStateProvider::Update(*(local_view->localization.get()),
+                                  *(local_view->chassis.get()));
 }
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {

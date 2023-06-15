@@ -29,13 +29,13 @@ bool WheelTorqueOptimizer::Init(const pnc::TaskConfig &config) {
   AINFO << "[MpcOptimizer] task config: " << control_config_.ShortDebugString();
   ts_ = control_config_.ts();
   preview_time_ = control_config_.preview_window() * ts_;
+  vehicle_jerk_limit_ = control_config_.vehicle_jerk_limit();
 
   AINFO << "[MpcOptimizer] load vehicle config";
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
-  wheel_rolling_radius_ = 0.525;  // read from vehicle config
-  vehicle_jerk_limit_ = control_config_.vehicle_jerk_limit();
+  wheel_rolling_radius_ = truck_param_.wheel_rolling_radius();  // 0.525m
   max_acceleration_ =
-      truck_param_.tractor_config().max_acceleration();  // 5m/s^2
+      truck_param_.tractor_config().max_acceleration();  // 2m/s^2
   max_deceleration_ =
       truck_param_.tractor_config().max_deceleration();  // 5m/s^2
   tractor_mass_min_limit_ = truck_param_.tractor_config()
@@ -85,6 +85,10 @@ void WheelTorqueOptimizer::InitFilters() {
 
 bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                                    ControlCommand *const cmd) {
+  AINFO << "[WheelTorqueOptimizer] enter Execute. ";
+  // // for steer angle optimizer debug----------------------------------------
+  // return true;
+  // // for steer angle optimizer debug----------------------------------------
   trajectory_message_ = local_view.trajectory.get();
   chassis_ = local_view.chassis.get();
   trajectory_analyzer_ = TrajectoryAnalyzer(trajectory_message_);
@@ -104,7 +108,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 1. get raw acceleration
   double brake_acceleration_cmd = cmd->raw_acceleration();
-  double wheel_torque_cmd = 0.0;
+  AINFO << "[WheelTorqueOptimizer] brake_acceleration_cmd after PathRemain: "
+        << brake_acceleration_cmd;
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(process_info, &brake_acceleration_cmd);
@@ -156,7 +161,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   // 6. vice longitudinal dynamics
-  wheel_torque_cmd = InverseLongitudinalModel(brake_acceleration_cmd);
+  double wheel_torque_cmd =
+      InverseLongitudinalModel(process_info, brake_acceleration_cmd);
   AINFO << "[WheelTorqueOptimizer] wheel_torque_cmd after "
            "InverseLongitudinalModel: "
         << wheel_torque_cmd;
@@ -336,9 +342,11 @@ void WheelTorqueOptimizer::GetPathRemain(
 }
 
 double WheelTorqueOptimizer::InverseLongitudinalModel(
+    LongitudinalProcessInfo *const process_info,
     const double &acceleration_cmd) {
   // vehicle mass need changed by time
   const double vehicle_mass = CalculateVehicleMass();  // 11446 22360 kg
+  process_info->set_vehicle_mass(vehicle_mass);
   double force_rolling_resistance =
       vehicle_mass * GRA_ACC * control_config_.coefficient_rolling_resistance();
   AINFO << "[WheelTorqueOptimizer] force_rolling_resistance: "
@@ -379,7 +387,8 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   return wheel_torque;
 }
 
-// vehicle mass need changed by time
+// vehicle mass need changed by time, this function may be abstract to a single
+// class
 const double WheelTorqueOptimizer::CalculateVehicleMass() {
   double vehicle_mass = 22360;  // get from chassis?
   if (FLAGS_enable_mean_filter_vehicle_mass) {

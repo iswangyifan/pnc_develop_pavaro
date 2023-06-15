@@ -29,14 +29,14 @@ void DynamicModeNode::InitParam() {
   tractor_rear_to_back_ = truck_config.tractor_config().back_overhang_length();
   tractor_length_ = truck_config.tractor_config().length();
   tractor_width_ = truck_config.tractor_config().width();
-  tractor_height_ = truck_config.tractor_config().heigth();
+  tractor_height_ = truck_config.tractor_config().height();
   l_1_ = truck_config.tractor_config().wheel_base();
   steer_ratio_ = truck_config.tractor_config().steer_ratio();
 
   trailer_rear_to_back_ = truck_config.trailer_config().back_overhang_length();
   trailer_length_ = truck_config.trailer_config().length();
   trailer_width_ = truck_config.trailer_config().width();
-  trailer_height_ = truck_config.trailer_config().heigth();
+  trailer_height_ = truck_config.trailer_config().height();
   l_2_ = truck_config.trailer_config().wheel_base();
 }
 

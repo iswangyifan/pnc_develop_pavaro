@@ -9,9 +9,10 @@
 #include <string>
 
 #include "control.pb.h"
+#include "task_config.pb.h"
+
 #include "control/common/dependency_injector.h"
 #include "control/common/local_view.h"
-#include "task_config.pb.h"
 
 namespace deepway {
 namespace control {

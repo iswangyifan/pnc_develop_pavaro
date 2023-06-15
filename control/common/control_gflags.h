@@ -26,6 +26,11 @@ DECLARE_bool(enable_digital_filter_pitch_angle);
 
 DECLARE_bool(enable_mean_filter_vehicle_mass);
 DECLARE_bool(enable_acceleration_preview);
+
+DECLARE_bool(enable_leadlag_controller);
+DECLARE_bool(enable_Steer_angle_digital_filter);
+
+
 }  // namespace control
 }  // namespace deepway
 

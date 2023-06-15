@@ -33,7 +33,7 @@ class WheelTorqueOptimizer : public Task {
                                     double* const brake_acceleration_cmd);
   void GetPathRemain(LongitudinalProcessInfo* const process_info);
 
-  double InverseLongitudinalModel(const double& acceleration_cmd);
+  double InverseLongitudinalModel(LongitudinalProcessInfo* const process_info, const double& acceleration_cmd);
   const double CalculateVehicleMass();
   void CalculateGearPositionCommand(ControlCommand* const cmd);
 
@@ -67,13 +67,10 @@ class WheelTorqueOptimizer : public Task {
 
   pnc::MeanFilter mean_filter_vehicle_mass_;
 
-  bool enter_full_stop_ = false;
-  bool prepare_for_stop_ = false;
   bool full_stop_ = false;
-
   uint32_t enter_full_stop_count_ = 0;
   uint32_t quit_full_stop_count_ = 0;
-  double acceleration_cmd_kinematic_ = 0;
+  double acceleration_cmd_kinematic_ = 0.0;
   int vehicle_acceleration_count_ = 0;
   int vehicle_deceleration_count_ = 0;
 };

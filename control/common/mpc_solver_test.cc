@@ -27,13 +27,13 @@ TEST(MpcSolverTest, ComputationTimeTest) {
 
   Eigen::MatrixXd A(states, states);
    A << 1, 0, 0.01, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1;
-  std::vector<Eigen::MatrixXd> matrix_a_vec_(mpc_solver_data_.prediction_horizon, A);
+  std::vector<Eigen::MatrixXd> matrix_a_vec_(mpc_solver_data_.prediction_horizon + 1, A);
   Eigen::MatrixXd B(states, controls);
   B << 0, 0, 0, 0, 0.01, 0, 0, 0;
-  std::vector<Eigen::MatrixXd> matrix_b_vec_(mpc_solver_data_.prediction_horizon, B);
+  std::vector<Eigen::MatrixXd> matrix_b_vec_(mpc_solver_data_.prediction_horizon + 1, B);
   Eigen::MatrixXd C(states, 1);
   C << 0, 0, 0, 0;
-  std::vector<Eigen::MatrixXd> matrix_c_vec_(mpc_solver_data_.prediction_horizon, C);
+  std::vector<Eigen::MatrixXd> matrix_c_vec_(mpc_solver_data_.prediction_horizon + 1, C);
 
   Eigen::MatrixXd matrix_q_updated_(states, states);
   matrix_q_updated_ << 10, 0, 0, 0, 0, 10, 0, 0, 0, 0, 10, 0, 0, 0, 0, 10;
@@ -89,8 +89,6 @@ TEST(MpcSolverTest, ComputationTimeTest) {
   bool status = solver.Solve(&predicted_state, &control_cmd);
 
  EXPECT_TRUE(status);
- 
-
 }
 
 }  // namespace control

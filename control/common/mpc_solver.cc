@@ -199,11 +199,11 @@ void MpcSolver::CalculateEqualityConstraint(std::vector<c_float>* A_data,
 
   for (size_t i = 0; i < prediction_horizon_; i++) {
     matrix_constraint.block((i + 1) * state_dim_, i * state_dim_, state_dim_,
-                            state_dim_) = matrix_a_[i];
+                            state_dim_) = matrix_a_[i+1];
     matrix_constraint.block(
         (i + 1) * state_dim_,
         i * control_dim_ + (prediction_horizon_ + 1) * state_dim_, state_dim_,
-        control_dim_) = matrix_b_[i];
+        control_dim_) = matrix_b_[i+1];
   }
   AINFO << "[MpcSolver] matrix_constraint with AB: ";
   // AINFO << matrix_constraint;

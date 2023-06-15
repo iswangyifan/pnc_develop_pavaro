@@ -63,4 +63,7 @@ message SteerAngleOptimizerConfig {
   optional double ts = 1;
   optional deepway.control.LeadlagConfig leadlag_config = 2;
   optional double digital_filter_cutoff_freq = 3;
+  optional double steer_angle_not_move_threshold = 4;
+  optional deepway.control.GainScheduler steer_gain_scheduler = 5;
+  optional double real_steer_limit = 6;
 }
