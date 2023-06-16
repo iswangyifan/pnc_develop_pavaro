@@ -32,7 +32,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/math_utils.cc
      ${pnc_common_folder}/math/polygon2d.cc
      ${pnc_common_folder}/math/vec2d.cc
-     ${pnc_common_folder}/third_party/gjk.cc
+     ${pnc_common_folder}/third_party/collision_lib/gjk.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
