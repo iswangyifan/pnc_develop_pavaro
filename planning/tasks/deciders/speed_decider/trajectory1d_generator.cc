@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "common/truck_config/truck_config_provider.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/tasks/deciders/speed_decider/kinematics_model.h"
 
 namespace {
@@ -32,7 +33,7 @@ Trajectory1dGenerator::Trajectory1dGenerator(
       cruising_speed_(cruising_speed),
       feasible_region_(init_s) {};
 
-bool Trajectory1dGenerator::GenerateLonTrajectoryBoundle(
+bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
   const auto& st_boundaries = st_graph_data_.st_boundaries();
@@ -69,7 +70,7 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
   for (size_t i = 1; i < num_of_t_sample; ++i) {
     auto ratio =
         static_cast<double>(i) / static_cast<double>(num_of_t_sample - 1);
-    t_samples[i] = speed_decider_config_.total_time() * ratio;
+    t_samples[i] = FLAGS_trajectory_time_length * ratio;
   }
   t_samples[0] = speed_decider_config_.min_sample_time();
   std::vector<SampleState> end_sample_states;
@@ -128,7 +129,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
   for (size_t i = 1; i < num_of_t_sample; ++i) {
     auto ratio =
         static_cast<double>(i) / static_cast<double>(num_of_t_sample - 1);
-    t_samples[i] = speed_decider_config_.total_time() * ratio;
+    t_samples[i] = FLAGS_trajectory_time_length * ratio;
   }
   t_samples[0] = speed_decider_config_.min_sample_time();
   for (const auto& t : t_samples) {
@@ -150,7 +151,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
         lon_trajectory_bundle_ptr) {
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, -kDoubleEpsilon, 1.0,
+  if (GetStBoundarySurroundingPoints(st_boundary, -1.0, 1.0,
                                      &st_points)) {
     double limit_speed = cruising_speed_;
     for (const auto& st_point : st_points) {
@@ -191,7 +192,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
         lon_trajectory_bundle_ptr) {
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, kDoubleEpsilon, 1.0,
+  if (GetStBoundarySurroundingPoints(st_boundary, 1.0, 1.0,
                                      &st_points)) {
     double limit_speed = cruising_speed_;
     for (const auto& st_point : st_points) {
@@ -230,7 +231,7 @@ bool Trajectory1dGenerator::GetStBoundarySurroundingPoints(
     const double t_min_density, std::vector<STPoint>* const st_points) {
   st_points->clear();
   double t_0 = 0.0, t_1 = 0.0;
-  if (s_dist > 1e-6) {
+  if (s_dist >= kDoubleEpsilon) {
     t_0 = st_boundary.upper_left_point().t();
     t_1 = st_boundary.upper_right_point().t();
   } else {
@@ -327,16 +328,19 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
     if (!has_stop_point_ && speed_decider_config_.enable_speed_limit()) {
       double traj_s = s_poly_ptr->Eval(0, t);
       traj_s = std::fmax(0.0, traj_s);
-      delta_v = st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s) - v_tmp;
+      double limit_speed =
+          st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s);
+      delta_v = std::fmin(ref_s_dot[i].second, limit_speed) - v_tmp;
     } else {
       delta_v = ref_s_dot[i].second - v_tmp;
     }
+   
     speed_cost += std::fabs(delta_v) / speed_decider_config_.max_delta_v();
     acc_cost += std::fabs(a_tmp) / speed_decider_config_.max_acceleration();
     jerk_cost += std::fabs(jerk_tmp) / speed_decider_config_.max_jerk();
   }
-  t_sample_cost = (speed_decider_config_.total_time() - t_sample) /
-                  speed_decider_config_.total_time() *
+  t_sample_cost = (FLAGS_trajectory_time_length - t_sample) /
+                  FLAGS_trajectory_time_length *
                   speed_decider_config_.weigh_sample_t();
   speed_cost = speed_cost / static_cast<double>(num) *
                speed_decider_config_.weight_lon_velocity();
@@ -358,22 +362,20 @@ bool Trajectory1dGenerator::IsCollision(
     AERROR << "s_poly_ptr is nullptr";
     return true;
   }
-  for (double t = 0.1; t <= s_poly_ptr->end_state().second;
+  for (double t = 0.1; t <= FLAGS_trajectory_time_length;
        t += speed_decider_config_.dense_time_resolution()) {
     double s = s_poly_ptr->Eval(0, t);
-    for (const auto* prt_st_boundary : st_graph_data_.st_boundaries()) {
-      // STBoundary st_boundary = *prt_st_boundary;
+    for (const auto* st_boundary_ptr : st_graph_data_.st_boundaries()) {
       double obs_s_lower = 0.0;
       double obs_s_upper = 0.0;
-      prt_st_boundary->GetBoundarySRange(t, obs_s_lower, obs_s_upper);
-      if (s < obs_s_lower || s > obs_s_upper) {
-        return false;
-      } else {
-        ADEBUG << "has collision with obs: " << prt_st_boundary->id();
+      st_boundary_ptr->GetBoundarySRange(t, obs_s_lower, obs_s_upper);
+      if (s >= obs_s_lower && s <= obs_s_upper) {
+        ADEBUG << "has collision with obs: " << st_boundary_ptr->id();
         return true;
       }
     }
   }
+  return false;
 }
 // double Trajectory1dGenerator::LonCollisionCost(
 //     PolynomialXOrder* const s_poly_ptr) {
@@ -414,7 +416,7 @@ bool Trajectory1dGenerator::IsCollision(
 
 std::vector<std::pair<double, double>>
 Trajectory1dGenerator::ComputeGuideVelocity() {
-  std::vector<std::pair<double, double>> ref_s_dot;
+std::vector<std::pair<double, double>> ref_s_dot;
   ConstantAccelerationModelT motion;
   double start_t = 0.0;
   if (!has_stop_point_) {

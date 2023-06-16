@@ -31,7 +31,7 @@ class StBoundaryMapper {
   void ComputeSTBoundaryWithDecision(
     const ObjectDecisionType& decision, 
     Obstacle* const obstacle) const;
-  void GenerateStopStBoundary(const double lower_s, Obstacle* const obstacle_ptr);
+  void GenerateStopStBoundary(double lower_s, Obstacle* const obstacle_ptr);
 
   bool GetOverlapBoundaryPoints(
     const std::vector<pnc::PathPoint>& planned_path, 

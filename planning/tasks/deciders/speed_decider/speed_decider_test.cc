@@ -233,6 +233,14 @@ TEST_F(SpeedDeciderTest, Process) {
   
   SpeedDecider speed_decider(speed_task_config_, internal_);
   bool ret = speed_decider.Process(&reference_line_info_, &frame_);
+  PathDecision* path_decision = reference_line_info_.path_decision();
+  for (const auto* obstacle : path_decision->obstacles().Items()) {
+    if (obstacle->HasLongitudinalDecision() &&
+        obstacle->longitudinal_decision().has_follow()) {
+        ADEBUG << "obstacle: " << obstacle->id()
+               << " has follow longitudinal_decision";
+    }
+  }
 
   // EXPECT_TRUE(ret);
 

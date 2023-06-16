@@ -29,15 +29,16 @@ class SpeedDecider : public Task {
   };
   STLocation GetSTLocation(
       const STBoundary& st_boundary,
-      std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
+      const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr);
 
   bool MakeObjectsDecision(
-      std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
+      const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr);
 
   bool GenerateLonPolynomial(
       std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
 
-  bool UpdateSpeedData(std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
+  bool UpdateSpeedData(
+      const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr);
 
  private:
   SpeedDeciderConfig speed_decider_config_;

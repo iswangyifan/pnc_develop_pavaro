@@ -27,7 +27,7 @@ class Trajectory1dGenerator {
 
   ~Trajectory1dGenerator() = default;
 
-  bool GenerateLonTrajectoryBoundle(
+  bool GenerateLonTrajectoryBundle(
       std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
           lon_trajectory_bundle_ptr);
 
@@ -105,7 +105,7 @@ class Trajectory1dGenerator {
   pnc::TruckConfig truck_config_;
   std::array<double, 3> init_s_;
   StGraphData st_graph_data_;
-  const double cruising_speed_;
+  double cruising_speed_;
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
   FeasibleRegion feasible_region_;

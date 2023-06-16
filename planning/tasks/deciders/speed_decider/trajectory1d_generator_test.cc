@@ -184,12 +184,12 @@ class Trajectory1dGeneratorTest : public testing::Test {
 // }
 
 
-TEST_F(Trajectory1dGeneratorTest, GenerateLonTrajectoryBoundle) {
+TEST_F(Trajectory1dGeneratorTest, GenerateLonTrajectoryBundle) {
 
 
   std::vector<std::shared_ptr<pnc::PolynomialXOrder>> lon_trajectory_bundle;
   lon_trajectory_bundle.clear(); 
-  trajectory1d_generator_->GenerateLonTrajectoryBoundle(
+  trajectory1d_generator_->GenerateLonTrajectoryBundle(
       &lon_trajectory_bundle);
   AINFO << lon_trajectory_bundle.size();
 }
@@ -200,7 +200,7 @@ TEST_F(Trajectory1dGeneratorTest, GenerateLonTrajectoryBoundle) {
 //   double cruising_speed = 33;
 //   std::vector<std::shared_ptr<pnc::PolynomialXOrder>> lon_trajectory_bundle;
 //   lon_trajectory_bundle.clear(); 
-//   trajectory1d_generator_->GenerateLonTrajectoryBoundle(
+//   trajectory1d_generator_->GenerateLonTrajectoryBundle(
 //       cruising_speed, &lon_trajectory_bundle);
 //   auto ref_s_dot = trajectory1d_generator_->ComputeGuideVelocity(cruising_speed);
 //   AINFO << ref_s_dot.size();
@@ -209,7 +209,7 @@ TEST_F(Trajectory1dGeneratorTest, GenerateLonTrajectoryBoundle) {
 // TEST_F(Trajectory1dGeneratorTest, TrajectoryEvaluate) {
 //   std::vector<std::shared_ptr<pnc::PolynomialXOrder>> lon_trajectory_bundle;
 //   lon_trajectory_bundle.clear(); 
-//   trajectory1d_generator_->GenerateLonTrajectoryBoundle(
+//   trajectory1d_generator_->GenerateLonTrajectoryBundle(
 //       &lon_trajectory_bundle);
 
 //   pnc::PolynomialXOrder final_poly;

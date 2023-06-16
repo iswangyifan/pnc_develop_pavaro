@@ -11,6 +11,7 @@
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/math/path_matcher.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1.0e-6;
@@ -60,12 +61,11 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     if (decision.has_stop()) {
       // find closest stop decision obstacle
       stop_obstacle_ids.push_back(obstacle_ptr->id());
-      pnc::SLPoint stop_sl_point;
-      reference_line_info_->reference_line().XYToSL(
-          decision.stop().stop_point(), &stop_sl_point);
-      double stop_s = stop_sl_point.s() - init_s + 
-                      truck_config_.tractor_config().wheel_base() +
-                      truck_config_.tractor_config().front_overhang_length();
+      const auto& stop_point = decision.stop().stop_point();
+      const auto& match_point = pnc::PathMatcher::MatchToPath(
+            path_data_.planned_path(), stop_point.x(), stop_point.y());
+      double stop_s = std::fmin(match_point.s(), path_data_.TotalLength());
+      
       if (stop_s < min_stop_obs_s) {
         min_stop_obs_s = stop_s;
         nearest_stop_obs_id = obstacle_ptr->id();
@@ -111,15 +111,21 @@ void StBoundaryMapper::ComputeSTBoundaryWithDecision(
 }
 
 void StBoundaryMapper::GenerateStopStBoundary(
-     const double lower_s, Obstacle* const obstacle_ptr) {
+    double lower_s, Obstacle* const obstacle_ptr) {
   std::vector<STPoint> upper_st_points;
   std::vector<STPoint> lower_st_points;
+  lower_s = lower_s - truck_config_.tractor_config().wheel_base() -
+            truck_config_.tractor_config().front_overhang_length();
+  lower_s = std::max(0.0, lower_s);
+
+  double upper_s = lower_s + obstacle_ptr->bounding_box().length();
+  upper_s = std::fmax(upper_s, path_data_.TotalLength());
 
   lower_st_points.emplace_back(lower_s, 0.0);
-  lower_st_points.emplace_back(lower_s, st_graph_config_.total_time());
-  double upper_s = lower_s + obstacle_ptr->bounding_box().length();
+  lower_st_points.emplace_back(lower_s, FLAGS_trajectory_time_length);
   upper_st_points.emplace_back(upper_s, 0.0);
-  upper_st_points.emplace_back(upper_s, st_graph_config_.total_time());
+  upper_st_points.emplace_back(upper_s, FLAGS_trajectory_time_length);
+
   STBoundary st_boundary = STBoundary::CreateInstance(
       lower_st_points, upper_st_points);
   st_boundary.set_id(obstacle_ptr->id());
@@ -150,12 +156,12 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         double lower_s = pt_s;
         lower_s = std::fmax(0.0, lower_s);
         double upper_s = pt_s + obs_box.length();
-        upper_s = std::fmin(upper_s, st_graph_config_.max_planning_distance());
-      //TODO : st_graph_config_.total_time()-> Flags_;
+        upper_s = std::fmin(upper_s, path_data_.TotalLength());
+
         lower_st_points->emplace_back(lower_s, 0.0);
-        lower_st_points->emplace_back(lower_s, st_graph_config_.total_time());
+        lower_st_points->emplace_back(lower_s, FLAGS_trajectory_time_length);
         upper_st_points->emplace_back(upper_s, 0.0);
-        upper_st_points->emplace_back(upper_s, st_graph_config_.total_time());
+        upper_st_points->emplace_back(upper_s, FLAGS_trajectory_time_length);
         break;
       }
       distance = std::fmax(distance, kMinSampleDistance);
@@ -207,8 +213,8 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
             }
             double fine_tuning_step_length = 0.1;
             double lower_s = std::fmax(0.0, pt_s + backward_distance);
-            double upper_s = std::fmin(
-                st_graph_config_.max_planning_distance(), pt_s + forward_distance);
+            double upper_s =
+                std::fmin(path_data_.TotalLength(), pt_s + forward_distance);
             while (lower_s < upper_s) {
               if (find_low && find_up) {
                 break;

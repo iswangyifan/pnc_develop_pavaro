@@ -51,7 +51,6 @@ message PathDeciderConfig {
 
 message StGraphDeciderConfig {
   optional bool enabled = 1;
-  optional double max_planning_distance = 2 [default = 200.0];
   optional double total_time = 3 [default = 7.0];
   optional double boundary_buffer_l = 4 [default = 0.1];
   optional double max_centric_acceleration_limit = 5 [default = 2.0];

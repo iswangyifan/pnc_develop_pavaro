@@ -3,9 +3,12 @@
  *****************************************************************************/
 #include "planning/tasks/deciders/speed_decider/speed_decider.h"
 
+#include "object_decision.pb.h"
 #include "common/math/polynomial_x_order.h"
+#include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "planning/common/frame/frame.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
 
@@ -37,10 +40,14 @@ bool SpeedDecider::Process(ReferenceLineInfo* const reference_line_info,
   }
   Task::Process(reference_line_info, frame);
   auto final_poly_ptr = std::make_shared<pnc::PolynomialXOrder>();
+  const double time_1 =  pnc::Time::NowInSeconds();
   if (!GenerateLonPolynomial(final_poly_ptr)) {
     AERROR << "Generate longitudinal polynomial failed";
     return false;
   }
+  const double time_2 =  pnc::Time::NowInSeconds();
+  ADEBUG << "The cost time for Generate longitudinal polynomial = " 
+         << (time_2 - time_1) *1e3<< " ms";
   if (!MakeObjectsDecision(final_poly_ptr)) {
     AERROR << "Make Objects Decision failed";
     return false;
@@ -64,9 +71,9 @@ bool SpeedDecider::GenerateLonPolynomial(
   Trajectory1dGenerator trajectory1d_generator(
       cruising_speed, speed_decider_config_, truck_config, init_s,
       st_graph_data);
-
+  
   std::vector<std::shared_ptr<pnc::PolynomialXOrder>> lon_trajectory_boundle;
-  if (!trajectory1d_generator.GenerateLonTrajectoryBoundle(
+  if (!trajectory1d_generator.GenerateLonTrajectoryBundle(
           &lon_trajectory_boundle)) {
     AINFO << "generate longitudianl trajectory boundle failed";
     return false;
@@ -87,14 +94,15 @@ bool SpeedDecider::GenerateLonPolynomial(
 }
 
 bool SpeedDecider::MakeObjectsDecision(
-    std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr) {
+    const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr) {
   if (final_poly_ptr->Coef().empty()) {
     return false;
   }
-  const auto& st_graph_data = reference_line_info_->st_graph_data();
-  for (const auto& ptr_st_bounary : st_graph_data.st_boundaries()) {
-    if (!ptr_st_bounary) continue;
-    STBoundary st_boundary = *ptr_st_bounary;
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  for (const auto* obstacle : path_decision->obstacles().Items()) {
+    auto* mutable_obstacle = path_decision->Find(obstacle->id());
+    const auto& st_boundary = mutable_obstacle->st_boundary();
+
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
         st_boundary.min_t() > speed_decider_config_.total_time()) {
@@ -107,26 +115,31 @@ bool SpeedDecider::MakeObjectsDecision(
     const SpeedDecider::STLocation& location =
         GetSTLocation(st_boundary, final_poly_ptr);
     switch (location) {
-      case SpeedDecider::STLocation::BELOW:
-        st_boundary.set_boundary_type(STBoundary::BoundaryType::FOLLOW);
+      case SpeedDecider::STLocation::BELOW: {
+        ObjectDecisionType follow_decision;
+        follow_decision.mutable_follow();
+        mutable_obstacle->set_longitudinal_decision(follow_decision);
         break;
-      case SpeedDecider::STLocation::ABOVE:
-        st_boundary.set_boundary_type(STBoundary::BoundaryType::OVERTAKE);
-      // case SpeedDecider::STLocation::CROSS:
-      //   st_boundary.set_boundary_type(STBoundary::BoundaryType::FOLLOW);
-      //   break;
-      default:
+      }
+      case SpeedDecider::STLocation::ABOVE: {
+        ObjectDecisionType overtake_decision;
+        overtake_decision.mutable_overtake();
+        mutable_obstacle->set_longitudinal_decision(overtake_decision);
         break;
+      }
+      default: {
+        break;
+      }
     }
-    ADEBUG << "st_boundary id: " << st_boundary.id()
-           << " boundary_type is: " << st_boundary.boundary_type();
+    // ADEBUG << "st_boundary id: " << st_boundary.id()
+    //        << " boundary_type is: " << st_boundary.boundary_type();
   }
   return true;
 }
 
 SpeedDecider::STLocation SpeedDecider::GetSTLocation(
     const STBoundary& st_boundary,
-    std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr) {
+    const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr) {
   if (st_boundary.IsEmpty()) {
     return BELOW;
   }
@@ -138,7 +151,7 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
 }
 
 bool SpeedDecider::UpdateSpeedData(
-    std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr) {
+    const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr) {
   if (final_poly_ptr->Coef().empty()) {
     AERROR << "get final polynomial failed";
     return false;
@@ -146,7 +159,7 @@ bool SpeedDecider::UpdateSpeedData(
   SpeedData* speed_data = reference_line_info_->mutable_speed_data();
   speed_data->clear();
   double s = 0.0, v = 0.0, a = 0.0, da = 0.0;
-  for (double t = 0; t <= speed_decider_config_.total_time();
+  for (double t = 0; t <= FLAGS_trajectory_time_length;
        t += speed_decider_config_.dense_time_resolution()) {
     s = final_poly_ptr->Eval(0, t);
     v = final_poly_ptr->Eval(1, t);
