@@ -66,19 +66,19 @@ void MpcOptimizer::loadTruckParameter() {
   AINFO << "[MpcOptimizer] load vehicle config";
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   wheel_base_ = truck_param_.tractor_config().wheel_base();
-  AINFO << "[MpcOptimizer] wheel_base: " << wheel_base_;  // 5.5
+  AINFO << "[MpcOptimizer] wheel_base: " << wheel_base_;
 
   steer_ratio_ = truck_param_.tractor_config().steer_ratio();
   steer_single_direction_max_degree_ =
       truck_param_.tractor_config().max_steer_angle() / 180.0 *
       M_PI;  // 850 to rads
   max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
-  AINFO << "[MpcOptimizer] max_steer_degree: " << max_steer_degree_;  // 5.5
+  AINFO << "[MpcOptimizer] max_steer_degree: " << max_steer_degree_;
 
   min_vehicle_speed_ = truck_param_.min_vehicle_speed() / 3.6;
   max_vehicle_speed_ = truck_param_.max_vehicle_speed() / 3.6;
   max_acceleration_ =
-      truck_param_.tractor_config().max_acceleration();  // 5m/s^2 value
+      truck_param_.tractor_config().max_acceleration();  // 2m/s^2 value
   max_deceleration_ = truck_param_.tractor_config()
                           .max_deceleration();  // 5m/s^2 value is negative
   max_steer_rate_ = truck_param_.tractor_config().max_steer_angle_rate() /
@@ -204,7 +204,21 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   process_info->mutable_matched_point()->CopyFrom(matched_point);
 
   AINFO << "[MpcOptimizer] matched_point: " << matched_point.ShortDebugString();
-  injector_->set_s_matched(matched_point.path_point().s());  //
+
+  double s_matched = 0.0;
+  double s_dot_matched = 0.0;
+  double d_matched = 0.0;
+  double d_dot_matched = 0.0;
+  trajectory_analyzer_.ToTrajectoryFrame(
+      pnc::TruckStateProvider::tractor_x(),
+      pnc::TruckStateProvider::tractor_y(),
+      pnc::TruckStateProvider::tractor_heading(),
+      pnc::TruckStateProvider::speed(), matched_point.path_point(), &s_matched,
+      &s_dot_matched, &d_matched, &d_dot_matched);
+
+  injector_->set_s_matched(s_matched);
+  injector_->set_speed_reference(s_dot_matched);
+
   // set mpc initial time
   double mpc_init_start_time_ = matched_point.relative_time();
   // check trajectory length
@@ -229,7 +243,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   std::vector<pnc::TrajectoryPoint> mpc_resample_trajectory;
   if (!trajectory_analyzer_.ResampleTrajectory(mpc_time_v,
-                                               mpc_resample_trajectory)) {
+                                               &mpc_resample_trajectory)) {
     AINFO << "[MpcOptimizer] ResampleTrajectory failed. ";
     return false;
   }
@@ -345,7 +359,7 @@ void MpcOptimizer::UpdateMatrixandStateBound(
     matrix_ad_(0, 2) = prediction_sampling_time_ * cos(phi);
     matrix_ad_(0, 3) = -prediction_sampling_time_ * v * sin(phi);
     matrix_ad_(1, 2) = prediction_sampling_time_ * sin(phi);
-    matrix_ad_(1, 3) = -prediction_sampling_time_ * v * cos(phi);
+    matrix_ad_(1, 3) = prediction_sampling_time_ * v * cos(phi);
     matrix_ad_(3, 2) = prediction_sampling_time_ * tan(delta) / wheel_base_;
 
     matrix_bd_(3, 1) =

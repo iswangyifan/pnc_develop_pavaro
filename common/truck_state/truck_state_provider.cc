@@ -47,12 +47,12 @@ bool TruckStateProvider::Update(
     const double trailer_heading,
     const bool trailer_state_valid) {
       
-  if (!ConstructFromeLocalization(localization, chassis)) {
+  if (!ConstructFromLocalization(localization, chassis)) {
     Clear();
     return false;
   }
 
-  if (!ConstructFromeChassis(chassis)) {
+  if (!ConstructFromChassis(chassis)) {
     Clear();
     return false;
   }
@@ -73,15 +73,15 @@ bool TruckStateProvider::Update(
     
     if (trailer_state_valid) {
       double smoothed_trailer_heading = SmoothTrailerHeadingWithKalman(trailer_heading);
-      UpdataTrailerState(smoothed_trailer_heading);
+      UpdateTrailerState(smoothed_trailer_heading);
       truck_state_.set_trailer_state_valid(true);
     } else {
       if (truck_go_straight) {
-        UpdataTrailerState(tractor_heading());
+        UpdateTrailerState(tractor_heading());
         truck_state_.set_trailer_state_valid(true);
       } else {
         last_trailer_heading_ = CalculateTrailerHeadingWithTractor();
-        UpdataTrailerState(last_trailer_heading_);
+        UpdateTrailerState(last_trailer_heading_);
         truck_state_.set_trailer_state_valid(true);
       }
     }
@@ -182,7 +182,7 @@ const double TruckStateProvider::trailer_heading() {
   return truck_state_.trailer_state().heading();
 }
 
-bool TruckStateProvider::ConstructFromeLocalization(
+bool TruckStateProvider::ConstructFromLocalization(
     const Localization& localization, const Chassis& chassis) {
   if (!localization.has_position()) {
     AERROR << "Invalid localization input.";
@@ -272,7 +272,7 @@ bool TruckStateProvider::ConstructFromeLocalization(
   return true;
 }
 
-bool TruckStateProvider::ConstructFromeChassis(const Chassis& chassis) {
+bool TruckStateProvider::ConstructFromChassis(const Chassis& chassis) {
   auto mutable_tractor_state = truck_state_.mutable_tractor_state();
   if (chassis.has_gear_position()) {
     mutable_tractor_state->set_gear(chassis.gear_position());
@@ -364,7 +364,7 @@ double TruckStateProvider::SmoothTrailerHeadingOnlyChassis(const double trailer_
   return 0.0;
 }
 
-void TruckStateProvider::UpdataTrailerState(const double trailer_heading) {
+void TruckStateProvider::UpdateTrailerState(const double trailer_heading) {
   const double tractor_rear_axle_to_hitch = truck_config_.tractor_rear_axle_to_hitch();
   const double hitch_x = tractor_x() - tractor_rear_axle_to_hitch * std::cos(tractor_heading());
   const double hitch_y = tractor_y() - tractor_rear_axle_to_hitch * std::sin(tractor_heading());

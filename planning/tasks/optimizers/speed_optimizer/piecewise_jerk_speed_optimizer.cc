@@ -161,7 +161,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
     value_index++;
   }
 
-  double delta_t_square = delta_t_ * delta_t_;
+  const double delta_t_square = delta_t_ * delta_t_;
 
   // s(0)''^2 * (weight_dds_ + weight_ddds_ / (delta_t)^2)
   columns[2 * n].emplace_back(2 * n,
@@ -279,7 +279,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
     int* const constraint_index) {
   ACHECK(lower_bounds && upper_bounds && variables && constraint_index);
-  int n = num_of_knots_;
+  const int n = num_of_knots_;
   for (int i = 0; i < variables->size(); i++) {
     if (i < n) {
       // s
@@ -349,7 +349,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineEquationConstraint(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
     int* const constraint_index) {
   ACHECK(lower_bounds && upper_bounds && variables && constraint_index);
-  int n = num_of_knots_;
+  const int n = num_of_knots_;
   // s(i+1)' - s(i)' - 0.5 * delta_t * s(i)'' - 0.5 * delta_t * s(i+1)''
   for (int i = 0; i < n - 1; i++) {
     (*variables)[n + i].emplace_back(*constraint_index,
@@ -367,7 +367,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineEquationConstraint(
 
   // s(i+1) - s(i) - s(i)' * delta_t - 1/3 * delta_t^2 * s(i)'' - 1/6 *
   // delta_t^2 * s(i+1)''
-  auto delta_t_sqare = delta_t_ * delta_t_;
+  const double delta_t_sqare = delta_t_ * delta_t_;
   for (int i = 0; i < n - 1; i++) {
     (*variables)[i].emplace_back(*constraint_index,
                                  -1.0 * scale_factor_[1] * scale_factor_[2]);
@@ -393,7 +393,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineStartConstraint(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
     int* const constraint_index) {
   ACHECK(lower_bounds && upper_bounds && variables && constraint_index);
-  int n = num_of_knots_;
+  const int n = num_of_knots_;
   // s_init
   (*variables)[0].emplace_back(*constraint_index, 1.0);
   lower_bounds->at(*constraint_index) = s_init_[0] * scale_factor_[0];
@@ -413,8 +413,8 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineStartConstraint(
 
 void PiecewiseJerkSpeedOptimizer::SetWarmStartX() {
   start_x_.resize(kernel_dim_, 0.0);
-  for (int i = 0; i < kernel_dim_ && i < start_s_.size(); i++) {
-    start_x_.push_back(static_cast<c_float>(start_s_[i]));
+  for (int i = 0; i < kernel_dim_ && i < warm_start_val_.size(); i++) {
+    start_x_.push_back(static_cast<c_float>(warm_start_val_[i]));
   }
 }
 }  // namespace planning

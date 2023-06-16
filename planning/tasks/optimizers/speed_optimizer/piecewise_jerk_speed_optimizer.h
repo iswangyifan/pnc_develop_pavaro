@@ -51,7 +51,9 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   void set_weight(const SpeedOptimizerWeights& config);
 
   // warm start
-  void set_start_s(const std::vector<double>& start_s) { start_s_ = start_s; }
+  void set_warm_start_val(const std::vector<double>& warm_start_val) {
+    warm_start_val_ = warm_start_val;
+  }
 
  protected:
   void CalculateKernelAndOffset(std::vector<c_float>* const P_data,
@@ -101,7 +103,7 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   double weight_dds_slack_;
   double weight_ddds_slack_;
 
-  std::vector<double> start_s_;  // 6*n-1   //warm start
+  std::vector<double> warm_start_val_;  // 6*n-1   
 
   // ref
   std::vector<double> s_ref_;      // n

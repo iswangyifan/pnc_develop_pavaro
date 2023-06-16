@@ -62,7 +62,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   // s bounds
   std::vector<std::pair<double, double>> s_bounds;
   for (int i = 0; i < num_of_knots; i++) {
-    double t = i * delta_t;
+    const double t = i * delta_t;
     double s_lower_bound = 0.0;
     double s_upper_bound = st_graph_data.path_length();
     for (const STBoundary* const boundary : st_graph_data.st_boundaries()) {
@@ -112,11 +112,11 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   piecewise_jerk_speed_optimizer.set_dds_slack_bounds(-1e2, 1e10);
   piecewise_jerk_speed_optimizer.set_ddds_slack_bounds(-1e2, 1e10);
 
-  // s_ref   // ds_ref  // kappa_ref  // start_s
+  // s_ref   // ds_ref  // kappa_ref  // warm_start_val
   std::vector<double> s_ref(num_of_knots);
   std::vector<double> ds_ref(num_of_knots);
   std::vector<double> kappa_ref(num_of_knots);
-  std::vector<double> start_s(6 * num_of_knots - 1, 0.0);
+  std::vector<double> warm_start_val(6 * num_of_knots - 1, 0.0);
   for (int i = 0; i < num_of_knots; i++) {
     const double t = i * delta_t;
 
@@ -131,14 +131,14 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
         path_data.GetPathPointByS(speed_point.s());
     kappa_ref[i] = path_point.kappa();
 
-    start_s[i] = speed_point.s();
-    start_s[num_of_knots + i] = speed_point.v();
-    start_s[2 * num_of_knots + i] = speed_point.a();
+    warm_start_val[i] = speed_point.s();
+    warm_start_val[num_of_knots + i] = speed_point.v();
+    warm_start_val[2 * num_of_knots + i] = speed_point.a();
   }
   piecewise_jerk_speed_optimizer.set_s_ref(s_ref);
   piecewise_jerk_speed_optimizer.set_ds_ref(ds_ref);
   piecewise_jerk_speed_optimizer.set_kappa_ref(kappa_ref);
-  piecewise_jerk_speed_optimizer.set_start_s(start_s);
+  piecewise_jerk_speed_optimizer.set_warm_start_val(warm_start_val);
 
   // ds_bounds
   std::vector<std::pair<double, double>> ds_bounds;
@@ -146,15 +146,15 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     double upper_bound = FLAGS_speed_upper_bound;
     const double speed_limit =
         st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i]);
-    double ac_speed_limit = 0.0;
-    if (std::fabs(kappa_ref[i]) < kMathEpsilon) {
-      ac_speed_limit = std::numeric_limits<double>::max();
-    } else {
-      ac_speed_limit = std::sqrt(
-          std::fabs(FLAGS_max_centripetal_acceleration / kappa_ref[i]));
-    }
+    // double ac_speed_limit = 0.0;
+    // if (std::fabs(kappa_ref[i]) < kMathEpsilon) {
+    //   ac_speed_limit = std::numeric_limits<double>::max();
+    // } else {
+    //   ac_speed_limit = std::sqrt(
+    //       std::fabs(FLAGS_max_centripetal_acceleration / kappa_ref[i]));
+    // }
     upper_bound = std::fmin(upper_bound, speed_limit);
-    upper_bound = std::fmin(upper_bound, ac_speed_limit);
+    // upper_bound = std::fmin(upper_bound, ac_speed_limit);
     ds_bounds.emplace_back(0.0, std::fmax(upper_bound, 0.0));
   }
   piecewise_jerk_speed_optimizer.set_ds_bounds(ds_bounds);

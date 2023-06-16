@@ -16,6 +16,9 @@ set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 file(GLOB PNC_COMMON_FILES
      */*.c
      */*.cc
+     */*/*.cc
+     */*/*/*.cc
+     */*/*/*/*.cc
      ${proto_gen_folder}/*.pb.cc)
 
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
@@ -28,15 +31,16 @@ include_directories(
 
 include_directories(${Boost_INCLUDE_DIRS})
 
-add_library(${PROJECT_NAME} STATIC
-            ${PNC_COMMON_FILES})
+# add_library(${PROJECT_NAME} STATIC
+#             ${PNC_COMMON_FILES})
 
-target_link_libraries(${PROJECT_NAME} gflags
-                      glog::glog
-                      Eigen3::Eigen
-                      ${Boost_LIBRARIES}
-                      osqp::osqp
-                      ${PROTOBUF_LIBRARIES})
+# target_link_libraries(${PROJECT_NAME} gflags
+#                       glog::glog
+#                       Eigen3::Eigen
+#                       ${Boost_LIBRARIES}
+#                       osqp::osqp
+#                       ${PROTOBUF_LIBRARIES})
+                    #   absl::strings)
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
 # install(TARGETS ${PROJECT_NAME} DESTINATION ${lib_file})
@@ -47,22 +51,22 @@ target_link_libraries(${PROJECT_NAME} gflags
 
 
 # install to default directory using colcon
-install(TARGETS ${PROJECT_NAME} 
-        DESTINATION
-        ARCHIVE DESTINATION lib/${PROJECT_NAME}
-        LIBRARY DESTINATION lib/${PROJECT_NAME}
-        RUNTIME DESTINATION lib/${PROJECT_NAME})
+# install(TARGETS ${PROJECT_NAME} 
+#         DESTINATION
+#         ARCHIVE DESTINATION lib/${PROJECT_NAME}
+#         LIBRARY DESTINATION lib/${PROJECT_NAME}
+#         RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 # find_package(GTest REQUIRED)
 # add_executable(common_test 
-#                math/polynomial_x_order_test.cc
-#             #    math/box2d_test.cc 
-#             #    math/polygon2d_test.cc
-#             #    truck_state/truck_state_provider_test.cc
-#             #    math/curve_math_test.cc
-#             #    filter/filter_test.cc
-#             #    math/linear_interpolation_test.cc
-#             #    math/line_segments_test.cc
+#               #  math/box2d_test.cc 
+#               #  math/polygon2d_test.cc
+#               #  truck_state/truck_state_provider_test.cc
+#               #  math/curve_math_test.cc
+#               #  filter/filter_test.cc
+#               #  math/linear_interpolation_test.cc
+#               #  math/line_segments_test.cc
+#               #  third_party/hpipm_cpp/hpipm_cpp_test.cc
 #                ${PNC_COMMON_FILES})
 # target_link_libraries(common_test 
 #                       gflags
@@ -73,4 +77,6 @@ install(TARGETS ${PROJECT_NAME}
 #                       ${PROTOBUF_LIBRARIES}
 #                       GTest::GTest
 #                       GTest::Main
-#                       ${GTEST_MAIN_LIBRARIES})
+#                       ${GTEST_MAIN_LIBRARIES}
+#                       hpipm
+#                       blasfeo)
