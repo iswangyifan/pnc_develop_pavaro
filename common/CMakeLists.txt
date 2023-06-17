@@ -10,6 +10,7 @@ find_package(glog REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(Boost REQUIRED)
 find_package(osqp REQUIRED)
+find_package(absl REQUIRED)
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 
@@ -39,8 +40,10 @@ include_directories(${Boost_INCLUDE_DIRS})
 #                       Eigen3::Eigen
 #                       ${Boost_LIBRARIES}
 #                       osqp::osqp
-#                       ${PROTOBUF_LIBRARIES})
-                    #   absl::strings)
+#                       ${PROTOBUF_LIBRARIES}
+#                       hpipm
+#                       blasfeo
+#                       absl::strings)
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
 # install(TARGETS ${PROJECT_NAME} DESTINATION ${lib_file})
@@ -79,4 +82,5 @@ include_directories(${Boost_INCLUDE_DIRS})
 #                       GTest::Main
 #                       ${GTEST_MAIN_LIBRARIES}
 #                       hpipm
-#                       blasfeo)
+#                       blasfeo
+#                       absl::strings)

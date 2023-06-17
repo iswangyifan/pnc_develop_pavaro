@@ -131,7 +131,7 @@ void OcpQpDim::CheckSize(const std::vector<OcpQp>& ocp_qp) const {
     }
   }
   // check general constraints
-  for (unsigned int i = 0; i <= N; ++i) {
+  for (unsigned int i = 0; i < N; ++i) {
     ACHECK(ocp_qp[i].C.rows() == ng[i]) 
         << "ocp_qp[" << i << "].C.rows() must to be " << ng[i];
     if (ng[i] > 0) {
@@ -156,6 +156,24 @@ void OcpQpDim::CheckSize(const std::vector<OcpQp>& ocp_qp) const {
       ACHECK(ocp_qp[i].ug_mask.size() == ng[i])
           << "ocp_qp[" << i << "].ug_mask.size() must to be " << ng[i];
     }
+  }
+  ACHECK(ocp_qp[N].C.rows() == ng[N]) 
+      << "ocp_qp[" << N << "].C.rows() must to be " << ng[N];
+  if (ng[N] > 0) {
+    ACHECK(ocp_qp[N].C.cols() == nx[N])
+        << "ocp_qp[" << N << "].C.cols() must to be " << nx[N];
+  }
+  ACHECK(ocp_qp[N].lg.size() == ng[N])
+      << "ocp_qp[" << N << "].lg.size() must to be " << ng[N];
+  ACHECK(ocp_qp[N].ug.size() == ng[N])
+      << "ocp_qp[" << N << "].ug.size() must to be " << ng[N];
+  if (ocp_qp[N].lg_mask.size() != 0) {
+    ACHECK(ocp_qp[N].lg_mask.size() == ng[N])
+        << "ocp_qp[" << N << "].lg_mask.size() must to be " << ng[N];
+  }
+  if (ocp_qp[N].ug_mask.size() != 0) {
+    ACHECK(ocp_qp[N].ug_mask.size() == ng[N])
+        << "ocp_qp[" << N << "].ug_mask.size() must to be " << ng[N];
   }
   // check soft constraints
   for (unsigned int i = 0; i < N; ++i) {
