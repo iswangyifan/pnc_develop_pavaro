@@ -2,25 +2,24 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIER_TRUCK_MODEL_OPTIMIZER_H_
-#define PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIER_TRUCK_MODEL_OPTIMIZER_H_
+#ifndef PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIZER_TRUCK_MODEL_OCP_H_
+#define PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIZER_TRUCK_MODEL_OCP_H_
 
 #include <array>
 #include <vector>
 #include <unordered_map>
 
-#include "common/math/qp_solver/qp_solver.h"
+#include "common/third_party/hpipm_cpp/hpipm_cpp.h"
 #include "pnc_map/reference_line.h"
 #include "planning/common/path/path_boundary.h"
 #include "planning/common/path/path_data.h"
 #include "task_config.pb.h"
 #include "truck_config.pb.h"
-#include "Eigen/Core"
 
 namespace deepway {
 namespace planning {
 
-class TruckModelOptimizer : public pnc::QPSolver {
+class TruckModelOptimizer {
  public:
   struct Partial {
     double l;
@@ -30,13 +29,6 @@ class TruckModelOptimizer : public pnc::QPSolver {
     double constant;
   };
 
-  struct EquilibriumPoint {
-    double l;
-    double theta;
-    double beta;
-    double kappa;
-  };
-
   enum CornerType {
     FRONT_CORNER = 11,
     FRONT_AXLE = 12,
@@ -44,8 +36,7 @@ class TruckModelOptimizer : public pnc::QPSolver {
     REAR_CORNER = 14,
   };
 
- public:
-  TruckModelOptimizer();
+  TruckModelOptimizer() = default;
   ~TruckModelOptimizer() = default;
 
   void Init();
@@ -59,23 +50,6 @@ class TruckModelOptimizer : public pnc::QPSolver {
 
   bool GetOptimizePath(PathData* const path_data);
 
- protected:
-  void CalculateKernelAndOffset(
-      std::vector<c_float>* const P_data, 
-      std::vector<c_int>* const P_indices, 
-      std::vector<c_int>* const P_indptr, 
-      std::vector<c_float>* const q) override;
-
-  void CalculateAffineConstraint(
-      std::vector<c_float>* const A_data, 
-      std::vector<c_int>* const A_indices, 
-      std::vector<c_int>* const A_indptr,
-      std::vector<c_float>* const lower_bounds, 
-      std::vector<c_float>* const upper_bounds) override;
-
-//   OSQPSettings* SolverDefaultSetting();
-  void SetWarmStartX() override;
-
  private:
   void InitLocalVirables(
       const pnc::PathPoint& start_point,
@@ -87,11 +61,28 @@ class TruckModelOptimizer : public pnc::QPSolver {
   void CalculateReferencePoints(
       const pnc_map::ReferenceLine& reference_line);
 
-  void CalculateEquilibriumPoints(
-      const pnc::PathPoint& planning_start_point);
+  bool Check();
+  
+  bool Optimize();
 
-  Partial CalculateTrailerLaterOffsetCoeffByIndex(
-      const size_t index);
+  bool OptimizeWithTrailer();
+
+  bool OptimizeOnlyTractor();
+
+  void CalculateTruckStateSpace(
+      const double kappa, const double delta_s,
+      Eigen::MatrixXd* const sys, Eigen::MatrixXd* const control, 
+      Eigen::VectorXd* const dis);
+
+  std::pair<double, double> CalculateBoundByS(
+      const std::vector<std::pair<double, double>>& bounds,
+      const double s);
+
+  double CalculateTractorStationByInIndex(
+      const size_t index, const double length);
+
+  double CalculateTrailerStationByInIndex(
+      const size_t index, const double length);
 
   Partial CalculateTractorEdgeLaterOffsetCoeff(
       const size_t index, const CornerType& type);
@@ -107,78 +98,10 @@ class TruckModelOptimizer : public pnc::QPSolver {
       const CornerType& type,
       double* const l, double* const w, double* const d);
 
-  double CalculateBestLaterOffsetParam(const size_t index);
+  void SetIpmSolverSettings(
+      pnc::hpipm::OcpQpIpmSolverSettings* const solver_settings);
 
-  void UintQuadraticForm(
-    const size_t index, Eigen::MatrixXd* const H, Eigen::MatrixXd* const G);
-
-  void CalculateTruckStateSpace(
-      const double kappa, const double delta_s,
-      Eigen::MatrixXd* const sys, Eigen::MatrixXd* const control, 
-      Eigen::MatrixXd* const dis);
-
-  double CalculateTractorStationByInIndex(
-      const size_t index, const double length);
-
-  double CalculateTrailerStationByInIndex(
-      const size_t index, const double length);
-
-  std::pair<double, double> CalculateBoundByS(
-      const std::vector<std::pair<double, double>>& bounds,
-      const double s);
-
-  bool Check();
-
-  void CalculateStateCostTerm(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
-      int* const value_index,
-      std::vector<c_float>* const q);
-
-  void CalculateControlCostTerm(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
-      int* const value_index);
-
-  void AddStartPointConstraints(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
-      std::vector<c_float>* const lower_bounds, 
-      std::vector<c_float>* const upper_bounds,
-      int* const constraint_index);
-  
-  void AddKinematicsConstraints(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
-      std::vector<c_float>* const lower_bounds, 
-      std::vector<c_float>* const upper_bounds,
-      int* const constraint_index);
-
-  void AddUpperAndLowerConstraints(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
-      std::vector<c_float>* const lower_bounds, 
-      std::vector<c_float>* const upper_bounds,
-      int* const constraint_index);
-
-  void AddTractorEdgeInLaneAndNoConllision(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
-      std::vector<c_float>* const lower_bounds, 
-      std::vector<c_float>* const upper_bounds,
-      int* const constraint_index);
-
-  void AddTrailerEdgeInLaneAndNoConllision(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
-      std::vector<c_float>* const lower_bounds, 
-      std::vector<c_float>* const upper_bounds,
-      int* const constraint_index);
-
-  void AddTractorEdgeNoConllision(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
-      std::vector<c_float>* const lower_bounds, 
-      std::vector<c_float>* const upper_bounds,
-      int* const constraint_index);
-
-  void AddTrailerEdgeNoConllision(
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables, 
-      std::vector<c_float>* const lower_bounds, 
-      std::vector<c_float>* const upper_bounds,
-      int* const constraint_index);
+  void SetWarmStartValue();
 
  private:
   pnc::TruckConfig truck_config_;
@@ -186,8 +109,6 @@ class TruckModelOptimizer : public pnc::QPSolver {
   double cruise_speed_ = 0.0;
 
   int num_of_knots_;
-  int num_of_state_;
-
   double kappa_limit_;
   double dkappa_limit_;
   double boundary_start_s_;
@@ -197,15 +118,15 @@ class TruckModelOptimizer : public pnc::QPSolver {
 
   std::unordered_map<int, double> index_delta_s_map_;
   pnc::PathPoint planning_start_point_;
-  pnc::FrenetFramePoint start_point_constraint_;
   std::vector<pnc::PathPoint> reference_points_;
   const PathBoundary* path_boundary_ = nullptr;
-  std::vector<EquilibriumPoint> equilibrium_points_;
 
-  std::array<double, 4> scale_factor_ = {{1.0, 100.0, 100.0, 100.0}};
+  std::vector<pnc::hpipm::OcpQpSolution> solution_;
+  Eigen::VectorXd init_state_;
+  // std::array<double, 4> scale_factor_ = {{1.0, 100.0, 100.0, 100.0}};
 };
 
 } // namespace planning
 } // namespace deepway
 
-#endif // PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIER_TRUCK_MODEL_OPTIMIZER_H_
+#endif // PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIZER_TRUCK_MODEL_OCP_H_
