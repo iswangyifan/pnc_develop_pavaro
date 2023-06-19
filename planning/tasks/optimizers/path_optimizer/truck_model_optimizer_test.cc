@@ -134,19 +134,21 @@ class TruckModelOptimizerTest : public ::testing::Test {
   pnc::TrajectoryPoint planning_start_point_;
   PathBoundary path_boundary_;
 
-  TruckModelOptimizer truck_model_optimizer_;
+  TruckModelOptimizer truck_model_ocp_;
 };
 
 TEST_F(TruckModelOptimizerTest, OptimizePath) {
-  truck_model_optimizer_.Init();
-  truck_model_optimizer_.set_weights(weights_);
-  bool status = truck_model_optimizer_.OptimizePath(
+  double now = pnc::Time::NowInSeconds();
+  truck_model_ocp_.Init();
+  truck_model_ocp_.set_weights(weights_);
+  bool status = truck_model_ocp_.OptimizePath(
       reference_line_, planning_start_point_.path_point(), &path_boundary_);
   EXPECT_TRUE(status);
   PathData path_data;
   if (status) {
-    truck_model_optimizer_.GetOptimizePath(&path_data);
+    truck_model_ocp_.GetOptimizePath(&path_data);
   }
+  AINFO << "time cost = " << pnc::Time::NowInSeconds() - now;
 }
 
 } // namespace planning

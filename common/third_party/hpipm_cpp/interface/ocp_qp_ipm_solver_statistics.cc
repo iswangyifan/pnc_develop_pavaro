@@ -126,12 +126,12 @@ void OcpQpIpmSolverStatistics::disp(std::ostream& os) const {
 }
 
 std::string OcpQpIpmSolverStatistics::info() const {
-  // return absl::StrCat("===== Hpipm Solver Statistics =====", "\n",
-  //                     "ipm iter:     ", iter, "\n",
-  //                     "max_res_stat: ", max_res_stat, "\n",
-  //                     "max_res_eq:   ", max_res_eq, "\n",
-  //                     "max_res_ineq: ", max_res_ineq, "\n",
-  //                     "max_res_comp: ", max_res_comp);
+  return absl::StrCat("===== Hpipm Solver Statistics =====", "\n",
+                      "ipm iter:     ", iter, "\n",
+                      "max_res_stat: ", max_res_stat, "\n",
+                      "max_res_eq:   ", max_res_eq, "\n",
+                      "max_res_ineq: ", max_res_ineq, "\n",
+                      "max_res_comp: ", max_res_comp);
 }
 
 std::ostream& operator<<(std::ostream& os, const OcpQpIpmSolverStatistics& stats) {

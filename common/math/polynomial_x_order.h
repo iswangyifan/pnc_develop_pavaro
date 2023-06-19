@@ -15,27 +15,24 @@ class PolynomialXOrder {
   PolynomialXOrder() : x_norm_(1.0) {}
   ~PolynomialXOrder() = default;
   void Init(const std::vector<double> &coef);
-  double Eval(int order, double x);
+  double Eval(int order, double x) const;
   
   const std::vector<double>& Coef(int order = 0) const;
 
-  const std::array<double, 3>& start_state() const {
-    return start_state_;
-  }
-  const std::array<double, 3>&end_state() const {
-    return end_state_;
-  }
+  const std::array<double, 3>& start_state() const;
+
+  const std::pair<std::array<double, 3>, double>& end_state() const;
 
   void set_start_state(const std::array<double, 3>& start_state);
 
 
-  void set_end_state(const std::array<double, 3>& end_state);
+  void set_end_state(const std::pair<std::array<double, 3>, double>& end_state);
 
  private:
-  std::vector<std::vector<double>> coef_at_order_;
   double x_norm_;
-  std::array<double, 3> start_state_{{0.0, 0.0, 0.0}};
-  std::array<double, 3> end_state_{{0.0, 0.0, 0.0}};
+  std::vector<std::vector<double>> coef_at_order_;
+  std::array<double, 3> start_state_{0.0, 0.0, 0.0};
+  std::pair<std::array<double, 3>, double> end_state_;
 }; 
 } // namespace pnc  
 } // namespace deepway

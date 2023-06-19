@@ -59,7 +59,7 @@ void Box2d::GetAllCorners(std::vector<Vec2d> *const corners) const {
   *corners = corners_;
 }
 
-bool Box2d::IsOverlap(const Box2d& box) {
+bool Box2d::IsOverlap(const Box2d& box) const {
   if (box.max_x() < min_x_ || box.min_x() > max_x_ ||
       box.max_y() < min_y_ || box.min_y() > max_y_) {
       return false;

@@ -4,6 +4,7 @@
 
 #include "planning/tasks/deciders/path_decider/path_decider.h"
 
+#include "object_decision.pb.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {

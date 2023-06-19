@@ -25,6 +25,7 @@ find_package(osqp REQUIRED)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(absl REQUIRED)
 find_package(Boost REQUIRED COMPONENTS
   system
   thread
@@ -82,6 +83,8 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/*/*.cc
      ${pnc_common_folder}/*/*/*.c
      ${pnc_common_folder}/*/*/*.cc
+     ${pnc_common_folder}/*/*/*/*.cc
+     ${pnc_common_folder}/*/*/*/*/*.cc
      ${pnc_map_folder}/*.c
      ${pnc_map_folder}/*.cc
      ${pnc_map_folder}/*/*.c
@@ -113,6 +116,9 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       glog::glog
                       ${PROTOBUF_LIBRARIES}
                       /usr/lib/x86_64-linux-gnu/libtinyxml.so
+                      hpipm
+                      blasfeo
+                      absl::strings
                       )
 
 # install configs
@@ -165,5 +171,8 @@ ament_package()
 #                       GTest::GTest
 #                       GTest::Main
 #                       ${GTEST_MAIN_LIBRARIES}
-#                       /usr/lib/x86_64-linux-gnu/libtinyxml.so)
+#                       /usr/lib/x86_64-linux-gnu/libtinyxml.so
+#                       hpipm
+#                       blasfeo
+#                       absl::strings)
 # ament_target_dependencies(planning_test rclcpp std_msgs) 
