@@ -56,13 +56,15 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   }
 
  protected:
-  void CalculateKernelAndOffset(std::vector<c_float>* const P_data,
-                                std::vector<c_int>* const P_indices,
-                                std::vector<c_int>* const P_indptr,
-                                std::vector<c_float>* const q) override;
+  void CalculateKernelAndOffset(
+      std::vector<c_float>* const P_data,
+      std::vector<c_int>* const P_indices,
+      std::vector<c_int>* const P_indptr,
+      std::vector<c_float>* const q) override;
 
   void CalculateAffineConstraint(
-      std::vector<c_float>* const A_data, std::vector<c_int>* const A_indices,
+      std::vector<c_float>* const A_data, 
+      std::vector<c_int>* const A_indices,
       std::vector<c_int>* const A_indptr,
       std::vector<c_float>* const lower_bounds,
       std::vector<c_float>* const upper_bounds) override;

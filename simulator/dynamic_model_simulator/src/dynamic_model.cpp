@@ -9,7 +9,6 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.h"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
-#include "tf2_ros/transform_broadcaster.h"
 
 namespace deepway {
 namespace simulator {
@@ -222,8 +221,6 @@ void DynamicModeNode::MarkerTimerCallback() {
 }
 
 void DynamicModeNode::PublishTF() {
-  static std::unique_ptr<tf2_ros::TransformBroadcaster> br =
-      std::make_unique<tf2_ros::TransformBroadcaster>(*this);
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = this->get_clock()->now();
   t.header.frame_id = "map";
