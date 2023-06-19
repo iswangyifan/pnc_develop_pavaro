@@ -111,7 +111,7 @@ class PathDeciderTest : public ::testing::Test {
   pnc::TrajectoryPoint PlanningStartPoint() {
     pnc::TrajectoryPoint tp;
     auto path_point = tp.mutable_path_point();
-    path_point->set_x(3.75);
+    path_point->set_x(1.874);
     path_point->set_y(20.0);
     path_point->set_z(0.0);
     path_point->set_theta(M_PI_2);
@@ -210,7 +210,7 @@ class PathDeciderTest : public ::testing::Test {
 };
 
 TEST_F(PathDeciderTest, Process) {
-  ADEBUG << "PathDeciderTest start";
+  ADEBUG << "LaneDeciderTest start";
   auto lane_decider_stage = std::make_shared<LaneDecider>(internal_);
   AINFO << "reference_line_size= " << (*frame_.GetReferenceLineInfos()).size();
   auto reference_line_info = frame_.GetReferenceLineInfos();

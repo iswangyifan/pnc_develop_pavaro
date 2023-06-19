@@ -3,14 +3,14 @@ header {
   module_name: "localization"
 }
 position {
-  x: 3.75
+  x: 3.78
   y: 20.0
   z: 0.0
 }
 heading: 1.57
 linear_velocity {
-  x: 0.0
-  y: 20.0
+  x: 0.5
+  y: 21.0
   z: 0.0
 }
 linear_acceleration {
