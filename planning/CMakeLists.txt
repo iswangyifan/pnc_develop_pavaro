@@ -114,7 +114,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
-                      ${PROTOBUF_LIBRARIES}
+                      ${Protobuf_LIBRARIES}
                       /usr/lib/x86_64-linux-gnu/libtinyxml.so
                       hpipm
                       blasfeo

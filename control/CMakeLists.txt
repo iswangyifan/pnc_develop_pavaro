@@ -120,7 +120,8 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
-                      ${PROTOBUF_LIBRARIES})
+                      ${Protobuf_LIBRARIES}
+                      )
 
 # install configs
 # set(CONTROL_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
@@ -162,7 +163,7 @@ target_link_libraries(${PROJECT_NAME_TEST} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
-                      ${PROTOBUF_LIBRARIES}
+                      ${Protobuf_LIBRARIES}
                       GTest::GTest
                       GTest::Main
                       ${GTEST_MAIN_LIBRARIES})

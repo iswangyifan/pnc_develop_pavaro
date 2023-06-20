@@ -52,7 +52,7 @@ ament_auto_add_executable(perception_simulator_node
 
 target_link_libraries(perception_simulator_node
                       glog::glog
-                      ${PROTOBUF_LIBRARIES}
+                      ${Protobuf_LIBRARIES}
                       /usr/lib/x86_64-linux-gnu/libtinyxml.so
                       osqp::osqp
                       )

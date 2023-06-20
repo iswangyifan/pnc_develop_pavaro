@@ -43,9 +43,10 @@ ament_auto_add_executable(dynamic_model_simulator_node
                           )
 
 target_link_libraries(dynamic_model_simulator_node
-                      ${PROTOBUF_LIBRARIES}
+                      ${Protobuf_LIBRARIES}
                       glog::glog
-                      osqp::osqp)
+                      osqp::osqp
+                      )
 
 ament_auto_package()
 

@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.5)
+project(pnc)
+
+add_subdirectory(common)
+add_subdirectory(control)
+add_subdirectory(planning)
+add_subdirectory(pnc_map)
+add_subdirectory(simulator/debug_tool)
+add_subdirectory(simulator/dynamic_model_simulator)
+add_subdirectory(simulator/perception_simulator)
+
+add_dependencies(control_node pnc_proto)
+add_dependencies(planning_node pnc_proto)
+add_dependencies(debug_tool_node pnc_proto)
+add_dependencies(dynamic_model_simulator_node pnc_proto)
+add_dependencies(perception_simulator_node pnc_proto)
