@@ -15,8 +15,8 @@ message ScenarioConfig {
     planning.LaneFollowScenarioConfig lane_follow_scenario_config = 2;
 
     // control
-    control.ScenarioLaneFollowConfig control_lane_follow_config = 10;
-    control.ScenarioAlignConfig align_config = 11;
+    control.LaneFollowScenarioConfig control_lane_follow_config = 10;
+    control.AlignScenarioConfig align_config = 11;
 
   }
   repeated StageType stage_type = 4;

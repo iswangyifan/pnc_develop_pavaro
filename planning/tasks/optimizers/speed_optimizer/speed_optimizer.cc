@@ -14,10 +14,10 @@ namespace deepway {
 namespace planning {
 constexpr double kMathEpsilon = 1e-5;
 
-constexpr double KStopBuffer = 10.0;
-constexpr double KYieldBuffer = 10.0;
-constexpr double KFollowBuffer = 20.0;
-constexpr double KOverTakeBuffer = 30.0;
+constexpr double kStopBuffer = 10.0;
+constexpr double kYieldBuffer = 10.0;
+constexpr double kFollowBuffer = 20.0;
+constexpr double kOverTakeBuffer = 30.0;
 
 SpeedOptimizer::SpeedOptimizer(
     const pnc::TaskConfig& config,
@@ -73,16 +73,16 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
       }
       switch (boundary->boundary_type()) {
         case STBoundary::BoundaryType::STOP:
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - KStopBuffer);
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
           break;
         case STBoundary::BoundaryType::YIELD:
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - KYieldBuffer);
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - kYieldBuffer);
           break;
         case STBoundary::BoundaryType::FOLLOW:
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - KFollowBuffer);
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
           break;
         case STBoundary::BoundaryType::OVERTAKE:
-          s_lower_bound = std::fmax(s_lower_bound + KOverTakeBuffer, s_lower);
+          s_lower_bound = std::fmax(s_lower_bound + kOverTakeBuffer, s_lower);
           break;
         default:
           break;
@@ -108,9 +108,23 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
       FLAGS_comfortable_longitudinal_jerk_upper_bound);
 
   // slack_bounds
-  piecewise_jerk_speed_optimizer.set_ds_slack_bounds(0.0, 1e10);
-  piecewise_jerk_speed_optimizer.set_dds_slack_bounds(-1e2, 1e10);
-  piecewise_jerk_speed_optimizer.set_ddds_slack_bounds(-1e2, 1e10);
+  const double dds_slack_lower_bound = 
+      FLAGS_longitudinal_acceleration_lower_bound -
+      FLAGS_comfortable_longitudinal_acceleration_lower_bound;
+  const double dds_slack_upper_bound = 
+      FLAGS_longitudinal_acceleration_upper_bound -
+      FLAGS_comfortable_longitudinal_acceleration_upper_bound;
+  const double ddds_slack_lower_bound = 
+      FLAGS_longitudinal_jerk_lower_bound -
+      FLAGS_comfortable_longitudinal_jerk_lower_bound;
+  const double ddds_slack_upper_bound = 
+      FLAGS_longitudinal_jerk_upper_bound -
+      FLAGS_comfortable_longitudinal_jerk_upper_bound;   
+  piecewise_jerk_speed_optimizer.set_ds_slack_bounds(0.0, 5.0);
+  piecewise_jerk_speed_optimizer.set_dds_slack_bounds(
+      dds_slack_lower_bound, dds_slack_upper_bound);
+  piecewise_jerk_speed_optimizer.set_ddds_slack_bounds(
+      ddds_slack_lower_bound, ddds_slack_upper_bound);
 
   // s_ref   // ds_ref  // kappa_ref  // warm_start_val
   std::vector<double> s_ref(num_of_knots);

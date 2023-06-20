@@ -29,7 +29,7 @@ void PerceptionNode::PublishHDMapMarker() {
   if (!hdmap_server_) {
     return;
   }
-  auto hdmap = hdmap_server_->GetHDMap();
+  const auto &hdmap = hdmap_server_->GetHDMap();
   // hdmap display
   visualization_msgs::msg::MarkerArray marker_array;
   // left_lane_boundary
@@ -134,10 +134,10 @@ void PerceptionNode::PublishHDMapMarker() {
     marker.pose.position.y = it.center_line.front().y();
     marker.pose.position.z = 0.0;
     // std::stringstream ss;
-    // ss << "id:" << std::to_string(obj->id_)
-    //    << " type:" << Name(obj->object_class_) << "\n"
-    //    << "t:" << std::to_string(obj->remaining_time_)
-    //    << " v:" << std::to_string(obj->v_);
+    // ss << "id:" << std::to_string(obj->id)
+    //    << " type:" << Name(obj->object_class) << "\n"
+    //    << "t:" << std::to_string(obj->remaining_time)
+    //    << " v:" << std::to_string(obj->v);
     // marker.text = ss.str();
     marker.text = std::to_string(it.id);
     marker_array.markers.push_back(marker);
@@ -163,54 +163,56 @@ void PerceptionNode::ObjectTimerCallback() {
 void PerceptionNode::UpdateObject() {
   old_obj_size_ = running_objects_.size();
   running_objects_.clear();
-  if (!start_simulation_flag_) return;
+  if (!start_simulation_flag_) {
+    return;
+  }
   // TODO
   // update object according to time
-  auto temp_time = this->get_clock()->now();
-  auto time = temp_time - start_sim_time_;
+  auto now_time = this->get_clock()->now();
+  auto time_duration = now_time - start_sim_time_;
 
   for (const auto &obj : objects_) {
     // update remaining time
-    if (time.seconds() < obj.second->start_time_ ||
-        time.seconds() > obj.second->start_time_ + obj.second->life_time_)
+    if (time_duration.seconds() < obj.second->start_time ||
+        time_duration.seconds() >
+            obj.second->start_time + obj.second->life_time) {
       continue;
-    obj.second->remaining_time_ =
-        obj.second->start_time_ + obj.second->life_time_ - time.seconds();
+    }
+    obj.second->remaining_time = obj.second->start_time +
+                                 obj.second->life_time -
+                                 time_duration.seconds();
     // update x_ y_ heading
-    if (obj.second->object_path_class_ == ObjectPathClass::LINE) {
-      obj.second->x_ += obj.second->v_ * std::cos(obj.second->heading_) *
-                        (temp_time - sim_time_).seconds();
-      obj.second->y_ += obj.second->v_ * std::sin(obj.second->heading_) *
-                        (temp_time - sim_time_).seconds();
+    if (obj.second->object_path_class == ObjectPathClass::LINE) {
+      obj.second->x += obj.second->v * std::cos(obj.second->heading) *
+                       (now_time - sim_time_).seconds();
+      obj.second->y += obj.second->v * std::sin(obj.second->heading) *
+                       (now_time - sim_time_).seconds();
       // traj
-      obj.second->trajectory_.clear();
-      for (double t = 0.0; t <= obj.second->traj_time_;
-           t += obj.second->traj_time_resolution_) {
-        obj.second->trajectory_.emplace_back(
-            obj.second->x_ +
-                obj.second->v_ * std::cos(obj.second->heading_) * t,
-            obj.second->y_ +
-                obj.second->v_ * std::sin(obj.second->heading_) * t,
-            obj.second->heading_, obj.second->v_, t);
+      obj.second->trajectory.clear();
+      for (double t = 0.0; t <= obj.second->traj_time;
+           t += obj.second->traj_time_resolution) {
+        obj.second->trajectory.emplace_back(
+            obj.second->x + obj.second->v * std::cos(obj.second->heading) * t,
+            obj.second->y + obj.second->v * std::sin(obj.second->heading) * t,
+            obj.second->heading, obj.second->v, t);
       }
-    } else if (obj.second->object_path_class_ == ObjectPathClass::LANE) {
+    } else if (obj.second->object_path_class == ObjectPathClass::LANE) {
       // TODO
       // cal current lane
       // update lane id if first update
-      if (obj.second->nearest_lane_id_ < 0) {
-        obj.second->nearest_lane_id_ = hdmap_server_->GetNearestLaneId(
-            obj.second->x_, obj.second->y_, obj.second->heading_,
-            obj.second->nearest_lane_id_);
+      if (obj.second->nearest_lane_id < 0) {
+        obj.second->nearest_lane_id = hdmap_server_->GetNearestLaneId(
+            obj.second->x, obj.second->y, obj.second->heading,
+            obj.second->nearest_lane_id);
       }
 
       auto points = hdmap_server_->GetHDMap()
-                        ->hdmap_lanes_map[obj.second->nearest_lane_id_]
+                        ->hdmap_lanes_map[obj.second->nearest_lane_id]
                         .center_line;
-      if (!hdmap_server_->GetSuccessorIds(obj.second->nearest_lane_id_)
+      if (!hdmap_server_->GetSuccessorIds(obj.second->nearest_lane_id)
                .empty()) {
         auto succ_id =
-            hdmap_server_->GetSuccessorIds(obj.second->nearest_lane_id_)
-                .front();
+            hdmap_server_->GetSuccessorIds(obj.second->nearest_lane_id).front();
         for (const auto &point :
              hdmap_server_->GetHDMap()->hdmap_lanes_map[succ_id].center_line) {
           points.push_back(point);
@@ -222,21 +224,21 @@ void PerceptionNode::UpdateObject() {
 
       double s, l;
       int index;
-      line_segs.GetProjection({obj.second->x_, obj.second->y_}, &s, &l);
-      double next_s = s + obj.second->v_ * (temp_time - sim_time_).seconds();
+      line_segs.GetProjection({obj.second->x, obj.second->y}, &s, &l);
+      double next_s = s + obj.second->v * (now_time - sim_time_).seconds();
       double next_x, next_y;
       line_segs.GetXY(next_s, &next_x, &next_y);
-      obj.second->heading_ = (pnc::Vec2d(next_x, next_y) -
-                              pnc::Vec2d(obj.second->x_, obj.second->y_))
-                                 .Angle();
-      obj.second->x_ = next_x;
-      obj.second->y_ = next_y;
+      obj.second->heading = (pnc::Vec2d(next_x, next_y) -
+                             pnc::Vec2d(obj.second->x, obj.second->y))
+                                .Angle();
+      obj.second->x = next_x;
+      obj.second->y = next_y;
 
       // traj
-      obj.second->trajectory_.clear();
-      for (double t = 0.0; t <= obj.second->traj_time_;
-           t += obj.second->traj_time_resolution_) {
-        double step_s = next_s + obj.second->v_ * t;
+      obj.second->trajectory.clear();
+      for (double t = 0.0; t <= obj.second->traj_time;
+           t += obj.second->traj_time_resolution) {
+        double step_s = next_s + obj.second->v * t;
 
         line_segs.GetXY(step_s, &next_x, &next_y, &index);
 
@@ -246,8 +248,8 @@ void PerceptionNode::UpdateObject() {
         } else {
           step_heading = (points[index] - points[index - 1]).Angle();
         }
-        obj.second->trajectory_.emplace_back(next_x, next_y, step_heading,
-                                             obj.second->v_, t);
+        obj.second->trajectory.emplace_back(next_x, next_y, step_heading,
+                                            obj.second->v, t);
       }
 
     } else {
@@ -256,17 +258,17 @@ void PerceptionNode::UpdateObject() {
 
     // obj lane id
     if (hdmap_server_) {
-      auto id = hdmap_server_->GetNearestLaneId(obj.second->x_, obj.second->y_,
-                                                obj.second->heading_,
-                                                obj.second->nearest_lane_id_);
-      obj.second->nearest_lane_id_ = id;
+      auto id = hdmap_server_->GetNearestLaneId(obj.second->x, obj.second->y,
+                                                obj.second->heading,
+                                                obj.second->nearest_lane_id);
+      obj.second->nearest_lane_id = id;
     }
 
     running_objects_.push_back(obj.second);
   }
 
   // update sim_time
-  sim_time_ = temp_time;
+  sim_time_ = now_time;
 }
 
 void PerceptionNode::PublishObject() {
@@ -283,7 +285,9 @@ void PerceptionNode::PublishObjectMarker() {
     delete_marker.action = 3;
     marker_array.markers.push_back(delete_marker);
     object_marker_pub_->publish(marker_array);
-    if (!start_simulation_flag_) return;
+    if (!start_simulation_flag_) {
+      return;
+    }
   }
   marker_array.markers.clear();
 
@@ -299,18 +303,18 @@ void PerceptionNode::PublishObjectMarker() {
     }
     marker.type = 1;
     marker.action = 0;
-    marker.scale.x = obj->length_;
-    marker.scale.y = obj->width_;
-    marker.scale.z = obj->height_;
+    marker.scale.x = obj->length;
+    marker.scale.y = obj->width;
+    marker.scale.z = obj->height;
     marker.color.b = 1.0;
     marker.color.g = 1.0;
     marker.color.r = 1.0;
     marker.color.a = 0.7;
-    marker.pose.position.x = obj->x_;
-    marker.pose.position.y = obj->y_;
+    marker.pose.position.x = obj->x;
+    marker.pose.position.y = obj->y;
     marker.pose.position.z = 0.0;
     tf2::Quaternion temp_qua;
-    temp_qua.setRPY(0.0, 0.0, obj->heading_);
+    temp_qua.setRPY(0.0, 0.0, obj->heading);
     marker.pose.orientation.x = temp_qua.x();
     marker.pose.orientation.y = temp_qua.y();
     marker.pose.orientation.z = temp_qua.z();
@@ -336,15 +340,15 @@ void PerceptionNode::PublishObjectMarker() {
     marker.color.g = 1.0;
     marker.color.b = 1.0;
     marker.color.a = 1.0;
-    marker.pose.position.x = obj->x_;
-    marker.pose.position.y = obj->y_;
+    marker.pose.position.x = obj->x;
+    marker.pose.position.y = obj->y;
     marker.pose.position.z = 0.0;
     std::stringstream ss;
-    ss << "id:" << std::to_string(obj->id_)
-       << " type:" << Name(obj->object_class_) << "\n"
-       << "t:" << std::to_string(obj->remaining_time_)
-       << " v:" << std::to_string(obj->v_) << "\n"
-       << "lane_id:" << std::to_string(obj->nearest_lane_id_);
+    ss << "id:" << std::to_string(obj->id)
+       << " type:" << Name(obj->object_class) << "\n"
+       << "t:" << std::to_string(obj->remaining_time)
+       << " v:" << std::to_string(obj->v) << "\n"
+       << "lane_id:" << std::to_string(obj->nearest_lane_id);
     marker.text = ss.str();
     marker_array.markers.push_back(std::move(marker));
   }
@@ -367,7 +371,7 @@ void PerceptionNode::PublishObjectMarker() {
     marker.color.g = 0.0;
     marker.color.b = 0.0;
     marker.color.a = 0.6;
-    for (const auto &traj_point : obj->trajectory_) {
+    for (const auto &traj_point : obj->trajectory) {
       geometry_msgs::msg::Point point;
       point.x = traj_point.x;
       point.y = traj_point.y;
@@ -415,7 +419,7 @@ void PerceptionNode::PublishDebugToolTestTopic() {
   }
 
   nav_msgs::msg::Path path;
-  for (const auto &it : obj->trajectory_) {
+  for (const auto &it : obj->trajectory) {
     geometry_msgs::msg::PoseStamped psd;
     psd.pose.position.x = it.x;
     psd.pose.position.y = it.y;

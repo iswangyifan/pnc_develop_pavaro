@@ -7,8 +7,8 @@
  * https://github.com/mpt0816/2DGJK
  *****************************************************************************/
 
-#ifndef COMMON_THIRD_PARTY_GJK_H_
-#define COMMON_THIRD_PARTY_GJK_H_
+#ifndef COMMON_THIRD_PARTY_COLLISION_LIB__GJK_H_
+#define COMMON_THIRD_PARTY_COLLISION_LIB__GJK_H_
 
 namespace deepway {
 namespace pnc {
@@ -64,4 +64,4 @@ class Gjk {
 } // namespace pnc
 } // namespace deepway
 
-#endif // COMMON_THIRD_PARTY_GJK_H_
+#endif // COMMON_THIRD_PARTY_COLLISION_LIB__GJK_H_

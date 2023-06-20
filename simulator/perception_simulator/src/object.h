@@ -56,38 +56,37 @@ struct TrajectoryPoint {
   double t;
 };
 
-class Object {
- public:
-  Object() = default;
+struct Object {
+  // Object() = default;
   Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd);
-  ~Object() = default;
+  // ~Object() = default;
   void Reset();
 
-  int id_;
-  ObjectClass object_class_;
-  double start_v_;
-  double start_time_;
-  double life_time_;
-  double path_class_;
-  ObjectPathClass object_path_class_;
-  double length_;
-  double width_;
-  double height_;
-  double start_x_;
-  double start_y_;
-  double start_heading_;
+  int id;
+  ObjectClass object_class;
+  double start_v;
+  double start_time;
+  double life_time;
+  double path_class;
+  ObjectPathClass object_path_class;
+  double length;
+  double width;
+  double height;
+  double start_x;
+  double start_y;
+  double start_heading;
 
-  double remaining_time_;
-  double x_;
-  double y_;
-  double heading_;
-  double v_;
+  double remaining_time;
+  double x;
+  double y;
+  double heading;
+  double v;
 
-  double traj_time_ = 3.0;
-  double traj_time_resolution_ = 0.1;
-  std::vector<TrajectoryPoint> trajectory_;
+  double traj_time = 3.0;
+  double traj_time_resolution = 0.1;
+  std::vector<TrajectoryPoint> trajectory;
 
-  int nearest_lane_id_ = -1;
+  int nearest_lane_id = -1;
 };
 
 }  // namespace simulator

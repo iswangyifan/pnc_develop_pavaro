@@ -37,9 +37,10 @@ PiecewiseJerkSpeedOptimizer::PiecewiseJerkSpeedOptimizer(
       num_of_knots - 1, std::make_pair(-kMaxVariableRange, kMaxVariableRange));
 }
 
-bool PiecewiseJerkSpeedOptimizer::Optimize(std::vector<double>* const s,
-                                           std::vector<double>* const ds,
-                                           std::vector<double>* const dds) {
+bool PiecewiseJerkSpeedOptimizer::Optimize(
+    std::vector<double>* const s,
+    std::vector<double>* const ds,
+    std::vector<double>* const dds) {
   if (!pnc::QPSolver::Optimize()) {
     return false;
   }
@@ -67,8 +68,8 @@ void PiecewiseJerkSpeedOptimizer::set_ds_bounds(
   ds_bounds_ = ds_bounds;
 }
 
-void PiecewiseJerkSpeedOptimizer::set_dds_bounds(const double dds_lower_bound,
-                                                 const double dds_upper_bound) {
+void PiecewiseJerkSpeedOptimizer::set_dds_bounds(
+  const double dds_lower_bound, const double dds_upper_bound) {
   for (auto& it : dds_bounds_) {
     it.first = dds_lower_bound;
     it.second = dds_upper_bound;
@@ -107,7 +108,8 @@ void PiecewiseJerkSpeedOptimizer::set_ddds_slack_bounds(
   }
 }
 
-void PiecewiseJerkSpeedOptimizer::set_s_ref(const std::vector<double>& s_ref) {
+void PiecewiseJerkSpeedOptimizer::set_s_ref(
+    const std::vector<double>& s_ref) {
   ACHECK(s_ref.size() == num_of_knots_);
   s_ref_ = s_ref;
 }
@@ -137,8 +139,10 @@ void PiecewiseJerkSpeedOptimizer::set_weight(
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
-    std::vector<c_float>* const P_data, std::vector<c_int>* const P_indices,
-    std::vector<c_int>* const P_indptr, std::vector<c_float>* const q) {
+    std::vector<c_float>* const P_data, 
+    std::vector<c_int>* const P_indices,
+    std::vector<c_int>* const P_indptr, 
+    std::vector<c_float>* const q) {
   ACHECK(P_data && P_indices && P_indptr && q);
   const int n = static_cast<int>(num_of_knots_);
   const int num_of_variables = 6 * n - 1;
@@ -233,7 +237,8 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
-    std::vector<c_float>* const A_data, std::vector<c_int>* const A_indices,
+    std::vector<c_float>* const A_data, 
+    std::vector<c_int>* const A_indices,
     std::vector<c_int>* const A_indptr,
     std::vector<c_float>* const lower_bounds,
     std::vector<c_float>* const upper_bounds) {
@@ -248,16 +253,16 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
       num_of_variables);
   int constraint_index = 0;
 
-  CalculateAffineInequalityConstraint(lower_bounds, upper_bounds, &variables,
-                                      &constraint_index);
+  CalculateAffineInequalityConstraint(
+      lower_bounds, upper_bounds, &variables, &constraint_index);
 
   ACHECK(constraint_index == num_of_variables + num_of_knots_ - 1);
 
-  CalculateAffineEquationConstraint(lower_bounds, upper_bounds, &variables,
-                                    &constraint_index);
+  CalculateAffineEquationConstraint(
+      lower_bounds, upper_bounds, &variables, &constraint_index);
 
-  CalculateAffineStartConstraint(lower_bounds, upper_bounds, &variables,
-                                 &constraint_index);
+  CalculateAffineStartConstraint(
+    lower_bounds, upper_bounds, &variables, &constraint_index);
 
   ACHECK(constraint_index == num_of_constraints);
 

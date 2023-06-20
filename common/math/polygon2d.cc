@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-#include "common/third_party/gjk.h"
+#include "common/third_party/collision_lib/gjk.h"
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 

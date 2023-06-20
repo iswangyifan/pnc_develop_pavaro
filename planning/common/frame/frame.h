@@ -6,17 +6,17 @@
 #define PLANNING_COMMON_FRAME_FRAME_H_
 
 #include <list>
-#include <vector>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "planning/common/local_view.h"
 #include "planning/common/obstacle/obstacle.h"
-#include "pnc_map/reference_line.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
+#include "pnc_map.pb.h"
+#include "pnc_map/reference_line.h"
 #include "pnc_point.pb.h"
 #include "truck_state.pb.h"
-#include "pnc_map.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -40,17 +40,17 @@ class Frame {
       const std::list<ReferenceLineInfo*>& reference_line_infos) {
     prioritized_reference_line_info_ptrs_ = reference_line_infos;
   }
-  
+
   std::list<ReferenceLineInfo>* GetReferenceLineInfos() {
     return &reference_line_infos_;
   }
 
-  const Obstacle *CreateStopObstacle(
-      ReferenceLineInfo *const reference_line_info,
-      const std::string &obstacle_id, const double obstacle_s);
+  const Obstacle* CreateStopObstacle(
+      ReferenceLineInfo* const reference_line_info,
+      const std::string& obstacle_id, const double obstacle_s);
 
-  const Obstacle *CreateStaticVirtualObstacle(const std::string &id,
-                                              const pnc::Box2d &box);
+  const Obstacle* CreateStaticVirtualObstacle(const std::string& id,
+                                              const pnc::Box2d& box);
 
   ReferenceLineInfo* CurrentReferenceLineInfo();
   ReferenceLineInfo* LeftReferenceLineInfo();
@@ -66,15 +66,16 @@ class Frame {
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
+  void AdjustPlanningStartPoint(const pnc::TrajectoryPoint& trajectory_point);
 
  private:
-  void Reset(); 
+  void Reset();
   bool BuildReferenceLineInfo(
       const std::list<pnc_map::ReferenceLine>& reference_lines);
   bool InitFrameData();
   void AlignPredictionTime();
   void AddObstacle(const Obstacle& obstacle);
- 
+
  private:
   double planning_start_time_;
   LocalView local_view_;
@@ -87,7 +88,7 @@ class Frame {
   std::string recommended_lane_id_;
 };
 
-} // namespace planning
-} // namespace deepway
+}  // namespace planning
+}  // namespace deepway
 
-#endif // PLANNING_COMMON_FRAME_FRAME_H_
+#endif  // PLANNING_COMMON_FRAME_FRAME_H_

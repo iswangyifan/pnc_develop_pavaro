@@ -4,6 +4,7 @@
 
 #include "planning/tasks/deciders/path_decider/path_decider.h"
 
+#include "object_decision.pb.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
@@ -29,8 +30,7 @@ bool PathDecider::Process(ReferenceLineInfo* const reference_line_info,
   if (!MakeObjectDecision(reference_line_info->path_data(),
                           blocking_obstacle_id,
                           reference_line_info->path_decision())) {
-    const std::string msg = "Failed to make decision based on tunnel";
-    AERROR << msg;
+    AERROR << "Failed to make decision based on tunnel";
     return false;
   }
   AddPathEndStop(frame, reference_line_info);
@@ -109,7 +109,7 @@ bool PathDecider::MakeStaticObstacleDecision(
     ADEBUG << "sl_boundary.start_s() = " << sl_boundary.start_s();
     ADEBUG << "frenet_path.front().s() = " << frenet_path.front().s();
     ADEBUG << "frenet_path.back().s() = " << frenet_path.back().s();
-    if (sl_boundary.end_s() < frenet_path.front().s() ||
+    if (sl_boundary.end_s() < frenet_path.front().s() ||   
         sl_boundary.start_s() > frenet_path.back().s()) {
       path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
@@ -122,7 +122,7 @@ bool PathDecider::MakeStaticObstacleDecision(
     const double curr_l = frenet_point.l();
     double min_nudge_l =
         half_width +
-        config_.path_decider_config().static_obstacle_buffer() / 2.0;
+        config_.path_decider_config().static_obstacle_buffer();
     ADEBUG << "min_nudge_l = " << min_nudge_l;
     ADEBUG << "curr_l = " << curr_l;
     ADEBUG << "l_boundary.end_l() = " << sl_boundary.end_l();
@@ -130,7 +130,9 @@ bool PathDecider::MakeStaticObstacleDecision(
     if (curr_l - lateral_radius > sl_boundary.end_l() ||
         curr_l + lateral_radius < sl_boundary.start_l()) {
       // IGNORE if laterally too far away.
-      // path_decision->SetLateralDecision(obstacle->id(), object_decision);
+      object_decision.mutable_ignore();
+      const auto& sl_boundary = obstacle->sl_boundary();
+      path_decision->SetLateralDecision(obstacle->id(), object_decision);
     } else if (sl_boundary.end_l() >= curr_l - min_nudge_l &&
                sl_boundary.start_l() <= curr_l + min_nudge_l) {
       AINFO << "NURGE STOP";
@@ -144,12 +146,12 @@ bool PathDecider::MakeStaticObstacleDecision(
     } else {
       // NUDGE if laterally very close.
       if (sl_boundary.end_l() < curr_l - min_nudge_l) {
-        ADEBUG << "LEFT NURGE";
+        ADEBUG << "LEFT NUDGE";
         ObjectNudge* object_nudge_ptr = object_decision.mutable_nudge();
         object_nudge_ptr->set_type(ObjectNudge::LEFT_NUDGE);
         path_decision->SetLateralDecision(obstacle->id(), object_decision);
       } else if (sl_boundary.start_l() > curr_l + min_nudge_l) {
-        ADEBUG << "RIGHT NURGE";
+        ADEBUG << "RIGHT NUDGE";
         ObjectNudge* object_nudge_ptr = object_decision.mutable_nudge();
         object_nudge_ptr->set_type(ObjectNudge::RIGHT_NUDGE);
         path_decision->SetLateralDecision(obstacle->id(), object_decision);
@@ -186,10 +188,13 @@ void PathDecider::AddPathEndStop(Frame* const frame,
     ADEBUG << "stop_wall_id = " << stop_wall_id;
     ADEBUG << "stop_line_s = "
            << reference_line_info->path_data().frenet_points().back().s();
-    BuildStopDecision(
+    int status = BuildStopDecision(  
         stop_wall_id,
         reference_line_info->path_data().frenet_points().back().s() - 5.0, 0.0,
         frame, reference_line_info);
+    if(status < 0) {
+      AWARN << "Create stop wall failure";
+    }
   }
 }
 
@@ -256,7 +261,6 @@ int PathDecider::BuildStopDecision(
   stop_decision->mutable_stop_point()->set_z(0.0);
   auto* path_decision = reference_line_info->path_decision();
   path_decision->SetLongitudinalDecision(stop_wall->id(), stop);
-
   return 0;
 }
 

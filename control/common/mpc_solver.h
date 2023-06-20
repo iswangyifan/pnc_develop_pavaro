@@ -11,8 +11,9 @@
 #include <vector>
 
 #include "Eigen/Eigen"
-#include "common/logger/logger.h"
 #include "osqp/osqp.h"
+
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace control {

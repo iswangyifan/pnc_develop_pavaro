@@ -13,8 +13,8 @@ stage_config: {
     mpc_optimizer_config: {
       ts: 0.01
       prediction_sampling_time: 0.02
-      eps_abs: 0.01     
-      eps_rel: 0.01     
+      eps_abs: 0.001     
+      eps_rel: 0.001     
       max_iteration: 500
       time_limit: 1
       polish:true
@@ -117,6 +117,9 @@ stage_config: {
       max_path_when_prepared_for_stop: 0.5
       vehicle_mass_filter_window_size: 30
       vehicle_jerk_limit: 2.0
+      quit_full_stop_threshold: 10
+      enter_full_stop_threshold: 10
+      preview_window: 20
     }
   }
 
@@ -124,7 +127,37 @@ stage_config: {
     task_type: STEER_ANGLE_OPTIMIZER
     steer_angle_optimizer_config: {
       ts: 0.01
-
+      digital_filter_cutoff_freq: 20
+      steer_angle_not_move_threshold: 0.01
+      real_steer_limit: 1.0
+      leadlag_config: {
+        innerstate_saturation_level: 3000
+        alpha: 1.0
+        beta: 1.0
+        tau: 0.0
+      }
+      steer_gain_scheduler: {
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 0.4
+        }
+        scheduler {
+          speed: 20
+          ratio: 0.35
+        }
+        scheduler {
+          speed: 25
+          ratio: 0.35
+        }
+      }
 
     }
   }

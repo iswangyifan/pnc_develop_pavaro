@@ -26,12 +26,12 @@ class Box2d {
         const double heading, const double length,
         const double width);
   
-  bool IsOverlap(const Box2d& box);
+  bool IsOverlap(const Box2d& box) const;
 
   static double AccurateDistance(const Box2d& box1, const Box2d& box2);
   static double ApproximateDistance(const Box2d& box1, const Box2d& box2);
   
-  static double Distance(const Box2d& box1, const Box2d& box2);
+  // static double Distance(const Box2d& box1, const Box2d& box2);
   void Shift(const double vec_x, const double vec_y);
 
   void RotateFromCenter(const double angle);

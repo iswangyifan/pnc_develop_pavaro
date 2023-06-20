@@ -120,7 +120,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
-                      ${PROTOBUF_LIBRARIES}
+                      ${Protobuf_LIBRARIES}
                       )
 
 # install configs
@@ -151,9 +151,11 @@ find_package(GTest REQUIRED)
 set(PROJECT_NAME_TEST ${PROJECT_NAME}_test)
 
 add_executable(${PROJECT_NAME_TEST} 
-                # common/mpc_solver_test.cc
+                common/mpc_solver_test.cc
                 # tasks/mpc_optimizer_test.cc
-                tasks/wheel_torque_optimizer_test.cc
+                # tasks/wheel_torque_optimizer_test.cc
+                tasks/steer_angle_optimizer_test.cc
+                # common/trajectory_analyzer_test.cc
                ${CONTROL_FILES})
 
 target_link_libraries(${PROJECT_NAME_TEST} gflags
