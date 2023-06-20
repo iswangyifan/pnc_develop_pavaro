@@ -16,31 +16,13 @@ class LeadlagController {
 
   void SetLeadlag(const LeadlagConfig& leadlag_conf);
 
-  /**
-   * @brief transfer lead/lag controller coefficients to the discrete-time form,
-   with the bilinear transform (trapezoidal integration) method
-   * @param dt sampling time interval
-   */
   void TransformC2d(const double dt);
 
-  /**
-   * @brief reset variables for lead/leg controller
-   */
+
   void Reset();
 
-  /**
-   * @brief compute control value based on the error
-   * @param error error value, the difference between
-   * a desired value and a measured value
-   * @param dt sampling time interval
-   * @return control value based on Lead/Lag terms
-   */
   virtual double Control(const double error, const double dt);
 
-  /**
-   * @brief get saturation status
-   * @return saturation status
-   */
   int InnerstateSaturationStatus() const;
 
  protected:

@@ -27,7 +27,7 @@ class TruckStateProvider {
       const Localization& localization,
       const Chassis& chassis,
       const double trailer_heading = 0,
-      const bool trailer_state_valid = false);
+      const bool trailer_valid = false);
 
   static const TruckState& GetTruckState();
   static const TractorState tractor_state();
@@ -56,11 +56,10 @@ class TruckStateProvider {
   static const double trailer_heading();
 
  private:
-  static bool ConstructFromeLocalization(
+  static bool ConstructFromLocalization(
       const Localization& localization, const Chassis& chassis);
-  static bool ConstructFromeChassis(const Chassis& chassis);
+  static bool ConstructFromChassis(const Chassis& chassis);
   static double SmoothTrailerHeadingWithKalman(const double trailer_heading);
-  static double SmoothTrailerHeadingOnlyChassis(const double trailer_heading);
   static void UpdataTrailerState(const double trailer_heading);
   static bool IsTruckGoStraight();
   static double CalculateTrailerHeadingWithTractor();

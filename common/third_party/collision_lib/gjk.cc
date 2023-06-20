@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "common/third_party/gjk.h"
+#include "common/third_party/collision_lib/gjk.h"
 
 #include "stdint.h"
 #include <iostream>

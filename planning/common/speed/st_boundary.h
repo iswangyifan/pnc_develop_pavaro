@@ -49,7 +49,7 @@ class STBoundary : public pnc::Polygon2d {
 
   static std::string TypeName(const BoundaryType& type);
   BoundaryType boundary_type() const { return boundary_type_; };
-  const std::string id() { return id_; };
+  const std::string id() const { return id_; };
 
   void set_id(const std::string& id) { id_ = id; };
 

@@ -31,9 +31,6 @@ message ControlCommand {
   optional double steer_angle_rate_raw = 13;
 
   optional ControlProcessInfo control_process_info = 14;
-  optional double max_acceleration = 15;
-  optional double max_deceleration = 16;
-  optional double jerk_limit = 17;
 }
 
 message ControlProcessInfo {
@@ -41,6 +38,7 @@ message ControlProcessInfo {
   optional PostProcessInfo post_process_info = 2;
   optional PreProcessInfo pre_process_info = 3;
   optional LongitudinalProcessInfo longitudinal_process_info = 4;
+  optional LateralProcessInfo lateral_process_info = 5;
 }
 
 message MpcProcessInfo {
@@ -68,4 +66,8 @@ message LongitudinalProcessInfo {
   optional bool is_full_stop = 1;
   optional double path_remain = 2;
   optional double vehicle_mass = 3;
+}
+
+message LateralProcessInfo {
+  optional double real_steer_wheel_angle = 1;
 }

@@ -337,16 +337,45 @@ void SimulationPanel::ClickStartSimulationButton() {
 
 void SimulationPanel::GoalPoseCallback(
     const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
-  if (start_simulation_->text().toStdString() == "STOP") return;
+  if (start_simulation_->text().toStdString() == "STOP") {
+    return;
+  }
   text_x_->setText(std::to_string(msg->pose.position.x).c_str());
   text_y_->setText(std::to_string(msg->pose.position.y).c_str());
-  double heading = tf2::getYaw(msg->pose.orientation);
+
+  auto getYaw = [](const geometry_msgs::msgs::Quaternion &q) -> double {
+    double yaw;
+    double sqw;
+    double sqx;
+    double sqy;
+    double sqz;
+
+    sqx = q.x * q.x;
+    sqy = q.y * q.y;
+    sqz = q.z * q.z;
+    sqw = q.w * q.w;
+
+    double sarg = -2 * (q.x * q.z - q.w * q.y) / (sqx + sqy + sqz + sqw);
+
+    if (sarg <= -0.99999) {
+      yaw = -2 * atan2(q.y, q.x);
+    } else if (sarg >= 0.99999) {
+      yaw = 2 * atan2(q.y, q.x);
+    } else {
+      yaw = atan2(2 * (q.x * q.y + q.w * q.z), sqw + sqx - sqy - sqz);
+    }
+    return yaw;
+  };
+
+  double heading = getYaw(msg->pose.orientation);
   text_heading_->setText(std::to_string(heading).c_str());
 }
 
 void SimulationPanel::PoseGrabberCallback(
     const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
-  if (start_simulation_->text().toStdString() == "STOP") return;
+  if (start_simulation_->text().toStdString() == "STOP") {
+    return;
+  }
   text_destination_x_->setText(std::to_string(msg->pose.position.x).c_str());
   text_destination_y_->setText(std::to_string(msg->pose.position.y).c_str());
 }

@@ -4,23 +4,26 @@
 
 #include "planning/scenarios/common/lane_decider.h"
 
-#include "planning/common/planning_gflags/planning_gflags.h"
 #include "common/file/file.h"
 #include "common/logger/logger.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {
 
-LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal) 
+LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal)
     : internal_(internal) {
-  pnc::File::GetProtoConfig<LaneDeciderConfig>(FLAGS_lane_decider_default_config_file, &config_);
+  pnc::File::GetProtoConfig<LaneDeciderConfig>(
+      FLAGS_lane_decider_default_config_file, &config_);
   load_default_config_ = true;
 }
 
-LaneDecider::LaneDecider(const LaneDeciderConfig& config, std::shared_ptr<PlanningInternal>& internal) 
+LaneDecider::LaneDecider(const LaneDeciderConfig& config,
+                         std::shared_ptr<PlanningInternal>& internal)
     : internal_(internal) {
   if (!load_default_config_) {
-    pnc::File::GetProtoConfig<LaneDeciderConfig>(FLAGS_lane_decider_default_config_file, &config_);
+    pnc::File::GetProtoConfig<LaneDeciderConfig>(
+        FLAGS_lane_decider_default_config_file, &config_);
     load_default_config_ = true;
   }
   config_.MergeFrom(config);
@@ -56,9 +59,54 @@ void LaneDecider::Process(Frame* const frame) {
   //  lane_change_status->set_status(LaneChangeStatus::LANE_CHANGE);
   //  change_direction_ = LaneChangeDirection::LEFT;
 
+  pnc::Vec2d truck_start_point_xy{
+      frame->planning_start_point().path_point().x(),
+      frame->planning_start_point().path_point().y()};
+  pnc::SLPoint truck_start_point_sl;
+  cur_refrence_line_info->reference_line().XYToSL(truck_start_point_xy,
+                                                  &truck_start_point_sl);
+  double left_width = 3.75 / 2, right_width = 3.75 / 2;
+  cur_refrence_line_info->reference_line().GetLaneWidth(
+      truck_start_point_sl.s(), left_width, right_width);
+  ADEBUG << "truck_xy.x = " << cur_refrence_line_info->truck_state().tractor_state().x();
+  ADEBUG << "truck_xy.y = " << cur_refrence_line_info->truck_state().tractor_state().y();   
+  ADEBUG << "truck_start_point_sl.l = " << truck_start_point_sl.l();
+  ADEBUG << "truck_start_point_sl.s = " << truck_start_point_sl.s(); 
+  ADEBUG << "left_width = " << left_width;
+  ADEBUG << "right_width = " << right_width;
   ADEBUG << "lane_change_status->status() = " << lane_change_status->status();
   if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
     ADEBUG << "lane follow status";
+    if (truck_start_point_sl.l() > left_width ||
+        truck_start_point_sl.l() < -right_width) {
+      pnc::TrajectoryPoint trajectory_planning_start_point;
+      trajectory_planning_start_point.mutable_path_point()->set_x(
+          cur_refrence_line_info->truck_state().tractor_state().x());
+      trajectory_planning_start_point.mutable_path_point()->set_y(
+          cur_refrence_line_info->truck_state().tractor_state().y());
+      trajectory_planning_start_point.mutable_path_point()->set_theta(
+          cur_refrence_line_info->truck_state().tractor_state().heading());
+      trajectory_planning_start_point.mutable_path_point()->set_kappa(
+          cur_refrence_line_info->truck_state().tractor_state().kappa());
+      trajectory_planning_start_point.set_v(
+          cur_refrence_line_info->truck_state()
+              .tractor_state()
+              .linear_velocity());
+      trajectory_planning_start_point.set_a(
+          cur_refrence_line_info->truck_state()
+              .tractor_state()
+              .linear_acceleration());
+      if (cur_refrence_line_info->truck_state().trailer_state_valid()) {
+        trajectory_planning_start_point.mutable_path_point()->set_theta_sub(
+            cur_refrence_line_info->truck_state().trailer_state().heading());
+      }
+      frame->AdjustPlanningStartPoint(trajectory_planning_start_point);
+      ADEBUG << "planning_start_point runs into adjacent lane, need to adjust";
+    }
+     ADEBUG << "tra_point.x = " << frame->planning_start_point().path_point().x();
+     ADEBUG << "tra_point.y = " << frame->planning_start_point().path_point().y();
+     ADEBUG << "tra_point.theta = " << frame->planning_start_point().path_point().theta();
+     ADEBUG << "tra_point.v = " << frame->planning_start_point().v();
     if (LaneChangeJudge(*cur_refrence_line_info, frame) &&
         (now - lane_change_status->timestamp() >
          config_.lane_follow_keep_time())) {
@@ -81,8 +129,10 @@ void LaneDecider::Process(Frame* const frame) {
     ADEBUG << "lane change status";
     if (cur_refrence_line_info->reference_line().id() !=
             lane_change_status->path_id() ||
-        !CheckSpaceByDirection(*cur_refrence_line_info, change_direction_,
-                               frame)) {
+        (!CheckSpaceByDirection(*cur_refrence_line_info, change_direction_,
+                                frame) &&
+         (truck_start_point_sl.l() > left_width ||
+          truck_start_point_sl.l() < -right_width))) {
       ADEBUG << "update status lane_change to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
       if (IsOnNonRightRoad(*cur_refrence_line_info, frame)) {
