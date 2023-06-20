@@ -343,7 +343,7 @@ void SimulationPanel::GoalPoseCallback(
   text_x_->setText(std::to_string(msg->pose.position.x).c_str());
   text_y_->setText(std::to_string(msg->pose.position.y).c_str());
 
-  auto getYaw = [](const geometry_msgs::msgs::Quaternion &q) -> double {
+  auto getYaw = [](const geometry_msgs::msg::Quaternion &q) -> double {
     double yaw;
     double sqw;
     double sqx;

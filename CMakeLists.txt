@@ -1,13 +1,15 @@
 cmake_minimum_required(VERSION 3.5)
 project(pnc)
 
-add_subdirectory(common)
+add_subdirectory(common/proto)
 add_subdirectory(control)
 add_subdirectory(planning)
 add_subdirectory(pnc_map)
 add_subdirectory(simulator/debug_tool)
 add_subdirectory(simulator/dynamic_model_simulator)
 add_subdirectory(simulator/perception_simulator)
+add_subdirectory(simulator/rviz_deepway_panel)
+add_subdirectory(simulator/rviz_deepway_plugins)
 
 add_dependencies(control_node pnc_proto)
 add_dependencies(planning_node pnc_proto)
