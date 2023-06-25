@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.5)
 project(pnc)
 
-add_subdirectory(common)
+add_subdirectory(common/proto)
 add_subdirectory(control)
 add_subdirectory(planning)
 add_subdirectory(pnc_map)
