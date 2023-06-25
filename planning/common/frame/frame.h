@@ -52,9 +52,13 @@ class Frame {
   const Obstacle* CreateStaticVirtualObstacle(const std::string& id,
                                               const pnc::Box2d& box);
 
-  ReferenceLineInfo* CurrentReferenceLineInfo();
-  ReferenceLineInfo* LeftReferenceLineInfo();
-  ReferenceLineInfo* RightReferenceLineInfo();
+  void CalculationCurrentReferenceLineInfo();
+  void CalculationLeftReferenceLineInfo();
+  void CalculationRightReferenceLineInfo();
+
+  ReferenceLineInfo* GetCurrentReferenceLineInfo() {return cur_reference_line_info_;}
+  ReferenceLineInfo* GetLeftReferenceLineInfo() {return left_reference_line_info_;}
+  ReferenceLineInfo* GetRightReferenceLineInfo() {return right_reference_line_info_;}
 
   const ReferenceLineInfo* FindDriveReferenceLineInfo();
 
@@ -66,7 +70,6 @@ class Frame {
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
-  void AdjustPlanningStartPoint(const pnc::TrajectoryPoint& trajectory_point);
 
  private:
   void Reset();
@@ -83,6 +86,9 @@ class Frame {
   pnc::TruckState truck_state_;
   IndexedObstacles obstacles_;
   std::list<ReferenceLineInfo> reference_line_infos_;
+  ReferenceLineInfo* cur_reference_line_info_ = nullptr;
+  ReferenceLineInfo* left_reference_line_info_ = nullptr;
+  ReferenceLineInfo* right_reference_line_info_ = nullptr;
   std::list<ReferenceLineInfo*> prioritized_reference_line_info_ptrs_;
   std::string ego_lane_id_;
   std::string recommended_lane_id_;

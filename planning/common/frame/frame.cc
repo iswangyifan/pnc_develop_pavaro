@@ -34,6 +34,9 @@ bool Frame::Init(const double current_timestamp,
   if (!BuildReferenceLineInfo(reference_lines)) {
     return false;
   }
+  CalculationCurrentReferenceLineInfo();
+  CalculationLeftReferenceLineInfo();
+  CalculationRightReferenceLineInfo();
   return true;
 }
 
@@ -111,7 +114,6 @@ bool Frame::BuildReferenceLineInfo(
       reference_line_infos_.push_back(reference_line_info);
     }
   }
-
   return !ego_lane_id_.empty();
 }
 
@@ -128,27 +130,16 @@ const ReferenceLineInfo* Frame::FindDriveReferenceLineInfo() {
   return drive_reference_line_info;
 }
 
-ReferenceLineInfo* Frame::CurrentReferenceLineInfo() {
+void Frame::CalculationCurrentReferenceLineInfo() {
   for (auto& reference_line_info : reference_line_infos_) {
-    pnc::Vec2d truck_xy{reference_line_info.truck_state().tractor_state().x(),
-                        reference_line_info.truck_state().tractor_state().y()};
-    pnc::SLPoint truck_sl;
-    reference_line_info.reference_line().XYToSL(truck_xy, &truck_sl);
-    double left_width = 0, right_width = 0;
-    if (reference_line_info.reference_line().GetLaneWidth(
-            truck_sl.s(), left_width, right_width)) {
-      if (truck_sl.l() > -right_width && truck_sl.l() < left_width) {
-        return &reference_line_info;
-      } else {
-        continue;
-      }
+    if(reference_line_info.reference_line().id() == ego_lane_id_ && ego_lane_id_ != "") {
+      cur_reference_line_info_ = &reference_line_info;
     }
   }
-  return nullptr;
 }
 
-ReferenceLineInfo* Frame::LeftReferenceLineInfo() {
-  const ReferenceLineInfo* cur_reference_line_info = CurrentReferenceLineInfo();
+void Frame::CalculationLeftReferenceLineInfo() {
+  const ReferenceLineInfo* cur_reference_line_info = GetCurrentReferenceLineInfo();
   auto iter = reference_line_infos_.begin();
   while (iter != reference_line_infos_.end()) {
     if (&(*iter) == cur_reference_line_info) {
@@ -157,15 +148,13 @@ ReferenceLineInfo* Frame::LeftReferenceLineInfo() {
       iter++;
     }
   }
-  if (++iter == reference_line_infos_.end()) {
-    return nullptr;
-  } else {
-    return &(*(iter));
+  if (++iter != reference_line_infos_.end()) {
+    left_reference_line_info_ = &(*(iter));
   }
 }
 
-ReferenceLineInfo* Frame::RightReferenceLineInfo() {
-  const ReferenceLineInfo* cur_reference_line_info = CurrentReferenceLineInfo();
+void Frame::CalculationRightReferenceLineInfo() {
+  const ReferenceLineInfo* cur_reference_line_info = GetCurrentReferenceLineInfo();
   auto iter = reference_line_infos_.begin();
   while (iter != reference_line_infos_.end()) {
     if (&(*iter) == cur_reference_line_info) {
@@ -174,10 +163,8 @@ ReferenceLineInfo* Frame::RightReferenceLineInfo() {
       iter++;
     }
   }
-  if (iter == reference_line_infos_.begin()) {
-    return nullptr;
-  } else {
-    return &(*(--iter));
+  if (iter != reference_line_infos_.begin()) {
+    right_reference_line_info_ = &(*(--iter));
   }
 }
 
@@ -237,10 +224,6 @@ const pnc::TrajectoryPoint& Frame::planning_start_point() const {
   return planning_start_point_;
 }
 
-void Frame::AdjustPlanningStartPoint(
-    const pnc::TrajectoryPoint& trajectory_point) {
-  planning_start_point_ = trajectory_point;
-}
 void Frame::Reset() {
   ego_lane_id_.clear();
   recommended_lane_id_.clear();

@@ -3,7 +3,7 @@ header {
   module_name: "localization"
 }
 position {
-  x: 3.78
+  x: 0.0
   y: 20.0
   z: 0.0
 }
