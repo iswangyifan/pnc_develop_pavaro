@@ -40,6 +40,9 @@ class PathBoundDeciderTest : public ::testing::Test {
 
   void UpdateInternal() {
     internal_ = std::make_shared<PlanningInternal>();
+    auto planning_status = internal_->mutable_planning_status();
+    planning_status->mutable_lateral_shift_status()->set_type(LateralShiftStatus::LEFT);
+    planning_status->mutable_lateral_shift_status()->set_distance_m(0.3);
   } 
 
   // generare three streight reference line, y = x

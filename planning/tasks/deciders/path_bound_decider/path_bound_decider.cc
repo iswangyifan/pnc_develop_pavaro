@@ -392,6 +392,15 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
   constexpr double kBoundaryBuffer = 0.05;  // meter
   bool is_left_lane_boundary = true;
   bool is_right_lane_boundary = true;
+
+  double shift_distance_left = 0.0;  
+  double shift_distance_right = 0.0;  
+  if (internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::LEFT) {
+    shift_distance_right = internal_->planning_status().lateral_shift_status().distance_m();
+  } else if (internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::RIGHT) {
+    shift_distance_left = internal_->planning_status().lateral_shift_status().distance_m();
+  }
+  ADEBUG << " shift_distance_right " << shift_distance_right << " shift_distance_left " << shift_distance_left;
   // Go through every point, update the boundary based on lane info and
   // ADC's position.
   double past_lane_left_width =
@@ -410,6 +419,7 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
       adc_speed_buffer + config_.path_bound_decider_config().adc_bound_buffer();
   ADCBoundWithBuffer(reference_line_info, adc_buffer, &curr_left_bound_adc,
                      &curr_right_bound_adc);
+
   int path_blocked_idx = -1;
   for (size_t i = 0; i < lane_bound->size(); ++i) {
     double curr_s = std::get<0>((*lane_bound)[i]);
@@ -449,27 +459,25 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     }
     // 2. Calculate the proper boundary based on lane-width, ADC's position,
     //    and ADC's velocity.
-    double curr_left_bound_lane = curr_lane_left_width;
-    double curr_right_bound_lane = -curr_lane_right_width;
+    double curr_left_bound_lane = curr_lane_left_width - shift_distance_left;
+    double curr_right_bound_lane = -curr_lane_right_width + shift_distance_right;
 
     // extend path bounds to include ADC .
 
     double curr_left_bound =
         std::fmax(curr_left_bound_lane, curr_left_bound_adc);
     double curr_right_bound =
-        std::fmin(curr_right_bound_lane, curr_right_bound_adc);
+        std::fmin(curr_right_bound_lane, -curr_right_bound_adc);
 
     if (i == 0) {
       ADEBUG << " curr_left_bound_adc = " << curr_left_bound_adc
-             << ", curr_right_bound_adc = " << curr_right_bound_adc;
+             << ", curr_right_bound_adc = " << -curr_right_bound_adc;
       ADEBUG << "adc_buffer " << adc_buffer;
       ADEBUG << " curr_left_bound = " << curr_left_bound
              << ", curr_right_bound = " << curr_right_bound;
     }
 
     // // 3. Update the boundary.
-    is_left_lane_boundary = false;
-    is_right_lane_boundary = false;
     if (!UpdatePathBoundWithBuffer(i, curr_left_bound, curr_right_bound,
                                    lane_bound, is_left_lane_boundary,
                                    is_right_lane_boundary)) {
