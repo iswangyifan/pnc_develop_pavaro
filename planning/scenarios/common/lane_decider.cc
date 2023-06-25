@@ -35,7 +35,7 @@ void LaneDecider::Process(Frame* const frame) {
       internal_->mutable_planning_status()->mutable_lane_change_status();
   auto* reference_line_infos = frame->GetReferenceLineInfos();
   ADEBUG << "reference_line_infos.size() = " << (*reference_line_infos).size();
-  auto* cur_refrence_line_info = frame->CurrentReferenceLineInfo();
+  auto* cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
   if (reference_line_infos->empty() || !cur_refrence_line_info) {
     AERROR
         << "Reference lines empty or cur_reference_line_info is not existed.";
@@ -59,54 +59,8 @@ void LaneDecider::Process(Frame* const frame) {
   //  lane_change_status->set_status(LaneChangeStatus::LANE_CHANGE);
   //  change_direction_ = LaneChangeDirection::LEFT;
 
-  pnc::Vec2d truck_start_point_xy{
-      frame->planning_start_point().path_point().x(),
-      frame->planning_start_point().path_point().y()};
-  pnc::SLPoint truck_start_point_sl;
-  cur_refrence_line_info->reference_line().XYToSL(truck_start_point_xy,
-                                                  &truck_start_point_sl);
-  double left_width = 3.75 / 2, right_width = 3.75 / 2;
-  cur_refrence_line_info->reference_line().GetLaneWidth(
-      truck_start_point_sl.s(), left_width, right_width);
-  ADEBUG << "truck_xy.x = " << cur_refrence_line_info->truck_state().tractor_state().x();
-  ADEBUG << "truck_xy.y = " << cur_refrence_line_info->truck_state().tractor_state().y();   
-  ADEBUG << "truck_start_point_sl.l = " << truck_start_point_sl.l();
-  ADEBUG << "truck_start_point_sl.s = " << truck_start_point_sl.s(); 
-  ADEBUG << "left_width = " << left_width;
-  ADEBUG << "right_width = " << right_width;
-  ADEBUG << "lane_change_status->status() = " << lane_change_status->status();
   if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
     ADEBUG << "lane follow status";
-    if (truck_start_point_sl.l() > left_width ||
-        truck_start_point_sl.l() < -right_width) {
-      pnc::TrajectoryPoint trajectory_planning_start_point;
-      trajectory_planning_start_point.mutable_path_point()->set_x(
-          cur_refrence_line_info->truck_state().tractor_state().x());
-      trajectory_planning_start_point.mutable_path_point()->set_y(
-          cur_refrence_line_info->truck_state().tractor_state().y());
-      trajectory_planning_start_point.mutable_path_point()->set_theta(
-          cur_refrence_line_info->truck_state().tractor_state().heading());
-      trajectory_planning_start_point.mutable_path_point()->set_kappa(
-          cur_refrence_line_info->truck_state().tractor_state().kappa());
-      trajectory_planning_start_point.set_v(
-          cur_refrence_line_info->truck_state()
-              .tractor_state()
-              .linear_velocity());
-      trajectory_planning_start_point.set_a(
-          cur_refrence_line_info->truck_state()
-              .tractor_state()
-              .linear_acceleration());
-      if (cur_refrence_line_info->truck_state().trailer_state_valid()) {
-        trajectory_planning_start_point.mutable_path_point()->set_theta_sub(
-            cur_refrence_line_info->truck_state().trailer_state().heading());
-      }
-      frame->AdjustPlanningStartPoint(trajectory_planning_start_point);
-      ADEBUG << "planning_start_point runs into adjacent lane, need to adjust";
-    }
-     ADEBUG << "tra_point.x = " << frame->planning_start_point().path_point().x();
-     ADEBUG << "tra_point.y = " << frame->planning_start_point().path_point().y();
-     ADEBUG << "tra_point.theta = " << frame->planning_start_point().path_point().theta();
-     ADEBUG << "tra_point.v = " << frame->planning_start_point().v();
     if (LaneChangeJudge(*cur_refrence_line_info, frame) &&
         (now - lane_change_status->timestamp() >
          config_.lane_follow_keep_time())) {
@@ -129,10 +83,8 @@ void LaneDecider::Process(Frame* const frame) {
     ADEBUG << "lane change status";
     if (cur_refrence_line_info->reference_line().id() !=
             lane_change_status->path_id() ||
-        (!CheckSpaceByDirection(*cur_refrence_line_info, change_direction_,
-                                frame) &&
-         (truck_start_point_sl.l() > left_width ||
-          truck_start_point_sl.l() < -right_width))) {
+        !CheckSpaceByDirection(*cur_refrence_line_info, change_direction_,
+                                frame)) {
       ADEBUG << "update status lane_change to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
       if (IsOnNonRightRoad(*cur_refrence_line_info, frame)) {
@@ -189,22 +141,22 @@ void LaneDecider::GetNearObstaclesInfo(
     ADEBUG << "CurrentReferenceLineInfo.id() = "
            << cur_reference_line_info.reference_line().id();
 
-    if (frame->LeftReferenceLineInfo()) {
-      obstacle_sl_boundary_left = frame->LeftReferenceLineInfo()
+    if (frame->GetLeftReferenceLineInfo()) {
+      obstacle_sl_boundary_left = frame->GetLeftReferenceLineInfo()
                                       ->path_decision()
                                       ->Find(iter->id())
                                       ->sl_boundary();
       ADEBUG << "LeftReferenceLineInfo.id() = "
-             << frame->LeftReferenceLineInfo()->reference_line().id();
+             << frame->GetLeftReferenceLineInfo()->reference_line().id();
     }
 
-    if (frame->RightReferenceLineInfo()) {
-      obstacle_sl_boundary_right = frame->RightReferenceLineInfo()
+    if (frame->GetRightReferenceLineInfo()) {
+      obstacle_sl_boundary_right = frame->GetRightReferenceLineInfo()
                                        ->path_decision()
                                        ->Find(iter->id())
                                        ->sl_boundary();
       ADEBUG << "RightReferenceLineInfo.id() = "
-             << frame->RightReferenceLineInfo()->reference_line().id();
+             << frame->GetRightReferenceLineInfo()->reference_line().id();
     }
 
     pnc::Vec2d obstacle_xy{iter->perception_obstacle().position().x(),
@@ -225,16 +177,16 @@ void LaneDecider::GetNearObstaclesInfo(
           &current_lane_back_obs_index_);
     }
 
-    if (frame->LeftReferenceLineInfo() &&
-        frame->LeftReferenceLineInfo()->reference_line().IsOnLane(
+    if (frame->GetLeftReferenceLineInfo() &&
+        frame->GetLeftReferenceLineInfo()->reference_line().IsOnLane(
             obstacle_sl_boundary_left)) {
       UpdateDecisionObsIndex(
           i, truck_sl, obstacle_sl, ego_start_s, ego_end_s,
           obstacle_sl_boundary, &left_lane_closest_obs_dist_front_,
           &left_lane_closest_obs_dist_back_, &left_lane_front_obs_index_,
           &left_lane_back_obs_index_);
-    } else if (frame->RightReferenceLineInfo() &&
-               frame->RightReferenceLineInfo()->reference_line().IsOnLane(
+    } else if (frame->GetRightReferenceLineInfo() &&
+               frame->GetRightReferenceLineInfo()->reference_line().IsOnLane(
                    obstacle_sl_boundary_right)) {
       UpdateDecisionObsIndex(
           i, truck_sl, obstacle_sl, ego_start_s, ego_end_s,
@@ -485,8 +437,8 @@ bool LaneDecider::IsNeedChangeLane(
 bool LaneDecider::CheckLaneTypeSatisfied(
     const ReferenceLineInfo& cur_reference_line_info,
     const LaneChangeDirection& direction, Frame* const frame) const {
-  ReferenceLineInfo* left_reference_info = frame->LeftReferenceLineInfo();
-  ReferenceLineInfo* right_reference_info = frame->RightReferenceLineInfo();
+  ReferenceLineInfo* left_reference_info = frame->GetLeftReferenceLineInfo();
+  ReferenceLineInfo* right_reference_info = frame->GetRightReferenceLineInfo();
 
   const pnc::TrajectoryPoint& planning_start_point =
       frame->planning_start_point();
@@ -615,7 +567,7 @@ void LaneDecider::JudgeTrafficEfficiency(
     left_ok = true;
   }
   ADEBUG << "left_ok = " << left_ok;
-  ReferenceLineInfo* left_reference_line_info = frame->LeftReferenceLineInfo();
+  ReferenceLineInfo* left_reference_line_info = frame->GetLeftReferenceLineInfo();
   if (left_reference_line_info) {
     if (!IsChangLaneforLeftRoad(cur_reference_line_info, frame)) {
       left_ok = false;
@@ -778,20 +730,20 @@ void LaneDecider::SetPrioritizedReferenceLineInfos(
     const LaneChangeDirection& direction, Frame* const frame) {
   std::list<ReferenceLineInfo*> reference_line_infos_priority;
   ReferenceLineInfo* cur_reference_line_info =
-      frame->CurrentReferenceLineInfo();
+      frame->GetCurrentReferenceLineInfo();
 
   if (direction == LaneChangeDirection::FORWARD) {
     ADEBUG << "forward, only one refrence_line";
     reference_line_infos_priority.push_back(cur_reference_line_info);
   } else if (direction == LaneChangeDirection::LEFT) {
     ADEBUG << "LEFT reference_line_info need to be added";
-    if (frame->LeftReferenceLineInfo()) {
-      reference_line_infos_priority.push_back(frame->LeftReferenceLineInfo());
+    if (frame->GetLeftReferenceLineInfo()) {
+      reference_line_infos_priority.push_back(frame->GetLeftReferenceLineInfo());
     }
     reference_line_infos_priority.push_back(cur_reference_line_info);
   } else if (direction == LaneChangeDirection::RIGHT) {
-    if (frame->RightReferenceLineInfo()) {
-      reference_line_infos_priority.push_back(frame->RightReferenceLineInfo());
+    if (frame->GetRightReferenceLineInfo()) {
+      reference_line_infos_priority.push_back(frame->GetRightReferenceLineInfo());
     }
     reference_line_infos_priority.push_back(cur_reference_line_info);
   }
