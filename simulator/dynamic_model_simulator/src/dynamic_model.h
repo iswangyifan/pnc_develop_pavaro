@@ -47,7 +47,7 @@ class DynamicModeNode : public rclcpp::Node {
         std::bind(&DynamicModeNode::ResetLocalizationCallback, this,
                   std::placeholders::_1));
 
-    br = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+    tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 
     sim_time_ = this->get_clock()->now();
   }
@@ -74,7 +74,7 @@ class DynamicModeNode : public rclcpp::Node {
       marker_pub_;
   rclcpp::TimerBase::SharedPtr loc_timer_, chassis_timer_, marker_timer_;
 
-  std::unique_ptr<tf2_ros::TransformBroadcaster> br;
+  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   double x_1_;
   double y_1_;

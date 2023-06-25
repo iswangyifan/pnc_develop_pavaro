@@ -236,7 +236,7 @@ void DynamicModeNode::PublishTF() {
   t.transform.rotation.z = q.z();
   t.transform.rotation.w = q.w();
 
-  br->sendTransform(t);
+  tf_br_->sendTransform(t);
 }
 
 }  // namespace simulator
