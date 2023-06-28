@@ -21,7 +21,4 @@ message PredictionObstacle {
 message PredictionObstacles {
   optional Header header = 1;
   repeated PredictionObstacle prediction_obstacle = 2;
-  optional bool trailer_state_valid = 3;
-  // UTM coordinate
-  optional double trailer_heading = 4;
 }
