@@ -41,14 +41,8 @@ int main(int argc, char** argv) {
   // }
   std::cout << "version: " << VERSION << std::endl;
   rclcpp::init(argc, argv);
-  auto planning_node = std::make_shared<PlanningNode>("planning");
-  
-  rclcpp::WallRate loop_rate(10);
-  while (rclcpp::ok()) {
-    planning_node->Run();
-    rclcpp::spin_some(planning_node);
-    loop_rate.sleep();
-  }
+  rclcpp::spin(std::make_shared<PlanningNode>("planning"));
+  rclcpp::shutdown();
   
   return 0;
 }

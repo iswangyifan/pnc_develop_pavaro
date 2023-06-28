@@ -17,15 +17,17 @@
 class PlanningNode : public rclcpp::Node {
  public:
   PlanningNode(const std::string& name);
+  ~PlanningNode() = default;
+
+ private:
+  void topic1_callback(const std_msgs::msg::String::SharedPtr topic1);
   void LoadYamlConfig();
   int Run();
 
  private:
-  void topic1_callback(const std_msgs::msg::String::SharedPtr topic1);
-
- private:
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr sub_topic1_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pub_;
+  rclcpp::TimerBase::SharedPtr timer_;
 
   deepway::planning::Planning planning_;
   deepway::planning::LocalView local_view_;
