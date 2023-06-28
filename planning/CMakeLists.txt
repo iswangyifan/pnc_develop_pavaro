@@ -31,6 +31,16 @@ find_package(Boost REQUIRED COMPONENTS
   thread
   program_options)
 
+# interface
+find_package(common_msgs REQUIRED)
+find_package(chart_msgs REQUIRED)
+find_package(chassis_msgs REQUIRED)
+find_package(control_msgs REQUIRED)
+find_package(localization_msgs REQUIRED)
+find_package(pad_msgs REQUIRED)
+find_package(perception_msgs REQUIRED)
+find_package(planning_msgs REQUIRED)
+
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
 #   # the following line skips the linter which checks for copyrights
@@ -141,7 +151,17 @@ install(DIRECTORY
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
         DESTINATION share/${PROJECT_NAME}/configs/)
 
-ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp std_msgs)
+ament_target_dependencies(${PROJECT_NAME_NODE} 
+                          rclcpp 
+                          std_msgs 
+                          common_msgs
+                          chart_msgs
+                          chassis_msgs
+                          control_msgs
+                          localization_msgs
+                          pad_msgs
+                          perception_msgs
+                          planning_msgs)
 ament_package()
  
 # find_package(GTest REQUIRED)

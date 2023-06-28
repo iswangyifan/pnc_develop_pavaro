@@ -11,6 +11,14 @@
 
   <depend>rclcpp</depend>
   <depend>std_msgs</depend>
+  <depend>common_msgs</depend>
+  <depend>chart_msgs</depend>
+  <depend>chassis_msgs</depend>
+  <depend>control_msgs</depend>
+  <depend>localization_msgs</depend>
+  <depend>pad_msgs</depend>
+  <depend>perception_msgs</depend>
+  <depend>planning_msgs</depend>
 
   <exec_depend>ros2launch</exec_depend>
 
