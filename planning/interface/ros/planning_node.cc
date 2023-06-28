@@ -4,6 +4,7 @@
 
 #include "planning/interface/ros/planning_node.h"
 
+#include <chrono>
 #include <iostream>
 
 #include "common/logger/logger.h"
@@ -39,6 +40,9 @@ PlanningNode::PlanningNode(const std::string& name)
   std::string pub_topic = "planning";
   pub_ = this->create_publisher<std_msgs::msg::String>(pub_topic, queue_length);
   planning_.Init(proto_config_file_path_);
+
+  // Create Timer
+  timer_ = this->create_wall_timer(std::chrono::milliseconds(100), std::bind(&PlanningNode::Run, this));
 }
 
 void PlanningNode::LoadYamlConfig() {
