@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>pnc</name>
+  <name>pnc_proto</name>
   <version>1.0.0</version>
-  <description>The pnc package</description>
+  <description>The pnc_proto package</description>
 
   <maintainer email="pnc@deepway.ai">pnc</maintainer>
   <license>TODO</license>
@@ -10,12 +10,6 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
-  <depend>std_msgs</depend>
-
-  <exec_depend>ros2launch</exec_depend>
-
-  <test_depend>ament_lint_auto</test_depend>
-  <test_depend>ament_lint_common</test_depend>
 
   <!-- The export tag contains other, unspecified, tags -->
   <export>
