@@ -19,6 +19,7 @@
   <depend>pad_msgs</depend>
   <depend>perception_msgs</depend>
   <depend>planning_msgs</depend>
+  <depend>pnc_proto</depend>
 
   <exec_depend>ros2launch</exec_depend>
 
