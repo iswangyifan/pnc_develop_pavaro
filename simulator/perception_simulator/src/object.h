@@ -6,7 +6,7 @@
 #define SIMULATOR_OBJECT_H_
 
 #include <vector>
-
+#include "rclcpp/rclcpp.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 
 namespace deepway {
@@ -65,7 +65,7 @@ struct Object {
   int id;
   ObjectClass object_class;
   double start_v;
-  double start_time;
+  builtin_interfaces::msg::Time start_time;
   double life_time;
   double path_class;
   ObjectPathClass object_path_class;
