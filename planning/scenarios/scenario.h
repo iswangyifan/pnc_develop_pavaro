@@ -53,7 +53,7 @@ class Scenario {
 
  protected:
   virtual std::unique_ptr<Stage> CreateStage(
-      const pnc::StageConfig& stage_config, std::shared_ptr<PlanningInternal>& internal) {}
+      const pnc::StageConfig& stage_config, std::shared_ptr<PlanningInternal>& internal) = 0;
 
  protected:
   std::string name_;

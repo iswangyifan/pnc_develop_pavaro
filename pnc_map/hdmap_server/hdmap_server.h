@@ -42,6 +42,7 @@ class HDMapServer {
 
  private:
   std::shared_ptr<HDMap> hdmap_;
+  std::vector<int> empty_;
 };
 
 }  // namespace pnc_map

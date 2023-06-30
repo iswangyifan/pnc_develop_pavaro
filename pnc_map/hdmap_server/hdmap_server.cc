@@ -214,16 +214,16 @@ void HDMapServer::UpdateLanesRelation() {
 }
 
 const std::vector<int>& HDMapServer::GetSuccessorIds(int id) {
-  if (!hdmap_) return {};
+  if (!hdmap_) return empty_;
   if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
-    return {};
+    return empty_;
   return hdmap_->hdmap_lanes_map[id].successor_ids;
 }
 
 const std::vector<int>& HDMapServer::GetPredecessorIds(int id) {
-  if (!hdmap_) return {};
+  if (!hdmap_) return empty_;
   if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
-    return {};
+    return empty_;
   return hdmap_->hdmap_lanes_map[id].predecessor_ids;
 }
 

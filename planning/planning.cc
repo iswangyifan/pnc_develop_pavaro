@@ -36,6 +36,7 @@ bool Planning::Init(const std::string& proto_config_file_path) {
   }
   scenario_manager_.Init(internal_);
   reference_line_provider_ptr_->Start();
+  return true;
 }
 
 void Planning::Init() {
@@ -93,6 +94,7 @@ bool Planning::Process(const LocalView& local_view,
   if (status) {
     FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
   }
+  return true;
 }
 
 bool Planning::CheckInput() {
