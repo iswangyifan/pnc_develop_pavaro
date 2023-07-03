@@ -45,8 +45,6 @@ namespace simulator {
 //                [7]: path_type   line lane curve
 //                [8]: object_type   car truck people bicycle static
 
-#define DEFALUT_OBJECT_ID "20001"
-
 #define DEFALUT_CAR_LABEL "car"
 #define DEFALUT_CAR_LENGTH "4.2"
 #define DEFALUT_CAR_WIDTH "1.7"
@@ -84,8 +82,6 @@ class SimulationPanel : public rviz_common::Panel {
   void onInitialize() override;
 
  protected Q_SLOTS:
-  void ClickAddButton();
-  void ClickDelButton();
   void SetDefalutParam(const QString &label);
   void ClickStartSimulationButton();
   void ClickCheckBoxXYChart();
@@ -95,10 +91,8 @@ class SimulationPanel : public rviz_common::Panel {
   void PoseGrabberCallback(
       const geometry_msgs::msg::PoseStamped::SharedPtr msg);
   void GoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
-  void PublishObjectPreview(bool flag);
 
  private:
-  QLineEdit *text_id_;
   QComboBox *box_label_;
   QComboBox *box_path_label_;
   QLineEdit *text_length_;
@@ -106,13 +100,6 @@ class SimulationPanel : public rviz_common::Panel {
   QLineEdit *text_height_;
   QLineEdit *text_v_;
   QLineEdit *text_life_time_;
-  QLineEdit *text_start_time_;
-  QLineEdit *text_x_;
-  QLineEdit *text_y_;
-  QLineEdit *text_heading_;
-  QPushButton *add_object_;
-  QPushButton *delete_object_;
-  QComboBox *box_object_list_;
   QLineEdit *text_destination_x_;
   QLineEdit *text_destination_y_;
   QPushButton *start_simulation_;
@@ -126,11 +113,7 @@ class SimulationPanel : public rviz_common::Panel {
       pose_grabber_sub_;
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       command_pub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      object_preview_pub_;
-
-  std::unordered_map<int, geometry_msgs::msg::PoseWithCovarianceStamped>
-      objects_;
+  int object_id_ = 1;
 };
 
 }  // namespace simulator

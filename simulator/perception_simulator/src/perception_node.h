@@ -23,9 +23,6 @@ namespace simulator {
 class PerceptionNode : public rclcpp::Node {
  public:
   PerceptionNode() : Node("perception_simulator") {
-    start_simulation_flag_ = false;
-    old_obj_size_ = 0;
-
     object_command_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
         "/rviz_deepway_panel/command", 10,
@@ -84,10 +81,8 @@ class PerceptionNode : public rclcpp::Node {
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
   std::unordered_map<int, std::shared_ptr<Object>> objects_;
-  std::vector<std::shared_ptr<Object>> running_objects_;
-  bool start_simulation_flag_;
-  int old_obj_size_;
-  builtin_interfaces::msg::Time start_sim_time_, sim_time_;
+  int old_obj_size_ = 0;
+  builtin_interfaces::msg::Time sim_time_;
 
   std::shared_ptr<pnc_map::HDMapServer> hdmap_server_;
 };
