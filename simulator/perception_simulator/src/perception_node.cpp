@@ -161,32 +161,26 @@ void PerceptionNode::ObjectTimerCallback() {
 }
 
 void PerceptionNode::UpdateObject() {
-  old_obj_size_ = running_objects_.size();
-  running_objects_.clear();
-  if (!start_simulation_flag_) {
-    return;
-  }
-  // TODO
-  // update object according to time
+  // 遍历所有障碍物，如果有障碍物运行时间已经超过life time，就删除这个障碍物
   auto now_time = this->get_clock()->now();
-  auto time_duration = now_time - start_sim_time_;
+  for (auto it = objects_.begin(); it != objects_.end();) {
+    if ((now_time - it->second->start_time).seconds() > it->second->life_time) {
+      it = objects_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
+  double delta_t = (now_time - sim_time_).seconds();
 
   for (const auto &obj : objects_) {
-    // update remaining time
-    if (time_duration.seconds() < obj.second->start_time ||
-        time_duration.seconds() >
-            obj.second->start_time + obj.second->life_time) {
-      continue;
-    }
-    obj.second->remaining_time = obj.second->start_time +
-                                 obj.second->life_time -
-                                 time_duration.seconds();
+    obj.second->remaining_time =
+        obj.second->life_time - (now_time - obj.second->start_time).seconds();
+
     // update x_ y_ heading
     if (obj.second->object_path_class == ObjectPathClass::LINE) {
-      obj.second->x += obj.second->v * std::cos(obj.second->heading) *
-                       (now_time - sim_time_).seconds();
-      obj.second->y += obj.second->v * std::sin(obj.second->heading) *
-                       (now_time - sim_time_).seconds();
+      obj.second->x += obj.second->v * std::cos(obj.second->heading) * delta_t;
+      obj.second->y += obj.second->v * std::sin(obj.second->heading) * delta_t;
       // traj
       obj.second->trajectory.clear();
       for (double t = 0.0; t <= obj.second->traj_time;
@@ -225,7 +219,7 @@ void PerceptionNode::UpdateObject() {
       double s, l;
       int index;
       line_segs.GetProjection({obj.second->x, obj.second->y}, &s, &l);
-      double next_s = s + obj.second->v * (now_time - sim_time_).seconds();
+      double next_s = s + obj.second->v * delta_t;
       double next_x, next_y;
       line_segs.GetXY(next_s, &next_x, &next_y);
       obj.second->heading = (pnc::Vec2d(next_x, next_y) -
@@ -263,8 +257,6 @@ void PerceptionNode::UpdateObject() {
                                                 obj.second->nearest_lane_id);
       obj.second->nearest_lane_id = id;
     }
-
-    running_objects_.push_back(obj.second);
   }
 
   // update sim_time
@@ -277,22 +269,19 @@ void PerceptionNode::PublishObject() {
 
 void PerceptionNode::PublishObjectMarker() {
   visualization_msgs::msg::MarkerArray marker_array;
-
-  if (!start_simulation_flag_ ||
-      (old_obj_size_ != (int)(running_objects_.size()))) {
+  // 有障碍物数量发生变化，要进行一次显示清空
+  if (old_obj_size_ != objects_.size()) {
     // clear old marker
     visualization_msgs::msg::Marker delete_marker;
     delete_marker.action = 3;
     marker_array.markers.push_back(delete_marker);
     object_marker_pub_->publish(marker_array);
-    if (!start_simulation_flag_) {
-      return;
-    }
   }
   marker_array.markers.clear();
 
   // model
-  for (const auto &obj : running_objects_) {
+  for (const auto &it : objects_) {
+    auto obj = it.second;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_model";
@@ -323,7 +312,8 @@ void PerceptionNode::PublishObjectMarker() {
   }
 
   // info
-  for (const auto &obj : running_objects_) {
+  for (const auto &it : objects_) {
+    auto obj = it.second;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_info";
@@ -354,7 +344,8 @@ void PerceptionNode::PublishObjectMarker() {
   }
 
   // trajectory
-  for (const auto &obj : running_objects_) {
+  for (const auto &it : objects_) {
+    auto obj = it.second;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.ns = "object_trajectory";
@@ -380,40 +371,44 @@ void PerceptionNode::PublishObjectMarker() {
     marker_array.markers.push_back(std::move(marker));
   }
   object_marker_pub_->publish(marker_array);
+
+  old_obj_size_ = objects_.size();
 }
 
 void PerceptionNode::ObjectCommandCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
   AINFO << "Receive rviz cmd: " << msg->header.frame_id;
   int id = int(msg->pose.covariance[0]);
-  if (msg->header.frame_id == "delete_object") {
-    if (objects_.find(id) != objects_.end()) {
-      objects_.erase(id);
-    }
-  } else if (msg->header.frame_id == "start_simulation") {
-    start_simulation_flag_ = true;
-    start_sim_time_ = this->get_clock()->now();
-    sim_time_ = start_sim_time_;
-    for (const auto &obj : objects_) {
-      obj.second->Reset();
-    }
-  } else if (msg->header.frame_id == "stop_simulation") {
-    start_simulation_flag_ = false;
-    for (const auto &obj : objects_) {
-      obj.second->Reset();
-    }
-  } else if (msg->header.frame_id == "add_object") {
+  // if (msg->header.frame_id == "delete_object") {
+  //   if (objects_.find(id) != objects_.end()) {
+  //     objects_.erase(id);
+  //   }
+  // } else if (msg->header.frame_id == "start_simulation") {
+  //   start_simulation_flag_ = true;
+  //   start_sim_time_ = this->get_clock()->now();
+  //   sim_time_ = start_sim_time_;
+  //   for (const auto &obj : objects_) {
+  //     obj.second->Reset();
+  //   }
+  // } else if (msg->header.frame_id == "stop_simulation") {
+  //   start_simulation_flag_ = false;
+  //   for (const auto &obj : objects_) {
+  //     obj.second->Reset();
+  //   }
+  // } else
+  if (msg->header.frame_id == "add_object") {
     objects_[id] = std::make_shared<Object>(*msg);
+    objects_[id]->start_time = this->get_clock()->now();
   } else {
     // TODO
   }
 }
 
 void PerceptionNode::PublishDebugToolTestTopic() {
-  if (running_objects_.empty()) {
+  if (objects_.empty()) {
     return;
   }
-  auto obj = running_objects_.front();
+  auto obj = objects_.begin()->second;
   if (!obj) {
     return;
   }

@@ -100,7 +100,6 @@ class SpeedOptimizerTest : public ::testing::Test {
     // st_graph_data
     auto st_graph_data = ref_line_info_.mutable_st_graph_data();
     std::vector<const STBoundary*> st_boundaries;
-    double min_s_on_st_graph;
     pnc::TrajectoryPoint init_point;
     SpeedLimit speed_limit;
     std::vector<std::string> obstacles_id_set;
@@ -121,9 +120,8 @@ class SpeedOptimizerTest : public ::testing::Test {
       speed_limit.AppendSpeedLimit(i * 2, 50.0);
     }
 
-    st_graph_data->LoadData(st_boundaries, min_s_on_st_graph, init_point,
-                            speed_limit, obstacles_id_set, cruise_speed,
-                            path_data_length);
+    st_graph_data->LoadData(st_boundaries, init_point, speed_limit,
+                            obstacles_id_set, cruise_speed, path_data_length);
   }
 
  protected:
