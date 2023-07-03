@@ -9,6 +9,7 @@
 
 #include "common/logger/logger.h"
 #include "gtest/gtest.h"
+#include "planning_task_config.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -25,17 +26,17 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
   }
 
   void SetStartCondition() {
-    // piecewise_jerk_speed_optimizer_->set_scale_factor({1.0, 10.0, 100.0});
-
     // weight
-    piecewise_jerk_speed_optimizer_->set_weight_dds(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_ddds(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_a_c(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_s_ref(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_ds_ref(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_ds_slack(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_dds_slack(1.0);
-    piecewise_jerk_speed_optimizer_->set_weight_ddds_slack(1.0);
+    SpeedOptimizerWeights config;
+    config.set_dds(1.0);
+    config.set_ddds(1.0);
+    config.set_a_c(1.0);
+    config.set_s_ref(1.0);
+    config.set_ds_ref(1.0);
+    config.set_ds_slack(1.0);
+    config.set_dds_slack(1.0);
+    config.set_ddds_slack(1.0);
+    piecewise_jerk_speed_optimizer_->set_weight(config);
 
     // s_bounds
     std::vector<std::pair<double, double>> s_bounds;
@@ -58,9 +59,9 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
     piecewise_jerk_speed_optimizer_->set_ddds_bounds(-10.0, 10.0);
 
     // slack_bounds
-    piecewise_jerk_speed_optimizer_->set_ds_slack_bounds();
-    piecewise_jerk_speed_optimizer_->set_dds_slack_bounds();
-    piecewise_jerk_speed_optimizer_->set_ddds_slack_bounds();
+    piecewise_jerk_speed_optimizer_->set_ds_slack_bounds(-1.0, 1.0);
+    piecewise_jerk_speed_optimizer_->set_dds_slack_bounds(-1.0, 1.0);
+    piecewise_jerk_speed_optimizer_->set_ddds_slack_bounds(-1.0, 1.0);
 
     // s_ref   // ds_ref  // kappa_ref  // start_s
     std::vector<double> s_ref(num_of_knots_);
@@ -82,7 +83,7 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
     piecewise_jerk_speed_optimizer_->set_s_ref(s_ref);
     piecewise_jerk_speed_optimizer_->set_ds_ref(ds_ref);
     piecewise_jerk_speed_optimizer_->set_kappa_ref(kappa_ref);
-    piecewise_jerk_speed_optimizer_->set_start_s(start_s);
+    piecewise_jerk_speed_optimizer_->set_warm_start_val(start_s);
   }
 
  protected:
@@ -96,7 +97,8 @@ TEST_F(PiecewiseJerkSpeedOptimizerTest, Optimize) {
   std::vector<double> opt_s;
   std::vector<double> opt_ds;
   std::vector<double> opt_dds;
-  bool res = piecewise_jerk_speed_optimizer_->Optimize(opt_s, opt_ds, opt_dds);
+  bool res =
+      piecewise_jerk_speed_optimizer_->Optimize(&opt_s, &opt_ds, &opt_dds);
   EXPECT_TRUE(res);
 }
 
