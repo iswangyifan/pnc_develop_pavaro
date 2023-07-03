@@ -14,7 +14,7 @@
 
 class ControlNode : public rclcpp::Node {
  public:
-  ControlNode(const std::string& name);
+  ControlNode(const std::string name);
   void LoadYamlConfig();
   bool Init();
   int Run();
@@ -35,11 +35,15 @@ class ControlNode : public rclcpp::Node {
 
   deepway::control::Control control_;
   deepway::control::LocalView local_view_;
-  deepway::control::ControlCommand* control_command_;
+  deepway::control::ControlCommand control_command_;
 
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;
   uint32_t num_ = 0;
+  // for debug
+  deepway::planning::ADCTrajectory trajectory_;
+  deepway::pnc::Localization localization_;
+  deepway::pnc::Chassis chassis_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

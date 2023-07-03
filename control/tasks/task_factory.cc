@@ -4,9 +4,11 @@
 
 #include "control/tasks/task_factory.h"
 
+#include "control/tasks/mass_identification.h"
 #include "control/tasks/mpc_optimizer.h"
-#include "control/tasks/wheel_torque_optimizer.h"
 #include "control/tasks/steer_angle_optimizer.h"
+#include "control/tasks/wheel_torque_optimizer.h"
+
 
 namespace deepway {
 namespace control {
@@ -20,12 +22,20 @@ void TaskFactory::RegisterTasks(
   task_map_[pnc::TaskType::MPC_OPTIMIZER] = std::make_shared<MpcOptimizer>(
       default_task_config_map_[pnc::TaskType::MPC_OPTIMIZER], injector);
 
-  task_map_[pnc::TaskType::WHEEL_TORQUE_OPTIMIZER] = std::make_shared<WheelTorqueOptimizer>(
-      default_task_config_map_[pnc::TaskType::WHEEL_TORQUE_OPTIMIZER], injector);
+  task_map_[pnc::TaskType::WHEEL_TORQUE_OPTIMIZER] =
+      std::make_shared<WheelTorqueOptimizer>(
+          default_task_config_map_[pnc::TaskType::WHEEL_TORQUE_OPTIMIZER],
+          injector);
 
-  task_map_[pnc::TaskType::STEER_ANGLE_OPTIMIZER] = std::make_shared<SteerAngleOptimizer>(
-      default_task_config_map_[pnc::TaskType::STEER_ANGLE_OPTIMIZER], injector);
+  task_map_[pnc::TaskType::STEER_ANGLE_OPTIMIZER] =
+      std::make_shared<SteerAngleOptimizer>(
+          default_task_config_map_[pnc::TaskType::STEER_ANGLE_OPTIMIZER],
+          injector);
 
+  task_map_[pnc::TaskType::MASS_IDENTIFICATION] =
+      std::make_shared<MassIdentification>(
+          default_task_config_map_[pnc::TaskType::MASS_IDENTIFICATION],
+          injector);
   // other task...
 }
 
@@ -36,7 +46,7 @@ bool TaskFactory::Init(const ControlConfig& config,
         default_task_config;
   }
   RegisterTasks(injector);
-  AINFO << "[TaskFactory] TaskFactory::Init Success";
+  ADEBUG << "[TaskFactory] TaskFactory::Init Success";
   return true;
 }
 
@@ -45,6 +55,7 @@ std::shared_ptr<Task> TaskFactory::CreateTask(
     const std::shared_ptr<DependencyInjector>& injector) {
   auto task_iter = task_map_.find(config.task_type());
   if (task_iter == task_map_.end()) {
+    AERROR << "[TaskFactory] TASK has not been Registered!";
     return nullptr;
   }
   auto default_task_config_iter =
@@ -61,7 +72,7 @@ std::shared_ptr<Task> TaskFactory::CreateTask(
     AERROR << "[TaskFactory] task_ptr->Init(task_config) Failed !";
     return nullptr;
   }
-
+  ADEBUG << "[TaskFactory] CreateTask success !";
   return task_ptr;
 }
 

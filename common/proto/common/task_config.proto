@@ -21,6 +21,7 @@ message TaskConfig {
     control.MpcOptimizerConfig mpc_optimizer_config = 10;
     control.WheelTorqueOptimizerConfig wheel_torque_optimizer_config = 11;
     control.SteerAngleOptimizerConfig steer_angle_optimizer_config = 12; 
+    control.MassIdentificationConfig mass_identification_config = 13; 
   }
 }
 
@@ -38,4 +39,5 @@ enum TaskType {
   MPC_OPTIMIZER = 10;
   WHEEL_TORQUE_OPTIMIZER = 11;
   STEER_ANGLE_OPTIMIZER = 12;
+  MASS_IDENTIFICATION = 13;
 };

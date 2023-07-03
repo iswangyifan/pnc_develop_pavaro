@@ -26,6 +26,8 @@ TEST(WheelTorqueOptimizerTest, ComputationTimeTest) {
 
   auto injector = std::make_shared<DependencyInjector>();
   injector->set_s_matched(0.16716484208007765);
+  injector->set_vehicle_mass(22360);
+  injector->set_acceleration(1.0);
 
   auto wheel_torque_optimizer = std::make_shared<WheelTorqueOptimizer>(config, injector);
 
@@ -61,7 +63,6 @@ TEST(WheelTorqueOptimizerTest, ComputationTimeTest) {
                                   *(local_view.chassis.get()));
 
   ControlCommand control_command;
-  control_command.set_raw_acceleration(1.0);
 
   AINFO << "Execute Test";
   bool solve_status = wheel_torque_optimizer->Execute(local_view, &control_command);
