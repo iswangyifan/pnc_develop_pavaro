@@ -13,7 +13,7 @@
 namespace deepway {
 namespace control {
 
-bool Control::Init(const std::string& proto_config_file_path) {
+bool Control::Init(const std::string proto_config_file_path) {
   injector_ = std::make_shared<DependencyInjector>();
 
   // load control config and gflags
@@ -22,82 +22,76 @@ bool Control::Init(const std::string& proto_config_file_path) {
   if (control_conf_.has_truck_state_config()) {
     pnc::TruckStateProvider::Init(control_conf_.truck_state_config());
   } else {
-    AERROR << "[control] Loss Truck State Config.";
+    AERROR << "[Control] Loss Truck State Config.";
     return false;
   }
-  AINFO << "[control] before TaskFactory::Init.";
+  ADEBUG << "[Control] before TaskFactory::Init.";
   // TaskFactory init
   TaskFactory::Init(control_conf_, injector_);
-  AINFO << "[control] before scenario_manager_.Init.";
+  ADEBUG << "[Control] before scenario_manager_.Init.";
 
   // scenario manager init
   if (!scenario_manager_.Init(control_conf_, injector_)) {
-    AERROR << "[control] ScenarioManager::Init Failed. ";
+    AERROR << "[Control] ScenarioManager::Init Failed. ";
     return false;
   }
-  AINFO << "[control] before pre_processor_.Init.";
+  ADEBUG << "[Control] before pre_processor_.Init.";
 
   // pre and post processor init
   if (!pre_processor_.Init(control_conf_.pre_processor_config(), injector_)) {
-    AERROR << "[control] PreProcessor::Init Failed. ";
+    AERROR << "[Control] PreProcessor::Init Failed. ";
     return false;
   }
 
   if (!post_processor_.Init(control_conf_.post_processor_config(), injector_)) {
-    AERROR << "[control] PostProcessor::Init Failed. ";
+    AERROR << "[Control] PostProcessor::Init Failed. ";
     return false;
   }
 
-  AINFO << "[control] Control::Init success. ";
+  ADEBUG << "[Control] Control::Init success. ";
   return true;
 }
 
-bool Control::Proc(LocalView& local_view, ControlCommand* cmd) {
-  local_view_ = local_view;
-  // const double start_timestamp = Time::NowInSeconds();
-
-  // init estop and estop reason
-  injector_->set_estop(false);
-  injector_->estop_reason().clear();
-
+bool Control::Proc(LocalView& local_view, ControlCommand* const cmd) {
   // pre processor execute
-  pre_processor_.Proc(&local_view_);
+  pre_processor_.Proc(&local_view);
 
-  ControlCommand control_command;
-  // AINFO << "Control::Proc before task execution. ";
+  // ADEBUG << "[Control] cmd->ShortDebugString:";
+  // ADEBUG << cmd->ShortDebugString();
+  // ADEBUG << cmd->mutable_debug()->ShortDebugString();
+  // ADEBUG << cmd->mutable_debug()->mutable_mpc_debug()->ShortDebugString();
 
-  // task execution.
+  // ADEBUG << "[Control] Control::Proc before task execution. ";
   if (!injector_->estop()) {
-    auto status = VehicleMotionControl(local_view_, &control_command);
+    auto status = VehicleMotionControl(local_view, cmd);
     if (!status) {
-      AERROR << "[control] VehicleMotionControl Failed !";
-      return false;
+      AERROR << "[Control] VehicleMotionControl Failed !";
+      injector_->set_estop(true);
+      injector_->set_estop_reason("Tasks Calculated Failed!");
     }
   }
-  // AINFO << "Control::Proc after task execution. ";
+  // ADEBUG << "[Control] Control::Proc after task execution. ";
 
-  // post process execution, a, steer angle to control command
-  post_processor_.Proc(&control_command);
+  // post process execution
+  post_processor_.Proc(cmd);
 
-  cmd = &control_command;
-
-  AINFO << "[control] Control::Proc success. ";
+  ADEBUG << "[Control] Control::Proc success. ";
   return true;
 }
 
 bool Control::VehicleMotionControl(const LocalView& local_view,
-                                   ControlCommand* cmd) {  // add const?
+                                   ControlCommand* const cmd) {
   scenario_manager_.Update(local_view);
   scenario_ = scenario_manager_.scenario();
-  AINFO << "[control] current scenario name:" << scenario_->name();
+  ADEBUG << "[Control] current scenario name:" << scenario_->name();
   auto result = scenario_->Process(local_view, cmd);
 
   if (!result) {
-    AERROR << "[control] scenario_->Process Failed !";
+    AERROR << "[Control] scenario_->Process Failed !";
     return false;
   }
 
-  // update secnario manager
+  // update scenario manager
   // scenario_manager_.Update(local_view);
 
   return true;

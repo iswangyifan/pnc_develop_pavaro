@@ -158,17 +158,17 @@ bool Polygon2d::GjkLevel1(const Polygon2d& polygon) {
   p.num_vertex = num_of_corners_;
   q.num_vertex = polygon.num_of_corners();
 
-  p.vertices = new(double* [p.num_vertex]);
-  q.vertices = new(double* [q.num_vertex]);
+  p.vertices = new double* [p.num_vertex];
+  q.vertices = new double* [q.num_vertex];
 
   for (int i = 0; i < p.num_vertex; ++i) {
-    p.vertices[i] = new(double [2]);
+    p.vertices[i] = new double[2];
     p.vertices[i][0] = corners_[i].x();
     p.vertices[i][1] = corners_[i].y();
   }
 
   for (int i = 0; i < q.num_vertex; ++i) {
-    q.vertices[i] = new(double [2]);
+    q.vertices[i] = new double[2];
     q.vertices[i][0] = polygon.corners()[i].x();
     q.vertices[i][1] = polygon.corners()[i].y();
   }
@@ -192,17 +192,17 @@ bool Polygon2d::GjkLevel1(const Box2d& box) {
   p.num_vertex = num_of_corners_;
   q.num_vertex = 4;
 
-  p.vertices = new(double* [p.num_vertex]);
-  q.vertices = new(double* [q.num_vertex]);
+  p.vertices = new double* [p.num_vertex];
+  q.vertices = new double* [q.num_vertex];
 
   for (int i = 0; i < p.num_vertex; ++i) {
-    p.vertices[i] = new(double [2]);
+    p.vertices[i] = new double[2];
     p.vertices[i][0] = corners_[i].x();
     p.vertices[i][1] = corners_[i].y();
   }
 
   for (int i = 0; i < q.num_vertex; ++i) {
-    q.vertices[i] = new(double [2]);
+    q.vertices[i] = new double[2];
     q.vertices[i][0] = box.corners()[i].x();
     q.vertices[i][1] = box.corners()[i].y();
   }
@@ -226,17 +226,17 @@ double Polygon2d::GjkLevel2(const Polygon2d& polygon) {
   p.num_vertex = num_of_corners_;
   q.num_vertex = polygon.num_of_corners();
 
-  p.vertices = new(double* [p.num_vertex]);
-  q.vertices = new(double* [q.num_vertex]);
+  p.vertices = new double* [p.num_vertex];
+  q.vertices = new double* [q.num_vertex];
 
   for (int i = 0; i < p.num_vertex; ++i) {
-    p.vertices[i] = new(double [2]);
+    p.vertices[i] = new double[2];
     p.vertices[i][0] = corners_[i].x();
     p.vertices[i][1] = corners_[i].y();
   }
 
   for (int i = 0; i < q.num_vertex; ++i) {
-    q.vertices[i] = new(double [2]);
+    q.vertices[i] = new double[2];
     q.vertices[i][0] = polygon.corners()[i].x();
     q.vertices[i][1] = polygon.corners()[i].y();
   }

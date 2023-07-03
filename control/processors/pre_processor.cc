@@ -14,7 +14,9 @@ namespace control {
 
 bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
-  AINFO << "PreProcessor::Init Success.";
+  ADEBUG << "[PreProcessor] PreProcessorConfig: "
+         << control_conf.ShortDebugString();
+  ADEBUG << "[PreProcessor] PreProcessor::Init Success.";
   return true;
 }
 
@@ -22,10 +24,13 @@ bool PreProcessor::Init(const PreProcessorConfig& control_conf,
                         const std::shared_ptr<DependencyInjector>& injector) {
   injector_ = injector;
   return Init(control_conf);
-  return true;
 }
 
 void PreProcessor::Proc(LocalView* local_view) {
+  // init estop and estop reason
+  injector_->set_estop(false);
+  injector_->estop_reason().clear();
+  
   // common blew function temperaryily
   // if (local_view->trajectory->estop().is_estop()) {
   //   injector_->set_estop(true);
@@ -33,23 +38,23 @@ void PreProcessor::Proc(LocalView* local_view) {
   //   return;
   // }
 
-  // if (local_view->trajectory->trajectory_point().empty()) {
-  //   injector_->set_estop(true);
-  //   injector_->set_estop_reason("planning has no trajectory point.");
-  //   AERROR << "planning has no trajectory point, planning header time :"
-  //          << local_view->trajectory->header().timestamp_sec();
-  //   return;
-  // }
+  if (local_view->trajectory->trajectory_point().empty()) {
+    injector_->set_estop(true);
+    injector_->set_estop_reason("planning has no trajectory point.");
+    AERROR << "[PreProcessor] planning has no trajectory point, planning "
+              "header time :"
+           << local_view->trajectory->header().timestamp_sec();
+    return;
+  }
 
-  // if (!CheckTimestamp(local_view)) {
-  //   injector_->set_estop(true);
-  //   injector_->set_estop_reason("Input message time out");
-  //   AERROR << "Input message time out.";
-  //   return;
-  // }
+  if (!CheckTimestamp(local_view)) {
+    injector_->set_estop(true);
+    injector_->set_estop_reason("Input message time out");
+    AERROR << "[PreProcessor] Input message time out.";
+    return;
+  }
 
   // // input debug， replan
-
   // for (auto trajectory_point : local_view->trajectory->trajectory_point()) {
   //   if (std::abs(trajectory_point.v()) <
   //           control_conf_.minimum_speed_resolution() &&
@@ -59,15 +64,17 @@ void PreProcessor::Proc(LocalView* local_view) {
   //     trajectory_point.set_a(0.0);
   //   }
   // }
+
   // update truck state
   pnc::TruckStateProvider::Update(*(local_view->localization.get()),
                                   *(local_view->chassis.get()));
+
+  ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
 }
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
-  if (!control_conf_.enable_input_timestamp_check() ||
-      control_conf_.is_control_test_mode()) {
-    AINFO << "Skip input timestamp check by config settings";
+  if (!control_conf_.enable_input_timestamp_check()) {
+    ADEBUG << "[PreProcessor] Skip input timestamp check by config settings";
     return true;
   }
 
@@ -79,8 +86,8 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
 
   if (localization_diff > (control_conf_.max_localization_miss_num() *
                            control_conf_.localization_period())) {
-    AERROR << "Localization msg lost for " << std::setprecision(6)
-           << localization_diff << "s";
+    AERROR << "[PreProcessor] Localization msg lost for "
+           << std::setprecision(6) << localization_diff << "s";
     return false;
   }
 
@@ -89,8 +96,8 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
 
   if (chassis_diff >
       (control_conf_.max_chassis_miss_num() * control_conf_.chassis_period())) {
-    AERROR << "Chassis msg lost for " << std::setprecision(6) << chassis_diff
-           << "s";
+    AERROR << "[PreProcessor] Chassis msg lost for " << std::setprecision(6)
+           << chassis_diff << "s";
     return false;
   }
 
@@ -99,7 +106,7 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
 
   if (trajectory_diff > (control_conf_.max_planning_miss_num() *
                          control_conf_.trajectory_period())) {
-    AERROR << "Trajectory msg lost for " << std::setprecision(6)
+    AERROR << "[PreProcessor] Trajectory msg lost for " << std::setprecision(6)
            << trajectory_diff << "s";
     return false;
   }

@@ -15,45 +15,57 @@ class DependencyInjector {
   DependencyInjector() = default;
   ~DependencyInjector() = default;
 
-  void set_estop(const bool& estop) { estop_ = estop; }
+  void set_estop(const bool estop) { estop_ = estop; }
   const bool estop() { return estop_; }
-  void set_estop_reason(const std::string& reason) { estop_reason_ = reason; }
-  std::string estop_reason() { return estop_reason_; }
-  void set_path_remain(const double& path_remain) {
-    path_remain_ = path_remain;
-  }
-  const double path_remain() { return path_remain_; }
 
-  void set_s_matched(const double& s_matched) { s_matched_ = s_matched; }
+  void set_estop_reason(const std::string reason) { estop_reason_ = reason; }
+  std::string estop_reason() { return estop_reason_; }
+
+  void set_s_matched(const double s_matched) { s_matched_ = s_matched; }
   const double s_matched() { return s_matched_; }
 
-  void set_speed_reference(const double& speed_reference) {
-    speed_reference_ = speed_reference;
+  void set_s_dot_matched(const double s_dot_matched) {
+    s_dot_matched_ = s_dot_matched;
   }
-  const double speed_reference() { return speed_reference_; }
+  const double s_dot_matched() { return s_dot_matched_; }
 
-  void set_preview_speed_reference(const double& preview_speed_reference) {
-    preview_speed_reference_ = preview_speed_reference;
+  void set_vehicle_mass(const double vehicle_mass) {
+    vehicle_mass_ = vehicle_mass;
   }
-  const double preview_speed_reference() { return preview_speed_reference_; }
+  const double vehicle_mass() { return vehicle_mass_; }
 
-  void set_preview_acceleration_reference(
-      const double& preview_acceleration_reference) {
-    preview_acceleration_reference_ = preview_acceleration_reference;
+  void set_acceleration(const double acceleration) {
+    vehicle_mass_ = acceleration;
   }
-  const double preview_acceleration_reference() {
-    return preview_acceleration_reference_;
+  const double acceleration() { return acceleration_; }
+
+  void set_steering(const double steering) {
+    steering_ = steering;
   }
+  const double steering() { return steering_; }
+
+  void set_jerk(const double jerk) { jerk_ = jerk; }
+  const double jerk() { return jerk_; }
+
+  void set_steer_angle_rate(const double steer_angle_rate) {
+    steer_angle_rate_ = steer_angle_rate;
+  }
+  const double steer_angle_rate() { return steer_angle_rate_; }
 
  private:
   // control status, internal state;
   bool estop_ = false;
   std::string estop_reason_;
-  double path_remain_;
   double s_matched_;
-  double speed_reference_;
-  double preview_speed_reference_;
-  double preview_acceleration_reference_;
+  double s_dot_matched_;
+  double vehicle_mass_;
+
+  // raw acceleration from mpc solver
+  double acceleration_;
+  // raw steering from mpc solver
+  double steering_;
+  double jerk_;
+  double steer_angle_rate_;
 };
 }  // namespace control
 }  // namespace deepway

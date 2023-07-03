@@ -20,7 +20,7 @@ int main(int argc, char const *argv[]) {
 
   control_node->Init();
 
-  rclcpp::WallRate loop_rate(10);
+  rclcpp::WallRate loop_rate(50);
 
   while (rclcpp::ok()) {
     control_node->Run();

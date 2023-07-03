@@ -158,5 +158,12 @@ void Box2d::InitCorners() {
   }
 }
 
+std::string Box2d::DebugString() const {
+  return "box2d ( center = " + center_.DebugString() + "  heading = "  + 
+                      std::to_string(heading_) + "  length = " + 
+                      std::to_string(length_) + "  width = " + 
+                      std::to_string(width_) + " )";
+}
+
 } // namespace pnc
 } // namespace deepway

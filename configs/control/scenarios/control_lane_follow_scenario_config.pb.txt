@@ -4,6 +4,7 @@ stage_type: CONTROL_DEFAULT_STAGE
 stage_config: {
   stage_type: CONTROL_DEFAULT_STAGE
   enabled: true
+  task_type: MASS_IDENTIFICATION
   task_type: MPC_OPTIMIZER
   task_type: WHEEL_TORQUE_OPTIMIZER
   task_type: STEER_ANGLE_OPTIMIZER
@@ -11,33 +12,37 @@ stage_config: {
   task_config: {
     task_type: MPC_OPTIMIZER
     mpc_optimizer_config: {
-      ts: 0.01
-      prediction_sampling_time: 0.02
-      eps_abs: 0.001     
-      eps_rel: 0.001     
-      max_iteration: 500
-      time_limit: 1
-      polish:true
-      enable_osqp_print_log: true
-      matrix_q: 1
-      matrix_q: 1
-      matrix_q: 1
-      matrix_q: 1
-      matrix_q_f: 1
-      matrix_q_f: 1
-      matrix_q_f: 1
-      matrix_q_f: 1
-      matrix_r: 1
-      matrix_r: 1
-      matrix_rd: 1
-      matrix_rd: 1
-      prediction_horizon: 10
-      control_horizon: 5
-      constraint_delta_x: 20
-      constraint_delta_y: 20
-      constraint_delta_speed: 5
-      constraint_delta_phi: 1.57
+      solver_config: {
+        mpc_ts: 0.005
+        eps_abs: 0.001     
+        eps_rel: 0.001     
+        max_iteration: 500
+        time_limit: 1
+        polish:true
+        enable_print_log: false
+        prediction_horizon: 20
+        control_horizon: 10
+      }
+      weight_x: 1
+      weight_y: 1
+      weight_v: 1
+      weight_fai: 1
+      weight_xf: 1
+      weight_yf: 1
+      weight_vf: 1
+      weight_faif: 1
+      weight_a: 1
+      weight_steer: 1
+      weight_jerk: 0
+      weight_steer_rate: 0
+
+      delta_x: 20
+      delta_y: 20
+      delta_speed: 5
+      delta_phi: 1.57
+
       vehicle_jerk_limit: 2.0
+      enable_gain_scheduler: false
       heading_gain_scheduler: {
         scheduler {
           speed: 2.5
@@ -96,8 +101,7 @@ stage_config: {
   task_config: {
     task_type: WHEEL_TORQUE_OPTIMIZER
     wheel_torque_optimizer_config: {
-      ts: 0.01
-      max_path_when_stopped: 0.5
+      max_path_length_when_stopped: 0.5
       standstill_acceleration: 0.01
       wheel_torque_rate_limit: 50
       wheel_torque_max_limit: 1500
@@ -107,31 +111,33 @@ stage_config: {
       break_filter_cutoff_freq: 100
       pitch_angle_filter_cutoff_freq: 100
       pitch_angle_filter_threshold: 0.2
-      coefficient_rolling_resistance: 0.015
-      coefficient_air_resistance: 0.8
+      rolling_coefficient: 0.015
+      aero_coefficient: 0.8
       frontal_area: 8.5
       air_density: 1.2258
       max_abs_speed_when_stopped: 0.2
       stop_acceleration: -4
       max_abs_acceleration_when_stopped: 0.01
       max_path_when_prepared_for_stop: 0.5
-      vehicle_mass_filter_window_size: 30
       vehicle_jerk_limit: 2.0
       quit_full_stop_threshold: 10
       enter_full_stop_threshold: 10
       preview_window: 20
+      enable_brake_filter: false
+      enable_acceleration_filter: false
+      enable_wheel_torque_filter: false
+      enable_pitch_angle_filter: false
     }
   }
 
   task_config: {
     task_type: STEER_ANGLE_OPTIMIZER
     steer_angle_optimizer_config: {
-      ts: 0.01
-      digital_filter_cutoff_freq: 20
+      angle_filter_cutoff_freq: 20
       steer_angle_not_move_threshold: 0.01
       real_steer_limit: 1.0
       leadlag_config: {
-        innerstate_saturation_level: 3000
+        intermediate_state_saturation_level: 3000
         alpha: 1.0
         beta: 1.0
         tau: 0.0
@@ -158,8 +164,19 @@ stage_config: {
           ratio: 0.35
         }
       }
+      enable_leadlag_controller: false
+      enable_steer_angle_filter: false
 
     }
   }
+
+  task_config: {
+    task_type: MASS_IDENTIFICATION
+    mass_identification_config: {
+      mass_filter_window_size: 30
+      enable_mass_filter: false
+
+    }
+  }  
 
 }

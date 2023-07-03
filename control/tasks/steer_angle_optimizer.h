@@ -20,35 +20,33 @@ namespace control {
 class SteerAngleOptimizer : public Task {
  public:
   SteerAngleOptimizer(const pnc::TaskConfig& config,
-                      const std::shared_ptr<DependencyInjector> &injector);
+                      const std::shared_ptr<DependencyInjector>& injector);
   ~SteerAngleOptimizer();
-  bool Execute(const LocalView &local_view, ControlCommand *cmd) override;
+  bool Execute(const LocalView& local_view, ControlCommand* const cmd) override;
 
-  bool Init(const pnc::TaskConfig &config) override;
+  bool Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  const std::string& Name() const override { return name_; }
 
-private: 
+ private: 
   bool LoadSteerLimitTable();
 
  private:
-  std::string name_;
-  double ts_;
-  SteerAngleOptimizerConfig control_config_;
+  SteerAngleOptimizerConfig config_;
 
   double steer_ratio_;
   double steer_single_direction_max_degree_;
   double max_steer_degree_;
   double max_steer_rate_;
   pnc::TruckConfig truck_param_;
-  const pnc::Chassis* chassis_ = nullptr;
 
-  pnc::FirstOrderLowPassFilter digital_filter_steer_angle_;
+  pnc::FirstOrderLowPassFilter steer_angle_filter_;
   std::unique_ptr<pnc::Interpolation1D>  steer_angle_limit_table_;
   
   LeadlagController leadlag_controller_;
 
   double pre_steering_angle_ = 0.0;
+
+  bool first_frame_ = true;
 
 
 

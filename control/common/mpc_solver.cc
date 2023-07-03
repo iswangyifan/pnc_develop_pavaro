@@ -17,133 +17,113 @@ MpcSolver::MpcSolver(const std::vector<Eigen::MatrixXd>& matrix_a,
                      const Eigen::MatrixXd& matrix_q_f,
                      const Eigen::MatrixXd& matrix_r,
                      const Eigen::MatrixXd& matrix_rd,
-                     const Eigen::MatrixXd& matrix_initial_x,
-                     const Eigen::MatrixXd& matrix_u_lower,
-                     const Eigen::MatrixXd& matrix_u_upper,
-                     const Eigen::MatrixXd& matrix_dot_u_lower,
-                     const Eigen::MatrixXd& matrix_dot_u_upper,
-                     const std::vector<Eigen::MatrixXd>& matrix_x_lower,
-                     const std::vector<Eigen::MatrixXd>& matrix_x_upper,
-                     const std::vector<Eigen::MatrixXd>& matrix_x_ref,
-                     const MpcSolverData& mpc_solver_data)
-    : matrix_a_(matrix_a),
-      matrix_b_(matrix_b),
-      matrix_c_(matrix_c),
-      matrix_q_(matrix_q),
-      matrix_q_f_(matrix_q_f),
-      matrix_r_(matrix_r),
-      matrix_r_d_(matrix_rd),
-      matrix_initial_x_(matrix_initial_x),
-      matrix_u_lower_(matrix_u_lower),
-      matrix_u_upper_(matrix_u_upper),
-      matrix_dot_u_lower_(matrix_dot_u_lower),
-      matrix_dot_u_upper_(matrix_dot_u_upper),
-      matrix_x_lower_(matrix_x_lower),
-      matrix_x_upper_(matrix_x_upper),
-      matrix_x_ref_(matrix_x_ref),
-      mpc_solver_data_(mpc_solver_data) {
-  prediction_horizon_ = mpc_solver_data_.prediction_horizon;
-  control_horizon_ = mpc_solver_data_.control_horizon;
+                     const Eigen::VectorXd& matrix_initial_x,
+                     const Eigen::VectorXd& matrix_u_lower,
+                     const Eigen::VectorXd& matrix_u_upper,
+                     const Eigen::VectorXd& matrix_dot_u_lower,
+                     const Eigen::VectorXd& matrix_dot_u_upper,
+                     const std::vector<Eigen::VectorXd>& matrix_x_lower,
+                     const std::vector<Eigen::VectorXd>& matrix_x_upper,
+                     const std::vector<Eigen::VectorXd>& matrix_x_ref,
+                     const MpcSolverConfig& config)
+    : matrix_a_(std::move(matrix_a)),
+      matrix_b_(std::move(matrix_b)),
+      matrix_c_(std::move(matrix_c)),
+      matrix_q_(std::move(matrix_q)),
+      matrix_q_f_(std::move(matrix_q_f)),
+      matrix_r_(std::move(matrix_r)),
+      matrix_r_d_(std::move(matrix_rd)),
+      matrix_initial_x_(std::move(matrix_initial_x)),
+      matrix_u_lower_(std::move(matrix_u_lower)),
+      matrix_u_upper_(std::move(matrix_u_upper)),
+      matrix_dot_u_lower_(std::move(matrix_dot_u_lower)),
+      matrix_dot_u_upper_(std::move(matrix_dot_u_upper)),
+      matrix_x_lower_(std::move(matrix_x_lower)),
+      matrix_x_upper_(std::move(matrix_x_upper)),
+      matrix_x_ref_(std::move(matrix_x_ref)),
+      config_(std::move(config)) {     
+  prediction_horizon_ = config_.prediction_horizon();
+  control_horizon_ = config_.control_horizon();
   state_dim_ = matrix_b[0].rows();
   control_dim_ = matrix_b[0].cols();
-  AINFO << "[MpcSolver] state_dim: " << state_dim_;
-  AINFO << "[MpcSolver] control_dim: " << control_dim_;
-  num_param_ =
-      state_dim_ * (prediction_horizon_ + 1) + control_dim_ * control_horizon_;
-  AINFO << "[MpcSolver] num parameters: " << num_param_;
+  // AINFO << "[MpcSolver] state_dim: " << state_dim_;
+  // AINFO << "[MpcSolver] control_dim: " << control_dim_;
+
+  state_num_ = state_dim_ * (prediction_horizon_ + 1);
+  control_num_ = control_dim_ * control_horizon_;
+  total_param_num_ = state_num_ + control_num_;
+  AINFO << "[MpcSolver] num parameters: " << total_param_num_;
+
+  constraint_num_ = 2 * total_param_num_ - control_dim_;
 
   // AINFO << "[MpcSolver] matrix A vector size: " << matrix_a_.size();
   // AINFO << "[MpcSolver] matrix B vector size: " << matrix_b_.size();
-
   // AINFO << "[MpcSolver] matrix A row: " << matrix_a_[0].rows();
   // AINFO << "[MpcSolver] matrix A col: " << matrix_a_[0].cols();
   // AINFO << "[MpcSolver] matrix B row: " << matrix_b_[0].rows();
   // AINFO << "[MpcSolver] matrix B col: " << matrix_b_[0].cols();
 
-  AINFO << "[MpcSolver] MpcSolver::MpcSolver() finished! ";
+  // AINFO << "[MpcSolver] MpcSolver::MpcSolver() finished! ";
 }
 // object function, matrix x'*H*x
 void MpcSolver::CalculateKernel(std::vector<c_float>* P_data,
                                 std::vector<c_int>* P_indices,
                                 std::vector<c_int>* P_indptr) {
   std::vector<std::vector<std::pair<c_int, c_float>>> columns;
-  columns.resize(num_param_);
+  columns.resize(total_param_num_);
   size_t value_index = 0;
 
-  Eigen::MatrixXd matrix_kernel = Eigen::MatrixXd::Zero(num_param_, num_param_);
-
-  for (size_t i = 0; i <= prediction_horizon_; ++i) {
-    if (i == prediction_horizon_) {
-      matrix_kernel.block(i * state_dim_, i * state_dim_, state_dim_,
-                          state_dim_) = matrix_q_f_;
-
-    } else {
-      matrix_kernel.block(i * state_dim_, i * state_dim_, state_dim_,
-                          state_dim_) = matrix_q_;
-    }
-  }
-
-  for (size_t i = 0; i < control_horizon_; ++i) {
-    if (i == 0) {
-      matrix_kernel.block(
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          control_dim_, control_dim_) = matrix_r_ + matrix_r_d_;
-
-      matrix_kernel.block(
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1) +
-              control_dim_,
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          control_dim_, control_dim_) = -1 * matrix_r_d_;
-
-    } else if (i == control_horizon_ - 1) {
-      matrix_kernel.block(
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          control_dim_, control_dim_) = matrix_r_ + matrix_r_d_;
-
-      matrix_kernel.block(
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1) -
-              control_dim_,
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          control_dim_, control_dim_) = -1 * matrix_r_d_;
-    } else {
-      matrix_kernel.block(
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          control_dim_, control_dim_) = matrix_r_ + 2 * matrix_r_d_;
-
-      matrix_kernel.block(
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1) -
-              control_dim_,
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          control_dim_, control_dim_) = -1 * matrix_r_d_;
-
-      matrix_kernel.block(
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1) +
-              control_dim_,
-          i * control_dim_ + state_dim_ * (prediction_horizon_ + 1),
-          control_dim_, control_dim_) = -1 * matrix_r_d_;
-    }
-  }
-  AINFO << "[MpcSolver] matrix_kernel:";
-  // AINFO << matrix_kernel;
-
-  for (size_t i = 0; i < num_param_; ++i) {    // col
-    for (size_t j = 0; j < num_param_; ++j) {  // row
-      if (std::fabs(matrix_kernel(j, i)) > kEpsilon) {
-        columns[i].emplace_back(j, matrix_kernel(j, i));
-        ++value_index;
+  // AINFO << "[MpcSolver] state:";
+  for (size_t i = 0; i <= prediction_horizon_; i++) {
+    for (size_t j = 0; j < state_dim_; j++) {
+      if (i == prediction_horizon_) {
+        columns[i * state_dim_ + j].emplace_back(i * state_dim_ + j,
+                                                 matrix_q_f_(j, j));
+      } else {
+        columns[i * state_dim_ + j].emplace_back(i * state_dim_ + j,
+                                                 matrix_q_(j, j));
       }
+      value_index++;
     }
   }
 
-  // CHECK_EQ(value_index, num_param_);
+  // AINFO << "[MpcSolver] control:";
+  for (size_t i = 0; i < control_horizon_; i++) {
+    for (size_t j = 0; j < control_dim_; j++) {
+      if (i == 0) {
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * control_dim_ + j + state_num_,
+            matrix_r_(j, j) + matrix_r_d_(j, j));
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * control_dim_ + control_dim_ + j + state_num_,
+            -1 * matrix_r_d_(j, j));
+      } else if (i == control_horizon_ - 1) {
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * control_dim_ - control_dim_ + j + state_num_,
+            -1 * matrix_r_d_(j, j));
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * control_dim_ + j + state_num_,
+            matrix_r_(j, j) + matrix_r_d_(j, j));
+      } else {
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * control_dim_ - control_dim_ + j + state_num_,
+            -1 * matrix_r_d_(j, j));
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * control_dim_ + j + state_num_,
+            matrix_r_(j, j) + 2 * matrix_r_d_(j, j));
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * control_dim_ + control_dim_ + j + state_num_,
+            -1 * matrix_r_d_(j, j));
+      }
+      value_index++;
+    }
+  }
+  CHECK_EQ(value_index, total_param_num_);
 
   int ind_p = 0;
-  for (size_t i = 0; i < num_param_; ++i) {
+  for (size_t i = 0; i < total_param_num_; ++i) {
     P_indptr->emplace_back(ind_p);
-    for (const auto &row_data_pair : columns[i]) {
+    for (const auto& row_data_pair : columns[i]) {
       P_data->emplace_back(row_data_pair.second);    // val
       P_indices->emplace_back(row_data_pair.first);  // row
       ++ind_p;
@@ -154,10 +134,8 @@ void MpcSolver::CalculateKernel(std::vector<c_float>* P_data,
 
 // matrix f'*x, reference is none zero
 void MpcSolver::CalculateGradient() {
-  AINFO << "populate the gradient vector";
-  gradient_ = Eigen::VectorXd::Zero(
-      state_dim_ * (prediction_horizon_ + 1) + control_dim_ * control_horizon_,
-      1);
+  // AINFO << "[MpcSolver] populate the gradient vector";
+  gradient_ = Eigen::VectorXd::Zero(total_param_num_, 1);
 
   for (size_t i = 0; i < prediction_horizon_ + 1; i++) {
     if (i == prediction_horizon_) {
@@ -168,92 +146,88 @@ void MpcSolver::CalculateGradient() {
           -1.0 * matrix_q_ * matrix_x_ref_[i];
     }
   }
-  AINFO << "[MpcSolver] Gradient_mat";
+  // AINFO << "[MpcSolver] Gradient_mat";
   // AINFO << gradient_;
 }
 
-// equality constraints x(k+1) = A*x(k)
+// Calculate Matrix Ac
 void MpcSolver::CalculateEqualityConstraint(std::vector<c_float>* A_data,
                                             std::vector<c_int>* A_indices,
                                             std::vector<c_int>* A_indptr) {
-  // block matrix
   Eigen::MatrixXd matrix_constraint =
-      Eigen::MatrixXd::Zero(state_dim_ * (prediction_horizon_ + 1) +
-                                state_dim_ * (prediction_horizon_ + 1) +
-                                control_dim_ * control_horizon_ +
-                                control_dim_ * (control_horizon_ - 1),
-                            state_dim_ * (prediction_horizon_ + 1) +
-                                control_dim_ * prediction_horizon_);
+      Eigen::MatrixXd::Zero(constraint_num_, total_param_num_);
   AINFO << "[MpcSolver] matrix_constraint rows: " << matrix_constraint.rows();
   AINFO << "[MpcSolver] matrix_constraint cols: " << matrix_constraint.cols();
-  Eigen::MatrixXd state_identity_mat =
-      Eigen::MatrixXd::Identity(state_dim_ * (prediction_horizon_ + 1),
-                                state_dim_ * (prediction_horizon_ + 1));
-  // AINFO << "[MpcSolver] state_identity_mat" << state_identity_mat;
-  // -I matrix
-  matrix_constraint.block(0, 0, state_dim_ * (prediction_horizon_ + 1),
-                          state_dim_ * (prediction_horizon_ + 1)) =
-      -1 * state_identity_mat;
-  AINFO << "[MpcSolver] matrix_constraint: ";
-  // AINFO << matrix_constraint;
 
+  Eigen::MatrixXd identity_mat =
+      Eigen::MatrixXd::Identity(state_num_, state_num_);
+  // AINFO << "[MpcSolver] identity_mat" << identity_mat;
+
+  // Left top, -I matrix
+  matrix_constraint.block(0, 0, state_num_, state_num_) = -1 * identity_mat;
+  AINFO << "[MpcSolver] matrix_constraint: ";
+
+  // top marix a and b
   for (size_t i = 0; i < prediction_horizon_; i++) {
     matrix_constraint.block((i + 1) * state_dim_, i * state_dim_, state_dim_,
-                            state_dim_) = matrix_a_[i+1];
-    matrix_constraint.block(
-        (i + 1) * state_dim_,
-        i * control_dim_ + (prediction_horizon_ + 1) * state_dim_, state_dim_,
-        control_dim_) = matrix_b_[i+1];
+                            state_dim_) = matrix_a_[i];
+    if (i < control_horizon_) {
+      matrix_constraint.block((i + 1) * state_dim_,
+                              i * control_dim_ + state_num_, state_dim_,
+                              control_dim_) = matrix_b_[i];
+    } else {
+      matrix_constraint.block((i + 1) * state_dim_,
+                              total_param_num_ - control_dim_, state_dim_,
+                              control_dim_) = matrix_b_[i];
+    }
   }
-  AINFO << "[MpcSolver] matrix_constraint with AB: ";
+  // AINFO << "[MpcSolver] matrix_constraint with AB: ";
   // AINFO << matrix_constraint;
 
+  // Middle part
   Eigen::MatrixXd all_identity_mat =
-      Eigen::MatrixXd::Identity(num_param_, num_param_);
+      Eigen::MatrixXd::Identity(total_param_num_, total_param_num_);
 
-  matrix_constraint.block(state_dim_ * (prediction_horizon_ + 1), 0, num_param_,
-                          num_param_) = all_identity_mat;
-  AINFO << "[MpcSolver] matrix_constraint with I: ";
+  matrix_constraint.block(state_num_, 0, total_param_num_, total_param_num_) =
+      all_identity_mat;
+  // AINFO << "[MpcSolver] matrix_constraint with I: ";
   // AINFO << matrix_constraint;
 
+  // Bottom, control rate part
   AINFO << "[MpcSolver] add for control rate constraints: ";
   Eigen::MatrixXd control_identity_mat =
       Eigen::MatrixXd::Identity(control_dim_, control_dim_);
-  int state_above = state_dim_ * (prediction_horizon_ + 1) +
-                    state_dim_ * (prediction_horizon_ + 1) +
-                    control_dim_ * control_horizon_;
+  const size_t state_above = 2 * state_num_ + control_num_;
+
   for (size_t i = 0; i < control_horizon_ - 1; ++i) {
-    matrix_constraint.block(
-        state_above + i * control_dim_,
-        state_dim_ * (prediction_horizon_ + 1) + i * control_dim_, control_dim_,
-        control_dim_) = -1 * control_identity_mat;
+    matrix_constraint.block(state_above + i * control_dim_,
+                            state_num_ + i * control_dim_, control_dim_,
+                            control_dim_) = -1 * control_identity_mat;
 
     matrix_constraint.block(state_above + i * control_dim_,
-                            state_dim_ * (prediction_horizon_ + 1) +
-                                i * control_dim_ + control_dim_,
+                            state_num_ + i * control_dim_ + control_dim_,
                             control_dim_, control_dim_) = control_identity_mat;
   }
-  AINFO << "[MpcSolver] matrix_constraint with control Rate: ";
+  // AINFO << "[MpcSolver] matrix_constraint with control Rate: ";
   // AINFO << matrix_constraint;
 
   std::vector<std::vector<std::pair<c_int, c_float>>> columns;
-  columns.resize(num_param_ + 1);
+  columns.resize(total_param_num_);
   int value_index = 0;
   // state and terminal state
-  for (size_t i = 0; i < num_param_; ++i) {  // col
-    for (size_t j = 0; j < num_param_ + state_dim_ * (prediction_horizon_ + 1);
-         ++j)  // row
+  for (size_t i = 0; i < total_param_num_; ++i) {               // col
+    for (size_t j = 0; j < constraint_num_; ++j)  // row
       if (std::fabs(matrix_constraint(j, i)) > kEpsilon) {
         // (row, val)
         columns[i].emplace_back(j, matrix_constraint(j, i));
         ++value_index;
       }
   }
-  AINFO << "[MpcSolver] value_index:" << value_index;
+  // AINFO << "[MpcSolver] value_index:" << value_index;
   int ind_A = 0;
-  for (size_t i = 0; i < num_param_; ++i) {
+  for (size_t i = 0; i < total_param_num_; ++i) {
     A_indptr->emplace_back(ind_A);
-    for (const auto &row_data_pair : columns[i]) {
+    for (const auto& row_data_pair : columns[i]) {
       A_data->emplace_back(row_data_pair.second);    // value
       A_indices->emplace_back(row_data_pair.first);  // row
       ++ind_A;
@@ -262,20 +236,128 @@ void MpcSolver::CalculateEqualityConstraint(std::vector<c_float>* A_data,
   A_indptr->emplace_back(ind_A);
 }
 
-void MpcSolver::CalculateConstraintVectors() {
-  // evaluate the lower and the upper inequality vectors
-  Eigen::VectorXd lowerInequality = Eigen::MatrixXd::Zero(
-      state_dim_ * (prediction_horizon_ + 1) + control_dim_ * control_horizon_ +
-          control_dim_ * (control_horizon_ - 1),
-      1);
-  Eigen::VectorXd upperInequality = Eigen::MatrixXd::Zero(
-      state_dim_ * (prediction_horizon_ + 1) + control_dim_ * control_horizon_ +
-          control_dim_ * (control_horizon_ - 1),
-      1);
-  AINFO << "[MpcSolver] lowerInequality rows: " << lowerInequality.rows();
-  AINFO << "[MpcSolver] upperInequality rows: " << upperInequality.rows();
+void MpcSolver::CalculateMatrixAc(std::vector<c_float>* A_data,
+                                  std::vector<c_int>* A_indices,
+                                  std::vector<c_int>* A_indptr) {
+  std::vector<std::vector<std::pair<c_int, c_float>>> columns;
+  columns.resize(total_param_num_);
 
-  AINFO << "[MpcSolver]  state constraints:";
+  size_t value_index = 0;
+  Eigen::MatrixXd state_identity_mat =
+      Eigen::MatrixXd::Identity(state_dim_, state_dim_);
+  Eigen::MatrixXd control_identity_mat =
+      Eigen::MatrixXd::Identity(control_dim_, control_dim_);
+
+  AINFO << "[MpcSolver] Left Top part.";
+  for (size_t i = 0; i < prediction_horizon_ + 1; ++i) {
+    for (size_t j = 0; j < state_dim_; ++j) {
+      columns[i * state_dim_ + j].emplace_back(i * state_dim_ + j,
+                                               -1 * state_identity_mat(j, j));
+      ++value_index;
+    }
+  }
+
+  AINFO << "[MpcSolver] Top Matrix A and B.";
+  for (size_t i = 0; i < prediction_horizon_; ++i) {
+    // AINFO << "[MpcSolver] matrix A";
+    for (size_t j = 0; j < state_dim_; ++j) {
+      columns[i * state_dim_ + j].emplace_back(i * state_dim_ + j + state_dim_,
+                                               matrix_a_[i, i](j, j));
+      if (j == 2) {
+        columns[i * state_dim_ + j].emplace_back(
+            i * state_dim_ + j + state_dim_ - 2, matrix_a_[i, i](j - 2, j));
+        columns[i * state_dim_ + j].emplace_back(
+            i * state_dim_ + j + state_dim_ - 1, matrix_a_[i, i](j - 1, j));
+        columns[i * state_dim_ + j].emplace_back(
+            i * state_dim_ + j + state_dim_ + 1, matrix_a_[i, i](j + 1, j));
+      }
+      if (j == 3) {
+        columns[i * state_dim_ + j].emplace_back(
+            i * state_dim_ + j + state_dim_ - 3, matrix_a_[i, i](j - 3, j));
+        columns[i * state_dim_ + j].emplace_back(
+            i * state_dim_ + j + state_dim_ - 2, matrix_a_[i, i](j - 2, j));
+      }
+      // ++value_index;
+    }
+
+    // AINFO << "[MpcSolver] matrix B.";
+    if (i < control_horizon_) {
+      for (size_t j = 0; j < control_dim_; j++) {
+        // AINFO << "[MpcSolver] matrix B Top.";
+
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * state_dim_ + j + state_dim_ + 2, matrix_b_[i, i](j + 2, j));
+        ++value_index;
+      }
+
+    } else {
+      // AINFO << "[MpcSolver] matrix B Bottom.";
+      for (size_t j = 0; j < control_dim_; j++) {
+        columns[total_param_num_ - control_dim_ + j].emplace_back(
+            i * state_dim_ + j + state_dim_ + 2, matrix_b_[i, i](j + 2, j));
+      }
+    }
+  }
+
+  AINFO << "[MpcSolver] State constraints.";
+  for (size_t i = 0; i < prediction_horizon_ + 1; ++i) {
+    for (size_t j = 0; j < state_dim_; ++j) {
+      columns[i * state_dim_ + j].emplace_back(state_num_ + i * state_dim_ + j,
+                                               state_identity_mat(j, j));
+    }
+  }
+  AINFO << "[MpcSolver] Control constraints.";
+  for (size_t i = 0; i < control_horizon_; ++i) {
+    for (size_t j = 0; j < control_dim_; ++j) {
+      columns[i * control_dim_ + j + state_num_].emplace_back(
+          i * control_dim_ + j + 2 * state_num_, control_identity_mat(j, j));
+    }
+  }
+
+  AINFO << "[MpcSolver] Control Rate constraints.";
+  const size_t equal_state_num = 2 * state_num_ + control_num_;
+
+  for (size_t i = 0; i < control_horizon_ - 1; ++i) {
+    for (size_t j = 0; j < control_dim_; ++j) {
+      if (i >= 1) {
+        columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * control_dim_ + j + equal_state_num - control_dim_,
+            control_identity_mat(j, j));
+      }
+      columns[i * control_dim_ + j + state_num_].emplace_back(
+          i * control_dim_ + j + equal_state_num,
+          -1 * control_identity_mat(j, j));
+      if (i == control_horizon_ - 2) {
+        columns[i * control_dim_ + j + state_num_ + control_dim_].emplace_back(
+            equal_state_num + i * control_dim_ + j, control_identity_mat(j, j));
+      }
+    }
+  }
+
+  CHECK_EQ(value_index, total_param_num_);
+  AINFO << "[MpcSolver] CalculateEqualityConstraint CalculateMatrixAc done.";
+
+  int ind_p = 0;
+  for (size_t i = 0; i < total_param_num_; ++i) {
+    A_indptr->emplace_back(ind_p);
+    for (const auto& row_data_pair : columns[i]) {
+      A_data->emplace_back(row_data_pair.second);    // val
+      A_indices->emplace_back(row_data_pair.first);  // row
+      ++ind_p;
+    }
+  }
+  A_indptr->emplace_back(ind_p);
+}
+
+void MpcSolver::CalculateConstraintVectors() {
+  // 1. Calculate the lower and the upper inequality vectors
+  Eigen::VectorXd lowerInequality = Eigen::MatrixXd::Zero(
+      total_param_num_ + control_dim_ * (control_horizon_ - 1), 1);
+  Eigen::VectorXd upperInequality = lowerInequality;
+  // AINFO << "[MpcSolver] lowerInequality rows: " << lowerInequality.rows();
+  // AINFO << "[MpcSolver] upperInequality rows: " << upperInequality.rows();
+
+  // AINFO << "[MpcSolver] state constraints:";
   for (size_t i = 0; i < prediction_horizon_ + 1; i++) {
     lowerInequality.block(state_dim_ * i, 0, state_dim_, 1) =
         matrix_x_lower_[i];
@@ -283,81 +365,62 @@ void MpcSolver::CalculateConstraintVectors() {
         matrix_x_upper_[i];
   }
 
-  AINFO << "[MpcSolver]  control u constraints:";
+  // AINFO << "[MpcSolver] control u constraints:";
   for (size_t i = 0; i < control_horizon_; i++) {
-    lowerInequality.block(
-        control_dim_ * i + state_dim_ * (prediction_horizon_ + 1), 0,
-        control_dim_, 1) = matrix_u_lower_;
-    upperInequality.block(
-        control_dim_ * i + state_dim_ * (prediction_horizon_ + 1), 0,
-        control_dim_, 1) = matrix_u_upper_;
+    lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
+        matrix_u_lower_;
+    upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
+        matrix_u_upper_;
   }
 
-  AINFO << "[MpcSolver] control dot u constraints: ";
+  // AINFO << "[MpcSolver] control dot u constraints: ";
   for (size_t i = 0; i < control_horizon_ - 1; i++) {
-    lowerInequality.block(control_dim_ * i +
-                              state_dim_ * (prediction_horizon_ + 1) +
-                              control_dim_ * control_horizon_,
-                          0, control_dim_, 1) =
-        matrix_dot_u_lower_ * mpc_solver_data_.prediction_sampling_time;
-    upperInequality.block(control_dim_ * i +
-                              state_dim_ * (prediction_horizon_ + 1) +
-                              control_dim_ * control_horizon_,
-                          0, control_dim_, 1) =
-        matrix_dot_u_upper_ * mpc_solver_data_.prediction_sampling_time;
+    lowerInequality.block(control_dim_ * i + total_param_num_, 0, control_dim_,
+                          1) =
+        matrix_dot_u_lower_ * config_.mpc_ts();
+    upperInequality.block(control_dim_ * i + total_param_num_, 0, control_dim_,
+                          1) =
+        matrix_dot_u_upper_ * config_.mpc_ts();
   }
 
-  // evaluate the lower and the upper equality vectors
-  Eigen::VectorXd lowerEquality =
-      Eigen::MatrixXd::Zero(state_dim_ * (prediction_horizon_ + 1), 1);
-  Eigen::VectorXd upperEquality;
+  // 2. Calculate the lower and the upper equality vectors
+  Eigen::VectorXd lowerEquality = Eigen::MatrixXd::Zero(state_num_, 1);
+  // AINFO << "[MpcSolver] matrix_initial_x_";
   lowerEquality.block(0, 0, state_dim_, 1) = -1 * matrix_initial_x_;
 
   for (size_t i = 1; i < prediction_horizon_ + 1; i++) {
     lowerEquality.block(state_dim_ * i, 0, state_dim_, 1) =
         -1 * matrix_c_[i - 1];
   }
+  Eigen::VectorXd upperEquality = lowerEquality;
 
-  upperEquality = lowerEquality;
-  lowerEquality = lowerEquality;
-  AINFO << "[MpcSolver]  matrix_initial_x_";
-
-  // merge inequality and equality vectors
-  lowerBound_ =
-      Eigen::MatrixXd::Zero(2 * state_dim_ * (prediction_horizon_ + 1) +
-                                control_dim_ * control_horizon_ +
-                                control_dim_ * (control_horizon_ - 1),
-                            1);
+  // 3. Merge inequality and equality vectors
+  lowerBound_ = Eigen::VectorXd(constraint_num_);
   lowerBound_ << lowerEquality, lowerInequality;
-  AINFO << "[MpcSolver]  lowerBound_: ";
+  // AINFO << "[MpcSolver] lowerBound_: ";
   // AINFO << lowerBound_;
-
-  upperBound_ =
-      Eigen::MatrixXd::Zero(2 * state_dim_ * (prediction_horizon_ + 1) +
-                                control_dim_ * control_horizon_ +
-                                control_dim_ * (control_horizon_ - 1),
-                            1);
+  upperBound_ = Eigen::VectorXd(constraint_num_);
   upperBound_ << upperEquality, upperInequality;
-  AINFO << "[MpcSolver]  upperBound_:";
+  AINFO << "[MpcSolver] upperBound_:";
   // AINFO << upperBound_;
 }
 
 OSQPSettings* MpcSolver::MpcProblemSettings() {
   OSQPSettings* settings =
-      reinterpret_cast<OSQPSettings *>(c_malloc(sizeof(OSQPSettings)));
+      reinterpret_cast<OSQPSettings*>(c_malloc(sizeof(OSQPSettings)));
   if (settings == nullptr) {
     return nullptr;
   } else {
     // set default settings from constant.h file
     osqp_set_default_settings(settings);
 
-    settings->polish = mpc_solver_data_.polish;  // execute smooth
-    settings->scaled_termination = true;         // scaled terminate condition
-    settings->verbose = mpc_solver_data_.enable_osqp_print_log;  // print output
-    settings->max_iter = mpc_solver_data_.max_iteration;
-    settings->eps_abs = mpc_solver_data_.eps_abs;
-    settings->eps_rel = mpc_solver_data_.eps_rel;
-    settings->time_limit = mpc_solver_data_.time_limit;
+    settings->polish = config_.polish();  // execute smooth
+    settings->scaled_termination = true;  // scaled terminate condition
+    settings->verbose = config_.enable_print_log();  // print output
+    settings->max_iter = config_.max_iteration();
+    settings->eps_abs = config_.eps_abs();
+    settings->eps_rel = config_.eps_rel();
+    settings->time_limit = config_.time_limit();
     // setting->enable_adaptive_rho = ; allow adaptive
     // settings->rho_update_interval = ;
     // settings->scaling = ;
@@ -368,55 +431,60 @@ OSQPSettings* MpcSolver::MpcProblemSettings() {
 }
 
 OSQPData* MpcSolver::FormulateMpcProblem() {
-  OSQPData* data = reinterpret_cast<OSQPData *>(c_malloc(sizeof(OSQPData)));
-  size_t kernel_dim =
-      state_dim_ * (prediction_horizon_ + 1) + control_dim_ * control_horizon_;
-  size_t num_affine_constraint = 2 * state_dim_ * (prediction_horizon_ + 1) +
-                                 control_dim_ * control_horizon_ +
-                                 control_dim_ * (control_horizon_ - 1);
+  double start_time = pnc::Time::NowInMilliSeconds();
+  OSQPData* data = reinterpret_cast<OSQPData*>(c_malloc(sizeof(OSQPData)));
+
   if (data == nullptr) {
     return nullptr;
   } else {
-    data->n = kernel_dim;             // number of variables
-    data->m = num_affine_constraint;  // number of constrains
+    data->n = total_param_num_;
+    data->m = constraint_num_;
 
-    AINFO << "[MpcSolver] calculate kernel.";
+    AINFO << "[MpcSolver] calculate calculate matrix P.";
     std::vector<c_float> P_data;
     std::vector<c_int> P_indices;
     std::vector<c_int> P_indptr;
-    CalculateKernel(&P_data, &P_indices, &P_indptr);  // calculate matrix P
-    // quadratic part of the cost P in csc format(size n*n)
+    CalculateKernel(&P_data, &P_indices, &P_indptr);
     data->P =
-        csc_matrix(kernel_dim, kernel_dim, P_data.size(), CopyData(P_data),
-                   CopyData(P_indices), CopyData(P_indptr));
-    AINFO << "[MpcSolver]  Calculate P matrix finished! ";
+        csc_matrix(total_param_num_, total_param_num_, P_data.size(),
+                   CopyData(P_data), CopyData(P_indices), CopyData(P_indptr));
+    // AINFO << "[MpcSolver] Calculate P matrix finished! ";
+    AINFO << "[MpcSolver] CalculateKernel time = "
+          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
-    AINFO << "[MpcSolver] calculate matrix q";
+    // AINFO << "[MpcSolver] calculate matrix q";
     CalculateGradient();  // calculate matrix q(qt*x)
-    data->q =
-        gradient_
-            .data();  // dense array for linear part of cost function(size n)
+    data->q = gradient_.data();
+    AINFO << "[MpcSolver] CalculateGradient time = "
+          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
+    // calculate Ac(l <= Ac*x <= u)
     AINFO << "[MpcSolver] calculate offline constraints A.";
     std::vector<c_float> A_data;
     std::vector<c_int> A_indices;
     std::vector<c_int> A_indptr;
-    CalculateEqualityConstraint(&A_data, &A_indices,
-                                &A_indptr);  // calculate Ac(l <= Ac*x <= u)
+    CalculateMatrixAc(&A_data, &A_indices, &A_indptr);
+    // blew fuction for compare
+    // CalculateEqualityConstraint(&A_data, &A_indices, &A_indptr);
     AINFO << "[MpcSolver] CalculateEqualityConstraint done.";
+
     // linear constraints matrix A in csc format, size m*n
     data->A =
-        csc_matrix(num_affine_constraint, kernel_dim, A_data.size(),
+        csc_matrix(constraint_num_, total_param_num_, A_data.size(),
                    CopyData(A_data), CopyData(A_indices), CopyData(A_indptr));
-    AINFO << "[MpcSolver] Get A matrix";
+    // AINFO << "[MpcSolver] Get A matrix";
 
-    AINFO << "[MpcSolver] calculate matrix  l and u";
+    AINFO << "[MpcSolver] CalculateEqualityConstraint time = "
+          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
+
+    // AINFO << "[MpcSolver] calculate matrix  l and u";
     CalculateConstraintVectors();  // calculate l u(l<<Ac*x<<u)
-    data->l =
-        lowerBound_
-            .data();  // a pointer of the data array of this matrix(size m)
+    // a pointer of the data array of this matrix(size m)
+    data->l = lowerBound_.data();
     data->u = upperBound_.data();  // size m
     CHECK_EQ(lowerBound_.size(), upperBound_.size());
+    AINFO << "[MpcSolver] CalculateConstraintVectors time = "
+          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
     return data;
   }
@@ -424,13 +492,16 @@ OSQPData* MpcSolver::FormulateMpcProblem() {
 
 bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
                       std::vector<std::vector<double>>* const control_cmd) {
+  double start_time = pnc::Time::NowInMilliSeconds();
   predicted_state->clear();
   control_cmd->clear();
 
   OSQPData* data = FormulateMpcProblem();
+  AINFO << "[MpcSolver] FormulateMpcProblem time = "
+        << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
-  AINFO << "[MpcSolver] OSQP data n: " << data->n;
-  AINFO << "[MpcSolver] OSQP data m: " << data->m;
+  // AINFO << "[MpcSolver] OSQP data n: " << data->n;
+  // AINFO << "[MpcSolver] OSQP data m: " << data->m;
 
   // for (int i = 0; i < data->n; ++i) {
   //   AINFO << "[MpcSolver] OSQP data q" << i << ":" << (data->q)[i];
@@ -445,34 +516,39 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
   // }
 
   OSQPSettings* settings = MpcProblemSettings();
-  AINFO << "[MpcSolver] OSQP setting done";
+  // AINFO << "[MpcSolver] OSQP setting done";
   OSQPWorkspace* osqp_workspace = nullptr;
+  // AINFO << "[MpcSolver] MpcProblemSettings time = "
+  //        << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
   osqp_workspace = osqp_setup(data, settings);
-  AINFO << "[MpcSolver] osqp_setup Finished!";
+  // AINFO << "[MpcSolver] osqp_setup Finished!";
+  // AINFO << "[MpcSolver] osqp_setup time = "
+  //        << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
   double osqp_solve_start_time = pnc::Time::NowInMilliSeconds();
   osqp_solve(osqp_workspace);
-  AINFO << "[MpcSolver] status:" << osqp_workspace->info->status;
+  // AINFO << "[MpcSolver] status:" << osqp_workspace->info->status;
   double osqp_solve_end_time = pnc::Time::NowInMilliSeconds();
 
   AINFO << "[MpcSolver] osqp_solve(osqp_workspace) take time: "
-        << osqp_solve_end_time - osqp_solve_end_time << " ms.";
+        << osqp_solve_end_time - osqp_solve_start_time << " ms.";
 
   auto status = osqp_workspace->info->status_val;
   AINFO << "[MpcSolver] status:" << osqp_workspace->info->status;
-  AINFO << "[MpcSolver] status value:" << status;
+  // AINFO << "[MpcSolver] status value:" << status;
   AINFO << "[MpcSolver] number of iterations taken:"
         << osqp_workspace->info->iter;
-  AINFO << "[MpcSolver] polish status: " << osqp_workspace->info->status_polish;
-  AINFO << "[MpcSolver] time taken for setup phase (seconds): "
-        << osqp_workspace->info->setup_time;
-  AINFO << "[MpcSolver] time taken for solve phase (seconds): "
-        << osqp_workspace->info->solve_time;
-  AINFO << "[MpcSolver] time taken for polish phase (seconds): "
-        << osqp_workspace->info->polish_time;
-  AINFO << "[MpcSolver] total time (seconds): "
-        << osqp_workspace->info->run_time;
+  // AINFO << "[MpcSolver] polish status: " <<
+  // osqp_workspace->info->status_polish; AINFO << "[MpcSolver] time taken for
+  // setup phase (seconds): "
+  //       << osqp_workspace->info->setup_time;
+  // AINFO << "[MpcSolver] time taken for solve phase (seconds): "
+  //       << osqp_workspace->info->solve_time;
+  // AINFO << "[MpcSolver] time taken for polish phase (seconds): "
+  //       << osqp_workspace->info->polish_time;
+  // AINFO << "[MpcSolver] total time (seconds): "
+  //       << osqp_workspace->info->run_time;
 
   // check status, exceed max iteration(-2) is success or not ?
   if (status < 0 || (status != 1 && status != 2 && status != -2)) {
@@ -485,7 +561,7 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
     OsqpCleanUpData(osqp_workspace, data, settings);
     return false;
   }
-  AINFO << "[MpcSolver] The solution from OSQP is success!";
+  // AINFO << "[MpcSolver] The solution from OSQP is success!";
 
   // take predicted vehicle state and control command
   std::vector<double> tmp;
@@ -493,24 +569,23 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
   for (size_t i = 0; i <= control_dim_ * prediction_horizon_;
        i += control_dim_) {
     tmp.clear();
-    tmp.push_back(osqp_workspace->solution->x[i]);
-    tmp.push_back(osqp_workspace->solution->x[i + 1]);
-    tmp.push_back(osqp_workspace->solution->x[i + 2]);
-    tmp.push_back(osqp_workspace->solution->x[i + 3]);
+    tmp.emplace_back(osqp_workspace->solution->x[i]);
+    tmp.emplace_back(osqp_workspace->solution->x[i + 1]);
+    tmp.emplace_back(osqp_workspace->solution->x[i + 2]);
+    tmp.emplace_back(osqp_workspace->solution->x[i + 3]);
 
-    predicted_state->push_back(tmp);
-    // AINFO << "[MpcSolver] predicted_state size: " << predicted_state->size();
-    // AINFO << "[MpcSolver] tmp size: " << tmp.size();
+    predicted_state->emplace_back(tmp);
+    // AINFO << "[MpcSolver] predicted_state size: " <<
+    // predicted_state->size(); AINFO << "[MpcSolver] tmp size: " <<
+    // tmp.size();
   }
 
-  size_t first_control = state_dim_ * (prediction_horizon_ + 1);
-
-  for (size_t i = 0; i < control_dim_ * control_horizon_; i += control_dim_) {
+  for (size_t i = 0; i < control_num_; i += control_dim_) {
     tmp.clear();
-    tmp.push_back(osqp_workspace->solution->x[i + first_control]);
-    tmp.push_back(osqp_workspace->solution->x[i + 1 + first_control]);
+    tmp.emplace_back(osqp_workspace->solution->x[i + state_num_]);
+    tmp.emplace_back(osqp_workspace->solution->x[i + 1 + state_num_]);
 
-    control_cmd->push_back(tmp);
+    control_cmd->emplace_back(tmp);
     // AINFO << "[MpcSolver] control_cmd size: " << control_cmd->size();
     // AINFO << "[MpcSolver] tmp size: " << tmp.size();
   }
@@ -528,7 +603,7 @@ void MpcSolver::OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
                                 OSQPSettings* settings) {
   if (osqp_workspace != nullptr) {
     auto ret = osqp_cleanup(osqp_workspace);
-    AINFO << "[MpcSolver] osqp_cleanup status(zero is no error): " << ret;
+    // AINFO << "[MpcSolver] osqp_cleanup status(zero is no error): " << ret;
     osqp_workspace = nullptr;
   }
 

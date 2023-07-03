@@ -12,7 +12,7 @@ namespace control {
 
 // load configs of different scenarios and store in table config_map_
 bool ScenarioManager::RegisterScenarios() {
-  AINFO << FLAGS_control_scenario_lane_follow_config_file;
+  ADEBUG <<"[ScenarioManager] control_scenario_lane_follow_config_file: " << FLAGS_control_scenario_lane_follow_config_file;
   auto ret = Scenario::LoadConfig(
       FLAGS_control_scenario_lane_follow_config_file,
       &config_map_[pnc::ScenarioType::CONTROL_LANE_FOLLOW]);
@@ -40,7 +40,8 @@ std::unique_ptr<Scenario> ScenarioManager::CreateScenario(
   std::unique_ptr<Scenario> ptr;
   switch (scenario_type) {
     case pnc::ScenarioType::CONTROL_LANE_FOLLOW: {
-      ptr.reset(new LaneFollowScenario(config_map_[scenario_type], injector_)); //
+      ptr.reset(
+          new LaneFollowScenario(config_map_[scenario_type], injector_));  //
       break;
     }
     default:
@@ -62,14 +63,14 @@ bool ScenarioManager::Init(
     const std::shared_ptr<DependencyInjector> &injector) {
   control_config_ = control_config;
   injector_ = injector;
-  // AINFO << "before RegisterScenarios";
+  // ADEBUG << "before RegisterScenarios";
   if (!RegisterScenarios()) {
     AERROR << "[ScenarioManager] RegisterScenarios Failed!";
     return false;
   }
 
   default_scenario_type_ = pnc::ScenarioType::CONTROL_LANE_FOLLOW;
-  AINFO << "[ScenarioManager] before CreateScenario";
+  ADEBUG << "[ScenarioManager] before CreateScenario";
   current_scenario_ = CreateScenario(default_scenario_type_);
   return true;
 }
