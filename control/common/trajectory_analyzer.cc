@@ -12,21 +12,14 @@
 
 namespace deepway {
 namespace control {
-
+namespace {
 double PointDistanceSquare(const pnc::TrajectoryPoint &point, const double x,
                            const double y) {
   const double dx = point.path_point().x() - x;
   const double dy = point.path_point().y() - y;
   return dx * dx + dy * dy;
 }
-
-pnc::PathPoint TrajectoryPointToPathPoint(const pnc::TrajectoryPoint &point) {
-  if (point.has_path_point()) {
-    return point.path_point();
-  } else {
-    return pnc::PathPoint();
-  }
-}
+}  // namespace
 
 TrajectoryAnalyzer::TrajectoryAnalyzer(
     const planning::ADCTrajectory *planning_published_trajectory) {
@@ -196,7 +189,7 @@ const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()
 
 bool TrajectoryAnalyzer::ResampleTrajectory(
     const std::vector<double> &ref_time,
-    std::vector<pnc::TrajectoryPoint>* const ret) {
+    std::vector<pnc::TrajectoryPoint> *const ret) {
   // for (int i = 1; i < relative_time_.size(); ++i) {
   //   if (!(relative_time_[i] > relative_time_[i - 1])) {
 

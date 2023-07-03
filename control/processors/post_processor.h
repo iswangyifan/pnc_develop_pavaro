@@ -6,15 +6,13 @@
 
 #include <memory>
 
+#include "common/truck_config/truck_config_provider.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "control.pb.h"
 #include "control/common/control_gflags.h"
 #include "control/common/dependency_injector.h"
-#include "control/common/local_view.h"
-#include "common/truck_config/truck_config_provider.h"
 #include "control_config.pb.h"
 
-
-// #include "common/filter/digital_filter.h"
 
 namespace deepway {
 namespace control {
@@ -28,8 +26,11 @@ class PostProcessor {
 
  private:
   PostProcessorConfig control_conf_;
+  pnc::TruckConfig truck_param_;
   std::shared_ptr<DependencyInjector> injector_;
 
+  double pre_steering_target_;
+  bool first_frame_ = true;
 };
 
 }  // namespace control

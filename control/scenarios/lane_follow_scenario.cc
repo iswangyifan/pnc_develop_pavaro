@@ -15,15 +15,15 @@ bool LaneFollowScenario::Process(const LocalView& local_view,
   }
 
   for (auto* task : task_list_) {
-    AINFO << "[LaneFollowScenario] current task: " << task->Name();
+    ADEBUG << "[LaneFollowScenario] current task: " << task->name();
     auto ret = task->Execute(local_view, cmd);
     if (!ret) {
-      AERROR << "[LaneFollowScenario] Failed to run task: " << task->Name();
+      AERROR << "[LaneFollowScenario] Failed to run task: " << task->name();
       return false;
       break;
     }
   }
-  AINFO << "[LaneFollowScenario] LaneFollowScenario::Process Success.";
+  ADEBUG << "[LaneFollowScenario] LaneFollowScenario::Process Success.";
   return true;
 }
 }  // namespace control

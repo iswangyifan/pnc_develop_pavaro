@@ -1,36 +1,29 @@
 syntax = "proto2";
 
 package deepway.control;
-import "calibration_table.proto";
 import "task_config.proto";
 import "truck_state.proto";
 
 message ControlConfig {
-  optional bool enable_csv_debug = 1;
-  // default task config, it will be used if there is no scenario-specific task
-  // config.
-  optional PreProcessorConfig pre_processor_config = 18;
-  optional PostProcessorConfig post_processor_config = 19;
-  repeated pnc.TaskConfig default_task_config = 20;
-  optional pnc.TruckStateConfig truck_state_config = 21;
+  optional PreProcessorConfig pre_processor_config = 1;
+  optional PostProcessorConfig post_processor_config = 2;
+  repeated pnc.TaskConfig default_task_config = 3;
+  optional pnc.TruckStateConfig truck_state_config = 4;
 }
 
 message PreProcessorConfig {
-  optional bool is_control_test_mode = 1 [default = false];
-  optional bool enable_input_timestamp_check = 2;
-  optional int32 max_localization_miss_num = 3;
-  optional int32 max_chassis_miss_num = 4;
-  optional int32 max_planning_miss_num = 5;
-  optional double localization_period = 6;
-  optional double chassis_period = 7;
-  optional double trajectory_period = 8;
-  optional double minimum_speed_resolution = 9;
-  optional double max_acceleration_when_stopped = 10;
+  optional bool enable_input_timestamp_check = 1;
+  optional int32 max_localization_miss_num = 2;
+  optional int32 max_chassis_miss_num = 3;
+  optional int32 max_planning_miss_num = 4;
+  optional double localization_period = 5;
+  optional double chassis_period = 6;
+  optional double trajectory_period = 7;
+  optional double minimum_speed_resolution = 8;
+  optional double max_acceleration_when_stopped = 9;
 }
 
 message PostProcessorConfig {
-  optional double control_period = 1;
-  optional int32 cutoff_freq = 2;
-  optional bool use_preview_speed_for_table = 3;
-  optional ControlCalibrationTable calibration_table = 10;
+  optional double soft_estop_brake = 1;  
+
 }
