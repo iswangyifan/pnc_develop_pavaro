@@ -16,8 +16,14 @@ namespace simulator {
 void DynamicModeNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
-  std::string gflag_config_file_path;
+  this->declare_parameter<std::string>("sim_mode", "");
+  std::string gflag_config_file_path,sim_mode;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+  this->get_parameter("sim_mode", sim_mode);
+  if(sim_mode == "p"){
+    perfect_sim_ = true;
+  }
+  AINFO <<"sim_mode: "<< (perfect_sim_ ? "perfect_sim":"kinematics_sim");
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);

@@ -86,8 +86,8 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   box_label_->addItem(QString(DEFALUT_STATIC_LABEL));
   SetDefalutParam(QString(DEFALUT_CAR_LABEL));
 
-  box_path_label_->addItem("line");   // 0
-  box_path_label_->addItem("lane");   // 1
+  box_path_label_->addItem("lane");   // 0
+  box_path_label_->addItem("line");   // 1
   box_path_label_->addItem("curve");  // 2
 }
 

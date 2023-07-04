@@ -1,0 +1,59 @@
+cmake_minimum_required(VERSION 3.5)
+project(hdmap_server_simulator)
+
+find_package(ament_cmake_auto REQUIRED)
+find_package(glog REQUIRED)
+find_package(Protobuf REQUIRED)
+find_package(osqp REQUIRED)
+find_package(localization_msgs REQUIRED)
+ament_auto_find_build_dependencies()
+
+execute_process(
+        COMMAND git rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+execute_process(
+        COMMAND git symbolic-ref --short -q HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_BRANCH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
+
+set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
+set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
+file(GLOB PLANNING_FILES
+     ${proto_gen_folder}/*.pb.cc
+     ${pnc_common_folder}/file/file.cc
+     ${pnc_common_folder}/gflags/global_gflags.cc
+     ${pnc_common_folder}/math/vec2d.cc
+    )
+
+set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
+
+include_directories(
+    ${INCLUDE_DIRECTORIES}
+    ${proto_gen_folder})
+
+ament_auto_add_executable(hdmap_server_simulator_node
+                          src/main.cpp
+                          src/hdmap_server.cpp
+                          hdmap_interface/hdmap_interface.cc
+                          ${PLANNING_FILES}
+                          )
+
+target_link_libraries(hdmap_server_simulator_node
+                      ${Protobuf_LIBRARIES}
+                      glog::glog
+                      osqp::osqp
+                      /usr/lib/x86_64-linux-gnu/libtinyxml.so
+                      )
+
+ament_auto_package()
+
+install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
+        DESTINATION share/${PROJECT_NAME}/configs/)

@@ -111,6 +111,8 @@ class DynamicModeNode : public rclcpp::Node {
   double steer_ratio_;
 
   builtin_interfaces::msg::Time sim_time_;
+
+  bool perfect_sim_ = false;
 };
 
 }  // namespace simulator

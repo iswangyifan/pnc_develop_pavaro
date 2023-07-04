@@ -29,9 +29,9 @@ Object::Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd) {
   // start_time = psd.pose.covariance[3];
   life_time = psd.pose.covariance[2];
   if ((int)psd.pose.covariance[7] == 0) {
-    object_path_class = ObjectPathClass::LINE;
-  } else if ((int)psd.pose.covariance[7] == 1) {
     object_path_class = ObjectPathClass::LANE;
+  } else if ((int)psd.pose.covariance[7] == 1) {
+    object_path_class = ObjectPathClass::LINE;
   } else if ((int)psd.pose.covariance[7] == 2) {
     object_path_class = ObjectPathClass::CURVE;
   } else {
