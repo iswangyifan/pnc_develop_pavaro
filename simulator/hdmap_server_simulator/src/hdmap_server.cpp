@@ -19,7 +19,7 @@ void HDMapServerNode::InitParam() {
 }
 
 void HDMapServerNode::LocalizationCallback(
-    const localization_msgs::msg::Localization::SharedPtr msg) {
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
   // TODO
 }
 void HDMapServerNode::PublishHDMapMarker() {

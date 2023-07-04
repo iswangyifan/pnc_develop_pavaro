@@ -6,7 +6,7 @@
 #define HDMAP_SERVER_H_
 
 #include "common/logger/logger.h"
-#include "localization_msgs/msg/localization.hpp"
+#include "localization_msgs/msg/localize_output.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
@@ -22,7 +22,7 @@ class HDMapServerNode : public rclcpp::Node {
             "/hdmap/viz/hdmap_marker", 1);
 
     localization_sub_ =
-        this->create_subscription<localization_msgs::msg::Localization>(
+        this->create_subscription<localization_msgs::msg::LocalizeOutput>(
             "/localization/pose", 10,
             std::bind(&HDMapServerNode::LocalizationCallback, this,
                       std::placeholders::_1));
@@ -41,11 +41,11 @@ class HDMapServerNode : public rclcpp::Node {
  private:
   void InitParam();
   void LocalizationCallback(
-      const localization_msgs::msg::Localization::SharedPtr msg);
+      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
   void PublishHDMapMarker();
 
  private:
-  rclcpp::Subscription<localization_msgs::msg::Localization>::SharedPtr
+  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       localization_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       hdmap_marker_pub_;
