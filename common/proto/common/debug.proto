@@ -15,7 +15,7 @@ message Chart {
   optional string title = 1;
   optional Options options = 2;
   repeated Line  line = 3;
-  repeated Polygon plogon = 4;
+  repeated Polygon polygon = 4;
 }
 
 message Polygon {

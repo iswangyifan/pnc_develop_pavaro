@@ -12,7 +12,7 @@
 namespace deepway {
 namespace control {
 
-TEST(MpcSolverTest, ComputationTimeTest) {
+TEST(MpcOptimizerTest, ComputationTimeTest) {
   std::string gflag_config_file_path_ =
       "/deepway/src/pnc/configs/control/control.conf";
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);

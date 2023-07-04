@@ -25,7 +25,7 @@ class Interpolation1D {
 
   bool Init(const DataType& xy);
 
-  double Interpolate_x(double x) const;
+  double Interpolate(double x) const;
 
  private:
   double ScaledValue(double x) const;

@@ -2,8 +2,19 @@
 default_task_config: {
   task_type: MPC_OPTIMIZER
   mpc_optimizer_config {
-    ts:1
   }
+}
+
+default_task_config: {
+  task_type: WHEEL_TORQUE_OPTIMIZER
+}
+
+default_task_config: {  
+  task_type: STEER_ANGLE_OPTIMIZER  
+}
+
+default_task_config: {  
+  task_type: MASS_IDENTIFICATION  
 }
 
 truck_state_config {
@@ -13,10 +24,20 @@ truck_state_config {
   go_straight_distance: 100
 }
 
-pre_processor_config {
 
+
+pre_processor_config {
+  enable_input_timestamp_check: 0
+  max_localization_miss_num: 20
+  max_chassis_miss_num: 20
+  max_planning_miss_num: 20
+  localization_period: 0.01
+  chassis_period: 0.01
+  trajectory_period: 0.01
+  minimum_speed_resolution: 0.05
+  max_acceleration_when_stopped: 0.05
 }
 
 post_processor_config {
-
+  soft_estop_brake: -3.0
 }

@@ -26,8 +26,10 @@ TEST(SteerAngleOptimizerTest, ComputationTimeTest) {
 
   auto injector = std::make_shared<DependencyInjector>();
   injector->set_s_matched(0.16716484208007765);
+  injector->set_steering(0.8);
 
-  auto steer_angle_optimizer = std::make_shared<SteerAngleOptimizer>(config, injector);
+  auto steer_angle_optimizer =
+      std::make_shared<SteerAngleOptimizer>(config, injector);
 
   bool init_status = steer_angle_optimizer->Init(config);
   EXPECT_TRUE(init_status);
@@ -61,10 +63,10 @@ TEST(SteerAngleOptimizerTest, ComputationTimeTest) {
                                   *(local_view.chassis.get()));
 
   ControlCommand control_command;
-  control_command.set_raw_steering(0.8);
 
   AINFO << "Execute Test";
-  bool solve_status = steer_angle_optimizer->Execute(local_view, &control_command);
+  bool solve_status =
+      steer_angle_optimizer->Execute(local_view, &control_command);
 
   EXPECT_TRUE(solve_status);
 }

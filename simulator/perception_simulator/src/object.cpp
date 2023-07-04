@@ -26,7 +26,7 @@ Object::Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd) {
     object_class = ObjectClass::UNKNOW;
   }
   start_v = psd.pose.covariance[1];
-  start_time = psd.pose.covariance[3];
+  // start_time = psd.pose.covariance[3];
   life_time = psd.pose.covariance[2];
   if ((int)psd.pose.covariance[7] == 0) {
     object_path_class = ObjectPathClass::LINE;
@@ -49,7 +49,8 @@ Object::Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd) {
 }
 
 void Object::Reset() {
-  remaining_time = life_time + start_time;
+  // start_time
+  remaining_time = life_time;
   x = start_x;
   y = start_y;
   heading = start_heading;

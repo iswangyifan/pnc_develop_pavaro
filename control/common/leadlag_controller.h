@@ -12,42 +12,40 @@ namespace control {
 
 class LeadlagController {
  public:
-  void Init(const LeadlagConfig& leadlag_conf, const double dt);
-
-  void SetLeadlag(const LeadlagConfig& leadlag_conf);
+  void Init(const LeadlagConfig& config, const double dt);
 
   void TransformC2d(const double dt);
-
 
   void Reset();
 
   virtual double Control(const double error, const double dt);
 
-  int InnerstateSaturationStatus() const;
+  int InnerStateSaturationStatus() const {
+    return intermediate_state_saturation_status_;
+  };
 
  protected:
-  // Control coefficients in contiouous-time domain
+  // continuous-time domain
   double alpha_ = 0.0;
   double beta_ = 0.0;
   double tau_ = 0.0;
-  double Ts_ = 0.01;  // By default, control sampling time is 0.01 sec
-  // Control coefficients in discrete-time domain
+  double ts_ = 0.01;
+  // discrete-time domain
   double kn1_ = 0.0;
   double kn0_ = 0.0;
   double kd1_ = 0.0;
   double kd0_ = 0.0;
-  // Inner (intermedia) state in discrete-time domain at Direct Form II
+  // Inner (intermediate) state in discrete-time domain at Direct Form II
   double previous_output_ = 0.0;
-  double previous_innerstate_ = 0.0;
-  double innerstate_ = 0.0;
-  double innerstate_saturation_high_ = 0.0;
-  double innerstate_saturation_low_ = 0.0;
-  int innerstate_saturation_status_ = 0;
-  bool transfromc2d_enabled_ = false;
+  double previous_intermediate_state_ = 0.0;
+  double intermediate_state_ = 0.0;
+  double intermediate_state_saturation_high_ = 0.0;
+  double intermediate_state_saturation_low_ = 0.0;
+  int intermediate_state_saturation_status_ = 0;
+  bool transform_c2d_finished_ = false;
 };
 
 }  // namespace control
 }  // namespace deepway
 
-
-#endif // CONTROL_COMMON_LEADLAG_CONTROLLER_H_
+#endif  // CONTROL_COMMON_LEADLAG_CONTROLLER_H_

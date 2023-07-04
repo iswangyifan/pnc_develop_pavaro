@@ -7,6 +7,7 @@
 #include "common/file/file.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 
 void ControlNode::LoadYamlConfig() {
   //   this->get_parameter("/proto_config_file_path", proto_config_file_path_);
@@ -20,7 +21,7 @@ void ControlNode::LoadYamlConfig() {
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
 }
 
-ControlNode::ControlNode(const std::string& name) : Node(name) {
+ControlNode::ControlNode(const std::string name) : Node(name) {
   this->declare_parameter<std::string>("proto_config_file_path", "");
   this->declare_parameter<std::string>("gflag_config_file_path", "");
 
@@ -81,45 +82,52 @@ bool ControlNode::Init() {
     return false;
   }
   AINFO << "ControlNode::Init() success. ";
+
+  // --------------------for tasks debug--------------------
+  deepway::pnc::File::GetProtoConfig(
+      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+      "adc_trajectory.pb.txt",
+      &trajectory_);
+  deepway::pnc::File::GetProtoConfig(
+      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+      "localization.pb.txt",
+      &localization_);
+  deepway::pnc::File::GetProtoConfig(
+      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/chassis.pb.txt",
+      &chassis_);
+
+  local_view_.trajectory =
+      std::make_shared<deepway::planning::ADCTrajectory>(trajectory_);
+  local_view_.localization =
+      std::make_shared<deepway::pnc::Localization>(localization_);
+  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>(chassis_);
+  local_view_.pad_msg = std::make_shared<deepway::pnc::PadMessage>();
+
+  // --------------------for tasks debug--------------------
+
   return true;
 }
 
 int ControlNode::Run() {
+  double start_time = deepway::pnc::Time::NowInSeconds();
   // read...
-  local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>();
-  local_view_.localization = std::make_shared<deepway::pnc::Localization>();
-  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>();
-  local_view_.pad_msg = std::make_shared<deepway::pnc::PadMessage>();
+  // local_view_.trajectory =
+  // std::make_shared<deepway::planning::ADCTrajectory>();
+  // local_view_.localization =
+  // std::make_shared<deepway::pnc::Localization>(); local_view_.chassis =
+  // std::make_shared<deepway::pnc::Chassis>(); local_view_.pad_msg =
+  // std::make_shared<deepway::pnc::PadMessage>();
 
-  // --------------------for tasks debug--------------------
-  deepway::planning::ADCTrajectory trajectory;
-  deepway::pnc::Localization localization;
-  deepway::pnc::Chassis chassis;
-
-  deepway::pnc::File::GetProtoConfig(
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
-      "adc_trajectory.pb.txt",
-      &trajectory);
-  deepway::pnc::File::GetProtoConfig(
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
-      "localization.pb.txt",
-      &localization);
-  deepway::pnc::File::GetProtoConfig(
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/chassis.pb.txt",
-      &chassis);
-
-  local_view_.trajectory =
-      std::make_shared<deepway::planning::ADCTrajectory>(trajectory);
-  local_view_.localization =
-      std::make_shared<deepway::pnc::Localization>(localization);
-  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>(chassis);
-  local_view_.pad_msg = std::make_shared<deepway::pnc::PadMessage>();
-
-  // --------------------for tasks debug--------------------
-
-  control_.Proc(local_view_, control_command_);
+  control_.Proc(local_view_, &control_command_);
 
   // write...
   AINFO << "ControlNode nums: " << num_;
+  double delta_time = deepway::pnc::Time::NowInSeconds() - start_time;
+  if (delta_time > 0.004) {
+    AERROR << "ControlNode time out :" << delta_time;
+  }
+
+    AINFO << "ControlNode time :" << delta_time;
+
   return ++num_;
 }

@@ -15,6 +15,7 @@
 
 
 int main(int argc, char** argv) {
+  //TODO(ronglei): fix the bug which start planning using ros2 commond, like lanunch.
   // help
   // boost::program_options::options_description desc("Allowed options");
   // desc.add_options()

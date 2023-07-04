@@ -40,7 +40,7 @@ bool Interpolation1D::Init(const DataType &xy) {
   return true;
 }
 
-double Interpolation1D::Interpolate_x(double x) const {
+double Interpolation1D::Interpolate(double x) const {
   if (x < x_min_) {
     return y_start_;
   }
