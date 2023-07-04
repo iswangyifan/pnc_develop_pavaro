@@ -82,11 +82,10 @@ void PerceptionNode::UpdateObject() {
       auto points = hdmap_interface_->GetHDMap()
                         ->hdmap_lanes_map[obj.second->nearest_lane_id]
                         .center_line;
-      if (!hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id)
-               .empty()) {
+      if (hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id)) {
         auto succ_id =
             hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id)
-                .front();
+                ->front();
         for (const auto &point : hdmap_interface_->GetHDMap()
                                      ->hdmap_lanes_map[succ_id]
                                      .center_line) {

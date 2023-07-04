@@ -1,8 +1,9 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "common/logger/logger.h"
 #include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
+
+#include "common/logger/logger.h"
 namespace deepway {
 namespace simulator {
 
@@ -140,7 +141,9 @@ bool HDMapInterface::UpdateHDMap() {
 }
 
 void HDMapInterface::ReSampleBoundaryAndCenterLine() {
-  if (!hdmap_) return;
+  if (!hdmap_) {
+    return;
+  }
   auto resample = [](std::vector<pnc::Vec2d>& points, double resolution) {
     std::vector<pnc::Vec2d> new_points;
     for (int i = 0; i < points.size() - 1; i++) {
@@ -158,7 +161,9 @@ void HDMapInterface::ReSampleBoundaryAndCenterLine() {
         }
       }
     }
-    if (!points.empty()) new_points.push_back(points.back());
+    if (!points.empty()) {
+      new_points.push_back(points.back());
+    }
     points.swap(new_points);
   };
 
@@ -212,34 +217,52 @@ void HDMapInterface::UpdateLanesRelation() {
   }
 }
 
-const std::vector<int>& HDMapInterface::GetSuccessorIds(int id) {
-  if (!hdmap_) return {};
-  if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
-    return {};
-  return hdmap_->hdmap_lanes_map[id].successor_ids;
+const std::vector<int>* const HDMapInterface::GetSuccessorIds(int id) {
+  if (!hdmap_) {
+    return nullptr;
+  }
+  if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end()) {
+    return nullptr;
+  }
+  if (hdmap_->hdmap_lanes_map[id].successor_ids.empty()) {
+    return nullptr;
+  }
+  return &(hdmap_->hdmap_lanes_map[id].successor_ids);
 }
 
-const std::vector<int>& HDMapInterface::GetPredecessorIds(int id) {
-  if (!hdmap_) return {};
-  if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
-    return {};
-  return hdmap_->hdmap_lanes_map[id].predecessor_ids;
+const std::vector<int>* const HDMapInterface::GetPredecessorIds(int id) {
+  if (!hdmap_) {
+    return nullptr;
+  }
+  if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end()) {
+    return nullptr;
+  }
+  if (hdmap_->hdmap_lanes_map[id].predecessor_ids.empty()) {
+    return nullptr;
+  }
+  return &(hdmap_->hdmap_lanes_map[id].predecessor_ids);
 }
 
 int HDMapInterface::GetLeftId(int id) {
-  if (!hdmap_) return -1;
+  if (!hdmap_) {
+    return -1;
+  }
   return hdmap_->hdmap_lanes_map[id].left_id;
 }
 
 int HDMapInterface::GetRightId(int id) {
-  if (!hdmap_) return -1;
+  if (!hdmap_) {
+    return -1;
+  }
   return hdmap_->hdmap_lanes_map[id].right_id;
 }
 
-const Lane& HDMapInterface::GetLane(int id) { return hdmap_->hdmap_lanes_map[id]; }
+const Lane& HDMapInterface::GetLane(int id) {
+  return hdmap_->hdmap_lanes_map[id];
+}
 
 const Lane& HDMapInterface::GetNearestLane(double x, double y, double theta,
-                                        int id) {
+                                           int id) {
   int current_id = GetNearestLaneId(x, y, theta, id);
   return GetLane(current_id);
 }

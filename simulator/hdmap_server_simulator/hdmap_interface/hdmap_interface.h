@@ -28,8 +28,8 @@ class HDMapInterface {
   std::shared_ptr<HDMap> const GetHDMap() { return hdmap_; }
   int GetNearestLaneId(double x, double y, double theta, int id = -1);
   const Lane& GetNearestLane(double x, double y, double theta, int id = -1);
-  const std::vector<int>& GetSuccessorIds(int id);
-  const std::vector<int>& GetPredecessorIds(int id);
+  const std::vector<int>* const GetSuccessorIds(int id);
+  const std::vector<int>* const GetPredecessorIds(int id);
   int GetLeftId(int id);
   int GetRightId(int id);
   const Lane& GetLane(int id);
