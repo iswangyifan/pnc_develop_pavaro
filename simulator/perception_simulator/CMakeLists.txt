@@ -46,7 +46,7 @@ ament_auto_add_executable(perception_simulator_node
                src/main.cpp
                src/object.cpp
                src/perception_node.cpp
-               ${pnc_map_folder}/hdmap_server/hdmap_server.cc
+               ${CMAKE_CURRENT_LIST_DIR}/../hdmap_server_simulator/hdmap_interface/hdmap_interface.cc
                ${PLANNING_FILES}
                )
 

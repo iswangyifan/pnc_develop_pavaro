@@ -13,7 +13,7 @@
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "object.h"
-#include "pnc_map/hdmap_server/hdmap_server.h"
+#include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
 #include "rclcpp/rclcpp.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
@@ -33,20 +33,15 @@ class PerceptionNode : public rclcpp::Node {
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/perception_node/viz/object", 1);
 
-    hdmap_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/perception_node/viz/hdmap", 1);
-
     object_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(100),
         std::bind(&PerceptionNode::ObjectTimerCallback, this));
 
     InitParam();
-    hdmap_server_ = pnc_map::HDMapServer::GetInstance();
-    if (!hdmap_server_->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
+    hdmap_interface_ = HDMapInterface::GetInstance();
+    if (!hdmap_interface_->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
       AERROR << "HDMap init failed !";
     }
-    PublishHDMapMarker();
 
     /*****************************************/
     // debug_tool test topic
@@ -68,15 +63,12 @@ class PerceptionNode : public rclcpp::Node {
   void UpdateObject();
   void PublishObject();
   void PublishObjectMarker();
-  void PublishHDMapMarker();
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
  private:
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       object_marker_pub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      hdmap_marker_pub_;
   rclcpp::TimerBase::SharedPtr object_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
@@ -84,7 +76,7 @@ class PerceptionNode : public rclcpp::Node {
   int old_obj_size_ = 0;
   builtin_interfaces::msg::Time sim_time_;
 
-  std::shared_ptr<pnc_map::HDMapServer> hdmap_server_;
+  std::shared_ptr<HDMapInterface> hdmap_interface_;
 };
 
 }  // namespace simulator
