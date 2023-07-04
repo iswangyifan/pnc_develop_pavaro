@@ -133,4 +133,5 @@ int PlanningNode::Run() {
   planning_msgs::msg::Planning planning_msg;
   PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
+  return 0;
 }

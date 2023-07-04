@@ -79,9 +79,11 @@ bool TruckModelOptimizer::OptimizePath(
 
 bool TruckModelOptimizer::GetOptimizePath(
     PathData* const path_data) {
-  std::vector<FrenetFramePoint> frenet_points;
+  static std::vector<FrenetFramePoint> frenet_points;
+  frenet_points.clear();
+  frenet_points.resize(num_of_knots_);
+  FrenetFramePoint pt{};
   for (int i = 0; i < num_of_knots_; ++i) {
-    FrenetFramePoint pt;
     pt.set_s(reference_points_[i].s());
     pt.set_l(solution_[i].x[0]);
     pt.set_tractor_heading_error(solution_[i].x[1]);
@@ -93,13 +95,10 @@ bool TruckModelOptimizer::GetOptimizePath(
     } else {
       pt.set_kappa(solution_[num_of_knots_ - 2].u[0]);
     }
-    frenet_points.push_back(pt);
+    frenet_points[i] = pt;
   }
   path_data->set_reference_points(reference_points_);
-  if (!path_data->set_frenet_points(frenet_points)) {
-    return false;
-  }
-  return true;
+  return path_data->set_frenet_points(frenet_points);
 }
 
 void TruckModelOptimizer::CalculateReferencePoints(
@@ -211,13 +210,16 @@ bool TruckModelOptimizer::Optimize() {
 
 bool TruckModelOptimizer::OptimizeWithTrailer() {
   // init size of OcpQp problem
-  std::vector<pnc::hpipm::OcpQp> ocp_qps(num_of_knots_);
+  static std::vector<pnc::hpipm::OcpQp> ocp_qps;
+  ocp_qps.clear();
+  ocp_qps.resize(num_of_knots_);
   solution_.resize(num_of_knots_);
   SetWarmStartValue();
 
   // dynamics
-  Eigen::MatrixXd sys(3, 3), control(3, 1);
-  Eigen::VectorXd dis(3);
+  static Eigen::MatrixXd sys(3, 3);
+  static Eigen::MatrixXd control(3, 1);
+  static Eigen::VectorXd dis(3);
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     double kappa = reference_points_[i].kappa();
     double delta_s = index_delta_s_map_.find(i + 1)->second;
@@ -228,14 +230,16 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   }
 
   // cost function
-  const Eigen::MatrixXd Q = 
-      (Eigen::MatrixXd(3, 3) << weights_.l(), 0.0, 0.0,
-                                0.0, weights_.theta(), 0.0,
-                                0.0, 0.0, weights_.beta()).finished();
-  const Eigen::MatrixXd R = (Eigen::MatrixXd(1, 1) << weights_.kappa()).finished();
-  const Eigen::MatrixXd S = (Eigen::MatrixXd(1, 3) << 0.0, 0.0, 0.0).finished();
-  const Eigen::MatrixXd q = (Eigen::VectorXd(3) << 0.0, 0.0, 0.0).finished();
-  const Eigen::VectorXd r = (Eigen::VectorXd(1) << 0.0).finished();
+  static Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(3, 3);
+  static Eigen::MatrixXd R = Eigen::MatrixXd::Zero(1, 1);
+  static Eigen::MatrixXd S = Eigen::MatrixXd::Zero(1, 3);
+  static Eigen::VectorXd q = Eigen::VectorXd::Zero(3);
+  static Eigen::VectorXd r = Eigen::VectorXd::Zero(1);
+
+  Q(0, 0) = weights_.l();
+  Q(1, 1) = weights_.theta();
+  Q(2, 2) = weights_.beta();
+  R(0, 0) = weights_.kappa();
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     ocp_qps[i].Q = Q;
     ocp_qps[i].R = R;
@@ -257,10 +261,12 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
         (Eigen::VectorXd(2) << bound.second, FLAGS_tractor_heading_error_bound).finished();
   }
 
+  static Eigen::VectorXd negative_kl = (Eigen::VectorXd(1) << -kappa_limit_).finished();
+  static Eigen::VectorXd positive_kl = (Eigen::VectorXd(1) << kappa_limit_).finished();
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     ocp_qps[i].idxbu = {0};
-    ocp_qps[i].lbu = (Eigen::VectorXd(1) << -kappa_limit_).finished();
-    ocp_qps[i].ubu = (Eigen::VectorXd(1) << kappa_limit_).finished();
+    ocp_qps[i].lbu = negative_kl;
+    ocp_qps[i].ubu = positive_kl;
   }
   // general constraints
   // front corner and front alex of Tractor
@@ -271,6 +277,11 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   const double wheel_base_trailer = truck_config_.trailer_config().wheel_base();
   const double roh_trailer = truck_config_.trailer_config().wheel_base() +
       truck_config_.trailer_config().back_overhang_length();
+
+  static Eigen::MatrixXd C = Eigen::MatrixXd::Zero(4, 3);
+  static Eigen::MatrixXd D = Eigen::MatrixXd::Zero(4, 1);
+  static Eigen::VectorXd lg = Eigen::VectorXd::Zero(4);
+  static Eigen::VectorXd ug = Eigen::VectorXd::Zero(4);
   for (int i = 0; i < num_of_knots_; ++i) {
     // tractor tire position constraints, in lane and no collision
     double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
@@ -292,19 +303,22 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
     auto patial4 = CalculateTrailerEdgeLaterOffsetCoeff(i, CornerType::REAR_CORNER);
     auto bound4 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat4);
 
-    ocp_qps[i].C = (Eigen::MatrixXd(4, 3) << patial1.l, patial1.theta, patial1.beta,
-                                             patial2.l, patial2.theta, patial2.beta,
-                                             patial3.l, patial3.theta, patial3.beta,
-                                             patial4.l, patial4.theta, patial4.beta).finished();;
-    ocp_qps[i].D = Eigen::MatrixXd::Zero(4, 1);
-    ocp_qps[i].lg = (Eigen::VectorXd(4) << bound1.first - patial1.constant,
-                                           bound2.first - patial2.constant,
-                                           bound3.first - patial3.constant,
-                                           bound4.first - patial4.constant).finished();
-    ocp_qps[i].ug = (Eigen::VectorXd(4) << bound1.second - patial1.constant,
-                                           bound2.second - patial2.constant,
-                                           bound3.second - patial3.constant,
-                                           bound4.second - patial4.constant).finished();
+    C << patial1.l, patial1.theta, patial1.beta,
+         patial2.l, patial2.theta, patial2.beta,
+         patial3.l, patial3.theta, patial3.beta,
+         patial4.l, patial4.theta, patial4.beta;
+    lg << bound1.first - patial1.constant,
+          bound2.first - patial2.constant,
+          bound3.first - patial3.constant,
+          bound4.first - patial4.constant;
+    ug << bound1.second - patial1.constant,
+          bound2.second - patial2.constant,
+          bound3.second - patial3.constant,
+          bound4.second - patial4.constant;
+    ocp_qps[i].C = C;
+    ocp_qps[i].D = D;
+    ocp_qps[i].lg = lg;
+    ocp_qps[i].ug = ug;
   }
   pnc::hpipm::OcpQpIpmSolverSettings solver_settings;
   SetIpmSolverSettings(&solver_settings);
@@ -316,13 +330,16 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
 
 bool TruckModelOptimizer::OptimizeOnlyTractor() {
   // init size of OcpQp problem
-  std::vector<pnc::hpipm::OcpQp> ocp_qps(num_of_knots_);
+  static std::vector<pnc::hpipm::OcpQp> ocp_qps;
+  ocp_qps.clear();
+  ocp_qps.resize(num_of_knots_);
   solution_.resize(num_of_knots_);
   SetWarmStartValue();
 
   // dynamics
-  Eigen::MatrixXd sys(2, 2), control(2, 1);
-  Eigen::VectorXd dis(2);
+  static Eigen::MatrixXd sys(2, 2);
+  static Eigen::MatrixXd control(2, 1);
+  static Eigen::VectorXd dis(2);
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     double kappa = reference_points_[i].kappa();
     double delta_s = index_delta_s_map_.find(i + 1)->second;
@@ -333,13 +350,15 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   }
 
   // cost function
-  const Eigen::MatrixXd Q = 
-      (Eigen::MatrixXd(2, 2) << weights_.l(), 0.0,
-                                0.0, weights_.theta()).finished();
-  const Eigen::MatrixXd R = (Eigen::MatrixXd(1, 1) << weights_.kappa()).finished();
-  const Eigen::MatrixXd S = (Eigen::MatrixXd(1, 2) << 0.0, 0.0).finished();
-  const Eigen::MatrixXd q = (Eigen::VectorXd(2) << 0.0, 0.0).finished();
-  const Eigen::VectorXd r = (Eigen::VectorXd(1) << 0.0).finished();
+  static Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(2, 2);
+  static Eigen::MatrixXd R = Eigen::MatrixXd::Zero(1, 1);
+  static Eigen::MatrixXd S = Eigen::MatrixXd::Zero(1, 2);
+  static Eigen::VectorXd q = Eigen::VectorXd::Zero(2);
+  static Eigen::VectorXd r = Eigen::VectorXd::Zero(1);
+
+  Q(0, 0) = weights_.l();
+  Q(1, 1) = weights_.theta();
+  R(0, 0) = weights_.kappa();
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     ocp_qps[i].Q = Q;
     ocp_qps[i].R = R;
@@ -361,16 +380,23 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
         (Eigen::VectorXd(2) << bound.second, FLAGS_tractor_heading_error_bound).finished();
   }
 
+  static Eigen::VectorXd negative_kl = (Eigen::VectorXd(1) << -kappa_limit_).finished();
+  static Eigen::VectorXd positive_kl = (Eigen::VectorXd(1) << kappa_limit_).finished();
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     ocp_qps[i].idxbu = {0};
-    ocp_qps[i].lbu = (Eigen::VectorXd(1) << -kappa_limit_).finished();
-    ocp_qps[i].ubu = (Eigen::VectorXd(1) << kappa_limit_).finished();
+    ocp_qps[i].lbu = negative_kl;
+    ocp_qps[i].ubu = positive_kl;
   }
   // general constraints
   // front corner and front alex of Tractor
   const double wheel_base_tractor = truck_config_.tractor_config().wheel_base();
   const double foh_tractor = truck_config_.tractor_config().wheel_base() + 
       truck_config_.tractor_config().front_overhang_length();
+
+  static Eigen::MatrixXd C = Eigen::MatrixXd::Zero(2, 2);
+  static Eigen::MatrixXd D = Eigen::MatrixXd::Zero(2, 1);
+  static Eigen::VectorXd lg = Eigen::VectorXd::Zero(2);
+  static Eigen::VectorXd ug = Eigen::VectorXd::Zero(2);
   for (int i = 0; i < num_of_knots_; ++i) {
     // tractor tire position constraints, in lane and no collision
     double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
@@ -382,13 +408,16 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     auto patial2 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_CORNER);
     auto bound2 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat2);
 
-    ocp_qps[i].C = (Eigen::MatrixXd(2, 2) << patial1.l, patial1.theta, 
-                                             patial2.l, patial2.theta).finished();;
-    ocp_qps[i].D = Eigen::MatrixXd::Zero(2, 1);
-    ocp_qps[i].lg = (Eigen::VectorXd(2) << bound1.first - patial1.constant,
-                                           bound2.first - patial2.constant).finished();
-    ocp_qps[i].ug = (Eigen::VectorXd(2) << bound1.second - patial1.constant,
-                                           bound2.second - patial2.constant).finished();
+    C << patial1.l, patial1.theta,
+         patial2.l, patial2.theta;
+    lg << bound1.first - patial1.constant,
+          bound2.first - patial2.constant;
+    ug << bound1.second - patial1.constant,
+          bound2.second - patial2.constant;
+    ocp_qps[i].C = C;
+    ocp_qps[i].D = D;
+    ocp_qps[i].lg = lg;
+    ocp_qps[i].ug = ug;
   }
   pnc::hpipm::OcpQpIpmSolverSettings solver_settings;
   SetIpmSolverSettings(&solver_settings);

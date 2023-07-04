@@ -38,9 +38,9 @@ PiecewiseJerkSpeedOptimizer::PiecewiseJerkSpeedOptimizer(
 }
 
 bool PiecewiseJerkSpeedOptimizer::Optimize(
-    std::vector<double>* const s,
-    std::vector<double>* const ds,
-    std::vector<double>* const dds) {
+    std::vector<double>* s,
+    std::vector<double>* ds,
+    std::vector<double>* dds) {
   if (!pnc::QPSolver::Optimize()) {
     return false;
   }
@@ -49,9 +49,9 @@ bool PiecewiseJerkSpeedOptimizer::Optimize(
   ds->clear();
   dds->clear();
   for (int i = 0; i < num_of_knots_; i++) {
-    s->push_back(solution_[i] / scale_factor_[0]);
-    ds->push_back(solution_[num_of_knots_ + i] / scale_factor_[1]);
-    dds->push_back(solution_[2 * num_of_knots_ + i] / scale_factor_[2]);
+    s->emplace_back(solution_[i] / scale_factor_[0]);
+    ds->emplace_back(solution_[num_of_knots_ + i] / scale_factor_[1]);
+    dds->emplace_back(solution_[2 * num_of_knots_ + i] / scale_factor_[2]);
   }
   return true;
 }
@@ -139,10 +139,10 @@ void PiecewiseJerkSpeedOptimizer::set_weight(
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
-    std::vector<c_float>* const P_data, 
-    std::vector<c_int>* const P_indices,
-    std::vector<c_int>* const P_indptr, 
-    std::vector<c_float>* const q) {
+    std::vector<c_float>* P_data,
+    std::vector<c_int>* P_indices,
+    std::vector<c_int>* P_indptr,
+    std::vector<c_float>* q) {
   ACHECK(P_data && P_indices && P_indptr && q);
   const int n = static_cast<int>(num_of_knots_);
   const int num_of_variables = 6 * n - 1;
@@ -219,14 +219,14 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
   ACHECK(value_index == num_of_nonzeros);
   int ind_p = 0;
   for (int i = 0; i < num_of_variables; ++i) {
-    P_indptr->push_back(ind_p);
+    P_indptr->emplace_back(ind_p);
     for (const auto& row_data_pair : columns[i]) {
-      P_data->push_back(row_data_pair.second * 2.0);
-      P_indices->push_back(row_data_pair.first);
+      P_data->emplace_back(row_data_pair.second * 2.0);
+      P_indices->emplace_back(row_data_pair.first);
       ++ind_p;
     }
   }
-  P_indptr->push_back(ind_p);
+  P_indptr->emplace_back(ind_p);
 
   q->resize(num_of_variables, 0.0);
   for (int i = 0; i < n; i++) {
@@ -237,11 +237,11 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
-    std::vector<c_float>* const A_data, 
-    std::vector<c_int>* const A_indices,
-    std::vector<c_int>* const A_indptr,
-    std::vector<c_float>* const lower_bounds,
-    std::vector<c_float>* const upper_bounds) {
+    std::vector<c_float>* A_data,
+    std::vector<c_int>* A_indices,
+    std::vector<c_int>* A_indptr,
+    std::vector<c_float>* lower_bounds,
+    std::vector<c_float>* upper_bounds) {
   ACHECK(A_data && A_indices && A_indptr && lower_bounds && upper_bounds);
   const int num_of_variables =
       6 * num_of_knots_ - 1;  // s s' s'' ds_slack dds_slack ddds_slack
@@ -268,14 +268,14 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
 
   int ind_p = 0;
   for (int i = 0; i < num_of_variables; ++i) {
-    A_indptr->push_back(ind_p);
+    A_indptr->emplace_back(ind_p);
     for (const auto& variable_nz : variables[i]) {
-      A_data->push_back(variable_nz.second);
-      A_indices->push_back(variable_nz.first);
+      A_data->emplace_back(variable_nz.second);
+      A_indices->emplace_back(variable_nz.first);
       ++ind_p;
     }
   }
-  A_indptr->push_back(ind_p);
+  A_indptr->emplace_back(ind_p);
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
@@ -419,7 +419,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineStartConstraint(
 void PiecewiseJerkSpeedOptimizer::SetWarmStartX() {
   start_x_.resize(kernel_dim_, 0.0);
   for (int i = 0; i < kernel_dim_ && i < warm_start_val_.size(); i++) {
-    start_x_.push_back(static_cast<c_float>(warm_start_val_[i]));
+    start_x_.emplace_back(static_cast<c_float>(warm_start_val_[i]));
   }
 }
 }  // namespace planning
