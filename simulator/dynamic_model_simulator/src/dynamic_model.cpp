@@ -6,9 +6,9 @@
 
 #include "common/file/file.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -17,13 +17,13 @@ void DynamicModeNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("sim_mode", "");
-  std::string gflag_config_file_path,sim_mode;
+  std::string gflag_config_file_path, sim_mode;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("sim_mode", sim_mode);
-  if(sim_mode == "p"){
+  if (sim_mode == "p") {
     perfect_sim_ = true;
   }
-  AINFO <<"sim_mode: "<< (perfect_sim_ ? "perfect_sim":"kinematics_sim");
+  AINFO << "sim_mode: " << (perfect_sim_ ? "perfect_sim" : "kinematics_sim");
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -58,6 +58,46 @@ void DynamicModeNode::Reset() {
 
   delta_ = 0.0;
   v_p_ = 0.0;
+
+  planning_traj_.trajectory_point.clear();
+}
+
+void DynamicModeNode::UpdateDynamicModelWithPerfectControl() {
+  auto temp_time = this->get_clock()->now();
+  auto t = (temp_time - traj_time_).seconds();
+  if (t >= 7.9) {
+    planning_traj_.trajectory_point.clear();
+  }
+  const auto& traj_points = planning_traj_.trajectory_point;
+  int size = traj_points.size();
+  if (size == 0) {
+    // x_1_ = 0.0;
+    // y_1_ = 0.0;
+    // theta_1_ = 0.0;
+    v_x1_ = 0.0;
+  } else if (size == 1) {
+    const auto& point = traj_points.front();
+    x_1_ = point.path_point.x;
+    y_1_ = point.path_point.y;
+    theta_1_ = point.path_point.theta;
+    v_x1_ = 0;
+    acc_cmd = 0.0;
+  } else {
+    for (int i = 0; i < size; i++) {
+      if (traj_points[i].relative_time >= t) {
+        x_1_ = traj_points[i].path_point.x;
+        y_1_ = traj_points[i].path_point.y;
+        theta_1_ = traj_points[i].path_point.theta;
+        v_x1 = traj_points[i].v;
+        acc_cmd_ = traj_points[i].a;
+        break;
+      }
+    }
+  }
+
+  // update trailer
+  CalculateTrailerPose();
+  v_x2_ = v_x1_;
 }
 
 void DynamicModeNode::UpdateDynamicModel() {
@@ -129,27 +169,31 @@ void DynamicModeNode::ResetLocalizationCallback(
   CalculateTrailerPose();
 }
 
-void DynamicModeNode::LocTimerCallback() {
+void DynamicModeNode::TimerCallback() {
   // TODO
-  UpdateDynamicModel();
-  geometry_msgs::msg::PoseStamped msg;
-  msg.header.frame_id = "map";
-  msg.pose.position.x = x_1_;
-  msg.pose.position.y = y_1_;
-  msg.pose.position.z = 0.0;
-  tf2::Quaternion temp_qua;
-  temp_qua.setRPY(0.0, 0.0, theta_1_);
-  msg.pose.orientation.x = temp_qua.x();
-  msg.pose.orientation.y = temp_qua.y();
-  msg.pose.orientation.z = temp_qua.z();
-  msg.pose.orientation.w = temp_qua.w();
-  loc_pub_->publish(msg);
+  if (perfect_sim_) {
+    UpdateDynamicModelWithPerfectControl();
+  } else {
+    UpdateDynamicModel();
+  }
 
+  // publish loc
+  // PublishLoc();
+
+  // publish chassis
+  // PublishChassis();
+
+  // publish trailer pose
+  // PublishTrailerPose();
+
+  // publish tf
   PublishTF();
 }
 
-void DynamicModeNode::ChassisTimerCallback() {
-  // TODO
+void DynamicModeNode::PlanningTrajCallback(
+    const planning_msgs::msg::Planning::SharedPtr msg) {
+  planning_traj_ = *msg;
+  traj_time_ = this->get_clock()->now();
 }
 
 void DynamicModeNode::MarkerTimerCallback() {

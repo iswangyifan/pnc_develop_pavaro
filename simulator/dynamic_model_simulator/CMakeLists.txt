@@ -5,6 +5,7 @@ find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(osqp REQUIRED)
+find_package(planning_msgs REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
