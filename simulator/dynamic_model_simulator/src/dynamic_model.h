@@ -60,6 +60,7 @@ class DynamicModeNode : public rclcpp::Node {
   void InitParam();
   void Reset();
   void UpdateDynamicModel();
+  void UpdateDynamicModelWithPerfectControl();
   void CalculateTrailerPose();
   void PlanningTrajCallback(const planning_msgs::msg::Planning::SharedPtr msg);
   // void ControlCmdCallback();

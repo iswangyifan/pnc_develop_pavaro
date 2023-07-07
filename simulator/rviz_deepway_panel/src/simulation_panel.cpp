@@ -114,6 +114,9 @@ void SimulationPanel::onInitialize() {
 
   des_marker_pub_ = node_->create_publisher<visualization_msgs::msg::Marker>(
       "/rviz_deepway_panel/viz/destination", 1);
+
+  destination_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>(
+      "/pnc/destination", 1);
 }
 
 void SimulationPanel::SetDefalutParam(const QString &label) {
@@ -168,10 +171,30 @@ void SimulationPanel::ClickCheckBoxTThetaChart() {
 }
 
 void SimulationPanel::ClickStartSimulationButton() {
-  // TODO
   // publish start command
+  geometry_msgs::msg::PoseStamped des_point;
+  des_point.pose.position.x = text_destination_x_->text().toDouble();
+  des_point.pose.position.y = text_destination_y_->text().toDouble();
+  destination_pub_->publish(des_point);
+
   // publish destination marker
-  PublishDestinationMarker();
+  visualization_msgs::msg::Marker marker;
+  marker.header.frame_id = "map";
+  marker.ns = "destination";
+  marker.id = 0;
+  marker.type = 2;
+  marker.action = 0;
+  marker.scale.x = 1.0;
+  marker.scale.y = 1.0;
+  marker.scale.z = 1.0;
+  marker.color.b = 0.0;
+  marker.color.g = 0.0;
+  marker.color.r = 1.0;
+  marker.color.a = 1.0;
+  marker.pose.position.x = text_destination_x_->text().toDouble();
+  marker.pose.position.y = text_destination_y_->text().toDouble();
+  marker.pose.position.z = 0;
+  des_marker_pub_->publish(marker);
 }
 
 void SimulationPanel::GoalPoseCallback(
@@ -203,25 +226,25 @@ void SimulationPanel::PoseGrabberCallback(
   text_destination_y_->setText(std::to_string(msg->pose.position.y).c_str());
 }
 
-void SimulationPanel::PublishDestinationMarker() {
-  visualization_msgs::msg::Marker marker;
-  marker.header.frame_id = "map";
-  marker.ns = "destination";
-  marker.id = 0;
-  marker.type = 2;
-  marker.action = 0;
-  marker.scale.x = 1.0;
-  marker.scale.y = 1.0;
-  marker.scale.z = 1.0;
-  marker.color.b = 0.0;
-  marker.color.g = 0.0;
-  marker.color.r = 1.0;
-  marker.color.a = 1.0;
-  marker.pose.position.x = text_destination_x_->text().toDouble();
-  marker.pose.position.y = text_destination_y_->text().toDouble();
-  marker.pose.position.z = 0;
-  des_marker_pub_->publish(marker);
-}
+// void SimulationPanel::PublishDestinationMarker() {
+//   visualization_msgs::msg::Marker marker;
+//   marker.header.frame_id = "map";
+//   marker.ns = "destination";
+//   marker.id = 0;
+//   marker.type = 2;
+//   marker.action = 0;
+//   marker.scale.x = 1.0;
+//   marker.scale.y = 1.0;
+//   marker.scale.z = 1.0;
+//   marker.color.b = 0.0;
+//   marker.color.g = 0.0;
+//   marker.color.r = 1.0;
+//   marker.color.a = 1.0;
+//   marker.pose.position.x = text_destination_x_->text().toDouble();
+//   marker.pose.position.y = text_destination_y_->text().toDouble();
+//   marker.pose.position.z = 0;
+//   des_marker_pub_->publish(marker);
+// }
 
 }  // namespace simulator
 }  // namespace deepway
