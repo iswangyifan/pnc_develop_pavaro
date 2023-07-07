@@ -81,14 +81,14 @@ void DynamicModeNode::UpdateDynamicModelWithPerfectControl() {
     y_1_ = point.path_point.y;
     theta_1_ = point.path_point.theta;
     v_x1_ = 0;
-    acc_cmd = 0.0;
+    acc_cmd_ = 0.0;
   } else {
     for (int i = 0; i < size; i++) {
       if (traj_points[i].relative_time >= t) {
         x_1_ = traj_points[i].path_point.x;
         y_1_ = traj_points[i].path_point.y;
         theta_1_ = traj_points[i].path_point.theta;
-        v_x1 = traj_points[i].v;
+        v_x1_ = traj_points[i].v;
         acc_cmd_ = traj_points[i].a;
         break;
       }
@@ -106,8 +106,7 @@ void DynamicModeNode::UpdateDynamicModel() {
   sim_time_ = temp_time;
 
   double lamda = theta_1_ - theta_2_;
-  // delta_ = steer_angle_cmd_ * sin(rand());
-  delta_ = steer_angle_cmd_;
+  delta_ = wheel_angle_;
 
   // tractor
   double tractor_v_x = v_x1_ * std::cos(theta_1_);
@@ -178,13 +177,13 @@ void DynamicModeNode::TimerCallback() {
   }
 
   // publish loc
-  // PublishLoc();
+  PublishLoc();
 
   // publish chassis
-  // PublishChassis();
+  PublishChassis();
 
   // publish trailer pose
-  // PublishTrailerPose();
+  PublishTrailerPose();
 
   // publish tf
   PublishTF();
@@ -194,6 +193,12 @@ void DynamicModeNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   planning_traj_ = *msg;
   traj_time_ = this->get_clock()->now();
+}
+
+void DynamicModeNode::ControlCmdCallback(
+    const control_msgs::msg::Control::SharedPtr msg) {
+  acc_cmd_ = msg->acceleration;
+  wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
 }
 
 void DynamicModeNode::MarkerTimerCallback() {
@@ -268,6 +273,86 @@ void DynamicModeNode::MarkerTimerCallback() {
 
   // marker_array.markers.push_back(hinge_marker);
   marker_pub_->publish(marker_array);
+}
+
+void DynamicModeNode::PublishLoc() {
+  localization_msgs::msg::LocalizeOutput loc;
+
+  loc.header.timestamp_sec = pnc::Time::NowInSeconds() loc.header.module_name =
+      "localization";
+  loc.header.frame_id = "map";
+  // loc.sequence
+  loc.sys_time_us = pnc::Time::NowInSeconds();
+  // loc.utc_time_sec =
+  loc.local_localize_state = localization_msgs::msg::LocalizeOutput::TRACKING_L;
+  // loc.local_localize_result.sequence
+  loc.local_localize_result.sys_time_us tf2::Quaternion temp_qua;
+  temp_qua.setRPY(0.0, 0.0, theta_1_);
+  loc.local_localize_result.rotation.qx = temp_qua.x();
+  loc.local_localize_result.rotation.qy = temp_qua.y();
+  loc.local_localize_result.rotation.qz = temp_qua.z();
+  loc.local_localize_result.rotation.qw = temp_qua.w();
+  loc.local_localize_result.euler_ypr.x = 0.0;
+  loc.local_localize_result.euler_ypr.y = 0.0;
+  loc.local_localize_result.euler_ypr.z = theta_1_;
+  loc.local_localize_result.position.x = x_1_;
+  loc.local_localize_result.position.y = y_1_;
+  loc.local_localize_result.position.z = 0.0;
+  loc.local_localize_result.velocity.x = v_x1_ * std::cos(theta_1_);
+  loc.local_localize_result.velocity.y = v_x1_ * std::sin(theta_1_);
+  loc.local_localize_result.velocity.z = 0.0;
+  loc.local_localize_result.velocity_in_vehicle.x = v_x1_;
+  loc.local_localize_result.velocity_in_vehicle.y = 0.0;
+  loc.local_localize_result.velocity_in_vehicle.z = 0.0;
+  loc.local_localize_result.angular_velocity_in_vehicle.x = 0.0;
+  loc.local_localize_result.angular_velocity_in_vehicle.y = 0.0;
+  loc.local_localize_result.angular_velocity_in_vehicle.z =
+      v_x1_ * std::tan(delta_) / l_1_;
+  loc.local_localize_result.linear_acceleration_in_vehicle.x = acc_cmd_;
+  loc.local_localize_result.linear_acceleration_in_vehicle.y = 0.0;
+  loc.local_localize_result.linear_acceleration_in_vehicle.z = 0.0;
+
+  loc_pub_->publish(std::move(loc));
+}
+
+void DynamicModeNode::PublishChassis() {
+  // brake_info
+  chassis_msgs::msg::BrakeInfo brake_info;
+  chassis_brakeinfo_pub_->publish(std::move(brake_info));
+  // gear_box_info
+  chassis_msgs::msg::GearBoxInfo gear_box_info;
+  chassis_gearboxinfo_pub_->publish(std::move(gear_box_info));
+  // throttle_info
+  chassis_msgs::msg::ThrottleInfo throttle_info;
+  chassis_throttleinfo_pub_->publish(std::move(throttle_info));
+  // vehicle_speed_info
+  chassis_msgs::msg::VehicleSpeedInfo vehicle_speed_info;
+  vehicle_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  vehicle_speed_info.header.module_name = "canbus";
+  vehicle_speed_info.header.frame_id = "map";
+  vehicle_speed_info.isvalid = true;
+  vehicle_speed_info.speed = v_x1_;
+  vehicle_speed_info.acceleration = acc_cmd_;
+  vehicle_speed_info.direction = chassis_msgs::msg::VehicleSpeedInfo::FORWARD;
+  chassis_vehiclespeedinfo_pub_->publish(std::move(vehicle_speed_info));
+  // wheel_speed_info
+  chassis_msgs::msg::WheelSpeedInfo wheel_speed_info;
+  chassis_wheelspeedinfo_pub_->publish(std::move(wheel_speed_info));
+  // vehicle_body_info
+  chassis_msgs::msg::VehicleBodyInfo vehicle_body_info;
+  chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
+  // steer_info
+  chassis_msgs::msg::SteerInfo steer_info;
+  chassis_steerinfo_pub_->publish(std::move(steer_info));
+}
+
+void DynamicModeNode::PublishTrailerPose() {
+  perception_msgs::msg::TrailerDetection trailer_pose;
+  trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
+  trailer_pose_msg.header.module_name = "perception";
+  trailer_pose_msg.valid = true;
+  trailer_pose_msg.theta = theta_2_;
+  trailer_pose_pub_->publish(std::move(trailer_pose));
 }
 
 void DynamicModeNode::PublishTF() {

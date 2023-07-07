@@ -6,6 +6,10 @@ find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(osqp REQUIRED)
 find_package(planning_msgs REQUIRED)
+find_package(control_msgs REQUIRED)
+find_package(chassis_msgs REQUIRED)
+find_package(localization_msgs REQUIRED)
+find_package(perception_msgs REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
