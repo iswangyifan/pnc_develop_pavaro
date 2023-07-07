@@ -3,7 +3,6 @@ syntax = "proto2";
 package deepway.pnc;
 
 message EStop {
-  optional bool enabled = 1 [default = true];
+  optional bool is_estop = 1;
   optional string reason = 2;
-  optional bool is_estop = 3;
 }

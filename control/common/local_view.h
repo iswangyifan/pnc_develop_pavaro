@@ -9,7 +9,6 @@
 
 #include "chassis.pb.h"
 #include "localization.pb.h"
-#include "pad.pb.h"
 #include "planning.pb.h"
 
 namespace deepway {
@@ -18,7 +17,6 @@ namespace control {
 struct LocalView {
   std::shared_ptr<pnc::Chassis> chassis;
   std::shared_ptr<pnc::Localization> localization;
-  std::shared_ptr<pnc::PadMessage> pad_msg;  // need or not ?
   std::shared_ptr<planning::ADCTrajectory> trajectory;
 };
 

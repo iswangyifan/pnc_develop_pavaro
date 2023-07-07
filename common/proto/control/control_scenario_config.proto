@@ -3,9 +3,9 @@ syntax = "proto2";
 package deepway.control;
 
 message LaneFollowScenarioConfig {
-    optional bool enabled = 1;
+  optional bool enabled = 1;
 }
 
 message AlignScenarioConfig {
-    optional bool enabled = 1;
+  optional bool enabled = 1;
 }

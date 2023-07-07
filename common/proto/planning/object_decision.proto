@@ -41,6 +41,11 @@ message ObjectNudge {
     RIGHT_NUDGE = 2;
     DYNAMIC_LEFT_NUDGE = 3;
     DYNAMIC_RIGHT_NUDGE = 4;
-  }
+  };
   optional Type type = 1;
+}
+
+message ObjectDecision {
+  optional string id = 1;
+  optional ObjectDecisionType decision = 2;
 }

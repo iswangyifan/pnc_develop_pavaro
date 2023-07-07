@@ -12,7 +12,7 @@
 #include "common/math/box2d.h"
 #include "sl_boundary.pb.h"
 #include "pnc_point.pb.h"
-#include "pnc_map.pb.h"
+#include "em_lane.pb.h"
 
 namespace deepway {
 namespace pnc_map {
@@ -21,7 +21,7 @@ namespace {
   using WidthSection = std::pair<double, std::pair<double, double>>;
   using LaneMarkingTypeSection = std::pair<double, 
       std::pair<pnc::LaneMarkingType, pnc::LaneMarkingType>>;
-  using AccommodationLaneTypeSection = std::pair<double, pnc::AccommodationLaneType>;
+  using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
 }
 
 class ReferenceLine {
@@ -49,7 +49,7 @@ class ReferenceLine {
   bool GetLaneMarkingType(
       const double s, pnc::LaneMarkingType& left,  pnc::LaneMarkingType& right) const;
 
-  bool GetAccommodationLaneType(const double s, pnc::AccommodationLaneType& type) const;
+  bool GetRestrictedLaneType(const double s, pnc::RestrictedLaneType& type) const;
 
   pnc::PathPoint GetReferencePoint(const double s) const;
   pnc::PathPoint GetReferencePoint(const double x, const double y) const;
@@ -118,7 +118,7 @@ class ReferenceLine {
 
   void set_right_lane_marking_type(const pnc::LaneMarkingType& type);
 
-  void set_accommodation_lane_type(const pnc::AccommodationLaneType& type);
+  void set_restricted_lane_type(const pnc::RestrictedLaneType& type);
 
   void set_lane_order(const pnc::LaneOrder& order);
 
@@ -155,7 +155,7 @@ class ReferenceLine {
 
   pnc::LaneMarkingType left_lane_marking_type_;
   pnc::LaneMarkingType right_lane_marking_type_;
-  pnc::AccommodationLaneType accommodation_lane_type_;
+  pnc::RestrictedLaneType restricted_lane_type_;
   pnc::LaneOrder lane_order_;
 
   bool is_emergency_lane_ = false;
@@ -166,10 +166,9 @@ class ReferenceLine {
   std::vector<WidthSection> road_width_section_;
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
-  std::vector<AccommodationLaneTypeSection> accomodation_lane_type_section_;
+  std::vector<RestrictedLaneTypeSection> restricted_lane_type_section_;
 
-  struct SpeedLimit
-  {
+  struct SpeedLimit {
     double start_s = 0.0;
     double end_s = 0.0;
     double speed_limit = 0.0;

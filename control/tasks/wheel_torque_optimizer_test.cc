@@ -57,7 +57,6 @@ TEST(WheelTorqueOptimizerTest, ComputationTimeTest) {
   local_view.localization =
       std::make_shared<deepway::pnc::Localization>(localization);
   local_view.chassis = std::make_shared<deepway::pnc::Chassis>(chassis);
-  local_view.pad_msg = std::make_shared<deepway::pnc::PadMessage>();
 
   pnc::TruckStateProvider::Update(*(local_view.localization.get()),
                                   *(local_view.chassis.get()));

@@ -14,9 +14,15 @@
 #include "planning_msgs/msg/planning.hpp"
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "perception_msgs/msg/trailer_detection.hpp"
-#include "localization_msgs/msg/localization.hpp"
-#include "chassis_msgs/msg/chassis.hpp"
-#include "pad_msgs/msg/pad.hpp"
+#include "perception_msgs/msg/em_lanes.hpp"
+#include "localization_msgs/msg/localize_output.hpp"
+#include "chassis_msgs/msg/brake_info.hpp"
+#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/gear_box_info.hpp"
+#include "chassis_msgs/msg/steer_info.hpp"
+#include "chassis_msgs/msg/vehicle_speed_info.hpp"
+#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 
 class PlanningNode : public rclcpp::Node {
  public:
@@ -33,11 +39,25 @@ class PlanningNode : public rclcpp::Node {
       const perception_msgs::msg::PredictionObstacles::SharedPtr msg);
   void trailer_detection_callback(
       const perception_msgs::msg::TrailerDetection::SharedPtr msg);
+  void emlanes_callback(
+      const perception_msgs::msg::EmLanes::SharedPtr msg);
+
   void localization_callback(
-      const localization_msgs::msg::Localization::SharedPtr msg);
-  void chassis_callback(
-      const chassis_msgs::msg::Chassis::SharedPtr msg);
-  void pad_callback(const pad_msgs::msg::Pad::SharedPtr msg);
+      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+  
+  void brake_callback(
+      const chassis_msgs::msg::BrakeInfo::SharedPtr msg);
+  void throttle_callback(
+      const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
+  void steer_callback(
+      const chassis_msgs::msg::SteerInfo::SharedPtr msg);
+  void vehicle_speed_callback(
+      const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
+  void vehicle_body_callback(
+      const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
+  
+  void destination_callback(
+      const geometry_msgs::msg::PoseStamped msg);
 
  private:
   // Subscription
@@ -45,10 +65,21 @@ class PlanningNode : public rclcpp::Node {
       sub_prediciton_;
   rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr 
       sub_trailer_detection_;
-  rclcpp::Subscription<localization_msgs::msg::Localization>::SharedPtr 
+  rclcpp::Subscription<perception_msgs::msg::EmLanes>::SharedPtr 
+      sub_emlanes_;
+  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr 
       sub_localization_;
-  rclcpp::Subscription<chassis_msgs::msg::Chassis>::SharedPtr sub_chassis_;
-  rclcpp::Subscription<pad_msgs::msg::Pad>::SharedPtr sub_pad_;
+  // chassis info
+  rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr sub_brake_;
+  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr sub_throttle_;
+  rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr sub_steer_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr 
+      sub_vehicle_speed_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr 
+      sub_vehicle_body_;
+
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr 
+      sub_destination_;
   
   // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;

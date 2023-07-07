@@ -2,11 +2,15 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef PLANNING_INTERFACE_ROS_MESSAGE_CONVERSION_PREDICTION_CONVERSION_H_
-#define PLANNING_INTERFACE_ROS_MESSAGE_CONVERSION_PREDICTION_CONVERSION_H_
+#ifndef COMMON_INTERFACE_ROS_PREDICTION_H_
+#define COMMON_INTERFACE_ROS_PREDICTION_H_
 
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "prediction_obstacle.pb.h"
+#include "common/interface/ros/common.hpp"
+
+namespace deepway {
+namespace pnc {
 
 void PredictionConversion(
     const perception_msgs::msg::PredictionObstacles::SharedPtr msg_ptr, 
@@ -14,4 +18,7 @@ void PredictionConversion(
 
 }
 
-#endif // PLANNING_INTERFACE_ROS_MESSAGE_CONVERSION_PREDICTION_CONVERSION_H_
+} // namespace pnc
+} // namespace deepway
+
+#endif // COMMON_INTERFACE_ROS_PREDICTION_H_
