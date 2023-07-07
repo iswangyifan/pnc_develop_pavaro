@@ -25,5 +25,4 @@ message PreProcessorConfig {
 
 message PostProcessorConfig {
   optional double soft_estop_brake = 1;  
-
 }

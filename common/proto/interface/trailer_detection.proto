@@ -3,10 +3,12 @@ syntax = "proto2";
 package deepway.pnc;
 
 import "header.proto";
+import "error_code.proto";
 
 message TrailerDetection {
   optional Header header = 1;
   optional bool valid = 2;
   // UTM coordinate
   optional double theta = 3;
+  optional ErrorCode error_code = 4;
 }

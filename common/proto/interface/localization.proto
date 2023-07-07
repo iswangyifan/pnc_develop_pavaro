@@ -5,6 +5,7 @@ package deepway.pnc;
 import "header.proto";
 import "pnc_point.proto";
 
+// just using local localization
 message Localization {
   optional Header header = 1;
   optional Point3D position = 2;
@@ -14,6 +15,7 @@ message Localization {
   optional Point3D angular_velocity = 6;
   optional Quaternion orientation = 7;
   optional Point3D eular_angles = 8;
+  optional LocalizeState state = 9;
 }
 
 // A unit quaternion that represents a spatial rotation. See the link below for
@@ -27,3 +29,11 @@ message Quaternion {
   optional double qz = 3 [default = nan];
   optional double qw = 4 [default = nan];
 }
+
+enum LocalizeState {
+  UNKNOWN_L = 0;       // 默认
+  WAIT_L = 1;          // 等待
+  INITIALIZING_L = 2;  // 初始化
+  TRACKING_L = 3;      // 定位正常输出
+  ERROR_L = 4;         // 故障
+};

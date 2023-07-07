@@ -5,6 +5,7 @@ package deepway.control;
 import "header.proto";
 import "vehicle_signal.proto";
 import "pnc_point.proto";
+import "error_code.proto";
 
 message ControlCommand {
   optional pnc.Header header = 1;
@@ -25,6 +26,10 @@ message ControlCommand {
 
   // debug info
   optional Debug debug = 12;
+
+  optional double vehicle_mass = 13;
+
+  optional pnc.ErrorCode error_code = 14;
 }
 
 message Debug {

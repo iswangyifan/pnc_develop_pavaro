@@ -128,7 +128,7 @@ bool Planning::Plan(
 }
 
 std::pair<bool, double> Planning::CalculateTrailerInfo() {
-  
+  return {true, 0.0};
 }
 
 void Planning::FillPlanningPb(

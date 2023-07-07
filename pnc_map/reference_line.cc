@@ -121,25 +121,25 @@ bool ReferenceLine::GetLaneMarkingType(
   }
 }
 
-bool ReferenceLine::GetAccommodationLaneType(
-    const double s, pnc::AccommodationLaneType& type) const {
-  if (accomodation_lane_type_section_.empty()) {
-    type = accommodation_lane_type_;
+bool ReferenceLine::GetRestrictedLaneType(
+    const double s, pnc::RestrictedLaneType& type) const {
+  if (restricted_lane_type_section_.empty()) {
+    type = restricted_lane_type_;
     return true;
   } else {
-    auto func = [](const AccommodationLaneTypeSection& ac, const double s) {
+    auto func = [](const RestrictedLaneTypeSection& ac, const double s) {
       return ac.first < s;
     };
     auto it_lower = std::lower_bound(
-        accomodation_lane_type_section_.begin(), 
-        accomodation_lane_type_section_.end(), s, func);
-    if (it_lower == accomodation_lane_type_section_.begin()) {
-      type = accomodation_lane_type_section_.front().second;
+        restricted_lane_type_section_.begin(), 
+        restricted_lane_type_section_.end(), s, func);
+    if (it_lower == restricted_lane_type_section_.begin()) {
+      type = restricted_lane_type_section_.front().second;
       return true;
     }
 
-    if (it_lower == accomodation_lane_type_section_.end()) {
-      type = accomodation_lane_type_section_.back().second;
+    if (it_lower == restricted_lane_type_section_.end()) {
+      type = restricted_lane_type_section_.back().second;
       return true;
     }
 
@@ -558,9 +558,9 @@ void ReferenceLine::set_right_lane_marking_type(
   right_lane_marking_type_ = type;
 }
 
-void ReferenceLine::set_accommodation_lane_type(
-    const pnc::AccommodationLaneType& type) {
-  accommodation_lane_type_ = type;
+void ReferenceLine::set_restricted_lane_type(
+    const pnc::RestrictedLaneType& type) {
+  restricted_lane_type_ = type;
 }
 
 void ReferenceLine::set_lane_order(const pnc::LaneOrder& order) {

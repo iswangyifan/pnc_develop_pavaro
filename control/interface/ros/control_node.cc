@@ -42,8 +42,6 @@ void ControlNode::GetLocalization(
 void ControlNode::GetChassis(
     const std_msgs::msg::String::SharedPtr chassis_reader_) {}
 
-void ControlNode::GetPad(const std_msgs::msg::String::SharedPtr pad_reader_) {}
-
 bool ControlNode::Init() {
   // Create Subscriptions
   std::string trajectory_topic = "TrajectoryTopic";
@@ -63,12 +61,6 @@ bool ControlNode::Init() {
   chassis_reader_ = this->create_subscription<std_msgs::msg::String>(
       chassis_topic, queue_length_03,
       std::bind(&ControlNode::GetChassis, this, std::placeholders::_1));
-
-  std::string pad_topic = "PadTopic";
-  int queue_length_04 = 10;
-  pad_reader_ = this->create_subscription<std_msgs::msg::String>(
-      pad_topic, queue_length_04,
-      std::bind(&ControlNode::GetPad, this, std::placeholders::_1));
 
   // Create Publisher
   std::string control_topic = "ControlCommandTopic";
@@ -101,7 +93,6 @@ bool ControlNode::Init() {
   local_view_.localization =
       std::make_shared<deepway::pnc::Localization>(localization_);
   local_view_.chassis = std::make_shared<deepway::pnc::Chassis>(chassis_);
-  local_view_.pad_msg = std::make_shared<deepway::pnc::PadMessage>();
 
   // --------------------for tasks debug--------------------
 
