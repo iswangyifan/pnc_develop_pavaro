@@ -43,6 +43,9 @@ class Planning {
   void FillPlanningPb(const bool replan,
                       ADCTrajectory* const ptr_trajectory_pb);
 
+  void GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
+                              pnc::TruckState truck_state);
+
  private:
   PlanningConfig config_;
   LocalView local_view_;

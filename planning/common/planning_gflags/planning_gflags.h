@@ -66,6 +66,9 @@ DECLARE_double(obstacle_lon_start_buffer);
 
 DECLARE_double(obstacle_lon_end_buffer);
 DECLARE_double(max_centripetal_acceleration);
+
+DECLARE_double(fallback_total_time);
+DECLARE_double(fallback_time_unit);
 } // namespace planning
 } // namesapce deepway
 

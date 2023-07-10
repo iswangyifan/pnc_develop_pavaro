@@ -14,6 +14,7 @@
 #include "planning/common/frame/frame.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
 #include "planning/common/planning_internal/planning_internal.h"
+#include "pnc_point.pb.h"
 #include "scenario_config.pb.h"
 #include "stage_config.pb.h"
 #include "task_config.pb.h"
@@ -61,6 +62,8 @@ class Stage {
   bool ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_info, Frame* frame);
 
   bool ProcessTaskOnOpenSpace(Frame* frame);
+
+  void PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info);
 
  protected:
   std::string name_;

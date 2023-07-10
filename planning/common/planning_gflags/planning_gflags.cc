@@ -100,5 +100,11 @@ DEFINE_double(obstacle_lon_start_buffer, 3.0,
 DEFINE_double(obstacle_lon_end_buffer, 2.0,
               "obstacle longitudinal end buffer (meters) for deciding "
               "path boundaries");
+
+DEFINE_double(fallback_total_time, 3.0, 
+              "total time of the whole fallback event");
+
+DEFINE_double(fallback_time_unit, 0.1, 
+              "time difference bewteen each trajectory point in the whole fallback event");
 } // namespace planning
 } // namesapce deepway
