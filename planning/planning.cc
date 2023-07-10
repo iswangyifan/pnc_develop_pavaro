@@ -60,9 +60,8 @@ bool Planning::Process(const LocalView& local_view,
     return false;
   }
   
-  std::pair<bool, double> trailer_info = CalculateTrailerInfo();
   bool status = pnc::TruckStateProvider::Update(
-    *(local_view_.localization), *(local_view_.chassis), trailer_info.second, trailer_info.first);
+    *(local_view_.localization), *(local_view_.chassis_info), *(local_view_.trailer_detection));
   // for debug
   // if (!status) {
   //   AERROR << "Truck State Provider Update Failed.";
@@ -125,10 +124,6 @@ bool Planning::Plan(
 
   publishable_trajectory.PopulateTrajectoryProtobuf(ptr_trajectory_pb);
   return true;
-}
-
-std::pair<bool, double> Planning::CalculateTrailerInfo() {
-  return {true, 0.0};
 }
 
 void Planning::FillPlanningPb(
