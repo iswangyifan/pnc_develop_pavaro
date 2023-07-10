@@ -13,9 +13,9 @@
 namespace deepway {
 namespace pnc {
 
-void PredicitonTrajectoryConversion(
-    const perception_msgs::msg::PredicitonTrajectory& msg,
-    deepway::pnc::PredicitonTrajectory* const proto_ptr) {
+void PredictionTrajectoryConversion(
+    const perception_msgs::msg::PredictionTrajectory& msg,
+    deepway::pnc::PredictionTrajectory* const proto_ptr) {
   proto_ptr->set_probability(msg.probability);
 
   auto proto_trajectory = proto_ptr->mutable_trajectory();
@@ -33,7 +33,7 @@ void PredictionObstacleConversion(
                                proto_ptr->mutable_perception_obstacle());
   for (const auto& msg_obj : msg.prediction_trajectory) {
     auto proto_obj = proto_ptr->add_prediction_trajectory();
-    PredicitonTrajectoryConversion(msg_obj, proto_obj);
+    PredictionTrajectoryConversion(msg_obj, proto_obj);
   }
   proto_ptr->set_is_static(msg.is_static);
   proto_ptr->set_is_caution(msg.is_caution);
