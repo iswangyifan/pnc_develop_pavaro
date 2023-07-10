@@ -19,7 +19,6 @@ namespace planning {
 
 struct LocalView {
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
-  std::shared_ptr<pnc::Chassis> chassis;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
   std::shared_ptr<pnc::Localization> localization;
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;

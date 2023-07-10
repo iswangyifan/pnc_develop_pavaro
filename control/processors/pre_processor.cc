@@ -67,7 +67,8 @@ void PreProcessor::Proc(LocalView* local_view) {
 
   // update truck state
   pnc::TruckStateProvider::Update(*(local_view->localization.get()),
-                                  *(local_view->chassis.get()));
+                                  *(local_view->chassis_info.get()),
+                                  *(local_view->trailer_detection.get()));
 
   ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
 }

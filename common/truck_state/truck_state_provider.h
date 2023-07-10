@@ -14,6 +14,7 @@
 #include "chassis.pb.h"
 #include "truck_state.pb.h"
 #include "vehicle_signal.pb.h"
+#include "trailer_detection.pb.h"
 
 namespace deepway {
 namespace pnc {
@@ -25,9 +26,8 @@ class TruckStateProvider {
 
   static bool Update(
       const Localization& localization,
-      const Chassis& chassis,
-      const double trailer_heading = 0,
-      const bool trailer_valid = false);
+      const ChassisInfo& chassis_info,
+      const TrailerDetection& trailer_detection);
 
   static const TruckState& GetTruckState();
   static const TractorState tractor_state();
@@ -43,10 +43,9 @@ class TruckStateProvider {
   static const double speed();
   static const double acceleration();
   static const double front_wheel_angle();
+  static const double steering_angle();
   static const double mass();
-  static const double slope();
   static const double timestamp();
-  static const DrivingMode driving_mode();
    
   static const bool is_trailer_jointed();
   static const bool trailer_state_valid();
@@ -57,8 +56,8 @@ class TruckStateProvider {
 
  private:
   static bool ConstructFromLocalization(
-      const Localization& localization, const Chassis& chassis);
-  static bool ConstructFromChassis(const Chassis& chassis);
+      const Localization& localization, const ChassisInfo& chassis_info);
+  static bool ConstructFromChassis(const ChassisInfo& chassis_info);
   static double SmoothTrailerHeadingWithKalman(const double trailer_heading);
   static void UpdataTrailerState(const double trailer_heading);
   static bool IsTruckGoStraight();
