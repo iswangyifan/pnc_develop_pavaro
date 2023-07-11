@@ -10,7 +10,21 @@
 #include "control/control.h"
 #include "rclcpp/rclcpp.hpp"
 // ros msgs
+#include "chassis_msgs/msg/brake_info.hpp"
+#include "chassis_msgs/msg/gear_box_info.hpp"
+#include "chassis_msgs/msg/steer_info.hpp"
+#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "chassis_msgs/msg/vehicle_speed_info.hpp"
+#include "chassis_msgs/msg/wheel_speed_info.hpp"
+#include "control_msgs/msg/control.hpp"
+#include "localization_msgs/msg/localize_output.hpp"
+#include "perception_msgs/msg/trailer_detection.hpp"
+#include "planning_msgs/msg/planning.hpp"
 #include "std_msgs/msg/string.hpp"
+#include "tf2_ros/transform_broadcaster.h"
+#include "visualization_msgs/msg/marker.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 class ControlNode : public rclcpp::Node {
  public:
@@ -20,16 +34,58 @@ class ControlNode : public rclcpp::Node {
   int Run();
 
  private:
-  void GetTrajectory(const std_msgs::msg::String::SharedPtr trajectory_reader_);
+  void GetTrajectory(const planning_msgs::msg::Planning::SharedPtr msg);
   void GetLocalization(
-      const std_msgs::msg::String::SharedPtr localization_reader_);
-  void GetChassis(const std_msgs::msg::String::SharedPtr chassis_reader_);
+      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+  // trailer angle info
+  void GetTrailerDetectionInfo(
+      const perception_msgs::msg::TrailerDetection::SharedPtr msg);
+
+  // chassis info
+  void GetBrakeInfo(const chassis_msgs::msg::BrakeInfo::SharedPtr msg);
+  void GetGearBoxInfo(const chassis_msgs::msg::GearBoxInfo::SharedPtr msg);
+  void GetThrottleInfo(const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
+  void GetSteerInfo(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
+  void GetVehicleSpeedInfo(
+      const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
+  void GetWheelSpeedInfo(
+      const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg);
+  void GetVehicleBodyInfo(
+      const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
+
+  void GetPad(const std_msgs::msg::String::SharedPtr msg);
+
+  void ControlTrajectoriesVisualization(
+      const deepway::control::ControlCommand& control_command_);
 
  private:
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr trajectory_reader_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr localization_reader_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr chassis_reader_;
-  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr control_writer_;
+  rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
+      trajectory_reader_;
+  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
+      localization_reader_;
+
+  rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr brake_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr gear_box_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr throttle_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr vehicle_speed_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr wheel_speed_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr vehicle_body_reader_;
+
+  rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr trailer_angle_reader_;
+
+
+
+
+
+  // rclcpp::Subscription<std_msgs::msg::String>::SharedPtr pad_reader_;
+
+  // marker for predicted trajectory debug
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      marker_writer_;
+
+  rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr control_writer_;
+  rclcpp::TimerBase::SharedPtr control_timer_;
 
   deepway::control::Control control_;
   deepway::control::LocalView local_view_;
@@ -42,6 +98,8 @@ class ControlNode : public rclcpp::Node {
   deepway::planning::ADCTrajectory trajectory_;
   deepway::pnc::Localization localization_;
   deepway::pnc::Chassis chassis_;
+
+  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

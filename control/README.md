@@ -13,3 +13,9 @@
 ### 2. colcon build(colcon build --packages-select control) in command line 
 ### 3. ./build/control/control_test in command line 
 
+## Control interface test
+### ros2 topic pub -r 100 /LocalizationTopic localization_msgs/msg/LocalizeOutput "{}"
+### ros2 topic pub  -r 100 /ChassisTopic chassis_msgs/msg/Chassis "{}"
+### ros2 topic pub -r 100 /TrajectoryTopic planning_msgs/msg/Planning  "{}"
+### ros2 topic echo /ControlCommandTopic
+

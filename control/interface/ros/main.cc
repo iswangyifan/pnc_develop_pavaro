@@ -17,16 +17,8 @@ int main(int argc, char const *argv[]) {
   rclcpp::init(argc, argv);
 
   auto control_node = std::make_shared<ControlNode>("control");
-
-  control_node->Init();
-
-  rclcpp::WallRate loop_rate(50);
-
-  while (rclcpp::ok()) {
-    control_node->Run();
-    rclcpp::spin_some(control_node);
-    loop_rate.sleep();
-  }
+  rclcpp::spin(control_node);
+  rclcpp::shutdown();
 
   return 0;
 }
