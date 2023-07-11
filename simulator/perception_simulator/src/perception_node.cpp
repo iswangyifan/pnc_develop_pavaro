@@ -176,7 +176,7 @@ void PerceptionNode::PublishObject() {
     }
   }
 
-  // TODO: generate obj to perception msg
+  //generate obj to perception msg
   perception_msgs::msg::PredictionObstacles pred_obs;
   pred_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
   pred_obs.header.module_name = "perception";
