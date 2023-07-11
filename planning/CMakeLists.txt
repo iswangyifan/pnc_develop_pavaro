@@ -38,6 +38,7 @@ find_package(chart_msgs REQUIRED)
 find_package(chassis_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
+# find_package(pad_msgs REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
 
@@ -159,6 +160,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                           chassis_msgs
                           control_msgs
                           localization_msgs
+                        #   pad_msgs
                           perception_msgs
                           planning_msgs)
 ament_package()

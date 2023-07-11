@@ -5,13 +5,25 @@
 #ifndef SIMULATOR_DYNAMIC_MODEL_H_
 #define SIMULATOR_DYNAMIC_MODEL_H_
 
+#include "chassis_msgs/msg/brake_info.hpp"
+#include "chassis_msgs/msg/gear_box_info.hpp"
+#include "chassis_msgs/msg/steer_info.hpp"
+#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "chassis_msgs/msg/vehicle_speed_info.hpp"
+#include "chassis_msgs/msg/wheel_speed_info.hpp"
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "control_msgs/msg/control.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "localization_msgs/msg/localize_output.hpp"
+#include "perception_msgs/msg/trailer_detection.hpp"
+#include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "visualization_msgs/msg/marker_array.hpp"
 #include "tf2_ros/transform_broadcaster.h"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -23,30 +35,72 @@ class DynamicModeNode : public rclcpp::Node {
 
     Reset();
 
-    loc_pub_ = this->create_publisher<geometry_msgs::msg::PoseStamped>(
-        "/localization/loc", 1);
+    // pub
+    loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
+        "/localization/output", 1);
+
+    chassis_brakeinfo_pub_ =
+        this->create_publisher<chassis_msgs::msg::BrakeInfo>("/chassis/brake",
+                                                             1);
+
+    chassis_gearboxinfo_pub_ =
+        this->create_publisher<chassis_msgs::msg::GearBoxInfo>("/chassis/gear",
+                                                               1);
+
+    chassis_throttleinfo_pub_ =
+        this->create_publisher<chassis_msgs::msg::ThrottleInfo>(
+            "/chassis/throttle", 1);
+
+    chassis_vehiclespeedinfo_pub_ =
+        this->create_publisher<chassis_msgs::msg::VehicleSpeedInfo>(
+            "/chassis/vehicle_speed", 1);
+
+    chassis_wheelspeedinfo_pub_ =
+        this->create_publisher<chassis_msgs::msg::WheelSpeedInfo>(
+            "/chassis/wheel_speed", 1);
+
+    chassis_vehiclebodyinfo_pub_ =
+        this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
+            "/chassis/vehicle_body", 1);
+
+    chassis_steerinfo_pub_ =
+        this->create_publisher<chassis_msgs::msg::SteerInfo>("/chassis/steer",
+                                                             1);
+
+    trailer_pose_pub_ =
+        this->create_publisher<perception_msgs::msg::TrailerDetection>(
+            "/em/trailer_angle", 1);
 
     marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
         "/dynamic_model/viz/ego_model", 1);
 
-    loc_timer_ = this->create_wall_timer(
+    // timer
+    timer_ = this->create_wall_timer(
         std::chrono::milliseconds(20),
-        std::bind(&DynamicModeNode::LocTimerCallback, this));
-
-    chassis_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(20),
-        std::bind(&DynamicModeNode::ChassisTimerCallback, this));
+        std::bind(&DynamicModeNode::TimerCallback, this));
 
     marker_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(100),
         std::bind(&DynamicModeNode::MarkerTimerCallback, this));
 
+    // sub
     reset_localization_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
         "/initialpose", 10,
         std::bind(&DynamicModeNode::ResetLocalizationCallback, this,
                   std::placeholders::_1));
 
+    planning_traj_sub_ =
+        this->create_subscription<planning_msgs::msg::Planning>(
+            "/pnc/planning", 10,
+            std::bind(&DynamicModeNode::PlanningTrajCallback, this,
+                      std::placeholders::_1));
+
+    control_cmd_sub_ = this->create_subscription<control_msgs::msg::Control>(
+        "/pnc/control", 10,
+        std::bind(&DynamicModeNode::ControlCmdCallback, this,
+                  std::placeholders::_1));
+    // tf
     tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 
     sim_time_ = this->get_clock()->now();
@@ -57,22 +111,50 @@ class DynamicModeNode : public rclcpp::Node {
   void InitParam();
   void Reset();
   void UpdateDynamicModel();
+  void UpdateDynamicModelWithPerfectControl();
   void CalculateTrailerPose();
-  // void ControlCmdCallback();
+  void PlanningTrajCallback(const planning_msgs::msg::Planning::SharedPtr msg);
+  void ControlCmdCallback(const control_msgs::msg::Control::SharedPtr msg);
   void ResetLocalizationCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
-  void LocTimerCallback();
-  void ChassisTimerCallback();
+  void TimerCallback();
   void MarkerTimerCallback();
+
+  void PublishLoc();
+  void PublishChassis();
+  void PublishTrailerPose();
   void PublishTF();
 
  private:
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       reset_localization_sub_;
-  rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr loc_pub_;
+  rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
+      planning_traj_sub_;
+  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr control_cmd_sub_;
+
+  rclcpp::Publisher<localization_msgs::msg::LocalizeOutput>::SharedPtr loc_pub_;
+
+  rclcpp::Publisher<chassis_msgs::msg::BrakeInfo>::SharedPtr
+      chassis_brakeinfo_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::GearBoxInfo>::SharedPtr
+      chassis_gearboxinfo_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::ThrottleInfo>::SharedPtr
+      chassis_throttleinfo_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
+      chassis_vehiclespeedinfo_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
+      chassis_wheelspeedinfo_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+      chassis_vehiclebodyinfo_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::SteerInfo>::SharedPtr
+      chassis_steerinfo_pub_;
+
+  rclcpp::Publisher<perception_msgs::msg::TrailerDetection>::SharedPtr
+      trailer_pose_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_pub_;
-  rclcpp::TimerBase::SharedPtr loc_timer_, chassis_timer_, marker_timer_;
+
+  rclcpp::TimerBase::SharedPtr timer_, marker_timer_;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
@@ -106,13 +188,15 @@ class DynamicModeNode : public rclcpp::Node {
   double trailer_height_ = 2.0;
 
   // command
-  double steer_angle_cmd_ = M_PI / 9.0;
+  double wheel_angle_ = 0.0;//rad
   double acc_cmd_ = 0.05;
   double steer_ratio_;
 
-  builtin_interfaces::msg::Time sim_time_;
+  builtin_interfaces::msg::Time sim_time_, traj_time_;
 
   bool perfect_sim_ = false;
+
+  planning_msgs::msg::Planning planning_traj_;
 };
 
 }  // namespace simulator

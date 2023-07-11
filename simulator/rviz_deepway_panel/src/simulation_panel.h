@@ -91,7 +91,7 @@ class SimulationPanel : public rviz_common::Panel {
   void PoseGrabberCallback(
       const geometry_msgs::msg::PoseStamped::SharedPtr msg);
   void GoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
-  void PublishDestinationMarker();
+  //   void PublishDestinationMarker();
 
  private:
   QComboBox *box_label_;
@@ -112,10 +112,12 @@ class SimulationPanel : public rviz_common::Panel {
       goal_pose_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
       pose_grabber_sub_;
+
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       command_pub_;
-  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr
-      des_marker_pub_;
+  rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr
+      destination_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr des_marker_pub_;
   int object_id_ = 1;
 };
 
