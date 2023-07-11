@@ -13,8 +13,9 @@
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "object.h"
-#include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
+#include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
@@ -32,6 +33,10 @@ class PerceptionNode : public rclcpp::Node {
     object_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/perception_node/viz/object", 1);
+
+    pred_object_pub_ =
+        this->create_publisher<perception_msgs::msg::PredictionObstacles>(
+            "/em/prediciton", 1);
 
     object_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(100),
@@ -67,6 +72,8 @@ class PerceptionNode : public rclcpp::Node {
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
  private:
+  rclcpp::Publisher<perception_msgs::msg::PredictionObstacles>::SharedPtr
+      pred_object_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       object_marker_pub_;
   rclcpp::TimerBase::SharedPtr object_timer_;

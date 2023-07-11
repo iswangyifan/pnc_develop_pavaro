@@ -6,6 +6,8 @@
 
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
+#include "common/math/box2d.h"
+#include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
@@ -144,7 +146,138 @@ void PerceptionNode::UpdateObject() {
 }
 
 void PerceptionNode::PublishObject() {
-  // TODO
+  // TODO: change local to relative
+  std::vector<std::shared_ptr<Object>> objs;
+
+  // s and kappa
+  for (const auto &obj : objs) {
+    // s
+    if (!(obj->trajectory.empty())) {
+      obj->trajectory.front().s = 0.0;
+    }
+    for (int i = 1; i < obj->trajectory.size(); i++) {
+      obj->trajectory[i].s =
+          std::hypot(obj->trajectory[i - 1].x - obj->trajectory[i].x,
+                     obj->trajectory[i - 1].y - obj->trajectory[i].y);
+    }
+    // kappa
+    for (int i = 1; i < int(obj->trajectory.size()) - 1; i++) {
+      pnc::Vec2d p1(obj->trajectory[i - 1].x, obj->trajectory[i - 1].y);
+      pnc::Vec2d p2(obj->trajectory[i].x, obj->trajectory[i].y);
+      pnc::Vec2d p3(obj->trajectory[i + 1].x, obj->trajectory[i + 1].y);
+      double kappa =
+          pnc::ComputeCurvature(std::move(p1), std::move(p2), std::move(p3));
+      obj->trajectory[i].kappa = std::move(kappa);
+    }
+    if (obj->trajectory.size() >= 2) {
+      obj->trajectory.front().kappa = obj->trajectory[1].kappa;
+      obj->trajectory.back().kappa =
+          obj->trajectory[obj->trajectory.size() - 2].kappa;
+    }
+  }
+
+  // TODO: generate obj to perception msg
+  perception_msgs::msg::PredictionObstacles pred_obs;
+  pred_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
+  pred_obs.header.module_name = "perception";
+  for (const auto & : obj : objs) {
+    perception_msgs::PredictionObstacle po;
+    // po.perception_obstacle
+    po.perception_obstacle.timestamp = pnc::Time::NowInSeconds();
+    po.perception_obstacle.id = obj->id;
+    po.perception_obstacle.position.x = obj->x;
+    po.perception_obstacle.position.y = obj->y;
+    po.perception_obstacle.position.z = 0.0;
+    po.perception_obstacle.velocity.x = obj->v * std::cos(obj->heading);
+    po.perception_obstacle.velocity.y = obj->v * std::sin(obj->heading);
+    po.perception_obstacle.velocity.z = 0.0;
+    po.perception_obstacle.acceleration.x = 0.0;
+    po.perception_obstacle.acceleration.y = 0.0;
+    po.perception_obstacle.acceleration.z = 0.0;
+    // po.perception_obstacle.position_covariance
+    // po.perception_obstacle.velocity_covariance
+    // po.perception_obstacle.acceleration_covariance
+    po.perception_obstacle.theta = obj->heading;
+    po.perception_obstacle.length = obj->length;
+    po.perception_obstacle.width = obj->width;
+    po.perception_obstacle.height = obj->height;
+    if (obj->object_class == ObjectClass::UNKNOW) {
+      po.perception_obstacle.type = perception_msgs::msg::EmObstacle::UNKNOWN;
+      po.perception_obstacle.sub_type =
+          perception_msgs::msg::EmObstacle::ST_UNKNOWN;
+    } else if (obj->object_class == ObjectClass::STATIC) {
+      po.perception_obstacle.type =
+          perception_msgs::msg::EmObstacle::UNKNOWN_UNMOVABLE;
+      po.perception_obstacle.sub_type =
+          perception_msgs::msg::EmObstacle::ST_UNKNOWN_UNMOVABLE;
+    } else if (obj->object_class == ObjectClass::PEOPLE) {
+      po.perception_obstacle.type =
+          perception_msgs::msg::EmObstacle::PEDESTRIAN;
+      po.perception_obstacle.sub_type =
+          perception_msgs::msg::EmObstacle::ST_PEDESTRIAN;
+    } else if (obj->object_class == ObjectClass::BICYCLE) {
+      po.perception_obstacle.type = perception_msgs::msg::EmObstacle::BICYCLE;
+      po.perception_obstacle.sub_type =
+          perception_msgs::msg::EmObstacle::ST_CYCLIST;
+    } else if (obj->object_class == ObjectClass::CAR) {
+      po.perception_obstacle.type = perception_msgs::msg::EmObstacle::VEHICLE;
+      po.perception_obstacle.sub_type =
+          perception_msgs::msg::EmObstacle::ST_CAR;
+    } else if (obj->object_class == ObjectClass::TRUCK) {
+      po.perception_obstacle.type = perception_msgs::msg::EmObstacle::VEHICLE;
+      po.perception_obstacle.sub_type =
+          perception_msgs::msg::EmObstacle::ST_TRUCK;
+    }
+    po.perception_obstacle.lane_ids.push_back(obj->nearest_lane_id);  //?
+    pnc::Box2d box(obj->x, obj->y, obj->heading, obj->length, obj->width);
+    std::vector<pnc::Vec2d> corners = box.corners();
+    for (const auto &corner : corners) {
+      common_msgs::msg::Point3D point;
+      point.x = corner.x();
+      point.y = corner.y();
+      point.z = 0.0;
+      po.perception_obstacle.polygon_point.push_back(std::move(point));
+    }
+    // po.perception_obstacle.tracking_time
+    // po.perception_obstacle.fusion_state
+    // po.perception_obstacle.measurements
+    // po.perception_obstacle.trajectory
+
+    // po.perception_trajectory
+    // default 1 trajectory
+    perception_msgs::msg::PredictionTrajectory pred_treaj;
+    pred_traj.probability = 1.0;
+    for (const auto &traj_point : obj->trajectory) {
+      common_msgs::msg::TrajectoryPoint traj_point_msg;
+      traj_point_msg.path_data.x = traj_point.x;
+      traj_point_msg.path_data.y = traj_point.y;
+      traj_point_msg.path_data.z = 0.0;
+      traj_point_msg.path_data.kappa = traj_point.kappa;
+      traj_point_msg.path_data.dkappa = 0.0;
+      traj_point_msg.path_data.ddkappa = 0.0;
+      traj_point_msg.path_data.s = traj_point.s;
+      traj_point_msg.path_data.theta_sub = 0.0;  // just for trailer heading
+      traj_point_msg.v = traj_point.v;
+      traj_point_msg.a = 0.0;
+      traj_point_msg.da = 0.0;
+      traj_point_msg.relative_time = traj_point.t;
+      pred_traj.trajectory.push_back(traj_point_msg);
+    }
+    po.perception_trajectory.push_back(pred_traj);
+
+    // po.intent
+    // po.is_static
+    if (obj->v < 1e-3) {
+      po.is_static = true;
+    } else {
+      po.is_static = false;
+    }
+    // po.is_caution
+    po.is_caution = false;
+
+    pred_obs.prediction_obstacle.push_back(po);
+  }
+  pred_object_pub_->publish(pred_obs);
 }
 
 void PerceptionNode::PublishObjectMarker() {
