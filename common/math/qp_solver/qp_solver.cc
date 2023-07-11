@@ -120,6 +120,7 @@ void QPSolver::WarmStart(OSQPWorkspace* const work) {
   if (start_x_.size() != kernel_dim_) return;
   c_float* star_x = CopyData(start_x_);
   osqp_warm_start_x(work, star_x);
+  
 }
 
 std::vector<double> QPSolver::solution() { 

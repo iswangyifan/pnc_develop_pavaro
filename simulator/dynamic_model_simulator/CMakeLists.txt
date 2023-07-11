@@ -5,6 +5,11 @@ find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(osqp REQUIRED)
+find_package(planning_msgs REQUIRED)
+find_package(control_msgs REQUIRED)
+find_package(chassis_msgs REQUIRED)
+find_package(localization_msgs REQUIRED)
+find_package(perception_msgs REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
@@ -28,6 +33,9 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/file/file.cc
      ${pnc_common_folder}/gflags/global_gflags.cc
      ${pnc_common_folder}/truck_config/truck_config_provider.cc
+     ${pnc_common_folder}/math/math_utils.cc
+     ${pnc_common_folder}/math/vec2d.cc
+     ${pnc_common_folder}/time/time.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
