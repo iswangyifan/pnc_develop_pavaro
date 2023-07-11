@@ -15,6 +15,7 @@
 #include "truck_state.pb.h"
 #include "vehicle_signal.pb.h"
 #include "trailer_detection.pb.h"
+#include "common/data_manager/data_manager.h"
 
 namespace deepway {
 namespace pnc {
@@ -31,6 +32,8 @@ class TruckStateProvider {
 
   static const TruckState& GetTruckState();
   static const TractorState tractor_state();
+
+  static const pnc::LocalizePose localize_pose();
   
   static const double tractor_x();
   static const double tractor_y();
@@ -79,6 +82,10 @@ class TruckStateProvider {
   // go straight count
   static double go_straight_distance_;
   static bool is_first_compute_;
+
+  // localize
+  static pnc::LocalizePose localize_pose_;
+  static pnc::LocalizePose last_localize_pose_;
 
   DISALLOW_COPY_AND_ASSIGN(TruckStateProvider)
 };
