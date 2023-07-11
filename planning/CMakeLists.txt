@@ -32,6 +32,7 @@ find_package(Boost REQUIRED COMPONENTS
   program_options)
 
 # interface
+find_package(geometry_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
 find_package(chart_msgs REQUIRED)
 find_package(chassis_msgs REQUIRED)
@@ -153,7 +154,7 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
 
 ament_target_dependencies(${PROJECT_NAME_NODE} 
                           rclcpp 
-                          std_msgs 
+                          geometry_msgs 
                           common_msgs
                           chart_msgs
                           chassis_msgs
@@ -191,11 +192,11 @@ ament_package()
 #                       hpipm
 #                       blasfeo
 #                       absl::strings)
-# ament_target_dependencies(planning_test rclcpp std_msgs 
+# ament_target_dependencies(planning_test rclcpp geometry_msgs 
 #                           planning_msgs
 #                           perception_msgs
 #                           localization_msgs
 #                           control_msgs
-#                           pad_msgs
 #                           common_msgs
-#                           chassis_msgs) 
+#                           chassis_msgs
+#                           chart_msgs) 

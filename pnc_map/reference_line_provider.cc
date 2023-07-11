@@ -7,7 +7,6 @@
 #include "common/logger/logger.h"
 #include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
-#include "pnc_map.pb.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
 namespace deepway {
@@ -55,10 +54,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
     ref_line.set_min_speed_limit(0.0);   // m/s
     ref_line.set_max_speed_limit(28.0);  // m/s  (100km/h)
     ref_line.set_left_lane_marking_type(
-        pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE);
+        pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE);
     ref_line.set_right_lane_marking_type(
-        pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE);
-    ref_line.set_accommodation_lane_type(pnc::AccommodationLaneType::CAR);
+        pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE);
+    ref_line.set_restricted_lane_type(pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE);
     ref_line.set_lane_order(pnc::LaneOrder(lane_order));
     ref_line.set_is_emergency_lane(false);
     ref_line.set_is_death_lane(false);

@@ -9,20 +9,21 @@
 
 #include "prediction_obstacle.pb.h"
 #include "chassis.pb.h"
-#include "pnc_map.pb.h"
 #include "localization.pb.h"
-#include "pad.pb.h"
 #include "trailer_detection.pb.h"
+#include "em_lane.pb.h"
+#include "routing.pb.h"
 
 namespace deepway {
 namespace planning {
 
 struct LocalView {
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
-  std::shared_ptr<pnc::Chassis> chassis;
+  std::shared_ptr<pnc::ChassisInfo> chassis_info;
   std::shared_ptr<pnc::Localization> localization;
-  std::shared_ptr<pnc::PadMessage> pad_msg;
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;
+  std::shared_ptr<pnc::EmLanes> em_lanes;
+  std::shared_ptr<pnc::Routing> routing;
 };
 
 } // namespace planning

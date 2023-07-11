@@ -448,12 +448,11 @@ bool LaneDecider::CheckLaneTypeSatisfied(
 
   if (left_reference_info && (direction == LaneChangeDirection::LEFT ||
                               direction == LaneChangeDirection::BOTH)) {
-    pnc::AccommodationLaneType type;
-    left_reference_info->reference_line().GetAccommodationLaneType(adc_frenet_s,
-                                                                   type);
+    pnc::RestrictedLaneType type;
+    left_reference_info->reference_line().GetRestrictedLaneType(adc_frenet_s, type);
     if (!left_reference_info->reference_line().is_death_lane() &&
         !left_reference_info->reference_line().is_emergency_lane() &&
-        type == pnc::AccommodationLaneType::NONE_ACCOMMODATION_LANE_TYPE) {
+        type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE) {
       return true;
     } else {
       ADEBUG << "Left lanetype is not available for lanechange";
@@ -463,12 +462,12 @@ bool LaneDecider::CheckLaneTypeSatisfied(
 
   if (right_reference_info && (direction == LaneChangeDirection::RIGHT ||
                                direction == LaneChangeDirection::BOTH)) {
-    pnc::AccommodationLaneType type;
-    right_reference_info->reference_line().GetAccommodationLaneType(
+    pnc::RestrictedLaneType type;
+    right_reference_info->reference_line().GetRestrictedLaneType(
         adc_frenet_s, type);
     if (!right_reference_info->reference_line().is_death_lane() &&
         !right_reference_info->reference_line().is_emergency_lane() &&
-        type == pnc::AccommodationLaneType::NONE_ACCOMMODATION_LANE_TYPE) {
+        type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE) {
       return true;
     } else {
       ADEBUG << "Left lanetype is not available for lanechange";
@@ -495,9 +494,9 @@ bool LaneDecider::CheckLaneMarkSatisfied(
 
   if (direction == LaneChangeDirection::LEFT ||
       direction == LaneChangeDirection::BOTH) {
-    if (left_lane_marker == pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE ||
+    if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
         left_lane_marker == pnc::LaneMarkingType::
-                                LEFT_WHITE_SOLID_LINE_RIGHT_WHITE_DASHED_LINE) {
+                                LBR_MARKING_LEFT_SOLID_LINE_RIGHT_DASHED_LINE) {
       return true;
     } else {
       ADEBUG << "left_lane_mark is not DASHED_LINE";
@@ -505,10 +504,10 @@ bool LaneDecider::CheckLaneMarkSatisfied(
     }
   } else if (direction == LaneChangeDirection::RIGHT ||
              direction == LaneChangeDirection::BOTH) {
-    if (right_lane_marker == pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE ||
+    if (right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
         right_lane_marker ==
             pnc::LaneMarkingType::
-                RIGHT_YELLOW_SOLID_LINE_LEFT_YELLOW_DASHED_LINE) {
+                LBR_MARKING_LEFT_SOLID_LINE_RIGHT_DASHED_LINE) {
       return true;
     } else {
       ADEBUG << "right_lane_mark is not DASHED_LINE";
