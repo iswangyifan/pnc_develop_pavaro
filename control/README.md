@@ -14,8 +14,16 @@
 ### 3. ./build/control/control_test in command line 
 
 ## Control interface test
-### ros2 topic pub -r 100 /LocalizationTopic localization_msgs/msg/LocalizeOutput "{}"
-### ros2 topic pub  -r 100 /ChassisTopic chassis_msgs/msg/Chassis "{}"
-### ros2 topic pub -r 100 /TrajectoryTopic planning_msgs/msg/Planning  "{}"
-### ros2 topic echo /ControlCommandTopic
+### ros2 topic pub -r 100 /localization/output localization_msgs/msg/LocalizeOutput "{}"
+### ros2 topic pub -r 100 /pnc/planning planning_msgs/msg/Planning  "{}"
+
+### ros2 topic pub  -r 100 /em/trailer_angle perception_msgs/msg/TrailerDetection "{}"
+### ros2 topic pub  -r 100 chassis/brake chassis_msgs/msg/BrakeInfo "{}"
+### ros2 topic pub  -r 100 chassis/gear chassis_msgs/msg/GearBoxInfo "{}"
+### ros2 topic pub  -r 100 chassis/throttle chassis_msgs/msg/ThrottleInfo "{}"
+### ros2 topic pub  -r 100 chassis/steer chassis_msgs/msg/SteerInfo "{}"
+### ros2 topic pub  -r 100 chassis/vehicle_speed chassis_msgs/msg/VehicleSpeedInfo "{}"
+### ros2 topic pub  -r 100 chassis/wheel_speed chassis_msgs/msg/WheelSpeedInfo "{}"
+### ros2 topic pub  -r 100 chassis/vehicle_body chassis_msgs/msg/VehicleBodyInfo "{}"
+### ros2 topic echo /pnc/control
 
