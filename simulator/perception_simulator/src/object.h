@@ -54,6 +54,8 @@ struct TrajectoryPoint {
   double theta;
   double v;
   double t;
+  double s;
+  double kappa;
 };
 
 struct Object {
