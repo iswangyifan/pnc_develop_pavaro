@@ -36,7 +36,7 @@ class PerceptionNode : public rclcpp::Node {
 
     pred_object_pub_ =
         this->create_publisher<perception_msgs::msg::PredictionObstacles>(
-            "/em/prediciton", 1);
+            "/em/prediction", 1);
 
     object_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(100),

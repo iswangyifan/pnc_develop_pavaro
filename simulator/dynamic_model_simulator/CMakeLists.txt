@@ -33,6 +33,9 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/file/file.cc
      ${pnc_common_folder}/gflags/global_gflags.cc
      ${pnc_common_folder}/truck_config/truck_config_provider.cc
+     ${pnc_common_folder}/math/math_utils.cc
+     ${pnc_common_folder}/math/vec2d.cc
+     ${pnc_common_folder}/time/time.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)

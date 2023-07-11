@@ -36,7 +36,7 @@ class DynamicModeNode : public rclcpp::Node {
     Reset();
 
     // pub
-    loc_pub_ = this->create_publisher<geometry_msgs::msg::PoseStamped>(
+    loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
         "/localization/output", 1);
 
     chassis_brakeinfo_pub_ =
@@ -130,7 +130,7 @@ class DynamicModeNode : public rclcpp::Node {
       reset_localization_sub_;
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
       planning_traj_sub_;
-  rclcpp::Subscription<control_mgs::msg::Control>::SharedPtr control_cmd_sub_;
+  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr control_cmd_sub_;
 
   rclcpp::Publisher<localization_msgs::msg::LocalizeOutput>::SharedPtr loc_pub_;
 

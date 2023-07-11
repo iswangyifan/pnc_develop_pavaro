@@ -5,6 +5,7 @@
 #include "dynamic_model.h"
 
 #include "common/file/file.h"
+#include "common/math/math_utils.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
@@ -278,15 +279,16 @@ void DynamicModeNode::MarkerTimerCallback() {
 void DynamicModeNode::PublishLoc() {
   localization_msgs::msg::LocalizeOutput loc;
 
-  loc.header.timestamp_sec = pnc::Time::NowInSeconds() loc.header.module_name =
-      "localization";
+  loc.header.timestamp_sec = pnc::Time::NowInSeconds();
+  loc.header.module_name = "localization";
   loc.header.frame_id = "map";
   // loc.sequence
   loc.sys_time_us = pnc::Time::NowInSeconds();
   // loc.utc_time_sec =
   loc.local_localize_state = localization_msgs::msg::LocalizeOutput::TRACKING_L;
   // loc.local_localize_result.sequence
-  loc.local_localize_result.sys_time_us tf2::Quaternion temp_qua;
+  loc.local_localize_result.sys_time_us = pnc::Time::NowInSeconds();  //?
+  tf2::Quaternion temp_qua;
   temp_qua.setRPY(0.0, 0.0, theta_1_);
   loc.local_localize_result.rotation.qx = temp_qua.x();
   loc.local_localize_result.rotation.qy = temp_qua.y();
@@ -347,12 +349,12 @@ void DynamicModeNode::PublishChassis() {
 }
 
 void DynamicModeNode::PublishTrailerPose() {
-  perception_msgs::msg::TrailerDetection trailer_pose;
+  perception_msgs::msg::TrailerDetection trailer_pose_msg;
   trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   trailer_pose_msg.header.module_name = "perception";
   trailer_pose_msg.valid = true;
   trailer_pose_msg.theta = theta_2_;
-  trailer_pose_pub_->publish(std::move(trailer_pose));
+  trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }
 
 void DynamicModeNode::PublishTF() {

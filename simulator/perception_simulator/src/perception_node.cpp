@@ -244,27 +244,27 @@ void PerceptionNode::PublishObject() {
     // po.perception_obstacle.measurements
     // po.perception_obstacle.trajectory
 
-    // po.perception_trajectory
+    // po.prediction_trajectory
     // default 1 trajectory
-    perception_msgs::msg::PredictionTrajectory pred_treaj;
+    perception_msgs::msg::PredicitonTrajectory pred_traj;
     pred_traj.probability = 1.0;
     for (const auto &traj_point : obj->trajectory) {
       common_msgs::msg::TrajectoryPoint traj_point_msg;
-      traj_point_msg.path_data.x = traj_point.x;
-      traj_point_msg.path_data.y = traj_point.y;
-      traj_point_msg.path_data.z = 0.0;
-      traj_point_msg.path_data.kappa = traj_point.kappa;
-      traj_point_msg.path_data.dkappa = 0.0;
-      traj_point_msg.path_data.ddkappa = 0.0;
-      traj_point_msg.path_data.s = traj_point.s;
-      traj_point_msg.path_data.theta_sub = 0.0;  // just for trailer heading
+      traj_point_msg.path_point.x = traj_point.x;
+      traj_point_msg.path_point.y = traj_point.y;
+      traj_point_msg.path_point.z = 0.0;
+      traj_point_msg.path_point.kappa = traj_point.kappa;
+      traj_point_msg.path_point.dkappa = 0.0;
+      traj_point_msg.path_point.ddkappa = 0.0;
+      traj_point_msg.path_point.s = traj_point.s;
+      traj_point_msg.path_point.theta_sub = 0.0;  // just for trailer heading
       traj_point_msg.v = traj_point.v;
       traj_point_msg.a = 0.0;
       traj_point_msg.da = 0.0;
       traj_point_msg.relative_time = traj_point.t;
       pred_traj.trajectory.push_back(traj_point_msg);
     }
-    po.perception_trajectory.push_back(pred_traj);
+    po.prediction_trajectory.push_back(pred_traj);
 
     // po.intent
     // po.is_static
