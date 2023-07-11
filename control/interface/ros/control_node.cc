@@ -190,6 +190,8 @@ bool ControlNode::Init() {
   local_view_.localization =
       std::make_shared<deepway::pnc::Localization>(localization_);
   local_view_.chassis = std::make_shared<deepway::pnc::Chassis>(chassis_);
+  local_view_.chassis_info = std::make_shared<deepway::pnc::ChassisInfo>();
+  local_view_.trailer_detection = std::make_shared<deepway::pnc::TrailerDetection>();
 
   // --------------------for tasks debug--------------------
 

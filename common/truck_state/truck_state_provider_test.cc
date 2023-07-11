@@ -31,20 +31,26 @@ class TruckStateProviderTest : public ::testing::Test {
 
   void LoadInput() {
     std::string chassis_file = "/deepway/src/pnc/test_data/chassis.pb.txt";
+    std::string chassis_info_file = "/deepway/src/pnc/test_data/chassis_info.pb.txt";
     std::string localization_file = "/deepway/src/pnc/test_data/localization.pb.txt";
+    std::string trailer_detection_file = "/deepway/src/pnc/test_data/trailer_detection.pb.txt";
     File::GetProtoConfig(chassis_file, &chassis_);
+    File::GetProtoConfig(chassis_info_file, &chassis_info_);
     File::GetProtoConfig(localization_file, &localization_);
+    File::GetProtoConfig(trailer_detection_file, &trailer_detection_);
   }
 
  protected:
   planning::PlanningConfig config_;
 
   Chassis chassis_;
+  ChassisInfo chassis_info_;
   Localization localization_;
+  TrailerDetection trailer_detection_;
 };
 
 TEST_F(TruckStateProviderTest, Update) {
-  bool status = TruckStateProvider::Update(localization_, chassis_, 1.57, true);
+  bool status = TruckStateProvider::Update(localization_, chassis_info_, trailer_detection_);
   TruckState truck_state = TruckStateProvider::GetTruckState();
 
   EXPECT_NEAR(TruckStateProvider::tractor_x(), 0.0, kMathEpsilon);
@@ -58,7 +64,6 @@ TEST_F(TruckStateProviderTest, Update) {
   EXPECT_NEAR(TruckStateProvider::acceleration(), 0.0, kMathEpsilon);
   EXPECT_NEAR(TruckStateProvider::front_wheel_angle(), 0.0, kMathEpsilon);
   EXPECT_NEAR(TruckStateProvider::mass(), 1400.0, kMathEpsilon);
-  EXPECT_NEAR(TruckStateProvider::slope(), 0.0, kMathEpsilon);
   EXPECT_NEAR(TruckStateProvider::timestamp(), 1173545122.22, kMathEpsilon);
 
   EXPECT_TRUE(TruckStateProvider::is_trailer_jointed());
@@ -73,7 +78,7 @@ TEST_F(TruckStateProviderTest, Update) {
 TEST_F(TruckStateProviderTest, Update2) {
   auto linear_velocity = localization_.mutable_linear_velocity();
   linear_velocity->set_y(5.0);
-  bool status = TruckStateProvider::Update(localization_, chassis_);
+  bool status = TruckStateProvider::Update(localization_, chassis_info_, trailer_detection_);
   TruckState truck_state = TruckStateProvider::GetTruckState();
 
   EXPECT_NEAR(TruckStateProvider::tractor_x(), 0.0, kMathEpsilon);
@@ -87,7 +92,6 @@ TEST_F(TruckStateProviderTest, Update2) {
   EXPECT_NEAR(TruckStateProvider::acceleration(), 0.0, kMathEpsilon);
   EXPECT_NEAR(TruckStateProvider::front_wheel_angle(), 0.0, kMathEpsilon);
   EXPECT_NEAR(TruckStateProvider::mass(), 1400.0, kMathEpsilon);
-  EXPECT_NEAR(TruckStateProvider::slope(), 0.0, kMathEpsilon);
   EXPECT_NEAR(TruckStateProvider::timestamp(), 1173545122.22, kMathEpsilon);
 
   EXPECT_TRUE(TruckStateProvider::is_trailer_jointed());

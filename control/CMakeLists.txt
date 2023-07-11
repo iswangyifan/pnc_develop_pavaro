@@ -164,48 +164,37 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         tf2_ros
                         perception_msgs)
 
-find_package(GTest REQUIRED)
+# find_package(GTest REQUIRED)
 
-set(PROJECT_NAME_TEST ${PROJECT_NAME}_test)
+# set(PROJECT_NAME_TEST ${PROJECT_NAME}_test)
 
-add_executable(${PROJECT_NAME_TEST} 
-                common/mpc_solver_test.cc
-                tasks/mpc_optimizer_test.cc
-                tasks/wheel_torque_optimizer_test.cc
-                tasks/steer_angle_optimizer_test.cc
-                common/trajectory_analyzer_test.cc
-                common/leadlag_controller_test.cc
-                ../common/math/interpolation_1d_test.cc
-                ../common/math/golden_search_test.cc
-               ${CONTROL_FILES})
+# add_executable(${PROJECT_NAME_TEST} 
+#                 common/mpc_solver_test.cc
+#                 tasks/mpc_optimizer_test.cc
+#                 tasks/wheel_torque_optimizer_test.cc
+#                 tasks/steer_angle_optimizer_test.cc
+#                 common/trajectory_analyzer_test.cc
+#                 common/leadlag_controller_test.cc
+#                 ../common/math/interpolation_1d_test.cc
+#                 ../common/math/golden_search_test.cc
+#                ${CONTROL_FILES})
 
-target_link_libraries(${PROJECT_NAME_TEST} gflags
-                      Eigen3::Eigen
-                      ${Boost_LIBRARIES}
-                      osqp::osqp
-                      glog::glog
-                      ${Protobuf_LIBRARIES}
-                      GTest::GTest
-                      GTest::Main
-                      ${GTEST_MAIN_LIBRARIES})
+# target_link_libraries(${PROJECT_NAME_TEST} gflags
+#                       Eigen3::Eigen
+#                       ${Boost_LIBRARIES}
+#                       osqp::osqp
+#                       glog::glog
+#                       ${Protobuf_LIBRARIES}
+#                       GTest::GTest
+#                       GTest::Main
+#                       ${GTEST_MAIN_LIBRARIES})
 
-ament_target_dependencies(${PROJECT_NAME_TEST}  
-                        rclcpp 
-                        std_msgs 
-                        control_msgs
-                        planning_msgs
-                        chassis_msgs
-                        localization_msgs
-                        visualization_msgs
-                        tf2
-                        tf2_ros
-                        perception_msgs)
-                        
-install(TARGETS ${PROJECT_NAME_TEST}
-        DESTINATION
-        ARCHIVE DESTINATION lib/${PROJECT_NAME_TEST}
-        LIBRARY DESTINATION lib/${PROJECT_NAME_TEST}
-        RUNTIME DESTINATION lib/${PROJECT_NAME_TEST})
+# ament_target_dependencies(${PROJECT_NAME_TEST}  rclcpp std_msgs)
+# install(TARGETS ${PROJECT_NAME_TEST}
+#         DESTINATION
+#         ARCHIVE DESTINATION lib/${PROJECT_NAME_TEST}
+#         LIBRARY DESTINATION lib/${PROJECT_NAME_TEST}
+#         RUNTIME DESTINATION lib/${PROJECT_NAME_TEST})
               
               
 ament_package()

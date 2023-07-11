@@ -118,7 +118,6 @@ PlanningNode::PlanningNode(const std::string& name)
 void PlanningNode::InitLocalView() {
   local_view_.prediction_obstacles = 
       std::make_shared<deepway::pnc::PredictionObstacles>();
-  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>();
   local_view_.chassis_info = std::make_shared<deepway::pnc::ChassisInfo>();
   local_view_.localization = std::make_shared<deepway::pnc::Localization>();
   local_view_.trailer_detection = 
