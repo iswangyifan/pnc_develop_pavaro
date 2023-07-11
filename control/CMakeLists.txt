@@ -26,6 +26,14 @@ find_package(osqp REQUIRED)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(control_msgs REQUIRED)
+find_package(planning_msgs REQUIRED)
+find_package(chassis_msgs REQUIRED)
+find_package(localization_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(perception_msgs REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -144,7 +152,17 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/control
         DESTINATION share/${PROJECT_NAME}/configs/)
 
 
-ament_target_dependencies(${PROJECT_NAME_NODE} rclcpp std_msgs)
+ament_target_dependencies(${PROJECT_NAME_NODE} 
+                        rclcpp 
+                        std_msgs 
+                        control_msgs
+                        planning_msgs
+                        chassis_msgs
+                        localization_msgs
+                        visualization_msgs
+                        tf2
+                        tf2_ros
+                        perception_msgs)
 
 # find_package(GTest REQUIRED)
 
