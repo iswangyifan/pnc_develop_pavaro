@@ -7,7 +7,7 @@
 
 int main(int argc, char *argv[]) {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<deepway::simulator::DynamicModeNode>());
+  rclcpp::spin(std::make_shared<deepway::simulator::DynamicModelNode>());
   rclcpp::shutdown();
   return 0;
 }
