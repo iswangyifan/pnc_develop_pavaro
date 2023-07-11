@@ -418,6 +418,13 @@ void PerceptionNode::ObjectCommandCallback(
   }
 }
 
+void PerceptionNode::LocCallback(
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+  loc_x_ = msg->local_localize_result.position.x;
+  loc_y_ = msg->local_localize_result.position.y;
+  loc_heading_ = msg->local_localize_result.euler_ypr.z;
+}
+
 void PerceptionNode::PublishDebugToolTestTopic() {
   if (objects_.empty()) {
     return;
