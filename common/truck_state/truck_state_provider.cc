@@ -24,6 +24,8 @@ double TruckStateProvider::p_ = 0.0;
 MeanFilter TruckStateProvider::mean_filter_;
 double TruckStateProvider::go_straight_distance_ = 0.0;
 bool TruckStateProvider::is_first_compute_ = true;
+pnc::LocalizePose TruckStateProvider::localize_pose_;
+pnc::LocalizePose TruckStateProvider::last_localize_pose_;
 
 void TruckStateProvider::Init(const TruckStateConfig& config) {
   // AINFO << config.ShortDebugString();
@@ -58,6 +60,7 @@ bool TruckStateProvider::Update(
 
   if (is_first_compute_) {
     last_truck_state_ = truck_state_;
+    last_localize_pose_ = localize_pose_;
     if (trailer_detection.valid()) {
       last_trailer_heading_ = trailer_detection.theta();
     } else {
@@ -90,6 +93,7 @@ bool TruckStateProvider::Update(
   }
   
   last_truck_state_ = truck_state_;
+  last_localize_pose_ = localize_pose_;
   return true;
 }
 
@@ -99,6 +103,10 @@ const TruckState& TruckStateProvider::GetTruckState() {
 
 const TractorState TruckStateProvider::tractor_state() {
   return truck_state_.tractor_state();
+}
+
+const pnc::LocalizePose TruckStateProvider::localize_pose() {
+  return localize_pose_;
 }
   
 const double TruckStateProvider::tractor_x() {
@@ -186,9 +194,13 @@ bool TruckStateProvider::ConstructFromLocalization(
   }
 
   auto mutable_tractor_state = truck_state_.mutable_tractor_state();
-  mutable_tractor_state->set_x(localization.position().x());
-  mutable_tractor_state->set_y(localization.position().y());
-  mutable_tractor_state->set_z(localization.position().z());
+  mutable_tractor_state->set_x(0.0);
+  mutable_tractor_state->set_y(0.0);
+  mutable_tractor_state->set_z(0.0);
+  mutable_tractor_state->set_heading(0.0);
+
+  localize_pose_.x = localization.position().x();
+  localize_pose_.y = localization.position().y();
   
   if (localization.has_header()) {
     truck_state_.set_timestamp(localization.header().timestamp_sec());
@@ -203,11 +215,16 @@ bool TruckStateProvider::ConstructFromLocalization(
   }
   const auto& orientation = localization.orientation();
   if (localization.has_heading()) {
-    mutable_tractor_state->set_heading(localization.heading());
+    // use vehicle body coordinate
+    // mutable_tractor_state->set_heading(localization.heading());
+    localize_pose_.heading = localization.heading();
   } else {
-    mutable_tractor_state->set_heading(
-        QuaternionToHeading(orientation.qw(), orientation.qx(),
-                            orientation.qy(), orientation.qz()));
+    // use vehicle body coordinate
+    // mutable_tractor_state->set_heading(
+    //     QuaternionToHeading(orientation.qw(), orientation.qx(),
+    //                         orientation.qy(), orientation.qz()));
+    localize_pose_.heading = QuaternionToHeading(orientation.qw(), orientation.qx(),
+                                                 orientation.qy(), orientation.qz());
   }
   
   const double rear_axle_to_center = 
@@ -332,8 +349,8 @@ double TruckStateProvider::SmoothTrailerHeadingWithKalman(const double trailer_h
 
   double lambda = NormalizeAngle(tractor_heading() - last_trailer_heading_);
   
-  double ds = std::hypot(tractor_x() - last_truck_state_.tractor_state().x(), 
-                         tractor_y() - last_truck_state_.tractor_state().y());
+  double ds = std::hypot(localize_pose_.x - last_localize_pose_.x, 
+                         localize_pose_.y - last_localize_pose_.y);
   if (ds > 120.0 / 3.6 * 0.1 || ds < kMathEpsilon) {
     ds = 0.0;
   }
@@ -402,10 +419,10 @@ double TruckStateProvider::CalculateTrailerHeadingWithTractor() {
   const double trailer_wb = truck_config_.trailer_config().wheel_base();
   const double tractor_rear_axle_to_hitch = truck_config_.tractor_rear_axle_to_hitch();
 
-  const double pre_tractor_x = last_truck_state_.tractor_state().x();
-  const double pre_tractor_y = last_truck_state_.tractor_state().y();
-  const double pre_tractor_heading = last_truck_state_.tractor_state().heading();
-  const double delta_tractor_heading = AngleDiff(pre_tractor_heading, tractor_heading());
+  const double pre_tractor_x = last_localize_pose_.x;
+  const double pre_tractor_y = last_localize_pose_.y;
+  const double pre_tractor_heading = last_localize_pose_.heading;
+  const double delta_tractor_heading = AngleDiff(pre_tractor_heading, localize_pose_.heading);
   const double delta_length = std::hypot(tractor_x() - pre_tractor_x,
                                          tractor_y() - pre_tractor_y);
   
