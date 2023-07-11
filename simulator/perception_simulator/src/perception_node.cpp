@@ -9,6 +9,7 @@
 #include "common/math/box2d.h"
 #include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
+#include "common/time/time.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
@@ -165,8 +166,8 @@ void PerceptionNode::PublishObject() {
       pnc::Vec2d p1(obj->trajectory[i - 1].x, obj->trajectory[i - 1].y);
       pnc::Vec2d p2(obj->trajectory[i].x, obj->trajectory[i].y);
       pnc::Vec2d p3(obj->trajectory[i + 1].x, obj->trajectory[i + 1].y);
-      double kappa =
-          pnc::ComputeCurvature(std::move(p1), std::move(p2), std::move(p3));
+      double kappa = pnc::CurveMath::ComputeCurvature(
+          std::move(p1), std::move(p2), std::move(p3));
       obj->trajectory[i].kappa = std::move(kappa);
     }
     if (obj->trajectory.size() >= 2) {
@@ -176,12 +177,12 @@ void PerceptionNode::PublishObject() {
     }
   }
 
-  //generate obj to perception msg
+  // generate obj to perception msg
   perception_msgs::msg::PredictionObstacles pred_obs;
   pred_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
   pred_obs.header.module_name = "perception";
-  for (const auto & : obj : objs) {
-    perception_msgs::PredictionObstacle po;
+  for (const auto &obj : objs) {
+    perception_msgs::msg::PredictionObstacle po;
     // po.perception_obstacle
     po.perception_obstacle.timestamp = pnc::Time::NowInSeconds();
     po.perception_obstacle.id = obj->id;
