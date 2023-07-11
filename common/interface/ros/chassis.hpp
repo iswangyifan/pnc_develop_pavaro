@@ -77,7 +77,7 @@ void VehicleSpeedInfoConversion(
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_isvalid(static_cast<bool>(msg_ptr->isvalid));
   proto_ptr->set_speed(static_cast<double>(msg_ptr->speed));
-  proto_ptr->set_(static_cast<double>(msg_ptr->acceleration));
+  proto_ptr->set_acceleration(static_cast<double>(msg_ptr->acceleration));
   proto_ptr->set_direction(static_cast<Direction>(msg_ptr->direction));
 }
 

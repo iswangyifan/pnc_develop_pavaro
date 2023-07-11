@@ -92,9 +92,8 @@ void PathPointConversion(const pnc::PathPoint& proto,
 
 void TrajectoryPointConversion(const common_msgs::msg::TrajectoryPoint& msg,
                                pnc::TrajectoryPoint* const proto) {
-  PathPointConversion(msg.path_point, proto->mutable_path_point())
-
-      proto->set_v(static_cast<double>(msg.v));
+  PathPointConversion(msg.path_point, proto->mutable_path_point());
+  proto->set_v(static_cast<double>(msg.v));
   proto->set_a(static_cast<double>(msg.a));
   proto->set_da(static_cast<double>(msg.da));
   proto->set_relative_time(static_cast<double>(msg.relative_time));
@@ -102,11 +101,11 @@ void TrajectoryPointConversion(const common_msgs::msg::TrajectoryPoint& msg,
 
 void TrajectoryPointConversion(const pnc::TrajectoryPoint& proto,
                                common_msgs::msg::TrajectoryPoint* const msg) {
-  msg->path_point = proto.path_point();
+                    
+  PathPointConversion(proto.path_point(), &(msg->path_point));
   msg->v = proto.v();
   msg->a = proto.a();
   msg->da = proto.da();
-
   msg->relative_time = proto.relative_time();
 }
 
