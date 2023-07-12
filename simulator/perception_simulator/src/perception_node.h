@@ -11,6 +11,7 @@
 #include "common/logger/logger.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "localization_msgs/msg/localize_output.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "object.h"
 #include "perception_msgs/msg/prediction_obstacles.hpp"
@@ -24,6 +25,12 @@ namespace simulator {
 class PerceptionNode : public rclcpp::Node {
  public:
   PerceptionNode() : Node("perception_simulator") {
+    loc_sub_ =
+        this->create_subscription<localization_msgs::msg::LocalizeOutput>(
+            "/localization/output", 10,
+            std::bind(&PerceptionNode::LocCallback, this,
+                      std::placeholders::_1));
+
     object_command_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
         "/rviz_deepway_panel/command", 10,
@@ -70,6 +77,7 @@ class PerceptionNode : public rclcpp::Node {
   void PublishObjectMarker();
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+  void LocCallback(const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
 
  private:
   rclcpp::Publisher<perception_msgs::msg::PredictionObstacles>::SharedPtr
@@ -79,9 +87,14 @@ class PerceptionNode : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr object_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
+  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
+      loc_sub_;
   std::unordered_map<int, std::shared_ptr<Object>> objects_;
   int old_obj_size_ = 0;
   builtin_interfaces::msg::Time sim_time_;
+  double loc_x_ = 0.0;
+  double loc_y_ = 0.0;
+  double loc_heading_ = 0.0;
 
   std::shared_ptr<HDMapInterface> hdmap_interface_;
 };

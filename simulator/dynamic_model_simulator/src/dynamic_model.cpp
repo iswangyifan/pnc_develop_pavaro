@@ -14,7 +14,7 @@
 namespace deepway {
 namespace simulator {
 
-void DynamicModeNode::InitParam() {
+void DynamicModelNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("sim_mode", "");
@@ -46,7 +46,7 @@ void DynamicModeNode::InitParam() {
   l_2_ = truck_config.trailer_config().wheel_base();
 }
 
-void DynamicModeNode::Reset() {
+void DynamicModelNode::Reset() {
   x_1_ = 0.0;
   y_1_ = 0.0;
   theta_1_ = 0.0;
@@ -63,7 +63,7 @@ void DynamicModeNode::Reset() {
   planning_traj_.trajectory_point.clear();
 }
 
-void DynamicModeNode::UpdateDynamicModelWithPerfectControl() {
+void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
   auto temp_time = this->get_clock()->now();
   auto t = (temp_time - traj_time_).seconds();
   if (t >= 7.9) {
@@ -101,7 +101,7 @@ void DynamicModeNode::UpdateDynamicModelWithPerfectControl() {
   v_x2_ = v_x1_;
 }
 
-void DynamicModeNode::UpdateDynamicModel() {
+void DynamicModelNode::UpdateDynamicModel() {
   auto temp_time = this->get_clock()->now();
   auto t = (temp_time - sim_time_).seconds();
   sim_time_ = temp_time;
@@ -146,7 +146,7 @@ void DynamicModeNode::UpdateDynamicModel() {
   y_2_ = hinge_y - l_2_ * std::sin(theta_2_);
 }
 
-void DynamicModeNode::CalculateTrailerPose() {
+void DynamicModelNode::CalculateTrailerPose() {
   // update x_2_ y_2_ theta_2_
   double new_d = -d_;
   double anchor_x = x_1_ + new_d * std::cos(theta_1_);
@@ -159,7 +159,7 @@ void DynamicModeNode::CalculateTrailerPose() {
   theta_2_ = theta_1_;
 }
 
-void DynamicModeNode::ResetLocalizationCallback(
+void DynamicModelNode::ResetLocalizationCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
   AINFO << "Receive reset loc command !";
   Reset();
@@ -169,7 +169,7 @@ void DynamicModeNode::ResetLocalizationCallback(
   CalculateTrailerPose();
 }
 
-void DynamicModeNode::TimerCallback() {
+void DynamicModelNode::TimerCallback() {
   // TODO
   if (perfect_sim_) {
     UpdateDynamicModelWithPerfectControl();
@@ -190,19 +190,19 @@ void DynamicModeNode::TimerCallback() {
   PublishTF();
 }
 
-void DynamicModeNode::PlanningTrajCallback(
+void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   planning_traj_ = *msg;
   traj_time_ = this->get_clock()->now();
 }
 
-void DynamicModeNode::ControlCmdCallback(
+void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
   acc_cmd_ = msg->acceleration;
   wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
 }
 
-void DynamicModeNode::MarkerTimerCallback() {
+void DynamicModelNode::MarkerTimerCallback() {
   visualization_msgs::msg::MarkerArray marker_array;
   // display tractor model
   visualization_msgs::msg::Marker tractor_marker;
@@ -276,7 +276,7 @@ void DynamicModeNode::MarkerTimerCallback() {
   marker_pub_->publish(marker_array);
 }
 
-void DynamicModeNode::PublishLoc() {
+void DynamicModelNode::PublishLoc() {
   localization_msgs::msg::LocalizeOutput loc;
 
   loc.header.timestamp_sec = pnc::Time::NowInSeconds();
@@ -317,7 +317,7 @@ void DynamicModeNode::PublishLoc() {
   loc_pub_->publish(std::move(loc));
 }
 
-void DynamicModeNode::PublishChassis() {
+void DynamicModelNode::PublishChassis() {
   // brake_info
   chassis_msgs::msg::BrakeInfo brake_info;
   chassis_brakeinfo_pub_->publish(std::move(brake_info));
@@ -348,7 +348,7 @@ void DynamicModeNode::PublishChassis() {
   chassis_steerinfo_pub_->publish(std::move(steer_info));
 }
 
-void DynamicModeNode::PublishTrailerPose() {
+void DynamicModelNode::PublishTrailerPose() {
   perception_msgs::msg::TrailerDetection trailer_pose_msg;
   trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   trailer_pose_msg.header.module_name = "perception";
@@ -357,7 +357,7 @@ void DynamicModeNode::PublishTrailerPose() {
   trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }
 
-void DynamicModeNode::PublishTF() {
+void DynamicModelNode::PublishTF() {
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = this->get_clock()->now();
   t.header.frame_id = "map";
