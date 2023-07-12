@@ -11,14 +11,14 @@ namespace pnc {
 
 void HeaderConversion(const common_msgs::msg::Header& msg,
                       Header* const proto) {
-  proto->set_timestamp_sec(static_cast<double>(msg.timestamp_sec));
-  proto->set_module_name(static_cast<std::string>(msg.module_name));
-  proto->set_sequence_num(static_cast<uint32_t>(msg.sequence_num));
-  proto->set_lidar_timestamp(static_cast<uint64_t>(msg.lidar_timestamp));
-  proto->set_camera_timestamp(static_cast<uint64_t>(msg.camera_timestamp));
-  proto->set_radar_timestamp(static_cast<uint64_t>(msg.radar_timestamp));
-  proto->set_version(static_cast<uint32_t>(msg.version));
-  proto->set_frame_id(static_cast<std::string>(msg.frame_id));
+  proto->set_timestamp_sec(msg.timestamp_sec);
+  proto->set_module_name(msg.module_name);
+  proto->set_sequence_num(msg.sequence_num);
+  proto->set_lidar_timestamp(msg.lidar_timestamp);
+  proto->set_camera_timestamp(msg.camera_timestamp);
+  proto->set_radar_timestamp(msg.radar_timestamp);
+  proto->set_version(msg.version);
+  proto->set_frame_id(msg.frame_id);
 }
 
 void HeaderConversion(const Header& proto,
@@ -51,35 +51,35 @@ void HeaderConversion(const Header& proto,
 
 void Point2DConversion(const common_msgs::msg::Point2D& msg,
                        Point2D* const proto) {
-  proto->set_x(static_cast<double>(msg.x));
-  proto->set_y(static_cast<double>(msg.y));
+  proto->set_x(msg.x);
+  proto->set_y(msg.y);
 }
 
 void Point3DConversion(const common_msgs::msg::Vector3D& msg,
                        Point3D* const proto) {
-  proto->set_x(static_cast<double>(msg.x));
-  proto->set_y(static_cast<double>(msg.y));
-  proto->set_z(static_cast<double>(msg.z));
+  proto->set_x(msg.x);
+  proto->set_y(msg.y);
+  proto->set_z(msg.z);
 }
 
 void Point3DConversion(const common_msgs::msg::Point3D& msg,
                        Point3D* const proto) {
-  proto->set_x(static_cast<double>(msg.x));
-  proto->set_y(static_cast<double>(msg.y));
-  proto->set_z(static_cast<double>(msg.z));
+  proto->set_x(msg.x);
+  proto->set_y(msg.y);
+  proto->set_z(msg.z);
 }
 
 void PathPointConversion(const common_msgs::msg::PathPoint& msg,
                          PathPoint* const proto) {
-  proto->set_x(static_cast<double>(msg.x));
-  proto->set_y(static_cast<double>(msg.y));
-  proto->set_z(static_cast<double>(msg.z));
-  proto->set_theta(static_cast<double>(msg.theta));
-  proto->set_kappa(static_cast<double>(msg.kappa));
-  proto->set_dkappa(static_cast<double>(msg.dkappa));
-  proto->set_ddkappa(static_cast<double>(msg.ddkappa));
-  proto->set_s(static_cast<double>(msg.s));
-  proto->set_theta_sub(static_cast<double>(msg.theta_sub));
+  proto->set_x(msg.x);
+  proto->set_y(msg.y);
+  proto->set_z(msg.z);
+  proto->set_theta(msg.theta);
+  proto->set_kappa(msg.kappa);
+  proto->set_dkappa(msg.dkappa);
+  proto->set_ddkappa(msg.ddkappa);
+  proto->set_s(msg.s);
+  proto->set_theta_sub(msg.theta_sub);
 }
 
 void PathPointConversion(const PathPoint& proto,
@@ -116,10 +116,10 @@ void PathPointConversion(const PathPoint& proto,
 void TrajectoryPointConversion(const common_msgs::msg::TrajectoryPoint& msg,
                                TrajectoryPoint* const proto) {
   PathPointConversion(msg.path_point, proto->mutable_path_point());
-  proto->set_v(static_cast<double>(msg.v));
-  proto->set_a(static_cast<double>(msg.a));
-  proto->set_da(static_cast<double>(msg.da));
-  proto->set_relative_time(static_cast<double>(msg.relative_time));
+  proto->set_v(msg.v);
+  proto->set_a(msg.a);
+  proto->set_da(msg.da);
+  proto->set_relative_time(msg.relative_time);
 }
 
 void TrajectoryPointConversion(const TrajectoryPoint& proto,
