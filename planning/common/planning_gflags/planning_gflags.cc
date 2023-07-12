@@ -100,5 +100,16 @@ DEFINE_double(obstacle_lon_start_buffer, 3.0,
 DEFINE_double(obstacle_lon_end_buffer, 2.0,
               "obstacle longitudinal end buffer (meters) for deciding "
               "path boundaries");
-} // namespace planning
+
+DEFINE_double(location_msg_delay_threshold, 110,
+              "location msg delay threshold");
+DEFINE_double(chassis_msg_delay_threshold, 110, 
+              "chassis msg delay threshold");
+DEFINE_double(em_lanes_msg_delay_threshold, 500, 
+             "em_lane msg delay threshold");
+DEFINE_double(prediction_msg_delay_threshold, 200,
+              "prediction msg delay threshold");
+DEFINE_double(trailer_msg_delay_threshold, 200, 
+              "trailer msg delay threshold");
+}  // namespace planning
 } // namesapce deepway
