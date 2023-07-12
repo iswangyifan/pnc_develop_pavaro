@@ -6,6 +6,7 @@
 
 #include "common/file/file.h"
 #include "common/math/math_utils.h"
+#include "common/util/coordinate.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
@@ -194,6 +195,18 @@ void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   planning_traj_ = *msg;
   traj_time_ = this->get_clock()->now();
+  // change vehicle to local
+  double local_x, local_y, local_theta;
+  for (std::size_t i = 0; i < planning_traj_.trajectory_point.size(); i++) {
+    local_x = planning_traj_.trajectory_point[i].path_point.x;
+    local_y = planning_traj_.trajectory_point[i].path_point.y;
+    local_theta = planning_traj_.trajectory_point[i].path_point.theta;
+    pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &local_x, &local_y,
+                                      &local_theta);
+    planning_traj_.trajectory_point[i].path_point.x = local_x;
+    planning_traj_.trajectory_point[i].path_point.y = local_y;
+    planning_traj_.trajectory_point[i].path_point.theta = local_theta;
+  }
 }
 
 void DynamicModelNode::ControlCmdCallback(
