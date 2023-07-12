@@ -17,8 +17,12 @@ class TrajectoryStitcher {
 
  public:
   static std::vector<pnc::TrajectoryPoint> ComputeStitchingTrajectory (
-    const pnc::TruckState& Truck_state, const double current_timestamp,
-    const double planning_cycle_time, const PublishableTrajectory* prev_trajectory);
+      const pnc::TruckState& truck_state, const double current_timestamp,
+      const double planning_cycle_time, const PublishableTrajectory* prev_trajectory);
+
+  static void TransformLastPublishedTrajectory(
+      const double x_diff, const double y_diff, const double theta_diff,
+      PublishableTrajectory* const prev_trajectory);
 
  private:
   static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
