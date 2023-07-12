@@ -69,6 +69,8 @@ class Frame {
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
+  const bool NearDestination() const;
+  const pnc::Point2D& destination() const {return local_view_.routing->destination();};
 
  private:
   void Reset();
