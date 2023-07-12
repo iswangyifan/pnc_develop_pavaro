@@ -42,6 +42,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/gflags/global_gflags.cc
      ${pnc_common_folder}/time/time.cc
      ${pnc_common_folder}/third_party/collision_lib/gjk.cc
+     ${pnc_common_folder}/util/coordinate.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
