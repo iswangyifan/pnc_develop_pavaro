@@ -10,6 +10,7 @@
 #include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
 #include "common/time/time.h"
+#include "common/util/coordinate.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
@@ -147,8 +148,34 @@ void PerceptionNode::UpdateObject() {
 }
 
 void PerceptionNode::PublishObject() {
-  // TODO: change local to relative
+  // change local to vehicle
   std::vector<std::shared_ptr<Object>> objs;
+  for (const auto &object : objects_) {
+    auto obj = std::make_shared<Object>(*(object.second));
+
+    // x y heading
+    double vehicle_x = obj->x, vehicle_y = obj->y,
+           vehicle_heading = obj->heading;
+    pnc::TransformLocalToVehicleCoord(loc_x_, loc_y_, loc_heading_, &vehicle_x,
+                                      &vehicle_y, &vehicle_heading);
+    obj->x = vehicle_x;
+    obj->y = vehicle_y;
+    obj->heading = vehicle_heading;
+
+    // prediction_traj
+    for (std::size_t i = 0; i < obj->trajectory.size(); i++) {
+      vehicle_x = obj->trajectory[i].x;
+      vehicle_y = obj->trajectory[i].y;
+      vehicle_heading = obj->trajectory[i].theta;
+      pnc::TransformLocalToVehicleCoord(loc_x_, loc_y_, loc_heading_,
+                                        &vehicle_x, &vehicle_y,
+                                        &vehicle_heading);
+      obj->trajectory[i].x = vehicle_x;
+      obj->trajectory[i].y = vehicle_y;
+      obj->trajectory[i].theta = vehicle_heading;
+    }
+    objs.push_back(obj);
+  }
 
   // s and kappa
   for (const auto &obj : objs) {
