@@ -35,7 +35,7 @@ class DependencyInjector {
   const double vehicle_mass() { return vehicle_mass_; }
 
   void set_acceleration(const double acceleration) {
-    vehicle_mass_ = acceleration;
+    acceleration_ = acceleration;
   }
   const double acceleration() { return acceleration_; }
 
