@@ -6,7 +6,7 @@
 
 #include "chassis.pb.h"
 #include "prediction_obstacle.pb.h"
-#include "pad.pb.h"
+// #include "pad.pb.h"
 #include "planning_config.pb.h"
 #include "task_config.pb.h"
 
@@ -24,12 +24,13 @@ namespace planning {
 class PathDeciderTest : public ::testing::Test {
  public:
   virtual void SetUp() {
+    ADEBUG << "SetUp start";
     LoadPlaningConfig();
     LoadTaskConfig();
     LoadInput();
     double current_timestamp = 1173545122.22;
     bool status = pnc::TruckStateProvider::Update(
-        *(local_view_.localization), *(local_view_.chassis), 0.0, true);
+        *(local_view_.localization), *(local_view_.chassis_info), trailer_detection_);
     pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
     auto reference_lines = GenerateReferenceLines();
     pnc::TrajectoryPoint planning_start_point = PlanningStartPoint();
@@ -72,9 +73,8 @@ class PathDeciderTest : public ::testing::Test {
       ref_line.set_lane_width(3.75);
       ref_line.set_min_speed_limit(0.0);
       ref_line.set_max_speed_limit(120.0 / 3.6);
-      ref_line.set_left_lane_marking_type(pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE);
-      ref_line.set_right_lane_marking_type(pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE);
-      ref_line.set_accommodation_lane_type(pnc::AccommodationLaneType::NONE_ACCOMMODATION_LANE_TYPE);
+      ref_line.set_left_lane_marking_type(pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE);
+      ref_line.set_right_lane_marking_type(pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE);
       ref_line.set_is_emergency_lane(false);
       ref_line.set_is_death_lane(false);
       ref_line.set_is_recommended_lane(false);
@@ -95,14 +95,14 @@ class PathDeciderTest : public ::testing::Test {
     ref_line->set_left_lane_id("");
     ref_line->set_right_lane_id(std::to_string(0));
     ref_line->set_lane_order(pnc::LaneOrder::THIRD_LANE);
-    ref_line->set_left_lane_marking_type(pnc::LaneMarkingType::SINGLE_WHITE_SOLID_LINE);
+    ref_line->set_left_lane_marking_type(pnc::LaneMarkingType::LBR_MARKING_SINGLE_SOLID_LINE);
 
     ++ref_line;
     ref_line->set_id(std::to_string(-1));
     ref_line->set_left_lane_id(std::to_string(0));
     ref_line->set_right_lane_id("");
     ref_line->set_lane_order(pnc::LaneOrder::FIRST_LANE);
-    ref_line->set_right_lane_marking_type(pnc::LaneMarkingType::SINGLE_WHITE_SOLID_LINE);
+    ref_line->set_right_lane_marking_type(pnc::LaneMarkingType::LBR_MARKING_SINGLE_SOLID_LINE);
 
     return ref_lines;
   }
@@ -128,8 +128,10 @@ class PathDeciderTest : public ::testing::Test {
   }
 
   void LoadPlaningConfig() {
-    std::string planning_config_file = "/deepway/src/pnc/configs/planning/planning.pb.txt";
-    std::string gflag_config_file_path = "/deepway/src/pnc/configs/planning/planning.conf";
+
+    std::string planning_config_file = "/deepway/L4/src/pnc/configs/planning/planning.pb.txt";
+    ADEBUG << "LoadPlaningConfig start";
+    std::string gflag_config_file_path = "/deepway/L4/src/pnc/configs/planning/planning.conf";
     pnc::File::GetGflagConfig(gflag_config_file_path);
     pnc::File::GetProtoConfig(planning_config_file, &config_);
     pnc::TruckStateProvider::Init(config_.truck_state_config());
@@ -178,19 +180,19 @@ class PathDeciderTest : public ::testing::Test {
 }
 
   void LoadInput() {
-    std::string prediction_file = "/deepway/src/pnc/planning/tasks/deciders/path_decider/path_decider_test/prediction_obstacles.pb.txt";
-    std::string chassis_file = "//deepway/src/pnc/planning/tasks/deciders/path_decider/path_decider_test/chassis.pb.txt";
-    std::string localization_file = "/deepway/src/pnc/planning/tasks/deciders/path_decider/path_decider_test/localization.pb.txt";
-    std::string pad_file = "/deepway/src/pnc/planning/tasks/deciders/path_decider/path_decider_test/pad_message.pb.txt";
+    std::string prediction_file = "/deepway/L4/src/pnc/planning/tasks/deciders/path_decider/path_decider_test/prediction_obstacles.pb.txt";
+    std::string chassis_file = "//deepway/L4/src/pnc/planning/tasks/deciders/path_decider/path_decider_test/chassis.pb.txt";
+    std::string localization_file = "/deepway/L4/src/pnc/planning/tasks/deciders/path_decider/path_decider_test/localization.pb.txt";
+    std::string pad_file = "/deepway/L4/src/pnc/planning/tasks/deciders/path_decider/path_decider_test/pad_message.pb.txt";
     pnc::File::GetProtoConfig(prediction_file, &prediction_obstaces_);
     pnc::File::GetProtoConfig(chassis_file, &chassis_);
     pnc::File::GetProtoConfig(localization_file, &localization_);
-    pnc::File::GetProtoConfig(pad_file, &pad_message_);
+    // pnc::File::GetProtoConfig(pad_file, &pad_message_);
     ADEBUG << "prediction_obstaces__size() = " << prediction_obstaces_.prediction_obstacle().size();
     local_view_.prediction_obstacles = std::make_shared<pnc::PredictionObstacles>(prediction_obstaces_);
-    local_view_.chassis = std::make_shared<pnc::Chassis>(chassis_);
+    local_view_.chassis_info = std::make_shared<pnc::ChassisInfo>(chassis_);
     local_view_.localization = std::make_shared<pnc::Localization>(localization_);
-    local_view_.pad_msg = std::make_shared<pnc::PadMessage>(pad_message_);
+    // local_view_.pad_msg = std::make_shared<pnc::PadMessage>(pad_message_);
   }
 
  protected:
@@ -198,12 +200,13 @@ class PathDeciderTest : public ::testing::Test {
   pnc::TaskConfig task_config_;
 
   pnc::PredictionObstacles prediction_obstaces_;
-  pnc::Chassis chassis_;
+  pnc::ChassisInfo chassis_;
   pnc::Localization localization_;
-  pnc::PadMessage pad_message_;
+  // pnc::PadMessage pad_message_;
 
   planning::Frame frame_;
   planning::LocalView local_view_;
+  deepway::pnc::TrailerDetection trailer_detection_;
   std::shared_ptr<PlanningInternal> internal_;
 };
 

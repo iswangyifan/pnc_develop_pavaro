@@ -40,9 +40,15 @@ class PathDecider : public Task {
                         const double stop_line_s, const double stop_distance,
                         Frame* const frame,
                         ReferenceLineInfo* const reference_line_info);
-
+  void AddDestinationStop(Frame* const frame,
+                      ReferenceLineInfo* const reference_line_info);
+  void AddReferencelineEndStop(Frame* const frame,
+                      ReferenceLineInfo* const reference_line_info);
+                    
  private:
   static constexpr char const* PATH_END_VO_ID_PREFIX = "PATH_END_";
+  static constexpr char const* DESTINATION_VO_ID_PREFIX = "DESTINATION_";
+  static constexpr char const* REFERENCELINE_END_VO_ID_PREFIX = "REFERENCELINE_END_";
 };
 
 }  // namespace planning

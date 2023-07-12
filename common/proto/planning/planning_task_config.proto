@@ -47,6 +47,8 @@ message PathDeciderConfig {
   optional double static_obstacle_buffer = 3;
   optional double stop_distance = 4;
   optional double short_path_length_threshold = 5;
+  optional double min_reference_line_remain_length =6;
+  optional double virtual_obstacle_stop_distance = 7;
 }
 
 message StGraphDeciderConfig {
