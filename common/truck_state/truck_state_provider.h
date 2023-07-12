@@ -33,7 +33,7 @@ class TruckStateProvider {
   static const TruckState& GetTruckState();
   static const TractorState tractor_state();
 
-  static const pnc::LocalizePose localize_pose();
+  static const LocalizePose localize_pose();
   
   static const double tractor_x();
   static const double tractor_y();
@@ -84,8 +84,8 @@ class TruckStateProvider {
   static bool is_first_compute_;
 
   // localize
-  static pnc::LocalizePose localize_pose_;
-  static pnc::LocalizePose last_localize_pose_;
+  static LocalizePose localize_pose_;
+  static LocalizePose last_localize_pose_;
 
   DISALLOW_COPY_AND_ASSIGN(TruckStateProvider)
 };

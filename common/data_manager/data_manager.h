@@ -13,9 +13,10 @@ namespace deepway {
 namespace pnc {
 
 struct LocalizePose {
-  double x;
-  double y;
-  double heading;
+  double x = 0.0;
+  double y = 0.0;
+  double heading = 0.0;
+  bool is_valid = false;
 };
 
 class DataManager {
