@@ -10,7 +10,7 @@
 namespace deepway {
 namespace simulator {
 
-Object::Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd) {
+Object::Object(const geometry_msgs::msg::PoseWithCovarianceStamped& psd) {
   id = (int)psd.pose.covariance[0];
   if ((int)psd.pose.covariance[8] == 0) {
     object_class = ObjectClass::CAR;
@@ -46,6 +46,33 @@ Object::Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd) {
   start_heading = tf2::getYaw(psd.pose.pose.orientation);
 
   Reset();
+}
+
+Object::Object(const Object& obj) {
+  id = obj.id;
+  object_class = obj.object_class;
+  start_v = obj.start_v;
+  start_time = obj.start_time;
+  life_time = obj.life_time;
+  object_path_class = obj.object_path_class;
+  length = obj.length;
+  width = obj.width;
+  height = obj.height;
+  start_x = obj.start_x;
+  start_y = obj.start_y;
+  start_heading = obj.start_heading;
+
+  remaining_time = obj.remaining_time;
+  x = obj.x;
+  y = obj.y;
+  heading = obj.heading;
+  v = obj.v;
+
+  traj_time = obj.traj_time;
+  traj_time_resolution = obj.traj_time_resolution;
+  trajectory = obj.trajectory;
+
+  nearest_lane_id = obj.nearest_lane_id;
 }
 
 void Object::Reset() {

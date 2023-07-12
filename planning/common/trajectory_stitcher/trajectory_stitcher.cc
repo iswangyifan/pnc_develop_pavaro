@@ -8,6 +8,7 @@
 #include "common/math/vec2d.h"
 #include "common/logger/logger.h"
 #include "vehicle_signal.pb.h"
+#include "common/math/math_utils.h"
 
 namespace deepway {
 namespace planning {
@@ -128,6 +129,43 @@ std::pair<double, double> TrajectoryStitcher::ComputePositionProjection(
   frenet_sd.first = v.InnerProd(n) + p.path_point().s();
   frenet_sd.second = v.CrossProd(n);
   return frenet_sd;
+}
+
+void TrajectoryStitcher::TransformLastPublishedTrajectory(
+    const double x_diff, const double y_diff, const double theta_diff,
+    PublishableTrajectory* const prev_trajectory) {
+  if (!prev_trajectory) {
+    return;
+  }
+
+  double cos_theta = std::cos(theta_diff);
+  double sin_theta = -std::sin(theta_diff);
+
+  double tx = -(cos_theta * x_diff - sin_theta * y_diff);
+  double ty = -(sin_theta * x_diff + cos_theta * y_diff);
+
+  std::for_each(prev_trajectory->begin(), prev_trajectory->end(),
+                [&cos_theta, &sin_theta, &tx, &ty,
+                 &theta_diff](pnc::TrajectoryPoint& p) {
+                  double x = p.path_point().x();
+                  double y = p.path_point().y();
+                  double theta = p.path_point().theta();
+
+                  double x_new = cos_theta * x - sin_theta * y + tx;
+                  double y_new = sin_theta * x + cos_theta * y + ty;
+                  double theta_new =
+                      pnc::NormalizeAngle(theta - theta_diff);
+
+                  p.mutable_path_point()->set_x(x_new);
+                  p.mutable_path_point()->set_y(y_new);
+                  p.mutable_path_point()->set_theta(theta_new);
+
+                  if (p.path_point().has_theta_sub()) {
+                    double theta_sub_new =
+                        pnc::NormalizeAngle(p.path_point().theta_sub() - theta_diff);
+                    p.mutable_path_point()->set_theta_sub(theta_sub_new);
+                  }
+                });
 }
 
 } // namespace planning

@@ -2,109 +2,143 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "common/interface/ros/conversion.h"
-
 #include <string>
+
+#include "common/interface/ros/conversion.h"
 
 namespace deepway {
 namespace pnc {
 
-void HeaderConversion(
-    const common_msgs::msg::Header& msg,
-    Header* const proto) {
-  proto->set_timestamp_sec(static_cast<double>(msg.timestamp_sec));
-  proto->set_module_name(static_cast<std::string>(msg.module_name));
-  proto->set_sequence_num(static_cast<uint32_t>(msg.sequence_num));
-  proto->set_lidar_timestamp(static_cast<uint64_t>(msg.lidar_timestamp));
-  proto->set_camera_timestamp(static_cast<uint64_t>(msg.camera_timestamp));
-  proto->set_radar_timestamp(static_cast<uint64_t>(msg.radar_timestamp));
-  proto->set_version(static_cast<uint32_t>(msg.version));
-  proto->set_frame_id(static_cast<std::string>(msg.frame_id));
+void HeaderConversion(const common_msgs::msg::Header& msg,
+                      Header* const proto) {
+  proto->set_timestamp_sec(msg.timestamp_sec);
+  proto->set_module_name(msg.module_name);
+  proto->set_sequence_num(msg.sequence_num);
+  proto->set_lidar_timestamp(msg.lidar_timestamp);
+  proto->set_camera_timestamp(msg.camera_timestamp);
+  proto->set_radar_timestamp(msg.radar_timestamp);
+  proto->set_version(msg.version);
+  proto->set_frame_id(msg.frame_id);
 }
 
-void HeaderConversion(
-    const Header& proto,
-    common_msgs::msg::Header* const msg) {
-  msg->timestamp_sec = proto.timestamp_sec();
-  msg->module_name = proto.module_name();
-  msg->sequence_num = proto.sequence_num();
-  msg->lidar_timestamp = proto.lidar_timestamp();
-  msg->camera_timestamp = proto.camera_timestamp();
-  msg->radar_timestamp = proto.radar_timestamp();
-  msg->version = proto.version();
-  msg->frame_id = proto.frame_id();
+void HeaderConversion(const Header& proto,
+                      common_msgs::msg::Header* const msg) {
+  if (proto.has_timestamp_sec()) {
+    msg->timestamp_sec = proto.timestamp_sec();
+  }
+  if (proto.has_module_name()) {
+    msg->module_name = proto.module_name();
+  }
+  if (proto.has_sequence_num()) {
+    msg->sequence_num = proto.sequence_num();
+  }
+  if (proto.has_lidar_timestamp()) {
+    msg->lidar_timestamp = proto.lidar_timestamp();
+  }
+  if (proto.has_camera_timestamp()) {
+    msg->camera_timestamp = proto.camera_timestamp();
+  }
+  if (proto.has_radar_timestamp()) {
+    msg->radar_timestamp = proto.radar_timestamp();
+  }
+  if (proto.has_version()) {
+    msg->version = proto.version();
+  }
+  if (proto.has_frame_id()) {
+    msg->frame_id = proto.frame_id();
+  }
 }
 
-void Point2DConversion(
-    const common_msgs::msg::Point2D& msg,
-    Point2D* const proto) {
-  proto->set_x(static_cast<double>(msg.x));
-  proto->set_y(static_cast<double>(msg.y));
+void Point2DConversion(const common_msgs::msg::Point2D& msg,
+                       Point2D* const proto) {
+  proto->set_x(msg.x);
+  proto->set_y(msg.y);
 }
 
-void Point3DConversion(
-    const common_msgs::msg::Vector3D& msg,
-    Point3D* const proto) {
-  proto->set_x(static_cast<double>(msg.x));
-  proto->set_y(static_cast<double>(msg.y));
-  proto->set_z(static_cast<double>(msg.z));
+void Point3DConversion(const common_msgs::msg::Vector3D& msg,
+                       Point3D* const proto) {
+  proto->set_x(msg.x);
+  proto->set_y(msg.y);
+  proto->set_z(msg.z);
 }
 
-void Point3DConversion(
-    const common_msgs::msg::Point3D& msg,
-    Point3D* const proto) {
-  proto->set_x(static_cast<double>(msg.x));
-  proto->set_y(static_cast<double>(msg.y));
-  proto->set_z(static_cast<double>(msg.z));
+void Point3DConversion(const common_msgs::msg::Point3D& msg,
+                       Point3D* const proto) {
+  proto->set_x(msg.x);
+  proto->set_y(msg.y);
+  proto->set_z(msg.z);
 }
 
-void PathPointConversion(
-    const common_msgs::msg::PathPoint& msg,
-    PathPoint* const proto) {
-  proto->set_x(static_cast<double>(msg.x));
-  proto->set_y(static_cast<double>(msg.y));
-  proto->set_z(static_cast<double>(msg.z));
-  proto->set_theta(static_cast<double>(msg.theta));
-  proto->set_kappa(static_cast<double>(msg.kappa));
-  proto->set_dkappa(static_cast<double>(msg.dkappa));
-  proto->set_ddkappa(static_cast<double>(msg.ddkappa));
-  proto->set_s(static_cast<double>(msg.s));
-  proto->set_theta_sub(static_cast<double>(msg.theta_sub));
+void PathPointConversion(const common_msgs::msg::PathPoint& msg,
+                         PathPoint* const proto) {
+  proto->set_x(msg.x);
+  proto->set_y(msg.y);
+  proto->set_z(msg.z);
+  proto->set_theta(msg.theta);
+  proto->set_kappa(msg.kappa);
+  proto->set_dkappa(msg.dkappa);
+  proto->set_ddkappa(msg.ddkappa);
+  proto->set_s(msg.s);
+  proto->set_theta_sub(msg.theta_sub);
 }
 
-void PathPointConversion(
-    const PathPoint& proto,
-    common_msgs::msg::PathPoint* const msg) {
-  msg->x = proto.x();
-  msg->y = proto.y();
-  msg->z = proto.z();
-  msg->theta = proto.theta();
-  msg->kappa = proto.kappa();
-  msg->dkappa = proto.dkappa();
-  msg->ddkappa = proto.ddkappa();
-  msg->s = proto.s();
-  msg->theta_sub = proto.theta_sub();
+void PathPointConversion(const PathPoint& proto,
+                         common_msgs::msg::PathPoint* const msg) {
+  if (proto.has_x()) {
+    msg->x = proto.x();
+  }
+  if (proto.has_y()) {
+    msg->y = proto.y();
+  }
+  if (proto.has_z()) {
+    msg->z = proto.z();
+  }
+  if (proto.has_theta()) {
+    msg->theta = proto.theta();
+  }
+  if (proto.has_kappa()) {
+    msg->kappa = proto.kappa();
+  }
+  if (proto.has_dkappa()) {
+    msg->dkappa = proto.dkappa();
+  }
+  if (proto.has_ddkappa()) {
+    msg->ddkappa = proto.ddkappa();
+  }
+  if (proto.has_s()) {
+    msg->s = proto.s();
+  }
+  if (proto.has_theta_sub()) {
+    msg->theta_sub = proto.theta_sub();
+  }
 }
 
-void TrajectoryPointConversion(
-    const common_msgs::msg::TrajectoryPoint& msg,
-    TrajectoryPoint* const proto) {
+void TrajectoryPointConversion(const common_msgs::msg::TrajectoryPoint& msg,
+                               TrajectoryPoint* const proto) {
   PathPointConversion(msg.path_point, proto->mutable_path_point());
-  proto->set_v(static_cast<double>(msg.v));
-  proto->set_a(static_cast<double>(msg.a));
-  proto->set_da(static_cast<double>(msg.da));
-  proto->set_relative_time(static_cast<double>(msg.relative_time));
+  proto->set_v(msg.v);
+  proto->set_a(msg.a);
+  proto->set_da(msg.da);
+  proto->set_relative_time(msg.relative_time);
 }
 
-void TrajectoryPointConversion(
-    const TrajectoryPoint& proto,
-    common_msgs::msg::TrajectoryPoint* const msg) {
-                    
-  PathPointConversion(proto.path_point(), &(msg->path_point));
-  msg->v = proto.v();
-  msg->a = proto.a();
-  msg->da = proto.da();
-  msg->relative_time = proto.relative_time();
+void TrajectoryPointConversion(const TrajectoryPoint& proto,
+                               common_msgs::msg::TrajectoryPoint* const msg) {
+  if (proto.has_path_point()) {
+    PathPointConversion(proto.path_point(), &(msg->path_point));
+  }
+  if (proto.has_v()) {
+    msg->v = proto.v();
+  }
+  if (proto.has_a()) {
+    msg->a = proto.a();
+  }
+  if (proto.has_da()) {
+    msg->da = proto.da();
+  }
+  if (proto.has_relative_time()) {
+    msg->relative_time = proto.relative_time();
+  }
 }
 
 }  // namespace pnc

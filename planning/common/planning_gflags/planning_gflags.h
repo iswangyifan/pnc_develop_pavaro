@@ -66,6 +66,12 @@ DECLARE_double(obstacle_lon_start_buffer);
 
 DECLARE_double(obstacle_lon_end_buffer);
 DECLARE_double(max_centripetal_acceleration);
+
+DECLARE_double(location_msg_delay_threshold);
+DECLARE_double(chassis_msg_delay_threshold);
+DECLARE_double(em_lanes_msg_delay_threshold);
+DECLARE_double(prediction_msg_delay_threshold);
+DECLARE_double(trailer_msg_delay_threshold);
 } // namespace planning
 } // namesapce deepway
 

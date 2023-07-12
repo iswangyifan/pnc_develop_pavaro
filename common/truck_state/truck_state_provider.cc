@@ -24,8 +24,8 @@ double TruckStateProvider::p_ = 0.0;
 MeanFilter TruckStateProvider::mean_filter_;
 double TruckStateProvider::go_straight_distance_ = 0.0;
 bool TruckStateProvider::is_first_compute_ = true;
-pnc::LocalizePose TruckStateProvider::localize_pose_;
-pnc::LocalizePose TruckStateProvider::last_localize_pose_;
+LocalizePose TruckStateProvider::localize_pose_;
+LocalizePose TruckStateProvider::last_localize_pose_;
 
 void TruckStateProvider::Init(const TruckStateConfig& config) {
   // AINFO << config.ShortDebugString();
@@ -105,7 +105,7 @@ const TractorState TruckStateProvider::tractor_state() {
   return truck_state_.tractor_state();
 }
 
-const pnc::LocalizePose TruckStateProvider::localize_pose() {
+const LocalizePose TruckStateProvider::localize_pose() {
   return localize_pose_;
 }
   
@@ -226,6 +226,7 @@ bool TruckStateProvider::ConstructFromLocalization(
     localize_pose_.heading = QuaternionToHeading(orientation.qw(), orientation.qx(),
                                                  orientation.qy(), orientation.qz());
   }
+  localize_pose_.is_valid = true;
   
   const double rear_axle_to_center = 
       truck_config_.tractor_config().rear_axle_to_center();

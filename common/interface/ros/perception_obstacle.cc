@@ -19,21 +19,22 @@ void PerceptionObstacleConversion(
   proto_ptr->set_width(msg.width);
   proto_ptr->set_height(msg.height);
   
+  proto_ptr->clear_polygon_point();
   for (const auto& p : msg.polygon_point) {
     auto polygon_point = proto_ptr->add_polygon_point();
     Point3DConversion(p, polygon_point);
   }
-  
+
   proto_ptr->set_type(static_cast<PerceptionObstacle::Type>(msg.type));
-  proto_ptr->set_sub_type(static_cast<PerceptionObstacle::SubType>(msg.sub_type));
+  proto_ptr->set_sub_type(
+      static_cast<PerceptionObstacle::SubType>(msg.sub_type));
   // proto_ptr->set_height_above_ground(0.0);
-  
-  auto lane_ids = proto_ptr->mutable_lane_ids();
-  size_t i = 0;
+
+  proto_ptr->clear_lane_ids();
   for (const auto& id : msg.lane_ids) {
-    lane_ids->at(i++) = id;
+    proto_ptr->add_lane_ids(id);
   }
 }
 
-} // namespace pnc
-} // namespace deepway
+}  // namespace pnc
+}  // namespace deepway
