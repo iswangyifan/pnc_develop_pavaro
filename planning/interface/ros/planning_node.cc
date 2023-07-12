@@ -7,12 +7,7 @@
 #include <chrono>
 
 #include "common/file/file.h"
-#include "common/interface/ros/chassis.hpp"
-#include "common/interface/ros/em_lanes.hpp"
-#include "common/interface/ros/localization.hpp"
-#include "common/interface/ros/planning.hpp"
-#include "common/interface/ros/prediction.hpp"
-#include "common/interface/ros/trailer_detection.hpp"
+#include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
@@ -138,14 +133,14 @@ void PlanningNode::LoadYamlConfig() {
 
 void PlanningNode::prediction_callback(
     const perception_msgs::msg::PredictionObstacles::SharedPtr msg) {
-  deepway::pnc::PredictionConversion(msg,
-                                     local_view_.prediction_obstacles.get());
+  deepway::pnc::PredictionConversion(
+      msg, local_view_.prediction_obstacles.get());
 }
 
 void PlanningNode::trailer_detection_callback(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  deepway::pnc::TrailerDetectionConversion(msg,
-                                           local_view_.trailer_detection.get());
+  deepway::pnc::TrailerDetectionConversion(
+      msg, local_view_.trailer_detection.get());
 }
 
 void PlanningNode::emlanes_callback(
@@ -193,8 +188,8 @@ void PlanningNode::destination_callback(
   common_msgs::msg::Point2D destination;
   destination.x = msg.pose.position.x;
   destination.y = msg.pose.position.y;
-  deepway::pnc::Point2DConversion(destination,
-                                  local_view_.routing->mutable_destination());
+  deepway::pnc::Point2DConversion(
+      destination, local_view_.routing->mutable_destination());
 }
 
 int PlanningNode::Run() {

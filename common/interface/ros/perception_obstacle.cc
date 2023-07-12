@@ -2,14 +2,14 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "common/interface/ros/common.hpp"
+#include "common/interface/ros/conversion.h"
 
 namespace deepway {
 namespace pnc {
 
 void PerceptionObstacleConversion(
     const perception_msgs::msg::EmObstacle& msg,
-    deepway::pnc::PerceptionObstacle* const proto_ptr) {
+    PerceptionObstacle* const proto_ptr) {
   proto_ptr->set_id(msg.id);
   Point3DConversion(msg.position, proto_ptr->mutable_position());
   proto_ptr->set_heading(msg.theta);
