@@ -189,7 +189,7 @@ class DynamicModelNode : public rclcpp::Node {
 
   // command
   double wheel_angle_ = 0.0;//rad
-  double acc_cmd_ = 0.05;
+  double acc_cmd_ = 0.0;
   double steer_ratio_;
 
   builtin_interfaces::msg::Time sim_time_, traj_time_;
