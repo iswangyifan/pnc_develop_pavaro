@@ -32,7 +32,7 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
 
   static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
       new deepway::pnc::GlogHelper{"Control"}};
-  AINFO << name << " Node Created!";
+  AINFO << "[ControlNode] " << name << " Node Created!";
 
   Init();
   tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
@@ -40,43 +40,167 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
 
 void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
-  RCLCPP_INFO(this->get_logger(), "Trajectory message received. ");
+  AINFO << "[ControlNode] Trajectory message received, num: "
+        << msg->header.sequence_num;
 
   // convert msg to trajectory of local view
-  // local_view_.trajectory = ;
+
+  // double start_x = localization_.position().x();
+  // double start_y = localization_.position().y();
+  // double start_heading = localization_.position().heading();
+  double start_x = 1;
+  double start_y = 1;
+  double start_heading = 0;
+
+  const double count = 500;
+  trajectory_.mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());  // ??
+  trajectory_.mutable_estop()->set_is_estop(false);
+  trajectory_.set_total_path_length(100);
+  trajectory_.set_total_path_time(count * 0.01);
+
+  deepway::pnc::TrajectoryPoint point;
+  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
+  const double acc = 1.0;
+
+  for (size_t i = 0; i < count; i++) {
+    point.set_relative_time(i * 0.01);
+
+    if (speed_ <= 2) {
+      point.set_v(acc * i * 0.01);
+      point.set_a(acc);
+    } else {
+      point.set_v(2.0);
+      point.set_a(0.0);
+    }
+
+    speed_ = point.v();
+
+    point.mutable_path_point()->set_x(
+        start_x + 0.5 * point.a() * i * i * 0.01 * 0.01 + point.v() * i * 0.01);
+    point.mutable_path_point()->set_y(start_y);
+    point.mutable_path_point()->set_theta(start_heading);
+    point.mutable_path_point()->set_kappa(0.001);
+    point.mutable_path_point()->set_s(point.path_point().x() - start_x);
+    // if (i < 40) {
+    //   ADEBUG << "[MpcOptimizer] trajectory_point: " <<
+    //   point.ShortDebugString();
+    // }
+
+    cal_trajectory.emplace_back(point);
+  }
+  trajectory_.mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+  // trajectory_.set_trajectory_type(deepway::planning::ADCTrajectory::TrajectoryType::NORMAL);
+  trajectory_.set_direction(deepway::pnc::Direction::FORWARD);
 }
 
 void ControlNode::GetLocalization(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
-  RCLCPP_INFO(this->get_logger(), "Localization message received. ");
+  AINFO << "[ControlNode] Localization message received, num: "
+        << msg->header.sequence_num;
 
   // convert msg to localization of local view
-  // local_view_.localization =
+  localization_.mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());
+  localization_.mutable_position()->set_x(
+      msg->local_localize_result.position.x);
+  localization_.mutable_position()->set_y(
+      msg->local_localize_result.position.y);
+  localization_.set_heading(msg->local_localize_result.euler_ypr.z);
+
+  localization_.mutable_orientation()->set_qw(1);
+
+  localization_.mutable_linear_velocity()->set_x(0);
+  localization_.mutable_linear_velocity()->set_y(0);
+
+  localization_.mutable_linear_acceleration()->set_x(0);
+  localization_.mutable_linear_acceleration()->set_y(0);
+
+  localization_.mutable_angular_velocity()->set_x(0);
+  localization_.mutable_angular_velocity()->set_y(0);
+
+  localization_.mutable_eular_angles()->set_x(0);
+  localization_.mutable_eular_angles()->set_y(0);
+  localization_.mutable_eular_angles()->set_z(
+      msg->local_localize_result.euler_ypr.z);
+
+  localization_.mutable_position()->set_x(1.0);
+  localization_.mutable_position()->set_y(1.0);
+  localization_.set_heading(0.0);
+
+  AINFO << "[ControlNode] x: " << localization_.position().x()
+        << ", y: " << localization_.position().y()
+        << ", z: " << localization_.heading();
 }
 
 void ControlNode::GetBrakeInfo(
     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
-  RCLCPP_INFO(this->get_logger(), "BrakeInfo message received. ");
+  AINFO << "[ControlNode] BrakeInfo message received, num: "
+        << msg->header.sequence_num;
 
-  // convert msg to chassis of local view
-  // local_view_.chassis =
+  // convert msg to chassis of local view, simulation not used.
 }
 
 void ControlNode::GetGearBoxInfo(
-    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {}
-void ControlNode::GetThrottleInfo(
-    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {}
+    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
+  AINFO << "[ControlNode] GearBoxInfo message received, num: "
+        << msg->header.sequence_num;
+
+  chassis_info_.mutable_gear_info()->set_gearbox_actual(
+      deepway::pnc::GearPosition::DRIVE);
+  chassis_info_.mutable_gear_info()->set_gearbox_command(
+      deepway::pnc::GearPosition::DRIVE);
+}
+
 void ControlNode::GetSteerInfo(
-    const chassis_msgs::msg::SteerInfo::SharedPtr msg) {}
+    const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
+  AINFO << "[ControlNode] SteerInfo message received, num: "
+        << msg->header.sequence_num;
+
+  chassis_info_.mutable_steer_info()->set_steer_angle_actual(
+      msg->steer_angle_actual);
+}
+
+void ControlNode::GetThrottleInfo(
+    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
+  AINFO << "[ControlNode] ThrottleInfo message received, num: "
+        << msg->header.sequence_num;
+
+  // this message is not used in simulation
+  chassis_info_.mutable_throttle_info()->set_motor_torque_actual(
+      msg->motor_torque_actual);
+}
 void ControlNode::GetVehicleSpeedInfo(
-    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {}
+    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
+  AINFO << "[ControlNode] VehicleSpeedInfo message received, num: "
+        << msg->header.sequence_num;
+
+  chassis_info_.mutable_vehicle_speed_info()->set_speed(msg->speed);
+  chassis_info_.mutable_vehicle_speed_info()->set_acceleration(
+      msg->acceleration);
+}
 void ControlNode::GetWheelSpeedInfo(
-    const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {}
+    const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
+  AINFO << "[ControlNode] WheelSpeedInfo message received, num: "
+        << msg->header.sequence_num;
+
+  // not used till now.
+}
 void ControlNode::GetVehicleBodyInfo(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {}
+    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+  AINFO << "[ControlNode] VehicleBodyInfo message received, num: "
+        << msg->header.sequence_num;
+  chassis_info_.mutable_vehicle_body_info()->set_vehicle_mass(15400);
+  chassis_info_.mutable_vehicle_body_info()->set_is_trailer_jointed(false);
+}
 
 void ControlNode::GetTrailerDetectionInfo(
-    const perception_msgs::msg::TrailerDetection::SharedPtr msg) {}
+    const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
+  AINFO << "[ControlNode] GetTrailerDetectionInfo message received, num: "
+        << msg->header.sequence_num;
+  // simulation not used
+}
 
 void ControlNode::GetPad(const std_msgs::msg::String::SharedPtr msg) {}
 
@@ -168,38 +292,15 @@ bool ControlNode::Init() {
       "control/predicted_trajectory_topic", 5);
 
   if (!control_.Init(proto_config_file_path_)) {
-    AERROR << " Control::control_.Init() Failed!";
+    AERROR << "[ControlNode] Init() Failed!";
     return false;
   }
-
-  // --------------------for tasks debug--------------------
-  deepway::pnc::File::GetProtoConfig(
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
-      "adc_trajectory.pb.txt",
-      &trajectory_);
-  deepway::pnc::File::GetProtoConfig(
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
-      "localization.pb.txt",
-      &localization_);
-  deepway::pnc::File::GetProtoConfig(
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/chassis.pb.txt",
-      &chassis_);
-
-  local_view_.trajectory =
-      std::make_shared<deepway::planning::ADCTrajectory>(trajectory_);
-  local_view_.localization =
-      std::make_shared<deepway::pnc::Localization>(localization_);
-  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>(chassis_);
-  local_view_.chassis_info = std::make_shared<deepway::pnc::ChassisInfo>();
-  local_view_.trailer_detection = std::make_shared<deepway::pnc::TrailerDetection>();
-
-  // --------------------for tasks debug--------------------
 
   control_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
                                            std::bind(&ControlNode::Run, this));
 
   // Control class init
-  AINFO << "ControlNode::Init() success. ";
+  AINFO << "[ControlNode] Init() success. ";
 
   return true;
 }
@@ -207,15 +308,62 @@ bool ControlNode::Init() {
 int ControlNode::Run() {
   double start_time = deepway::pnc::Time::NowInSeconds();
 
+  // must receive planning trajectory
+  if (!localization_.has_position()) {
+    AERROR << "[ControlNode] Localization info not received!";
+    AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return ++num_;
+  }
+  if (!chassis_info_.has_vehicle_body_info()) {
+    AERROR << "[ControlNode] vehicle body info not received!";
+    AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return ++num_;
+  }
+  // steer info, gear box info
+  if (!chassis_info_.has_steer_info()) {
+    AERROR << "[ControlNode] steer info not received!";
+    AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return ++num_;
+  }
+
+  // gear box info
+  if (!chassis_info_.has_gear_info()) {
+    AERROR << "[ControlNode] gear info not received!";
+    AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return ++num_;
+  }
+
+  if (trajectory_.trajectory_point().empty()) {
+    AERROR << "[ControlNode] planning trajectory not received!";
+    AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return ++num_;
+  }
+
+  local_view_.trajectory =
+      std::make_shared<deepway::planning::ADCTrajectory>(trajectory_);
+
+  local_view_.localization =
+      std::make_shared<deepway::pnc::Localization>(localization_);
+
+  local_view_.chassis_info =
+      std::make_shared<deepway::pnc::ChassisInfo>(chassis_info_);
+  local_view_.trailer_detection =
+      std::make_shared<deepway::pnc::TrailerDetection>();
+
+  // optimize blew algorithms later
+  chassis_.set_steering_angle(chassis_info_.steer_info().steer_angle_actual());
+  chassis_.set_gear_position(chassis_info_.gear_info().gearbox_command());
+  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>(chassis_);
+
   control_.Proc(local_view_, &control_command_);
 
   // write...
-  AINFO << "ControlNode nums: " << num_;
+  AINFO << "[ControlNode] ControlNode nums: " << num_;
   double delta_time = deepway::pnc::Time::NowInSeconds() - start_time;
   if (delta_time > 0.005) {
-    AERROR << "ControlNode time out :" << delta_time;
+    AERROR << "[ControlNode] ControlNode time out :" << delta_time;
   }
-  AINFO << "ControlNode time :" << delta_time;
+  AINFO << "[ControlNode] ControlNode time :" << delta_time;
 
   // convert control_command_ to control_msgs
   control_msgs::msg::Control msg;
@@ -224,7 +372,7 @@ int ControlNode::Run() {
   msg.steering = 20;
 
   control_writer_->publish(msg);
-  RCLCPP_INFO(this->get_logger(), "ControlCommand has sent. ");
+  AINFO << "[ControlNode] ControlCommand has sent. ";
 
   ControlTrajectoriesVisualization(control_command_);
 
@@ -251,6 +399,11 @@ void ControlNode::ControlTrajectoriesVisualization(
   predicted_marker.color.b = 0.0f;
   predicted_marker.color.a = 1.0;
 
+  if (control_command.debug().mpc_debug().predicted_trajectory().empty() ||
+      control_command.debug().mpc_debug().resample_trajectory().empty()) {
+    AERROR << "[ControlNode] ControlTrajectoriesVisualization Failed! ";
+    return;
+  }
   for (size_t i = 0;
        i <
        control_command.debug().mpc_debug().predicted_trajectory().size() - 1;
@@ -260,18 +413,18 @@ void ControlNode::ControlTrajectoriesVisualization(
         control_command.debug().mpc_debug().predicted_trajectory()[i + 1];
 
     predicted_marker.id = i;
-    predicted_marker.pose.position.x = point.path_point().x() + 124;
-    predicted_marker.pose.position.y = point.path_point().y() - 364;
+    predicted_marker.pose.position.x = point.path_point().x();
+    predicted_marker.pose.position.y = point.path_point().y();
     predicted_marker.pose.position.z = 0;
 
     geometry_msgs::msg::Point start_point;
-    start_point.x = point.path_point().x() + 124;
-    start_point.y = point.path_point().y() - 364;
+    start_point.x = point.path_point().x();
+    start_point.y = point.path_point().y();
     start_point.z = 0.0;
     predicted_marker.points.push_back(start_point);
     geometry_msgs::msg::Point end_point;
-    end_point.x = next_point.path_point().x() + 124;
-    end_point.y = next_point.path_point().y() - 364;
+    end_point.x = next_point.path_point().x();
+    end_point.y = next_point.path_point().y();
     end_point.z = 0.0;
     predicted_marker.points.push_back(end_point);
 
@@ -280,10 +433,11 @@ void ControlNode::ControlTrajectoriesVisualization(
         std::atan2((next_point.path_point().y() - point.path_point().y()),
                    (next_point.path_point().x() - point.path_point().x()));
     quaternion.setRPY(0.0, 0.0, yaw);
-    // AINFO << "i: " << i;
-    // AINFO << "yaw: " << yaw;
-    // AINFO << "predict.path_point().x(): " << point.path_point().x() + 124;
-    // AINFO << "predict.path_point().y(): " << point.path_point().y() - 364;
+    // AINFO << "[ControlNode] i: " << i;
+    // AINFO << "[ControlNode] yaw: " << yaw;
+    // AINFO << "[ControlNode] predict.path_point().x(): " <<
+    // point.path_point().x() + 124; AINFO << "[ControlNode]
+    // predict.path_point().y(): " << point.path_point().y() - 364;
     predicted_marker.pose.orientation.x = quaternion.x();
     predicted_marker.pose.orientation.y = quaternion.y();
     predicted_marker.pose.orientation.z = quaternion.z();
@@ -315,8 +469,8 @@ void ControlNode::ControlTrajectoriesVisualization(
     auto point = control_command.debug().mpc_debug().predicted_trajectory()[i];
 
     predicted_text_marker.id = i;
-    predicted_text_marker.pose.position.x = point.path_point().x() + 124;
-    predicted_text_marker.pose.position.y = point.path_point().y() - 364;
+    predicted_text_marker.pose.position.x = point.path_point().x();
+    predicted_text_marker.pose.position.y = point.path_point().y();
     predicted_text_marker.pose.position.z = 0.02;
 
     predicted_text_marker.pose.orientation.w = 1.0;
@@ -352,18 +506,18 @@ void ControlNode::ControlTrajectoriesVisualization(
         control_command.debug().mpc_debug().resample_trajectory()[i + 1];
 
     resample_marker.id = i;
-    resample_marker.pose.position.x = point.path_point().x() + 124;
-    resample_marker.pose.position.y = point.path_point().y() - 364;
+    resample_marker.pose.position.x = point.path_point().x();
+    resample_marker.pose.position.y = point.path_point().y();
     resample_marker.pose.position.z = 0;
 
     geometry_msgs::msg::Point start_point;
-    start_point.x = point.path_point().x() + 124;
-    start_point.y = point.path_point().y() - 364;
+    start_point.x = point.path_point().x();
+    start_point.y = point.path_point().y();
     start_point.z = 0.0;
     resample_marker.points.push_back(start_point);
     geometry_msgs::msg::Point end_point;
-    end_point.x = next_point.path_point().x() + 124;
-    end_point.y = next_point.path_point().y() - 364;
+    end_point.x = next_point.path_point().x();
+    end_point.y = next_point.path_point().y();
     end_point.z = 0.0;
     resample_marker.points.push_back(end_point);
 
@@ -372,10 +526,11 @@ void ControlNode::ControlTrajectoriesVisualization(
         std::atan2((next_point.path_point().y() - point.path_point().y()),
                    (next_point.path_point().x() - point.path_point().x()));
     quaternion.setRPY(0.0, 0.0, yaw);
-    // AINFO << "i: " << i;
-    // AINFO << "yaw: " << yaw;
-    // AINFO << "resample.path_point().x(): " << point.path_point().x() + 124;
-    // AINFO << "resample.path_point().y(): " << point.path_point().y() - 364;
+    // AINFO << "[ControlNode] i: " << i;
+    // AINFO << "[ControlNode] yaw: " << yaw;
+    // AINFO << "[ControlNode] resample.path_point().x(): " <<
+    // point.path_point().x() + 124; AINFO << "[ControlNode]
+    // resample.path_point().y(): " << point.path_point().y() - 364;
     resample_marker.pose.orientation.x = quaternion.x();
     resample_marker.pose.orientation.y = quaternion.y();
     resample_marker.pose.orientation.z = quaternion.z();

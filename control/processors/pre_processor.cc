@@ -30,7 +30,7 @@ void PreProcessor::Proc(LocalView* local_view) {
   // init estop and estop reason
   injector_->set_estop(false);
   injector_->estop_reason().clear();
-  
+
   // common blew function temperaryily
   // if (local_view->trajectory->estop().is_estop()) {
   //   injector_->set_estop(true);
@@ -66,9 +66,15 @@ void PreProcessor::Proc(LocalView* local_view) {
   // }
 
   // update truck state
-  pnc::TruckStateProvider::Update(*(local_view->localization.get()),
-                                  *(local_view->chassis_info.get()),
-                                  *(local_view->trailer_detection.get()));
+  const bool status = pnc::TruckStateProvider::Update(
+      *(local_view->localization.get()), *(local_view->chassis_info.get()),
+      *(local_view->trailer_detection.get()));
+
+  if (!status) {
+    injector_->set_estop(true);
+    injector_->set_estop_reason("update truck state failed.");
+    AERROR << "[PreProcessor] TruckStateProvider::Update failed";
+  }
 
   ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
 }

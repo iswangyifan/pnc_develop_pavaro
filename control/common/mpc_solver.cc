@@ -536,7 +536,7 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
 
   auto status = osqp_workspace->info->status_val;
   AINFO << "[MpcSolver] status:" << osqp_workspace->info->status;
-  // AINFO << "[MpcSolver] status value:" << status;
+  AINFO << "[MpcSolver] status value:" << status;
   AINFO << "[MpcSolver] number of iterations taken:"
         << osqp_workspace->info->iter;
   // AINFO << "[MpcSolver] polish status: " <<
