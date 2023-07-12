@@ -22,10 +22,10 @@ void PlanningConversion(const deepway::planning::ADCTrajectory& proto,
   msg_ptr->is_replan = proto.is_replan();
   msg_ptr->replan_reason = proto.replan_reason();
 
-  int i = 0;
+  common_msgs::msg::TrajectoryPoint point_temp;
   for (const auto& trajectory_point : proto.trajectory_point()) {
-    TrajectoryPointConversion(trajectory_point,
-                              &msg_ptr->trajectory_point[i++]);
+    TrajectoryPointConversion(trajectory_point, &point_temp);
+    msg_ptr->trajectory_point.emplace_back(point_temp);
   }
 
   if (proto.trajectory_type() == deepway::planning::ADCTrajectory::NORMAL) {
@@ -45,55 +45,54 @@ void PlanningConversion(const deepway::planning::ADCTrajectory& proto,
   msg_ptr->lane_id = proto.lane_id();
   msg_ptr->target_lane_id = proto.target_lane_id();
 
-  i = 0;
+  planning_msgs::msg::TaskStatus task_status_temp;
   for (const auto& task_status : proto.task_status()) {
-    msg_ptr->task_status[i].name = task_status.name();
-    msg_ptr->task_status[i++].cost_time_ms = task_status.cost_time_ms();
+    task_status_temp.name = task_status.name();
+    task_status_temp.cost_time_ms = task_status.cost_time_ms();
+    msg_ptr->task_status.emplace_back(task_status_temp);
   }
 
-  if (proto.scenario_status().scenario_type() == deepway::pnc::LANE_FOLLOW) {
+  if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
   } else if (proto.scenario_status().scenario_type() ==
-             deepway::pnc::CONTROL_LANE_FOLLOW) {
+             ScenarioType::CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
-             deepway::pnc::CONTROL_ALIGN) {
+             ScenarioType::CONTROL_ALIGN) {
   }
 
-  if (proto.scenario_status().stage_type() == deepway::pnc::NO_STAGE) {
+  if (proto.scenario_status().stage_type() == StageType::NO_STAGE) {
     msg_ptr->stage_type = planning_msgs::msg::Planning::NO_STAGE;
   } else if (proto.scenario_status().stage_type() ==
-             deepway::pnc::LANE_FOLLOW_DEFAULT_STAGE) {
+             StageType::LANE_FOLLOW_DEFAULT_STAGE) {
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE;
   }
 
-  msg_ptr->stage_type =
-      static_cast<int8_t>(proto.scenario_status().stage_type());
-
-  i = 0;
+  planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
   for (const auto& obstacle : proto.object_decision()) {
     // TODO:skip the id conversion from proto and wait for assurance about it
     // later.
-    msg_ptr->obstalce_decision[i].id = 0;
+    obstacle_decision_temp.id = 0;
     if (obstacle.decision().has_ignore()) {
-      msg_ptr->obstalce_decision[i++].decision =
+      obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::IGNORE;
     } else if (obstacle.decision().has_stop()) {
-      msg_ptr->obstalce_decision[i++].decision =
+      obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::STOP;
     } else if (obstacle.decision().has_follow()) {
-      msg_ptr->obstalce_decision[i++].decision =
+      obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::FOLLOW;
     } else if (obstacle.decision().has_yield()) {
-      msg_ptr->obstalce_decision[i++].decision =
+      obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::YIELD;
     } else if (obstacle.decision().has_overtake()) {
-      msg_ptr->obstalce_decision[i++].decision =
+      obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::OVERTAKE;
     } else if (obstacle.decision().has_nudge()) {
-      msg_ptr->obstalce_decision[i++].decision =
+      obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::NUDGE;
     }
+    msg_ptr->obstalce_decision.emplace_back(obstacle_decision_temp);
   }
 
   msg_ptr->lateral_shift_obstacle.id = proto.lateral_shift_obstacle().id();

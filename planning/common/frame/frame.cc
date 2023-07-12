@@ -132,14 +132,16 @@ const ReferenceLineInfo* Frame::FindDriveReferenceLineInfo() {
 
 void Frame::CalculationCurrentReferenceLineInfo() {
   for (auto& reference_line_info : reference_line_infos_) {
-    if(reference_line_info.reference_line().id() == ego_lane_id_ && ego_lane_id_ != "") {
+    if (reference_line_info.reference_line().id() == ego_lane_id_ &&
+        ego_lane_id_ != "") {
       cur_reference_line_info_ = &reference_line_info;
     }
   }
 }
 
 void Frame::CalculationLeftReferenceLineInfo() {
-  const ReferenceLineInfo* cur_reference_line_info = GetCurrentReferenceLineInfo();
+  const ReferenceLineInfo* cur_reference_line_info =
+      GetCurrentReferenceLineInfo();
   auto iter = reference_line_infos_.begin();
   while (iter != reference_line_infos_.end()) {
     if (&(*iter) == cur_reference_line_info) {
@@ -154,7 +156,8 @@ void Frame::CalculationLeftReferenceLineInfo() {
 }
 
 void Frame::CalculationRightReferenceLineInfo() {
-  const ReferenceLineInfo* cur_reference_line_info = GetCurrentReferenceLineInfo();
+  const ReferenceLineInfo* cur_reference_line_info =
+      GetCurrentReferenceLineInfo();
   auto iter = reference_line_infos_.begin();
   while (iter != reference_line_infos_.end()) {
     if (&(*iter) == cur_reference_line_info) {
@@ -222,6 +225,18 @@ const pnc::TruckState& Frame::truck_state() const { return truck_state_; }
 
 const pnc::TrajectoryPoint& Frame::planning_start_point() const {
   return planning_start_point_;
+}
+
+const bool Frame::NearDestination() const {
+  double distance = std::hypot(
+      local_view_.routing->destination().x() - truck_state_.tractor_state().x(),
+      local_view_.routing->destination().y() -
+          truck_state_.tractor_state().y());
+  if(distance < 80) {
+    return true;
+  } else {
+    return false;
+  }
 }
 
 void Frame::Reset() {
