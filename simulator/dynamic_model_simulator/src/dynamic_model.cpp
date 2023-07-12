@@ -117,7 +117,18 @@ void DynamicModelNode::UpdateDynamicModel() {
   double tractor_acc_y = acc_cmd_ * std::sin(theta_1_);
   double d_theta_1 = v_x1_ * std::tan(delta_) / l_1_;
 
-  v_x1_ += acc_cmd_ * t;  // update v_x1_
+  double cal_v = v_x1_ + acc_cmd_ * t;
+  if (cal_v >= 0) {
+    v_x1_ = cal_v;
+  } else {
+    v_x1_ = 0.0;
+    tractor_v_x = 0.0;
+    tractor_v_y = 0.0;
+    tractor_acc_x = 0.0;
+    tractor_acc_y = 0.0;
+    d_theta_1 = 0.0;
+  }
+
   x_1_ = x_1_ + tractor_v_x * t +
          1.0 / 2.0 * tractor_acc_x * t * t;  // update x_1_
   y_1_ = y_1_ + tractor_v_y * t +
