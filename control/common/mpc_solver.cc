@@ -566,8 +566,7 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
   // take predicted vehicle state and control command
   std::vector<double> tmp;
 
-  for (size_t i = 0; i <= control_dim_ * prediction_horizon_;
-       i += control_dim_) {
+  for (size_t i = 0; i < state_num_; i += state_dim_) {
     tmp.clear();
     tmp.emplace_back(osqp_workspace->solution->x[i]);
     tmp.emplace_back(osqp_workspace->solution->x[i + 1]);

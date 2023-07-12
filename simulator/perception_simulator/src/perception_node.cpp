@@ -246,7 +246,7 @@ void PerceptionNode::PublishObject() {
 
     // po.prediction_trajectory
     // default 1 trajectory
-    perception_msgs::msg::PredicitonTrajectory pred_traj;
+    perception_msgs::msg::PredictionTrajectory pred_traj;
     pred_traj.probability = 1.0;
     for (const auto &traj_point : obj->trajectory) {
       common_msgs::msg::TrajectoryPoint traj_point_msg;
