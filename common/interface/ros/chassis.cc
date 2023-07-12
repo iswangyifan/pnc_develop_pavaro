@@ -2,23 +2,14 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef COMMON_INTERFACE_ROS_CHASSIS_H_
-#define COMMON_INTERFACE_ROS_CHASSIS_H_
-
-#include "chassis.pb.h"
-#include "chassis_msgs/msg/brake_info.hpp"
-#include "chassis_msgs/msg/gear_box_info.hpp"
-#include "chassis_msgs/msg/steer_info.hpp"
-#include "chassis_msgs/msg/throttle_info.hpp"
-#include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "chassis_msgs/msg/vehicle_speed_info.hpp"
-#include "common/interface/ros/common.hpp"
+#include "common/interface/ros/conversion.h"
 
 namespace deepway {
 namespace pnc {
 
-void BrakeInfoConversion(const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
-                         deepway::pnc::BrakeInfo* const proto_ptr) {
+void BrakeInfoConversion(
+    const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
+    BrakeInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_deceleration_command(
       static_cast<double>(msg_ptr->deceleration_command));
@@ -36,7 +27,7 @@ void BrakeInfoConversion(const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
 
 void ThrottleInfoConversion(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
-    deepway::pnc::ThrottleInfo* const proto_ptr) {
+    ThrottleInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_pedal_output(static_cast<double>(msg_ptr->pedal_output));
   proto_ptr->set_pedal_command(static_cast<double>(msg_ptr->pedal_command));
@@ -53,8 +44,9 @@ void ThrottleInfoConversion(
   proto_ptr->set_veh_max_drv_tq(static_cast<double>(msg_ptr->veh_max_drv_tq));
 }
 
-void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
-                         deepway::pnc::SteerInfo* const proto_ptr) {
+void SteerInfoConversion(
+    const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
+    SteerInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_steer_angle_isvalid(
       static_cast<bool>(msg_ptr->steer_angle_isvalid));
@@ -73,7 +65,7 @@ void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
 
 void VehicleSpeedInfoConversion(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
-    deepway::pnc::VehicleSpeedInfo* const proto_ptr) {
+    VehicleSpeedInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_isvalid(static_cast<bool>(msg_ptr->isvalid));
   proto_ptr->set_speed(static_cast<double>(msg_ptr->speed));
@@ -83,7 +75,7 @@ void VehicleSpeedInfoConversion(
 
 void VehicleBodyInfoConversion(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
-    deepway::pnc::VehicleBodyInfo* const proto_ptr) {
+    VehicleBodyInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_vehicle_mass(static_cast<double>(msg_ptr->vehicle_mass));
   proto_ptr->set_is_trailer_jointed(
@@ -92,7 +84,7 @@ void VehicleBodyInfoConversion(
 
 void GearBoxInfoConversion(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
-    deepway::pnc::GearBoxInfo* const proto_ptr) {
+    GearBoxInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_gearbox_command(
       static_cast<GearPosition>(msg_ptr->gearbox_command));
@@ -103,5 +95,3 @@ void GearBoxInfoConversion(
 
 }  // namespace pnc
 }  // namespace deepway
-
-#endif  // COMMON_INTERFACE_ROS_CHASSIS_H_

@@ -2,18 +2,14 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef COMMON_INTERFACE_ROS_PLANNING_H_
-#define COMMON_INTERFACE_ROS_PLANNING_H_
-
-#include "common/interface/ros/common.hpp"
-#include "planning.pb.h"
-#include "planning_msgs/msg/planning.hpp"
+#include "common/interface/ros/conversion.h"
 
 namespace deepway {
 namespace pnc {
 
-void PlanningConversion(const deepway::planning::ADCTrajectory& proto,
-                        planning_msgs::msg::Planning* const msg_ptr) {
+void PlanningConversion(
+    const planning::ADCTrajectory& proto,
+    planning_msgs::msg::Planning* const msg_ptr) {
   HeaderConversion(proto.header(), &msg_ptr->header);
   msg_ptr->total_path_length = proto.total_path_length();
   msg_ptr->total_path_time = proto.total_path_time();
@@ -28,16 +24,16 @@ void PlanningConversion(const deepway::planning::ADCTrajectory& proto,
                               &msg_ptr->trajectory_point[i++]);
   }
 
-  if (proto.trajectory_type() == deepway::planning::ADCTrajectory::NORMAL) {
+  if (proto.trajectory_type() == planning::ADCTrajectory::NORMAL) {
     msg_ptr->trajectory_type = planning_msgs::msg::Planning::NORMAL;
   } else if (proto.trajectory_type() ==
-             deepway::planning::ADCTrajectory::PATH_FALLBACK) {
+             planning::ADCTrajectory::PATH_FALLBACK) {
     msg_ptr->trajectory_type = planning_msgs::msg::Planning::PATH_FALLBACK;
   } else if (proto.trajectory_type() ==
-             deepway::planning::ADCTrajectory::SPEED_FALLBACK) {
+             planning::ADCTrajectory::SPEED_FALLBACK) {
     msg_ptr->trajectory_type = planning_msgs::msg::Planning::SPEED_FALLBACK;
   } else if (proto.trajectory_type() ==
-             deepway::planning::ADCTrajectory::TRAJECTORY_FALLBACK) {
+             planning::ADCTrajectory::TRAJECTORY_FALLBACK) {
     msg_ptr->trajectory_type =
         planning_msgs::msg::Planning::TRAJECTORY_FALLBACK;
   }
@@ -51,18 +47,18 @@ void PlanningConversion(const deepway::planning::ADCTrajectory& proto,
     msg_ptr->task_status[i++].cost_time_ms = task_status.cost_time_ms();
   }
 
-  if (proto.scenario_status().scenario_type() == deepway::pnc::LANE_FOLLOW) {
+  if (proto.scenario_status().scenario_type() == LANE_FOLLOW) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
   } else if (proto.scenario_status().scenario_type() ==
-             deepway::pnc::CONTROL_LANE_FOLLOW) {
+             CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
-             deepway::pnc::CONTROL_ALIGN) {
+             CONTROL_ALIGN) {
   }
 
-  if (proto.scenario_status().stage_type() == deepway::pnc::NO_STAGE) {
+  if (proto.scenario_status().stage_type() == NO_STAGE) {
     msg_ptr->stage_type = planning_msgs::msg::Planning::NO_STAGE;
   } else if (proto.scenario_status().stage_type() ==
-             deepway::pnc::LANE_FOLLOW_DEFAULT_STAGE) {
+             LANE_FOLLOW_DEFAULT_STAGE) {
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE;
   }
@@ -107,5 +103,3 @@ void PlanningConversion(const deepway::planning::ADCTrajectory& proto,
 
 }  // namespace pnc
 }  // namespace deepway
-
-#endif  // COMMON_INTERFACE_ROS_PLANNING_H_

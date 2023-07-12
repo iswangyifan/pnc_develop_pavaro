@@ -2,11 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#pragma once
-
-#include "common/interface/ros/common.hpp"
-#include "perception_msgs/msg/em_lanes.hpp"
-#include "em_lane.pb.h"
+#include "common/interface/ros/conversion.h"
 
 namespace deepway {
 namespace pnc {
@@ -36,8 +32,10 @@ void EmLanesConversion(
       auto *pp = proto_lane_mark->add_pts_vehicle_coord();
       Point3DConversion(p, pp);
     }
-    proto_lane_mark->set_quality_status(static_cast<LaneMarkingQualityStatus>(msg_lane_mark.quality_status));
-    proto_lane_mark->set_source_type(static_cast<LaneMarkingSourceType>(msg_lane_mark.source_type));
+    proto_lane_mark->set_quality_status(
+        static_cast<LaneMarkingQualityStatus>(msg_lane_mark.quality_status));
+    proto_lane_mark->set_source_type(
+        static_cast<LaneMarkingSourceType>(msg_lane_mark.source_type));
     proto_lane_mark->clear_linetype_sections();
     for (auto const& s : msg_lane_mark.linetype_sections) {
       auto* ss = proto_lane_mark->add_linetype_sections();
@@ -96,9 +94,12 @@ void EmLanesConversion(
     for (auto const& incoming_lane_id: msg_lane_info.incoming_lane_ids) {
       proto_lane_info->add_incoming_lane_ids(incoming_lane_id);
     }
-    proto_lane_info->set_restricted_lane_type(static_cast<RestrictedLaneType>(msg_lane_info.restricted_lane_type));
-    proto_lane_info->set_leftline_quality(static_cast<LaneMarkingQuality>(msg_lane_info.leftline_quality));
-    proto_lane_info->set_rightline_quality(static_cast<LaneMarkingQuality>(msg_lane_info.rightline_quality));
+    proto_lane_info->set_restricted_lane_type(
+        static_cast<RestrictedLaneType>(msg_lane_info.restricted_lane_type));
+    proto_lane_info->set_leftline_quality(
+        static_cast<LaneMarkingQuality>(msg_lane_info.leftline_quality));
+    proto_lane_info->set_rightline_quality(
+        static_cast<LaneMarkingQuality>(msg_lane_info.rightline_quality));
     proto_lane_info->set_is_lane_ending(msg_lane_info.is_lane_ending);
     proto_lane_info->set_lane_end_length(msg_lane_info.lane_end_length);
     proto_lane_info->set_lane_order(static_cast<LaneOrder>(msg_lane_info.lane_order));
