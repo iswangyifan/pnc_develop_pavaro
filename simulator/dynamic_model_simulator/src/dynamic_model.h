@@ -28,9 +28,9 @@
 namespace deepway {
 namespace simulator {
 
-class DynamicModeNode : public rclcpp::Node {
+class DynamicModelNode : public rclcpp::Node {
  public:
-  DynamicModeNode() : Node("dynamic_model_simulator") {
+  DynamicModelNode() : Node("dynamic_model_simulator") {
     InitParam();
 
     Reset();
@@ -77,35 +77,35 @@ class DynamicModeNode : public rclcpp::Node {
     // timer
     timer_ = this->create_wall_timer(
         std::chrono::milliseconds(20),
-        std::bind(&DynamicModeNode::TimerCallback, this));
+        std::bind(&DynamicModelNode::TimerCallback, this));
 
     marker_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(100),
-        std::bind(&DynamicModeNode::MarkerTimerCallback, this));
+        std::bind(&DynamicModelNode::MarkerTimerCallback, this));
 
     // sub
     reset_localization_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
         "/initialpose", 10,
-        std::bind(&DynamicModeNode::ResetLocalizationCallback, this,
+        std::bind(&DynamicModelNode::ResetLocalizationCallback, this,
                   std::placeholders::_1));
 
     planning_traj_sub_ =
         this->create_subscription<planning_msgs::msg::Planning>(
             "/pnc/planning", 10,
-            std::bind(&DynamicModeNode::PlanningTrajCallback, this,
+            std::bind(&DynamicModelNode::PlanningTrajCallback, this,
                       std::placeholders::_1));
 
     control_cmd_sub_ = this->create_subscription<control_msgs::msg::Control>(
         "/pnc/control", 10,
-        std::bind(&DynamicModeNode::ControlCmdCallback, this,
+        std::bind(&DynamicModelNode::ControlCmdCallback, this,
                   std::placeholders::_1));
     // tf
     tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 
     sim_time_ = this->get_clock()->now();
   }
-  ~DynamicModeNode() = default;
+  ~DynamicModelNode() = default;
 
  private:
   void InitParam();
