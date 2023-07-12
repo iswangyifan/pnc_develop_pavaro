@@ -7,13 +7,12 @@
 namespace deepway {
 namespace pnc {
 
-void QuaternionConversion(
-    const common_msgs::msg::Quaternion& msg,
-    Quaternion* const proto) {
-  proto->set_qx(static_cast<double>(msg.qx));
-  proto->set_qy(static_cast<double>(msg.qy));
-  proto->set_qz(static_cast<double>(msg.qz));
-  proto->set_qw(static_cast<double>(msg.qw));
+void QuaternionConversion(const common_msgs::msg::Quaternion& msg,
+                          Quaternion* const proto) {
+  proto->set_qx(msg.qx);
+  proto->set_qy(msg.qy);
+  proto->set_qz(msg.qz);
+  proto->set_qw(msg.qw);
 }
 
 void LocalizationConversion(
