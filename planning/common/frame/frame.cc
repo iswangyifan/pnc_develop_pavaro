@@ -8,7 +8,7 @@
 #include <limits>
 
 #include "common/logger/logger.h"
-#include "common/util/util.h"
+#include "common/util/truck_helper.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
@@ -41,7 +41,7 @@ bool Frame::Init(const double current_timestamp,
 }
 
 bool Frame::InitFrameData() {
-  if (!pnc::IsTruckStateValid(truck_state_)) {
+  if (!pnc::TruckHelper::IsTruckStateValid(truck_state_)) {
     AERROR << "truck state is not valided.";
     return false;
   }

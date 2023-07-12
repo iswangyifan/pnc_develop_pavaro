@@ -1,0 +1,170 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef COMMON_INTERFACE_ROS_CONVERSION_H_
+#define COMMON_INTERFACE_ROS_CONVERSION_H_
+
+// common message
+#include "common_msgs/msg/header.hpp"
+#include "common_msgs/msg/path_point.hpp"
+#include "common_msgs/msg/point2_d.hpp"
+#include "common_msgs/msg/point3_d.hpp"
+#include "common_msgs/msg/trajectory_point.hpp"
+#include "common_msgs/msg/vector3_d.hpp"
+#include "header.pb.h"
+#include "pnc_point.pb.h"
+
+// chassis message
+#include "chassis_msgs/msg/brake_info.hpp"
+#include "chassis_msgs/msg/gear_box_info.hpp"
+#include "chassis_msgs/msg/steer_info.hpp"
+#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "chassis_msgs/msg/vehicle_speed_info.hpp"
+#include "chassis.pb.h"
+
+// control message
+#include "control_msgs/msg/control.hpp"
+#include "control.pb.h"
+
+// localization message
+#include "localization_msgs/msg/localize_output.hpp"
+#include "localization.pb.h"
+
+// prediction message
+#include "perception_msgs/msg/prediction_obstacles.hpp"
+#include "prediction_obstacle.pb.h"
+
+// planning message
+#include "planning_msgs/msg/planning.hpp"
+#include "planning.pb.h"
+
+// trailer detection message
+#include "perception_msgs/msg/trailer_detection.hpp"
+#include "trailer_detection.pb.h"
+
+// emlanes message
+#include "perception_msgs/msg/em_lanes.hpp"
+#include "em_lane.pb.h"
+
+
+namespace deepway {
+namespace pnc {
+
+// common meesage converison
+void HeaderConversion(
+    const common_msgs::msg::Header& msg,
+    Header* const proto);
+
+void HeaderConversion(
+    const Header& proto,
+    common_msgs::msg::Header* const msg);
+
+void Point2DConversion(
+    const common_msgs::msg::Point2D& msg,
+    Point2D* const proto);
+
+void Point3DConversion(
+    const common_msgs::msg::Vector3D& msg,
+    Point3D* const proto);
+
+void Point3DConversion(
+    const common_msgs::msg::Point3D& msg,
+    Point3D* const proto);
+
+void PathPointConversion(
+    const common_msgs::msg::PathPoint& msg,
+    PathPoint* const proto);
+
+void PathPointConversion(
+    const PathPoint& proto,
+    common_msgs::msg::PathPoint* const msg);
+
+void TrajectoryPointConversion(
+    const common_msgs::msg::TrajectoryPoint& msg,
+    TrajectoryPoint* const proto);
+
+void TrajectoryPointConversion(
+    const TrajectoryPoint& proto,
+    common_msgs::msg::TrajectoryPoint* const msg);
+
+// chassis info message conversion
+void BrakeInfoConversion(
+    const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
+    BrakeInfo* const proto_ptr);
+
+void ThrottleInfoConversion(
+    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
+    ThrottleInfo* const proto_ptr);
+
+void SteerInfoConversion(
+    const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
+    SteerInfo* const proto_ptr);
+
+void VehicleSpeedInfoConversion(
+    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
+    VehicleSpeedInfo* const proto_ptr);
+
+void VehicleBodyInfoConversion(
+    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
+    VehicleBodyInfo* const proto_ptr) ;
+
+void GearBoxInfoConversion(
+    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
+    GearBoxInfo* const proto_ptr);
+
+// control message conversion
+void ControlConversion(
+    const control_msgs::msg::Control::SharedPtr msg,
+    control::ControlCommand* const proto);
+
+void ControlConversion(
+    const control::ControlCommand& proto,
+    control_msgs::msg::Control* const msg);
+
+// localization message conversion
+void QuaternionConversion(
+    const common_msgs::msg::Quaternion& msg,
+    Quaternion* const proto);
+
+void LocalizationConversion(
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
+    Localization* const proto_ptr);
+
+// prediction message conversion
+void PerceptionObstacleConversion(
+    const perception_msgs::msg::EmObstacle& msg,
+    PerceptionObstacle* const proto_ptr);
+
+void PredicitonTrajectoryConversion(
+    const perception_msgs::msg::PredictionTrajectory& msg,
+    PredictionTrajectory* const proto_ptr);
+
+void PredictionObstacleConversion(
+    const perception_msgs::msg::PredictionObstacle& msg,
+    PredictionObstacle* const proto_ptr);
+
+void PredictionConversion(
+    const perception_msgs::msg::PredictionObstacles::SharedPtr msg_ptr,
+    PredictionObstacles* const proto_ptr);
+
+// planning message conversion
+void PlanningConversion(
+    const planning::ADCTrajectory& proto,
+    planning_msgs::msg::Planning* const msg_ptr);
+
+// trailer detection message conversion
+void TrailerDetectionConversion(
+   const perception_msgs::msg::TrailerDetection::SharedPtr msg_ptr, 
+   TrailerDetection* const proto_ptr);
+
+// emlanes message conversion
+void EmLanesConversion(
+    const perception_msgs::msg::EmLanes::SharedPtr msg_ptr, 
+    EmLanes* proto_ptr);
+
+} // namespace pnc
+} // namespace deepway
+
+#endif // COMMON_INTERFACE_ROS_CONVERSION_H_

@@ -5,7 +5,7 @@
 #include "control/interface/ros/control_node.h"
 
 #include "common/file/file.h"
-#include "common/interface/ros/control.hpp"
+#include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"

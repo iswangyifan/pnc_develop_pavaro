@@ -2,16 +2,15 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "common/interface/ros/common.hpp"
-#include "control.pb.h"
-#include "control_msgs/msg/control.hpp"
+#include "common/interface/ros/conversion.h"
 
 namespace deepway {
 namespace pnc {
 
 // msg 2 proto
-void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
-                       deepway::control::ControlCommand* const proto) {
+void ControlConversion(
+    const control_msgs::msg::Control::SharedPtr msg,
+    control::ControlCommand* const proto) {
   HeaderConversion(msg->header, proto->mutable_header());
   proto->set_wheel_torque(msg->wheel_torque);
   proto->set_decelerate(msg->decelerate);
@@ -26,59 +25,59 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
   // gear
   switch (msg->gear_position) {
     case 0:
-      proto->set_gear(deepway::pnc::GearPosition::NEUTRAL);
+      proto->set_gear(GearPosition::NEUTRAL);
       break;
     case 1:
-      proto->set_gear(deepway::pnc::GearPosition::DRIVE);
+      proto->set_gear(GearPosition::DRIVE);
       break;
     case 2:
-      proto->set_gear(deepway::pnc::GearPosition::REVERSE);
+      proto->set_gear(GearPosition::REVERSE);
       break;
     case 3:
-      proto->set_gear(deepway::pnc::GearPosition::PARKING);
+      proto->set_gear(GearPosition::PARKING);
       break;
     case 4:
-      proto->set_gear(deepway::pnc::GearPosition::LOW);
+      proto->set_gear(GearPosition::LOW);
       break;
     case 5:
-      proto->set_gear(deepway::pnc::GearPosition::INVALID);
+      proto->set_gear(GearPosition::INVALID);
       break;
     default:
-      proto->set_gear(deepway::pnc::GearPosition::NONE);
+      proto->set_gear(GearPosition::NONE);
       break;
   }
 
   switch (msg->turn_signal) {
     case 1:
-      proto->set_turn_signal(deepway::pnc::TurnSignal::TURN_LEFT);
+      proto->set_turn_signal(TurnSignal::TURN_LEFT);
       break;
     case 2:
-      proto->set_turn_signal(deepway::pnc::TurnSignal::TURN_RIGHT);
+      proto->set_turn_signal(TurnSignal::TURN_RIGHT);
       break;
     default:
-      proto->set_turn_signal(deepway::pnc::TurnSignal::TURN_NONE);
+      proto->set_turn_signal(TurnSignal::TURN_NONE);
       break;
   }
 
   // debug info, error code
   switch (msg->error_code) {
     case 1000:
-      proto->set_error_code(deepway::pnc::ErrorCode::CONTROL_ERROR);
+      proto->set_error_code(ErrorCode::CONTROL_ERROR);
       break;
     case 1001:
-      proto->set_error_code(deepway::pnc::ErrorCode::CONTROL_INIT_ERROR);
+      proto->set_error_code(ErrorCode::CONTROL_INIT_ERROR);
       break;
     case 1002:
-      proto->set_error_code(deepway::pnc::ErrorCode::CONTROL_COMPUTE_ERROR);
+      proto->set_error_code(ErrorCode::CONTROL_COMPUTE_ERROR);
       break;
     default:
-      proto->set_error_code(deepway::pnc::ErrorCode::OK);
+      proto->set_error_code(ErrorCode::OK);
       break;
   }
 }
 
 // proto 2 msg
-void ControlConversion(const deepway::control::ControlCommand& proto,
+void ControlConversion(const control::ControlCommand& proto,
                        control_msgs::msg::Control* const msg) {
   HeaderConversion(proto.header(), &(msg->header));
   msg->wheel_torque = proto.wheel_torque();
@@ -93,22 +92,22 @@ void ControlConversion(const deepway::control::ControlCommand& proto,
 
   // gear
   switch (proto.gear()) {
-    case deepway::pnc::GearPosition::NEUTRAL:
+    case GearPosition::NEUTRAL:
       msg->gear_position = 0;
       break;
-    case deepway::pnc::GearPosition::DRIVE:
+    case GearPosition::DRIVE:
       msg->gear_position = 1;
       break;
-    case deepway::pnc::GearPosition::REVERSE:
+    case GearPosition::REVERSE:
       msg->gear_position = 2;
       break;
-    case deepway::pnc::GearPosition::PARKING:
+    case GearPosition::PARKING:
       msg->gear_position = 3;
       break;
-    case deepway::pnc::GearPosition::LOW:
+    case GearPosition::LOW:
       msg->gear_position = 4;
       break;
-    case deepway::pnc::GearPosition::INVALID:
+    case GearPosition::INVALID:
       msg->gear_position = 5;
       break;
     default:
@@ -117,10 +116,10 @@ void ControlConversion(const deepway::control::ControlCommand& proto,
   }
 
   switch (proto.turn_signal()) {
-    case deepway::pnc::TurnSignal::TURN_LEFT:
+    case TurnSignal::TURN_LEFT:
       msg->turn_signal = 1;
       break;
-    case deepway::pnc::TurnSignal::TURN_RIGHT:
+    case TurnSignal::TURN_RIGHT:
       msg->turn_signal = 2;
       break;
     default:
@@ -189,13 +188,13 @@ void ControlConversion(const deepway::control::ControlCommand& proto,
 
   // error code
   switch (proto.error_code()) {
-    case deepway::pnc::ErrorCode::CONTROL_ERROR:
+    case ErrorCode::CONTROL_ERROR:
       msg->error_code = 1000;
       break;
-    case deepway::pnc::ErrorCode::CONTROL_INIT_ERROR:
+    case ErrorCode::CONTROL_INIT_ERROR:
       msg->error_code = 1001;
       break;
-    case deepway::pnc::ErrorCode::CONTROL_COMPUTE_ERROR:
+    case ErrorCode::CONTROL_COMPUTE_ERROR:
       msg->error_code = 1002;
       break;
     default:

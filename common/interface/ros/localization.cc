@@ -2,18 +2,14 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef COMMON_INTERFACE_ROS_LOCALIZATION_H_
-#define COMMON_INTERFACE_ROS_LOCALIZATION_H_
-
-#include "common/interface/ros/common.hpp"
-#include "localization.pb.h"
-#include "localization_msgs/msg/localize_output.hpp"
+#include "common/interface/ros/conversion.h"
 
 namespace deepway {
 namespace pnc {
 
-void QuaternionConversion(const common_msgs::msg::Quaternion& msg,
-                          pnc::Quaternion* const proto) {
+void QuaternionConversion(
+    const common_msgs::msg::Quaternion& msg,
+    Quaternion* const proto) {
   proto->set_qx(static_cast<double>(msg.qx));
   proto->set_qy(static_cast<double>(msg.qy));
   proto->set_qz(static_cast<double>(msg.qz));
@@ -22,7 +18,7 @@ void QuaternionConversion(const common_msgs::msg::Quaternion& msg,
 
 void LocalizationConversion(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
-    deepway::pnc::Localization* const proto_ptr) {
+    Localization* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   Point3DConversion(msg_ptr->local_localize_result.position,
                     proto_ptr->mutable_position());
@@ -41,9 +37,5 @@ void LocalizationConversion(
       static_cast<LocalizeState>(msg_ptr->local_localize_state));
 }
 
-
-
 }  // namespace pnc
 }  // namespace deepway
-
-#endif  // COMMON_INTERFACE_ROS_LOCALIZATION_H_

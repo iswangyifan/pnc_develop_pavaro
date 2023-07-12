@@ -246,7 +246,7 @@ void PerceptionNode::PublishObject() {
 
     // po.prediction_trajectory
     // default 1 trajectory
-    perception_msgs::msg::PredicitonTrajectory pred_traj;
+    perception_msgs::msg::PredictionTrajectory pred_traj;
     pred_traj.probability = 1.0;
     for (const auto &traj_point : obj->trajectory) {
       common_msgs::msg::TrajectoryPoint traj_point_msg;
@@ -416,6 +416,13 @@ void PerceptionNode::ObjectCommandCallback(
   } else {
     // TODO
   }
+}
+
+void PerceptionNode::LocCallback(
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+  loc_x_ = msg->local_localize_result.position.x;
+  loc_y_ = msg->local_localize_result.position.y;
+  loc_heading_ = msg->local_localize_result.euler_ypr.z;
 }
 
 void PerceptionNode::PublishDebugToolTestTopic() {
