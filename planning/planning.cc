@@ -147,14 +147,6 @@ bool Planning::CheckInput() {
           local_view_.chassis_info->brake_info().header().timestamp_sec() *
               to_millin >
       FLAGS_chassis_msg_delay_threshold) {
-    AERROR << now_timestamp_ms;
-    AERROR << local_view_.chassis_info->brake_info().header().timestamp_sec() *
-                  to_millin;
-    AERROR
-        << now_timestamp_ms -
-               local_view_.chassis_info->brake_info().header().timestamp_sec() *
-                   to_millin;
-
     AERROR << "Input brake_info is delay!";
     return false;
   } else if (now_timestamp_ms - local_view_.chassis_info->gear_info()
@@ -200,10 +192,7 @@ bool Planning::CheckInput() {
   //   AERROR << "Input em_lanes is delay!";
   //   return false;
   // }
-  AERROR << (now_timestamp_ms -
-          local_view_.prediction_obstacles->header().timestamp_sec() *
-              to_millin >
-      FLAGS_prediction_msg_delay_threshold);
+
   if (now_timestamp_ms -
           local_view_.prediction_obstacles->header().timestamp_sec() *
               to_millin >
@@ -212,41 +201,14 @@ bool Planning::CheckInput() {
     return false;
   }
 
-      AERROR << now_timestamp_ms;
-    AERROR << local_view_.trailer_detection->header().timestamp_sec() *
-                  to_millin;
-    AERROR << now_timestamp_ms -
-                  local_view_.trailer_detection->header().timestamp_sec() *
-                      to_millin;
-    AERROR << FLAGS_trailer_msg_delay_threshold;
-
-AERROR << (now_timestamp_ms -
+  if (now_timestamp_ms -
           local_view_.trailer_detection->header().timestamp_sec() * to_millin >
-      FLAGS_trailer_msg_delay_threshold);
-
-   bool flag =   (now_timestamp_ms -
-          local_view_.trailer_detection->header().timestamp_sec() * to_millin >
-      FLAGS_trailer_msg_delay_threshold);
-      double deta = now_timestamp_ms -
-          local_view_.trailer_detection->header().timestamp_sec() * to_millin;
-
-    AERROR <<deta << "  ------------------------";
-    AERROR <<(deta > 200.0) << "  ------------------------";
-
-  if (deta > 200.0) {
-    AERROR << now_timestamp_ms;
-    AERROR << local_view_.trailer_detection->header().timestamp_sec() *
-                  to_millin;
-    AERROR << now_timestamp_ms -
-                  local_view_.trailer_detection->header().timestamp_sec() *
-                      to_millin;
-    AERROR << FLAGS_trailer_msg_delay_threshold;
-AERROR << (now_timestamp_ms -
-          local_view_.trailer_detection->header().timestamp_sec() * to_millin >
-      FLAGS_trailer_msg_delay_threshold);
+      FLAGS_trailer_msg_delay_threshold) {
     AERROR << "Input trailer_detection is delay!";
     return false;
   }
+
+  return true;
 }
 
 bool Planning::Plan(

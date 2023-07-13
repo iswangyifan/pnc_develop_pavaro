@@ -23,6 +23,7 @@
 #include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 class PlanningNode : public rclcpp::Node {
  public:
@@ -61,6 +62,8 @@ class PlanningNode : public rclcpp::Node {
   void destination_callback(
       const geometry_msgs::msg::PoseStamped msg);
 
+  void PublishDebugMarker(const planning_msgs::msg::Planning& traj);
+
  private:
   // Subscription
   rclcpp::Subscription<perception_msgs::msg::PredictionObstacles>::SharedPtr 
@@ -87,6 +90,7 @@ class PlanningNode : public rclcpp::Node {
   
   // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr pub_debug_marker_;
 
   // Timer
   rclcpp::TimerBase::SharedPtr timer_;
