@@ -19,6 +19,7 @@ void PlanningConversion(
   msg_ptr->replan_reason = proto.replan_reason();
 
   common_msgs::msg::TrajectoryPoint point_temp;
+  msg_ptr->trajectory_point.clear();
   for (const auto& trajectory_point : proto.trajectory_point()) {
     TrajectoryPointConversion(trajectory_point, &point_temp);
     msg_ptr->trajectory_point.emplace_back(point_temp);
@@ -42,6 +43,7 @@ void PlanningConversion(
   msg_ptr->target_lane_id = proto.target_lane_id();
 
   planning_msgs::msg::TaskStatus task_status_temp;
+  msg_ptr->task_status.clear();
   for (const auto& task_status : proto.task_status()) {
     task_status_temp.name = task_status.name();
     task_status_temp.cost_time_ms = task_status.cost_time_ms();
@@ -65,6 +67,7 @@ void PlanningConversion(
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
+  msg_ptr->obstalce_decision.clear();
   for (const auto& obstacle : proto.object_decision()) {
     // TODO:skip the id conversion from proto and wait for assurance about it
     // later.
