@@ -68,6 +68,12 @@ bool Planning::Process(const LocalView& local_view,
   //   return false;
   // }
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+  pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
+
+  TransformLastPublishedTrajectory(
+      last_localize_pose_, localize_pose, internal_->mutable_publishable_trajectory());
+  
+  last_localize_pose_ = localize_pose;
   
   const double planning_cycle_time =
       1.0 / static_cast<double>(FLAGS_planning_loop_rate);
@@ -221,6 +227,29 @@ void Planning::FillPlanningPb(
       planning_status().lane_change_status().turn_signal();
   ptr_trajectory_pb->set_turn_signal(turn_signal);
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
+}
+
+void Planning::TransformLastPublishedTrajectory(
+    const pnc::LocalizePose& last_localize_pose,
+    const pnc::LocalizePose& current_localize_pose,
+    PublishableTrajectory* const prev_trajectory) {
+  if (!last_localize_pose.is_valid || !current_localize_pose.is_valid) {
+    return;
+  } 
+  
+  double x_diff_map = current_localize_pose.x - last_localize_pose.x;
+  double y_diff_map = current_localize_pose.y - last_localize_pose.y;
+
+  double cos_map_veh = std::cos(last_localize_pose.heading);
+  double sin_map_veh = std::sin(last_localize_pose.heading);
+
+  double x_diff_veh = cos_map_veh * x_diff_map + sin_map_veh * y_diff_map;
+  double y_diff_veh = -sin_map_veh * x_diff_map + cos_map_veh * y_diff_map;
+
+  double heading_diff = current_localize_pose.heading - last_localize_pose.heading;
+
+  TrajectoryStitcher::TransformLastPublishedTrajectory(
+      x_diff_veh, y_diff_veh, heading_diff, prev_trajectory);
 }
 
 } // namespace planning
