@@ -35,8 +35,8 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
 
   // Create Subscriptions
   // 1. Subscripte prediction
-  std::string prediction_topic = "/em/prediciton";
-  sub_prediciton_ =
+  std::string prediction_topic = "/em/prediction";
+  sub_prediction_ =
       this->create_subscription<perception_msgs::msg::PredictionObstacles>(
           prediction_topic, 1,
           std::bind(&PlanningNode::prediction_callback, this,

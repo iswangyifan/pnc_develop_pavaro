@@ -62,7 +62,7 @@ class PlanningNode : public rclcpp::Node {
  private:
   // Subscription
   rclcpp::Subscription<perception_msgs::msg::PredictionObstacles>::SharedPtr 
-      sub_prediciton_;
+      sub_prediction_;
   rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr 
       sub_trailer_detection_;
   rclcpp::Subscription<perception_msgs::msg::EmLanes>::SharedPtr 
