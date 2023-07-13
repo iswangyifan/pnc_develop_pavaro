@@ -7,6 +7,7 @@
 #include "common/logger/logger.h"
 #include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
@@ -22,9 +23,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
   }
   auto hdmap_server = pnc_map::HDMapServer::GetInstance();
 
-  int lane_id = hdmap_server->GetNearestLaneId(
-      truck_state.tractor_state().x(), truck_state.tractor_state().y(),
-      truck_state.tractor_state().heading());
+  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+
+  int lane_id = hdmap_server->GetNearestLaneId(localize_pose.x, localize_pose.y,
+                                               localize_pose.heading);
 
   // cal right id
   int current_id = lane_id;
@@ -88,9 +90,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     double s, l;
     pnc::LineSegments line_segments(points);
-    line_segments.GetProjection(
-        {truck_state.tractor_state().x(), truck_state.tractor_state().y()}, &s,
-        &l);
+    line_segments.GetProjection({localize_pose.x, localize_pose.y}, &s, &l);
 
     double x, y;
     double start_s = s - 40.0;
@@ -109,9 +109,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
     for (auto& it : new_points) {
       xx = it.x();
       yy = it.y();
-      pnc::TransformLocalToVehicleCoord(
-          truck_state.tractor_state().x(), truck_state.tractor_state().y(),
-          truck_state.tractor_state().heading(), &xx, &yy);
+      pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
+                                        localize_pose.heading, &xx, &yy);
       it.set_x(xx);
       it.set_y(yy);
     }
