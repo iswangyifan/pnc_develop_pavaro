@@ -6,7 +6,7 @@ then
  then
         sim_mode="sim_mode:=p"
  else
-        sim_mode="sim_mode:=pc"
+        sim_mode="sim_mode:=pnc"
  fi
 fi
 

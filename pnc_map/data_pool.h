@@ -3,20 +3,13 @@
 
 #include <list>
 
-// #include "common/design_pattern/singleton.h"
+#include "common/design_pattern/singleton.h"
 #include <memory>
 
 #include "pnc_map/reference_line.h"
 
 class DataPool {
  public:
-  DataPool() = default;
-  ~DataPool() = default;
-  static std::shared_ptr<DataPool> Instance() {
-    static auto instance = std::make_shared<DataPool>();
-    return instance;
-  }
-
   void set_reference_lines(
       const std::list<deepway::pnc_map::ReferenceLine>& ref_lines) {
     reference_lines_ = ref_lines;
@@ -31,8 +24,9 @@ class DataPool {
  private:
   std::list<deepway::pnc_map::ReferenceLine> reference_lines_;
 
-  //  private:
-  //   DECLARE_SINGLETON(DataPool)
+ private:
+  DataPool() {}
+  DECLARE_SINGLETON(DataPool)
 };
 
 #endif  // DATA_POOL_REFERENCE_LINE_REFERENCE_LINE_H_

@@ -24,6 +24,7 @@ class DataManager {
   DataRingRepo<LocalizePose> localize_state_repo_ = DataRingRepo<LocalizePose>(50);
 
  private:
+  DataManager() {}
   DECLARE_SINGLETON(DataManager)
 };
 
