@@ -23,7 +23,7 @@ class HDMapServerNode : public rclcpp::Node {
 
     localization_sub_ =
         this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-            "/localization/pose", 10,
+            "/localization/output", 10,
             std::bind(&HDMapServerNode::LocalizationCallback, this,
                       std::placeholders::_1));
 

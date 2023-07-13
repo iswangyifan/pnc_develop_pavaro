@@ -3,7 +3,7 @@
  *****************************************************************************/
 
 #include "pnc_map/reference_line_provider.h"
-
+#include "pnc_map/data_pool.h"
 #include "common/logger/logger.h"
 #include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
@@ -176,6 +176,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     index++;
   }
 
+  DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;
 }
 
