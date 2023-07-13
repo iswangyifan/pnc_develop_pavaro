@@ -228,11 +228,23 @@ const pnc::TrajectoryPoint& Frame::planning_start_point() const {
 }
 
 const bool Frame::NearDestination() const {
+  if (!cur_reference_line_info_) {
+    return false;
+  }
+  pnc::Vec2d destination_xy(local_view_.routing->destination().x(),
+                            local_view_.routing->destination().y());
+  pnc::SLPoint destination_sl;
+  bool status = cur_reference_line_info_->reference_line().XYToSL(
+      destination_xy, &destination_sl);
+  if (!status) {
+    return false;
+  }
   double distance = std::hypot(
       local_view_.routing->destination().x() - truck_state_.tractor_state().x(),
       local_view_.routing->destination().y() -
           truck_state_.tractor_state().y());
-  if(distance < 80) {
+
+  if (distance < 80 && destination_sl.l() < 10) {
     return true;
   } else {
     return false;
