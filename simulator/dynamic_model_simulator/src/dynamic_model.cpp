@@ -342,12 +342,15 @@ void DynamicModelNode::PublishLoc() {
 void DynamicModelNode::PublishChassis() {
   // brake_info
   chassis_msgs::msg::BrakeInfo brake_info;
+  brake_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_brakeinfo_pub_->publish(std::move(brake_info));
   // gear_box_info
   chassis_msgs::msg::GearBoxInfo gear_box_info;
+  gear_box_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_gearboxinfo_pub_->publish(std::move(gear_box_info));
   // throttle_info
   chassis_msgs::msg::ThrottleInfo throttle_info;
+  throttle_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_throttleinfo_pub_->publish(std::move(throttle_info));
   // vehicle_speed_info
   chassis_msgs::msg::VehicleSpeedInfo vehicle_speed_info;
@@ -361,13 +364,16 @@ void DynamicModelNode::PublishChassis() {
   chassis_vehiclespeedinfo_pub_->publish(std::move(vehicle_speed_info));
   // wheel_speed_info
   chassis_msgs::msg::WheelSpeedInfo wheel_speed_info;
+  wheel_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_wheelspeedinfo_pub_->publish(std::move(wheel_speed_info));
   // vehicle_body_info
   chassis_msgs::msg::VehicleBodyInfo vehicle_body_info;
+  vehicle_body_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   vehicle_body_info.is_trailer_jointed = is_trailer_;
   chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
   // steer_info
   chassis_msgs::msg::SteerInfo steer_info;
+  steer_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_steerinfo_pub_->publish(std::move(steer_info));
 }
 

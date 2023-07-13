@@ -94,6 +94,11 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           std::bind(&PlanningNode::vehicle_body_callback, this,
                     std::placeholders::_1));
 
+  std::string gear_box_topic = "/chassis/gear";
+  sub_gear_box_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
+      gear_box_topic, 1,
+      std::bind(&PlanningNode::gear_box_callback, this, std::placeholders::_1));
+
   // 6. Subscripte destination
   std::string destination_topic = "/pnc/destination";
   sub_destination_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
@@ -133,14 +138,18 @@ void PlanningNode::LoadYamlConfig() {
 
 void PlanningNode::prediction_callback(
     const perception_msgs::msg::PredictionObstacles::SharedPtr msg) {
-  deepway::pnc::PredictionConversion(
-      msg, local_view_.prediction_obstacles.get());
+  AINFO << "predicition obj  cb";
+
+  deepway::pnc::PredictionConversion(msg,
+                                     local_view_.prediction_obstacles.get());
 }
 
 void PlanningNode::trailer_detection_callback(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  deepway::pnc::TrailerDetectionConversion(
-      msg, local_view_.trailer_detection.get());
+  AINFO << "trailer pose cb";
+
+  deepway::pnc::TrailerDetectionConversion(msg,
+                                           local_view_.trailer_detection.get());
 }
 
 void PlanningNode::emlanes_callback(
@@ -155,41 +164,60 @@ void PlanningNode::localization_callback(
 
 void PlanningNode::brake_callback(
     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
+  AINFO << "brake cb";
   deepway::pnc::BrakeInfoConversion(
       msg, local_view_.chassis_info->mutable_brake_info());
 }
 
 void PlanningNode::throttle_callback(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
+  AINFO << "thro cb";
+
   deepway::pnc::ThrottleInfoConversion(
       msg, local_view_.chassis_info->mutable_throttle_info());
 }
 
 void PlanningNode::steer_callback(
     const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
+  AINFO << "steer cb";
+
   deepway::pnc::SteerInfoConversion(
       msg, local_view_.chassis_info->mutable_steer_info());
 }
 
 void PlanningNode::vehicle_speed_callback(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
+  AINFO << "vehicle speed cb";
+
   deepway::pnc::VehicleSpeedInfoConversion(
       msg, local_view_.chassis_info->mutable_vehicle_speed_info());
 }
 
 void PlanningNode::vehicle_body_callback(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+  AINFO << "vehicle body cb";
+
   deepway::pnc::VehicleBodyInfoConversion(
       msg, local_view_.chassis_info->mutable_vehicle_body_info());
 }
 
+void PlanningNode::gear_box_callback(
+    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
+  AINFO << "gear cb";
+
+  deepway::pnc::GearBoxInfoConversion(
+      msg, local_view_.chassis_info->mutable_gear_info());
+}
+
 void PlanningNode::destination_callback(
     const geometry_msgs::msg::PoseStamped msg) {
+  AINFO << "des cb";
+
   common_msgs::msg::Point2D destination;
   destination.x = msg.pose.position.x;
   destination.y = msg.pose.position.y;
-  deepway::pnc::Point2DConversion(
-      destination, local_view_.routing->mutable_destination());
+  deepway::pnc::Point2DConversion(destination,
+                                  local_view_.routing->mutable_destination());
 }
 
 int PlanningNode::Run() {

@@ -55,6 +55,8 @@ class PlanningNode : public rclcpp::Node {
       const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
   void vehicle_body_callback(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
+  void gear_box_callback(
+      const chassis_msgs::msg::GearBoxInfo::SharedPtr msg);
   
   void destination_callback(
       const geometry_msgs::msg::PoseStamped msg);
@@ -77,6 +79,8 @@ class PlanningNode : public rclcpp::Node {
       sub_vehicle_speed_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr 
       sub_vehicle_body_;
+  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr 
+      sub_gear_box_;
 
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr 
       sub_destination_;
