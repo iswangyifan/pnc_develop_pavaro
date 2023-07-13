@@ -48,9 +48,9 @@ void DynamicModelNode::InitParam() {
 }
 
 void DynamicModelNode::Reset() {
-  x_1_ = 0.0;
-  y_1_ = 0.0;
-  theta_1_ = 0.0;
+  x_1_ = default_start_x_;
+  y_1_ = default_start_y_;
+  theta_1_ = default_start_heading_;
   v_x1_ = 0.0;
 
   x_2_ = 0.0 - d_ - l_2_;
