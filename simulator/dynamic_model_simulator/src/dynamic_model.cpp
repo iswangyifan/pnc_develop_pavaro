@@ -182,7 +182,6 @@ void DynamicModelNode::ResetLocalizationCallback(
 }
 
 void DynamicModelNode::TimerCallback() {
-  // TODO
   if (perfect_sim_) {
     UpdateDynamicModelWithPerfectControl();
   } else {
@@ -262,39 +261,38 @@ void DynamicModelNode::MarkerTimerCallback() {
   marker_array.markers.push_back(tractor_marker);
 
   // display trailer model
-  visualization_msgs::msg::Marker trailer_marker;
-  trailer_marker.header.frame_id = "map";
-  trailer_marker.ns = "trailer";
-  if (marker_array.markers.empty()) {
-    trailer_marker.id = 0;
-  } else {
-    trailer_marker.id = marker_array.markers.back().id + 1;
+  if (is_trailer_) {
+    visualization_msgs::msg::Marker trailer_marker;
+    trailer_marker.header.frame_id = "map";
+    trailer_marker.ns = "trailer";
+    if (marker_array.markers.empty()) {
+      trailer_marker.id = 0;
+    } else {
+      trailer_marker.id = marker_array.markers.back().id + 1;
+    }
+    trailer_marker.type = 1;
+    trailer_marker.action = 0;
+    trailer_marker.scale.x = trailer_length_;
+    trailer_marker.scale.y = trailer_width_;
+    trailer_marker.scale.z = trailer_height_;
+    trailer_marker.color.b = 1.0;
+    trailer_marker.color.g = 1.0;
+    trailer_marker.color.r = 1.0;
+    trailer_marker.color.a = 0.4;
+
+    shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
+    double trailer_box_center_x = x_2_ + shift_dis * std::cos(theta_2_);
+    double trailer_box_center_y = y_2_ + shift_dis * std::sin(theta_2_);
+    trailer_marker.pose.position.x = trailer_box_center_x;
+    trailer_marker.pose.position.y = trailer_box_center_y;
+    trailer_marker.pose.position.z = 0.0;
+    temp_qua.setRPY(0.0, 0.0, theta_2_);
+    trailer_marker.pose.orientation.x = temp_qua.x();
+    trailer_marker.pose.orientation.y = temp_qua.y();
+    trailer_marker.pose.orientation.z = temp_qua.z();
+    trailer_marker.pose.orientation.w = temp_qua.w();
+    marker_array.markers.push_back(trailer_marker);
   }
-  trailer_marker.type = 1;
-  trailer_marker.action = 0;
-  trailer_marker.scale.x = trailer_length_;
-  trailer_marker.scale.y = trailer_width_;
-  trailer_marker.scale.z = trailer_height_;
-  trailer_marker.color.b = 1.0;
-  trailer_marker.color.g = 1.0;
-  trailer_marker.color.r = 1.0;
-  trailer_marker.color.a = 0.4;
-
-  shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
-  double trailer_box_center_x = x_2_ + shift_dis * std::cos(theta_2_);
-  double trailer_box_center_y = y_2_ + shift_dis * std::sin(theta_2_);
-  trailer_marker.pose.position.x = trailer_box_center_x;
-  trailer_marker.pose.position.y = trailer_box_center_y;
-  trailer_marker.pose.position.z = 0.0;
-  temp_qua.setRPY(0.0, 0.0, theta_2_);
-  trailer_marker.pose.orientation.x = temp_qua.x();
-  trailer_marker.pose.orientation.y = temp_qua.y();
-  trailer_marker.pose.orientation.z = temp_qua.z();
-  trailer_marker.pose.orientation.w = temp_qua.w();
-  marker_array.markers.push_back(trailer_marker);
-
-  // display hinge point
-  // visualization_msgs::msg::Marker hinge_marker;
 
   // marker_array.markers.push_back(hinge_marker);
   marker_pub_->publish(marker_array);
@@ -366,6 +364,7 @@ void DynamicModelNode::PublishChassis() {
   chassis_wheelspeedinfo_pub_->publish(std::move(wheel_speed_info));
   // vehicle_body_info
   chassis_msgs::msg::VehicleBodyInfo vehicle_body_info;
+  vehicle_body_info.is_trailer_jointed = is_trailer_;
   chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
   // steer_info
   chassis_msgs::msg::SteerInfo steer_info;
@@ -376,7 +375,7 @@ void DynamicModelNode::PublishTrailerPose() {
   perception_msgs::msg::TrailerDetection trailer_pose_msg;
   trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   trailer_pose_msg.header.module_name = "perception";
-  trailer_pose_msg.valid = true;
+  trailer_pose_msg.valid = is_trailer_;
   trailer_pose_msg.theta = theta_2_;
   trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }

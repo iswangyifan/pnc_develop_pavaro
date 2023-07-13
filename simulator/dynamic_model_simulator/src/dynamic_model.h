@@ -195,6 +195,7 @@ class DynamicModelNode : public rclcpp::Node {
   builtin_interfaces::msg::Time sim_time_, traj_time_;
 
   bool perfect_sim_ = false;
+  bool is_trailer_ = false;
 
   planning_msgs::msg::Planning planning_traj_;
 };
