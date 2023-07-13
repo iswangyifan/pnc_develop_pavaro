@@ -6,109 +6,109 @@
 
 #include <chrono>
 
-#include "common/logger/logger.h"
-#include "common/logger/glog_helper.h"
 #include "common/file/file.h"
+#include "common/interface/ros/conversion.h"
+#include "common/logger/glog_helper.h"
+#include "common/logger/logger.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
-#include "common/interface/ros/chassis.hpp"
-#include "common/interface/ros/em_lanes.hpp"
-#include "common/interface/ros/localization.hpp"
-#include "common/interface/ros/prediction.hpp"
-#include "common/interface/ros/planning.hpp"
-#include "common/interface/ros/trailer_detection.hpp"
-
-
-PlanningNode::PlanningNode(const std::string& name) 
-    : Node(name) {
+PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   this->declare_parameter<std::string>("proto_config_file_path", "");
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   // First Load Yaml file!
   LoadYamlConfig();
   // Second Init glog!
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
-  static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr {
-      new deepway::pnc::GlogHelper {"planning"}};
+  static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
+      new deepway::pnc::GlogHelper{"planning"}};
   AINFO << name << " Node Created!";
 
-  //TODO(zhubing, ronglei): move to a seprated module for simulating EMLane,
-  // and relative code in pnc_map should be move, after EMLane interface defined.
-  //Load and Init HDMap
+  // TODO(zhubing, ronglei): move to a seprated module for simulating EMLane,
+  //  and relative code in pnc_map should be move, after EMLane interface
+  //  defined.
+  // Load and Init HDMap
   auto hdmap_server = deepway::pnc_map::HDMapServer::GetInstance();
-  if (!hdmap_server || 
+  if (!hdmap_server ||
       !hdmap_server->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
     AERROR << "HDMap init failed !";
   }
-  
+
   // Create Subscriptions
   // 1. Subscripte prediction
-  std::string prediction_topic = "/em/prediciton";
-  sub_prediciton_ = this->create_subscription<
-      perception_msgs::msg::PredictionObstacles>(
-      prediction_topic, 1, 
-      std::bind(&PlanningNode::prediction_callback, this, std::placeholders::_1));
+  std::string prediction_topic = "/em/prediction";
+  sub_prediction_ =
+      this->create_subscription<perception_msgs::msg::PredictionObstacles>(
+          prediction_topic, 1,
+          std::bind(&PlanningNode::prediction_callback, this,
+                    std::placeholders::_1));
 
   // 2. Subscripte trailer detection
   std::string trailer_detection_topic = "/em/trailer_angle";
-  sub_trailer_detection_ = this->create_subscription<
-      perception_msgs::msg::TrailerDetection>(
-      trailer_detection_topic, 1, 
-      std::bind(&PlanningNode::trailer_detection_callback, this, std::placeholders::_1));
+  sub_trailer_detection_ =
+      this->create_subscription<perception_msgs::msg::TrailerDetection>(
+          trailer_detection_topic, 1,
+          std::bind(&PlanningNode::trailer_detection_callback, this,
+                    std::placeholders::_1));
 
   // 3. Subscripte em lanes
   std::string emlanes_topic = "/em/emlanes";
-  sub_emlanes_ = this->create_subscription<
-      perception_msgs::msg::EmLanes>(
-      emlanes_topic, 1, 
+  sub_emlanes_ = this->create_subscription<perception_msgs::msg::EmLanes>(
+      emlanes_topic, 1,
       std::bind(&PlanningNode::emlanes_callback, this, std::placeholders::_1));
 
   // 4. Subscripte localization
   std::string localization_topic = "/localization/output";
-  sub_localization_ = this->create_subscription<
-      localization_msgs::msg::LocalizeOutput>(
-      localization_topic, 1, 
-      std::bind(&PlanningNode::localization_callback, this, std::placeholders::_1));
+  sub_localization_ =
+      this->create_subscription<localization_msgs::msg::LocalizeOutput>(
+          localization_topic, 1,
+          std::bind(&PlanningNode::localization_callback, this,
+                    std::placeholders::_1));
 
   // 5. Subscripte chassis
   std::string brake_topic = "/chassis/brake";
   sub_brake_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
-      brake_topic, 1, 
+      brake_topic, 1,
       std::bind(&PlanningNode::brake_callback, this, std::placeholders::_1));
 
   std::string throttle_topic = "/chassis/throttle";
   sub_throttle_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
-      throttle_topic, 1, 
+      throttle_topic, 1,
       std::bind(&PlanningNode::throttle_callback, this, std::placeholders::_1));
 
   std::string steer_topic = "/chassis/steer";
   sub_steer_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
-      steer_topic, 1, 
+      steer_topic, 1,
       std::bind(&PlanningNode::steer_callback, this, std::placeholders::_1));
 
-  std::string vehicle_speed_topic = "/chassis/vehicle_speed" ;
-  sub_vehicle_speed_ = this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
-      vehicle_speed_topic, 1, 
-      std::bind(&PlanningNode::vehicle_speed_callback, this, std::placeholders::_1));
-  
+  std::string vehicle_speed_topic = "/chassis/vehicle_speed";
+  sub_vehicle_speed_ =
+      this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
+          vehicle_speed_topic, 1,
+          std::bind(&PlanningNode::vehicle_speed_callback, this,
+                    std::placeholders::_1));
+
   std::string vehicle_body_topic = "/chassis/vehicle_body";
-  sub_vehicle_body_ = this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
-      vehicle_body_topic, 1, 
-      std::bind(&PlanningNode::vehicle_body_callback, this, std::placeholders::_1));
+  sub_vehicle_body_ =
+      this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
+          vehicle_body_topic, 1,
+          std::bind(&PlanningNode::vehicle_body_callback, this,
+                    std::placeholders::_1));
 
   // 6. Subscripte destination
   std::string destination_topic = "/pnc/destination";
   sub_destination_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
-      destination_topic, 1, 
-      std::bind(&PlanningNode::destination_callback, this, std::placeholders::_1));
-  
+      destination_topic, 1,
+      std::bind(&PlanningNode::destination_callback, this,
+                std::placeholders::_1));
+
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
-  pub_planning_ = this->create_publisher<planning_msgs::msg::Planning>(
-      planning_topic, 10);
+  pub_planning_ =
+      this->create_publisher<planning_msgs::msg::Planning>(planning_topic, 10);
 
   // Create Timer
-  timer_ = this->create_wall_timer(
-      std::chrono::milliseconds(100), std::bind(&PlanningNode::Run, this));
+  timer_ = this->create_wall_timer(std::chrono::milliseconds(100),
+                                   std::bind(&PlanningNode::Run, this));
 
   InitLocalView();
   // Init planner
@@ -116,12 +116,11 @@ PlanningNode::PlanningNode(const std::string& name)
 }
 
 void PlanningNode::InitLocalView() {
-  local_view_.prediction_obstacles = 
+  local_view_.prediction_obstacles =
       std::make_shared<deepway::pnc::PredictionObstacles>();
-  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>();
   local_view_.chassis_info = std::make_shared<deepway::pnc::ChassisInfo>();
   local_view_.localization = std::make_shared<deepway::pnc::Localization>();
-  local_view_.trailer_detection = 
+  local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
   local_view_.routing = std::make_shared<deepway::pnc::Routing>();
@@ -134,12 +133,14 @@ void PlanningNode::LoadYamlConfig() {
 
 void PlanningNode::prediction_callback(
     const perception_msgs::msg::PredictionObstacles::SharedPtr msg) {
-  deepway::pnc::PredictionConversion(msg, local_view_.prediction_obstacles.get());
+  deepway::pnc::PredictionConversion(
+      msg, local_view_.prediction_obstacles.get());
 }
 
 void PlanningNode::trailer_detection_callback(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  deepway::pnc::TrailerDetectionConversion(msg, local_view_.trailer_detection.get());
+  deepway::pnc::TrailerDetectionConversion(
+      msg, local_view_.trailer_detection.get());
 }
 
 void PlanningNode::emlanes_callback(
@@ -154,32 +155,41 @@ void PlanningNode::localization_callback(
 
 void PlanningNode::brake_callback(
     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
-  deepway::pnc::BrakeInfoConversion(msg, local_view_.chassis_info->mutable_brake_info());
+  deepway::pnc::BrakeInfoConversion(
+      msg, local_view_.chassis_info->mutable_brake_info());
 }
 
 void PlanningNode::throttle_callback(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
-  deepway::pnc::ThrottleInfoConversion(msg, local_view_.chassis_info->mutable_throttle_info());
+  deepway::pnc::ThrottleInfoConversion(
+      msg, local_view_.chassis_info->mutable_throttle_info());
 }
 
 void PlanningNode::steer_callback(
     const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
-  deepway::pnc::SteerInfoConversion(msg, local_view_.chassis_info->mutable_steer_info());
+  deepway::pnc::SteerInfoConversion(
+      msg, local_view_.chassis_info->mutable_steer_info());
 }
 
 void PlanningNode::vehicle_speed_callback(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
-  deepway::pnc::VehicleSpeedInfoConversion(msg, local_view_.chassis_info->mutable_vehicle_speed_info());
+  deepway::pnc::VehicleSpeedInfoConversion(
+      msg, local_view_.chassis_info->mutable_vehicle_speed_info());
 }
 
 void PlanningNode::vehicle_body_callback(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
-  deepway::pnc::VehicleBodyInfoConversion(msg, local_view_.chassis_info->mutable_vehicle_body_info());
+  deepway::pnc::VehicleBodyInfoConversion(
+      msg, local_view_.chassis_info->mutable_vehicle_body_info());
 }
 
 void PlanningNode::destination_callback(
     const geometry_msgs::msg::PoseStamped msg) {
-
+  common_msgs::msg::Point2D destination;
+  destination.x = msg.pose.position.x;
+  destination.y = msg.pose.position.y;
+  deepway::pnc::Point2DConversion(
+      destination, local_view_.routing->mutable_destination());
 }
 
 int PlanningNode::Run() {

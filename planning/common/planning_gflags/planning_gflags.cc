@@ -106,5 +106,16 @@ DEFINE_double(fallback_total_time, 3.0,
 
 DEFINE_double(fallback_time_unit, 0.1, 
               "time difference bewteen each trajectory point in the whole fallback event");
-} // namespace planning
+
+DEFINE_double(location_msg_delay_threshold, 110,
+              "location msg delay threshold");
+DEFINE_double(chassis_msg_delay_threshold, 110, 
+              "chassis msg delay threshold");
+DEFINE_double(em_lanes_msg_delay_threshold, 500, 
+             "em_lane msg delay threshold");
+DEFINE_double(prediction_msg_delay_threshold, 200,
+              "prediction msg delay threshold");
+DEFINE_double(trailer_msg_delay_threshold, 200, 
+              "trailer msg delay threshold");
+}  // namespace planning
 } // namesapce deepway

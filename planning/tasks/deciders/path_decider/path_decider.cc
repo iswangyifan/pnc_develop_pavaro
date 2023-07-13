@@ -33,7 +33,9 @@ bool PathDecider::Process(ReferenceLineInfo* const reference_line_info,
     AERROR << "Failed to make decision based on tunnel";
     return false;
   }
+  AddReferencelineEndStop(frame, reference_line_info);
   AddPathEndStop(frame, reference_line_info);
+  AddDestinationStop(frame, reference_line_info);
   return true;
 }
 
@@ -109,7 +111,7 @@ bool PathDecider::MakeStaticObstacleDecision(
     ADEBUG << "sl_boundary.start_s() = " << sl_boundary.start_s();
     ADEBUG << "frenet_path.front().s() = " << frenet_path.front().s();
     ADEBUG << "frenet_path.back().s() = " << frenet_path.back().s();
-    if (sl_boundary.end_s() < frenet_path.front().s() ||   
+    if (sl_boundary.end_s() < frenet_path.front().s() ||
         sl_boundary.start_s() > frenet_path.back().s()) {
       path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
@@ -121,8 +123,7 @@ bool PathDecider::MakeStaticObstacleDecision(
     ADEBUG << "frenet_point.l() = " << frenet_point.l();
     const double curr_l = frenet_point.l();
     double min_nudge_l =
-        half_width +
-        config_.path_decider_config().static_obstacle_buffer();
+        half_width + config_.path_decider_config().static_obstacle_buffer();
     ADEBUG << "min_nudge_l = " << min_nudge_l;
     ADEBUG << "curr_l = " << curr_l;
     ADEBUG << "l_boundary.end_l() = " << sl_boundary.end_l();
@@ -179,7 +180,9 @@ ObjectStop PathDecider::GenerateObjectStopDecision(
 
 void PathDecider::AddPathEndStop(Frame* const frame,
                                  ReferenceLineInfo* const reference_line_info) {
-  AINFO << "AddPathEndStop in";
+  if(reference_line_info->path_data().frenet_points().size() == 0) {
+    return;
+  }
   if (reference_line_info->path_data().frenet_points().back().s() -
           reference_line_info->path_data().frenet_points().front().s() <
       config_.path_decider_config().short_path_length_threshold()) {
@@ -188,13 +191,61 @@ void PathDecider::AddPathEndStop(Frame* const frame,
     ADEBUG << "stop_wall_id = " << stop_wall_id;
     ADEBUG << "stop_line_s = "
            << reference_line_info->path_data().frenet_points().back().s();
-    int status = BuildStopDecision(  
+    const double path_end_obstable_s =
+      std::fmax(0.0, reference_line_info->path_data().frenet_points().back().s() - 5.0);
+    int status = BuildStopDecision(
         stop_wall_id,
-        reference_line_info->path_data().frenet_points().back().s() - 5.0, 0.0,
+        path_end_obstable_s, 0.0,
         frame, reference_line_info);
-    if(status < 0) {
-      AWARN << "Create stop wall failure";
+    if (status < 0) {
+      AWARN << "Create path_end stop wall failure";
     }
+  }
+}
+
+void PathDecider::AddDestinationStop(
+    Frame* const frame, ReferenceLineInfo* const reference_line_info) {
+  if (!frame->NearDestination()) {
+    return;
+  }
+  const pnc::Point2D& destination = frame->destination();
+  pnc::SLPoint truck_destination_sl;
+  reference_line_info->reference_line().XYToSL(destination,
+                                               &truck_destination_sl);
+  const double dest_lane_s =
+      std::fmax(0.0, truck_destination_sl.s() - FLAGS_virtual_stop_wall_length);
+
+  const std::string stop_wall_id =
+      DESTINATION_VO_ID_PREFIX + reference_line_info->reference_line().id();
+  ADEBUG << "stop_wall_id = " << stop_wall_id;
+  int status = BuildStopDecision(
+      stop_wall_id, dest_lane_s,
+      config_.path_decider_config().virtual_obstacle_stop_distance(), frame,
+      reference_line_info);
+  if (status < 0) {
+    AWARN << "Create destination stop wall failure";
+  }
+}
+
+void PathDecider::AddReferencelineEndStop(
+    Frame* const frame, ReferenceLineInfo* const reference_line_info) {
+  double remain_s = reference_line_info->reference_line().length() -
+                    reference_line_info->tractor_sl_boundary().end_s();
+  if (remain_s >
+      config_.path_decider_config().min_reference_line_remain_length()) {
+    return;
+  }
+  const double obstacle_start_s =
+      std::fmax(0.0, reference_line_info->reference_line().length() - FLAGS_virtual_stop_wall_length);
+  const std::string stop_wall_id = REFERENCELINE_END_VO_ID_PREFIX +
+                                   reference_line_info->reference_line().id();
+  ADEBUG << "stop_wall_id = " << stop_wall_id;
+  int status = BuildStopDecision(
+      stop_wall_id, obstacle_start_s,
+      config_.path_decider_config().virtual_obstacle_stop_distance(), frame,
+      reference_line_info);
+  if (status < 0) {
+    AWARN << "Create referenceline_end stop wall failure";
   }
 }
 

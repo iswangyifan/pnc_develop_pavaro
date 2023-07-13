@@ -2,15 +2,11 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef COMMON_INTERFACE_ROS_LOCALIZATION_H_
-#define COMMON_INTERFACE_ROS_LOCALIZATION_H_
+#ifndef PLANNING_INTERFACE_ROS_MESSAGE_CONVERSION_LOCALIZATION_CONVERSION_H_
+#define PLANNING_INTERFACE_ROS_MESSAGE_CONVERSION_LOCALIZATION_CONVERSION_H_
 
 #include "localization_msgs/msg/localize_output.hpp"
 #include "localization.pb.h"
-#include "common/interface/ros/common.hpp"
-
-namespace deepway {
-namespace pnc {
 
 void LocalizationConversion(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr, 
@@ -18,7 +14,4 @@ void LocalizationConversion(
 
 }
 
-} // namespace pnc
-} // namespace deepway
-
-#endif // COMMON_INTERFACE_ROS_LOCALIZATION_H_
+#endif // PLANNING_INTERFACE_ROS_MESSAGE_CONVERSION_LOCALIZATION_CONVERSION_H_

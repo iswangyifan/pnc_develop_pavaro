@@ -38,6 +38,7 @@ find_package(chart_msgs REQUIRED)
 find_package(chassis_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
+# find_package(pad_msgs REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
 
@@ -159,6 +160,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                           chassis_msgs
                           control_msgs
                           localization_msgs
+                        #   pad_msgs
                           perception_msgs
                           planning_msgs)
 ament_package()
@@ -172,6 +174,7 @@ ament_package()
 #               #  scenarios/common/lane_decider_test/lane_decider_test.cc 
 #               #  tasks/deciders/path_bound_decider/path_bound_decider_test.cc 
 #               #  tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
+#         #        tasks/deciders/path_decider/path_decider_test/path_decider_test.cc 
 #               #  tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
 #               #  tasks/optimizers/speed_optimizer/speed_optimizer_test.cc
 #               #  tasks/optimizers/path_optimizer/truck_model_optimizer_test.cc

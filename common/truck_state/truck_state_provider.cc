@@ -24,6 +24,8 @@ double TruckStateProvider::p_ = 0.0;
 MeanFilter TruckStateProvider::mean_filter_;
 double TruckStateProvider::go_straight_distance_ = 0.0;
 bool TruckStateProvider::is_first_compute_ = true;
+LocalizePose TruckStateProvider::localize_pose_;
+LocalizePose TruckStateProvider::last_localize_pose_;
 
 void TruckStateProvider::Init(const TruckStateConfig& config) {
   // AINFO << config.ShortDebugString();
@@ -43,24 +45,24 @@ void TruckStateProvider::Clear() {
 
 bool TruckStateProvider::Update(
     const Localization& localization,
-    const Chassis& chassis,
-    const double trailer_heading,
-    const bool trailer_valid) {
+    const ChassisInfo& chassis_info,
+    const TrailerDetection& trailer_detection) {
 
-  if (!ConstructFromLocalization(localization, chassis)) {
+  if (!ConstructFromLocalization(localization, chassis_info)) {
     Clear();
     return false;
   }
 
-  if (!ConstructFromChassis(chassis)) {
+  if (!ConstructFromChassis(chassis_info)) {
     Clear();
     return false;
   }
 
   if (is_first_compute_) {
     last_truck_state_ = truck_state_;
-    if (trailer_valid) {
-      last_trailer_heading_ = trailer_heading;
+    last_localize_pose_ = localize_pose_;
+    if (trailer_detection.valid()) {
+      last_trailer_heading_ = trailer_detection.theta();
     } else {
       last_trailer_heading_ = truck_state_.tractor_state().heading();
     }
@@ -71,8 +73,11 @@ bool TruckStateProvider::Update(
 
   if (truck_state_.trailer_jointed()) {
     double trailer_heading_updated = tractor_heading();
-    if (trailer_valid) {
-      trailer_heading_updated = SmoothTrailerHeadingWithKalman(trailer_heading);
+    if (trailer_detection.valid()) {
+      // trailer_heading_updated = 
+      //    SmoothTrailerHeadingWithKalman(trailer_detection.theta());
+      // Directly using input values
+      trailer_heading_updated = trailer_detection.theta();
     } else {
       if (truck_go_straight) {
         trailer_heading_updated = tractor_heading();
@@ -88,6 +93,7 @@ bool TruckStateProvider::Update(
   }
   
   last_truck_state_ = truck_state_;
+  last_localize_pose_ = localize_pose_;
   return true;
 }
 
@@ -97,6 +103,10 @@ const TruckState& TruckStateProvider::GetTruckState() {
 
 const TractorState TruckStateProvider::tractor_state() {
   return truck_state_.tractor_state();
+}
+
+const LocalizePose TruckStateProvider::localize_pose() {
+  return localize_pose_;
 }
   
 const double TruckStateProvider::tractor_x() {
@@ -135,6 +145,10 @@ const double TruckStateProvider::front_wheel_angle() {
   return truck_state_.tractor_state().front_wheel_angle();
 }
 
+const double TruckStateProvider::steering_angle() {
+  return truck_state_.tractor_state().steering_angle();
+}
+
 const double TruckStateProvider::acceleration() {
   return truck_state_.tractor_state().linear_acceleration();
 }
@@ -143,16 +157,8 @@ const double TruckStateProvider::mass() {
   return truck_state_.mass();
 }
 
-const double TruckStateProvider::slope() {
-  return truck_state_.slope();
-}
-
 const double TruckStateProvider::timestamp() {
   return truck_state_.timestamp();
-}
-
-const DrivingMode TruckStateProvider::driving_mode() {
-  return truck_state_.driving_mode();
 }
 
 const bool TruckStateProvider::is_trailer_jointed() {
@@ -181,28 +187,26 @@ const double TruckStateProvider::trailer_heading() {
 }
 
 bool TruckStateProvider::ConstructFromLocalization(
-    const Localization& localization, const Chassis& chassis) {
+    const Localization& localization, const ChassisInfo& chassis_info) {
   if (!localization.has_position()) {
     AERROR << "Invalid localization input.";
     return false;
   }
 
   auto mutable_tractor_state = truck_state_.mutable_tractor_state();
-  mutable_tractor_state->set_x(localization.position().x());
-  mutable_tractor_state->set_y(localization.position().y());
-  mutable_tractor_state->set_z(localization.position().z());
+  mutable_tractor_state->set_x(0.0);
+  mutable_tractor_state->set_y(0.0);
+  mutable_tractor_state->set_z(0.0);
+  mutable_tractor_state->set_heading(0.0);
+
+  localize_pose_.x = localization.position().x();
+  localize_pose_.y = localization.position().y();
   
   if (localization.has_header()) {
     truck_state_.set_timestamp(localization.header().timestamp_sec());
   } else {
     AERROR << "Invalid localization input. localization header is empty.";
-    // return false;
-    if (chassis.has_header()) {
-      truck_state_.set_timestamp(chassis.header().timestamp_sec());
-    } else {
-      AERROR << "Invalid chassis input. chassis header is empty.";
-      return false;
-    }
+    return false;
   }
 
   if (!localization.has_orientation()) {
@@ -211,12 +215,18 @@ bool TruckStateProvider::ConstructFromLocalization(
   }
   const auto& orientation = localization.orientation();
   if (localization.has_heading()) {
-    mutable_tractor_state->set_heading(localization.heading());
+    // use vehicle body coordinate
+    // mutable_tractor_state->set_heading(localization.heading());
+    localize_pose_.heading = localization.heading();
   } else {
-    mutable_tractor_state->set_heading(
-        QuaternionToHeading(orientation.qw(), orientation.qx(),
-                            orientation.qy(), orientation.qz()));
+    // use vehicle body coordinate
+    // mutable_tractor_state->set_heading(
+    //     QuaternionToHeading(orientation.qw(), orientation.qx(),
+    //                         orientation.qy(), orientation.qz()));
+    localize_pose_.heading = QuaternionToHeading(orientation.qw(), orientation.qx(),
+                                                 orientation.qy(), orientation.qz());
   }
+  localize_pose_.is_valid = true;
   
   const double rear_axle_to_center = 
       truck_config_.tractor_config().rear_axle_to_center();
@@ -227,27 +237,39 @@ bool TruckStateProvider::ConstructFromLocalization(
 
   if (localization.has_linear_velocity()) {
     mutable_tractor_state->set_linear_velocity(
-        std::hypot(localization.linear_velocity().x(), localization.linear_velocity().y()));
+        std::hypot(localization.linear_velocity().x(), 
+                   localization.linear_velocity().y()));
   } else {
     AERROR << "Invalid localization input. localization linear_velocity is empty.";
     // return false;
-    if (chassis.has_speed_ms()) {
-      mutable_tractor_state->set_linear_velocity(chassis.speed_ms());
+    if (!chassis_info.has_vehicle_speed_info()) {
+      AERROR << "Invalid chassis input. chassis vehicle_speed_info is empty.";
+      return false;
+    }
+    const auto& vehicle_speed_info = chassis_info.vehicle_speed_info();
+    if (vehicle_speed_info.has_speed()) {
+      mutable_tractor_state->set_linear_velocity(vehicle_speed_info.speed());
     } else {
-      AERROR << "Invalid chassis input. chassis speed_ms is empty.";
+      AERROR << "Invalid vehicle_speed_info input. vehicle_speed_info speed_ms is empty.";
       return false;
     }
   }
 
   if (localization.has_linear_acceleration()) {
     mutable_tractor_state->set_linear_acceleration(
-        std::hypot(localization.linear_acceleration().x(), localization.linear_acceleration().y()));
+        std::hypot(localization.linear_acceleration().x(), 
+                   localization.linear_acceleration().y()));
   } else {
     AERROR << "Invalid localization input. localization linear_acceleration is empty.";
-    if (chassis.has_acceleration()) {
-      mutable_tractor_state->set_linear_acceleration(chassis.acceleration());
+    if (!chassis_info.has_vehicle_speed_info()) {
+      AERROR << "Invalid chassis input. chassis vehicle_speed_info is empty.";
+      return false;
+    }
+    if (chassis_info.vehicle_speed_info().has_acceleration()) {
+      mutable_tractor_state->set_linear_acceleration(
+          chassis_info.vehicle_speed_info().acceleration());
     } else {
-      AERROR << "Invalid chassis input. chassis acceleration is empty.";
+      AERROR << "Invalid vehicle_speed_info input. vehicle_speed_info acceleration is empty.";
       return false;
     }
   }
@@ -275,20 +297,23 @@ bool TruckStateProvider::ConstructFromLocalization(
   return true;
 }
 
-bool TruckStateProvider::ConstructFromChassis(const Chassis& chassis) {
+bool TruckStateProvider::ConstructFromChassis(const ChassisInfo& chassis_info) {
   auto mutable_tractor_state = truck_state_.mutable_tractor_state();
-  if (chassis.has_gear_position()) {
-    mutable_tractor_state->set_gear(chassis.gear_position());
+  if (chassis_info.has_gear_info() && 
+      chassis_info.gear_info().has_gearbox_actual()) {
+    mutable_tractor_state->set_gear(chassis_info.gear_info().gearbox_actual());
   } else {
     AERROR << "Invalid chassis input. chassis gear_position is empty.";
     mutable_tractor_state->set_gear(GearPosition::NONE);
     return false;
   }
 
-  if (chassis.has_steering_angle()) {
-    mutable_tractor_state->set_steering_angle(chassis.steering_angle());
+  if (chassis_info.has_steer_info() && 
+      chassis_info.steer_info().has_steer_angle_actual()) {
+    mutable_tractor_state->set_steering_angle(
+        chassis_info.steer_info().steer_angle_actual());
     double steer_ratio = truck_config_.tractor_config().steer_ratio();
-    mutable_tractor_state->set_front_wheel_angle(ToRadian(chassis.steering_angle() / steer_ratio));
+    mutable_tractor_state->set_front_wheel_angle(ToRadian(steering_angle() / steer_ratio));
   } else {
     AERROR << "Invalid chassis input. chassis steering_angle is empty.";
     return false;
@@ -301,31 +326,19 @@ bool TruckStateProvider::ConstructFromChassis(const Chassis& chassis) {
         mutable_tractor_state->angular_velocity() / mutable_tractor_state->linear_velocity());
   }
 
-  if (chassis.has_driving_mode()) {
-    truck_state_.set_driving_mode(chassis.driving_mode());
-  } else {
-    AERROR << "Invalid chassis input. chassis driving_mode is empty.";
-    return false;
-  }
-
-  if (chassis.has_trailer_jointed()) {
-    truck_state_.set_trailer_jointed(chassis.trailer_jointed());
+  if (chassis_info.has_vehicle_body_info() &&
+      chassis_info.vehicle_body_info().has_is_trailer_jointed()) {
+    truck_state_.set_trailer_jointed(chassis_info.vehicle_body_info().is_trailer_jointed());
   } else {
     AERROR << "Invalid chassis input. chassis trailer_jointed is empty.";
     return false;
   }
 
-  if (chassis.has_mass()) {
-    truck_state_.set_mass(chassis.mass());
+  if (chassis_info.has_vehicle_body_info() &&
+      chassis_info.vehicle_body_info().has_vehicle_mass()) {
+    truck_state_.set_mass(chassis_info.vehicle_body_info().vehicle_mass());
   } else {
     AERROR << "Invalid chassis input. chassis mass is empty.";
-    return false;
-  }
-
-  if (chassis.has_slope()) {
-    truck_state_.set_slope(chassis.slope());
-  } else {
-    AERROR << "Invalid chassis input. chassis slope is empty.";
     return false;
   }
   return true;
@@ -337,8 +350,8 @@ double TruckStateProvider::SmoothTrailerHeadingWithKalman(const double trailer_h
 
   double lambda = NormalizeAngle(tractor_heading() - last_trailer_heading_);
   
-  double ds = std::hypot(tractor_x() - last_truck_state_.tractor_state().x(), 
-                         tractor_y() - last_truck_state_.tractor_state().y());
+  double ds = std::hypot(localize_pose_.x - last_localize_pose_.x, 
+                         localize_pose_.y - last_localize_pose_.y);
   if (ds > 120.0 / 3.6 * 0.1 || ds < kMathEpsilon) {
     ds = 0.0;
   }
@@ -407,10 +420,10 @@ double TruckStateProvider::CalculateTrailerHeadingWithTractor() {
   const double trailer_wb = truck_config_.trailer_config().wheel_base();
   const double tractor_rear_axle_to_hitch = truck_config_.tractor_rear_axle_to_hitch();
 
-  const double pre_tractor_x = last_truck_state_.tractor_state().x();
-  const double pre_tractor_y = last_truck_state_.tractor_state().y();
-  const double pre_tractor_heading = last_truck_state_.tractor_state().heading();
-  const double delta_tractor_heading = AngleDiff(pre_tractor_heading, tractor_heading());
+  const double pre_tractor_x = last_localize_pose_.x;
+  const double pre_tractor_y = last_localize_pose_.y;
+  const double pre_tractor_heading = last_localize_pose_.heading;
+  const double delta_tractor_heading = AngleDiff(pre_tractor_heading, localize_pose_.heading);
   const double delta_length = std::hypot(tractor_x() - pre_tractor_x,
                                          tractor_y() - pre_tractor_y);
   

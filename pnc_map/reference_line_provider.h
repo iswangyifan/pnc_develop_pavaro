@@ -8,8 +8,8 @@
 #include <list>
 #include <queue>
 
-#include "common/logger/logger.h"
-#include "pnc_map/reference_line.h"
+#include "pnc_map/lane_process/lane_process.h"
+#include "em_lane.pb.h"
 #include "truck_state.pb.h"
 
 namespace deepway {
@@ -27,6 +27,9 @@ class ReferenceLineProvider {
   void Stop() {}
 
   bool CreateReferenceLines(const pnc::TruckState& truck_state,
+                            std::list<ReferenceLine>* reference_lines);
+
+  bool CreateReferenceLines(const std::shared_ptr<pnc::EmLanes>& em_lines,
                             std::list<ReferenceLine>* reference_lines);
 
  private:

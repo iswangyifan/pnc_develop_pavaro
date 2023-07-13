@@ -11,8 +11,6 @@ then
 fi
 
 
-# echo $sim_mode
-
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
 sleep 1

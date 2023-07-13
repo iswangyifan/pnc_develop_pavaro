@@ -60,15 +60,20 @@ bool Planning::Process(const LocalView& local_view,
     return false;
   }
   
-  std::pair<bool, double> trailer_info = CalculateTrailerInfo();
   bool status = pnc::TruckStateProvider::Update(
-    *(local_view_.localization), *(local_view_.chassis), trailer_info.second, trailer_info.first);
+    *(local_view_.localization), *(local_view_.chassis_info), *(local_view_.trailer_detection));
   // for debug
   // if (!status) {
   //   AERROR << "Truck State Provider Update Failed.";
   //   return false;
   // }
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+  pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
+
+  TransformLastPublishedTrajectory(
+      last_localize_pose_, localize_pose, internal_->mutable_publishable_trajectory());
+  
+  last_localize_pose_ = localize_pose;
   
   const double planning_cycle_time =
       1.0 / static_cast<double>(FLAGS_planning_loop_rate);
@@ -102,7 +107,92 @@ bool Planning::Process(const LocalView& local_view,
 }
 
 bool Planning::CheckInput() {
-  return true;
+  if (!local_view_.localization->has_header()) {
+    AERROR << "Input localization is not ready!";
+    return false;
+  } else if (!local_view_.chassis_info->brake_info().has_header() ||
+             !local_view_.chassis_info->gear_info().has_header() ||
+             !local_view_.chassis_info->steer_info().has_header() ||
+             !local_view_.chassis_info->throttle_info().has_header() ||
+             !local_view_.chassis_info->vehicle_speed_info().has_header() ||
+             !local_view_.chassis_info->vehicle_body_info().has_header()) {
+    AERROR << "Input chassis_info is not ready!";
+    return false;
+  } else if (!local_view_.em_lanes->has_header()) {
+    AERROR << "Input em_lanes is not ready!";
+    return false;
+  } else if (!local_view_.prediction_obstacles->has_header()) {
+    AERROR << "Input prediction_obstacles is not ready!";
+    return false;
+  } else if (!local_view_.trailer_detection->has_header()) {
+    AERROR << "Input trailer_detection is not ready!";
+    return false;
+  } else if (!local_view_.routing->has_header()) {
+    AERROR << "Input routing is not ready!";
+    return false;
+  }
+
+  const double now_timestamp_ms = pnc::Time::NowInMilliSeconds();
+  constexpr double to_millin = 1000000.0;
+  if (now_timestamp_ms -
+          local_view_.localization->header().timestamp_sec() * to_millin >
+      FLAGS_location_msg_delay_threshold) {
+    AERROR << "Input localization is delay!";
+    return false;
+  }
+
+  if (now_timestamp_ms -
+          local_view_.chassis_info->brake_info().header().timestamp_sec() * to_millin >
+      FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input brake_info is delay!";
+    return false;
+  } else if (now_timestamp_ms -
+          local_view_.chassis_info->gear_info().header().timestamp_sec() * to_millin >
+      FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input gear_info is delay!";
+    return false;
+  } else if (now_timestamp_ms -
+          local_view_.chassis_info->steer_info().header().timestamp_sec() * to_millin >
+      FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input steer_info is delay!";
+    return false;
+  } else if (now_timestamp_ms -
+          local_view_.chassis_info->throttle_info().header().timestamp_sec() * to_millin >
+      FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input throttle_info is delay!";
+    return false;
+  } else if (now_timestamp_ms -
+          local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec() * to_millin >
+      FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input vehicle_speed_info is delay!";
+    return false;
+  } else if (now_timestamp_ms -
+          local_view_.chassis_info->vehicle_body_info().header().timestamp_sec() * to_millin >
+      FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input vehicle_body_info is delay!";
+    return false;
+  }
+
+  if (now_timestamp_ms -
+          local_view_.em_lanes->header().timestamp_sec() * to_millin >
+      FLAGS_em_lanes_msg_delay_threshold) {
+    AERROR << "Input em_lanes is delay!";
+    return false;
+  }
+
+  if (now_timestamp_ms -
+          local_view_.prediction_obstacles->header().timestamp_sec() * to_millin >
+      FLAGS_prediction_msg_delay_threshold) {
+    AERROR << "Input prediction_obstacles is delay!";
+    return false;
+  }
+
+  if (now_timestamp_ms -
+          local_view_.trailer_detection->header().timestamp_sec() * to_millin >
+      FLAGS_trailer_msg_delay_threshold) {
+    AERROR << "Input trailer_detection is delay!";
+    return false;
+  }
 }
 
 bool Planning::Plan(
@@ -128,11 +218,7 @@ bool Planning::Plan(
   internal_->set_publishable_trajectory(publishable_trajectory);
 
   publishable_trajectory.PopulateTrajectoryProtobuf(ptr_trajectory_pb);
-  return true;
-}
-
-std::pair<bool, double> Planning::CalculateTrailerInfo() {
-  return {true, 0.0};
+  return true; 
 }
 
 void Planning::FillPlanningPb(
@@ -147,6 +233,7 @@ void Planning::FillPlanningPb(
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
 }
 
+<<<<<<< HEAD
 void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
                                       pnc::TruckState truck_state) {
   ptr_trajectory_pb->clear_trajectory_point();
@@ -167,6 +254,29 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
     auto next_point = ptr_trajectory_pb->add_trajectory_point();
     next_point->CopyFrom(tp);
   }
+=======
+void Planning::TransformLastPublishedTrajectory(
+    const pnc::LocalizePose& last_localize_pose,
+    const pnc::LocalizePose& current_localize_pose,
+    PublishableTrajectory* const prev_trajectory) {
+  if (!last_localize_pose.is_valid || !current_localize_pose.is_valid) {
+    return;
+  } 
+  
+  double x_diff_map = current_localize_pose.x - last_localize_pose.x;
+  double y_diff_map = current_localize_pose.y - last_localize_pose.y;
+
+  double cos_map_veh = std::cos(last_localize_pose.heading);
+  double sin_map_veh = std::sin(last_localize_pose.heading);
+
+  double x_diff_veh = cos_map_veh * x_diff_map + sin_map_veh * y_diff_map;
+  double y_diff_veh = -sin_map_veh * x_diff_map + cos_map_veh * y_diff_map;
+
+  double heading_diff = current_localize_pose.heading - last_localize_pose.heading;
+
+  TrajectoryStitcher::TransformLastPublishedTrajectory(
+      x_diff_veh, y_diff_veh, heading_diff, prev_trajectory);
+>>>>>>> develop
 }
 
 } // namespace planning

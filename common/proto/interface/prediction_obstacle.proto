@@ -7,14 +7,14 @@ import "pnc_point.proto";
 import "perception_obstacle.proto";
 import "error_code.proto";
 
-message PredicitonTrajectory {
+message PredictionTrajectory {
   optional double probability = 1;
   optional pnc.Trajectory trajectory = 2;
 }
 
 message PredictionObstacle {
   optional PerceptionObstacle perception_obstacle = 1;
-  repeated PredicitonTrajectory prediction_trajectory = 2;
+  repeated PredictionTrajectory prediction_trajectory = 2;
   optional bool is_static = 3;
   optional bool is_caution = 4;
 }

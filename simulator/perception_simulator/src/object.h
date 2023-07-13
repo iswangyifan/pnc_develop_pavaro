@@ -54,12 +54,15 @@ struct TrajectoryPoint {
   double theta;
   double v;
   double t;
+  double s;
+  double kappa;
 };
 
 struct Object {
-  // Object() = default;
+  Object() = default;
   Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd);
-  // ~Object() = default;
+  Object(const Object& obj);
+  ~Object() = default;
   void Reset();
 
   int id;
@@ -67,7 +70,6 @@ struct Object {
   double start_v;
   builtin_interfaces::msg::Time start_time;
   double life_time;
-  double path_class;
   ObjectPathClass object_path_class;
   double length;
   double width;
