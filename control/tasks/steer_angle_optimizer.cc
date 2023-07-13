@@ -153,7 +153,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   double steering_angle_rate_command =
       steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
 
-  cmd->set_steering(steering_angle_command);
+  // cmd->set_steering(steering_angle_command);
+  cmd->set_steering(injector_->steering() / steer_ratio_ * 180 / M_PI);
   cmd->set_steering_rate(steering_angle_rate_command);
   ADEBUG << "[SteerAngleOptimizer] steer_angle command: " << cmd->steering()
          << " deg.";

@@ -45,11 +45,8 @@ void ControlNode::GetTrajectory(
 
   // convert msg to trajectory of local view
 
-  // double start_x = localization_.position().x();
-  // double start_y = localization_.position().y();
-  // double start_heading = localization_.position().heading();
-  double start_x = 1;
-  double start_y = 1;
+  double start_x = 0;
+  double start_y = 0;
   double start_heading = 0;
 
   const double count = 500;
@@ -66,7 +63,7 @@ void ControlNode::GetTrajectory(
   for (size_t i = 0; i < count; i++) {
     point.set_relative_time(i * 0.01);
 
-    if (speed_ <= 2) {
+    if (i <= 200) {
       point.set_v(acc * i * 0.01);
       point.set_a(acc);
     } else {
@@ -74,18 +71,16 @@ void ControlNode::GetTrajectory(
       point.set_a(0.0);
     }
 
-    speed_ = point.v();
-
     point.mutable_path_point()->set_x(
         start_x + 0.5 * point.a() * i * i * 0.01 * 0.01 + point.v() * i * 0.01);
     point.mutable_path_point()->set_y(start_y);
     point.mutable_path_point()->set_theta(start_heading);
     point.mutable_path_point()->set_kappa(0.001);
     point.mutable_path_point()->set_s(point.path_point().x() - start_x);
-    // if (i < 40) {
-    //   ADEBUG << "[MpcOptimizer] trajectory_point: " <<
-    //   point.ShortDebugString();
-    // }
+    if (i < 50 || i > 450 ) {
+      ADEBUG << "[ControlNode] trajectory_point: " <<
+      point.ShortDebugString();
+    }
 
     cal_trajectory.emplace_back(point);
   }
@@ -101,8 +96,7 @@ void ControlNode::GetLocalization(
         << msg->header.sequence_num;
 
   // convert msg to localization of local view
-  localization_.mutable_header()->set_timestamp_sec(
-      deepway::pnc::Time::NowInSeconds());
+  localization_.mutable_header()->set_timestamp_sec(msg->header.timestamp_sec);
   localization_.mutable_position()->set_x(
       msg->local_localize_result.position.x);
   localization_.mutable_position()->set_y(
@@ -111,23 +105,29 @@ void ControlNode::GetLocalization(
 
   localization_.mutable_orientation()->set_qw(1);
 
-  localization_.mutable_linear_velocity()->set_x(0);
-  localization_.mutable_linear_velocity()->set_y(0);
+  localization_.mutable_linear_velocity()->set_x(
+      msg->local_localize_result.velocity.x);
+  localization_.mutable_linear_velocity()->set_y(
+      msg->local_localize_result.velocity.y);
 
-  localization_.mutable_linear_acceleration()->set_x(0);
-  localization_.mutable_linear_acceleration()->set_y(0);
+  localization_.mutable_linear_acceleration()->set_x(
+      msg->local_localize_result.linear_acceleration_in_vehicle.x);
+  localization_.mutable_linear_acceleration()->set_y(
+      msg->local_localize_result.linear_acceleration_in_vehicle.y);
 
   localization_.mutable_angular_velocity()->set_x(0);
   localization_.mutable_angular_velocity()->set_y(0);
+  localization_.mutable_angular_velocity()->set_z(
+      msg->local_localize_result.angular_velocity_in_vehicle.z);
 
   localization_.mutable_eular_angles()->set_x(0);
   localization_.mutable_eular_angles()->set_y(0);
   localization_.mutable_eular_angles()->set_z(
       msg->local_localize_result.euler_ypr.z);
 
-  localization_.mutable_position()->set_x(1.0);
-  localization_.mutable_position()->set_y(1.0);
-  localization_.set_heading(0.0);
+  // localization_.mutable_position()->set_x(1.0);
+  // localization_.mutable_position()->set_y(1.0);
+  // localization_.set_heading(0.0);
 
   AINFO << "[ControlNode] x: " << localization_.position().x()
         << ", y: " << localization_.position().y()
@@ -368,11 +368,13 @@ int ControlNode::Run() {
   // convert control_command_ to control_msgs
   control_msgs::msg::Control msg;
 
-  msg.acceleration = 0.5;
-  msg.steering = 20;
+  msg.acceleration = control_command_.acceleration();
+  msg.steering = control_command_.steering();
 
   control_writer_->publish(msg);
-  AINFO << "[ControlNode] ControlCommand has sent. ";
+  AINFO << "[ControlNode] ControlCommand has sent, acc :"
+        << control_command_.acceleration()
+        << ", steering: " << control_command_.steering();
 
   ControlTrajectoriesVisualization(control_command_);
 

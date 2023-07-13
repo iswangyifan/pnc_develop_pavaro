@@ -23,12 +23,12 @@ stage_config: {
         prediction_horizon: 20
         control_horizon: 10
       }
-      weight_x: 1
-      weight_y: 1
+      weight_x: 10
+      weight_y: 10
       weight_v: 1
       weight_fai: 1
-      weight_xf: 1
-      weight_yf: 1
+      weight_xf: 10
+      weight_yf: 10
       weight_vf: 1
       weight_faif: 1
       weight_a: 1
@@ -36,9 +36,9 @@ stage_config: {
       weight_jerk: 0
       weight_steer_rate: 0
 
-      delta_x: 20
-      delta_y: 20
-      delta_speed: 5
+      delta_x: 1
+      delta_y: 1
+      delta_speed: 1
       delta_phi: 1.57
 
       vehicle_jerk_limit: 2.0

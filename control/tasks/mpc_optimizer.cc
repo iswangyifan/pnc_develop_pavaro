@@ -119,7 +119,16 @@ bool MpcOptimizer::LoadMpcGainScheduler() {
 
 bool MpcOptimizer::Execute(const LocalView& local_view,
                            ControlCommand* const cmd) {
-
+  ADEBUG << "[MpcOptimizer] matched_point: "
+         << local_view.trajectory
+                ->trajectory_point(0)
+                .path_point()
+                .ShortDebugString();
+  ADEBUG << "[MpcOptimizer] matched_point: "
+         << local_view.trajectory
+                ->trajectory_point(1)
+                .path_point()
+                .ShortDebugString();
   auto status = ComputeControlCommand(local_view, cmd);
 
   return status;
@@ -145,9 +154,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "[MpcOptimizer] calculate nearest point on reference "
             "trajectory";
   // find matched point by nearest position
-  const auto& matched_point = trajectory_analyzer_.QueryMatchedTrajectoryPoint(
-      pnc::TruckStateProvider::tractor_x(),
-      pnc::TruckStateProvider::tractor_y());
+  const auto& matched_point =
+      trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
   debug->mutable_matched_point()->CopyFrom(matched_point);
 
   ADEBUG << "[MpcOptimizer] matched_point: "
@@ -277,6 +285,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   injector_->set_jerk(jerk_raw);
   injector_->set_steer_angle_rate(steer_angle_rate_raw);
   ADEBUG << "[mpcOptimizer] raw acceleration : " << acc_raw;
+  ADEBUG << "[mpcOptimizer] raw acceleration injector : "
+         << injector_->acceleration();
   ADEBUG << "[mpcOptimizer] raw steering : " << steer_angle_raw;
 
   debug->set_acceleration(acc_raw);
@@ -299,10 +309,10 @@ void MpcOptimizer::UpdateStateMatrix(MpcDebug* const debug) {
   matrix_state_(2) = pnc::TruckStateProvider::speed();
   matrix_state_(3) = pnc::TruckStateProvider::tractor_heading();
 
-  matrix_state_(0) = 1;
-  matrix_state_(1) = 1;
-  matrix_state_(2) = 0;
-  matrix_state_(3) = 0;
+  // matrix_state_(0) = 1;
+  // matrix_state_(1) = 1;
+  // matrix_state_(2) = 0;
+  // matrix_state_(3) = 0;
 
   ADEBUG << "[mpcOptimizer] matrix_state 0 : " << matrix_state_(0);
   ADEBUG << "[mpcOptimizer] matrix_state 1 : " << matrix_state_(1);
@@ -361,7 +371,7 @@ void MpcOptimizer::UpdateMatrixStateBound(
     matrix_cd_(1, 0) = -mpc_ts_ * v * std::cos(phi) * phi;
     matrix_cd_(3, 0) = -mpc_ts_ * v * delta /
                        (wheel_base_ * std::cos(delta) * std::cos(delta));
-    ADEBUG << "[MpcOptimizer] index: " << ++index;
+    // ADEBUG << "[MpcOptimizer] index: " << ++index;
     // ADEBUG << "[MpcOptimizer] matrix_ad_: ";
     // ADEBUG << matrix_ad_;
     // ADEBUG << "[MpcOptimizer] matrix_bd_: ";
@@ -378,9 +388,9 @@ void MpcOptimizer::UpdateMatrixStateBound(
     reference_state(1) = resample_trajectory[i].path_point().y();
     reference_state(2) = v;
     reference_state(3) = phi;
-    ADEBUG << "[MpcOptimizer] reference_state: ";
-    ADEBUG << reference_state;
-    reference_state_vec_[i] = reference_state;
+    // ADEBUG << "[MpcOptimizer] reference_state: ";
+    // ADEBUG << reference_state;
+    // reference_state_vec_[i] = reference_state;
 
     // state bound
     lower_state_bound << reference_state(0, 0) - config_.delta_x(),

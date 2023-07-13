@@ -5,6 +5,7 @@
 #include "control/common/trajectory_analyzer.h"
 
 #include "Eigen/Core"
+#include "common/logger/logger.h"
 #include "common/math/golden_search.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
@@ -24,11 +25,21 @@ double PointDistanceSquare(const pnc::TrajectoryPoint &point, const double x,
 TrajectoryAnalyzer::TrajectoryAnalyzer(
     const planning::ADCTrajectory *planning_published_trajectory) {
   header_time_ = planning_published_trajectory->header().timestamp_sec();
-
+  ADEBUG << "trajectory_point_size: "
+         << planning_published_trajectory->trajectory_point_size();
+  trajectory_points_.clear();
+  relative_time_.clear();
   for (int i = 0; i < planning_published_trajectory->trajectory_point_size();
        ++i) {
     trajectory_points_.push_back(
         planning_published_trajectory->trajectory_point(i));
+    // if (i < 20) {
+    //   ADEBUG << "path point: "
+    //          << planning_published_trajectory->trajectory_point(i)
+    //                 .path_point()
+    //                 .ShortDebugString();
+    // }
+
     relative_time_.push_back(
         planning_published_trajectory->trajectory_point(i).relative_time());
   }
@@ -46,9 +57,12 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
     double dy = py - y;
     return dx * dx + dy * dy;
   };
-
   double s =
       pnc::GoldenSearch(dist_square, p0.path_point().s(), p1.path_point().s());
+
+  ADEBUG << "p0.path_point().s(): " << p0.path_point().s();
+  ADEBUG << "p1.path_point().s(): " << p1.path_point().s();
+  ADEBUG << "s: " << s;
 
   pnc::TrajectoryPoint p = p0;
   p.mutable_path_point()->set_s(s);
@@ -76,12 +90,16 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
 pnc::TrajectoryPoint TrajectoryAnalyzer::QueryMatchedTrajectoryPoint(
     const double x, const double y) const {
   CHECK_GT(trajectory_points_.size(), 0U);
-
+  ADEBUG << "1111111111111111111111111111111111 ";
   double d_min = PointDistanceSquare(trajectory_points_.front(), x, y);
   size_t index_min = 0;
+  ADEBUG << "d_min: " << d_min;
 
   for (size_t i = 1; i < trajectory_points_.size(); ++i) {
     double d_temp = PointDistanceSquare(trajectory_points_[i], x, y);
+  // ADEBUG << "QueryMatchedTrajectoryPoint point: "
+  //        << trajectory_points_[i].path_point().ShortDebugString();
+    ADEBUG << "d_temp: " << d_temp;
     if (d_temp < d_min) {
       d_min = d_temp;
       index_min = i;
@@ -92,13 +110,15 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryMatchedTrajectoryPoint(
   size_t index_end =
       index_min + 1 == trajectory_points_.size() ? index_min : index_min + 1;
 
+  ADEBUG << "index start: " << index_start;
+  ADEBUG << "index end: " << index_end;
+
   const double kEpsilon = 0.001;
   if (index_start == index_end ||
       std::fabs(trajectory_points_[index_start].path_point().s() -
                 trajectory_points_[index_end].path_point().s()) <= kEpsilon) {
     return trajectory_points_[index_start];
   }
-
   return FindMinDistancePoint(trajectory_points_[index_start],
                               trajectory_points_[index_end], x, y);
 }

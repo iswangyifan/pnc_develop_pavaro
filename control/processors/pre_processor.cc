@@ -7,7 +7,6 @@
 #include <iomanip>
 
 #include "common/time/time.h"
-#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace control {
@@ -74,6 +73,50 @@ void PreProcessor::Proc(LocalView* local_view) {
     injector_->set_estop(true);
     injector_->set_estop_reason("update truck state failed.");
     AERROR << "[PreProcessor] TruckStateProvider::Update failed";
+  }
+
+  // trajectory transform 0,0,0, now state
+  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+
+  // if (last_localize_pose_.is_valid && localize_pose.is_valid) {
+  //   for (auto trajectory_point : local_view->trajectory->trajectory_point())
+  //   {
+  //     pnc::PathPointPropagate(last_localize_pose_, localize_pose,
+  //                             trajectory_point.mutable_path_point());
+  //     if (std::fabs(trajectory_point.path_point().x()) < 1) {
+  //       ADEBUG << "[PreProcessor] PathPointPropagate point: "
+  //              << trajectory_point.ShortDebugString();
+  //     }
+  //   }
+  // }
+  // last_localize_pose_ = localize_pose;
+
+  last_localize_pose_.x = 0;
+  last_localize_pose_.y = 0;
+  last_localize_pose_.heading = 0;
+
+  std::vector<pnc::TrajectoryPoint> cal_trajectory;
+  for (auto trajectory_point : local_view->trajectory->trajectory_point()) {
+    pnc::PathPointPropagate(last_localize_pose_, localize_pose,
+                            trajectory_point.mutable_path_point());
+
+    if (trajectory_point.relative_time() < 0.5 ||
+        trajectory_point.relative_time() > 4.5) {
+      ADEBUG << "[PreProcessor] PathPointPropagate point: "
+             << trajectory_point.ShortDebugString();
+    }
+
+    cal_trajectory.emplace_back(trajectory_point);
+  }
+
+  local_view->trajectory->mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+
+  for (size_t i = 0; i < 20; i++) {
+    ADEBUG << "[PreProcessor] local view point: "
+           << local_view->trajectory->trajectory_point(i)
+                  .path_point()
+                  .ShortDebugString();
   }
 
   ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";

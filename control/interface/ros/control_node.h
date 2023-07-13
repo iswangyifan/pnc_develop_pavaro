@@ -99,7 +99,6 @@ class ControlNode : public rclcpp::Node {
   deepway::pnc::Localization localization_;
   deepway::pnc::Chassis chassis_;
   deepway::pnc::ChassisInfo chassis_info_;
-  double speed_ = 0.0;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 };

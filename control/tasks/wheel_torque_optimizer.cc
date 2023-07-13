@@ -48,8 +48,8 @@ void WheelTorqueOptimizer::InitFilters() {
   }
 
   if (config_.enable_brake_filter()) {
-    brake_filter_ =
-        pnc::FirstOrderLowPassFilter(FLAGS_control_period, config_.break_filter_cutoff_freq());
+    brake_filter_ = pnc::FirstOrderLowPassFilter(
+        FLAGS_control_period, config_.break_filter_cutoff_freq());
   }
 
   if (config_.enable_pitch_angle_filter()) {
@@ -76,11 +76,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   preview_speed_reference_ = preview_point.v();
   preview_acceleration_reference_ = preview_point.a();
-
   // 1. get raw acceleration
   double brake_acceleration_cmd = injector_->acceleration();
-  // ADEBUG << "[WheelTorqueOptimizer] cmd after PathRemain: " <<
-  // brake_acceleration_cmd;
+  ADEBUG << "[WheelTorqueOptimizer] raw cmd after PathRemain: "
+         << brake_acceleration_cmd;
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(debug, &brake_acceleration_cmd);
@@ -209,10 +208,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // accelerate_for_sim for simulation
   cmd->set_speed(preview_point.v());
-  cmd->set_acceleration(brake_acceleration_cmd);
+  // cmd->set_acceleration(brake_acceleration_cmd);
+  cmd->set_acceleration(injector_->acceleration());
 
-  // ADEBUG << "[WheelTorqueOptimizer] acceleration for simulation: "
-  //        << brake_acceleration_cmd;
+  ADEBUG << "[WheelTorqueOptimizer] acceleration for simulation: "
+         << cmd->acceleration();
 
   // 14. set gear location, need add more algorithms in L4 project
   CalculateGearPositionCommand(local_view.chassis->gear_position(), cmd);

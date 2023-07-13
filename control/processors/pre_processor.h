@@ -5,11 +5,12 @@
 #ifndef CONTROL_PROCESSORS_PRE_PROCESSOR_H_
 #define CONTROL_PROCESSORS_PRE_PROCESSOR_H_
 
+#include "common/util/coordinate.h"
 #include "control/common/control_gflags.h"
 #include "control/common/dependency_injector.h"
 #include "control/common/local_view.h"
 #include "control_config.pb.h"
-
+#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace control {
@@ -29,6 +30,7 @@ class PreProcessor {
  private:
   std::shared_ptr<DependencyInjector> injector_;
   PreProcessorConfig control_conf_;
+  pnc::LocalizePose last_localize_pose_;
 };
 
 }  // namespace control
