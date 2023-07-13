@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "common/interface/ros/conversion.h"
+#include "common/logger/logger.h"
 
 
 namespace deepway {
