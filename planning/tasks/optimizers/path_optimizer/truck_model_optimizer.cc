@@ -148,6 +148,7 @@ void TruckModelOptimizer::CalculateReferencePoints(
 
   reference_points_.push_back(end_reference_pt);
   num_of_knots_ = reference_points_.size();
+  // ADEBUG << "num_of_knots_: " << num_of_knots_;
 }
 
 void TruckModelOptimizer::CalculateStartPointConstraint(
@@ -171,6 +172,9 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   } else {
     init_state_ = (Eigen::VectorXd(2) << l, tractor_theta_error).finished();
   }
+  // ADEBUG << "start_point.theta: " << start_point.theta();
+  // ADEBUG << "reference_point.theta: " << reference_point.theta();
+  // ADEBUG << "init_state_: (l, theta) = (" << l << ", " << tractor_theta_error << ")";
 }
 
 void TruckModelOptimizer::InitLocalVirables(
@@ -186,6 +190,11 @@ void TruckModelOptimizer::InitLocalVirables(
   planning_end_s_ = boundary_end_s_ - 
       truck_config_.tractor_config().wheel_base() -
       truck_config_.tractor_config().front_overhang_length();
+
+  // ADEBUG << "boundary_start_s_: " << boundary_start_s_;
+  // ADEBUG << "boundary_delta_s_: " << boundary_delta_s_;
+  // ADEBUG << "boundary_end_s_: " << boundary_end_s_;
+  // ADEBUG << "planning_end_s_: " << planning_end_s_;
 }
 
 bool TruckModelOptimizer::Check() {
@@ -202,8 +211,10 @@ bool TruckModelOptimizer::Check() {
 
 bool TruckModelOptimizer::Optimize() {
   if (TruckStateProvider::is_trailer_jointed()) {
+    AINFO << "Path Optimizer With Trailer.";
     return OptimizeWithTrailer();
   } else {
+    AINFO << "Path Optimizer Without Trailer.";
     return OptimizeOnlyTractor();
   }
 }
@@ -370,6 +381,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   ocp_qps[num_of_knots_ - 1].q = q;
 
   // box constraints
+  AINFO << "----------------box constraints of l----------------";
   for (int i = 0; i < num_of_knots_; ++i) {
     std::pair<double, double> bound = 
         CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
@@ -378,6 +390,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
         (Eigen::VectorXd(2) << bound.first, -FLAGS_tractor_heading_error_bound).finished();
     ocp_qps[i].ubx = 
         (Eigen::VectorXd(2) << bound.second, FLAGS_tractor_heading_error_bound).finished();
+    // ADEBUG << "[" << bound.first << ", " << bound.second << "]";
   }
 
   static Eigen::VectorXd negative_kl = (Eigen::VectorXd(1) << -kappa_limit_).finished();
