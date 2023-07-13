@@ -11,6 +11,7 @@
 #include "common/math/vec2d.h"
 #include "common/util/point_factory.h"
 #include "planning/common/constraint_checker/constraint_checker.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/tasks/task_factory.h"
 #include "stage.h"
 
@@ -85,6 +86,36 @@ void Stage::PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info) {
   }
   const auto& path_data = reference_line_info->mutable_path_data();
   path_data->set_planned_path(std::move(path_points));
+  const double init_v = reference_line_info->planning_start_point().v();
+  const double init_a = reference_line_info->planning_start_point().a();
+  *reference_line_info->mutable_speed_data() = GenerateStopProfile(init_v, init_a);
+}
+
+SpeedData Stage::GenerateStopProfile(const double init_speed,
+                                     const double init_acc) {
+  AERROR << "Slowing down the car within a constant deceleration with fallback "
+            "stopping profile.";
+  SpeedData speed_data;
+
+  const double max_t = FLAGS_fallback_total_time;
+  const double unit_t = FLAGS_fallback_time_unit;
+
+  double pre_s = 0.0;
+  double pre_v = init_speed;
+  double acc = FLAGS_longitudinal_acceleration_lower_bound;  // default: -6.0
+
+  speed_data.AppendSpeedPoint(0.0, 0.0, init_speed, init_acc, 0.0);
+  for (double t = unit_t; t < max_t; t += unit_t) {
+    double s = 0.0;
+    double v = 0.0;
+    s = std::fmax(pre_s,
+                  pre_s + 0.5 * (pre_v + (pre_v + unit_t * acc)) * unit_t);
+    v = std::fmax(0.0, pre_v + unit_t * acc);
+    speed_data.AppendSpeedPoint(s, t, v, acc, 0.0);
+    pre_s = s;
+    pre_v = v;
+  }
+  return speed_data;
 }
 
 bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_info, Frame* frame) {

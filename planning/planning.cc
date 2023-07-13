@@ -233,7 +233,6 @@ void Planning::FillPlanningPb(
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
 }
 
-<<<<<<< HEAD
 void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
                                       pnc::TruckState truck_state) {
   ptr_trajectory_pb->clear_trajectory_point();
@@ -254,7 +253,8 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
     auto next_point = ptr_trajectory_pb->add_trajectory_point();
     next_point->CopyFrom(tp);
   }
-=======
+}
+
 void Planning::TransformLastPublishedTrajectory(
     const pnc::LocalizePose& last_localize_pose,
     const pnc::LocalizePose& current_localize_pose,
@@ -276,7 +276,6 @@ void Planning::TransformLastPublishedTrajectory(
 
   TrajectoryStitcher::TransformLastPublishedTrajectory(
       x_diff_veh, y_diff_veh, heading_diff, prev_trajectory);
->>>>>>> develop
 }
 
 } // namespace planning

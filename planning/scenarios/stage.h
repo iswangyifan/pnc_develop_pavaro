@@ -14,6 +14,7 @@
 #include "planning/common/frame/frame.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
 #include "planning/common/planning_internal/planning_internal.h"
+#include "planning/common/speed/speed_data.h"
 #include "pnc_point.pb.h"
 #include "scenario_config.pb.h"
 #include "stage_config.pb.h"
@@ -64,6 +65,8 @@ class Stage {
   bool ProcessTaskOnOpenSpace(Frame* frame);
 
   void PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info);
+
+  SpeedData GenerateStopProfile(const double init_speed, const double init_acc);
 
  protected:
   std::string name_;
