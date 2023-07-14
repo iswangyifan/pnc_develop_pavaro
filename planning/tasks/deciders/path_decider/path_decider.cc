@@ -231,6 +231,9 @@ void PathDecider::AddReferencelineEndStop(
     Frame* const frame, ReferenceLineInfo* const reference_line_info) {
   double remain_s = reference_line_info->reference_line().length() -
                     reference_line_info->tractor_sl_boundary().end_s();
+  ADEBUG <<"remain_s = " << remain_s;
+  ADEBUG <<"reference_line_info->reference_line().length() = " << reference_line_info->reference_line().length();
+  ADEBUG <<"reference_line_info->tractor_sl_boundary().end_s() = " << reference_line_info->tractor_sl_boundary().end_s();
   if (remain_s >
       config_.path_decider_config().min_reference_line_remain_length()) {
     return;

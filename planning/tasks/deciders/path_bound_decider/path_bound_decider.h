@@ -28,7 +28,6 @@ class PathBoundDecider : public Task {
       const int path_blocked_idx,
       std::vector<std::tuple<double, double, double>>* const path_boundaries);
   void ADCBoundWithBuffer(const ReferenceLineInfo& reference_line_info, 
-                          const double& adc_buffer, 
                           double* const adc_bound_left, double* const adc_bound_right);
   bool InitPathBound(
       const ReferenceLineInfo& reference_line_info, 
