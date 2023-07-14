@@ -54,6 +54,11 @@ Planning::~Planning() {
 
 bool Planning::Process(const LocalView& local_view,
                        ADCTrajectory* const ptr_trajectory_pb) {
+  frame_.reset(new Frame());
+  if (frame_ == nullptr) {
+    return false;
+  }
+  
   local_view_ = local_view;
   const double start_timestamp = pnc::Time::NowInSeconds();
   if (!CheckInput()) {
