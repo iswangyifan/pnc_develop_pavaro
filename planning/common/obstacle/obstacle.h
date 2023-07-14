@@ -56,7 +56,7 @@ class Obstacle {
   bool HasTrajectory() const {
     return !(trajectory_.trajectory_point().empty());
   }
-  pnc::PerceptionObstacle perception_obstacle() const {
+  const pnc::PerceptionObstacle& perception_obstacle() const {
     return perception_obstacle_;
   }
 

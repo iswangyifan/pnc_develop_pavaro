@@ -6,6 +6,7 @@
 #include "planning/scenarios/stage.h"
 
 #include <unordered_map>
+#include <limits>
 
 #include "planning/tasks/task_factory.h"
 #include "common/logger/logger.h"
@@ -50,6 +51,7 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
     bool status = task_ptr->Process(reference_line_info, frame);
     if (status == false) {
       reference_line_info->set_drivable(false);
+      reference_line_info->set_cost(std::numeric_limits<double>::infinity());
       return false;
     }
   }
@@ -57,10 +59,14 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
   DiscretizedTrajectory trajectory;
   if (!reference_line_info->CombinePathAndSpeedProfile(&trajectory)) {
     AERROR << "Fail to aggregate planning trajectory.";
+    reference_line_info->set_drivable(false);
+    reference_line_info->set_cost(std::numeric_limits<double>::infinity());
     return false;
   }
   if (!ConstraintChecker::ValidTrajectroy(trajectory)) {
     AERROR << "Current planning trajectory is not valid.";
+    reference_line_info->set_drivable(false);
+    reference_line_info->set_cost(std::numeric_limits<double>::infinity());
     return false;
   }
   reference_line_info->set_trajectory(trajectory);

@@ -219,10 +219,15 @@ bool Planning::Plan(
   auto scenario = scenario_manager_.current_scenario();
   Scenario::Status status = scenario->Process(frame_.get());
   if (status == Scenario::Status::UNKNOWN) {
+    AERROR << "Scenario Status ERROR!";
     internal_->clear_publishable_trajectory();
     return false;
   }
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
+  if (!best_reference_line_info) {
+    AERROR << "Do not find best reference line info!";
+    return false;
+  }
   DiscretizedTrajectory trajectory = best_reference_line_info->trajectory();
   trajectory.PrependTrajectoryPoints(std::vector<TrajectoryPoint>(
       stitching_trajectory.begin(), stitching_trajectory.end() - 1));

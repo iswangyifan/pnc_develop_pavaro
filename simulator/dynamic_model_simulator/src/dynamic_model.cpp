@@ -65,8 +65,8 @@ void DynamicModelNode::Reset() {
 }
 
 void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
-  auto temp_time = this->get_clock()->now();
-  auto t = (temp_time - traj_time_).seconds();
+  auto temp_time = pnc::Time::NowInSeconds();
+  auto t = temp_time - planning_traj_.header.timestamp_sec;
   if (t >= 7.9) {
     planning_traj_.trajectory_point.clear();
   }
@@ -204,7 +204,6 @@ void DynamicModelNode::TimerCallback() {
 void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   planning_traj_ = *msg;
-  traj_time_ = this->get_clock()->now();
   // change vehicle to local
   double local_x, local_y, local_theta;
   for (std::size_t i = 0; i < planning_traj_.trajectory_point.size(); i++) {

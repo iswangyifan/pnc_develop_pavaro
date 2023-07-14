@@ -13,6 +13,7 @@ namespace pnc {
 namespace hpipm {
 
 void OcpQpIpmSolverStatistics::resize(const size_t size) {
+  obj_val = std::numeric_limits<double>::infinity();
   alpha_aff.resize(size);
   mu_aff.resize(size);
   sigma.resize(size);
@@ -34,6 +35,7 @@ void OcpQpIpmSolverStatistics::resize(const size_t size) {
 }
 
 void OcpQpIpmSolverStatistics::reserve(const size_t size) {
+  obj_val = std::numeric_limits<double>::infinity();
   alpha_aff.reserve(size);
   mu_aff.reserve(size);
   sigma.reserve(size);
@@ -55,6 +57,7 @@ void OcpQpIpmSolverStatistics::reserve(const size_t size) {
 }
 
 void OcpQpIpmSolverStatistics::clear() {
+  obj_val = std::numeric_limits<double>::infinity();
   alpha_aff.clear();
   mu_aff.clear();
   sigma.clear();
@@ -79,6 +82,7 @@ void OcpQpIpmSolverStatistics::disp(std::ostream& os) const {
   os << "===== Hpipm Solver Statistics =====" << std::endl;
   os << "ipm iter: " << iter << std::endl;
   os << std::setprecision(5) << std::scientific;
+  os << "obj value:    " << obj_val << std::endl;
   os << "max_res_stat: " << max_res_stat << std::endl;
   os << "max_res_eq:   " << max_res_eq << std::endl;
   os << "max_res_ineq: " << max_res_ineq << std::endl;
@@ -127,6 +131,7 @@ void OcpQpIpmSolverStatistics::disp(std::ostream& os) const {
 
 std::string OcpQpIpmSolverStatistics::info() const {
   return absl::StrCat("===== Hpipm Solver Statistics =====", "\n",
+                      "obj velue:    ", obj_val, "\n",
                       "ipm iter:     ", iter, "\n",
                       "max_res_stat: ", max_res_stat, "\n",
                       "max_res_eq:   ", max_res_eq, "\n",

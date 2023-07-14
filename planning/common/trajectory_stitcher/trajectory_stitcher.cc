@@ -26,10 +26,10 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
   
-  if (truck_state.driving_mode() != pnc::DrivingMode::COMPLETE_AUTO_DRIVE) {
-    AINFO << "replan for nor not in auto driving mode.";
-    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
-  }
+  // if (truck_state.driving_mode() != pnc::DrivingMode::COMPLETE_AUTO_DRIVE) {
+  //   AINFO << "replan for nor not in auto driving mode.";
+  //   return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  // }
   
   const double veh_relative_time = 
       current_timestamp - prev_trajectory->header_time();

@@ -152,6 +152,8 @@ void Frame::CalculationLeftReferenceLineInfo() {
   }
   if (++iter != reference_line_infos_.end()) {
     left_reference_line_info_ = &(*(iter));
+  } else {
+    left_reference_line_info_ = nullptr;
   }
 }
 
@@ -168,6 +170,8 @@ void Frame::CalculationRightReferenceLineInfo() {
   }
   if (iter != reference_line_infos_.begin()) {
     right_reference_line_info_ = &(*(--iter));
+  } else {
+    right_reference_line_info_ = nullptr;
   }
 }
 
