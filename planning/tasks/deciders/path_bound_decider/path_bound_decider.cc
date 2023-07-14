@@ -400,7 +400,8 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
   } else if (internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::RIGHT) {
     shift_distance_left = internal_->planning_status().lateral_shift_status().distance_m();
   }
-  ADEBUG << " shift_distance_right " << shift_distance_right << " shift_distance_left " << shift_distance_left;
+  ADEBUG << " shift_distance_right " << shift_distance_right
+         << " shift_distance_left " << shift_distance_left;
   // Go through every point, update the boundary based on lane info and
   // ADC's position.
   double past_lane_left_width =
@@ -408,16 +409,14 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
   double past_lane_right_width =
       config_.path_bound_decider_config().default_lane_width() / 2.0;
 
-  double adc_speed_buffer =
-      (adc_frenet_ld_ > 0 ? 1.0 : -1.0) * adc_frenet_ld_ * adc_frenet_ld_ /
-      config_.path_bound_decider_config().max_lateral_acceleration() / 2.0;
-  AINFO << "adc_speed_buffer = " << adc_speed_buffer;
-
   double curr_left_bound_adc = 0.0;
   double curr_right_bound_adc = 0.0;
-  double adc_buffer =
-      adc_speed_buffer + config_.path_bound_decider_config().adc_bound_buffer();
-  ADCBoundWithBuffer(reference_line_info, adc_buffer, &curr_left_bound_adc,
+  // double adc_buffer = adc_speed_buffer +
+  //                     ((adc_speed_buffer > 1e-6 ? 1.0 : -1.0) *
+  //                      config_.path_bound_decider_config().adc_bound_buffer());
+  // AINFO << "adc_buffer = " << adc_buffer;
+  
+  ADCBoundWithBuffer(reference_line_info, &curr_left_bound_adc,
                      &curr_right_bound_adc);
 
   int path_blocked_idx = -1;
@@ -472,7 +471,7 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     if (i == 0) {
       ADEBUG << " curr_left_bound_adc = " << curr_left_bound_adc
              << ", curr_right_bound_adc = " << -curr_right_bound_adc;
-      ADEBUG << "adc_buffer " << adc_buffer;
+      // ADEBUG << "adc_buffer " << adc_buffer;
       ADEBUG << " curr_left_bound = " << curr_left_bound
              << ", curr_right_bound = " << curr_right_bound;
     }
@@ -502,23 +501,33 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
 }
 
 void PathBoundDecider::ADCBoundWithBuffer(
-    const ReferenceLineInfo& reference_line_info, const double& adc_buffer,
+    const ReferenceLineInfo& reference_line_info,
     double* adc_bound_left, double* adc_bound_right) {
   *adc_bound_left = reference_line_info.tractor_sl_boundary().end_l();
   *adc_bound_right = reference_line_info.tractor_sl_boundary().start_l();
-  ADEBUG << "tractor l bound is " << *adc_bound_left << ", "
-         << *adc_bound_right;
+  ADEBUG << "tractor l bound is " << *adc_bound_left << ", " << *adc_bound_right;
+  double adc_speed_buffer =
+      (adc_frenet_ld_ > 0 ? 1.0 : -1.0) * adc_frenet_ld_ * adc_frenet_ld_ /
+      config_.path_bound_decider_config().max_lateral_acceleration() / 2.0;
+  AINFO << "adc_speed_buffer = " << adc_speed_buffer;
+
+  *adc_bound_left =
+      std::fmax(*adc_bound_left, *adc_bound_left + adc_speed_buffer) +
+      config_.path_bound_decider_config().adc_bound_buffer();
+  *adc_bound_right =
+      std::fmin(*adc_bound_right, *adc_bound_right + adc_speed_buffer) -
+      config_.path_bound_decider_config().adc_bound_buffer();
+  AINFO << "adc_bound_left: " << *adc_bound_left << ", adc_bound_right" << *adc_bound_right;
+
   if (reference_line_info.trailer_sl_boundary_vailed()) {
+    ADEBUG << "trailer l bound is " << *adc_bound_left << ", "
+           << *adc_bound_right;
     *adc_bound_left = std::fmax(
         *adc_bound_left, reference_line_info.trailer_sl_boundary().end_l());
     *adc_bound_right = std::fmin(
         *adc_bound_right, reference_line_info.trailer_sl_boundary().start_l());
-    ADEBUG << "trailer l bound is " << *adc_bound_left << ", "
-           << *adc_bound_right;
+    AINFO << "with trailer, adc_bound_left: " << *adc_bound_left << ", adc_bound_right" << *adc_bound_right;
   }
-  *adc_bound_left += adc_buffer;
-  *adc_bound_right -= adc_buffer;
-  ADEBUG << "adc l bound is " << *adc_bound_left << ", " << *adc_bound_right;
 }
 
 bool PathBoundDecider::UpdatePathBoundWithBuffer(size_t idx, double left_bound,
