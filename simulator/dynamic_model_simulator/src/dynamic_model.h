@@ -22,6 +22,7 @@
 #include "perception_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 
@@ -75,6 +76,14 @@ class DynamicModelNode : public rclcpp::Node {
     marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
         "/dynamic_model/viz/ego_model", 1);
 
+    planning_overlay_pub_ =
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/dynamic_model/planning_overlay", 1);
+
+    chassis_overlay_pub_ =
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/dynamic_model/chassis_overlay", 1);
+
     // timer
     timer_ = this->create_wall_timer(
         std::chrono::milliseconds(20),
@@ -125,6 +134,7 @@ class DynamicModelNode : public rclcpp::Node {
   void PublishChassis();
   void PublishTrailerPose();
   void PublishTF();
+  void PublishOverlayText();
 
  private:
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -154,6 +164,10 @@ class DynamicModelNode : public rclcpp::Node {
       trailer_pose_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_pub_;
+
+  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+      planning_overlay_pub_,
+      chassis_overlay_pub_;
 
   rclcpp::TimerBase::SharedPtr timer_, marker_timer_;
 
@@ -189,7 +203,7 @@ class DynamicModelNode : public rclcpp::Node {
   double trailer_height_ = 2.0;
 
   // command
-  double wheel_angle_ = 0.0;//rad
+  double wheel_angle_ = 0.0;  // rad
   double acc_cmd_ = 0.0;
   double steer_ratio_;
 
@@ -197,9 +211,9 @@ class DynamicModelNode : public rclcpp::Node {
   bool perfect_sim_ = false;
   bool is_trailer_ = false;
 
-  planning_msgs::msg::Planning planning_traj_;
+  std::unique_ptr<planning_msgs::msg::Planning> planning_traj_;
 
-  //default_start_loc
+  // default_start_loc
   const double default_start_x_ = 79.8727;
   const double default_start_y_ = -34.3851;
   const double default_start_heading_ = -0.0152659;

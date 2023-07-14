@@ -4,6 +4,8 @@
  *****************************************************************************/
 #include "dynamic_model.h"
 
+#include <fstream>
+
 #include "common/file/file.h"
 #include "common/math/math_utils.h"
 #include "common/util/coordinate.h"
@@ -61,16 +63,24 @@ void DynamicModelNode::Reset() {
   delta_ = 0.0;
   v_p_ = 0.0;
 
-  planning_traj_.trajectory_point.clear();
+  planning_traj_ = nullptr;
 }
 
 void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
-  auto temp_time = pnc::Time::NowInSeconds();
-  auto t = temp_time - planning_traj_.header.timestamp_sec;
-  if (t >= 7.9) {
-    planning_traj_.trajectory_point.clear();
+  if (!planning_traj_) {
+    v_x1_ = 0;
+    acc_cmd_ = 0.0;
+    CalculateTrailerPose();
+    v_x2_ = v_x1_;
+    return;
   }
-  const auto& traj_points = planning_traj_.trajectory_point;
+
+  auto temp_time = pnc::Time::NowInSeconds();
+  auto t = temp_time - planning_traj_->header.timestamp_sec;
+  if (t >= 7.9) {
+    planning_traj_->trajectory_point.clear();
+  }
+  const auto& traj_points = planning_traj_->trajectory_point;
   int size = traj_points.size();
   if (size == 0) {
     // x_1_ = 0.0;
@@ -203,18 +213,22 @@ void DynamicModelNode::TimerCallback() {
 
 void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
-  planning_traj_ = *msg;
+  if (!planning_traj_) {
+    planning_traj_ = std::make_unique<planning_msgs::msg::Planning>(*msg);
+  } else {
+    *planning_traj_ = *msg;
+  }
   // change vehicle to local
   double local_x, local_y, local_theta;
-  for (std::size_t i = 0; i < planning_traj_.trajectory_point.size(); i++) {
-    local_x = planning_traj_.trajectory_point[i].path_point.x;
-    local_y = planning_traj_.trajectory_point[i].path_point.y;
-    local_theta = planning_traj_.trajectory_point[i].path_point.theta;
+  for (std::size_t i = 0; i < planning_traj_->trajectory_point.size(); i++) {
+    local_x = planning_traj_->trajectory_point[i].path_point.x;
+    local_y = planning_traj_->trajectory_point[i].path_point.y;
+    local_theta = planning_traj_->trajectory_point[i].path_point.theta;
     pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &local_x, &local_y,
                                       &local_theta);
-    planning_traj_.trajectory_point[i].path_point.x = local_x;
-    planning_traj_.trajectory_point[i].path_point.y = local_y;
-    planning_traj_.trajectory_point[i].path_point.theta = local_theta;
+    planning_traj_->trajectory_point[i].path_point.x = local_x;
+    planning_traj_->trajectory_point[i].path_point.y = local_y;
+    planning_traj_->trajectory_point[i].path_point.theta = local_theta;
   }
 }
 
@@ -295,6 +309,8 @@ void DynamicModelNode::MarkerTimerCallback() {
 
   // marker_array.markers.push_back(hinge_marker);
   marker_pub_->publish(marker_array);
+  // publish overlay text
+  PublishOverlayText();
 }
 
 void DynamicModelNode::PublishLoc() {
@@ -402,6 +418,59 @@ void DynamicModelNode::PublishTF() {
   t.transform.rotation.w = q.w();
 
   tf_br_->sendTransform(t);
+}
+
+void DynamicModelNode::PublishOverlayText() {
+  // planning overlay
+  rviz_2d_overlay_msgs::msg::OverlayText planning_ov_msg;
+  std::stringstream planning_ss;
+  planning_ss << std::fixed;
+  if (planning_traj_) {
+    planning_ss << "scenario_type:  ";
+    if (planning_traj_->scenario_type ==
+        planning_msgs::msg::Planning::LANE_FOLLOW) {
+      planning_ss << "LANE_FOLLOW";
+    }
+    planning_ss << "\n";
+    planning_ss << "stage_type:  ";
+    if (planning_traj_->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
+      planning_ss << "NO_STAGE";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
+      planning_ss << "LANE_FOLLOW_DEFAULT_STAGE";
+    }
+    planning_ss << "\n";
+    planning_ss << "target_lane_id: " << planning_traj_->target_lane_id << "\n"
+                << "is_replan: " << planning_traj_->is_replan << "\n"
+                << "total_path_length: " << planning_traj_->total_path_length
+                << "\n"
+                << "total_path_time: " << planning_traj_->total_path_time
+                << "\n";
+  }
+  planning_ov_msg.text = planning_ss.str();
+  planning_ov_msg.fg_color.a = 1.0;
+  planning_ov_msg.fg_color.r = 0.96f;
+  planning_ov_msg.fg_color.g = 0.22f;
+  planning_ov_msg.fg_color.b = 0.06f;
+  planning_ov_msg.width = 200;
+  planning_ov_msg.height = 40;
+  planning_overlay_pub_->publish(planning_ov_msg);
+
+  // chassis overlay
+  rviz_2d_overlay_msgs::msg::OverlayText chassis_ov_msg;
+  std::stringstream chassis_ss;
+  chassis_ss << std::fixed << "x:  " << x_1_ << "\n"
+             << "y:  " << y_1_ << "\n"
+             << "heading:  " << theta_1_ << "\n"
+             << "v:  " << v_x1_;
+  chassis_ov_msg.text = chassis_ss.str();
+  chassis_ov_msg.fg_color.a = 1.0;
+  chassis_ov_msg.fg_color.r = 0.96f;
+  chassis_ov_msg.fg_color.g = 0.22f;
+  chassis_ov_msg.fg_color.b = 0.06f;
+  chassis_ov_msg.width = 200;
+  chassis_ov_msg.height = 40;
+  chassis_overlay_pub_->publish(chassis_ov_msg);
 }
 
 }  // namespace simulator
