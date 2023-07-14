@@ -29,7 +29,7 @@ default_task_config: {
     default_lane_width: 5.0
     max_lateral_acceleration: 1.5
     adc_edge_buffer: 0.0
-    adc_bound_buffer: 0.5
+    adc_bound_buffer: 0.3
     adc_buff_coeff: 0.0
     obstacles_bound_lat_max: 8.0
   }
