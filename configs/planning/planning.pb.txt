@@ -65,8 +65,8 @@ default_task_config: {
     lateral_ignore_buffer: 3
     static_obstacle_buffer: 0.3
     stop_distance: 8
-    short_path_length_threshold: 20
-    min_reference_line_remain_length: 50
+    short_path_length_threshold: 10
+    min_reference_line_remain_length: 10
     virtual_obstacle_stop_distance:0.5
   }
 }

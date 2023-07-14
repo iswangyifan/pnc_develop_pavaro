@@ -31,11 +31,12 @@ message ServiceStationInfo {
 
 message Routing {
   optional Header header = 1;
-  optional pnc.Point2D destination = 2;
-  // optional ParkingInfo parking_info = 2;
-  // optional HubInfo hub_info = 3;
-  // optional RampInfo ramp_info = 4;
-  // optional ChargingStationInfo charging_station_info = 5;
-  // optional TollStationInfo toll_station_info = 6;
-  // optional ServiceStationInfo servive_station_info = 7;
+  optional bool valid = 2;
+  optional pnc.Point2D destination = 3;
+  // optional ParkingInfo parking_info = 4;
+  // optional HubInfo hub_info = 5;
+  // optional RampInfo ramp_info = 6;
+  // optional ChargingStationInfo charging_station_info = 7;
+  // optional TollStationInfo toll_station_info = 8;
+  // optional ServiceStationInfo servive_station_info = 9;
 }
