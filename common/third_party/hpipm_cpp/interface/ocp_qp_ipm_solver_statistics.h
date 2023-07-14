@@ -17,6 +17,9 @@ struct OcpQpIpmSolverStatistics {
   /// @brief Number of iteration.
   int iter = 0;
 
+  /// @brief Objective Value
+  double obj_val = std::numeric_limits<double>::infinity();
+
   /// @brief Maximum residual in statistics.
   double max_res_stat = 0.0;
 

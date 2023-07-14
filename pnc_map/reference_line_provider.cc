@@ -105,23 +105,21 @@ bool ReferenceLineProvider::CreateReferenceLines(
     std::vector<pnc::Vec2d> new_points(points.begin() + start_index,
                                        points.begin() + end_index + 1);
 
-    if (!ComputePathPointsProfile(new_points, &headings, &accu_s, &kappa,
-                                  &dkappa, &ddkappa)) {
-      AINFO << "ComputePathPointProfile failed";
-      return false;
-    }
-
     // change local to vehicle
     double xx, yy;
-    int i = 0;
     for (auto& it : new_points) {
       xx = it.x();
       yy = it.y();
       pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
-                                        localize_pose.heading, &xx, &yy, &headings[i]);
+                                        localize_pose.heading, &xx, &yy);
       it.set_x(xx);
       it.set_y(yy);
-      ++i;
+    }
+
+    if (!ComputePathPointsProfile(new_points, &headings, &accu_s, &kappa,
+                                  &dkappa, &ddkappa)) {
+      AINFO << "ComputePathPointProfile failed";
+      return false;
     }
 
     std::vector<pnc::PathPoint> path_points;
@@ -308,7 +306,7 @@ bool ReferenceLineProvider::ComputePathPointsProfile(
 
   // headings
   for (std::size_t i = 0; i < size; i++) {
-    headings->push_back(std::atan2(dxs[i], dys[i]));
+    headings->push_back(std::atan2(dys[i], dxs[i]));
   }
 
   // accu_s

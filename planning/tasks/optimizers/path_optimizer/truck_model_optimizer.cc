@@ -172,9 +172,9 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   } else {
     init_state_ = (Eigen::VectorXd(2) << l, tractor_theta_error).finished();
   }
-  // ADEBUG << "start_point.theta: " << start_point.theta();
-  // ADEBUG << "reference_point.theta: " << reference_point.theta();
-  // ADEBUG << "init_state_: (l, theta) = (" << l << ", " << tractor_theta_error << ")";
+  ADEBUG << "start_point.theta: " << start_point.theta();
+  ADEBUG << "reference_point.theta: " << reference_point.theta();
+  ADEBUG << "init_state_: (l, theta) = (" << l << ", " << tractor_theta_error << ")";
 }
 
 void TruckModelOptimizer::InitLocalVirables(
@@ -190,7 +190,7 @@ void TruckModelOptimizer::InitLocalVirables(
   planning_end_s_ = boundary_end_s_ - 
       truck_config_.tractor_config().wheel_base() -
       truck_config_.tractor_config().front_overhang_length();
-
+  cost_ = std::numeric_limits<double>::infinity();
   // ADEBUG << "boundary_start_s_: " << boundary_start_s_;
   // ADEBUG << "boundary_delta_s_: " << boundary_delta_s_;
   // ADEBUG << "boundary_end_s_: " << boundary_end_s_;
@@ -336,6 +336,7 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
 
   pnc::hpipm::OcpQpIpmSolver solver(ocp_qps, solver_settings);
   const auto status = solver.solve(init_state_, ocp_qps, solution_);
+  cost_ = solver.solver_statistics().obj_val;
   return status == pnc::hpipm::HpipmStatus::Success;
 }
 
@@ -381,7 +382,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   ocp_qps[num_of_knots_ - 1].q = q;
 
   // box constraints
-  AINFO << "----------------box constraints of l----------------";
+  // ADEBUG << "----------------box constraints of l----------------";
   for (int i = 0; i < num_of_knots_; ++i) {
     std::pair<double, double> bound = 
         CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
@@ -437,6 +438,8 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
 
   pnc::hpipm::OcpQpIpmSolver solver(ocp_qps, solver_settings);
   const auto status = solver.solve(init_state_, ocp_qps, solution_);
+  cost_ = solver.solver_statistics().obj_val;
+  ADEBUG << "cost: " << cost_;
   return status == pnc::hpipm::HpipmStatus::Success;
 }
 
