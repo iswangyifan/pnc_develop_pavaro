@@ -6,6 +6,7 @@
 #include "planning/scenarios/stage.h"
 
 #include <unordered_map>
+#include <limits>
 
 #include "common/logger/logger.h"
 #include "common/math/vec2d.h"
@@ -49,29 +50,32 @@ Stage::Stage(const pnc::StageConfig& config,
 void Stage::PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info) {
   const double unit_s = 1.0;
   const auto& reference_line = reference_line_info->reference_line();
-  const auto start_point = reference_line_info->planning_start_point().path_point();
+  const auto& start_point = reference_line_info->planning_start_point().path_point();
 
-  const auto truck_point_x = start_point.x();
-  const auto truck_point_y = start_point.y();
+  const double truck_point_x = start_point.x();
+  const double truck_point_y = start_point.y();
 
   pnc::SLPoint truck_point_s_l;
   std::vector<pnc::PathPoint> path_points;
   if (!reference_line.XYToSL(start_point, &truck_point_s_l)) {
     AERROR << "Fail to project ADC to reference line when calculating path "
               "fallback. Straight forward path is generated";
-    const auto truck_heading = start_point.theta();
+    const double truck_heading = start_point.theta();
+    const double truck_kappa = start_point.kappa();
+    const double truck_dkappa = start_point.dkappa();
+    const double truck_ddkappa = start_point.ddkappa();
     double truck_traversed_x = truck_point_x;
     double truck_traversed_y = truck_point_y;
     const double max_s = 100.0;
     for (double s = 0; s < max_s; s += unit_s) {
       path_points.push_back(pnc::PointFactory::ToPathPoint(
-        truck_traversed_x, truck_traversed_y, 0.0, s, truck_heading));
+        truck_traversed_x, truck_traversed_y, 0.0, s, truck_heading, truck_kappa,
+        truck_dkappa, truck_ddkappa));
       truck_traversed_x += unit_s * std::cos(truck_heading);
       truck_traversed_y += unit_s * std::sin(truck_heading);
     }
-  }
-  else {
-    const auto truck_s = truck_point_s_l.s();
+  } else {
+    const double truck_s = truck_point_s_l.s();
     const auto& truck_ref_point = 
         reference_line.GetReferencePoint(truck_point_x, truck_point_y);
     const double dx = truck_point_x - truck_ref_point.x();
@@ -81,7 +85,7 @@ void Stage::PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info) {
       const auto& ref_point = reference_line.GetReferencePoint(s);
       path_points.push_back(pnc::PointFactory::ToPathPoint(
         ref_point.x() + dx, ref_point.y() + dy, 0.0, s - truck_s,
-        ref_point.theta()));
+        ref_point.theta(), ref_point.kappa(), ref_point.dkappa(), ref_point.ddkappa()));
     }
   }
   const auto& path_data = reference_line_info->mutable_path_data();
@@ -126,7 +130,7 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
     bool status = task_ptr->Process(reference_line_info, frame);
     if (status == false) {
       reference_line_info->set_drivable(false);
-      PlanFallbackTrajectory(reference_line_info);
+      reference_line_info->set_cost(std::numeric_limits<double>::infinity());
       return false;
     }
   }
@@ -134,16 +138,19 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
   DiscretizedTrajectory trajectory;
   if (!reference_line_info->CombinePathAndSpeedProfile(&trajectory)) {
     AERROR << "Fail to aggregate planning trajectory.";
-    PlanFallbackTrajectory(reference_line_info);
+    reference_line_info->set_drivable(false);
+    reference_line_info->set_cost(std::numeric_limits<double>::infinity());
     return false;
   }
   if (!ConstraintChecker::ValidTrajectroy(trajectory)) {
     AERROR << "Current planning trajectory is not valid.";
-    PlanFallbackTrajectory(reference_line_info);
+    reference_line_info->set_drivable(false);
+    reference_line_info->set_cost(std::numeric_limits<double>::infinity());
     return false;
   }
   reference_line_info->set_trajectory(trajectory);
   reference_line_info->set_drivable(true);
+  reference_line_info->set_trajectory_type(ADCTrajectory::NORMAL);
   return true;
 }
 

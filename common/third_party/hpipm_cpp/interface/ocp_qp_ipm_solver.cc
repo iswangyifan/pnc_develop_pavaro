@@ -373,26 +373,29 @@ HpipmStatus OcpQpIpmSolver::solve(
   d_ocp_qp_ipm_get_max_res_comp(ocp_qp_ipm_ws_ptr, &solver_statistics_.max_res_comp);
   const int stat_m = 18;
   solver_statistics_.clear();
-  solver_statistics_.reserve(solver_statistics_.iter+2);
-  for (int i=0; i<=solver_statistics_.iter+1; ++i) {
-    solver_statistics_.alpha_aff.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+0]);
-    solver_statistics_.mu_aff.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+1]);
-    solver_statistics_.sigma.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+2]);
-    solver_statistics_.alpha_prim.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+3]);
-    solver_statistics_.alpha_dual.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+4]);
-    solver_statistics_.mu.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+5]);
-    solver_statistics_.res_stat.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+6]);
-    solver_statistics_.res_eq.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+7]);
-    solver_statistics_.res_ineq.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+8]);
-    solver_statistics_.res_comp.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+9]);
-    solver_statistics_.obj.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+10]);
-    solver_statistics_.lq_fact.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+11]);
-    solver_statistics_.itref_pred.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+12]);
-    solver_statistics_.itref_corr.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+13]);
-    solver_statistics_.lin_res_stat.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+14]);
-    solver_statistics_.lin_res_eq.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+15]);
-    solver_statistics_.lin_res_ineq.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+16]);
-    solver_statistics_.lin_res_comp.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m*i+17]);
+  solver_statistics_.reserve(solver_statistics_.iter + 2);
+  for (int i = 0; i <= solver_statistics_.iter + 1; ++i) {
+    solver_statistics_.alpha_aff.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 0]);
+    solver_statistics_.mu_aff.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 1]);
+    solver_statistics_.sigma.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 2]);
+    solver_statistics_.alpha_prim.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 3]);
+    solver_statistics_.alpha_dual.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 4]);
+    solver_statistics_.mu.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 5]);
+    solver_statistics_.res_stat.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 6]);
+    solver_statistics_.res_eq.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 7]);
+    solver_statistics_.res_ineq.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 8]);
+    solver_statistics_.res_comp.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 9]);
+    solver_statistics_.obj.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 10]);
+    solver_statistics_.lq_fact.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 11]);
+    solver_statistics_.itref_pred.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 12]);
+    solver_statistics_.itref_corr.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 13]);
+    solver_statistics_.lin_res_stat.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 14]);
+    solver_statistics_.lin_res_eq.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 15]);
+    solver_statistics_.lin_res_ineq.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 16]);
+    solver_statistics_.lin_res_comp.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 17]);
+  }
+  if (!solver_statistics_.obj.empty()) {
+    solver_statistics_.obj_val = solver_statistics_.obj.back();
   }
 
   // get hpipm status

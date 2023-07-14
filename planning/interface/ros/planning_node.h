@@ -23,6 +23,7 @@
 #include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 class PlanningNode : public rclcpp::Node {
  public:
@@ -55,9 +56,13 @@ class PlanningNode : public rclcpp::Node {
       const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
   void vehicle_body_callback(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
+  void gear_box_callback(
+      const chassis_msgs::msg::GearBoxInfo::SharedPtr msg);
   
   void destination_callback(
       const geometry_msgs::msg::PoseStamped msg);
+
+  void PublishDebugMarker(const planning_msgs::msg::Planning& traj);
 
  private:
   // Subscription
@@ -77,12 +82,15 @@ class PlanningNode : public rclcpp::Node {
       sub_vehicle_speed_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr 
       sub_vehicle_body_;
+  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr 
+      sub_gear_box_;
 
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr 
       sub_destination_;
   
   // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr pub_debug_marker_;
 
   // Timer
   rclcpp::TimerBase::SharedPtr timer_;

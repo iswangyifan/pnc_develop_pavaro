@@ -33,6 +33,7 @@ find_package(Boost REQUIRED COMPONENTS
 
 # interface
 find_package(geometry_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
 find_package(chart_msgs REQUIRED)
 find_package(chassis_msgs REQUIRED)
@@ -155,6 +156,7 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
 ament_target_dependencies(${PROJECT_NAME_NODE} 
                           rclcpp 
                           geometry_msgs 
+                          visualization_msgs 
                           common_msgs
                           chart_msgs
                           chassis_msgs

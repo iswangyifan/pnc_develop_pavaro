@@ -31,7 +31,6 @@ namespace pnc {
   }                                                                       \
                                                                           \
  private:                                                                 \
-  classname();                                                            \
   classname(const classname &) = delete;                                  \
   classname &operator=(const classname &) = delete;                       \
 

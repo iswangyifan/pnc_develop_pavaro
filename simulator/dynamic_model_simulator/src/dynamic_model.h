@@ -34,6 +34,7 @@ class DynamicModelNode : public rclcpp::Node {
     InitParam();
 
     Reset();
+    CalculateTrailerPose();
 
     // pub
     loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
@@ -192,11 +193,16 @@ class DynamicModelNode : public rclcpp::Node {
   double acc_cmd_ = 0.0;
   double steer_ratio_;
 
-  builtin_interfaces::msg::Time sim_time_, traj_time_;
-
+  builtin_interfaces::msg::Time sim_time_;
   bool perfect_sim_ = false;
+  bool is_trailer_ = false;
 
   planning_msgs::msg::Planning planning_traj_;
+
+  //default_start_loc
+  const double default_start_x_ = 79.8727;
+  const double default_start_y_ = -34.3851;
+  const double default_start_heading_ = -0.0152659;
 };
 
 }  // namespace simulator

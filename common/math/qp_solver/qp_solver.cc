@@ -32,11 +32,13 @@ bool QPSolver::Optimize() {
     FreeData(data);
     c_free(settings);
     LogOsqpSolverStatus(status);
+    obj_val_ = std::numeric_limits<double>::infinity();
     return false;
   } else if (osqp_work->solution == nullptr) {
     osqp_cleanup(osqp_work);
     FreeData(data);
     c_free(settings);
+    obj_val_ = std::numeric_limits<double>::infinity();
     AERROR << "The solution from OSQP is nullptr";
     return false;
   }
@@ -45,6 +47,8 @@ bool QPSolver::Optimize() {
   for (size_t i = 0; i < kernel_dim_; ++i) {
     solution_[i] = osqp_work->solution->x[i];
   }
+
+  obj_val_ = osqp_work->info->obj_val;
 
   // clean up
   osqp_cleanup(osqp_work);

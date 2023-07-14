@@ -10,6 +10,7 @@
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "pnc_map/data_pool.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
@@ -94,6 +95,11 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           std::bind(&PlanningNode::vehicle_body_callback, this,
                     std::placeholders::_1));
 
+  std::string gear_box_topic = "/chassis/gear";
+  sub_gear_box_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
+      gear_box_topic, 1,
+      std::bind(&PlanningNode::gear_box_callback, this, std::placeholders::_1));
+
   // 6. Subscripte destination
   std::string destination_topic = "/pnc/destination";
   sub_destination_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
@@ -105,6 +111,11 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   std::string planning_topic = "/pnc/planning";
   pub_planning_ =
       this->create_publisher<planning_msgs::msg::Planning>(planning_topic, 10);
+
+  std::string debug_marker_topic = "/pnc/debug_marker";
+  pub_debug_marker_ =
+      this->create_publisher<visualization_msgs::msg::MarkerArray>(
+          debug_marker_topic, 10);
 
   // Create Timer
   timer_ = this->create_wall_timer(std::chrono::milliseconds(100),
@@ -133,14 +144,14 @@ void PlanningNode::LoadYamlConfig() {
 
 void PlanningNode::prediction_callback(
     const perception_msgs::msg::PredictionObstacles::SharedPtr msg) {
-  deepway::pnc::PredictionConversion(
-      msg, local_view_.prediction_obstacles.get());
+  deepway::pnc::PredictionConversion(msg,
+                                     local_view_.prediction_obstacles.get());
 }
 
 void PlanningNode::trailer_detection_callback(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  deepway::pnc::TrailerDetectionConversion(
-      msg, local_view_.trailer_detection.get());
+  deepway::pnc::TrailerDetectionConversion(msg,
+                                           local_view_.trailer_detection.get());
 }
 
 void PlanningNode::emlanes_callback(
@@ -183,13 +194,80 @@ void PlanningNode::vehicle_body_callback(
       msg, local_view_.chassis_info->mutable_vehicle_body_info());
 }
 
+void PlanningNode::gear_box_callback(
+    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
+  deepway::pnc::GearBoxInfoConversion(
+      msg, local_view_.chassis_info->mutable_gear_info());
+}
+
 void PlanningNode::destination_callback(
     const geometry_msgs::msg::PoseStamped msg) {
   common_msgs::msg::Point2D destination;
   destination.x = msg.pose.position.x;
   destination.y = msg.pose.position.y;
-  deepway::pnc::Point2DConversion(
-      destination, local_view_.routing->mutable_destination());
+  deepway::pnc::Point2DConversion(destination,
+                                  local_view_.routing->mutable_destination());
+}
+
+void PlanningNode::PublishDebugMarker(
+    const planning_msgs::msg::Planning& traj) {
+  visualization_msgs::msg::MarkerArray debug_marker;
+  //(1)traj marker
+  visualization_msgs::msg::Marker traj_marker;
+  traj_marker.header.frame_id = "base_link";
+  traj_marker.ns = "traj";
+  if (debug_marker.markers.empty()) {
+    traj_marker.id = 0;
+  } else {
+    traj_marker.id = debug_marker.markers.back().id + 1;
+  }
+  traj_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+  traj_marker.action = visualization_msgs::msg::Marker::ADD;
+  traj_marker.scale.x = 0.3;
+  traj_marker.scale.y = 0.3;
+  traj_marker.color.r = 1.0;
+  traj_marker.color.g = 0.0;
+  traj_marker.color.b = 0.0;
+  traj_marker.color.a = 1.0;
+  for (int i = 0; i < traj.trajectory_point.size(); i++) {
+    geometry_msgs::msg::Point point;
+    point.x = traj.trajectory_point[i].path_point.x;
+    point.y = traj.trajectory_point[i].path_point.y;
+    traj_marker.points.emplace_back(std::move(point));
+  }
+  debug_marker.markers.push_back(traj_marker);
+
+  //(2)refline marker
+  auto reflines = DataPool::Instance()->reference_lines();
+  for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
+    visualization_msgs::msg::Marker ref_marker;
+    ref_marker.header.frame_id = "base_link";
+    ref_marker.ns = "refline";
+    if (debug_marker.markers.empty()) {
+      ref_marker.id = 0;
+    } else {
+      ref_marker.id = debug_marker.markers.back().id + 1;
+    }
+    ref_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    ref_marker.action = visualization_msgs::msg::Marker::ADD;
+    ref_marker.scale.x = 0.2;
+    ref_marker.scale.y = 0.2;
+    ref_marker.color.r = 0.0;
+    ref_marker.color.g = 0.0;
+    ref_marker.color.b = 1.0;
+    ref_marker.color.a = 0.6;
+    const auto& ref_points = iter->reference_points();
+    for (int i = 0; i < ref_points.size(); i++) {
+      geometry_msgs::msg::Point point;
+      point.x = ref_points[i].x();
+      point.y = ref_points[i].y();
+      ref_marker.points.emplace_back(std::move(point));
+    }
+    debug_marker.markers.push_back(ref_marker);
+  }
+
+  pub_debug_marker_->publish(debug_marker);
+  DataPool::Instance()->clear();
 }
 
 int PlanningNode::Run() {
@@ -198,5 +276,6 @@ int PlanningNode::Run() {
   planning_msgs::msg::Planning planning_msg;
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
+  PublishDebugMarker(planning_msg);
   return 0;
 }

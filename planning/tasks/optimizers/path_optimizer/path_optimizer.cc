@@ -81,7 +81,8 @@ bool PathOptimizer::Process(
     AERROR << "Can Not get optimize path.";
     return false;
   }
-
+  
+  reference_line_info->AddCost(truck_model_optimizer_.cost());
   return true;
 }
 

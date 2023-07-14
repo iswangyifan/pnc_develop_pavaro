@@ -192,7 +192,8 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     speed_data->AppendSpeedPoint(delta_t * i, opt_s[i], opt_ds[i], opt_dds[i],
                                  (opt_dds[i] - opt_dds[i - 1]) / delta_t);
   }
-
+  
+  reference_line_info->AddCost(piecewise_jerk_speed_optimizer.ObjectiveValue());
   return true;
 }
 

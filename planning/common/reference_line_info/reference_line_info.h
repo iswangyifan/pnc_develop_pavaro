@@ -17,6 +17,7 @@
 #include "pnc_map/reference_line.h"
 #include "planning/common/path/path_boundary.h"
 #include "planning/common/speed/st_graph_data.h"
+#include "planning.pb.h"
 #include "pnc_point.pb.h"
 #include "sl_boundary.pb.h"
 #include "truck_state.pb.h"
@@ -75,6 +76,10 @@ class ReferenceLineInfo {
     cost_ = cost;
   }
 
+  void AddCost(const double cost) {
+    cost_ += cost;
+  }
+
   double cost() const {
     return cost_;
   }
@@ -86,6 +91,11 @@ class ReferenceLineInfo {
   const std::string path_id() const;
   void set_trajectory(const DiscretizedTrajectory& trajectory);
   const DiscretizedTrajectory& trajectory() const;
+
+  void set_trajectory_type(
+      const ADCTrajectory::TrajectoryType trajectory_type) {
+    trajectory_type_ = trajectory_type;
+  }
 
   const bool& trailer_sl_boundary_vailed() const { 
     return trailer_sl_boundary_vailed_; 
@@ -105,7 +115,7 @@ class ReferenceLineInfo {
   
  private:
   bool drivable_ = true;
-  double cost_ = std::numeric_limits<double>::infinity();
+  double cost_ = 0.0;
   bool is_change_lane_ = false;
   bool is_adc_on_reference_line_ = false;
   double cruise_speed_ = -1.0;
@@ -129,6 +139,7 @@ class ReferenceLineInfo {
   SpeedData speed_data_;
 
   DiscretizedTrajectory trajectory_;
+  ADCTrajectory::TrajectoryType trajectory_type_;
 };
 
 } // namespace planning
