@@ -4,7 +4,6 @@
 #include <list>
 
 #include "common/design_pattern/singleton.h"
-#include <memory>
 
 #include "pnc_map/reference_line.h"
 

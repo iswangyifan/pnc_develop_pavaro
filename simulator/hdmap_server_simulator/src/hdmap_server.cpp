@@ -5,6 +5,7 @@
 #include "simulator/hdmap_server_simulator/src/hdmap_server.h"
 
 #include "common/file/file.h"
+#include "tf2/utils.h"
 
 namespace deepway {
 namespace simulator {
@@ -46,7 +47,7 @@ void HDMapServerNode::PublishHDMapMarker() {
     marker.color.r = 1.0;
     marker.color.g = 1.0;
     marker.color.b = 1.0;
-    marker.color.a = 0.5;
+    marker.color.a = 0.4;
     for (const auto &vec_point : it.left_boundary) {
       geometry_msgs::msg::Point point;
       point.x = vec_point.x();
@@ -73,7 +74,7 @@ void HDMapServerNode::PublishHDMapMarker() {
     marker.color.r = 1.0;
     marker.color.g = 1.0;
     marker.color.b = 1.0;
-    marker.color.a = 0.6;
+    marker.color.a = 0.4;
     for (const auto &vec_point : it.right_boundary) {
       geometry_msgs::msg::Point point;
       point.x = vec_point.x();
@@ -84,30 +85,82 @@ void HDMapServerNode::PublishHDMapMarker() {
   }
 
   // lane_center
+  // for (const auto &it : hdmap->hdmap_lanes) {
+  //   visualization_msgs::msg::Marker marker;
+  //   marker.header.frame_id = "map";
+  //   marker.ns = "center_line";
+  //   if (marker_array.markers.empty()) {
+  //     marker.id = 0;
+  //   } else {
+  //     marker.id = marker_array.markers.back().id + 1;
+  //   }
+  //   marker.type = visualization_msgs::msg::Marker::POINTS;
+  //   marker.action = visualization_msgs::msg::Marker::ADD;
+  //   marker.scale.x = 0.1;
+  //   marker.scale.y = 0.1;
+  //   marker.color.r = 0.0;
+  //   marker.color.g = 1.0;
+  //   marker.color.b = 0.0;
+  //   marker.color.a = 0.3;
+  //   for (const auto &vec_point : it.center_line) {
+  //     geometry_msgs::msg::Point point;
+  //     point.x = vec_point.x();
+  //     point.y = vec_point.y();
+  //     marker.points.emplace_back(std::move(point));
+  //   }
+  //   marker_array.markers.push_back(marker);
+  // }
+
+  std::shared_ptr<pnc::Vec2d> last_point = nullptr;
+  int arrow_num = 0;
   for (const auto &it : hdmap->hdmap_lanes) {
-    visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "map";
-    marker.ns = "center_line";
-    if (marker_array.markers.empty()) {
-      marker.id = 0;
-    } else {
-      marker.id = marker_array.markers.back().id + 1;
-    }
-    marker.type = visualization_msgs::msg::Marker::POINTS;
-    marker.action = visualization_msgs::msg::Marker::ADD;
-    marker.scale.x = 0.1;
-    marker.scale.y = 0.1;
-    marker.color.r = 0.0;
-    marker.color.g = 1.0;
-    marker.color.b = 0.0;
-    marker.color.a = 0.3;
     for (const auto &vec_point : it.center_line) {
-      geometry_msgs::msg::Point point;
-      point.x = vec_point.x();
-      point.y = vec_point.y();
-      marker.points.emplace_back(std::move(point));
+      arrow_num++;
+      if (arrow_num % 800 != 0) {
+        if (!last_point) {
+          last_point = std::make_shared<pnc::Vec2d>(vec_point);
+        } else {
+          *last_point = vec_point;
+        }
+        continue;
+      }
+
+      visualization_msgs::msg::Marker marker;
+      marker.header.frame_id = "map";
+      marker.ns = "lane_dir";
+      if (marker_array.markers.empty()) {
+        marker.id = 0;
+      } else {
+        marker.id = marker_array.markers.back().id + 1;
+      }
+      marker.type = visualization_msgs::msg::Marker::ARROW;
+      marker.action = visualization_msgs::msg::Marker::ADD;
+      marker.scale.x = 6;
+      marker.scale.y = 2;
+      marker.scale.z = 0.01;
+      marker.color.r = 0.0;
+      marker.color.g = 1.0;
+      marker.color.b = 0.0;
+      marker.color.a = 0.2;
+
+      marker.pose.position.x = vec_point.x();
+      marker.pose.position.y = vec_point.y();
+
+      if (!last_point) {
+        last_point = std::make_shared<pnc::Vec2d>(vec_point);
+      } else {
+        double theta = (vec_point - *last_point).Angle();
+        tf2::Quaternion temp_qua;
+        temp_qua.setRPY(0.0, 0.0, theta);
+        marker.pose.orientation.x = temp_qua.x();
+        marker.pose.orientation.y = temp_qua.y();
+        marker.pose.orientation.z = temp_qua.z();
+        marker.pose.orientation.w = temp_qua.w();
+        *last_point = vec_point;
+      }
+
+      marker_array.markers.push_back(marker);
     }
-    marker_array.markers.push_back(marker);
   }
 
   // lane_id
