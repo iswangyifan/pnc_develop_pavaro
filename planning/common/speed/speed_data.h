@@ -32,6 +32,7 @@ class SpeedData : public std::vector<pnc::SpeedPoint> {
 
   double TotalLength() const;
   
+  std::string DebugString() const;
 };
 
 } // namespace planning
