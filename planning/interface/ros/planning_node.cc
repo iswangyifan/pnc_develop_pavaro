@@ -236,7 +236,7 @@ void PlanningNode::PublishDebugMarker(
     point.y = traj.trajectory_point[i].path_point.y;
     traj_marker.points.emplace_back(std::move(point));
     std_msgs::msg::ColorRGBA color;
-    static const double max_v_threshold = 15.0;
+    static const double max_v_threshold = 18.0;
     static const double min_v_threshold = 1.0;
     double val = std::max(std::min(traj.trajectory_point[i].v, max_v_threshold),
                           min_v_threshold);
