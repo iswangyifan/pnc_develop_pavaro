@@ -6,6 +6,7 @@
 #include <cmath>
 #include <utility>
 
+#include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/tasks/deciders/speed_decider/kinematics_model.h"
@@ -420,7 +421,11 @@ std::vector<std::pair<double, double>> ref_s_dot;
   ConstantAccelerationModelT motion;
   double start_t = 0.0;
   if (!has_stop_point_) {
-    motion.Init(0.0, cruising_speed_, 0.0);
+    double acc = (cruising_speed_ - init_s_[1]) / speed_decider_config_.total_time();
+    acc =
+        pnc::Clamp(acc, FLAGS_comfortable_longitudinal_acceleration_lower_bound,
+                   FLAGS_comfortable_longitudinal_acceleration_upper_bound);
+    motion.Init(0.0, init_s_[1], acc);
     ADEBUG << "motion init, v = " << cruising_speed_ << " ,a = " << 0.0;
   } else {
     double d_comfortable = -2.0;
