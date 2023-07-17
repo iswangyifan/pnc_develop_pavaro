@@ -113,7 +113,7 @@ SpeedData Stage::GenerateStopProfile(const double init_speed,
     s = std::fmax(pre_s,
                   pre_s + 0.5 * (pre_v + (pre_v + unit_t * acc)) * unit_t);
     v = std::fmax(0.0, pre_v + unit_t * acc);
-    speed_data.AppendSpeedPoint(s, t, v, acc, 0.0);
+    speed_data.AppendSpeedPoint(t, s, v, acc, 0.0);
     pre_s = s;
     pre_v = v;
   }
