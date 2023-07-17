@@ -8,7 +8,6 @@
 #include "gtest/gtest.h"
 #include "chassis.pb.h"
 #include "prediction_obstacle.pb.h"
-#include "pad.pb.h"
 #include "planning_config.pb.h"
 #include "common/file/file.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -52,9 +51,6 @@ class TruckModelOptimizerTest : public ::testing::Test {
     ref_line.set_lane_width(3.75 / 2.0);
     ref_line.set_min_speed_limit(0.0);
     ref_line.set_max_speed_limit(120.0 / 3.6);
-    ref_line.set_left_lane_marking_type(pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE);
-    ref_line.set_right_lane_marking_type(pnc::LaneMarkingType::SINGLE_WHITE_DASHED_LINE);
-    ref_line.set_accommodation_lane_type(pnc::AccommodationLaneType::NONE_ACCOMMODATION_LANE_TYPE);
     ref_line.set_is_emergency_lane(false);
     ref_line.set_is_death_lane(false);
     ref_line.set_is_recommended_lane(false);

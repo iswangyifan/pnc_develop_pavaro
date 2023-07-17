@@ -12,6 +12,7 @@
 #include "common/logger/logger.h"
 #include "pnc_map/data_pool.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
+#include "std_msgs/msg/color_rgba.hpp"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   this->declare_parameter<std::string>("proto_config_file_path", "");
@@ -223,8 +224,8 @@ void PlanningNode::PublishDebugMarker(
   }
   traj_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
   traj_marker.action = visualization_msgs::msg::Marker::ADD;
-  traj_marker.scale.x = 0.3;
-  traj_marker.scale.y = 0.3;
+  traj_marker.scale.x = 1.5;
+  traj_marker.scale.y = 1.5;
   traj_marker.color.r = 1.0;
   traj_marker.color.g = 0.0;
   traj_marker.color.b = 0.0;
@@ -234,6 +235,17 @@ void PlanningNode::PublishDebugMarker(
     point.x = traj.trajectory_point[i].path_point.x;
     point.y = traj.trajectory_point[i].path_point.y;
     traj_marker.points.emplace_back(std::move(point));
+    std_msgs::msg::ColorRGBA color;
+    static const double max_v_threshold = 15.0;
+    static const double min_v_threshold = 1.0;
+    double val = std::max(std::min(traj.trajectory_point[i].v, max_v_threshold),
+                          min_v_threshold);
+    double rate =
+        1.0 - (val - min_v_threshold) / (max_v_threshold - min_v_threshold);
+    deepway::pnc::ColorBar::Instance()->GetRGBRate(rate, &(color.r), &(color.g),
+                                                   &(color.b));
+    color.a = 0.5;
+    traj_marker.colors.push_back(std::move(color));
   }
   debug_marker.markers.push_back(traj_marker);
 
@@ -250,12 +262,12 @@ void PlanningNode::PublishDebugMarker(
     }
     ref_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
     ref_marker.action = visualization_msgs::msg::Marker::ADD;
-    ref_marker.scale.x = 0.2;
-    ref_marker.scale.y = 0.2;
+    ref_marker.scale.x = 0.1;
+    ref_marker.scale.y = 0.1;
     ref_marker.color.r = 0.0;
     ref_marker.color.g = 0.0;
     ref_marker.color.b = 1.0;
-    ref_marker.color.a = 0.6;
+    ref_marker.color.a = 0.3;
     const auto& ref_points = iter->reference_points();
     for (int i = 0; i < ref_points.size(); i++) {
       geometry_msgs::msg::Point point;

@@ -395,7 +395,7 @@ HpipmStatus OcpQpIpmSolver::solve(
     solver_statistics_.lin_res_comp.push_back(ocp_qp_ipm_ws_ptr->stat[stat_m * i + 17]);
   }
   if (!solver_statistics_.obj.empty()) {
-    solver_statistics_.obj_val = solver_statistics_.obj.back();
+    solver_statistics_.obj_val = solver_statistics_.obj[solver_statistics_.iter];
   }
 
   // get hpipm status

@@ -74,6 +74,7 @@ DECLARE_double(chassis_msg_delay_threshold);
 DECLARE_double(em_lanes_msg_delay_threshold);
 DECLARE_double(prediction_msg_delay_threshold);
 DECLARE_double(trailer_msg_delay_threshold);
+DECLARE_double(fallback_reference_line_cost);
 } // namespace planning
 } // namesapce deepway
 

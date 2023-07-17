@@ -54,9 +54,15 @@ Planning::~Planning() {
 
 bool Planning::Process(const LocalView& local_view,
                        ADCTrajectory* const ptr_trajectory_pb) {
+  frame_.reset(new Frame());
+  if (frame_ == nullptr) {
+    return false;
+  }
+  
   local_view_ = local_view;
   const double start_timestamp = pnc::Time::NowInSeconds();
   if (!CheckInput()) {
+    internal_->clear_publishable_trajectory();
     GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
@@ -67,6 +73,7 @@ bool Planning::Process(const LocalView& local_view,
   // for debug
   if (!status) {
     AERROR << "Truck State Provider Update Failed.";
+    internal_->clear_publishable_trajectory();
     GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
@@ -106,6 +113,7 @@ bool Planning::Process(const LocalView& local_view,
   if (status) {
     FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
   } else {
+    internal_->clear_publishable_trajectory();
     GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
   }
   return true;

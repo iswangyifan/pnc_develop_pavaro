@@ -61,16 +61,12 @@ void Stage::PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info) {
     AERROR << "Fail to project ADC to reference line when calculating path "
               "fallback. Straight forward path is generated";
     const double truck_heading = start_point.theta();
-    const double truck_kappa = start_point.kappa();
-    const double truck_dkappa = start_point.dkappa();
-    const double truck_ddkappa = start_point.ddkappa();
     double truck_traversed_x = truck_point_x;
     double truck_traversed_y = truck_point_y;
     const double max_s = 100.0;
     for (double s = 0; s < max_s; s += unit_s) {
       path_points.push_back(pnc::PointFactory::ToPathPoint(
-        truck_traversed_x, truck_traversed_y, 0.0, s, truck_heading, truck_kappa,
-        truck_dkappa, truck_ddkappa));
+        truck_traversed_x, truck_traversed_y, 0.0, s, truck_heading));
       truck_traversed_x += unit_s * std::cos(truck_heading);
       truck_traversed_y += unit_s * std::sin(truck_heading);
     }
@@ -93,6 +89,8 @@ void Stage::PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info) {
   const double init_v = reference_line_info->planning_start_point().v();
   const double init_a = reference_line_info->planning_start_point().a();
   *reference_line_info->mutable_speed_data() = GenerateStopProfile(init_v, init_a);
+  reference_line_info->set_drivable(true);
+  reference_line_info->set_cost(Flag_fallback_reference_line_cost);
 }
 
 SpeedData Stage::GenerateStopProfile(const double init_speed,
