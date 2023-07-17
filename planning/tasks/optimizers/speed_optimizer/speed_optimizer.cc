@@ -43,6 +43,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     AERROR << "Empty speed data";
     return false;
   }
+  ADEBUG << reference_speed_data.DebugString(); 
 
   const StGraphData& st_graph_data = reference_line_info->st_graph_data();
   const std::array<double, 3> init_s = {0.0, st_graph_data.init_point().v(),
