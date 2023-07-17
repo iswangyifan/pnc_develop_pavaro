@@ -44,6 +44,7 @@ void HDMapServerNode::PublishHDMapMarker() {
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.scale.x = 0.1;
     marker.scale.y = 0.1;
+    marker.scale.z = 0.1;
     marker.color.r = 1.0;
     marker.color.g = 1.0;
     marker.color.b = 1.0;
@@ -57,7 +58,7 @@ void HDMapServerNode::PublishHDMapMarker() {
     marker_array.markers.push_back(marker);
   }
 
-  // left_lane_boundary
+  // right_lane_boundary
   for (const auto &it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
@@ -71,6 +72,7 @@ void HDMapServerNode::PublishHDMapMarker() {
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.scale.x = 0.1;
     marker.scale.y = 0.1;
+    marker.scale.z = 0.1;
     marker.color.r = 1.0;
     marker.color.g = 1.0;
     marker.color.b = 1.0;

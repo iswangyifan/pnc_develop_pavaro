@@ -150,8 +150,8 @@ void HDMapServer::ReSampleBoundaryAndCenterLine() {
       int point_num = int(length / resolution);
       if (point_num > 0) {
         double step_s = length / (point_num + 1);
-        double v_length = points[i].DistanceTo(points[i+1]);
-        auto v = points[i+1] - points[i];
+        double v_length = points[i].DistanceTo(points[i + 1]);
+        auto v = points[i + 1] - points[i];
         for (int num = 1; num <= point_num; num++) {
           double ratio = num * step_s / v_length;
           pnc::Vec2d t_point = points[i] + v * ratio;
@@ -251,8 +251,9 @@ int HDMapServer::GetNearestLaneId(double x, double y, double theta, int id) {
   int nearest_lane_id = -1;
   if (id > 0) {
     // current
-    if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
+    if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end()) {
       return id;
+    }
     for (const auto& point : hdmap_->hdmap_lanes_map[id].center_line) {
       double t_dis = vec_point.DistanceSquareTo(point);
       if (t_dis < dis) {

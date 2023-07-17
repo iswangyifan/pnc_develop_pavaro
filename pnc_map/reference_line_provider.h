@@ -44,6 +44,7 @@ class ReferenceLineProvider {
   pnc::TruckState truck_state_;
   std::list<ReferenceLine> reference_lines_;
   std::queue<std::list<ReferenceLine>> reference_lines_history_;
+  int last_ego_lane_id_ = -1;
 };
 
 }  // namespace pnc_map
