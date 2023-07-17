@@ -74,7 +74,8 @@ default_task_config: {
 default_task_config: {
   task_type: ST_GRAPH_DECIDER
   st_graph_decider_config {
-    enabled: false
+    enabled: true
+    max_centric_acceleration_limit: 1.5
   }
 }
 

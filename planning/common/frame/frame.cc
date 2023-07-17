@@ -8,8 +8,9 @@
 #include <limits>
 
 #include "common/logger/logger.h"
-#include "common/util/truck_helper.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
+#include "common/util/truck_helper.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
@@ -233,19 +234,20 @@ const pnc::TrajectoryPoint& Frame::planning_start_point() const {
 }
 
 const bool Frame::NearDestination() const {
-  if(!local_view_.routing->valid()) {
+  if (!local_view_.routing->valid()) {
     return false;
   }
   if (!cur_reference_line_info_) {
     return false;
   }
-  
-  double x = 0, y = 0;
-  deepway::pnc::TransformLocalToVehicleCoord(local_view_.routing->destination().x(),
-                               local_view_.routing->destination().y(),
-                               0,
-                               &x, &y);
-  pnc::Vec2d destination_xy(x, y);
+
+  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+  double destination_x = local_view_.routing->destination().x();
+  double destination_y = local_view_.routing->destination().y();
+  deepway::pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
+                                             localize_pose.heading,
+                                             &destination_x, &destination_y);
+  pnc::Vec2d destination_xy(destination_x, destination_y);
   pnc::SLPoint destination_sl;
   bool status = cur_reference_line_info_->reference_line().XYToSL(
       destination_xy, &destination_sl);

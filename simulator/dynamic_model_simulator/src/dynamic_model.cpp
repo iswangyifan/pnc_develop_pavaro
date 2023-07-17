@@ -67,16 +67,8 @@ void DynamicModelNode::Reset() {
 }
 
 void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
-  if (!planning_traj_) {
-    v_x1_ = 0;
-    acc_cmd_ = 0.0;
-    CalculateTrailerPose();
-    v_x2_ = v_x1_;
-    return;
-  }
-
-  auto temp_time = pnc::Time::NowInSeconds();
-  auto t = temp_time - planning_traj_->header.timestamp_sec;
+  auto temp_time = this->get_clock()->now();
+  auto t = (temp_time - traj_time_).seconds();
   if (t >= 7.9) {
     planning_traj_->trajectory_point.clear();
   }
@@ -213,11 +205,8 @@ void DynamicModelNode::TimerCallback() {
 
 void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
-  if (!planning_traj_) {
-    planning_traj_ = std::make_unique<planning_msgs::msg::Planning>(*msg);
-  } else {
-    *planning_traj_ = *msg;
-  }
+  planning_traj_ = *msg;
+  traj_time_ = this->get_clock()->now();
   // change vehicle to local
   double local_x, local_y, local_theta;
   for (std::size_t i = 0; i < planning_traj_->trajectory_point.size(); i++) {

@@ -62,6 +62,8 @@ bool Planning::Process(const LocalView& local_view,
   local_view_ = local_view;
   const double start_timestamp = pnc::Time::NowInSeconds();
   if (!CheckInput()) {
+    internal_->clear_publishable_trajectory();
+    GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
 
@@ -69,10 +71,12 @@ bool Planning::Process(const LocalView& local_view,
       *(local_view_.localization), *(local_view_.chassis_info),
       *(local_view_.trailer_detection));
   // for debug
-  // if (!status) {
-  //   AERROR << "Truck State Provider Update Failed.";
-  //   return false;
-  // }
+  if (!status) {
+    AERROR << "Truck State Provider Update Failed.";
+    internal_->clear_publishable_trajectory();
+    GenerateStopTrajectory(ptr_trajectory_pb);
+    return false;
+  }
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
 
@@ -96,6 +100,8 @@ bool Planning::Process(const LocalView& local_view,
                                                               &reference_lines);
   if (!status) {
     AERROR << "Create Reference lines failed.";
+    internal_->clear_publishable_trajectory();
+    GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
     return false;
   }
 
@@ -106,6 +112,9 @@ bool Planning::Process(const LocalView& local_view,
 
   if (status) {
     FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
+  } else {
+    internal_->clear_publishable_trajectory();
+    GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
   }
   return true;
 }
@@ -254,6 +263,34 @@ void Planning::FillPlanningPb(const bool replan,
       internal_->planning_status().lane_change_status().turn_signal();
   ptr_trajectory_pb->set_turn_signal(turn_signal);
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
+}
+
+void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
+                                      pnc::TruckState* truck_state) {
+  ptr_trajectory_pb->clear_trajectory_point();
+
+  const double max_t = FLAGS_fallback_total_time;  // default: 3.0
+  const double unit_t = FLAGS_fallback_time_unit;  // default: 0.1
+
+  TrajectoryPoint tp;
+  auto* path_point = tp.mutable_path_point();
+  if (truck_state != nullptr) {
+    path_point->set_x(truck_state->tractor_state().x());
+    path_point->set_y(truck_state->tractor_state().y());
+    path_point->set_theta(truck_state->tractor_state().heading());
+  } else {
+    path_point->set_x(0.0);
+    path_point->set_y(0.0);
+    path_point->set_theta(0.0);
+  }
+  path_point->set_s(0.0);
+  tp.set_v(0.0);
+  tp.set_a(0.0);
+  for (double t = 0.0; t < max_t; t += unit_t) {
+    tp.set_relative_time(t);
+    auto next_point = ptr_trajectory_pb->add_trajectory_point();
+    next_point->CopyFrom(tp);
+  }
 }
 
 void Planning::TransformLastPublishedTrajectory(
