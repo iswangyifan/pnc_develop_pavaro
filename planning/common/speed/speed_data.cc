@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <mutex>
-
+#include <fstream>
 #include "common/util/point_factory.h"
 #include "common/math/linear_interpolation.h"
 #include "common/logger/logger.h"
@@ -126,6 +126,20 @@ double SpeedData::TotalLength() const {
     return 0.0;
   }
   return back().s() - front().s();
+}
+
+std::string SpeedData::DebugString() const {
+  std::stringstream ss;
+  ss << "speed_data size: "<<size()<<"\n";
+  int i = 0;
+  for(auto iter = begin();iter != end();iter++){
+    ss << "["<<i++<<"]  t: "<<iter->t()
+       << "  s: "<<iter->s()
+       << "  v: "<<iter->v()
+       << "  a: "<<iter->a()
+       << "  da: "<<iter->da() <<"\n";
+  }
+  return ss.str();
 }
 
 } // namespace planning
