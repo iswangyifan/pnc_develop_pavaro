@@ -207,7 +207,7 @@ class DynamicModelNode : public rclcpp::Node {
   double acc_cmd_ = 0.0;
   double steer_ratio_;
 
-  builtin_interfaces::msg::Time sim_time_, traj_time_;
+  builtin_interfaces::msg::Time sim_time_;
 
   bool perfect_sim_ = false;
   bool is_trailer_ = false;
