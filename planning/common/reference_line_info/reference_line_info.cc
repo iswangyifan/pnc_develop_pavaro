@@ -75,7 +75,7 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
     AERROR << "Failed to add obstacles to reference line";
     return false;
   }
-  set_cruise_speed(reference_line_.max_speed_limit());
+  // set_cruise_speed(reference_line_.max_speed_limit());
   return true;
 }
 
