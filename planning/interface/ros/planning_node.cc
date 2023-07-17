@@ -264,9 +264,10 @@ void PlanningNode::PublishDebugMarker(
     ref_marker.action = visualization_msgs::msg::Marker::ADD;
     ref_marker.scale.x = 0.1;
     ref_marker.scale.y = 0.1;
-    ref_marker.color.r = 0.0;
-    ref_marker.color.g = 0.0;
-    ref_marker.color.b = 1.0;
+    ref_marker.scale.z = 0.1;
+    ref_marker.color.r = 0.5;
+    ref_marker.color.g = 1.0;
+    ref_marker.color.b = 0.0;
     ref_marker.color.a = 0.3;
     const auto& ref_points = iter->reference_points();
     for (int i = 0; i < ref_points.size(); i++) {

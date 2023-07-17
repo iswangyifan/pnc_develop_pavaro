@@ -3,12 +3,13 @@
  *****************************************************************************/
 
 #include "pnc_map/reference_line_provider.h"
-#include "pnc_map/data_pool.h"
+
 #include "common/logger/logger.h"
 #include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
+#include "pnc_map/data_pool.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
 namespace deepway {
@@ -25,8 +26,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
 
-  int lane_id = hdmap_server->GetNearestLaneId(localize_pose.x, localize_pose.y,
-                                               localize_pose.heading);
+  int lane_id =
+      hdmap_server->GetNearestLaneId(localize_pose.x, localize_pose.y,
+                                     localize_pose.heading, last_ego_lane_id_);
+  last_ego_lane_id_ = lane_id;
 
   // cal right id
   int current_id = lane_id;
