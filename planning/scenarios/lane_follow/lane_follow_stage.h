@@ -9,6 +9,7 @@
 
 #include "planning/scenarios/stage.h"
 #include "planning/scenarios/common/lane_decider.h"
+#include "planning.pb.h"
 #include "planning_status.pb.h"
 
 namespace deepway {
