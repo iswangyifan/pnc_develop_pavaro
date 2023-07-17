@@ -90,7 +90,7 @@ void Stage::PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info) {
   const double init_a = reference_line_info->planning_start_point().a();
   *reference_line_info->mutable_speed_data() = GenerateStopProfile(init_v, init_a);
   reference_line_info->set_drivable(true);
-  reference_line_info->set_cost(Flag_fallback_reference_line_cost);
+  reference_line_info->set_cost(FLAGS_fallback_reference_line_cost);
 }
 
 SpeedData Stage::GenerateStopProfile(const double init_speed,
