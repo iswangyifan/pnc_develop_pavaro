@@ -21,6 +21,7 @@
   <build_depend>localization_msgs</build_depend>
   <build_depend>chassis_msgs</build_depend>
   <build_depend>perception_msgs</build_depend>
+  <build_depend>common_msgs</build_depend>
   <build_depend>rviz_2d_overlay_msgs</build_depend>
   
   <exec_depend>rclcpp</exec_depend>
@@ -35,6 +36,7 @@
   <exec_depend>localization_msgs</exec_depend>
   <exec_depend>chassis_msgs</exec_depend>
   <exec_depend>perception_msgs</exec_depend>
+  <exec_depend>common_msgs</exec_depend>
   <exec_depend>rviz_2d_overlay_msgs</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>

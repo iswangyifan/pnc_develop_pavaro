@@ -5,6 +5,7 @@
 #ifndef SIMULATOR_DYNAMIC_MODEL_H_
 #define SIMULATOR_DYNAMIC_MODEL_H_
 
+#include "common_msgs/msg/vehicle_signal.hpp"
 #include "chassis_msgs/msg/brake_info.hpp"
 #include "chassis_msgs/msg/gear_box_info.hpp"
 #include "chassis_msgs/msg/steer_info.hpp"

@@ -82,13 +82,16 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     points.insert(points.end(), lane.center_line.begin(),
                   lane.center_line.end());
-    const std::vector<int>& successor_ids =
-        hdmap_server->GetSuccessorIds(current_id);
-    if (!successor_ids.empty()) {
+
+    double succ_lane_length = 0.0;
+    std::vector<int> successor_ids = hdmap_server->GetSuccessorIds(current_id);
+    while (succ_lane_length < 100 && !successor_ids.empty()) {
       int id = successor_ids.front();
       const auto& succ_lane = hdmap_server->GetLane(id);
       points.insert(points.end(), succ_lane.center_line.begin(),
                     succ_lane.center_line.end());
+      succ_lane_length += succ_lane.length;
+      successor_ids = hdmap_server->GetSuccessorIds(id);
     }
 
     double s, l;

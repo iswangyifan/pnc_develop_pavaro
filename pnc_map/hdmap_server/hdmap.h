@@ -14,6 +14,7 @@ struct Lane {
   std::vector<pnc::Vec2d> left_boundary;
   std::vector<pnc::Vec2d> right_boundary;
   std::vector<pnc::Vec2d> center_line;
+  double length = 0.0;
   int left_id = -1;
   int right_id = -1;
   std::vector<int> successor_ids;
