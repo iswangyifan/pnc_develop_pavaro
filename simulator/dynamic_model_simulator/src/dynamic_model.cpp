@@ -440,12 +440,53 @@ void DynamicModelNode::PublishOverlayText() {
       planning_ss << "LANE_FOLLOW_DEFAULT_STAGE";
     }
     planning_ss << "\n";
+    planning_ss << "trajectory_type: ";
+    if (planning_traj_->trajectory_type ==
+        planning_msgs::msg::Planning::NORMAL) {
+      planning_ss << "NORMAL";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::PATH_FALLBACK) {
+      planning_ss << "PATH_FALLBACK";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::SPEED_FALLBACK) {
+      planning_ss << "SPEED_FALLBACK";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::TRAJECTORY_FALLBACK) {
+      planning_ss << "TRAJECTORY_FALLBACK";
+    }
+    planning_ss << "\n";
     planning_ss << "target_lane_id: " << planning_traj_->target_lane_id << "\n"
-                << "is_replan: " << planning_traj_->is_replan << "\n"
+                << "lane_id: " << planning_traj_->lane_id << "\n"
+                << "is_replan: "
+                << (planning_traj_->is_replan ? "true" : "false") << "  "
+                << planning_traj_->replan_reason << "\n"
                 << "total_path_length: " << planning_traj_->total_path_length
                 << "\n"
-                << "total_path_time: " << planning_traj_->total_path_time
-                << "\n";
+                << "total_path_time: " << planning_traj_->total_path_time;
+    planning_ss << "\n";
+    planning_ss << "lat_shift id: " << planning_traj_->lateral_shift_obstacle.id
+                << " dir: "
+                << (planning_traj_->lateral_shift_obstacle.direction == 0
+                        ? "NONE"
+                        : (planning_traj_->lateral_shift_obstacle.direction == 1
+                               ? "LEFT"
+                               : "RIGHT"))
+                << "  dis: " << planning_traj_->lateral_shift_obstacle.distance;
+    planning_ss << "\n";
+    planning_ss << "turn_signal: ";
+    if (planning_traj_->turn_signal ==
+        common_msgs::msg::VehicleSignal::TURN_NONE) {
+      planning_ss << "TURN_NONE";
+    } else if (planning_traj_->turn_signal ==
+               common_msgs::msg::VehicleSignal::TURN_LEFT) {
+      planning_ss << "TURN_LEFT";
+    } else if (planning_traj_->turn_signal ==
+               common_msgs::msg::VehicleSignal::TURN_RIGHT) {
+      planning_ss << "TURN_RIGHT";
+    }
+    planning_ss << "\n";
+    planning_ss << "error_code: " << planning_traj_->error_code;
+    planning_ss << "\n";
   }
   planning_ov_msg.text = planning_ss.str();
   planning_ov_msg.fg_color.a = 1.0;

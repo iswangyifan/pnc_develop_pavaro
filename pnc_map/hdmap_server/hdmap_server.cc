@@ -126,8 +126,12 @@ bool HDMapServer::UpdateHDMap() {
 
     // center
     for (int i = 0; i < lane.right_boundary.size(); i++) {
-      lane.center_line.push_back(
-          (lane.left_boundary[i] + lane.right_boundary[i]) / 2.0);
+      const auto& vec_point =
+          (lane.left_boundary[i] + lane.right_boundary[i]) / 2.0;
+      if (i > 0) {
+        lane.length += vec_point.DistanceTo(lane.center_line.back());
+      }
+      lane.center_line.push_back(vec_point);
     }
 
     hdmap_->hdmap_lanes.push_back(std::move(lane));
