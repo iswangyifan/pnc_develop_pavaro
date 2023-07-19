@@ -39,6 +39,8 @@ class PathData {
   double TotalLength() const;
 
   pnc::PathPoint GetPathPointByS(const double s) const;
+
+  std::string DebugString() const;
   
  private:
   bool FrenetPathToCartesianPath();

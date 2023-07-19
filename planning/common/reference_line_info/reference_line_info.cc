@@ -29,8 +29,7 @@ ReferenceLineInfo::ReferenceLineInfo(const pnc::TruckState& truck_state,
                                      const pnc_map::ReferenceLine& reference_line)
     : truck_state_(truck_state),
       planning_start_point_(planning_start_point),
-      reference_line_(reference_line){
-}
+      reference_line_(reference_line) {}
 
 bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   const auto& path_point = planning_start_point_.path_point();

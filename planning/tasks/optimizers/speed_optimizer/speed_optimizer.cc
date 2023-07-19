@@ -4,6 +4,8 @@
 
 #include "planning/tasks/optimizers/speed_optimizer/speed_optimizer.h"
 
+#include <fstream>
+
 #include "planning/common/path/path_data.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/speed/speed_data.h"
@@ -43,7 +45,9 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     AERROR << "Empty speed data";
     return false;
   }
-  // ADEBUG << reference_speed_data.DebugString(); 
+  ADEBUG << DebugString();
+  // ADEBUG << path_data.DebugString();
+  // ADEBUG << reference_speed_data.DebugString();
 
   const StGraphData& st_graph_data = reference_line_info->st_graph_data();
   const std::array<double, 3> init_s = {0.0, st_graph_data.init_point().v(),
@@ -109,23 +113,23 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
       FLAGS_comfortable_longitudinal_jerk_upper_bound);
 
   // slack_bounds
-  const double dds_slack_lower_bound = 
+  const double dds_slack_lower_bound =
       FLAGS_longitudinal_acceleration_lower_bound -
       FLAGS_comfortable_longitudinal_acceleration_lower_bound;
-  const double dds_slack_upper_bound = 
+  const double dds_slack_upper_bound =
       FLAGS_longitudinal_acceleration_upper_bound -
       FLAGS_comfortable_longitudinal_acceleration_upper_bound;
-  const double ddds_slack_lower_bound = 
+  const double ddds_slack_lower_bound =
       FLAGS_longitudinal_jerk_lower_bound -
       FLAGS_comfortable_longitudinal_jerk_lower_bound;
-  const double ddds_slack_upper_bound = 
+  const double ddds_slack_upper_bound =
       FLAGS_longitudinal_jerk_upper_bound -
-      FLAGS_comfortable_longitudinal_jerk_upper_bound;   
+      FLAGS_comfortable_longitudinal_jerk_upper_bound;
   piecewise_jerk_speed_optimizer.set_ds_slack_bounds(0.0, 5.0);
-  piecewise_jerk_speed_optimizer.set_dds_slack_bounds(
-      dds_slack_lower_bound, dds_slack_upper_bound);
-  piecewise_jerk_speed_optimizer.set_ddds_slack_bounds(
-      ddds_slack_lower_bound, ddds_slack_upper_bound);
+  piecewise_jerk_speed_optimizer.set_dds_slack_bounds(dds_slack_lower_bound,
+                                                      dds_slack_upper_bound);
+  piecewise_jerk_speed_optimizer.set_ddds_slack_bounds(ddds_slack_lower_bound,
+                                                       ddds_slack_upper_bound);
 
   // s_ref   // ds_ref  // kappa_ref  // warm_start_val
   std::vector<double> s_ref(num_of_knots);
@@ -193,9 +197,38 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     speed_data->AppendSpeedPoint(delta_t * i, opt_s[i], opt_ds[i], opt_dds[i],
                                  (opt_dds[i] - opt_dds[i - 1]) / delta_t);
   }
-  ADEBUG << "speed data:" << speed_data->DebugString();
   reference_line_info->AddCost(piecewise_jerk_speed_optimizer.ObjectiveValue());
   return true;
+}
+
+std::string SpeedOptimizer::DebugString() const {
+  std::stringstream ss;
+  ss << "SpeedOptimizer Task DebugString:\n";
+  ss << "a bound: [" << FLAGS_longitudinal_acceleration_lower_bound << " , "
+     << FLAGS_longitudinal_acceleration_upper_bound << "]";
+  ss << "  a comfortable bound: ["
+     << FLAGS_comfortable_longitudinal_acceleration_lower_bound << " , "
+     << FLAGS_comfortable_longitudinal_acceleration_upper_bound << "]\n";
+  ss << "jerk bound: [" << FLAGS_longitudinal_jerk_lower_bound << " , "
+     << FLAGS_longitudinal_jerk_upper_bound << "]";
+  ss << "  jerk comfortable bound: ["
+     << FLAGS_comfortable_longitudinal_jerk_lower_bound << " , "
+     << FLAGS_comfortable_longitudinal_jerk_upper_bound << "]\n";
+  ss << "a slack bound: ["
+     << FLAGS_longitudinal_acceleration_lower_bound -
+            FLAGS_comfortable_longitudinal_acceleration_lower_bound
+     << " , "
+     << FLAGS_longitudinal_acceleration_upper_bound -
+            FLAGS_comfortable_longitudinal_acceleration_upper_bound
+     << "]\n";
+  ss << "jerk slack bound: ["
+     << FLAGS_longitudinal_jerk_lower_bound -
+            FLAGS_comfortable_longitudinal_jerk_lower_bound
+     << " , "
+     << FLAGS_longitudinal_jerk_upper_bound -
+            FLAGS_comfortable_longitudinal_jerk_upper_bound
+     << "]\n";
+  return ss.str();
 }
 
 }  // namespace planning
