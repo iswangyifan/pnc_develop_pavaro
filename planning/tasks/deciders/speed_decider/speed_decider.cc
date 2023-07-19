@@ -158,8 +158,15 @@ bool SpeedDecider::UpdateSpeedData(
   }
   SpeedData* speed_data = reference_line_info_->mutable_speed_data();
   speed_data->clear();
+  const pnc::TrajectoryPoint& planning_start_point =
+      frame_->planning_start_point();
+  speed_data->AppendSpeedPoint(0.0, 0.0, planning_start_point.v(),
+                               planning_start_point.a(),
+                               planning_start_point.da());
   double s = 0.0, v = 0.0, a = 0.0, da = 0.0;
-  for (double t = 0; t <= FLAGS_trajectory_time_length;
+
+  for (double t = speed_decider_config_.dense_time_resolution();
+       t <= FLAGS_trajectory_time_length;
        t += speed_decider_config_.dense_time_resolution()) {
     s = final_poly_ptr->Eval(0, t);
     v = final_poly_ptr->Eval(1, t);
@@ -170,6 +177,7 @@ bool SpeedDecider::UpdateSpeedData(
   if (speed_data->size() < 2) {
     return false;
   }
+  ADEBUG << "speed data:" << speed_data->DebugString();
   return true;
 };
 }  // namespace planning

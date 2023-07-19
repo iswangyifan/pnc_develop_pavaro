@@ -83,6 +83,12 @@ default_task_config: {
   task_type: SPEED_DECIDER
   speed_decider_config {
     enabled: true
+    weight_lon_velocity: 1.0
+    weight_lon_accelerate: 15.0
+    weight_lon_jerk: 10.0
+    weight_lon_collision: 1.0
+    weigh_sample_t: 0.0
+
   }
 }
 
@@ -93,7 +99,7 @@ default_task_config: {
     default_weights {
       dds: 100.0
       ddds: 1.0
-      a_c: 1000.0
+      a_c: 10.0
       s_ref: 1.0
       ds_ref: 10.0
       ds_slack: 100000.0

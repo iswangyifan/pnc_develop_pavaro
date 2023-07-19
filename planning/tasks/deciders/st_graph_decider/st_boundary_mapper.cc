@@ -11,6 +11,7 @@
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/math/path_matcher.h"
+#include "pnc_map/reference_line.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace {
@@ -97,8 +98,10 @@ void StBoundaryMapper::ComputeSTBoundary(Obstacle* const obstacle_ptr) {
                                 &upper_st_points, &lower_st_points)) {
     AINFO << "Failed get overlap boundary points";
   }
+
   STBoundary st_boundary = STBoundary::CreateInstance(
       lower_st_points, upper_st_points);
+  ADEBUG << "st_boundary is empty: " << st_boundary.IsEmpty();
   st_boundary.set_id(obstacle_ptr->id());
   obstacle_ptr->set_st_boundary(st_boundary);
   return;
@@ -142,7 +145,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   double init_s = planned_path.front().s();
   double end_s = planned_path.back().s();
   double distance = 0.0;
-  if (!obstacle.HasTrajectory()) {
+  if (!obstacle.is_static()) {
     ADEBUG << "obs: " << obstacle.id() << " is static obs";
 
     const pnc::Box2d& obs_box = obstacle.bounding_box();
@@ -179,9 +182,13 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           continue;
         }
         // ADEBUG << "obs_trajectory_point s in reference line is: " 
-        //        <<obs_trajectory_point.path_point().s(); 
-        if (obs_trajectory_point.path_point().s() < init_s_frenet_point ||
-            obs_trajectory_point.path_point().s() > end_s_frenet_point) {
+        //        <<obs_trajectory_point.path_point().s();
+        pnc::SLPoint obs_trj_sl_point;
+        reference_line_info_->reference_line().XYToSL({obs_trajectory_point.path_point().x(),
+                obs_trajectory_point.path_point().y()},
+               &obs_trj_sl_point);
+        if (obs_trj_sl_point.s() < init_s_frenet_point ||
+            obs_trj_sl_point.s() > end_s_frenet_point) {
           ADEBUG << "obstacle trajectory point is out of range";
           continue;
         }

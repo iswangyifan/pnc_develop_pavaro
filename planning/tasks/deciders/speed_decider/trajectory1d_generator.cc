@@ -83,10 +83,10 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
         std::pair<State, double>({0.0, cruising_speed_, 0.0}, t));
     double v_upper = std::fmin(feasible_region_.VUpper(t), cruising_speed_);
     double v_lower = std::fmax(0.0, feasible_region_.VLower(t));
-    static constexpr size_t num_of_v_sample = 5;
+    static constexpr size_t num_of_v_sample = 4;
     double v_step = (v_upper - v_lower) / static_cast<double>(num_of_v_sample);
 
-    v_step = std::fmax(speed_decider_config_.min_velocity_resolution(), v_step);
+    v_step = std::fmin(speed_decider_config_.min_velocity_resolution(), v_step);
     for (double v_tmp = v_upper; v_tmp >= v_lower; v_tmp -= v_step) {
       State end_state = {0.0, v_tmp, 0.0};
       SampleState end_sample_state = std::make_pair(end_state, t);
@@ -262,14 +262,12 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
   std::vector<std::pair<double, std::shared_ptr<PolynomialXOrder>>>
       cost_sample_poly_vec;
   for (const auto& lon_trajectory : lon_trajectory_bundle) {
-    double cost_tmp = CalculateTrajectoryCost(ref_s_dot, lon_trajectory);
-
-    ADEBUG << "sample end state: " << lon_trajectory->end_state().first[0]
-           << " ," << lon_trajectory->end_state().first[1] << " ,"
-           << lon_trajectory->end_state().first[2]
-           << " . sample end time: " << lon_trajectory->end_state().second
-           << " s."
-           << " ,trajectory cost= " << cost_tmp;
+    // ADEBUG << "sample end state: " << lon_trajectory->end_state().first[0]
+    //        << " ," << lon_trajectory->end_state().first[1] << " ,"
+    //        << lon_trajectory->end_state().first[2]
+    //        << " . sample end time: " << lon_trajectory->end_state().second
+    //        << " s.";
+    double cost_tmp = CalculateTrajectoryCost(ref_s_dot, lon_trajectory);  
     if (cost_tmp > 1e-3) {
       cost_sample_poly_vec.push_back(
           std::pair<double, std::shared_ptr<PolynomialXOrder>>(cost_tmp,
@@ -304,29 +302,19 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   if (!s_poly_ptr) {
     return -1.0;
   }
-  double t_sample = s_poly_ptr->end_state().second;
-  double t_sample_cost = 0.0;
-  double speed_cost = 0.0;
-  double acc_cost = 0.0;
-  double jerk_cost = 0.0;
-  int num = 0;
+
+  double speed_cost_sqr_sum = 0.0;
+  double speed_cost_weight_sum = 0.0;
+  double acc_cost_sqr_sum = 0.0;
+  double acc_cost_abs_sum = 0.0;
+  double jerk_cost_sqr_sum = 0.0;
+  double jerk_cost_abs_sum = 0.0;
   for (size_t i = 0; i < ref_s_dot.size(); ++i) {
-    num += 1;
     double t = ref_s_dot[i].first;
-    if (t > t_sample) {
-      break;
-    }
+    // calculate
     double delta_v = 0.0;
     double v_tmp = s_poly_ptr->Eval(1, t);
-    double a_tmp = s_poly_ptr->Eval(2, t);
-    if (std::fabs(a_tmp) > speed_decider_config_.max_acceleration()) {
-      return -1.0;
-    }
-    double jerk_tmp = s_poly_ptr->Eval(3, t);
-    if (std::fabs(jerk_tmp) > speed_decider_config_.max_jerk()) {
-      return -1.0;
-    }
-    if (!has_stop_point_ && speed_decider_config_.enable_speed_limit()) {
+    if (speed_decider_config_.enable_speed_limit()) {
       double traj_s = s_poly_ptr->Eval(0, t);
       traj_s = std::fmax(0.0, traj_s);
       double limit_speed =
@@ -335,25 +323,48 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
     } else {
       delta_v = ref_s_dot[i].second - v_tmp;
     }
-   
-    speed_cost += std::fabs(delta_v) / speed_decider_config_.max_delta_v();
-    acc_cost += std::fabs(a_tmp) / speed_decider_config_.max_acceleration();
-    jerk_cost += std::fabs(jerk_tmp) / speed_decider_config_.max_jerk();
+    speed_cost_sqr_sum += t * t * std::fabs(delta_v);
+    speed_cost_weight_sum += t * t;
+
+    // calculate acc_cost
+    double a_tmp = s_poly_ptr->Eval(2, t);
+    if (a_tmp < FLAGS_longitudinal_acceleration_lower_bound ||
+        a_tmp > FLAGS_longitudinal_acceleration_upper_bound) {
+      // ADEBUG << "acceleration is out of the range,"
+      //        << " t: " << t << "s, acc: " << a_tmp;
+      return -1.0;
+    }
+    double a_tmp_cost = a_tmp / FLAGS_longitudinal_acceleration_upper_bound;
+    acc_cost_sqr_sum += a_tmp_cost * a_tmp_cost;
+    acc_cost_abs_sum += std::fabs(a_tmp_cost);
+
+    // calculate jerk_cost
+    double jerk_tmp = s_poly_ptr->Eval(3, t);
+    if (jerk_tmp < FLAGS_longitudinal_jerk_lower_bound ||
+        jerk_tmp > FLAGS_longitudinal_jerk_upper_bound) {
+      // ADEBUG << "jerk is out of the range,"
+      //        << " t: " << t << "s, jerk: " << jerk_tmp;
+      return -1.0;
+    }
+    double jerk_tmp_cost =
+        jerk_tmp / FLAGS_longitudinal_acceleration_upper_bound;
+    jerk_cost_sqr_sum += jerk_tmp_cost * jerk_tmp_cost;
+    jerk_cost_abs_sum += std::fabs(jerk_tmp_cost);
   }
-  t_sample_cost = (FLAGS_trajectory_time_length - t_sample) /
-                  FLAGS_trajectory_time_length *
-                  speed_decider_config_.weigh_sample_t();
-  speed_cost = speed_cost / static_cast<double>(num) *
-               speed_decider_config_.weight_lon_velocity();
-  acc_cost = acc_cost / static_cast<double>(num) *
-             speed_decider_config_.weight_lon_accelerate();
-  jerk_cost = jerk_cost / static_cast<double>(num) *
-              speed_decider_config_.weight_lon_jerk();
-  double cost_sum = t_sample_cost + speed_cost + acc_cost + jerk_cost;
-  ADEBUG << "cost_sum: " << cost_sum << " , t_sample_cost: " << t_sample_cost
-         << " , lon_velocity_cost: " << speed_cost
-         << " , lon_acce_cost: " << acc_cost
-         << " , lon_jerk_cost: " << jerk_cost;
+
+  double speed_cost = speed_cost_sqr_sum /
+                      (speed_cost_weight_sum + kDoubleEpsilon) *
+                      speed_decider_config_.weight_lon_velocity();
+  double acc_cost = acc_cost_sqr_sum / (acc_cost_abs_sum + kDoubleEpsilon) *
+                    speed_decider_config_.weight_lon_accelerate();
+  double jerk_cost = jerk_cost_sqr_sum / (jerk_cost_abs_sum + kDoubleEpsilon) *
+                     speed_decider_config_.weight_lon_jerk();
+
+  double cost_sum = speed_cost + acc_cost + jerk_cost;
+
+  // ADEBUG << "cost_sum: " << cost_sum << " , lon_velocity_cost: " << speed_cost
+  //        << " , lon_acce_cost: " << acc_cost
+  //        << " , lon_jerk_cost: " << jerk_cost;
   return cost_sum;
 }
 
@@ -378,42 +389,6 @@ bool Trajectory1dGenerator::IsCollision(
   }
   return false;
 }
-// double Trajectory1dGenerator::LonCollisionCost(
-//     PolynomialXOrder* const s_poly_ptr) {
-//   static constexpr double kLonCollisionCostStd = 0.5;
-//   double cost_sqr_sum = 0.0;
-//   double cost_abs_sum = 0.0;
-//   for (double t = 0.1; t <= s_poly_ptr->end_state().second; t +=
-//   kDenseTimeResolution) {
-//     double s = s_poly_ptr->Eval(0, t);
-//     // if (s > feasible_region_.SUpper(t) || s < feasible_region_.SLower(t))
-//     {
-//     //   return -1.0;
-//     // }
-//     double sigma = kLonCollisionCostStd;
-//     for (const auto& prt_st_boundary :st_graph_data_.st_boundaries()) {
-//       STBoundary st_boundary = *prt_st_boundary;
-//       double obs_s_lower = 0.0;
-//       double obs_s_upper = 0.0;
-//       double dist = 0.0;
-//       st_boundary.GetBoundarySRange(t, obs_s_lower, obs_s_upper);
-
-//       if (s < obs_s_lower - kFollowLonDistBuffer){
-//         dist = obs_s_lower - kFollowLonDistBuffer - s;
-//       } else if (s > obs_s_upper + kOvertakeLonDistBuffer){
-//         dist = s - obs_s_upper - kOvertakeLonDistBuffer;
-//       } else {
-//         ADEBUG << "has collision with obs, and dist: " << dist;
-//         return -1.0;
-//       }
-//       double cost = std::exp(-dist *dist / (2.0 * sigma *sigma));
-//       cost_sqr_sum += cost *cost;
-//       cost_abs_sum += std::fabs(cost);
-//     }
-//   }
-//   return cost_sqr_sum /(cost_abs_sum + kDoubleEpsilon) *
-//   kWeightLonJerkCollision;
-// }
 
 std::vector<std::pair<double, double>>
 Trajectory1dGenerator::ComputeGuideVelocity() {
@@ -426,7 +401,8 @@ std::vector<std::pair<double, double>> ref_s_dot;
         pnc::Clamp(acc, FLAGS_comfortable_longitudinal_acceleration_lower_bound,
                    FLAGS_comfortable_longitudinal_acceleration_upper_bound);
     motion.Init(0.0, init_s_[1], acc);
-    ADEBUG << "motion init, v = " << cruising_speed_ << " ,a = " << 0.0;
+
+    ADEBUG << "motion init, v = " << init_s_[1] << " ,a = " << acc;
   } else {
     double d_comfortable = -2.0;
     double dist_comfortable =
