@@ -23,6 +23,7 @@ message LaneDeciderConfig {
   optional double traffic_efficiency_ratio = 18;
   optional double ego_speed_limit_lane_change = 19;
   optional int32 obs_speed_counter_thr = 20;
+  optional bool enable_lane_change = 21;
   
   
 }

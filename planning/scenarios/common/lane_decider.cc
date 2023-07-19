@@ -666,6 +666,9 @@ bool LaneDecider::CheckLaneChangeEnd(Frame* frame) {
 bool LaneDecider::LaneChangeJudge(
     const ReferenceLineInfo& cur_reference_line_info, Frame* const frame) {
   ADEBUG << "LaneChangeJudgeFun in";
+  if(!config_.enable_lane_change()) {
+    return false;
+  }
   LaneChangeDirection direction = LaneChangeDirection::BOTH;
   bool is_need_change =
       IsNeedChangeLane(cur_reference_line_info, frame, &direction);
