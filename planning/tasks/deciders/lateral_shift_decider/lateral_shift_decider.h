@@ -23,15 +23,16 @@ class LateralShiftDecider : public Task {
                       const Frame& frame);
   void GetDistanceBetweenObstacleToBoundary(
       const ReferenceLineInfo& reference_line_info,
-      double* left_distance_to_boundary, double* right_distance_to_boundary) const;
+      double* left_distance_to_boundary, double* right_distance_to_boundary);
   bool NeedPayAttention(const Obstacle& obstacle,
                         const ReferenceLineInfo& reference_line_info) const;
   double CalculateShiftDistances(const double& distance_to_bound) const;
   void SelectShiftDirection(const double& lateral_shift_distance_left,
                             const double& lateral_shift_distance_right,
                             LateralShiftStatus::Type* const candidate_type,
-                            double* const candidate_shift_distance) const;
-  void UpdateLateralShiftStatus(const LateralShiftStatus::Type& type,
+                            double* const candidate_shift_distance);
+  void UpdateLateralShiftStatus(const std::string& id,
+                                const LateralShiftStatus::Type& type,
                                 const double& shift_distance);
   void ShiftArbitration(const LateralShiftStatus::Type& candidate_type,
                         const double& candidate_shift_distance);
@@ -44,6 +45,9 @@ class LateralShiftDecider : public Task {
   int warnning_count_ = 0;
   int hold_on_direction_count_ = 0;
   int hold_on_distance_count_ = 0;
+  std::string target_id_ = "";
+  std::string left_target_id_ = "";
+  std::string right_target_id_ = "";
 };
 
 }  // namespace planning

@@ -84,7 +84,7 @@ void LaneDecider::Process(Frame* const frame) {
     if (cur_refrence_line_info->reference_line().id() !=
             lane_change_status->path_id() ||
         !CheckSpaceByDirection(*cur_refrence_line_info, change_direction_,
-                                frame)) {
+                               frame)) {
       ADEBUG << "update status lane_change to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
       if (IsOnNonRightRoad(*cur_refrence_line_info, frame)) {
@@ -251,13 +251,14 @@ bool LaneDecider::CheckAheadObsIsStatic(
     LaneChangeDirection* direction) const {
   static uint64_t counter = 0;
   *direction = LaneChangeDirection::BOTH;
-  if (current_lane_front_obs_index_ > 0) {
+  ADEBUG << "current_lane_front_obs_index_ = " << current_lane_front_obs_index_;
+  if (current_lane_front_obs_index_ >= 0) {
     auto* obst_ptr = cur_reference_line_info.path_decision()
                          .obstacles()
                          .Items()[current_lane_front_obs_index_];
 
-    ADEBUG << "obst_ptr->speed() = " << obst_ptr->speed();
     if (obst_ptr) {
+      ADEBUG << "obst_ptr->speed() = " << obst_ptr->speed();
       if (obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
         counter++;
       } else {
@@ -449,7 +450,8 @@ bool LaneDecider::CheckLaneTypeSatisfied(
   if (left_reference_info && (direction == LaneChangeDirection::LEFT ||
                               direction == LaneChangeDirection::BOTH)) {
     pnc::RestrictedLaneType type;
-    left_reference_info->reference_line().GetRestrictedLaneType(adc_frenet_s, type);
+    left_reference_info->reference_line().GetRestrictedLaneType(adc_frenet_s,
+                                                                type);
     if (!left_reference_info->reference_line().is_death_lane() &&
         !left_reference_info->reference_line().is_emergency_lane() &&
         type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE) {
@@ -463,8 +465,8 @@ bool LaneDecider::CheckLaneTypeSatisfied(
   if (right_reference_info && (direction == LaneChangeDirection::RIGHT ||
                                direction == LaneChangeDirection::BOTH)) {
     pnc::RestrictedLaneType type;
-    right_reference_info->reference_line().GetRestrictedLaneType(
-        adc_frenet_s, type);
+    right_reference_info->reference_line().GetRestrictedLaneType(adc_frenet_s,
+                                                                 type);
     if (!right_reference_info->reference_line().is_death_lane() &&
         !right_reference_info->reference_line().is_emergency_lane() &&
         type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE) {
@@ -494,7 +496,8 @@ bool LaneDecider::CheckLaneMarkSatisfied(
 
   if (direction == LaneChangeDirection::LEFT ||
       direction == LaneChangeDirection::BOTH) {
-    if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
+    if (left_lane_marker ==
+            pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
         left_lane_marker == pnc::LaneMarkingType::
                                 LBR_MARKING_LEFT_SOLID_LINE_RIGHT_DASHED_LINE) {
       return true;
@@ -504,7 +507,8 @@ bool LaneDecider::CheckLaneMarkSatisfied(
     }
   } else if (direction == LaneChangeDirection::RIGHT ||
              direction == LaneChangeDirection::BOTH) {
-    if (right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
+    if (right_lane_marker ==
+            pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
         right_lane_marker ==
             pnc::LaneMarkingType::
                 LBR_MARKING_LEFT_SOLID_LINE_RIGHT_DASHED_LINE) {
@@ -546,7 +550,7 @@ void LaneDecider::JudgeTrafficEfficiency(
   ADEBUG << "right_lane_front_obs_index_ = " << right_lane_front_obs_index_;
 
   bool left_ok = false;
-  if (left_lane_front_obs_index_ > 0) {
+  if (left_lane_front_obs_index_ >= 0) {
     const Obstacle* left_obst_ptr = cur_reference_line_info.path_decision()
                                         .obstacles()
                                         .Items()[left_lane_front_obs_index_];
@@ -566,7 +570,8 @@ void LaneDecider::JudgeTrafficEfficiency(
     left_ok = true;
   }
   ADEBUG << "left_ok = " << left_ok;
-  ReferenceLineInfo* left_reference_line_info = frame->GetLeftReferenceLineInfo();
+  ReferenceLineInfo* left_reference_line_info =
+      frame->GetLeftReferenceLineInfo();
   if (left_reference_line_info) {
     if (!IsChangLaneforLeftRoad(cur_reference_line_info, frame)) {
       left_ok = false;
@@ -576,7 +581,7 @@ void LaneDecider::JudgeTrafficEfficiency(
   }
 
   bool right_ok = false;
-  if (right_lane_front_obs_index_ > 0) {
+  if (right_lane_front_obs_index_ >= 0) {
     const Obstacle* right_obst_ptr = cur_reference_line_info.path_decision()
                                          .obstacles()
                                          .Items()[right_lane_front_obs_index_];
@@ -661,6 +666,9 @@ bool LaneDecider::CheckLaneChangeEnd(Frame* frame) {
 bool LaneDecider::LaneChangeJudge(
     const ReferenceLineInfo& cur_reference_line_info, Frame* const frame) {
   ADEBUG << "LaneChangeJudgeFun in";
+  if(!config_.enable_lane_change()) {
+    return false;
+  }
   LaneChangeDirection direction = LaneChangeDirection::BOTH;
   bool is_need_change =
       IsNeedChangeLane(cur_reference_line_info, frame, &direction);
@@ -737,12 +745,14 @@ void LaneDecider::SetPrioritizedReferenceLineInfos(
   } else if (direction == LaneChangeDirection::LEFT) {
     ADEBUG << "LEFT reference_line_info need to be added";
     if (frame->GetLeftReferenceLineInfo()) {
-      reference_line_infos_priority.push_back(frame->GetLeftReferenceLineInfo());
+      reference_line_infos_priority.push_back(
+          frame->GetLeftReferenceLineInfo());
     }
     reference_line_infos_priority.push_back(cur_reference_line_info);
   } else if (direction == LaneChangeDirection::RIGHT) {
     if (frame->GetRightReferenceLineInfo()) {
-      reference_line_infos_priority.push_back(frame->GetRightReferenceLineInfo());
+      reference_line_infos_priority.push_back(
+          frame->GetRightReferenceLineInfo());
     }
     reference_line_infos_priority.push_back(cur_reference_line_info);
   }
@@ -826,7 +836,13 @@ void LaneDecider::UpdateStatus(const LaneChangeStatus::Status& status_code,
   if (status_code == LaneChangeStatus::LANE_FOLLOW) {
     lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
   } else {
-    //TODO(liuzhenhuan): set turn signal
+    if (change_direction_ == LaneChangeDirection::LEFT) {
+      lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_LEFT);
+    } else if (change_direction_ == LaneChangeDirection::RIGHT) {
+      lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_RIGHT);
+    } else {
+      lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
+    }
   }
 }
 }  // namespace planning
