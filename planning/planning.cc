@@ -256,6 +256,14 @@ bool Planning::Plan(
 
 void Planning::FillPlanningPb(const bool replan,
                               ADCTrajectory* const ptr_trajectory_pb) {
+  double start_time = ptr_trajectory_pb->header().timestamp_sec();
+  FillHeader(ptr_trajectory_pb);
+  // modify trajectory relative time due to the timestamp change in header
+  const double dt = start_time - ptr_trajectory_pb->header().timestamp_sec();
+  for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
+    p.set_relative_time(p.relative_time() + dt);
+  } 
+ 
   ptr_trajectory_pb->set_is_replan(replan);
   ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
       internal_->planning_status().scenario_status());
@@ -289,8 +297,24 @@ void Planning::FillPlanningPb(const bool replan,
   }
 }
 
+void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
+  double now_time = pnc::Time::NowInSeconds();
+  auto* header = ptr_trajectory_pb->mutable_header();
+  header->set_module_name("planning");
+  header->set_timestamp_sec(now_time);
+  if (local_view_.prediction_obstacles->has_header()) {
+    ptr_trajectory_pb->mutable_header()->set_lidar_timestamp(
+        local_view_.prediction_obstacles->header().lidar_timestamp());
+    ptr_trajectory_pb->mutable_header()->set_camera_timestamp(
+        local_view_.prediction_obstacles->header().camera_timestamp());
+    ptr_trajectory_pb->mutable_header()->set_radar_timestamp(
+        local_view_.prediction_obstacles->header().radar_timestamp());
+  }
+}
+
 void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
                                       pnc::TruckState* truck_state) {
+  FillHeader(ptr_trajectory_pb);
   ptr_trajectory_pb->clear_trajectory_point();
 
   const double max_t = FLAGS_fallback_total_time;  // default: 3.0
