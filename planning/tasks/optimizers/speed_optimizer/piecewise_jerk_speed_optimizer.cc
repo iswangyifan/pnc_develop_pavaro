@@ -339,7 +339,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
   for (int i = 0; i < n - 1; i++) {
     (*variables)[2 * n + i].emplace_back(*constraint_index, -1.0);
     (*variables)[2 * n + i + 1].emplace_back(*constraint_index, 1.0);
-    (*variables)[5 * n + i].emplace_back(*constraint_index, -1.0);
+    (*variables)[5 * n + i].emplace_back(*constraint_index, -1.0 * delta_t_);
     lower_bounds->at(*constraint_index) =
         ddds_bounds_[i].first * delta_t_ * scale_factor_[2];
     upper_bounds->at(*constraint_index) =

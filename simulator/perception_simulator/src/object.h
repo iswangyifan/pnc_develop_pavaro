@@ -89,6 +89,9 @@ struct Object {
   std::vector<TrajectoryPoint> trajectory;
 
   int nearest_lane_id = -1;
+  double vehicle_x;
+  double vehicle_y;
+  double vehicle_heading;
 };
 
 }  // namespace simulator
