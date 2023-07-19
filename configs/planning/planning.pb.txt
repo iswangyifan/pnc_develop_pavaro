@@ -99,7 +99,7 @@ default_task_config: {
     default_weights {
       dds: 100.0
       ddds: 1.0
-      a_c: 10.0
+      a_c: 500.0
       s_ref: 1.0
       ds_ref: 10.0
       ds_slack: 100000.0
