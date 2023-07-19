@@ -42,7 +42,7 @@ message ADCTrajectory {
 
   repeated ObjectDecision object_decision = 13;
 
-  optional LateralShiftObstacle lateral_shift_obstacle = 14;
+  optional LateralShiftStatus lateral_shift_status = 14;
 
   optional pnc.TurnSignal turn_signal = 15;
 
@@ -51,20 +51,13 @@ message ADCTrajectory {
   optional pnc.Debug debug = 17;
 
   optional pnc.Direction direction = 18;
+
+  optional double target_speed = 19;
+
+  optional LaneChangeStatus lane_change_status = 20;
 }
 
 message TaskStatus {
   optional string name = 1;
   optional double cost_time_ms = 2;
-}
-
-message LateralShiftObstacle {
-  enum Direction {
-    NONE = 0;
-    LEFT = 1;
-    RIGHT = 2;
-  };
-  optional string id = 1;
-  optional Direction direction = 2;
-  optional double distance = 3;
 }

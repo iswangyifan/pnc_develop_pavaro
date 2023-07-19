@@ -94,13 +94,27 @@ void PlanningConversion(
     msg_ptr->obstalce_decision.emplace_back(obstacle_decision_temp);
   }
 
-  msg_ptr->lateral_shift_obstacle.id = proto.lateral_shift_obstacle().id();
+  msg_ptr->lateral_shift_obstacle.id = proto.lateral_shift_status().obstacle_id();
   msg_ptr->lateral_shift_obstacle.direction =
-      static_cast<uint8_t>(proto.lateral_shift_obstacle().direction());
+      static_cast<uint8_t>(proto.lateral_shift_status().type());
   msg_ptr->lateral_shift_obstacle.distance =
-      proto.lateral_shift_obstacle().distance();
+      proto.lateral_shift_status().distance_m();
   msg_ptr->turn_signal = proto.turn_signal();
   msg_ptr->error_code = static_cast<uint16_t>(proto.error_code());
+
+  msg_ptr->target_speed = proto.target_speed();
+
+  if (proto.has_lane_change_status()) {
+    msg_ptr->lane_change_status.status = 
+        static_cast<uint8_t>(proto.lane_change_status().status());
+    msg_ptr->lane_change_status.path_id = 
+        std::stoi(proto.lane_change_status().path_id());
+    msg_ptr->lane_change_status.timestamp = 
+        proto.lane_change_status().timestamp();
+    msg_ptr->lane_change_status.turn_signal = 
+        static_cast<uint8_t>(proto.lane_change_status().turn_signal());
+  }
+
 }
 
 }  // namespace pnc
