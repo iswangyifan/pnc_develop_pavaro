@@ -175,9 +175,6 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       double end_s_frenet_point = path_data_.frenet_points().back().s();
       // ADEBUG << "path data end s in frenet points is: " << end_s_frenet_point;
       pnc::Trajectory obs_trajectory = obstacle.trajectory();
-
-      ADEBUG << "obs_trajectory size is: " << obs_trajectory.trajectory_point_size();
-      ADEBUG << "obs trajectory end point relative_time is:" << obs_trajectory.trajectory_point().end()->relative_time();
       for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
         const auto& obs_trajectory_point = obs_trajectory.trajectory_point(i);
         double traj_point_time = obs_trajectory_point.relative_time();

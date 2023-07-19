@@ -150,11 +150,12 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
     const STBoundary& st_boundary,
     std::vector<std::shared_ptr<PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
+  size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, -1.0, 1.0,
-                                     &st_points)) {
+  if (GetStBoundarySurroundingPoints(st_boundary, -1.0, 0.1, &st_points)) {
     double limit_speed = cruising_speed_;
+    ADEBUG << "Get StBoundary Surrounding Points size is: " << st_points.size();
     for (const auto& st_point : st_points) {
       double t = st_point.t();
       double v_lower = 0.0;
@@ -165,9 +166,10 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
           st_point.s() -
           speed_decider_config_.follow_lon_deceision_distance_buffer();
       s_upper = std::fmin(feasible_region_.SUpper(t), s_upper);
-      double s_lower =
-          s_upper - speed_decider_config_.default_s_sample_buffer();
-      s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
+      // double s_lower =
+      //     s_upper - speed_decider_config_.default_s_sample_buffer();
+      // s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
+      double s_lower = std::fmax(feasible_region_.SLower(t), init_s_[0]);
       if (s_upper - s_lower < 1e-3) {
         continue;
       }
@@ -184,6 +186,8 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
       }
     }
   }
+  size_t end_size = lon_trajectory_bundle_ptr->size();
+  ADEBUG << "Speed sample size For Follow is: " << end_size - init_size;
   return;
 }
 
@@ -191,10 +195,10 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
     const STBoundary& st_boundary,
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
+  size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, 1.0, 1.0,
-                                     &st_points)) {
+  if (GetStBoundarySurroundingPoints(st_boundary, 1.0, 0.1, &st_points)) {
     double limit_speed = cruising_speed_;
     for (const auto& st_point : st_points) {
       double t = st_point.t();
@@ -205,9 +209,11 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
           st_point.s() +
           speed_decider_config_.overtake_lon_deceision_distance_buffer();
       s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
+      // double s_upper =
+      //     s_lower + speed_decider_config_.default_s_sample_buffer();
+      // s_upper = std::fmin(feasible_region_.SUpper(t), s_upper);
       double s_upper =
-          s_lower + speed_decider_config_.default_s_sample_buffer();
-      s_upper = std::fmin(feasible_region_.SUpper(t), s_upper);
+          std::fmin(feasible_region_.SUpper(t), st_graph_data_.path_length());
       if (s_upper - s_lower < 1e-3) {
         continue;
       }
@@ -224,6 +230,8 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
       }
     }
   }
+  size_t end_size = lon_trajectory_bundle_ptr->size();
+  ADEBUG << "Speed sample size For overtake is: " << end_size - init_size;
   return;
 }
 
@@ -275,7 +283,7 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
     }
   }
 
-  ADEBUG << "cost_sample_poly_vec: " << cost_sample_poly_vec.size();
+  ADEBUG << "cost_sample_poly_vec size is: " << cost_sample_poly_vec.size();
   if (!cost_sample_poly_vec.empty()) {
     std::sort(cost_sample_poly_vec.begin(), cost_sample_poly_vec.end(),
               [](std::pair<double, std::shared_ptr<PolynomialXOrder>> s1,
@@ -374,15 +382,19 @@ bool Trajectory1dGenerator::IsCollision(
     AERROR << "s_poly_ptr is nullptr";
     return true;
   }
+  double thw = 2;
+  double follow_distance = init_s_[1] * thw + 3.0;
   for (double t = 0.1; t <= FLAGS_trajectory_time_length;
        t += speed_decider_config_.dense_time_resolution()) {
     double s = s_poly_ptr->Eval(0, t);
     for (const auto* st_boundary_ptr : st_graph_data_.st_boundaries()) {
-      double obs_s_lower = 0.0;
+      double obs_s_lower = st_graph_data_.path_length();
       double obs_s_upper = 0.0;
-      st_boundary_ptr->GetBoundarySRange(t, obs_s_lower, obs_s_upper);
-      if (s >= obs_s_lower && s <= obs_s_upper) {
-        ADEBUG << "has collision with obs: " << st_boundary_ptr->id();
+      if (st_boundary_ptr->GetBoundarySRange(t, obs_s_lower, obs_s_upper) &&
+          s >= (obs_s_lower - follow_distance) &&
+          s <= (obs_s_upper + follow_distance)) {
+        ADEBUG << "has collision with obs: " << st_boundary_ptr->id()
+               << ", at t: " << t;
         return true;
       }
     }

@@ -415,7 +415,7 @@ std::string STBoundary::DebugString() const {
     for (size_t i = 0; i < lower_points_.size(); ++i) {
       ss << " t: " << lower_points_[i].t()
          << ", lower_s: " << lower_points_[i].s()
-         << ", upper_s: " << upper_points_[i].s();
+         << ", upper_s: " << upper_points_[i].s() << "\n";
     }
   }
 
