@@ -473,6 +473,19 @@ void DynamicModelNode::PublishOverlayText() {
                                : "RIGHT"))
                 << "  dis: " << planning_traj_->lateral_shift_obstacle.distance;
     planning_ss << "\n";
+    planning_ss << "lane_change status: ";
+    if (planning_traj_->lane_change_status.status ==
+        planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW) {
+      planning_ss << "LANE_FOLLOW";
+    } else if (planning_traj_->lane_change_status.status ==
+               planning_msgs::msg::LaneChangeStatus::LANE_CHANGE_PREPARE) {
+      planning_ss << "LANE_CHANGE_PREPARE";
+    } else if (planning_traj_->lane_change_status.status ==
+               planning_msgs::msg::LaneChangeStatus::LANE_CHANGE) {
+      planning_ss << "LANE_CHANGE";
+    }
+    planning_ss << " path_id: " << planning_traj_->lane_change_status.path_id;
+    planning_ss << "\n";
     planning_ss << "turn_signal: ";
     if (planning_traj_->turn_signal ==
         common_msgs::msg::VehicleSignal::TURN_NONE) {
@@ -484,6 +497,8 @@ void DynamicModelNode::PublishOverlayText() {
                common_msgs::msg::VehicleSignal::TURN_RIGHT) {
       planning_ss << "TURN_RIGHT";
     }
+    planning_ss << "\n";
+    planning_ss << "target_speed: " << planning_traj_->target_speed;
     planning_ss << "\n";
     planning_ss << "error_code: " << planning_traj_->error_code;
     planning_ss << "\n";
