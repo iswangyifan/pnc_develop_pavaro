@@ -198,6 +198,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
                                  (opt_dds[i] - opt_dds[i - 1]) / delta_t);
   }
 
+  // ADEBUG << speed_data->DebugString();
   reference_line_info->AddCost(piecewise_jerk_speed_optimizer.ObjectiveValue());
   return true;
 }
