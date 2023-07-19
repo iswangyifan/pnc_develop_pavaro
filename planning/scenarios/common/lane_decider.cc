@@ -822,6 +822,12 @@ void LaneDecider::UpdateStatus(const LaneChangeStatus::Status& status_code,
   lane_change_status->set_timestamp(timestamp);
   lane_change_status->set_path_id(path_id);
   lane_change_status->set_status(status_code);
+
+  if (status_code == LaneChangeStatus::LANE_FOLLOW) {
+    lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
+  } else {
+    //TODO(liuzhenhuan): set turn signal
+  }
 }
 }  // namespace planning
 }  // namespace deepway

@@ -263,6 +263,30 @@ void Planning::FillPlanningPb(const bool replan,
       internal_->planning_status().lane_change_status().turn_signal();
   ptr_trajectory_pb->set_turn_signal(turn_signal);
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
+  ptr_trajectory_pb->set_lane_id(std::stoi(frame_->ego_lane_id()));
+
+  auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
+  if (best_reference_line_info) {
+    ptr_trajectory_pb->set_target_lane_id(
+        std::stoi(best_reference_line_info->reference_line().id()));
+    ptr_trajectory_pb->set_target_speed(best_reference_line_info->cruise_speed());
+    ptr_trajectory_pb->set_trajectory_type(best_reference_line_info->trajectory_type());
+  }
+  
+  if (internal_->planning_status().has_scenario_status()) {
+    ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
+        internal_->planning_status().scenario_status());
+  }
+
+  if (internal_->planning_status().has_lateral_shift_status()) {
+    ptr_trajectory_pb->mutable_lateral_shift_status()->CopyFrom(
+        internal_->planning_status().lateral_shift_status());
+  }
+
+  if (internal_->planning_status().has_lane_change_status()) {
+    ptr_trajectory_pb->mutable_lane_change_status()->CopyFrom(
+        internal_->planning_status().lane_change_status());
+  }
 }
 
 void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 

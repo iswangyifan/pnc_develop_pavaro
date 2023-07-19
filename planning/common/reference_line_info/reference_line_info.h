@@ -92,6 +92,10 @@ class ReferenceLineInfo {
   void set_trajectory(const DiscretizedTrajectory& trajectory);
   const DiscretizedTrajectory& trajectory() const;
 
+  const ADCTrajectory::TrajectoryType& trajectory_type() const {
+    return trajectory_type_;
+  }
+  
   void set_trajectory_type(
       const ADCTrajectory::TrajectoryType trajectory_type) {
     trajectory_type_ = trajectory_type;

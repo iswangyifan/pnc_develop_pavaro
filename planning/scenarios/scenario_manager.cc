@@ -43,11 +43,13 @@ void ScenarioManager::UpdatePlanningInternal(
 }
 
 bool ScenarioManager::RegisterScenarios() {
-  ACHECK(Scenario::LoadConfig(FLAGS_scenario_lane_follow_config_file, &scenario_config_map_[pnc::ScenarioType::LANE_FOLLOW]));
+  ACHECK(Scenario::LoadConfig(FLAGS_scenario_lane_follow_config_file, 
+                              &scenario_config_map_[pnc::ScenarioType::LANE_FOLLOW]));
   return true;
 }
 
-std::unique_ptr<Scenario> ScenarioManager::CreateScenario(const pnc::ScenarioType& scenario_type) {
+std::unique_ptr<Scenario> ScenarioManager::CreateScenario(
+    const pnc::ScenarioType& scenario_type) {
   std::unique_ptr<Scenario> ptr;
   switch(scenario_type) {
     case pnc::ScenarioType::LANE_FOLLOW:
