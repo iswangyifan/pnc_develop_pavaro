@@ -27,7 +27,7 @@ bool LateralShiftDecider::Process(ReferenceLineInfo* const reference_line_info,
                                   Frame* const frame) {
   // 1. Status checks
   if (!internal_->planning_status().has_lateral_shift_status()) {
-    UpdateLateralShiftStatus(LateralShiftStatus::NONE, 0.0);
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
   }
   auto lane_change_status = internal_->planning_status().lane_change_status();
   ADEBUG << "lateral_shift_status status: "
@@ -40,19 +40,19 @@ bool LateralShiftDecider::Process(ReferenceLineInfo* const reference_line_info,
 
   if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
     AINFO << "Lane Changing. Can not Shift.";
-    UpdateLateralShiftStatus(LateralShiftStatus::NONE, 0.0);
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
     return true;
   }
 
   if (reference_line_info->is_change_lane()) {
     AINFO << "Reference lane is not current lane.";
-    UpdateLateralShiftStatus(LateralShiftStatus::NONE, 0.0);
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
     return true;
   }
 
   // 2. Update Adc state
   if (!UpdateADCState(*reference_line_info, *frame)) {
-    UpdateLateralShiftStatus(LateralShiftStatus::NONE, 0.0);
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
     return true;
   }
 
@@ -96,7 +96,7 @@ void LateralShiftDecider::ShiftArbitration(
     hold_on_direction_count_ = 0;
     hold_on_distance_count_ = 0;
     warnning_count_ = 0;
-    UpdateLateralShiftStatus(LateralShiftStatus::NONE, 0.0);
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
     return;
   } else if (lateral_shift_status.type() == LateralShiftStatus::NONE &&
              candidate_type != LateralShiftStatus::NONE) {
@@ -105,7 +105,7 @@ void LateralShiftDecider::ShiftArbitration(
     hold_on_distance_count_ = 0;
     ++warnning_count_;
     if (warnning_count_ >= decider_config.warnning_count()) {
-      UpdateLateralShiftStatus(candidate_type, candidate_shift_distance);
+      UpdateLateralShiftStatus(target_id_, candidate_type, candidate_shift_distance);
       AINFO << "New target obstacle appers, shift distance("
             << candidate_shift_distance << "), shift direction("
             << candidate_type << ")";
@@ -120,7 +120,7 @@ void LateralShiftDecider::ShiftArbitration(
     ++safe_count_;
     AINFO << "target_obstacle disappers, safe_count " << safe_count_;
     if (safe_count_ >= decider_config.safe_count()) {
-      UpdateLateralShiftStatus(LateralShiftStatus::NONE, 0.0);
+      UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
       AINFO << "Disable lateral shift.";
       safe_count_ = 0;
     }
@@ -136,7 +136,7 @@ void LateralShiftDecider::ShiftArbitration(
       if (hold_on_direction_count_ >=
           decider_config.hold_on_direction_count()) {
         AINFO << "Change shift direction.";
-        UpdateLateralShiftStatus(candidate_type, candidate_shift_distance);
+        UpdateLateralShiftStatus(target_id_, candidate_type, candidate_shift_distance);
         hold_on_direction_count_ = 0;
       }
       return;
@@ -151,7 +151,7 @@ void LateralShiftDecider::ShiftArbitration(
             << hold_on_distance_count_;
       if (hold_on_distance_count_ >= decider_config.hold_on_distance_count()) {
         AINFO << "Change shift distance(" << candidate_shift_distance << ")";
-        UpdateLateralShiftStatus(lateral_shift_status.type(),
+        UpdateLateralShiftStatus(target_id_, lateral_shift_status.type(),
                                  candidate_shift_distance);
         hold_on_distance_count_ = 0;
       }
@@ -159,8 +159,11 @@ void LateralShiftDecider::ShiftArbitration(
   }
 }
 
-void LateralShiftDecider::UpdateLateralShiftStatus(
+void LateralShiftDecider::UpdateLateralShiftStatus(const std::string& id,
     const LateralShiftStatus::Type& type, const double& shift_distance) {
+  internal_->mutable_planning_status()
+      ->mutable_lateral_shift_status()
+      ->set_obstacle_id(id);
   internal_->mutable_planning_status()
       ->mutable_lateral_shift_status()
       ->set_type(type);
@@ -171,13 +174,13 @@ void LateralShiftDecider::UpdateLateralShiftStatus(
 
 void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
     const ReferenceLineInfo& reference_line_info,
-    double* left_distance_to_boundary, double* right_distance_to_boundary) const{
+    double* left_distance_to_boundary, double* right_distance_to_boundary) {
   std::multimap<double, std::string> left_candidate_obstacles;
   std::multimap<double, std::string> right_candidate_obstacles;
   left_candidate_obstacles.insert(std::pair<double, std::string>(
-      std::numeric_limits<double>::max(), "none"));
+      std::numeric_limits<double>::max(), ""));
   right_candidate_obstacles.insert(std::pair<double, std::string>(
-      std::numeric_limits<double>::max(), "none"));
+      std::numeric_limits<double>::max(), ""));
   const auto& decider_config = config_.lateral_shift_decider_config();
   double lane_width_left = decider_config.default_lane_width() / 2.0;
   double lane_width_right = decider_config.default_lane_width() / 2.0;
@@ -245,6 +248,8 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
   }
   *left_distance_to_boundary = std::get<0>(*left_candidate_obstacles.begin());
   *right_distance_to_boundary = std::get<0>(*right_candidate_obstacles.begin());
+  left_target_id_ = std::get<1>(*left_candidate_obstacles.begin());
+  right_target_id_ = std::get<1>(*right_candidate_obstacles.begin());
 }
 
 bool LateralShiftDecider::NeedPayAttention(
@@ -324,7 +329,8 @@ void LateralShiftDecider::SelectShiftDirection(
     const double& lateral_shift_distance_left,
     const double& lateral_shift_distance_right,
     LateralShiftStatus::Type* const candidate_type,
-    double* const candidate_shift_distance) const {
+    double* const candidate_shift_distance) {
+  target_id_ = "";
   if (lateral_shift_distance_left > pnc::kMathEpsilon &&
       lateral_shift_distance_right > pnc::kMathEpsilon) {
     AINFO << "left and right are both dangerous, can't shift.";
@@ -332,10 +338,12 @@ void LateralShiftDecider::SelectShiftDirection(
     AINFO << "shift to left.";
     *candidate_type = LateralShiftStatus::LEFT;
     *candidate_shift_distance = lateral_shift_distance_left;
+    target_id_ = left_target_id_;
   } else if (lateral_shift_distance_right > pnc::kMathEpsilon) {
     AINFO << "shift to right.";
     *candidate_type = LateralShiftStatus::RIGHT;
     *candidate_shift_distance = lateral_shift_distance_right;
+    target_id_ = right_target_id_;
   }
 }
 
