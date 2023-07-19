@@ -251,13 +251,14 @@ bool LaneDecider::CheckAheadObsIsStatic(
     LaneChangeDirection* direction) const {
   static uint64_t counter = 0;
   *direction = LaneChangeDirection::BOTH;
-  if (current_lane_front_obs_index_ > 0) {
+  ADEBUG << "current_lane_front_obs_index_ = " << current_lane_front_obs_index_;
+  if (current_lane_front_obs_index_ >= 0) {
     auto* obst_ptr = cur_reference_line_info.path_decision()
                          .obstacles()
                          .Items()[current_lane_front_obs_index_];
 
-    ADEBUG << "obst_ptr->speed() = " << obst_ptr->speed();
     if (obst_ptr) {
+      ADEBUG << "obst_ptr->speed() = " << obst_ptr->speed();
       if (obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
         counter++;
       } else {
@@ -549,7 +550,7 @@ void LaneDecider::JudgeTrafficEfficiency(
   ADEBUG << "right_lane_front_obs_index_ = " << right_lane_front_obs_index_;
 
   bool left_ok = false;
-  if (left_lane_front_obs_index_ > 0) {
+  if (left_lane_front_obs_index_ >= 0) {
     const Obstacle* left_obst_ptr = cur_reference_line_info.path_decision()
                                         .obstacles()
                                         .Items()[left_lane_front_obs_index_];
@@ -580,7 +581,7 @@ void LaneDecider::JudgeTrafficEfficiency(
   }
 
   bool right_ok = false;
-  if (right_lane_front_obs_index_ > 0) {
+  if (right_lane_front_obs_index_ >= 0) {
     const Obstacle* right_obst_ptr = cur_reference_line_info.path_decision()
                                          .obstacles()
                                          .Items()[right_lane_front_obs_index_];
