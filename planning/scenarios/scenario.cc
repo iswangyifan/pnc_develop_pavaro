@@ -30,6 +30,8 @@ bool Scenario::LoadConfig(const std::string& config_file, pnc::ScenarioConfig* c
 }
 
 Scenario::Status Scenario::Process(Frame* frame) {
+  internal_->mutable_planning_status()->mutable_scenario_status()
+      ->set_scenario_type(config_.scenario_type());
   if (current_stage_ == nullptr) {
     scenario_status_ = Status::UNKNOWN;
     return scenario_status_;
