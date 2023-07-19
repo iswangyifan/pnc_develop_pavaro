@@ -75,7 +75,9 @@ Visualization Manager:
       Enabled: true
       Name: MarkerArray
       Namespaces:
-        {}
+        object_info: true
+        object_model: true
+        object_trajectory: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -146,9 +148,9 @@ Visualization Manager:
       font: Noto Mono
       height: 128
       hor_alignment: left
-      hor_dist: 10
+      hor_dist: 600
       line width: 2
-      text size: 15
+      text size: 20
       ver_alignment: top
       ver_dist: 10
       width: 800
@@ -174,7 +176,7 @@ Visualization Manager:
       font: Noto Mono
       height: 300
       hor_alignment: left
-      hor_dist: 600
+      hor_dist: 10
       line width: 4
       text size: 15
       ver_alignment: top
@@ -233,7 +235,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/ThirdPersonFollower
-      Distance: 78.5095443725586
+      Distance: 68.21269226074219
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -248,10 +250,10 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.6697965860366821
+      Pitch: 0.5797971487045288
       Target Frame: base_link
       Value: ThirdPersonFollower (rviz_default_plugins)
-      Yaw: 3.5823428630828857
+      Yaw: 3.232344388961792
     Saved:
       - Angle: 0
         Class: rviz_default_plugins/TopDownOrtho
