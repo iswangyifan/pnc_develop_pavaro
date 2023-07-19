@@ -173,6 +173,10 @@ void PerceptionNode::PublishObject() {
       obj->trajectory[i].x = vehicle_x;
       obj->trajectory[i].y = vehicle_y;
       obj->trajectory[i].theta = vehicle_heading;
+      // record vehicle coridate
+      object.second->vehicle_x = vehicle_x;
+      object.second->vehicle_y = vehicle_y;
+      object.second->vehicle_heading = vehicle_heading;
     }
     objs.push_back(obj);
   }
@@ -375,11 +379,11 @@ void PerceptionNode::PublishObjectMarker() {
     marker.pose.position.y = obj->y;
     marker.pose.position.z = 0.0;
     std::stringstream ss;
-    ss << "id:" << std::to_string(obj->id)
-       << " type:" << Name(obj->object_class) << "\n"
-       << "t:" << std::to_string(obj->remaining_time)
-       << " v:" << std::to_string(obj->v) << "\n"
-       << "lane_id:" << std::to_string(obj->nearest_lane_id);
+    ss << "id:" << obj->id << " type:" << Name(obj->object_class) << "\n"
+       << "t:" << obj->remaining_time << " v:" << obj->v << "\n"
+       << "lane_id:" << obj->nearest_lane_id
+       << " heading:" << obj->vehicle_heading << "\n"
+       << "x:" << obj->vehicle_x << " y:" << obj->vehicle_y;
     marker.text = ss.str();
     marker_array.markers.push_back(std::move(marker));
   }
