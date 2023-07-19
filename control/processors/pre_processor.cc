@@ -13,9 +13,9 @@ namespace control {
 
 bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
-  ADEBUG << "[PreProcessor] PreProcessorConfig: "
-         << control_conf.ShortDebugString();
-  ADEBUG << "[PreProcessor] PreProcessor::Init Success.";
+  // ADEBUG << "[PreProcessor] PreProcessorConfig: "
+  //        << control_conf.ShortDebugString();
+  // ADEBUG << "[PreProcessor] PreProcessor::Init Success.";
   return true;
 }
 
@@ -100,11 +100,11 @@ void PreProcessor::Proc(LocalView* local_view) {
     pnc::PathPointPropagate(last_localize_pose_, localize_pose,
                             trajectory_point.mutable_path_point());
 
-    if (trajectory_point.relative_time() < 0.5 ||
-        trajectory_point.relative_time() > 4.5) {
-      ADEBUG << "[PreProcessor] PathPointPropagate point: "
-             << trajectory_point.ShortDebugString();
-    }
+    // if (trajectory_point.relative_time() < 0.5 ||
+    //     trajectory_point.relative_time() > 4.5) {
+    //   ADEBUG << "[PreProcessor] PathPointPropagate point: "
+    //          << trajectory_point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(trajectory_point);
   }
@@ -112,19 +112,17 @@ void PreProcessor::Proc(LocalView* local_view) {
   local_view->trajectory->mutable_trajectory_point()->CopyFrom(
       {cal_trajectory.begin(), cal_trajectory.end()});
 
-  for (size_t i = 0; i < 20; i++) {
-    ADEBUG << "[PreProcessor] local view point: "
-           << local_view->trajectory->trajectory_point(i)
-                  .path_point()
-                  .ShortDebugString();
-  }
+  // for (size_t i = 0; i < 20; i++) {
+  //   ADEBUG << "[PreProcessor] local view point: "
+  //          << local_view->trajectory->trajectory_point(i).ShortDebugString();
+  // }
 
-  ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
+  // ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
 }
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
   if (!control_conf_.enable_input_timestamp_check()) {
-    ADEBUG << "[PreProcessor] Skip input timestamp check by config settings";
+    // ADEBUG << "[PreProcessor] Skip input timestamp check by config settings";
     return true;
   }
 

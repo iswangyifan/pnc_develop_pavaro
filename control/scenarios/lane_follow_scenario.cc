@@ -16,18 +16,18 @@ bool LaneFollowScenario::Process(const LocalView& local_view,
   }
 
   for (auto* task : task_list_) {
-    ADEBUG << "[LaneFollowScenario] current task: " << task->name();
+    // ADEBUG << "[LaneFollowScenario] current task: " << task->name();
     const auto start_time = pnc::Time::NowInMilliSeconds();
     auto ret = task->Execute(local_view, cmd);
-    ADEBUG << "[LaneFollowScenario] Execute cost time: "
-           << pnc::Time::NowInMilliSeconds() - start_time << " ms.";
+    // ADEBUG << "[LaneFollowScenario] Execute cost time: "
+    //        << pnc::Time::NowInMilliSeconds() - start_time << " ms.";
     if (!ret) {
       AERROR << "[LaneFollowScenario] Failed to run task: " << task->name();
       return false;
       break;
     }
   }
-  ADEBUG << "[LaneFollowScenario] LaneFollowScenario::Process Success.";
+  // ADEBUG << "[LaneFollowScenario] LaneFollowScenario::Process Success.";
   return true;
 }
 }  // namespace control

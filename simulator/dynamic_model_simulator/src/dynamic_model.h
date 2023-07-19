@@ -80,7 +80,7 @@ class DynamicModelNode : public rclcpp::Node {
         std::bind(&DynamicModelNode::TimerCallback, this));
 
     marker_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(100),
+        std::chrono::milliseconds(20),
         std::bind(&DynamicModelNode::MarkerTimerCallback, this));
 
     // sub

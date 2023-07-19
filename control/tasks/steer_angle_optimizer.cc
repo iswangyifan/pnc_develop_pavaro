@@ -18,19 +18,19 @@ SteerAngleOptimizer::~SteerAngleOptimizer() {}
 
 bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
   config_ = config.steer_angle_optimizer_config();
-  ADEBUG << "[SteerAngleOptimizer] SteerAngleOptimizerConfig: "
-         << config_.ShortDebugString();
+  // ADEBUG << "[SteerAngleOptimizer] SteerAngleOptimizerConfig: "
+  //        << config_.ShortDebugString();
 
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   steer_ratio_ = truck_param_.tractor_config().steer_ratio();
   steer_single_direction_max_degree_ =
       truck_param_.tractor_config().max_steer_angle() / 180.0 * M_PI;
   max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
-  ADEBUG << "[SteerAngleOptimizer] max_steer_degree: " << max_steer_degree_;  //
+  // ADEBUG << "[SteerAngleOptimizer] max_steer_degree: " << max_steer_degree_;  //
   max_steer_rate_ = truck_param_.tractor_config().max_steer_angle_rate() /
                     steer_ratio_ / 180.0 * M_PI;
-  ADEBUG << "[SteerAngleOptimizer] max_steer_rate: "
-         << max_steer_rate_;  // 400deg/s
+  // ADEBUG << "[SteerAngleOptimizer] max_steer_rate: "
+  //        << max_steer_rate_;  // 400deg/s
 
   // load steer limit table
   if (!LoadSteerLimitTable()) {
@@ -46,7 +46,7 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
   // init leadlag controller, // TODO: config change with vehicle mass
   leadlag_controller_.Init(config_.leadlag_config(), FLAGS_control_period);
 
-  ADEBUG << "[SteerAngleOptimizer] Init success";
+  // ADEBUG << "[SteerAngleOptimizer] Init success";
   return true;
 }
 
@@ -156,8 +156,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // cmd->set_steering(steering_angle_command);
   cmd->set_steering(injector_->steering() / steer_ratio_ * 180 / M_PI);
   cmd->set_steering_rate(steering_angle_rate_command);
-  ADEBUG << "[SteerAngleOptimizer] steer_angle command: " << cmd->steering()
-         << " deg.";
+  // ADEBUG << "[SteerAngleOptimizer] steer_angle command: " << cmd->steering()
+  //        << " deg.";
   // ADEBUG << "[SteerAngleOptimizer] steer_angle rate command: "
   //        << cmd->steering_rate() << " deg/s";
 

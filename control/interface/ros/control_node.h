@@ -8,6 +8,7 @@
 #include <string>
 
 #include "control/control.h"
+#include "control/interface/ros/trajectory_generator.h"
 #include "rclcpp/rclcpp.hpp"
 // ros msgs
 #include "chassis_msgs/msg/brake_info.hpp"
@@ -65,18 +66,20 @@ class ControlNode : public rclcpp::Node {
       localization_reader_;
 
   rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr brake_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr gear_box_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr throttle_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr
+      gear_box_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
+      throttle_reader_;
   rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr vehicle_speed_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr wheel_speed_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr vehicle_body_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
+      vehicle_speed_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
+      wheel_speed_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+      vehicle_body_reader_;
 
-  rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr trailer_angle_reader_;
-
-
-
-
+  rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr
+      trailer_angle_reader_;
 
   // rclcpp::Subscription<std_msgs::msg::String>::SharedPtr pad_reader_;
 
@@ -100,7 +103,12 @@ class ControlNode : public rclcpp::Node {
   deepway::pnc::Chassis chassis_;
   deepway::pnc::ChassisInfo chassis_info_;
 
+  double pre_s_ = 0;
+  double pre_dot_s_ = 0;
+
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
+
+  deepway::control::TrajectoryGenerator trajectory_generator_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

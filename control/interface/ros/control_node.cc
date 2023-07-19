@@ -28,6 +28,8 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
   this->declare_parameter<std::string>("gflag_config_file_path", "");
 
   LoadYamlConfig();
+  proto_config_file_path_ = "/deepway/src/pnc/configs/control/control.pb.txt";
+  gflag_config_file_path_ = "/deepway/src/pnc/configs/control/control.conf";
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
 
   static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
@@ -44,50 +46,9 @@ void ControlNode::GetTrajectory(
         << msg->header.sequence_num;
 
   // convert msg to trajectory of local view
+  trajectory_generator_.GenerateStraightTrajectory();
+  // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
 
-  double start_x = 0;
-  double start_y = 0;
-  double start_heading = 0;
-
-  const double count = 500;
-  trajectory_.mutable_header()->set_timestamp_sec(
-      deepway::pnc::Time::NowInSeconds());  // ??
-  trajectory_.mutable_estop()->set_is_estop(false);
-  trajectory_.set_total_path_length(100);
-  trajectory_.set_total_path_time(count * 0.01);
-
-  deepway::pnc::TrajectoryPoint point;
-  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
-  const double acc = 1.0;
-
-  for (size_t i = 0; i < count; i++) {
-    point.set_relative_time(i * 0.01);
-
-    if (i <= 200) {
-      point.set_v(acc * i * 0.01);
-      point.set_a(acc);
-    } else {
-      point.set_v(2.0);
-      point.set_a(0.0);
-    }
-
-    point.mutable_path_point()->set_x(
-        start_x + 0.5 * point.a() * i * i * 0.01 * 0.01 + point.v() * i * 0.01);
-    point.mutable_path_point()->set_y(start_y);
-    point.mutable_path_point()->set_theta(start_heading);
-    point.mutable_path_point()->set_kappa(0.001);
-    point.mutable_path_point()->set_s(point.path_point().x() - start_x);
-    if (i < 50 || i > 450 ) {
-      ADEBUG << "[ControlNode] trajectory_point: " <<
-      point.ShortDebugString();
-    }
-
-    cal_trajectory.emplace_back(point);
-  }
-  trajectory_.mutable_trajectory_point()->CopyFrom(
-      {cal_trajectory.begin(), cal_trajectory.end()});
-  // trajectory_.set_trajectory_type(deepway::planning::ADCTrajectory::TrajectoryType::NORMAL);
-  trajectory_.set_direction(deepway::pnc::Direction::FORWARD);
 }
 
 void ControlNode::GetLocalization(
@@ -129,23 +90,23 @@ void ControlNode::GetLocalization(
   // localization_.mutable_position()->set_y(1.0);
   // localization_.set_heading(0.0);
 
-  AINFO << "[ControlNode] x: " << localization_.position().x()
+  AINFO << "[ControlNode] localization x: " << localization_.position().x()
         << ", y: " << localization_.position().y()
         << ", z: " << localization_.heading();
 }
 
 void ControlNode::GetBrakeInfo(
     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
-  AINFO << "[ControlNode] BrakeInfo message received, num: "
-        << msg->header.sequence_num;
+  // AINFO << "[ControlNode] BrakeInfo message received, num: "
+  //       << msg->header.sequence_num;
 
   // convert msg to chassis of local view, simulation not used.
 }
 
 void ControlNode::GetGearBoxInfo(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-  AINFO << "[ControlNode] GearBoxInfo message received, num: "
-        << msg->header.sequence_num;
+  // AINFO << "[ControlNode] GearBoxInfo message received, num: "
+  //       << msg->header.sequence_num;
 
   chassis_info_.mutable_gear_info()->set_gearbox_actual(
       deepway::pnc::GearPosition::DRIVE);
@@ -155,8 +116,8 @@ void ControlNode::GetGearBoxInfo(
 
 void ControlNode::GetSteerInfo(
     const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
-  AINFO << "[ControlNode] SteerInfo message received, num: "
-        << msg->header.sequence_num;
+  // AINFO << "[ControlNode] SteerInfo message received, num: "
+  //       << msg->header.sequence_num;
 
   chassis_info_.mutable_steer_info()->set_steer_angle_actual(
       msg->steer_angle_actual);
@@ -164,8 +125,8 @@ void ControlNode::GetSteerInfo(
 
 void ControlNode::GetThrottleInfo(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
-  AINFO << "[ControlNode] ThrottleInfo message received, num: "
-        << msg->header.sequence_num;
+  // AINFO << "[ControlNode] ThrottleInfo message received, num: "
+  //       << msg->header.sequence_num;
 
   // this message is not used in simulation
   chassis_info_.mutable_throttle_info()->set_motor_torque_actual(
@@ -173,8 +134,8 @@ void ControlNode::GetThrottleInfo(
 }
 void ControlNode::GetVehicleSpeedInfo(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
-  AINFO << "[ControlNode] VehicleSpeedInfo message received, num: "
-        << msg->header.sequence_num;
+  // AINFO << "[ControlNode] VehicleSpeedInfo message received, num: "
+  //       << msg->header.sequence_num;
 
   chassis_info_.mutable_vehicle_speed_info()->set_speed(msg->speed);
   chassis_info_.mutable_vehicle_speed_info()->set_acceleration(
@@ -182,23 +143,23 @@ void ControlNode::GetVehicleSpeedInfo(
 }
 void ControlNode::GetWheelSpeedInfo(
     const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
-  AINFO << "[ControlNode] WheelSpeedInfo message received, num: "
-        << msg->header.sequence_num;
+  // AINFO << "[ControlNode] WheelSpeedInfo message received, num: "
+  //       << msg->header.sequence_num;
 
   // not used till now.
 }
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
-  AINFO << "[ControlNode] VehicleBodyInfo message received, num: "
-        << msg->header.sequence_num;
+  // AINFO << "[ControlNode] VehicleBodyInfo message received, num: "
+  //       << msg->header.sequence_num;
   chassis_info_.mutable_vehicle_body_info()->set_vehicle_mass(15400);
   chassis_info_.mutable_vehicle_body_info()->set_is_trailer_jointed(false);
 }
 
 void ControlNode::GetTrailerDetectionInfo(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  AINFO << "[ControlNode] GetTrailerDetectionInfo message received, num: "
-        << msg->header.sequence_num;
+  // AINFO << "[ControlNode] GetTrailerDetectionInfo message received, num: "
+  //       << msg->header.sequence_num;
   // simulation not used
 }
 
@@ -311,36 +272,36 @@ int ControlNode::Run() {
   // must receive planning trajectory
   if (!localization_.has_position()) {
     AERROR << "[ControlNode] Localization info not received!";
-    AINFO << "[ControlNode] ControlNode nums: " << num_;
-    return ++num_;
+    // AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return num_;
   }
   if (!chassis_info_.has_vehicle_body_info()) {
     AERROR << "[ControlNode] vehicle body info not received!";
-    AINFO << "[ControlNode] ControlNode nums: " << num_;
-    return ++num_;
+    // AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return num_;
   }
   // steer info, gear box info
   if (!chassis_info_.has_steer_info()) {
     AERROR << "[ControlNode] steer info not received!";
-    AINFO << "[ControlNode] ControlNode nums: " << num_;
-    return ++num_;
+    // AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return num_;
   }
 
   // gear box info
   if (!chassis_info_.has_gear_info()) {
     AERROR << "[ControlNode] gear info not received!";
-    AINFO << "[ControlNode] ControlNode nums: " << num_;
-    return ++num_;
+    // AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return num_;
   }
 
-  if (trajectory_.trajectory_point().empty()) {
+  if (trajectory_generator_.Trajectory().trajectory_point().empty()) {
     AERROR << "[ControlNode] planning trajectory not received!";
-    AINFO << "[ControlNode] ControlNode nums: " << num_;
-    return ++num_;
+    // AINFO << "[ControlNode] ControlNode nums: " << num_;
+    return num_;
   }
 
   local_view_.trajectory =
-      std::make_shared<deepway::planning::ADCTrajectory>(trajectory_);
+      std::make_shared<deepway::planning::ADCTrajectory>(trajectory_generator_.Trajectory());
 
   local_view_.localization =
       std::make_shared<deepway::pnc::Localization>(localization_);
@@ -358,18 +319,24 @@ int ControlNode::Run() {
   control_.Proc(local_view_, &control_command_);
 
   // write...
-  AINFO << "[ControlNode] ControlNode nums: " << num_;
+  // AINFO << "[ControlNode] ControlNode nums: " << num_;
   double delta_time = deepway::pnc::Time::NowInSeconds() - start_time;
-  if (delta_time > 0.005) {
+  if (delta_time > 0.01) {
     AERROR << "[ControlNode] ControlNode time out :" << delta_time;
   }
-  AINFO << "[ControlNode] ControlNode time :" << delta_time;
+  // AINFO << "[ControlNode] ControlNode time :" << delta_time;
 
   // convert control_command_ to control_msgs
   control_msgs::msg::Control msg;
 
-  msg.acceleration = control_command_.acceleration();
-  msg.steering = control_command_.steering();
+  // msg.acceleration = control_command_.acceleration();
+  // msg.steering = control_command_.steering();
+  // msg.wheel_torque = control_command_.wheel_torque();
+  // msg.decelerate = control_command_.decelerate();
+  // msg.speed = control_command_.speed();
+  // msg.steering_rate = control_command_.steering_rate();
+
+  deepway::pnc::ControlConversion(control_command_, &msg);
 
   control_writer_->publish(msg);
   AINFO << "[ControlNode] ControlCommand has sent, acc :"
@@ -387,7 +354,7 @@ void ControlNode::ControlTrajectoriesVisualization(
 
   // predicted trajectory
   visualization_msgs::msg::Marker predicted_marker;
-  predicted_marker.header.frame_id = "map";
+  predicted_marker.header.frame_id = "base_link";
   predicted_marker.ns = "predicted_trajectory";
   predicted_marker.type = visualization_msgs::msg::Marker::ARROW;
   predicted_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -449,7 +416,7 @@ void ControlNode::ControlTrajectoriesVisualization(
   }
 
   visualization_msgs::msg::Marker predicted_text_marker;
-  predicted_text_marker.header.frame_id = "map";
+  predicted_text_marker.header.frame_id = "base_link";
   predicted_text_marker.ns = "predicted_trajectory_text";
   predicted_text_marker.type =
       visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
@@ -485,7 +452,7 @@ void ControlNode::ControlTrajectoriesVisualization(
   // resample
   visualization_msgs::msg::Marker resample_marker;
 
-  resample_marker.header.frame_id = "map";
+  resample_marker.header.frame_id = "base_link";
   resample_marker.ns = "resample_trajectory";
   resample_marker.type = visualization_msgs::msg::Marker::ARROW;
   resample_marker.action = visualization_msgs::msg::Marker::ADD;

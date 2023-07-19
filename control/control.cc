@@ -75,7 +75,7 @@ bool Control::Proc(LocalView& local_view, ControlCommand* const cmd) {
   // post process execution
   post_processor_.Proc(cmd);
 
-  ADEBUG << "[Control] Control::Proc success. ";
+  // ADEBUG << "[Control] Control::Proc success. ";
   return true;
 }
 

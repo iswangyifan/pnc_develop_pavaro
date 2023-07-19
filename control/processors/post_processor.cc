@@ -51,7 +51,7 @@ bool PostProcessor::Proc(ControlCommand* control_command) {
       control_command->steering();  // TODO: do test //TODO: use chassis value
   double curent_time = pnc::Time::NowInSeconds();  // TODO: NowInSeconds
 
-  ADEBUG << "[PostProcessor] set headers for control command.";
+  // ADEBUG << "[PostProcessor] set headers for control command.";
   // Set the begin time or end time
   control_command->mutable_header()->set_timestamp_sec(curent_time);
   control_command->mutable_header()->set_module_name("control");

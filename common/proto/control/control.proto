@@ -67,6 +67,7 @@ message LongitudinalDebug {
   optional bool is_full_stop = 1;
   optional double path_remain = 2;
   optional double vehicle_mass = 3;
+  optional deepway.pnc.TrajectoryPoint preview_point = 4;
 }
 
 message LateralDebug {
