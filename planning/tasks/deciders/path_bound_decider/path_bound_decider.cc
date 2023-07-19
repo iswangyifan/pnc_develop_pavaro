@@ -231,10 +231,10 @@ bool PathBoundDecider::GenerateObstaclesBound(
         const double curr_obstacle_l_min = std::get<2>(curr_obstacle);
         const double curr_obstacle_l_max = std::get<3>(curr_obstacle);
         const std::string curr_obstacle_id = std::get<4>(curr_obstacle);
-        AINFO << "id[" << curr_obstacle_id << "] s[" << curr_obstacle_s
-              << "] curr_obstacle_l_min[" << curr_obstacle_l_min
-              << "] curr_obstacle_l_max[" << curr_obstacle_l_max
-              << "] center_line[" << center_line << "]";
+        // AINFO << "id[" << curr_obstacle_id << "] s[" << curr_obstacle_s
+        //       << "] curr_obstacle_l_min[" << curr_obstacle_l_min
+        //       << "] curr_obstacle_l_max[" << curr_obstacle_l_max
+        //       << "] center_line[" << center_line << "]";
 
         if (std::get<0>(curr_obstacle) == 1) {  // 新出现一个障碍物
           // A new obstacle enters into our scope:
@@ -245,14 +245,14 @@ bool PathBoundDecider::GenerateObstaclesBound(
           if (curr_obstacle_l_min + curr_obstacle_l_max <
               center_line * 2 + pnc::kMathEpsilon) {
             // Obstacle is to the right of center-line, should pass from left.
-            AINFO << "Obstacle is to the right of center-line, should pass "
-                     "from left";
+            // AINFO << "Obstacle is to the right of center-line, should pass "
+            //          "from left";
             obs_id_to_direction[curr_obstacle_id] = true;
             right_bounds.insert(curr_obstacle_l_max);
           } else {
             // Obstacle is to the left of center-line, should pass from right.
-            AINFO << "Obstacle is to the left of center-line, should pass from "
-                     "right";
+            // AINFO << "Obstacle is to the left of center-line, should pass from "
+            //          "right";
             obs_id_to_direction[curr_obstacle_id] = false;
             left_bounds.insert(curr_obstacle_l_min);
           }
@@ -314,18 +314,18 @@ bool PathBoundDecider::GenerateObstaclesBound(
 
     // Early exit if path is blocked.
     if (path_blocked_idx != -1) {
+      ADEBUG << "path blocked index is : " << path_blocked_idx;
       break;
     }
   }
   ADEBUG << "obstacles bound size is " << obstacles_bound->size();
+  TrimPathBounds(path_blocked_idx, obstacles_bound);
+  ADEBUG << "trim obstacles bound size is " << obstacles_bound->size();
   // for(int i = 0; i < obstacles_bound->size(); ++i) {
   //   ADEBUG << std::get<0>((*obstacles_bound)[i]) << " , "
   //         << std::get<1>((*obstacles_bound)[i]) << " , "
   //         << std::get<2>((*obstacles_bound)[i]);
   // }
-  TrimPathBounds(path_blocked_idx, obstacles_bound);
-
-  ADEBUG << "trim obstacles bound size is " << obstacles_bound->size();
   return true;
 }
 
@@ -352,16 +352,16 @@ bool PathBoundDecider::InitPathBound(
                                           reference_line.max_speed_limit() *
                                               FLAGS_trajectory_time_length),
                 reference_line.length());
-  ADEBUG << "s range is (" << adc_frenet_s_ << ", " << s_range_end << ")";
-  ADEBUG << "task_config.s_horizon() " << task_config.s_horizon();
-  ADEBUG << "reference_line.max_speed_limit() "
-         << reference_line.max_speed_limit();
-  ADEBUG << "FLAGS_trajectory_time_length " << FLAGS_trajectory_time_length;
-  ADEBUG << "reference_line.length() " << reference_line.length();
-  ADEBUG << "s resolution is " << task_config.s_resolution();
-  ADEBUG << "obstacle init boundaty is ("
-         << -task_config.obstacles_bound_lat_max() << ", "
-         << task_config.obstacles_bound_lat_max() << ")";
+  // ADEBUG << "s range is (" << adc_frenet_s_ << ", " << s_range_end << ")";
+  // ADEBUG << "task_config.s_horizon() " << task_config.s_horizon();
+  // ADEBUG << "reference_line.max_speed_limit() "
+  //        << reference_line.max_speed_limit();
+  // ADEBUG << "FLAGS_trajectory_time_length " << FLAGS_trajectory_time_length;
+  // ADEBUG << "reference_line.length() " << reference_line.length();
+  // ADEBUG << "s resolution is " << task_config.s_resolution();
+  // ADEBUG << "obstacle init boundaty is ("
+  //        << -task_config.obstacles_bound_lat_max() << ", "
+  //        << task_config.obstacles_bound_lat_max() << ")";
   // attention: curr_s start from traliler
 
   for (double curr_s = s_range_start; curr_s < s_range_end;
@@ -449,13 +449,6 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     past_lane_left_width = curr_lane_left_width;
     past_lane_right_width = curr_lane_right_width;
 
-    if (i == 0) {
-      ADEBUG << "curr_s = " << curr_s;
-      ADEBUG << " curr_lane_left_width = " << curr_lane_left_width
-             << ", curr_lane_right_width = " << curr_lane_right_width
-             << ", is_left_lane_boundary = " << is_left_lane_boundary
-             << ", is_right_lane_boundary = " << is_right_lane_boundary;
-    }
     // 2. Calculate the proper boundary based on lane-width, ADC's position,
     //    and ADC's velocity.
     double curr_left_bound_lane = curr_lane_left_width - shift_distance_left;
@@ -468,14 +461,6 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     double curr_right_bound =
         std::fmin(curr_right_bound_lane, -curr_right_bound_adc);
 
-    if (i == 0) {
-      ADEBUG << " curr_left_bound_adc = " << curr_left_bound_adc
-             << ", curr_right_bound_adc = " << -curr_right_bound_adc;
-      // ADEBUG << "adc_buffer " << adc_buffer;
-      ADEBUG << " curr_left_bound = " << curr_left_bound
-             << ", curr_right_bound = " << curr_right_bound;
-    }
-
     // // 3. Update the boundary.
     if (!UpdatePathBoundWithBuffer(i, curr_left_bound, curr_right_bound,
                                    lane_bound, is_left_lane_boundary,
@@ -484,19 +469,17 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     }
     
     if (path_blocked_idx != -1) {
-      AINFO << "path blocked index is : " << path_blocked_idx;
+      ADEBUG << "path blocked index is : " << path_blocked_idx;
       break;
-    }
-    if (i == 0) {
-      ADEBUG << "final bound is " << std::get<0>((*lane_bound).front()) << " : "
-             << std::get<1>((*lane_bound).front()) << " ~ "
-             << std::get<2>((*lane_bound).front());
     }
   }
 
-  AINFO << "lane_bound size = " << lane_bound->size();
+  ADEBUG << "lane_bound size = " << lane_bound->size();
   TrimPathBounds(path_blocked_idx, lane_bound);
-  AINFO << "Trim lane_bound size = " << lane_bound->size();
+  ADEBUG << "Trim lane_bound size = " << lane_bound->size();
+  ADEBUG << "final bound is " << std::get<0>((*lane_bound).front()) << " : "
+         << std::get<1>((*lane_bound).front()) << " ~ "
+         << std::get<2>((*lane_bound).front());
   return true;
 }
 
