@@ -112,6 +112,15 @@ void PerceptionNode::UpdateObject() {
       obj.second->x = next_x;
       obj.second->y = next_y;
 
+      // fix static obs direction problem
+      if (obj.second->v < 1e-3) {
+        double t_next_x, t_next_y;
+        line_segs.GetXY(next_s + 2.0, &t_next_x, &t_next_y);
+        obj.second->heading = (pnc::Vec2d(t_next_x, t_next_y) -
+                               pnc::Vec2d(obj.second->x, obj.second->y))
+                                  .Angle();
+      }
+
       // traj
       obj.second->trajectory.clear();
       for (double t = 0.0; t <= obj.second->traj_time;
