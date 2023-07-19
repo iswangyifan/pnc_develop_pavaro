@@ -69,6 +69,7 @@ bool StGraphDecider::Process(
   for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
     const auto& st_boundary = obstacle_ptr->st_boundary();
     if (!st_boundary.IsEmpty()) {
+      st_boundary.DebugString();
       boundaries.push_back(&(obstacle_ptr->st_boundary()));
       obstacles_id_set.push_back(obstacle_ptr->id());
     }
