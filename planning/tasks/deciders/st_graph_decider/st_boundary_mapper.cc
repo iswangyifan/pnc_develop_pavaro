@@ -145,7 +145,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   double init_s = planned_path.front().s();
   double end_s = planned_path.back().s();
   double distance = 0.0;
-  if (!obstacle.is_static()) {
+  if (obstacle.is_static()) {
     ADEBUG << "obs: " << obstacle.id() << " is static obs";
 
     const pnc::Box2d& obs_box = obstacle.bounding_box();
