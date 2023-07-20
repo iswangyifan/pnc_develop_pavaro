@@ -18,7 +18,7 @@ void ControlConversion(
   proto->set_acceleration(msg->acceleration);
   proto->set_speed(msg->speed);
   proto->set_steering_rate(msg->steering_rate);
-  proto->set_parking_brake(msg->parking_brak);
+  proto->set_parking_brake(msg->parking_brake);
   proto->set_emergency_light(msg->emergency_light);
   proto->set_vehicle_mass(msg->vehicle_mass);
 
@@ -86,7 +86,7 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->acceleration = proto.acceleration();
   msg->speed = proto.speed();
   msg->steering_rate = proto.steering_rate();
-  msg->parking_brak = proto.parking_brake();
+  msg->parking_brake = proto.parking_brake();
   msg->emergency_light = proto.emergency_light();
   msg->vehicle_mass = proto.vehicle_mass();
 
