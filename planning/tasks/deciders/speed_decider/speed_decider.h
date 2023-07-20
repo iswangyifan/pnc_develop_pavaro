@@ -39,6 +39,8 @@ class SpeedDecider : public Task {
 
   bool UpdateSpeedData(
       const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr);
+  
+  void DrawDebugInfo();
 
  private:
   SpeedDeciderConfig speed_decider_config_;
