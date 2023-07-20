@@ -31,6 +31,7 @@ Stage::Status LaneFollowStage::Process(Frame* frame) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
     if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
         !status) {
+      ADEBUG << "update status lane_change to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
       continue;
     }
