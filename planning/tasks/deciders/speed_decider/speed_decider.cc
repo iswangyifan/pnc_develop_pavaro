@@ -177,7 +177,7 @@ bool SpeedDecider::UpdateSpeedData(
   if (speed_data->size() < 2) {
     return false;
   }
-  ADEBUG << "speed data:" << speed_data->DebugString();
+  // ADEBUG << speed_data->DebugString();
   return true;
 };
 }  // namespace planning
