@@ -48,6 +48,18 @@
 #include "perception_msgs/msg/em_lanes.hpp"
 #include "em_lane.pb.h"
 
+// chart message
+#include "chart_msgs/msg/axis.hpp"
+#include "chart_msgs/msg/chart.hpp"
+#include "chart_msgs/msg/color_rgba.hpp"
+#include "chart_msgs/msg/debug.hpp"
+#include "chart_msgs/msg/double_variable_pari.hpp"
+#include "chart_msgs/msg/line.hpp"
+#include "chart_msgs/msg/options.hpp"
+#include "chart_msgs/msg/polygon.hpp"
+#include "chart_msgs/msg/string_variable_pari.hpp"
+#include "debug.pb.h"
+
 
 namespace deepway {
 namespace pnc {
@@ -65,7 +77,11 @@ void Point2DConversion(
     const common_msgs::msg::Point2D& msg,
     Point2D* const proto);
 
-void Point3DConversion(
+void Point2DConversion(
+    const Point2D& proto,
+    common_msgs::msg::Point2D* msg);
+
+void Vector3DConversion(
     const common_msgs::msg::Vector3D& msg,
     Point3D* const proto);
 
@@ -163,6 +179,39 @@ void TrailerDetectionConversion(
 void EmLanesConversion(
     const perception_msgs::msg::EmLanes::SharedPtr msg_ptr, 
     EmLanes* proto_ptr);
+
+// debug and chart message conversion
+void DebugConversion(
+    const Debug& proto,
+    chart_msgs::msg::Debug* const msg);
+
+void ChartConversion(
+    const Chart& proto,
+    chart_msgs::msg::Chart* const msg);
+
+void LineConversion(
+    const Line& proto,
+    chart_msgs::msg::Line* const msg);
+
+void PolygonConversion(
+    const Polygon& proto, 
+    chart_msgs::msg::Polygon* const msg);
+
+void OptionsConversion(
+    const Options& proto,
+    chart_msgs::msg::Options* const msg);
+
+void AxisConversion(
+    const Axis& proto,
+    chart_msgs::msg::Axis* const msg);
+
+void RGBAConverison(
+    const std::string& color,
+    chart_msgs::msg::ColorRGBA* const msg);
+
+void LineStyleConversion(
+    const std::string& style,
+    uint8_t* msg);
 
 } // namespace pnc
 } // namespace deepway

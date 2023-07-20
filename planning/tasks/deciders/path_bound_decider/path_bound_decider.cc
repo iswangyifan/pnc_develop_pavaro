@@ -87,6 +87,8 @@ bool PathBoundDecider::Process(ReferenceLineInfo* const reference_line_info,
 
   if (adc_frenet_l_ < std::get<1>(lane_bound[0]) ||
       adc_frenet_l_ > std::get<2>(lane_bound[0])) {
+    AERROR << "adc_frenet_l_ " << adc_frenet_l_ << " " 
+      << std::get<1>(lane_bound[0]) << " " << std::get<2>(lane_bound[0]);
     AERROR << "lane boundary is error.";
     return false;
   }
@@ -459,8 +461,15 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     double curr_left_bound =
         std::fmax(curr_left_bound_lane, curr_left_bound_adc);
     double curr_right_bound =
-        std::fmin(curr_right_bound_lane, -curr_right_bound_adc);
-
+        std::fmin(curr_right_bound_lane, curr_right_bound_adc);
+    if (i == 0) {
+      ADEBUG << "left " << curr_left_bound_lane 
+                  << " " << curr_left_bound_adc 
+                  << " " << curr_left_bound;
+      ADEBUG << "left " << curr_right_bound_lane 
+                  << " " << curr_right_bound_adc 
+                  << " " << curr_right_bound;
+    }
     // // 3. Update the boundary.
     if (!UpdatePathBoundWithBuffer(i, curr_left_bound, curr_right_bound,
                                    lane_bound, is_left_lane_boundary,
@@ -546,6 +555,9 @@ bool PathBoundDecider::UpdatePathBoundWithBuffer(size_t idx, double left_bound,
   // Otherwise, update lane bound and center_line; then return true.
   std::get<1>((*lane_bound)[idx]) = new_l_min;
   std::get<2>((*lane_bound)[idx]) = new_l_max;
+  if (idx == 0) {
+    ADEBUG << "UpdatePathBoundWithBuffer " << new_l_min << " " << new_l_max;
+  }
   return true;
 }
 

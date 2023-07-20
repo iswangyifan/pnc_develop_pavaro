@@ -54,6 +54,7 @@ Planning::~Planning() {
 
 bool Planning::Process(const LocalView& local_view,
                        ADCTrajectory* const ptr_trajectory_pb) {
+  internal_->clear_debug_info();
   frame_.reset(new Frame());
   if (frame_ == nullptr) {
     return false;
@@ -295,6 +296,9 @@ void Planning::FillPlanningPb(const bool replan,
     ptr_trajectory_pb->mutable_lane_change_status()->CopyFrom(
         internal_->planning_status().lane_change_status());
   }
+
+  ptr_trajectory_pb->mutable_debug()->CopyFrom(
+      internal_->debug_info());
 }
 
 void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
