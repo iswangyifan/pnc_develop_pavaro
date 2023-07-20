@@ -319,11 +319,15 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   double jerk_cost_abs_sum = 0.0;
   for (size_t i = 0; i < ref_s_dot.size(); ++i) {
     double t = ref_s_dot[i].first;
-    // calculate
+    double traj_s = s_poly_ptr->Eval(0, t);
+    // calculate cost 
+
+
+    // calculate cost guide velocity
     double delta_v = 0.0;
     double v_tmp = s_poly_ptr->Eval(1, t);
     if (speed_decider_config_.enable_speed_limit()) {
-      double traj_s = s_poly_ptr->Eval(0, t);
+
       traj_s = std::fmax(0.0, traj_s);
       double limit_speed =
           st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s);
@@ -412,6 +416,7 @@ std::vector<std::pair<double, double>> ref_s_dot;
     acc =
         pnc::Clamp(acc, FLAGS_comfortable_longitudinal_acceleration_lower_bound,
                    FLAGS_comfortable_longitudinal_acceleration_upper_bound);
+
     motion.Init(0.0, init_s_[1], acc);
 
     ADEBUG << "motion init, v = " << init_s_[1] << " ,a = " << acc;
