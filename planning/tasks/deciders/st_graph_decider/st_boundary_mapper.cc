@@ -145,7 +145,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   double init_s = planned_path.front().s();
   double end_s = planned_path.back().s();
   double distance = 0.0;
-  if (!obstacle.is_static()) {
+  if (obstacle.is_static()) {
     ADEBUG << "obs: " << obstacle.id() << " is static obs";
 
     const pnc::Box2d& obs_box = obstacle.bounding_box();
@@ -245,13 +245,13 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
             }
             if (find_low && find_up) {
               lower_st_points->emplace_back(lower_s, traj_point_time);
-              ADEBUG << "obs st_graph lower st point info: "
-                     << "lower_s: " << lower_s
-                     << " lower_t: " << traj_point_time;
+              // ADEBUG << "obs st_graph lower st point info: "
+              //        << "lower_s: " << lower_s
+              //        << " lower_t: " << traj_point_time;
               upper_st_points->emplace_back(upper_s, traj_point_time);
-              ADEBUG << "obs st_graph upper st point info: "
-                     << "upper_s: " << upper_s
-                     << " upper_t: " << traj_point_time;
+            //   ADEBUG << "obs st_graph upper st point info: "
+            //          << "upper_s: " << upper_s
+            //          << " upper_t: " << traj_point_time;
             }
             break;
           }

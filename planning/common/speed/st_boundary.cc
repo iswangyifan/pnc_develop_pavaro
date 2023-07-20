@@ -406,6 +406,21 @@ void STBoundary::SetCharacteristicLength(const double characteristic_length) {
   characteristic_length_ = characteristic_length;
 }
 
+std::string STBoundary::DebugString() const {
+  std::stringstream ss;
+  if (IsEmpty()) {
+    ss << "st_bounday is empty";
+  } else {
+    ss << "st_bounday id: " << id() << std::endl;
+    for (size_t i = 0; i < lower_points_.size(); ++i) {
+      ss << " t: " << lower_points_[i].t()
+         << ", lower_s: " << lower_points_[i].s()
+         << ", upper_s: " << upper_points_[i].s() << "\n";
+    }
+  }
+
+  return ss.str();
+}
 
 } // namespace planning
 } // namespace deepway

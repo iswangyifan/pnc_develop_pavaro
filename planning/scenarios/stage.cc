@@ -140,12 +140,12 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
     reference_line_info->set_cost(std::numeric_limits<double>::infinity());
     return false;
   }
-  // if (!ConstraintChecker::ValidTrajectroy(trajectory)) {
-  //   AERROR << "Current planning trajectory is not valid.";
-  //   reference_line_info->set_drivable(false);
-  //   reference_line_info->set_cost(std::numeric_limits<double>::infinity());
-  //   return false;
-  // }
+  if (!ConstraintChecker::ValidTrajectroy(trajectory)) {
+    AERROR << "Current planning trajectory is not valid.";
+    reference_line_info->set_drivable(false);
+    reference_line_info->set_cost(std::numeric_limits<double>::infinity());
+    return false;
+  }
   reference_line_info->set_trajectory(trajectory);
   reference_line_info->set_drivable(true);
   reference_line_info->set_trajectory_type(ADCTrajectory::NORMAL);
