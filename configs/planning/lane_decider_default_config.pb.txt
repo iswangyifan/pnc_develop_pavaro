@@ -9,13 +9,13 @@ in_safe_speed_front_ratio: 1.1
 max_safe_speed_back_ratio: 0.9
 curv_radius_thr: 200
 lane_follow_keep_time: -1
-lane_change_prepare_keep_time: 5
+lane_change_prepare_keep_time: 2
 lane_change_l_thr: 0.5
-non_right_lane_running_time: 120
+non_right_lane_running_time: 15
 static_obstacle_speed_threshold: 0.5
 obs_speed_counter_thr: 5
 obs_speed_ratio: 0.5
 obs_distance_thr: 30
 traffic_efficiency_ratio: 0.8
 ego_speed_limit_lane_change: 25 
-enable_lane_change: false
+enable_lane_change: true

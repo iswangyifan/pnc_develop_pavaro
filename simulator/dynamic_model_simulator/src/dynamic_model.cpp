@@ -242,7 +242,9 @@ void DynamicModelNode::MarkerTimerCallback() {
   visualization_msgs::msg::MarkerArray marker_array;
   // display tractor model
   visualization_msgs::msg::Marker tractor_marker;
-  tractor_marker.header.frame_id = "map";
+  // tractor_marker.header.frame_id = "map";
+  tractor_marker.header.frame_id = "base_link";
+  // tractor_marker.header.stamp = rclcpp::Clock().now();
   tractor_marker.ns = "tractor";
   if (marker_array.markers.empty()) {
     tractor_marker.id = 0;
@@ -260,13 +262,16 @@ void DynamicModelNode::MarkerTimerCallback() {
   tractor_marker.color.a = 0.5;
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
-  double tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
-  double tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
+  // double tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
+  double tractor_box_center_x = shift_dis;
+  // double tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
+  double tractor_box_center_y = 0.0;
   tractor_marker.pose.position.x = tractor_box_center_x;
   tractor_marker.pose.position.y = tractor_box_center_y;
   tractor_marker.pose.position.z = 0.0;
   tf2::Quaternion temp_qua;
-  temp_qua.setRPY(0.0, 0.0, theta_1_);
+  // temp_qua.setRPY(0.0, 0.0, theta_1_);
+  temp_qua.setRPY(0.0, 0.0, 0.0);
   tractor_marker.pose.orientation.x = temp_qua.x();
   tractor_marker.pose.orientation.y = temp_qua.y();
   tractor_marker.pose.orientation.z = temp_qua.z();
@@ -277,6 +282,7 @@ void DynamicModelNode::MarkerTimerCallback() {
   if (is_trailer_) {
     visualization_msgs::msg::Marker trailer_marker;
     trailer_marker.header.frame_id = "map";
+    trailer_marker.header.stamp = rclcpp::Clock().now();
     trailer_marker.ns = "trailer";
     if (marker_array.markers.empty()) {
       trailer_marker.id = 0;

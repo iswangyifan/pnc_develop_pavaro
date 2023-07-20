@@ -55,8 +55,19 @@ void Point2DConversion(const common_msgs::msg::Point2D& msg,
   proto->set_y(msg.y);
 }
 
-void Point3DConversion(const common_msgs::msg::Vector3D& msg,
-                       Point3D* const proto) {
+void Point2DConversion(
+    const Point2D& proto,
+    common_msgs::msg::Point2D* msg) {
+  if (proto.has_x()) {
+    msg->x = proto.x();
+  }
+  if (proto.has_y()) {
+    msg->y = proto.y();
+  }
+}
+
+void Vector3DConversion(const common_msgs::msg::Vector3D& msg,
+                        Point3D* const proto) {
   proto->set_x(msg.x);
   proto->set_y(msg.y);
   proto->set_z(msg.z);

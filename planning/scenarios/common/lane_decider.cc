@@ -71,6 +71,9 @@ void LaneDecider::Process(Frame* const frame) {
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     ADEBUG << "lane change prepare status";
+    ADEBUG << "now = " << now;
+    ADEBUG << "now = " << lane_change_status->timestamp();
+    ADEBUG << "now - lane_change_status->timestamp() = " << now - lane_change_status->timestamp();
     if (!CheckSpaceByDirection(*cur_refrence_line_info, change_direction_,
                                frame)) {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
@@ -92,6 +95,7 @@ void LaneDecider::Process(Frame* const frame) {
       }
     }
   }
+  ADEBUG << "lane_change_status after judgement = " << lane_change_status->status();
   if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
     SetPrioritizedReferenceLineInfos(change_direction_, frame);
   } else {
@@ -674,23 +678,25 @@ bool LaneDecider::LaneChangeJudge(
       IsNeedChangeLane(cur_reference_line_info, frame, &direction);
   ADEBUG << "direction = " << static_cast<int>(direction);
   ADEBUG << "is_need_change = " << is_need_change;
-
+  ReferenceLineInfo* left_reference_line_info = frame->GetLeftReferenceLineInfo();
+  ReferenceLineInfo* right_reference_line_info = frame->GetRightReferenceLineInfo();
   if (is_need_change) {
-    if (direction == LaneChangeDirection::LEFT ||
-        direction == LaneChangeDirection::BOTH) {
+    if ((direction == LaneChangeDirection::LEFT ||
+        direction == LaneChangeDirection::BOTH) && left_reference_line_info) {
       if (CheckNearLaneFrontAndBackSpace(
               *frame, cur_reference_line_info, left_lane_front_obs_index_,
               left_lane_back_obs_index_, left_lane_closest_obs_dist_front_,
               left_lane_closest_obs_dist_back_) &&
           CheckLaneMarkSatisfied(*frame, cur_reference_line_info, direction) &&
           CheckLaneTypeSatisfied(cur_reference_line_info, direction, frame) &&
-          CheckLaneBend(*frame, cur_reference_line_info)) {
+          CheckLaneBend(*frame, cur_reference_line_info) &&
+          IsChangLaneforLeftRoad(cur_reference_line_info, frame)) {
         change_direction_ = LaneChangeDirection::LEFT;
       }
     }
 
-    if (direction == LaneChangeDirection::RIGHT ||
-        direction == LaneChangeDirection::BOTH) {
+    if ((direction == LaneChangeDirection::RIGHT ||
+        direction == LaneChangeDirection::BOTH) && right_reference_line_info) {
       if (CheckNearLaneFrontAndBackSpace(
               *frame, cur_reference_line_info, right_lane_front_obs_index_,
               right_lane_back_obs_index_, right_lane_closest_obs_dist_front_,
@@ -718,8 +724,10 @@ bool LaneDecider::CheckSpaceByDirection(
             *frame, cur_reference_line_info, left_lane_front_obs_index_,
             left_lane_back_obs_index_, left_lane_closest_obs_dist_front_,
             left_lane_closest_obs_dist_back_)) {
+      ADEBUG << "left space is ok";
       return true;
     } else {
+      ADEBUG << "left space is not ok";
       return false;
     }
   } else if (direction == LaneChangeDirection::RIGHT) {
@@ -727,8 +735,10 @@ bool LaneDecider::CheckSpaceByDirection(
             *frame, cur_reference_line_info, right_lane_front_obs_index_,
             right_lane_back_obs_index_, right_lane_closest_obs_dist_front_,
             right_lane_closest_obs_dist_back_)) {
+      ADEBUG << "right space is ok";
       return true;
     } else {
+      ADEBUG << "right space is not ok";
       return false;
     }
   } else {
