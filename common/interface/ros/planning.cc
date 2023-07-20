@@ -115,6 +115,10 @@ void PlanningConversion(
         static_cast<uint8_t>(proto.lane_change_status().turn_signal());
   }
 
+  if (proto.has_debug()) {
+    DebugConversion(proto.debug(), &(msg_ptr->debug));
+  }
+
 }
 
 }  // namespace pnc
