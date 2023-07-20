@@ -49,7 +49,7 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: MarkerArray
+      Name: EgoModel Marker
       Namespaces:
         tractor: true
       Topic:
@@ -61,7 +61,7 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: MarkerArray
+      Name: Object PreView
       Namespaces:
         {}
       Topic:
@@ -73,11 +73,9 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: MarkerArray
+      Name: Object Marker
       Namespaces:
-        object_info: true
-        object_model: true
-        object_trajectory: true
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -87,7 +85,7 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: MarkerArray
+      Name: HDMap
       Namespaces:
         id: true
         lane_dir: true
@@ -102,7 +100,7 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/Marker
       Enabled: true
-      Name: Marker
+      Name: Destination Marker
       Namespaces:
         {}
       Topic:
@@ -115,7 +113,7 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: MarkerArray
+      Name: Planning Debug Marker
       Namespaces:
         refline: true
         traj: true
@@ -134,7 +132,7 @@ Visualization Manager:
       Foreground Alpha: 1
       Foreground Color: 25; 255; 240
       Invert Shadow: false
-      Name: TextOverlay
+      Name: Chassis Text
       Overtake BG Color Properties: false
       Overtake FG Color Properties: true
       Overtake Position Properties: true
@@ -162,7 +160,7 @@ Visualization Manager:
       Foreground Alpha: 1
       Foreground Color: 170; 255; 127
       Invert Shadow: false
-      Name: TextOverlay
+      Name: Planning Text
       Overtake BG Color Properties: false
       Overtake FG Color Properties: true
       Overtake Position Properties: true
