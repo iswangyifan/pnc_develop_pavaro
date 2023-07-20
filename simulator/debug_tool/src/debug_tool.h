@@ -10,10 +10,11 @@
 #include <vector>
 
 #include "common/logger/logger.h"
-#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
-#include "nav_msgs/msg/path.hpp"
+#include "matplotlibcpp.h"
+#include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "realtime_plot.h"
+
+namespace plt = matplotlibcpp;
 
 namespace deepway {
 namespace simulator {
@@ -21,29 +22,18 @@ namespace simulator {
 class DebugTool : public rclcpp::Node {
  public:
   DebugTool() : Node("debug_tool") {
-    realtime_plot_ = std::make_unique<RealtimePlot>();
-    debug_info_sub_ = this->create_subscription<nav_msgs::msg::Path>(
-        "/perception_node/debug/debug_info", 10,
+    debug_info_sub_ = this->create_subscription<planning_msgs::msg::Planning>(
+        "/pnc/planning", 10,
         std::bind(&DebugTool::DebugInfoCallback, this, std::placeholders::_1));
-    command_sub_ = this->create_subscription<
-        geometry_msgs::msg::PoseWithCovarianceStamped>(
-        "/rviz_deepway_panel/command", 10,
-        std::bind(&DebugTool::CommandCallback, this, std::placeholders::_1));
   }
   ~DebugTool() = default;
 
  private:
-  void DebugInfoCallback(const nav_msgs::msg::Path::SharedPtr msg);
-  void CommandCallback(
-      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+  void DebugInfoCallback(const planning_msgs::msg::Planning::SharedPtr msg);
 
  private:
-  rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr debug_info_sub_;
-  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
-      command_sub_;
-  std::unique_ptr<RealtimePlot> realtime_plot_;
-  std::unordered_map<std::string, bool> chart_map_;
-  int default_row_ = 4, default_col_ = 1;
+  rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr debug_info_sub_;
+  bool flag = false;
 };
 
 }  // namespace simulator

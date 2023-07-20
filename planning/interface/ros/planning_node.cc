@@ -6,10 +6,13 @@
 
 #include <chrono>
 
+// #include "chart_msgs/msg/chart.hpp"
+// #include "chart_msgs/msg/line.hpp"
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+// #include "common_msgs/msg/point2_d.hpp"
 #include "pnc_map/data_pool.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
 #include "std_msgs/msg/color_rgba.hpp"
@@ -145,14 +148,14 @@ void PlanningNode::LoadYamlConfig() {
 
 void PlanningNode::prediction_callback(
     const perception_msgs::msg::PredictionObstacles::SharedPtr msg) {
-  deepway::pnc::PredictionConversion(
-      msg, local_view_.prediction_obstacles.get());
+  deepway::pnc::PredictionConversion(msg,
+                                     local_view_.prediction_obstacles.get());
 }
 
 void PlanningNode::trailer_detection_callback(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  deepway::pnc::TrailerDetectionConversion(
-      msg, local_view_.trailer_detection.get());
+  deepway::pnc::TrailerDetectionConversion(msg,
+                                           local_view_.trailer_detection.get());
 }
 
 void PlanningNode::emlanes_callback(
@@ -206,8 +209,8 @@ void PlanningNode::destination_callback(
   common_msgs::msg::Point2D destination;
   destination.x = msg.pose.position.x;
   destination.y = msg.pose.position.y;
-  deepway::pnc::Point2DConversion(
-      destination, local_view_.routing->mutable_destination());
+  deepway::pnc::Point2DConversion(destination,
+                                  local_view_.routing->mutable_destination());
 }
 
 void PlanningNode::PublishDebugMarker(
@@ -288,6 +291,39 @@ int PlanningNode::Run() {
   planning_.Process(local_view_, &trajectory_pb);
   planning_msgs::msg::Planning planning_msg;
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
+
+#if 0
+  static double static_i = 0.0;
+  chart_msgs::msg::Chart chart;
+  chart.title = "st_graph";
+  chart.options.legend_display = true;
+  chart.options.x.label_string = "t (sec)";
+  chart.options.y.label_string = "s (m)";
+  chart.options.x.min = 0.0;
+  chart.options.x.max = 3.14;
+  chart.options.y.min = -1;
+  chart.options.y.max = 1;
+  chart_msgs::msg::Line line1;
+  for (double i = 0.0; i < 3.14; i += 0.1) {
+    common_msgs::msg::Point2D point;
+    point.x = i;
+    point.y = std::sin(static_i + i);
+    line1.point.push_back(point);
+  }
+  static_i += 0.1;
+  chart.lines.push_back(line1);
+  chart_msgs::msg::Line line2;
+  for (double i = 0; i < 3.14; i += 0.1) {
+    common_msgs::msg::Point2D point;
+    point.x = i;
+    point.y = std::cos(i);
+    line2.point.push_back(point);
+  }
+  chart.lines.push_back(line2);
+  planning_msg.debug.charts.push_back(chart);
+  planning_msg.debug.charts.push_back(chart);
+#endif
+
   pub_planning_->publish(planning_msg);
   PublishDebugMarker(planning_msg);
   return 0;

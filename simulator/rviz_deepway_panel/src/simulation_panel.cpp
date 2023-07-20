@@ -61,16 +61,16 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   grid->addWidget(text_destination_y_, 2, 5);
 
   // 3
-  checkbox_xy_chart_ = new QCheckBox;
-  checkbox_xy_chart_->setText("xy_chart");
-  connect(checkbox_xy_chart_, SIGNAL(clicked()), this,
-          SLOT(ClickCheckBoxXYChart()));
-  grid->addWidget(checkbox_xy_chart_, 3, 0);
-  checkbox_ttheta_chart_ = new QCheckBox;
-  checkbox_ttheta_chart_->setText("ttheta_chart");
-  connect(checkbox_ttheta_chart_, SIGNAL(clicked()), this,
-          SLOT(ClickCheckBoxTThetaChart()));
-  grid->addWidget(checkbox_ttheta_chart_, 3, 1);
+  // checkbox_st_graph_ = new QCheckBox;
+  // checkbox_st_graph_->setText("st_graph");
+  // connect(checkbox_st_graph_, SIGNAL(clicked()), this,
+  //         SLOT(ClickCheckBoxSTGraph()));
+  // grid->addWidget(checkbox_st_graph_, 3, 0);
+  // checkbox_ttheta_chart_ = new QCheckBox;
+  // checkbox_ttheta_chart_->setText("ttheta_chart");
+  // connect(checkbox_ttheta_chart_, SIGNAL(clicked()), this,
+  //         SLOT(ClickCheckBoxTThetaChart()));
+  // grid->addWidget(checkbox_ttheta_chart_, 3, 1);
   start_simulation_ = new QPushButton();
   start_simulation_->setText("START");
   connect(start_simulation_, SIGNAL(clicked()), this,
@@ -148,27 +148,27 @@ void SimulationPanel::SetDefalutParam(const QString &label) {
   }
 }
 
-void SimulationPanel::ClickCheckBoxXYChart() {
-  geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
-  psd_obj_cmd.header.frame_id = "chart_x_y";
-  if (checkbox_xy_chart_->isChecked()) {
-    psd_obj_cmd.pose.covariance[0] = 1;
-  } else {
-    psd_obj_cmd.pose.covariance[0] = -1;
-  }
-  command_pub_->publish(psd_obj_cmd);
-}
+// void SimulationPanel::ClickCheckBoxSTGraph() {
+//   geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
+//   psd_obj_cmd.header.frame_id = "st_graph";
+//   if (checkbox_st_graph_->isChecked()) {
+//     psd_obj_cmd.pose.covariance[0] = 1;
+//   } else {
+//     psd_obj_cmd.pose.covariance[0] = -1;
+//   }
+//   command_pub_->publish(psd_obj_cmd);
+// }
 
-void SimulationPanel::ClickCheckBoxTThetaChart() {
-  geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
-  psd_obj_cmd.header.frame_id = "chart_t_theta";
-  if (checkbox_ttheta_chart_->isChecked()) {
-    psd_obj_cmd.pose.covariance[0] = 1;
-  } else {
-    psd_obj_cmd.pose.covariance[0] = -1;
-  }
-  command_pub_->publish(psd_obj_cmd);
-}
+// void SimulationPanel::ClickCheckBoxTThetaChart() {
+//   geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
+//   psd_obj_cmd.header.frame_id = "chart_t_theta";
+//   if (checkbox_ttheta_chart_->isChecked()) {
+//     psd_obj_cmd.pose.covariance[0] = 1;
+//   } else {
+//     psd_obj_cmd.pose.covariance[0] = -1;
+//   }
+//   command_pub_->publish(psd_obj_cmd);
+// }
 
 void SimulationPanel::ClickStartSimulationButton() {
   // publish start command
