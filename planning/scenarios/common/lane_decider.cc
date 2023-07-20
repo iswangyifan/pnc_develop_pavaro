@@ -701,6 +701,8 @@ bool LaneDecider::LaneChangeJudge(
         change_direction_ = LaneChangeDirection::RIGHT;
       }
     }
+  } else {
+    change_direction_ = LaneChangeDirection::FORWARD;
   }
   ADEBUG << "change_direction_ = " << static_cast<int>(change_direction_);
   return change_direction_ == LaneChangeDirection::LEFT ||
