@@ -689,7 +689,8 @@ bool LaneDecider::LaneChangeJudge(
               left_lane_closest_obs_dist_back_) &&
           CheckLaneMarkSatisfied(*frame, cur_reference_line_info, direction) &&
           CheckLaneTypeSatisfied(cur_reference_line_info, direction, frame) &&
-          CheckLaneBend(*frame, cur_reference_line_info)) {
+          CheckLaneBend(*frame, cur_reference_line_info) &&
+          IsChangLaneforLeftRoad(cur_reference_line_info, frame)) {
         change_direction_ = LaneChangeDirection::LEFT;
       }
     }
