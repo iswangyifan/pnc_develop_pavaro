@@ -136,7 +136,7 @@ TEST(MpcSolverTest, ComputationTimeTest) {
   matrix_rd_ << 0, 0, 0, 0;
 
   Eigen::VectorXd matrix_state_(states, 1);
-  matrix_state_ << 0.1, 0.1, 0.1, 0.1;
+  matrix_state_ << 0.0, 0.0, 0.0, 0.0;
 
   Eigen::VectorXd lower_control_bound(controls, 1);
   lower_control_bound << -3, -M_PI / 4;
@@ -161,7 +161,7 @@ TEST(MpcSolverTest, ComputationTimeTest) {
       mpc_solver_data_.prediction_horizon() + 1, upper_state_bound);  //
 
   Eigen::VectorXd reference_state(states, 1);
-  reference_state << 0.1, 0.1, 0.1, 0.1;
+  reference_state << 0.0, 0.0, 0.0, 0.0;
   std::vector<Eigen::VectorXd> reference(
       mpc_solver_data_.prediction_horizon() + 1, reference_state);  //
 

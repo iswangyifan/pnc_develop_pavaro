@@ -52,9 +52,9 @@ class MpcOptimizer : public Task {
   double steer_single_direction_max_degree_ = 0.0;  // maximum turn of steer
   double max_steer_degree_ = 0.0;  // maximum turn of vehicle wheel
 
-  // change by model
-  const int state_size_ = 4;    // state variable nums
-  const int control_size_ = 2;  // control variable nums
+
+  const int state_size_ = 4;
+  const int control_size_ = 2;
 
   // mpc solver config
   double mpc_ts_ = 0.0;
@@ -70,12 +70,11 @@ class MpcOptimizer : public Task {
   std::vector<Eigen::MatrixXd> matrix_c_vec_;
 
   // gain matrix
-  Eigen::MatrixXd matrix_r_;  // control weighting matrix
+  Eigen::MatrixXd matrix_r_;
   Eigen::MatrixXd matrix_r_updated_;
-  Eigen::MatrixXd matrix_rd_;  // control rate weighting matrix, not used
-  Eigen::MatrixXd matrix_q_;   // state weighting matrix
+  Eigen::MatrixXd matrix_rd_;
+  Eigen::MatrixXd matrix_q_;
   Eigen::MatrixXd matrix_q_updated_;
-  // each cycle last point weighting matrix
   Eigen::MatrixXd matrix_qf_;
 
   // state and control bound
