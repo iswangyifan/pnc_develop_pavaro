@@ -31,9 +31,14 @@ class DebugTool : public rclcpp::Node {
  private:
   void DebugInfoCallback(const planning_msgs::msg::Planning::SharedPtr msg);
 
+  std::string ToColorKeyWord(const float r, const float g, const float b);
+  std::string ToLineTypeKeyWord(const uint val);
+
  private:
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr debug_info_sub_;
   bool flag = false;
+  int row_num = 0;
+  int col_num = 0;
 };
 
 }  // namespace simulator
