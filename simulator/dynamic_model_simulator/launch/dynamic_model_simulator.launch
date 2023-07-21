@@ -1,0 +1,5 @@
+<launch>
+    <node name="dynamic_model" pkg="dynamic_model_simulator" exec="dynamic_model_simulator_node">
+        <param name="sim_mode" value="p" />
+    </node>
+</launch>
