@@ -135,7 +135,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
   t_samples[0] = speed_decider_config_.min_sample_time();
   for (const auto& t : t_samples) {
     double end_s = st_boundary.bottom_left_point().s() -
-                   speed_decider_config_.stop_lon_deceision_distance_buffer();
+                   speed_decider_config_.lon_stop_distance_buffer();
     State end_state = {end_s, 0.0, 0.0};
     SampleState end_sample_state = std::make_pair(end_state, t);
     auto s_poly = std::make_shared<PolynomialXOrder>();
@@ -164,7 +164,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
 
       double s_upper =
           st_point.s() -
-          speed_decider_config_.follow_lon_deceision_distance_buffer();
+          speed_decider_config_.lon_follow_distance_buffer();
       s_upper = std::fmin(feasible_region_.SUpper(t), s_upper);
       // double s_lower =
       //     s_upper - speed_decider_config_.default_s_sample_buffer();
@@ -207,7 +207,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
       st_boundary.GetBoundarySlopes(t, v_lower, v_upper);
       double s_lower =
           st_point.s() +
-          speed_decider_config_.overtake_lon_deceision_distance_buffer();
+          speed_decider_config_.lon_overtake_distance_buffer();
       s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
       // double s_upper =
       //     s_lower + speed_decider_config_.default_s_sample_buffer();
@@ -290,16 +290,16 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
                  std::pair<double, std::shared_ptr<PolynomialXOrder>> s2) {
                 return std::get<0>(s1) < std::get<0>(s2);
               });
-    for (const auto& cost_sample_poly : cost_sample_poly_vec) {
-      if (!IsCollision(cost_sample_poly.second)) {
-        *final_poly_ptr = *cost_sample_poly.second;
-        ADEBUG << "final polynomial end state: s = "
-               << final_poly_ptr->end_state().first[0]
-               << "m ,v= " << final_poly_ptr->end_state().first[1]
-               << "m/s ,t = " << final_poly_ptr->end_state().second;
-        return true;
-      }
-    }
+    // for (const auto& cost_sample_poly : cost_sample_poly_vec) {
+    //   if (!IsCollision(cost_sample_poly.second)) {
+    //     *final_poly_ptr = *cost_sample_poly.second;
+    //     ADEBUG << "final polynomial end state: s = "
+    //            << final_poly_ptr->end_state().first[0]
+    //            << "m ,v= " << final_poly_ptr->end_state().first[1]
+    //            << "m/s ,t = " << final_poly_ptr->end_state().second;
+    //     return true;
+    //   }
+    // }
   }
   return false;
 }
@@ -310,60 +310,89 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   if (!s_poly_ptr) {
     return -1.0;
   }
+  
+  double collision_dist_cost_sqr_sum = 0.0;
+  double collision_dist_cost_abs_sum = 0.0;
 
+  double collision_dist_cost_sqr_sum = 0.0;
+  double collision_dist_cost_abs_sum = 0.0;
+  double sigma = speed_decider_config_.lon_dist_cost_std();
   double speed_cost_sqr_sum = 0.0;
   double speed_cost_weight_sum = 0.0;
   double acc_cost_sqr_sum = 0.0;
   double acc_cost_abs_sum = 0.0;
   double jerk_cost_sqr_sum = 0.0;
   double jerk_cost_abs_sum = 0.0;
+
   for (size_t i = 0; i < ref_s_dot.size(); ++i) {
     double t = ref_s_dot[i].first;
     double traj_s = s_poly_ptr->Eval(0, t);
-    // calculate cost 
+    // calculate distance cost and follow cost
+    for (const auto* st_boundary_ptr : st_graph_data_.st_boundaries()) {
+      double obs_s_lower = st_graph_data_.path_length();
+      double obs_s_upper = 0.0;
+      double dist = 0;
+      if (st_boundary_ptr->GetBoundarySRange(t, obs_s_lower, obs_s_upper)) {
+        if (traj_s <
+            obs_s_lower - speed_decider_config_.lon_follow_distance_buffer()) {
+          dist = obs_s_lower -
+                 speed_decider_config_.lon_follow_distance_buffer() - traj_s;
+          
+        } else
+          (traj_s >
+           obs_s_upper + speed_decider_config_.lon_overtake_distance_buffer()) {
+            dist = traj_s - obs_s_upper -
+                   speed_decider_config_.lon_overtake_distance_buffer();
+        }
+      }
+      double collosion_dist_cost = std::exp(-dist * dist / (2.0 * sigma * sigma));
+      collision_dist_cost_sqr_sum += dist_cost * dist_cost;
+      collision_dist_cost_abs_sum += dist_cost;
+    }
 
-
-    // calculate cost guide velocity
+    // calculate guide velocity cost
     double delta_v = 0.0;
-    double v_tmp = s_poly_ptr->Eval(1, t);
+    double traj_v = s_poly_ptr->Eval(1, t);
     if (speed_decider_config_.enable_speed_limit()) {
 
       traj_s = std::fmax(0.0, traj_s);
       double limit_speed =
           st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s);
-      delta_v = std::fmin(ref_s_dot[i].second, limit_speed) - v_tmp;
+      delta_v = std::fmin(ref_s_dot[i].second, limit_speed) - traj_v;
     } else {
-      delta_v = ref_s_dot[i].second - v_tmp;
+      delta_v = ref_s_dot[i].second - traj_v;
     }
     speed_cost_sqr_sum += t * t * std::fabs(delta_v);
     speed_cost_weight_sum += t * t;
 
     // calculate acc_cost
-    double a_tmp = s_poly_ptr->Eval(2, t);
-    if (a_tmp < FLAGS_longitudinal_acceleration_lower_bound ||
-        a_tmp > FLAGS_longitudinal_acceleration_upper_bound) {
+    double traj_a = s_poly_ptr->Eval(2, t);
+    if (traj_a < FLAGS_longitudinal_acceleration_lower_bound ||
+        traj_a > FLAGS_longitudinal_acceleration_upper_bound) {
       // ADEBUG << "acceleration is out of the range,"
       //        << " t: " << t << "s, acc: " << a_tmp;
       return -1.0;
     }
-    double a_tmp_cost = a_tmp / FLAGS_longitudinal_acceleration_upper_bound;
-    acc_cost_sqr_sum += a_tmp_cost * a_tmp_cost;
-    acc_cost_abs_sum += std::fabs(a_tmp_cost);
+    double traj_a_cost = traj_a / FLAGS_longitudinal_acceleration_upper_bound;
+    acc_cost_sqr_sum += traj_a_cost * traj_a_cost;
+    acc_cost_abs_sum += std::fabs(traj_a_cost);
 
     // calculate jerk_cost
-    double jerk_tmp = s_poly_ptr->Eval(3, t);
-    if (jerk_tmp < FLAGS_longitudinal_jerk_lower_bound ||
-        jerk_tmp > FLAGS_longitudinal_jerk_upper_bound) {
+    double traj_jerk = s_poly_ptr->Eval(3, t);
+    if (traj_jerk < FLAGS_longitudinal_jerk_lower_bound ||
+        traj_jerk > FLAGS_longitudinal_jerk_upper_bound) {
       // ADEBUG << "jerk is out of the range,"
-      //        << " t: " << t << "s, jerk: " << jerk_tmp;
+      //        << " t: " << t << "s, jerk: " << traj_jerk;
       return -1.0;
     }
-    double jerk_tmp_cost =
-        jerk_tmp / FLAGS_longitudinal_acceleration_upper_bound;
-    jerk_cost_sqr_sum += jerk_tmp_cost * jerk_tmp_cost;
-    jerk_cost_abs_sum += std::fabs(jerk_tmp_cost);
+    double traj_jerk_cost =
+        traj_jerk / FLAGS_longitudinal_acceleration_upper_bound;
+    jerk_cost_sqr_sum += traj_jerk_cost * traj_jerk_cost;
+    jerk_cost_abs_sum += std::fabs(traj_jerk_cost);
   }
-
+  
+  double dist_cost = collision_dist_cost_sqr_sum / (collision_dist_cost_abs_sum + kDoubleEpsilon) *
+                     speed_decider_config_.weight_lon_dist();             
   double speed_cost = speed_cost_sqr_sum /
                       (speed_cost_weight_sum + kDoubleEpsilon) *
                       speed_decider_config_.weight_lon_velocity();
@@ -426,7 +455,7 @@ std::vector<std::pair<double, double>> ref_s_dot;
         -init_s_[1] * init_s_[1] / (2 * d_comfortable + kDoubleEpsilon);
     double delta_dist =
         stop_point_s_ -
-        speed_decider_config_.stop_lon_deceision_distance_buffer() -
+        speed_decider_config_.lon_stop_distance_buffer() -
         dist_comfortable;
     if (delta_dist > kDoubleEpsilon) {
       start_t = delta_dist / init_s_[1];
@@ -436,7 +465,7 @@ std::vector<std::pair<double, double>> ref_s_dot;
     } else {
       double safe_dist = std::fmax(
           0.0, stop_point_s_ -
-                   speed_decider_config_.stop_lon_deceision_distance_buffer());
+                   speed_decider_config_.lon_stop_distance_buffer());
       double d_cmd =
           -init_s_[1] * init_s_[1] / (2 * safe_dist + kDoubleEpsilon);
       motion.Init(0.0, init_s_[1], d_cmd);
