@@ -153,7 +153,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
   size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, -1.0, 0.1, &st_points)) {
+  if (GetStBoundarySurroundingPoints(st_boundary, -1.0, 1.0, &st_points)) {
     double limit_speed = cruising_speed_;
     ADEBUG << "Get StBoundary Surrounding Points size is: " << st_points.size();
     for (const auto& st_point : st_points) {
@@ -165,11 +165,13 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
       double s_upper =
           st_point.s() -
           speed_decider_config_.lon_follow_distance_buffer();
-      s_upper = std::fmin(feasible_region_.SUpper(t), s_upper);
-      // double s_lower =
-      //     s_upper - speed_decider_config_.default_s_sample_buffer();
-      // s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
-      double s_lower = std::fmax(feasible_region_.SLower(t), init_s_[0]);
+
+      double s_lower =
+          s_upper - speed_decider_config_.default_s_sample_buffer();
+      s_lower = std::fmax(init_s_[0], s_lower);
+
+      ADEBUG <<  "111111111111111111111111111111111111111111111111111:: " << s_upper;
+      ADEBUG <<  "222222222222222222222222222222222222222222222222222:: " << s_lower;
       if (s_upper - s_lower < 1e-3) {
         continue;
       }
@@ -198,7 +200,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
   size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, 1.0, 0.1, &st_points)) {
+  if (GetStBoundarySurroundingPoints(st_boundary, 1.0, 1.0, &st_points)) {
     double limit_speed = cruising_speed_;
     for (const auto& st_point : st_points) {
       double t = st_point.t();
@@ -208,12 +210,12 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
       double s_lower =
           st_point.s() +
           speed_decider_config_.lon_overtake_distance_buffer();
-      s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
+
       // double s_upper =
       //     s_lower + speed_decider_config_.default_s_sample_buffer();
       // s_upper = std::fmin(feasible_region_.SUpper(t), s_upper);
-      double s_upper =
-          std::fmin(feasible_region_.SUpper(t), st_graph_data_.path_length());
+      double s_upper = st_graph_data_.path_length();
+
       if (s_upper - s_lower < 1e-3) {
         continue;
       }
@@ -352,7 +354,11 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       double collosion_dist_cost = std::exp(-dist * dist / (2.0 * sigma * sigma));
       collision_dist_cost_sqr_sum += collosion_dist_cost * collosion_dist_cost;
       collision_dist_cost_abs_sum += collosion_dist_cost;
-    }
+      // ADEBUG <<  "t: "<< t <<", distance between traj_s and obs is : " << dist 
+      //        << " , and collosion_dist_cost is: "  << collosion_dist_cost
+      //        << " , collision_dist_cost_sqr_sum is: " << collision_dist_cost_sqr_sum
+      //        << " , collision_dist_cost_abs_sumis: " << collision_dist_cost_abs_sum;
+    } 
 
     // calculate guide velocity cost
     double delta_v = 0.0;

@@ -86,8 +86,10 @@ default_task_config: {
     weight_lon_velocity: 1.0
     weight_lon_accelerate: 15.0
     weight_lon_jerk: 10.0
-    weight_lon_dist: 100.0
+    weight_lon_dist: 1.0
     weigh_sample_t: 0.0
+    lon_dist_cost_std: 2000
+    default_s_sample_buffer: 100
 
   }
 }
