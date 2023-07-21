@@ -82,7 +82,7 @@ bool PathOptimizer::Process(
     return false;
   }
   
-  reference_line_info->AddCost(truck_model_optimizer_.cost());
+  reference_line_info->AddCost(std::fabs(truck_model_optimizer_.cost()));
   return true;
 }
 

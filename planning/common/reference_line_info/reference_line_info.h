@@ -118,7 +118,7 @@ class ReferenceLineInfo {
   void SetBlockingObstacle(const std::string& blocking_obstacle_id);
   
  private:
-  bool drivable_ = true;
+  bool drivable_ = false;
   double cost_ = 0.0;
   bool is_change_lane_ = false;
   bool is_adc_on_reference_line_ = false;
