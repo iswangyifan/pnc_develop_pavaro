@@ -300,8 +300,6 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
     auto* obst_ptr = cur_reference_line_info.path_decision()
                          .obstacles()
                          .Items()[current_lane_front_obs_index_];
-    // unit_test,temperay code.
-    //  counter = 5;
     if (obst_ptr) {
       ADEBUG << "obst_ptr->speed(): = " << obst_ptr->speed()
              << " target_cruise_speed: = " << target_cruise_speed
@@ -564,13 +562,15 @@ void LaneDecider::JudgeTrafficEfficiency(
           front_obstacle_v * config_.traffic_efficiency_ratio()) {
         left_ok = true;
       } else {
+        ADEBUG << "changelane to left is not allowed by left_front obstacle";
         left_ok = false;
       }
     } else {
-      AWARN << "left low speed obstacle is null in JudgeTrafficEfficiencyFun";
+      AERROR << "left_front obstacle aquirement is not ok, please check: ";
       left_ok = false;
     }
   } else {
+    AWARN << "left low speed obstacle is real null in JudgeTrafficEfficiencyFun";
     left_ok = true;
   }
   ADEBUG << "left_ok = " << left_ok;
@@ -596,12 +596,16 @@ void LaneDecider::JudgeTrafficEfficiency(
           front_obstacle_v * config_.traffic_efficiency_ratio()) {
         right_ok = true;
       } else {
+        ADEBUG << "changelane to left is not allowed by right_front obstacle";
         right_ok = false;
       }
     } else {
-      AWARN << "right low speed obstacle is null in JudgeTrafficEfficiencyFun";
+      AERROR << "right_front obstacle aquirement is not ok, please check: ";
       right_ok = false;
     }
+  } else {
+    right_ok = true;
+    AWARN << "right low speed obstacle is null in JudgeTrafficEfficiencyFun";
   }
 
   ADEBUG << "left_ok = " << left_ok;
