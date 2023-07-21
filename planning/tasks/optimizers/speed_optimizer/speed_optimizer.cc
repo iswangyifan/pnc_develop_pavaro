@@ -165,23 +165,16 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   piecewise_jerk_speed_optimizer.set_warm_start_val(warm_start_val);
 
   // ds_bounds
-  std::vector<std::pair<double, double>> ds_bounds;
+  // static std::vector<std::pair<double, double>> ds_bounds;
+  ds_bounds_.clear();
   for (int i = 0; i < num_of_knots; i++) {
     double upper_bound = FLAGS_speed_upper_bound;
     const double speed_limit =
         st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i]);
-    // double ac_speed_limit = 0.0;
-    // if (std::fabs(kappa_ref[i]) < kMathEpsilon) {
-    //   ac_speed_limit = std::numeric_limits<double>::max();
-    // } else {
-    //   ac_speed_limit = std::sqrt(
-    //       std::fabs(FLAGS_max_centripetal_acceleration / kappa_ref[i]));
-    // }
     upper_bound = std::fmin(upper_bound, speed_limit);
-    // upper_bound = std::fmin(upper_bound, ac_speed_limit);
-    ds_bounds.emplace_back(0.0, std::fmax(upper_bound, 0.0));
+    ds_bounds_.emplace_back(0.0, std::fmax(upper_bound, 0.0));
   }
-  piecewise_jerk_speed_optimizer.set_ds_bounds(ds_bounds);
+  piecewise_jerk_speed_optimizer.set_ds_bounds(ds_bounds_);
 
   // optimize and get speed data
   std::vector<double> opt_s;
@@ -265,6 +258,17 @@ void SpeedOptimizer::DrawDebugInfo() {
         point2d->set_x(speed_point.t());
         point2d->set_y(speed_point.v());
       }
+      // speed bound
+      auto speed_line_ptr = iter->add_line();
+      speed_line_ptr->set_label("speed_bound");
+      (*speed_line_ptr->mutable_properties())["color"] = "g";
+      (*speed_line_ptr->mutable_properties())["linestyle"] = "dashed";
+      for (int j = 0; j < ds_bounds_.size(); j++) {
+        pnc::Point2D* point2d = speed_line_ptr->add_point();
+        point2d->set_x(j * 0.1);
+        point2d->set_y(ds_bounds_[j].second);
+      }
+
     } else if (iter->title() == "a-t") {
       auto line_ptr = iter->add_line();
       line_ptr->set_label("QP");
@@ -275,6 +279,28 @@ void SpeedOptimizer::DrawDebugInfo() {
         point2d->set_x(speed_point.t());
         point2d->set_y(speed_point.a());
       }
+
+      // // acc upper bound
+      // auto acc_upper_line_ptr = iter->add_line();
+      // acc_upper_line_ptr->set_label("acc_ub");
+      // (*acc_upper_line_ptr->mutable_properties())["color"] = "g";
+      // (*acc_upper_line_ptr->mutable_properties())["linestyle"] = "dashed";
+      // for (int j = 0; j < 81; j++) {
+      //   pnc::Point2D* point2d = acc_upper_line_ptr->add_point();
+      //   point2d->set_x(j * 0.1);
+      //   point2d->set_y(FLAGS_longitudinal_acceleration_upper_bound);
+      // }
+
+      // // acc lower bound
+      // auto acc_lower_line_ptr = iter->add_line();
+      // acc_lower_line_ptr->set_label("acc_lb");
+      // (*acc_lower_line_ptr->mutable_properties())["color"] = "b";
+      // (*acc_lower_line_ptr->mutable_properties())["linestyle"] = "dashed";
+      // for (int j = 0; j < 81; j++) {
+      //   pnc::Point2D* point2d = acc_lower_line_ptr->add_point();
+      //   point2d->set_x(j * 0.1);
+      //   point2d->set_y(FLAGS_longitudinal_acceleration_lower_bound);
+      // }
     }
   }
 }
