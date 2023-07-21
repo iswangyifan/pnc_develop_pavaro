@@ -21,8 +21,9 @@ void HDMapServerNode::InitParam() {
 
 void HDMapServerNode::LocalizationCallback(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
-  // TODO
+  loc_data_ = *msg;
 }
+
 void HDMapServerNode::PublishHDMapMarker() {
   if (!hdmap_interface_) {
     return;
@@ -196,6 +197,14 @@ void HDMapServerNode::PublishHDMapMarker() {
   }
 
   hdmap_marker_pub_->publish(marker_array);
+}
+
+void HDMapServerNode::EMLaneTimerCallback() {
+  perception_msgs::msg::EmLanes em_lane_msg;
+  // TODO: Generate em lane msg
+
+  
+  em_lane_pub_->publish(em_lane_msg);
 }
 
 }  // namespace simulator
