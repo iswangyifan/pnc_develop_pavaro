@@ -8,8 +8,9 @@
 #include "common/logger/logger.h"
 #include "localization_msgs/msg/localize_output.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "visualization_msgs/msg/marker_array.hpp"
 #include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
+#include "visualization_msgs/msg/marker_array.hpp"
+#include "perception_msgs/msg/em_lanes.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -21,11 +22,18 @@ class HDMapServerNode : public rclcpp::Node {
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/hdmap/viz/hdmap_marker", 1);
 
+    em_lane_pub_ =
+        this->create_publisher<perception_msgs::msg::EmLanes>("/em/emlanes", 1);
+
     localization_sub_ =
         this->create_subscription<localization_msgs::msg::LocalizeOutput>(
             "/localization/output", 10,
             std::bind(&HDMapServerNode::LocalizationCallback, this,
                       std::placeholders::_1));
+
+    em_lane_timer_ = this->create_wall_timer(
+        std::chrono::milliseconds(50),
+        std::bind(&HDMapServerNode::EMLaneTimerCallback, this));
 
     InitParam();
     hdmap_interface_ = HDMapInterface::GetInstance();
@@ -43,14 +51,17 @@ class HDMapServerNode : public rclcpp::Node {
   void LocalizationCallback(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
   void PublishHDMapMarker();
+  void EMLaneTimerCallback();
 
  private:
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       localization_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       hdmap_marker_pub_;
-
+  rclcpp::Publisher<perception_msgs::msg::EmLanes>::SharedPtr em_lane_pub_;
+  rclcpp::TimerBase::SharedPtr em_lane_timer_;
   std::shared_ptr<HDMapInterface> hdmap_interface_;
+  localization_msgs::msg::LocalizeOutput loc_data_;
 };
 
 }  // namespace simulator

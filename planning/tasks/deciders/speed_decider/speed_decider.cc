@@ -203,7 +203,7 @@ void SpeedDecider::DrawDebugInfo() {
   const auto& st_graph_data = reference_line_info_->st_graph_data();
 
   chart_1->mutable_options()->mutable_y()->set_min(0);
-  chart_1->mutable_options()->mutable_y()->set_max(st_graph_data.path_length());
+  chart_1->mutable_options()->mutable_y()->set_max(st_graph_data.path_length()*1.1);
   chart_1->mutable_options()->mutable_y()->set_label_string("s(m)");
   const auto& st_boundaries = st_graph_data.st_boundaries();
 
