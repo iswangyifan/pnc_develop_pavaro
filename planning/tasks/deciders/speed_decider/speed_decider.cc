@@ -231,7 +231,7 @@ void SpeedDecider::DrawDebugInfo() {
   chart_2->mutable_options()->mutable_y()->set_label_string("v(m/s)");
   chart_2->mutable_options()->mutable_y()->set_min(0);
   chart_2->mutable_options()->mutable_y()->set_max(
-      reference_line_info_->cruise_speed());
+      reference_line_info_->cruise_speed() * 1.2);
   pnc::Line* v_line = chart_2->add_line();
   v_line->set_label("lattice");
   for (const auto& speed_point : reference_line_info_->speed_data()) {
