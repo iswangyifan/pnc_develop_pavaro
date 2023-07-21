@@ -3,13 +3,13 @@
  *****************************************************************************/
 #include "planning/tasks/deciders/speed_decider/speed_decider.h"
 
-#include "object_decision.pb.h"
 #include "common/math/polynomial_x_order.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
+#include "object_decision.pb.h"
 #include "planning/common/frame/frame.h"
-#include "planning/common/speed/st_point.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
+#include "planning/common/speed/st_point.h"
 #include "planning/tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
 
@@ -41,14 +41,14 @@ bool SpeedDecider::Process(ReferenceLineInfo* const reference_line_info,
   }
   Task::Process(reference_line_info, frame);
   auto final_poly_ptr = std::make_shared<pnc::PolynomialXOrder>();
-  const double time_1 =  pnc::Time::NowInSeconds();
+  const double time_1 = pnc::Time::NowInSeconds();
   if (!GenerateLonPolynomial(final_poly_ptr)) {
     AERROR << "Generate longitudinal polynomial failed";
     return false;
   }
-  const double time_2 =  pnc::Time::NowInSeconds();
-  ADEBUG << "The cost time for Generate longitudinal polynomial = " 
-         << (time_2 - time_1) *1e3<< " ms";
+  const double time_2 = pnc::Time::NowInSeconds();
+  ADEBUG << "The cost time for Generate longitudinal polynomial = "
+         << (time_2 - time_1) * 1e3 << " ms";
   if (!MakeObjectsDecision(final_poly_ptr)) {
     AERROR << "Make Objects Decision failed";
     return false;
@@ -73,7 +73,7 @@ bool SpeedDecider::GenerateLonPolynomial(
   Trajectory1dGenerator trajectory1d_generator(
       cruising_speed, speed_decider_config_, truck_config, init_s,
       st_graph_data);
-  
+
   std::vector<std::shared_ptr<pnc::PolynomialXOrder>> lon_trajectory_boundle;
   if (!trajectory1d_generator.GenerateLonTrajectoryBundle(
           &lon_trajectory_boundle)) {
@@ -187,7 +187,7 @@ void SpeedDecider::DrawDebugInfo() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();
   pnc::Chart* chart_1 = debug_info->add_charts();
   // draw st_boundaries and speed_data s;
-  chart_1->set_title("speed decider: s");
+  chart_1->set_title("s-t");
   chart_1->mutable_options()->mutable_x()->set_min(0);
   chart_1->mutable_options()->mutable_x()->set_max(9);
   chart_1->mutable_options()->mutable_x()->set_label_string("t(s)");
@@ -200,7 +200,7 @@ void SpeedDecider::DrawDebugInfo() {
 
   for (const auto* st_boundary : st_boundaries) {
     pnc::Polygon* polygon = chart_1->add_polygon();
-    polygon->set_label(st_boundary->id());
+    polygon->set_label("st " + st_boundary->id());
     const std::vector<STPoint>& lower_points = st_boundary->lower_points();
     const std::vector<STPoint>& upper_points = st_boundary->upper_points();
     for (auto it = lower_points.begin(); it != lower_points.end(); ++it) {
@@ -215,6 +215,7 @@ void SpeedDecider::DrawDebugInfo() {
     }
   }
   pnc::Line* s_line = chart_1->add_line();
+  s_line->set_label("lattice");
   for (const auto& speed_point : reference_line_info_->speed_data()) {
     pnc::Point2D* point2d = s_line->add_point();
     point2d->set_x(speed_point.t());
@@ -223,14 +224,16 @@ void SpeedDecider::DrawDebugInfo() {
 
   // //draw speed data velocity
   pnc::Chart* chart_2 = debug_info->add_charts();
-  chart_2->set_title("speed decider: v");
+  chart_2->set_title("v-t");
   chart_2->mutable_options()->mutable_x()->set_min(0);
   chart_2->mutable_options()->mutable_x()->set_max(9);
   chart_2->mutable_options()->mutable_x()->set_label_string("t(s)");
   chart_2->mutable_options()->mutable_y()->set_label_string("v(m/s)");
   chart_2->mutable_options()->mutable_y()->set_min(0);
-  chart_2->mutable_options()->mutable_y()->set_max(reference_line_info_->cruise_speed());
+  chart_2->mutable_options()->mutable_y()->set_max(
+      reference_line_info_->cruise_speed() * 1.2);
   pnc::Line* v_line = chart_2->add_line();
+  v_line->set_label("lattice");
   for (const auto& speed_point : reference_line_info_->speed_data()) {
     pnc::Point2D* point2d = v_line->add_point();
     point2d->set_x(speed_point.t());
@@ -239,14 +242,17 @@ void SpeedDecider::DrawDebugInfo() {
 
   // //draw speed data velocity
   pnc::Chart* chart_3 = debug_info->add_charts();
-  chart_3->set_title("speed decider: a");
+  chart_3->set_title("a-t");
   chart_3->mutable_options()->mutable_x()->set_min(0);
   chart_3->mutable_options()->mutable_x()->set_max(9);
   chart_3->mutable_options()->mutable_x()->set_label_string("t(s)");
   chart_3->mutable_options()->mutable_y()->set_label_string("a(m/s2)");
-  chart_3->mutable_options()->mutable_y()->set_min(FLAGS_longitudinal_acceleration_lower_bound);
-  chart_3->mutable_options()->mutable_y()->set_max(FLAGS_longitudinal_acceleration_upper_bound);
+  chart_3->mutable_options()->mutable_y()->set_min(
+      FLAGS_longitudinal_acceleration_lower_bound);
+  chart_3->mutable_options()->mutable_y()->set_max(
+      FLAGS_longitudinal_acceleration_upper_bound);
   pnc::Line* a_line = chart_3->add_line();
+  a_line->set_label("lattice");
   for (const auto& speed_point : reference_line_info_->speed_data()) {
     pnc::Point2D* point2d = a_line->add_point();
     point2d->set_x(speed_point.t());

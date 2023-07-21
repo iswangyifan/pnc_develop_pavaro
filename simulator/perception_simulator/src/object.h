@@ -84,7 +84,7 @@ struct Object {
   double heading;
   double v;
 
-  double traj_time = 3.0;
+  double traj_time = 8.0;
   double traj_time_resolution = 0.1;
   std::vector<TrajectoryPoint> trajectory;
 

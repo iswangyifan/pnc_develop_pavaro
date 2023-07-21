@@ -16,8 +16,7 @@ Panels:
     Name: Tool Properties
     Splitter Ratio: 0.5886790156364441
   - Class: rviz_common/Views
-    Expanded:
-      - /Current View1
+    Expanded: ~
     Name: Views
     Splitter Ratio: 0.4349442422389984
   - Class: SimulationPanel
@@ -75,7 +74,9 @@ Visualization Manager:
       Enabled: true
       Name: Object Marker
       Namespaces:
-        {}
+        object_info: true
+        object_model: true
+        object_trajectory: true
       Topic:
         Depth: 5
         Durability Policy: Volatile

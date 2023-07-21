@@ -29,10 +29,14 @@ class PathBoundDecider : public Task {
       std::vector<std::tuple<double, double, double>>* const path_boundaries);
   void ADCBoundWithBuffer(const ReferenceLineInfo& reference_line_info, 
                           double* const adc_bound_left, double* const adc_bound_right);
-  bool InitPathBound(
+  bool InitLaneBound(
       const ReferenceLineInfo& reference_line_info, 
-      std::vector<std::tuple<double, double, double>>* const lane_bound, 
+      std::vector<std::tuple<double, double, double>>* const lane_bound);
+
+  bool InitObstacleBound(
+      const std::vector<std::tuple<double, double, double>>& lane_bound, 
       std::vector<std::tuple<double, double, double>>* const obstacles_bound);
+
 
   bool GenerateLaneBound(
       const ReferenceLineInfo& reference_line_info, 

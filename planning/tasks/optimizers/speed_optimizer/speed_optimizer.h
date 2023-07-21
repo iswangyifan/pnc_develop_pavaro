@@ -19,6 +19,10 @@ class SpeedOptimizer : public Task {
   bool Process(ReferenceLineInfo* const reference_line_info,
                Frame* const frame) override;
   std::string DebugString() const;
+  void DrawDebugInfo();
+
+ private:
+  std::vector<std::pair<double, double>> ds_bounds_;
 };
 
 }  // namespace planning
