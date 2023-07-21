@@ -126,8 +126,12 @@ bool HDMapInterface::UpdateHDMap() {
 
     // center
     for (int i = 0; i < lane.right_boundary.size(); i++) {
-      lane.center_line.push_back(
-          (lane.left_boundary[i] + lane.right_boundary[i]) / 2.0);
+      const auto& vec_point =
+          (lane.left_boundary[i] + lane.right_boundary[i]) / 2.0;
+      if (i > 0) {
+        lane.length += vec_point.DistanceTo(lane.center_line.back());
+      }
+      lane.center_line.push_back(vec_point);
     }
 
     hdmap_->hdmap_lanes.push_back(std::move(lane));
@@ -141,9 +145,7 @@ bool HDMapInterface::UpdateHDMap() {
 }
 
 void HDMapInterface::ReSampleBoundaryAndCenterLine() {
-  if (!hdmap_) {
-    return;
-  }
+  if (!hdmap_) return;
   auto resample = [](std::vector<pnc::Vec2d>& points, double resolution) {
     std::vector<pnc::Vec2d> new_points;
     for (int i = 0; i < points.size() - 1; i++) {
@@ -161,9 +163,7 @@ void HDMapInterface::ReSampleBoundaryAndCenterLine() {
         }
       }
     }
-    if (!points.empty()) {
-      new_points.push_back(points.back());
-    }
+    if (!points.empty()) new_points.push_back(points.back());
     points.swap(new_points);
   };
 
@@ -244,16 +244,12 @@ const std::vector<int>* const HDMapInterface::GetPredecessorIds(int id) {
 }
 
 int HDMapInterface::GetLeftId(int id) {
-  if (!hdmap_) {
-    return -1;
-  }
+  if (!hdmap_) return -1;
   return hdmap_->hdmap_lanes_map[id].left_id;
 }
 
 int HDMapInterface::GetRightId(int id) {
-  if (!hdmap_) {
-    return -1;
-  }
+  if (!hdmap_) return -1;
   return hdmap_->hdmap_lanes_map[id].right_id;
 }
 
@@ -273,8 +269,9 @@ int HDMapInterface::GetNearestLaneId(double x, double y, double theta, int id) {
   int nearest_lane_id = -1;
   if (id > 0) {
     // current
-    if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
+    if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end()) {
       return id;
+    }
     for (const auto& point : hdmap_->hdmap_lanes_map[id].center_line) {
       double t_dis = vec_point.DistanceSquareTo(point);
       if (t_dis < dis) {
