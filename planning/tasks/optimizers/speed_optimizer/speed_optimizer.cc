@@ -34,6 +34,11 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
                              Frame* const frame) {
   Task::Process(reference_line_info, frame);
 
+  if (!config_.speed_optimizer_config().enabled()) {
+    AINFO << "Skip task: " << name() << " by config.";
+    return true;
+  }
+
   const SpeedData& reference_speed_data = reference_line_info->speed_data();
   SpeedData* speed_data = reference_line_info->mutable_speed_data();
   const PathData& path_data = reference_line_info->path_data();
@@ -199,7 +204,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   }
 
   // ADEBUG << speed_data->DebugString();
-  reference_line_info->AddCost(piecewise_jerk_speed_optimizer.ObjectiveValue());
+  reference_line_info->AddCost(std::fabs(piecewise_jerk_speed_optimizer.ObjectiveValue()));
   return true;
 }
 
