@@ -83,7 +83,7 @@ default_task_config: {
   task_type: SPEED_DECIDER
   speed_decider_config {
     enabled: true
-    weight_lon_velocity: 1.0
+    weight_lon_velocity: 10.0
     weight_lon_accelerate: 15.0
     weight_lon_jerk: 10.0
     weight_lon_dist: 1.0
