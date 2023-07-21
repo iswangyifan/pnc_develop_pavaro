@@ -149,6 +149,8 @@ bool PathBoundDecider::Process(ReferenceLineInfo* const reference_line_info,
   path_boundary->set_obstacle_boundary(obstacles_bound_pair);
   path_boundary->set_blocking_obstacle_id(blocking_obstacle_id);
   path_boundary->set_path_boundary(path_bound_pair);
+
+  DrawDebugInfo(*path_boundary);
   return true;
 }
 
@@ -326,11 +328,11 @@ bool PathBoundDecider::GenerateObstaclesBound(
   ADEBUG << "obstacles bound size is " << obstacles_bound->size();
   TrimPathBounds(path_blocked_idx, obstacles_bound);
   ADEBUG << "trim obstacles bound size is " << obstacles_bound->size();
-  for(int i = 0; i < obstacles_bound->size(); ++i) {
-    ADEBUG << std::get<0>((*obstacles_bound)[i]) << " , "
-          << std::get<1>((*obstacles_bound)[i]) << " , "
-          << std::get<2>((*obstacles_bound)[i]);
-  }
+  // for(int i = 0; i < obstacles_bound->size(); ++i) {
+  //   ADEBUG << std::get<0>((*obstacles_bound)[i]) << " , "
+  //         << std::get<1>((*obstacles_bound)[i]) << " , "
+  //         << std::get<2>((*obstacles_bound)[i]);
+  // }
   return true;
 }
 
@@ -700,5 +702,81 @@ bool PathBoundDecider::GeneratePathBoundary(
   return true;
 }
 
+void PathBoundDecider::DrawDebugInfo(const PathBoundary& path_bound) {
+  constexpr double x_min = -10.0;
+  constexpr double x_max = 100.0;
+  constexpr double y_min = -5.0;
+  constexpr double y_max = 5.0;
+  pnc::Debug* debug_info = internal_->mutable_debug_info();
+  pnc::Chart* chart_bound = debug_info->add_charts();
+  chart_bound->set_title("path_bound");
+  chart_bound->mutable_options()->mutable_x()->set_min(x_min);
+  chart_bound->mutable_options()->mutable_x()->set_max(x_max);
+  chart_bound->mutable_options()->mutable_x()->set_label_string("s");
+
+  chart_bound->mutable_options()->mutable_y()->set_min(y_min);
+  chart_bound->mutable_options()->mutable_y()->set_max(y_max);
+  chart_bound->mutable_options()->mutable_y()->set_label_string("l");
+
+  // auto ego_polygon = chart_bound->add_polygon();
+  // ego_polygon->set_label("ego");
+
+  const double s_start = path_bound.start_s() - adc_frenet_s_;
+  const double ds = path_bound.delta_s();
+  double s = s_start;
+
+  auto lane_left_bound_line = chart_bound->add_line();
+  auto lane_right_bound_line = chart_bound->add_line();
+  lane_left_bound_line->set_label("LaneBound_L");
+  (*lane_left_bound_line->mutable_properties())["color"] = "g";
+
+  lane_right_bound_line->set_label("LaneBound_R");
+  (*lane_right_bound_line->mutable_properties())["color"] = "g";
+
+  for (const auto& bound : path_bound.lane_boundary()) {
+    pnc::Point2D* p_l = lane_left_bound_line->add_point(); 
+    pnc::Point2D* p_r = lane_right_bound_line->add_point();
+
+    p_l->set_x(s); 
+    p_l->set_y(bound.first); 
+    p_r->set_x(s); 
+    p_r->set_y(bound.second);
+
+    s += ds;
+  }
+
+  for (int i = -3.5; i < 3.5; i += 3.5) {
+    auto center_line = chart_bound->add_line();
+    (*center_line->mutable_properties())["color"] = "r";
+    pnc::Point2D* start_p = center_line->add_point();
+    pnc::Point2D* end_p = center_line->add_point();
+    start_p->set_x(x_min); 
+    start_p->set_y(i); 
+    end_p->set_x(x_max); 
+    end_p->set_y(i); 
+  } 
+
+  s = s_start;
+
+  auto obstacle_left_bound_line = chart_bound->add_line();
+  auto obstacle_right_bound_line = chart_bound->add_line();
+  obstacle_left_bound_line->set_label("ObjBound_L");
+  (*obstacle_left_bound_line->mutable_properties())["color"] = "y";
+  obstacle_right_bound_line->set_label("ObjBound_R");
+  (*obstacle_right_bound_line->mutable_properties())["color"] = "y";
+
+  for (const auto& bound : path_bound.obstacle_boundary()) {
+    pnc::Point2D* p_l = obstacle_left_bound_line->add_point(); 
+    pnc::Point2D* p_r = obstacle_right_bound_line->add_point();
+
+    p_l->set_x(s); 
+    p_l->set_y(bound.first); 
+    p_r->set_x(s); 
+    p_r->set_y(bound.second);
+
+    s += ds;
+  }  
+
+}
 }  // namespace planning
 }  // namespace deepway
