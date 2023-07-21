@@ -71,10 +71,15 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
 
   // s bounds
   std::vector<std::pair<double, double>> s_bounds;
+  double max_s = init_s[1] * FLAGS_trajectory_time_length +
+                 0.5 * FLAGS_longitudinal_acceleration_upper_bound *
+                     FLAGS_trajectory_time_length *
+                     FLAGS_trajectory_time_length;
   for (int i = 0; i < num_of_knots; i++) {
     const double t = i * delta_t;
     double s_lower_bound = 0.0;
-    double s_upper_bound = st_graph_data.path_length();
+    double s_upper_bound = max_s;
+
     for (const STBoundary* const boundary : st_graph_data.st_boundaries()) {
       double s_lower = 0.0;
       double s_upper = 0.0;
@@ -248,6 +253,18 @@ void SpeedOptimizer::DrawDebugInfo() {
         point2d->set_x(speed_point.t());
         point2d->set_y(speed_point.s());
       }
+      // // s_lb
+      // auto s_upper_line_ptr = iter->add_line();
+      // s_upper_line_ptr->set_label("s_ub");
+      // (*s_upper_line_ptr->mutable_properties())["color"] = "g";
+      // (*s_upper_line_ptr->mutable_properties())["linestyle"] = "dashed";
+      // for (int j = 0; j < s_bounds_.size(); j++) {
+      //   pnc::Point2D* point2d = s_upper_line_ptr->add_point();
+      //   point2d->set_x(j * 0.1);
+      //   point2d->set_y(s_bounds_[j].second);
+      // }
+
+      // s_ub
     } else if (iter->title() == "v-t") {
       auto line_ptr = iter->add_line();
       line_ptr->set_label("QP");
