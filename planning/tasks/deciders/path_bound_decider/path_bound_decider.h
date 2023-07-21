@@ -71,7 +71,8 @@ class PathBoundDecider : public Task {
   std::vector<std::tuple<int, double, double, double, std::string>>
   SortObstaclesForSweepLine(
       const IndexedList<std::string, Obstacle>& indexed_obstacles);
-
+  
+  void DrawDebugInfo(const PathBoundary& path_bound);
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
