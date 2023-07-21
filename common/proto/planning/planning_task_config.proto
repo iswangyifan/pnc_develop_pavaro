@@ -84,7 +84,7 @@ message SpeedDeciderConfig {
   optional double weight_lon_dist = 18 [default = 1.0];
   optional double weigh_sample_t = 19 [default = 3.0];
   optional bool enable_speed_limit = 20 [default = false];
-  optional double lon_dist_cost_std = 21 [defalut = 0.5];
+  optional double lon_dist_cost_std = 21 [default = 0.5];
 }
 
 message SpeedOptimizerConfig {
