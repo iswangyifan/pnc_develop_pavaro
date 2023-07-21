@@ -80,7 +80,8 @@ class STBoundary : public pnc::Polygon2d {
 
 
   void SetCharacteristicLength(const double characteristic_length);
-
+  std::string DebugString() const;
+  
  private:
   bool IsValid(const std::vector<std::pair<STPoint, STPoint>>& point_pairs) const;
   void RemoveRedundantPoints(
@@ -107,6 +108,8 @@ class STBoundary : public pnc::Polygon2d {
   STPoint bottom_right_point_;
   STPoint upper_left_point_;
   STPoint upper_right_point_;
+  
+
 };
 
 } // namespace planning

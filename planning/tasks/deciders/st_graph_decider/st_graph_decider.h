@@ -29,7 +29,7 @@ class StGraphDecider : public Task {
  private:
   StGraphDeciderConfig st_graph_decider_config_;
   PathData* path_data_;
-
+  
 };
 } // namespace planning
 } // namespace deepway
