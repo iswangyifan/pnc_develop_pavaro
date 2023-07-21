@@ -200,6 +200,8 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
 
   // ADEBUG << speed_data->DebugString();
   reference_line_info->AddCost(piecewise_jerk_speed_optimizer.ObjectiveValue());
+
+  DrawDebugInfo();
   return true;
 }
 
@@ -231,6 +233,45 @@ std::string SpeedOptimizer::DebugString() const {
             FLAGS_comfortable_longitudinal_jerk_upper_bound
      << "]\n";
   return ss.str();
+}
+
+void SpeedOptimizer::DrawDebugInfo() {
+  pnc::Debug* debug_info = internal_->mutable_debug_info();
+  int size = debug_info->charts_size();
+  for (int i = 0; i < size; i++) {
+    auto iter = debug_info->mutable_charts(i);
+    if (iter->title() == "s-t") {
+      auto line_ptr = iter->add_line();
+      line_ptr->set_label("QP");
+      (*line_ptr->mutable_properties())["color"] = "r";
+      // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
+      for (const auto& speed_point : reference_line_info_->speed_data()) {
+        pnc::Point2D* point2d = line_ptr->add_point();
+        point2d->set_x(speed_point.t());
+        point2d->set_y(speed_point.s());
+      }
+    } else if (iter->title() == "v-t") {
+      auto line_ptr = iter->add_line();
+      line_ptr->set_label("QP");
+      (*line_ptr->mutable_properties())["color"] = "r";
+      // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
+      for (const auto& speed_point : reference_line_info_->speed_data()) {
+        pnc::Point2D* point2d = line_ptr->add_point();
+        point2d->set_x(speed_point.t());
+        point2d->set_y(speed_point.v());
+      }
+    } else if (iter->title() == "a-t") {
+      auto line_ptr = iter->add_line();
+      line_ptr->set_label("QP");
+      (*line_ptr->mutable_properties())["color"] = "r";
+      // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
+      for (const auto& speed_point : reference_line_info_->speed_data()) {
+        pnc::Point2D* point2d = line_ptr->add_point();
+        point2d->set_x(speed_point.t());
+        point2d->set_y(speed_point.a());
+      }
+    }
+  }
 }
 
 }  // namespace planning
