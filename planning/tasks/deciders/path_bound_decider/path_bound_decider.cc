@@ -178,6 +178,7 @@ void PathBoundDecider::InitPathBoundDecider(
     trailer_start_s_ = std::fmax(trailer_start_s_, 0.0);
   }
   tractor_width_ = truck_config.tractor_config().width();
+  tractor_length_ = truck_config.tractor_config().length();
   ADEBUG << " adc_frenet_s_ = " << adc_frenet_s_
          << " adc_frenet_l_ = " << adc_frenet_l_
          << " adc_frenet_sd_ = " << adc_frenet_sd_
@@ -718,8 +719,23 @@ void PathBoundDecider::DrawDebugInfo(const PathBoundary& path_bound) {
   chart_bound->mutable_options()->mutable_y()->set_max(y_max);
   chart_bound->mutable_options()->mutable_y()->set_label_string("l");
 
-  // auto ego_polygon = chart_bound->add_polygon();
-  // ego_polygon->set_label("ego");
+  auto ego_polygon = chart_bound->add_polygon();
+  auto left_back = ego_polygon->add_point();
+  auto right_back = ego_polygon->add_point();
+  auto right_front = ego_polygon->add_point();
+  auto left_front = ego_polygon->add_point();
+
+  left_back->set_x(adc_frenet_s_);
+  left_back->set_y(adc_frenet_l_ + tractor_width_ / 2);
+
+  left_front->set_x(adc_frenet_s_ + tractor_length_);
+  left_front->set_y(adc_frenet_l_ + tractor_width_ / 2);
+
+  right_back->set_x(adc_frenet_s_);
+  right_back->set_y(adc_frenet_l_ - tractor_width_ / 2);
+
+  right_front->set_x(adc_frenet_s_ + tractor_length_);
+  right_front->set_y(adc_frenet_l_ - tractor_width_ / 2);
 
   const double s_start = path_bound.start_s() - adc_frenet_s_;
   const double ds = path_bound.delta_s();

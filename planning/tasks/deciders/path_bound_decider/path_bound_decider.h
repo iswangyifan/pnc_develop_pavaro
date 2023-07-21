@@ -80,6 +80,7 @@ class PathBoundDecider : public Task {
   double adc_frenet_ld_ = 0.0;
   double trailer_start_s_ = 0.0;
   double tractor_width_ = 0.0;
+  double tractor_length_ = 0.0;
 };
 
 } // namespace planning
