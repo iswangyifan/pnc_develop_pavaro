@@ -230,6 +230,16 @@ void SpeedDecider::DrawDebugInfo() {
     point2d->set_x(speed_point.t());
     point2d->set_y(speed_point.s());
   }
+  
+  pnc::Line* planed_path_length = chart_1->add_line();
+  planed_path_length->set_label("path_length");
+  (*planed_path_length->mutable_properties())["color"] = "g";
+  (*planed_path_length->mutable_properties())["linestyle"] = "dashed";
+  for (const auto& speed_point : reference_line_info_->speed_data()) {
+    pnc::Point2D* point2d = planed_path_length->add_point();
+    point2d->set_x(speed_point.t());
+    point2d->set_y(st_graph_data.path_length());
+  }
 
   // //draw speed data velocity
   pnc::Chart* chart_2 = debug_info->add_charts();
