@@ -12,7 +12,6 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
-#include "nav_msgs/msg/path.hpp"
 #include "object.h"
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -54,20 +53,8 @@ class PerceptionNode : public rclcpp::Node {
     if (!hdmap_interface_->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
       AERROR << "HDMap init failed !";
     }
-
-    /*****************************************/
-    // debug_tool test topic
-    debug_tool_test_pub_ = this->create_publisher<nav_msgs::msg::Path>(
-        "/perception_node/debug/debug_info", 1);
-    /*****************************************/
   }
   ~PerceptionNode() = default;
-
-  /*****************************************/
-  // debug_tool test topic
-  void PublishDebugToolTestTopic();
-  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr debug_tool_test_pub_;
-  /*****************************************/
 
  private:
   void InitParam();
