@@ -59,13 +59,13 @@ DEFINE_double(comfortable_longitudinal_acceleration_upper_bound, 1.0,
 DEFINE_double(lateral_acceleration_bound, 4.0,
               "Bound of lateral acceleration; symmetric for left and right");
 
-DEFINE_double(longitudinal_jerk_lower_bound, -4.0,
+DEFINE_double(longitudinal_jerk_lower_bound, -40.0,
               "The lower bound of longitudinal jerk.");
-DEFINE_double(longitudinal_jerk_upper_bound, 2.0,
+DEFINE_double(longitudinal_jerk_upper_bound, 20.0,
               "The upper bound of longitudinal jerk.");
-DEFINE_double(comfortable_longitudinal_jerk_lower_bound, -2.0,
+DEFINE_double(comfortable_longitudinal_jerk_lower_bound, -20.0,
               "The comfortable bound of longitudinal jerk.");
-DEFINE_double(comfortable_longitudinal_jerk_upper_bound, 1.0,
+DEFINE_double(comfortable_longitudinal_jerk_upper_bound, 10.0,
               "The comfortable bound of longitudinal jerk.");
 DEFINE_double(lateral_jerk_bound, 4.0,
               "Bound of lateral jerk; symmetric for left and right");

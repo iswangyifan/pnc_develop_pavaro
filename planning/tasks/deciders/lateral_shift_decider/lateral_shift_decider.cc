@@ -25,6 +25,15 @@ void LateralShiftDecider::Reset() {}
 
 bool LateralShiftDecider::Process(ReferenceLineInfo* const reference_line_info,
                                   Frame* const frame) {
+  if (frame == nullptr) {
+    AINFO << " frame is null";
+    return false;
+  }
+
+  if (reference_line_info == nullptr) {
+    AINFO << " reference_line_info is null";
+    return false;
+  }
   // 1. Status checks
   if (!internal_->planning_status().has_lateral_shift_status()) {
     UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
