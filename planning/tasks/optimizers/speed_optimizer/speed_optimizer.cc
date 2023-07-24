@@ -135,7 +135,6 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   const double ddds_slack_upper_bound =
       FLAGS_longitudinal_jerk_upper_bound -
       FLAGS_comfortable_longitudinal_jerk_upper_bound;
-  piecewise_jerk_speed_optimizer.set_ds_slack_bounds(0.0, 5.0);
   piecewise_jerk_speed_optimizer.set_dds_slack_bounds(dds_slack_lower_bound,
                                                       dds_slack_upper_bound);
   piecewise_jerk_speed_optimizer.set_ddds_slack_bounds(ddds_slack_lower_bound,
@@ -145,7 +144,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   std::vector<double> s_ref(num_of_knots);
   std::vector<double> ds_ref(num_of_knots);
   std::vector<double> kappa_ref(num_of_knots);
-  std::vector<double> warm_start_val(6 * num_of_knots - 1, 0.0);
+  std::vector<double> warm_start_val(5 * num_of_knots - 1, 0.0);
   for (int i = 0; i < num_of_knots; i++) {
     const double t = i * delta_t;
 
