@@ -42,7 +42,7 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     AERROR << "Number of path points is too few. ";
     return false;
   }
-  ADEBUG << path_data_.DebugString();
+  // ADEBUG << path_data_.DebugString();
   // clear obstacle st_boundary
   PathDecision* path_decision = reference_line_info_->path_decision();
   path_decision->EraseStBoundaries();
@@ -235,16 +235,16 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
                 lower_s += fine_tuning_step_length;
               } else {
                 find_low = true;
-                ADEBUG << "lower path_point: "
-                       << " traj_point_time: " << traj_point_time
-                       << " x: " << path_point.x() << "  y: " << path_point.y()
-                       << "  z: " << path_point.z()
-                       << "  theta: " << path_point.theta()
-                       << "  k: " << path_point.kappa()
-                       << "  dk: " << path_point.dkappa()
-                       << "  ddk: " << path_point.ddkappa()
-                       << "  s: " << path_point.s()
-                       << "  theta_sub: " << path_point.theta_sub() << "\n";
+                // ADEBUG << "lower path_point: "
+                //        << " traj_point_time: " << traj_point_time
+                //        << " x: " << path_point.x() << "  y: " << path_point.y()
+                //        << "  z: " << path_point.z()
+                //        << "  theta: " << path_point.theta()
+                //        << "  k: " << path_point.kappa()
+                //        << "  dk: " << path_point.dkappa()
+                //        << "  ddk: " << path_point.ddkappa()
+                //        << "  s: " << path_point.s()
+                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
               }
             }
             if (!find_up) {
@@ -253,16 +253,16 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
                 upper_s -= fine_tuning_step_length;
               } else {
                 find_up = true;
-                ADEBUG << "upper path_point: "
-                       << " traj_point_time: " << traj_point_time
-                       << " x: " << path_point.x() << "  y: " << path_point.y()
-                       << "  z: " << path_point.z()
-                       << "  theta: " << path_point.theta()
-                       << "  k: " << path_point.kappa()
-                       << "  dk: " << path_point.dkappa()
-                       << "  ddk: " << path_point.ddkappa()
-                       << "  s: " << path_point.s()
-                       << "  theta_sub: " << path_point.theta_sub() << "\n";
+                // ADEBUG << "upper path_point: "
+                //        << " traj_point_time: " << traj_point_time
+                //        << " x: " << path_point.x() << "  y: " << path_point.y()
+                //        << "  z: " << path_point.z()
+                //        << "  theta: " << path_point.theta()
+                //        << "  k: " << path_point.kappa()
+                //        << "  dk: " << path_point.dkappa()
+                //        << "  ddk: " << path_point.ddkappa()
+                //        << "  s: " << path_point.s()
+                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
               }
             }
           }
@@ -271,7 +271,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           if (find_low && find_up) {
             lower_st_points->emplace_back(lower_s, traj_point_time);
             upper_st_points->emplace_back(upper_s, traj_point_time);
-            ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s - lower_s: " << upper_s - lower_s;
+            // ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s - lower_s: " << upper_s - lower_s;
           }
           break;
         }
