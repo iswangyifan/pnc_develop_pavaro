@@ -38,9 +38,6 @@ void PerceptionNode::ObjectTimerCallback() {
 
   // publish object marker
   PublishObjectMarker();
-
-  // publish debug tool topic
-  PublishDebugToolTestTopic();
 }
 
 void PerceptionNode::UpdateObject() {
@@ -463,27 +460,6 @@ void PerceptionNode::LocCallback(
   loc_x_ = msg->local_localize_result.position.x;
   loc_y_ = msg->local_localize_result.position.y;
   loc_heading_ = msg->local_localize_result.euler_ypr.z;
-}
-
-void PerceptionNode::PublishDebugToolTestTopic() {
-  if (objects_.empty()) {
-    return;
-  }
-  auto obj = objects_.begin()->second;
-  if (!obj) {
-    return;
-  }
-
-  nav_msgs::msg::Path path;
-  for (const auto &it : obj->trajectory) {
-    geometry_msgs::msg::PoseStamped psd;
-    psd.pose.position.x = it.x;
-    psd.pose.position.y = it.y;
-    psd.pose.orientation.x = it.t;
-    psd.pose.orientation.y = it.theta;
-    path.poses.push_back(std::move(psd));
-  }
-  debug_tool_test_pub_->publish(path);
 }
 
 }  // namespace simulator
