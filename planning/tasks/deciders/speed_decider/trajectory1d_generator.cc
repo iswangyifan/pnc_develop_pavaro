@@ -345,6 +345,8 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   double acc_cost_abs_sum = 0.0;
   double jerk_cost_sqr_sum = 0.0;
   double jerk_cost_abs_sum = 0.0;
+  double follow_cost_sqr_sum = 0.0;
+  double follow_cost_weight_sum = 0.0;
 
   for (size_t i = 0; i < ref_s_dot.size(); ++i) {
     double t = ref_s_dot[i].first;
@@ -398,9 +400,13 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
     speed_cost_weight_sum += t * t;
 
     // calculate distance cost and follow cost
+    double thw = 2.5;
+    double safe_distance = 3.0;
     for (const auto* st_boundary_ptr : st_graph_data_.st_boundaries()) {
       double obs_s_lower = st_graph_data_.path_length();
       double obs_s_upper = 0.0;
+
+      double desired_dist = traj_v * thw + safe_distance;
       double dist = 0;
       if (st_boundary_ptr->GetBoundarySRange(t, obs_s_lower, obs_s_upper)) {
         if (traj_s <
@@ -414,11 +420,15 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
           dist = traj_s - obs_s_upper +
                  speed_decider_config_.lon_overtake_distance_buffer();
         } 
+        double error_desired_dist = std::fabs(dist - desired_dist);
         double collosion_dist_cost =
             std::exp(-dist * dist / (2.0 * sigma * sigma));
         collision_dist_cost_sqr_sum +=
             collosion_dist_cost * collosion_dist_cost;
         collision_dist_cost_abs_sum += collosion_dist_cost;
+
+        follow_cost_sqr_sum += t * t * error_desired_dist;
+        follow_cost_weight_sum += t * t;
         // ADEBUG << "t: " << t
         //        << ", distance between traj_s and obs is : " << dist
         //        << " , and collosion_dist_cost is: " << collosion_dist_cost
@@ -427,25 +437,33 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
         //        << " , collision_dist_cost_abs_sumis: "
         //        << collision_dist_cost_abs_sum;
       }
+
     }
   }
 
-  double dist_cost = collision_dist_cost_sqr_sum /
-                     (collision_dist_cost_abs_sum + kDoubleEpsilon) *
-                     weight_collision_dist_;
-  double speed_cost = speed_cost_sqr_sum /
-                      (speed_cost_weight_sum + kDoubleEpsilon) *
-                      weight_guide_velocity_;
-  double acc_cost = acc_cost_sqr_sum / (acc_cost_abs_sum + kDoubleEpsilon) *
-                    weight_lon_accelerate_;
-  double jerk_cost = jerk_cost_sqr_sum / (jerk_cost_abs_sum + kDoubleEpsilon) *
-                     weight_lon_jerk_;
-  double cost_sum = dist_cost + speed_cost * 0.1 + acc_cost + jerk_cost;
+  double collision_dist_cost_sum = collision_dist_cost_sqr_sum /
+                                   (collision_dist_cost_abs_sum + kDoubleEpsilon) * 
+                                   weight_collision_dist_;
+  double follow_dist_cost_sum = follow_cost_sqr_sum /
+                                (follow_cost_weight_sum + kDoubleEpsilon) *
+                                weight_follow_dist_;
+  double speed_cost_sum = speed_cost_sqr_sum /
+                          (speed_cost_weight_sum + kDoubleEpsilon) *
+                          weight_guide_velocity_;
+  double acc_cost_sum = acc_cost_sqr_sum / (acc_cost_abs_sum + kDoubleEpsilon) *
+                        weight_lon_accelerate_;
+  double jerk_cost_sum = jerk_cost_sqr_sum /
+                         (jerk_cost_abs_sum + kDoubleEpsilon) *
+                         weight_lon_jerk_;
+  double cost_sum = collision_dist_cost_sum + follow_dist_cost_sum +
+                    speed_cost_sum + acc_cost_sum + jerk_cost_sum;
+
   // ADEBUG << "cost_sum: " << cost_sum 
-  //        << " , lon_dist_cost: " << dist_cost
-  //        << " , lon_velocity_cost: " << speed_cost
-  //        << " , lon_acce_cost: " << acc_cost
-  //        << " , lon_jerk_cost: " << jerk_cost;
+  //        << " , collision_dist_cost: " << collision_dist_cost_sum
+  //        << " , follow_dist_cost_sum: " << follow_dist_cost_sum
+  //        << " , lon_velocity_cost: " << speed_cost_sum
+  //        << " , lon_acce_cost: " << acc_cost_sum
+  //        << " , lon_jerk_cost: " << jerk_cost_sum;
   return cost_sum;
 }
 
