@@ -24,10 +24,15 @@ class FeasibleRegion {
 
  private:
   std::array<double, 3> init_s_;
+  
+  double v_max_ = 40.0;
 
   double t_at_zero_speed_;
+  
+  double t_at_max_speed_;
 
   double s_at_zero_speed_;
+  double s_at_max_speed_;
 };
 } // namespace planning
 } // namespace deepway

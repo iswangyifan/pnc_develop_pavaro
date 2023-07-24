@@ -71,6 +71,8 @@ class Trajectory1dGenerator {
   double CalculateTrajectoryCost(
       const std::vector<std::pair<double, double>>& ref_s_dot,
       const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr);
+  
+  void set_weights(const SpeedDeciderWeights& weights_config);
 
   bool IsCollision(const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr);
 
@@ -109,6 +111,12 @@ class Trajectory1dGenerator {
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
   FeasibleRegion feasible_region_;
+  double weight_guide_velocity_;
+  double weight_lon_accelerate_;
+  double weight_lon_jerk_;
+  double weight_collision_dist_;
+  double weight_follow_dist_;
+
 };
 }  // namespace planning
 }  // namespace deepway

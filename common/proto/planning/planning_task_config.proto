@@ -78,11 +78,9 @@ message SpeedDeciderConfig {
   optional double max_delta_v = 12 [default = 33.0];
   optional double max_acceleration = 13 [default = 4.0];
   optional double max_jerk = 14 [default = 4.0];
-  optional double weight_lon_velocity = 15 [default = 33.0];
-  optional double weight_lon_accelerate = 16 [default = 3.0];
-  optional double weight_lon_jerk = 17 [default = 1.0];
-  optional double weight_lon_dist = 18 [default = 1.0];
-  optional double weigh_sample_t = 19 [default = 3.0];
+  optional SpeedDeciderWeights default_weights = 15;
+  optional SpeedDeciderWeights has_obs_weights = 16;
+  
   optional bool enable_speed_limit = 20 [default = false];
   optional double lon_dist_cost_std = 21 [default = 0.5];
 }
@@ -100,6 +98,16 @@ message PathOptimizerWeights {
   optional double kappa = 5 [default = 1.0];
   optional double dkappa = 6 [default = 1.0];
 }
+
+message SpeedDeciderWeights {
+  optional double guide_velocity = 1 [default = 33.0];
+  optional double accelerate = 3 [default = 3.0];
+  optional double jerk = 4 [default = 1.0];
+  optional double collision_dist = 5 [default = 1.0];
+  optional double follow_dist = 6;
+
+}
+
 
 message SpeedOptimizerWeights {
   optional double dds = 1 [default = 1.0];
