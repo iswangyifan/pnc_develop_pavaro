@@ -15,7 +15,16 @@
 namespace deepway {
 namespace simulator {
 
+struct pose_t {
+  double x;
+  double y;
+  double z;
+  double yaw;
+};
+
 class HDMapServerNode : public rclcpp::Node {
+static constexpr double START_DIST = -10.0;
+static constexpr double END_DIST = 100.0;
  public:
   HDMapServerNode() : Node("hdmap_server_simulator") {
     hdmap_marker_pub_ =
@@ -33,10 +42,6 @@ class HDMapServerNode : public rclcpp::Node {
             std::bind(&HDMapServerNode::LocalizationCallback, this,
                       std::placeholders::_1));
 
-    em_lane_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(50),
-        std::bind(&HDMapServerNode::EMLaneTimerCallback, this));
-
     InitParam();
     hdmap_interface_ = HDMapInterface::GetInstance();
     if (!hdmap_interface_->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
@@ -44,6 +49,10 @@ class HDMapServerNode : public rclcpp::Node {
     }
 
     PublishHDMapMarker();
+
+    em_lane_timer_ = this->create_wall_timer(
+        std::chrono::milliseconds(50),
+        std::bind(&HDMapServerNode::EMLaneTimerCallback, this));
   }
 
   ~HDMapServerNode() = default;
@@ -54,6 +63,10 @@ class HDMapServerNode : public rclcpp::Node {
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
   void PublishHDMapMarker();
   void EMLaneTimerCallback();
+  auto GetLaneMarkPoints(int current_id, bool right = true)
+      -> std::vector<common_msgs::msg::Point3D>;
+  void GetLaneMarkCurve(const std::vector<common_msgs::msg::Point3D>& points,
+                        perception_msgs::msg::CubicCurve& curve);
 
  private:
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
@@ -64,6 +77,7 @@ class HDMapServerNode : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr em_lane_timer_;
   std::shared_ptr<HDMapInterface> hdmap_interface_;
   localization_msgs::msg::LocalizeOutput loc_data_;
+  pose_t truck_pose_;
 };
 
 }  // namespace simulator
