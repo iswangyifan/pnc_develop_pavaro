@@ -18,4 +18,4 @@ obs_speed_ratio: 0.5
 obs_distance_thr: 30
 traffic_efficiency_ratio: 0.8
 ego_speed_limit_lane_change: 25 
-enable_lane_change: true
+enable_lane_change: false

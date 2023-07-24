@@ -165,15 +165,24 @@ bool SpeedDecider::UpdateSpeedData(
   speed_data->AppendSpeedPoint(0.0, 0.0, planning_start_point.v(),
                                planning_start_point.a(),
                                planning_start_point.da());
-  double s = 0.0, v = 0.0, a = 0.0, da = 0.0;
 
-  for (double t = speed_decider_config_.dense_time_resolution();
+  double s = 0.0, v = 0.0, a = 0.0, da = 0.0;
+  double end_sample_time = final_poly_ptr->end_state().second;
+  double t_step = speed_decider_config_.dense_time_resolution();
+  for (double t = t_step;
        t <= FLAGS_trajectory_time_length;
-       t += speed_decider_config_.dense_time_resolution()) {
-    s = final_poly_ptr->Eval(0, t);
-    v = final_poly_ptr->Eval(1, t);
-    a = final_poly_ptr->Eval(2, t);
-    da = final_poly_ptr->Eval(3, t);
+       t += t_step) {
+    if (t <= end_sample_time ) {
+      s = final_poly_ptr->Eval(0, t);
+      v = final_poly_ptr->Eval(1, t);
+      a = final_poly_ptr->Eval(2, t);
+      da = final_poly_ptr->Eval(3, t);
+    } else {
+      s += v * t_step;
+      a = 0;
+      da = 0; 
+    }
+
     speed_data->AppendSpeedPoint(t, s, v, a, da);
   }
   if (speed_data->size() < 2) {
