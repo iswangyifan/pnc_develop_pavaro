@@ -174,7 +174,6 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
           st_point.s() -
           speed_decider_config_.lon_follow_distance_buffer();
       s_upper = std::fmin(feasible_region_.SUpper(t), s_upper); 
-
       double s_lower =
           s_upper - speed_decider_config_.default_s_sample_buffer();
       s_lower = std::fmax(feasible_region_.SLower(t), s_lower);
