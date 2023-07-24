@@ -3,7 +3,8 @@ Panels:
     Help Height: 78
     Name: Displays
     Property Tree Widget:
-      Expanded: ~
+      Expanded:
+        - /HDMap1/Topic1
       Splitter Ratio: 0.5
     Tree Height: 882
   - Class: rviz_common/Selection
@@ -16,7 +17,8 @@ Panels:
     Name: Tool Properties
     Splitter Ratio: 0.5886790156364441
   - Class: rviz_common/Views
-    Expanded: ~
+    Expanded:
+      - /Current View1
     Name: Views
     Splitter Ratio: 0.4349442422389984
   - Class: SimulationPanel
@@ -74,9 +76,7 @@ Visualization Manager:
       Enabled: true
       Name: Object Marker
       Namespaces:
-        object_info: true
-        object_model: true
-        object_trajectory: true
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -94,7 +94,7 @@ Visualization Manager:
         right_boundary: true
       Topic:
         Depth: 5
-        Durability Policy: Volatile
+        Durability Policy: Transient Local
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /hdmap/viz/hdmap_marker
