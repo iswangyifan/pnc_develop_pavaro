@@ -70,7 +70,7 @@ class Frame {
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
   const bool NearDestination() const;
-  const pnc::Point2D& destination() const {return local_view_.routing->destination();};
+  const pnc::Vec2d& destination() const;
 
  private:
   void Reset();
@@ -79,6 +79,7 @@ class Frame {
   bool InitFrameData();
   void AlignPredictionTime();
   void AddObstacle(const Obstacle& obstacle);
+  void DestinationConvert();
 
  private:
   double planning_start_time_;
@@ -93,6 +94,7 @@ class Frame {
   std::list<ReferenceLineInfo*> prioritized_reference_line_info_ptrs_;
   std::string ego_lane_id_;
   std::string recommended_lane_id_;
+  pnc::Vec2d destination_xy_;
 };
 
 }  // namespace planning

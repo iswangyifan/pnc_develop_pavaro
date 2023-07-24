@@ -7,10 +7,10 @@
 
 #include "common/logger/logger.h"
 #include "localization_msgs/msg/localize_output.hpp"
+#include "perception_msgs/msg/em_lanes.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
-#include "perception_msgs/msg/em_lanes.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -20,7 +20,9 @@ class HDMapServerNode : public rclcpp::Node {
   HDMapServerNode() : Node("hdmap_server_simulator") {
     hdmap_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/hdmap/viz/hdmap_marker", 1);
+            // "/hdmap/viz/hdmap_marker", 1);
+            "/hdmap/viz/hdmap_marker",
+            rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
 
     em_lane_pub_ =
         this->create_publisher<perception_msgs::msg::EmLanes>("/em/emlanes", 1);

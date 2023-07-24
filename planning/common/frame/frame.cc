@@ -52,6 +52,7 @@ bool Frame::InitFrameData() {
        Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
     AddObstacle(*ptr);
   }
+  DestinationConvert();
   return true;
 }
 
@@ -241,31 +242,47 @@ const bool Frame::NearDestination() const {
     return false;
   }
 
-  auto localize_pose = pnc::TruckStateProvider::localize_pose();
-  double destination_x = local_view_.routing->destination().x();
-  double destination_y = local_view_.routing->destination().y();
-  deepway::pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
-                                             localize_pose.heading,
-                                             &destination_x, &destination_y);
-  pnc::Vec2d destination_xy(destination_x, destination_y);
+
+  const pnc::Vec2d destination_xy = destination();
   pnc::SLPoint destination_sl;
   bool status = cur_reference_line_info_->reference_line().XYToSL(
       destination_xy, &destination_sl);
   if (!status) {
     return false;
   }
+  ADEBUG << "local_view_.routing->destination().x() = " << local_view_.routing->destination().x();
+  ADEBUG << "local_view_.routing->destination().y() = " << local_view_.routing->destination().y();
+  ADEBUG << "local_destination_x = " << destination_xy.x();
+  ADEBUG << "local_destination_y = " << destination_xy.y();
   double distance = std::hypot(
-      local_view_.routing->destination().x() - truck_state_.tractor_state().x(),
-      local_view_.routing->destination().y() -
-          truck_state_.tractor_state().y());
-
-  if (distance < 80 && destination_sl.l() < 10) {
+      destination_xy.x() - truck_state_.tractor_state().x(),
+      destination_xy.y() - truck_state_.tractor_state().y());
+  ADEBUG << "distance = " << distance;
+  ADEBUG << "destination_sl.s() = " << destination_sl.s();
+  ADEBUG << "destination_sl.l() = " << destination_sl.l();
+  ADEBUG << "reference_line().length()" << cur_reference_line_info_->reference_line().length();
+  if (distance < 100 && destination_sl.l() < 10 && destination_sl.s() < cur_reference_line_info_->reference_line().length() - 1) {
+    ADEBUG << "near destination";
     return true;
   } else {
     return false;
   }
 }
 
+void Frame::DestinationConvert() {
+  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+  double destination_x = local_view_.routing->destination().x();
+  double destination_y = local_view_.routing->destination().y();
+  deepway::pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
+                                             localize_pose.heading,
+                                             &destination_x, &destination_y);
+  destination_xy_.set_x(destination_x);
+  destination_xy_.set_y(destination_y);                                  
+}
+
+const pnc::Vec2d& Frame::destination() const {
+  return destination_xy_;
+}
 void Frame::Reset() {
   ego_lane_id_.clear();
   recommended_lane_id_.clear();
