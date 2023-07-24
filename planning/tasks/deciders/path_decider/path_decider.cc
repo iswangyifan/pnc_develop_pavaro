@@ -208,13 +208,15 @@ void PathDecider::AddDestinationStop(
   if (!frame->NearDestination()) {
     return;
   }
-  const pnc::Point2D& destination = frame->destination();
+  const pnc::Vec2d destination = frame->destination();
   pnc::SLPoint truck_destination_sl;
   reference_line_info->reference_line().XYToSL(destination,
                                                &truck_destination_sl);
   const double dest_lane_s =
       std::fmax(0.0, truck_destination_sl.s() - FLAGS_virtual_stop_wall_length);
-
+  ADEBUG << "destination.x = " << destination.x();
+  ADEBUG << "destination.y = " << destination.y();
+   ADEBUG << "dest_lane_s = " << dest_lane_s;
   const std::string stop_wall_id =
       DESTINATION_VO_ID_PREFIX + reference_line_info->reference_line().id();
   ADEBUG << "stop_wall_id = " << stop_wall_id;
