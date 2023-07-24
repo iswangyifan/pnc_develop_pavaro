@@ -24,7 +24,7 @@ class STBoundary : public pnc::Polygon2d {
 
   explicit STBoundary(
       const std::vector<std::pair<STPoint, STPoint>>& point_pairs,
-      bool is_accurate_boundary = false);
+      bool is_accurate_boundary = true);
 
   explicit STBoundary(const std::vector<pnc::Vec2d>& points) = delete;
 

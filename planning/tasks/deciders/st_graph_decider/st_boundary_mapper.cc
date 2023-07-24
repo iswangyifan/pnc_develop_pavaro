@@ -183,7 +183,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         &obs_trj_sl_point);
     if (obs_trj_sl_point.s() < init_s_frenet_point ||
         obs_trj_sl_point.s() > end_s_frenet_point) {
-      ADEBUG << "obstacle trajectory point is out of range";
+      // ADEBUG << "obstacle trajectory point is out of range";
       return (lower_st_points->size() > 1 && upper_st_points->size() > 1);;
     }
 
@@ -200,7 +200,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           path_data_.planned_path(), obs_traj_x, obs_traj_y);
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(obs_trajectory_point);
       if (!CheckOverlap(match_point, obs_box)) {
-        ADEBUG << "obstacle trajectory point is out of range";
+        // ADEBUG << "obstacle trajectory point is out of range";
         continue;
       }
       for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
@@ -210,7 +210,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         //        << " and obs id: " << obstacle.id()
         //        << " 's trajectory point: " << i << " is: " << distance;
         if (distance <= kDoubleEpsilon) {
-          ADEBUG << "collision point s:" << pt_s;
+          // ADEBUG << "collision point s:" << pt_s;
           bool find_low = false;
           bool find_up = false;
           double backward_distance = -kMinSampleDistance;
