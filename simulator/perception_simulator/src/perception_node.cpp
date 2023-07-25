@@ -83,15 +83,17 @@ void PerceptionNode::UpdateObject() {
       auto points = hdmap_interface_->GetHDMap()
                         ->hdmap_lanes_map[obj.second->nearest_lane_id]
                         .center_line;
-      if (hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id)) {
-        auto succ_id =
-            hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id)
-                ->front();
-        for (const auto &point : hdmap_interface_->GetHDMap()
-                                     ->hdmap_lanes_map[succ_id]
-                                     .center_line) {
-          points.push_back(point);
-        }
+      double succ_lane_length = 0.0;
+      auto succ_ids =
+          hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id);
+      while (succ_lane_length < obj.second->v * obj.second->traj_time &&
+             succ_ids) {
+        int id = succ_ids->front();
+        const auto &succ_lane = hdmap_interface_->GetLane(id);
+        points.insert(points.end(), succ_lane.center_line.begin(),
+                      succ_lane.center_line.end());
+        succ_lane_length += succ_lane.length;
+        succ_ids = hdmap_interface_->GetSuccessorIds(id);
       }
 
       // cal projection s on lane_center
@@ -123,7 +125,9 @@ void PerceptionNode::UpdateObject() {
       for (double t = 0.0; t <= obj.second->traj_time;
            t += obj.second->traj_time_resolution) {
         double step_s = next_s + obj.second->v * t;
-
+        if (step_s > line_segs.Length()) {
+          break;
+        }
         line_segs.GetXY(step_s, &next_x, &next_y, &index);
 
         double step_heading = 0.0;
@@ -168,6 +172,11 @@ void PerceptionNode::PublishObject() {
     obj->y = vehicle_y;
     obj->heading = vehicle_heading;
 
+    // record vehicle coridate to debug
+    object.second->vehicle_x = vehicle_x;
+    object.second->vehicle_y = vehicle_y;
+    object.second->vehicle_heading = vehicle_heading;
+
     // prediction_traj
     for (std::size_t i = 0; i < obj->trajectory.size(); i++) {
       vehicle_x = obj->trajectory[i].x;
@@ -179,10 +188,6 @@ void PerceptionNode::PublishObject() {
       obj->trajectory[i].x = vehicle_x;
       obj->trajectory[i].y = vehicle_y;
       obj->trajectory[i].theta = vehicle_heading;
-      // record vehicle coridate
-      object.second->vehicle_x = vehicle_x;
-      object.second->vehicle_y = vehicle_y;
-      object.second->vehicle_heading = vehicle_heading;
     }
     objs.push_back(obj);
   }
