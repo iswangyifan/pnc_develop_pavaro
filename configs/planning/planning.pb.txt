@@ -86,7 +86,7 @@ default_task_config: {
     lon_dist_cost_std: 30
     default_s_sample_buffer: 50
     default_weights {
-      guide_velocity: 10.0
+      guide_velocity: 20.0
       accelerate: 15.0
       jerk: 10.0
       collision_dist: 0
@@ -96,8 +96,8 @@ default_task_config: {
       guide_velocity: 1.0
       accelerate: 15.0
       jerk: 10.0
-      collision_dist: 200.0
-      follow_dist: 0
+      collision_dist: 100.0
+      follow_dist: 20
     }
   }
 }
