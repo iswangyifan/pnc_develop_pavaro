@@ -52,9 +52,9 @@ DEFINE_double(longitudinal_acceleration_lower_bound, -6.0,
               "The lowest longitudinal acceleration allowed.");
 DEFINE_double(longitudinal_acceleration_upper_bound, 4.0,
               "The highest longitudinal acceleration allowed.");
-DEFINE_double(comfortable_longitudinal_acceleration_lower_bound, -2.0,
+DEFINE_double(comfortable_longitudinal_acceleration_lower_bound, -3.0,
               "The comfortable longitudinal acceleration.");
-DEFINE_double(comfortable_longitudinal_acceleration_upper_bound, 1.0,
+DEFINE_double(comfortable_longitudinal_acceleration_upper_bound, 2.0,
               "The comfortable longitudinal acceleration.");
 DEFINE_double(lateral_acceleration_bound, 4.0,
               "Bound of lateral acceleration; symmetric for left and right");
