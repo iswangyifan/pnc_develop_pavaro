@@ -29,7 +29,7 @@ LaneDecider::LaneDecider(const LaneDeciderConfig& config,
   config_.MergeFrom(config);
 }
 
-void LaneDecider::Process(Frame* const frame) {
+bool LaneDecider::Process(Frame* const frame) {
   ADEBUG << "LaneDecider In";
   auto* lane_change_status =
       internal_->mutable_planning_status()->mutable_lane_change_status();
@@ -39,7 +39,7 @@ void LaneDecider::Process(Frame* const frame) {
   if (reference_line_infos->empty() || !cur_refrence_line_info) {
     AERROR
         << "Reference lines empty or cur_reference_line_info is not existed.";
-    return;
+    return false;
   }
 
   double now = pnc::Time::NowInSeconds();
@@ -101,6 +101,7 @@ void LaneDecider::Process(Frame* const frame) {
   } else {
     SetPrioritizedReferenceLineInfos(LaneChangeDirection::FORWARD, frame);
   }
+  return true;
 }
 
 void LaneDecider::GetNearObstaclesInfo(

@@ -18,7 +18,7 @@ class LaneDecider {
               std::shared_ptr<PlanningInternal>& internal);
   ~LaneDecider() = default;
 
-  void Process(Frame* const frame);
+  bool Process(Frame* const frame);
   void UpdateStatus(const LaneChangeStatus::Status& status_code,
                     const double timestamp, const std::string& path_id);
 

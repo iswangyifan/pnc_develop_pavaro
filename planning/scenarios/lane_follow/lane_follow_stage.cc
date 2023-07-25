@@ -24,7 +24,10 @@ LaneFollowStage::LaneFollowStage(
 // TODO(mpt): refine
 Stage::Status LaneFollowStage::Process(Frame* frame) {
   Stage::Process(frame);
-  lane_decider_ptr_->Process(frame);
+  bool lane_decider_status = lane_decider_ptr_->Process(frame);
+  if(!lane_decider_status) {
+    return Stage::Status::ERROR;
+  }
   std::list<ReferenceLineInfo*>* reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   const double now_time = frame->planning_start_time();
   for (auto& reference_line_info : *reference_line_infos) {
