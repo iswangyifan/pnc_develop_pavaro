@@ -47,6 +47,11 @@ void DynamicModelNode::InitParam() {
   trailer_width_ = truck_config.trailer_config().width();
   trailer_height_ = truck_config.trailer_config().height();
   l_2_ = truck_config.trailer_config().wheel_base();
+
+  min_vehicle_acc_ = -truck_config.tractor_config().max_deceleration();
+  max_vehicle_acc_ = truck_config.tractor_config().max_acceleration();
+  min_vehicle_speed_ = truck_config.min_vehicle_speed() / 3.6;
+  max_vehicle_speed_ = truck_config.max_vehicle_speed() / 3.6;
 }
 
 void DynamicModelNode::Reset() {
@@ -113,9 +118,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
 }
 
 void DynamicModelNode::UpdateDynamicModel() {
-  auto temp_time = this->get_clock()->now();
-  auto t = (temp_time - sim_time_).seconds();
-  sim_time_ = temp_time;
+  const auto t = control_time_;
 
   double lamda = theta_1_ - theta_2_;
   delta_ = wheel_angle_;
@@ -191,11 +194,33 @@ void DynamicModelNode::ResetLocalizationCallback(
   CalculateTrailerPose();
 }
 
+void DynamicModelNode::ResetInitStateCallback(
+    const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
+  if (msg->header.frame_id != "reset_init_state") {
+    return;
+  }
+  AINFO << "Receive reset init state command !";
+  v_x1_ = msg->pose.pose.position.x;
+  acc_cmd_ = msg->pose.pose.position.y;
+}
+
 void DynamicModelNode::TimerCallback() {
   if (perfect_sim_) {
     UpdateDynamicModelWithPerfectControl();
   } else {
-    UpdateDynamicModel();
+    // UpdateDynamicModel();
+  }
+
+  if (acc_cmd_ < min_vehicle_acc_) {
+    acc_cmd_ = min_vehicle_acc_;
+  } else if (acc_cmd_ > max_vehicle_acc_) {
+    acc_cmd_ = max_vehicle_acc_;
+  }
+
+  if (v_x1_ < min_vehicle_speed_) {
+    v_x1_ = min_vehicle_speed_;
+  } else if (v_x1_ > max_vehicle_speed_) {
+    v_x1_ = max_vehicle_speed_;
   }
 
   // publish loc
@@ -236,6 +261,8 @@ void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
   acc_cmd_ = msg->acceleration;
   wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
+  control_time_ = pnc::Time::NowInSeconds() - msg->header.timestamp_sec;
+  UpdateDynamicModel();
 }
 
 void DynamicModelNode::MarkerTimerCallback() {
@@ -524,7 +551,8 @@ void DynamicModelNode::PublishOverlayText() {
   chassis_ss << std::fixed << "x:  " << x_1_ << "\n"
              << "y:  " << y_1_ << "\n"
              << "heading:  " << theta_1_ << "\n"
-             << "v:  " << v_x1_;
+             << "v:  " << v_x1_ << "\n"
+             << "a: " << acc_cmd_;
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;
   chassis_ov_msg.fg_color.r = 0.96f;

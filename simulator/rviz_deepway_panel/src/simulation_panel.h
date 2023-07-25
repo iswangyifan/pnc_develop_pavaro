@@ -84,8 +84,9 @@ class SimulationPanel : public rviz_common::Panel {
  protected Q_SLOTS:
   void SetDefalutParam(const QString &label);
   void ClickStartSimulationButton();
-//   void ClickCheckBoxSTGraph();
-//   void ClickCheckBoxTThetaChart();
+  void ClickResetInitStateButton();
+  //   void ClickCheckBoxSTGraph();
+  //   void ClickCheckBoxTThetaChart();
 
  private:
   void PoseGrabberCallback(
@@ -104,8 +105,11 @@ class SimulationPanel : public rviz_common::Panel {
   QLineEdit *text_destination_x_;
   QLineEdit *text_destination_y_;
   QPushButton *start_simulation_;
-//   QCheckBox *checkbox_st_graph_;
-//   QCheckBox *checkbox_ttheta_chart_;
+  QLineEdit *text_init_v_;
+  QLineEdit *text_init_a_;
+  QPushButton *reset_init_;
+  //   QCheckBox *checkbox_st_graph_;
+  //   QCheckBox *checkbox_ttheta_chart_;
 
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
