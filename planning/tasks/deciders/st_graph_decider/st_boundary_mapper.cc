@@ -75,8 +75,9 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     } else if (decision.has_follow() || decision.has_overtake() ||
                decision.has_yield()) {
         ComputeSTBoundaryWithDecision(decision, obstacle_ptr);
-    } else if (!decision.has_ignore()) {
-
+    } else if (decision.has_ignore()) {
+      ADEBUG << "obstacle longitudinal_decision is ingore " ;
+    } else {
       ADEBUG << "obstacle no mapping for decision " ;
     }
   }
@@ -111,6 +112,8 @@ void StBoundaryMapper::ComputeSTBoundary(Obstacle* const obstacle_ptr) {
 void StBoundaryMapper::ComputeSTBoundaryWithDecision(
     const ObjectDecisionType& decision, 
     Obstacle* const obstacle) const {
+  ADEBUG << "ComputeSTBoundaryWithDecision";
+  return;
     
 }
 
