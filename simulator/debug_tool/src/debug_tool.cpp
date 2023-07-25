@@ -20,9 +20,12 @@ void DebugTool::DebugInfoCallback(
     } else if (size == 5 || size == 6) {
       row_num = 3;
       col_num = 2;
-    } else {
+    } else if (size == 7 || size == 8) {
       row_num = 4;
       col_num = 2;
+    } else {
+      row_num = 4;
+      col_num = 3;
     }
   }
   if (!flag) {
@@ -31,7 +34,7 @@ void DebugTool::DebugInfoCallback(
   }
   plt::clf();
   for (int i = 0; i < size; i++) {
-    plt::subplot(size, 1, i + 1);
+    plt::subplot(row_num, col_num, i + 1);
     plt::subplots_adjust({{"hspace", 0.4}});
     plt::title(charts[i].title);
     plt::xlim(charts[i].options.x.min, charts[i].options.x.max);
