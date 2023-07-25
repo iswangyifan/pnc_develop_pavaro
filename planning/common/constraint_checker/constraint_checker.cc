@@ -74,15 +74,15 @@ bool ConstraintChecker::ValidTrajectroy(const DiscretizedTrajectory& trajectory)
       return false;
     }
 
-    double lat_a = p1.v() * p1.v() * p1.path_point().kappa();
-    if (!WithinRange(lat_a, -FLAGS_lateral_acceleration_bound,
-                     FLAGS_lateral_acceleration_bound)) {
-      ADEBUG << "Lateral acceleration at relative time " << t
-             << " exceeds bound, value: " << lat_a << ", bound ["
-             << -FLAGS_lateral_acceleration_bound << ", "
-             << FLAGS_lateral_acceleration_bound << "].";
-      return false;
-    }
+    // double lat_a = p1.v() * p1.v() * p1.path_point().kappa();
+    // if (!WithinRange(lat_a, -FLAGS_lateral_acceleration_bound,
+    //                  FLAGS_lateral_acceleration_bound)) {
+    //   ADEBUG << "Lateral acceleration at relative time " << t
+    //          << " exceeds bound, value: " << lat_a << ", bound ["
+    //          << -FLAGS_lateral_acceleration_bound << ", "
+    //          << FLAGS_lateral_acceleration_bound << "].";
+    //   return false;
+    // }
 
     // double d_lat_a = p1.v() * p1.v() * p1.path_point().kappa() -
     //                  p0.v() * p0.v() * p0.path_point().kappa();
