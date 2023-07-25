@@ -172,11 +172,12 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   // static std::vector<std::pair<double, double>> ds_bounds;
   ds_bounds_.clear();
   for (int i = 0; i < num_of_knots; i++) {
-    double upper_bound = FLAGS_speed_upper_bound;
     const double speed_limit =
         st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i]);
-    upper_bound = std::fmin(upper_bound, speed_limit);
-    ds_bounds_.emplace_back(0.0, std::fmax(upper_bound, 0.0));
+    const double min_speed = MinVelocity(i * 0.1, init_s[1], init_s[2]);
+    const double upper_bound =
+        std::fmax(std::fmax(speed_limit, min_speed), 0.0);
+    ds_bounds_.emplace_back(0.0, upper_bound);
   }
   piecewise_jerk_speed_optimizer.set_ds_bounds(ds_bounds_);
 
@@ -205,6 +206,25 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
 
   DrawDebugInfo();
   return true;
+}
+
+double SpeedOptimizer::MinVelocity(double t, double init_v, double init_a) {
+  if (init_a <= FLAGS_longitudinal_acceleration_lower_bound) {
+    double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * t;
+    return v >= 0 ? v : 0.0;
+  }
+  double temp_t = (init_a - FLAGS_longitudinal_acceleration_lower_bound) /
+                  (-FLAGS_longitudinal_jerk_lower_bound);
+  if (temp_t >= t) {
+    double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * t +
+               0.5 * FLAGS_longitudinal_jerk_lower_bound * t * t;
+    return v >= 0 ? v : 0.0;
+  }
+
+  double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * temp_t +
+             0.5 * FLAGS_longitudinal_jerk_lower_bound * temp_t * temp_t;
+  v = v + FLAGS_longitudinal_acceleration_lower_bound * (t - temp_t);
+  return v >= 0 ? v : 0.0;
 }
 
 std::string SpeedOptimizer::DebugString() const {

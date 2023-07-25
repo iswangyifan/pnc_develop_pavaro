@@ -185,13 +185,6 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
                      (scale_factor_[2] * scale_factor_[2]));
   value_index++;
 
-  // // ds_slack ^ 2 * weight_ds_slack_
-  // for (int i = 0; i < n; i++) {
-  //   columns[3 * n + i].emplace_back(
-  //       3 * n + i, weight_ds_slack_ / (scale_factor_[1] * scale_factor_[1]));
-  //   value_index++;
-  // }
-
   // dds_slack ^ 2 * weight_dds_slack_
   for (int i = 0; i < n; i++) {
     columns[3 * n + i].emplace_back(
@@ -284,7 +277,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
       upper_bounds->at(*constraint_index) =
           s_bounds_[i].second * scale_factor_[0];
     } else if (i < 2 * n) {
-      // s' - ds_slack
+      // s' 
       (*variables)[i].emplace_back(*constraint_index, 1.0);
       lower_bounds->at(*constraint_index) =
           ds_bounds_[i - n].first * scale_factor_[1];

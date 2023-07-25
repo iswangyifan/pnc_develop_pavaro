@@ -22,6 +22,9 @@ class SpeedOptimizer : public Task {
   void DrawDebugInfo();
 
  private:
+  double MinVelocity(double t, double init_v, double init_a);
+
+ private:
   std::vector<std::pair<double, double>> ds_bounds_;
 };
 

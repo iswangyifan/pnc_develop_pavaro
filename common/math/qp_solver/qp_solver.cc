@@ -64,10 +64,10 @@ OSQPSettings* QPSolver::SolverDefaultSetting() {
   settings->polish = true;
   settings->verbose = true;
   settings->scaled_termination = true;
-  settings->eps_abs = 1.0e-4;
-  settings->eps_rel = 1.0e-4;
-  settings->eps_prim_inf = 1.0e-5;
-  settings->eps_dual_inf = 1.0e-5;
+  settings->eps_abs = 1.0e-5;
+  settings->eps_rel = 1.0e-5;
+  // settings->eps_prim_inf = 1.0e-5;
+  // settings->eps_dual_inf = 1.0e-5;
   return settings;
 }
 
