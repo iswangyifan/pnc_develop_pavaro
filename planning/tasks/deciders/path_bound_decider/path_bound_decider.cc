@@ -102,6 +102,7 @@ bool PathBoundDecider::Process(ReferenceLineInfo* const reference_line_info,
   }
   ret = GenerateObstaclesBound(*reference_line_info, &obstacles_bound,
                                &blocking_obstacle_id);
+  reference_line_info->SetBlockingObstacle(blocking_obstacle_id);
   if (!ret) {
     AERROR << " Failed to generate obstacles bound.";
     return false;
