@@ -10,8 +10,9 @@ default_task_config: {
     default_lane_width: 3.75
     forward_detection_zone_min: 15.0
     backward_detection_zone_min: 0.0
-    check_time_on_same_direction: 3.0
-    check_time_on_opposite_direction: 5.0
+    forward_detection_time_length: 5.0
+    check_time_on_same_direction: 5.0
+    check_time_on_opposite_direction: 8.0
     lateral_shift_distance_max: 0.3
     safe_count: 20
     hold_on_direction_count: 5
