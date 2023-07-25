@@ -30,6 +30,10 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/file/file.cc
      ${pnc_common_folder}/gflags/global_gflags.cc
      ${pnc_common_folder}/math/vec2d.cc
+     ${pnc_common_folder}/math/math_utils.cc
+     ${pnc_common_folder}/math/line_segments.cc
+     ${pnc_common_folder}/math/line_segment2d.cc
+     ${pnc_common_folder}/util/coordinate.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)

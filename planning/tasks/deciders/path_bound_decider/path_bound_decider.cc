@@ -102,6 +102,7 @@ bool PathBoundDecider::Process(ReferenceLineInfo* const reference_line_info,
   }
   ret = GenerateObstaclesBound(*reference_line_info, &obstacles_bound,
                                &blocking_obstacle_id);
+  reference_line_info->SetBlockingObstacle(blocking_obstacle_id);
   if (!ret) {
     AERROR << " Failed to generate obstacles bound.";
     return false;
@@ -323,6 +324,7 @@ bool PathBoundDecider::GenerateObstaclesBound(
     // Early exit if path is blocked.
     if (path_blocked_idx != -1) {
       ADEBUG << "path blocked index is : " << path_blocked_idx;
+      // reference_line_info.SetBlockingObstacle(blocking_obstacle_id);
       break;
     }
   }
@@ -508,6 +510,7 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     
     if (path_blocked_idx != -1) {
       ADEBUG << "path blocked index is : " << path_blocked_idx;
+
       break;
     }
   }

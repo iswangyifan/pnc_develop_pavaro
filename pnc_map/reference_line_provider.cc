@@ -239,21 +239,30 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
 
     ref_line.set_id(std::to_string(lane_id));
-    ref_line.set_left_lane_id(std::to_string(left_id));
-    ref_line.set_right_lane_id(std::to_string(right_id));
+    auto left_lane =
+        std::find_if(em_lines->lane_info().begin(), em_lines->lane_info().end(),
+                     [&](const pnc::LaneInfo& l) {
+                       return l.lane_order() == lane.lane_order() + 1;
+                     });
+    auto has_left_lane = left_lane != em_lines->lane_info().end();
+    auto right_lane =
+        std::find_if(em_lines->lane_info().begin(), em_lines->lane_info().end(),
+                     [&](const pnc::LaneInfo& l) {
+                       return l.lane_order() == lane.lane_order() - 1;
+                     });
+    auto has_right_lane = right_lane != em_lines->lane_info().end();
+    ref_line.set_left_lane_id(has_left_lane ? std::to_string(left_lane->lane_id()) : "");
+    ref_line.set_right_lane_id(has_right_lane ? std::to_string(right_lane->lane_id()) : "");
     ref_line.set_lane_width(lane.width());
-    ref_line.set_left_road_width(
-        10.0);  // don't have this context in proto file !!!
-    ref_line.set_right_road_width(
-        10.0);  // don't have this context in proto file !!!
+    ref_line.set_left_road_width(has_left_lane ? left_lane->width() : 10.0);
+    ref_line.set_right_road_width(has_right_lane ? right_lane->width() : 10.0);
     ref_line.set_min_speed_limit(lane.min_speed_limit());
     ref_line.set_max_speed_limit(lane.max_speed_limit());
     ref_line.set_left_lane_marking_type(left_lm.type());
     ref_line.set_right_lane_marking_type(right_lm.type());
     ref_line.set_restricted_lane_type(lane.restricted_lane_type());
     ref_line.set_lane_order(lane.lane_order());
-    ref_line.set_is_emergency_lane(lane.lane_type() ==
-                                   pnc::LaneType::LAT_EMERGENCY);
+    ref_line.set_is_emergency_lane(lane.lane_type() == pnc::LaneType::LAT_EMERGENCY);
     ref_line.set_is_death_lane(lane.is_lane_ending());
     ref_line.set_is_recommended_lane(false);  // will be deleted !!!
 
@@ -261,6 +270,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     reference_lines->emplace_back(ref_line);
   }
 
+  DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;
 }
 
