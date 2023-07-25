@@ -80,34 +80,34 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     double s_lower_bound = 0.0;
     double s_upper_bound = max_s;
 
-    for (const STBoundary* const boundary : st_graph_data.st_boundaries()) {
+    PathDecision* path_decision = reference_line_info_->path_decision();
+    for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+      const auto& st_boundary = obstacle_ptr->st_boundary();
+      const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+
       double s_lower = 0.0;
       double s_upper = 0.0;
-      if (!boundary->GetUnblockSRange(t, s_upper, s_lower)) {
+      if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper)) {
         continue;
       }
-      switch (boundary->boundary_type()) {
-        case STBoundary::BoundaryType::STOP:
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
-          break;
-        case STBoundary::BoundaryType::YIELD:
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - kYieldBuffer);
-          break;
-        case STBoundary::BoundaryType::FOLLOW:
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
-          break;
-        case STBoundary::BoundaryType::OVERTAKE:
-          s_lower_bound = std::fmax(s_lower_bound + kOverTakeBuffer, s_lower);
-          break;
-        default:
-          break;
+
+      if (lon_decision.has_stop()) {
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
+      } else if (lon_decision.has_follow()) {
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
+      } else if (lon_decision.has_overtake()) {
+        s_lower_bound = std::fmax(s_lower_bound + kOverTakeBuffer, s_lower);
+      } else if (lon_decision.has_yield()) {
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - kYieldBuffer);
       }
+
       if (s_lower_bound > s_upper_bound) {
         AERROR << "s_lower_bound larger than s_upper_bound on STGraph";
         speed_data->clear();
         return false;
       }
     }
+
     s_bounds.emplace_back(s_lower_bound, s_upper_bound);
   }
   piecewise_jerk_speed_optimizer.set_s_bounds(s_bounds);
