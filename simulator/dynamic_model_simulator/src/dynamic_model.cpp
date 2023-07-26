@@ -209,18 +209,17 @@ void DynamicModelNode::TimerCallback() {
     UpdateDynamicModelWithPerfectControl();
   } else {
     // UpdateDynamicModel();
-  }
+    if (acc_cmd_ < min_vehicle_acc_) {
+      acc_cmd_ = min_vehicle_acc_;
+    } else if (acc_cmd_ > max_vehicle_acc_) {
+      acc_cmd_ = max_vehicle_acc_;
+    }
 
-  if (acc_cmd_ < min_vehicle_acc_) {
-    acc_cmd_ = min_vehicle_acc_;
-  } else if (acc_cmd_ > max_vehicle_acc_) {
-    acc_cmd_ = max_vehicle_acc_;
-  }
-
-  if (v_x1_ < min_vehicle_speed_) {
-    v_x1_ = min_vehicle_speed_;
-  } else if (v_x1_ > max_vehicle_speed_) {
-    v_x1_ = max_vehicle_speed_;
+    if (v_x1_ < min_vehicle_speed_) {
+      v_x1_ = min_vehicle_speed_;
+    } else if (v_x1_ > max_vehicle_speed_) {
+      v_x1_ = max_vehicle_speed_;
+    }
   }
 
   // publish loc
