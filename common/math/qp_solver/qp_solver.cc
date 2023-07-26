@@ -238,7 +238,7 @@ std::string QPSolver::DebugString(const OSQPWorkspace* work) {
     ss << "scaled_termination: off\n";
 
   if (settings->warm_start)
-    ss << "          warm start: on";
+    ss << "          warm start: on, ";
   else
     ss << "          warm start: off";
 
