@@ -11,6 +11,7 @@
 
 #include "Eigen/Core"
 #include "osqp/osqp.h"
+#include "osqp/constants.h"
 
 namespace deepway {
 namespace pnc {
@@ -56,6 +57,8 @@ class QPSolver {
   }
 
   void LogOsqpSolverStatus(const int status);
+
+  std::string DebugString(const OSQPWorkspace *work);
 
  protected:
   double obj_val_ = std::numeric_limits<double>::infinity();
