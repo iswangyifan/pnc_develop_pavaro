@@ -5,7 +5,6 @@
 #ifndef SIMULATOR_DYNAMIC_MODEL_H_
 #define SIMULATOR_DYNAMIC_MODEL_H_
 
-#include "common_msgs/msg/vehicle_signal.hpp"
 #include "chassis_msgs/msg/brake_info.hpp"
 #include "chassis_msgs/msg/gear_box_info.hpp"
 #include "chassis_msgs/msg/steer_info.hpp"
@@ -16,6 +15,7 @@
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "common_msgs/msg/vehicle_signal.hpp"
 #include "control_msgs/msg/control.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
@@ -101,6 +101,12 @@ class DynamicModelNode : public rclcpp::Node {
         std::bind(&DynamicModelNode::ResetLocalizationCallback, this,
                   std::placeholders::_1));
 
+    reset_init_state_sub_ = this->create_subscription<
+        geometry_msgs::msg::PoseWithCovarianceStamped>(
+        "/rviz_deepway_panel/command", 10,
+        std::bind(&DynamicModelNode::ResetInitStateCallback, this,
+                  std::placeholders::_1));
+
     planning_traj_sub_ =
         this->create_subscription<planning_msgs::msg::Planning>(
             "/pnc/planning", 10,
@@ -113,8 +119,6 @@ class DynamicModelNode : public rclcpp::Node {
                   std::placeholders::_1));
     // tf
     tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
-
-    sim_time_ = this->get_clock()->now();
   }
   ~DynamicModelNode() = default;
 
@@ -128,6 +132,8 @@ class DynamicModelNode : public rclcpp::Node {
   void ControlCmdCallback(const control_msgs::msg::Control::SharedPtr msg);
   void ResetLocalizationCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+  void ResetInitStateCallback(
+      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void TimerCallback();
   void MarkerTimerCallback();
 
@@ -140,6 +146,8 @@ class DynamicModelNode : public rclcpp::Node {
  private:
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       reset_localization_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+      reset_init_state_sub_;
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
       planning_traj_sub_;
   rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr control_cmd_sub_;
@@ -203,12 +211,17 @@ class DynamicModelNode : public rclcpp::Node {
   double trailer_width_ = 2.5;
   double trailer_height_ = 2.0;
 
+  double min_vehicle_acc_ = -5.0;
+  double max_vehicle_acc_ = 2.0;
+  double min_vehicle_speed_ = -20.0 / 3.6;
+  double max_vehicle_speed_ = 100 / 3.6;
+
   // command
   double wheel_angle_ = 0.0;  // rad
   double acc_cmd_ = 0.0;
   double steer_ratio_;
 
-  builtin_interfaces::msg::Time sim_time_;
+  double control_time_;
 
   bool perfect_sim_ = false;
   bool is_trailer_ = false;

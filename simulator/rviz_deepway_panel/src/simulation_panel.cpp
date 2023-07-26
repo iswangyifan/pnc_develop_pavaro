@@ -61,6 +61,21 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   grid->addWidget(text_destination_y_, 2, 5);
 
   // 3
+  grid->addWidget(new QLabel("init_v:"), 3, 0);
+  text_init_v_ = new QLineEdit();
+  text_init_v_->setText("0.0");
+  grid->addWidget(text_init_v_, 3, 1);
+  grid->addWidget(new QLabel("init_a:"), 3, 2);
+  text_init_a_ = new QLineEdit();
+  text_init_a_->setText("0.0");
+  grid->addWidget(text_init_a_, 3, 3);
+  reset_init_ = new QPushButton();
+  reset_init_->setText("RESET_INIT");
+  connect(reset_init_, SIGNAL(clicked()), this,
+          SLOT(ClickResetInitStateButton()));
+  grid->addWidget(reset_init_, 3, 4);
+
+  // 3
   // checkbox_st_graph_ = new QCheckBox;
   // checkbox_st_graph_->setText("st_graph");
   // connect(checkbox_st_graph_, SIGNAL(clicked()), this,
@@ -75,7 +90,7 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   start_simulation_->setText("START");
   connect(start_simulation_, SIGNAL(clicked()), this,
           SLOT(ClickStartSimulationButton()));
-  grid->addWidget(start_simulation_, 3, 2);
+  grid->addWidget(start_simulation_, 4, 0);
 
   setLayout(grid);
 
@@ -176,6 +191,14 @@ void SimulationPanel::ClickStartSimulationButton() {
   des_point.pose.position.x = text_destination_x_->text().toDouble();
   des_point.pose.position.y = text_destination_y_->text().toDouble();
   destination_pub_->publish(des_point);
+}
+
+void SimulationPanel::ClickResetInitStateButton() {
+  geometry_msgs::msg::PoseWithCovarianceStamped psd;
+  psd.header.frame_id = "reset_init_state";
+  psd.pose.pose.position.x = text_init_v_->text().toDouble();  // v
+  psd.pose.pose.position.y = text_init_a_->text().toDouble();  // a
+  command_pub_->publish(psd);
 }
 
 void SimulationPanel::GoalPoseCallback(
