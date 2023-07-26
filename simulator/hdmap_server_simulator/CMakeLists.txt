@@ -33,6 +33,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/math_utils.cc
      ${pnc_common_folder}/math/line_segments.cc
      ${pnc_common_folder}/math/line_segment2d.cc
+     ${pnc_common_folder}/math/curve_math.cc
      ${pnc_common_folder}/util/coordinate.cc
     )
 
