@@ -248,29 +248,30 @@ std::string QPSolver::DebugString(const OSQPWorkspace* work) {
     ss << "polish: off\n";
 
   // footer
-  ss << "----------------------------------------------------------------\n";
+  ss << "footer:   ";
   ss << "status:               " << info->status << "\n";
   if (settings->polish && (info->status_val == OSQP_SOLVED)) {
     if (info->status_polish == 1) {
-      ss << "solution polish:      successful\n";
+      ss << "          solution polish:      successful\n";
     } else if (info->status_polish < 0) {
-      ss << "solution polish:      unsuccessful\n";
+      ss << "          solution polish:      unsuccessful\n";
     }
   }
-  ss << "number of iterations: " << (int)info->iter << "\n";
+  ss << "          number of iterations: " << (int)info->iter << "\n";
   if ((info->status_val == OSQP_SOLVED) ||
       (info->status_val == OSQP_SOLVED_INACCURATE)) {
-    ss << "optimal objective:    " << info->obj_val << "\n";
+    ss << "          optimal objective:    " << info->obj_val << "\n";
   }
 
 #ifdef PROFILING
-  ss << "run time:             " << info->run_time << "\n";
+  ss << "          run time:             " << info->run_time << "\n";
 #endif /* ifdef PROFILING */
 
 #if EMBEDDED != 1
-  ss << "optimal rho estimate: " << info->rho_estimate << "\n";
+  ss << "          optimal rho estimate: " << info->rho_estimate << "\n";
 #endif /* if EMBEDDED != 1 */
 
+  ss << "----------------------------------------------------------------\n";
   return ss.str();
 }
 
