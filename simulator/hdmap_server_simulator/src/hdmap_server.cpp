@@ -7,9 +7,9 @@
 #include "common/file/file.h"
 #include "common/math/math_utils.h"
 #include "common/math/line_segments.h"
+#include "common/math/curve_math.h"
 #include "common/util/coordinate.h"
 #include "tf2/utils.h"
-#include <Eigen/Dense>
 
 namespace deepway {
 namespace simulator {
@@ -369,28 +369,30 @@ auto HDMapServerNode::GetLaneMarkPoints(int current_id, bool right)
 void HDMapServerNode::GetLaneMarkCurve(
     const std::vector<common_msgs::msg::Point3D>& points,
     perception_msgs::msg::CubicCurve& curve) {
-  static const int DEGREE = 3;
+  Eigen::Matrix<float, 4, 1> coeff;
+  // std::vector<Eigen::Matrix<float, 2, 1>> selected_xy_points;
+  std::vector<Eigen::Matrix<float, 2, 1>> xy_points;
 
-  int n = points.size();
-  int m = DEGREE + 1;
-
-  if (n < m) return;
-
-  Eigen::MatrixXd A(n, m);
-  Eigen::VectorXd b(n);
-
-  for (auto i = 0; i < n; ++i) {
-    b(i) = points[i].y;
-    for (auto j = 0; j < m; ++j) {
-      A(i, j) = std::pow(points[i].x, j);
-    }
+  xy_points.resize(points.size());
+  for (auto i = 0; i < points.size(); ++i) {
+    xy_points[i](0) = points[i].x;
+    xy_points[i](1) = points[i].y;
   }
 
-  Eigen::VectorXd coeffs = A.colPivHouseholderQr().solve(b);
-  curve.c3 = coeffs(3);
-  curve.c2 = coeffs(2);
-  curve.c1 = coeffs(1);
-  curve.c0 = coeffs(0);
+  if (!pnc::CurveMath::PolyFit(xy_points, 3, &coeff)) {
+    AWARN << "PolyFit failed!";
+    return;
+  }
+
+  // if (!pnc::CurveMath::RansacFitting<float>(xy_points, &selected_xy_points, &coeff, 200, 8, 0.1f)) {
+  //   AWARN << "RansacFitting failed!";
+  //   return;
+  // }
+
+  curve.c3 = coeff(3);
+  curve.c2 = coeff(2);
+  curve.c1 = coeff(1);
+  curve.c0 = coeff(0);
   curve.start = points.front().x;
   curve.end = points.back().x;
 }

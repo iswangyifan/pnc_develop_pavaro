@@ -6,11 +6,16 @@
 #define COMMON_MATH_CURVE_MATH_H_
 
 #include "common/math/vec2d.h"
+#include "common/logger/logger.h"
+#include <Eigen/Core>
+#include <Eigen/Dense>
+#include <Eigen/LU>
 
 namespace deepway {
 namespace pnc {
 
 class CurveMath {
+static constexpr int max_poly_order = 3;
  public:
   CurveMath() = delete;
   // x(t) y(t)
@@ -52,6 +57,21 @@ class CurveMath {
   // Use discerete point calculate curvature
   static double ComputeCurvature(
       const Vec2d p1, const Vec2d p2, const Vec2d p3);
+
+  // fit polynomial function with QR decomposition (using Eigen 3)
+  static bool PolyFit(const std::vector<Eigen::Matrix<float, 2, 1>>& pos_vec,
+                      const int& order,
+                      Eigen::Matrix<float, max_poly_order + 1, 1>* coeff,
+                      const bool& is_x_axis = true);
+
+  // @brief: ransac fitting to estimate the coefficients of linear system
+  static bool RansacFitting(
+      const std::vector<Eigen::Matrix<float, 2, 1>>& pos_vec,
+      std::vector<Eigen::Matrix<float, 2, 1>>* selected_points,
+      Eigen::Matrix<float, 4, 1>* coeff,
+      const int max_iters = 100,
+      const int N = 5,
+      const float inlier_thres = static_cast<float>(0.1));
 
  private:
   static double ComputeCurvatureDirection(
