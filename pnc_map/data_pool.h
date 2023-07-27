@@ -1,12 +1,17 @@
-#ifndef DATA_POOL_REFERENCE_LINE_REFERENCE_LINE_H_
-#define DATA_POOL_REFERENCE_LINE_REFERENCE_LINE_H_
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef PNC_MAP_DATA_POOL_H_
+#define PNC_MAP_DATA_POOL_H_
 
 #include <list>
 
 #include "common/design_pattern/singleton.h"
-
 #include "pnc_map/reference_line.h"
 
+namespace deepway {
+namespace pnc_map {
 class DataPool {
  public:
   void set_reference_lines(
@@ -28,4 +33,7 @@ class DataPool {
   DECLARE_SINGLETON(DataPool)
 };
 
-#endif  // DATA_POOL_REFERENCE_LINE_REFERENCE_LINE_H_
+} // namespace pnc_map
+} // namespace deepway
+
+#endif // PNC_MAP_DATA_POOL_H_

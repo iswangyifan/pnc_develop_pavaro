@@ -53,10 +53,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
 
     // lane process
-    if (!lane_process->Process(left_lm, right_lm, lane, ref_line)) {
-      // ::apollo::os::computing::AlarmController::Instance()->Publish(
-      //     "RELATIVE_MAP", "W_PNC_RM_LANE_GENERATE_FAILED", "generate
-      //     centerline failed!!");
+    if (!lane_process->Process(left_lm, right_lm, lane, &ref_line)) {
       AERROR << "Current lane " << lane_id << " generate centerline failed.";
       continue;
     }
@@ -95,107 +92,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
   DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;
-}
-
-void ReferenceLineProvider::ComputePathPointsProfile(
-    std::vector<pnc::Vec2d>* points,
-    std::vector<double>* headings,
-    std::vector<double>* accu_s, 
-    std::vector<double>* kappa, 
-    std::vector<double>* dkappa, 
-    std::vector<double>* ddkappa) {
-  constexpr int kThirdOrder = 3;
-  int path_point_num = points->size();
-  Eigen::VectorXd temp_local_path_x(path_point_num), temp_local_path_y(path_point_num);
-  
-  int j = 0;
-  for (int i = 0; i < path_point_num; ++i) {
-    if (i % 1 == 0) {
-      temp_local_path_x(j) = points->at(i).x();
-      temp_local_path_y(j) = points->at(i).y();
-      ++j;
-    }
-  }
-
-  Eigen::VectorXd local_path_x(j), local_path_y(j);
-  for (int i = 0; i < j; ++i) {
-    local_path_x(i) = temp_local_path_x(i);
-    local_path_y(i) = temp_local_path_y(i);
-  }
-  
-  Eigen::VectorXd coffes(4);
-  coffes << 0.01, 0.0001, 0.0, 0.0;
-  if (path_point_num > kThirdOrder + 1) {
-    coffes = polyfit(local_path_x, local_path_y, kThirdOrder);
-  }
-
-  // std::array<double, 4> coffes = pnc::FitPolynomial<3>(*points);
-  
-  headings->clear();
-  accu_s->clear(); 
-  kappa->clear(); 
-  dkappa->clear(); 
-  ddkappa->clear();
-  
-  double s = 0.0;
-  double init_x = local_path_x(0);
-  double end_x =local_path_x(j - 1);
-  points->clear();
-
-  for (double x = init_x; x <= end_x; x += 0.5) {
-    double y = coffes[0] + coffes[1] * x +
-        coffes[2] * std::pow(x, 2) +
-        coffes[3] * std::pow(x, 3);
-    
-    if (!points->empty()) {
-      s += std::hypot(points->back().x() - x, points->back().y() - y);
-    }
-
-    double theta = std::atan(coffes[1] + 2 * coffes[2] * x +
-        3 * coffes[3] * std::pow(x, 2));
-    double dy = 3 * coffes[3] * x * x + 2 * coffes[2] * x + coffes[1];
-    double d2y = 6 * coffes[3] * x + 2 * coffes[2];
-    double k = d2y / std::pow((1 + dy * dy), 1.5);
-
-    points->emplace_back(pnc::Vec2d(x, y));
-    headings->emplace_back(theta);
-    accu_s->emplace_back(s);
-    kappa->emplace_back(k);
-    dkappa->emplace_back(0.0);
-    ddkappa->emplace_back(0.0);
-  }
-}
-
-Eigen::VectorXd ReferenceLineProvider::polyfit(
-    Eigen::VectorXd xvals, Eigen::VectorXd yvals, int order) {
-  auto sz = xvals.size();
-
-  assert(sz == yvals.size());
-  assert(order >= 1 && order <= sz - 1); 
-
-  Eigen::MatrixXd A(sz, order + 1);
-
-  for (int i = 0; i < sz; i++) {
-    A(i, 0) = 1.0;
-  }
-
-  for (int j = 0; j < sz; j++) {
-    for (int i = 0; i < order; i++) {
-      A(j, i + 1) = A(j, i) * xvals(j);
-    }
-  }
-
-  // auto weights
-  Eigen::VectorXd d(sz);
-  for (int k = 0; k < sz; k++) {
-    d(k) = sz - k;
-  }
-  Eigen::MatrixXd D_weights(d.asDiagonal());
-  A = D_weights * A;
-  auto y = D_weights * yvals;
-  auto Q = A.householderQr();
-  auto result = Q.solve(y);
-  return result;
 }
 
 }  // namespace pnc_map
