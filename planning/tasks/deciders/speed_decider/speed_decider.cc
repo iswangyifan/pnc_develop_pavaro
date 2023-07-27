@@ -57,7 +57,7 @@ bool SpeedDecider::Process(ReferenceLineInfo* const reference_line_info,
     AERROR << "Update Speed Data failed";
     return false;
   }
-  // DrawDebugInfo();
+  DrawDebugInfo();
   return true;
 }
 
@@ -202,7 +202,7 @@ void SpeedDecider::DrawDebugInfo() {
   chart_1->mutable_options()->mutable_x()->set_label_string("t(s)");
   const auto& st_graph_data = reference_line_info_->st_graph_data();
 
-  chart_1->mutable_options()->mutable_y()->set_min(0);
+  chart_1->mutable_options()->mutable_y()->set_min(-5);
   chart_1->mutable_options()->mutable_y()->set_max(st_graph_data.path_length()*1.1);
   chart_1->mutable_options()->mutable_y()->set_label_string("s(m)");
   const auto& st_boundaries = st_graph_data.st_boundaries();
@@ -248,7 +248,7 @@ void SpeedDecider::DrawDebugInfo() {
   chart_2->mutable_options()->mutable_x()->set_max(9);
   chart_2->mutable_options()->mutable_x()->set_label_string("t(s)");
   chart_2->mutable_options()->mutable_y()->set_label_string("v(m/s)");
-  chart_2->mutable_options()->mutable_y()->set_min(0);
+  chart_2->mutable_options()->mutable_y()->set_min(-3);
   chart_2->mutable_options()->mutable_y()->set_max(
       reference_line_info_->cruise_speed() * 1.2);
   pnc::Line* v_line = chart_2->add_line();
