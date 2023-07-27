@@ -6,6 +6,7 @@ find_package(glog REQUIRED)
 find_package(osqp REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(Python3 COMPONENTS Interpreter Development)
+find_package(planning_msgs REQUIRED)
 include_directories(${Python3_INCLUDE_DIRS})
 
 ament_auto_find_build_dependencies()
@@ -44,7 +45,6 @@ include_directories(
 ament_auto_add_executable(debug_tool_node
                           src/main.cpp
                           src/debug_tool.cpp
-                          src/realtime_plot.cpp
                           ${PLANNING_FILES}
                           )
 

@@ -6,7 +6,7 @@ then
  then
         sim_mode="sim_mode:=p"
  else
-        sim_mode="sim_mode:=pc"
+        sim_mode="sim_mode:=pnc"
  fi
 fi
 
@@ -19,13 +19,15 @@ ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.py $sim_mode 
 
 ros2 launch perception_simulator perception_simulator.launch.py &
 
-ros2 launch hdmap_server_simulator hdmap_server_simulator.launch.py
+ros2 launch hdmap_server_simulator hdmap_server_simulator.launch.py &
 
-#&
+ros2 launch planning planning.launch.py &
 
-#ros2 launch debug_tool debug_tool.launch.py
+ros2 launch debug_tool debug_tool.launch.py
 
 pkill -f dynamic_mode
 pkill -f perception_simu
 pkill -f rviz2
 pkill -f hdmap
+pkill -f planning
+pkill -f debug_tool

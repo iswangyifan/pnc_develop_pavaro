@@ -84,11 +84,14 @@ struct Object {
   double heading;
   double v;
 
-  double traj_time = 3.0;
+  double traj_time = 8.0;
   double traj_time_resolution = 0.1;
   std::vector<TrajectoryPoint> trajectory;
 
   int nearest_lane_id = -1;
+  double vehicle_x;
+  double vehicle_y;
+  double vehicle_heading;
 };
 
 }  // namespace simulator

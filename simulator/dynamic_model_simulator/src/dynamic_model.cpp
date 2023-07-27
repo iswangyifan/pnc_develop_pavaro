@@ -4,11 +4,9 @@
  *****************************************************************************/
 #include "dynamic_model.h"
 
-#include <iomanip>
+#include <fstream>
 
 #include "common/file/file.h"
-#include "common/logger/glog_helper.h"
-#include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 #include "common/util/coordinate.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
@@ -50,47 +48,44 @@ void DynamicModelNode::InitParam() {
   trailer_height_ = truck_config.trailer_config().height();
   l_2_ = truck_config.trailer_config().wheel_base();
 
-  FLAGS_log_dir = "/deepway/src/pnc/log";
-
-  static std::shared_ptr<deepway::pnc::GlogHelper> simulator_log_ptr{
-      new deepway::pnc::GlogHelper{"Simulator"}};
+  min_vehicle_acc_ = -truck_config.tractor_config().max_deceleration();
+  max_vehicle_acc_ = truck_config.tractor_config().max_acceleration();
+  min_vehicle_speed_ = truck_config.min_vehicle_speed() / 3.6;
+  max_vehicle_speed_ = truck_config.max_vehicle_speed() / 3.6;
 }
 
 void DynamicModelNode::Reset() {
-  x_1_ = 50.0;
-  y_1_ = 0.0;
+  x_1_ = default_start_x_;
+  y_1_ = default_start_y_;
+  theta_1_ = default_start_heading_;
+  v_x1_ = 0.0;
 
-  // theta_1_ = 0.0;
-  theta_1_ = M_PI / 2;
-
-  // v_x1_ = 0.0;
-  v_x1_ = 10.0;
-
-  // x_2_ = 0.0 - d_ - l_2_;
-  x_2_ = 50.0;
-
-  // y_2_ = 0.0;
-  y_2_ = 0.0 - d_ - l_2_;
-
-  // theta_2_ = 0.0;
-  theta_2_ = M_PI / 2;
-
-  // v_x2_ = 0.0;
-  v_x2_ = 10.0;
+  x_2_ = 0.0 - d_ - l_2_;
+  y_2_ = 0.0;
+  theta_2_ = 0.0;
+  v_x2_ = 0.0;
 
   delta_ = 0.0;
   v_p_ = 0.0;
 
-  planning_traj_.trajectory_point.clear();
+  planning_traj_ = nullptr;
 }
 
 void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
-  auto temp_time = this->get_clock()->now();
-  auto t = (temp_time - traj_time_).seconds();
-  if (t >= 7.9) {
-    planning_traj_.trajectory_point.clear();
+  if (!planning_traj_) {
+    v_x1_ = 0;
+    acc_cmd_ = 0.0;
+    CalculateTrailerPose();
+    v_x2_ = v_x1_;
+    return;
   }
-  const auto& traj_points = planning_traj_.trajectory_point;
+
+  auto temp_time = pnc::Time::NowInSeconds();
+  auto t = temp_time - planning_traj_->header.timestamp_sec;
+  if (t >= 7.9) {
+    planning_traj_->trajectory_point.clear();
+  }
+  const auto& traj_points = planning_traj_->trajectory_point;
   int size = traj_points.size();
   if (size == 0) {
     // x_1_ = 0.0;
@@ -123,17 +118,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
 }
 
 void DynamicModelNode::UpdateDynamicModel() {
-  double temp_time = pnc::Time::NowInSeconds();
-  double t = 0.0;
-  if (is_first_time_) {
-    t = 0.02;
-    is_first_time_ = false;
-  } else {
-    t = temp_time - sim_time_;
-    // t = 0.02;
-  }
-
-  sim_time_ = temp_time;
+  const auto t = control_time_;
 
   double lamda = theta_1_ - theta_2_;
   delta_ = wheel_angle_;
@@ -159,12 +144,9 @@ void DynamicModelNode::UpdateDynamicModel() {
 
   x_1_ = x_1_ + tractor_v_x * t +
          1.0 / 2.0 * tractor_acc_x * t * t;  // update x_1_
-  // x_1_ = x_1_ + tractor_v_x * t;  // update x_1_
   y_1_ = y_1_ + tractor_v_y * t +
          1.0 / 2.0 * tractor_acc_y * t * t;  // update y_1_
-
   theta_1_ += d_theta_1 * t;
-
 
   // trailer
   double trailer_v_x =
@@ -212,13 +194,31 @@ void DynamicModelNode::ResetLocalizationCallback(
   CalculateTrailerPose();
 }
 
-void DynamicModelNode::msgCallback() {
-  if (control_command_received_) {
-    if (perfect_sim_) {
-      UpdateDynamicModelWithPerfectControl();
-    } else {
-      UpdateDynamicModel();
-      // AINFO << "222222222222: " << ++control_count_;
+void DynamicModelNode::ResetInitStateCallback(
+    const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
+  if (msg->header.frame_id != "reset_init_state") {
+    return;
+  }
+  AINFO << "Receive reset init state command !";
+  v_x1_ = msg->pose.pose.position.x;
+  acc_cmd_ = msg->pose.pose.position.y;
+}
+
+void DynamicModelNode::TimerCallback() {
+  if (perfect_sim_) {
+    UpdateDynamicModelWithPerfectControl();
+  } else {
+    // UpdateDynamicModel();
+    if (acc_cmd_ < min_vehicle_acc_) {
+      acc_cmd_ = min_vehicle_acc_;
+    } else if (acc_cmd_ > max_vehicle_acc_) {
+      acc_cmd_ = max_vehicle_acc_;
+    }
+
+    if (v_x1_ < min_vehicle_speed_) {
+      v_x1_ = min_vehicle_speed_;
+    } else if (v_x1_ > max_vehicle_speed_) {
+      v_x1_ = max_vehicle_speed_;
     }
   }
 
@@ -233,39 +233,26 @@ void DynamicModelNode::msgCallback() {
 
   // publish tf
   PublishTF();
-  AINFO << "time: " << std::fixed << pnc::Time::NowInMilliSeconds() << " .ms";
-  AINFO << "x1_: " << x_1_;
-  AINFO << "y1_: " << y_1_;
-  AINFO << "theta_1_: " << theta_1_;
 }
-
-// void DynamicModelNode::TimerCallback() {
-
-//   if (control_command_received_) {
-//     if (perfect_sim_) {
-//       UpdateDynamicModelWithPerfectControl();
-//     } else {
-//       UpdateDynamicModel();
-//       AINFO << "222222222222: " << ++control_count_;
-//     }
-//   }
-// }
 
 void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
-  planning_traj_ = *msg;
-  traj_time_ = this->get_clock()->now();
+  if (!planning_traj_) {
+    planning_traj_ = std::make_unique<planning_msgs::msg::Planning>(*msg);
+  } else {
+    *planning_traj_ = *msg;
+  }
   // change vehicle to local
   double local_x, local_y, local_theta;
-  for (std::size_t i = 0; i < planning_traj_.trajectory_point.size(); i++) {
-    local_x = planning_traj_.trajectory_point[i].path_point.x;
-    local_y = planning_traj_.trajectory_point[i].path_point.y;
-    local_theta = planning_traj_.trajectory_point[i].path_point.theta;
+  for (std::size_t i = 0; i < planning_traj_->trajectory_point.size(); i++) {
+    local_x = planning_traj_->trajectory_point[i].path_point.x;
+    local_y = planning_traj_->trajectory_point[i].path_point.y;
+    local_theta = planning_traj_->trajectory_point[i].path_point.theta;
     pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &local_x, &local_y,
                                       &local_theta);
-    planning_traj_.trajectory_point[i].path_point.x = local_x;
-    planning_traj_.trajectory_point[i].path_point.y = local_y;
-    planning_traj_.trajectory_point[i].path_point.theta = local_theta;
+    planning_traj_->trajectory_point[i].path_point.x = local_x;
+    planning_traj_->trajectory_point[i].path_point.y = local_y;
+    planning_traj_->trajectory_point[i].path_point.theta = local_theta;
   }
 }
 
@@ -273,22 +260,17 @@ void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
   acc_cmd_ = msg->acceleration;
   wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
-  control_command_received_ = true;
-
-  AINFO << "11control_count: " << msg->header.sequence_num;
-  // AINFO << "11control_time : " << std::fixed << std::setprecision(6)
-  //       << msg->header.timestamp_sec;
-  // AINFO << "11control_time error : "
-  //       << pnc::Time::NowInSeconds() - msg->header.timestamp_sec;
-  AINFO << "11acc_cmd: " << acc_cmd_;
-  AINFO << "11steering: " << wheel_angle_;
+  control_time_ = pnc::Time::NowInSeconds() - msg->header.timestamp_sec;
+  UpdateDynamicModel();
 }
 
 void DynamicModelNode::MarkerTimerCallback() {
   visualization_msgs::msg::MarkerArray marker_array;
   // display tractor model
   visualization_msgs::msg::Marker tractor_marker;
-  tractor_marker.header.frame_id = "map";
+  // tractor_marker.header.frame_id = "map";
+  tractor_marker.header.frame_id = "base_link";
+  // tractor_marker.header.stamp = rclcpp::Clock().now();
   tractor_marker.ns = "tractor";
   if (marker_array.markers.empty()) {
     tractor_marker.id = 0;
@@ -306,13 +288,16 @@ void DynamicModelNode::MarkerTimerCallback() {
   tractor_marker.color.a = 0.5;
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
-  double tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
-  double tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
+  // double tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
+  double tractor_box_center_x = shift_dis;
+  // double tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
+  double tractor_box_center_y = 0.0;
   tractor_marker.pose.position.x = tractor_box_center_x;
   tractor_marker.pose.position.y = tractor_box_center_y;
   tractor_marker.pose.position.z = 0.0;
   tf2::Quaternion temp_qua;
-  temp_qua.setRPY(0.0, 0.0, theta_1_);
+  // temp_qua.setRPY(0.0, 0.0, theta_1_);
+  temp_qua.setRPY(0.0, 0.0, 0.0);
   tractor_marker.pose.orientation.x = temp_qua.x();
   tractor_marker.pose.orientation.y = temp_qua.y();
   tractor_marker.pose.orientation.z = temp_qua.z();
@@ -320,42 +305,44 @@ void DynamicModelNode::MarkerTimerCallback() {
   marker_array.markers.push_back(tractor_marker);
 
   // display trailer model
-  visualization_msgs::msg::Marker trailer_marker;
-  trailer_marker.header.frame_id = "map";
-  trailer_marker.ns = "trailer";
-  if (marker_array.markers.empty()) {
-    trailer_marker.id = 0;
-  } else {
-    trailer_marker.id = marker_array.markers.back().id + 1;
+  if (is_trailer_) {
+    visualization_msgs::msg::Marker trailer_marker;
+    trailer_marker.header.frame_id = "map";
+    trailer_marker.header.stamp = rclcpp::Clock().now();
+    trailer_marker.ns = "trailer";
+    if (marker_array.markers.empty()) {
+      trailer_marker.id = 0;
+    } else {
+      trailer_marker.id = marker_array.markers.back().id + 1;
+    }
+    trailer_marker.type = 1;
+    trailer_marker.action = 0;
+    trailer_marker.scale.x = trailer_length_;
+    trailer_marker.scale.y = trailer_width_;
+    trailer_marker.scale.z = trailer_height_;
+    trailer_marker.color.b = 1.0;
+    trailer_marker.color.g = 1.0;
+    trailer_marker.color.r = 1.0;
+    trailer_marker.color.a = 0.4;
+
+    shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
+    double trailer_box_center_x = x_2_ + shift_dis * std::cos(theta_2_);
+    double trailer_box_center_y = y_2_ + shift_dis * std::sin(theta_2_);
+    trailer_marker.pose.position.x = trailer_box_center_x;
+    trailer_marker.pose.position.y = trailer_box_center_y;
+    trailer_marker.pose.position.z = 0.0;
+    temp_qua.setRPY(0.0, 0.0, theta_2_);
+    trailer_marker.pose.orientation.x = temp_qua.x();
+    trailer_marker.pose.orientation.y = temp_qua.y();
+    trailer_marker.pose.orientation.z = temp_qua.z();
+    trailer_marker.pose.orientation.w = temp_qua.w();
+    marker_array.markers.push_back(trailer_marker);
   }
-  trailer_marker.type = 1;
-  trailer_marker.action = 0;
-  trailer_marker.scale.x = trailer_length_;
-  trailer_marker.scale.y = trailer_width_;
-  trailer_marker.scale.z = trailer_height_;
-  trailer_marker.color.b = 1.0;
-  trailer_marker.color.g = 1.0;
-  trailer_marker.color.r = 1.0;
-  trailer_marker.color.a = 0.4;
-
-  shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
-  double trailer_box_center_x = x_2_ + shift_dis * std::cos(theta_2_);
-  double trailer_box_center_y = y_2_ + shift_dis * std::sin(theta_2_);
-  trailer_marker.pose.position.x = trailer_box_center_x;
-  trailer_marker.pose.position.y = trailer_box_center_y;
-  trailer_marker.pose.position.z = 0.0;
-  temp_qua.setRPY(0.0, 0.0, theta_2_);
-  trailer_marker.pose.orientation.x = temp_qua.x();
-  trailer_marker.pose.orientation.y = temp_qua.y();
-  trailer_marker.pose.orientation.z = temp_qua.z();
-  trailer_marker.pose.orientation.w = temp_qua.w();
-  marker_array.markers.push_back(trailer_marker);
-
-  // display hinge point
-  // visualization_msgs::msg::Marker hinge_marker;
 
   // marker_array.markers.push_back(hinge_marker);
   marker_pub_->publish(marker_array);
+  // publish overlay text
+  PublishOverlayText();
 }
 
 void DynamicModelNode::PublishLoc() {
@@ -402,12 +389,15 @@ void DynamicModelNode::PublishLoc() {
 void DynamicModelNode::PublishChassis() {
   // brake_info
   chassis_msgs::msg::BrakeInfo brake_info;
+  brake_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_brakeinfo_pub_->publish(std::move(brake_info));
   // gear_box_info
   chassis_msgs::msg::GearBoxInfo gear_box_info;
+  gear_box_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_gearboxinfo_pub_->publish(std::move(gear_box_info));
   // throttle_info
   chassis_msgs::msg::ThrottleInfo throttle_info;
+  throttle_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_throttleinfo_pub_->publish(std::move(throttle_info));
   // vehicle_speed_info
   chassis_msgs::msg::VehicleSpeedInfo vehicle_speed_info;
@@ -421,12 +411,16 @@ void DynamicModelNode::PublishChassis() {
   chassis_vehiclespeedinfo_pub_->publish(std::move(vehicle_speed_info));
   // wheel_speed_info
   chassis_msgs::msg::WheelSpeedInfo wheel_speed_info;
+  wheel_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_wheelspeedinfo_pub_->publish(std::move(wheel_speed_info));
   // vehicle_body_info
   chassis_msgs::msg::VehicleBodyInfo vehicle_body_info;
+  vehicle_body_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  vehicle_body_info.is_trailer_jointed = is_trailer_;
   chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
   // steer_info
   chassis_msgs::msg::SteerInfo steer_info;
+  steer_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_steerinfo_pub_->publish(std::move(steer_info));
 }
 
@@ -434,7 +428,7 @@ void DynamicModelNode::PublishTrailerPose() {
   perception_msgs::msg::TrailerDetection trailer_pose_msg;
   trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   trailer_pose_msg.header.module_name = "perception";
-  trailer_pose_msg.valid = true;
+  trailer_pose_msg.valid = is_trailer_;
   trailer_pose_msg.theta = theta_2_;
   trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }
@@ -456,6 +450,116 @@ void DynamicModelNode::PublishTF() {
   t.transform.rotation.w = q.w();
 
   tf_br_->sendTransform(t);
+}
+
+void DynamicModelNode::PublishOverlayText() {
+  // planning overlay
+  rviz_2d_overlay_msgs::msg::OverlayText planning_ov_msg;
+  std::stringstream planning_ss;
+  planning_ss << std::fixed;
+  if (planning_traj_) {
+    planning_ss << "scenario_type:  ";
+    if (planning_traj_->scenario_type ==
+        planning_msgs::msg::Planning::LANE_FOLLOW) {
+      planning_ss << "LANE_FOLLOW";
+    }
+    planning_ss << "\n";
+    planning_ss << "stage_type:  ";
+    if (planning_traj_->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
+      planning_ss << "NO_STAGE";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
+      planning_ss << "LANE_FOLLOW_DEFAULT_STAGE";
+    }
+    planning_ss << "\n";
+    planning_ss << "trajectory_type: ";
+    if (planning_traj_->trajectory_type ==
+        planning_msgs::msg::Planning::NORMAL) {
+      planning_ss << "NORMAL";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::PATH_FALLBACK) {
+      planning_ss << "PATH_FALLBACK";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::SPEED_FALLBACK) {
+      planning_ss << "SPEED_FALLBACK";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::TRAJECTORY_FALLBACK) {
+      planning_ss << "TRAJECTORY_FALLBACK";
+    }
+    planning_ss << "\n";
+    planning_ss << "target_lane_id: " << planning_traj_->target_lane_id << "\n"
+                << "lane_id: " << planning_traj_->lane_id << "\n"
+                << "is_replan: "
+                << (planning_traj_->is_replan ? "true" : "false") << "  "
+                << planning_traj_->replan_reason << "\n"
+                << "total_path_length: " << planning_traj_->total_path_length
+                << "\n"
+                << "total_path_time: " << planning_traj_->total_path_time;
+    planning_ss << "\n";
+    planning_ss << "lat_shift id: " << planning_traj_->lateral_shift_obstacle.id
+                << " dir: "
+                << (planning_traj_->lateral_shift_obstacle.direction == 0
+                        ? "NONE"
+                        : (planning_traj_->lateral_shift_obstacle.direction == 1
+                               ? "LEFT"
+                               : "RIGHT"))
+                << "  dis: " << planning_traj_->lateral_shift_obstacle.distance;
+    planning_ss << "\n";
+    planning_ss << "lane_change status: ";
+    if (planning_traj_->lane_change_status.status ==
+        planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW) {
+      planning_ss << "LANE_FOLLOW";
+    } else if (planning_traj_->lane_change_status.status ==
+               planning_msgs::msg::LaneChangeStatus::LANE_CHANGE_PREPARE) {
+      planning_ss << "LANE_CHANGE_PREPARE";
+    } else if (planning_traj_->lane_change_status.status ==
+               planning_msgs::msg::LaneChangeStatus::LANE_CHANGE) {
+      planning_ss << "LANE_CHANGE";
+    }
+    planning_ss << " path_id: " << planning_traj_->lane_change_status.path_id;
+    planning_ss << "\n";
+    planning_ss << "turn_signal: ";
+    if (planning_traj_->turn_signal ==
+        common_msgs::msg::VehicleSignal::TURN_NONE) {
+      planning_ss << "TURN_NONE";
+    } else if (planning_traj_->turn_signal ==
+               common_msgs::msg::VehicleSignal::TURN_LEFT) {
+      planning_ss << "TURN_LEFT";
+    } else if (planning_traj_->turn_signal ==
+               common_msgs::msg::VehicleSignal::TURN_RIGHT) {
+      planning_ss << "TURN_RIGHT";
+    }
+    planning_ss << "\n";
+    planning_ss << "target_speed: " << planning_traj_->target_speed;
+    planning_ss << "\n";
+    planning_ss << "error_code: " << planning_traj_->error_code;
+    planning_ss << "\n";
+  }
+  planning_ov_msg.text = planning_ss.str();
+  planning_ov_msg.fg_color.a = 1.0;
+  planning_ov_msg.fg_color.r = 0.96f;
+  planning_ov_msg.fg_color.g = 0.22f;
+  planning_ov_msg.fg_color.b = 0.06f;
+  planning_ov_msg.width = 200;
+  planning_ov_msg.height = 40;
+  planning_overlay_pub_->publish(planning_ov_msg);
+
+  // chassis overlay
+  rviz_2d_overlay_msgs::msg::OverlayText chassis_ov_msg;
+  std::stringstream chassis_ss;
+  chassis_ss << std::fixed << "x:  " << x_1_ << "\n"
+             << "y:  " << y_1_ << "\n"
+             << "heading:  " << theta_1_ << "\n"
+             << "v:  " << v_x1_ << "\n"
+             << "a: " << acc_cmd_;
+  chassis_ov_msg.text = chassis_ss.str();
+  chassis_ov_msg.fg_color.a = 1.0;
+  chassis_ov_msg.fg_color.r = 0.96f;
+  chassis_ov_msg.fg_color.g = 0.22f;
+  chassis_ov_msg.fg_color.b = 0.06f;
+  chassis_ov_msg.width = 200;
+  chassis_ov_msg.height = 40;
+  chassis_overlay_pub_->publish(chassis_ov_msg);
 }
 
 }  // namespace simulator

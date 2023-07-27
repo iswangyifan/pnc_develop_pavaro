@@ -8,6 +8,7 @@
 #include <array>
 #include <vector>
 #include <unordered_map>
+#include <limits>
 
 #include "common/third_party/hpipm_cpp/hpipm_cpp.h"
 #include "pnc_map/reference_line.h"
@@ -41,7 +42,7 @@ class TruckModelOptimizer {
 
   void Init();
   void set_weights(const PathOptimizerWeights& weights);
-  void set_cruise_speed(const double speed);
+  void SetSpeedInfo(const double init_speed, const double target_speed);
 
   bool OptimizePath(
       const pnc_map::ReferenceLine& reference_line,
@@ -49,6 +50,10 @@ class TruckModelOptimizer {
       const PathBoundary* const boundary);
 
   bool GetOptimizePath(PathData* const path_data);
+
+  double cost() const {
+    return cost_;
+  }
 
  private:
   void InitLocalVirables(
@@ -104,8 +109,11 @@ class TruckModelOptimizer {
   void SetWarmStartValue();
 
  private:
+  double cost_ = std::numeric_limits<double>::infinity();
   pnc::TruckConfig truck_config_;
   PathOptimizerWeights weights_;
+  double half_width_ = 1.25;
+  double init_speed_ = 0.0;
   double cruise_speed_ = 0.0;
 
   int num_of_knots_;

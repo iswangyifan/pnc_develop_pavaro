@@ -33,9 +33,6 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   void set_ddds_bounds(const double ddds_lower_bound,
                        const double ddds_upper_bounds);
 
-  void set_ds_slack_bounds(const double slack_lower_bound,
-                           const double slack_upper_bound);
-
   void set_dds_slack_bounds(const double slack_lower_bound,
                             const double slack_upper_bound);
 
@@ -101,7 +98,6 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   double weight_a_c_;
   double weight_s_ref_;
   double weight_ds_ref_;
-  double weight_ds_slack_;
   double weight_dds_slack_;
   double weight_ddds_slack_;
 
@@ -117,7 +113,6 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   std::vector<std::pair<double, double>> ds_bounds_;          // n
   std::vector<std::pair<double, double>> dds_bounds_;         // n
   std::vector<std::pair<double, double>> ddds_bounds_;        // n-1
-  std::vector<std::pair<double, double>> slack_ds_bounds_;    // n
   std::vector<std::pair<double, double>> slack_dds_bounds_;   // n
   std::vector<std::pair<double, double>> slack_ddds_bounds_;  // n-1
 };

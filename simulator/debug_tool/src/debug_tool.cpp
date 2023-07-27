@@ -7,82 +7,109 @@
 namespace deepway {
 namespace simulator {
 
-void DebugTool::CommandCallback(
-    const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
-  AINFO << msg->header.frame_id << "   " << msg->pose.covariance[0];
-  if (msg->header.frame_id == "chart_x_y") {
-    chart_map_["chart_x_y"] = msg->pose.covariance[0] > 0;
-  } else if (msg->header.frame_id == "chart_t_theta") {
-    chart_map_["chart_t_theta"] = msg->pose.covariance[0] > 0;
+void DebugTool::DebugInfoCallback(
+    const planning_msgs::msg::Planning::SharedPtr msg) {
+  const auto& charts = msg->debug.charts;
+  int size = charts.size();
+  if (size == 0) {
+    return;
+  } else {
+    if (size <= 4) {
+      row_num = size;
+      col_num = 1;
+    } else if (size == 5 || size == 6) {
+      row_num = 3;
+      col_num = 2;
+    } else if (size == 7 || size == 8) {
+      row_num = 4;
+      col_num = 2;
+    } else {
+      row_num = 4;
+      col_num = 3;
+    }
   }
-
-  realtime_plot_->Clear();
-
-  int num = 0;
-  for (const auto& it : chart_map_) {
-    if (it.second) {
-      num++;
+  if (!flag) {
+    plt::figure_size(400 * col_num, 400 * row_num);
+    flag = true;
+  }
+  plt::clf();
+  for (int i = 0; i < size; i++) {
+    plt::subplot(row_num, col_num, i + 1);
+    plt::subplots_adjust({{"hspace", 0.4}});
+    plt::title(charts[i].title);
+    plt::xlim(charts[i].options.x.min, charts[i].options.x.max);
+    plt::ylim(charts[i].options.y.min, charts[i].options.y.max);
+    // plt::axis("square");
+    plt::xlabel(charts[i].options.x.label_string);
+    plt::ylabel(charts[i].options.y.label_string);
+    // lines
+    for (const auto& line : charts[i].lines) {
+      std::vector<double> xx, yy;
+      for (const auto& point : line.point) {
+        xx.push_back(point.x);
+        yy.push_back(point.y);
+      }
+      auto color = ToColorKeyWord(line.color.r, line.color.g, line.color.b);
+      auto line_type = ToLineTypeKeyWord(line.line_type);
+      plt::plot(
+          xx, yy,
+          {{"color", color}, {"linestyle", line_type}, {"label", line.label}});
+      if (!line.hide_label_in_legend) {
+        plt::legend();
+      }
+    }
+    // polygons
+    for (const auto& polygon : charts[i].polygons) {
+      std::vector<double> xx, yy;
+      for (const auto& point : polygon.point) {
+        xx.push_back(point.x);
+        yy.push_back(point.y);
+      }
+      if (!xx.empty()) {
+        xx.push_back(xx.front());
+        yy.push_back(yy.front());
+      }
+      auto color =
+          ToColorKeyWord(polygon.color.r, polygon.color.g, polygon.color.b);
+      plt::plot(xx, yy, {{"color", color}, {"label", polygon.label}});
+      if (!polygon.hide_label_in_legend) {
+        plt::legend();
+      }
     }
   }
 
-  int new_col;
-  if (num <= 4) {
-    new_col = 1;
-  } else if (num <= 8) {
-    new_col = 2;
-  } else {
-    new_col = 3;
-  }
-
-  if (new_col != default_col_) {
-    realtime_plot_->Clear();
-    realtime_plot_->Close();
-    realtime_plot_->NewFigure(new_col * 400, default_row_ * 300);
-    default_col_ = new_col;
-  }
+  plt::draw();
+  plt::pause(0.0001);
 }
 
-void DebugTool::DebugInfoCallback(const nav_msgs::msg::Path::SharedPtr msg) {
-  if (!realtime_plot_->Refresh(2)) {
-    return;
+std::string DebugTool::ToColorKeyWord(const float r, const float g,
+                                      const float b) {
+  if (r < 1e-3 && g < 1e-3 && b < 1e-3) {
+    return "black";
   }
+  if (r > 1e-3) {
+    return "red";
+  }
+  if (g > 1e-3) {
+    return "green";
+  }
+  if (b > 1e-3) {
+    return "blue";
+  }
+  return "black";
+}
 
-  std::vector<double> xx, yy;
-  std::vector<double> tt, thetas;
-  for (const auto& it : msg->poses) {
-    xx.push_back(it.pose.position.x);
-    yy.push_back(it.pose.position.y);
-    tt.push_back(it.pose.orientation.x);
-    thetas.push_back(it.pose.orientation.y);
+std::string DebugTool::ToLineTypeKeyWord(const uint val) {
+  if (val == 0) {
+    return "solid";
   }
-
-  int num = 1;
-  for (const auto& it : chart_map_) {
-    if (!it.second) {
-      continue;
-    }
-    if (it.first == "chart_x_y") {
-      realtime_plot_->SubPlot(default_row_, default_col_, num, 0, 30000, 0,
-                              30000);
-      realtime_plot_->UpdateLine("xy-path", xx, yy, true, "ro");  // update data
-      realtime_plot_->SetXYlim();
-      realtime_plot_->ResetXYlim();
-      realtime_plot_->SetAxis("square");
-      realtime_plot_->SetTitle("xy-path");
-      realtime_plot_->SetXLabel("m");
-      realtime_plot_->SetYLabel("m");
-    } else if (it.first == "chart_t_theta") {
-      realtime_plot_->SubPlot(default_row_, default_col_, num, 0, 30000, 0,
-                              30000);
-      realtime_plot_->UpdateLine("tt-theta", tt, thetas, true);  // update data
-      realtime_plot_->SetXYlim();
-      realtime_plot_->ResetXYlim();
-      realtime_plot_->SetTitle("t-theta");
-      realtime_plot_->SetXLabel("seconds");
-      realtime_plot_->SetYLabel("rad");
-    }
-    num++;
+  if (val == 1) {
+    return "dashed";
   }
+  if (val == 2) {
+    return "dotted";
+  }
+  return "solid";
 }
 
 }  // namespace simulator

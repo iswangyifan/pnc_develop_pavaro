@@ -42,6 +42,11 @@ class Planning {
   void FillPlanningPb(const bool replan,
                       ADCTrajectory* const ptr_trajectory_pb);
 
+  void FillHeader(ADCTrajectory* const ptr_trajectory_pb);
+
+  void GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
+                              pnc::TruckState* truck_state = nullptr);
+
   void TransformLastPublishedTrajectory(
       const pnc::LocalizePose& last_localize_pose,
       const pnc::LocalizePose& current_localize_pose,

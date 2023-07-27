@@ -52,9 +52,9 @@ DEFINE_double(longitudinal_acceleration_lower_bound, -6.0,
               "The lowest longitudinal acceleration allowed.");
 DEFINE_double(longitudinal_acceleration_upper_bound, 4.0,
               "The highest longitudinal acceleration allowed.");
-DEFINE_double(comfortable_longitudinal_acceleration_lower_bound, -2.0,
+DEFINE_double(comfortable_longitudinal_acceleration_lower_bound, -3.0,
               "The comfortable longitudinal acceleration.");
-DEFINE_double(comfortable_longitudinal_acceleration_upper_bound, 1.0,
+DEFINE_double(comfortable_longitudinal_acceleration_upper_bound, 2.0,
               "The comfortable longitudinal acceleration.");
 DEFINE_double(lateral_acceleration_bound, 4.0,
               "Bound of lateral acceleration; symmetric for left and right");
@@ -101,6 +101,12 @@ DEFINE_double(obstacle_lon_end_buffer, 2.0,
               "obstacle longitudinal end buffer (meters) for deciding "
               "path boundaries");
 
+DEFINE_double(fallback_total_time, 3.0, 
+              "total time of the whole fallback event");
+
+DEFINE_double(fallback_time_unit, 0.1, 
+              "time difference bewteen each trajectory point in the whole fallback event");
+
 DEFINE_double(location_msg_delay_threshold, 110,
               "location msg delay threshold");
 DEFINE_double(chassis_msg_delay_threshold, 110, 
@@ -111,5 +117,6 @@ DEFINE_double(prediction_msg_delay_threshold, 200,
               "prediction msg delay threshold");
 DEFINE_double(trailer_msg_delay_threshold, 200, 
               "trailer msg delay threshold");
+DEFINE_double(fallback_reference_line_cost, 1000, "fallback reference line cost");
 }  // namespace planning
 } // namesapce deepway

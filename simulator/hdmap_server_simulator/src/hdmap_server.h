@@ -7,23 +7,38 @@
 
 #include "common/logger/logger.h"
 #include "localization_msgs/msg/localize_output.hpp"
+#include "perception_msgs/msg/em_lanes.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "visualization_msgs/msg/marker_array.hpp"
 #include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
 namespace simulator {
 
+struct pose_t {
+  double x;
+  double y;
+  double z;
+  double yaw;
+};
+
 class HDMapServerNode : public rclcpp::Node {
+static constexpr double START_DIST = -10.0;
+static constexpr double END_DIST = 100.0;
  public:
   HDMapServerNode() : Node("hdmap_server_simulator") {
     hdmap_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/hdmap/viz/hdmap_marker", 1);
+            // "/hdmap/viz/hdmap_marker", 1);
+            "/hdmap/viz/hdmap_marker",
+            rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
+
+    em_lane_pub_ =
+        this->create_publisher<perception_msgs::msg::EmLanes>("/em/emlanes", 1);
 
     localization_sub_ =
         this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-            "/localization/pose", 10,
+            "/localization/output", 10,
             std::bind(&HDMapServerNode::LocalizationCallback, this,
                       std::placeholders::_1));
 
@@ -34,6 +49,10 @@ class HDMapServerNode : public rclcpp::Node {
     }
 
     PublishHDMapMarker();
+
+    em_lane_timer_ = this->create_wall_timer(
+        std::chrono::milliseconds(50),
+        std::bind(&HDMapServerNode::EMLaneTimerCallback, this));
   }
 
   ~HDMapServerNode() = default;
@@ -43,14 +62,22 @@ class HDMapServerNode : public rclcpp::Node {
   void LocalizationCallback(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
   void PublishHDMapMarker();
+  void EMLaneTimerCallback();
+  auto GetLaneMarkPoints(int current_id, bool right = true)
+      -> std::vector<common_msgs::msg::Point3D>;
+  void GetLaneMarkCurve(const std::vector<common_msgs::msg::Point3D>& points,
+                        perception_msgs::msg::CubicCurve& curve);
 
  private:
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       localization_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       hdmap_marker_pub_;
-
+  rclcpp::Publisher<perception_msgs::msg::EmLanes>::SharedPtr em_lane_pub_;
+  rclcpp::TimerBase::SharedPtr em_lane_timer_;
   std::shared_ptr<HDMapInterface> hdmap_interface_;
+  localization_msgs::msg::LocalizeOutput loc_data_;
+  pose_t truck_pose_;
 };
 
 }  // namespace simulator

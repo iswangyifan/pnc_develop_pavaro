@@ -23,13 +23,18 @@ LaneFollowStage::LaneFollowStage(
 
 // TODO(mpt): refine
 Stage::Status LaneFollowStage::Process(Frame* frame) {
-  lane_decider_ptr_->Process(frame);
+  Stage::Process(frame);
+  bool lane_decider_status = lane_decider_ptr_->Process(frame);
+  if(!lane_decider_status) {
+    return Stage::Status::ERROR;
+  }
   std::list<ReferenceLineInfo*>* reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   const double now_time = frame->planning_start_time();
   for (auto& reference_line_info : *reference_line_infos) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
     if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
         !status) {
+      ADEBUG << "update status lane_change to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
       continue;
     }
@@ -37,6 +42,8 @@ Stage::Status LaneFollowStage::Process(Frame* frame) {
       return Stage::Status::PROCESSING;
     } else {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
+      PlanFallbackTrajectory(reference_line_info);
+      reference_line_info->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
       return Stage::Status::ERROR;
     }
   }

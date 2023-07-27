@@ -38,9 +38,6 @@ void PerceptionNode::ObjectTimerCallback() {
 
   // publish object marker
   PublishObjectMarker();
-
-  // publish debug tool topic
-  PublishDebugToolTestTopic();
 }
 
 void PerceptionNode::UpdateObject() {
@@ -86,15 +83,17 @@ void PerceptionNode::UpdateObject() {
       auto points = hdmap_interface_->GetHDMap()
                         ->hdmap_lanes_map[obj.second->nearest_lane_id]
                         .center_line;
-      if (hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id)) {
-        auto succ_id =
-            hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id)
-                ->front();
-        for (const auto &point : hdmap_interface_->GetHDMap()
-                                     ->hdmap_lanes_map[succ_id]
-                                     .center_line) {
-          points.push_back(point);
-        }
+      double succ_lane_length = 0.0;
+      auto succ_ids =
+          hdmap_interface_->GetSuccessorIds(obj.second->nearest_lane_id);
+      while (succ_lane_length < obj.second->v * obj.second->traj_time &&
+             succ_ids) {
+        int id = succ_ids->front();
+        const auto &succ_lane = hdmap_interface_->GetLane(id);
+        points.insert(points.end(), succ_lane.center_line.begin(),
+                      succ_lane.center_line.end());
+        succ_lane_length += succ_lane.length;
+        succ_ids = hdmap_interface_->GetSuccessorIds(id);
       }
 
       // cal projection s on lane_center
@@ -112,12 +111,23 @@ void PerceptionNode::UpdateObject() {
       obj.second->x = next_x;
       obj.second->y = next_y;
 
+      // fix static obs direction problem
+      if (obj.second->v < 1e-3) {
+        double t_next_x, t_next_y;
+        line_segs.GetXY(next_s + 2.0, &t_next_x, &t_next_y);
+        obj.second->heading = (pnc::Vec2d(t_next_x, t_next_y) -
+                               pnc::Vec2d(obj.second->x, obj.second->y))
+                                  .Angle();
+      }
+
       // traj
       obj.second->trajectory.clear();
       for (double t = 0.0; t <= obj.second->traj_time;
            t += obj.second->traj_time_resolution) {
         double step_s = next_s + obj.second->v * t;
-
+        if (step_s > line_segs.Length()) {
+          break;
+        }
         line_segs.GetXY(step_s, &next_x, &next_y, &index);
 
         double step_heading = 0.0;
@@ -161,6 +171,11 @@ void PerceptionNode::PublishObject() {
     obj->x = vehicle_x;
     obj->y = vehicle_y;
     obj->heading = vehicle_heading;
+
+    // record vehicle coridate to debug
+    object.second->vehicle_x = vehicle_x;
+    object.second->vehicle_y = vehicle_y;
+    object.second->vehicle_heading = vehicle_heading;
 
     // prediction_traj
     for (std::size_t i = 0; i < obj->trajectory.size(); i++) {
@@ -375,11 +390,11 @@ void PerceptionNode::PublishObjectMarker() {
     marker.pose.position.y = obj->y;
     marker.pose.position.z = 0.0;
     std::stringstream ss;
-    ss << "id:" << std::to_string(obj->id)
-       << " type:" << Name(obj->object_class) << "\n"
-       << "t:" << std::to_string(obj->remaining_time)
-       << " v:" << std::to_string(obj->v) << "\n"
-       << "lane_id:" << std::to_string(obj->nearest_lane_id);
+    ss << "id:" << obj->id << " type:" << Name(obj->object_class) << "\n"
+       << "t:" << obj->remaining_time << " v:" << obj->v << "\n"
+       << "lane_id:" << obj->nearest_lane_id
+       << " heading:" << obj->vehicle_heading << "\n"
+       << "x:" << obj->vehicle_x << " y:" << obj->vehicle_y;
     marker.text = ss.str();
     marker_array.markers.push_back(std::move(marker));
   }
@@ -450,27 +465,6 @@ void PerceptionNode::LocCallback(
   loc_x_ = msg->local_localize_result.position.x;
   loc_y_ = msg->local_localize_result.position.y;
   loc_heading_ = msg->local_localize_result.euler_ypr.z;
-}
-
-void PerceptionNode::PublishDebugToolTestTopic() {
-  if (objects_.empty()) {
-    return;
-  }
-  auto obj = objects_.begin()->second;
-  if (!obj) {
-    return;
-  }
-
-  nav_msgs::msg::Path path;
-  for (const auto &it : obj->trajectory) {
-    geometry_msgs::msg::PoseStamped psd;
-    psd.pose.position.x = it.x;
-    psd.pose.position.y = it.y;
-    psd.pose.orientation.x = it.t;
-    psd.pose.orientation.y = it.theta;
-    path.poses.push_back(std::move(psd));
-  }
-  debug_tool_test_pub_->publish(path);
 }
 
 }  // namespace simulator

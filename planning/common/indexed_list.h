@@ -59,6 +59,16 @@ class IndexedList {
     }
     return *this;
   }
+  
+  IndexedList() = default;
+  
+  IndexedList(const IndexedList& other) {
+    this->object_list_.clear();
+    this->object_dict_.clear();
+    for (const auto& item : other.Dict()) {
+      Add(item.first, item.second);
+    }
+  }
 
  private:
   std::vector<const T*> object_list_;

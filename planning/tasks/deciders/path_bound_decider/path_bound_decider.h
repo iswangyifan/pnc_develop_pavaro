@@ -28,12 +28,15 @@ class PathBoundDecider : public Task {
       const int path_blocked_idx,
       std::vector<std::tuple<double, double, double>>* const path_boundaries);
   void ADCBoundWithBuffer(const ReferenceLineInfo& reference_line_info, 
-                          const double& adc_buffer, 
                           double* const adc_bound_left, double* const adc_bound_right);
-  bool InitPathBound(
+  bool InitLaneBound(
       const ReferenceLineInfo& reference_line_info, 
-      std::vector<std::tuple<double, double, double>>* const lane_bound, 
+      std::vector<std::tuple<double, double, double>>* const lane_bound);
+
+  bool InitObstacleBound(
+      const std::vector<std::tuple<double, double, double>>& lane_bound, 
       std::vector<std::tuple<double, double, double>>* const obstacles_bound);
+
 
   bool GenerateLaneBound(
       const ReferenceLineInfo& reference_line_info, 
@@ -68,7 +71,8 @@ class PathBoundDecider : public Task {
   std::vector<std::tuple<int, double, double, double, std::string>>
   SortObstaclesForSweepLine(
       const IndexedList<std::string, Obstacle>& indexed_obstacles);
-
+  
+  void DrawDebugInfo(const PathBoundary& path_bound);
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
@@ -76,6 +80,7 @@ class PathBoundDecider : public Task {
   double adc_frenet_ld_ = 0.0;
   double trailer_start_s_ = 0.0;
   double tractor_width_ = 0.0;
+  double tractor_length_ = 0.0;
 };
 
 } // namespace planning

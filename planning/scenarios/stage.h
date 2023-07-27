@@ -14,6 +14,9 @@
 #include "planning/common/frame/frame.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
 #include "planning/common/planning_internal/planning_internal.h"
+#include "planning/common/speed/speed_data.h"
+#include "planning.pb.h"
+#include "pnc_point.pb.h"
 #include "scenario_config.pb.h"
 #include "stage_config.pb.h"
 #include "task_config.pb.h"
@@ -39,7 +42,11 @@ class Stage {
   Stage(const pnc::StageConfig& config, 
         const std::shared_ptr<PlanningInternal>& internal);
 
-  virtual Status Process(Frame* frame) = 0;
+  virtual Status Process(Frame* frame) {
+    internal_->mutable_planning_status()->mutable_scenario_status()
+        ->set_stage_type(config_.stage_type());
+    return Status::PROCESSING;
+  }
 
   pnc::StageType stage_type() const {
     return config_.stage_type();
@@ -61,6 +68,10 @@ class Stage {
   bool ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_info, Frame* frame);
 
   bool ProcessTaskOnOpenSpace(Frame* frame);
+
+  void PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info);
+
+  SpeedData GenerateStopProfile(const double init_speed, const double init_acc);
 
  protected:
   std::string name_;

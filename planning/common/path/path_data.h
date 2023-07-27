@@ -22,6 +22,14 @@ class PathData {
     reference_points_ = points;
   }
 
+  const std::vector<pnc::PathPoint>& reference_points() const {
+    return reference_points_;
+  }
+
+  void set_planned_path(const std::vector<pnc::PathPoint>& points) {
+    planned_path_ = points;
+  }
+
   const std::vector<pnc::FrenetFramePoint>& frenet_points() const {
     return frenet_points_;
   }
@@ -35,6 +43,8 @@ class PathData {
   double TotalLength() const;
 
   pnc::PathPoint GetPathPointByS(const double s) const;
+
+  std::string DebugString() const;
   
  private:
   bool FrenetPathToCartesianPath();

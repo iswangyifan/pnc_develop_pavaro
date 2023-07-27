@@ -7,22 +7,22 @@
 #include <iostream>
 
 #include "common/file/file.h"
+#include "common/logger/logger.h"
 #include "common/time/time.h"
-#include "planning/tasks/task_factory.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "planning/common//trajectory_stitcher/trajectory_stitcher.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
-#include "common/logger/logger.h"
 #include "planning/common/trajectory/publishable_trajectory.h"
+#include "planning/tasks/task_factory.h"
 
 namespace deepway {
 namespace planning {
 
 namespace {
-  using TrajectoryPoint = pnc::TrajectoryPoint;
-  using ReferenceLine = pnc_map::ReferenceLine;
-  using ReferenceLineProvider = pnc_map::ReferenceLineProvider;
-} // namespace 
+using TrajectoryPoint = pnc::TrajectoryPoint;
+using ReferenceLine = pnc_map::ReferenceLine;
+using ReferenceLineProvider = pnc_map::ReferenceLineProvider;
+}  // namespace
 
 bool Planning::Init(const std::string& proto_config_file_path) {
   Init();
@@ -52,29 +52,41 @@ Planning::~Planning() {
   }
 }
 
-bool Planning::Process(const LocalView& local_view, 
+bool Planning::Process(const LocalView& local_view,
                        ADCTrajectory* const ptr_trajectory_pb) {
-  local_view_ = local_view;
-  const double start_timestamp = pnc::Time::NowInSeconds();
-  if (!CheckInput()) {
+  internal_->clear_debug_info();
+  frame_.reset(new Frame());
+  if (frame_ == nullptr) {
+    AERROR << "Frame ptr is nullptr.";
+    GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
   
+  local_view_ = local_view;
+  const double start_timestamp = pnc::Time::NowInSeconds();
+  if (!CheckInput()) {
+    AERROR << "LocalView Input Check Failed.";
+    GenerateStopTrajectory(ptr_trajectory_pb);
+    return false;
+  }
+
   bool status = pnc::TruckStateProvider::Update(
-    *(local_view_.localization), *(local_view_.chassis_info), *(local_view_.trailer_detection));
+      *(local_view_.localization), *(local_view_.chassis_info),
+      *(local_view_.trailer_detection));
   // for debug
-  // if (!status) {
-  //   AERROR << "Truck State Provider Update Failed.";
-  //   return false;
-  // }
+  if (!status) {
+    AERROR << "Truck State Provider Update Failed.";
+    GenerateStopTrajectory(ptr_trajectory_pb);
+    return false;
+  }
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
 
-  TransformLastPublishedTrajectory(
-      last_localize_pose_, localize_pose, internal_->mutable_publishable_trajectory());
-  
+  TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
+                                   internal_->mutable_publishable_trajectory());
+
   last_localize_pose_ = localize_pose;
-  
+
   const double planning_cycle_time =
       1.0 / static_cast<double>(FLAGS_planning_loop_rate);
 
@@ -86,18 +98,25 @@ bool Planning::Process(const LocalView& local_view,
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();
 
   std::list<ReferenceLine> reference_lines;
-  status = reference_line_provider_ptr_->CreateReferenceLines(truck_state, &reference_lines);
+  // status = reference_line_provider_ptr_->CreateReferenceLines(truck_state,
+  //                                                             &reference_lines);
+  status = reference_line_provider_ptr_->CreateReferenceLines(
+      local_view.em_lanes, &reference_lines);
   if (!status) {
     AERROR << "Create Reference lines failed.";
+    GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
     return false;
   }
 
-  frame_->Init(start_timestamp, planning_start_point, truck_state, reference_lines, local_view_);
+  frame_->Init(start_timestamp, planning_start_point, truck_state,
+               reference_lines, local_view_);
 
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {
     FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
+  } else {
+    GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
   }
   return true;
 }
@@ -114,22 +133,25 @@ bool Planning::CheckInput() {
              !local_view_.chassis_info->vehicle_body_info().has_header()) {
     AERROR << "Input chassis_info is not ready!";
     return false;
-  } else if (!local_view_.em_lanes->has_header()) {
-    AERROR << "Input em_lanes is not ready!";
-    return false;
-  } else if (!local_view_.prediction_obstacles->has_header()) {
+  }
+  // else if (!local_view_.em_lanes->has_header()) {
+  //   AERROR << "Input em_lanes is not ready!";
+  //   return false;
+  // }
+  else if (!local_view_.prediction_obstacles->has_header()) {
     AERROR << "Input prediction_obstacles is not ready!";
     return false;
   } else if (!local_view_.trailer_detection->has_header()) {
     AERROR << "Input trailer_detection is not ready!";
     return false;
-  } else if (!local_view_.routing->has_header()) {
-    AERROR << "Input routing is not ready!";
-    return false;
   }
+  //  else if (!local_view_.routing->has_header()) {
+  //   AERROR << "Input routing is not ready!";
+  //   return false;
+  // }
 
   const double now_timestamp_ms = pnc::Time::NowInMilliSeconds();
-  constexpr double to_millin = 1000000.0;
+  constexpr double to_millin = 1000.0;
   if (now_timestamp_ms -
           local_view_.localization->header().timestamp_sec() * to_millin >
       FLAGS_location_msg_delay_threshold) {
@@ -138,46 +160,58 @@ bool Planning::CheckInput() {
   }
 
   if (now_timestamp_ms -
-          local_view_.chassis_info->brake_info().header().timestamp_sec() * to_millin >
+          local_view_.chassis_info->brake_info().header().timestamp_sec() *
+              to_millin >
       FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input brake_info is delay!";
     return false;
-  } else if (now_timestamp_ms -
-          local_view_.chassis_info->gear_info().header().timestamp_sec() * to_millin >
-      FLAGS_chassis_msg_delay_threshold) {
+  } else if (now_timestamp_ms - local_view_.chassis_info->gear_info()
+                                        .header()
+                                        .timestamp_sec() *
+                                    to_millin >
+             FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input gear_info is delay!";
     return false;
-  } else if (now_timestamp_ms -
-          local_view_.chassis_info->steer_info().header().timestamp_sec() * to_millin >
-      FLAGS_chassis_msg_delay_threshold) {
+  } else if (now_timestamp_ms - local_view_.chassis_info->steer_info()
+                                        .header()
+                                        .timestamp_sec() *
+                                    to_millin >
+             FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input steer_info is delay!";
     return false;
-  } else if (now_timestamp_ms -
-          local_view_.chassis_info->throttle_info().header().timestamp_sec() * to_millin >
-      FLAGS_chassis_msg_delay_threshold) {
+  } else if (now_timestamp_ms - local_view_.chassis_info->throttle_info()
+                                        .header()
+                                        .timestamp_sec() *
+                                    to_millin >
+             FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input throttle_info is delay!";
     return false;
-  } else if (now_timestamp_ms -
-          local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec() * to_millin >
-      FLAGS_chassis_msg_delay_threshold) {
+  } else if (now_timestamp_ms - local_view_.chassis_info->vehicle_speed_info()
+                                        .header()
+                                        .timestamp_sec() *
+                                    to_millin >
+             FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input vehicle_speed_info is delay!";
     return false;
-  } else if (now_timestamp_ms -
-          local_view_.chassis_info->vehicle_body_info().header().timestamp_sec() * to_millin >
-      FLAGS_chassis_msg_delay_threshold) {
+  } else if (now_timestamp_ms - local_view_.chassis_info->vehicle_body_info()
+                                        .header()
+                                        .timestamp_sec() *
+                                    to_millin >
+             FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input vehicle_body_info is delay!";
     return false;
   }
 
-  if (now_timestamp_ms -
-          local_view_.em_lanes->header().timestamp_sec() * to_millin >
-      FLAGS_em_lanes_msg_delay_threshold) {
-    AERROR << "Input em_lanes is delay!";
-    return false;
-  }
+  // if (now_timestamp_ms -
+  //         local_view_.em_lanes->header().timestamp_sec() * to_millin >
+  //     FLAGS_em_lanes_msg_delay_threshold) {
+  //   AERROR << "Input em_lanes is delay!";
+  //   return false;
+  // }
 
   if (now_timestamp_ms -
-          local_view_.prediction_obstacles->header().timestamp_sec() * to_millin >
+          local_view_.prediction_obstacles->header().timestamp_sec() *
+              to_millin >
       FLAGS_prediction_msg_delay_threshold) {
     AERROR << "Input prediction_obstacles is delay!";
     return false;
@@ -189,44 +223,129 @@ bool Planning::CheckInput() {
     AERROR << "Input trailer_detection is delay!";
     return false;
   }
+
+  return true;
 }
 
 bool Planning::Plan(
     const double timestamp,
     const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
     ADCTrajectory* const ptr_trajectory_pb) {
-  
   scenario_manager_.Update(*frame_);
   auto scenario = scenario_manager_.current_scenario();
   Scenario::Status status = scenario->Process(frame_.get());
   if (status == Scenario::Status::UNKNOWN) {
+    AERROR << "Scenario Status ERROR!";
     internal_->clear_publishable_trajectory();
     return false;
   }
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
-  DiscretizedTrajectory trajectory = best_reference_line_info->trajectory();    
-  trajectory.PrependTrajectoryPoints(
-    std::vector<TrajectoryPoint>(stitching_trajectory.begin(),
-                                 stitching_trajectory.end() - 1));
-  
+  if (!best_reference_line_info) {
+    AERROR << "Do not find best reference line info!";
+    return false;
+  }
+  DiscretizedTrajectory trajectory = best_reference_line_info->trajectory();
+  trajectory.PrependTrajectoryPoints(std::vector<TrajectoryPoint>(
+      stitching_trajectory.begin(), stitching_trajectory.end() - 1));
+
   auto publishable_trajectory = PublishableTrajectory(timestamp, trajectory);
-  
+
   internal_->set_publishable_trajectory(publishable_trajectory);
 
   publishable_trajectory.PopulateTrajectoryProtobuf(ptr_trajectory_pb);
-  return true; 
+  return true;
 }
 
-void Planning::FillPlanningPb(
-    const bool replan,
-    ADCTrajectory* const ptr_trajectory_pb) {
+void Planning::FillPlanningPb(const bool replan,
+                              ADCTrajectory* const ptr_trajectory_pb) {
+  double start_time = ptr_trajectory_pb->header().timestamp_sec();
+  FillHeader(ptr_trajectory_pb);
+  // modify trajectory relative time due to the timestamp change in header
+  const double dt = start_time - ptr_trajectory_pb->header().timestamp_sec();
+  for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
+    p.set_relative_time(p.relative_time() + dt);
+  } 
+ 
   ptr_trajectory_pb->set_is_replan(replan);
   ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
       internal_->planning_status().scenario_status());
-  pnc::TurnSignal turn_signal = internal_->
-      planning_status().lane_change_status().turn_signal();
+  pnc::TurnSignal turn_signal =
+      internal_->planning_status().lane_change_status().turn_signal();
   ptr_trajectory_pb->set_turn_signal(turn_signal);
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
+  ptr_trajectory_pb->set_lane_id(std::stoi(frame_->ego_lane_id()));
+
+  auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
+  if (best_reference_line_info) {
+    ptr_trajectory_pb->set_target_lane_id(
+        std::stoi(best_reference_line_info->reference_line().id()));
+    ptr_trajectory_pb->set_target_speed(best_reference_line_info->cruise_speed());
+    ptr_trajectory_pb->set_trajectory_type(best_reference_line_info->trajectory_type());
+  }
+  
+  if (internal_->planning_status().has_scenario_status()) {
+    ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
+        internal_->planning_status().scenario_status());
+  }
+
+  if (internal_->planning_status().has_lateral_shift_status()) {
+    ptr_trajectory_pb->mutable_lateral_shift_status()->CopyFrom(
+        internal_->planning_status().lateral_shift_status());
+  }
+
+  if (internal_->planning_status().has_lane_change_status()) {
+    ptr_trajectory_pb->mutable_lane_change_status()->CopyFrom(
+        internal_->planning_status().lane_change_status());
+  }
+
+  ptr_trajectory_pb->mutable_debug()->CopyFrom(
+      internal_->debug_info());
+}
+
+void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
+  double now_time = pnc::Time::NowInSeconds();
+  auto* header = ptr_trajectory_pb->mutable_header();
+  header->set_module_name("planning");
+  header->set_timestamp_sec(now_time);
+  if (local_view_.prediction_obstacles->has_header()) {
+    ptr_trajectory_pb->mutable_header()->set_lidar_timestamp(
+        local_view_.prediction_obstacles->header().lidar_timestamp());
+    ptr_trajectory_pb->mutable_header()->set_camera_timestamp(
+        local_view_.prediction_obstacles->header().camera_timestamp());
+    ptr_trajectory_pb->mutable_header()->set_radar_timestamp(
+        local_view_.prediction_obstacles->header().radar_timestamp());
+  }
+}
+
+void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
+                                      pnc::TruckState* truck_state) {
+  internal_->clear_publishable_trajectory();
+  FillHeader(ptr_trajectory_pb);
+  ptr_trajectory_pb->clear_trajectory_point();
+
+  const double max_t = FLAGS_fallback_total_time;  // default: 3.0
+  const double unit_t = FLAGS_fallback_time_unit;  // default: 0.1
+
+  TrajectoryPoint tp;
+  auto* path_point = tp.mutable_path_point();
+  if (truck_state != nullptr) {
+    path_point->set_x(truck_state->tractor_state().x());
+    path_point->set_y(truck_state->tractor_state().y());
+    path_point->set_theta(truck_state->tractor_state().heading());
+  } else {
+    path_point->set_x(0.0);
+    path_point->set_y(0.0);
+    path_point->set_theta(0.0);
+  }
+  path_point->set_s(0.0);
+  tp.set_v(0.0);
+  tp.set_a(0.0);
+  for (double t = 0.0; t < max_t; t += unit_t) {
+    tp.set_relative_time(t);
+    auto next_point = ptr_trajectory_pb->add_trajectory_point();
+    next_point->CopyFrom(tp);
+  }
+  ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
 }
 
 void Planning::TransformLastPublishedTrajectory(
@@ -235,8 +354,8 @@ void Planning::TransformLastPublishedTrajectory(
     PublishableTrajectory* const prev_trajectory) {
   if (!last_localize_pose.is_valid || !current_localize_pose.is_valid) {
     return;
-  } 
-  
+  }
+
   double x_diff_map = current_localize_pose.x - last_localize_pose.x;
   double y_diff_map = current_localize_pose.y - last_localize_pose.y;
 
@@ -246,11 +365,12 @@ void Planning::TransformLastPublishedTrajectory(
   double x_diff_veh = cos_map_veh * x_diff_map + sin_map_veh * y_diff_map;
   double y_diff_veh = -sin_map_veh * x_diff_map + cos_map_veh * y_diff_map;
 
-  double heading_diff = current_localize_pose.heading - last_localize_pose.heading;
+  double heading_diff =
+      current_localize_pose.heading - last_localize_pose.heading;
 
   TrajectoryStitcher::TransformLastPublishedTrajectory(
       x_diff_veh, y_diff_veh, heading_diff, prev_trajectory);
 }
 
-} // namespace planning
-} // namespace deepway
+}  // namespace planning
+}  // namespace deepway

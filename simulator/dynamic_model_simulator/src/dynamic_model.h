@@ -15,6 +15,7 @@
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "common_msgs/msg/vehicle_signal.hpp"
 #include "control_msgs/msg/control.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
@@ -22,6 +23,7 @@
 #include "perception_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 
@@ -34,6 +36,7 @@ class DynamicModelNode : public rclcpp::Node {
     InitParam();
 
     Reset();
+    CalculateTrailerPose();
 
     // pub
     loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
@@ -74,19 +77,18 @@ class DynamicModelNode : public rclcpp::Node {
     marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
         "/dynamic_model/viz/ego_model", 1);
 
-    control_cmd_sub_ = this->create_subscription<control_msgs::msg::Control>(
-        "/pnc/control", 10,
-        std::bind(&DynamicModelNode::ControlCmdCallback, this,
-                  std::placeholders::_1));
+    planning_overlay_pub_ =
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/dynamic_model/planning_overlay", 1);
+
+    chassis_overlay_pub_ =
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/dynamic_model/chassis_overlay", 1);
 
     // timer
-    // timer_ = this->create_wall_timer(
-    //     std::chrono::milliseconds(20),
-    //     std::bind(&DynamicModelNode::TimerCallback, this));
-
-    msg_timer_ = this->create_wall_timer(
+    timer_ = this->create_wall_timer(
         std::chrono::milliseconds(20),
-        std::bind(&DynamicModelNode::msgCallback, this));
+        std::bind(&DynamicModelNode::TimerCallback, this));
 
     marker_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(20),
@@ -99,15 +101,24 @@ class DynamicModelNode : public rclcpp::Node {
         std::bind(&DynamicModelNode::ResetLocalizationCallback, this,
                   std::placeholders::_1));
 
+    reset_init_state_sub_ = this->create_subscription<
+        geometry_msgs::msg::PoseWithCovarianceStamped>(
+        "/rviz_deepway_panel/command", 10,
+        std::bind(&DynamicModelNode::ResetInitStateCallback, this,
+                  std::placeholders::_1));
+
     planning_traj_sub_ =
         this->create_subscription<planning_msgs::msg::Planning>(
             "/pnc/planning", 10,
             std::bind(&DynamicModelNode::PlanningTrajCallback, this,
                       std::placeholders::_1));
+
+    control_cmd_sub_ = this->create_subscription<control_msgs::msg::Control>(
+        "/pnc/control", 10,
+        std::bind(&DynamicModelNode::ControlCmdCallback, this,
+                  std::placeholders::_1));
     // tf
     tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
-
-    sim_time_ = pnc::Time::NowInSeconds();
   }
   ~DynamicModelNode() = default;
 
@@ -121,18 +132,22 @@ class DynamicModelNode : public rclcpp::Node {
   void ControlCmdCallback(const control_msgs::msg::Control::SharedPtr msg);
   void ResetLocalizationCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+  void ResetInitStateCallback(
+      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void TimerCallback();
-  void msgCallback();
   void MarkerTimerCallback();
 
   void PublishLoc();
   void PublishChassis();
   void PublishTrailerPose();
   void PublishTF();
+  void PublishOverlayText();
 
  private:
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       reset_localization_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+      reset_init_state_sub_;
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
       planning_traj_sub_;
   rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr control_cmd_sub_;
@@ -159,8 +174,11 @@ class DynamicModelNode : public rclcpp::Node {
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_pub_;
 
+  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+      planning_overlay_pub_,
+      chassis_overlay_pub_;
+
   rclcpp::TimerBase::SharedPtr timer_, marker_timer_;
-  rclcpp::TimerBase::SharedPtr msg_timer_;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
@@ -168,15 +186,13 @@ class DynamicModelNode : public rclcpp::Node {
   double y_1_;
   double theta_1_;
   double l_1_;
-  double v_x1_ = 0.0;
-//   double v_x1_ = 25.0;
+  double v_x1_;
 
   double x_2_;
   double y_2_;
   double theta_2_;
   double l_2_;
-  double v_x2_ = 0.0;
-//   double v_x2_ = 25.0;
+  double v_x2_;
 
   double delta_;  // tractor front wheel angle
   double d_;
@@ -195,22 +211,27 @@ class DynamicModelNode : public rclcpp::Node {
   double trailer_width_ = 2.5;
   double trailer_height_ = 2.0;
 
+  double min_vehicle_acc_ = -5.0;
+  double max_vehicle_acc_ = 2.0;
+  double min_vehicle_speed_ = -20.0 / 3.6;
+  double max_vehicle_speed_ = 100 / 3.6;
+
   // command
   double wheel_angle_ = 0.0;  // rad
   double acc_cmd_ = 0.0;
   double steer_ratio_;
 
-  builtin_interfaces::msg::Time traj_time_;
-  double sim_time_;
+  double control_time_;
 
   bool perfect_sim_ = false;
+  bool is_trailer_ = false;
 
-  planning_msgs::msg::Planning planning_traj_;
+  std::unique_ptr<planning_msgs::msg::Planning> planning_traj_;
 
-  bool control_command_received_ = false;
-  bool is_first_time_ = true;
-
-  int32_t control_count_ = 0;
+  // default_start_loc
+  const double default_start_x_ = 79.8727;
+  const double default_start_y_ = -34.3851;
+  const double default_start_heading_ = -0.0152659;
 };
 
 }  // namespace simulator

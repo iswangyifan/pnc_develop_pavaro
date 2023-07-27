@@ -40,6 +40,8 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
         std::sqrt(st_graph_config_.max_centric_acceleration_limit() / 
                   std::fabs(planned_path.at(i).kappa()));
     }
+    // ADEBUG <<"std::fabs(planned_path.at(" << i << ").kappa() is: " <<std::fabs(planned_path.at(i).kappa());
+    // ADEBUG  << "speed_limit_from_centripetal_acc: " << speed_limit_from_centripetal_acc;
     //speed limit from nudge
     double speed_limit_from_nudge = 
         std::numeric_limits<double>::max();
@@ -84,6 +86,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
       break;
     }      
     double current_speed_limit = 0.0;
+    // speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
     if (st_graph_config_.enable_nudge_slow_down()) {
       current_speed_limit = 
           std::fmax(st_graph_config_.lowest_speed(), 
