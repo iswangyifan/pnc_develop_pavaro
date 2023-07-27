@@ -97,8 +97,6 @@ bool Planning::Process(const LocalView& local_view,
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();
 
   std::list<ReferenceLine> reference_lines;
-  // status = reference_line_provider_ptr_->CreateReferenceLines(truck_state,
-  //                                                             &reference_lines);
   status = reference_line_provider_ptr_->CreateReferenceLines(
       local_view.em_lanes, &reference_lines);
   if (!status) {

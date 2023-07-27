@@ -147,6 +147,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   std::vector<double> ds_ref(num_of_knots);
   std::vector<double> kappa_ref(num_of_knots);
   std::vector<double> warm_start_val(5 * num_of_knots - 1, 0.0);
+
   for (int i = 0; i < num_of_knots; i++) {
     const double t = i * delta_t;
 
@@ -155,6 +156,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
       AERROR << "EvaluateByTime error, t = " << t;
       return false;
     }
+
     ds_ref[i] = speed_point.v();
     s_ref[i] = speed_point.s();
     const pnc::PathPoint& path_point =
