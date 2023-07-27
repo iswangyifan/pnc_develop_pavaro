@@ -61,19 +61,33 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   grid->addWidget(text_destination_y_, 2, 5);
 
   // 3
-  grid->addWidget(new QLabel("init_v:"), 3, 0);
+  grid->addWidget(new QLabel("init_x:"), 3, 0);
+  text_init_x_ = new QLineEdit();
+  text_init_x_->setText("0.0");
+  grid->addWidget(text_init_x_, 3, 1);
+  grid->addWidget(new QLabel("init_y:"), 3, 2);
+  text_init_y_ = new QLineEdit();
+  text_init_y_->setText("0.0");
+  grid->addWidget(text_init_y_, 3, 3);
+  grid->addWidget(new QLabel("init_heading:"), 3, 4);
+  text_init_heading_ = new QLineEdit();
+  text_init_heading_->setText("0.0");
+  grid->addWidget(text_init_heading_, 3, 5);
+
+  // 4
+  grid->addWidget(new QLabel("init_v:"), 4, 0);
   text_init_v_ = new QLineEdit();
   text_init_v_->setText("0.0");
-  grid->addWidget(text_init_v_, 3, 1);
-  grid->addWidget(new QLabel("init_a:"), 3, 2);
+  grid->addWidget(text_init_v_, 4, 1);
+  grid->addWidget(new QLabel("init_a:"), 4, 2);
   text_init_a_ = new QLineEdit();
   text_init_a_->setText("0.0");
-  grid->addWidget(text_init_a_, 3, 3);
+  grid->addWidget(text_init_a_, 4, 3);
   reset_init_ = new QPushButton();
   reset_init_->setText("RESET_INIT");
   connect(reset_init_, SIGNAL(clicked()), this,
           SLOT(ClickResetInitStateButton()));
-  grid->addWidget(reset_init_, 3, 4);
+  grid->addWidget(reset_init_, 4, 4);
 
   // 3
   // checkbox_st_graph_ = new QCheckBox;
@@ -90,7 +104,7 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   start_simulation_->setText("START");
   connect(start_simulation_, SIGNAL(clicked()), this,
           SLOT(ClickStartSimulationButton()));
-  grid->addWidget(start_simulation_, 4, 0);
+  grid->addWidget(start_simulation_, 5, 0);
 
   setLayout(grid);
 
@@ -196,8 +210,11 @@ void SimulationPanel::ClickStartSimulationButton() {
 void SimulationPanel::ClickResetInitStateButton() {
   geometry_msgs::msg::PoseWithCovarianceStamped psd;
   psd.header.frame_id = "reset_init_state";
-  psd.pose.pose.position.x = text_init_v_->text().toDouble();  // v
-  psd.pose.pose.position.y = text_init_a_->text().toDouble();  // a
+  psd.pose.pose.position.x = text_init_x_->text().toDouble();        // x
+  psd.pose.pose.position.y = text_init_y_->text().toDouble();        // y
+  psd.pose.pose.position.z = text_init_heading_->text().toDouble();  // heading
+  psd.pose.pose.orientation.x = text_init_v_->text().toDouble();     // v
+  psd.pose.pose.orientation.y = text_init_a_->text().toDouble();     // a
   command_pub_->publish(psd);
 }
 

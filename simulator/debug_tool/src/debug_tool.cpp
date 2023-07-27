@@ -3,6 +3,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 #include "debug_tool.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace simulator {
