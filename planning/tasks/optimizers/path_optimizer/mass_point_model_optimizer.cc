@@ -322,10 +322,11 @@ void MassPointModelOptimizer::CalculateStateCostTerm(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
     int* const value_index,
     std::vector<c_float>* const q) {
+  const double weight_theta = weights_.theta() * std::fmax(init_speed_ * init_speed_, 5.0);
   for (int i = 0; i < num_of_knots_; ++i) {
     columns->at(2 * i).emplace_back(*value_index, weights_.l());
     ++*value_index;
-    columns->at(2 * i + 1).emplace_back(*value_index, weights_.theta());
+    columns->at(2 * i + 1).emplace_back(*value_index, weight_theta);
     ++*value_index;
   }
 }

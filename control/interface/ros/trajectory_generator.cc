@@ -227,9 +227,112 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
 
 // const speed
 void TrajectoryGenerator::GenerateCircularMotionTrajectory() {
-  double start_x = 0;
-  double start_y = 0;
-  double start_heading = 0;
+
+  double circular_radius = 50.0;
+  deepway::pnc::TrajectoryPoint point;
+  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
+
+  for (size_t i = 0; i < 300; i++) {
+    point.set_v(10);
+    point.set_a(0);
+
+    double index = i * M_PI / 150.0;
+
+    point.mutable_path_point()->set_x(circular_radius * std::cos(index));
+    point.mutable_path_point()->set_y(circular_radius * std::sin(index));
+    point.mutable_path_point()->set_theta(
+        pnc::NormalizeAngle(M_PI / 2 + index));
+    point.mutable_path_point()->set_kappa(1 / circular_radius);
+    point.mutable_path_point()->set_s(2 * M_PI * circular_radius * i / 300);
+
+    point.set_relative_time(2 * M_PI * circular_radius * i / 3000);
+
+    if (i < 50 || i > 250) {
+      ADEBUG << "[TrajectoryAnalyzer]  trajectory_point: "
+             << point.ShortDebugString();
+    }
+
+    cal_trajectory.emplace_back(point);
+  }
+
+  trajectory_.mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+  trajectory_.mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());
+}
+
+void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
+  uint32_t rows = 230;
+
+  double x[rows] = {0};
+  double y[rows] = {0};
+  double phi[rows] = {0};
+  double s[rows] = {0};
+  double kappa[rows] = {0};
+  double v[rows] = {0};
+  double a[rows] = {0};
+  double steer[rows] = {0};
+  double relative_time[rows] = {0};
+  double is_forward[rows] = {0};
+
+  std::string planning_path =
+      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+      "low_speed_straight_line_planning.txt";
+
+  std::ifstream cal_table;
+  cal_table.open(planning_path, std::ios::in);
+  int l = 0;
+  if (!cal_table.is_open()) {
+    AERROR << "open file failed.";
+  }
+
+  while (cal_table >> x[l] >> y[l] >> phi[l] >> s[l] >> kappa[l] >> v[l] >>
+         a[l] >> steer[l] >> relative_time[l] >> is_forward[l]) {
+    l++;
+  }
+
+  cal_table.close();
+
+  trajectory_.mutable_estop()->set_is_estop(false);
+  trajectory_.set_total_path_length(s[rows - 1]);
+  trajectory_.set_total_path_time(relative_time[rows - 1]);
+
+  deepway::pnc::TrajectoryPoint point;
+  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
+
+  double circular_radius = 50.0;
+
+  for (size_t i = 0; i < rows; i++) {
+    point.set_relative_time(relative_time[i]);
+
+    point.set_v(v[i]);
+    point.set_a(a[i]);
+
+    double index = 2 * M_PI * s[i] / (2 * M_PI * circular_radius);
+
+    point.mutable_path_point()->set_x(circular_radius * std::cos(index));
+    point.mutable_path_point()->set_y(circular_radius * std::sin(index));
+    point.mutable_path_point()->set_theta(
+        pnc::NormalizeAngle(M_PI / 2 + index));
+    point.mutable_path_point()->set_kappa(1 / circular_radius);
+    point.mutable_path_point()->set_s(s[i]);
+
+    if (i < 50 || i > 200) {
+      ADEBUG << "[TrajectoryAnalyzer] created_trajectory_point: "
+             << point.ShortDebugString();
+    }
+
+    cal_trajectory.emplace_back(point);
+  }
+  trajectory_.mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+  trajectory_.mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());
+}
+
+// const speed
+void TrajectoryGenerator::GenerateSineWaveTrajectory() {
+
   double circular_radius = 50.0;
 
   deepway::pnc::TrajectoryPoint point;

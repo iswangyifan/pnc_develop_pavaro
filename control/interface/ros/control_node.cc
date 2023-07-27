@@ -53,7 +53,9 @@ void ControlNode::GetTrajectory(
   // trajectory_generator_.GenerateStraightTrajectoryAcc();
   // trajectory_generator_.GenerateStraightTrajectory();
   // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
-  trajectory_generator_.GenerateCircularMotionTrajectory();
+  // trajectory_generator_.GenerateCircularMotionTrajectory();
+  trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
+
 }
 
 void ControlNode::GetLocalization(

@@ -11,7 +11,6 @@
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "pnc_map/data_pool.h"
-#include "pnc_map/hdmap_server/hdmap_server.h"
 #include "std_msgs/msg/color_rgba.hpp"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
@@ -24,16 +23,6 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
       new deepway::pnc::GlogHelper{"planning"}};
   AINFO << name << " Node Created!";
-
-  // TODO(zhubing, ronglei): move to a seprated module for simulating EMLane,
-  //  and relative code in pnc_map should be move, after EMLane interface
-  //  defined.
-  // Load and Init HDMap
-  auto hdmap_server = deepway::pnc_map::HDMapServer::GetInstance();
-  if (!hdmap_server ||
-      !hdmap_server->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
-    AERROR << "HDMap init failed !";
-  }
 
   // Create Subscriptions
   // 1. Subscripte prediction

@@ -19,7 +19,11 @@ class TrajectoryGenerator {
   void GenerateStraightTrajectoryAcc();
 
   void GenerateStraightTrajectoryByHybridAStar();
+
   void GenerateCircularMotionTrajectory();
+  void GenerateCircularMotionTrajectoryAcc();
+
+  void GenerateSineWaveTrajectory();
 
   const planning::ADCTrajectory Trajectory() {
     return trajectory_;

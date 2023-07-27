@@ -28,20 +28,10 @@ class ReferenceLineProvider {
 
   void Stop() {}
 
-  bool CreateReferenceLines(const pnc::TruckState& truck_state,
-                            std::list<ReferenceLine>* reference_lines);
-
   bool CreateReferenceLines(const std::shared_ptr<pnc::EmLanes>& em_lines,
                             std::list<ReferenceLine>* reference_lines);
 
  private:
-  bool ComputePathPointsProfile(const std::vector<pnc::Vec2d>& points,
-                                std::vector<double>* const headings,
-                                std::vector<double>* const accu_s,
-                                std::vector<double>* const kappa,
-                                std::vector<double>* const dkappa,
-                                std::vector<double>* const ddkappa);
-
   void ComputePathPointsProfile(
       std::vector<pnc::Vec2d>* points,
       std::vector<double>* headings,
@@ -57,7 +47,6 @@ class ReferenceLineProvider {
   pnc::TruckState truck_state_;
   std::list<ReferenceLine> reference_lines_;
   std::queue<std::list<ReferenceLine>> reference_lines_history_;
-  int last_ego_lane_id_ = -1;
 };
 
 }  // namespace pnc_map
