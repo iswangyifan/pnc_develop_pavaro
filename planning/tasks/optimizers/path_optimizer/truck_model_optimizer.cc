@@ -259,7 +259,7 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   static Eigen::VectorXd r = Eigen::VectorXd::Zero(1);
 
   Q(0, 0) = weights_.l();
-  Q(1, 1) = weights_.theta();
+  Q(1, 1) = weights_.theta() * std::fmax(init_speed_ * init_speed_, 5.0);
   Q(2, 2) = weights_.beta();
   Q(3, 3) = weights_.kappa();
   R(0, 0) = weights_.dkappa();
@@ -388,7 +388,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   static Eigen::VectorXd r = Eigen::VectorXd::Zero(1);
 
   Q(0, 0) = weights_.l();
-  Q(1, 1) = weights_.theta();
+  Q(1, 1) = weights_.theta() * std::fmax(init_speed_ * init_speed_, 5.0);
   Q(2, 2) = weights_.kappa();
   R(0, 0) = weights_.dkappa();
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
