@@ -23,9 +23,16 @@ void DebugTool::DebugInfoCallback(
     } else if (size == 7 || size == 8) {
       row_num = 4;
       col_num = 2;
+    } else if (size == 9) {
+      row_num = 3;
+      col_num = 3;
     } else {
       row_num = 4;
-      col_num = 3;
+      if ((size % 4) != 0) {
+        col_num = int(size / 4) + 1;
+      } else {
+        col_num = int(size / 4);
+      }
     }
   }
   if (!flag) {
