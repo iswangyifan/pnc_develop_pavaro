@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 #include "common/math/vec2d.h"
 #include "common/util/point_factory.h"
 #include "planning/common/constraint_checker/constraint_checker.h"
@@ -125,8 +126,12 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
   //   return false;
   // }
   for (const auto& task_ptr : task_list_) {
+    double start = pnc::Time::NowInSeconds();
     bool status = task_ptr->Process(reference_line_info, frame);
+    double cost_time = (pnc::Time::NowInSeconds() - start) * 1000.0;
+    AERROR << "Cost Time of Task " << task_ptr->name() << " is: " << cost_time << "ms.";
     if (status == false) {
+      AERROR << "Task " << task_ptr->name() << " Process Failed!";
       reference_line_info->set_drivable(false);
       reference_line_info->set_cost(std::numeric_limits<double>::infinity());
       return false;

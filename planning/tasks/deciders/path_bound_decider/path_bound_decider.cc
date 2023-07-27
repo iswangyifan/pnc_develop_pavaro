@@ -698,9 +698,9 @@ bool PathBoundDecider::GeneratePathBoundary(
   size_t bound_size = lane_bound_pair.size();
   for (size_t i = 0; i < bound_size; ++i) {
     double l_min =
-        std::fmin(lane_bound_pair[i].first, obstacles_bound_pair[i].first);
+        std::fmax(lane_bound_pair[i].first, obstacles_bound_pair[i].first);
     double l_max =
-        std::fmax(lane_bound_pair[i].second, obstacles_bound_pair[i].second);
+        std::fmin(lane_bound_pair[i].second, obstacles_bound_pair[i].second);
     path_bound_pair->emplace_back(l_min, l_max);
   }
   return true;
