@@ -200,8 +200,11 @@ void DynamicModelNode::ResetInitStateCallback(
     return;
   }
   AINFO << "Receive reset init state command !";
-  v_x1_ = msg->pose.pose.position.x;
-  acc_cmd_ = msg->pose.pose.position.y;
+  x_1_ = msg->pose.pose.position.x;
+  y_1_ = msg->pose.pose.position.y;
+  theta_1_ = msg->pose.pose.position.z;
+  v_x1_ = msg->pose.pose.orientation.x;
+  acc_cmd_ = msg->pose.pose.orientation.y;
 }
 
 void DynamicModelNode::TimerCallback() {
@@ -258,9 +261,13 @@ void DynamicModelNode::PlanningTrajCallback(
 
 void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
+  const auto& now = pnc::Time::NowInSeconds();
   acc_cmd_ = msg->acceleration;
   wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
-  control_time_ = pnc::Time::NowInSeconds() - msg->header.timestamp_sec;
+  if (control_cmd_time_stamp_ > 0) {
+    control_time_ = now - control_cmd_time_stamp_;
+  }
+  control_cmd_time_stamp_ = now;
   UpdateDynamicModel();
 }
 

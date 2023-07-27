@@ -105,6 +105,9 @@ class SimulationPanel : public rviz_common::Panel {
   QLineEdit *text_destination_x_;
   QLineEdit *text_destination_y_;
   QPushButton *start_simulation_;
+  QLineEdit *text_init_x_;
+  QLineEdit *text_init_y_;
+  QLineEdit *text_init_heading_;
   QLineEdit *text_init_v_;
   QLineEdit *text_init_a_;
   QPushButton *reset_init_;
