@@ -57,7 +57,7 @@ bool SpeedDecider::Process(ReferenceLineInfo* const reference_line_info,
     AERROR << "Update Speed Data failed";
     return false;
   }
-  DrawDebugInfo();
+  // DrawDebugInfo();
   return true;
 }
 

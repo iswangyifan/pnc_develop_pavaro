@@ -7,6 +7,7 @@
 
 #include "planning/tasks/task.h"
 #include "planning/tasks/optimizers/path_optimizer/truck_model_optimizer.h"
+#include "planning/tasks/optimizers/path_optimizer/mass_point_model_optimizer.h"
 
 namespace deepway {
 namespace planning {
@@ -21,7 +22,13 @@ class PathOptimizer : public Task {
                Frame* const frame) override;
 
  private:
+  void DrawSLDebugInfo();
+  void DrawCartesianDebugInfo();
+  void LogPlannedPath();
+
+ private:
   TruckModelOptimizer truck_model_optimizer_;
+  // MassPointModelOptimizer truck_model_optimizer_;
 };
 
 } // namespace planning
