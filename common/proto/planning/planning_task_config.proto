@@ -53,7 +53,7 @@ message PathDeciderConfig {
 
 message StGraphDeciderConfig {
   optional bool enabled = 1;
-  optional double total_time = 3 [default = 7.0];
+  optional double total_time = 3 [default = 8.0];
   optional double boundary_buffer_l = 4 [default = 0.1];
   optional double max_centric_acceleration_limit = 5 [default = 2.0];
   optional double minimal_kappa = 6 [default = 0.00001];
@@ -69,21 +69,20 @@ message SpeedDeciderConfig {
   optional double min_sample_time = 3 [default = 0.1];
   optional double num_velocity_sample = 4 [default = 9.0];
   optional double min_velocity_resolution = 5 [default = 1.0];
-  optional double stop_lon_deceision_distance_buffer = 6 [default = 5.0]; 
-  optional double follow_lon_deceision_distance_buffer = 7 [default = 1.0];
-  optional double overtake_lon_deceision_distance_buffer = 8 [default = 1.0];
+  optional double lon_stop_distance_buffer = 6 [default = 5.0]; 
+  optional double lon_follow_distance_buffer = 7 [default = 1.0];
+  optional double lon_overtake_distance_buffer = 8 [default = 1.0];
   optional double default_s_sample_buffer = 9 [default = 10.0];
   optional double min_s_resolution = 10 [default = 1.0];
   optional double dense_time_resolution = 11 [default = 0.1];
   optional double max_delta_v = 12 [default = 33.0];
-  optional double max_acceleration = 13 [default = 5.0];
-  optional double max_jerk = 14 [default = 10.0];
-  optional double weight_lon_velocity = 15 [default = 20.0];
-  optional double weight_lon_accelerate = 16 [default = 3.0];
-  optional double weight_lon_jerk = 17 [default = 1.0];
-  optional double weight_lon_collision = 18 [default = 1.0];
-  optional double weigh_sample_t = 19 [default = 3.0];
+  optional double max_acceleration = 13 [default = 4.0];
+  optional double max_jerk = 14 [default = 4.0];
+  optional SpeedDeciderWeights default_weights = 15;
+  optional SpeedDeciderWeights has_obs_weights = 16;
+  
   optional bool enable_speed_limit = 20 [default = false];
+  optional double lon_dist_cost_std = 21 [default = 0.5];
 }
 
 message SpeedOptimizerConfig {
@@ -100,13 +99,22 @@ message PathOptimizerWeights {
   optional double dkappa = 6 [default = 1.0];
 }
 
+message SpeedDeciderWeights {
+  optional double guide_velocity = 1 [default = 33.0];
+  optional double accelerate = 3 [default = 3.0];
+  optional double jerk = 4 [default = 1.0];
+  optional double collision_dist = 5 [default = 1.0];
+  optional double follow_dist = 6;
+
+}
+
+
 message SpeedOptimizerWeights {
   optional double dds = 1 [default = 1.0];
   optional double ddds = 2 [default = 1.0];
   optional double a_c = 3 [default = 1.0];
   optional double s_ref = 4 [default = 1.0];
   optional double ds_ref = 5 [default = 1.0];
-  optional double ds_slack = 6 [default = 1.0];
-  optional double dds_slack = 7 [default = 1.0];
-  optional double ddds_slack = 8 [default = 1.0];
+  optional double dds_slack = 6 [default = 1.0];
+  optional double ddds_slack = 7 [default = 1.0];
 }

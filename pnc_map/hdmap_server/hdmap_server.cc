@@ -126,8 +126,12 @@ bool HDMapServer::UpdateHDMap() {
 
     // center
     for (int i = 0; i < lane.right_boundary.size(); i++) {
-      lane.center_line.push_back(
-          (lane.left_boundary[i] + lane.right_boundary[i]) / 2.0);
+      const auto& vec_point =
+          (lane.left_boundary[i] + lane.right_boundary[i]) / 2.0;
+      if (i > 0) {
+        lane.length += vec_point.DistanceTo(lane.center_line.back());
+      }
+      lane.center_line.push_back(vec_point);
     }
 
     hdmap_->hdmap_lanes.push_back(std::move(lane));
@@ -150,8 +154,8 @@ void HDMapServer::ReSampleBoundaryAndCenterLine() {
       int point_num = int(length / resolution);
       if (point_num > 0) {
         double step_s = length / (point_num + 1);
-        double v_length = points[i].DistanceTo(points[i+1]);
-        auto v = points[i+1] - points[i];
+        double v_length = points[i].DistanceTo(points[i + 1]);
+        auto v = points[i + 1] - points[i];
         for (int num = 1; num <= point_num; num++) {
           double ratio = num * step_s / v_length;
           pnc::Vec2d t_point = points[i] + v * ratio;
@@ -251,8 +255,9 @@ int HDMapServer::GetNearestLaneId(double x, double y, double theta, int id) {
   int nearest_lane_id = -1;
   if (id > 0) {
     // current
-    if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end())
+    if (hdmap_->hdmap_lanes_map.find(id) == hdmap_->hdmap_lanes_map.end()) {
       return id;
+    }
     for (const auto& point : hdmap_->hdmap_lanes_map[id].center_line) {
       double t_dis = vec_point.DistanceSquareTo(point);
       if (t_dis < dis) {

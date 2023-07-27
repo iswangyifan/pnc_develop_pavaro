@@ -7,7 +7,9 @@
 #include "common/logger/logger.h"
 #include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
+#include "pnc_map/data_pool.h"
 #include "pnc_map/hdmap_server/hdmap_server.h"
 
 namespace deepway {
@@ -22,9 +24,12 @@ bool ReferenceLineProvider::CreateReferenceLines(
   }
   auto hdmap_server = pnc_map::HDMapServer::GetInstance();
 
-  int lane_id = hdmap_server->GetNearestLaneId(
-      truck_state.tractor_state().x(), truck_state.tractor_state().y(),
-      truck_state.tractor_state().heading());
+  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+
+  int lane_id =
+      hdmap_server->GetNearestLaneId(localize_pose.x, localize_pose.y,
+                                     localize_pose.heading, last_ego_lane_id_);
+  last_ego_lane_id_ = lane_id;
 
   // cal right id
   int current_id = lane_id;
@@ -77,23 +82,24 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     points.insert(points.end(), lane.center_line.begin(),
                   lane.center_line.end());
-    const std::vector<int>& successor_ids =
-        hdmap_server->GetSuccessorIds(current_id);
-    if (!successor_ids.empty()) {
+
+    double succ_lane_length = 0.0;
+    std::vector<int> successor_ids = hdmap_server->GetSuccessorIds(current_id);
+    while (succ_lane_length < 100 && !successor_ids.empty()) {
       int id = successor_ids.front();
       const auto& succ_lane = hdmap_server->GetLane(id);
       points.insert(points.end(), succ_lane.center_line.begin(),
                     succ_lane.center_line.end());
+      succ_lane_length += succ_lane.length;
+      successor_ids = hdmap_server->GetSuccessorIds(id);
     }
 
     double s, l;
     pnc::LineSegments line_segments(points);
-    line_segments.GetProjection(
-        {truck_state.tractor_state().x(), truck_state.tractor_state().y()}, &s,
-        &l);
+    line_segments.GetProjection({localize_pose.x, localize_pose.y}, &s, &l);
 
     double x, y;
-    double start_s = s - 40.0;
+    double start_s = s - 20.0;
     int start_index = 0;
     line_segments.GetXY(start_s, &x, &y, &start_index);
 
@@ -104,23 +110,26 @@ bool ReferenceLineProvider::CreateReferenceLines(
     std::vector<double> headings, accu_s, kappa, dkappa, ddkappa;
     std::vector<pnc::Vec2d> new_points(points.begin() + start_index,
                                        points.begin() + end_index + 1);
+
     // change local to vehicle
     double xx, yy;
     for (auto& it : new_points) {
       xx = it.x();
       yy = it.y();
-      pnc::TransformLocalToVehicleCoord(
-          truck_state.tractor_state().x(), truck_state.tractor_state().y(),
-          truck_state.tractor_state().heading(), &xx, &yy);
+      pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
+                                        localize_pose.heading, &xx, &yy);
       it.set_x(xx);
       it.set_y(yy);
     }
 
-    if (!ComputePathPointsProfile(new_points, &headings, &accu_s, &kappa,
-                                  &dkappa, &ddkappa)) {
-      AINFO << "ComputePathPointProfile failed";
-      return false;
-    }
+    ComputePathPointsProfile(&new_points, &headings, &accu_s, &kappa, &dkappa, &ddkappa);
+
+    // if (!ComputePathPointsProfile(new_points, &headings, &accu_s, &kappa,
+    //                               &dkappa, &ddkappa)) {
+    //   AINFO << "ComputePathPointProfile failed";
+    //   return false;
+    // }
+
     std::vector<pnc::PathPoint> path_points;
     for (std::size_t i = 0; i < new_points.size(); i++) {
       pnc::PathPoint path_point;
@@ -177,6 +186,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     index++;
   }
 
+  DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;
 }
 
@@ -231,21 +241,30 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
 
     ref_line.set_id(std::to_string(lane_id));
-    ref_line.set_left_lane_id(std::to_string(left_id));
-    ref_line.set_right_lane_id(std::to_string(right_id));
+    auto left_lane =
+        std::find_if(em_lines->lane_info().begin(), em_lines->lane_info().end(),
+                     [&](const pnc::LaneInfo& l) {
+                       return l.lane_order() == lane.lane_order() + 1;
+                     });
+    auto has_left_lane = left_lane != em_lines->lane_info().end();
+    auto right_lane =
+        std::find_if(em_lines->lane_info().begin(), em_lines->lane_info().end(),
+                     [&](const pnc::LaneInfo& l) {
+                       return l.lane_order() == lane.lane_order() - 1;
+                     });
+    auto has_right_lane = right_lane != em_lines->lane_info().end();
+    ref_line.set_left_lane_id(has_left_lane ? std::to_string(left_lane->lane_id()) : "");
+    ref_line.set_right_lane_id(has_right_lane ? std::to_string(right_lane->lane_id()) : "");
     ref_line.set_lane_width(lane.width());
-    ref_line.set_left_road_width(
-        10.0);  // don't have this context in proto file !!!
-    ref_line.set_right_road_width(
-        10.0);  // don't have this context in proto file !!!
+    ref_line.set_left_road_width(has_left_lane ? left_lane->width() : 10.0);
+    ref_line.set_right_road_width(has_right_lane ? right_lane->width() : 10.0);
     ref_line.set_min_speed_limit(lane.min_speed_limit());
     ref_line.set_max_speed_limit(lane.max_speed_limit());
     ref_line.set_left_lane_marking_type(left_lm.type());
     ref_line.set_right_lane_marking_type(right_lm.type());
     ref_line.set_restricted_lane_type(lane.restricted_lane_type());
     ref_line.set_lane_order(lane.lane_order());
-    ref_line.set_is_emergency_lane(lane.lane_type() ==
-                                   pnc::LaneType::LAT_EMERGENCY);
+    ref_line.set_is_emergency_lane(lane.lane_type() == pnc::LaneType::LAT_EMERGENCY);
     ref_line.set_is_death_lane(lane.is_lane_ending());
     ref_line.set_is_recommended_lane(false);  // will be deleted !!!
 
@@ -253,6 +272,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     reference_lines->emplace_back(ref_line);
   }
 
+  DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;
 }
 
@@ -304,7 +324,7 @@ bool ReferenceLineProvider::ComputePathPointsProfile(
 
   // headings
   for (std::size_t i = 0; i < size; i++) {
-    headings->push_back(std::atan2(dxs[i], dys[i]));
+    headings->push_back(std::atan2(dys[i], dxs[i]));
   }
 
   // accu_s
@@ -438,6 +458,107 @@ bool ReferenceLineProvider::ComputePathPointsProfile(
     ddkappa->push_back(std::move(t_ddkappa));
   }
   return true;
+}
+
+void ReferenceLineProvider::ComputePathPointsProfile(
+    std::vector<pnc::Vec2d>* points,
+    std::vector<double>* headings,
+    std::vector<double>* accu_s, 
+    std::vector<double>* kappa, 
+    std::vector<double>* dkappa, 
+    std::vector<double>* ddkappa) {
+  constexpr int kThirdOrder = 3;
+  int path_point_num = points->size();
+  Eigen::VectorXd temp_local_path_x(path_point_num), temp_local_path_y(path_point_num);
+  
+  int j = 0;
+  for (int i = 0; i < path_point_num; ++i) {
+    if (i % 1 == 0) {
+      temp_local_path_x(j) = points->at(i).x();
+      temp_local_path_y(j) = points->at(i).y();
+      ++j;
+    }
+  }
+
+  Eigen::VectorXd local_path_x(j), local_path_y(j);
+  for (int i = 0; i < j; ++i) {
+    local_path_x(i) = temp_local_path_x(i);
+    local_path_y(i) = temp_local_path_y(i);
+  }
+  
+  Eigen::VectorXd coffes(4);
+  coffes << 0.01, 0.0001, 0.0, 0.0;
+  if (path_point_num > kThirdOrder + 1) {
+    coffes = polyfit(local_path_x, local_path_y, kThirdOrder);
+  }
+
+  // std::array<double, 4> coffes = pnc::FitPolynomial<3>(*points);
+  
+  headings->clear();
+  accu_s->clear(); 
+  kappa->clear(); 
+  dkappa->clear(); 
+  ddkappa->clear();
+  
+  double s = 0.0;
+  double init_x = local_path_x(0);
+  double end_x =local_path_x(j - 1);
+  points->clear();
+
+  for (double x = init_x; x <= end_x; x += 0.5) {
+    double y = coffes[0] + coffes[1] * x +
+        coffes[2] * std::pow(x, 2) +
+        coffes[3] * std::pow(x, 3);
+    
+    if (!points->empty()) {
+      s += std::hypot(points->back().x() - x, points->back().y() - y);
+    }
+
+    double theta = std::atan(coffes[1] + 2 * coffes[2] * x +
+        3 * coffes[3] * std::pow(x, 2));
+    double dy = 3 * coffes[3] * x * x + 2 * coffes[2] * x + coffes[1];
+    double d2y = 6 * coffes[3] * x + 2 * coffes[2];
+    double k = d2y / std::pow((1 + dy * dy), 1.5);
+
+    points->emplace_back(pnc::Vec2d(x, y));
+    headings->emplace_back(theta);
+    accu_s->emplace_back(s);
+    kappa->emplace_back(k);
+    dkappa->emplace_back(0.0);
+    ddkappa->emplace_back(0.0);
+  }
+}
+
+Eigen::VectorXd ReferenceLineProvider::polyfit(
+    Eigen::VectorXd xvals, Eigen::VectorXd yvals, int order) {
+  auto sz = xvals.size();
+
+  assert(sz == yvals.size());
+  assert(order >= 1 && order <= sz - 1); 
+
+  Eigen::MatrixXd A(sz, order + 1);
+
+  for (int i = 0; i < sz; i++) {
+    A(i, 0) = 1.0;
+  }
+
+  for (int j = 0; j < sz; j++) {
+    for (int i = 0; i < order; i++) {
+      A(j, i + 1) = A(j, i) * xvals(j);
+    }
+  }
+
+  // auto weights
+  Eigen::VectorXd d(sz);
+  for (int k = 0; k < sz; k++) {
+    d(k) = sz - k;
+  }
+  Eigen::MatrixXd D_weights(d.asDiagonal());
+  A = D_weights * A;
+  auto y = D_weights * yvals;
+  auto Q = A.householderQr();
+  auto result = Q.solve(y);
+  return result;
 }
 
 }  // namespace pnc_map

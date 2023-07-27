@@ -10,8 +10,9 @@ default_task_config: {
     default_lane_width: 3.75
     forward_detection_zone_min: 15.0
     backward_detection_zone_min: 0.0
-    check_time_on_same_direction: 3.0
-    check_time_on_opposite_direction: 5.0
+    forward_detection_time_length: 5.0
+    check_time_on_same_direction: 5.0
+    check_time_on_opposite_direction: 8.0
     lateral_shift_distance_max: 0.3
     safe_count: 20
     hold_on_direction_count: 5
@@ -29,7 +30,7 @@ default_task_config: {
     default_lane_width: 5.0
     max_lateral_acceleration: 1.5
     adc_edge_buffer: 0.0
-    adc_bound_buffer: 0.5
+    adc_bound_buffer: 0.3
     adc_buff_coeff: 0.0
     obstacles_bound_lat_max: 8.0
   }
@@ -41,19 +42,19 @@ default_task_config: {
     enabled: true
     defalut_weights {
       area: 1.5
-      l: 1.0
-      theta: 10.0
+      l: 10.0
+      theta: 100.0
       beta: 0.0
-      kappa: 100.0
-      dkappa: 1000.0
+      kappa: 10.0
+      dkappa: 10000000.0
     }
     lane_change_weights {
       area: 1.5
       l: 1.0
-      theta: 1.0
-      beta: 1.0
-      kappa: 1.0
-      dkappa: 1.0
+      theta: 50.0
+      beta: 0.0
+      kappa: 10.0
+      dkappa: 10000.0
     }
   }
 }
@@ -65,8 +66,8 @@ default_task_config: {
     lateral_ignore_buffer: 3
     static_obstacle_buffer: 0.3
     stop_distance: 8
-    short_path_length_threshold: 20
-    min_reference_line_remain_length: 50
+    short_path_length_threshold: 10
+    min_reference_line_remain_length: 10
     virtual_obstacle_stop_distance:0.5
   }
 }
@@ -74,7 +75,8 @@ default_task_config: {
 default_task_config: {
   task_type: ST_GRAPH_DECIDER
   st_graph_decider_config {
-    enabled: false
+    enabled: true
+    max_centric_acceleration_limit: 4
   }
 }
 
@@ -82,6 +84,22 @@ default_task_config: {
   task_type: SPEED_DECIDER
   speed_decider_config {
     enabled: true
+    lon_dist_cost_std: 30
+    default_s_sample_buffer: 50
+    default_weights {
+      guide_velocity: 20.0
+      accelerate: 15.0
+      jerk: 10.0
+      collision_dist: 0
+      follow_dist: 0
+    }
+    has_obs_weights {
+      guide_velocity: 1.0
+      accelerate: 15.0
+      jerk: 10.0
+      collision_dist: 100.0
+      follow_dist: 20
+    }
   }
 }
 
@@ -90,13 +108,12 @@ default_task_config: {
   speed_optimizer_config {
     enabled: true
     default_weights {
-      dds: 100.0
-      ddds: 1.0
-      a_c: 1000.0
-      s_ref: 1.0
+      dds: 1.0
+      ddds: 500.0
+      a_c: 2000.0
+      s_ref: 10.0
       ds_ref: 10.0
-      ds_slack: 100000.0
-      dds_slack: 10000.0
+      dds_slack: 1000.0
       ddds_slack: 10000.0
     }
   }

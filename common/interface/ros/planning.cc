@@ -3,7 +3,7 @@
  *****************************************************************************/
 
 #include "common/interface/ros/conversion.h"
-
+#include "common/logger/logger.h"
 namespace deepway {
 namespace pnc {
 
@@ -19,6 +19,7 @@ void PlanningConversion(
   msg_ptr->replan_reason = proto.replan_reason();
 
   common_msgs::msg::TrajectoryPoint point_temp;
+  msg_ptr->trajectory_point.clear();
   for (const auto& trajectory_point : proto.trajectory_point()) {
     TrajectoryPointConversion(trajectory_point, &point_temp);
     msg_ptr->trajectory_point.emplace_back(point_temp);
@@ -42,6 +43,7 @@ void PlanningConversion(
   msg_ptr->target_lane_id = proto.target_lane_id();
 
   planning_msgs::msg::TaskStatus task_status_temp;
+  msg_ptr->task_status.clear();
   for (const auto& task_status : proto.task_status()) {
     task_status_temp.name = task_status.name();
     task_status_temp.cost_time_ms = task_status.cost_time_ms();
@@ -65,6 +67,7 @@ void PlanningConversion(
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
+  msg_ptr->obstalce_decision.clear();
   for (const auto& obstacle : proto.object_decision()) {
     // TODO:skip the id conversion from proto and wait for assurance about it
     // later.
@@ -91,13 +94,46 @@ void PlanningConversion(
     msg_ptr->obstalce_decision.emplace_back(obstacle_decision_temp);
   }
 
-  msg_ptr->lateral_shift_obstacle.id = proto.lateral_shift_obstacle().id();
+  msg_ptr->lateral_shift_obstacle.id = proto.lateral_shift_status().obstacle_id();
   msg_ptr->lateral_shift_obstacle.direction =
-      static_cast<uint8_t>(proto.lateral_shift_obstacle().direction());
+      static_cast<uint8_t>(proto.lateral_shift_status().type());
   msg_ptr->lateral_shift_obstacle.distance =
-      proto.lateral_shift_obstacle().distance();
+      proto.lateral_shift_status().distance_m();
   msg_ptr->turn_signal = proto.turn_signal();
   msg_ptr->error_code = static_cast<uint16_t>(proto.error_code());
+
+  msg_ptr->target_speed = proto.target_speed();
+
+  if (proto.has_lane_change_status()) {
+    if (proto.lane_change_status().status() ==
+        planning::LaneChangeStatus::LANE_FOLLOW) {
+      ADEBUG << "lane_follow_status in";
+      ADEBUG << "LaneChangeStatus = " << static_cast<int>(planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW);
+      msg_ptr->lane_change_status.status =
+          planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW;
+    } else if (proto.lane_change_status().status() ==
+               planning::LaneChangeStatus::LANE_CHANGE_PREPARE) {
+      msg_ptr->lane_change_status.status =
+          planning_msgs::msg::LaneChangeStatus::LANE_CHANGE_PREPARE;
+    } else if (proto.lane_change_status().status() ==
+               planning::LaneChangeStatus::LANE_CHANGE) {
+      msg_ptr->lane_change_status.status =
+          planning_msgs::msg::LaneChangeStatus::LANE_CHANGE;
+    } else {
+    }
+    msg_ptr->lane_change_status.path_id = 
+        std::stoi(proto.lane_change_status().path_id());
+    msg_ptr->lane_change_status.timestamp = 
+        proto.lane_change_status().timestamp();
+    msg_ptr->lane_change_status.turn_signal = 
+        static_cast<uint8_t>(proto.lane_change_status().turn_signal());
+  } else {
+  }
+
+  if (proto.has_debug()) {
+    DebugConversion(proto.debug(), &(msg_ptr->debug));
+  }
+
 }
 
 }  // namespace pnc

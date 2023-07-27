@@ -7,9 +7,11 @@
 
 
 #include <vector>
+#include <limits>
 
 #include "Eigen/Core"
 #include "osqp/osqp.h"
+#include "osqp/constants.h"
 
 namespace deepway {
 namespace pnc {
@@ -18,6 +20,9 @@ class QPSolver {
  public:
   QPSolver() = delete;
   explicit QPSolver(const int max_iter);
+  double ObjectiveValue() {
+    return obj_val_;
+  }
 
  protected:
   virtual bool Optimize();
@@ -53,7 +58,10 @@ class QPSolver {
 
   void LogOsqpSolverStatus(const int status);
 
+  std::string DebugString(const OSQPWorkspace *work);
+
  protected:
+  double obj_val_ = std::numeric_limits<double>::infinity();
   int max_iter_;
   size_t kernel_dim_;
   std::vector<double> solution_;
