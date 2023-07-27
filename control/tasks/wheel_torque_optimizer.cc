@@ -23,8 +23,8 @@ WheelTorqueOptimizer::~WheelTorqueOptimizer() {}
 
 bool WheelTorqueOptimizer::Init(const pnc::TaskConfig &config) {
   config_ = config.wheel_torque_optimizer_config();
-  // ADEBUG << "[WheelTorqueOptimizer] WheelTorqueOptimizerConfig: "
-  //        << config_.ShortDebugString();
+  ADEBUG << "[WheelTorqueOptimizer] WheelTorqueOptimizerConfig: "
+         << config_.ShortDebugString();
 
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
 
@@ -70,11 +70,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   double current_control_time = pnc::Time::NowInSeconds();
   double preview_control_time =
       current_control_time + config_.preview_window() * FLAGS_control_period;
+
   pnc::TrajectoryPoint preview_point =
       trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
           current_control_time);
-  // ADEBUG << "[WheelTorqueOptimizer] preview_point: "
-  //        << preview_point.ShortDebugString();
+  ADEBUG << "[WheelTorqueOptimizer] preview_point: "
+         << preview_point.ShortDebugString();
   debug->mutable_preview_point()->CopyFrom(preview_point);
 
   preview_speed_reference_ = preview_point.v();
@@ -82,7 +83,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 1. get raw acceleration
   double brake_acceleration_cmd = injector_->acceleration();
   // ADEBUG << "[WheelTorqueOptimizer] raw cmd after PathRemain: "
-        //  << brake_acceleration_cmd;
+  //  << brake_acceleration_cmd;
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(debug, &brake_acceleration_cmd);
@@ -177,7 +178,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       previous_wheel_torque_cmd_ - config_.wheel_torque_rate_limit(),
       previous_wheel_torque_cmd_ + config_.wheel_torque_rate_limit());
   previous_wheel_torque_cmd_ = wheel_torque_cmd;  // ??
-  // ADEBUG << "[WheelTorqueOptimizer] cmd after rate limit: " << wheel_torque_cmd;
+  // ADEBUG << "[WheelTorqueOptimizer] cmd after rate limit: " <<
+  // wheel_torque_cmd;
 
   // 11. wheel torque filter
   if (config_.enable_wheel_torque_filter()) {
@@ -213,17 +215,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // cmd->set_acceleration(brake_acceleration_cmd);
   double sim_acc = injector_->acceleration();
   // sim_acc =
-  //     pnc::Clamp(sim_acc, previous_sim_acc_ - config_.vehicle_jerk_limit() / 50,
+  //     pnc::Clamp(sim_acc, previous_sim_acc_ - config_.vehicle_jerk_limit() /
+  //     50,
   //                previous_sim_acc_ + config_.vehicle_jerk_limit() / 50);
   // previous_sim_acc_ = sim_acc;
 
   cmd->set_acceleration(sim_acc);
-
-
-  if (path_remain_ < 1) {
-    cmd->set_acceleration(-2);
-    // ADEBUG << "[WheelTorqueOptimizer] enter path remain.";
-  }
 
   // ADEBUG << "[WheelTorqueOptimizer] acceleration for simulation: "
   //        << cmd->acceleration();

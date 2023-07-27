@@ -166,6 +166,15 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_debug.jerk = proto.debug().mpc_debug().jerk();
   msg->debug.mpc_debug.steer_angle_rate =
       proto.debug().mpc_debug().steer_angle_rate();
+  msg->debug.mpc_debug.mpc_x_error_average =
+      proto.debug().mpc_debug().mpc_x_error_average();
+  msg->debug.mpc_debug.mpc_y_error_average =
+      proto.debug().mpc_debug().mpc_y_error_average();
+  msg->debug.mpc_debug.mpc_v_error_average =
+      proto.debug().mpc_debug().mpc_v_error_average();      
+  msg->debug.mpc_debug.mpc_phi_error_average =
+      proto.debug().mpc_debug().mpc_phi_error_average();
+
 
   msg->debug.longitudinal_debug.is_full_stop =
       proto.debug().longitudinal_debug().is_full_stop();
@@ -177,7 +186,9 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.lateral_debug.real_steer_wheel_angle =
       proto.debug().lateral_debug().real_steer_wheel_angle();
 
-  msg->debug.pre_debug.test = proto.debug().pre_debug().test();
+  msg->debug.pre_debug.localization_x = proto.debug().pre_debug().localization_x();
+  msg->debug.pre_debug.localization_y = proto.debug().pre_debug().localization_y();
+  msg->debug.pre_debug.localization_heading = proto.debug().pre_debug().localization_heading();
 
   msg->debug.post_debug.test = proto.debug().post_debug().test();
 

@@ -74,10 +74,19 @@ class DynamicModelNode : public rclcpp::Node {
     marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
         "/dynamic_model/viz/ego_model", 1);
 
+    control_cmd_sub_ = this->create_subscription<control_msgs::msg::Control>(
+        "/pnc/control", 10,
+        std::bind(&DynamicModelNode::ControlCmdCallback, this,
+                  std::placeholders::_1));
+
     // timer
-    timer_ = this->create_wall_timer(
+    // timer_ = this->create_wall_timer(
+    //     std::chrono::milliseconds(20),
+    //     std::bind(&DynamicModelNode::TimerCallback, this));
+
+    msg_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(20),
-        std::bind(&DynamicModelNode::TimerCallback, this));
+        std::bind(&DynamicModelNode::msgCallback, this));
 
     marker_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(20),
@@ -95,15 +104,10 @@ class DynamicModelNode : public rclcpp::Node {
             "/pnc/planning", 10,
             std::bind(&DynamicModelNode::PlanningTrajCallback, this,
                       std::placeholders::_1));
-
-    control_cmd_sub_ = this->create_subscription<control_msgs::msg::Control>(
-        "/pnc/control", 10,
-        std::bind(&DynamicModelNode::ControlCmdCallback, this,
-                  std::placeholders::_1));
     // tf
     tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 
-    sim_time_ = this->get_clock()->now();
+    sim_time_ = pnc::Time::NowInSeconds();
   }
   ~DynamicModelNode() = default;
 
@@ -118,6 +122,7 @@ class DynamicModelNode : public rclcpp::Node {
   void ResetLocalizationCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void TimerCallback();
+  void msgCallback();
   void MarkerTimerCallback();
 
   void PublishLoc();
@@ -155,6 +160,7 @@ class DynamicModelNode : public rclcpp::Node {
       marker_pub_;
 
   rclcpp::TimerBase::SharedPtr timer_, marker_timer_;
+  rclcpp::TimerBase::SharedPtr msg_timer_;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
@@ -162,13 +168,15 @@ class DynamicModelNode : public rclcpp::Node {
   double y_1_;
   double theta_1_;
   double l_1_;
-  double v_x1_;
+  double v_x1_ = 0.0;
+//   double v_x1_ = 25.0;
 
   double x_2_;
   double y_2_;
   double theta_2_;
   double l_2_;
-  double v_x2_;
+  double v_x2_ = 0.0;
+//   double v_x2_ = 25.0;
 
   double delta_;  // tractor front wheel angle
   double d_;
@@ -188,15 +196,21 @@ class DynamicModelNode : public rclcpp::Node {
   double trailer_height_ = 2.0;
 
   // command
-  double wheel_angle_ = 0.0;//rad
+  double wheel_angle_ = 0.0;  // rad
   double acc_cmd_ = 0.0;
   double steer_ratio_;
 
-  builtin_interfaces::msg::Time sim_time_, traj_time_;
+  builtin_interfaces::msg::Time traj_time_;
+  double sim_time_;
 
   bool perfect_sim_ = false;
 
   planning_msgs::msg::Planning planning_traj_;
+
+  bool control_command_received_ = false;
+  bool is_first_time_ = true;
+
+  int32_t control_count_ = 0;
 };
 
 }  // namespace simulator

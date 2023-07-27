@@ -54,14 +54,8 @@ bool Control::Init(const std::string proto_config_file_path) {
 
 bool Control::Proc(LocalView& local_view, ControlCommand* const cmd) {
   // pre processor execute
-  pre_processor_.Proc(&local_view);
+  pre_processor_.Proc(&local_view, cmd);
 
-  // ADEBUG << "[Control] cmd->ShortDebugString:";
-  // ADEBUG << cmd->ShortDebugString();
-  // ADEBUG << cmd->mutable_debug()->ShortDebugString();
-  // ADEBUG << cmd->mutable_debug()->mutable_mpc_debug()->ShortDebugString();
-
-  // ADEBUG << "[Control] Control::Proc before task execution. ";
   if (!injector_->estop()) {
     auto status = VehicleMotionControl(local_view, cmd);
     if (!status) {
@@ -70,12 +64,10 @@ bool Control::Proc(LocalView& local_view, ControlCommand* const cmd) {
       injector_->set_estop_reason("Tasks Calculated Failed!");
     }
   }
-  // ADEBUG << "[Control] Control::Proc after task execution. ";
 
   // post process execution
   post_processor_.Proc(cmd);
 
-  // ADEBUG << "[Control] Control::Proc success. ";
   return true;
 }
 

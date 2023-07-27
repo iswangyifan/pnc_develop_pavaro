@@ -82,6 +82,8 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
 
   p.set_v(
       pnc::lerp(p0.v(), p0.path_point().s(), p1.v(), p1.path_point().s(), s));
+  p.set_a(
+      pnc::lerp(p0.a(), p0.path_point().s(), p1.a(), p1.path_point().s(), s));
   p.set_relative_time(pnc::lerp(p0.relative_time(), p0.path_point().s(),
                                 p1.relative_time(), p1.path_point().s(), s));
   return p;
@@ -183,8 +185,6 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
   auto it_low = std::lower_bound(trajectory_points_.begin(),
                                  trajectory_points_.end(), t, func_comp);
 
-  int index_start = 0;
-  int index_end = 0;
   if (it_low == trajectory_points_.begin()) {
     return trajectory_points_.front();
   }
@@ -193,54 +193,39 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
     return trajectory_points_.back();
   }
 
-  // if (FLAGS_query_forward_time_point_only) {
-  //   return *it_low;
-  // } else {
-  //   auto it_lower = it_low - 1;
-  //   if (it_low->relative_time() - t < t - it_lower->relative_time()) {
-  //     return *it_low;
-  //   }
-  //   return *it_lower;
-  // }
-
   auto it_lower = it_low - 1;
 
   double d_index = it_low->relative_time() - it_lower->relative_time();
   double a = t - it_lower->relative_time();
 
+  if (std::fabs(d_index) < 0.001) {
+    d_index = 0.001;
+  }
+
   pnc::TrajectoryPoint p = *it_low;
 
-
-  p.mutable_path_point()->set_x(
-      ((d_index - a) * it_lower->path_point().x() +
-       a * it_low->path_point().x()) /
-      d_index);
-  p.mutable_path_point()->set_y(
-      ((d_index - a) * it_lower->path_point().y() +
-       a * it_low->path_point().y()) /
-      d_index);
+  p.mutable_path_point()->set_x(((d_index - a) * it_lower->path_point().x() +
+                                 a * it_low->path_point().x()) /
+                                d_index);
+  p.mutable_path_point()->set_y(((d_index - a) * it_lower->path_point().y() +
+                                 a * it_low->path_point().y()) /
+                                d_index);
 
   p.mutable_path_point()->set_kappa(
       ((d_index - a) * it_lower->path_point().kappa() +
        a * it_low->path_point().kappa()) /
       d_index);
-  p.mutable_path_point()->set_s(
-      ((d_index - a) * it_lower->path_point().s() +
-       a * it_low->path_point().s()) /
-      d_index);
+  p.mutable_path_point()->set_s(((d_index - a) * it_lower->path_point().s() +
+                                 a * it_low->path_point().s()) /
+                                d_index);
 
-  p.mutable_path_point()->set_theta(pnc::AngleSlerp(
-      it_lower->path_point().theta(),
-      it_lower->path_point().s(),
-      it_low->path_point().theta(),
-      it_low->path_point().s(), p.path_point().s()));
+  p.mutable_path_point()->set_theta(
+      pnc::AngleSlerp(it_lower->path_point().theta(),
+                      it_lower->path_point().s(), it_low->path_point().theta(),
+                      it_low->path_point().s(), p.path_point().s()));
 
-  p.set_v(((d_index - a) * it_lower->v() +
-           a * it_low->v()) /
-          d_index);
-  p.set_a(((d_index - a) * it_lower->a() +
-           a * it_low->a()) /
-          d_index);
+  p.set_v(((d_index - a) * it_lower->v() + a * it_low->v()) / d_index);
+  p.set_a(((d_index - a) * it_lower->a() + a * it_low->a()) / d_index);
 
   p.set_relative_time(t);
 
@@ -255,13 +240,13 @@ const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()
 bool TrajectoryAnalyzer::ResampleTrajectory(
     const std::vector<double> &ref_time,
     std::vector<pnc::TrajectoryPoint> *const ret) {
-  // for (int i = 1; i < relative_time_.size(); ++i) {
-  //   if (!(relative_time_[i] > relative_time_[i - 1])) {
-
-  //     AERROR << "relative time index :"<<relative_time_[i] <<"must be
-  //     monotonically increasing."; return false;
-  //   }
-  // }
+  for (int i = 1; i < relative_time_.size(); ++i) {
+    if (!(relative_time_[i] > relative_time_[i - 1])) {
+      AERROR << "relative time index :" << relative_time_[i]
+             << "must be monotonically increasing.";
+      // return false;
+    }
+  }
 
   for (int i = 1; i < ref_time.size(); ++i) {
     if (!(ref_time[i] > ref_time[i - 1])) {

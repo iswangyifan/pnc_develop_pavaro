@@ -32,7 +32,7 @@ class ControlNode : public rclcpp::Node {
   ControlNode(const std::string name);
   void LoadYamlConfig();
   bool Init();
-  int Run();
+  void Run();
 
  private:
   void GetTrajectory(const planning_msgs::msg::Planning::SharedPtr msg);
@@ -58,6 +58,8 @@ class ControlNode : public rclcpp::Node {
 
   void ControlTrajectoriesVisualization(
       const deepway::control::ControlCommand& control_command_);
+  void PlanningTrajectoriesVisualization(
+      const deepway::control::LocalView& local_view);
 
  private:
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
@@ -103,12 +105,13 @@ class ControlNode : public rclcpp::Node {
   deepway::pnc::Chassis chassis_;
   deepway::pnc::ChassisInfo chassis_info_;
 
-  double pre_s_ = 0;
-  double pre_dot_s_ = 0;
-
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   deepway::control::TrajectoryGenerator trajectory_generator_;
+  visualization_msgs::msg::MarkerArray marker_array_;
+
+  bool fist_time_cal = true;
+  double control_node_start_time_ = 0.0;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

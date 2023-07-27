@@ -48,7 +48,7 @@ class MpcOptimizer : public Task {
   MpcOptimizerConfig config_;
   pnc::TruckConfig truck_param_;
   double wheel_base_ = 0.0;
-  double steer_ratio_ = 0.0;  // calibration table or single value
+  double steer_ratio_ = 0.0;
   double steer_single_direction_max_degree_ = 0.0;  // maximum turn of steer
   double max_steer_degree_ = 0.0;  // maximum turn of vehicle wheel
 
@@ -99,7 +99,10 @@ class MpcOptimizer : public Task {
   std::vector<std::vector<double>> pre_predicted_state_;
   std::vector<std::vector<double>> pre_control_cmd_;
   int mpc_failure_count_ = 0;
+  double pre_current_control_time_ = 0.0;
+  double abs_control_time_ = 0.0;
 
+  bool is_first_time_ = true;
 };
 
 }  // namespace control

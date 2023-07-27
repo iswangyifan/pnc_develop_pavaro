@@ -6,6 +6,7 @@
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
+#include "control/common/control_gflags.h"
 
 namespace deepway {
 namespace control {
@@ -18,7 +19,7 @@ MpcOptimizer::~MpcOptimizer() {}
 
 bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   config_ = config.mpc_optimizer_config();
-  // ADEBUG << "[MpcOptimizer] MpcOptimizerConfig: " << config_.ShortDebugString();
+  ADEBUG << "[MpcOptimizer] MpcOptimizerConfig: " << config_.ShortDebugString();
 
   loadTruckParameter();
 
@@ -55,7 +56,7 @@ void MpcOptimizer::loadTruckParameter() {
   steer_single_direction_max_degree_ =
       truck_param_.tractor_config().max_steer_angle() / 180.0 * M_PI;
   max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
-  // ADEBUG << "[MpcOptimizer] max_steer_degree: " << max_steer_degree_;
+  ADEBUG << "[MpcOptimizer] max_steer_degree: " << max_steer_degree_;
 }
 
 bool MpcOptimizer::LoadInitialQRState() {
@@ -130,27 +131,41 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     return false;
   }
 
-  // find matched point by nearest position
-  // const auto& matched_point =
-  //     trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
-
-  // calculated matched point based on time
-  const double current_control_time = pnc::Time::NowInSeconds();
-  pnc::TrajectoryPoint matched_point =
-      trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
-          current_control_time);
+  const double find_matched_point_time = pnc::Time::NowInMilliSeconds();
+  pnc::TrajectoryPoint matched_point;
+  if (config_.find_matched_point_by_position()) {
+    // find matched point by nearest position
+    matched_point = trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
+  } else {
+    // calculated matched point based on time
+    const double current_control_time = pnc::Time::NowInSeconds();
+    matched_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
+        current_control_time);
+  }
+  ADEBUG << "[MpcOptimizer] find_matched_point_time = "
+         << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
 
   debug->mutable_matched_point()->CopyFrom(matched_point);
   ADEBUG << "[MpcOptimizer] matched_point: "
          << matched_point.ShortDebugString();
+  const double x_station_error = matched_point.path_point().x() - 0.0;
+  if (std::fabs(x_station_error) > 5.0) {
+    AERROR << "[MpcOptimizer] MPC x station error is too large.";
+  }
+
+  const double real_vehicle_speed = pnc::TruckStateProvider::speed();
+  const double speed_error = matched_point.v() - real_vehicle_speed;
+  if (std::fabs(x_station_error) > 3.0) {
+    AERROR << "[MpcOptimizer] MPC speed error is too large.";
+  }
 
   double s_matched = 0.0;
   double s_dot_matched = 0.0;
   double d_matched = 0.0;
   double d_dot_matched = 0.0;
   trajectory_analyzer_.ToTrajectoryFrame(
-      0, 0, 0, pnc::TruckStateProvider::speed(), matched_point.path_point(),
-      &s_matched, &s_dot_matched, &d_matched, &d_dot_matched);
+      0, 0, 0, real_vehicle_speed, matched_point.path_point(), &s_matched,
+      &s_dot_matched, &d_matched, &d_dot_matched);
 
   injector_->set_s_matched(s_matched);
   injector_->set_s_dot_matched(s_dot_matched);
@@ -164,22 +179,37 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   if (mpc_init_end_time >
       trajectory_analyzer_.trajectory_points().back().relative_time()) {
     AERROR << "[MpcOptimizer] MPC Path is too short for prediction";
-    return false;
+    // return false;
   }
 
-  // horizon need change by time
+  // horizon changed by vehicle speed
+  // if (real_vehicle_speed > 20.0) {
+  //   prediction_horizon_ = 20;
+  //   control_horizon_ = 10;
+
+  // } else if (real_vehicle_speed > 10.0) {
+  //   prediction_horizon_ = 15;
+  //   control_horizon_ = 10;
+  // } else if (real_vehicle_speed > 5.0) {
+  //   prediction_horizon_ = 10;
+  //   control_horizon_ = 10;
+  // } else {
+  //   prediction_horizon_ = 10;
+  //   control_horizon_ = 10;
+  // }
+
   // config_.mutable_solver_config()->set_prediction_horizon(prediction_horizon_);
   // config_.mutable_solver_config()->set_control_horizon(control_horizon_);
   // AINFO << "[MpcOptimizer] prediction_horizon: " << prediction_horizon_
-  //       << "control_horizon: " << control_horizon_;
+  //       << ", control_horizon: " << control_horizon_;
 
   UpdateStateMatrix(debug);
 
-  // ADEBUG << "[MpcOptimizer] resample trajectory with mpc sampling time";
+  // resample trajectory with mpc sampling time
   std::vector<double> mpc_sample_time;
   double preview_time = 0.0;
   for (int i = 0; i <= prediction_horizon_; ++i) {
-    if (pnc::TruckStateProvider::speed() < 0.5) {
+    if (real_vehicle_speed < 0.5) {
       preview_time = 0.0;
     } else {
       preview_time = 0.0;
@@ -188,12 +218,19 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
                                  preview_time);
   }
 
+  ADEBUG << "[MpcOptimizer] before resample time = "
+         << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
+
+  const double find_resample_trajectory_time = pnc::Time::NowInMilliSeconds();
   std::vector<pnc::TrajectoryPoint> resample_trajectory;
   if (!trajectory_analyzer_.ResampleTrajectory(mpc_sample_time,
                                                &resample_trajectory)) {
     AERROR << "[MpcOptimizer] ResampleTrajectory failed. ";
     return false;
   }
+  ADEBUG << "[MpcOptimizer] find_resample_trajectory_time = "
+         << pnc::Time::NowInMilliSeconds() - find_resample_trajectory_time
+         << " ms. ";
 
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory.begin(), resample_trajectory.end()});
@@ -221,6 +258,10 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   // raw control command vec
   std::vector<std::vector<double>> control_cmd(
       control_horizon_, std::vector<double>(control_size_, 0));
+
+  ADEBUG << "[MpcOptimizer] before mpc solver time = "
+         << pnc::Time::NowInMilliSeconds() - find_resample_trajectory_time
+         << " ms. ";
 
   auto start_time = pnc::Time::NowInMilliSeconds();
 
@@ -261,12 +302,12 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   auto end_time = pnc::Time::NowInMilliSeconds();
   debug->set_calculated_cost_time(end_time - start_time);
-  // ADEBUG << "[MpcOptimizer] MPC calculating time = " << end_time - start_time
-  //        << " ms. ";
+  ADEBUG << "[MpcOptimizer] MPC calculating time = " << end_time - start_time
+         << " ms. ";
 
   acc_raw = control_cmd[0][0];
   steer_angle_raw = control_cmd[0][1];
-  jerk_raw = (control_cmd[1][0] - control_cmd[0][0]) / mpc_ts_;
+  jerk_raw = (control_cmd[1][0] - control_cmd[0][0]) / FLAGS_control_period;
   steer_angle_rate_raw = (control_cmd[1][1] - control_cmd[0][1]) / mpc_ts_;
 
   // mpc calculation result
@@ -279,7 +320,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   for (size_t i = 0; i < control_cmd.size(); i++) {
     ADEBUG << "[mpcOptimizer] acceleration i: " << i
-           << ",cmd: " << control_cmd[i][0];
+           << ",cmd: " << control_cmd[i][0]
+           << ", steering: " << control_cmd[i][1];
   }
 
   debug->set_acceleration(acc_raw);
@@ -292,6 +334,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   pre_predicted_state_ = std::move(predicted_state);
   pre_control_cmd_ = std::move(control_cmd);
+
+  ADEBUG << "[MpcOptimizer] after cost time = "
+         << pnc::Time::NowInMilliSeconds() - end_time << " ms. ";
 
   return true;
 }

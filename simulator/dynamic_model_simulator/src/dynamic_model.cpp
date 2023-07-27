@@ -4,7 +4,11 @@
  *****************************************************************************/
 #include "dynamic_model.h"
 
+#include <iomanip>
+
 #include "common/file/file.h"
+#include "common/logger/glog_helper.h"
+#include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 #include "common/util/coordinate.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
@@ -45,18 +49,34 @@ void DynamicModelNode::InitParam() {
   trailer_width_ = truck_config.trailer_config().width();
   trailer_height_ = truck_config.trailer_config().height();
   l_2_ = truck_config.trailer_config().wheel_base();
+
+  FLAGS_log_dir = "/deepway/src/pnc/log";
+
+  static std::shared_ptr<deepway::pnc::GlogHelper> simulator_log_ptr{
+      new deepway::pnc::GlogHelper{"Simulator"}};
 }
 
 void DynamicModelNode::Reset() {
-  x_1_ = 0.0;
+  x_1_ = 50.0;
   y_1_ = 0.0;
-  theta_1_ = 0.0;
-  v_x1_ = 0.0;
 
-  x_2_ = 0.0 - d_ - l_2_;
-  y_2_ = 0.0;
-  theta_2_ = 0.0;
-  v_x2_ = 0.0;
+  // theta_1_ = 0.0;
+  theta_1_ = M_PI / 2;
+
+  // v_x1_ = 0.0;
+  v_x1_ = 10.0;
+
+  // x_2_ = 0.0 - d_ - l_2_;
+  x_2_ = 50.0;
+
+  // y_2_ = 0.0;
+  y_2_ = 0.0 - d_ - l_2_;
+
+  // theta_2_ = 0.0;
+  theta_2_ = M_PI / 2;
+
+  // v_x2_ = 0.0;
+  v_x2_ = 10.0;
 
   delta_ = 0.0;
   v_p_ = 0.0;
@@ -103,8 +123,16 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
 }
 
 void DynamicModelNode::UpdateDynamicModel() {
-  auto temp_time = this->get_clock()->now();
-  auto t = (temp_time - sim_time_).seconds();
+  double temp_time = pnc::Time::NowInSeconds();
+  double t = 0.0;
+  if (is_first_time_) {
+    t = 0.02;
+    is_first_time_ = false;
+  } else {
+    t = temp_time - sim_time_;
+    // t = 0.02;
+  }
+
   sim_time_ = temp_time;
 
   double lamda = theta_1_ - theta_2_;
@@ -131,9 +159,12 @@ void DynamicModelNode::UpdateDynamicModel() {
 
   x_1_ = x_1_ + tractor_v_x * t +
          1.0 / 2.0 * tractor_acc_x * t * t;  // update x_1_
+  // x_1_ = x_1_ + tractor_v_x * t;  // update x_1_
   y_1_ = y_1_ + tractor_v_y * t +
          1.0 / 2.0 * tractor_acc_y * t * t;  // update y_1_
+
   theta_1_ += d_theta_1 * t;
+
 
   // trailer
   double trailer_v_x =
@@ -181,12 +212,14 @@ void DynamicModelNode::ResetLocalizationCallback(
   CalculateTrailerPose();
 }
 
-void DynamicModelNode::TimerCallback() {
-  // TODO
-  if (perfect_sim_) {
-    UpdateDynamicModelWithPerfectControl();
-  } else {
-    UpdateDynamicModel();
+void DynamicModelNode::msgCallback() {
+  if (control_command_received_) {
+    if (perfect_sim_) {
+      UpdateDynamicModelWithPerfectControl();
+    } else {
+      UpdateDynamicModel();
+      // AINFO << "222222222222: " << ++control_count_;
+    }
   }
 
   // publish loc
@@ -200,7 +233,23 @@ void DynamicModelNode::TimerCallback() {
 
   // publish tf
   PublishTF();
+  AINFO << "time: " << std::fixed << pnc::Time::NowInMilliSeconds() << " .ms";
+  AINFO << "x1_: " << x_1_;
+  AINFO << "y1_: " << y_1_;
+  AINFO << "theta_1_: " << theta_1_;
 }
+
+// void DynamicModelNode::TimerCallback() {
+
+//   if (control_command_received_) {
+//     if (perfect_sim_) {
+//       UpdateDynamicModelWithPerfectControl();
+//     } else {
+//       UpdateDynamicModel();
+//       AINFO << "222222222222: " << ++control_count_;
+//     }
+//   }
+// }
 
 void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
@@ -224,6 +273,15 @@ void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
   acc_cmd_ = msg->acceleration;
   wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
+  control_command_received_ = true;
+
+  AINFO << "11control_count: " << msg->header.sequence_num;
+  // AINFO << "11control_time : " << std::fixed << std::setprecision(6)
+  //       << msg->header.timestamp_sec;
+  // AINFO << "11control_time error : "
+  //       << pnc::Time::NowInSeconds() - msg->header.timestamp_sec;
+  AINFO << "11acc_cmd: " << acc_cmd_;
+  AINFO << "11steering: " << wheel_angle_;
 }
 
 void DynamicModelNode::MarkerTimerCallback() {

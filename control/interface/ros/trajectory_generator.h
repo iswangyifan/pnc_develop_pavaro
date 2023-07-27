@@ -15,8 +15,11 @@ class TrajectoryGenerator {
  public:
 
   void GenerateStraightTrajectory();
+  void GenerateStraightTrajectoryAccSimple();
+  void GenerateStraightTrajectoryAcc();
 
   void GenerateStraightTrajectoryByHybridAStar();
+  void GenerateCircularMotionTrajectory();
 
   const planning::ADCTrajectory Trajectory() {
     return trajectory_;

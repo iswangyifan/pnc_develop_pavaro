@@ -60,6 +60,7 @@ class WheelTorqueOptimizer : public Task {
   double acceleration_cmd_kinematic_ = 0.0;
   int vehicle_acceleration_count_ = 0;
   int vehicle_deceleration_count_ = 0;
+
 };
 
 }  // namespace control

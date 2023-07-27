@@ -5,12 +5,13 @@
 #ifndef CONTROL_PROCESSORS_PRE_PROCESSOR_H_
 #define CONTROL_PROCESSORS_PRE_PROCESSOR_H_
 
+#include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
+#include "control.pb.h"
 #include "control/common/control_gflags.h"
 #include "control/common/dependency_injector.h"
 #include "control/common/local_view.h"
 #include "control_config.pb.h"
-#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace control {
@@ -22,7 +23,7 @@ class PreProcessor {
   bool Init(const PreProcessorConfig& control_conf);
   bool Init(const PreProcessorConfig& control_conf,
             const std::shared_ptr<DependencyInjector>& injector);
-  void Proc(LocalView* local_view);
+  void Proc(LocalView* local_view, ControlCommand* const cmd);
 
  private:
   bool CheckTimestamp(const LocalView* local_view);
