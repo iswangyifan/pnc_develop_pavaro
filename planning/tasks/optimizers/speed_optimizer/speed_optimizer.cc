@@ -202,9 +202,9 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   }
 
   // ADEBUG << speed_data->DebugString();
-  reference_line_info->AddCost(piecewise_jerk_speed_optimizer.ObjectiveValue());
+  reference_line_info->AddCost(std::fabs(piecewise_jerk_speed_optimizer.ObjectiveValue()));
 
-  DrawDebugInfo();
+  // DrawDebugInfo();
   return true;
 }
 
