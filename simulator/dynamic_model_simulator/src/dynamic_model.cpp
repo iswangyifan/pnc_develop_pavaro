@@ -200,8 +200,11 @@ void DynamicModelNode::ResetInitStateCallback(
     return;
   }
   AINFO << "Receive reset init state command !";
-  v_x1_ = msg->pose.pose.position.x;
-  acc_cmd_ = msg->pose.pose.position.y;
+  x_1_ = msg->pose.pose.position.x;
+  y_1_ = msg->pose.pose.position.y;
+  theta_1_ = msg->pose.pose.position.z;
+  v_x1_ = msg->pose.pose.orientation.x;
+  acc_cmd_ = msg->pose.pose.orientation.y;
 }
 
 void DynamicModelNode::TimerCallback() {
