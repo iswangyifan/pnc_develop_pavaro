@@ -57,13 +57,15 @@ bool Planning::Process(const LocalView& local_view,
   internal_->clear_debug_info();
   frame_.reset(new Frame());
   if (frame_ == nullptr) {
+    AERROR << "Frame ptr is nullptr.";
+    GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
   
   local_view_ = local_view;
   const double start_timestamp = pnc::Time::NowInSeconds();
   if (!CheckInput()) {
-    internal_->clear_publishable_trajectory();
+    AERROR << "LocalView Input Check Failed.";
     GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
@@ -74,7 +76,6 @@ bool Planning::Process(const LocalView& local_view,
   // for debug
   if (!status) {
     AERROR << "Truck State Provider Update Failed.";
-    internal_->clear_publishable_trajectory();
     GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
@@ -97,13 +98,10 @@ bool Planning::Process(const LocalView& local_view,
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();
 
   std::list<ReferenceLine> reference_lines;
-  // status = reference_line_provider_ptr_->CreateReferenceLines(truck_state,
-  //                                                             &reference_lines);
   status = reference_line_provider_ptr_->CreateReferenceLines(
       local_view.em_lanes, &reference_lines);
   if (!status) {
     AERROR << "Create Reference lines failed.";
-    internal_->clear_publishable_trajectory();
     GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
     return false;
   }
@@ -116,7 +114,6 @@ bool Planning::Process(const LocalView& local_view,
   if (status) {
     FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
   } else {
-    internal_->clear_publishable_trajectory();
     GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
   }
   return true;
@@ -320,6 +317,7 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
 
 void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
                                       pnc::TruckState* truck_state) {
+  internal_->clear_publishable_trajectory();
   FillHeader(ptr_trajectory_pb);
   ptr_trajectory_pb->clear_trajectory_point();
 
@@ -345,6 +343,7 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
     auto next_point = ptr_trajectory_pb->add_trajectory_point();
     next_point->CopyFrom(tp);
   }
+  ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
 }
 
 void Planning::TransformLastPublishedTrajectory(

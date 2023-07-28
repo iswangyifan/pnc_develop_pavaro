@@ -91,7 +91,7 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   int num_of_knots_;
   double delta_t_;
   std::array<double, 3> s_init_;
-  std::array<double, 3> scale_factor_ = {{1.0, 10.0, 500.0}};
+  std::array<double, 3> scale_factor_ = {{1.0, 10.0, 300.0}};
 
   double weight_dds_;
   double weight_ddds_;

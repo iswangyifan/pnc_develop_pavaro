@@ -57,6 +57,8 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   const StGraphData& st_graph_data = reference_line_info->st_graph_data();
   const std::array<double, 3> init_s = {0.0, st_graph_data.init_point().v(),
                                         st_graph_data.init_point().a()};
+  ADEBUG << "init state: " << init_s[0] << ", " << init_s[1] << ", "
+         << init_s[2];
 
   constexpr double delta_t = 0.1;
   const double total_time = FLAGS_trajectory_time_length;  // 8.0
@@ -145,6 +147,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   std::vector<double> ds_ref(num_of_knots);
   std::vector<double> kappa_ref(num_of_knots);
   std::vector<double> warm_start_val(5 * num_of_knots - 1, 0.0);
+
   for (int i = 0; i < num_of_knots; i++) {
     const double t = i * delta_t;
 
@@ -153,6 +156,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
       AERROR << "EvaluateByTime error, t = " << t;
       return false;
     }
+
     ds_ref[i] = speed_point.v();
     s_ref[i] = speed_point.s();
     const pnc::PathPoint& path_point =
@@ -202,7 +206,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   }
 
   // ADEBUG << speed_data->DebugString();
-  reference_line_info->AddCost(piecewise_jerk_speed_optimizer.ObjectiveValue());
+  reference_line_info->AddCost(std::fabs(piecewise_jerk_speed_optimizer.ObjectiveValue()));
 
   DrawDebugInfo();
   return true;
@@ -338,6 +342,26 @@ void SpeedOptimizer::DrawDebugInfo() {
       //   point2d->set_y(FLAGS_longitudinal_acceleration_lower_bound);
       // }
     }
+  }
+
+  // draw jerk
+  pnc::Chart* jerk_chart = debug_info->add_charts();
+  jerk_chart->set_title("jerk-t");
+  jerk_chart->mutable_options()->mutable_x()->set_min(0);
+  jerk_chart->mutable_options()->mutable_x()->set_max(9);
+  jerk_chart->mutable_options()->mutable_x()->set_label_string("t(s)");
+  jerk_chart->mutable_options()->mutable_y()->set_min(
+      FLAGS_longitudinal_jerk_lower_bound * 1.1);
+  jerk_chart->mutable_options()->mutable_y()->set_max(
+      FLAGS_longitudinal_jerk_upper_bound * 1.1);
+  jerk_chart->mutable_options()->mutable_y()->set_label_string("kappa(m/s^3)");
+  auto qp_jerk_line = jerk_chart->add_line();
+  qp_jerk_line->set_label("QP");
+  (*qp_jerk_line->mutable_properties())["color"] = "r";
+  for (const auto& speed_point : reference_line_info_->speed_data()) {
+    pnc::Point2D* point2d = qp_jerk_line->add_point();
+    point2d->set_x(speed_point.t());
+    point2d->set_y(speed_point.da());
   }
 }
 

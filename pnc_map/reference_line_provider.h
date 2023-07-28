@@ -7,6 +7,8 @@
 
 #include <list>
 #include <queue>
+#include <eigen3/Eigen/Core>
+#include <eigen3/Eigen/QR>
 
 #include "pnc_map/lane_process/lane_process.h"
 #include "em_lane.pb.h"
@@ -26,25 +28,13 @@ class ReferenceLineProvider {
 
   void Stop() {}
 
-  bool CreateReferenceLines(const pnc::TruckState& truck_state,
-                            std::list<ReferenceLine>* reference_lines);
-
   bool CreateReferenceLines(const std::shared_ptr<pnc::EmLanes>& em_lines,
                             std::list<ReferenceLine>* reference_lines);
-
- private:
-  bool ComputePathPointsProfile(const std::vector<pnc::Vec2d>& points,
-                                std::vector<double>* const headings,
-                                std::vector<double>* const accu_s,
-                                std::vector<double>* const kappa,
-                                std::vector<double>* const dkappa,
-                                std::vector<double>* const ddkappa);
 
  private:
   pnc::TruckState truck_state_;
   std::list<ReferenceLine> reference_lines_;
   std::queue<std::list<ReferenceLine>> reference_lines_history_;
-  int last_ego_lane_id_ = -1;
 };
 
 }  // namespace pnc_map

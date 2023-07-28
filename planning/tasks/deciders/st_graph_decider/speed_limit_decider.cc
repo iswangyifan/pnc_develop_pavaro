@@ -86,7 +86,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
       break;
     }      
     double current_speed_limit = 0.0;
-    speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
+    // speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
     if (st_graph_config_.enable_nudge_slow_down()) {
       current_speed_limit = 
           std::fmax(st_graph_config_.lowest_speed(), 

@@ -42,19 +42,19 @@ default_task_config: {
     enabled: true
     defalut_weights {
       area: 1.5
-      l: 1.0
-      theta: 500.0
+      l: 10.0
+      theta: 100.0
       beta: 0.0
-      kappa: 10000.0
-      dkappa: 1000.0
+      kappa: 10.0
+      dkappa: 100000.0
     }
     lane_change_weights {
       area: 1.5
-      l: 1.0
-      theta: 500.0
+      l: 10.0
+      theta: 100.0
       beta: 0.0
-      kappa: 10000.0
-      dkappa: 1000.0
+      kappa: 10.0
+      dkappa: 100000.0
     }
   }
 }
@@ -109,12 +109,12 @@ default_task_config: {
     enabled: true
     default_weights {
       dds: 1.0
-      ddds: 3.0
-      a_c: 2000.0
-      s_ref: 10.0
-      ds_ref: 10.0
-      dds_slack: 10000.0
-      ddds_slack: 10000.0
+      ddds: 500.0
+      a_c: 3000.0
+      s_ref: 5.0
+      ds_ref: 1.0
+      dds_slack: 100.0
+      ddds_slack: 1000.0
     }
   }
 }

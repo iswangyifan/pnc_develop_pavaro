@@ -4,14 +4,15 @@
 
 #include "common/math/qp_solver/qp_solver.h"
 
+#include <fstream>
+
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 
 namespace deepway {
 namespace pnc {
 
-QPSolver::QPSolver(const int max_iter) 
-    : max_iter_(max_iter) {}
+QPSolver::QPSolver(const int max_iter) : max_iter_(max_iter) {}
 
 bool QPSolver::Optimize() {
   OSQPData* data = FormulateProblem();
@@ -25,6 +26,7 @@ bool QPSolver::Optimize() {
   WarmStart(osqp_work);
 
   osqp_solve(osqp_work);
+  ADEBUG << DebugString(osqp_work);
   auto status = osqp_work->info->status_val;
 
   if (status < 0 || (status != 1 && status != 2)) {
@@ -64,8 +66,8 @@ OSQPSettings* QPSolver::SolverDefaultSetting() {
   settings->polish = true;
   settings->verbose = true;
   settings->scaled_termination = true;
-  settings->eps_abs = 1.0e-5;
-  settings->eps_rel = 1.0e-5;
+  // settings->eps_abs = 1.0e-5;
+  // settings->eps_rel = 1.0e-5;
   // settings->eps_prim_inf = 1.0e-5;
   // settings->eps_dual_inf = 1.0e-5;
   return settings;
@@ -87,8 +89,8 @@ OSQPData* QPSolver::FormulateProblem() {
   std::vector<c_int> A_indptr;
   std::vector<c_float> lower_bounds;
   std::vector<c_float> upper_bounds;
-  CalculateAffineConstraint(&A_data, &A_indices, &A_indptr,
-                            &lower_bounds, &upper_bounds);
+  CalculateAffineConstraint(&A_data, &A_indices, &A_indptr, &lower_bounds,
+                            &upper_bounds);
 
   OSQPData* data = reinterpret_cast<OSQPData*>(c_malloc(sizeof(OSQPData)));
   if (lower_bounds.size() != upper_bounds.size()) {
@@ -99,10 +101,11 @@ OSQPData* QPSolver::FormulateProblem() {
 
   data->n = kernel_dim_;
   data->m = num_affine_constraint;
-  data->P = csc_matrix(kernel_dim_, kernel_dim_, P_data.size(), CopyData(P_data),
-                       CopyData(P_indices), CopyData(P_indptr));
+  data->P =
+      csc_matrix(kernel_dim_, kernel_dim_, P_data.size(), CopyData(P_data),
+                 CopyData(P_indices), CopyData(P_indptr));
   data->q = CopyData(q);
-  data->A = 
+  data->A =
       csc_matrix(num_affine_constraint, kernel_dim_, A_data.size(),
                  CopyData(A_data), CopyData(A_indices), CopyData(A_indptr));
   data->l = CopyData(lower_bounds);
@@ -128,12 +131,9 @@ void QPSolver::WarmStart(OSQPWorkspace* const work) {
   if (start_x_.size() != kernel_dim_) return;
   c_float* star_x = CopyData(start_x_);
   osqp_warm_start_x(work, star_x);
-  
 }
 
-std::vector<double> QPSolver::solution() { 
-  return solution_;
-}
+std::vector<double> QPSolver::solution() { return solution_; }
 
 void QPSolver::LogOsqpSolverStatus(const int status) {
   if (status == 1) {
@@ -163,5 +163,116 @@ void QPSolver::LogOsqpSolverStatus(const int status) {
   }
 }
 
-} // namespace pnc
-} // namespace deepway
+std::string QPSolver::DebugString(const OSQPWorkspace* work) {
+  std::stringstream ss;
+  OSQPData* data;
+  OSQPSettings* settings;
+  OSQPInfo* info;
+  int nnz;  // Number of nonzeros in the problem
+
+  data = work->data;
+  settings = work->settings;
+  info = work->info;
+
+  if (!settings->verbose) {
+    return "";
+  }
+
+  // Number of nonzeros
+  nnz = data->P->p[data->P->n] + data->A->p[data->A->n];
+
+  ss << "\n----------------------------------------------------------------\n";
+  ss << "           OSQP " << OSQP_VERSION
+     << "  -  Operator Splitting QP Solver\n"
+        "              (c) Bartolomeo Stellato,  Goran Banjac\n"
+        "        University of Oxford  -  Stanford University 2018\n";
+  ss << "----------------------------------------------------------------\n";
+
+  // Print variables and constraints
+  ss << "problem:  ";
+  ss << "variables n = " << (int)data->n << " constraints m = " << (int)data->m
+     << "\n";
+  ss << "          nnz(P) + nnz(A) = " << nnz << "\n";
+
+  // Print Settings
+  ss << "settings: ";
+  ss << "linear system solver = " << LINSYS_SOLVER_NAME[settings->linsys_solver]
+     << "\n";
+
+  if (work->linsys_solver->nthreads != 1) {
+    ss << (int)work->linsys_solver->nthreads << " threads\n";
+  }
+
+  ss << "          eps_abs = " << settings->eps_abs
+     << ", eps_rel = " << settings->eps_rel << "\n";
+  ss << "          eps_prim_inf = " << settings->eps_prim_inf
+     << ", eps_dual_inf = " << settings->eps_dual_inf << "\n";
+  ss << "          rho = " << settings->rho;
+  if (settings->adaptive_rho) ss << " (adaptive)";
+  ss << "\n";
+
+  ss << "          sigma = " << settings->sigma
+     << ", alpha = " << settings->alpha;
+  ss << ", max_iter = " << (int)settings->max_iter << "\n";
+
+  if (settings->check_termination)
+    ss << "          check_termination: on (interval "
+       << (int)settings->check_termination << ")\n";
+  else
+    ss << "          check_termination: off\n";
+
+#ifdef PROFILING
+  if (settings->time_limit)
+    ss << "          time_limit: " << settings->time_limit << "\n";
+#endif /* ifdef PROFILING */
+
+  if (settings->scaling)
+    ss << "          scaling: on, ";
+  else
+    ss << "          scaling: off, ";
+
+  if (settings->scaled_termination)
+    ss << "scaled_termination: on\n";
+  else
+    ss << "scaled_termination: off\n";
+
+  if (settings->warm_start)
+    ss << "          warm start: on, ";
+  else
+    ss << "          warm start: off";
+
+  if (settings->polish)
+    ss << "polish: on\n";
+  else
+    ss << "polish: off\n";
+
+  // footer
+  ss << "footer:   ";
+  ss << "status:               " << info->status << "\n";
+  if (settings->polish && (info->status_val == OSQP_SOLVED)) {
+    if (info->status_polish == 1) {
+      ss << "          solution polish:      successful\n";
+    } else if (info->status_polish < 0) {
+      ss << "          solution polish:      unsuccessful\n";
+    }
+  }
+  ss << "          number of iterations: " << (int)info->iter << "\n";
+  if ((info->status_val == OSQP_SOLVED) ||
+      (info->status_val == OSQP_SOLVED_INACCURATE)) {
+    ss << "          optimal objective:    " << info->obj_val << "\n";
+  }
+
+#ifdef PROFILING
+  ss << "          run time:             " << info->run_time << "\n";
+#endif /* ifdef PROFILING */
+
+#if EMBEDDED != 1
+  ss << "          optimal rho estimate: " << info->rho_estimate << "\n";
+#endif /* if EMBEDDED != 1 */
+
+  ss << "----------------------------------------------------------------\n";
+  return ss.str();
+}
+
+}  // namespace pnc
+}  // namespace deepway

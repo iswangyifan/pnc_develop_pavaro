@@ -33,8 +33,8 @@ void SpeedData::AppendSpeedPoint(const double t, const double s,
   push_back(pnc::PointFactory::ToSpeedPoint(s, t, v, a, da));
 }
 
-bool SpeedData::EvaluateByTime(const double t, 
-                    pnc::SpeedPoint* const speed_point) const {
+bool SpeedData::EvaluateByTime(
+    const double t, pnc::SpeedPoint* const speed_point) const {
   if (size() < 2) {
     return false;
   }
@@ -74,8 +74,8 @@ bool SpeedData::EvaluateByTime(const double t,
 
 }
 
-bool SpeedData::EvaluateByS(const double s,
-                 pnc::SpeedPoint* const speed_point) const {
+bool SpeedData::EvaluateByS(
+    const double s, pnc::SpeedPoint* const speed_point) const {
   if (size() < 2) {
     return false;
   }

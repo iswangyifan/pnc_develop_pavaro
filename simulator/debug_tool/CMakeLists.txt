@@ -33,6 +33,8 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/math_utils.cc
      ${pnc_common_folder}/math/polygon2d.cc
      ${pnc_common_folder}/math/vec2d.cc
+     ${pnc_common_folder}/time/time.cc
+     ${pnc_common_folder}/file/file.cc
      ${pnc_common_folder}/third_party/collision_lib/gjk.cc
     )
 
@@ -58,3 +60,6 @@ target_link_libraries(debug_tool_node
 ament_auto_package()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
+        DESTINATION share/${PROJECT_NAME}/configs/)

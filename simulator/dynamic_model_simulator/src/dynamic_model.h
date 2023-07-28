@@ -12,6 +12,7 @@
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "chassis_msgs/msg/wheel_speed_info.hpp"
+// #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
@@ -217,11 +218,12 @@ class DynamicModelNode : public rclcpp::Node {
   double max_vehicle_speed_ = 100 / 3.6;
 
   // command
+  double control_cmd_time_stamp_ = -1.0;
   double wheel_angle_ = 0.0;  // rad
   double acc_cmd_ = 0.0;
   double steer_ratio_;
 
-  double control_time_;
+  double control_time_ = 1.0 / 50.0;//default
 
   bool perfect_sim_ = false;
   bool is_trailer_ = false;
