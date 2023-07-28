@@ -12,8 +12,6 @@
 #include <memory>
 #include <utility>
 
-#define TEST_RELATIVE_MAP 0
-
 namespace deepway {
 namespace pnc_map {
 

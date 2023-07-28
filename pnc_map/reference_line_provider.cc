@@ -27,6 +27,23 @@ bool ReferenceLineProvider::CreateReferenceLines(
     return found;
   };
 
+  auto get_road_width = [&](int order) {
+    double lw = 0.0;
+    double rw = 0.0;
+    for (const auto& lane : em_lines->lane_info()) {
+      if (order > lane.lane_order()) { // left
+        lw += lane.width();
+      } else if (order < lane.lane_order()) { // right
+        rw += lane.width();
+      } else { // current
+        lw += 0.5 * lane.width();
+        rw += 0.5 * lane.width();
+      }
+    }
+    std::pair<double, double> res = std::make_pair(lw, rw);
+    return res;
+  };
+
   if (!reference_lines) {
     AERROR << "reference_lines is nullptr!";
     return false;
@@ -74,9 +91,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
     ref_line.set_left_lane_id(has_left_lane ? std::to_string(left_lane->lane_id()) : "");
     ref_line.set_right_lane_id(has_right_lane ? std::to_string(right_lane->lane_id()) : "");
     ref_line.set_lane_width(lane.width());
-    // lane width of neighor lane is not road width
-    ref_line.set_left_road_width(has_left_lane ? left_lane->width() : 10.0);
-    ref_line.set_right_road_width(has_right_lane ? right_lane->width() : 10.0);
+    auto road_width = get_road_width(lane.lane_order());
+    ref_line.set_left_road_width(road_width.first);
+    ref_line.set_right_road_width(road_width.second);
     ref_line.set_min_speed_limit(lane.min_speed_limit());
     ref_line.set_max_speed_limit(lane.max_speed_limit());
     ref_line.set_left_lane_marking_type(left_lm.type());
@@ -87,9 +104,35 @@ bool ReferenceLineProvider::CreateReferenceLines(
     ref_line.set_is_death_lane(lane.is_lane_ending());
     //TODO(mpt): get from map egine
     ref_line.set_is_recommended_lane(false);  // will be deleted !!!
-    
-    //TODO(mpt): get from HdmapLaneUnit
-    ref_line.AddSpeedLimit(0.0, ref_line.length(), lane.max_speed_limit());
+
+    if (lane.hdmap_lane_data_size() > 0) {
+      for (auto const& hdmap_unit : lane.hdmap_lane_data()) {
+        if (hdmap_unit.left_linemarking().pts_vehicle_coord().empty() ||
+            hdmap_unit.right_linemarking().pts_vehicle_coord().empty())
+          continue;
+        auto left_start_s = std::hypot(
+            hdmap_unit.left_linemarking().pts_vehicle_coord().begin()->x(),
+            hdmap_unit.left_linemarking().pts_vehicle_coord().begin()->y());
+        auto left_end_s = std::hypot(
+            (hdmap_unit.left_linemarking().pts_vehicle_coord().end() - 1)->x(),
+            (hdmap_unit.left_linemarking().pts_vehicle_coord().end() - 1)->y());
+        auto right_start_s = std::hypot(
+            hdmap_unit.right_linemarking().pts_vehicle_coord().begin()->x(),
+            hdmap_unit.right_linemarking().pts_vehicle_coord().begin()->y());
+        auto right_end_s = std::hypot(
+            (hdmap_unit.right_linemarking().pts_vehicle_coord().end() - 1)->x(),
+            (hdmap_unit.right_linemarking().pts_vehicle_coord().end() - 1)->y());
+        if (left_start_s > ref_line.length() || left_end_s < 0 ||
+            right_start_s > ref_line.length() || right_end_s < 0)
+          continue;
+
+        ref_line.AddSpeedLimit(std::min(left_start_s, right_start_s),
+                               std::max(left_end_s, right_end_s),
+                               hdmap_unit.max_speed_limit());
+      }
+    } else {
+      ref_line.AddSpeedLimit(0.0, ref_line.length(), lane.max_speed_limit());
+    }
     reference_lines->emplace_back(ref_line);
   }
 
