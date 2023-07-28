@@ -32,18 +32,6 @@ class ReferenceLineProvider {
                             std::list<ReferenceLine>* reference_lines);
 
  private:
-  void ComputePathPointsProfile(
-      std::vector<pnc::Vec2d>* points,
-      std::vector<double>* headings,
-      std::vector<double>* accu_s, 
-      std::vector<double>* kappa, 
-      std::vector<double>* dkappa, 
-      std::vector<double>* ddkappa);
-
-  Eigen::VectorXd polyfit(
-      Eigen::VectorXd xvals, Eigen::VectorXd yvals, int order);
-
- private:
   pnc::TruckState truck_state_;
   std::list<ReferenceLine> reference_lines_;
   std::queue<std::list<ReferenceLine>> reference_lines_history_;

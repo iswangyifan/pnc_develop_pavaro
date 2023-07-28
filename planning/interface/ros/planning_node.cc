@@ -240,7 +240,7 @@ void PlanningNode::PublishDebugMarker(
   debug_marker.markers.push_back(traj_marker);
 
   //(2)refline marker
-  auto reflines = DataPool::Instance()->reference_lines();
+  auto reflines = deepway::pnc_map::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
     ref_marker.header.frame_id = "base_link";
@@ -271,7 +271,7 @@ void PlanningNode::PublishDebugMarker(
   }
 
   pub_debug_marker_->publish(debug_marker);
-  DataPool::Instance()->clear();
+  deepway::pnc_map::DataPool::Instance()->clear();
 }
 
 int PlanningNode::Run() {
