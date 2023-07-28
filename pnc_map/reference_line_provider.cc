@@ -14,12 +14,12 @@ namespace pnc_map {
 bool ReferenceLineProvider::CreateReferenceLines(
     const std::shared_ptr<pnc::EmLanes>& em_lines,
     std::list<ReferenceLine>* reference_lines) {
-  auto get_lane_mark = [&](pnc::LaneMark& lane_mark, int id) {
+  auto get_lane_mark = [&](int id, pnc::LaneMark* const lane_mark) {
     bool found = false;
     for (const auto& tmp : em_lines->lane_mark()) {
       if (tmp.id() == id) {
         found = true;
-        lane_mark = tmp;
+        *lane_mark = tmp;
         break;
       }
     }
@@ -45,8 +45,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     // get side lane marks
     pnc::LaneMark left_lm, right_lm;
-    bool can_get_left = get_lane_mark(left_lm, left_id);
-    bool can_get_right = get_lane_mark(right_lm, right_id);
+    bool can_get_left = get_lane_mark(left_id, &left_lm);
+    bool can_get_right = get_lane_mark(right_id, &right_lm);
     if (!can_get_left || !can_get_right) {
       AERROR << "Lane " << lane_id << " get left or right lanemark failed.";
       continue;
@@ -74,6 +74,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     ref_line.set_left_lane_id(has_left_lane ? std::to_string(left_lane->lane_id()) : "");
     ref_line.set_right_lane_id(has_right_lane ? std::to_string(right_lane->lane_id()) : "");
     ref_line.set_lane_width(lane.width());
+    // lane width of neighor lane is not road width
     ref_line.set_left_road_width(has_left_lane ? left_lane->width() : 10.0);
     ref_line.set_right_road_width(has_right_lane ? right_lane->width() : 10.0);
     ref_line.set_min_speed_limit(lane.min_speed_limit());
@@ -84,8 +85,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
     ref_line.set_lane_order(lane.lane_order());
     ref_line.set_is_emergency_lane(lane.lane_type() == pnc::LaneType::LAT_EMERGENCY);
     ref_line.set_is_death_lane(lane.is_lane_ending());
+    //TODO(mpt): get from map egine
     ref_line.set_is_recommended_lane(false);  // will be deleted !!!
-
+    
+    //TODO(mpt): get from HdmapLaneUnit
     ref_line.AddSpeedLimit(0.0, ref_line.length(), lane.max_speed_limit());
     reference_lines->emplace_back(ref_line);
   }

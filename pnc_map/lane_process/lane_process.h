@@ -31,19 +31,19 @@ class LaneProcess {
     const pnc::LaneMark& left_lanemark,
     const pnc::LaneMark& right_lanemark,
     const pnc::LaneInfo& lane_info,
-    ReferenceLine* const navigation_lane);
+    ReferenceLine* const reference_line);
 
  private:
   bool ConvertLaneMarkerToPath(
       const pnc::LaneMark& nearest_left_lane,
       const pnc::LaneMark& nearest_right_lane,
-      ReferenceLine* const navigation_lane);
+      ReferenceLine* const reference_line);
 
   bool ConvertSideLaneMarkerToPath(
       const pnc::LaneMark& nearest_left_lane,
       const pnc::LaneMark& nearest_right_lane,
       const pnc::LaneInfo& lane_info,
-      ReferenceLine* const navigation_lane);
+      ReferenceLine* const reference_line);
 
   double GetKappa(const double c1, const double c2, 
                   const double c3, const double x);

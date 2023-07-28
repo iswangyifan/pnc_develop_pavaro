@@ -19,7 +19,7 @@ bool LaneProcess::Process(
     const pnc::LaneMark& left_lanemark,
     const pnc::LaneMark& right_lanemark,
     const pnc::LaneInfo& lane_info,
-    ReferenceLine* const navigation_lane) {
+    ReferenceLine* const refenrence_line) {
   ADEBUG << "LaneProcess : start!";
   if (!left_lanemark.has_curve_vehicle_coord() || 
       !right_lanemark.has_curve_vehicle_coord()) {
@@ -28,18 +28,18 @@ bool LaneProcess::Process(
   }
 
   bool is_quality_high = !((lane_info.leftline_quality() == 2 || 
-                            lane_info.leftline_quality() == 3) ^
+                            lane_info.leftline_quality() == 3) &&
                            (lane_info.rightline_quality() == 2 || 
                             lane_info.rightline_quality() == 3));
 
   if (!is_quality_high && FLAGS_use_side_lane) {
     if (!ConvertSideLaneMarkerToPath(
-             left_lanemark, right_lanemark, lane_info, navigation_lane)) {
+             left_lanemark, right_lanemark, lane_info, refenrence_line)) {
       AERROR << "LaneProcess : lane generation on side failed!";
       return false;
     }
   } else if (!ConvertLaneMarkerToPath(
-        left_lanemark, right_lanemark, navigation_lane)) {
+        left_lanemark, right_lanemark, refenrence_line)) {
     AERROR << "LaneProcess : lane generation failed!";
     return false;
   }
@@ -49,7 +49,7 @@ bool LaneProcess::Process(
 bool LaneProcess::ConvertLaneMarkerToPath(
     const pnc::LaneMark& left_lanemark,
     const pnc::LaneMark& right_lanemark,
-    ReferenceLine* const navigation_lane) {
+    ReferenceLine* const refenrence_line) {
   const auto& left_lane = left_lanemark.curve_vehicle_coord();
   const auto& right_lane = right_lanemark.curve_vehicle_coord();
 
@@ -90,8 +90,8 @@ bool LaneProcess::ConvertLaneMarkerToPath(
   double accumulated_s = 0;
   std::vector<float> lane_to_lane_width;
 
-  for (float x = lane_start; x < lane_end; x += 1.0) {
-    auto *point = path.add_path_point();
+  for (float x = lane_start; x < lane_end; x += 0.5) {
+    auto* point = path.add_path_point();
     if (!AddPathPoint(ref_curve, x, &accumulated_s, &path, point)) {
       break;
     }
@@ -107,17 +107,19 @@ bool LaneProcess::ConvertLaneMarkerToPath(
     }
   }
     
-  if (FLAGS_use_side_lane_in_lane_change) {
-    ADEBUG << "FLAGS_use_side_lane_in_lane_change" << FLAGS_use_side_lane_in_lane_change;
-    int first_nomal_index = 0;
-    if (!IsLaneWidthNormal(lane_to_lane_width, &first_nomal_index)) {
-      ReplaceAbnomalPathPoint(first_nomal_index, left_lane, right_lane, &path);
-    }
-  }
+  //TODO(mpt): Is it reasonable?
+  //Do not handle this condition, using origin Emlane info firstly.
+  // if (FLAGS_use_side_lane_in_lane_change) {
+  //   ADEBUG << "FLAGS_use_side_lane_in_lane_change" << FLAGS_use_side_lane_in_lane_change;
+  //   int first_nomal_index = 0;
+  //   if (!IsLaneWidthNormal(lane_to_lane_width, &first_nomal_index)) {
+  //     ReplaceAbnomalPathPoint(first_nomal_index, left_lane, right_lane, &path);
+  //   }
+  // }
 
   std::vector<pnc::PathPoint> path_points(
       path.mutable_path_point()->begin(), path.mutable_path_point()->end());
-  navigation_lane->set_path_points(std::move(path_points));
+  refenrence_line->set_path_points(std::move(path_points));
 
   return true;
 }
@@ -192,7 +194,7 @@ bool LaneProcess::ConvertSideLaneMarkerToPath(
     const pnc::LaneMark& left_lanemark,
     const pnc::LaneMark& right_lanemark,
     const pnc::LaneInfo& lane_info,
-    ReferenceLine* const navigation_lane) {
+    ReferenceLine* const refenrence_line) {
   const auto& side_lane = (lane_info.leftline_quality() == 2 || 
                            lane_info.leftline_quality() == 3) 
                           ? left_lanemark.curve_vehicle_coord()
@@ -251,7 +253,7 @@ bool LaneProcess::ConvertSideLaneMarkerToPath(
 
   std::vector<pnc::PathPoint> path_points(
       path.mutable_path_point()->begin(), path.mutable_path_point()->end());
-  navigation_lane->set_path_points(std::move(path_points));
+  refenrence_line->set_path_points(std::move(path_points));
 
   return true;
 }
@@ -274,8 +276,8 @@ bool LaneProcess::AddPathPoint(
     *accumulated_s += std::hypot(x - pre_point.x(), y - pre_point.y());
   }
   point->set_s(*accumulated_s);
-  double dtheta = std::atan2(3 * lane.c3() * x * x + 2 * lane.c2() * x + lane.c1(), 1);
-  point->set_theta(dtheta);
+  double theta = std::atan2(3 * lane.c3() * x * x + 2 * lane.c2() * x + lane.c1(), 1);
+  point->set_theta(theta);
   point->set_kappa(GetKappa(lane.c1(), lane.c2(), lane.c3(), x));
   const double k1 = GetKappa(lane.c1(), lane.c2(), lane.c3(), x - 0.0001);
   const double k2 = GetKappa(lane.c1(), lane.c2(), lane.c3(), x + 0.0001);
