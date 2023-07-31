@@ -96,10 +96,14 @@ bool LaneDecider::Process(Frame* const frame) {
     }
   }
   ADEBUG << "lane_change_status after judgement = " << lane_change_status->status();
+  bool set_prioritized_reference_status = false;
   if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
-    SetPrioritizedReferenceLineInfos(change_direction_, frame);
+    set_prioritized_reference_status = SetPrioritizedReferenceLineInfos(change_direction_, frame);
   } else {
-    SetPrioritizedReferenceLineInfos(LaneChangeDirection::FORWARD, frame);
+    set_prioritized_reference_status = SetPrioritizedReferenceLineInfos(LaneChangeDirection::FORWARD, frame);
+  }
+  if(!set_prioritized_reference_status) {
+    return false;
   }
   return true;
 }
@@ -750,12 +754,14 @@ bool LaneDecider::CheckSpaceByDirection(
     return false;
   }
 }
-void LaneDecider::SetPrioritizedReferenceLineInfos(
+bool LaneDecider::SetPrioritizedReferenceLineInfos(
     const LaneChangeDirection& direction, Frame* const frame) {
   std::list<ReferenceLineInfo*> reference_line_infos_priority;
   ReferenceLineInfo* cur_reference_line_info =
       frame->GetCurrentReferenceLineInfo();
-
+  if(!cur_reference_line_info) {
+    return false;
+  }
   if (direction == LaneChangeDirection::FORWARD) {
     ADEBUG << "forward, only one refrence_line";
     reference_line_infos_priority.push_back(cur_reference_line_info);
@@ -764,12 +770,16 @@ void LaneDecider::SetPrioritizedReferenceLineInfos(
     if (frame->GetLeftReferenceLineInfo()) {
       reference_line_infos_priority.push_back(
           frame->GetLeftReferenceLineInfo());
+    } else {
+      return false;
     }
     reference_line_infos_priority.push_back(cur_reference_line_info);
   } else if (direction == LaneChangeDirection::RIGHT) {
     if (frame->GetRightReferenceLineInfo()) {
       reference_line_infos_priority.push_back(
           frame->GetRightReferenceLineInfo());
+    } else {
+      return false;
     }
     reference_line_infos_priority.push_back(cur_reference_line_info);
   }
@@ -778,6 +788,7 @@ void LaneDecider::SetPrioritizedReferenceLineInfos(
     ADEBUG << "ref->reference_line().id()" << ref->reference_line().id();
   }
   frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
+  return true;
 }
 
 bool LaneDecider::CheckLongTimeOnNonRightRoad(
