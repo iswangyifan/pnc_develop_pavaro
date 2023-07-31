@@ -42,5 +42,6 @@ pkill -f perception_simu
 pkill -f rviz2
 pkill -f hdmap
 pkill -f planning
-pkill -f debug_tool
+pkill -f planning_debug
+pkill -f control_debug
 pkill -f control
