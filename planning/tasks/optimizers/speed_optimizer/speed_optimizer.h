@@ -26,6 +26,7 @@ class SpeedOptimizer : public Task {
 
  private:
   std::vector<std::pair<double, double>> ds_bounds_;
+  std::vector<std::pair<double, double>> s_bounds_;
 };
 
 }  // namespace planning
