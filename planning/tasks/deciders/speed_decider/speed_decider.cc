@@ -210,6 +210,7 @@ void SpeedDecider::DrawDebugInfo() {
   for (const auto* st_boundary : st_boundaries) {
     pnc::Polygon* polygon = chart_1->add_polygon();
     polygon->set_label("st " + st_boundary->id());
+    (*polygon->mutable_properties())["color"] = "b";
     const std::vector<STPoint>& lower_points = st_boundary->lower_points();
     const std::vector<STPoint>& upper_points = st_boundary->upper_points();
     for (auto it = lower_points.begin(); it != lower_points.end(); ++it) {
