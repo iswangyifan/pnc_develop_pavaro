@@ -76,7 +76,7 @@ default_task_config: {
   task_type: ST_GRAPH_DECIDER
   st_graph_decider_config {
     enabled: true
-    max_centric_acceleration_limit: 4
+    max_centric_acceleration_limit: 5
   }
 }
 
@@ -85,7 +85,9 @@ default_task_config: {
   speed_decider_config {
     enabled: true
     lon_dist_cost_std: 30
+
     default_s_sample_buffer: 50
+    enable_speed_limit: true
     default_weights {
       guide_velocity: 20.0
       accelerate: 15.0
