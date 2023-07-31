@@ -31,10 +31,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
     double lw = 0.0;
     double rw = 0.0;
     for (const auto& lane : em_lines->lane_info()) {
-      if (order > lane.lane_order()) { // left
-        lw += lane.width();
-      } else if (order < lane.lane_order()) { // right
+      if (order > lane.lane_order()) { // right
         rw += lane.width();
+      } else if (order < lane.lane_order()) { // left
+        lw += lane.width();
       } else { // current
         lw += 0.5 * lane.width();
         rw += 0.5 * lane.width();
