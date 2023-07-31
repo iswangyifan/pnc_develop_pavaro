@@ -73,7 +73,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
     point.mutable_path_point()->set_s(s[i]);
 
     if (i < 50 || i > 200) {
-      ADEBUG << "[TrajectoryAnalyzer] created_trajectory_point: "
+      ADEBUG << "[TrajectoryGenerator] created_trajectory_point: "
              << point.ShortDebugString();
     }
 
@@ -115,7 +115,7 @@ void TrajectoryGenerator::GenerateStraightTrajectory() {
     point.mutable_path_point()->set_s(point.path_point().x() - start_x);
 
     // if (i < 50 || i > 450 ) {
-    //   ADEBUG << "[TrajectoryAnalyzer]  trajectory_point: " <<
+    //   ADEBUG << "[TrajectoryGenerator]  trajectory_point: " <<
     //   point.ShortDebugString();
     // }
 
@@ -156,7 +156,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAccSimple() {
     point.mutable_path_point()->set_s(point.path_point().x() - start_x);
 
     if (i < 50 || i > 150) {
-      ADEBUG << "[TrajectoryAnalyzer] trajectory_point: "
+      ADEBUG << "[TrajectoryGenerator] trajectory_point: "
              << point.ShortDebugString();
     }
 
@@ -212,7 +212,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
     point.mutable_path_point()->set_s(point.path_point().x());
 
     if (i < 50 || i > 150) {
-      ADEBUG << "[TrajectoryAnalyzer] trajectory_point: "
+      ADEBUG << "[TrajectoryGenerator] trajectory_point: "
              << point.ShortDebugString();
     }
 
@@ -225,9 +225,8 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
       deepway::pnc::Time::NowInSeconds());
 }
 
-// const speed
+// vehicle init position, 50.0 0, 1.57; const speed = 10
 void TrajectoryGenerator::GenerateCircularMotionTrajectory() {
-
   double circular_radius = 50.0;
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
@@ -248,7 +247,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectory() {
     point.set_relative_time(2 * M_PI * circular_radius * i / 3000);
 
     if (i < 50 || i > 250) {
-      ADEBUG << "[TrajectoryAnalyzer]  trajectory_point: "
+      ADEBUG << "[TrajectoryGenerator]  trajectory_point: "
              << point.ShortDebugString();
     }
 
@@ -261,6 +260,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectory() {
       deepway::pnc::Time::NowInSeconds());
 }
 
+// vehicle init position, 50.0 0, 1.57
 void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
   uint32_t rows = 230;
 
@@ -318,7 +318,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
     point.mutable_path_point()->set_s(s[i]);
 
     if (i < 50 || i > 200) {
-      ADEBUG << "[TrajectoryAnalyzer] created_trajectory_point: "
+      ADEBUG << "[TrajectoryGenerator] created_trajectory_point: "
              << point.ShortDebugString();
     }
 
@@ -330,31 +330,62 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
       deepway::pnc::Time::NowInSeconds());
 }
 
-// const speed
+// vehicle init position, 0.0 0.0, 1.35007; const speed = 10
 void TrajectoryGenerator::GenerateSineWaveTrajectory() {
-
-  double circular_radius = 50.0;
-
+  double amplitude = 2.0;
+  double omega = 0.125 / 2.0;
+  pre_heading_ = std::sin(3 * M_PI / 18.75) / (3 * M_PI / 18.75);
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
   for (size_t i = 0; i < 300; i++) {
-    point.set_v(10);
+    point.set_v(5);
     point.set_a(0);
 
-    double index = i * M_PI / 150.0;
+    double index = 3 * i * M_PI / 18.75;
 
-    point.mutable_path_point()->set_x(circular_radius * std::cos(index));
-    point.mutable_path_point()->set_y(circular_radius * std::sin(index));
+    point.mutable_path_point()->set_x(index);
+    point.mutable_path_point()->set_y(amplitude * std::sin(omega * index));
+
+    double heading_f = std::sin(3 * M_PI / 18.75) / (3 * M_PI / 18.75);
+
+    double heading = heading_f * std::cos(omega * index);
+
+    // point.mutable_path_point()->set_theta(pnc::NormalizeAngle(heading));  //
+    // ??
+    double delta_x = point.path_point().x() - pre_x_;
+    if (std::fabs(delta_x) < 0.001) {
+      delta_x = 0.001;
+    }
+
+    double tan_theta =
+        (point.path_point().y() - pre_y_) / delta_x;
     point.mutable_path_point()->set_theta(
-        pnc::NormalizeAngle(M_PI / 2 + index));
-    point.mutable_path_point()->set_kappa(1 / circular_radius);
-    point.mutable_path_point()->set_s(2 * M_PI * circular_radius * i / 300);
+        pnc::NormalizeAngle(std::atan(tan_theta)));
 
-    point.set_relative_time(2 * M_PI * circular_radius * i / 3000);
+    //-----------------------------------------
+
+    double dis = std::pow((std::pow((point.path_point().x() - pre_x_), 2) +
+                           std::pow((point.path_point().y() - pre_y_), 2)),
+                          0.5);
+
+    point.mutable_path_point()->set_s(pre_s_ + dis);
+    point.set_relative_time(point.path_point().s() / 5);
+
+    if (dis < 0.001) {
+      dis = 0.001;
+    }
+
+    double kappa = (point.path_point().theta() - pre_heading_) / dis;
+    point.mutable_path_point()->set_kappa(kappa);
+
+    pre_x_ = point.path_point().x();
+    pre_y_ = point.path_point().y();
+    pre_s_ = point.path_point().s();
+    pre_heading_ = point.path_point().theta();
 
     if (i < 50 || i > 250) {
-      ADEBUG << "[TrajectoryAnalyzer]  trajectory_point: "
+      ADEBUG << "[TrajectoryGenerator]  trajectory_point: "
              << point.ShortDebugString();
     }
 

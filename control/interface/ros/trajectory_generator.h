@@ -6,6 +6,7 @@
 #define CONTROL_INTERFACES_ROS_TRAJECTORY_GENERATOR_H_
 
 #include <string>
+#include <math.h>
 #include "planning.pb.h"
 
 namespace deepway {
@@ -31,6 +32,11 @@ class TrajectoryGenerator {
 
  private:
   planning::ADCTrajectory trajectory_;
+  
+  double pre_s_ = 0.0;
+  double pre_x_ = 0.0;
+  double pre_y_ = 0.0;
+  double pre_heading_ = 0.0;
 };
 
 }  // namespace control

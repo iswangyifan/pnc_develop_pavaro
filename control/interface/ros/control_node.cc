@@ -54,8 +54,8 @@ void ControlNode::GetTrajectory(
   // trajectory_generator_.GenerateStraightTrajectory();
   // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
   // trajectory_generator_.GenerateCircularMotionTrajectory();
-  trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
-
+  // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
+  trajectory_generator_.GenerateSineWaveTrajectory();
 }
 
 void ControlNode::GetLocalization(
@@ -72,6 +72,11 @@ void ControlNode::GetLocalization(
   localization_.set_heading(msg->local_localize_result.euler_ypr.z);
 
   localization_.mutable_orientation()->set_qw(1);
+
+  // localization_.mutable_linear_velocity()->set_x(
+  //     msg->local_localize_result.velocity_in_vehicle.x);
+  // localization_.mutable_linear_velocity()->set_y(
+  //     msg->local_localize_result.velocity_in_vehicle.y);
 
   localization_.mutable_linear_velocity()->set_x(
       msg->local_localize_result.velocity.x);
