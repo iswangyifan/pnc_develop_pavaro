@@ -2,15 +2,33 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "debug_tool.h"
+#include "simulator/debug_tool/planning_debug/planning_debug_tool.h"
 
 #include "common/time/time.h"
 
 namespace deepway {
 namespace simulator {
 
+void DebugTool::OpenDebugCallback(
+    const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
+  if (msg->header.frame_id == "planning_chart") {
+    ADEBUG << "Receive open debug msg: " << msg->header.frame_id << "  "
+           << msg->pose.covariance[0];
+    if (msg->pose.covariance[0] > 0) {
+      open_debug = true;
+    } else {
+      open_debug = false;
+      plt::close();
+      flag = false;
+    }
+  }
+}
+
 void DebugTool::DebugInfoCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
+  if (!open_debug) {
+    return;
+  }
   const auto& charts = msg->debug.charts;
   int size = charts.size();
   if (size == 0) {

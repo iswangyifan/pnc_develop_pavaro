@@ -13,7 +13,8 @@
 #include "common/gflags/global_gflags.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
-#include "matplotlibcpp.h"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "simulator/debug_tool/matplotlibcpp.h"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
 
@@ -25,9 +26,16 @@ namespace simulator {
 class DebugTool : public rclcpp::Node {
  public:
   DebugTool() : Node("debug_tool") {
-    debug_info_sub_ = this->create_subscription<planning_msgs::msg::Planning>(
-        "/pnc/planning", 10,
-        std::bind(&DebugTool::DebugInfoCallback, this, std::placeholders::_1));
+    open_debug_sub_ = this->create_subscription<
+        geometry_msgs::msg::PoseWithCovarianceStamped>(
+        "/rviz_deepway_panel/command", 10,
+        std::bind(&DebugTool::OpenDebugCallback, this, std::placeholders::_1));
+
+    debug_info_sub_ =
+        this->create_subscription<planning_msgs::msg::Planning>(
+            "/pnc/planning", 10,
+            std::bind(&DebugTool::DebugInfoCallback, this,
+                      std::placeholders::_1));
     // load yaml param
     this->declare_parameter<std::string>("gflag_config_file_path", "");
     std::string gflag_config_file_path;
@@ -36,7 +44,7 @@ class DebugTool : public rclcpp::Node {
     // init gflag param
     pnc::File::GetGflagConfig(gflag_config_file_path);
 
-    // // set log file
+    // set log file
     static std::shared_ptr<pnc::GlogHelper> gh_ptr{
         new pnc::GlogHelper{"debug_tool"}};
 
@@ -45,16 +53,24 @@ class DebugTool : public rclcpp::Node {
   ~DebugTool() = default;
 
  private:
-  void DebugInfoCallback(const planning_msgs::msg::Planning::SharedPtr msg);
+  void OpenDebugCallback(
+      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+
+  void DebugInfoCallback(
+      const planning_msgs::msg::Planning::SharedPtr msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
   std::string ToLineTypeKeyWord(const uint val);
 
  private:
-  rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr debug_info_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+      open_debug_sub_;
+  rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
+      debug_info_sub_;
   bool flag = false;
   int row_num = 0;
   int col_num = 0;
+  bool open_debug = false;
 };
 
 }  // namespace simulator
