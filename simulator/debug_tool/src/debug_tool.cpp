@@ -3,6 +3,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 #include "debug_tool.h"
+
 #include "common/time/time.h"
 
 namespace deepway {
@@ -43,7 +44,7 @@ void DebugTool::DebugInfoCallback(
   plt::clf();
   for (int i = 0; i < size; i++) {
     plt::subplot(row_num, col_num, i + 1);
-    plt::subplots_adjust({{"hspace", 0.4}});
+    // plt::subplots_adjust({{"hspace", 0.4}});
     plt::title(charts[i].title);
     plt::xlim(charts[i].options.x.min, charts[i].options.x.max);
     plt::ylim(charts[i].options.y.min, charts[i].options.y.max);
@@ -86,8 +87,9 @@ void DebugTool::DebugInfoCallback(
     }
   }
 
-  plt::draw();
-  plt::pause(0.0001);
+  plt::tight_layout();
+  // plt::draw();
+  plt::pause(0.000011);
 }
 
 std::string DebugTool::ToColorKeyWord(const float r, const float g,
