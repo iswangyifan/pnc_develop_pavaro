@@ -21,12 +21,12 @@ FeasibleRegion::FeasibleRegion(const std::array<double, 3>& init_s) {
   v_max_ = std::fmax(v_max_, init_v);
 
   const double max_acceleration = FLAGS_longitudinal_acceleration_upper_bound;
-  const double min_acceleration = -FLAGS_longitudinal_acceleration_lower_bound;
+  const double min_acceleration = FLAGS_longitudinal_acceleration_lower_bound;
 
   t_at_zero_speed_ = -init_v / (min_acceleration - kDoubleEpsilon);
-
+  // ADEBUG << "t_at_zero_speed_" << t_at_zero_speed_;
   s_at_zero_speed_ = init_s[0] + (-init_v * init_v) / (2.0 * min_acceleration);
-
+  // ADEBUG << "s_at_zero_speed_" << s_at_zero_speed_;
   t_at_max_speed_ = (v_max_ - init_v) / (max_acceleration + kDoubleEpsilon);
   s_at_max_speed_ =
       init_s_[0] + (v_max_ * v_max_ - init_v * init_v) / (2 * max_acceleration);

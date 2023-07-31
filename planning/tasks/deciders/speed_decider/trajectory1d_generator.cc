@@ -180,6 +180,8 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
       if (s_upper - s_lower < 1e-3) {
         continue;
       }
+      // ADEBUG << "easible_region_.SLower: " << feasible_region_.SLower(t) << ", feasible_region_.SUpper(t): " << feasible_region_.SUpper(t); 
+      // ADEBUG << "s_lower: " << s_lower << ", s_upper: " << s_upper; 
       for (double end_s = s_lower; end_s <= s_upper;
            end_s += speed_decider_config_.min_s_resolution()) {
         if (speed_decider_config_.enable_speed_limit()) {
@@ -346,7 +348,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   double jerk_cost_abs_sum = 0.0;
   double follow_cost_sqr_sum = 0.0;
   double follow_cost_weight_sum = 0.0;
-
+  
   for (size_t i = 0; i < ref_s_dot.size(); ++i) {
     double t = ref_s_dot[i].first;
     // calculate s, v, a, jerk
@@ -360,7 +362,9 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       traj_a = 0;
       traj_jerk = 0;
     }
-
+    if (traj_s < -1.0 || traj_v < -0.5) {
+      return -1.0;
+    }
     // calculate acc_cost
     if (traj_a < FLAGS_longitudinal_acceleration_lower_bound ||
         traj_a > FLAGS_longitudinal_acceleration_upper_bound) {
@@ -401,6 +405,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
     // calculate distance cost and follow cost
     double thw = 2.5;
     double safe_distance = 3.0;
+
     for (const auto* st_boundary_ptr : st_graph_data_.st_boundaries()) {
       double obs_s_lower = st_graph_data_.path_length();
       double obs_s_upper = 0.0;

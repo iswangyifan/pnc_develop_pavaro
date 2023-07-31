@@ -75,8 +75,9 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     } else if (decision.has_follow() || decision.has_overtake() ||
                decision.has_yield()) {
         ComputeSTBoundaryWithDecision(decision, obstacle_ptr);
-    } else if (!decision.has_ignore()) {
-
+    } else if (decision.has_ignore()) {
+      ADEBUG << "obstacle longitudinal_decision is ingore " ;
+    } else {
       ADEBUG << "obstacle no mapping for decision " ;
     }
   }
@@ -111,6 +112,8 @@ void StBoundaryMapper::ComputeSTBoundary(Obstacle* const obstacle_ptr) {
 void StBoundaryMapper::ComputeSTBoundaryWithDecision(
     const ObjectDecisionType& decision, 
     Obstacle* const obstacle) const {
+  ADEBUG << "ComputeSTBoundaryWithDecision";
+  return;
     
 }
 
@@ -183,7 +186,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         &obs_trj_sl_point);
     if (obs_trj_sl_point.s() < init_s_frenet_point ||
         obs_trj_sl_point.s() > end_s_frenet_point) {
-      // ADEBUG << "obstacle trajectory point is out of range";
+      ADEBUG << "obstacle trajectory point is out of range";
       return (lower_st_points->size() > 1 && upper_st_points->size() > 1);;
     }
 
