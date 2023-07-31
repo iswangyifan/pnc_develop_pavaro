@@ -89,19 +89,19 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
 
       double s_lower = 0.0;
       double s_upper = 0.0;
-      if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper)) {
+      if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper, lon_decision)) {
         continue;
       }
 
-      if (lon_decision.has_stop()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
-      } else if (lon_decision.has_follow()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
-      } else if (lon_decision.has_overtake()) {
-        s_lower_bound = std::fmax(s_lower_bound + kOverTakeBuffer, s_lower);
-      } else if (lon_decision.has_yield()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - kYieldBuffer);
-      }
+      // if (lon_decision.has_stop()) {
+      //   s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
+      // } else if (lon_decision.has_follow()) {
+      //   s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
+      // } else if (lon_decision.has_overtake()) {
+      //   s_lower_bound = std::fmax(s_lower_bound + kOverTakeBuffer, s_lower);
+      // } else if (lon_decision.has_yield()) {
+      //   s_upper_bound = std::fmin(s_upper_bound, s_upper - kYieldBuffer);
+      // }
 
       if (s_lower_bound > s_upper_bound) {
         AERROR << "s_lower_bound larger than s_upper_bound on STGraph";

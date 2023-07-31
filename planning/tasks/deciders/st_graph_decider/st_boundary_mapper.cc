@@ -61,6 +61,7 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     }
     const ObjectDecisionType& decision = obstacle_ptr->longitudinal_decision();
     if (decision.has_stop()) {
+
       // find closest stop decision obstacle
       stop_obstacle_ids.push_back(obstacle_ptr->id());
       const auto& stop_point = decision.stop().stop_point();
@@ -138,6 +139,7 @@ void StBoundaryMapper::GenerateStopStBoundary(
   st_boundary.set_id(obstacle_ptr->id());
   st_boundary.set_boundary_type(STBoundary::BoundaryType::STOP);
   obstacle_ptr->set_st_boundary(st_boundary);
+  ADEBUG << "Generate Stop StBoundary" << ", id: " << obstacle_ptr->id();
 }
 
 bool StBoundaryMapper::GetOverlapBoundaryPoints(

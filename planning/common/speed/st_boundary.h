@@ -9,6 +9,7 @@
 #include "planning/common/speed/st_point.h"
 #include "common/math/polygon2d.h"
 #include "common/math/line_segment2d.h"
+#include "object_decision.pb.h"
 
 
 #ifndef PLANNING_COMMON_SPEED_ST_BOUNDARY_H_
@@ -34,7 +35,8 @@ class STBoundary : public pnc::Polygon2d {
 
   bool IsEmpty() const { return lower_points_.empty(); };
 
-  bool GetUnblockSRange(const double t, double& lower, double& upper) const;
+  bool GetUnblockSRange(const double t, double& lower, double& upper,
+                        const ObjectDecisionType& lon_decision) const;
   bool GetBoundarySRange(const double t, double& lower, double& upper) const;
   bool GetBoundarySlopes(const double t, double& ds_lower, double& ds_upper) const;
 
