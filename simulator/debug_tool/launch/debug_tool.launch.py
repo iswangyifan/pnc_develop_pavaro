@@ -15,7 +15,12 @@ def generate_launch_description():
   return LaunchDescription([
     Node(
       package='debug_tool',
-      executable='debug_tool_node',
+      executable='planning_debug_tool_node',
+      parameters=[config]
+    ),
+    Node(
+      package='debug_tool',
+      executable='control_debug_tool_node',
       parameters=[config]
     )
   ])

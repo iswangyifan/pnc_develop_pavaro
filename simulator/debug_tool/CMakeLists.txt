@@ -7,6 +7,7 @@ find_package(osqp REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(Python3 COMPONENTS Interpreter Development)
 find_package(planning_msgs REQUIRED)
+find_package(chart_msgs REQUIRED)
 include_directories(${Python3_INCLUDE_DIRS})
 
 ament_auto_find_build_dependencies()
@@ -44,13 +45,26 @@ include_directories(
     ${INCLUDE_DIRECTORIES}
     ${proto_gen_folder})
 
-ament_auto_add_executable(debug_tool_node
-                          src/main.cpp
-                          src/debug_tool.cpp
+ament_auto_add_executable(planning_debug_tool_node
+                          planning_debug/planning_main.cpp
+                          planning_debug/planning_debug_tool.cpp
                           ${PLANNING_FILES}
                           )
 
-target_link_libraries(debug_tool_node
+target_link_libraries(planning_debug_tool_node
+                      ${Protobuf_LIBRARIES}
+                      glog::glog
+                      python3.8
+                      osqp::osqp
+                      )
+
+ament_auto_add_executable(control_debug_tool_node
+                          control_debug/control_main.cpp
+                          control_debug/control_debug_tool.cpp
+                          ${PLANNING_FILES}
+                          )
+
+target_link_libraries(control_debug_tool_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
                       python3.8

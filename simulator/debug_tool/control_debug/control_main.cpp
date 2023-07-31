@@ -1,7 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "debug_tool.h"
+#include "control_debug_tool.h"
 #include "rclcpp/rclcpp.hpp"
 #include <memory>
 
