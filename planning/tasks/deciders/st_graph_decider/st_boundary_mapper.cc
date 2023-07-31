@@ -186,7 +186,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         &obs_trj_sl_point);
     if (obs_trj_sl_point.s() < init_s_frenet_point ||
         obs_trj_sl_point.s() > end_s_frenet_point) {
-      // ADEBUG << "obstacle trajectory point is out of range";
+      ADEBUG << "obstacle trajectory point is out of range";
       return (lower_st_points->size() > 1 && upper_st_points->size() > 1);;
     }
 
