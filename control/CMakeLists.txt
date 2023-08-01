@@ -34,6 +34,7 @@ find_package(visualization_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(perception_msgs REQUIRED)
+find_package(rosbag2_cpp REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -162,7 +163,8 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         visualization_msgs
                         tf2
                         tf2_ros
-                        perception_msgs)
+                        perception_msgs
+                        rosbag2_cpp)
 
 find_package(GTest REQUIRED)
 
@@ -199,7 +201,8 @@ ament_target_dependencies(${PROJECT_NAME_TEST}
                         visualization_msgs
                         tf2
                         tf2_ros
-                        perception_msgs)
+                        perception_msgs
+                        rosbag2_cpp)
 
 install(TARGETS ${PROJECT_NAME_TEST}
         DESTINATION

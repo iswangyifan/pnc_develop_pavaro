@@ -50,12 +50,16 @@ void ControlNode::GetTrajectory(
 
   // convert msg to trajectory of local view
 
+  // trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
   // trajectory_generator_.GenerateStraightTrajectoryAcc();
-  // trajectory_generator_.GenerateStraightTrajectory();
+
   // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
-  // trajectory_generator_.GenerateCircularMotionTrajectory();
+
+  // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
   // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
-  trajectory_generator_.GenerateSineWaveTrajectory();
+
+  // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
+  trajectory_generator_.GenerateSineWaveTrajectoryAcc();
 }
 
 void ControlNode::GetLocalization(
@@ -270,7 +274,21 @@ bool ControlNode::Init() {
   control_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
                                            std::bind(&ControlNode::Run, this));
 
+  // for data recorder
+  // data_writer_ = std::make_unique<rosbag2_cpp::Writer>();
+  // std::string ros_bag_name = "1111111111111";
+  // data_writer_->open(ros_bag_name);
+  // data_writer_->create_topic({"synthetic", "/pnc/control",
+  //                           rmw_get_serialization_format(), ""});
+  // data_recorder_timer_ =
+  //     create_wall_timer(std::chrono::milliseconds(20),
+  //                       std::bind(&ControlNode::DataRecorder, this));
+
   return true;
+}
+
+void ControlNode::DataRecorder() {
+  // data_writer_->write(control_command_, "synthetic", now());
 }
 
 void ControlNode::Run() {
@@ -311,8 +329,8 @@ void ControlNode::Run() {
   }
 
   double start_time = deepway::pnc::Time::NowInSeconds();
-  ADEBUG << "[ControlNode]  now_time :"
-         << start_time - control_node_start_time_;
+  data_recorder_time_ = start_time - control_node_start_time_;
+  ADEBUG << "[ControlNode]  now_time :" << data_recorder_time_;
 
   local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
       trajectory_generator_.Trajectory());

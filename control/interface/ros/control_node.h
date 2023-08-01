@@ -26,6 +26,7 @@
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "rosbag2_cpp/writer.hpp"
 
 class ControlNode : public rclcpp::Node {
  public:
@@ -33,6 +34,8 @@ class ControlNode : public rclcpp::Node {
   void LoadYamlConfig();
   bool Init();
   void Run();
+
+  void DataRecorder();
 
  private:
   void GetTrajectory(const planning_msgs::msg::Planning::SharedPtr msg);
@@ -91,6 +94,11 @@ class ControlNode : public rclcpp::Node {
 
   rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr control_writer_;
   rclcpp::TimerBase::SharedPtr control_timer_;
+
+  // for data recorder
+  rclcpp::TimerBase::SharedPtr data_recorder_timer_;
+  std::unique_ptr<rosbag2_cpp::Writer> data_writer_;
+  double data_recorder_time_ = 0.0;
 
   deepway::control::Control control_;
   deepway::control::LocalView local_view_;

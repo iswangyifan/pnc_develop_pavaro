@@ -524,11 +524,10 @@ void MpcOptimizer::CalculatePredictedTrajectory(
     tmp.set_relative_time(relative_time_debug);
     if (i == 0) {
       tmp.set_a(0);
-      previous_speed = 0;
     } else {
       tmp.set_a((predicted_state->at(i)[2] - previous_speed) / mpc_ts_);
-      previous_speed = predicted_state->at(i)[2];
     }
+      previous_speed = predicted_state->at(i)[2];
     ADEBUG << "[MpcOptimizer] i: " << i
            << ",predicted_state:" << tmp.ShortDebugString();
     predicted_trajectory.emplace_back(tmp);

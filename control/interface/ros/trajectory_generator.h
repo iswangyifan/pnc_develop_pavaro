@@ -8,6 +8,7 @@
 #include <string>
 #include <math.h>
 #include "planning.pb.h"
+#include "common/math/interpolation_1d.h"
 
 namespace deepway {
 namespace control {
@@ -15,16 +16,16 @@ namespace control {
 class TrajectoryGenerator {
  public:
 
-  void GenerateStraightTrajectory();
-  void GenerateStraightTrajectoryAccSimple();
+  void GenerateStraightTrajectoryConstSpeed();
   void GenerateStraightTrajectoryAcc();
 
   void GenerateStraightTrajectoryByHybridAStar();
 
-  void GenerateCircularMotionTrajectory();
+  void GenerateCircularMotionTrajectoryConstSpeed();
   void GenerateCircularMotionTrajectoryAcc();
 
-  void GenerateSineWaveTrajectory();
+  void GenerateSineWaveTrajectoryConstSpeed();
+  void GenerateSineWaveTrajectoryAcc();
 
   const planning::ADCTrajectory Trajectory() {
     return trajectory_;
@@ -37,6 +38,11 @@ class TrajectoryGenerator {
   double pre_x_ = 0.0;
   double pre_y_ = 0.0;
   double pre_heading_ = 0.0;
+
+  deepway::pnc::Interpolation1D s_x_;
+  deepway::pnc::Interpolation1D s_y_;
+  deepway::pnc::Interpolation1D s_theta_;
+  deepway::pnc::Interpolation1D s_kappa_;
 };
 
 }  // namespace control
