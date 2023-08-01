@@ -1,0 +1,51 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef CONTROL_INTERFACES_ROS_TRAJECTORY_GENERATOR_H_
+#define CONTROL_INTERFACES_ROS_TRAJECTORY_GENERATOR_H_
+
+#include <string>
+#include <math.h>
+#include "planning.pb.h"
+#include "common/math/interpolation_1d.h"
+
+namespace deepway {
+namespace control {
+
+class TrajectoryGenerator {
+ public:
+
+  void GenerateStraightTrajectoryConstSpeed();
+  void GenerateStraightTrajectoryAcc();
+
+  void GenerateStraightTrajectoryByHybridAStar();
+
+  void GenerateCircularMotionTrajectoryConstSpeed();
+  void GenerateCircularMotionTrajectoryAcc();
+
+  void GenerateSineWaveTrajectoryConstSpeed();
+  void GenerateSineWaveTrajectoryAcc();
+
+  const planning::ADCTrajectory Trajectory() {
+    return trajectory_;
+  }
+
+ private:
+  planning::ADCTrajectory trajectory_;
+  
+  double pre_s_ = 0.0;
+  double pre_x_ = 0.0;
+  double pre_y_ = 0.0;
+  double pre_heading_ = 0.0;
+
+  deepway::pnc::Interpolation1D s_x_;
+  deepway::pnc::Interpolation1D s_y_;
+  deepway::pnc::Interpolation1D s_theta_;
+  deepway::pnc::Interpolation1D s_kappa_;
+};
+
+}  // namespace control
+}  // namespace deepway
+
+#endif  // CONTROL_INTERFACES_ROS_TRAJECTORY_GENERATOR_H_

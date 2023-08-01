@@ -52,6 +52,6 @@ trailer_config {
 
 tractor_rear_axle_to_hitch: 0.3
 
-min_vehicle_speed: -20
+min_vehicle_speed: 0
 max_vehicle_speed: 100
 wheel_rolling_radius: 0.525

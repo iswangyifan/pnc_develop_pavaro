@@ -31,6 +31,9 @@ class PostProcessor {
 
   double pre_steering_target_;
   bool first_frame_ = true;
+
+  int32_t control_count_ = 0;
+  
 };
 
 }  // namespace control

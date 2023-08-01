@@ -31,7 +31,7 @@ bool WheelTorqueOptimizer::Init(const pnc::TaskConfig &config) {
   // init filers
   InitFilters();
 
-  ADEBUG << "[WheelTorqueOptimizer] init success";
+  // ADEBUG << "[WheelTorqueOptimizer] init success";
   return true;
 }
 
@@ -48,8 +48,8 @@ void WheelTorqueOptimizer::InitFilters() {
   }
 
   if (config_.enable_brake_filter()) {
-    brake_filter_ =
-        pnc::FirstOrderLowPassFilter(FLAGS_control_period, config_.break_filter_cutoff_freq());
+    brake_filter_ = pnc::FirstOrderLowPassFilter(
+        FLAGS_control_period, config_.break_filter_cutoff_freq());
   }
 
   if (config_.enable_pitch_angle_filter()) {
@@ -70,17 +70,20 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   double current_control_time = pnc::Time::NowInSeconds();
   double preview_control_time =
       current_control_time + config_.preview_window() * FLAGS_control_period;
+
   pnc::TrajectoryPoint preview_point =
       trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
-          preview_control_time);
+          current_control_time);
+  ADEBUG << "[WheelTorqueOptimizer] preview_point: "
+         << preview_point.ShortDebugString();
+  debug->mutable_preview_point()->CopyFrom(preview_point);
 
   preview_speed_reference_ = preview_point.v();
   preview_acceleration_reference_ = preview_point.a();
-
   // 1. get raw acceleration
   double brake_acceleration_cmd = injector_->acceleration();
-  // ADEBUG << "[WheelTorqueOptimizer] cmd after PathRemain: " <<
-  // brake_acceleration_cmd;
+  // ADEBUG << "[WheelTorqueOptimizer] raw cmd after PathRemain: "
+  //  << brake_acceleration_cmd;
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(debug, &brake_acceleration_cmd);
@@ -175,8 +178,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       previous_wheel_torque_cmd_ - config_.wheel_torque_rate_limit(),
       previous_wheel_torque_cmd_ + config_.wheel_torque_rate_limit());
   previous_wheel_torque_cmd_ = wheel_torque_cmd;  // ??
-  // ADEBUG  << "[WheelTorqueOptimizer] cmd after rate limit: "
-  // << wheel_torque_cmd;
+  // ADEBUG << "[WheelTorqueOptimizer] cmd after rate limit: " <<
+  // wheel_torque_cmd;
 
   // 11. wheel torque filter
   if (config_.enable_wheel_torque_filter()) {
@@ -208,16 +211,24 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //        << cmd->decelerate();
 
   // accelerate_for_sim for simulation
-  cmd->set_speed(preview_point.v());
-  cmd->set_acceleration(brake_acceleration_cmd);
+  cmd->set_speed(pnc::TruckStateProvider::speed());
+  // cmd->set_acceleration(brake_acceleration_cmd);
+  double sim_acc = injector_->acceleration();
+  // sim_acc =
+  //     pnc::Clamp(sim_acc, previous_sim_acc_ - config_.vehicle_jerk_limit() /
+  //     50,
+  //                previous_sim_acc_ + config_.vehicle_jerk_limit() / 50);
+  // previous_sim_acc_ = sim_acc;
+
+  cmd->set_acceleration(sim_acc);
 
   // ADEBUG << "[WheelTorqueOptimizer] acceleration for simulation: "
-  //        << brake_acceleration_cmd;
+  //        << cmd->acceleration();
 
   // 14. set gear location, need add more algorithms in L4 project
   CalculateGearPositionCommand(local_view.chassis->gear_position(), cmd);
 
-  ADEBUG << "[WheelTorqueOptimizer] Execute success";
+  // ADEBUG << "[WheelTorqueOptimizer] Execute success";
   return true;
 }
 
@@ -298,13 +309,9 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
     stop_index--;
     if (std::fabs(trajectory_message_->trajectory_point(stop_index).v()) <
         kParkingSpeed) {
-      // ADEBUG << "[WheelTorqueOptimizer] the last point is selected as parking
-      // "
-      //           "point.";
+      // ADEBUG << "[WheelTorqueOptimizer] the point as parking point.";
     } else {
-      // ADEBUG << "[WheelTorqueOptimizer] the last point found in path and
-      // speed "
-      //           "> speed deadzone.";
+      // ADEBUG << "[WheelTorqueOptimizer] the point by speed condition.";
     }
 
     double s_matched = injector_->s_matched();

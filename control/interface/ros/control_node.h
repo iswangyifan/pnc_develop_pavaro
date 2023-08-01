@@ -8,6 +8,7 @@
 #include <string>
 
 #include "control/control.h"
+#include "control/interface/ros/trajectory_generator.h"
 #include "rclcpp/rclcpp.hpp"
 // ros msgs
 #include "chassis_msgs/msg/brake_info.hpp"
@@ -25,13 +26,16 @@
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "rosbag2_cpp/writer.hpp"
 
 class ControlNode : public rclcpp::Node {
  public:
   ControlNode(const std::string name);
   void LoadYamlConfig();
   bool Init();
-  int Run();
+  void Run();
+
+  void DataRecorder();
 
  private:
   void GetTrajectory(const planning_msgs::msg::Planning::SharedPtr msg);
@@ -57,6 +61,8 @@ class ControlNode : public rclcpp::Node {
 
   void ControlTrajectoriesVisualization(
       const deepway::control::ControlCommand& control_command_);
+  void PlanningTrajectoriesVisualization(
+      const deepway::control::LocalView& local_view);
 
  private:
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
@@ -65,18 +71,20 @@ class ControlNode : public rclcpp::Node {
       localization_reader_;
 
   rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr brake_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr gear_box_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr throttle_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr
+      gear_box_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
+      throttle_reader_;
   rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr vehicle_speed_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr wheel_speed_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr vehicle_body_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
+      vehicle_speed_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
+      wheel_speed_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+      vehicle_body_reader_;
 
-  rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr trailer_angle_reader_;
-
-
-
-
+  rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr
+      trailer_angle_reader_;
 
   // rclcpp::Subscription<std_msgs::msg::String>::SharedPtr pad_reader_;
 
@@ -86,6 +94,11 @@ class ControlNode : public rclcpp::Node {
 
   rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr control_writer_;
   rclcpp::TimerBase::SharedPtr control_timer_;
+
+  // for data recorder
+  rclcpp::TimerBase::SharedPtr data_recorder_timer_;
+  std::unique_ptr<rosbag2_cpp::Writer> data_writer_;
+  double data_recorder_time_ = 0.0;
 
   deepway::control::Control control_;
   deepway::control::LocalView local_view_;
@@ -98,8 +111,15 @@ class ControlNode : public rclcpp::Node {
   deepway::planning::ADCTrajectory trajectory_;
   deepway::pnc::Localization localization_;
   deepway::pnc::Chassis chassis_;
+  deepway::pnc::ChassisInfo chassis_info_;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
+
+  deepway::control::TrajectoryGenerator trajectory_generator_;
+  visualization_msgs::msg::MarkerArray marker_array_;
+
+  bool fist_time_cal = true;
+  double control_node_start_time_ = 0.0;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

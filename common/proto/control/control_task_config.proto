@@ -10,11 +10,11 @@ message MpcOptimizerConfig {
   optional double weight_x = 1;
   optional double weight_y = 2;
   optional double weight_v = 3;
-  optional double weight_fai = 4;
+  optional double weight_phi = 4;
   optional double weight_xf = 5;
   optional double weight_yf = 6;
   optional double weight_vf = 7;
-  optional double weight_faif = 8;
+  optional double weight_phif = 8;
 
   optional double weight_a = 9;
   optional double weight_steer = 10;
@@ -31,6 +31,7 @@ message MpcOptimizerConfig {
   optional double vehicle_jerk_limit = 21;
   optional bool enable_gain_scheduler = 22;
   optional MpcSolverConfig solver_config = 23;
+  optional bool find_matched_point_by_position = 24;
 }
 
 message WheelTorqueOptimizerConfig {

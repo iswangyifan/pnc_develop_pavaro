@@ -7,6 +7,8 @@
 #include "common/time/time.h"
 #include "math.h"
 
+#include <iomanip>
+
 namespace deepway {
 namespace control {
 
@@ -48,13 +50,16 @@ bool PostProcessor::Proc(ControlCommand* control_command) {
     control_command->set_acceleration(control_conf_.soft_estop_brake());
   }
   pre_steering_target_ =
-      control_command->steering();  // TODO: do test //TODO: use chassis value
-  double curent_time = pnc::Time::NowInSeconds();  // TODO: NowInSeconds
+      control_command->steering();
+  double curent_time = pnc::Time::NowInSeconds();
 
-  ADEBUG << "[PostProcessor] set headers for control command.";
-  // Set the begin time or end time
+  // ADEBUG << "[PostProcessor] set headers for control command.";
   control_command->mutable_header()->set_timestamp_sec(curent_time);
   control_command->mutable_header()->set_module_name("control");
+  control_command->mutable_header()->set_sequence_num(++control_count_);
+  ADEBUG << "[PostProcessor] control_count:" << control_count_;
+  ADEBUG << "[PostProcessor] control_time:" << std::fixed <<std::setprecision(6)<< curent_time;
+
 
   return true;
 }
