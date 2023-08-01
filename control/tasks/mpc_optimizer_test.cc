@@ -51,10 +51,14 @@ TEST(MpcOptimizerTest, ComputationTimeTest) {
       std::make_shared<deepway::planning::ADCTrajectory>(trajectory);
   local_view.localization =
       std::make_shared<deepway::pnc::Localization>(localization);
+  deepway::pnc::ChassisInfo chassis_info;
   local_view.chassis = std::make_shared<deepway::pnc::Chassis>(chassis);
+  local_view.chassis_info =
+      std::make_shared<deepway::pnc::ChassisInfo>(chassis_info);
 
   pnc::TruckStateProvider::Update(*(local_view.localization.get()),
-                                  *(local_view.chassis.get()));
+                                  *(local_view.chassis_info.get()),
+                                  *(local_view.trailer_detection.get()));
 
   ControlCommand control_command;
 

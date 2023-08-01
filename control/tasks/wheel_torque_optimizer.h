@@ -47,6 +47,7 @@ class WheelTorqueOptimizer : public Task {
   double path_remain_;
   double preview_speed_reference_;
   double preview_acceleration_reference_;
+  double previous_sim_acc_ = 0.0;
 
   pnc::FirstOrderLowPassFilter brake_filter_;
   pnc::FirstOrderLowPassFilter acceleration_filter_;
@@ -59,6 +60,7 @@ class WheelTorqueOptimizer : public Task {
   double acceleration_cmd_kinematic_ = 0.0;
   int vehicle_acceleration_count_ = 0;
   int vehicle_deceleration_count_ = 0;
+
 };
 
 }  // namespace control

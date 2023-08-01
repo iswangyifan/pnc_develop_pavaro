@@ -5,6 +5,7 @@
 #include "control/common/trajectory_analyzer.h"
 
 #include "Eigen/Core"
+#include "common/logger/logger.h"
 #include "common/math/golden_search.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
@@ -24,11 +25,21 @@ double PointDistanceSquare(const pnc::TrajectoryPoint &point, const double x,
 TrajectoryAnalyzer::TrajectoryAnalyzer(
     const planning::ADCTrajectory *planning_published_trajectory) {
   header_time_ = planning_published_trajectory->header().timestamp_sec();
-
+  // ADEBUG << "trajectory_point_size: "
+  //        << planning_published_trajectory->trajectory_point_size();
+  trajectory_points_.clear();
+  relative_time_.clear();
   for (int i = 0; i < planning_published_trajectory->trajectory_point_size();
        ++i) {
     trajectory_points_.push_back(
         planning_published_trajectory->trajectory_point(i));
+    // if (i < 20) {
+    //   ADEBUG << "path point: "
+    //          << planning_published_trajectory->trajectory_point(i)
+    //                 .path_point()
+    //                 .ShortDebugString();
+    // }
+
     relative_time_.push_back(
         planning_published_trajectory->trajectory_point(i).relative_time());
   }
@@ -46,9 +57,12 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
     double dy = py - y;
     return dx * dx + dy * dy;
   };
-
   double s =
       pnc::GoldenSearch(dist_square, p0.path_point().s(), p1.path_point().s());
+
+  // ADEBUG << "p0.path_point().s(): " << p0.path_point().s();
+  // ADEBUG << "p1.path_point().s(): " << p1.path_point().s();
+  // ADEBUG << "s: " << s;
 
   pnc::TrajectoryPoint p = p0;
   p.mutable_path_point()->set_s(s);
@@ -68,6 +82,8 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
 
   p.set_v(
       pnc::lerp(p0.v(), p0.path_point().s(), p1.v(), p1.path_point().s(), s));
+  p.set_a(
+      pnc::lerp(p0.a(), p0.path_point().s(), p1.a(), p1.path_point().s(), s));
   p.set_relative_time(pnc::lerp(p0.relative_time(), p0.path_point().s(),
                                 p1.relative_time(), p1.path_point().s(), s));
   return p;
@@ -79,9 +95,13 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryMatchedTrajectoryPoint(
 
   double d_min = PointDistanceSquare(trajectory_points_.front(), x, y);
   size_t index_min = 0;
+  // ADEBUG << "d_min: " << d_min;
 
   for (size_t i = 1; i < trajectory_points_.size(); ++i) {
     double d_temp = PointDistanceSquare(trajectory_points_[i], x, y);
+    // ADEBUG << "QueryMatchedTrajectoryPoint point: "
+    //        << trajectory_points_[i].path_point().ShortDebugString();
+    // ADEBUG << "d_temp: " << d_temp;
     if (d_temp < d_min) {
       d_min = d_temp;
       index_min = i;
@@ -92,13 +112,15 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryMatchedTrajectoryPoint(
   size_t index_end =
       index_min + 1 == trajectory_points_.size() ? index_min : index_min + 1;
 
+  // ADEBUG << "index start: " << index_start;
+  // ADEBUG << "index end: " << index_end;
+
   const double kEpsilon = 0.001;
   if (index_start == index_end ||
       std::fabs(trajectory_points_[index_start].path_point().s() -
                 trajectory_points_[index_end].path_point().s()) <= kEpsilon) {
     return trajectory_points_[index_start];
   }
-
   return FindMinDistancePoint(trajectory_points_[index_start],
                               trajectory_points_[index_end], x, y);
 }
@@ -171,15 +193,43 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
     return trajectory_points_.back();
   }
 
-  if (FLAGS_query_forward_time_point_only) {
-    return *it_low;
-  } else {
-    auto it_lower = it_low - 1;
-    if (it_low->relative_time() - t < t - it_lower->relative_time()) {
-      return *it_low;
-    }
-    return *it_lower;
+  auto it_lower = it_low - 1;
+
+  double d_index = it_low->relative_time() - it_lower->relative_time();
+  double a = t - it_lower->relative_time();
+
+  if (std::fabs(d_index) < 0.001) {
+    d_index = 0.001;
   }
+
+  pnc::TrajectoryPoint p = *it_low;
+
+  p.mutable_path_point()->set_x(((d_index - a) * it_lower->path_point().x() +
+                                 a * it_low->path_point().x()) /
+                                d_index);
+  p.mutable_path_point()->set_y(((d_index - a) * it_lower->path_point().y() +
+                                 a * it_low->path_point().y()) /
+                                d_index);
+
+  p.mutable_path_point()->set_kappa(
+      ((d_index - a) * it_lower->path_point().kappa() +
+       a * it_low->path_point().kappa()) /
+      d_index);
+  p.mutable_path_point()->set_s(((d_index - a) * it_lower->path_point().s() +
+                                 a * it_low->path_point().s()) /
+                                d_index);
+
+  p.mutable_path_point()->set_theta(
+      pnc::AngleSlerp(it_lower->path_point().theta(),
+                      it_lower->path_point().s(), it_low->path_point().theta(),
+                      it_low->path_point().s(), p.path_point().s()));
+
+  p.set_v(((d_index - a) * it_lower->v() + a * it_low->v()) / d_index);
+  p.set_a(((d_index - a) * it_lower->a() + a * it_low->a()) / d_index);
+
+  p.set_relative_time(t);
+
+  return p;
 }
 
 const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()
@@ -190,13 +240,13 @@ const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()
 bool TrajectoryAnalyzer::ResampleTrajectory(
     const std::vector<double> &ref_time,
     std::vector<pnc::TrajectoryPoint> *const ret) {
-  // for (int i = 1; i < relative_time_.size(); ++i) {
-  //   if (!(relative_time_[i] > relative_time_[i - 1])) {
-
-  //     AERROR << "relative time index :"<<relative_time_[i] <<"must be
-  //     monotonically increasing."; return false;
-  //   }
-  // }
+  for (int i = 1; i < relative_time_.size(); ++i) {
+    if (!(relative_time_[i] > relative_time_[i - 1])) {
+      AERROR << "relative time index :" << relative_time_[i]
+             << "must be monotonically increasing.";
+      // return false;
+    }
+  }
 
   for (int i = 1; i < ref_time.size(); ++i) {
     if (!(ref_time[i] > ref_time[i - 1])) {
@@ -263,7 +313,7 @@ bool TrajectoryAnalyzer::ResampleTrajectory(
              a * trajectory_points_[i].a()) /
             d_index);
 
-    p.set_relative_time(relative_time_[j]);
+    p.set_relative_time(ref_time[j]);
 
     ret->push_back(p);
   }
