@@ -3,7 +3,6 @@ project(debug_tool)
 
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
-find_package(osqp REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(Python3 COMPONENTS Interpreter Development)
 find_package(planning_msgs REQUIRED)
@@ -55,7 +54,6 @@ target_link_libraries(planning_debug_tool_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
                       python3.8
-                      osqp::osqp
                       )
 
 ament_auto_add_executable(control_debug_tool_node
@@ -68,12 +66,11 @@ target_link_libraries(control_debug_tool_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
                       python3.8
-                      osqp::osqp
                       )
 
 ament_auto_package()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/
         DESTINATION share/${PROJECT_NAME}/configs/)

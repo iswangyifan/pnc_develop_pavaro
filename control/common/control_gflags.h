@@ -10,8 +10,8 @@
 namespace deepway {
 namespace control {
 DECLARE_double(control_period);
-DECLARE_string(control_scenario_lane_follow_config_file);
-DECLARE_string(control_scenario_algin_config_file);
+DECLARE_string(scenario_lane_follow_config_file);
+DECLARE_string(scenario_algin_config_file);
 
 DECLARE_bool(query_forward_time_point_only);
 

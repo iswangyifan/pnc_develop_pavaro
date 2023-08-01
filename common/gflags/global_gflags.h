@@ -7,8 +7,14 @@
 
 #include "gflags/gflags.h"
 
+namespace deepway {
+namespace pnc {
+
 DECLARE_string(truck_config_file);
 
 DECLARE_string(hdmap_config_file);
+
+}  // namespace pnc
+}  // namespace deepway
 
 #endif // COMMON_GFLAGS_GLOBAL_GFLAGS_H_

@@ -2,7 +2,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "simulator/hdmap_server_simulator/src/hdmap_server.h"
+#include "simulator/emlanes_simulator/src/hdmap_server.h"
 
 #include "common/file/file.h"
 #include "common/math/math_utils.h"
@@ -17,8 +17,10 @@ namespace simulator {
 void HDMapServerNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
+  this->declare_parameter<std::string>("hdmap_config_file", "");
   std::string gflag_config_file_path;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+  this->get_parameter("hdmap_config_file", hdmap_config_file_);
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
 }

@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-#include "simulator/hdmap_server_simulator/hdmap_interface/hdmap.h"
+#include "simulator/emlanes_simulator/hdmap_interface/hdmap.h"
 #include "tinyxml.h"
 
 namespace deepway {

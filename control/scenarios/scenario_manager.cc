@@ -12,22 +12,22 @@ namespace control {
 
 // load configs of different scenarios and store in table config_map_
 bool ScenarioManager::RegisterScenarios() {
-  ADEBUG <<"[ScenarioManager] control_scenario_lane_follow_config_file: " << FLAGS_control_scenario_lane_follow_config_file;
+  ADEBUG <<"[ScenarioManager] scenario_lane_follow_config_file: " << FLAGS_scenario_lane_follow_config_file;
   auto ret = Scenario::LoadConfig(
-      FLAGS_control_scenario_lane_follow_config_file,
+      FLAGS_scenario_lane_follow_config_file,
       &config_map_[pnc::ScenarioType::CONTROL_LANE_FOLLOW]);
   if (!ret) {
     AERROR << "[ScenarioManager] register CONTROL_LANE_FOLLOW Failed.";
     return false;
   }
 
-  auto ret2 =
-      Scenario::LoadConfig(FLAGS_control_scenario_algin_config_file,
-                           &config_map_[pnc::ScenarioType::CONTROL_ALIGN]);
-  if (!ret2) {
-    AERROR << "[ScenarioManager] register CONTROL_ALIGN Failed.";
-    return false;
-  }
+  // auto ret2 =
+  //     Scenario::LoadConfig(FLAGS_scenario_algin_config_file,
+  //                          &config_map_[pnc::ScenarioType::CONTROL_ALIGN]);
+  // if (!ret2) {
+  //   AERROR << "[ScenarioManager] register CONTROL_ALIGN Failed.";
+  //   return false;
+  // }
 
   // other scenario register.
 

@@ -31,7 +31,9 @@
 class ControlNode : public rclcpp::Node {
  public:
   ControlNode(const std::string name);
+  void DeclareParameter();
   void LoadYamlConfig();
+  void ResetFilePath();
   bool Init();
   void Run();
 
@@ -106,6 +108,10 @@ class ControlNode : public rclcpp::Node {
 
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;
+  std::string scenario_lane_follow_config_file_;
+  std::string truck_config_file_;
+  std::string log_dir_;
+
   uint32_t num_ = 0;
   // for debug
   deepway::planning::ADCTrajectory trajectory_;
