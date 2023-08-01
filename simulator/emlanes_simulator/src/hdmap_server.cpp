@@ -255,7 +255,8 @@ void HDMapServerNode::EMLaneTimerCallback() {
     em_lane_msg.lane_mark.emplace_back(lane_mark);
 
     perception_msgs::msg::LaneInfo lane_info {};
-    lane_info.lane_id = current_id;
+    // lane_info.lane_id = current_id;
+    lane_info.lane_id = lane_order; // only for simulation
     lane_info.leftline_id = lane_mark_id + 1;
     lane_info.rightline_id = lane_mark_id;
     lane_info.lane_type = 0;          // LAT_NORMA
