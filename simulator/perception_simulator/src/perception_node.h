@@ -44,8 +44,8 @@ class PerceptionNode : public rclcpp::Node {
         this->create_publisher<perception_msgs::msg::PredictionObstacles>(
             "/em/prediction", 1);
 
-    object_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(100),
+    object_timer_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(100),
         std::bind(&PerceptionNode::ObjectTimerCallback, this));
 
     InitParam();
