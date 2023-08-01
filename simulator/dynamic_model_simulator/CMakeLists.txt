@@ -63,5 +63,5 @@ ament_auto_package()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/
         DESTINATION share/${PROJECT_NAME}/configs/)

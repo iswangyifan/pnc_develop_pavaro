@@ -1,10 +1,9 @@
 cmake_minimum_required(VERSION 3.5)
-project(hdmap_server_simulator)
+project(emlanes_simulator)
 
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
-find_package(osqp REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(perception_msgs REQUIRED)
 ament_auto_find_build_dependencies()
@@ -43,17 +42,16 @@ include_directories(
     ${INCLUDE_DIRECTORIES}
     ${proto_gen_folder})
 
-ament_auto_add_executable(hdmap_server_simulator_node
+ament_auto_add_executable(emlanes_simulator_node
                           src/main.cpp
                           src/hdmap_server.cpp
                           hdmap_interface/hdmap_interface.cc
                           ${PLANNING_FILES}
                           )
 
-target_link_libraries(hdmap_server_simulator_node
+target_link_libraries(emlanes_simulator_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
-                      osqp::osqp
                       /usr/lib/x86_64-linux-gnu/libtinyxml.so
                       )
 
@@ -61,5 +59,5 @@ ament_auto_package()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/
         DESTINATION share/${PROJECT_NAME}/configs/)

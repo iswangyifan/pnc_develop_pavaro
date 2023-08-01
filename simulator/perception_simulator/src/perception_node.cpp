@@ -22,8 +22,10 @@ namespace simulator {
 void PerceptionNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
+  this->declare_parameter<std::string>("hdmap_config_file", "");
   std::string gflag_config_file_path;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+  this->get_parameter("hdmap_config_file", hdmap_config_file_);
 
   // init gflag param
   pnc::File::GetGflagConfig(gflag_config_file_path);

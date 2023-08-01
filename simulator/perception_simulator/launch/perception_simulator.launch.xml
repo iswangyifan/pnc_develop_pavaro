@@ -1,0 +1,15 @@
+<launch>
+  <!-- args that can be set from the command line or a default will be used -->
+  <arg name="gflag_config_file_path" default="$(find-pkg-share perception_simulator)/configs/simulator/simulator.conf"/>
+  <arg name="truck_config_file" default="$(find-pkg-share perception_simulator)/configs/common/truck_config.pb.txt"/>
+  <arg name="hdmap_config_file" default="$(find-pkg-share perception_simulator)/configs/pnc_map/hdmap/Town04.osm"/>
+  <!-- temporary -->
+  <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
+
+  <node pkg="perception_simulator" exec="perception_simulator_node" name="perception_simulator" namespace="perception_simulator">
+    <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
+    <param name="hdmap_config_file" value="$(var hdmap_config_file)"/>
+    <param name="truck_config_file" value="$(var truck_config_file)"/>
+    <param name="log_dir" value="$(var log_dir)"/>
+  </node>
+</launch>

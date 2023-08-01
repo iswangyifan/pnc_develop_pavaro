@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>hdmap_server_simulator</name>
+  <name>emlanes_simulator</name>
   <version>0.0.0</version>
-  <description>hdmap server simulator for PNC</description>
+  <description>emlanes simulator for PNC</description>
   <maintainer email="liuzubing@deepway.com">liuzubing</maintainer>
   <license>all rights reserved</license>
 
