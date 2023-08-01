@@ -87,12 +87,12 @@ class DynamicModelNode : public rclcpp::Node {
             "/dynamic_model/chassis_overlay", 1);
 
     // timer
-    timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(20),
+    timer_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(20),
         std::bind(&DynamicModelNode::TimerCallback, this));
 
-    marker_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(20),
+    marker_timer_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(20),
         std::bind(&DynamicModelNode::MarkerTimerCallback, this));
 
     // sub
@@ -223,10 +223,12 @@ class DynamicModelNode : public rclcpp::Node {
   double acc_cmd_ = 0.0;
   double steer_ratio_;
 
-  double control_time_ = 1.0 / 50.0;//default
+  double control_time_ = 1.0 / 50.0;  // default
 
   bool perfect_sim_ = false;
   bool is_trailer_ = false;
+
+  rclcpp::Time planning_traj_time_;
 
   std::unique_ptr<planning_msgs::msg::Planning> planning_traj_;
 

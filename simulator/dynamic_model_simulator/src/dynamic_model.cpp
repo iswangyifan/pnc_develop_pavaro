@@ -83,8 +83,8 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     return;
   }
 
-  auto temp_time = pnc::Time::NowInSeconds();
-  auto t = temp_time - planning_traj_->header.timestamp_sec;
+  auto temp_time = this->get_clock()->now();
+  auto t = (temp_time - planning_traj_time_).seconds();
   if (t >= 7.9) {
     planning_traj_->trajectory_point.clear();
   }
@@ -243,6 +243,7 @@ void DynamicModelNode::TimerCallback() {
 
 void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
+  planning_traj_time_ = this->get_clock()->now();
   if (!planning_traj_) {
     planning_traj_ = std::make_unique<planning_msgs::msg::Planning>(*msg);
   } else {

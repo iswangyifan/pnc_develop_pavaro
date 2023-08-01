@@ -23,8 +23,9 @@ struct pose_t {
 };
 
 class HDMapServerNode : public rclcpp::Node {
-static constexpr double START_DIST = -10.0;
-static constexpr double END_DIST = 100.0;
+  static constexpr double START_DIST = -10.0;
+  static constexpr double END_DIST = 100.0;
+
  public:
   HDMapServerNode() : Node("emlanes_simulator") {
     hdmap_marker_pub_ =
@@ -50,8 +51,8 @@ static constexpr double END_DIST = 100.0;
 
     PublishHDMapMarker();
 
-    em_lane_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(50),
+    em_lane_timer_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(50),
         std::bind(&HDMapServerNode::EMLaneTimerCallback, this));
   }
 

@@ -110,8 +110,9 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           debug_marker_topic, 10);
 
   // Create Timer
-  timer_ = this->create_wall_timer(std::chrono::milliseconds(100),
-                                   std::bind(&PlanningNode::Run, this));
+  timer_ = rclcpp::create_timer(this, this->get_clock(),
+                                std::chrono::milliseconds(100),
+                                std::bind(&PlanningNode::Run, this));
 
   InitLocalView();
   // Init planner
