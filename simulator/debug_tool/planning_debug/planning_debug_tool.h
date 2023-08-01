@@ -37,16 +37,19 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::DebugInfoCallback, this,
                       std::placeholders::_1));
     // load yaml param
-    this->declare_parameter<std::string>("gflag_config_file_path", "");
-    std::string gflag_config_file_path;
-    this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+    // this->declare_parameter<std::string>("gflag_config_file_path", "");
+    // this->declare_parameter<std::string>("log_dir", "");
+    // std::string gflag_config_file_path;
+    // std::string log_dir;
+    // this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+    // this->get_parameter("log_dir", log_dir);
 
-    // init gflag param
-    pnc::File::GetGflagConfig(gflag_config_file_path);
-
-    // set log file
-    static std::shared_ptr<pnc::GlogHelper> gh_ptr{
-        new pnc::GlogHelper{"debug_tool"}};
+    // // init gflag param
+    // pnc::File::GetGflagConfig(gflag_config_file_path);
+    // FLAGS_log_dir = log_dir;
+    // // set log file
+    // static std::shared_ptr<pnc::GlogHelper> gh_ptr{
+    //     new pnc::GlogHelper{"debug_tool"}};
 
     AINFO << "debug_tool Node Created!";
   }

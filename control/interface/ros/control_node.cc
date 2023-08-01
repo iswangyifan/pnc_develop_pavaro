@@ -13,26 +13,35 @@
 #include "common/time/time.h"
 #include "tf2/utils.h"
 
-void ControlNode::LoadYamlConfig() {
-  //   this->get_parameter("/proto_config_file_path", proto_config_file_path_);
-  //   this->get_parameter("/gflag_config_file_path", gflag_config_file_path_);
+void ControlNode::DeclareParameter() {
+  this->declare_parameter<std::string>("proto_config_file_path", "");
+  this->declare_parameter<std::string>("gflag_config_file_path", "");
+  this->declare_parameter<std::string>("scenario_lane_follow_config_file", "");
+  this->declare_parameter<std::string>("truck_config_file", "");
+  this->declare_parameter<std::string>("log_dir", "");
+}
 
-  //   proto_config_file_path_ =
-  //       "/deepway/src/pnc/output/configs/control/control.pb.txt";
-  //   gflag_config_file_path_ =
-  //       "/deepway/src/pnc/output/configs/control/control.conf";
+void ControlNode::LoadYamlConfig() {
   this->get_parameter("proto_config_file_path", proto_config_file_path_);
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
+  this->get_parameter("scenario_lane_follow_config_file", scenario_lane_follow_config_file_);
+  this->get_parameter("truck_config_file", truck_config_file_);
+  this->get_parameter("log_dir", log_dir_);
+}
+
+void ControlNode::ResetFilePath() {
+  deepway::control::FLAGS_scenario_lane_follow_config_file = scenario_lane_follow_config_file_;
+  deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
+  FLAGS_log_dir = log_dir_;
 }
 
 ControlNode::ControlNode(const std::string name) : Node(name) {
-  this->declare_parameter<std::string>("proto_config_file_path", "");
-  this->declare_parameter<std::string>("gflag_config_file_path", "");
-
+  DeclareParameter();
   LoadYamlConfig();
   proto_config_file_path_ = "/deepway/src/pnc/configs/control/control.pb.txt";
   gflag_config_file_path_ = "/deepway/src/pnc/configs/control/control.conf";
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
+  ResetFilePath();
 
   static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
       new deepway::pnc::GlogHelper{"Control"}};
@@ -493,9 +502,15 @@ void ControlNode::ControlTrajectoriesVisualization(
   //   predicted_text_marker.pose.position.z = 0.02;
 
   //   predicted_text_marker.pose.orientation.w = 1.0;
+<<<<<<< HEAD
 
   //   predicted_text_marker.text = std::to_string(i);
 
+=======
+
+  //   predicted_text_marker.text = std::to_string(i);
+
+>>>>>>> develop
   //   marker_array_.markers.push_back(predicted_text_marker);
   // }
 
