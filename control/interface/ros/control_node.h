@@ -96,7 +96,6 @@ class ControlNode : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr control_timer_;
 
   // for data recorder
-  rclcpp::TimerBase::SharedPtr data_recorder_timer_;
   std::unique_ptr<rosbag2_cpp::Writer> data_writer_;
   double data_recorder_time_ = 0.0;
 

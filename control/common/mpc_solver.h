@@ -39,11 +39,14 @@ class MpcSolver {
   bool Solve(std::vector<std::vector<double>>* const predicted_state,
              std::vector<std::vector<double>>* const control_cmd);
 
+  void SetWarmStart(const std::vector<std::vector<double>> start_x,
+                    const std::vector<std::vector<double>> start_u);
+
  private:
   void CalculateKernel(std::vector<c_float>* P_data,
                        std::vector<c_int>* P_indices,
                        std::vector<c_int>* P_indptr);
-                       
+
   void CalculateMatrixAc(std::vector<c_float>* A_data,
                          std::vector<c_int>* A_indices,
                          std::vector<c_int>* A_indptr);
@@ -94,6 +97,9 @@ class MpcSolver {
   Eigen::VectorXd gradient_;
   Eigen::VectorXd lowerBound_;
   Eigen::VectorXd upperBound_;
+
+  // warm start
+  std::vector<c_float> start_x_;
 };
 
 }  // namespace control

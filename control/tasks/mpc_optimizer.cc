@@ -271,6 +271,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
                    lower_control_rate_bound_, upper_control_rate_bound_,
                    lower_state_bound_vec_, upper_state_bound_vec_,
                    reference_state_vec_, config_.solver_config());
+  // warm start
+  solver.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
 
   ADEBUG << "[MpcOptimizer] MPC construction time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";

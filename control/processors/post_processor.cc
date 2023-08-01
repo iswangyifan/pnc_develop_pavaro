@@ -58,7 +58,7 @@ bool PostProcessor::Proc(ControlCommand* control_command) {
   control_command->mutable_header()->set_module_name("control");
   control_command->mutable_header()->set_sequence_num(++control_count_);
   ADEBUG << "[PostProcessor] control_count:" << control_count_;
-  ADEBUG << "[PostProcessor] control_time:" << std::fixed <<std::setprecision(6)<< curent_time;
+  // ADEBUG << "[PostProcessor] control_time:" << std::fixed <<std::setprecision(6)<< curent_time;
 
 
   return true;

@@ -275,51 +275,46 @@ bool ControlNode::Init() {
                                            std::bind(&ControlNode::Run, this));
 
   // for data recorder
-  // data_writer_ = std::make_unique<rosbag2_cpp::Writer>();
-  // std::string ros_bag_name = "1111111111111";
-  // data_writer_->open(ros_bag_name);
-  // data_writer_->create_topic({"synthetic", "/pnc/control",
-  //                           rmw_get_serialization_format(), ""});
-  // data_recorder_timer_ =
-  //     create_wall_timer(std::chrono::milliseconds(20),
-  //                       std::bind(&ControlNode::DataRecorder, this));
+  data_writer_ = std::make_unique<rosbag2_cpp::Writer>();
+  time_t raw_time;
+  char name_buffer[80];
+  std::time(&raw_time);
+  std::tm time_tm;
+  localtime_r(&raw_time, &time_tm);
+  strftime(name_buffer, 80, "/deepway/src/pnc/log/rosbag2_control_%F_%H_%M_%S",
+           &time_tm);
+  std::string ros_bag_name = name_buffer;
+  data_writer_->open(ros_bag_name);
+  data_writer_->create_topic(
+      {"test", "control_msgs/msg/Control", rmw_get_serialization_format(), ""});
 
   return true;
-}
-
-void ControlNode::DataRecorder() {
-  // data_writer_->write(control_command_, "synthetic", now());
 }
 
 void ControlNode::Run() {
   // must receive planning trajectory
   if (!localization_.has_position()) {
     AERROR << "[ControlNode] Localization info not received!";
-    // ADEBUG << "[ControlNode] ControlNode nums: " << num_;
     return;
   }
   if (!chassis_info_.has_vehicle_body_info()) {
     AERROR << "[ControlNode] vehicle body info not received!";
-    // ADEBUG << "[ControlNode] ControlNode nums: " << num_;
     return;
   }
   // steer info, gear box info
   if (!chassis_info_.has_steer_info()) {
     AERROR << "[ControlNode] steer info not received!";
-    // ADEBUG << "[ControlNode] ControlNode nums: " << num_;
     return;
   }
 
   // gear box info
   if (!chassis_info_.has_gear_info()) {
     AERROR << "[ControlNode] gear info not received!";
-    // ADEBUG << "[ControlNode] ControlNode nums: " << num_;
     return;
   }
 
   if (trajectory_generator_.Trajectory().trajectory_point().empty()) {
     AERROR << "[ControlNode] planning trajectory not received!";
-    // ADEBUG << "[ControlNode] ControlNode nums: " << num_;
     return;
   }
 
@@ -330,7 +325,9 @@ void ControlNode::Run() {
 
   double start_time = deepway::pnc::Time::NowInSeconds();
   data_recorder_time_ = start_time - control_node_start_time_;
-  ADEBUG << "[ControlNode]  now_time :" << data_recorder_time_;
+  ADEBUG << "[ControlNode]  now_time :" << data_recorder_time_ << " s.";
+  control_command_.mutable_debug()->mutable_post_debug()->set_test(
+      data_recorder_time_);
 
   local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
       trajectory_generator_.Trajectory());
@@ -354,21 +351,28 @@ void ControlNode::Run() {
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command_, &msg);
 
+  // data recorder
+  // rclcpp::Time time_stamp = this->now();
+  // data_writer_->write(msg, "test", time_stamp);
+
   control_writer_->publish(msg);
   ADEBUG << "[ControlNode] ControlCommand has sent, acc :"
          << control_command_.acceleration()
          << ", steering: " << control_command_.steering();
 
   // may cause whole process time out
+  const double show_trajectory_time = deepway::pnc::Time::NowInSeconds();
   PlanningTrajectoriesVisualization(local_view_);
-
   ControlTrajectoriesVisualization(control_command_);
+  ADEBUG << "[ControlNode] show_trajectory_time:"
+         << deepway::pnc::Time::NowInSeconds() - show_trajectory_time << " s.";
 
-  double delta_time = deepway::pnc::Time::NowInSeconds() - start_time;
+  const double delta_time = deepway::pnc::Time::NowInSeconds() - start_time;
   if (delta_time > 0.02) {
-    AERROR << "[ControlNode] ControlNode time out :" << delta_time;
+    AERROR << "[ControlNode] ControlNode time out :" << delta_time << " s.";
+  } else {
+    ADEBUG << "[ControlNode] ControlNode time:" << delta_time << " s.";
   }
-  ADEBUG << "[ControlNode] ControlNode time:" << delta_time;
 }
 
 void ControlNode::PlanningTrajectoriesVisualization(
