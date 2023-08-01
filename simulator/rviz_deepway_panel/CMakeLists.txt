@@ -26,6 +26,7 @@ find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
+find_package(glog REQUIRED)
 
 execute_process(
         COMMAND git rev-parse --short HEAD
@@ -67,6 +68,7 @@ target_include_directories(${PROJECT_NAME}
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:include>
         ${Qt5Widgets_INCLUDE_DIRS}
+        ${CMAKE_CURRENT_LIST_DIR}/../../
         )
 
 target_link_libraries(${PROJECT_NAME}
@@ -74,6 +76,7 @@ target_link_libraries(${PROJECT_NAME}
         rviz_ogre_vendor::OgreMain
         rviz_ogre_vendor::OgreOverlay
         Qt5::Widgets
+        glog::glog
         )
 
 ament_target_dependencies(${PROJECT_NAME}
