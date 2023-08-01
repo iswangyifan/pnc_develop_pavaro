@@ -3,14 +3,14 @@
  *****************************************************************************/
 
 #include "common/interface/ros/conversion.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace pnc {
 
 // msg 2 proto
-void ControlConversion(
-    const control_msgs::msg::Control::SharedPtr msg,
-    control::ControlCommand* const proto) {
+void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
+                       control::ControlCommand* const proto) {
   HeaderConversion(msg->header, proto->mutable_header());
   proto->set_wheel_torque(msg->wheel_torque);
   proto->set_decelerate(msg->decelerate);
@@ -89,7 +89,6 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->parking_brake = proto.parking_brake();
   msg->emergency_light = proto.emergency_light();
   msg->vehicle_mass = proto.vehicle_mass();
-
   // gear
   switch (proto.gear()) {
     case GearPosition::NEUTRAL:
@@ -128,40 +127,36 @@ void ControlConversion(const control::ControlCommand& proto,
   }
 
   // debug info
-  for (size_t i = 0; i < proto.debug().mpc_debug().resample_trajectory_size();
-       i++) {
+  for (const auto trajectory :
+       proto.debug().mpc_debug().resample_trajectory()) {
     common_msgs::msg::TrajectoryPoint point;
-    TrajectoryPointConversion(
-        proto.debug().mpc_debug().resample_trajectory()[i], &point);
-    msg->debug.mpc_debug.mpc_resample_trajectory[i] = point;
+    TrajectoryPointConversion(trajectory, &point);
+    msg->debug.mpc_debug.mpc_resample_trajectory.emplace_back(point);
   }
 
-  for (size_t i = 0; i < proto.debug().mpc_debug().predicted_trajectory_size();
-       i++) {
+  for (const auto trajectory :
+       proto.debug().mpc_debug().predicted_trajectory()) {
     common_msgs::msg::TrajectoryPoint point;
-    TrajectoryPointConversion(
-        proto.debug().mpc_debug().predicted_trajectory()[i], &point);
-    msg->debug.mpc_debug.mpc_predicted_trajectory[i] = point;
+    TrajectoryPointConversion(trajectory, &point);
+    msg->debug.mpc_debug.mpc_predicted_trajectory.emplace_back(point);
   }
 
   TrajectoryPointConversion(proto.debug().mpc_debug().matched_point(),
                             &(msg->debug.mpc_debug.matched_point));
 
-  for (size_t i = 0; i < proto.debug().mpc_debug().matrix_q_updated_size();
-       i++) {
-    msg->debug.mpc_debug.matrix_q_updated[i] =
-        proto.debug().mpc_debug().matrix_q_updated()[i];
+  TrajectoryPointConversion(proto.debug().longitudinal_debug().preview_point(),
+                            &(msg->debug.longitudinal_debug.preview_point));
+
+  for (const auto state : proto.debug().mpc_debug().matrix_q_updated()) {
+    msg->debug.mpc_debug.matrix_q_updated.emplace_back(state);
   }
 
-  for (size_t i = 0; i < proto.debug().mpc_debug().matrix_r_updated_size();
-       i++) {
-    msg->debug.mpc_debug.matrix_r_updated[i] =
-        proto.debug().mpc_debug().matrix_r_updated()[i];
+  for (const auto state : proto.debug().mpc_debug().matrix_r_updated()) {
+    msg->debug.mpc_debug.matrix_r_updated.emplace_back(state);
   }
 
-  for (size_t i = 0; i < proto.debug().mpc_debug().matrix_state_size(); i++) {
-    msg->debug.mpc_debug.matrix_state[i] =
-        proto.debug().mpc_debug().matrix_state()[i];
+  for (const auto state : proto.debug().mpc_debug().matrix_state()) {
+    msg->debug.mpc_debug.matrix_state.emplace_back(state);
   }
 
   msg->debug.mpc_debug.calculated_cost_time =
@@ -171,6 +166,15 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_debug.jerk = proto.debug().mpc_debug().jerk();
   msg->debug.mpc_debug.steer_angle_rate =
       proto.debug().mpc_debug().steer_angle_rate();
+  msg->debug.mpc_debug.mpc_x_error_average =
+      proto.debug().mpc_debug().mpc_x_error_average();
+  msg->debug.mpc_debug.mpc_y_error_average =
+      proto.debug().mpc_debug().mpc_y_error_average();
+  msg->debug.mpc_debug.mpc_v_error_average =
+      proto.debug().mpc_debug().mpc_v_error_average();      
+  msg->debug.mpc_debug.mpc_phi_error_average =
+      proto.debug().mpc_debug().mpc_phi_error_average();
+
 
   msg->debug.longitudinal_debug.is_full_stop =
       proto.debug().longitudinal_debug().is_full_stop();
@@ -182,7 +186,9 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.lateral_debug.real_steer_wheel_angle =
       proto.debug().lateral_debug().real_steer_wheel_angle();
 
-  msg->debug.pre_debug.test = proto.debug().pre_debug().test();
+  msg->debug.pre_debug.localization_x = proto.debug().pre_debug().localization_x();
+  msg->debug.pre_debug.localization_y = proto.debug().pre_debug().localization_y();
+  msg->debug.pre_debug.localization_heading = proto.debug().pre_debug().localization_heading();
 
   msg->debug.post_debug.test = proto.debug().post_debug().test();
 

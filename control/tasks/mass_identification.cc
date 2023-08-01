@@ -16,10 +16,10 @@ MassIdentification::~MassIdentification() {}
 
 bool MassIdentification::Init(const pnc::TaskConfig& config) {
   config_ = config.mass_identification_config();
-  ADEBUG << "[MassIdentification] MassIdentificationConfig: "
-         << config_.ShortDebugString();
+  // ADEBUG << "[MassIdentification] MassIdentificationConfig: "
+  //        << config_.ShortDebugString();
 
-  ADEBUG << "[MassIdentification] load vehicle config.";
+  // ADEBUG << "[MassIdentification] load vehicle config.";
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   tractor_mass_min_limit_ = truck_param_.tractor_config()
                                 .tractor_mass_min_limit();  // tractor min mass
@@ -36,7 +36,7 @@ bool MassIdentification::Init(const pnc::TaskConfig& config) {
     mass_mean_filter_ = pnc::MeanFilter(config_.mass_filter_window_size());
   }
 
-  ADEBUG << "[MassIdentification] Init success";
+  // ADEBUG << "[MassIdentification] Init success";
   return true;
 }
 
@@ -50,16 +50,16 @@ bool MassIdentification::Execute(const LocalView& local_view,
   if (pnc::TruckStateProvider::is_trailer_jointed()) {
     vehicle_mass = pnc::Clamp(vehicle_mass, tractor_trailer_mass_min_limit_,
                               tractor_trailer_mass_max_limit_);
-    ADEBUG << "[MassIdentification] tractor and tailer. ";
+    // ADEBUG << "[MassIdentification] tractor and tailer. ";
   } else {
     vehicle_mass = pnc::Clamp(vehicle_mass, tractor_mass_min_limit_,
                               tractor_mass_max_limit_);
-    ADEBUG << "[MassIdentification] only tractor. ";
+    // ADEBUG << "[MassIdentification] only tractor. ";
   }
   injector_->set_vehicle_mass(vehicle_mass);
-  ADEBUG << "[MassIdentification] vehicle_mass: " << vehicle_mass;
+  // ADEBUG << "[MassIdentification] vehicle_mass: " << vehicle_mass;
 
-  ADEBUG << "[MassIdentification] Execute success";
+  // ADEBUG << "[MassIdentification] Execute success";
   return true;
 }
 

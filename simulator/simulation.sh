@@ -1,4 +1,3 @@
-source ../../../install/setup.bash
 
 if [[ $# -gt 0 ]] 
 then
@@ -14,22 +13,22 @@ rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_con
 
 ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.py $sim_mode &
 
-ros2 launch perception_simulator perception_simulator.launch.py &
+ros2 launch perception_simulator perception_simulator.launch.xml &
 
-ros2 launch hdmap_server_simulator hdmap_server_simulator.launch.py &
+ros2 launch emlanes_simulator emlanes_simulator.launch.xml &
 
 if [[ $# -gt 0 ]] 
  then
  if [[ $1 == "-p" ]]
   then
-       ros2 launch planning planning.launch.py &
+       ros2 launch planning planning.launch.xml &
  elif [[ $1 == "-c" ]]
   then
-       ros2 launch control control.launch.py &
+       ros2 launch control control.launch.xml &
  elif [[ $1 == "-pnc" ]]
   then
-       ros2 launch planning planning.launch.py &
-       ros2 launch control control.launch.py &
+       ros2 launch planning planning.launch.xml &
+       ros2 launch control control.launch.xml &
  fi
 fi
 

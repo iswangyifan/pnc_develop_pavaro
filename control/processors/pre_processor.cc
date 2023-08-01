@@ -7,16 +7,15 @@
 #include <iomanip>
 
 #include "common/time/time.h"
-#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace control {
 
 bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
-  ADEBUG << "[PreProcessor] PreProcessorConfig: "
-         << control_conf.ShortDebugString();
-  ADEBUG << "[PreProcessor] PreProcessor::Init Success.";
+  // ADEBUG << "[PreProcessor] PreProcessorConfig: "
+  //        << control_conf.ShortDebugString();
+  // ADEBUG << "[PreProcessor] PreProcessor::Init Success.";
   return true;
 }
 
@@ -26,11 +25,14 @@ bool PreProcessor::Init(const PreProcessorConfig& control_conf,
   return Init(control_conf);
 }
 
-void PreProcessor::Proc(LocalView* local_view) {
+void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   // init estop and estop reason
   injector_->set_estop(false);
   injector_->estop_reason().clear();
-  
+
+  auto debug = cmd->mutable_debug()->mutable_pre_debug();
+  debug->Clear();
+
   // common blew function temperaryily
   // if (local_view->trajectory->estop().is_estop()) {
   //   injector_->set_estop(true);
@@ -66,16 +68,68 @@ void PreProcessor::Proc(LocalView* local_view) {
   // }
 
   // update truck state
-  pnc::TruckStateProvider::Update(*(local_view->localization.get()),
-                                  *(local_view->chassis_info.get()),
-                                  *(local_view->trailer_detection.get()));
+  const bool status = pnc::TruckStateProvider::Update(
+      *(local_view->localization.get()), *(local_view->chassis_info.get()),
+      *(local_view->trailer_detection.get()));
 
-  ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
+  if (!status) {
+    injector_->set_estop(true);
+    injector_->set_estop_reason("update truck state failed.");
+    AERROR << "[PreProcessor] TruckStateProvider::Update failed";
+  }
+
+  // trajectory transform 0,0,0, now state
+  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+
+  debug->set_localization_x(localize_pose.x);
+  debug->set_localization_y(localize_pose.y);
+  debug->set_localization_heading(localize_pose.heading);
+
+  // if (last_localize_pose_.is_valid && localize_pose.is_valid) {
+  //   for (auto trajectory_point : local_view->trajectory->trajectory_point())
+  //   {
+  //     pnc::PathPointPropagate(last_localize_pose_, localize_pose,
+  //                             trajectory_point.mutable_path_point());
+  //     if (std::fabs(trajectory_point.path_point().x()) < 1) {
+  //       ADEBUG << "[PreProcessor] PathPointPropagate point: "
+  //              << trajectory_point.ShortDebugString();
+  //     }
+  //   }
+  // }
+  // last_localize_pose_ = localize_pose;
+
+  last_localize_pose_.x = 0;
+  last_localize_pose_.y = 0;
+  last_localize_pose_.heading = 0;
+
+  std::vector<pnc::TrajectoryPoint> cal_trajectory;
+  for (auto trajectory_point : local_view->trajectory->trajectory_point()) {
+    pnc::PathPointPropagate(last_localize_pose_, localize_pose,
+                            trajectory_point.mutable_path_point());
+
+    // if (trajectory_point.relative_time() < 0.5 ||
+    //     trajectory_point.relative_time() > 4.5) {
+    //   ADEBUG << "[PreProcessor] PathPointPropagate point: "
+    //          << trajectory_point.ShortDebugString();
+    // }
+
+    cal_trajectory.emplace_back(trajectory_point);
+  }
+
+  local_view->trajectory->mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+
+  // for (size_t i = 0; i < 20; i++) {
+  //   ADEBUG << "[PreProcessor] local view point: "
+  //          << local_view->trajectory->trajectory_point(i).ShortDebugString();
+  // }
+
+  // ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
 }
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
   if (!control_conf_.enable_input_timestamp_check()) {
-    ADEBUG << "[PreProcessor] Skip input timestamp check by config settings";
+    // ADEBUG << "[PreProcessor] Skip input timestamp check by config settings";
     return true;
   }
 

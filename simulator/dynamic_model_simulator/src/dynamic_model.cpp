@@ -21,9 +21,11 @@ void DynamicModelNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("sim_mode", "");
-  std::string gflag_config_file_path, sim_mode;
+  this->declare_parameter<std::string>("truck_config_file", "");
+  std::string gflag_config_file_path, sim_mode, truck_config_file;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("sim_mode", sim_mode);
+  this->get_parameter("truck_config_file", truck_config_file);
   if (sim_mode == "p") {
     perfect_sim_ = true;
   }
@@ -31,6 +33,7 @@ void DynamicModelNode::InitParam() {
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
+  deepway::pnc::FLAGS_truck_config_file = truck_config_file;
   // get truck config
   auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
 

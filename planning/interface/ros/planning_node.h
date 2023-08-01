@@ -32,7 +32,9 @@ class PlanningNode : public rclcpp::Node {
   ~PlanningNode() = default;
 
  private:
+  void DeclareParameter();
   void LoadYamlConfig();
+  void ResetFilePath();
   int Run();
   void InitLocalView();
 
@@ -95,6 +97,10 @@ class PlanningNode : public rclcpp::Node {
 
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;
+  std::string scenario_lane_follow_config_file_;
+  std::string lane_decider_default_config_file_;
+  std::string truck_config_file_;
+  std::string log_dir_;
 };
 
 #endif  // PLANNING_INTERFACE_ROS_PLANNING_NODE_H_

@@ -5,6 +5,7 @@
 #include "planning/interface/ros/planning_node.h"
 
 #include <chrono>
+#include <iostream>
 
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
@@ -12,14 +13,15 @@
 #include "common/logger/logger.h"
 #include "pnc_map/data_pool.h"
 #include "std_msgs/msg/color_rgba.hpp"
+#include "planning/common/planning_gflags/planning_gflags.h"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
-  this->declare_parameter<std::string>("proto_config_file_path", "");
-  this->declare_parameter<std::string>("gflag_config_file_path", "");
+  DeclareParameter();
   // First Load Yaml file!
   LoadYamlConfig();
   // Second Init glog!
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
+  ResetFilePath();
   static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
       new deepway::pnc::GlogHelper{"planning"}};
   AINFO << name << " Node Created!";
@@ -128,9 +130,29 @@ void PlanningNode::InitLocalView() {
   local_view_.routing = std::make_shared<deepway::pnc::Routing>();
 }
 
+void PlanningNode::DeclareParameter() {
+  this->declare_parameter<std::string>("proto_config_file_path", "");
+  this->declare_parameter<std::string>("gflag_config_file_path", "");
+  this->declare_parameter<std::string>("scenario_lane_follow_config_file", "");
+  this->declare_parameter<std::string>("lane_decider_default_config_file", "");
+  this->declare_parameter<std::string>("truck_config_file", "");
+  this->declare_parameter<std::string>("log_dir", "");
+}
+
 void PlanningNode::LoadYamlConfig() {
   this->get_parameter("proto_config_file_path", proto_config_file_path_);
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
+  this->get_parameter("scenario_lane_follow_config_file", scenario_lane_follow_config_file_);
+  this->get_parameter("lane_decider_default_config_file", lane_decider_default_config_file_);
+  this->get_parameter("truck_config_file", truck_config_file_);
+  this->get_parameter("log_dir", log_dir_);
+}
+
+void PlanningNode::ResetFilePath() {
+  deepway::planning::FLAGS_scenario_lane_follow_config_file = scenario_lane_follow_config_file_;
+  deepway::planning::FLAGS_lane_decider_default_config_file = lane_decider_default_config_file_;
+  deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
+  FLAGS_log_dir = log_dir_;
 }
 
 void PlanningNode::prediction_callback(

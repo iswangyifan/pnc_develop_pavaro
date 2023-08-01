@@ -34,16 +34,17 @@ class PathBoundDecider : public Task {
       std::vector<std::tuple<double, double, double>>* const lane_bound);
 
   bool InitObstacleBound(
-      const std::vector<std::tuple<double, double, double>>& lane_bound, 
+      const ReferenceLineInfo& reference_line_info,
+      const std::vector<std::tuple<double, double, double>>& lane_bound,
       std::vector<std::tuple<double, double, double>>* const obstacles_bound);
-
 
   bool GenerateLaneBound(
       const ReferenceLineInfo& reference_line_info, 
       std::vector<std::tuple<double, double, double>>* const lane_bound);
 
   bool GenerateObstaclesBound(
-      const ReferenceLineInfo& reference_line_info, 
+      const ReferenceLineInfo& reference_line_info,
+      const std::vector<std::tuple<double, double, double>>& lane_bound,
       std::vector<std::tuple<double, double, double>>* const obstacles_bound,
       std::string* const blocking_obstacle_id);
 
@@ -63,8 +64,7 @@ class PathBoundDecider : public Task {
 
   bool UpdatePathBoundWithBuffer(
       size_t idx, double left_bound, double right_bound,
-      std::vector<std::tuple<double, double, double>>* const lane_bound,
-      bool is_left_lane_bound, bool is_right_lane_bound);
+      std::vector<std::tuple<double, double, double>>* const lane_bound);
 
   double GetBufferBetweenADCCenterAndEdge();
   

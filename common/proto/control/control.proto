@@ -52,21 +52,30 @@ message MpcDebug {
   optional double steering = 9;
   optional double jerk = 10;
   optional double steer_angle_rate = 11;
+  optional double mpc_x_error_average = 12;
+  optional double mpc_y_error_average = 13;
+  optional double mpc_v_error_average = 14;
+  optional double mpc_phi_error_average = 15;
 
 }
 
 message PostDebug {
   optional double test = 1;
+
 }
 
 message PreDebug {
-  optional double test = 1;
+  optional double localization_x = 1;
+  optional double localization_y = 2;
+  optional double localization_heading = 3;
+
 }
 
 message LongitudinalDebug {
   optional bool is_full_stop = 1;
   optional double path_remain = 2;
   optional double vehicle_mass = 3;
+  optional deepway.pnc.TrajectoryPoint preview_point = 4;
 }
 
 message LateralDebug {

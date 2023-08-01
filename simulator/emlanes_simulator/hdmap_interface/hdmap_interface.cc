@@ -1,7 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
+#include "simulator/emlanes_simulator/hdmap_interface/hdmap_interface.h"
 
 #include "common/logger/logger.h"
 namespace deepway {

@@ -9,7 +9,7 @@
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_msgs/msg/em_lanes.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
+#include "simulator/emlanes_simulator/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
@@ -27,7 +27,7 @@ class HDMapServerNode : public rclcpp::Node {
   static constexpr double END_DIST = 100.0;
 
  public:
-  HDMapServerNode() : Node("hdmap_server_simulator") {
+  HDMapServerNode() : Node("emlanes_simulator") {
     hdmap_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             // "/hdmap/viz/hdmap_marker", 1);
@@ -45,7 +45,7 @@ class HDMapServerNode : public rclcpp::Node {
 
     InitParam();
     hdmap_interface_ = HDMapInterface::GetInstance();
-    if (!hdmap_interface_->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
+    if (!hdmap_interface_->InitHDMap(hdmap_config_file_.c_str())) {
       AERROR << "HDMap init failed !";
     }
 
@@ -79,6 +79,7 @@ class HDMapServerNode : public rclcpp::Node {
   std::shared_ptr<HDMapInterface> hdmap_interface_;
   localization_msgs::msg::LocalizeOutput loc_data_;
   pose_t truck_pose_;
+  std::string hdmap_config_file_;
 };
 
 }  // namespace simulator

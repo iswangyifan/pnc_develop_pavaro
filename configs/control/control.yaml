@@ -1,4 +1,0 @@
-control:
-  ros__parameters:
-    gflag_config_file_path: "/deepway/src/pnc/configs/control/control.conf"
-    proto_config_file_path: "/deepway/src/pnc/configs/control/control.pb.txt"

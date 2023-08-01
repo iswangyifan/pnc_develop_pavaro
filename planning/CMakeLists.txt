@@ -149,7 +149,7 @@ install(DIRECTORY
         ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
         DESTINATION share/${PROJECT_NAME}/)
 
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
         DESTINATION share/${PROJECT_NAME}/configs/)
 
 ament_target_dependencies(${PROJECT_NAME_NODE} 

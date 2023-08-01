@@ -6,6 +6,9 @@
 #include <cstdlib>
 #include <memory>
 
+#include "common/data_manager/data_manager.h"
+#include "common/logger/logger.h"
+#include "common/util/coordinate.h"
 #include "control/interface/ros/control_node.h"
 #include "rclcpp/rclcpp.hpp"
 

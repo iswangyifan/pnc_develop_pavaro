@@ -15,7 +15,7 @@
 #include "object.h"
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "simulator/hdmap_server_simulator/hdmap_interface/hdmap_interface.h"
+#include "simulator/emlanes_simulator/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
@@ -50,7 +50,7 @@ class PerceptionNode : public rclcpp::Node {
 
     InitParam();
     hdmap_interface_ = HDMapInterface::GetInstance();
-    if (!hdmap_interface_->InitHDMap(FLAGS_hdmap_config_file.c_str())) {
+    if (!hdmap_interface_->InitHDMap(hdmap_config_file_.c_str())) {
       AERROR << "HDMap init failed !";
     }
   }
@@ -84,6 +84,7 @@ class PerceptionNode : public rclcpp::Node {
   double loc_heading_ = 0.0;
 
   std::shared_ptr<HDMapInterface> hdmap_interface_;
+  std::string hdmap_config_file_;
 };
 
 }  // namespace simulator
