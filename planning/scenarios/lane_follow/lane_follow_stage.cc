@@ -47,6 +47,7 @@ Stage::Status LaneFollowStage::Process(Frame* frame) {
       return Stage::Status::ERROR;
     }
   }
+  return Stage::Status::ERROR;
 }
 
 void LaneFollowStage::UpdateStatus(

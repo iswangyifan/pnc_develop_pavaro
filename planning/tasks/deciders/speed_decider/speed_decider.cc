@@ -173,8 +173,8 @@ bool SpeedDecider::UpdateSpeedData(
        t <= FLAGS_trajectory_time_length;
        t += t_step) {
     if (t <= end_sample_time ) {
-      s = final_poly_ptr->Eval(0, t);
-      v = final_poly_ptr->Eval(1, t);
+      s = std::max(0.0, final_poly_ptr->Eval(0, t));
+      v = std::max(0.0, final_poly_ptr->Eval(1, t));
       a = final_poly_ptr->Eval(2, t);
       da = final_poly_ptr->Eval(3, t);
     } else {
@@ -210,6 +210,7 @@ void SpeedDecider::DrawDebugInfo() {
   for (const auto* st_boundary : st_boundaries) {
     pnc::Polygon* polygon = chart_1->add_polygon();
     polygon->set_label("st " + st_boundary->id());
+    (*polygon->mutable_properties())["color"] = "b";
     const std::vector<STPoint>& lower_points = st_boundary->lower_points();
     const std::vector<STPoint>& upper_points = st_boundary->upper_points();
     for (auto it = lower_points.begin(); it != lower_points.end(); ++it) {

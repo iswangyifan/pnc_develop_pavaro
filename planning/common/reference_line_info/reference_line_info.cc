@@ -126,11 +126,15 @@ bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
   // if adc is on the road, and obstacle behind adc, ignore
   const auto& obstacle_boundary = obstacle.sl_boundary();
   if (obstacle_boundary.end_s() > reference_line_.length()) {
+    ADEBUG << "reference line length: " << reference_line_.length() 
+           << " , obstacle_boundary end_s: " << obstacle_boundary.end_s();
     return true;
   }
   //TODO(mpt): refine
   if (obstacle_boundary.start_l() > kOutOfReferenceLineL ||
       obstacle_boundary.end_l() < -kOutOfReferenceLineL) {
+      ADEBUG << "obstacle_boundary.start_l: " << obstacle_boundary.start_l() 
+             << " , obstacle_boundary.end_l: " << obstacle_boundary.end_l();
     return true;
   }
   return false;

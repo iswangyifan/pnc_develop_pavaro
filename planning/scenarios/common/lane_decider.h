@@ -72,7 +72,7 @@ class LaneDecider {
                         Frame* const frame) const;
   bool IsChangLaneforLeftRoad(const ReferenceLineInfo& cur_reference_line_info,
                               Frame* const frame) const;
-  void SetPrioritizedReferenceLineInfos(const LaneChangeDirection& direction,
+  bool SetPrioritizedReferenceLineInfos(const LaneChangeDirection& direction,
                                         Frame* const frame);
   bool load_default_config_ = false;
   LaneDeciderConfig config_;

@@ -61,7 +61,7 @@ STBoundary STBoundary::CreateInstance(
 }
 
 bool STBoundary::GetUnblockSRange(const double t, double& lower, 
-  double& upper) const {
+  double& upper, const ObjectDecisionType& lon_decision) const {
 
   upper = FLAGS_speed_lon_decision_horizon;
   lower = 0.0;
@@ -93,15 +93,14 @@ bool STBoundary::GetUnblockSRange(const double t, double& lower,
       lower_points_[left].s() +
       r * (lower_points_[right].s() - lower_points_[left].s());
 
-  if (boundary_type_ == BoundaryType::STOP ||
-      boundary_type_ == BoundaryType::YIELD ||
-      boundary_type_ == BoundaryType::FOLLOW) {
+  if (lon_decision.has_stop() ||
+      lon_decision.has_follow() ||
+      lon_decision.has_yield()) {
     upper = lower_cross_s;
-  } else if (boundary_type_ == BoundaryType::OVERTAKE) {
+  } else if (lon_decision.has_overtake()) {
     lower = std::fmax(lower, upper_cross_s);
   } else {
-    ADEBUG << "boundary_type is not supported. boundary_type: "
-           << static_cast<int>(boundary_type_);
+    ADEBUG << "lon decision is not supported";
     return false;
   }
   return true;  

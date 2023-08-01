@@ -2,7 +2,8 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#pragma once
+#ifndef PNC_MAP_PNC_MAP_GFLAGS_PNC_MAP_GFLAGS_H_
+#define PNC_MAP_PNC_MAP_GFLAGS_PNC_MAP_GFLAGS_H_
 
 #include "gflags/gflags.h"
 
@@ -17,3 +18,5 @@ DECLARE_double(side_lane_offset_width);
 DECLARE_double(lane_width_in_process_lane_change);
 } // namespace planning
 } // namesapce deepway
+
+#endif // PNC_MAP_PNC_MAP_GFLAGS_PNC_MAP_GFLAGS_H_

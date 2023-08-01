@@ -2,14 +2,33 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "debug_tool.h"
+#include "simulator/debug_tool/planning_debug/planning_debug_tool.h"
+
 #include "common/time/time.h"
 
 namespace deepway {
 namespace simulator {
 
+void DebugTool::OpenDebugCallback(
+    const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
+  if (msg->header.frame_id == "planning_chart") {
+    ADEBUG << "Receive open debug msg: " << msg->header.frame_id << "  "
+           << msg->pose.covariance[0];
+    if (msg->pose.covariance[0] > 0) {
+      open_debug = true;
+    } else {
+      open_debug = false;
+      plt::close();
+      flag = false;
+    }
+  }
+}
+
 void DebugTool::DebugInfoCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
+  if (!open_debug) {
+    return;
+  }
   const auto& charts = msg->debug.charts;
   int size = charts.size();
   if (size == 0) {
@@ -43,7 +62,7 @@ void DebugTool::DebugInfoCallback(
   plt::clf();
   for (int i = 0; i < size; i++) {
     plt::subplot(row_num, col_num, i + 1);
-    plt::subplots_adjust({{"hspace", 0.4}});
+    // plt::subplots_adjust({{"hspace", 0.4}});
     plt::title(charts[i].title);
     plt::xlim(charts[i].options.x.min, charts[i].options.x.max);
     plt::ylim(charts[i].options.y.min, charts[i].options.y.max);
@@ -86,8 +105,9 @@ void DebugTool::DebugInfoCallback(
     }
   }
 
-  plt::draw();
-  plt::pause(0.0001);
+  plt::tight_layout();
+  // plt::draw();
+  plt::pause(0.000011);
 }
 
 std::string DebugTool::ToColorKeyWord(const float r, const float g,

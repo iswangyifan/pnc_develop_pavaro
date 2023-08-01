@@ -16,10 +16,10 @@ namespace deepway {
 namespace planning {
 constexpr double kMathEpsilon = 1e-5;
 
-constexpr double kStopBuffer = 10.0;
-constexpr double kYieldBuffer = 10.0;
-constexpr double kFollowBuffer = 20.0;
-constexpr double kOverTakeBuffer = 30.0;
+constexpr double kStopBuffer = 5.0;
+constexpr double kYieldBuffer = 5.0;
+constexpr double kFollowBuffer = 5.0;
+constexpr double kOverTakeBuffer = 10.0;
 
 SpeedOptimizer::SpeedOptimizer(
     const pnc::TaskConfig& config,
@@ -89,7 +89,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
 
       double s_lower = 0.0;
       double s_upper = 0.0;
-      if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper)) {
+      if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper, lon_decision)) {
         continue;
       }
 
@@ -109,11 +109,11 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
         return false;
       }
     }
-
     s_bounds.emplace_back(s_lower_bound, s_upper_bound);
   }
+  s_bounds_.clear();
   piecewise_jerk_speed_optimizer.set_s_bounds(s_bounds);
-
+  s_bounds_.assign(s_bounds.begin(), s_bounds.end());
   // dds bounds
   piecewise_jerk_speed_optimizer.set_dds_bounds(
       FLAGS_comfortable_longitudinal_acceleration_lower_bound,
@@ -276,18 +276,29 @@ void SpeedOptimizer::DrawDebugInfo() {
         point2d->set_x(speed_point.t());
         point2d->set_y(speed_point.s());
       }
-      // // s_lb
-      // auto s_upper_line_ptr = iter->add_line();
-      // s_upper_line_ptr->set_label("s_ub");
-      // (*s_upper_line_ptr->mutable_properties())["color"] = "g";
-      // (*s_upper_line_ptr->mutable_properties())["linestyle"] = "dashed";
-      // for (int j = 0; j < s_bounds_.size(); j++) {
-      //   pnc::Point2D* point2d = s_upper_line_ptr->add_point();
-      //   point2d->set_x(j * 0.1);
-      //   point2d->set_y(s_bounds_[j].second);
-      // }
-
-      // s_ub
+      
+      if (reference_line_info_->st_graph_data().st_boundaries().size() > 0) {
+        // s_up
+        auto s_upper_line_ptr = iter->add_line();
+        s_upper_line_ptr->set_label("s_ub");
+        (*s_upper_line_ptr->mutable_properties())["color"] = "k";
+        (*s_upper_line_ptr->mutable_properties())["linestyle"] = "dashed";
+        for (int j = 0; j < s_bounds_.size(); j++) {
+          pnc::Point2D* point2d = s_upper_line_ptr->add_point();
+          point2d->set_x(j * 0.1);
+          point2d->set_y(s_bounds_[j].second);
+        }
+      // s_lb
+        auto s_lower_line_ptr = iter->add_line();
+        s_lower_line_ptr->set_label("s_lb");
+        (*s_lower_line_ptr->mutable_properties())["color"] = "k";
+        (*s_lower_line_ptr->mutable_properties())["linestyle"] = "dashed";
+        for (int j = 1; j < s_bounds_.size()-1; j++) {
+          pnc::Point2D* point2d = s_lower_line_ptr->add_point();
+          point2d->set_x(j * 0.1);
+          point2d->set_y(s_bounds_[j].first);
+        }
+      }
     } else if (iter->title() == "v-t") {
       auto line_ptr = iter->add_line();
       line_ptr->set_label("QP");
