@@ -26,6 +26,9 @@ class TrajectoryGenerator {
 
   void GenerateSineWaveTrajectoryConstSpeed();
   void GenerateSineWaveTrajectoryAcc();
+  void GenerateSineWaveTrajectoryAccHighSpeed();
+
+  void GenerateDoubleLaneChangeTrajectory();
 
   const planning::ADCTrajectory Trajectory() {
     return trajectory_;

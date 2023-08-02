@@ -16,8 +16,8 @@ namespace deepway {
 namespace control {
 // can change between low speed and high speed
 void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
-  uint32_t rows = 230;
-  // uint32_t rows = 387;
+  // uint32_t rows = 230;
+  uint32_t rows = 387;
 
   double x[rows] = {0};
   double y[rows] = {0};
@@ -30,12 +30,13 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
   double relative_time[rows] = {0};
   double is_forward[rows] = {0};
 
-  std::string planning_path =
-      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
-      "low_speed_straight_line_planning.txt";
   // std::string planning_path =
   //     "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
-  //     "high_speed_straight_planning.txt";
+  //     "low_speed_straight_line_planning.txt";
+  std::string planning_path =
+      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/"
+      "mpc_optimizer_test_data/"
+      "high_speed_straight_planning.txt";
 
   std::ifstream cal_table;
   cal_table.open(planning_path, std::ios::in);
@@ -175,7 +176,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
       deepway::pnc::Time::NowInSeconds());
 }
 
-// vehicle init position, 50.0 0, 1.57; const speed = 10
+// vehicle init position, 50.0 0, 1.57; const speed = vehicle_speed
 void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
   const double vehicle_speed = 20.0;
   const double circular_radius = 50.0;
@@ -229,7 +230,8 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
   double is_forward[rows] = {0};
 
   std::string planning_path =
-      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
+      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/"
+      "mpc_optimizer_test_data/"
       "low_speed_straight_line_planning.txt";
 
   std::ifstream cal_table;
@@ -298,7 +300,12 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
   deepway::pnc::Interpolation1D::DataType table_theta;
   deepway::pnc::Interpolation1D::DataType table_kappa;
 
-  for (size_t i = 0; i < 300; i++) {
+  // int count = 300;
+
+  // for acc high speed
+  int count = 600;
+
+  for (size_t i = 0; i < count; i++) {
     point.set_v(vehicle_speed);
     point.set_a(0);
 
@@ -355,7 +362,7 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    if (i < 50 || i > 250) {
+    if (i < 50 || i > (count - 50)) {
       ADEBUG << "[GenerateSineWaveTrajectoryConstSpeed]  trajectory_point: "
              << point.ShortDebugString();
     }
@@ -399,7 +406,8 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryAcc() {
   double is_forward[rows] = {0};
 
   std::string planning_path =
-      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
+      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/"
+      "mpc_optimizer_test_data/"
       "low_speed_straight_line_planning.txt";
 
   std::ifstream cal_table;
@@ -437,13 +445,149 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryAcc() {
         pnc::NormalizeAngle(s_theta_.Interpolate(s[i])));
     point.mutable_path_point()->set_kappa(s_kappa_.Interpolate(s[i]));
 
-    if (i < 50 || i > 200) {
+    if (i < 50 || i > (rows - 50)) {
       ADEBUG << "[GenerateSineWaveTrajectoryAcc] trajectory_point: "
              << point.ShortDebugString();
     }
 
     cal_trajectory.emplace_back(point);
   }
+  trajectory_.mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+  trajectory_.mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());
+}
+
+// test scenario not reasonable
+void TrajectoryGenerator::GenerateSineWaveTrajectoryAccHighSpeed() {
+  GenerateSineWaveTrajectoryConstSpeed();
+  trajectory_.Clear();
+
+  uint32_t rows = 387;
+  double x[rows] = {0};
+  double y[rows] = {0};
+  double phi[rows] = {0};
+  double s[rows] = {0};
+  double kappa[rows] = {0};
+  double v[rows] = {0};
+  double a[rows] = {0};
+  double steer[rows] = {0};
+  double relative_time[rows] = {0};
+  double is_forward[rows] = {0};
+
+  std::string planning_path =
+      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/"
+      "mpc_optimizer_test_data/"
+      "high_speed_straight_planning.txt";
+
+  std::ifstream cal_table;
+  cal_table.open(planning_path, std::ios::in);
+  int l = 0;
+  if (!cal_table.is_open()) {
+    AERROR << "open file failed.";
+  }
+
+  while (cal_table >> x[l] >> y[l] >> phi[l] >> s[l] >> kappa[l] >> v[l] >>
+         a[l] >> steer[l] >> relative_time[l] >> is_forward[l]) {
+    l++;
+  }
+
+  cal_table.close();
+
+  trajectory_.mutable_estop()->set_is_estop(false);
+  trajectory_.set_total_path_length(s[rows - 1]);
+  trajectory_.set_total_path_time(relative_time[rows - 1]);
+
+  deepway::pnc::TrajectoryPoint point;
+  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
+
+  for (size_t i = 0; i < rows; i++) {
+    point.set_relative_time(relative_time[i]);
+
+    point.set_v(v[i]);
+    point.set_a(a[i]);
+
+    point.mutable_path_point()->set_s(s[i]);
+
+    point.mutable_path_point()->set_x(s_x_.Interpolate(s[i]));
+    point.mutable_path_point()->set_y(s_y_.Interpolate(s[i]));
+    point.mutable_path_point()->set_theta(
+        pnc::NormalizeAngle(s_theta_.Interpolate(s[i])));
+    point.mutable_path_point()->set_kappa(s_kappa_.Interpolate(s[i]));
+
+    if (i < 50 || i > (rows - 50)) {
+      ADEBUG << "[GenerateSineWaveTrajectoryAccHighSpeed] trajectory_point: "
+             << point.ShortDebugString();
+    }
+
+    cal_trajectory.emplace_back(point);
+  }
+  trajectory_.mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+  trajectory_.mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());
+}
+
+void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectory() {
+  const double vehicle_speed = 10.0;
+
+  double shape = 2.4;
+  double dx1 = 25.0;
+  double dx2 = 21.95;
+  double dy1 = 4.05;
+  double dy2 = 5.7;
+  double x_s1 = 27.19;
+  double x_s2 = 56.46;
+
+  deepway::pnc::TrajectoryPoint point;
+  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
+
+  for (size_t i = 0; i < 300; i++) {
+    point.set_v(vehicle_speed);
+    point.set_a(0);
+    point.mutable_path_point()->set_x(point.v() * i * 0.05 + 0.05);
+
+    double z1 = shape / dx1 * (point.path_point().x() - x_s1) - shape / 2;
+    double z2 = shape / dx2 * (point.path_point().x() - x_s2) - shape / 2;
+    ADEBUG << "[GenerateCircularMotionTrajectoryConstSpeed]  z1: " << z1;
+    ADEBUG << "[GenerateCircularMotionTrajectoryConstSpeed]  z1: " << z2;
+
+    point.mutable_path_point()->set_y(dy1 / 2 * (1 + std::tanh(z1)) -
+                                      dy2 / 2 * (1 + std::tanh(z2)));
+
+    point.mutable_path_point()->set_theta(pnc::NormalizeAngle(std::atan(
+        dy1 * (1 / std::cosh(z1)) * (1 / std::cosh(z1)) * 1.2 / dx1 -
+        dy2 * (1 / std::cosh(z2)) * (1 / std::cosh(z2)) * 1.2 / dx2)));
+
+    double dis = std::pow((std::pow((point.path_point().x() - pre_x_), 2) +
+                           std::pow((point.path_point().y() - pre_y_), 2)),
+                          0.5);
+
+    point.mutable_path_point()->set_s(pre_s_ + dis);
+    point.set_relative_time(point.path_point().s() / vehicle_speed);
+
+    if (dis < 0.001) {
+      dis = 0.001;
+    }
+
+    double kappa = (point.path_point().theta() - pre_heading_) / dis;
+
+    point.mutable_path_point()->set_kappa(kappa);
+
+    pre_x_ = point.path_point().x();
+    pre_y_ = point.path_point().y();
+    pre_s_ = point.path_point().s();
+    pre_heading_ = point.path_point().theta();
+
+    if (i < 50 || i > 250) {
+      ADEBUG
+          << "[GenerateCircularMotionTrajectoryConstSpeed]  trajectory_point: "
+          << point.ShortDebugString();
+    }
+
+    cal_trajectory.emplace_back(point);
+  }
+
   trajectory_.mutable_trajectory_point()->CopyFrom(
       {cal_trajectory.begin(), cal_trajectory.end()});
   trajectory_.mutable_header()->set_timestamp_sec(

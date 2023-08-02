@@ -27,7 +27,7 @@ class TrajectoryAnalyzer {
   pnc::TrajectoryPoint QueryNearestPointByRelativeTime(const double t) const;
 
   pnc::TrajectoryPoint QueryMatchedTrajectoryPoint(const double x,
-                                             const double y) const;
+                                             const double y);
 
   void ToTrajectoryFrame(const double x, const double y, const double theta,
                          const double v, const pnc::PathPoint& matched_point,
@@ -39,6 +39,8 @@ class TrajectoryAnalyzer {
 
   bool ResampleTrajectory(const std::vector<double>& ref_time,
                           std::vector<pnc::TrajectoryPoint>* const ret);
+  
+  const size_t IndexStart() {return index_start_;};
 
  private:
   pnc::TrajectoryPoint FindMinDistancePoint(const pnc::TrajectoryPoint& p0,
@@ -49,6 +51,7 @@ class TrajectoryAnalyzer {
   std::vector<pnc::TrajectoryPoint> trajectory_points_;
   std::vector<double> relative_time_;
   double header_time_ = 0.0;
+  size_t index_start_ = 0;
 };
 
 }  // namespace control

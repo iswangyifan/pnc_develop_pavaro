@@ -142,6 +142,10 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     matched_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
         current_control_time);
   }
+
+  size_t index = trajectory_analyzer_.IndexStart();
+  injector_->set_matched_point_index(index);
+
   ADEBUG << "[MpcOptimizer] find_matched_point_time = "
          << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
 
@@ -235,9 +239,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory.begin(), resample_trajectory.end()});
 
-  for (const auto& point : resample_trajectory) {
-    ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
-  }
+  // for (const auto& point : resample_trajectory) {
+  //   ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
+  // }
 
   UpdateMatrixStateBound(resample_trajectory);
 
@@ -320,11 +324,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "[mpcOptimizer] raw acceleration : " << acc_raw;
   ADEBUG << "[mpcOptimizer] raw steering : " << steer_angle_raw;
 
-  for (size_t i = 0; i < control_cmd.size(); i++) {
-    ADEBUG << "[mpcOptimizer] acceleration i: " << i
-           << ",cmd: " << control_cmd[i][0]
-           << ", steering: " << control_cmd[i][1];
-  }
+  // for (size_t i = 0; i < control_cmd.size(); i++) {
+  //   ADEBUG << "[mpcOptimizer] acceleration i: " << i
+  //          << ",cmd: " << control_cmd[i][0]
+  //          << ", steering: " << control_cmd[i][1];
+  // }
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
@@ -530,8 +534,8 @@ void MpcOptimizer::CalculatePredictedTrajectory(
       tmp.set_a((predicted_state->at(i)[2] - previous_speed) / mpc_ts_);
     }
       previous_speed = predicted_state->at(i)[2];
-    ADEBUG << "[MpcOptimizer] i: " << i
-           << ",predicted_state:" << tmp.ShortDebugString();
+    // ADEBUG << "[MpcOptimizer] i: " << i
+    //        << ",predicted_state:" << tmp.ShortDebugString();
     predicted_trajectory.emplace_back(tmp);
 
     relative_time_debug += mpc_ts_;
@@ -553,10 +557,10 @@ void MpcOptimizer::CalculatePredictedTrajectory(
   mpc_v_error_average /= (prediction_horizon_ + 1);
   mpc_phi_error_average /= (prediction_horizon_ + 1);
 
-  ADEBUG << "[MpcOptimizer] mpc_x_error_average: " << mpc_x_error_average;
-  ADEBUG << "[MpcOptimizer] mpc_y_error_average: " << mpc_y_error_average;
-  ADEBUG << "[MpcOptimizer] mpc_v_error_average: " << mpc_v_error_average;
-  ADEBUG << "[MpcOptimizer] mpc_phi_error_average: " << mpc_phi_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_x_error_average: " << mpc_x_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_y_error_average: " << mpc_y_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_v_error_average: " << mpc_v_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_phi_error_average: " << mpc_phi_error_average;
 
   debug->set_mpc_x_error_average(mpc_x_error_average);
   debug->set_mpc_y_error_average(mpc_y_error_average);

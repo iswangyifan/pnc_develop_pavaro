@@ -90,7 +90,7 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
 }
 
 pnc::TrajectoryPoint TrajectoryAnalyzer::QueryMatchedTrajectoryPoint(
-    const double x, const double y) const {
+    const double x, const double y) {
   CHECK_GT(trajectory_points_.size(), 0U);
 
   double d_min = PointDistanceSquare(trajectory_points_.front(), x, y);
@@ -108,20 +108,20 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryMatchedTrajectoryPoint(
     }
   }
 
-  size_t index_start = index_min == 0 ? index_min : index_min - 1;
+  index_start_ = index_min == 0 ? index_min : index_min - 1;
   size_t index_end =
       index_min + 1 == trajectory_points_.size() ? index_min : index_min + 1;
 
-  // ADEBUG << "index start: " << index_start;
+  // ADEBUG << "index start: " << index_start_;
   // ADEBUG << "index end: " << index_end;
 
   const double kEpsilon = 0.001;
-  if (index_start == index_end ||
-      std::fabs(trajectory_points_[index_start].path_point().s() -
+  if (index_start_ == index_end ||
+      std::fabs(trajectory_points_[index_start_].path_point().s() -
                 trajectory_points_[index_end].path_point().s()) <= kEpsilon) {
-    return trajectory_points_[index_start];
+    return trajectory_points_[index_start_];
   }
-  return FindMinDistancePoint(trajectory_points_[index_start],
+  return FindMinDistancePoint(trajectory_points_[index_start_],
                               trajectory_points_[index_end], x, y);
 }
 

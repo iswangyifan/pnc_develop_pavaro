@@ -24,13 +24,15 @@ void ControlNode::DeclareParameter() {
 void ControlNode::LoadYamlConfig() {
   this->get_parameter("proto_config_file_path", proto_config_file_path_);
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
-  this->get_parameter("scenario_lane_follow_config_file", scenario_lane_follow_config_file_);
+  this->get_parameter("scenario_lane_follow_config_file",
+                      scenario_lane_follow_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
   this->get_parameter("log_dir", log_dir_);
 }
 
 void ControlNode::ResetFilePath() {
-  deepway::control::FLAGS_scenario_lane_follow_config_file = scenario_lane_follow_config_file_;
+  deepway::control::FLAGS_scenario_lane_follow_config_file =
+      scenario_lane_follow_config_file_;
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
 }
@@ -66,7 +68,11 @@ void ControlNode::GetTrajectory(
   // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
 
   // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
-  trajectory_generator_.GenerateSineWaveTrajectoryAcc();
+  // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
+  // trajectory_generator_.GenerateSineWaveTrajectoryAccHighSpeed();
+
+
+  trajectory_generator_.GenerateDoubleLaneChangeTrajectory();
 }
 
 void ControlNode::GetLocalization(
@@ -288,12 +294,14 @@ bool ControlNode::Init() {
   // std::time(&raw_time);
   // std::tm time_tm;
   // localtime_r(&raw_time, &time_tm);
-  // strftime(name_buffer, 80, "/deepway/src/pnc/log/rosbag2_control_%F_%H_%M_%S",
+  // strftime(name_buffer, 80,
+  // "/deepway/src/pnc/log/rosbag2_control_%F_%H_%M_%S",
   //          &time_tm);
   // std::string ros_bag_name = name_buffer;
   // data_writer_->open(ros_bag_name);
   // data_writer_->create_topic(
-  //     {"test", "control_msgs/msg/Control", rmw_get_serialization_format(), ""});
+  //     {"test", "control_msgs/msg/Control", rmw_get_serialization_format(),
+  //     ""});
 
   return true;
 }
@@ -368,11 +376,11 @@ void ControlNode::Run() {
          << ", steering: " << control_command_.steering();
 
   // may cause whole process time out
-  const double show_trajectory_time = deepway::pnc::Time::NowInSeconds();
+  const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
   PlanningTrajectoriesVisualization(local_view_);
   ControlTrajectoriesVisualization(control_command_);
   ADEBUG << "[ControlNode] show_trajectory_time:"
-         << deepway::pnc::Time::NowInSeconds() - show_trajectory_time << " s.";
+         << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time << " ms.";
 
   const double delta_time = deepway::pnc::Time::NowInSeconds() - start_time;
   if (delta_time > 0.02) {
@@ -388,46 +396,36 @@ void ControlNode::PlanningTrajectoriesVisualization(
 
   planning_marker.header.frame_id = "base_link";
   planning_marker.ns = "planning_trajectory";
-  planning_marker.type = visualization_msgs::msg::Marker::LINE_LIST;
+  planning_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
   planning_marker.action = visualization_msgs::msg::Marker::ADD;
+  planning_marker.id = 0;
 
   planning_marker.scale.x = 0.05;
-  planning_marker.scale.y = 0.01;
-  planning_marker.scale.z = 0.01;
+  planning_marker.scale.y = 0.05;
+  planning_marker.scale.z = 0.05;
 
   planning_marker.color.r = 0.0f;
   planning_marker.color.g = 0.0f;
   planning_marker.color.b = 1.0f;
   planning_marker.color.a = 1.0;
 
-  for (size_t i = 0; i < local_view.trajectory->trajectory_point().size() - 1;
-       ++i) {
-    auto point = local_view.trajectory->trajectory_point()[i];
-    auto next_point = local_view.trajectory->trajectory_point()[i + 1];
+  const int32_t index = control_.Injector()->matched_point_index();
+  const int32_t start_index = (index - 100) < 0 ? 0 : (index - 100);
+  const int32_t end_index =
+      (index + 100) < local_view.trajectory->trajectory_point().size() - 1
+          ? (index + 100)
+          : local_view.trajectory->trajectory_point().size() - 1;
 
-    planning_marker.id = i;
-    planning_marker.pose.position.x = point.path_point().x();
-    planning_marker.pose.position.y = point.path_point().y();
-    planning_marker.pose.position.z = 0;
-
+  for (size_t i = start_index; i < end_index; ++i) {
     geometry_msgs::msg::Point start_point;
-    start_point.x = point.path_point().x();
-    start_point.y = point.path_point().y();
-    start_point.z = 0.0;
+    start_point.x =
+        local_view.trajectory->trajectory_point()[i].path_point().x();
+    start_point.y =
+        local_view.trajectory->trajectory_point()[i].path_point().y();
     planning_marker.points.push_back(start_point);
-    geometry_msgs::msg::Point end_point;
-    end_point.x = next_point.path_point().x();
-    end_point.y = next_point.path_point().y();
-    end_point.z = 0.0;
-    planning_marker.points.push_back(end_point);
-
-    planning_marker.pose.orientation.x = 0.0;
-    planning_marker.pose.orientation.y = 0.0;
-    planning_marker.pose.orientation.z = 0.0;
-    planning_marker.pose.orientation.w = 1.0;
-
-    marker_array_.markers.push_back(planning_marker);
   }
+
+  marker_array_.markers.push_back(planning_marker);
 }
 
 void ControlNode::ControlTrajectoriesVisualization(
@@ -559,6 +557,13 @@ void ControlNode::ControlTrajectoriesVisualization(
 
     marker_array_.markers.push_back(resample_marker);
   }
+
+  // clear old marker
+  visualization_msgs::msg::MarkerArray temp_marker_array;
+  visualization_msgs::msg::Marker delete_marker;
+  delete_marker.action = 3;
+  temp_marker_array.markers.push_back(delete_marker);
+  marker_writer_->publish(temp_marker_array);
 
   marker_writer_->publish(marker_array_);
   marker_array_.markers.clear();
