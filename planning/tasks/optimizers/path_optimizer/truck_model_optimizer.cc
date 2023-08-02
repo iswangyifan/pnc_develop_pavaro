@@ -270,10 +270,10 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
     ocp_qps[i].S = S;
     // ocp_qps[i].q = q;
     ocp_qps[i].r = r;
-    q[3] = reference_points_[i].kappa();
+    q[3] = -weights_.kappa() * reference_points_[i].kappa();
     ocp_qps[i].q = q;
   }
-  q[3] = reference_points_[num_of_knots_ - 1].kappa();
+  q[3] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
   ocp_qps[num_of_knots_ - 1].Q = Q;
   ocp_qps[num_of_knots_ - 1].q = q;
 
@@ -403,10 +403,10 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     // ocp_qps[i].q = q;
     ocp_qps[i].r = r;
 
-    q[2] = -reference_points_[i].kappa();
+    q[2] = -weights_.kappa() * reference_points_[i].kappa();
     ocp_qps[i].q = q;
   }
-  q[2] = -reference_points_[num_of_knots_ - 1].kappa();
+  q[2] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
   ocp_qps[num_of_knots_ - 1].Q = Q;
   ocp_qps[num_of_knots_ - 1].q = q;
 

@@ -42,7 +42,7 @@ default_task_config: {
     enabled: true
     defalut_weights {
       area: 1.5
-      l: 100.0
+      l: 10.0
       theta: 10.0
       beta: 0.0
       kappa: 100000.0
