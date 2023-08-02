@@ -8,6 +8,10 @@
 #include <iomanip>
 #include <sstream>
 
+#include "common/gflags/global_gflags.h"
+#include "common/logger/logger.h"
+#include "rclcpp/rclcpp.hpp"
+
 namespace deepway {
 namespace pnc {
 
@@ -23,9 +27,7 @@ double Time::NowInMilliSeconds() {
   return static_cast<double>(Now()) / 1000000.0;
 }
 
-double Time::NowInNanoSeconds() {
-  return static_cast<double>(Now());
-}
+double Time::NowInNanoSeconds() { return static_cast<double>(Now()); }
 
 std::string Time::NowInDate() {
   double now_seconds = NowInSeconds();
@@ -43,27 +45,26 @@ std::string Time::NowInDateWithSec(const double sec) {
   }
 
   char date[60] = {0};
-  sprintf(
-    date,
-    "%d-%02d-%02d_%02d:%02d:%02d.%02d",
-    stm.tm_year + 1900,
-    stm.tm_mon + 1,
-    stm.tm_mday,
-    stm.tm_hour,
-    stm.tm_min,
-    stm.tm_sec,
-    ms_rec);
+  sprintf(date, "%d-%02d-%02d_%02d:%02d:%02d.%02d", stm.tm_year + 1900,
+          stm.tm_mon + 1, stm.tm_mday, stm.tm_hour, stm.tm_min, stm.tm_sec,
+          ms_rec);
   return std::string(date);
 }
 
 uint64_t Time::Now() {
+  static std::shared_ptr<rclcpp::Node> time_node =
+      std::make_shared<rclcpp::Node>("time");
+  if (FLAGS_use_sim_time) {
+    return time_node->get_clock()->now().nanoseconds();
+  }
   auto now = high_resolution_clock::now();
-  auto nano_time_point = 
+  auto nano_time_point =
       std::chrono::time_point_cast<std::chrono::nanoseconds>(now);
   auto epoch = nano_time_point.time_since_epoch();
-  uint64_t now_nano = std::chrono::duration_cast<std::chrono::nanoseconds>(epoch).count();
+  uint64_t now_nano =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(epoch).count();
   return now_nano;
 }
 
-} // namespace pnc
-} // namespace deepway
+}  // namespace pnc
+}  // namespace deepway

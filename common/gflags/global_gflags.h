@@ -17,4 +17,6 @@ DECLARE_string(hdmap_config_file);
 }  // namespace pnc
 }  // namespace deepway
 
-#endif // COMMON_GFLAGS_GLOBAL_GFLAGS_H_
+DECLARE_bool(use_sim_time);
+
+#endif  // COMMON_GFLAGS_GLOBAL_GFLAGS_H_
