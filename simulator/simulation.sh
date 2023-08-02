@@ -44,7 +44,7 @@ ros2 launch debug_tool debug_tool.launch.xml
 pkill -f dynamic_mode
 pkill -f perception_simu
 pkill -f rviz2
-pkill -f hdmap
+pkill -f emlanes_simulat
 pkill -f planning
 pkill -f planning_debug
 pkill -f control_debug
