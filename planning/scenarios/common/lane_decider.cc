@@ -157,6 +157,8 @@ void LaneDecider::GetNearObstaclesInfo(
                                       ->sl_boundary();
       ADEBUG << "LeftReferenceLineInfo.id() = "
              << frame->GetLeftReferenceLineInfo()->reference_line().id();
+      ADEBUG << "obs_boundary_left.start_l = " << obstacle_sl_boundary_left.start_l();
+      ADEBUG << "obs_boundary_left.end_l = " << obstacle_sl_boundary_left.end_l();
     }
 
     if (frame->GetRightReferenceLineInfo()) {
@@ -166,6 +168,8 @@ void LaneDecider::GetNearObstaclesInfo(
                                        ->sl_boundary();
       ADEBUG << "RightReferenceLineInfo.id() = "
              << frame->GetRightReferenceLineInfo()->reference_line().id();
+      ADEBUG << "obs_boundary_right.start_l = " << obstacle_sl_boundary_right.start_l();
+      ADEBUG << "obs_boundary_right.start_l = " << obstacle_sl_boundary_right.end_l();
     }
 
     pnc::Vec2d obstacle_xy{iter->perception_obstacle().position().x(),
@@ -306,7 +310,8 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
                          .obstacles()
                          .Items()[current_lane_front_obs_index_];
     if (obst_ptr) {
-      ADEBUG << "obst_ptr->speed(): = " << obst_ptr->speed()
+      obstacle_v = obst_ptr->speed();
+      ADEBUG << "obstacle_v: = " << obstacle_v
              << " target_cruise_speed: = " << target_cruise_speed
              << " current_speed: = " << current_speed
              << "  counter: = " << counter
@@ -314,10 +319,24 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
              << current_lane_closest_obs_dist_front_;
       ADEBUG << "obs_speed_ratio = " << config_.obs_speed_ratio();
       ADEBUG << "obs_distance_thr = " << config_.obs_distance_thr();
-      ADEBUG << "obstacle_v = " << obst_ptr->speed();
       ADEBUG << "judge_speed = " << judge_speed;
+      ADEBUG << "obstacle_v = " << obst_ptr->speed();
+      ADEBUG << "current_speed = " << current_speed;
+      double distance_thr = 30;
+      if(current_speed > obstacle_v) {
+         distance_thr = (current_speed - obstacle_v) * 5 + current_speed * 3;
+      } else {
+        distance_thr =current_speed * 4;
+      }
+      ADEBUG << "distance_thr_before = " << distance_thr;
+      if(distance_thr < 30) {
+        distance_thr = 30;
+      } else if(distance_thr > 100){
+        distance_thr = 150;
+      }
+      ADEBUG << "distance_thr_after = " << distance_thr;
       if ((obst_ptr->speed() * config_.obs_speed_ratio() < judge_speed) &&
-          (current_lane_closest_obs_dist_front_ < config_.obs_distance_thr())) {
+          (current_lane_closest_obs_dist_front_ < distance_thr)) {
         counter++;
       }
     } else {
@@ -760,6 +779,7 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
   ReferenceLineInfo* cur_reference_line_info =
       frame->GetCurrentReferenceLineInfo();
   if(!cur_reference_line_info) {
+    AERROR << "Cur reference_line is not existed";
     return false;
   }
   if (direction == LaneChangeDirection::FORWARD) {
@@ -771,6 +791,7 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
       reference_line_infos_priority.push_back(
           frame->GetLeftReferenceLineInfo());
     } else {
+      AERROR << "Left reference_line is not existed";
       return false;
     }
     reference_line_infos_priority.push_back(cur_reference_line_info);
@@ -779,6 +800,7 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
       reference_line_infos_priority.push_back(
           frame->GetRightReferenceLineInfo());
     } else {
+      AERROR << "Right reference_line is not existed";
       return false;
     }
     reference_line_infos_priority.push_back(cur_reference_line_info);
@@ -840,11 +862,13 @@ bool LaneDecider::IsChangLaneforLeftRoad(
   const auto* reference_line_infos = frame->GetReferenceLineInfos();
   pnc::LaneOrder cur_lane_order =
       cur_reference_line_info.reference_line().lane_order();
+  ADEBUG << "ecur_lane_order = " << cur_lane_order;
   if ((*reference_line_infos).size() <= 1) {
     ADEBUG << "There is no left lane, lane change is not allowed";
     return false;
   } else if ((*reference_line_infos).size() <= 4) {
     if (cur_lane_order == pnc::LaneOrder::FIRST_LANE) {
+      ADEBUG << "ego is on rightmost road,allow to change left";
       return true;
     } else {
       return false;
