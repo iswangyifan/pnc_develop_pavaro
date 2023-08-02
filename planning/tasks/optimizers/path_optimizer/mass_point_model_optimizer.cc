@@ -5,6 +5,8 @@
 #include "planning/tasks/optimizers/path_optimizer/mass_point_model_optimizer.h"
 
 #include <cmath>
+#include "Eigen/Core"
+#include "Eigen/Dense"
 
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -65,6 +67,8 @@ bool MassPointModelOptimizer::OptimizePath(
   // 2. calculate reference points
   CalculateReferencePoints(reference_line);
 
+  // CalOriginSlState();
+
   // 3. calculate equilibrium points
   // CalculateEquilibriumPoints(start_point);
 
@@ -82,6 +86,11 @@ bool MassPointModelOptimizer::OptimizePath(
     AERROR << "Optimize of MassPointModelOptimizer ERROR.";
     return false;
   }
+  // CalFinalSlState();
+  // if (!Optimize()) {
+  //   AERROR << "Optimize of MassPointModelOptimizer ERROR.";
+  //   return false;
+  // }
   cost_ = std::fabs(obj_val_);
   return true;
 }
@@ -92,20 +101,16 @@ bool MassPointModelOptimizer::GetOptimizePath(
   for (int i = 0; i < num_of_knots_; ++i) {
     pnc::FrenetFramePoint pt;
     pt.set_s(reference_points_[i].s());
-    pt.set_l(solution_[2 * i]);
-    pt.set_tractor_heading_error(solution_[2 * i + 1]);
+    pt.set_l(solution_[3 * i]);
+    pt.set_tractor_heading_error(solution_[3 * i + 1]);
+    pt.set_kappa(solution_[3 * i + 2]);
 
-    if (i < num_of_knots_ - 1) {
-      pt.set_kappa(solution_[2 * num_of_knots_ + i]);
+    if (i == 0) {
+      pt.set_dkappa(planning_start_point_.dkappa());
     } else {
-      pt.set_kappa(solution_.back());
+      pt.set_dkappa(solution_[3 * num_of_knots_ + i - 1]);
     }
     frenet_points.push_back(pt);
-    // AINFO << "l = " << pt.l();
-    // AINFO << "tractor_heading_error = " << pt.tractor_heading_error();
-    // AINFO << "trailer_heading_error = " << pt.trailer_heading_error();
-    // AINFO << "kappa = " << pt.kappa();
-    // AINFO << "----------------------------------------";
   }
   path_data->set_reference_points(reference_points_);
   if (!path_data->set_frenet_points(frenet_points)) {
@@ -127,6 +132,9 @@ void MassPointModelOptimizer::CalculateStartPointConstraint(
   start_point_constraint_.set_tractor_heading_error(
       pnc::NormalizeAngle(start_point.theta() - reference_point.theta()));
   start_point_constraint_.set_kappa(start_point.kappa());
+  // AINFO << "init error : " <<  start_point_constraint_.l() << ", "
+  //       << start_point_constraint_.tractor_heading_error() << ", "
+  //       << start_point_constraint_.kappa();
 }
 
 void MassPointModelOptimizer::CalculateKernelAndOffset(
@@ -143,6 +151,10 @@ void MassPointModelOptimizer::CalculateKernelAndOffset(
   CalculateStateCostTerm(&columns, &value_index, q);
 
   CalculateControlCostTerm(&columns, &value_index);
+
+  for (int i = 0; i < num_of_knots_; ++i) {
+    q->at(3 * i + 2) = -weights_.kappa() * reference_points_[i].kappa();
+  }
 
   int ind_p = 0;
   for (int i = 0; i < kernel_dim_; ++i) {
@@ -163,7 +175,7 @@ void MassPointModelOptimizer::CalculateAffineConstraint(
     std::vector<c_float>* const lower_bounds, 
     std::vector<c_float>* const upper_bounds) {
 
-  int num_of_constraints = 5 * num_of_knots_ - 3;
+  int num_of_constraints = 6 * num_of_knots_ - 3;
   lower_bounds->resize(num_of_constraints);
   upper_bounds->resize(num_of_constraints);
   std::vector<std::vector<std::pair<c_int, c_float>>> variables(kernel_dim_);
@@ -173,13 +185,13 @@ void MassPointModelOptimizer::CalculateAffineConstraint(
   AddStartPointConstraints(
       &variables, lower_bounds, upper_bounds, &constraint_index);
 
-  // 2. equality constraint, truck model, 2(N - 1)
+  // 2. equality constraint, truck model, 3(N - 1)
   AddKinematicsConstraints(
       &variables, lower_bounds, upper_bounds, &constraint_index);
 
   // 3. TODO(mpt)::end state constraint, do not set now
 
-  // 4. Virables upper and lower limits constraints: 4N - 6
+  // 4. Virables upper and lower limits constraints: 3(N - 1)
   AddUpperAndLowerConstraints(
       &variables, lower_bounds, upper_bounds, &constraint_index);
 
@@ -242,7 +254,7 @@ void MassPointModelOptimizer::CalculateReferencePoints(
 
   reference_points_.push_back(end_reference_pt);
   num_of_knots_ = reference_points_.size();
-  kernel_dim_ = 3 * num_of_knots_ - 1;
+  kernel_dim_ = 4 * num_of_knots_ - 1;
 }
 
 void MassPointModelOptimizer::CalculateTruckStateSpace(
@@ -251,15 +263,61 @@ void MassPointModelOptimizer::CalculateTruckStateSpace(
     Eigen::MatrixXd* const dis) {
   (*sys)(0, 0) = 1.0;
   (*sys)(0, 1) = delta_s;
-  
+  (*sys)(0, 2) = 0.0;
+    
   (*sys)(1, 0) = -delta_s * kappa * kappa;
   (*sys)(1, 1) = 1.0;
+  (*sys)(1, 2) = delta_s;
+
+  (*sys)(2, 0) = 0.0;
+  (*sys)(2, 1) = 0.0;
+  (*sys)(2, 2) = 1.0;
 
   (*control)(0, 0) = 0.0;
-  (*control)(1, 0) = delta_s;
+  (*control)(1, 0) = 0.0;
+  (*control)(2, 0) = delta_s;
 
-  (*dis)(0, 0) = 0.0;
-  (*dis)(1, 0) = -delta_s * kappa;
+  (*dis)(0) = 0.0;
+  (*dis)(1) = -delta_s * kappa;
+  (*dis)(2) = 0.0;
+}
+
+void MassPointModelOptimizer::CalculateTruckStateSpace(
+    const int index,
+    Eigen::MatrixXd* const sys, Eigen::MatrixXd* const control, 
+    Eigen::MatrixXd* const dis) {
+
+  const SlState& state = sl_states_.at(index);
+  const SlState& state_next = sl_states_.at(index + 1);
+  const double kappa_ref = reference_points_[index].kappa();
+
+  Eigen::Matrix3d df_x(Eigen::Matrix3d::Zero());
+  df_x << -kappa_ref * std::tan(state.d_theta), 
+              (1 - kappa_ref * state.l) * (1 + std::pow(std::tan(state.d_theta), 2)), 0,
+          -kappa_ref * state.kappa / std::cos(state.d_theta), 
+              (1 - kappa_ref * state.l) * state.kappa * std::tan(state.d_theta) / std::cos(state.d_theta), 
+              (1 - kappa_ref * state.l) / std::cos(state.d_theta),
+          0, 0, 0;
+
+  Eigen::Matrix<double, 3, 1> df_u;
+  df_u << 0, 0, 1;
+
+  const double ds = reference_points_[index + 1].s() - reference_points_[index].s();
+  const auto A = ds * df_x + Eigen::Matrix3d::Identity();
+  const auto B = ds * df_u;
+
+  const double u_input = (state_next.kappa - state.kappa) / ds;
+  Eigen::Matrix<double, 3, 1> f_x_u;
+  f_x_u << (1 - kappa_ref * state.l) * std::tan(state.d_theta),
+           (1 - kappa_ref * state.l) * state.kappa / std::cos(state.d_theta) - kappa_ref,
+            u_input; // TODO: use dk directly.
+        
+  Eigen::Matrix<double, 3, 1> x_vec;
+  x_vec << state.l, state.d_theta, state.kappa;
+  
+  *sys = A;
+  *control = B;
+  *dis = ds *(f_x_u - df_x * x_vec - df_u * u_input);
 }
 
 std::pair<double, double> 
@@ -322,11 +380,14 @@ void MassPointModelOptimizer::CalculateStateCostTerm(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
     int* const value_index,
     std::vector<c_float>* const q) {
-  const double weight_theta = weights_.theta() * std::fmax(init_speed_ * init_speed_, 5.0);
+  const double speed = (cruise_speed_ + init_speed_) / 2.0;
+  const double weight_theta = weights_.theta() * std::fmax(speed * speed, 5.0);
   for (int i = 0; i < num_of_knots_; ++i) {
-    columns->at(2 * i).emplace_back(*value_index, weights_.l());
+    columns->at(3 * i).emplace_back(*value_index, weights_.l());
     ++*value_index;
-    columns->at(2 * i + 1).emplace_back(*value_index, weight_theta);
+    columns->at(3 * i + 1).emplace_back(*value_index, weight_theta);
+    ++*value_index;
+    columns->at(3 * i + 2).emplace_back(*value_index, weights_.kappa());
     ++*value_index;
   }
 }
@@ -335,27 +396,8 @@ void MassPointModelOptimizer::CalculateControlCostTerm(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
     int* const value_index) {
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
-    if (i == 0) {
-      columns->at(2 * num_of_knots_ + i).emplace_back(
-          *value_index, weights_.kappa() + weights_.dkappa());
-      columns->at(2 * num_of_knots_ + i + 1).emplace_back(
-          *value_index, -weights_.dkappa());
-      ++*value_index;
-    } else if (i == num_of_knots_ - 2) {
-      columns->at(2 * num_of_knots_ + i - 1).emplace_back(
-          *value_index, -weights_.dkappa() );
-      columns->at(2 * num_of_knots_ + i).emplace_back(
-          *value_index, weights_.kappa() + weights_.dkappa());
-      ++*value_index;
-    } else {
-      columns->at(2 * num_of_knots_ + i - 1).emplace_back(
-          *value_index, -weights_.dkappa());
-      columns->at(2 * num_of_knots_ + i).emplace_back(
-          *value_index, weights_.kappa() + 2 * weights_.dkappa());
-      columns->at(2 * num_of_knots_ + i + 1).emplace_back(
-          *value_index, -weights_.dkappa());
-      ++*value_index;
-    }
+    columns->at(3 * num_of_knots_ + i).emplace_back(*value_index, weights_.dkappa());
+    ++*value_index;
   }
 }
 
@@ -376,7 +418,7 @@ void MassPointModelOptimizer::AddStartPointConstraints(
   ++*constraint_index;
 
   // start point constraint, kappa
-  variables->at(2 * num_of_knots_).emplace_back(*constraint_index, 1.0 );
+  variables->at(2).emplace_back(*constraint_index, 1.0 );
   lower_bounds->at(*constraint_index) = start_point_constraint_.kappa();
   upper_bounds->at(*constraint_index) = start_point_constraint_.kappa();
   ++*constraint_index;
@@ -387,28 +429,42 @@ void MassPointModelOptimizer::AddKinematicsConstraints(
     std::vector<c_float>* const lower_bounds, 
     std::vector<c_float>* const upper_bounds,
     int* const constraint_index) {
-  Eigen::MatrixXd sys(2, 2), control(2, 1), dis(2, 1);
+  Eigen::MatrixXd sys(3, 3), control(3, 1), dis(3, 1);
   for (int i = 1; i < num_of_knots_; ++i) {
     double kappa = reference_points_[i].kappa();
     double delta_s = index_delta_s_map_.find(i)->second;
     CalculateTruckStateSpace(kappa, delta_s, &sys, &control, &dis);
 
+    // CalculateTruckStateSpace(i - 1, &sys, &control, &dis);
+
     // error l
-    variables->at(2 * i - 2).emplace_back(*constraint_index, sys(0, 0));
-    variables->at(2 * i - 1).emplace_back(*constraint_index, sys(0, 1));
-    variables->at(2 * i).emplace_back(*constraint_index, -1.0);
-    variables->at(2 * num_of_knots_ + i - 1).emplace_back(*constraint_index, control(0, 0));
+    variables->at(3 * i - 3).emplace_back(*constraint_index, sys(0, 0));
+    variables->at(3 * i - 2).emplace_back(*constraint_index, sys(0, 1));
+    variables->at(3 * i - 1).emplace_back(*constraint_index, sys(0, 2));
+    variables->at(3 * i).emplace_back(*constraint_index, -1.0);
+    variables->at(3 * num_of_knots_ + i - 1).emplace_back(*constraint_index, control(0, 0));
     lower_bounds->at(*constraint_index) = -dis(0, 0);
     upper_bounds->at(*constraint_index) = -dis(0, 0);
     ++*constraint_index;
 
     // error theta
-    variables->at(2 * i - 2).emplace_back(*constraint_index, sys(1, 0));
-    variables->at(2 * i - 1).emplace_back(*constraint_index, sys(1, 1) );
-    variables->at(2 * i + 1).emplace_back(*constraint_index, -1.0);
-    variables->at(2 * num_of_knots_ + i - 1).emplace_back(*constraint_index, control(1, 0));
+    variables->at(3 * i - 3).emplace_back(*constraint_index, sys(1, 0));
+    variables->at(3 * i - 2).emplace_back(*constraint_index, sys(1, 1));
+    variables->at(3 * i - 1).emplace_back(*constraint_index, sys(1, 2));
+    variables->at(3 * i + 1).emplace_back(*constraint_index, -1.0);
+    variables->at(3 * num_of_knots_ + i - 1).emplace_back(*constraint_index, control(1, 0));
     lower_bounds->at(*constraint_index) = -dis(1, 0);
     upper_bounds->at(*constraint_index) = -dis(1, 0);
+    ++*constraint_index;
+
+    // kappa
+    variables->at(3 * i - 3).emplace_back(*constraint_index, sys(2, 0));
+    variables->at(3 * i - 2).emplace_back(*constraint_index, sys(2, 1));
+    variables->at(3 * i - 1).emplace_back(*constraint_index, sys(2, 2));
+    variables->at(3 * i + 2).emplace_back(*constraint_index, -1.0);
+    variables->at(3 * num_of_knots_ + i - 1).emplace_back(*constraint_index, control(2, 0));
+    lower_bounds->at(*constraint_index) = -dis(2, 0);
+    upper_bounds->at(*constraint_index) = -dis(2, 0);
     ++*constraint_index;
   }
 }
@@ -418,30 +474,45 @@ void MassPointModelOptimizer::AddUpperAndLowerConstraints(
     std::vector<c_float>* const lower_bounds, 
     std::vector<c_float>* const upper_bounds,
     int* const constraint_index) {
+  // 3(N - 1)
   for (int i = 1; i < num_of_knots_; ++i) {
-     // simple model, l constraints: N - 1
+     // simple model, l constraints
     std::pair<double, double> bound = 
         CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
-    variables->at(2 * i).emplace_back(*constraint_index, 1.0);
+    variables->at(3 * i).emplace_back(*constraint_index, 1.0);
     lower_bounds->at(*constraint_index) = bound.first;
     upper_bounds->at(*constraint_index) = bound.second;
     ++*constraint_index;
     
-    // Tractor heading constraints: N - 1
-    variables->at(2 * i + 1).emplace_back(*constraint_index, 1.0);
+    // Tractor heading constraints
+    variables->at(3 * i + 1).emplace_back(*constraint_index, 1.0);
     lower_bounds->at(*constraint_index) = -FLAGS_tractor_heading_error_bound;
     upper_bounds->at(*constraint_index) = FLAGS_tractor_heading_error_bound;
     ++*constraint_index;
-  }
-
-  for (int i = 1; i < num_of_knots_ - 1; ++i) {
-    // kappa constraints: N - 2
-    variables->at(2 * num_of_knots_ + i).emplace_back(*constraint_index, 1.0);
+    
+    // kappa
+    variables->at(3 * i + 2).emplace_back(*constraint_index, 1.0);
     lower_bounds->at(*constraint_index) = -kappa_limit_;
     upper_bounds->at(*constraint_index) = kappa_limit_;
     ++*constraint_index;
-    // dkappa constraints, convert to time domain: N - 2
-    // dkappa limit is error !!!
+  }
+}
+
+void MassPointModelOptimizer::CalOriginSlState() {
+  sl_states_.resize(num_of_knots_);
+  for (int i = 0; i < num_of_knots_; ++i) {
+    sl_states_[i].s = reference_points_[i].s();
+    sl_states_[i].l = 0.0;
+    sl_states_[i].d_theta = 0.0;
+    sl_states_[i].kappa = reference_points_[i].kappa();
+  }
+}
+
+void MassPointModelOptimizer::CalFinalSlState() {
+  for (int i = 0; i < num_of_knots_; ++i) {
+    sl_states_[i].l = solution_[3 * i];
+    sl_states_[i].d_theta = solution_[3 * i + 1];
+    sl_states_[i].kappa = solution_[3 * i + 2];
   }
 }
 
