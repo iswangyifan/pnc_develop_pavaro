@@ -13,6 +13,7 @@
 #include "planning/tasks/deciders/speed_decider/feasible_region.h"
 #include "planning_config.pb.h"
 #include "truck_config.pb.h"
+#include "planning/tasks/deciders/speed_decider/kinematics_model.h"
 
 namespace deepway {
 namespace planning {
@@ -90,6 +91,11 @@ class Trajectory1dGenerator {
   //       std::shared_ptr<pnc::PolynomialXOrder> s_poly_ptr);
 
   std::vector<std::pair<double, double>> ComputeGuideVelocity();
+
+  void GenerateStopPiecewisMotions(
+      std::vector<
+          std::tuple<double, double, ConstantAccelerationModelT*>>* const
+          piecewise_motions_ptr);
 
   void CalculateQuinticPolyCurve(const double start_s, const double start_v,
                                  const double start_a, const double end_s,
