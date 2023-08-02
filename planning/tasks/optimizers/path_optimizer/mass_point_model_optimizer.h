@@ -20,6 +20,14 @@
 namespace deepway {
 namespace planning {
 
+struct SlState {
+  double s;
+  double l;
+  double d_theta;
+  double kappa;
+  double dkappa;
+};
+
 class MassPointModelOptimizer : public pnc::QPSolver {
  public:
   MassPointModelOptimizer();
@@ -72,6 +80,11 @@ class MassPointModelOptimizer : public pnc::QPSolver {
       Eigen::MatrixXd* const sys, Eigen::MatrixXd* const control, 
       Eigen::MatrixXd* const dis);
 
+  void CalculateTruckStateSpace(
+      const int index,
+      Eigen::MatrixXd* const sys, Eigen::MatrixXd* const control, 
+      Eigen::MatrixXd* const dis);
+
   std::pair<double, double> CalculateBoundByS(
       const std::vector<std::pair<double, double>>& bounds,
       const double s);
@@ -105,6 +118,9 @@ class MassPointModelOptimizer : public pnc::QPSolver {
       std::vector<c_float>* const upper_bounds,
       int* const constraint_index);
 
+  void CalOriginSlState();
+  void CalFinalSlState();
+
  private:
   double cost_ = std::numeric_limits<double>::infinity();
   pnc::TruckConfig truck_config_;
@@ -128,6 +144,7 @@ class MassPointModelOptimizer : public pnc::QPSolver {
   std::vector<pnc::PathPoint> reference_points_;
   const PathBoundary* path_boundary_ = nullptr;
 
+  std::vector<SlState> sl_states_;
 };
 
 } // namespace planning

@@ -43,18 +43,18 @@ default_task_config: {
     defalut_weights {
       area: 1.5
       l: 10.0
-      theta: 100.0
+      theta: 10.0
       beta: 0.0
-      kappa: 10.0
-      dkappa: 100000.0
+      kappa: 100000.0
+      dkappa: 10000000.0
     }
     lane_change_weights {
       area: 1.5
       l: 10.0
       theta: 100.0
       beta: 0.0
-      kappa: 10.0
-      dkappa: 100000.0
+      kappa: 100000.0
+      dkappa: 10000000.0
     }
   }
 }

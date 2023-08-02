@@ -28,7 +28,7 @@ bool LaneProcess::Process(
   }
 
   bool is_quality_high = !((lane_info.leftline_quality() == 2 || 
-                            lane_info.leftline_quality() == 3) &&
+                            lane_info.leftline_quality() == 3) ^
                            (lane_info.rightline_quality() == 2 || 
                             lane_info.rightline_quality() == 3));
 

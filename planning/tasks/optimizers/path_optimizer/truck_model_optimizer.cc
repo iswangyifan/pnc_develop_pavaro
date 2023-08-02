@@ -257,9 +257,10 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   static Eigen::MatrixXd S = Eigen::MatrixXd::Zero(1, 4);
   static Eigen::VectorXd q = Eigen::VectorXd::Zero(4);
   static Eigen::VectorXd r = Eigen::VectorXd::Zero(1);
-
+  
+  const double speed = (cruise_speed_ + init_speed_) / 2.0;
   Q(0, 0) = weights_.l();
-  Q(1, 1) = weights_.theta() * std::fmax(init_speed_ * init_speed_, 5.0);
+  Q(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
   Q(2, 2) = weights_.beta();
   Q(3, 3) = weights_.kappa();
   R(0, 0) = weights_.dkappa();
@@ -267,9 +268,12 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
     ocp_qps[i].Q = Q;
     ocp_qps[i].R = R;
     ocp_qps[i].S = S;
-    ocp_qps[i].q = q;
+    // ocp_qps[i].q = q;
     ocp_qps[i].r = r;
+    q[3] = -weights_.kappa() * reference_points_[i].kappa();
+    ocp_qps[i].q = q;
   }
+  q[3] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
   ocp_qps[num_of_knots_ - 1].Q = Q;
   ocp_qps[num_of_knots_ - 1].q = q;
 
@@ -387,17 +391,22 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   static Eigen::VectorXd q = Eigen::VectorXd::Zero(3);
   static Eigen::VectorXd r = Eigen::VectorXd::Zero(1);
 
+  const double speed = (cruise_speed_ + init_speed_) / 2.0;
   Q(0, 0) = weights_.l();
-  Q(1, 1) = weights_.theta() * std::fmax(init_speed_ * init_speed_, 5.0);
+  Q(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
   Q(2, 2) = weights_.kappa();
   R(0, 0) = weights_.dkappa();
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     ocp_qps[i].Q = Q;
     ocp_qps[i].R = R;
     ocp_qps[i].S = S;
-    ocp_qps[i].q = q;
+    // ocp_qps[i].q = q;
     ocp_qps[i].r = r;
+
+    q[2] = -weights_.kappa() * reference_points_[i].kappa();
+    ocp_qps[i].q = q;
   }
+  q[2] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
   ocp_qps[num_of_knots_ - 1].Q = Q;
   ocp_qps[num_of_knots_ - 1].q = q;
 

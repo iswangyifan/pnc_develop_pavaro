@@ -395,7 +395,7 @@ void PathOptimizer::LogPlannedPath() {
     const auto& sl_pt = planned_sl_path[i];
     const auto& pt = planned_path[i];
     AINFO << sl_pt.ShortDebugString();
-    AINFO << pt.ShortDebugString();
+    // AINFO << pt.ShortDebugString();
   }
 }
 
