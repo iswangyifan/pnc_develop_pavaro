@@ -9,7 +9,7 @@
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
-#include "planning/tasks/deciders/speed_decider/kinematics_model.h"
+
 
 namespace {
 constexpr double kDoubleEpsilon = 1e-6;
@@ -276,13 +276,15 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
     return false;
   }
 
-  if (has_stop_point_ || st_graph_data_.st_boundaries().size() == 0) {
+  if (st_graph_data_.st_boundaries().size() == 0) {
     
     set_weights(speed_decider_config_.default_weights());
+  } else if (has_stop_point_){
+    set_weights(speed_decider_config_.has_stop_decision_weights());
   } else {
     set_weights(speed_decider_config_.has_obs_weights());
   }
-  auto ref_s_dot = ComputeGuideVelocity();
+  const auto& ref_s_dot = ComputeGuideVelocity();
   std::vector<std::pair<double, std::shared_ptr<PolynomialXOrder>>>
       cost_sample_poly_vec;
   for (const auto& lon_trajectory : lon_trajectory_bundle) {
@@ -497,56 +499,186 @@ bool Trajectory1dGenerator::IsCollision(
   return false;
 }
 
+// std::vector<std::pair<double, double>>
+// Trajectory1dGenerator::ComputeGuideVelocity() {
+//   std::vector<std::pair<double, double>> ref_s_dot;
+//   ConstantAccelerationModelT motion;
+//   double start_t = 0.0;
+//   if (!has_stop_point_) {
+//     double acc = (cruising_speed_ - init_s_[1]) / speed_decider_config_.total_time();
+//     acc =
+//         pnc::Clamp(acc, FLAGS_comfortable_longitudinal_acceleration_lower_bound,
+//                    FLAGS_comfortable_longitudinal_acceleration_upper_bound);
+
+//     motion.Init(0.0, init_s_[1], acc);
+
+//     ADEBUG << "motion init, v = " << init_s_[1] << " ,a = " << acc;
+//   } else {
+//     double d_comfortable = -2.0;
+//     double dist_comfortable =
+//         -init_s_[1] * init_s_[1] / (2 * d_comfortable + kDoubleEpsilon);
+//     double delta_dist =
+//         stop_point_s_ -
+//         speed_decider_config_.lon_stop_distance_buffer() -
+//         dist_comfortable;
+//     if (delta_dist > kDoubleEpsilon) {
+//       start_t = delta_dist / init_s_[1];
+//       motion.Init(delta_dist, init_s_[1], d_comfortable);
+//       ADEBUG << "motion init: s = " << delta_dist << " ,v = " << init_s_[1]
+//              << " ,a = " << d_comfortable;
+//     } else {
+//       double safe_dist = std::fmax(
+//           0.0, stop_point_s_ -
+//                    speed_decider_config_.lon_stop_distance_buffer());
+//       double d_cmd =
+//           -init_s_[1] * init_s_[1] / (2 * safe_dist + kDoubleEpsilon);
+//       motion.Init(0.0, init_s_[1], d_cmd);
+//       ADEBUG << "motion init: s = " << 0.0 << " ,v = " << init_s_[1]
+//              << " ,a = " << d_cmd;
+//     }
+//   }
+//   for (double t = 0.0; t <= speed_decider_config_.total_time();
+//        t += speed_decider_config_.dense_time_resolution()) {
+//     if (t < start_t) {
+//       ref_s_dot.emplace_back(std::pair<double, double>(t, init_s_[1]));
+//     } else {
+//       ref_s_dot.emplace_back(
+//           std::pair<double, double>(t, motion.EvaluateVelocity(t)));
+//     }
+//   }
+//   return ref_s_dot;
+// };
+
 std::vector<std::pair<double, double>>
 Trajectory1dGenerator::ComputeGuideVelocity() {
-std::vector<std::pair<double, double>> ref_s_dot;
-  ConstantAccelerationModelT motion;
+  std::vector<std::pair<double, double>> ref_s_dot;
+    // init_t, end_t, acceleration
+  std::vector<std::tuple<double, double, ConstantAccelerationModelT*>>piecewise_motions;
   double start_t = 0.0;
   if (!has_stop_point_) {
-    double acc = (cruising_speed_ - init_s_[1]) / speed_decider_config_.total_time();
+    ConstantAccelerationModelT* motion = new ConstantAccelerationModelT();
+    double acc = (cruising_speed_ - init_s_[1]) / FLAGS_trajectory_time_length;
     acc =
         pnc::Clamp(acc, FLAGS_comfortable_longitudinal_acceleration_lower_bound,
                    FLAGS_comfortable_longitudinal_acceleration_upper_bound);
+    ADEBUG << "cruising motion init, v = " << init_s_[1] << " ,a = " << acc;
+    motion->Init(0.0, init_s_[1], acc);
+    piecewise_motions.emplace_back(0.0, FLAGS_trajectory_time_length, motion);
 
-    motion.Init(0.0, init_s_[1], acc);
-
-    ADEBUG << "motion init, v = " << init_s_[1] << " ,a = " << acc;
   } else {
-    double d_comfortable = -2.0;
-    double dist_comfortable =
-        -init_s_[1] * init_s_[1] / (2 * d_comfortable + kDoubleEpsilon);
-    double delta_dist =
-        stop_point_s_ -
-        speed_decider_config_.lon_stop_distance_buffer() -
-        dist_comfortable;
-    if (delta_dist > kDoubleEpsilon) {
-      start_t = delta_dist / init_s_[1];
-      motion.Init(delta_dist, init_s_[1], d_comfortable);
-      ADEBUG << "motion init: s = " << delta_dist << " ,v = " << init_s_[1]
-             << " ,a = " << d_comfortable;
-    } else {
-      double safe_dist = std::fmax(
-          0.0, stop_point_s_ -
-                   speed_decider_config_.lon_stop_distance_buffer());
-      double d_cmd =
-          -init_s_[1] * init_s_[1] / (2 * safe_dist + kDoubleEpsilon);
-      motion.Init(0.0, init_s_[1], d_cmd);
-      ADEBUG << "motion init: s = " << 0.0 << " ,v = " << init_s_[1]
-             << " ,a = " << d_cmd;
-    }
+      GenerateStopPiecewisMotions(&piecewise_motions);
   }
-  for (double t = 0.0; t <= speed_decider_config_.total_time();
-       t += speed_decider_config_.dense_time_resolution()) {
-    if (t < start_t) {
-      ref_s_dot.emplace_back(std::pair<double, double>(t, init_s_[1]));
-    } else {
-      ref_s_dot.emplace_back(
-          std::pair<double, double>(t, motion.EvaluateVelocity(t)));
+
+  double t = 0.0;
+  for (const auto& piecewise_motion : piecewise_motions) {
+    double init_t = std::get<0>(piecewise_motion);
+    double end_t = std::get<1>(piecewise_motion);
+    auto* const_acc_motion = std::get<2>(piecewise_motion);
+    for (t = init_t; t < end_t;
+         t += speed_decider_config_.dense_time_resolution()) {
+      ref_s_dot.emplace_back(t, const_acc_motion->EvaluateVelocity(t - init_t));
     }
+  } 
+  for (int i = 0; i < piecewise_motions.size(); ++i) {
+    delete std::get<2>(piecewise_motions[i]);
   }
   return ref_s_dot;
 };
 
+void Trajectory1dGenerator::GenerateStopPiecewisMotions(
+    std::vector<std::tuple<double, double, ConstantAccelerationModelT*>>* const
+        piecewise_motions_ptr) {
+  double d_comfort = FLAGS_comfortable_longitudinal_acceleration_lower_bound;
+  double stop_s =
+      stop_point_s_ - speed_decider_config_.lon_stop_distance_buffer();
+  double comfort_stop_dist =
+      -init_s_[1] * init_s_[1] / (2 * d_comfort - kDoubleEpsilon);
+  if (comfort_stop_dist > stop_s) {
+    double safe_dist = std::fmax(0.0, stop_s);
+    double d_cmd = -init_s_[1] * init_s_[1] / (2 * safe_dist + kDoubleEpsilon);
+    ConstantAccelerationModelT* motion = new ConstantAccelerationModelT();
+    ADEBUG << "uncomfort dec motion init, v = " << init_s_[1] << " ,a = " << d_cmd
+           << " , end_t = " << init_s_[1] / d_comfort;
+    motion->Init(0.0, init_s_[1], d_cmd);
+    piecewise_motions_ptr->emplace_back(0.0, FLAGS_trajectory_time_length,
+                                        motion);
+    return;
+  }
+  double start_dec_t =
+      (stop_s - comfort_stop_dist) / (init_s_[1] + kDoubleEpsilon);
+
+  if (start_dec_t < speed_decider_config_.max_start_dec_t()) {
+    ConstantAccelerationModelT* uniform_spd = new ConstantAccelerationModelT();
+    uniform_spd->Init(0.0, init_s_[1], 0.0);
+    ADEBUG << "uniform_spd motion init, v = " << init_s_[1] << " ,a = " << 0.0
+           << " , end_t = " << start_dec_t;
+    piecewise_motions_ptr->emplace_back(0, start_dec_t, uniform_spd);
+    ConstantAccelerationModelT* dec_motion =
+        new ConstantAccelerationModelT();
+    dec_motion->Init(stop_s - comfort_stop_dist, init_s_[1], d_comfort);
+    ADEBUG << "comfort dec motion init, v = " << init_s_[1] << " ,a = " << d_comfort 
+           << " ,end_t: " << start_dec_t + init_s_[1] / d_comfort;
+    piecewise_motions_ptr->emplace_back(
+        start_dec_t, FLAGS_trajectory_time_length, dec_motion);
+    return;
+  } else {
+    double a_comfort = FLAGS_comfortable_longitudinal_acceleration_upper_bound;
+    double dec_dist = (2 * a_comfort * stop_s + init_s_[1] * init_s_[1]) /
+                      (2 * a_comfort - 2 * d_comfort + kDoubleEpsilon);
+
+    double v_1 = std::sqrt(-2 * d_comfort * dec_dist);
+    if (v_1 < cruising_speed_) {
+      start_dec_t = (v_1 - init_s_[1]) / (a_comfort + kDoubleEpsilon);
+      ConstantAccelerationModelT* acc_motion = new ConstantAccelerationModelT();
+      acc_motion->Init(0.0, init_s_[1], a_comfort);
+      ADEBUG << "comfort acc motion init, v = " << init_s_[1] << " ,a = " << a_comfort
+             << " , end_t = " << start_dec_t;
+      piecewise_motions_ptr->emplace_back(0, start_dec_t, acc_motion);
+      ConstantAccelerationModelT* dec_motion = new ConstantAccelerationModelT();
+      dec_motion->Init(stop_s - dec_dist, v_1, d_comfort);
+      ADEBUG << "comfort dec motion init, v = " << v_1 << " ,a = " << d_comfort
+             << " ,end_t: " << start_dec_t + v_1 / d_comfort;
+      piecewise_motions_ptr->emplace_back(
+          start_dec_t, FLAGS_trajectory_time_length, dec_motion);
+
+    } else {
+      // constant acceleration model
+      double acc_dist =
+          (cruising_speed_ * cruising_speed_ - init_s_[1] * init_s_[1]) /
+          (2 * a_comfort + kDoubleEpsilon);
+      double start_cruise_t =
+          (cruising_speed_ - init_s_[1]) / (a_comfort + kDoubleEpsilon);
+      ConstantAccelerationModelT* acc_motion = new ConstantAccelerationModelT();
+      acc_motion->Init(0.0, init_s_[1], a_comfort);
+      ADEBUG << "comfort acc motion init, v = " << init_s_[1] << " ,a = " << a_comfort
+              << " , end_t = " << start_cruise_t;
+      piecewise_motions_ptr->emplace_back(0, start_cruise_t, acc_motion);
+      // cruising model
+      dec_dist = (-cruising_speed_ * cruising_speed_) /
+                 (2 * d_comfort - kDoubleEpsilon);
+      double cruise_dist = stop_s - acc_dist - dec_dist;
+      start_dec_t =
+          start_cruise_t + cruise_dist / (cruising_speed_ + kDoubleEpsilon);
+      ConstantAccelerationModelT* cruise_motion =
+          new ConstantAccelerationModelT();
+      cruise_motion->Init(acc_dist, cruising_speed_, 0);
+      ADEBUG << "cruise motion init, v = " << cruising_speed_ << " ,a = " << 0.0
+             << " , end_t = " << start_dec_t;
+      piecewise_motions_ptr->emplace_back(start_cruise_t, start_dec_t,
+                                          cruise_motion);
+
+      // constant deceleration model
+      ConstantAccelerationModelT* dec_motion = new ConstantAccelerationModelT();
+      dec_motion->Init(stop_s - dec_dist, cruising_speed_, d_comfort);
+      ADEBUG << "comfort dec motion init, v = " << cruising_speed_ << " ,a = " << d_comfort
+             << " ,end_t: " << start_dec_t + cruising_speed_ / d_comfort;
+      piecewise_motions_ptr->emplace_back(
+          start_dec_t, FLAGS_trajectory_time_length, dec_motion);
+    }
+  }
+
+  return;
+}
 
 void Trajectory1dGenerator::set_weights(const SpeedDeciderWeights& weights_config) {
 
