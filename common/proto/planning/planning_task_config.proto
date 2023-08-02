@@ -78,9 +78,11 @@ message SpeedDeciderConfig {
   optional double max_delta_v = 12 [default = 33.0];
   optional double max_acceleration = 13 [default = 4.0];
   optional double max_jerk = 14 [default = 4.0];
+ 
   optional SpeedDeciderWeights default_weights = 15;
   optional SpeedDeciderWeights has_obs_weights = 16;
-  
+  optional SpeedDeciderWeights has_stop_decision_weights = 17;
+  optional double max_start_dec_t = 18 [default = 4];
   optional bool enable_speed_limit = 20 [default = false];
   optional double lon_dist_cost_std = 21 [default = 0.5];
 }
