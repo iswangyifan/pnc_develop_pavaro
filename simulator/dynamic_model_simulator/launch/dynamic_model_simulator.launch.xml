@@ -6,6 +6,7 @@
   <arg name="hdmap_config_file" default="$(find-pkg-share dynamic_model_simulator)/configs/pnc_map/hdmap/Town04.osm"/>
   <!-- temporary -->
   <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
+  <arg name="use_sim_time" default="false"/>
 
   <node pkg="dynamic_model_simulator" exec="dynamic_model_simulator_node" name="dynamic_model" namespace="dynamic_model">
     <param name="sim_mode" value="$(var sim_mode)"/>
@@ -13,5 +14,6 @@
     <param name="hdmap_config_file" value="$(var hdmap_config_file)"/>
     <param name="truck_config_file" value="$(var truck_config_file)"/>
     <param name="log_dir" value="$(var log_dir)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
   </node>
 </launch>

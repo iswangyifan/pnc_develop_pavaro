@@ -11,9 +11,9 @@
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 #include "pnc_map/data_pool.h"
 #include "std_msgs/msg/color_rgba.hpp"
-#include "planning/common/planning_gflags/planning_gflags.h"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   DeclareParameter();
@@ -142,15 +142,19 @@ void PlanningNode::DeclareParameter() {
 void PlanningNode::LoadYamlConfig() {
   this->get_parameter("proto_config_file_path", proto_config_file_path_);
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
-  this->get_parameter("scenario_lane_follow_config_file", scenario_lane_follow_config_file_);
-  this->get_parameter("lane_decider_default_config_file", lane_decider_default_config_file_);
+  this->get_parameter("scenario_lane_follow_config_file",
+                      scenario_lane_follow_config_file_);
+  this->get_parameter("lane_decider_default_config_file",
+                      lane_decider_default_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
   this->get_parameter("log_dir", log_dir_);
 }
 
 void PlanningNode::ResetFilePath() {
-  deepway::planning::FLAGS_scenario_lane_follow_config_file = scenario_lane_follow_config_file_;
-  deepway::planning::FLAGS_lane_decider_default_config_file = lane_decider_default_config_file_;
+  deepway::planning::FLAGS_scenario_lane_follow_config_file =
+      scenario_lane_follow_config_file_;
+  deepway::planning::FLAGS_lane_decider_default_config_file =
+      lane_decider_default_config_file_;
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
 }
