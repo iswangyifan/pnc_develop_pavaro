@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QRadioButton>
 #include <QVBoxLayout>
+#include <thread>
 
 #include "common/logger/logger.h"
 #include "rviz_common/interaction/selection_manager.hpp"
@@ -130,9 +131,10 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
 
   box_sim_rate_->addItem("1");
   box_sim_rate_->addItem("0");
-  // box_sim_rate_->addItem("2");
-  // box_sim_rate_->addItem("0.5");
-  // box_sim_rate_->addItem("0.1");
+  box_sim_rate_->addItem("2");
+  box_sim_rate_->addItem("0.5");
+  box_sim_rate_->addItem("0.1");
+  box_sim_rate_->addItem("0.05");
 }
 
 void SimulationPanel::onInitialize() {
@@ -164,10 +166,14 @@ void SimulationPanel::onInitialize() {
 
   clock_pub_ = node_->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
 
-  timer_ = node_->create_wall_timer(std::chrono::nanoseconds(1),
-                                    std::bind(&SimulationPanel::Timer, this));
+  // timer_ = node_->create_wall_timer(std::chrono::nanoseconds(1),
+  //                                   std::bind(&SimulationPanel::Timer,
+  //                                   this));
 
-  start_sim_time_ = node_->get_clock()->now();
+  change_sim_time_ = node_->get_clock()->now();
+  msg_.clock = change_sim_time_;
+  std::thread clock_thread(&SimulationPanel::Timer, this);
+  clock_thread.detach();
 }
 
 void SimulationPanel::SetDefalutParam(const QString &label) {
@@ -203,7 +209,6 @@ void SimulationPanel::SetSimRate(const QString &label) {
   if (!node_) {
     return;
   }
-  start_sim_time_ = node_->get_clock()->now();
   if (label == "1") {
     sim_rate_ = 1;
   } else if (label == "0") {
@@ -214,6 +219,8 @@ void SimulationPanel::SetSimRate(const QString &label) {
     sim_rate_ = 0.5;
   } else if (label == "0.1") {
     sim_rate_ = 0.1;
+  } else if (label == "0.05") {
+    sim_rate_ = 0.05;
   }
 }
 
@@ -330,10 +337,15 @@ void SimulationPanel::Timer() {
   if (!node_) {
     return;
   }
-  rosgraph_msgs::msg::Clock msg;
-  msg.clock = start_sim_time_ +
-              (node_->get_clock()->now() - start_sim_time_) * sim_rate_;
-  clock_pub_->publish(msg);
+  while (true) {
+    auto t = node_->get_clock()->now();
+    double sec = double(msg_.clock.sec) + double(msg_.clock.nanosec) / 1.0e9 +
+                 (t - change_sim_time_).seconds() * sim_rate_;
+    msg_.clock.sec = int64_t(sec);
+    msg_.clock.nanosec = 1.0e9 * (sec - msg_.clock.sec);
+    clock_pub_->publish(msg_);
+    change_sim_time_ = t;
+  }
 }
 
 }  // namespace simulator
