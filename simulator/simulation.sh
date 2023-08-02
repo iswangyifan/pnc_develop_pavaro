@@ -9,35 +9,32 @@ then
  fi
 fi
 
+use_sim_time="use_sim_time:=true"
+
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
-ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.xml $sim_mode &
+sleep 1
 
-ros2 launch perception_simulator perception_simulator.launch.xml &
+ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.xml $sim_mode $use_sim_time &
 
-ros2 launch emlanes_simulator emlanes_simulator.launch.xml &
+ros2 launch perception_simulator perception_simulator.launch.xml $use_sim_time &
+
+ros2 launch emlanes_simulator emlanes_simulator.launch.xml $use_sim_time &
 
 if [[ $# -gt 0 ]] 
  then
  if [[ $1 == "-p" ]]
   then
-       ros2 launch planning planning.launch.xml &
+       ros2 launch planning planning.launch.xml $use_sim_time &
  elif [[ $1 == "-c" ]]
   then
        ros2 launch control control.launch.xml &
  elif [[ $1 == "-pnc" ]]
   then
-       ros2 launch planning planning.launch.xml &
+       ros2 launch planning planning.launch.xml $use_sim_time &
        ros2 launch control control.launch.xml &
  fi
 fi
-
-sleep 1
-
-ros2 param set /emlanes_simulator use_sim_time true &
-ros2 param set /perception_simulator use_sim_time true &
-ros2 param set /dynamic_model_simulator use_sim_time true &
-ros2 param set /planning use_sim_time true &
 
 ros2 launch debug_tool debug_tool.launch.xml
 

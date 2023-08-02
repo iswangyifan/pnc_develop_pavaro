@@ -337,11 +337,11 @@ bool PathBoundDecider::GenerateObstaclesBound(
   ADEBUG << "obstacles bound size is " << obstacles_bound->size();
   TrimPathBounds(path_blocked_idx, obstacles_bound);
   ADEBUG << "trim obstacles bound size is " << obstacles_bound->size();
-  for(int i = 0; i < obstacles_bound->size(); ++i) {
-    ADEBUG << std::get<0>((*obstacles_bound)[i]) << " , "
-          << std::get<1>((*obstacles_bound)[i]) << " , "
-          << std::get<2>((*obstacles_bound)[i]);
-  }
+  // for(int i = 0; i < obstacles_bound->size(); ++i) {
+  //   ADEBUG << std::get<0>((*obstacles_bound)[i]) << " , "
+  //         << std::get<1>((*obstacles_bound)[i]) << " , "
+  //         << std::get<2>((*obstacles_bound)[i]);
+  // }
   return true;
 }
 
