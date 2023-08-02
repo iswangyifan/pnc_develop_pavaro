@@ -344,6 +344,8 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
     next_point->CopyFrom(tp);
   }
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+  ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);//trajectory_fallback
+  ADEBUG << "Generate stop trajectory";
 }
 
 void Planning::TransformLastPublishedTrajectory(
