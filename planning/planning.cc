@@ -61,7 +61,7 @@ bool Planning::Process(const LocalView& local_view,
     GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
-  
+
   local_view_ = local_view;
   const double start_timestamp = pnc::Time::NowInSeconds();
   if (!CheckInput()) {
@@ -153,7 +153,10 @@ bool Planning::CheckInput() {
   if (now_timestamp_ms -
           local_view_.localization->header().timestamp_sec() * to_millin >
       FLAGS_location_msg_delay_threshold) {
-    AERROR << "Input localization is delay!";
+    AERROR << "Input localization is delay! "
+           << now_timestamp_ms -
+                  local_view_.localization->header().timestamp_sec() * to_millin
+           << "  " << FLAGS_location_msg_delay_threshold;
     return false;
   }
 
@@ -262,8 +265,8 @@ void Planning::FillPlanningPb(const bool replan,
   const double dt = start_time - ptr_trajectory_pb->header().timestamp_sec();
   for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
     p.set_relative_time(p.relative_time() + dt);
-  } 
- 
+  }
+
   ptr_trajectory_pb->set_is_replan(replan);
   ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
       internal_->planning_status().scenario_status());
@@ -277,10 +280,12 @@ void Planning::FillPlanningPb(const bool replan,
   if (best_reference_line_info) {
     ptr_trajectory_pb->set_target_lane_id(
         std::stoi(best_reference_line_info->reference_line().id()));
-    ptr_trajectory_pb->set_target_speed(best_reference_line_info->cruise_speed());
-    ptr_trajectory_pb->set_trajectory_type(best_reference_line_info->trajectory_type());
+    ptr_trajectory_pb->set_target_speed(
+        best_reference_line_info->cruise_speed());
+    ptr_trajectory_pb->set_trajectory_type(
+        best_reference_line_info->trajectory_type());
   }
-  
+
   if (internal_->planning_status().has_scenario_status()) {
     ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
         internal_->planning_status().scenario_status());
@@ -296,8 +301,7 @@ void Planning::FillPlanningPb(const bool replan,
         internal_->planning_status().lane_change_status());
   }
 
-  ptr_trajectory_pb->mutable_debug()->CopyFrom(
-      internal_->debug_info());
+  ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
 }
 
 void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
@@ -315,7 +319,7 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   }
 }
 
-void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
+void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
                                       pnc::TruckState* truck_state) {
   internal_->clear_publishable_trajectory();
   FillHeader(ptr_trajectory_pb);
@@ -344,7 +348,8 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
     next_point->CopyFrom(tp);
   }
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
-  ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);//trajectory_fallback
+  ptr_trajectory_pb->set_trajectory_type(
+      ADCTrajectory::TRAJECTORY_FALLBACK);  // trajectory_fallback
   ADEBUG << "Generate stop trajectory";
 }
 
