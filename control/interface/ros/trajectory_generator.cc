@@ -31,10 +31,10 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
   double is_forward[rows] = {0};
 
   std::string planning_path =
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
       "low_speed_straight_line_planning.txt";
   // std::string planning_path =
-  //     "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+  //     "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
   //     "high_speed_straight_planning.txt";
 
   std::ifstream cal_table;
@@ -229,7 +229,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
   double is_forward[rows] = {0};
 
   std::string planning_path =
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
       "low_speed_straight_line_planning.txt";
 
   std::ifstream cal_table;
@@ -399,7 +399,7 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryAcc() {
   double is_forward[rows] = {0};
 
   std::string planning_path =
-      "/deepway/src/pnc/control/tasks/mpc_optimizer_test_data/"
+      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
       "low_speed_straight_line_planning.txt";
 
   std::ifstream cal_table;

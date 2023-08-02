@@ -37,8 +37,6 @@ class ControlNode : public rclcpp::Node {
   bool Init();
   void Run();
 
-  void DataRecorder();
-
  private:
   void GetTrajectory(const planning_msgs::msg::Planning::SharedPtr msg);
   void GetLocalization(

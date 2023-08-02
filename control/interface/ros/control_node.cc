@@ -38,8 +38,6 @@ void ControlNode::ResetFilePath() {
 ControlNode::ControlNode(const std::string name) : Node(name) {
   DeclareParameter();
   LoadYamlConfig();
-  proto_config_file_path_ = "/deepway/src/pnc/configs/control/control.pb.txt";
-  gflag_config_file_path_ = "/deepway/src/pnc/configs/control/control.conf";
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
   ResetFilePath();
 
@@ -284,18 +282,18 @@ bool ControlNode::Init() {
                                            std::bind(&ControlNode::Run, this));
 
   // for data recorder
-  data_writer_ = std::make_unique<rosbag2_cpp::Writer>();
-  time_t raw_time;
-  char name_buffer[80];
-  std::time(&raw_time);
-  std::tm time_tm;
-  localtime_r(&raw_time, &time_tm);
-  strftime(name_buffer, 80, "/deepway/src/pnc/log/rosbag2_control_%F_%H_%M_%S",
-           &time_tm);
-  std::string ros_bag_name = name_buffer;
-  data_writer_->open(ros_bag_name);
-  data_writer_->create_topic(
-      {"test", "control_msgs/msg/Control", rmw_get_serialization_format(), ""});
+  // data_writer_ = std::make_unique<rosbag2_cpp::Writer>();
+  // time_t raw_time;
+  // char name_buffer[80];
+  // std::time(&raw_time);
+  // std::tm time_tm;
+  // localtime_r(&raw_time, &time_tm);
+  // strftime(name_buffer, 80, "/deepway/src/pnc/log/rosbag2_control_%F_%H_%M_%S",
+  //          &time_tm);
+  // std::string ros_bag_name = name_buffer;
+  // data_writer_->open(ros_bag_name);
+  // data_writer_->create_topic(
+  //     {"test", "control_msgs/msg/Control", rmw_get_serialization_format(), ""});
 
   return true;
 }
@@ -334,7 +332,7 @@ void ControlNode::Run() {
 
   double start_time = deepway::pnc::Time::NowInSeconds();
   data_recorder_time_ = start_time - control_node_start_time_;
-  ADEBUG << "[ControlNode]  now_time :" << data_recorder_time_ << " s.";
+  ADEBUG << "[ControlNode]  now_time: " << data_recorder_time_ << " s.";
   control_command_.mutable_debug()->mutable_post_debug()->set_test(
       data_recorder_time_);
 
@@ -502,15 +500,9 @@ void ControlNode::ControlTrajectoriesVisualization(
   //   predicted_text_marker.pose.position.z = 0.02;
 
   //   predicted_text_marker.pose.orientation.w = 1.0;
-<<<<<<< HEAD
 
   //   predicted_text_marker.text = std::to_string(i);
 
-=======
-
-  //   predicted_text_marker.text = std::to_string(i);
-
->>>>>>> develop
   //   marker_array_.markers.push_back(predicted_text_marker);
   // }
 

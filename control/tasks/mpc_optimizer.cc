@@ -299,7 +299,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   } else {
     mpc_failure_count_ = 0;
-    ADEBUG << "[MpcOptimizer] MPC solver success !";
+    // ADEBUG << "[MpcOptimizer] MPC solver success !";
   }
 
   auto end_time = pnc::Time::NowInMilliSeconds();

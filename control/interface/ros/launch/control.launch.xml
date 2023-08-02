@@ -6,7 +6,7 @@
   <arg name="truck_config_file" default="$(find-pkg-share control)/configs/common/truck_config.pb.txt"/>
   
   <!-- temporary -->
-  <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
+  <arg name="log_dir" default="/deepway/deepway_l4/asw/swcs/algorithm/pnc/log"/>
 
   <!-- start a control_node in the control namespace -->
   <node pkg="control" exec="control_node" name="control" namespace="control">
