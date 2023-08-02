@@ -102,6 +102,13 @@ default_task_config: {
       collision_dist: 100.0
       follow_dist: 20
     }
+    has_stop_decision_weights {
+      guide_velocity: 3.0
+      accelerate: 15.0
+      jerk: 10.0
+      collision_dist: 100.0
+      follow_dist: 1
+    }
   }
 }
 
