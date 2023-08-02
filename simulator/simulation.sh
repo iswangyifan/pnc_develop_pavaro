@@ -11,7 +11,7 @@ fi
 
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
-ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.py $sim_mode &
+ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.xml $sim_mode &
 
 ros2 launch perception_simulator perception_simulator.launch.xml &
 
@@ -34,12 +34,12 @@ fi
 
 sleep 1
 
-ros2 param set /hdmap_server_simulator use_sim_time true &
+ros2 param set /emlanes_simulator use_sim_time true &
 ros2 param set /perception_simulator use_sim_time true &
 ros2 param set /dynamic_model_simulator use_sim_time true &
 ros2 param set /planning use_sim_time true &
 
-ros2 launch debug_tool debug_tool.launch.py
+ros2 launch debug_tool debug_tool.launch.xml
 
 pkill -f dynamic_mode
 pkill -f perception_simu
