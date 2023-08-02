@@ -13,6 +13,8 @@ use_sim_time="use_sim_time:=true"
 
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
+sleep 1
+
 ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.xml $sim_mode $use_sim_time &
 
 ros2 launch perception_simulator perception_simulator.launch.xml $use_sim_time &
@@ -33,8 +35,6 @@ if [[ $# -gt 0 ]]
        ros2 launch control control.launch.xml &
  fi
 fi
-
-sleep 1
 
 ros2 launch debug_tool debug_tool.launch.xml
 
