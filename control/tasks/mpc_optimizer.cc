@@ -275,8 +275,10 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
                    lower_control_rate_bound_, upper_control_rate_bound_,
                    lower_state_bound_vec_, upper_state_bound_vec_,
                    reference_state_vec_, config_.solver_config());
-  // warm start
-  solver.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
+                   
+  if (config_.solver_config().enable_warm_start()) {
+    solver.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
+  }
 
   ADEBUG << "[MpcOptimizer] MPC construction time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
@@ -533,7 +535,7 @@ void MpcOptimizer::CalculatePredictedTrajectory(
     } else {
       tmp.set_a((predicted_state->at(i)[2] - previous_speed) / mpc_ts_);
     }
-      previous_speed = predicted_state->at(i)[2];
+    previous_speed = predicted_state->at(i)[2];
     // ADEBUG << "[MpcOptimizer] i: " << i
     //        << ",predicted_state:" << tmp.ShortDebugString();
     predicted_trajectory.emplace_back(tmp);
@@ -560,7 +562,8 @@ void MpcOptimizer::CalculatePredictedTrajectory(
   // ADEBUG << "[MpcOptimizer] mpc_x_error_average: " << mpc_x_error_average;
   // ADEBUG << "[MpcOptimizer] mpc_y_error_average: " << mpc_y_error_average;
   // ADEBUG << "[MpcOptimizer] mpc_v_error_average: " << mpc_v_error_average;
-  // ADEBUG << "[MpcOptimizer] mpc_phi_error_average: " << mpc_phi_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_phi_error_average: " <<
+  // mpc_phi_error_average;
 
   debug->set_mpc_x_error_average(mpc_x_error_average);
   debug->set_mpc_y_error_average(mpc_y_error_average);

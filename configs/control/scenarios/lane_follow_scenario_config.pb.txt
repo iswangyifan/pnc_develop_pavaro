@@ -22,6 +22,7 @@ stage_config: {
         enable_print_log: true
         prediction_horizon: 10
         control_horizon: 4
+        enable_warm_start: true
       }
       weight_x: 25
       weight_y: 20

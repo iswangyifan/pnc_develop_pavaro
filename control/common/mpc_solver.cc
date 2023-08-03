@@ -315,12 +315,13 @@ OSQPSettings* MpcSolver::MpcProblemSettings() {
     settings->verbose = config_.enable_print_log();
     settings->max_iter = config_.max_iteration();
     settings->eps_abs = config_.eps_abs();
+    settings->warm_start = config_.enable_warm_start();
+
     // settings->eps_rel = config_.eps_rel();
     // settings->time_limit = config_.time_limit();
     // setting->enable_adaptive_rho = ; allow adaptive
     // settings->rho_update_interval = ;
     // settings->scaling = ;
-    // osqp_data->warm_start = ;
 
     return settings;
   }
@@ -390,18 +391,20 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
   //        << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
   // warm start
-  if (start_x_.size() == total_param_num_) {
-    c_float* start_x = CopyData(start_x_);
-    osqp_warm_start_x(osqp_workspace, start_x);
+  if (config_.enable_warm_start()) {
+    if (start_x_.size() == total_param_num_) {
+      c_float* start_x = CopyData(start_x_);
+      osqp_warm_start_x(osqp_workspace, start_x);
+    }
   }
 
   osqp_solve(osqp_workspace);
 
   ADEBUG << "[MpcSolver] status:" << osqp_workspace->info->status;
-  ADEBUG<< "[MpcSolver] number of iterations taken:"
-        << osqp_workspace->info->iter;
-  ADEBUG<< "[MpcSolver] total time (seconds): "
-        << osqp_workspace->info->run_time;
+  ADEBUG << "[MpcSolver] number of iterations taken:"
+         << osqp_workspace->info->iter;
+  ADEBUG << "[MpcSolver] total time (seconds): "
+         << osqp_workspace->info->run_time;
 
   // ADEBUG<< "[MpcSolver] status value:" << status;
   // ADEBUG<< "[MpcSolver] polish status: " <<

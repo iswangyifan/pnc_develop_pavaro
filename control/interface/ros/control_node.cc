@@ -71,8 +71,8 @@ void ControlNode::GetTrajectory(
   // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
   // trajectory_generator_.GenerateSineWaveTrajectoryAccHighSpeed();
 
-
-  trajectory_generator_.GenerateDoubleLaneChangeTrajectory();
+  // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
+  trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
 }
 
 void ControlNode::GetLocalization(
