@@ -142,6 +142,8 @@ void Frame::CalculationCurrentReferenceLineInfo() {
   }
 }
 
+//TODO(zhenhuan): the reference lines maybe not is ordered
+//calcaulate by latoffset, or topology
 void Frame::CalculationLeftReferenceLineInfo() {
   const ReferenceLineInfo* cur_reference_line_info =
       GetCurrentReferenceLineInfo();
@@ -160,6 +162,8 @@ void Frame::CalculationLeftReferenceLineInfo() {
   }
 }
 
+//TODO(zhenhuan): the reference lines maybe not is ordered
+//calcaulate by latoffset, or topology
 void Frame::CalculationRightReferenceLineInfo() {
   const ReferenceLineInfo* cur_reference_line_info =
       GetCurrentReferenceLineInfo();
@@ -242,7 +246,6 @@ const bool Frame::NearDestination() const {
     return false;
   }
 
-
   const pnc::Vec2d destination_xy = destination();
   pnc::SLPoint destination_sl;
   bool status = cur_reference_line_info_->reference_line().XYToSL(
@@ -250,8 +253,10 @@ const bool Frame::NearDestination() const {
   if (!status) {
     return false;
   }
-  ADEBUG << "local_view_.routing->destination().x() = " << local_view_.routing->destination().x();
-  ADEBUG << "local_view_.routing->destination().y() = " << local_view_.routing->destination().y();
+  ADEBUG << "local_view_.routing->destination().x() = " 
+         << local_view_.routing->destination().x();
+  ADEBUG << "local_view_.routing->destination().y() = " 
+         << local_view_.routing->destination().y();
   ADEBUG << "local_destination_x = " << destination_xy.x();
   ADEBUG << "local_destination_y = " << destination_xy.y();
   double distance = std::hypot(
@@ -260,8 +265,10 @@ const bool Frame::NearDestination() const {
   ADEBUG << "distance = " << distance;
   ADEBUG << "destination_sl.s() = " << destination_sl.s();
   ADEBUG << "destination_sl.l() = " << destination_sl.l();
-  ADEBUG << "reference_line().length()" << cur_reference_line_info_->reference_line().length();
-  if (distance < 100 && destination_sl.l() < 10 && destination_sl.s() < cur_reference_line_info_->reference_line().length() - 1) {
+  ADEBUG << "reference_line().length()" 
+         << cur_reference_line_info_->reference_line().length();
+  if (distance < 200 && destination_sl.l() < 10 && 
+      destination_sl.s() < cur_reference_line_info_->reference_line().length()) {
     ADEBUG << "near destination";
     return true;
   } else {
@@ -283,6 +290,7 @@ void Frame::DestinationConvert() {
 const pnc::Vec2d& Frame::destination() const {
   return destination_xy_;
 }
+
 void Frame::Reset() {
   ego_lane_id_.clear();
   recommended_lane_id_.clear();

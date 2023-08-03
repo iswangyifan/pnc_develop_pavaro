@@ -161,14 +161,14 @@ void PlanningNode::ResetFilePath() {
 
 void PlanningNode::prediction_callback(
     const perception_msgs::msg::PredictionObstacles::SharedPtr msg) {
-  deepway::pnc::PredictionConversion(msg,
-                                     local_view_.prediction_obstacles.get());
+  deepway::pnc::PredictionConversion(
+      msg, local_view_.prediction_obstacles.get());
 }
 
 void PlanningNode::trailer_detection_callback(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  deepway::pnc::TrailerDetectionConversion(msg,
-                                           local_view_.trailer_detection.get());
+  deepway::pnc::TrailerDetectionConversion(
+      msg, local_view_.trailer_detection.get());
 }
 
 void PlanningNode::emlanes_callback(
@@ -222,8 +222,8 @@ void PlanningNode::destination_callback(
   common_msgs::msg::Point2D destination;
   destination.x = msg.pose.position.x;
   destination.y = msg.pose.position.y;
-  deepway::pnc::Point2DConversion(destination,
-                                  local_view_.routing->mutable_destination());
+  deepway::pnc::Point2DConversion(
+      destination, local_view_.routing->mutable_destination());
 }
 
 void PlanningNode::PublishDebugMarker(
