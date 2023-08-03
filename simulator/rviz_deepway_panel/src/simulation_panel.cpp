@@ -170,8 +170,8 @@ void SimulationPanel::onInitialize() {
   //                                   std::bind(&SimulationPanel::Timer,
   //                                   this));
 
-  change_sim_time_ = node_->get_clock()->now();
-  msg_.clock = change_sim_time_;
+  real_time_ = node_->get_clock()->now();
+  msg_.clock = real_time_;
   std::thread clock_thread(&SimulationPanel::Timer, this);
   clock_thread.detach();
 }
@@ -340,11 +340,12 @@ void SimulationPanel::Timer() {
   while (true) {
     auto t = node_->get_clock()->now();
     double sec = double(msg_.clock.sec) + double(msg_.clock.nanosec) / 1.0e9 +
-                 (t - change_sim_time_).seconds() * sim_rate_;
-    msg_.clock.sec = int64_t(sec);
+                 (t - real_time_).seconds() * sim_rate_;
+    msg_.clock.sec = sec;
     msg_.clock.nanosec = 1.0e9 * (sec - msg_.clock.sec);
     clock_pub_->publish(msg_);
-    change_sim_time_ = t;
+    real_time_ = t;
+    usleep(1000);
   }
 }
 
