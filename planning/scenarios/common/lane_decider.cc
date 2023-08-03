@@ -180,7 +180,7 @@ void LaneDecider::GetNearObstaclesInfo(
     ADEBUG << "obstacle IsOnLane ? = "
            << cur_reference_line_info.reference_line().IsOnLane(
                   obstacle_sl_boundary);
-    ADEBUG << "obstacle_sl_boundary_start_s" << obstacle_sl_boundary.start_s();
+    ADEBUG << "obstacle_sl_boundary_start_s = " << obstacle_sl_boundary.start_s();
 
     if (cur_reference_line_info.reference_line().IsOnLane(
             obstacle_sl_boundary)) {
@@ -398,8 +398,6 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
                << satisfy_speed_min
                << ", obs_v:" << front_obstacle_ptr->speed();
         return false;
-      } else {
-        return true;
       }
     }
   }
