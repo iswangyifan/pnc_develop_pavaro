@@ -34,6 +34,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/line_segment2d.cc
      ${pnc_common_folder}/math/curve_math.cc
      ${pnc_common_folder}/util/coordinate.cc
+     ${pnc_common_folder}/time/time.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)

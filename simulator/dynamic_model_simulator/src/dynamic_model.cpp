@@ -281,7 +281,7 @@ void DynamicModelNode::MarkerTimerCallback() {
   visualization_msgs::msg::Marker tractor_marker;
   // tractor_marker.header.frame_id = "map";
   tractor_marker.header.frame_id = "base_link";
-  // tractor_marker.header.stamp = rclcpp::Clock().now();
+  // tractor_marker.header.stamp = this->get_clock()->now();
   tractor_marker.ns = "tractor";
   if (marker_array.markers.empty()) {
     tractor_marker.id = 0;
@@ -319,7 +319,7 @@ void DynamicModelNode::MarkerTimerCallback() {
   if (is_trailer_) {
     visualization_msgs::msg::Marker trailer_marker;
     trailer_marker.header.frame_id = "map";
-    trailer_marker.header.stamp = rclcpp::Clock().now();
+    trailer_marker.header.stamp = this->get_clock()->now();
     trailer_marker.ns = "trailer";
     if (marker_array.markers.empty()) {
       trailer_marker.id = 0;

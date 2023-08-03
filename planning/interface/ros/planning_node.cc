@@ -232,7 +232,7 @@ void PlanningNode::PublishDebugMarker(
   //(1)traj marker
   visualization_msgs::msg::Marker traj_marker;
   traj_marker.header.frame_id = "base_link";
-  // traj_marker.header.stamp = rclcpp::Clock().now();
+  // traj_marker.header.stamp = this->get_clock()->now();
   traj_marker.ns = "traj";
   if (debug_marker.markers.empty()) {
     traj_marker.id = 0;
@@ -271,7 +271,7 @@ void PlanningNode::PublishDebugMarker(
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
     ref_marker.header.frame_id = "base_link";
-    // ref_marker.header.stamp = rclcpp::Clock().now();
+    // ref_marker.header.stamp = this->get_clock()->now();
     ref_marker.ns = "refline";
     if (debug_marker.markers.empty()) {
       ref_marker.id = 0;
