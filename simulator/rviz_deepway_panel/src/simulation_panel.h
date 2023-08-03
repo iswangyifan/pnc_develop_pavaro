@@ -132,7 +132,7 @@ class SimulationPanel : public rviz_common::Panel {
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_pub_;
   //   rclcpp::TimerBase::SharedPtr timer_;
   double sim_rate_ = 1.0;
-  rclcpp::Time change_sim_time_;
+  rclcpp::Time real_time_;
   rosgraph_msgs::msg::Clock msg_;
   int object_id_ = 1;
 };

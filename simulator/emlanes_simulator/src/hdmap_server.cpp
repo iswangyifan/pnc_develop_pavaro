@@ -10,6 +10,7 @@
 #include "common/math/curve_math.h"
 #include "common/util/coordinate.h"
 #include "tf2/utils.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace simulator {
@@ -215,7 +216,7 @@ void HDMapServerNode::PublishHDMapMarker() {
 void HDMapServerNode::EMLaneTimerCallback() {
   perception_msgs::msg::EmLanes em_lane_msg;
   // header (do not use in reference_line_probider.cc, give only basic elements)
-  em_lane_msg.header.timestamp_sec = rclcpp::Clock().now().seconds();
+  em_lane_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   em_lane_msg.header.frame_id = "base_link";
   // em_lane_msg.module_name = "hdmap_server";
   static uint32_t sequence_num = 0;
