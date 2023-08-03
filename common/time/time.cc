@@ -8,7 +8,6 @@
 #include <iomanip>
 #include <sstream>
 
-#include "common/gflags/global_gflags.h"
 #include "common/logger/logger.h"
 #include "rclcpp/rclcpp.hpp"
 
@@ -52,9 +51,13 @@ std::string Time::NowInDateWithSec(const double sec) {
 }
 
 uint64_t Time::Now() {
-  static std::shared_ptr<rclcpp::Node> time_node =
-      std::make_shared<rclcpp::Node>("time");
-  if (FLAGS_use_sim_time) {
+  static std::shared_ptr<rclcpp::Node> time_node = nullptr;
+  static bool use_sim_time = false;
+  if (!time_node) {
+    time_node = std::make_shared<rclcpp::Node>("time");
+    time_node->get_parameter("use_sim_time", use_sim_time);
+  }
+  if (use_sim_time && time_node) {
     return time_node->get_clock()->now().nanoseconds();
   }
   auto now = high_resolution_clock::now();

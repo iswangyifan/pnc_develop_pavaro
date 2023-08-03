@@ -13,5 +13,3 @@ DEFINE_string(hdmap_config_file, "pnc/configs/pnc_map/hdmap/Town01.osm", "hdmap 
 
 }  // namespace pnc
 }  // namespace deepway
-
-DEFINE_bool(use_sim_time, true, "use sim time flag.");
