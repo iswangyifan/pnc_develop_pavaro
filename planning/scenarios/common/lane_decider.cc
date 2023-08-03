@@ -66,7 +66,7 @@ bool LaneDecider::Process(Frame* const frame) {
          config_.lane_follow_keep_time())) {
       UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, now,
                    frame->ego_lane_id());
-      ADEBUG << "update status lane_follow to lane_follow_prepare";
+      ADEBUG << "update status lane_follow to lane_change_prepare";
     }
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
@@ -76,6 +76,7 @@ bool LaneDecider::Process(Frame* const frame) {
     ADEBUG << "now - lane_change_status->timestamp() = " << now - lane_change_status->timestamp();
     if (!CheckSpaceByDirection(*cur_refrence_line_info, change_direction_,
                                frame)) {
+      ADEBUG << "conditons are not content, update status lane_change_prepare to lane_follow";                          
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
     } else if (now - lane_change_status->timestamp() >
                config_.lane_change_prepare_keep_time()) {
@@ -702,10 +703,12 @@ bool LaneDecider::LaneChangeJudge(
     return false;
   }
   LaneChangeDirection direction = LaneChangeDirection::BOTH;
+  change_direction_ = LaneChangeDirection::FORWARD;
   bool is_need_change =
       IsNeedChangeLane(cur_reference_line_info, frame, &direction);
   ADEBUG << "direction = " << static_cast<int>(direction);
   ADEBUG << "is_need_change = " << is_need_change;
+  ADEBUG << "change_direction_ = " << static_cast<int>(change_direction_);
   ReferenceLineInfo* left_reference_line_info = frame->GetLeftReferenceLineInfo();
   ReferenceLineInfo* right_reference_line_info = frame->GetRightReferenceLineInfo();
   if (is_need_change) {
