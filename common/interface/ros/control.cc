@@ -20,7 +20,8 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
   proto->set_steering_rate(msg->steering_rate);
   proto->set_parking_brake(msg->parking_brake);
   proto->set_emergency_light(msg->emergency_light);
-  proto->set_vehicle_mass(msg->vehicle_mass);
+  proto->set_record_time(msg->record_time);
+  proto->set_cost_time(msg->cost_time);
 
   // gear
   switch (msg->gear_position) {
@@ -88,7 +89,8 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->steering_rate = proto.steering_rate();
   msg->parking_brake = proto.parking_brake();
   msg->emergency_light = proto.emergency_light();
-  msg->vehicle_mass = proto.vehicle_mass();
+  msg->record_time = proto.record_time();
+  msg->cost_time = proto.cost_time();
   // gear
   switch (proto.gear()) {
     case GearPosition::NEUTRAL:
@@ -171,10 +173,13 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_debug.mpc_y_error_average =
       proto.debug().mpc_debug().mpc_y_error_average();
   msg->debug.mpc_debug.mpc_v_error_average =
-      proto.debug().mpc_debug().mpc_v_error_average();      
+      proto.debug().mpc_debug().mpc_v_error_average();
   msg->debug.mpc_debug.mpc_phi_error_average =
       proto.debug().mpc_debug().mpc_phi_error_average();
-
+  msg->debug.mpc_debug.iteration_number =
+      proto.debug().mpc_debug().iteration_number();
+  msg->debug.mpc_debug.solve_status = proto.debug().mpc_debug().solve_status();
+  msg->debug.mpc_debug.cost_time = proto.debug().mpc_debug().cost_time();
 
   msg->debug.longitudinal_debug.is_full_stop =
       proto.debug().longitudinal_debug().is_full_stop();
@@ -182,15 +187,29 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().longitudinal_debug().path_remain();
   msg->debug.longitudinal_debug.vehicle_mass =
       proto.debug().longitudinal_debug().vehicle_mass();
+  msg->debug.longitudinal_debug.cost_time =
+      proto.debug().longitudinal_debug().cost_time();
 
   msg->debug.lateral_debug.real_steer_wheel_angle =
       proto.debug().lateral_debug().real_steer_wheel_angle();
+  msg->debug.lateral_debug.cost_time =
+      proto.debug().lateral_debug().cost_time();
 
-  msg->debug.pre_debug.localization_x = proto.debug().pre_debug().localization_x();
-  msg->debug.pre_debug.localization_y = proto.debug().pre_debug().localization_y();
-  msg->debug.pre_debug.localization_heading = proto.debug().pre_debug().localization_heading();
+  msg->debug.pre_debug.localization_x =
+      proto.debug().pre_debug().localization_x();
+  msg->debug.pre_debug.localization_y =
+      proto.debug().pre_debug().localization_y();
+  msg->debug.pre_debug.localization_heading =
+      proto.debug().pre_debug().localization_heading();
+  msg->debug.pre_debug.cost_time = proto.debug().pre_debug().cost_time();
 
   msg->debug.post_debug.test = proto.debug().post_debug().test();
+  msg->debug.post_debug.cost_time = proto.debug().post_debug().cost_time();
+
+  msg->debug.mass_identification_debug.test =
+      proto.debug().mass_identification_debug().test();
+  msg->debug.mass_identification_debug.cost_time =
+      proto.debug().mass_identification_debug().cost_time();
 
   // error code
   switch (proto.error_code()) {

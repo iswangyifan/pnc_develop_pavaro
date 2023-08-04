@@ -8,6 +8,8 @@
 #include <memory>
 #include <string>
 
+#include "common/time/time.h"
+
 #include "control.pb.h"
 #include "control/common/dependency_injector.h"
 #include "control/common/local_view.h"

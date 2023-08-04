@@ -415,10 +415,10 @@ void ControlNode::PlanningTrajectoriesVisualization(
   planning_marker.color.a = 1.0;
 
   const int32_t index = control_.Injector()->matched_point_index();
-  const int32_t start_index = (index - 100) < 0 ? 0 : (index - 100);
+  const int32_t start_index = (index - 40) < 0 ? 0 : (index - 40);
   const int32_t end_index =
-      (index + 100) < local_view.trajectory->trajectory_point().size() - 1
-          ? (index + 100)
+      (index + 40) < local_view.trajectory->trajectory_point().size() - 1
+          ? (index + 40)
           : local_view.trajectory->trajectory_point().size() - 1;
 
   for (size_t i = start_index; i < end_index; ++i) {

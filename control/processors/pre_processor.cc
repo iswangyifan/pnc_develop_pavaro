@@ -26,6 +26,7 @@ bool PreProcessor::Init(const PreProcessorConfig& control_conf,
 }
 
 void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
   // init estop and estop reason
   injector_->set_estop(false);
   injector_->estop_reason().clear();
@@ -123,8 +124,8 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   //   ADEBUG << "[PreProcessor] local view point: "
   //          << local_view->trajectory->trajectory_point(i).ShortDebugString();
   // }
-
-  // ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
 }
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {

@@ -5,7 +5,6 @@
 #include "control/tasks/mpc_optimizer.h"
 
 #include "common/logger/logger.h"
-#include "common/time/time.h"
 #include "control/common/control_gflags.h"
 
 namespace deepway {
@@ -119,6 +118,8 @@ bool MpcOptimizer::Execute(const LocalView& local_view,
 
 bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
                                          ControlCommand* const cmd) {
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
+
   auto planning_published_trajectory = local_view.trajectory.get();
   trajectory_analyzer_ =
       std::move(TrajectoryAnalyzer(planning_published_trajectory));
@@ -159,7 +160,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   const double real_vehicle_speed = pnc::TruckStateProvider::speed();
   const double speed_error = matched_point.v() - real_vehicle_speed;
-  if (std::fabs(x_station_error) > 3.0) {
+  if (std::fabs(speed_error) > 3.0) {
     AERROR << "[MpcOptimizer] MPC speed error is too large.";
   }
 
@@ -239,9 +240,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory.begin(), resample_trajectory.end()});
 
-  // for (const auto& point : resample_trajectory) {
-  //   ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
-  // }
+  for (const auto& point : resample_trajectory) {
+    ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
+  }
 
   UpdateMatrixStateBound(resample_trajectory);
 
@@ -275,7 +276,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
                    lower_control_rate_bound_, upper_control_rate_bound_,
                    lower_state_bound_vec_, upper_state_bound_vec_,
                    reference_state_vec_, config_.solver_config());
-                   
+
   if (config_.solver_config().enable_warm_start()) {
     solver.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
   }
@@ -307,6 +308,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     mpc_failure_count_ = 0;
     // ADEBUG << "[MpcOptimizer] MPC solver success !";
   }
+
+  debug->set_solve_status(solver.SolveStatus());
+  debug->set_iteration_number(solver.IterationNumber());
 
   auto end_time = pnc::Time::NowInMilliSeconds();
   debug->set_calculated_cost_time(end_time - start_time);
@@ -345,7 +349,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   ADEBUG << "[MpcOptimizer] after cost time = "
          << pnc::Time::NowInMilliSeconds() - end_time << " ms. ";
-
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
   return true;
 }
 

@@ -4,10 +4,10 @@
 
 #include "control/processors/post_processor.h"
 
+#include <iomanip>
+
 #include "common/time/time.h"
 #include "math.h"
-
-#include <iomanip>
 
 namespace deepway {
 namespace control {
@@ -29,6 +29,11 @@ bool PostProcessor::Init(const PostProcessorConfig& control_conf,
 }
 
 bool PostProcessor::Proc(ControlCommand* control_command) {
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
+
+  auto debug = control_command->mutable_debug()->mutable_post_debug();
+  debug->Clear();
+
   if (first_frame_) {
     first_frame_ = false;
   }
@@ -49,17 +54,17 @@ bool PostProcessor::Proc(ControlCommand* control_command) {
 
     control_command->set_acceleration(control_conf_.soft_estop_brake());
   }
-  pre_steering_target_ =
-      control_command->steering();
-  double curent_time = pnc::Time::NowInSeconds();
+  pre_steering_target_ = control_command->steering();
+  const double curent_time = pnc::Time::NowInSeconds();
 
   // ADEBUG << "[PostProcessor] set headers for control command.";
   control_command->mutable_header()->set_timestamp_sec(curent_time);
   control_command->mutable_header()->set_module_name("control");
   control_command->mutable_header()->set_sequence_num(++control_count_);
   ADEBUG << "[PostProcessor] control_count:" << control_count_;
-  // ADEBUG << "[PostProcessor] control_time:" << std::fixed <<std::setprecision(6)<< curent_time;
 
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
 
   return true;
 }

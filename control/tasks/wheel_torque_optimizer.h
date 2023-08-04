@@ -6,7 +6,6 @@
 #define CONTROL_TASKS_WHEEL_TORQUE_OPTIMIZER_H_
 
 #include "common/filter/first_order_lowpass_filter.h"
-#include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control/common/trajectory_analyzer.h"

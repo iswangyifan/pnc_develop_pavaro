@@ -68,6 +68,8 @@ bool SteerAngleOptimizer::LoadSteerLimitTable() {
 
 bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                                   ControlCommand* const cmd) {
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
+
   auto debug = cmd->mutable_debug()->mutable_lateral_debug();
   debug->Clear();
 
@@ -155,7 +157,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   double steering_angle_rate_command =
       steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
 
-  //for simulation
+  // for simulation
   // cmd->set_steering(steering_angle_command);
   cmd->set_steering(injector_->steering() * steer_ratio_ * 180 / M_PI);
 
@@ -165,7 +167,9 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
          << " deg.";
   // ADEBUG << "[SteerAngleOptimizer] steer_angle rate command: "
   //        << cmd->steering_rate() << " deg/s";
-
+  
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
   return true;
 }
 

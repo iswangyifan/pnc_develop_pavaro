@@ -60,7 +60,8 @@ void WheelTorqueOptimizer::InitFilters() {
 
 bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                                    ControlCommand *const cmd) {
-  // ADEBUG << "[WheelTorqueOptimizer] enter Execute. ";
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
+
   trajectory_message_ = local_view.trajectory.get();
   trajectory_analyzer_ = TrajectoryAnalyzer(trajectory_message_);
   auto debug = cmd->mutable_debug()->mutable_longitudinal_debug();
@@ -228,7 +229,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 14. set gear location, need add more algorithms in L4 project
   CalculateGearPositionCommand(local_view.chassis->gear_position(), cmd);
 
-  // ADEBUG << "[WheelTorqueOptimizer] Execute success";
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
   return true;
 }
 

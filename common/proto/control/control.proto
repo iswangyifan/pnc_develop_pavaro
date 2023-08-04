@@ -26,10 +26,9 @@ message ControlCommand {
 
   // debug info
   optional Debug debug = 12;
-
-  optional double vehicle_mass = 13;
-
+  optional double record_time = 13;
   optional pnc.ErrorCode error_code = 14;
+  optional double cost_time = 15;
 }
 
 message Debug {
@@ -38,6 +37,7 @@ message Debug {
   optional PreDebug pre_debug = 3;
   optional LongitudinalDebug longitudinal_debug = 4;
   optional LateralDebug lateral_debug = 5;
+  optional MassIdentificationDebug mass_identification_debug = 6;
 }
 
 message MpcDebug {
@@ -56,11 +56,17 @@ message MpcDebug {
   optional double mpc_y_error_average = 13;
   optional double mpc_v_error_average = 14;
   optional double mpc_phi_error_average = 15;
+  optional double iteration_number = 16;
+  optional double solve_status = 17;
+  optional double cost_time = 18;
+
 
 }
 
 message PostDebug {
   optional double test = 1;
+  optional double cost_time = 2;
+
 
 }
 
@@ -68,6 +74,7 @@ message PreDebug {
   optional double localization_x = 1;
   optional double localization_y = 2;
   optional double localization_heading = 3;
+  optional double cost_time = 4;
 
 }
 
@@ -76,8 +83,18 @@ message LongitudinalDebug {
   optional double path_remain = 2;
   optional double vehicle_mass = 3;
   optional deepway.pnc.TrajectoryPoint preview_point = 4;
+  optional double cost_time = 5;
+
 }
 
 message LateralDebug {
   optional double real_steer_wheel_angle = 1;
+  optional double cost_time = 5;
+
+}
+
+message MassIdentificationDebug {
+  optional double test = 1;
+  optional double cost_time = 5;
+
 }

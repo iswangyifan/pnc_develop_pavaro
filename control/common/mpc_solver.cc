@@ -410,9 +410,12 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
   // ADEBUG<< "[MpcSolver] polish status: " <<
   // osqp_workspace->info->status_polish;
 
-  auto status = osqp_workspace->info->status_val;
-  bool succeed = (status == 1 || status == 2 || status == -2);
-  if (status == -2) {
+  solve_status_ = osqp_workspace->info->status_val;
+  iteration_number_ = osqp_workspace->info->iter;
+
+  bool succeed =
+      (solve_status_ == 1 || solve_status_ == 2 || solve_status_ == -2);
+  if (solve_status_ == -2) {
     AERROR << "[MpcSolver] mpc optimization time out.";
   }
 

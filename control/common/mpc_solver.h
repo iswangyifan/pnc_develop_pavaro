@@ -41,6 +41,8 @@ class MpcSolver {
 
   void SetWarmStart(const std::vector<std::vector<double>> start_x,
                     const std::vector<std::vector<double>> start_u);
+  const size_t IterationNumber() { return iteration_number_; };
+  const size_t SolveStatus() { return solve_status_; };
 
  private:
   void CalculateKernel(std::vector<c_float>* P_data,
@@ -99,6 +101,9 @@ class MpcSolver {
 
   // warm start
   std::vector<c_float> start_x_;
+
+  size_t solve_status_ = -3;
+  size_t iteration_number_ = 0;
 };
 
 }  // namespace control
