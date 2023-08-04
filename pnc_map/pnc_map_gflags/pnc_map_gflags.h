@@ -14,6 +14,7 @@ namespace pnc_map {
 DECLARE_double(max_navigation_length);
 DECLARE_bool(use_side_lane);
 DECLARE_bool(use_side_lane_in_lane_change);
+DECLARE_bool(use_lane_mark_pts);
 DECLARE_double(side_lane_offset_width);
 DECLARE_double(lane_width_in_process_lane_change);
 } // namespace planning

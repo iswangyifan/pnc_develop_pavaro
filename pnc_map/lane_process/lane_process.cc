@@ -8,6 +8,8 @@
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 #include "common/math/vec2d.h"
+#include "common/math/curve_math.h"
+#include "common/math/interpolation_1d.h"
 #include <algorithm>
 #include <limits>
 #include <fstream>
@@ -20,7 +22,13 @@ bool LaneProcess::Process(
     const pnc::LaneMark& right_lanemark,
     const pnc::LaneInfo& lane_info,
     ReferenceLine* const refenrence_line) {
-  ADEBUG << "LaneProcess : start!";
+  // ADEBUG << "LaneProcess : start!";
+
+  if (FLAGS_use_side_lane_in_lane_change) {
+    return ConvertLaneMarkerPtsToPath(left_lanemark, right_lanemark,
+                                      refenrence_line);
+  }
+
   if (!left_lanemark.has_curve_vehicle_coord() || 
       !right_lanemark.has_curve_vehicle_coord()) {
     AERROR << "LaneProcess : curve param is missing!";
@@ -119,6 +127,145 @@ bool LaneProcess::ConvertLaneMarkerToPath(
 
   std::vector<pnc::PathPoint> path_points(
       path.mutable_path_point()->begin(), path.mutable_path_point()->end());
+  refenrence_line->set_path_points(std::move(path_points));
+
+  return true;
+}
+
+bool LaneProcess::ConvertLaneMarkerPtsToPath(
+    const pnc::LaneMark& left_lanemark,
+    const pnc::LaneMark& right_lanemark,
+    ReferenceLine* const refenrence_line) {
+  // param
+  static constexpr double segment_dist2 = 5.0 * 5.0;
+  static constexpr double ref_step = 0.5;
+
+  // lamda func
+  auto is_mono_inc = [](std::vector<std::pair<double, double>> const& pts) {
+    if (pts.size() < 2) return true;
+    for (auto i = 1; i < pts.size(); ++i) {
+      if (pts[i].first - pts[i - 1].first <= ref_step) return false;
+    }
+    return true;
+  };
+  auto rotate = [](double theta,
+                   std::vector<std::pair<double, double>>* const pts) {
+    if (pts->empty()) return false;
+
+    auto cos = std::cos(theta);
+    auto sin = std::sin(theta);
+    double x_center = pts->front().first;
+    double y_center = pts->front().second;
+
+    for (auto& pt : *pts) {
+      auto x_relative = pt.first - x_center;
+      auto y_relative = pt.second - y_center;
+      pt.first = x_center + x_relative * cos - y_relative * sin;
+      pt.second = y_center + x_relative * sin + y_relative * cos;
+    }
+    return true;
+  };
+  auto dist2 = [](std::pair<double, double> const& p1,
+                  std::pair<double, double> const& p2) {
+    return (p1.first - p2.first) * (p1.first - p2.first) +
+           (p1.second - p2.second) * (p1.second - p2.second);
+  };
+
+  // fit left and right curves
+  const auto& left_pts = left_lanemark.pts_vehicle_coord();
+  const auto& right_pts = right_lanemark.pts_vehicle_coord();
+  if (left_pts.size()== 0 || right_pts.size()== 0) {
+    AERROR << "LaneProcess : left or right pts empty";
+    return false;
+  }
+  pnc::Interpolation1D::DataType left_sparsed_pts; // select sparsed points
+  pnc::Interpolation1D::DataType right_sparsed_pts;
+  auto left_back_pt = std::make_pair(left_pts[left_pts.size() - 1].x(),
+                                     left_pts[left_pts.size() - 1].y());
+  auto right_back_pt = std::make_pair(right_pts[right_pts.size() - 1].x(),
+                                      right_pts[right_pts.size() - 1].y());
+  for (auto i = 0; i < left_pts.size(); ++i) {
+    auto pt = std::make_pair(left_pts[i].x(), left_pts[i].y());
+    if (i == 0 || i == left_pts.size() - 1 ||
+        (dist2(pt, left_sparsed_pts.back()) >= segment_dist2 &&
+         dist2(pt, left_back_pt) >= segment_dist2)) {
+      left_sparsed_pts.emplace_back(pt);
+    }
+  }
+  for (auto i = 0; i < right_pts.size(); ++i) {
+    auto pt = std::make_pair(right_pts[i].x(), right_pts[i].y());
+    if (i == 0 || i == right_pts.size() - 1 ||
+        (dist2(pt, right_sparsed_pts.back()) >= segment_dist2 &&
+         dist2(pt, right_back_pt) >= segment_dist2)) {
+      right_sparsed_pts.emplace_back(pt);
+    }
+  }
+  if (left_sparsed_pts.empty() || right_sparsed_pts.empty()) {
+    AERROR << "LaneProcess : left or right fitting select pts empty";
+    return false;
+  }
+  bool is_mono = is_mono_inc(left_sparsed_pts) && is_mono_inc(right_sparsed_pts); // monotone judgement
+  double theta;
+  if (!is_mono) { // rotate
+    auto left_theta = std::atan2(
+        left_sparsed_pts.back().second - left_sparsed_pts.front().second,
+        left_sparsed_pts.back().first - left_sparsed_pts.front().first);
+    auto right_theta = std::atan2(
+        right_sparsed_pts.back().second - right_sparsed_pts.front().second,
+        right_sparsed_pts.back().first - right_sparsed_pts.front().first);
+    theta = std::abs(left_theta) > std::abs(right_theta) ? left_theta : right_theta;
+    rotate(-theta, &left_sparsed_pts);
+    rotate(-theta, &right_sparsed_pts);
+    // if (!is_mono_inc(left_sparsed_pts) || !is_mono_inc(right_sparsed_pts)) {
+    //   AERROR << "LaneProcess : not mono even after do rotation";
+    //   return false;
+    // }
+  }
+  auto left_spline = std::make_shared<pnc::Interpolation1D>(); // fitting
+  auto right_spline = std::make_shared<pnc::Interpolation1D>();
+  if (!left_spline->Init(left_sparsed_pts)) {
+    AERROR << "LaneProcess : left_sparsed_pts initialization failed!";
+    return false;
+  }
+  if (!right_spline->Init(right_sparsed_pts)) {
+    AERROR << "LaneProcess : right_sparsed_pts initialization failed!";
+    return false;
+  }
+  auto lane_start = std::max(left_sparsed_pts.front().first, right_sparsed_pts.front().first);
+  auto lane_end = std::min(left_sparsed_pts.back().first, right_sparsed_pts.back().first);
+  std::vector<std::pair<double, double>> fit_points;
+  for (double x = lane_start; x < lane_end; x += ref_step) {
+    fit_points.emplace_back(std::make_pair(
+        x, 0.5 * (left_spline->Interpolate(x) + right_spline->Interpolate(x))));
+  }
+  if (!is_mono) { // rotate back
+    rotate(theta, &fit_points);
+  }
+
+  // path generation
+  std::vector<pnc::Vec2d> new_points(fit_points.size());
+  for (auto i = 0; i < fit_points.size(); ++i) {
+    new_points[i] = pnc::Vec2d(fit_points[i].first, fit_points[i].second);
+  }
+  std::vector<double> headings, accu_s, kappa, dkappa, ddkappa;
+  if (!ComputePathPointsProfile(new_points, &headings, &accu_s, &kappa, &dkappa,
+                                &ddkappa)) {
+    AERROR << "LaneProcess : ComputePathPointProfile failed";
+    return false;
+  }
+  std::vector<pnc::PathPoint> path_points;
+  for (auto i = 0; i < new_points.size(); ++i) {
+    pnc::PathPoint path_point;
+    path_point.set_x(new_points[i].x());
+    path_point.set_y(new_points[i].y());
+    path_point.set_z(0.0);
+    path_point.set_theta(headings[i]);
+    path_point.set_kappa(kappa[i]);
+    path_point.set_dkappa(dkappa[i]);
+    path_point.set_ddkappa(ddkappa[i]);
+    path_point.set_s(accu_s[i]);
+    path_points.emplace_back(std::move(path_point));
+  }
   refenrence_line->set_path_points(std::move(path_points));
 
   return true;
@@ -302,6 +449,193 @@ double LaneProcess::GetKappa(
   const double dy = 3 * c3 * x * x + 2 * c2 * x + c1;
   const double d2y = 6 * c3 * x + 2 * c2;
   return d2y / std::pow((1 + dy * dy), 1.5);
+}
+
+bool LaneProcess::ComputePathPointsProfile(
+    const std::vector<pnc::Vec2d>& points,
+    std::vector<double>* const headings,
+    std::vector<double>* const accu_s,
+    std::vector<double>* const kappa,
+    std::vector<double>* const dkappa,
+    std::vector<double>* const ddkappa) {
+  ACHECK(headings);
+  ACHECK(accu_s);
+  ACHECK(kappa);
+  ACHECK(dkappa);
+  headings->clear();
+  accu_s->clear();
+  kappa->clear();
+  dkappa->clear();
+  ddkappa->clear();
+
+  std::size_t size = points.size();
+  if (size < 2) {
+    return false;
+  }
+
+  std::vector<double> dxs;
+  std::vector<double> dys;
+  std::vector<double> y_over_s_first_derivatives;
+  std::vector<double> x_over_s_first_derivatives;
+  std::vector<double> y_over_s_second_derivatives;
+  std::vector<double> x_over_s_second_derivatives;
+  std::vector<double> y_over_s_third_derivatives;
+  std::vector<double> x_over_s_third_derivatives;
+
+  // dxs dys
+  for (std::size_t i = 0; i < size; i++) {
+    double x_delta = 0.0;
+    double y_delta = 0.0;
+    if (i == 0) {
+      x_delta = points[i + 1].x() - points[i].x();
+      y_delta = points[i + 1].y() - points[i].y();
+    } else if (i == size - 1) {
+      x_delta = points[i].x() - points[i - 1].x();
+      y_delta = points[i].y() - points[i - 1].y();
+    } else {
+      x_delta = 0.5 * (points[i + 1].x() - points[i - 1].x());
+      y_delta = 0.5 * (points[i + 1].y() - points[i - 1].y());
+    }
+    dxs.push_back(std::move(x_delta));
+    dys.push_back(std::move(y_delta));
+  }
+
+  // headings
+  for (std::size_t i = 0; i < size; i++) {
+    headings->push_back(std::atan2(dys[i], dxs[i]));
+  }
+
+  // accu_s
+  double dis = 0.0;
+  accu_s->push_back(dis);
+  for (std::size_t i = 1; i < size; i++) {
+    dis += points[i].DistanceTo(points[i - 1]);
+    accu_s->push_back(dis);
+  }
+
+  // x_over_s_first_derivatives  y_over_s_first_derivatives
+  for (std::size_t i = 0; i < size; i++) {
+    double xds = 0.0;
+    double yds = 0.0;
+    if (i == 0) {
+      xds = (points[i + 1].x() - points[i].x()) /
+            (accu_s->at(i + 1) - accu_s->at(i));
+      yds = (points[i + 1].y() - points[i].y()) /
+            (accu_s->at(i + 1) - accu_s->at(i));
+    } else if (i == size - 1) {
+      xds = (points[i].x() - points[i - 1].x()) /
+            (accu_s->at(i) - accu_s->at(i - 1));
+      yds = (points[i].y() - points[i - 1].y()) /
+            (accu_s->at(i) - accu_s->at(i - 1));
+    } else {
+      xds = (points[i + 1].x() - points[i - 1].x()) /
+            (accu_s->at(i + 1) - accu_s->at(i - 1));
+      yds = (points[i + 1].y() - points[i - 1].y()) /
+            (accu_s->at(i + 1) - accu_s->at(i - 1));
+    }
+    x_over_s_first_derivatives.push_back(std::move(xds));
+    y_over_s_first_derivatives.push_back(std::move(yds));
+  }
+
+  // x_over_s_second_derivatives  y_over_s_second_derivatives
+  for (std::size_t i = 0; i < size; i++) {
+    double xdds = 0.0;
+    double ydds = 0.0;
+    if (i == 0) {
+      xdds =
+          (x_over_s_first_derivatives[i + 1] - x_over_s_first_derivatives[i]) /
+          (accu_s->at(i + 1) - accu_s->at(i));
+      ydds =
+          (y_over_s_first_derivatives[i + 1] - y_over_s_first_derivatives[i]) /
+          (accu_s->at(i + 1) - accu_s->at(i));
+    } else if (i == size - 1) {
+      xdds =
+          (x_over_s_first_derivatives[i] - x_over_s_first_derivatives[i - 1]) /
+          (accu_s->at(i) - accu_s->at(i - 1));
+      ydds =
+          (y_over_s_first_derivatives[i] - y_over_s_first_derivatives[i - 1]) /
+          (accu_s->at(i) - accu_s->at(i - 1));
+    } else {
+      xdds = (x_over_s_first_derivatives[i + 1] -
+              x_over_s_first_derivatives[i - 1]) /
+             (accu_s->at(i + 1) - accu_s->at(i - 1));
+      ydds = (y_over_s_first_derivatives[i + 1] -
+              y_over_s_first_derivatives[i - 1]) /
+             (accu_s->at(i + 1) - accu_s->at(i - 1));
+    }
+    x_over_s_second_derivatives.push_back(std::move(xdds));
+    y_over_s_second_derivatives.push_back(std::move(ydds));
+  }
+
+  // x_over_s_third_derivatives  y_over_s_third_derivatives
+  for (std::size_t i = 0; i < size; i++) {
+    double xddds = 0.0;
+    double yddds = 0.0;
+
+    if (i == 0) {
+      xddds = (x_over_s_second_derivatives[i + 1] -
+               x_over_s_second_derivatives[i]) /
+              (accu_s->at(i + 1) - accu_s->at(i));
+      yddds = (y_over_s_second_derivatives[i + 1] -
+               y_over_s_second_derivatives[i]) /
+              (accu_s->at(i + 1) - accu_s->at(i));
+    } else if (i == size - 1) {
+      xddds = (x_over_s_second_derivatives[i] -
+               x_over_s_second_derivatives[i - 1]) /
+              (accu_s->at(i) - accu_s->at(i - 1));
+      yddds = (y_over_s_second_derivatives[i] -
+               y_over_s_second_derivatives[i - 1]) /
+              (accu_s->at(i) - accu_s->at(i - 1));
+    } else {
+      xddds = (x_over_s_second_derivatives[i + 1] -
+               x_over_s_second_derivatives[i - 1]) /
+              (accu_s->at(i + 1) - accu_s->at(i - 1));
+      yddds = (y_over_s_second_derivatives[i + 1] -
+               y_over_s_second_derivatives[i - 1]) /
+              (accu_s->at(i + 1) - accu_s->at(i - 1));
+    }
+
+    x_over_s_third_derivatives.push_back(std::move(xddds));
+    y_over_s_third_derivatives.push_back(std::move(yddds));
+  }
+
+  // kappa
+  for (std::size_t i = 0; i < size; i++) {
+    double xds = x_over_s_first_derivatives[i];
+    double yds = y_over_s_first_derivatives[i];
+    double xdds = x_over_s_second_derivatives[i];
+    double ydds = y_over_s_second_derivatives[i];
+    kappa->push_back(pnc::CurveMath::ComputeCurvature(xds, xdds, yds, ydds));
+  }
+
+  // dkappa
+  for (std::size_t i = 0; i < size; i++) {
+    double xds = x_over_s_first_derivatives[i];
+    double yds = y_over_s_first_derivatives[i];
+    double xdds = x_over_s_second_derivatives[i];
+    double ydds = y_over_s_second_derivatives[i];
+    double xddds = x_over_s_third_derivatives[i];
+    double yddds = y_over_s_third_derivatives[i];
+    dkappa->push_back(pnc::CurveMath::ComputeCurvatureDerivative(
+        xds, xdds, xddds, yds, ydds, yddds));
+  }
+
+  // ddkappa
+  for (std::size_t i = 0; i < size; i++) {
+    double t_ddkappa = 0.0;
+    if (i == 0) {
+      t_ddkappa = (dkappa->at(i + 1) - dkappa->at(i)) /
+                  (accu_s->at(i + 1) - accu_s->at(i));
+    } else if (i == size - 1) {
+      t_ddkappa = (dkappa->at(i) - dkappa->at(i - 1)) /
+                  (accu_s->at(i) - accu_s->at(i - 1));
+    } else {
+      t_ddkappa = (dkappa->at(i + 1) - dkappa->at(i - 1)) /
+                  (accu_s->at(i + 1) - accu_s->at(i - 1));
+    }
+    ddkappa->push_back(std::move(t_ddkappa));
+  }
+  return true;
 }
 
 }  // namespace pnc_map
