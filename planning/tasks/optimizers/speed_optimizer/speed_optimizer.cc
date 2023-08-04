@@ -220,12 +220,12 @@ double SpeedOptimizer::MinVelocity(double t, double init_v, double init_a) {
   double temp_t = (init_a - FLAGS_longitudinal_acceleration_lower_bound) /
                   (-FLAGS_longitudinal_jerk_lower_bound);
   if (temp_t >= t) {
-    double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * t +
+    double v = init_v + init_a * t +
                0.5 * FLAGS_longitudinal_jerk_lower_bound * t * t;
     return v >= 0 ? v : 0.0;
   }
 
-  double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * temp_t +
+  double v = init_v + init_a * temp_t +
              0.5 * FLAGS_longitudinal_jerk_lower_bound * temp_t * temp_t;
   v = v + FLAGS_longitudinal_acceleration_lower_bound * (t - temp_t);
   return v >= 0 ? v : 0.0;
