@@ -77,7 +77,6 @@ class HDMapServerNode : public rclcpp::Node {
   rclcpp::Publisher<perception_msgs::msg::EmLanes>::SharedPtr em_lane_pub_;
   rclcpp::TimerBase::SharedPtr em_lane_timer_;
   std::shared_ptr<HDMapInterface> hdmap_interface_;
-  localization_msgs::msg::LocalizeOutput loc_data_;
   pose_t truck_pose_;
   std::string hdmap_config_file_;
 };
