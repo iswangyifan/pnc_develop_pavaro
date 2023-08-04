@@ -219,7 +219,7 @@ void HDMapServerNode::EMLaneTimerCallback() {
   em_lane_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   em_lane_msg.header.frame_id = "base_link";
   // em_lane_msg.module_name = "hdmap_server";
-  static uint32_t sequence_num = 0;
+  static uint32_t sequence_num = 1;
   em_lane_msg.header.sequence_num = sequence_num++;
 
   // find rightest lane id
