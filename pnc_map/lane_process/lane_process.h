@@ -37,6 +37,11 @@ class LaneProcess {
       const pnc::LaneMark& nearest_right_lane,
       ReferenceLine* const reference_line);
 
+  bool ConvertLaneMarkerPtsToPath(
+      const pnc::LaneMark& nearest_left_lane,
+      const pnc::LaneMark& nearest_right_lane,
+      ReferenceLine* const reference_line);
+
   bool ConvertSideLaneMarkerToPath(
       const pnc::LaneMark& nearest_left_lane,
       const pnc::LaneMark& nearest_right_lane,
@@ -67,6 +72,13 @@ class LaneProcess {
       const pnc::CubicCurve& left_lane,
       const pnc::CubicCurve& right_lane,
       pnc::Path* const path);
+
+  bool ComputePathPointsProfile(const std::vector<pnc::Vec2d>& points,
+                                std::vector<double>* const headings,
+                                std::vector<double>* const accu_s,
+                                std::vector<double>* const kappa,
+                                std::vector<double>* const dkappa,
+                                std::vector<double>* const ddkappa);
 };
 
 }  // namespace pnc_map
