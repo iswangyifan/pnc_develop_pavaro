@@ -691,5 +691,246 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryAcc() {
       deepway::pnc::Time::NowInSeconds());
 }
 
+// vehicle init position, 0.0 0.0, 0.124; const speed = vehicle_speed
+void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeedB() {
+  const double vehicle_speed = 10.0;
+
+  double amplitude = 1.0;
+  double ratio = 2.0;
+
+  deepway::pnc::TrajectoryPoint point;
+  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
+
+  for (size_t i = 0; i < 100; i++) {
+    point.set_v(vehicle_speed);
+    point.set_a(0);
+    point.mutable_path_point()->set_x(ratio * point.v() * i * 0.05);
+    point.mutable_path_point()->set_y(
+        amplitude * std::cos(point.path_point().x() / ratio / 5.0) *
+        point.path_point().x() / 4.0 / ratio);
+
+    if (i == 0) {
+      double tan_theta_first =
+          amplitude * std::cos(point.v() * 1 * 0.05 / 5.0) * point.v() * 1 *
+          0.05 / 4.0 / (ratio * point.v() * 1 * 0.05);
+
+      point.mutable_path_point()->set_theta(
+          pnc::NormalizeAngle(std::atan(tan_theta_first)));
+    } else {
+      double delta_x = point.path_point().x() - pre_x_;
+      if (std::fabs(delta_x) < 0.001) {
+        delta_x = 0.001;
+      }
+      double tan_theta = (point.path_point().y() - pre_y_) / delta_x;
+      point.mutable_path_point()->set_theta(
+          pnc::NormalizeAngle(std::atan(tan_theta)));
+    }
+
+    double dis = std::pow((std::pow((point.path_point().x() - pre_x_), 2) +
+                           std::pow((point.path_point().y() - pre_y_), 2)),
+                          0.5);
+
+    point.mutable_path_point()->set_s(pre_s_ + dis);
+    point.set_relative_time(point.path_point().s() / vehicle_speed);
+
+    if (dis < 0.001) {
+      dis = 0.001;
+    }
+    if (i == 0) {
+      pre_heading_ = point.path_point().theta();
+    }
+
+    double kappa = (point.path_point().theta() - pre_heading_) / dis;
+
+    point.mutable_path_point()->set_kappa(kappa);
+
+    pre_x_ = point.path_point().x();
+    pre_y_ = point.path_point().y();
+    pre_s_ = point.path_point().s();
+    pre_heading_ = point.path_point().theta();
+
+    ADEBUG << "[GenerateDoubleLaneChangeTrajectoryConstSpeedB]  "
+              "trajectory_point: "
+           << point.ShortDebugString();
+
+    cal_trajectory.emplace_back(point);
+  }
+
+  trajectory_.mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+  trajectory_.mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());
+}
+
+// five order splines, vehicle init position, 0.0 0.0, 0; const speed =
+// vehicle_speed
+void TrajectoryGenerator::GenerateTrajectoryByFiveOrderSplines() {
+  const double sx = 0;
+  const double sy = 0;
+  // const double syaw = pnc::NormalizeAngle(10.0 * 180 / M_PI);  // 10.0
+  const double syaw = pnc::NormalizeAngle(0.0);  // 10.0
+  const double sv = 0;
+  const double sa = 0;
+
+  const double gx = 600;
+  const double gy = 0.0;
+  const double gyaw = pnc::NormalizeAngle(0.0);
+  const double gv = 0;
+  const double ga = 0;
+
+  const double max_accel = 2.0;
+  const double max_jerk = 2;
+  const double max_speed = 27;
+  const double dt = 0.1;
+
+  bool result =
+      QuinticPolynomialsPlanner(sx, sy, syaw, sv, sa, gx, gy, gyaw, gv, ga,
+                                max_accel, max_jerk, max_speed, dt);
+
+  if (!result) {
+    ADEBUG << "[GenerateTrajectoryByFiveOrderSplines] "
+              "QuinticPolynomialsPlanner failed !";
+    return;
+  }
+
+  deepway::pnc::TrajectoryPoint point;
+  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
+
+  for (size_t i = 0; i < time_.size(); i++) {
+    point.set_relative_time(time_[i]);
+    point.mutable_path_point()->set_x(rx_[i]);
+    point.mutable_path_point()->set_y(ry_[i]);
+    point.mutable_path_point()->set_theta(ryaw_[i]);
+    point.set_v(rv_[i]);
+    point.set_a(ra_[i]);
+
+    double dis = std::pow((std::pow((point.path_point().x() - pre_x_), 2) +
+                           std::pow((point.path_point().y() - pre_y_), 2)),
+                          0.5);
+    point.mutable_path_point()->set_s(pre_s_ + dis);
+
+    if (dis < 0.001) {
+      dis = 0.001;
+    }
+    if (i == 0) {
+      pre_heading_ = syaw;
+      pre_x_ = sx;
+      pre_y_ = sy;
+    }
+    double kappa = (point.path_point().theta() - pre_heading_) / dis;
+    point.mutable_path_point()->set_kappa(kappa);
+
+    pre_x_ = point.path_point().x();
+    pre_y_ = point.path_point().y();
+    pre_s_ = point.path_point().s();
+    pre_heading_ = point.path_point().theta();
+
+    ADEBUG << "[GenerateTrajectoryByFiveOrderSplines]  "
+              "trajectory_point: "
+           << point.ShortDebugString();
+
+    cal_trajectory.emplace_back(point);
+  }
+
+  trajectory_.mutable_trajectory_point()->CopyFrom(
+      {cal_trajectory.begin(), cal_trajectory.end()});
+  trajectory_.mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());
+}
+
+bool TrajectoryGenerator::QuinticPolynomialsPlanner(
+    const double sx, const double sy, const double syaw, const double sv,
+    const double sa, const double gx, const double gy, const double gyaw,
+    const double gv, const double ga, const double max_accel,
+    const double max_jerk, const double max_speed, const double dt) {
+  const double max_time = 200.0;
+  const double min_time = 5.0;
+  bool calculate_status = false;
+
+  const double vxs = sv * std::cos(syaw);
+  const double vys = sv * std::sin(syaw);
+  const double vxg = gv * std::cos(gyaw);
+  const double vyg = gv * std::sin(gyaw);
+
+  const double axs = sa * std::cos(syaw);
+  const double ays = sa * std::sin(syaw);
+  const double axg = ga * std::cos(gyaw);
+  const double ayg = ga * std::sin(gyaw);
+
+  for (double i = min_time; i < max_time; i += min_time) {
+    auto x_curve = QuinticPolynomials(sx, vxs, axs, gx, vxg, axg, i);
+    auto y_curve = QuinticPolynomials(sy, vys, ays, gy, vyg, ayg, i);
+    time_.clear();
+    rx_.clear();
+    ry_.clear();
+    ryaw_.clear();
+    rv_.clear();
+    ra_.clear();
+    rj_.clear();
+
+    for (double j = 0; j < i + dt; j += dt) {
+      time_.push_back(j);
+      rx_.push_back(x_curve.CalculatePoint(j));
+      ry_.push_back(y_curve.CalculatePoint(j));
+
+      const double vx = x_curve.CalculateFirstDerivative(j);
+      const double vy = y_curve.CalculateFirstDerivative(j);
+      const double v = std::pow((vx * vx + vy * vy), 0.5);
+      const double yaw = std::atan2(vy, vx);
+      rv_.push_back(v);
+      ryaw_.push_back(yaw);
+
+      const double ax = x_curve.CalculateSecondDerivative(j);
+      const double ay = y_curve.CalculateSecondDerivative(j);
+      double a = std::pow((ax * ax + ay * ay), 0.5);
+      const size_t length = rv_.size();
+      if ((length >= 2) && (rv_[length - 1] - rv_[length - 2] < 0.0)) {
+        a *= -1;
+      }
+      ra_.push_back(a);
+
+      const double jx = x_curve.CalculateThirdDerivative(j);
+      const double jy = y_curve.CalculateThirdDerivative(j);
+      double jerk = std::pow((jx * jx + jy * jy), 0.5);
+      const size_t length_a = ra_.size();
+      if ((length_a >= 2) && (ra_[length_a - 1] - ra_[length_a - 2] < 0.0)) {
+        jerk *= -1;
+      }
+      rj_.push_back(jerk);
+    }
+
+    auto real_max_acc = std::max_element(ra_.begin(), ra_.end());
+    auto real_min_acc = std::min_element(ra_.begin(), ra_.end());
+    auto real_max_jerk = std::max_element(rj_.begin(), rj_.end());
+    auto real_min_jerk = std::min_element(rj_.begin(), rj_.end());
+
+    auto real_speed = std::max_element(rv_.begin(), rv_.end());
+
+    const double real_acc = *real_max_acc > std::fabs(*real_min_acc)
+                                ? *real_max_acc
+                                : std::fabs(*real_min_acc);
+    const double real_jerk = *real_max_jerk > std::fabs(*real_min_jerk)
+                                 ? *real_max_jerk
+                                 : std::fabs(*real_min_jerk);
+
+    if ((real_acc <= max_jerk) && (real_jerk <= max_accel) &&
+        (*real_speed < max_speed)) {
+      AINFO << "find path !!";
+      calculate_status = true;
+      break;
+    }
+  }
+
+  if (calculate_status) {
+    AINFO << "time size: " << time_.size();
+    AINFO << "time back: " << time_.back();
+    AINFO << "x back: " << rx_.back();
+
+    return true;
+  }
+  AINFO << "QuinticPolynomialsPlanner failed!";
+  return false;
+}
+
 }  // namespace control
 }  // namespace deepway

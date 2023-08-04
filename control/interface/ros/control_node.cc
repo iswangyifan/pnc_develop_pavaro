@@ -72,7 +72,10 @@ void ControlNode::GetTrajectory(
   // trajectory_generator_.GenerateSineWaveTrajectoryAccHighSpeed();
 
   // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
-  trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
+  // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
+  // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
+
+  trajectory_generator_.GenerateTrajectoryByFiveOrderSplines(); // may be time out
 }
 
 void ControlNode::GetLocalization(
@@ -338,11 +341,10 @@ void ControlNode::Run() {
     fist_time_cal = false;
   }
 
-  double start_time = deepway::pnc::Time::NowInSeconds();
+  const double start_time = deepway::pnc::Time::NowInSeconds();
   data_recorder_time_ = start_time - control_node_start_time_;
   ADEBUG << "[ControlNode]  now_time: " << data_recorder_time_ << " s.";
-  control_command_.mutable_debug()->mutable_post_debug()->set_test(
-      data_recorder_time_);
+  control_command_.set_record_time(data_recorder_time_);
 
   local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
       trajectory_generator_.Trajectory());
@@ -380,14 +382,17 @@ void ControlNode::Run() {
   PlanningTrajectoriesVisualization(local_view_);
   ControlTrajectoriesVisualization(control_command_);
   ADEBUG << "[ControlNode] show_trajectory_time:"
-         << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time << " ms.";
+         << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
+         << " ms.";
 
-  const double delta_time = deepway::pnc::Time::NowInSeconds() - start_time;
-  if (delta_time > 0.02) {
-    AERROR << "[ControlNode] ControlNode time out :" << delta_time << " s.";
+  const double delta_time =
+      (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
+  if (delta_time > 20.0) {
+    AERROR << "[ControlNode] ControlNode time out :" << delta_time << " ms.";
   } else {
-    ADEBUG << "[ControlNode] ControlNode time:" << delta_time << " s.";
+    ADEBUG << "[ControlNode] ControlNode time:" << delta_time << " ms.";
   }
+  control_command_.set_cost_time(delta_time);  // pre frame
 }
 
 void ControlNode::PlanningTrajectoriesVisualization(
