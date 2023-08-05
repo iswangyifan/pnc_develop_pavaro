@@ -10,6 +10,7 @@
 #include "common/math/vec2d.h"
 #include "common/math/curve_math.h"
 #include "common/math/interpolation_1d.h"
+#include "common/math/discretized_points_smoothing/fem_pos_deviation_osqp_interface.h"
 #include <algorithm>
 #include <limits>
 #include <fstream>
@@ -240,6 +241,47 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
   }
   if (!is_mono) { // rotate back
     rotate(theta, &fit_points);
+  }
+
+  // deviation smoother
+  if (FLAGS_enable_smooth_reference_line) {
+    NormalizePoints(&fit_points);
+    const double box_ratio = 1.0 / std::sqrt(2.0);
+    std::vector<double> bounds(fit_points.size(),
+                               0.5 * box_ratio);  // lateralbound
+    bounds.front() = 0.0;
+    bounds.back() = 0.0;
+
+    deepway::pnc::FemPosDeviationOsqpInterface solver;
+    solver.set_weight_fem_pos_deviation(
+        1e7);                              // config_.weight_fem_pos_deviation()
+    solver.set_weight_path_length(0.0);    // config_.weight_path_length()
+    solver.set_weight_ref_deviation(1e3);  // config_.weight_ref_deviation()
+    solver.set_max_iter(500);              // config_.max_iter()
+    solver.set_time_limit(0.0);            // config_.time_limit()
+    solver.set_verbose(false);             // config_.verbose()
+    solver.set_scaled_termination(true);   // config_.scaled_termination()
+    solver.set_warm_start(true);           // config_.warm_start()
+    solver.set_ref_points(fit_points);
+    solver.set_bounds_around_refs(bounds);
+
+    if (!solver.Solve()) {
+      AERROR << "LaneProcess : smoother filed!";
+      return false;
+    }
+
+    const auto& opt_x = solver.opt_x();
+    const auto& opt_y = solver.opt_y();
+    if (opt_x.size() < 2 || opt_y.size() < 2 || opt_x.size() != opt_y.size()) {
+      AERROR << "LaneProcess : smoother output error!";
+      return false;
+    }
+    fit_points.resize(opt_x.size());
+    for (auto i = 0; i < opt_x.size(); ++i) {
+      fit_points[i].first = opt_x[i];
+      fit_points[i].second = opt_y[i];
+    }
+    DeNormalizePoints(&fit_points);
   }
 
   // path generation
