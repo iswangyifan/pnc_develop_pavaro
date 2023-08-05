@@ -24,7 +24,7 @@ bool LaneProcess::Process(
     ReferenceLine* const refenrence_line) {
   // ADEBUG << "LaneProcess : start!";
 
-  if (FLAGS_use_side_lane_in_lane_change) {
+  if (FLAGS_use_lane_mark_pts) {
     return ConvertLaneMarkerPtsToPath(left_lanemark, right_lanemark,
                                       refenrence_line);
   }
