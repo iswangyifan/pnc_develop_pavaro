@@ -224,6 +224,8 @@ void PerceptionNode::PublishObject() {
   // generate obj to perception msg
   perception_msgs::msg::PredictionObstacles pred_obs;
   pred_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
+  static int pred_obs_seq_num = 1;
+  pred_obs.header.sequence_num = pred_obs_seq_num++;
   pred_obs.header.module_name = "perception";
   for (const auto &obj : objs) {
     perception_msgs::msg::PredictionObstacle po;

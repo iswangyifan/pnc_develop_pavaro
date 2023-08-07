@@ -23,6 +23,9 @@ class QPSolver {
   double ObjectiveValue() {
     return obj_val_;
   }
+  int IterNum(){
+    return iter_num_;
+  }
 
  protected:
   virtual bool Optimize();
@@ -67,6 +70,8 @@ class QPSolver {
   std::vector<double> solution_;
   std::vector<c_float> start_x_;
   std::vector<c_float> start_y_;
+
+  int iter_num_ = 0;
 };
 
 } // namespace pnc

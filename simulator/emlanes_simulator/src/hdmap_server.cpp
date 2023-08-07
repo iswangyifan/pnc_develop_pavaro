@@ -28,14 +28,10 @@ void HDMapServerNode::InitParam() {
 
 void HDMapServerNode::LocalizationCallback(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
-  loc_data_ = *msg;
-  truck_pose_.x = loc_data_.local_localize_result.position.x;
-  truck_pose_.y = loc_data_.local_localize_result.position.y;
-  truck_pose_.z = loc_data_.local_localize_result.position.z;
-  truck_pose_.yaw = pnc::QuaternionToHeading(loc_data_.local_localize_result.rotation.qw,
-                                             loc_data_.local_localize_result.rotation.qx,
-                                             loc_data_.local_localize_result.rotation.qy,
-                                             loc_data_.local_localize_result.rotation.qz);
+  truck_pose_.x = msg->local_localize_result.position.x;
+  truck_pose_.y = msg->local_localize_result.position.y;
+  truck_pose_.z = msg->local_localize_result.position.z;
+  truck_pose_.yaw = msg->local_localize_result.euler_ypr.z;
 }
 
 void HDMapServerNode::PublishHDMapMarker() {
@@ -219,7 +215,7 @@ void HDMapServerNode::EMLaneTimerCallback() {
   em_lane_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   em_lane_msg.header.frame_id = "base_link";
   // em_lane_msg.module_name = "hdmap_server";
-  static uint32_t sequence_num = 0;
+  static uint32_t sequence_num = 1;
   em_lane_msg.header.sequence_num = sequence_num++;
 
   // find rightest lane id

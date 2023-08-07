@@ -23,6 +23,7 @@ class SpeedOptimizer : public Task {
 
  private:
   double MinVelocity(double t, double init_v, double init_a);
+  void CreateLogFile(std::fstream &log_file,std::string name);
 
  private:
   std::vector<std::pair<double, double>> ds_bounds_;

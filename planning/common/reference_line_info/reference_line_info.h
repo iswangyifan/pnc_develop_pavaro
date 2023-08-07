@@ -111,7 +111,8 @@ class ReferenceLineInfo {
     return trailer_sl_boundary_; 
   }
   
-  bool CombinePathAndSpeedProfile(DiscretizedTrajectory* ptr_discretized_trajectory);
+  bool CombinePathAndSpeedProfile(
+      DiscretizedTrajectory* ptr_discretized_trajectory);
 
   Obstacle* AddObstacle(const Obstacle* obstacle);
   Obstacle* GetBlockingObstacle() const { return blocking_obstacle_; }

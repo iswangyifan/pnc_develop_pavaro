@@ -4,10 +4,12 @@
 
 #ifndef PLANNING_SCENARIOS_COMMON_LANE_DECIDER_H_
 #define PLANNING_SCENARIOS_COMMON_LANE_DECIDER_H_
+
 #include "common/time/time.h"
 #include "lane_decider_config.pb.h"
 #include "planning/common/frame/frame.h"
 #include "planning/common/planning_internal/planning_internal.h"
+
 namespace deepway {
 namespace planning {
 enum class LaneChangeDirection { FORWARD = 0, LEFT = 1, RIGHT = 2, BOTH = 3 };
@@ -85,20 +87,13 @@ class LaneDecider {
   int right_lane_front_obs_index_ = -1;
   int right_lane_back_obs_index_ = -1;
 
-  int current_lane_front_big_vehicle_obs_index_ = -1;
-  int left_lane_front_big_vehicle_obs_index_ = -1;
-  int right_lane_front_big_vehicle_obs_index_ = -1;
-  int back_big_vehicle_obs_index_ = -1;
-
   float current_lane_closest_obs_dist_front_;
   float current_lane_closest_obs_dist_back_;
   float left_lane_closest_obs_dist_front_;
   float left_lane_closest_obs_dist_back_;
   float right_lane_closest_obs_dist_front_;
   float right_lane_closest_obs_dist_back_;
-  double lane_change_prepare_time_ = pnc::Time::NowInSeconds();
-  double lane_change_time_ = pnc::Time::NowInSeconds();
-  double lane_follow_time_ = pnc::Time::NowInSeconds();
+
   double non_right_lane_time_ = pnc::Time::NowInSeconds();
 };
 

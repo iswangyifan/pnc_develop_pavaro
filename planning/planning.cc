@@ -237,7 +237,6 @@ bool Planning::Plan(
   Scenario::Status status = scenario->Process(frame_.get());
   if (status == Scenario::Status::UNKNOWN) {
     AERROR << "Scenario Status ERROR!";
-    internal_->clear_publishable_trajectory();
     return false;
   }
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
@@ -302,6 +301,7 @@ void Planning::FillPlanningPb(const bool replan,
   }
 
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+  //TODO(mpt): add obstacle decision type
 }
 
 void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
@@ -319,6 +319,7 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   }
 }
 
+//TODO(xinwei): Estop in danerous, highway and overload especially
 void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
                                       pnc::TruckState* truck_state) {
   internal_->clear_publishable_trajectory();
@@ -330,6 +331,8 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
 
   TrajectoryPoint tp;
   auto* path_point = tp.mutable_path_point();
+  //TODO(xinwei): x,y,theta of TruckState is equal to zero in vehicle body coordinate.
+  //use zero directly.
   if (truck_state != nullptr) {
     path_point->set_x(truck_state->tractor_state().x());
     path_point->set_y(truck_state->tractor_state().y());
@@ -348,8 +351,7 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
     next_point->CopyFrom(tp);
   }
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
-  ptr_trajectory_pb->set_trajectory_type(
-      ADCTrajectory::TRAJECTORY_FALLBACK);  // trajectory_fallback
+  ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
   ADEBUG << "Generate stop trajectory";
 }
 
