@@ -130,6 +130,7 @@ bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_i
     bool status = task_ptr->Process(reference_line_info, frame);
     double cost_time = (pnc::Time::NowInSeconds() - start) * 1000.0;
     AERROR << "Cost Time of Task " << task_ptr->name() << " is: " << cost_time << "ms.";
+    RecordDebugInfo(reference_line_info, task_ptr->name(), cost_time);
     if (status == false) {
       AERROR << "Task " << task_ptr->name() << " Process Failed!";
       reference_line_info->set_drivable(false);
@@ -166,6 +167,17 @@ bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
     }
   }
   return true;
+}
+
+void Stage::RecordDebugInfo(ReferenceLineInfo* reference_line_info,
+                            const std::string& name,
+                            const double time_diff_ms) {
+
+  auto ptr_latency_stats = reference_line_info->mutable_latency_stats();
+
+  auto ptr_stats = ptr_latency_stats->add_task_stats();
+  ptr_stats->set_name(name);
+  ptr_stats->set_time_ms(time_diff_ms);
 }
 
 } // namespace planning
