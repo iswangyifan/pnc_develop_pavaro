@@ -76,7 +76,7 @@ default_task_config: {
   task_type: ST_GRAPH_DECIDER
   st_graph_decider_config {
     enabled: true
-    max_centric_acceleration_limit: 5
+    max_centric_acceleration_limit: 3
   }
 }
 
@@ -94,6 +94,7 @@ default_task_config: {
       jerk: 10.0
       collision_dist: 0
       follow_dist: 0
+      centripetal_acc: 20
     }
     has_obs_weights {
       guide_velocity: 1.0
@@ -101,6 +102,7 @@ default_task_config: {
       jerk: 10.0
       collision_dist: 100.0
       follow_dist: 20
+      centripetal_acc: 20      
     }
     has_stop_decision_weights {
       guide_velocity: 3.0
@@ -108,6 +110,7 @@ default_task_config: {
       jerk: 10.0
       collision_dist: 100.0
       follow_dist: 1
+      centripetal_acc: 20
     }
   }
 }

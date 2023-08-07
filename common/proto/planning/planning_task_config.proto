@@ -107,6 +107,7 @@ message SpeedDeciderWeights {
   optional double jerk = 4 [default = 1.0];
   optional double collision_dist = 5 [default = 1.0];
   optional double follow_dist = 6;
+  optional double centripetal_acc = 7 [default = 1.0];
 
 }
 
