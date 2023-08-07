@@ -4,7 +4,6 @@ default_task_config: {
     enabled: true
     lat_safe_buff: 0.5
     backward_safe_buff: 10.0
-    backward_check_distance: 0.0
     forward_check_distance: 150
     lat_check_threshold: 1.0
     default_lane_width: 3.75
