@@ -73,6 +73,9 @@ class Stage {
 
   SpeedData GenerateStopProfile(const double init_speed, const double init_acc);
 
+  void RecordDebugInfo(ReferenceLineInfo* reference_line_info,
+                       const std::string& name, const double time_diff_ms);
+
  protected:
   std::string name_;
   pnc::StageConfig config_;

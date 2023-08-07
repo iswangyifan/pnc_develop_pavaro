@@ -42,14 +42,6 @@ void PlanningConversion(
   msg_ptr->lane_id = proto.lane_id();
   msg_ptr->target_lane_id = proto.target_lane_id();
 
-  planning_msgs::msg::TaskStatus task_status_temp;
-  msg_ptr->task_status.clear();
-  for (const auto& task_status : proto.task_status()) {
-    task_status_temp.name = task_status.name();
-    task_status_temp.cost_time_ms = task_status.cost_time_ms();
-    msg_ptr->task_status.emplace_back(task_status_temp);
-  }
-
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
   } else if (proto.scenario_status().scenario_type() ==
@@ -132,6 +124,29 @@ void PlanningConversion(
 
   if (proto.has_debug()) {
     DebugConversion(proto.debug(), &(msg_ptr->debug));
+  }
+
+  if (proto.has_latency_stats()) {
+    msg_ptr->latency_stats.total_time_ms = proto.latency_stats().total_time_ms();
+    for (const auto& task_stats : proto.latency_stats().task_stats()) {
+      if (task_stats.name() == "pnc_map") {
+        msg_ptr->latency_stats.pnc_map = task_stats.time_ms();
+      } else if (task_stats.name() == "LATERAL_SHIFT_DECIDER") {
+        msg_ptr->latency_stats.lateral_shift_decider = task_stats.time_ms();
+      } else if (task_stats.name() == "PATH_BOUND_DECIDER") {
+        msg_ptr->latency_stats.path_bound_decider = task_stats.time_ms();
+      } else if (task_stats.name() == "PATH_OPTIMIZER") {
+        msg_ptr->latency_stats.path_optimizer = task_stats.time_ms();
+      } else if (task_stats.name() == "PATH_DECIDER") {
+        msg_ptr->latency_stats.path_decider = task_stats.time_ms();
+      } else if (task_stats.name() == "ST_GRAPH_DECIDER") {
+        msg_ptr->latency_stats.st_graph_decider = task_stats.time_ms();
+      } else if (task_stats.name() == "SPEED_DECIDER") {
+        msg_ptr->latency_stats.speed_decider = task_stats.time_ms();
+      } else if (task_stats.name() == "SPEED_OPTIMIZER") {
+        msg_ptr->latency_stats.speed_optimizer = task_stats.time_ms();
+      }
+    }
   }
 
 }

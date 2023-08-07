@@ -137,7 +137,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     reference_lines->emplace_back(ref_line);
   }
-  AERROR << "Cost Time of Reference Line Provider is: " << (pnc::Time::NowInSeconds() - start) * 1000.0 << "ms";
+
+  time_delay_ms_ = (pnc::Time::NowInSeconds() - start) * 1000.0;
+  AERROR << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";
 
   DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;
