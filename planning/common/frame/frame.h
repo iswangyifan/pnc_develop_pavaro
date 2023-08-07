@@ -88,7 +88,7 @@ class Frame {
   void CalculationCurrentReferenceLineInfo();
   void CalculationLeftReferenceLineInfo();
   void CalculationRightReferenceLineInfo();
-
+  void CalculationReferenceLineInfo();
  private:
   double planning_start_time_;
   LocalView local_view_;

@@ -36,9 +36,10 @@ bool Frame::Init(const double current_timestamp,
   if (!BuildReferenceLineInfo(reference_lines)) {
     return false;
   }
-  CalculationCurrentReferenceLineInfo();
-  CalculationLeftReferenceLineInfo();
-  CalculationRightReferenceLineInfo();
+  // CalculationCurrentReferenceLineInfo();
+  // CalculationLeftReferenceLineInfo();
+  // CalculationRightReferenceLineInfo();
+  CalculationReferenceLineInfo();
   return true;
 }
 
@@ -142,8 +143,8 @@ void Frame::CalculationCurrentReferenceLineInfo() {
   }
 }
 
-//TODO(zhenhuan): the reference lines maybe not is ordered
-//calcaulate by latoffset, or topology
+// TODO(zhenhuan): the reference lines maybe not is ordered
+// calcaulate by latoffset, or topology
 void Frame::CalculationLeftReferenceLineInfo() {
   const ReferenceLineInfo* cur_reference_line_info =
       GetCurrentReferenceLineInfo();
@@ -162,8 +163,8 @@ void Frame::CalculationLeftReferenceLineInfo() {
   }
 }
 
-//TODO(zhenhuan): the reference lines maybe not is ordered
-//calcaulate by latoffset, or topology
+// TODO(zhenhuan): the reference lines maybe not is ordered
+// calcaulate by latoffset, or topology
 void Frame::CalculationRightReferenceLineInfo() {
   const ReferenceLineInfo* cur_reference_line_info =
       GetCurrentReferenceLineInfo();
@@ -179,6 +180,66 @@ void Frame::CalculationRightReferenceLineInfo() {
     right_reference_line_info_ = &(*(--iter));
   } else {
     right_reference_line_info_ = nullptr;
+  }
+}
+
+void Frame::CalculationReferenceLineInfo() {
+  using ReferenceLineInfoPair = std::pair<ReferenceLineInfo*, double>;
+  std::vector<ReferenceLineInfoPair> left_reference_line_info_group;
+  std::vector<ReferenceLineInfoPair> right_reference_line_info_group;
+  for (auto& reference_line_info : reference_line_infos_) {
+    if (reference_line_info.reference_line().id() == ego_lane_id_ &&
+        ego_lane_id_ != "") {
+      cur_reference_line_info_ = &reference_line_info;
+      continue;
+    }
+
+    pnc::Vec2d truck_xy(truck_state_.tractor_state().x(),
+                        truck_state_.tractor_state().y());
+    pnc::SLPoint truck_sl;
+    if (!reference_line_info.reference_line().XYToSL(truck_xy, &truck_sl)) {
+      continue;
+    } else {
+      if (truck_sl.l() < 0.0) {       
+        left_reference_line_info_group.push_back(
+            std::make_pair(&reference_line_info, truck_sl.l()));
+      } else if (truck_sl.l() > 0.0) {
+        right_reference_line_info_group.push_back(
+            std::make_pair(&reference_line_info, truck_sl.l()));
+      }
+    }
+  }
+  std::sort(left_reference_line_info_group.begin(),
+            left_reference_line_info_group.end(),
+            [](const ReferenceLineInfoPair& left,
+               const ReferenceLineInfoPair& right) {
+              return left.second > right.second;
+            });
+  if (!left_reference_line_info_group.empty()) {
+    left_reference_line_info_ = left_reference_line_info_group[0].first;
+  } else {
+    left_reference_line_info_ = nullptr;
+  }
+
+  std::sort(right_reference_line_info_group.begin(),
+            right_reference_line_info_group.end(),
+            [](const ReferenceLineInfoPair& left,
+               const ReferenceLineInfoPair& right) {
+              return left.second < right.second;
+            });
+  if (!right_reference_line_info_group.empty()) {
+    right_reference_line_info_ = right_reference_line_info_group[0].first;
+  } else {
+    right_reference_line_info_ = nullptr;
+  }
+  for(const auto& it: left_reference_line_info_group) {
+    ADEBUG << "left_id = " << it.first->reference_line().id();
+    ADEBUG << "left_l = " << it.second;
+  }
+
+  for(const auto& it: right_reference_line_info_group) {
+    ADEBUG << "right_id = " << it.first->reference_line().id();
+    ADEBUG << "right_l = " << it.second;
   }
 }
 
@@ -253,22 +314,23 @@ const bool Frame::NearDestination() const {
   if (!status) {
     return false;
   }
-  ADEBUG << "local_view_.routing->destination().x() = " 
+  ADEBUG << "local_view_.routing->destination().x() = "
          << local_view_.routing->destination().x();
-  ADEBUG << "local_view_.routing->destination().y() = " 
+  ADEBUG << "local_view_.routing->destination().y() = "
          << local_view_.routing->destination().y();
   ADEBUG << "local_destination_x = " << destination_xy.x();
   ADEBUG << "local_destination_y = " << destination_xy.y();
-  double distance = std::hypot(
-      destination_xy.x() - truck_state_.tractor_state().x(),
-      destination_xy.y() - truck_state_.tractor_state().y());
+  double distance =
+      std::hypot(destination_xy.x() - truck_state_.tractor_state().x(),
+                 destination_xy.y() - truck_state_.tractor_state().y());
   ADEBUG << "distance = " << distance;
   ADEBUG << "destination_sl.s() = " << destination_sl.s();
   ADEBUG << "destination_sl.l() = " << destination_sl.l();
-  ADEBUG << "reference_line().length()" 
+  ADEBUG << "reference_line().length()"
          << cur_reference_line_info_->reference_line().length();
-  if (distance < 200 && destination_sl.l() < 10 && 
-      destination_sl.s() < cur_reference_line_info_->reference_line().length()) {
+  if (distance < 200 && destination_sl.l() < 10 &&
+      destination_sl.s() <
+          cur_reference_line_info_->reference_line().length()) {
     ADEBUG << "near destination";
     return true;
   } else {
@@ -284,12 +346,10 @@ void Frame::DestinationConvert() {
                                              localize_pose.heading,
                                              &destination_x, &destination_y);
   destination_xy_.set_x(destination_x);
-  destination_xy_.set_y(destination_y);                                  
+  destination_xy_.set_y(destination_y);
 }
 
-const pnc::Vec2d& Frame::destination() const {
-  return destination_xy_;
-}
+const pnc::Vec2d& Frame::destination() const { return destination_xy_; }
 
 void Frame::Reset() {
   ego_lane_id_.clear();
