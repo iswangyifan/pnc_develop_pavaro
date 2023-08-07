@@ -283,7 +283,17 @@ void Planning::FillPlanningPb(const bool replan,
         best_reference_line_info->cruise_speed());
     ptr_trajectory_pb->set_trajectory_type(
         best_reference_line_info->trajectory_type());
+    ptr_trajectory_pb->mutable_latency_stats()->MergeFrom(
+        best_reference_line_info->latency_stats());
   }
+  
+  const double total_time_ms = (pnc::Time::NowInSeconds() - start_time) * 1000.0;
+  ptr_trajectory_pb->mutable_latency_stats()->set_total_time_ms(total_time_ms);
+
+  auto* pnc_map_task =
+        ptr_trajectory_pb->mutable_latency_stats()->add_task_stats();
+  pnc_map_task->set_name("pnc_map");
+  pnc_map_task->set_time_ms(reference_line_provider_ptr_->time_delay_ms());
 
   if (internal_->planning_status().has_scenario_status()) {
     ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(

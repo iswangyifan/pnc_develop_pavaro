@@ -22,6 +22,7 @@
 #include "sl_boundary.pb.h"
 #include "truck_state.pb.h"
 #include "planning/common/trajectory/discretized_trajectory.h"
+#include "latency_stats.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -117,6 +118,9 @@ class ReferenceLineInfo {
   Obstacle* AddObstacle(const Obstacle* obstacle);
   Obstacle* GetBlockingObstacle() const { return blocking_obstacle_; }
   void SetBlockingObstacle(const std::string& blocking_obstacle_id);
+
+  pnc::LatencyStats* mutable_latency_stats() { return &latency_stats_; }
+  const pnc::LatencyStats& latency_stats() const { return latency_stats_; }
   
  private:
   bool drivable_ = false;
@@ -145,6 +149,8 @@ class ReferenceLineInfo {
 
   DiscretizedTrajectory trajectory_;
   ADCTrajectory::TrajectoryType trajectory_type_;
+
+  pnc::LatencyStats latency_stats_;
 };
 
 } // namespace planning

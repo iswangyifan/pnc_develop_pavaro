@@ -31,10 +31,15 @@ class ReferenceLineProvider {
   bool CreateReferenceLines(const std::shared_ptr<pnc::EmLanes>& em_lines,
                             std::list<ReferenceLine>* reference_lines);
 
+  double time_delay_ms() {
+    return time_delay_ms_;
+  }
+
  private:
   pnc::TruckState truck_state_;
   std::list<ReferenceLine> reference_lines_;
   std::queue<std::list<ReferenceLine>> reference_lines_history_;
+  double time_delay_ms_;
 };
 
 }  // namespace pnc_map
