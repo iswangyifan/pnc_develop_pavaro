@@ -37,9 +37,8 @@ class LaneDecider {
                               int* const closest_obs_back_index);
   bool IsNeedChangeLane(Frame* const frame,
                         LaneChangeDirection* const direction);
-  bool CheckAheadObsIsStatic(
-    Frame* const frame,
-    LaneChangeDirection* direction) const;
+  bool CheckAheadObsIsStatic(Frame* const frame,
+                             LaneChangeDirection* direction) const;
   bool CheckLaneTypeSatisfied(const LaneChangeDirection& direction,
                               Frame* const frame) const;
   bool CheckLaneMarkSatisfied(const Frame& frame,
@@ -50,16 +49,16 @@ class LaneDecider {
   void JudgeTrafficEfficiency(const double front_obstacle_v, Frame* const frame,
                               LaneChangeDirection* const direction) const;
   bool CheckLaneBend(const Frame& frame) const;
-  bool CheckNearLaneFrontAndBackSpace(
-      const Frame& frame,
-      const int closest_obs_front_index, const int closest_obs_back_index,
-      const double closest_obs_dist_front, const double closest_obs_dist_back);
+  bool CheckNearLaneFrontAndBackSpace(const Frame& frame,
+                                      const int closest_obs_front_index,
+                                      const int closest_obs_back_index,
+                                      const double closest_obs_dist_front,
+                                      const double closest_obs_dist_back);
   bool CheckSpaceByDirection(const LaneChangeDirection& direction,
                              Frame* const frame);
   bool CheckLaneChangeEnd(Frame* frame);
-  bool CheckLongTimeOnNonRightRoad(
-      Frame* const frame,
-      LaneChangeDirection* const direction) const;
+  bool CheckLongTimeOnNonRightRoad(Frame* const frame,
+                                   LaneChangeDirection* const direction) const;
   bool LaneChangeJudge(Frame* const frame);
   bool IsOnNonRightRoad(Frame* const frame) const;
   bool IsChangLaneforLeftRoad(Frame* const frame) const;
