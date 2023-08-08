@@ -1,13 +1,16 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "simulator/emlanes_simulator/hdmap_interface/hdmap_interface.h"
+#include "simulator/common/hdmap_interface/hdmap_interface.h"
 
 #include "common/logger/logger.h"
+#include "simulator/common/scenario_interface/scenario_interface.h"
 namespace deepway {
 namespace simulator {
 
 bool HDMapInterface::InitHDMap(const char* file_path) {
+  hdmap_->Reset();
+
   if (!LoadHDMap(file_path)) {
     return false;
   }
@@ -329,6 +332,38 @@ int HDMapInterface::GetNearestLaneId(double x, double y, double theta, int id) {
     }
   }
   return nearest_lane_id;
+}
+
+bool HDMapInterface::InitHDMapWithScenario(const char* file_path) {
+  hdmap_->Reset();
+  auto scenario_interface = ScenarioInterface::GetInstance();
+  if (!scenario_interface->InitScenario(file_path)) {
+    AERROR << "Scenario interface init failed";
+    return false;
+  }
+  const auto& lanelets = scenario_interface->GetLanelets();
+  for (const auto& lanelet : lanelets) {
+    Lane lane;
+    lane.id = lanelet.id;
+    lane.left_boundary = lanelet.left_boundary;
+    lane.right_boundary = lanelet.right_boundary;
+    lane.left_id = lanelet.left_id;
+    lane.right_id = lanelet.right_id;
+    lane.successor_ids = lanelet.successor_ids;
+    lane.predecessor_ids = lanelet.predecessor_ids;
+    for (int i = 0;
+         i < std::min(lane.left_boundary.size(), lane.right_boundary.size());
+         i++) {
+      auto point = (lane.left_boundary[i] + lane.right_boundary[i]) / 2.0;
+      lane.center_line.push_back(std::move(point));
+      if (i >= 1) {
+        lane.length += lane.center_line[i].DistanceTo(lane.center_line[i - 1]);
+      }
+    }
+    hdmap_->hdmap_lanes.push_back(lane);
+    hdmap_->hdmap_lanes_map[lane.id] = lane;
+  }
+  return true;
 }
 
 }  // namespace simulator

@@ -15,7 +15,7 @@
 #include "object.h"
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "simulator/emlanes_simulator/hdmap_interface/hdmap_interface.h"
+#include "simulator/common/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
