@@ -1,9 +1,9 @@
 <launch>
   <!-- args that can be set from the command line or a default will be used -->
-  <arg name="gflag_config_file_path" default="$(find-pkg-share control)/configs/control/control.conf"/>
-  <arg name="proto_config_file_path" default="$(find-pkg-share control)/configs/control/control.pb.txt"/>
-  <arg name="scenario_lane_follow_config_file" default="$(find-pkg-share control)/configs/control/scenarios/lane_follow_scenario_config.pb.txt"/>
-  <arg name="truck_config_file" default="$(find-pkg-share control)/configs/common/truck_config.pb.txt"/>
+  <arg name="gflag_config_file_path" default="$(find-pkg-share pnc_configs)/control/control.conf"/>
+  <arg name="proto_config_file_path" default="$(find-pkg-share pnc_configs)/control/control.pb.txt"/>
+  <arg name="scenario_lane_follow_config_file" default="$(find-pkg-share pnc_configs)/control/scenarios/lane_follow_scenario_config.pb.txt"/>
+  <arg name="truck_config_file" default="$(find-pkg-share pnc_configs)/common/truck_config.pb.txt"/>
   
   <!-- temporary -->
   <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
