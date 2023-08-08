@@ -207,8 +207,7 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
   for (const auto* obstacle :
        reference_line_info.path_decision().obstacles().Items()) {
     const auto& obj_sl_boundary = obstacle->sl_boundary();
-    if (obj_sl_boundary.end_s() <
-        adc_frenet_s_ - decider_config.backward_check_distance()) {  // 0.0
+    if (obj_sl_boundary.end_s() < adc_frenet_s_) {
       AINFO << " Back obstacle (id:" << obstacle->id()
             << ", end_s:" << obj_sl_boundary.end_s() << ") is far from adc.";
       continue;
@@ -228,7 +227,10 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       lane_width_left = decider_config.default_lane_width() / 2.0;
       lane_width_right = decider_config.default_lane_width() / 2.0;
     }
-    if (obj_sl_boundary.start_l() >
+    if (obj_sl_boundary.start_l() * obj_sl_boundary.end_l() < pnc::kMathEpsilon) {
+      AINFO << "Obstacle is cross reference line.";
+      continue;
+    } else if (obj_sl_boundary.start_l() >
             lane_width_left + decider_config.lat_safe_buff() ||
         obj_sl_boundary.end_l() <
             -lane_width_right - decider_config.lat_safe_buff()) {  // 0.5
@@ -306,8 +308,8 @@ bool LateralShiftDecider::NeedPayAttention(
     same_direction = heading_difference < (M_PI / 2.0);
   }
 
-  double ego_v = adc_speed_;
-  double obj_v = obstacle.speed();
+  const double ego_v = adc_speed_;
+  const double obj_v = obstacle.speed();
 
   ADEBUG << "ego speed is " << ego_v << " , obj speed is " << obj_v;
   ADEBUG << "Obstacle is same direction with ego ? " << same_direction;
@@ -381,11 +383,15 @@ bool LateralShiftDecider::UpdateADCState(
       reference_line.GetFrenetPoint(planning_start_point.path_point());
   adc_frenet_s_ = adc_sl_info.s();
   adc_frenet_l_ = adc_sl_info.l();
-  adc_speed_ =
-      reference_line_info.truck_state().tractor_state().linear_velocity();
+  adc_speed_ = planning_start_point.v();
+      // reference_line_info.truck_state().tractor_state().linear_velocity();
   ADEBUG << "adc_frenet_s is " << adc_frenet_s_ 
          << ", adc_frenet_l is " << adc_frenet_l_ 
          << ", adc_speed is " << adc_speed_;
+  // AERROR << "speed error: "
+  //        << adc_speed_ - reference_line_info.truck_state()
+  //                            .tractor_state()
+  //                            .linear_velocity();
 
   if (reference_line_info.truck_state().trailer_state_valid()) {
     AINFO << "Trailer state is valid.";

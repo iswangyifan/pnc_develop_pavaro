@@ -3,9 +3,10 @@
  *****************************************************************************/
 
 #include "pnc_map/reference_line_provider.h"
+#include "common/truck_state/truck_state_provider.h"
 
 #include "common/logger/logger.h"
-#include "common/truck_state/truck_state_provider.h"
+#include "common/time/time.h"
 #include "pnc_map/data_pool.h"
 
 namespace deepway {
@@ -49,6 +50,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     return false;
   }
 
+  auto start = pnc::Time::NowInSeconds();
   reference_lines->clear();
   auto lane_process = pnc_map::LaneProcess::GetInstance();
 
@@ -135,6 +137,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     reference_lines->emplace_back(ref_line);
   }
+
+  time_delay_ms_ = (pnc::Time::NowInSeconds() - start) * 1000.0;
+  AERROR << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";
 
   DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;

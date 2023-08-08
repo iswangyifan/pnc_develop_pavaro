@@ -21,12 +21,12 @@ class LaneDecider {
   ~LaneDecider() = default;
 
   bool Process(Frame* const frame);
+  void LaneDeciderInit(Frame* const frame);
   void UpdateStatus(const LaneChangeStatus::Status& status_code,
                     const double timestamp, const std::string& path_id);
 
  private:
-  void GetNearObstaclesInfo(const ReferenceLineInfo& cur_reference_line_info,
-                            Frame* const frame);
+  void GetNearObstaclesInfo(Frame* const frame);
   bool UpdateDecisionObsIndex(const int index, const pnc::SLPoint& ego_sl_point,
                               const pnc::SLPoint& obstacle_sl_point,
                               const double ego_start_s, const double ego_end_s,
@@ -35,45 +35,33 @@ class LaneDecider {
                               float* const closest_obs_dist_back,
                               int* const closest_obs_front_index,
                               int* const closest_obs_back_index);
-  bool IsNeedChangeLane(const ReferenceLineInfo& cur_reference_line_info,
-                        Frame* const frame,
+  bool IsNeedChangeLane(Frame* const frame,
                         LaneChangeDirection* const direction);
-  bool CheckAheadObsIsStatic(const ReferenceLineInfo& cur_reference_line_info,
+  bool CheckAheadObsIsStatic(Frame* const frame,
                              LaneChangeDirection* direction) const;
-  bool CheckLaneTypeSatisfied(const ReferenceLineInfo& cur_reference_line_info,
-                              const LaneChangeDirection& direction,
+  bool CheckLaneTypeSatisfied(const LaneChangeDirection& direction,
                               Frame* const frame) const;
   bool CheckLaneMarkSatisfied(const Frame& frame,
-                              const ReferenceLineInfo& cur_reference_line_info,
                               const LaneChangeDirection& direction) const;
-  bool CheckEgoSpeedSatisfied(
-      const Frame& frame,
-      const ReferenceLineInfo& cur_reference_line_info) const;
-  bool CheckAheadObsSpeedIsLow(const ReferenceLineInfo& cur_reference_line_info,
-                               Frame* const frame,
+  bool CheckEgoSpeedSatisfied() const;
+  bool CheckAheadObsSpeedIsLow(Frame* const frame,
                                LaneChangeDirection* const direction) const;
-  void JudgeTrafficEfficiency(const ReferenceLineInfo& cur_reference_line_info,
-                              const double front_obstacle_v, Frame* const frame,
+  void JudgeTrafficEfficiency(const double front_obstacle_v, Frame* const frame,
                               LaneChangeDirection* const direction) const;
-  bool CheckLaneBend(const Frame& frame,
-                     const ReferenceLineInfo& cur_reference_line_info) const;
-  bool CheckNearLaneFrontAndBackSpace(
-      const Frame& frame, const ReferenceLineInfo& cur_reference_line_info,
-      const int closest_obs_front_index, const int closest_obs_back_index,
-      const double closest_obs_dist_front, const double closest_obs_dist_back);
-  bool CheckSpaceByDirection(const ReferenceLineInfo& cur_reference_line_info,
-                             const LaneChangeDirection& direction,
+  bool CheckLaneBend(const Frame& frame) const;
+  bool CheckNearLaneFrontAndBackSpace(const Frame& frame,
+                                      const int closest_obs_front_index,
+                                      const int closest_obs_back_index,
+                                      const double closest_obs_dist_front,
+                                      const double closest_obs_dist_back);
+  bool CheckSpaceByDirection(const LaneChangeDirection& direction,
                              Frame* const frame);
   bool CheckLaneChangeEnd(Frame* frame);
-  bool CheckLongTimeOnNonRightRoad(
-      const ReferenceLineInfo& cur_reference_line_info, Frame* const frame,
-      LaneChangeDirection* const direction) const;
-  bool LaneChangeJudge(const ReferenceLineInfo& cur_reference_line_info,
-                       Frame* const frame);
-  bool IsOnNonRightRoad(const ReferenceLineInfo& cur_reference_line_info,
-                        Frame* const frame) const;
-  bool IsChangLaneforLeftRoad(const ReferenceLineInfo& cur_reference_line_info,
-                              Frame* const frame) const;
+  bool CheckLongTimeOnNonRightRoad(Frame* const frame,
+                                   LaneChangeDirection* const direction) const;
+  bool LaneChangeJudge(Frame* const frame);
+  bool IsOnNonRightRoad(Frame* const frame) const;
+  bool IsChangLaneforLeftRoad(Frame* const frame) const;
   bool SetPrioritizedReferenceLineInfos(const LaneChangeDirection& direction,
                                         Frame* const frame);
   bool load_default_config_ = false;
@@ -93,7 +81,10 @@ class LaneDecider {
   float left_lane_closest_obs_dist_back_;
   float right_lane_closest_obs_dist_front_;
   float right_lane_closest_obs_dist_back_;
-
+  pnc::SLPoint truck_sl_;
+  ReferenceLineInfo* cur_reference_line_info_;
+  ReferenceLineInfo* left_reference_line_info_;
+  ReferenceLineInfo* right_reference_line_info_;
   double non_right_lane_time_ = pnc::Time::NowInSeconds();
 };
 

@@ -24,7 +24,7 @@ struct pose_t {
 
 class HDMapServerNode : public rclcpp::Node {
   static constexpr double START_DIST = -10.0;
-  static constexpr double END_DIST = 100.0;
+  static constexpr double END_DIST = 200.0;
 
  public:
   HDMapServerNode() : Node("emlanes_simulator") {

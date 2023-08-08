@@ -19,11 +19,17 @@ message LaneDeciderConfig {
   optional double non_right_lane_running_time = 14;
   optional double static_obstacle_speed_threshold = 15;
   optional double obs_speed_ratio = 16;
-  optional double obs_distance_thr = 17;
-  optional double traffic_efficiency_ratio = 18;
-  optional double ego_speed_limit_lane_change = 19;
-  optional int32 obs_speed_counter_thr = 20;
-  optional bool enable_lane_change = 21;
-  
-  
+  optional double traffic_efficiency_ratio = 17;
+  optional double ego_speed_limit_lane_change = 18;
+  optional double relative_speed_dis_thr_factor = 19; 
+  optional double ego_speed_dis_thr_factor1 = 20; 
+  optional double ego_speed_dis_thr_factor2 = 21; 
+  optional double min_dis_thr = 22; 
+  optional double max_dis_thr = 23; 
+  optional int32 obs_speed_counter_thr = 24;
+  optional bool enable_lane_change_ego_speed = 25;
+  optional bool enable_lane_change_non_right_road = 26;
+  optional bool enable_lane_change_static_obstacle = 27;
+  optional bool enable_lane_change_low_speed_obstacle = 28;
+  optional bool enable_lane_change = 29; 
 }
