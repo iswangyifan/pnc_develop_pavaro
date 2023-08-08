@@ -32,7 +32,7 @@ if [[ $# -gt 0 ]]
  elif [[ $1 == "-pnc" ]]
   then
        ros2 launch planning planning.launch.xml $use_sim_time &
-       ros2 launch control control.launch.xml &
+       ros2 launch control control.launch.xml $use_sim_time &
  fi
 fi
 
