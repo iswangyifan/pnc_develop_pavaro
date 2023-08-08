@@ -76,6 +76,9 @@ default_task_config: {
   st_graph_decider_config {
     enabled: true
     max_centric_acceleration_limit: 3
+    enable_preview_speed_limit: true
+    sliding_window_size: 3
+    0
   }
 }
 
