@@ -84,10 +84,6 @@ class Frame {
   void AlignPredictionTime();
   void AddObstacle(const Obstacle& obstacle);
   void DestinationConvert();
-
-  void CalculationCurrentReferenceLineInfo();
-  void CalculationLeftReferenceLineInfo();
-  void CalculationRightReferenceLineInfo();
   void CalculationReferenceLineInfo();
  private:
   double planning_start_time_;

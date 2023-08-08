@@ -36,9 +36,6 @@ bool Frame::Init(const double current_timestamp,
   if (!BuildReferenceLineInfo(reference_lines)) {
     return false;
   }
-  // CalculationCurrentReferenceLineInfo();
-  // CalculationLeftReferenceLineInfo();
-  // CalculationRightReferenceLineInfo();
   CalculationReferenceLineInfo();
   return true;
 }
@@ -134,55 +131,6 @@ const ReferenceLineInfo* Frame::FindDriveReferenceLineInfo() {
   return drive_reference_line_info;
 }
 
-void Frame::CalculationCurrentReferenceLineInfo() {
-  for (auto& reference_line_info : reference_line_infos_) {
-    if (reference_line_info.reference_line().id() == ego_lane_id_ &&
-        ego_lane_id_ != "") {
-      cur_reference_line_info_ = &reference_line_info;
-    }
-  }
-}
-
-// TODO(zhenhuan): the reference lines maybe not is ordered
-// calcaulate by latoffset, or topology
-void Frame::CalculationLeftReferenceLineInfo() {
-  const ReferenceLineInfo* cur_reference_line_info =
-      GetCurrentReferenceLineInfo();
-  auto iter = reference_line_infos_.begin();
-  while (iter != reference_line_infos_.end()) {
-    if (&(*iter) == cur_reference_line_info) {
-      break;
-    } else {
-      iter++;
-    }
-  }
-  if (++iter != reference_line_infos_.end()) {
-    left_reference_line_info_ = &(*(iter));
-  } else {
-    left_reference_line_info_ = nullptr;
-  }
-}
-
-// TODO(zhenhuan): the reference lines maybe not is ordered
-// calcaulate by latoffset, or topology
-void Frame::CalculationRightReferenceLineInfo() {
-  const ReferenceLineInfo* cur_reference_line_info =
-      GetCurrentReferenceLineInfo();
-  auto iter = reference_line_infos_.begin();
-  while (iter != reference_line_infos_.end()) {
-    if (&(*iter) == cur_reference_line_info) {
-      break;
-    } else {
-      iter++;
-    }
-  }
-  if (iter != reference_line_infos_.begin()) {
-    right_reference_line_info_ = &(*(--iter));
-  } else {
-    right_reference_line_info_ = nullptr;
-  }
-}
-
 void Frame::CalculationReferenceLineInfo() {
   using ReferenceLineInfoPair = std::pair<ReferenceLineInfo*, double>;
   std::vector<ReferenceLineInfoPair> left_reference_line_info_group;
@@ -200,7 +148,7 @@ void Frame::CalculationReferenceLineInfo() {
     if (!reference_line_info.reference_line().XYToSL(truck_xy, &truck_sl)) {
       continue;
     } else {
-      if (truck_sl.l() < 0.0) {       
+      if (truck_sl.l() < 0.0) {
         left_reference_line_info_group.push_back(
             std::make_pair(&reference_line_info, truck_sl.l()));
       } else if (truck_sl.l() > 0.0) {
@@ -231,15 +179,6 @@ void Frame::CalculationReferenceLineInfo() {
     right_reference_line_info_ = right_reference_line_info_group[0].first;
   } else {
     right_reference_line_info_ = nullptr;
-  }
-  for(const auto& it: left_reference_line_info_group) {
-    ADEBUG << "left_id = " << it.first->reference_line().id();
-    ADEBUG << "left_l = " << it.second;
-  }
-
-  for(const auto& it: right_reference_line_info_group) {
-    ADEBUG << "right_id = " << it.first->reference_line().id();
-    ADEBUG << "right_l = " << it.second;
   }
 }
 
