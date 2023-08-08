@@ -1,8 +1,8 @@
 <launch>
   <!-- args that can be set from the command line or a default will be used -->
-  <arg name="gflag_config_file_path" default="$(find-pkg-share debug_tool)/configs/simulator/simulator.conf"/>
-  <arg name="truck_config_file" default="$(find-pkg-share debug_tool)/configs/common/truck_config.pb.txt"/>
-  <arg name="hdmap_config_file" default="$(find-pkg-share debug_tool)/configs/pnc_map/hdmap/Town04.osm"/>
+  <arg name="gflag_config_file_path" default="$(find-pkg-share pnc_configs)/simulator/simulator.conf"/>
+  <arg name="truck_config_file" default="$(find-pkg-share pnc_configs)/common/truck_config.pb.txt"/>
+  <arg name="hdmap_config_file" default="$(find-pkg-share pnc_configs)/pnc_map/hdmap/Town04.osm"/>
   <!-- temporary -->
   <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
 
