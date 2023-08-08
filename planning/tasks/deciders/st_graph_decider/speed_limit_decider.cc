@@ -14,10 +14,9 @@ namespace planning {
 
 SpeedLimitDecider::SpeedLimitDecider(
     const StGraphDeciderConfig& st_graph_config,
-    ReferenceLineInfo* const reference_line_info, 
-    Frame* const frame)
+    ReferenceLineInfo* const reference_line_info, Frame* const frame)
     : st_graph_config_(st_graph_config),
-      reference_line_info_(reference_line_info), 
+      reference_line_info_(reference_line_info),
       frame_(frame) {}
 
 bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
@@ -27,18 +26,22 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   const auto& frenet_points = 
       reference_line_info_->path_data().frenet_points();
   const pnc::TruckConfig& truck_config = pnc::TruckConfigProvider::GetConfig();
-  
+  index_q_.clear();
   for (size_t i = 0; i < frenet_points.size(); ++i) {
     double frenet_point_s = frenet_points.at(i).s();
     // speed limit from map
     double speed_limit_from_reference_line = 
-        reference_line.GetSpeedLimitFromS(frenet_point_s);
-    // speed limit from centripetal acc
+          reference_line.GetSpeedLimitFromS(frenet_point_s);
+      // speed limit from centripetal acc
     double speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
-    if (std::fabs(planned_path.at(i).kappa()) > st_graph_config_.minimal_kappa()) {
-        speed_limit_from_centripetal_acc = 
-        std::sqrt(st_graph_config_.max_centric_acceleration_limit() / 
-                  std::fabs(planned_path.at(i).kappa()));
+    double cal_kappa = planned_path.at(i).kappa();
+    if (st_graph_config_.enable_preview_speed_limit()) {
+     cal_kappa = maxKappaSlidingWindow(planned_path, i);
+    }
+    if (std::fabs(cal_kappa) > st_graph_config_.minimal_kappa()) {
+        speed_limit_from_centripetal_acc =
+            std::sqrt(st_graph_config_.max_centric_acceleration_limit() /
+                      std::fabs(cal_kappa));
     }
     // ADEBUG <<"std::fabs(planned_path.at(" << i << ").kappa() is: " <<std::fabs(planned_path.at(i).kappa());
     // ADEBUG  << "speed_limit_from_centripetal_acc: " << speed_limit_from_centripetal_acc;
@@ -102,6 +105,36 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     speed_limit->AppendSpeedLimit(planned_path.at(i).s(), current_speed_limit);
   }
   return true;
+}
+
+double SpeedLimitDecider::maxKappaSlidingWindow(
+    const std::vector<pnc::PathPoint>& planned_path, int i) {
+  int k = st_graph_config_.sliding_window_size();
+  if (i > planned_path.size() - k) {
+    return planned_path[index_q_.front()].kappa();
+  }
+
+  while (!index_q_.empty() && index_q_.front() < i) {
+    index_q_.pop_front();
+  }
+  if (index_q_.empty()) {
+    for (int j = i; j < i + k; ++j) {
+      if (j > planned_path.size()) {
+        break;
+      }
+      while (!index_q_.empty() &&
+               std::fabs(planned_path[j].kappa()) >=
+                   std::fabs(planned_path[index_q_.back()].kappa())) {
+        index_q_.pop_back();
+      }
+      index_q_.push_back(j);
+    }
+
+  } else if (std::fabs(planned_path[i + k - 1].kappa()) >=
+             std::fabs(planned_path[index_q_.front()].kappa())) {
+    index_q_.push_front(i + k - 1);
+  }
+  return planned_path[index_q_.front()].kappa();
 }
 
 } // namespace planning

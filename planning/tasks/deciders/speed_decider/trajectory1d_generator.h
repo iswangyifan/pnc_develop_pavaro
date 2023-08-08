@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common/math/polynomial_x_order.h"
+#include "planning/common/path/path_data.h"
 #include "planning/common/speed/st_boundary.h"
 #include "planning/common/speed/st_graph_data.h"
 #include "planning/tasks/deciders/speed_decider/feasible_region.h"
@@ -24,6 +25,7 @@ class Trajectory1dGenerator {
                         const SpeedDeciderConfig& speed_decider_config,
                         const pnc::TruckConfig& truck_config,
                         const std::array<double, 3>& init_s,
+                        const PathData& path_data,
                         const StGraphData& st_graph_data);
 
   ~Trajectory1dGenerator() = default;
@@ -112,6 +114,7 @@ class Trajectory1dGenerator {
   SpeedDeciderConfig speed_decider_config_;
   pnc::TruckConfig truck_config_;
   std::array<double, 3> init_s_;
+  PathData path_data_;
   StGraphData st_graph_data_;
   double cruising_speed_;
   bool has_stop_point_ = false;
@@ -119,6 +122,7 @@ class Trajectory1dGenerator {
   FeasibleRegion feasible_region_;
   double weight_guide_velocity_;
   double weight_lon_accelerate_;
+  double weight_centripetal_acc_;
   double weight_lon_jerk_;
   double weight_collision_dist_;
   double weight_follow_dist_;

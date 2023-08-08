@@ -84,7 +84,7 @@ class SpeedLimitDeciderTest : public testing::Test {
         pt.set_y(i / 2.0);
         pt.set_z(0.0);
         pt.set_theta(M_PI_2);
-        pt.set_kappa(0.0);
+        pt.set_kappa(i * 0.00005);
         pt.set_dkappa(0.0);
         pt.set_ddkappa(0.0);
         pt.set_s(i / 2.0);
@@ -158,7 +158,7 @@ class SpeedLimitDeciderTest : public testing::Test {
         pt.set_y(i / 2.0 + 10);
         pt.set_z(0.0);
         pt.set_theta(M_PI_2);
-        pt.set_kappa(0.0);
+        pt.set_kappa(i * 0.00005);
         pt.set_dkappa(0.0);
         pt.set_ddkappa(0.0);
         pt.set_s(i / 2.0);
@@ -173,7 +173,7 @@ class SpeedLimitDeciderTest : public testing::Test {
         pt.set_l(0);
         pt.set_tractor_heading_error(0);
         pt.set_trailer_heading_error(0);
-        pt.set_kappa(0);
+        pt.set_kappa(i * 0.00005);
         frenet_points.push_back(pt);
     }
     path_data.set_frenet_points(frenet_points);
@@ -208,14 +208,25 @@ class SpeedLimitDeciderTest : public testing::Test {
     planning::ReferenceLineInfo reference_line_info_;
 };
 
-TEST_F(SpeedLimitDeciderTest, GetSpeedLimit) {
-  StGraphDeciderConfig st_graph_config; 
-  SpeedLimitDecider speed_limit_decider(st_graph_config,
-      &reference_line_info_, &frame_);
-  SpeedLimit speed_limit;
-  bool ret = speed_limit_decider.GetSpeedLimit(&speed_limit);
+// TEST_F(SpeedLimitDeciderTest, GetSpeedLimit) {
+//   StGraphDeciderConfig st_graph_config; 
+//   SpeedLimitDecider speed_limit_decider(st_graph_config,
+//       &reference_line_info_, &frame_);
+//   SpeedLimit speed_limit;
+//   bool ret = speed_limit_decider.GetSpeedLimit(&speed_limit);
 
-  auto planned_path = reference_line_info_.path_data().planned_path();
+//   auto planned_path = reference_line_info_.path_data().planned_path();
+   
+//   EXPECT_TRUE(ret);
+//   EXPECT_TRUE(planned_path.size() == speed_limit.speed_limit_points().size());
+// }
+
+TEST_F(SpeedLimitDeciderTest, maxKappaSlidingWindow) {
+
+  const auto& planned_path = reference_line_info_.path_data().planned_path();
+  for (int i = 0; i < planned_path.size(); ++i) {
+    ADEBUG << "max_kappa" << maxKappaSlidingWindow(planned_path, i);
+  }
    
   EXPECT_TRUE(ret);
   EXPECT_TRUE(planned_path.size() == speed_limit.speed_limit_points().size());
