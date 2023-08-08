@@ -20,8 +20,7 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
   proto->set_steering_rate(msg->steering_rate);
   proto->set_parking_brake(msg->parking_brake);
   proto->set_emergency_light(msg->emergency_light);
-  proto->set_record_time(msg->record_time);
-  proto->set_cost_time(msg->cost_time);
+  proto->set_vehicle_mass(msg->vehicle_mass);
 
   // gear
   switch (msg->gear_position) {
@@ -89,8 +88,8 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->steering_rate = proto.steering_rate();
   msg->parking_brake = proto.parking_brake();
   msg->emergency_light = proto.emergency_light();
-  msg->record_time = proto.record_time();
-  msg->cost_time = proto.cost_time();
+  msg->vehicle_mass = proto.vehicle_mass();
+
   // gear
   switch (proto.gear()) {
     case GearPosition::NEUTRAL:
@@ -129,6 +128,9 @@ void ControlConversion(const control::ControlCommand& proto,
   }
 
   // debug info
+  msg->debug.cost_time = proto.debug().cost_time();
+  msg->debug.record_time = proto.debug().record_time();
+
   for (const auto trajectory :
        proto.debug().mpc_debug().resample_trajectory()) {
     common_msgs::msg::TrajectoryPoint point;
@@ -180,6 +182,20 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().mpc_debug().iteration_number();
   msg->debug.mpc_debug.solve_status = proto.debug().mpc_debug().solve_status();
   msg->debug.mpc_debug.cost_time = proto.debug().mpc_debug().cost_time();
+  msg->debug.mpc_debug.state_cost_precept =
+      proto.debug().mpc_debug().state_cost_precept();
+  msg->debug.mpc_debug.control_cost_precept =
+      proto.debug().mpc_debug().control_cost_precept();
+  msg->debug.mpc_debug.control_rate_cost_precept =
+      proto.debug().mpc_debug().control_rate_cost_precept();
+  msg->debug.mpc_debug.cost_of_state_x =
+      proto.debug().mpc_debug().cost_of_state_x();
+  msg->debug.mpc_debug.cost_of_state_y =
+      proto.debug().mpc_debug().cost_of_state_y();
+  msg->debug.mpc_debug.cost_of_state_v =
+      proto.debug().mpc_debug().cost_of_state_v();
+  msg->debug.mpc_debug.cost_of_state_phi =
+      proto.debug().mpc_debug().cost_of_state_phi();
 
   msg->debug.longitudinal_debug.is_full_stop =
       proto.debug().longitudinal_debug().is_full_stop();

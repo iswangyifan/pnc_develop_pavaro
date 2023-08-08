@@ -9,10 +9,8 @@
 
 #include "common/math/box2d.h"
 #include "common/math/vec2d.h"
-
-#include "planning.pb.h"
 #include "common/truck_state/truck_state_provider.h"
-
+#include "planning.pb.h"
 
 namespace deepway {
 namespace control {
@@ -23,24 +21,23 @@ class TrajectoryAnalyzer {
       const planning::ADCTrajectory* planning_published_trajectory);
   ~TrajectoryAnalyzer() = default;
 
-  pnc::TrajectoryPoint QueryNearestPointByAbsoluteTime(const double t) const;
-  pnc::TrajectoryPoint QueryNearestPointByRelativeTime(const double t) const;
+  pnc::TrajectoryPoint QueryNearestPointByAbsoluteTime(const double t);
+  pnc::TrajectoryPoint QueryNearestPointByRelativeTime(const double t);
 
   pnc::TrajectoryPoint QueryMatchedTrajectoryPoint(const double x,
-                                             const double y);
+                                                   const double y);
 
   void ToTrajectoryFrame(const double x, const double y, const double theta,
                          const double v, const pnc::PathPoint& matched_point,
                          double* ptr_s, double* ptr_s_dot, double* ptr_d,
                          double* ptr_d_dot) const;
 
-
   const std::vector<pnc::TrajectoryPoint>& trajectory_points() const;
 
   bool ResampleTrajectory(const std::vector<double>& ref_time,
                           std::vector<pnc::TrajectoryPoint>* const ret);
-  
-  const size_t IndexStart() {return index_start_;};
+
+  const size_t IndexStart() { return index_start_; };
 
  private:
   pnc::TrajectoryPoint FindMinDistancePoint(const pnc::TrajectoryPoint& p0,

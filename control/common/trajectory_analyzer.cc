@@ -171,12 +171,12 @@ void TrajectoryAnalyzer::ToTrajectoryFrame(const double x, const double y,
 }
 
 pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByAbsoluteTime(
-    const double t) const {
+    const double t) {
   return QueryNearestPointByRelativeTime(t - header_time_);
 }
 
 pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
-    const double t) const {
+    const double t) {
   auto func_comp = [](const pnc::TrajectoryPoint &point,
                       const double relative_time) {
     return point.relative_time() < relative_time;
@@ -186,14 +186,17 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
                                  trajectory_points_.end(), t, func_comp);
 
   if (it_low == trajectory_points_.begin()) {
+    index_start_ = it_low - trajectory_points_.begin();
     return trajectory_points_.front();
   }
 
   if (it_low == trajectory_points_.end()) {
+    index_start_ = it_low - trajectory_points_.begin();
     return trajectory_points_.back();
   }
 
   auto it_lower = it_low - 1;
+  index_start_ = it_lower - trajectory_points_.begin();
 
   double d_index = it_low->relative_time() - it_lower->relative_time();
   double a = t - it_lower->relative_time();

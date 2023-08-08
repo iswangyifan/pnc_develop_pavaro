@@ -60,6 +60,8 @@ class WheelTorqueOptimizer : public Task {
   int vehicle_acceleration_count_ = 0;
   int vehicle_deceleration_count_ = 0;
 
+  double pre_current_control_time_ = 0.0;
+
 };
 
 }  // namespace control

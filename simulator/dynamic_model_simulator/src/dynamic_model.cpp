@@ -83,8 +83,8 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     return;
   }
 
-  auto temp_time = pnc::Time::NowInSeconds();
-  auto t = temp_time - planning_traj_->header.timestamp_sec;
+  auto temp_time = this->get_clock()->now();
+  auto t = (temp_time - planning_traj_time_).seconds();
   if (t >= 7.9) {
     planning_traj_->trajectory_point.clear();
   }
@@ -243,6 +243,7 @@ void DynamicModelNode::TimerCallback() {
 
 void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
+  planning_traj_time_ = this->get_clock()->now();
   if (!planning_traj_) {
     planning_traj_ = std::make_unique<planning_msgs::msg::Planning>(*msg);
   } else {
@@ -270,6 +271,7 @@ void DynamicModelNode::ControlCmdCallback(
   if (control_cmd_time_stamp_ > 0) {
     control_time_ = now - control_cmd_time_stamp_;
   }
+  AERROR <<"seq num: " << msg->header.sequence_num <<" ,control time : " << control_time_ << " ,acc: " << acc_cmd_;
   control_cmd_time_stamp_ = now;
   UpdateDynamicModel();
 }
@@ -280,7 +282,7 @@ void DynamicModelNode::MarkerTimerCallback() {
   visualization_msgs::msg::Marker tractor_marker;
   // tractor_marker.header.frame_id = "map";
   tractor_marker.header.frame_id = "base_link";
-  // tractor_marker.header.stamp = rclcpp::Clock().now();
+  // tractor_marker.header.stamp = this->get_clock()->now();
   tractor_marker.ns = "tractor";
   if (marker_array.markers.empty()) {
     tractor_marker.id = 0;
@@ -318,7 +320,7 @@ void DynamicModelNode::MarkerTimerCallback() {
   if (is_trailer_) {
     visualization_msgs::msg::Marker trailer_marker;
     trailer_marker.header.frame_id = "map";
-    trailer_marker.header.stamp = rclcpp::Clock().now();
+    trailer_marker.header.stamp = this->get_clock()->now();
     trailer_marker.ns = "trailer";
     if (marker_array.markers.empty()) {
       trailer_marker.id = 0;
@@ -357,7 +359,8 @@ void DynamicModelNode::MarkerTimerCallback() {
 
 void DynamicModelNode::PublishLoc() {
   localization_msgs::msg::LocalizeOutput loc;
-
+  static int loc_seq_num = 1;
+  loc.header.sequence_num = loc_seq_num++;
   loc.header.timestamp_sec = pnc::Time::NowInSeconds();
   loc.header.module_name = "localization";
   loc.header.frame_id = "map";
@@ -397,20 +400,25 @@ void DynamicModelNode::PublishLoc() {
 }
 
 void DynamicModelNode::PublishChassis() {
+  static int seq_num = 1;
   // brake_info
   chassis_msgs::msg::BrakeInfo brake_info;
+  brake_info.header.sequence_num = seq_num;
   brake_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_brakeinfo_pub_->publish(std::move(brake_info));
   // gear_box_info
   chassis_msgs::msg::GearBoxInfo gear_box_info;
+  gear_box_info.header.sequence_num = seq_num;
   gear_box_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_gearboxinfo_pub_->publish(std::move(gear_box_info));
   // throttle_info
   chassis_msgs::msg::ThrottleInfo throttle_info;
+  throttle_info.header.sequence_num = seq_num;
   throttle_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_throttleinfo_pub_->publish(std::move(throttle_info));
   // vehicle_speed_info
   chassis_msgs::msg::VehicleSpeedInfo vehicle_speed_info;
+  vehicle_speed_info.header.sequence_num = seq_num;
   vehicle_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   vehicle_speed_info.header.module_name = "canbus";
   vehicle_speed_info.header.frame_id = "map";
@@ -421,21 +429,28 @@ void DynamicModelNode::PublishChassis() {
   chassis_vehiclespeedinfo_pub_->publish(std::move(vehicle_speed_info));
   // wheel_speed_info
   chassis_msgs::msg::WheelSpeedInfo wheel_speed_info;
+  wheel_speed_info.header.sequence_num = seq_num;
   wheel_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_wheelspeedinfo_pub_->publish(std::move(wheel_speed_info));
   // vehicle_body_info
   chassis_msgs::msg::VehicleBodyInfo vehicle_body_info;
+  vehicle_body_info.header.sequence_num = seq_num;
   vehicle_body_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   vehicle_body_info.is_trailer_jointed = is_trailer_;
   chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
   // steer_info
   chassis_msgs::msg::SteerInfo steer_info;
+  steer_info.header.sequence_num = seq_num;
   steer_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_steerinfo_pub_->publish(std::move(steer_info));
+
+  seq_num++;
 }
 
 void DynamicModelNode::PublishTrailerPose() {
   perception_msgs::msg::TrailerDetection trailer_pose_msg;
+  static int trailer_pose_msg_seq_num = 1;
+  trailer_pose_msg.header.sequence_num = trailer_pose_msg_seq_num++;
   trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   trailer_pose_msg.header.module_name = "perception";
   trailer_pose_msg.valid = is_trailer_;

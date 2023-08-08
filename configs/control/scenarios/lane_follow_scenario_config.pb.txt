@@ -24,25 +24,25 @@ stage_config: {
         control_horizon: 4
         enable_warm_start: true
       }
-      weight_x: 25
+      weight_x: 2.5
       weight_y: 20
-      weight_v: 2
+      weight_v: 20
       weight_phi: 20
-      weight_xf: 250
+      weight_xf: 25
       weight_yf: 200
-      weight_vf: 20
+      weight_vf: 200
       weight_phif: 200
-      weight_a: 0.1
-      weight_steer: 0.1
-      weight_jerk: 100
-      weight_steer_rate: 100
+      weight_a: 100
+      weight_steer: 100
+      weight_jerk: 1000000
+      weight_steer_rate: 1000000
 
       delta_x:300
       delta_y: 10
       delta_speed: 50
       delta_phi: 1.57
 
-      find_matched_point_by_position: true
+      find_matched_point_by_position: false
 
       vehicle_jerk_limit: 2.0
       enable_gain_scheduler: false
