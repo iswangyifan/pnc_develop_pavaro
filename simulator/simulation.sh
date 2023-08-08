@@ -28,7 +28,7 @@ if [[ $# -gt 0 ]]
        ros2 launch planning planning.launch.xml $use_sim_time &
  elif [[ $1 == "-c" ]]
   then
-       ros2 launch control control.launch.xml &
+       ros2 launch control control.launch.xml $use_sim_time &
  elif [[ $1 == "-pnc" ]]
   then
        ros2 launch planning planning.launch.xml $use_sim_time &
