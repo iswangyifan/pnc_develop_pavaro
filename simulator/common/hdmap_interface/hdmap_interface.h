@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-#include "simulator/emlanes_simulator/hdmap_interface/hdmap.h"
+#include "simulator/common/hdmap_interface/hdmap.h"
 #include "tinyxml.h"
 
 namespace deepway {
@@ -24,6 +24,8 @@ class HDMapInterface {
     return instance;
   }
   bool InitHDMap(const char* file_path);
+
+  bool InitHDMapWithScenario(const char* file_path);
 
   std::shared_ptr<HDMap> const GetHDMap() { return hdmap_; }
   int GetNearestLaneId(double x, double y, double theta, int id = -1);

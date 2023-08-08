@@ -278,8 +278,9 @@ bool ControlNode::Init() {
     return false;
   }
 
-  control_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
-                                           std::bind(&ControlNode::Run, this));
+  control_timer_ = rclcpp::create_timer(this, this->get_clock(),
+                                        std::chrono::milliseconds(20),
+                                        std::bind(&ControlNode::Run, this));
 
   // for data recorder
   // data_writer_ = std::make_unique<rosbag2_cpp::Writer>();
