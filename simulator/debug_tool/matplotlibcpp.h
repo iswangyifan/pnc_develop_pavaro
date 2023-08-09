@@ -1674,8 +1674,11 @@ inline bool fignum_exists(long number) {
   return ret;
 }
 
-inline void figure_size(size_t w, size_t h) {
+inline void figure_size(const std::string& str, size_t w, size_t h) {
   detail::_interpreter::get();
+
+  PyObject* args = PyTuple_New(1);
+  PyTuple_SetItem(args, 0, PyString_FromString(str.c_str()));
 
   const size_t dpi = 100;
   PyObject* size = PyTuple_New(2);
@@ -1688,7 +1691,7 @@ inline void figure_size(size_t w, size_t h) {
 
   PyObject* res =
       PyObject_Call(detail::_interpreter::get().s_python_function_figure,
-                    detail::_interpreter::get().s_python_empty_tuple, kwargs);
+                    /*detail::_interpreter::get().s_python_empty_tuple, */args, kwargs);
 
   Py_DECREF(kwargs);
 
@@ -2294,7 +2297,6 @@ inline void figtext(long x,long y,const std::string& str) {
   PyTuple_SetItem(args, 1, PyFloat_FromDouble(y));
   PyTuple_SetItem(args, 2, PyString_FromString(str.c_str()));
 
-  PyObject* kwargs = PyDict_New();
   PyObject* res =
       PyObject_CallObject(detail::_interpreter::get().s_python_function_figtext,args);
 

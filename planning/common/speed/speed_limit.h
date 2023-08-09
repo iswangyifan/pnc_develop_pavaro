@@ -7,7 +7,7 @@
 
 #include <vector>
 #include <algorithm>
-
+#include <fstream>
 #include "common/logger/logger.h"
 
 namespace deepway {
@@ -48,6 +48,15 @@ class SpeedLimit final {
 
   void Clear() {
     speed_limit_points_.clear();
+  }
+
+  std::string DebugString() const {
+    std::stringstream ss;
+    ss <<"SpeedLimit:\n";
+    for(const auto& it : speed_limit_points_){
+      ss << "s: "<< it.first<<"  speed_limit: "<<it.second<<"\n";  
+    }
+    return ss.str();
   }
 
  private:
