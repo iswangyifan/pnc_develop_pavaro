@@ -3,10 +3,10 @@
  *****************************************************************************/
 
 #include "pnc_map/reference_line_provider.h"
-#include "common/truck_state/truck_state_provider.h"
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
+#include "common/math/math_utils.h"
 #include "pnc_map/data_pool.h"
 
 namespace deepway {
@@ -14,6 +14,8 @@ namespace pnc_map {
 
 bool ReferenceLineProvider::CreateReferenceLines(
     const std::shared_ptr<pnc::EmLanes>& em_lines,
+    const pnc::LocalizePose& em_loc,
+    const pnc::LocalizePose& pnc_loc,
     std::list<ReferenceLine>* reference_lines) {
   auto get_lane_mark = [&](int id, pnc::LaneMark* const lane_mark) {
     bool found = false;
@@ -54,6 +56,15 @@ bool ReferenceLineProvider::CreateReferenceLines(
   reference_lines->clear();
   auto lane_process = pnc_map::LaneProcess::GetInstance();
 
+  static unsigned long seq = 0;
+  lane_process->UpdateTrackingUnits(seq++, em_loc);
+  pnc::PathPoint em_loc_p, pnc_loc_p;
+  em_loc_p.set_x(em_loc.x);
+  em_loc_p.set_y(em_loc.y);
+  em_loc_p.set_theta(em_loc.heading);
+  pnc_loc_p.set_x(pnc_loc.x);
+  pnc_loc_p.set_y(pnc_loc.y);
+  pnc_loc_p.set_theta(pnc_loc.heading);
   for (const auto& lane : em_lines->lane_info()) {
     ReferenceLine ref_line{};
 
@@ -76,6 +87,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
       AERROR << "Current lane " << lane_id << " generate centerline failed.";
       continue;
     }
+    // correct reference line path points due to pnc & em_line location differences
+    auto& ref_line_points = const_cast<std::vector<pnc::PathPoint>&>(ref_line.reference_points());
+    pnc::CoordTransform(em_loc_p, pnc_loc_p, &ref_line_points);
 
     ref_line.set_id(std::to_string(lane_id));
     auto left_lane =

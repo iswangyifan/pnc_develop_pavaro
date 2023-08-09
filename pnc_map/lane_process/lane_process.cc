@@ -18,6 +18,19 @@
 namespace deepway {
 namespace pnc_map {
 
+void LaneProcess::UpdateTrackingUnits(const unsigned long seq,
+                                      const pnc::LocalizePose& em_loc) {
+  seq_ = seq;
+  em_loc_ = em_loc;
+  for (auto it = tracking_units_.begin(); it != tracking_units_.end();) {
+    if (it->seq != seq_ || it->seq != seq_ - 1) {
+      it = tracking_units_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
 bool LaneProcess::Process(
     const pnc::LaneMark& left_lanemark,
     const pnc::LaneMark& right_lanemark,
@@ -138,109 +151,84 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
     const pnc::LaneMark& right_lanemark,
     ReferenceLine* const refenrence_line) {
   // param
-  static constexpr double segment_dist2 = 5.0 * 5.0;
+  static constexpr double segment_dist = 5.0;
   static constexpr double ref_step = 0.5;
 
-  // lamda func
-  auto is_mono_inc = [](std::vector<std::pair<double, double>> const& pts) {
-    if (pts.size() < 2) return true;
-    for (auto i = 1; i < pts.size(); ++i) {
-      if (pts[i].first - pts[i - 1].first <= ref_step) return false;
-    }
-    return true;
-  };
-  auto rotate = [](double theta,
-                   std::vector<std::pair<double, double>>* const pts) {
-    if (pts->empty()) return false;
-
-    auto cos = std::cos(theta);
-    auto sin = std::sin(theta);
-    double x_center = pts->front().first;
-    double y_center = pts->front().second;
-
-    for (auto& pt : *pts) {
-      auto x_relative = pt.first - x_center;
-      auto y_relative = pt.second - y_center;
-      pt.first = x_center + x_relative * cos - y_relative * sin;
-      pt.second = y_center + x_relative * sin + y_relative * cos;
-    }
-    return true;
-  };
-  auto dist2 = [](std::pair<double, double> const& p1,
-                  std::pair<double, double> const& p2) {
-    return (p1.first - p2.first) * (p1.first - p2.first) +
-           (p1.second - p2.second) * (p1.second - p2.second);
-  };
-
-  // fit left and right curves
+  // select sparsed points sx/sy
   const auto& left_pts = left_lanemark.pts_vehicle_coord();
   const auto& right_pts = right_lanemark.pts_vehicle_coord();
   if (left_pts.size()== 0 || right_pts.size()== 0) {
     AERROR << "LaneProcess : left or right pts empty";
     return false;
   }
-  pnc::Interpolation1D::DataType left_sparsed_pts; // select sparsed points
-  pnc::Interpolation1D::DataType right_sparsed_pts;
-  auto left_back_pt = std::make_pair(left_pts[left_pts.size() - 1].x(),
-                                     left_pts[left_pts.size() - 1].y());
-  auto right_back_pt = std::make_pair(right_pts[right_pts.size() - 1].x(),
-                                      right_pts[right_pts.size() - 1].y());
+  pnc::Interpolation1D::DataType left_sparsed_pts_sx;
+  pnc::Interpolation1D::DataType left_sparsed_pts_sy;
+  pnc::Interpolation1D::DataType right_sparsed_pts_sx;
+  pnc::Interpolation1D::DataType right_sparsed_pts_sy;
+  double left_accu_s = 0.0;
   for (auto i = 0; i < left_pts.size(); ++i) {
-    auto pt = std::make_pair(left_pts[i].x(), left_pts[i].y());
-    if (i == 0 || i == left_pts.size() - 1 ||
-        (dist2(pt, left_sparsed_pts.back()) >= segment_dist2 &&
-         dist2(pt, left_back_pt) >= segment_dist2)) {
-      left_sparsed_pts.emplace_back(pt);
+    if (i > 0) {
+      left_accu_s += std::hypot(left_pts[i].x() - left_pts[i - 1].x(),
+                                left_pts[i].y() - left_pts[i - 1].y());
+    }
+    if (i == 0 || left_accu_s - left_sparsed_pts_sx.back().first >= segment_dist) {
+      left_sparsed_pts_sx.emplace_back(
+          std::make_pair(left_accu_s, left_pts[i].x()));
+      left_sparsed_pts_sy.emplace_back(
+          std::make_pair(left_accu_s, left_pts[i].y()));
     }
   }
+  double right_accu_s = 0.0;
   for (auto i = 0; i < right_pts.size(); ++i) {
-    auto pt = std::make_pair(right_pts[i].x(), right_pts[i].y());
-    if (i == 0 || i == right_pts.size() - 1 ||
-        (dist2(pt, right_sparsed_pts.back()) >= segment_dist2 &&
-         dist2(pt, right_back_pt) >= segment_dist2)) {
-      right_sparsed_pts.emplace_back(pt);
+    if (i > 0) {
+      right_accu_s += std::hypot(right_pts[i].x() - right_pts[i - 1].x(),
+                                 right_pts[i].y() - right_pts[i - 1].y());
+    }
+    if (i == 0 || right_accu_s - right_sparsed_pts_sx.back().first >= segment_dist) {
+      right_sparsed_pts_sx.emplace_back(
+          std::make_pair(right_accu_s, right_pts[i].x()));
+      right_sparsed_pts_sy.emplace_back(
+          std::make_pair(right_accu_s, right_pts[i].y()));
     }
   }
-  if (left_sparsed_pts.empty() || right_sparsed_pts.empty()) {
+  if (left_sparsed_pts_sx.empty() || right_sparsed_pts_sx.empty()) {
     AERROR << "LaneProcess : left or right fitting select pts empty";
     return false;
   }
-  bool is_mono = is_mono_inc(left_sparsed_pts) && is_mono_inc(right_sparsed_pts); // monotone judgement
-  double theta;
-  if (!is_mono) { // rotate
-    auto left_theta = std::atan2(
-        left_sparsed_pts.back().second - left_sparsed_pts.front().second,
-        left_sparsed_pts.back().first - left_sparsed_pts.front().first);
-    auto right_theta = std::atan2(
-        right_sparsed_pts.back().second - right_sparsed_pts.front().second,
-        right_sparsed_pts.back().first - right_sparsed_pts.front().first);
-    theta = std::abs(left_theta) > std::abs(right_theta) ? left_theta : right_theta;
-    rotate(-theta, &left_sparsed_pts);
-    rotate(-theta, &right_sparsed_pts);
-    // if (!is_mono_inc(left_sparsed_pts) || !is_mono_inc(right_sparsed_pts)) {
-    //   AERROR << "LaneProcess : not mono even after do rotation";
-    //   return false;
-    // }
-  }
-  auto left_spline = std::make_shared<pnc::Interpolation1D>(); // fitting
-  auto right_spline = std::make_shared<pnc::Interpolation1D>();
-  if (!left_spline->Init(left_sparsed_pts)) {
+
+  // fitting sx/sy
+  auto left_spline_sx = std::make_shared<pnc::Interpolation1D>();
+  auto left_spline_sy = std::make_shared<pnc::Interpolation1D>();
+  auto right_spline_sx = std::make_shared<pnc::Interpolation1D>();
+  auto right_spline_sy = std::make_shared<pnc::Interpolation1D>();
+  if (!left_spline_sx->Init(left_sparsed_pts_sx) ||
+      !left_spline_sy->Init(left_sparsed_pts_sy)) {
     AERROR << "LaneProcess : left_sparsed_pts initialization failed!";
     return false;
   }
-  if (!right_spline->Init(right_sparsed_pts)) {
+  if (!right_spline_sx->Init(right_sparsed_pts_sx) ||
+      !right_spline_sy->Init(right_sparsed_pts_sy)) {
     AERROR << "LaneProcess : right_sparsed_pts initialization failed!";
     return false;
   }
-  auto lane_start = std::max(left_sparsed_pts.front().first, right_sparsed_pts.front().first);
-  auto lane_end = std::min(left_sparsed_pts.back().first, right_sparsed_pts.back().first);
-  std::vector<std::pair<double, double>> fit_points;
-  for (double x = lane_start; x < lane_end; x += ref_step) {
-    fit_points.emplace_back(std::make_pair(
-        x, 0.5 * (left_spline->Interpolate(x) + right_spline->Interpolate(x))));
+
+  // generate left/right line
+  auto lane_start = 0.0;
+  auto lane_end = std::min(left_accu_s, right_accu_s);
+  std::vector<pose2d_t> left_points;
+  std::vector<pose2d_t> right_points;
+  for (double s = lane_start; s < lane_end; s += ref_step) {
+    left_points.emplace_back(std::make_pair(left_spline_sx->Interpolate(s),
+                                            left_spline_sy->Interpolate(s)));
+    right_points.emplace_back(std::make_pair(right_spline_sx->Interpolate(s),
+                                             right_spline_sy->Interpolate(s)));
   }
-  if (!is_mono) { // rotate back
-    rotate(theta, &fit_points);
+
+  // generate middle line
+  std::vector<pose2d_t> fit_points(left_points.size());
+  for (auto i = 0; i < fit_points.size(); ++i) {
+    fit_points[i].first = 0.5 * (left_points[i].first + right_points[i].first);
+    fit_points[i].second = 0.5 * (left_points[i].second + right_points[i].second);
   }
 
   // deviation smoother

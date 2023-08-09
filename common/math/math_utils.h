@@ -7,6 +7,7 @@
 
 #include "pnc_point.pb.h"
 #include "common/math/vec2d.h"
+#include <vector>
 
 // TODO(mpt): just small function, not class
 namespace deepway {
@@ -47,6 +48,9 @@ double QuaternionToHeading(const double qw, const double qx,
 double Distance(const PathPoint& pt0, const PathPoint& pt1);
 double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1);
 double DistanceSquare(const PathPoint& pt0, const PathPoint& pt1);
+void CoordTransform(const PathPoint& from,
+                    const PathPoint& to,
+                    std::vector<PathPoint>* const path);
 
 /**
  * @brief Clamp a value between two bounds.
