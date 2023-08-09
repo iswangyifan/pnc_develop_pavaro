@@ -11,6 +11,8 @@ fi
 
 use_sim_time="use_sim_time:=true"
 
+ros2 bag record -a -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
+
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
 sleep 1
@@ -46,3 +48,4 @@ pkill -f planning
 pkill -f planning_debug
 pkill -f control_debug
 pkill -f control
+pkill -f rosbag

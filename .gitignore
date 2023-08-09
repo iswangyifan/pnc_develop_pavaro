@@ -18,6 +18,9 @@ log/
 simulator/log/
 simulator/0
 
+# bag
+bag/
+
 # build
 build-special/
 output/

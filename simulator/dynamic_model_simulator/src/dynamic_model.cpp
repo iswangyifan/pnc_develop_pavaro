@@ -482,6 +482,7 @@ void DynamicModelNode::PublishOverlayText() {
   std::stringstream planning_ss;
   planning_ss << std::fixed;
   if (planning_traj_) {
+    planning_ss << "time: " << planning_traj_->header.timestamp_sec << "\n";
     planning_ss << "scenario_type:  ";
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {

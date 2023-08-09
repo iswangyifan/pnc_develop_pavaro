@@ -98,6 +98,7 @@ struct _interpreter {
   PyObject* s_python_function_barh;
   PyObject* s_python_function_colorbar;
   PyObject* s_python_function_subplots_adjust;
+  PyObject* s_python_function_figtext;
 
   /* For now, _interpreter is implemented as a singleton since its currently not
      possible to have
@@ -272,6 +273,7 @@ struct _interpreter {
     s_python_function_barh = safe_import(pymod, "barh");
     s_python_function_colorbar = PyObject_GetAttrString(pymod, "colorbar");
     s_python_function_subplots_adjust = safe_import(pymod, "subplots_adjust");
+    s_python_function_figtext = safe_import(pymod, "figtext");
 #ifndef WITHOUT_NUMPY
     s_python_function_imshow = safe_import(pymod, "imshow");
 #endif
@@ -2281,6 +2283,22 @@ inline void close() {
   if (!res) throw std::runtime_error("Call to close() failed.");
 
   Py_DECREF(res);
+}
+
+inline void figtext(long x,long y,const std::string& str) {
+    detail::_interpreter::get();
+
+  // construct positional args
+  PyObject* args = PyTuple_New(3);
+  PyTuple_SetItem(args, 0, PyFloat_FromDouble(x));
+  PyTuple_SetItem(args, 1, PyFloat_FromDouble(y));
+  PyTuple_SetItem(args, 2, PyString_FromString(str.c_str()));
+
+  PyObject* kwargs = PyDict_New();
+  PyObject* res =
+      PyObject_CallObject(detail::_interpreter::get().s_python_function_figtext,args);
+
+  if (!res) throw std::runtime_error("Call to close() failed.");
 }
 
 inline void xkcd() {
