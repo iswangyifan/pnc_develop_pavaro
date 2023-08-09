@@ -6,6 +6,7 @@
 
 #include "common/file/file.h"
 #include "common/logger/logger.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
@@ -16,6 +17,7 @@ LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal)
   pnc::File::GetProtoConfig<LaneDeciderConfig>(
       FLAGS_lane_decider_default_config_file, &config_);
   load_default_config_ = true;
+  truck_config_ = pnc::TruckConfigProvider::GetConfig();
 }
 
 LaneDecider::LaneDecider(const LaneDeciderConfig& config,
@@ -27,6 +29,7 @@ LaneDecider::LaneDecider(const LaneDeciderConfig& config,
     load_default_config_ = true;
   }
   config_.MergeFrom(config);
+  truck_config_ = pnc::TruckConfigProvider::GetConfig();
 }
 
 bool LaneDecider::Process(Frame* const frame) {
@@ -115,11 +118,11 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
 
   // Init distance between obstacle and ego.
   current_lane_closest_obs_dist_front_ = std::numeric_limits<float>::max();
-  current_lane_closest_obs_dist_back_ = std::numeric_limits<float>::lowest();
+  current_lane_closest_obs_dist_back_ = std::numeric_limits<float>::max();
   left_lane_closest_obs_dist_front_ = std::numeric_limits<float>::max();
-  left_lane_closest_obs_dist_back_ = std::numeric_limits<float>::lowest();
+  left_lane_closest_obs_dist_back_ = std::numeric_limits<float>::max();
   right_lane_closest_obs_dist_front_ = std::numeric_limits<float>::max();
-  right_lane_closest_obs_dist_back_ = std::numeric_limits<float>::lowest();
+  right_lane_closest_obs_dist_back_ = std::numeric_limits<float>::max();
 
   if (frame->obstacles().empty()) {
     return;
@@ -133,7 +136,8 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
           : cur_reference_line_info_->tractor_sl_boundary().start_s();
   float ego_end_s = cur_reference_line_info_->tractor_sl_boundary().end_s();
   int i = 0;
-
+  ADEBUG << "ego_start_s = " << ego_start_s;
+  ADEBUG << "ego_end_s = " << ego_end_s;
   for (const auto* iter : frame->obstacles()) {
     i++;
     // judge if obstacle is in current lane
@@ -238,8 +242,11 @@ bool LaneDecider::UpdateDecisionObsIndex(
   bool is_obstacle_front =
       (obstacle_sl_point.s() > ego_sl_point.s()) ? true : false;
   double distance = 0;
+  ADEBUG << "obstacle_sl_point.s() = " << obstacle_sl_point.s();
+  ADEBUG << "ego_sl_point.s() = " << ego_sl_point.s();
   ADEBUG << "ego_end_s = " << ego_end_s;
   ADEBUG << "obstacle_slboundary.start_s() = " << obstacle_slboundary.start_s();
+  ADEBUG << "obstacle_slboundary.end_s() = " << obstacle_slboundary.end_s();
 
   if (is_obstacle_front) {
     distance = obstacle_slboundary.start_s() - ego_end_s;
@@ -249,7 +256,7 @@ bool LaneDecider::UpdateDecisionObsIndex(
     }
   } else {
     distance = ego_start_s - obstacle_slboundary.end_s();
-    if (distance > *closest_obs_dist_back) {
+    if (distance < *closest_obs_dist_back) {
       *closest_obs_dist_back = distance;
       *closest_obs_back_index = index - 1;
     }
@@ -363,6 +370,9 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
         frame.truck_state().tractor_state().linear_velocity();
     const Obstacle* front_obstacle_ptr =
         frame.obstacles()[closest_obs_front_index];
+    if (!front_obstacle_ptr) {
+      return false;
+    }
     ADEBUG << "current speed:" << current_speed;
     double th_max_dist_front =
         current_speed * config_.max_safe_distance_front_time() +
@@ -373,7 +383,7 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     ADEBUG << "th_min_dist_front = " << th_min_dist_front;
     ADEBUG << "closest_obs_dist_front = " << closest_obs_dist_front;
     if (closest_obs_dist_front < th_min_dist_front) {
-      AERROR << "Obstacle too near!";
+      AERROR << "Front obstacle is too near!";
       return false;
     }
 
@@ -394,22 +404,39 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
 
   if (closest_obs_back_index >= 0) {
     const Obstacle* back_obstacle_ptr =
-        frame.obstacles()[closest_obs_front_index];
+        frame.obstacles()[closest_obs_back_index];
+    if (!back_obstacle_ptr) {
+      return false;
+    }
+
+    double back_static_obstacle_safe_dis =
+        frame.truck_state().trailer_state_valid()
+            ? config_.back_static_obstacle_safe_dis() +
+                  truck_config_.trailer_config().front_edge_to_center() +
+                  truck_config_.trailer_config().back_edge_to_center()
+            : config_.back_static_obstacle_safe_dis();
+
     double current_speed =
         frame.truck_state().tractor_state().linear_velocity();
     double th_max_dist_back =
-        -1.0 * (current_speed * config_.max_safe_distance_back_time() +
-                config_.min_obst_dist_back());
+        back_obstacle_ptr->is_static()
+            ? back_static_obstacle_safe_dis
+            : (current_speed * config_.max_safe_distance_back_time() +
+               config_.min_obst_dist_back());
     double th_min_dist_back =
-        -1.0 * (current_speed * config_.min_safe_distance_back_time() +
-                config_.min_obst_dist_back());
-    if (closest_obs_dist_back > th_min_dist_back) {
-      AERROR << "Back obstacle too near!";
+        back_obstacle_ptr->is_static()
+            ? back_static_obstacle_safe_dis
+            : current_speed * config_.min_safe_distance_back_time() +
+                  config_.min_obst_dist_back();
+    ADEBUG << "th_max_dist_back = " << th_max_dist_back;
+    ADEBUG << "th_min_dist_back = " << th_min_dist_back;
+    if (closest_obs_dist_back < th_min_dist_back) {
+      AERROR << "Back obstacle is too near!";
       return false;
     }
 
     // back obs is not far(middle far), check speed is satisfied
-    if (closest_obs_dist_back > th_max_dist_back) {
+    if (closest_obs_dist_back > th_min_dist_back) {
       double satisfy_speed_max =
           current_speed * config_.max_safe_speed_back_ratio();
       if (back_obstacle_ptr->speed() > satisfy_speed_max) {

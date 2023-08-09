@@ -11,6 +11,7 @@
 #include "common/math/box2d.h"
 #include "common/math/cartesian_frenet_conversion.h"
 #include "common/time/time.h"
+#include "common/util/truck_helper.h"
 #include "planning/common/obstacle/obstacle.h"
 #include "planning/common/speed/st_boundary.h"
 #include "planning/common/speed/st_graph_data.h"
@@ -92,6 +93,7 @@ bool StGraphDecider::Process(
   st_graph_data->LoadData(
     boundaries, planning_start_point, speed_limit, obstacles_id_set,
     cruising_speed, path_data_length);
+  // DrawDebugInfo();
   return true;
 }
 
@@ -111,9 +113,69 @@ bool StGraphDecider::Process(
 //   return min_s_on_graph < kDoubleEpsilon ? 0.0 : min_s_on_graph;
 // }
 
+void StGraphDecider::DrawDebugInfo() {
+  pnc::Debug* debug_info = internal_->mutable_debug_info();
+  pnc::Chart* chart_1 = debug_info->add_charts();
+  chart_1->set_title("path_data && obs trajectory");
+  const auto& planned_path = reference_line_info_->path_data().planned_path();
+  const auto& front_pt = planned_path.front();
+  chart_1->mutable_options()->mutable_x()->set_min(-10);
+  chart_1->mutable_options()->mutable_x()->set_max(planned_path.back().x() -
+                                                   front_pt.x());
+  chart_1->mutable_options()->mutable_x()->set_label_string("x(m)");
 
+  pnc::Polygon* adc_polygon = chart_1->add_polygon();
+  adc_polygon->set_label("adc");
+  const auto& adc_box = pnc::TruckHelper::TractorBox(front_pt);
 
+  for (const auto& corner : adc_box.corners()) {
+    pnc::Point2D* point = adc_polygon->add_point();
+    point->set_x(corner.x() - front_pt.x());
+    point->set_y(corner.y() - front_pt.y());
+  }
+  double max_y = 0.0;
+  pnc::Line* planned_path_line = chart_1->add_line();
+  (*planned_path_line->mutable_properties())["color"] = "r";
+  (*planned_path_line->mutable_properties())["linestyle"] = "dashed";
+  for (const auto& pt : planned_path) {
+    pnc::Point2D* point = planned_path_line->add_point();
+    point->set_x(pt.x() - front_pt.x());
+    point->set_y(pt.y() - front_pt.y());
+    if (max_y < std::fabs(pt.y() - front_pt.y())) {
+      max_y = std::fabs(pt.y() - front_pt.y());
+    }
+  }
+  chart_1->mutable_options()->mutable_y()->set_min(-std::fmax(10, max_y));
+  chart_1->mutable_options()->mutable_y()->set_max(std::fmax(10, max_y));
+  chart_1->mutable_options()->mutable_y()->set_label_string("y(m)");
 
+  const auto* path_decision = reference_line_info_->path_decision();
+
+  for (const auto* obstacle : path_decision->obstacles().Items()) {
+    pnc::Polygon* obs_polygon = chart_1->add_polygon();
+    (*obs_polygon->mutable_properties())["color"] = "b";
+    obs_polygon->set_label("obs_ " + obstacle->id());
+    const auto& obs_box = obstacle->bounding_box();
+    for (const auto& corner : obs_box.corners()) {
+      pnc::Point2D* point = obs_polygon->add_point();
+      point->set_x(corner.x() - front_pt.x());
+      point->set_y(corner.y() - front_pt.y());
+    }
+    if (obstacle->HasTrajectory()) {
+      pnc::Line* obs_traj_line = chart_1->add_line();
+      (*obs_traj_line->mutable_properties())["color"] = "b";
+      (*obs_traj_line->mutable_properties())["linestyle"] = "dashed";
+      const auto& obs_traj = obstacle->trajectory();
+      for (size_t i = 0; i < obs_traj.trajectory_point_size(); ++i) {
+        pnc::Point2D* point = obs_traj_line->add_point();
+        point->set_x(obs_traj.trajectory_point(i).path_point().x() -
+                     front_pt.x());
+        point->set_y(obs_traj.trajectory_point(i).path_point().y() -
+                     front_pt.y());
+      }
+    }
+  }
+}
 
 } // namespace planning
 } // namespace deepway
