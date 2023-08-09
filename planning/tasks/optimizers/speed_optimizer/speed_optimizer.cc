@@ -17,10 +17,15 @@ namespace deepway {
 namespace planning {
 constexpr double kMathEpsilon = 1e-5;
 
-constexpr double kStopBuffer = 5.0;
-constexpr double kYieldBuffer = 5.0;
-constexpr double kFollowBuffer = 5.0;
-constexpr double kOverTakeBuffer = 10.0;
+// constexpr double kStopBuffer = 5.0;
+// constexpr double kYieldBuffer = 5.0;
+// constexpr double kFollowBuffer = 5.0;
+// constexpr double kOverTakeBuffer = 10.0;
+
+constexpr double kStopBuffer = 0.0;
+constexpr double kYieldBuffer = 0.0;
+constexpr double kFollowBuffer = 0.0;
+constexpr double kOverTakeBuffer = 0.0;
 
 SpeedOptimizer::SpeedOptimizer(
     const pnc::TaskConfig& config,
@@ -185,6 +190,8 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     ds_bounds_.emplace_back(0.0, upper_bound);
   }
   piecewise_jerk_speed_optimizer.set_ds_bounds(ds_bounds_);
+
+  // AERROR << st_graph_data.speed_limit().DebugString();
 
   // optimize and get speed data
   std::vector<double> opt_s;
