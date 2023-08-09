@@ -56,7 +56,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
   reference_lines->clear();
   auto lane_process = pnc_map::LaneProcess::GetInstance();
 
-  static unsigned long seq = 0;
+  static uint64_t seq = 0;
   lane_process->UpdateTrackingUnits(seq++, em_loc);
   pnc::PathPoint em_loc_p, pnc_loc_p;
   em_loc_p.set_x(em_loc.x);

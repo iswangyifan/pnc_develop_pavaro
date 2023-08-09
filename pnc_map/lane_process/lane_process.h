@@ -20,10 +20,17 @@ typedef std::pair<double, double> pose2d_t;
 
 struct TrackingUnit {
   int id;
-  unsigned long seq;
+  uint64_t seq;
   pnc::LocalizePose em_loc;
   std::vector<pose2d_t> fit_input;
   std::vector<pose2d_t> fit_output;
+
+  TrackingUnit(int id, uint64_t seq, pnc::LocalizePose em_loc)
+      : id(id), seq(seq), em_loc(em_loc){};
+  void set_fit_input(const std::vector<pose2d_t>& input) { fit_input = input; };
+  void set_fit_output(const std::vector<pose2d_t>& output) {
+    fit_output = output;
+  };
 };
 
 class LaneProcess {
@@ -36,7 +43,7 @@ class LaneProcess {
     return instance;
   }
 
-  void UpdateTrackingUnits(const unsigned long seq,
+  void UpdateTrackingUnits(const uint64_t seq,
                            const pnc::LocalizePose& em_loc);
 
   bool Process(
@@ -115,6 +122,10 @@ class LaneProcess {
                     point = std::move(xy);
                   });
   }
+
+  std::vector<pose2d_t> FitLaneMark(const pnc::LaneMark& lanemark,
+                                    const double seg_dist,
+                                    const double line_step);
 
  private:
   double zero_x_, zero_y_;

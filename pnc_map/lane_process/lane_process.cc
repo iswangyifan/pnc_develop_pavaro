@@ -18,7 +18,7 @@
 namespace deepway {
 namespace pnc_map {
 
-void LaneProcess::UpdateTrackingUnits(const unsigned long seq,
+void LaneProcess::UpdateTrackingUnits(const uint64_t seq,
                                       const pnc::LocalizePose& em_loc) {
   seq_ = seq;
   em_loc_ = em_loc;
@@ -154,78 +154,17 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
   static constexpr double segment_dist = 5.0;
   static constexpr double ref_step = 0.5;
 
-  // select sparsed points sx/sy
-  const auto& left_pts = left_lanemark.pts_vehicle_coord();
-  const auto& right_pts = right_lanemark.pts_vehicle_coord();
-  if (left_pts.size()== 0 || right_pts.size()== 0) {
-    AERROR << "LaneProcess : left or right pts empty";
-    return false;
-  }
-  pnc::Interpolation1D::DataType left_sparsed_pts_sx;
-  pnc::Interpolation1D::DataType left_sparsed_pts_sy;
-  pnc::Interpolation1D::DataType right_sparsed_pts_sx;
-  pnc::Interpolation1D::DataType right_sparsed_pts_sy;
-  double left_accu_s = 0.0;
-  for (auto i = 0; i < left_pts.size(); ++i) {
-    if (i > 0) {
-      left_accu_s += std::hypot(left_pts[i].x() - left_pts[i - 1].x(),
-                                left_pts[i].y() - left_pts[i - 1].y());
-    }
-    if (i == 0 || left_accu_s - left_sparsed_pts_sx.back().first >= segment_dist) {
-      left_sparsed_pts_sx.emplace_back(
-          std::make_pair(left_accu_s, left_pts[i].x()));
-      left_sparsed_pts_sy.emplace_back(
-          std::make_pair(left_accu_s, left_pts[i].y()));
-    }
-  }
-  double right_accu_s = 0.0;
-  for (auto i = 0; i < right_pts.size(); ++i) {
-    if (i > 0) {
-      right_accu_s += std::hypot(right_pts[i].x() - right_pts[i - 1].x(),
-                                 right_pts[i].y() - right_pts[i - 1].y());
-    }
-    if (i == 0 || right_accu_s - right_sparsed_pts_sx.back().first >= segment_dist) {
-      right_sparsed_pts_sx.emplace_back(
-          std::make_pair(right_accu_s, right_pts[i].x()));
-      right_sparsed_pts_sy.emplace_back(
-          std::make_pair(right_accu_s, right_pts[i].y()));
-    }
-  }
-  if (left_sparsed_pts_sx.empty() || right_sparsed_pts_sx.empty()) {
-    AERROR << "LaneProcess : left or right fitting select pts empty";
-    return false;
-  }
-
-  // fitting sx/sy
-  auto left_spline_sx = std::make_shared<pnc::Interpolation1D>();
-  auto left_spline_sy = std::make_shared<pnc::Interpolation1D>();
-  auto right_spline_sx = std::make_shared<pnc::Interpolation1D>();
-  auto right_spline_sy = std::make_shared<pnc::Interpolation1D>();
-  if (!left_spline_sx->Init(left_sparsed_pts_sx) ||
-      !left_spline_sy->Init(left_sparsed_pts_sy)) {
-    AERROR << "LaneProcess : left_sparsed_pts initialization failed!";
-    return false;
-  }
-  if (!right_spline_sx->Init(right_sparsed_pts_sx) ||
-      !right_spline_sy->Init(right_sparsed_pts_sy)) {
-    AERROR << "LaneProcess : right_sparsed_pts initialization failed!";
-    return false;
-  }
-
   // generate left/right line
-  auto lane_start = 0.0;
-  auto lane_end = std::min(left_accu_s, right_accu_s);
-  std::vector<pose2d_t> left_points;
-  std::vector<pose2d_t> right_points;
-  for (double s = lane_start; s < lane_end; s += ref_step) {
-    left_points.emplace_back(std::make_pair(left_spline_sx->Interpolate(s),
-                                            left_spline_sy->Interpolate(s)));
-    right_points.emplace_back(std::make_pair(right_spline_sx->Interpolate(s),
-                                             right_spline_sy->Interpolate(s)));
+  auto left_points = FitLaneMark(left_lanemark, segment_dist, ref_step);
+  auto right_points = FitLaneMark(right_lanemark, segment_dist, ref_step);
+  auto pts_size = std::min(left_points.size(), right_points.size());
+  if (pts_size == 0) {
+    AERROR << "LaneProcess : Lane mark fitting failed!";
+    return false;
   }
 
   // generate middle line
-  std::vector<pose2d_t> fit_points(left_points.size());
+  std::vector<pose2d_t> fit_points(pts_size);
   for (auto i = 0; i < fit_points.size(); ++i) {
     fit_points[i].first = 0.5 * (left_points[i].first + right_points[i].first);
     fit_points[i].second = 0.5 * (left_points[i].second + right_points[i].second);
@@ -666,6 +605,57 @@ bool LaneProcess::ComputePathPointsProfile(
     ddkappa->push_back(std::move(t_ddkappa));
   }
   return true;
+}
+
+std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
+                                               const double seg_dist,
+                                               const double line_step) {
+  std::vector<pose2d_t> result;
+
+  // check duplicates id
+  for (auto const& unit : tracking_units_) {
+    if (lanemark.id() == unit.id && seq_ == unit.seq) {
+      result = unit.fit_output;
+      return result;
+    }
+  }
+
+  const auto& ori_pts = lanemark.pts_vehicle_coord();
+  if (ori_pts.empty()) {
+    return result;
+  }
+
+  pnc::Interpolation1D::DataType sparsed_pts_sx;
+  pnc::Interpolation1D::DataType sparsed_pts_sy;
+  double accu_s = 0.0;
+  for (auto i = 0; i < ori_pts.size(); ++i) {
+    if (i > 0) {
+      accu_s += std::hypot(ori_pts[i].x() - ori_pts[i - 1].x(),
+                           ori_pts[i].y() - ori_pts[i - 1].y());
+    }
+    if (i == 0 || accu_s - sparsed_pts_sx.back().first >= seg_dist) {
+      sparsed_pts_sx.emplace_back(std::make_pair(accu_s, ori_pts[i].x()));
+      sparsed_pts_sy.emplace_back(std::make_pair(accu_s, ori_pts[i].y()));
+    }
+  }
+  if (sparsed_pts_sx.empty()) {
+    return result;
+  }
+
+  auto spline_sx = std::make_shared<pnc::Interpolation1D>();
+  auto spline_sy = std::make_shared<pnc::Interpolation1D>();
+  if (!spline_sx->Init(sparsed_pts_sx) || !spline_sy->Init(sparsed_pts_sy)) {
+    return result;
+  }
+
+  for (double s = 0.0; s <= accu_s; s += line_step) {
+    result.emplace_back(
+        std::make_pair(spline_sx->Interpolate(s), spline_sy->Interpolate(s)));
+  }
+  TrackingUnit unit(lanemark.id(), seq_, em_loc_);
+  unit.set_fit_output(result);
+  tracking_units_.emplace_back(std::move(unit));
+  return result;
 }
 
 }  // namespace pnc_map
