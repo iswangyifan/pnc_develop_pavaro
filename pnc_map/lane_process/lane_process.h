@@ -22,12 +22,14 @@ struct TrackingUnit {
   int id;
   uint64_t seq;
   pnc::LocalizePose em_loc;
-  std::vector<pose2d_t> fit_input;
+  std::vector<pnc::Point3D> fit_input; // x/y: last fit point coord, z: last fit point s
   std::vector<pose2d_t> fit_output;
 
   TrackingUnit(int id, uint64_t seq, pnc::LocalizePose em_loc)
       : id(id), seq(seq), em_loc(em_loc){};
-  void set_fit_input(const std::vector<pose2d_t>& input) { fit_input = input; };
+  void set_fit_input(const std::vector<pnc::Point3D>& input) {
+    fit_input = input;
+  };
   void set_fit_output(const std::vector<pose2d_t>& output) {
     fit_output = output;
   };
@@ -125,7 +127,8 @@ class LaneProcess {
 
   std::vector<pose2d_t> FitLaneMark(const pnc::LaneMark& lanemark,
                                     const double seg_dist,
-                                    const double line_step);
+                                    const double line_step,
+                                    const double keep_dist);
 
  private:
   double zero_x_, zero_y_;

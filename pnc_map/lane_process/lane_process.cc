@@ -23,7 +23,7 @@ void LaneProcess::UpdateTrackingUnits(const uint64_t seq,
   seq_ = seq;
   em_loc_ = em_loc;
   for (auto it = tracking_units_.begin(); it != tracking_units_.end();) {
-    if (it->seq != seq_ || it->seq != seq_ - 1) {
+    if (it->seq != seq_ && it->seq != seq_ - 1) {
       it = tracking_units_.erase(it);
     } else {
       ++it;
@@ -153,10 +153,11 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
   // param
   static constexpr double segment_dist = 5.0;
   static constexpr double ref_step = 0.5;
+  static constexpr double tracking_dist = 50.0;
 
   // generate left/right line
-  auto left_points = FitLaneMark(left_lanemark, segment_dist, ref_step);
-  auto right_points = FitLaneMark(right_lanemark, segment_dist, ref_step);
+  auto left_points = FitLaneMark(left_lanemark, segment_dist, ref_step, tracking_dist);
+  auto right_points = FitLaneMark(right_lanemark, segment_dist, ref_step, tracking_dist);
   auto pts_size = std::min(left_points.size(), right_points.size());
   if (pts_size == 0) {
     AERROR << "LaneProcess : Lane mark fitting failed!";
@@ -609,14 +610,28 @@ bool LaneProcess::ComputePathPointsProfile(
 
 std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
                                                const double seg_dist,
-                                               const double line_step) {
+                                               const double line_step,
+                                               const double keep_dist) {
   std::vector<pose2d_t> result;
+  std::vector<pnc::Point3D> last_input;
 
   // check duplicates id
   for (auto const& unit : tracking_units_) {
-    if (lanemark.id() == unit.id && seq_ == unit.seq) {
+    if (lanemark.id() != unit.id) continue;
+    if (seq_ == unit.seq && !unit.fit_output.empty()) {
       result = unit.fit_output;
       return result;
+    }
+    if (seq_ - 1 == unit.seq && FLAGS_enable_lane_mark_tracking) {
+      last_input = unit.fit_input;
+      pnc::PathPoint last_loc, cur_loc;
+      last_loc.set_x(unit.em_loc.x);
+      last_loc.set_y(unit.em_loc.y);
+      last_loc.set_theta(unit.em_loc.heading);
+      cur_loc.set_x(em_loc_.x);
+      cur_loc.set_y(em_loc_.y);
+      cur_loc.set_theta(em_loc_.heading);
+      pnc::CoordTransform(last_loc, cur_loc, &last_input);
     }
   }
 
@@ -625,17 +640,51 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
     return result;
   }
 
+  // generate fit_data
+  std::vector<pnc::Point3D>::iterator fb, fe;
+  double min_d = std::numeric_limits<double>::max();
+  double accu_d = 0.0;
+  bool find_fb = false;
+  bool find_fe = false;
+  for (auto it = last_input.begin(); it != last_input.end(); ++it) {
+    double tmp_d =
+        std::hypot(it->x() - ori_pts[0].x(), 2, it->y() - ori_pts[0].y());
+    if (tmp_d > min_d) {
+      if (!find_fb) {
+        fb = it;
+        find_fb = true;
+      } else {
+        if (it->z() - fb->z() > keep_dist) {
+          fe = it;
+          find_fe = true;
+        }
+      }
+    } else {
+      min_d = tmp_d;
+    }
+  }
+  if (!find_fe) {
+    fe = last_input.end();
+  }
+
+  std::vector<pnc::Point3D> fit_data(fb, fe);
+  fit_data.insert(fit_data.end(), ori_pts.begin() + fit_data.size(), ori_pts.end());
+  double accu_s = 0.0;
+  for (auto i = 0; i < fit_data.size(); ++i) {
+    if (i > 0) {
+      accu_s += std::hypot(fit_data[i].x() - fit_data[i - 1].x(),
+                           fit_data[i].y() - fit_data[i - 1].y());
+    }
+    fit_data[i].set_z(accu_s);
+  }
+
+  // fitting
   pnc::Interpolation1D::DataType sparsed_pts_sx;
   pnc::Interpolation1D::DataType sparsed_pts_sy;
-  double accu_s = 0.0;
-  for (auto i = 0; i < ori_pts.size(); ++i) {
-    if (i > 0) {
-      accu_s += std::hypot(ori_pts[i].x() - ori_pts[i - 1].x(),
-                           ori_pts[i].y() - ori_pts[i - 1].y());
-    }
-    if (i == 0 || accu_s - sparsed_pts_sx.back().first >= seg_dist) {
-      sparsed_pts_sx.emplace_back(std::make_pair(accu_s, ori_pts[i].x()));
-      sparsed_pts_sy.emplace_back(std::make_pair(accu_s, ori_pts[i].y()));
+  for (auto i = 0; i < fit_data.size(); ++i) {
+    if (i == 0 || fit_data[i].z() - sparsed_pts_sx.back().first >= seg_dist) {
+      sparsed_pts_sx.emplace_back(std::make_pair(fit_data[i].z(), fit_data[i].x()));
+      sparsed_pts_sy.emplace_back(std::make_pair(fit_data[i].z(), fit_data[i].y()));
     }
   }
   if (sparsed_pts_sx.empty()) {
@@ -652,7 +701,10 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
     result.emplace_back(
         std::make_pair(spline_sx->Interpolate(s), spline_sy->Interpolate(s)));
   }
+
+  // record tracking unit
   TrackingUnit unit(lanemark.id(), seq_, em_loc_);
+  unit.set_fit_input(fit_data);
   unit.set_fit_output(result);
   tracking_units_.emplace_back(std::move(unit));
   return result;

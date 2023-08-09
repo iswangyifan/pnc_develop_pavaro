@@ -102,6 +102,21 @@ void CoordTransform(const PathPoint& from,
     pt.set_theta(NormalizeAngle(pt.theta() + dangle));
   }
 }
+void CoordTransform(const PathPoint& from,
+                    const PathPoint& to,
+                    std::vector<pnc::Point3D>* const path) {
+  double dx = to.x() - from.x();
+  double dy = to.y() - from.y();
+  double dangle = to.theta() - from.theta();
+  double cos = std::cos(dangle);
+  double sin = std::sin(dangle);
+  for (auto& pt : *path) {
+    double x = pt.x();
+    double y = pt.y();
+    pt.set_x(dx + x * cos - y * sin);
+    pt.set_y(dy + x * sin + y * cos);
+  }
+}
 
 } // namespace pnc
 } // namespace deepway
