@@ -55,7 +55,7 @@ void DebugTool::DebugInfoCallback(const chart_msgs::msg::Debug::SharedPtr msg) {
     }
   }
   if (!flag) {
-    plt::figure_size(400 * col_num, 400 * row_num);
+    plt::figure_size("Control Debug Charts",400 * col_num, 400 * row_num);
     flag = true;
   }
   plt::clf();
