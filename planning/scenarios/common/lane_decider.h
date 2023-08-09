@@ -9,6 +9,7 @@
 #include "lane_decider_config.pb.h"
 #include "planning/common/frame/frame.h"
 #include "planning/common/planning_internal/planning_internal.h"
+#include "truck_config.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -86,6 +87,7 @@ class LaneDecider {
   ReferenceLineInfo* left_reference_line_info_;
   ReferenceLineInfo* right_reference_line_info_;
   double non_right_lane_time_ = pnc::Time::NowInSeconds();
+  pnc::TruckConfig truck_config_;
 };
 
 }  // namespace planning

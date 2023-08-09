@@ -5,6 +5,7 @@ max_safe_distance_back_time: 3
 min_safe_distance_back_time: 2
 min_obst_dist_front: 20
 min_obst_dist_back: 20
+back_static_obstacle_safe_dis: 5
 in_safe_speed_front_ratio: 1.1
 max_safe_speed_back_ratio: 0.9
 curv_radius_thr: 20
@@ -14,7 +15,7 @@ lane_change_l_thr: 0.5
 non_right_lane_running_time: 10
 static_obstacle_speed_threshold: 0.5
 obs_speed_counter_thr: 2
-obs_speed_ratio: 1.01
+obs_speed_ratio: 1.05
 traffic_efficiency_ratio: 0.8
 ego_speed_limit_lane_change: 28 
 relative_speed_dis_thr_factor: 5
