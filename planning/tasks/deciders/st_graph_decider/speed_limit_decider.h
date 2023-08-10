@@ -30,8 +30,7 @@ class SpeedLimitDecider {
   ReferenceLineInfo* reference_line_info_;
   Frame* frame_;
   std::deque<int> index_q_;
-  
- 
+  int sliding_window_size_;
 };
 
 } // namespace planning    

@@ -61,7 +61,7 @@ message StGraphDeciderConfig {
   optional double dynamic_obs_nudge_speed_ratio = 9 [default = 1.0];
   optional bool enable_nudge_slow_down = 10 [default = true];
   optional bool enable_preview_speed_limit = 11 [default = false];
-  optional int32 sliding_window_size = 12 [default = 10];
+  optional int32 preveiw_speed_limit_delta_s = 12 [default = 10];
 }
 
 message SpeedDeciderConfig {
