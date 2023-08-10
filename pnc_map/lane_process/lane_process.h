@@ -130,8 +130,14 @@ class LaneProcess {
                                     const double line_step,
                                     const double keep_dist);
 
+  bool CubicSpline(const std::vector<pnc::Point3D>& input,
+                   const double seg_dist,
+                   const double line_step,
+                   const double curvature_weight,
+                   std::vector<pose2d_t>* const output);
+
   bool PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
-                          const double ref_step,
+                          const double line_step,
                           const double close_dist,
                           const double close_radio,
                           std::vector<pose2d_t>* const output);

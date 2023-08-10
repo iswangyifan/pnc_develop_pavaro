@@ -10,7 +10,8 @@
 #include "common/math/vec2d.h"
 #include "common/math/curve_math.h"
 #include "common/math/interpolation_1d.h"
-#include "common/math/discretized_points_smoothing/fem_pos_deviation_osqp_interface.h"
+#include "common/math/smoothness/fem_pos_deviation_osqp_interface.h"
+#include "common/math/smoothness/cubic_spline_smoother.h"
 #include <algorithm>
 #include <limits>
 #include <fstream>
@@ -152,12 +153,12 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
     ReferenceLine* const refenrence_line) {
   // param
   static constexpr double segment_dist = 5.0;
-  static constexpr double ref_step = 0.5;
+  static constexpr double line_step = 0.5;
   static constexpr double tracking_dist = 50.0;
 
   // generate left/right line
-  auto left_points = FitLaneMark(left_lanemark, segment_dist, ref_step, tracking_dist);
-  auto right_points = FitLaneMark(right_lanemark, segment_dist, ref_step, tracking_dist);
+  auto left_points = FitLaneMark(left_lanemark, segment_dist, line_step, tracking_dist);
+  auto right_points = FitLaneMark(right_lanemark, segment_dist, line_step, tracking_dist);
   auto pts_size = std::min(left_points.size(), right_points.size());
   if (pts_size == 0) {
     AERROR << "LaneProcess : Lane mark fitting failed!";
@@ -690,39 +691,87 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
   }
 
   // cubic spline fitting
-  pnc::Interpolation1D::DataType sparsed_pts_sx;
-  pnc::Interpolation1D::DataType sparsed_pts_sy;
-  for (auto i = 0; i < fit_data.size(); ++i) {
-    if (i == 0 || fit_data[i].z() - sparsed_pts_sx.back().first >= seg_dist) {
-      sparsed_pts_sx.emplace_back(std::make_pair(fit_data[i].z(), fit_data[i].x()));
-      sparsed_pts_sy.emplace_back(std::make_pair(fit_data[i].z(), fit_data[i].y()));
-    }
-  }
-  if (sparsed_pts_sx.empty()) {
+  static constexpr double curvature_weight = 0.1;
+  if (CubicSpline(fit_data, seg_dist, line_step, curvature_weight, &result)) {
+    TrackingUnit unit(lanemark.id(), seq_, em_loc_);
+    unit.set_fit_input(fit_data);
+    unit.set_fit_output(result);
+    tracking_units_.emplace_back(std::move(unit));
     return result;
   }
 
-  auto spline_sx = std::make_shared<pnc::Interpolation1D>();
-  auto spline_sy = std::make_shared<pnc::Interpolation1D>();
-  if (!spline_sx->Init(sparsed_pts_sx) || !spline_sy->Init(sparsed_pts_sy)) {
-    return result;
-  }
-
-  for (double s = 0.0; s <= accu_s; s += line_step) {
-    result.emplace_back(
-        std::make_pair(spline_sx->Interpolate(s), spline_sy->Interpolate(s)));
-  }
-
-  // record tracking unit
-  TrackingUnit unit(lanemark.id(), seq_, em_loc_);
-  unit.set_fit_input(fit_data);
-  unit.set_fit_output(result);
-  tracking_units_.emplace_back(std::move(unit));
   return result;
 }
 
+bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
+                              const double seg_dist,
+                              const double line_step,
+                              const double curvature_weight,
+                              std::vector<pose2d_t>* const output) {
+  auto input_size = input.size();
+  if (input_size < 6) {
+    return false;
+  }
+
+  std::vector<pnc::Point3D> fit_data;
+  for (auto i = 0; i < input_size; ++i) {
+    if (i == 0 || input[i].z() - fit_data.back().z() >= seg_dist) {
+      fit_data.emplace_back(input[i]);
+    }
+  }
+  if (fit_data.empty()) {
+    return false;
+  }
+
+  auto node_num = fit_data.size();
+  Eigen::VectorXd xdata(node_num);
+  Eigen::VectorXd ydata(node_num);
+  Eigen::VectorXd sdata(node_num);
+  for (auto i = 0; i < node_num; ++i) {
+    xdata(i) = fit_data[i].x();
+    ydata(i) = fit_data[i].y();
+    sdata(i) = fit_data[i].z();
+  }
+
+  auto start_x = input.front().x();
+  auto start_y = input.front().y();
+  auto start_theta = std::atan2(input[1].y() - start_y, input[1].x() - start_x);
+  auto start_curvature = pnc::CurveMath::ComputeCurvature(
+      pnc::Vec2d(start_x, start_y), pnc::Vec2d(input[1].x(), input[1].y()),
+      pnc::Vec2d(input[2].x(), input[2].y()));
+  auto end_x = input.back().x();
+  auto end_y = input.back().y();
+  auto end_theta = std::atan2(end_y - input[input_size - 2].y(),
+                              end_x - input[input_size - 2].x());
+  auto end_curvature = pnc::CurveMath::ComputeCurvature(
+      pnc::Vec2d(input[input_size - 3].x(), input[input_size - 3].y()),
+      pnc::Vec2d(input[input_size - 2].x(), input[input_size - 2].y()),
+      pnc::Vec2d(end_x, end_y));
+
+  Eigen::VectorXd x_constraints(6), y_constraints(6);
+  x_constraints << start_x, std::cos(start_theta),
+      -std::sin(start_theta) * start_curvature, end_x, std::cos(end_theta),
+      -std::sin(end_theta) * end_curvature;
+  y_constraints << start_y, std::sin(start_theta),
+      std::cos(start_theta) * start_curvature, end_y, std::sin(end_theta),
+      std::cos(end_theta) * end_curvature;
+
+  pnc::CubicSplineSmoother spline_sx, spline_sy;
+  spline_sx.init(sdata, xdata, curvature_weight, x_constraints);
+  spline_sy.init(sdata, ydata, curvature_weight, y_constraints);
+
+  size_t piece_idx;
+  for (double s = 0.0; s <= fit_data.back().z(); s += line_step) {
+    piece_idx = spline_sx.CalPieceIndex(s);
+    auto x_dx_d2x = spline_sx.Evaluate(s, piece_idx);
+    auto y_dy_d2y = spline_sy.Evaluate(s, piece_idx);
+    output->emplace_back(std::make_pair(x_dx_d2x(0), y_dy_d2y(0)));
+  }
+  return true;
+}
+
 bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
-                                     const double ref_step,
+                                     const double line_step,
                                      const double close_dist,
                                      const double close_radio,
                                      std::vector<pose2d_t>* const output) {
@@ -735,6 +784,7 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
     xy_points[i](1) = input[i].y();
   }
 
+  // TODO: maybe we should use curve_vehicle from perception
   if (!pnc::CurveMath::PolyFit(xy_points, 3, &coeff)) {
     return false;
   }
@@ -754,7 +804,7 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
     return false;
   }
 
-  for (double x = xy_points.front()(0); x < xy_points.back()(0); x += ref_step) {
+  for (double x = xy_points.front()(0); x < xy_points.back()(0); x += line_step) {
     output->emplace_back(std::make_pair(x, evaluate(x)));
   }
   return true;
