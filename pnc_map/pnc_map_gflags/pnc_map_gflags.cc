@@ -16,7 +16,7 @@ DEFINE_bool(use_lane_mark_pts, true,
             "is use lane mark vec points generate ref line");
 DEFINE_bool(enable_smooth_reference_line, false, 
             "is enable smooth reference line use osqp");
-DEFINE_bool(enable_reference_line_pose_correction, false, 
+DEFINE_bool(enable_reference_line_pose_correction, true, 
             "is enable correct reference line between em & pnc locations");
 DEFINE_bool(enable_lane_mark_tracking, false, 
             "is enable track same lane mark");

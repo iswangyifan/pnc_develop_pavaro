@@ -61,7 +61,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
   em_loc.x = em_lines->em_pose().x();
   em_loc.y = em_lines->em_pose().y();
   em_loc.heading = em_lines->em_pose().theta();
-  lane_process->UpdateTrackingUnits(seq++, em_loc);
+  lane_process->UpdateTrackingUnits(seq++, em_loc, pnc_loc);
   for (const auto& lane : em_lines->lane_info()) {
     ReferenceLine ref_line{};
 
@@ -83,14 +83,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
     if (!lane_process->Process(left_lm, right_lm, lane, &ref_line)) {
       AERROR << "Current lane " << lane_id << " generate centerline failed.";
       continue;
-    }
-    // correct reference line path points due to pnc & em_line location differences
-    if (FLAGS_enable_reference_line_pose_correction) {
-      auto& ref_line_points =
-          const_cast<std::vector<pnc::PathPoint>&>(ref_line.reference_points());
-      for (auto& pt : ref_line_points) {
-        pnc::PathPointPropagate(em_loc, pnc_loc, &pt);
-      }
     }
 
     ref_line.set_id(std::to_string(lane_id));
