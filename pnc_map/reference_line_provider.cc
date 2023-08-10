@@ -6,7 +6,7 @@
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
-#include "common/math/math_utils.h"
+#include "common/util/coordinate.h"
 #include "pnc_map/data_pool.h"
 
 namespace deepway {
@@ -58,13 +58,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
   static uint64_t seq = 0;
   lane_process->UpdateTrackingUnits(seq++, em_loc);
-  pnc::PathPoint em_loc_p, pnc_loc_p;
-  em_loc_p.set_x(em_loc.x);
-  em_loc_p.set_y(em_loc.y);
-  em_loc_p.set_theta(em_loc.heading);
-  pnc_loc_p.set_x(pnc_loc.x);
-  pnc_loc_p.set_y(pnc_loc.y);
-  pnc_loc_p.set_theta(pnc_loc.heading);
   for (const auto& lane : em_lines->lane_info()) {
     ReferenceLine ref_line{};
 
@@ -89,7 +82,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     // correct reference line path points due to pnc & em_line location differences
     auto& ref_line_points = const_cast<std::vector<pnc::PathPoint>&>(ref_line.reference_points());
-    pnc::CoordTransform(em_loc_p, pnc_loc_p, &ref_line_points);
+    for (auto& pt : ref_line_points) {
+      pnc::PathPointPropagate(em_loc, pnc_loc, &pt);
+    }
 
     ref_line.set_id(std::to_string(lane_id));
     auto left_lane =

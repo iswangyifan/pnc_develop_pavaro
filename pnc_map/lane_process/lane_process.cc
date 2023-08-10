@@ -6,7 +6,7 @@
 #include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 
 #include "common/logger/logger.h"
-#include "common/math/math_utils.h"
+#include "common/util/coordinate.h"
 #include "common/math/vec2d.h"
 #include "common/math/curve_math.h"
 #include "common/math/interpolation_1d.h"
@@ -624,14 +624,14 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
     }
     if (seq_ - 1 == unit.seq && FLAGS_enable_lane_mark_tracking) {
       last_input = unit.fit_input;
-      pnc::PathPoint last_loc, cur_loc;
-      last_loc.set_x(unit.em_loc.x);
-      last_loc.set_y(unit.em_loc.y);
-      last_loc.set_theta(unit.em_loc.heading);
-      cur_loc.set_x(em_loc_.x);
-      cur_loc.set_y(em_loc_.y);
-      cur_loc.set_theta(em_loc_.heading);
-      pnc::CoordTransform(last_loc, cur_loc, &last_input);
+      pnc::PathPoint trans_pt;
+      for (auto& pt : last_input) {
+        trans_pt.set_x(pt.x());
+        trans_pt.set_y(pt.y());
+        pnc::PathPointPropagate(unit.em_loc, em_loc_, &trans_pt);
+        pt.set_x(trans_pt.x());
+        pt.set_y(trans_pt.y());
+      }
     }
   }
 
