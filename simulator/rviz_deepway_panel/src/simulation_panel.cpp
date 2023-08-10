@@ -27,7 +27,16 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   grid->addWidget(new QLabel("v:"), 0, 0);
   text_v_ = new QLineEdit();
   text_v_->setText("0.0");
-  grid->addWidget(text_v_, 0, 1);
+  // text_v_->setClearButtonEnabled(true);
+  // text_v_->setPlaceholderText("m/s");
+  box_v_ = new QComboBox();
+  box_v_->setLineEdit(text_v_);
+  // grid->addWidget(text_v_, 0, 1);
+  box_v_->addItem("0");
+  box_v_->addItem("3.0");
+  box_v_->addItem("10.0");
+  box_v_->addItem("20.0");
+  grid->addWidget(box_v_, 0, 1);
   grid->addWidget(new QLabel("type:"), 0, 2);
   box_label_ = new QComboBox();
   connect(box_label_, SIGNAL(currentTextChanged(QString)), this,
@@ -51,8 +60,16 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   // 2
   grid->addWidget(new QLabel("life_time:"), 2, 0);
   text_life_time_ = new QLineEdit();
+  // text_life_time_->setText("60.0");
+  box_life_time_ = new QComboBox();
+  box_life_time_->setLineEdit(text_life_time_);
+  box_life_time_->addItem("30.0");
+  box_life_time_->addItem("60.0");
+  box_life_time_->addItem("120.0");
+  box_life_time_->addItem("240.0");
   text_life_time_->setText("60.0");
-  grid->addWidget(text_life_time_, 2, 1);
+  // grid->addWidget(text_life_time_, 2, 1);
+  grid->addWidget(box_life_time_, 2, 1);
   grid->addWidget(new QLabel("des_x:"), 2, 2);
   text_destination_x_ = new QLineEdit();
   text_destination_x_->setText("0.0");
