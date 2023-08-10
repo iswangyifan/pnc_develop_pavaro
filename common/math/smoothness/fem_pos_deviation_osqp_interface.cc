@@ -3,7 +3,7 @@
  *****************************************************************************/
 
 #include "common/logger/logger.h"
-#include "common/math/discretized_points_smoothing/fem_pos_deviation_osqp_interface.h"
+#include "common/math/smoothness/fem_pos_deviation_osqp_interface.h"
 #include <limits>
 
 namespace deepway {
