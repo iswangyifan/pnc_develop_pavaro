@@ -207,6 +207,9 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   speed_data->AppendSpeedPoint(0.0, opt_s[0], opt_ds[0], opt_dds[0], 0.0);
   for (int i = 1; i < num_of_knots; i++) {
     if (opt_ds[i] <= 0.0) {
+      for(int j = i;j<num_of_knots;j++){
+        speed_data->AppendSpeedPoint(delta_t * j, opt_s[i-1], 0.0, 0.0, 0.0);
+      }
       break;
     }
     speed_data->AppendSpeedPoint(delta_t * i, opt_s[i], opt_ds[i], opt_dds[i],
@@ -217,7 +220,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   reference_line_info->AddCost(
       std::fabs(piecewise_jerk_speed_optimizer.ObjectiveValue()));
 #if 0
-  if (piecewise_jerk_speed_optimizer.IterNum() > 2000) {
+  if (piecewise_jerk_speed_optimizer.IterNum() > 1500) {
     std::fstream speed_opt_input;
     CreateLogFile(speed_opt_input, "ref_speed_data");
     speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
