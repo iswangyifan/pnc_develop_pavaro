@@ -25,6 +25,8 @@ class PathOptimizer : public Task {
   void DrawSLDebugInfo();
   void DrawCartesianDebugInfo();
   void LogPlannedPath();
+  void CreateLogFile(std::fstream& log_file, std::string name);
+  void LogInfoToFile();
 
  private:
   TruckModelOptimizer truck_model_optimizer_;

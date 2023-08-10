@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "pnc_map/reference_line_provider.h"
+#include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
@@ -14,7 +15,6 @@ namespace pnc_map {
 
 bool ReferenceLineProvider::CreateReferenceLines(
     const std::shared_ptr<pnc::EmLanes>& em_lines,
-    const pnc::LocalizePose& em_loc,
     const pnc::LocalizePose& pnc_loc,
     std::list<ReferenceLine>* reference_lines) {
   auto get_lane_mark = [&](int id, pnc::LaneMark* const lane_mark) {
@@ -57,6 +57,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
   auto lane_process = pnc_map::LaneProcess::GetInstance();
 
   static uint64_t seq = 0;
+  pnc::LocalizePose em_loc;
+  em_loc.x = em_lines->em_pose().x();
+  em_loc.y = em_lines->em_pose().y();
+  em_loc.heading = em_lines->em_pose().theta();
   lane_process->UpdateTrackingUnits(seq++, em_loc);
   for (const auto& lane : em_lines->lane_info()) {
     ReferenceLine ref_line{};
@@ -81,9 +85,12 @@ bool ReferenceLineProvider::CreateReferenceLines(
       continue;
     }
     // correct reference line path points due to pnc & em_line location differences
-    auto& ref_line_points = const_cast<std::vector<pnc::PathPoint>&>(ref_line.reference_points());
-    for (auto& pt : ref_line_points) {
-      pnc::PathPointPropagate(em_loc, pnc_loc, &pt);
+    if (FLAGS_enable_reference_line_pose_correction) {
+      auto& ref_line_points =
+          const_cast<std::vector<pnc::PathPoint>&>(ref_line.reference_points());
+      for (auto& pt : ref_line_points) {
+        pnc::PathPointPropagate(em_loc, pnc_loc, &pt);
+      }
     }
 
     ref_line.set_id(std::to_string(lane_id));
