@@ -678,7 +678,18 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
     fit_data[i].set_z(accu_s);
   }
 
-  // fitting
+  // check if polynomial fitting can be used
+  static constexpr double close_dist = 0.2;
+  static constexpr double close_radio = 0.9;
+  if (PolynomialAndCheck(fit_data, line_step, close_dist, close_radio, &result)) {
+    TrackingUnit unit(lanemark.id(), seq_, em_loc_);
+    unit.set_fit_input(fit_data);
+    unit.set_fit_output(result);
+    tracking_units_.emplace_back(std::move(unit));
+    return result;
+  }
+
+  // cubic spline fitting
   pnc::Interpolation1D::DataType sparsed_pts_sx;
   pnc::Interpolation1D::DataType sparsed_pts_sy;
   for (auto i = 0; i < fit_data.size(); ++i) {
@@ -708,6 +719,45 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
   unit.set_fit_output(result);
   tracking_units_.emplace_back(std::move(unit));
   return result;
+}
+
+bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
+                                     const double ref_step,
+                                     const double close_dist,
+                                     const double close_radio,
+                                     std::vector<pose2d_t>* const output) {
+  Eigen::Matrix<float, 4, 1> coeff;
+  std::vector<Eigen::Matrix<float, 2, 1>> xy_points;
+
+  xy_points.resize(input.size());
+  for (auto i = 0; i < input.size(); ++i) {
+    xy_points[i](0) = input[i].x();
+    xy_points[i](1) = input[i].y();
+  }
+
+  if (!pnc::CurveMath::PolyFit(xy_points, 3, &coeff)) {
+    return false;
+  }
+
+  auto evaluate = [&](double x) {
+    return ((coeff(3) * x + coeff(2)) * x + coeff(1)) * x + coeff(0);
+  };
+
+  int close_pts_size = 0;
+  for (auto const& pt : xy_points) {
+    if (std::abs(pt.y() - evaluate(pt.x())) < close_dist) {
+      ++close_pts_size;
+    }
+  }
+
+  if (static_cast<double>(close_pts_size) / xy_points.size() < close_radio) {
+    return false;
+  }
+
+  for (double x = xy_points.front()(0); x < xy_points.back()(0); x += ref_step) {
+    output->emplace_back(std::make_pair(x, evaluate(x)));
+  }
+  return true;
 }
 
 }  // namespace pnc_map

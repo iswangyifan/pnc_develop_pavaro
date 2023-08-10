@@ -130,6 +130,12 @@ class LaneProcess {
                                     const double line_step,
                                     const double keep_dist);
 
+  bool PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
+                          const double ref_step,
+                          const double close_dist,
+                          const double close_radio,
+                          std::vector<pose2d_t>* const output);
+
  private:
   double zero_x_, zero_y_;
   unsigned int seq_;
