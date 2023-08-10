@@ -77,7 +77,7 @@ default_task_config: {
     enabled: true
     max_centric_acceleration_limit: 3
     enable_preview_speed_limit: true
-    sliding_window_size: 30
+    preveiw_speed_limit_delta_s: 50
   }
 }
 
