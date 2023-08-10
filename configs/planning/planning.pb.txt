@@ -77,7 +77,7 @@ default_task_config: {
     enabled: true
     max_centric_acceleration_limit: 3
     enable_preview_speed_limit: true
-    sliding_window_size: 30
+    preveiw_speed_limit_delta_s: 50
   }
 }
 
@@ -122,8 +122,8 @@ default_task_config: {
     enabled: true
     default_weights {
       dds: 1.0
-      ddds: 500.0
-      a_c: 3000.0
+      ddds: 400.0
+      a_c: 1000.0
       s_ref: 5.0
       ds_ref: 1.0
       dds_slack: 100.0

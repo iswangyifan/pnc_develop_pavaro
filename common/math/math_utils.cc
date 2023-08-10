@@ -85,6 +85,5 @@ double Distance(const TrajectoryPoint& pt0, const TrajectoryPoint& pt1) {
   return std::hypot(pt0.path_point().x() - pt1.path_point().x(), 
                     pt0.path_point().y() - pt1.path_point().y());
 }
-
 } // namespace pnc
 } // namespace deepway

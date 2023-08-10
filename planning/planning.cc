@@ -98,8 +98,10 @@ bool Planning::Process(const LocalView& local_view,
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();
 
   std::list<ReferenceLine> reference_lines;
+  // todo by tony: get em_loc by timestamp (no api for now)
+  auto em_loc = localize_pose;
   status = reference_line_provider_ptr_->CreateReferenceLines(
-      local_view.em_lanes, &reference_lines);
+      local_view_.em_lanes, em_loc, localize_pose, &reference_lines);
   if (!status) {
     AERROR << "Create Reference lines failed.";
     GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);

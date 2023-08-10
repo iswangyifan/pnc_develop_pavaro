@@ -27,6 +27,12 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
       reference_line_info_->path_data().frenet_points();
   const pnc::TruckConfig& truck_config = pnc::TruckConfigProvider::GetConfig();
   index_q_.clear();
+  if (st_graph_config_.enable_preview_speed_limit()) {
+    int num = planned_path.back().s() /
+              st_graph_config_.preveiw_speed_limit_delta_s();
+    num = std::max(num, 1);
+    sliding_window_size_ = planned_path.size() / num;
+  }
   for (size_t i = 0; i < frenet_points.size(); ++i) {
     double frenet_point_s = frenet_points.at(i).s();
     // speed limit from map
@@ -44,7 +50,9 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
                       std::fabs(cal_kappa));
     }
     // ADEBUG <<"std::fabs(planned_path.at(" << i << ").kappa() is: " <<std::fabs(planned_path.at(i).kappa());
-    // ADEBUG  << "speed_limit_from_centripetal_acc: " << speed_limit_from_centripetal_acc;
+    // ADEBUG << "cal_kappa: " << cal_kappa;
+    // ADEBUG << "speed_limit_from_centripetal_acc: " << speed_limit_from_centripetal_acc;
+
     //speed limit from nudge
     double speed_limit_from_nudge = 
         std::numeric_limits<double>::max();
@@ -109,7 +117,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
 
 double SpeedLimitDecider::maxKappaSlidingWindow(
     const std::vector<pnc::PathPoint>& planned_path, int i) {
-  int k = st_graph_config_.sliding_window_size();
+  int k = sliding_window_size_;
   if (i > planned_path.size() - k) {
     return planned_path[index_q_.front()].kappa();
   }

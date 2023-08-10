@@ -8,12 +8,32 @@
 #include "em_lane.pb.h"
 #include "truck_state.pb.h"
 #include "pnc_map/reference_line.h"
+#include "common/truck_state/truck_state_provider.h"
 #include <list>
 #include <memory>
 #include <utility>
 
 namespace deepway {
 namespace pnc_map {
+
+typedef std::pair<double, double> pose2d_t;
+
+struct TrackingUnit {
+  int id;
+  uint64_t seq;
+  pnc::LocalizePose em_loc;
+  std::vector<pnc::Point3D> fit_input; // x/y: last fit point coord, z: last fit point s
+  std::vector<pose2d_t> fit_output;
+
+  TrackingUnit(int id, uint64_t seq, pnc::LocalizePose em_loc)
+      : id(id), seq(seq), em_loc(em_loc){};
+  void set_fit_input(const std::vector<pnc::Point3D>& input) {
+    fit_input = input;
+  };
+  void set_fit_output(const std::vector<pose2d_t>& output) {
+    fit_output = output;
+  };
+};
 
 class LaneProcess {
  public:
@@ -24,6 +44,9 @@ class LaneProcess {
     static auto instance = std::make_shared<LaneProcess>();
     return instance;
   }
+
+  void UpdateTrackingUnits(const uint64_t seq,
+                           const pnc::LocalizePose& em_loc);
 
   bool Process(
     const pnc::LaneMark& left_lanemark,
@@ -80,32 +103,50 @@ class LaneProcess {
                                 std::vector<double>* const dkappa,
                                 std::vector<double>* const ddkappa);
 
-  void NormalizePoints(std::vector<std::pair<double, double>>* xy_points) {
+  void NormalizePoints(std::vector<pose2d_t>* xy_points) {
     zero_x_ = xy_points->front().first;
     zero_y_ = xy_points->front().second;
     std::for_each(xy_points->begin(), xy_points->end(),
-                  [this](std::pair<double, double>& point) {
+                  [this](pose2d_t& point) {
                     auto curr_x = point.first;
                     auto curr_y = point.second;
-                    std::pair<double, double> xy(curr_x - zero_x_,
-                                                 curr_y - zero_y_);
+                    pose2d_t xy(curr_x - zero_x_, curr_y - zero_y_);
                     point = std::move(xy);
                   });
   }
 
-  void DeNormalizePoints(std::vector<std::pair<double, double>>* xy_points) {
+  void DeNormalizePoints(std::vector<pose2d_t>* xy_points) {
     std::for_each(xy_points->begin(), xy_points->end(),
-                  [this](std::pair<double, double>& point) {
+                  [this](pose2d_t& point) {
                     auto curr_x = point.first;
                     auto curr_y = point.second;
-                    std::pair<double, double> xy(curr_x + zero_x_,
-                                                 curr_y + zero_y_);
+                    pose2d_t xy(curr_x + zero_x_, curr_y + zero_y_);
                     point = std::move(xy);
                   });
   }
+
+  std::vector<pose2d_t> FitLaneMark(const pnc::LaneMark& lanemark,
+                                    const double seg_dist,
+                                    const double line_step,
+                                    const double keep_dist);
+
+  bool CubicSpline(const std::vector<pnc::Point3D>& input,
+                   const double seg_dist,
+                   const double line_step,
+                   const double curvature_weight,
+                   std::vector<pose2d_t>* const output);
+
+  bool PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
+                          const double line_step,
+                          const double close_dist,
+                          const double close_radio,
+                          std::vector<pose2d_t>* const output);
 
  private:
   double zero_x_, zero_y_;
+  unsigned int seq_;
+  pnc::LocalizePose em_loc_;
+  std::list<TrackingUnit> tracking_units_;
 };
 
 }  // namespace pnc_map
