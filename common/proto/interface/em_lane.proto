@@ -194,4 +194,5 @@ message EmLanes {
   repeated LaneMark lane_mark = 2; 
   repeated LaneInfo lane_info = 3;
   optional ErrorCode error_code = 4 [default = OK];
+  optional PathPoint em_pose = 5; 
 }
