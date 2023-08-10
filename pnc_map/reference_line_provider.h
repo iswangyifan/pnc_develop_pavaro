@@ -28,7 +28,6 @@ class ReferenceLineProvider {
   void Stop() {}
 
   bool CreateReferenceLines(const std::shared_ptr<pnc::EmLanes>& em_lines,
-                            const pnc::LocalizePose& em_loc,
                             const pnc::LocalizePose& pnc_loc,
                             std::list<ReferenceLine>* reference_lines);
 

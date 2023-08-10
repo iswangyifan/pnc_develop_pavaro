@@ -217,6 +217,9 @@ void HDMapServerNode::EMLaneTimerCallback() {
   // em_lane_msg.module_name = "hdmap_server";
   static uint32_t sequence_num = 1;
   em_lane_msg.header.sequence_num = sequence_num++;
+  em_lane_msg.localize_state.x = truck_pose_.x;
+  em_lane_msg.localize_state.y = truck_pose_.y;
+  em_lane_msg.localize_state.theta = truck_pose_.yaw;
 
   // find rightest lane id
   static int last_ego_lane_id = -1;
