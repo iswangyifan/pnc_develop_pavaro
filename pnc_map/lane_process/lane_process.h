@@ -46,7 +46,8 @@ class LaneProcess {
   }
 
   void UpdateTrackingUnits(const uint64_t seq,
-                           const pnc::LocalizePose& em_loc);
+                           const pnc::LocalizePose& em_loc,
+                           const pnc::LocalizePose& pnc_loc);
 
   bool Process(
     const pnc::LaneMark& left_lanemark,
@@ -146,6 +147,7 @@ class LaneProcess {
   double zero_x_, zero_y_;
   unsigned int seq_;
   pnc::LocalizePose em_loc_;
+  pnc::LocalizePose pnc_loc_;
   std::list<TrackingUnit> tracking_units_;
 };
 

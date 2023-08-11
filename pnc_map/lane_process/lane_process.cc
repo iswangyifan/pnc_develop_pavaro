@@ -20,9 +20,11 @@ namespace deepway {
 namespace pnc_map {
 
 void LaneProcess::UpdateTrackingUnits(const uint64_t seq,
-                                      const pnc::LocalizePose& em_loc) {
+                                      const pnc::LocalizePose& em_loc,
+                                      const pnc::LocalizePose& pnc_loc) {
   seq_ = seq;
   em_loc_ = em_loc;
+  pnc_loc_ = pnc_loc;
   for (auto it = tracking_units_.begin(); it != tracking_units_.end();) {
     if (it->seq != seq_ && it->seq != seq_ - 1) {
       it = tracking_units_.erase(it);
@@ -170,6 +172,14 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
   for (auto i = 0; i < fit_points.size(); ++i) {
     fit_points[i].first = 0.5 * (left_points[i].first + right_points[i].first);
     fit_points[i].second = 0.5 * (left_points[i].second + right_points[i].second);
+    if (FLAGS_enable_reference_line_pose_correction) {
+      pnc::PathPoint trans_pt;
+      trans_pt.set_x(fit_points[i].first);
+      trans_pt.set_y(fit_points[i].second);
+      pnc::PathPointPropagate(em_loc_, pnc_loc_, &trans_pt);
+      fit_points[i].first = trans_pt.x();
+      fit_points[i].second = trans_pt.y();
+    }
   }
 
   // deviation smoother
