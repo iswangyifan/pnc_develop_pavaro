@@ -26,7 +26,7 @@ bool QPSolver::Optimize() {
   WarmStart(osqp_work);
 
   osqp_solve(osqp_work);
-  ADEBUG << DebugString(osqp_work);
+  // ADEBUG << DebugString(osqp_work);
   auto status = osqp_work->info->status_val;
 
   if (status < 0 || (status != 1 && status != 2)) {
