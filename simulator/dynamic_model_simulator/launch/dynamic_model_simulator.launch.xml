@@ -1,5 +1,5 @@
 <launch>
-  <arg name="sim_mode" default="p"/>
+  <arg name="control_mode" default="p"/>
   <!-- args that can be set from the command line or a default will be used -->
   <arg name="gflag_config_file_path" default="$(find-pkg-share pnc_configs)/simulator/simulator.conf"/>
   <arg name="truck_config_file" default="$(find-pkg-share pnc_configs)/common/truck_config.pb.txt"/>
@@ -9,7 +9,7 @@
   <arg name="use_sim_time" default="false"/>
 
   <node pkg="dynamic_model_simulator" exec="dynamic_model_simulator_node" name="dynamic_model" namespace="dynamic_model">
-    <param name="sim_mode" value="$(var sim_mode)"/>
+    <param name="control_mode" value="$(var control_mode)"/>
     <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
     <param name="hdmap_config_file" value="$(var hdmap_config_file)"/>
     <param name="truck_config_file" value="$(var truck_config_file)"/>
