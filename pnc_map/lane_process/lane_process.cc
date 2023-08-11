@@ -172,14 +172,6 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
   for (auto i = 0; i < fit_points.size(); ++i) {
     fit_points[i].first = 0.5 * (left_points[i].first + right_points[i].first);
     fit_points[i].second = 0.5 * (left_points[i].second + right_points[i].second);
-    if (FLAGS_enable_reference_line_pose_correction) {
-      pnc::PathPoint trans_pt;
-      trans_pt.set_x(fit_points[i].first);
-      trans_pt.set_y(fit_points[i].second);
-      pnc::PathPointPropagate(em_loc_, pnc_loc_, &trans_pt);
-      fit_points[i].first = trans_pt.x();
-      fit_points[i].second = trans_pt.y();
-    }
   }
 
   // deviation smoother
@@ -221,6 +213,11 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
       fit_points[i].second = opt_y[i];
     }
     DeNormalizePoints(&fit_points);
+  }
+
+  // coordinates transformation
+  if (FLAGS_enable_reference_line_pose_correction) {
+    PathTransform(em_loc_, pnc_loc_, &fit_points);
   }
 
   // path generation
@@ -818,6 +815,28 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
     output->emplace_back(std::make_pair(x, evaluate(x)));
   }
   return true;
+}
+
+void LaneProcess::PathTransform(
+    const pnc::LocalizePose& from,
+    const pnc::LocalizePose& to,
+    std::vector<pose2d_t>* const path) {
+  auto delta_x_1_2 = from.x - to.x;
+  auto delta_y_1_2 = from.y - to.y;
+  auto cos_0_2 = std::cos(-to.heading);
+  auto sin_0_2 = std::sin(-to.heading);
+  auto delta_x = delta_x_1_2 * cos_0_2 - delta_y_1_2 * sin_0_2;
+  auto delta_y = delta_x_1_2 * sin_0_2 + delta_y_1_2 * cos_0_2;
+  auto delta_heading = from.heading - to.heading;
+  auto cos_1_2 = std::cos(delta_heading);
+  auto sin_1_2 = std::sin(delta_heading);
+
+  for (auto& pt : *path) {
+    auto x = pt.first;
+    auto y = pt.second;
+    pt.first = delta_x + x * cos_1_2 - y * sin_1_2;
+    pt.second = delta_y + x * sin_1_2 + y * cos_1_2;
+  }
 }
 
 }  // namespace pnc_map
