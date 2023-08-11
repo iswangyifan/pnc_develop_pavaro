@@ -13,7 +13,7 @@ rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_con
 
 sleep 1
 
-# ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.xml $sim_mode &
+ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.xml $sim_mode &
 
 ros2 launch perception_simulator perception_simulator.launch.xml &
 

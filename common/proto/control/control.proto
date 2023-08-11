@@ -83,6 +83,7 @@ message PreDebug {
   optional double localization_y = 2;
   optional double localization_heading = 3;
   optional double cost_time = 4;
+  optional double test_1 = 5;
 }
 
 message LongitudinalDebug {

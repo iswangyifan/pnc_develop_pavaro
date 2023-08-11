@@ -144,16 +144,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   } else {
     // calculated matched point based on time
     double current_control_time = pnc::Time::NowInSeconds();
-
-    if (std::fabs(current_control_time - pre_current_control_time_) < 0.025) {
-      current_control_time = pre_current_control_time_ + 0.0200;
-    }
-    ADEBUG << "[MpcOptimizer]  matched point time: = " << std::fixed
-           << std::setprecision(10) << current_control_time << " s. ";
+    // ADEBUG << "[MpcOptimizer]  matched point time: = " << std::fixed
+    //        << std::setprecision(10) << current_control_time << " s. ";
+    
     matched_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
         current_control_time);
-
-    pre_current_control_time_ = current_control_time;
 
     // for debug
     auto matched_point_by_position =
@@ -256,9 +251,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory.begin(), resample_trajectory.end()});
 
-  for (const auto& point : resample_trajectory) {
-    ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
-  }
+  // for (const auto& point : resample_trajectory) {
+  //   ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
+  // }
 
   UpdateMatrixStateBound(resample_trajectory);
 
@@ -628,8 +623,8 @@ void MpcOptimizer::CalculatePredictedTrajectory(
       tmp.set_a((predicted_state->at(i)[2] - previous_speed) / mpc_ts_);
     }
     previous_speed = predicted_state->at(i)[2];
-    ADEBUG << "[MpcOptimizer] i: " << i
-           << ",predicted_state:" << tmp.ShortDebugString();
+    // ADEBUG << "[MpcOptimizer] i: " << i
+    //        << ",predicted_state:" << tmp.ShortDebugString();
     predicted_trajectory.emplace_back(tmp);
 
     relative_time_debug += mpc_ts_;

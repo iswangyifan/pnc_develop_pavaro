@@ -99,7 +99,6 @@ class MpcOptimizer : public Task {
   std::vector<std::vector<double>> pre_predicted_state_;
   std::vector<std::vector<double>> pre_control_cmd_;
   int mpc_failure_count_ = 0;
-  double pre_current_control_time_ = 0.0;
 
   double cost_of_state_x_ = 0.0;
   double cost_of_state_y_ = 0.0;

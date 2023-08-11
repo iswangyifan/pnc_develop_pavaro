@@ -271,7 +271,6 @@ void DynamicModelNode::ControlCmdCallback(
   if (control_cmd_time_stamp_ > 0) {
     control_time_ = now - control_cmd_time_stamp_;
   }
-  AERROR <<"seq num: " << msg->header.sequence_num <<" ,control time : " << control_time_ << " ,acc: " << acc_cmd_;
   control_cmd_time_stamp_ = now;
   UpdateDynamicModel();
 }

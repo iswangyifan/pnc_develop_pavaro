@@ -72,10 +72,10 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
     point.mutable_path_point()->set_kappa(kappa[i]);
     point.mutable_path_point()->set_s(s[i]);
 
-    if (i < 50 || i > 200) {
-      ADEBUG << "[TrajectoryGenerator] created_trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 200) {
+    //   ADEBUG << "[GenerateStraightTrajectoryByHybridAStar] created_trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -104,10 +104,10 @@ void TrajectoryGenerator::GenerateStraightTrajectoryConstSpeed() {
     point.mutable_path_point()->set_kappa(0.00001);
     point.mutable_path_point()->set_s(point.path_point().x());
 
-    if (i < 50 || i > 250) {
-      ADEBUG << "[GenerateStraightTrajectoryConstSpeed]  trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 250) {
+    //   ADEBUG << "[GenerateStraightTrajectoryConstSpeed]  trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -162,10 +162,10 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
     point.mutable_path_point()->set_kappa(0.00001);
     point.mutable_path_point()->set_s(point.path_point().x());
 
-    if (i < 50 || i > 150) {
-      ADEBUG << "[TrajectoryGenerator] trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 150) {
+    //   ADEBUG << "[TrajectoryGenerator] trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -199,11 +199,11 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
 
     point.set_relative_time(point.path_point().s() / vehicle_speed);
 
-    if (i < 50 || i > 250) {
-      ADEBUG
-          << "[GenerateCircularMotionTrajectoryConstSpeed]  trajectory_point: "
-          << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 250) {
+    //   ADEBUG
+    //       << "[GenerateCircularMotionTrajectoryConstSpeed]  trajectory_point: "
+    //       << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -272,10 +272,10 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
     point.mutable_path_point()->set_kappa(1 / circular_radius);
     point.mutable_path_point()->set_s(s[i]);
 
-    if (i < 50 || i > 200) {
-      ADEBUG << "[TrajectoryGenerator] created_trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 200) {
+    //   ADEBUG << "[GenerateCircularMotionTrajectoryAcc] created_trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -285,7 +285,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
       deepway::pnc::Time::NowInSeconds());
 }
 
-// vehicle init position, 0.0 0.0, 0.896; const speed = 10
+// vehicle init position, 0.0 0.0, 0.896; const speed = vehicle_speed
 void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
   double vehicle_speed = 10.0;
   double amplitude = 20.0;
@@ -362,10 +362,10 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    if (i < 50 || i > (count - 50)) {
-      ADEBUG << "[GenerateSineWaveTrajectoryConstSpeed]  trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > (count - 50)) {
+    //   ADEBUG << "[GenerateSineWaveTrajectoryConstSpeed]  trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -389,6 +389,7 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
       deepway::pnc::Time::NowInSeconds());
 }
 
+// vehicle init position, 0.0 0.0, 0.896; const speed = 0.0
 void TrajectoryGenerator::GenerateSineWaveTrajectoryAcc() {
   GenerateSineWaveTrajectoryConstSpeed();
   trajectory_.Clear();
@@ -515,10 +516,10 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryAccHighSpeed() {
         pnc::NormalizeAngle(s_theta_.Interpolate(s[i])));
     point.mutable_path_point()->set_kappa(s_kappa_.Interpolate(s[i]));
 
-    if (i < 50 || i > (rows - 50)) {
-      ADEBUG << "[GenerateSineWaveTrajectoryAccHighSpeed] trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > (rows - 50)) {
+    //   ADEBUG << "[GenerateSineWaveTrajectoryAccHighSpeed] trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -597,11 +598,11 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeed() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    if (i < 50 || i > 250) {
-      ADEBUG << "[GenerateDoubleLaneChangeTrajectoryConstSpeed]  "
-                "trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 250) {
+    //   ADEBUG << "[GenerateDoubleLaneChangeTrajectoryConstSpeed]  "
+    //             "trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -677,10 +678,10 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryAcc() {
         pnc::NormalizeAngle(s_theta_.Interpolate(s[i])));
     point.mutable_path_point()->set_kappa(s_kappa_.Interpolate(s[i]));
 
-    if (i < 50 || i > (rows - 50)) {
-      ADEBUG << "[GenerateDoubleLaneChangeTrajectoryAcc]  trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > (rows - 50)) {
+    //   ADEBUG << "[GenerateDoubleLaneChangeTrajectoryAcc]  trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -749,9 +750,9 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeedB() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    ADEBUG << "[GenerateDoubleLaneChangeTrajectoryConstSpeedB]  "
-              "trajectory_point: "
-           << point.ShortDebugString();
+    // ADEBUG << "[GenerateDoubleLaneChangeTrajectoryConstSpeedB]  "
+    //           "trajectory_point: "
+    //        << point.ShortDebugString();
 
     cal_trajectory.emplace_back(point);
   }
@@ -788,7 +789,7 @@ void TrajectoryGenerator::GenerateTrajectoryByFiveOrderSplines() {
                                 max_accel, max_jerk, max_speed, dt);
 
   if (!result) {
-    ADEBUG << "[GenerateTrajectoryByFiveOrderSplines] "
+    AERROR << "[GenerateTrajectoryByFiveOrderSplines] "
               "QuinticPolynomialsPlanner failed !";
     return;
   }
@@ -825,9 +826,9 @@ void TrajectoryGenerator::GenerateTrajectoryByFiveOrderSplines() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    ADEBUG << "[GenerateTrajectoryByFiveOrderSplines]  "
-              "trajectory_point: "
-           << point.ShortDebugString();
+    // ADEBUG << "[GenerateTrajectoryByFiveOrderSplines]  "
+    //           "trajectory_point: "
+    //        << point.ShortDebugString();
 
     cal_trajectory.emplace_back(point);
   }
@@ -915,20 +916,20 @@ bool TrajectoryGenerator::QuinticPolynomialsPlanner(
 
     if ((real_acc <= max_jerk) && (real_jerk <= max_accel) &&
         (*real_speed < max_speed)) {
-      AINFO << "find path !!";
+      ADEBUG << "find path !!";
       calculate_status = true;
       break;
     }
   }
 
   if (calculate_status) {
-    AINFO << "time size: " << time_.size();
-    AINFO << "time back: " << time_.back();
-    AINFO << "x back: " << rx_.back();
+    // ADEBUG << "time size: " << time_.size();
+    // ADEBUG << "time back: " << time_.back();
+    // ADEBUG << "x back: " << rx_.back();
 
     return true;
   }
-  AINFO << "QuinticPolynomialsPlanner failed!";
+  AERROR << "QuinticPolynomialsPlanner failed!";
   return false;
 }
 

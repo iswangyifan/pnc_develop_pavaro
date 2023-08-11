@@ -4,11 +4,12 @@
 
 #include "control/tasks/wheel_torque_optimizer.h"
 
+#include <iomanip>
+
 #include "common/math/math_utils.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control/common/control_gflags.h"
 #include "math.h"
-#include <iomanip>
 
 namespace deepway {
 namespace control {
@@ -70,15 +71,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // calculate preview point
   double current_control_time = pnc::Time::NowInSeconds();
-
-  if (std::fabs(current_control_time - pre_current_control_time_) < 0.025) {
-    current_control_time = pre_current_control_time_ + 0.0200;
-  } else {
-    ADEBUG << "[WheelTorqueOptimizer]  111111111111111111111111111";
-  }
-    ADEBUG << "[WheelTorqueOptimizer]  matched point time11: = "
-           << std::fixed << std::setprecision(10) << current_control_time
-           << " s. ";
+  // ADEBUG << "[WheelTorqueOptimizer]  matched point time11: = " << std::fixed
+  //        << std::setprecision(10) << current_control_time << " s. ";
   double preview_control_time =
       current_control_time + config_.preview_window() * FLAGS_control_period;
 
@@ -88,7 +82,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "[WheelTorqueOptimizer] preview_point: "
          << preview_point.ShortDebugString();
   debug->mutable_preview_point()->CopyFrom(preview_point);
-  pre_current_control_time_ = current_control_time;
+  // pre_current_control_time_ = current_control_time;
 
   preview_speed_reference_ = preview_point.v();
   preview_acceleration_reference_ = preview_point.a();
@@ -226,11 +220,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   cmd->set_speed(pnc::TruckStateProvider::speed());
   // cmd->set_acceleration(brake_acceleration_cmd);
   double sim_acc = injector_->acceleration();
-  // sim_acc =
-  //     pnc::Clamp(sim_acc, previous_sim_acc_ - config_.vehicle_jerk_limit() /
-  //     50,
-  //                previous_sim_acc_ + config_.vehicle_jerk_limit() / 50);
-  // previous_sim_acc_ = sim_acc;
+  sim_acc = pnc::Clamp(
+      sim_acc,
+      previous_sim_acc_ - config_.vehicle_jerk_limit() * FLAGS_control_period,
+      previous_sim_acc_ + config_.vehicle_jerk_limit() * FLAGS_control_period);
+  previous_sim_acc_ = sim_acc;
 
   cmd->set_acceleration(sim_acc);
 

@@ -11,6 +11,7 @@
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
+#include "control/common/control_gflags.h"
 #include "tf2/utils.h"
 
 void ControlNode::DeclareParameter() {
@@ -40,6 +41,7 @@ void ControlNode::ResetFilePath() {
 ControlNode::ControlNode(const std::string name) : Node(name) {
   DeclareParameter();
   LoadYamlConfig();
+
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
   ResetFilePath();
 
@@ -47,44 +49,25 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
       new deepway::pnc::GlogHelper{"Control"}};
 
   ADEBUG << "[ControlNode] " << name << " Node Created!";
+  // ADEBUG << "[ControlNode] gflag_config_file_path_: "
+  //        << gflag_config_file_path_;
 
   Init();
-  tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 }
 
 void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   ADEBUG << "[ControlNode] Trajectory message received, num: "
          << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 
   // convert msg to trajectory of local view
-
-  // trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
-  // trajectory_generator_.GenerateStraightTrajectoryAcc();
-
-  // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
-
-  // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
-  // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
-
-  // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
-  // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
-  // trajectory_generator_.GenerateSineWaveTrajectoryAccHighSpeed();
-
-  trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
-  // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
-  // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
-
-  // trajectory_generator_.GenerateTrajectoryByFiveOrderSplines();
 }
 
 void ControlNode::GetLocalization(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
-  ADEBUG << "[ControlNode] Localization message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode] Localization message received, time: "
-         <<std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
-
   // convert msg to localization of local view
   localization_.mutable_header()->set_timestamp_sec(msg->header.timestamp_sec);
   localization_.mutable_position()->set_x(
@@ -125,144 +108,210 @@ void ControlNode::GetLocalization(
          << ", heading: " << localization_.heading();
   ADEBUG << "[ControlNode] localization speed: "
          << localization_.linear_velocity().x();
+  ADEBUG << "[ControlNode] Localization message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode] Localization message received, sent time: "
+         << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 }
 
 void ControlNode::GetBrakeInfo(
     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
-  // ADEBUG << "[ControlNode] BrakeInfo message received, num: "
-  //       << msg->header.sequence_num;
+  ADEBUG << "[ControlNode] BrakeInfo message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 
   // convert msg to chassis of local view, simulation not used.
 }
 
 void ControlNode::GetGearBoxInfo(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-  // ADEBUG << "[ControlNode] GearBoxInfo message received, num: "
-  //       << msg->header.sequence_num;
-
   chassis_info_.mutable_gear_info()->set_gearbox_actual(
       deepway::pnc::GearPosition::DRIVE);
   chassis_info_.mutable_gear_info()->set_gearbox_command(
       deepway::pnc::GearPosition::DRIVE);
+  ADEBUG << "[ControlNode] GearBoxInfo message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 }
 
 void ControlNode::GetSteerInfo(
     const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
-  // ADEBUG << "[ControlNode] SteerInfo message received, num: "
-  //       << msg->header.sequence_num;
-
   chassis_info_.mutable_steer_info()->set_steer_angle_actual(
       msg->steer_angle_actual);
+  ADEBUG << "[ControlNode] SteerInfo message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 }
 
 void ControlNode::GetThrottleInfo(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
-  // ADEBUG << "[ControlNode] ThrottleInfo message received, num: "
-  //       << msg->header.sequence_num;
-
   // this message is not used in simulation
   chassis_info_.mutable_throttle_info()->set_motor_torque_actual(
       msg->motor_torque_actual);
+  ADEBUG << "[ControlNode] ThrottleInfo message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 }
 void ControlNode::GetVehicleSpeedInfo(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
-  // ADEBUG << "[ControlNode] VehicleSpeedInfo message received, num: "
-  //       << msg->header.sequence_num;
-
   chassis_info_.mutable_vehicle_speed_info()->set_speed(msg->speed);
   chassis_info_.mutable_vehicle_speed_info()->set_acceleration(
       msg->acceleration);
+  ADEBUG << "[ControlNode] VehicleSpeedInfo message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 }
 void ControlNode::GetWheelSpeedInfo(
     const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
-  // ADEBUG << "[ControlNode] WheelSpeedInfo message received, num: "
-  //       << msg->header.sequence_num;
+  ADEBUG << "[ControlNode] WheelSpeedInfo message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 
   // not used till now.
 }
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
-  // ADEBUG << "[ControlNode] VehicleBodyInfo message received, num: "
-  //       << msg->header.sequence_num;
   chassis_info_.mutable_vehicle_body_info()->set_vehicle_mass(15400);
   chassis_info_.mutable_vehicle_body_info()->set_is_trailer_jointed(false);
+  ADEBUG << "[ControlNode] VehicleBodyInfo message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
 }
 
 void ControlNode::GetTrailerDetectionInfo(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  // ADEBUG << "[ControlNode] GetTrailerDetectionInfo message received, num: "
-  //       << msg->header.sequence_num;
+  ADEBUG << "[ControlNode] GetTrailerDetectionInfo message received, num: "
+         << msg->header.sequence_num;
+  ADEBUG << "[ControlNode]  receive time : " << std::fixed
+         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+         << " s.";
   // simulation not used
 }
 
 void ControlNode::GetPad(const std_msgs::msg::String::SharedPtr msg) {}
 
-bool ControlNode::Init() {
-  // Create Subscriptions
+void ControlNode::CreateReaders() {
+  callback_group_traj_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto trajectory_opt = rclcpp::SubscriptionOptions();
+  trajectory_opt.callback_group = callback_group_traj_;
   const std::string trajectory_topic = "/pnc/planning";
-  int trajectory_qos = 10;
+  int trajectory_qos = 2;
   trajectory_reader_ = this->create_subscription<planning_msgs::msg::Planning>(
       trajectory_topic, trajectory_qos,
       std::bind(&ControlNode::GetTrajectory, this, std::placeholders::_1));
 
+  callback_group_loc_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto localization_opt = rclcpp::SubscriptionOptions();
+  localization_opt.callback_group = callback_group_loc_;
   const std::string localization_topic = "/localization/output";
-  int localization_qos = 10;
+  int localization_qos = 2;
   localization_reader_ =
       this->create_subscription<localization_msgs::msg::LocalizeOutput>(
           localization_topic, localization_qos,
           std::bind(&ControlNode::GetLocalization, this,
                     std::placeholders::_1));
 
+  callback_group_brake_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto brake_opt = rclcpp::SubscriptionOptions();
+  brake_opt.callback_group = callback_group_brake_;
   const std::string brake_topic = "/chassis/brake";
-  int brake_qos = 10;
+  int brake_qos = 2;
   brake_reader_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
       brake_topic, brake_qos,
       std::bind(&ControlNode::GetBrakeInfo, this, std::placeholders::_1));
-  ////---------------------------------------
+
+  callback_group_gear_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto gear_box_opt = rclcpp::SubscriptionOptions();
+  gear_box_opt.callback_group = callback_group_gear_;
   const std::string gear_box_topic = "/chassis/gear";
-  int gear_box_qos = 10;
+  int gear_box_qos = 2;
   gear_box_reader_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
       gear_box_topic, gear_box_qos,
       std::bind(&ControlNode::GetGearBoxInfo, this, std::placeholders::_1));
 
+  callback_group_throttle__ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto throttle_opt = rclcpp::SubscriptionOptions();
+  throttle_opt.callback_group = callback_group_throttle__;
   const std::string throttle_topic = "/chassis/throttle";
-  int throttle_qos = 10;
+  int throttle_qos = 2;
   throttle_reader_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
       throttle_topic, throttle_qos,
       std::bind(&ControlNode::GetThrottleInfo, this, std::placeholders::_1));
 
+  callback_group_steer_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto steer_opt = rclcpp::SubscriptionOptions();
+  steer_opt.callback_group = callback_group_steer_;
   const std::string steer_topic = "/chassis/steer";
-  int steer_qos = 10;
+  int steer_qos = 2;
   steer_reader_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
       steer_topic, steer_qos,
       std::bind(&ControlNode::GetSteerInfo, this, std::placeholders::_1));
 
+  callback_group_vehicle_speed_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto vehicle_speed_opt = rclcpp::SubscriptionOptions();
+  vehicle_speed_opt.callback_group = callback_group_vehicle_speed_;
   const std::string vehicle_speed_topic = "/chassis/vehicle_speed";
-  int vehicle_speed_qos = 10;
+  int vehicle_speed_qos = 2;
   vehicle_speed_reader_ =
       this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
           vehicle_speed_topic, vehicle_speed_qos,
           std::bind(&ControlNode::GetVehicleSpeedInfo, this,
                     std::placeholders::_1));
 
+  callback_group_wheel_speed_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto wheel_speed_opt = rclcpp::SubscriptionOptions();
+  wheel_speed_opt.callback_group = callback_group_wheel_speed_;
   const std::string wheel_speed_topic = "/chassis/wheel_speed";
-  int wheel_speed_qos = 10;
+  int wheel_speed_qos = 2;
   wheel_speed_reader_ =
       this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
           wheel_speed_topic, wheel_speed_qos,
           std::bind(&ControlNode::GetWheelSpeedInfo, this,
                     std::placeholders::_1));
 
+  callback_group_vehicle_body_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto vehicle_body_opt = rclcpp::SubscriptionOptions();
+  vehicle_body_opt.callback_group = callback_group_vehicle_body_;
   const std::string vehicle_body_topic = "/chassis/vehicle_body";
-  int vehicle_body_qos = 10;
+  int vehicle_body_qos = 2;
   vehicle_body_reader_ =
       this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, vehicle_body_qos,
           std::bind(&ControlNode::GetVehicleBodyInfo, this,
                     std::placeholders::_1));
 
+  callback_group_trailer_angle_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+  auto trailer_angle_opt = rclcpp::SubscriptionOptions();
+  trailer_angle_opt.callback_group = callback_group_trailer_angle_;
   const std::string trailer_angle_topic = "/em/trailer_angle";
-  int trailer_angle_qos = 10;
+  int trailer_angle_qos = 2;
   trailer_angle_reader_ =
       this->create_subscription<perception_msgs::msg::TrailerDetection>(
           trailer_angle_topic, trailer_angle_qos,
@@ -270,15 +319,34 @@ bool ControlNode::Init() {
                     std::placeholders::_1));
 
   // const std::string pad_topic = "PadTopic";
-  // int queue_length_04 = 10;
+  // int queue_length_04 = 2;
   // pad_reader_ = this->create_subscription<std_msgs::msg::String>(
   //     pad_topic, queue_length_04,
   //     std::bind(&ControlNode::GetPad, this, std::placeholders::_1));
+}
+
+void ControlNode::Loop() {
+  while (true) {
+    AINFO << "1111111: ";
+    const auto start_time = deepway::pnc::Time::NowInMilliSeconds();
+    Run();
+    const auto end_time = deepway::pnc::Time::NowInMilliSeconds();
+
+    int32_t time11 = 20 * 1000 - (int32_t)((end_time - start_time) * 1000.0);
+    AINFO << "22222222: " << time11 << " micro s";
+    std::this_thread::sleep_for(std::chrono::microseconds(time11));
+  }
+}
+
+bool ControlNode::Init() {
+  // Create Subscriptions
+  CreateReaders();
+  // th_reader_.reset(
+  //     new std::thread(std::bind(&ControlNode::CreateReaders, this)));
 
   // Create Publisher
   const std::string control_topic = "/pnc/control";
   int control_topic_queue_length = 10;
-
   control_writer_ = this->create_publisher<control_msgs::msg::Control>(
       control_topic, control_topic_queue_length);
   marker_writer_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -289,29 +357,48 @@ bool ControlNode::Init() {
     return false;
   }
 
+  // generate pseudo trajectory
+  if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
+    ADEBUG << "[ControlNode]  generate trajectory start time : " << std::fixed
+           << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+           << " s.";
+    // trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateStraightTrajectoryAcc();
+
+    // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
+
+    // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
+
+    // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
+    // trajectory_generator_.GenerateSineWaveTrajectoryAccHighSpeed();
+
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
+
+    trajectory_generator_.GenerateTrajectoryByFiveOrderSplines();
+
+    ADEBUG << "[ControlNode]  generate trajectory end time : " << std::fixed
+           << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+           << " s.";
+  }
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+
+  callback_group_control_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, true);
+
   control_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
                                            std::bind(&ControlNode::Run, this));
-
-  // for data recorder
-  // data_writer_ = std::make_unique<rosbag2_cpp::Writer>();
-  // time_t raw_time;
-  // char name_buffer[80];
-  // std::time(&raw_time);
-  // std::tm time_tm;
-  // localtime_r(&raw_time, &time_tm);
-  // strftime(name_buffer, 80,
-  // "/deepway/src/pnc/log/rosbag2_control_%F_%H_%M_%S",
-  //          &time_tm);
-  // std::string ros_bag_name = name_buffer;
-  // data_writer_->open(ros_bag_name);
-  // data_writer_->create_topic(
-  //     {"test", "control_msgs/msg/Control", rmw_get_serialization_format(),
-  //     ""});
+  // th_loop_.reset(new std::thread(std::bind(&ControlNode::Loop, this)));
 
   return true;
 }
 
 void ControlNode::Run() {
+  const double start_time = deepway::pnc::Time::NowInSeconds();
   // must receive planning trajectory
   if (!localization_.has_position()) {
     AERROR << "[ControlNode] Localization info not received!";
@@ -326,7 +413,6 @@ void ControlNode::Run() {
     AERROR << "[ControlNode] steer info not received!";
     return;
   }
-
   // gear box info
   if (!chassis_info_.has_gear_info()) {
     AERROR << "[ControlNode] gear info not received!";
@@ -338,15 +424,22 @@ void ControlNode::Run() {
     return;
   }
 
-  if (fist_time_cal) {
-    control_node_start_time_ = deepway::pnc::Time::NowInSeconds();
-    fist_time_cal = false;
+  if (fist_time_cal_) {
+    control_node_start_time_ = start_time;
+    pre_data_recorder_time_ = start_time - 0.02;
+    fist_time_cal_ = false;
   }
 
-  const double start_time = deepway::pnc::Time::NowInSeconds();
   data_recorder_time_ = start_time - control_node_start_time_;
-  ADEBUG << "[ControlNode]  now_time: " << data_recorder_time_ << " s.";
+  ADEBUG << "[ControlNode] now_time: " << data_recorder_time_ << " s.";
+  ADEBUG << "[ControlNode] now_time real : " << std::fixed
+         << std::setprecision(10) << start_time << " s.";
   control_command_.mutable_debug()->set_record_time(data_recorder_time_);
+
+  const double control_cycle_time = start_time - pre_data_recorder_time_;
+  ADEBUG << "[ControlNode]  control_cycle_time: " << control_cycle_time * 1000.0
+         << " ms.";
+  pre_data_recorder_time_ = start_time;
 
   local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
       trajectory_generator_.Trajectory());
@@ -366,20 +459,16 @@ void ControlNode::Run() {
 
   control_.Proc(local_view_, &control_command_);
 
-  // convert control_command_ to control_msgs
+  control_command_.mutable_debug()->mutable_pre_debug()->set_test_1(
+      control_cycle_time * 1000.0);  // for debug
+
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command_, &msg);
-
-  // data recorder
-  // rclcpp::Time time_stamp = this->now();
-  // data_writer_->write(msg, "test", time_stamp);
-
-  control_writer_->publish(msg);
+  control_writer_->publish(std::move(msg));
   ADEBUG << "[ControlNode] ControlCommand has sent, acc :"
          << control_command_.acceleration()
          << ", steering: " << control_command_.steering();
 
-  // may cause whole process time out
   const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
   PlanningTrajectoriesVisualization(local_view_);
   ControlTrajectoriesVisualization(control_command_);

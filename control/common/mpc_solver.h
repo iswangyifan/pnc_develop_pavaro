@@ -57,7 +57,7 @@ class MpcSolver {
   OSQPSettings* MpcProblemSettings();
   OSQPData* FormulateMpcProblem();
   void OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
-                       OSQPSettings* settings);
+                       OSQPSettings* settings, c_float* start_x);
 
   template <typename T>
   T* CopyData(const std::vector<T>& vec) {

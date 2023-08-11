@@ -53,12 +53,12 @@ QuinticPolynomials::QuinticPolynomials(const double xs, const double vxs,
   a4_ = vec_x(1);
   a5_ = vec_x(2);
 
-  AINFO << "a0: " << a0_;
-  AINFO << "a1: " << a1_;
-  AINFO << "a2: " << a2_;
-  AINFO << "a3: " << a3_;
-  AINFO << "a4: " << a4_;
-  AINFO << "a5: " << a5_;
+  // AINFO << "a0: " << a0_;
+  // AINFO << "a1: " << a1_;
+  // AINFO << "a2: " << a2_;
+  // AINFO << "a3: " << a3_;
+  // AINFO << "a4: " << a4_;
+  // AINFO << "a5: " << a5_;
 }
 
 const double QuinticPolynomials::CalculatePoint(const double t) {

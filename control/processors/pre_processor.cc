@@ -79,29 +79,31 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     AERROR << "[PreProcessor] TruckStateProvider::Update failed";
   }
 
-  // trajectory transform 0,0,0, now state
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
 
   debug->set_localization_x(localize_pose.x);
   debug->set_localization_y(localize_pose.y);
   debug->set_localization_heading(localize_pose.heading);
 
-  // if (last_localize_pose_.is_valid && localize_pose.is_valid) {
-  //   for (auto trajectory_point : local_view->trajectory->trajectory_point())
-  //   {
-  //     pnc::PathPointPropagate(last_localize_pose_, localize_pose,
-  //                             trajectory_point.mutable_path_point());
-  //     if (std::fabs(trajectory_point.path_point().x()) < 1) {
-  //       ADEBUG << "[PreProcessor] PathPointPropagate point: "
-  //              << trajectory_point.ShortDebugString();
-  //     }
-  //   }
-  // }
-  // last_localize_pose_ = localize_pose;
-
-  last_localize_pose_.x = 0;
-  last_localize_pose_.y = 0;
-  last_localize_pose_.heading = 0;
+  // trajectory transform 0,0,0, now state
+  if (FLAGS_control_test_by_pseudo_trajectory) {
+    last_localize_pose_.x = 0;
+    last_localize_pose_.y = 0;
+    last_localize_pose_.heading = 0;
+  } else {
+    // need double confirm
+    if (last_localize_pose_.is_valid && localize_pose.is_valid) {
+      for (auto trajectory_point : local_view->trajectory->trajectory_point()) {
+        pnc::PathPointPropagate(last_localize_pose_, localize_pose,
+                                trajectory_point.mutable_path_point());
+        if (std::fabs(trajectory_point.path_point().x()) < 1) {
+          ADEBUG << "[PreProcessor] PathPointPropagate point: "
+                 << trajectory_point.ShortDebugString();
+        }
+      }
+    }
+    last_localize_pose_ = localize_pose;
+  }
 
   std::vector<pnc::TrajectoryPoint> cal_trajectory;
   for (auto trajectory_point : local_view->trajectory->trajectory_point()) {
@@ -124,6 +126,7 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   //   ADEBUG << "[PreProcessor] local view point: "
   //          << local_view->trajectory->trajectory_point(i).ShortDebugString();
   // }
+
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
 }
