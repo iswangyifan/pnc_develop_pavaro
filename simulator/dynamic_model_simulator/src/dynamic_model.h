@@ -31,6 +31,8 @@
 namespace deepway {
 namespace simulator {
 
+enum class ControlMode { PERFECT = 0, KINEMATICS = 1, TORQUE = 2 };
+
 class DynamicModelNode : public rclcpp::Node {
  public:
   DynamicModelNode() : Node("dynamic_model_simulator") {
@@ -225,7 +227,7 @@ class DynamicModelNode : public rclcpp::Node {
 
   double control_time_ = 1.0 / 50.0;  // default
 
-  bool perfect_sim_ = false;
+  ControlMode control_mode_ = ControlMode::PERFECT;
   bool is_trailer_ = false;
 
   rclcpp::Time planning_traj_time_;
