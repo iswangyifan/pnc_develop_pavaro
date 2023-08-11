@@ -56,7 +56,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     AERROR << "Empty speed data";
     return false;
   }
-  ADEBUG << DebugString();
+  // ADEBUG << DebugString();
   // ADEBUG << path_data.DebugString();
   // ADEBUG << reference_speed_data.DebugString();
 
