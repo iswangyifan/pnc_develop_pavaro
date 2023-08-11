@@ -1,3 +1,4 @@
+source /deepway/intergration/install/setup.bash
 
 if [[ $# -gt 0 ]] 
 then
