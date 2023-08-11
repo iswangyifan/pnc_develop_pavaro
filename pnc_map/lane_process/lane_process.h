@@ -147,6 +147,10 @@ class LaneProcess {
                      const pnc::LocalizePose& to,
                      std::vector<pose2d_t>* const path);
 
+  void PathTransform(const pnc::LocalizePose& from,
+                     const pnc::LocalizePose& to,
+                     std::vector<pnc::Point3D>* const path);
+
  private:
   double zero_x_, zero_y_;
   unsigned int seq_;

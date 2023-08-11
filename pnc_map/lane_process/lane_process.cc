@@ -632,14 +632,7 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
     }
     if (seq_ - 1 == unit.seq && FLAGS_enable_lane_mark_tracking) {
       last_input = unit.fit_input;
-      pnc::PathPoint trans_pt;
-      for (auto& pt : last_input) {
-        trans_pt.set_x(pt.x());
-        trans_pt.set_y(pt.y());
-        pnc::PathPointPropagate(unit.em_loc, em_loc_, &trans_pt);
-        pt.set_x(trans_pt.x());
-        pt.set_y(trans_pt.y());
-      }
+      PathTransform(unit.em_loc, em_loc_, &last_input);
     }
   }
 
@@ -649,34 +642,47 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
   }
 
   // generate fit_data
-  std::vector<pnc::Point3D>::iterator fb, fe;
-  double min_d = std::numeric_limits<double>::max();
-  double accu_d = 0.0;
-  bool find_fb = false;
-  bool find_fe = false;
-  for (auto it = last_input.begin(); it != last_input.end(); ++it) {
-    double tmp_d =
-        std::hypot(it->x() - ori_pts[0].x(), 2, it->y() - ori_pts[0].y());
-    if (tmp_d > min_d) {
+  std::vector<pnc::Point3D> fit_data;
+  if (last_input.empty()) {
+    fit_data = std::vector<pnc::Point3D>(ori_pts.begin(), ori_pts.end());
+  } else {
+    auto fb = last_input.begin();
+    auto fe = last_input.end();
+    double min_d = std::numeric_limits<double>::max();
+    bool find_fb = false;
+    auto target = ori_pts[0];
+    for (auto it = last_input.begin(); it != last_input.end(); ++it) {
+      double tmp_d = std::hypot(it->x() - target.x(), it->y() - target.y());
+      if (tmp_d < min_d) {
+        min_d = tmp_d;
+        continue;
+      }
       if (!find_fb) {
         fb = it;
         find_fb = true;
-      } else {
-        if (it->z() - fb->z() > keep_dist) {
-          fe = it;
-          find_fe = true;
-        }
+        continue;
       }
-    } else {
-      min_d = tmp_d;
+      if (it->z() - fb->z() > keep_dist) {
+        fe = it;
+        break;
+      }
     }
-  }
-  if (!find_fe) {
-    fe = last_input.end();
+    fit_data = std::vector<pnc::Point3D>(fb, fe);
+    int fb_pos = 0;
+    if (!fit_data.empty()) {
+      min_d = std::numeric_limits<double>::max();
+      target = fit_data.back();
+      for (auto it = ori_pts.begin(); it != ori_pts.end(); ++it, ++fb_pos) {
+        double tmp_d = std::hypot(it->x() - target.x(), it->y() - target.y());
+        if (tmp_d > min_d) {
+          break;
+        }
+        min_d = tmp_d;
+      }
+    }
+    fit_data.insert(fit_data.end(), ori_pts.begin() + fb_pos, ori_pts.end());
   }
 
-  std::vector<pnc::Point3D> fit_data(fb, fe);
-  fit_data.insert(fit_data.end(), ori_pts.begin() + fit_data.size(), ori_pts.end());
   double accu_s = 0.0;
   for (auto i = 0; i < fit_data.size(); ++i) {
     if (i > 0) {
@@ -817,10 +823,9 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
   return true;
 }
 
-void LaneProcess::PathTransform(
-    const pnc::LocalizePose& from,
-    const pnc::LocalizePose& to,
-    std::vector<pose2d_t>* const path) {
+void LaneProcess::PathTransform(const pnc::LocalizePose& from,
+                                const pnc::LocalizePose& to,
+                                std::vector<pose2d_t>* const path) {
   auto delta_x_1_2 = from.x - to.x;
   auto delta_y_1_2 = from.y - to.y;
   auto cos_0_2 = std::cos(-to.heading);
@@ -836,6 +841,23 @@ void LaneProcess::PathTransform(
     auto y = pt.second;
     pt.first = delta_x + x * cos_1_2 - y * sin_1_2;
     pt.second = delta_y + x * sin_1_2 + y * cos_1_2;
+  }
+}
+
+void LaneProcess::PathTransform(const pnc::LocalizePose& from,
+                                const pnc::LocalizePose& to,
+                                std::vector<pnc::Point3D>* const path) {
+  std::vector<pose2d_t> tmp_path(path->size());
+  for (auto i = 0; i < path->size(); ++i) {
+    tmp_path[i].first = (*path)[i].x();
+    tmp_path[i].second = (*path)[i].y();
+  }
+
+  PathTransform(from, to, &tmp_path);
+
+  for (auto i = 0; i < path->size(); ++i) {
+    (*path)[i].set_x(tmp_path[i].first);
+    (*path)[i].set_y(tmp_path[i].second);
   }
 }
 
