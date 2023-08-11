@@ -6,17 +6,33 @@
 #include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 
 #include "common/logger/logger.h"
-#include "common/math/math_utils.h"
+#include "common/util/coordinate.h"
 #include "common/math/vec2d.h"
 #include "common/math/curve_math.h"
 #include "common/math/interpolation_1d.h"
-#include "common/math/discretized_points_smoothing/fem_pos_deviation_osqp_interface.h"
+#include "common/math/smoothness/fem_pos_deviation_osqp_interface.h"
+#include "common/math/smoothness/cubic_spline_smoother.h"
 #include <algorithm>
 #include <limits>
 #include <fstream>
 
 namespace deepway {
 namespace pnc_map {
+
+void LaneProcess::UpdateTrackingUnits(const uint64_t seq,
+                                      const pnc::LocalizePose& em_loc,
+                                      const pnc::LocalizePose& pnc_loc) {
+  seq_ = seq;
+  em_loc_ = em_loc;
+  pnc_loc_ = pnc_loc;
+  for (auto it = tracking_units_.begin(); it != tracking_units_.end();) {
+    if (it->seq != seq_ && it->seq != seq_ - 1) {
+      it = tracking_units_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
 
 bool LaneProcess::Process(
     const pnc::LaneMark& left_lanemark,
@@ -138,109 +154,32 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
     const pnc::LaneMark& right_lanemark,
     ReferenceLine* const refenrence_line) {
   // param
-  static constexpr double segment_dist2 = 5.0 * 5.0;
-  static constexpr double ref_step = 0.5;
+  static constexpr double segment_dist = 5.0;
+  static constexpr double line_step = 0.5;
+  static constexpr double tracking_dist = 50.0;
 
-  // lamda func
-  auto is_mono_inc = [](std::vector<std::pair<double, double>> const& pts) {
-    if (pts.size() < 2) return true;
-    for (auto i = 1; i < pts.size(); ++i) {
-      if (pts[i].first - pts[i - 1].first <= ref_step) return false;
-    }
-    return true;
-  };
-  auto rotate = [](double theta,
-                   std::vector<std::pair<double, double>>* const pts) {
-    if (pts->empty()) return false;
-
-    auto cos = std::cos(theta);
-    auto sin = std::sin(theta);
-    double x_center = pts->front().first;
-    double y_center = pts->front().second;
-
-    for (auto& pt : *pts) {
-      auto x_relative = pt.first - x_center;
-      auto y_relative = pt.second - y_center;
-      pt.first = x_center + x_relative * cos - y_relative * sin;
-      pt.second = y_center + x_relative * sin + y_relative * cos;
-    }
-    return true;
-  };
-  auto dist2 = [](std::pair<double, double> const& p1,
-                  std::pair<double, double> const& p2) {
-    return (p1.first - p2.first) * (p1.first - p2.first) +
-           (p1.second - p2.second) * (p1.second - p2.second);
-  };
-
-  // fit left and right curves
-  const auto& left_pts = left_lanemark.pts_vehicle_coord();
-  const auto& right_pts = right_lanemark.pts_vehicle_coord();
-  if (left_pts.size()== 0 || right_pts.size()== 0) {
-    AERROR << "LaneProcess : left or right pts empty";
+  // generate left/right line
+  auto left_points = FitLaneMark(left_lanemark, segment_dist, line_step, tracking_dist);
+  auto right_points = FitLaneMark(right_lanemark, segment_dist, line_step, tracking_dist);
+  auto pts_size = std::min(left_points.size(), right_points.size());
+  if (pts_size == 0) {
+    AERROR << "LaneProcess : Lane mark fitting failed!";
     return false;
   }
-  pnc::Interpolation1D::DataType left_sparsed_pts; // select sparsed points
-  pnc::Interpolation1D::DataType right_sparsed_pts;
-  auto left_back_pt = std::make_pair(left_pts[left_pts.size() - 1].x(),
-                                     left_pts[left_pts.size() - 1].y());
-  auto right_back_pt = std::make_pair(right_pts[right_pts.size() - 1].x(),
-                                      right_pts[right_pts.size() - 1].y());
-  for (auto i = 0; i < left_pts.size(); ++i) {
-    auto pt = std::make_pair(left_pts[i].x(), left_pts[i].y());
-    if (i == 0 || i == left_pts.size() - 1 ||
-        (dist2(pt, left_sparsed_pts.back()) >= segment_dist2 &&
-         dist2(pt, left_back_pt) >= segment_dist2)) {
-      left_sparsed_pts.emplace_back(pt);
+
+  // generate middle line
+  std::vector<pose2d_t> fit_points(pts_size);
+  for (auto i = 0; i < fit_points.size(); ++i) {
+    fit_points[i].first = 0.5 * (left_points[i].first + right_points[i].first);
+    fit_points[i].second = 0.5 * (left_points[i].second + right_points[i].second);
+    if (FLAGS_enable_reference_line_pose_correction) {
+      pnc::PathPoint trans_pt;
+      trans_pt.set_x(fit_points[i].first);
+      trans_pt.set_y(fit_points[i].second);
+      pnc::PathPointPropagate(em_loc_, pnc_loc_, &trans_pt);
+      fit_points[i].first = trans_pt.x();
+      fit_points[i].second = trans_pt.y();
     }
-  }
-  for (auto i = 0; i < right_pts.size(); ++i) {
-    auto pt = std::make_pair(right_pts[i].x(), right_pts[i].y());
-    if (i == 0 || i == right_pts.size() - 1 ||
-        (dist2(pt, right_sparsed_pts.back()) >= segment_dist2 &&
-         dist2(pt, right_back_pt) >= segment_dist2)) {
-      right_sparsed_pts.emplace_back(pt);
-    }
-  }
-  if (left_sparsed_pts.empty() || right_sparsed_pts.empty()) {
-    AERROR << "LaneProcess : left or right fitting select pts empty";
-    return false;
-  }
-  bool is_mono = is_mono_inc(left_sparsed_pts) && is_mono_inc(right_sparsed_pts); // monotone judgement
-  double theta;
-  if (!is_mono) { // rotate
-    auto left_theta = std::atan2(
-        left_sparsed_pts.back().second - left_sparsed_pts.front().second,
-        left_sparsed_pts.back().first - left_sparsed_pts.front().first);
-    auto right_theta = std::atan2(
-        right_sparsed_pts.back().second - right_sparsed_pts.front().second,
-        right_sparsed_pts.back().first - right_sparsed_pts.front().first);
-    theta = std::abs(left_theta) > std::abs(right_theta) ? left_theta : right_theta;
-    rotate(-theta, &left_sparsed_pts);
-    rotate(-theta, &right_sparsed_pts);
-    // if (!is_mono_inc(left_sparsed_pts) || !is_mono_inc(right_sparsed_pts)) {
-    //   AERROR << "LaneProcess : not mono even after do rotation";
-    //   return false;
-    // }
-  }
-  auto left_spline = std::make_shared<pnc::Interpolation1D>(); // fitting
-  auto right_spline = std::make_shared<pnc::Interpolation1D>();
-  if (!left_spline->Init(left_sparsed_pts)) {
-    AERROR << "LaneProcess : left_sparsed_pts initialization failed!";
-    return false;
-  }
-  if (!right_spline->Init(right_sparsed_pts)) {
-    AERROR << "LaneProcess : right_sparsed_pts initialization failed!";
-    return false;
-  }
-  auto lane_start = std::max(left_sparsed_pts.front().first, right_sparsed_pts.front().first);
-  auto lane_end = std::min(left_sparsed_pts.back().first, right_sparsed_pts.back().first);
-  std::vector<std::pair<double, double>> fit_points;
-  for (double x = lane_start; x < lane_end; x += ref_step) {
-    fit_points.emplace_back(std::make_pair(
-        x, 0.5 * (left_spline->Interpolate(x) + right_spline->Interpolate(x))));
-  }
-  if (!is_mono) { // rotate back
-    rotate(theta, &fit_points);
   }
 
   // deviation smoother
@@ -676,6 +615,207 @@ bool LaneProcess::ComputePathPointsProfile(
                   (accu_s->at(i + 1) - accu_s->at(i - 1));
     }
     ddkappa->push_back(std::move(t_ddkappa));
+  }
+  return true;
+}
+
+std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
+                                               const double seg_dist,
+                                               const double line_step,
+                                               const double keep_dist) {
+  std::vector<pose2d_t> result;
+  std::vector<pnc::Point3D> last_input;
+
+  // check duplicates id
+  for (auto const& unit : tracking_units_) {
+    if (lanemark.id() != unit.id) continue;
+    if (seq_ == unit.seq && !unit.fit_output.empty()) {
+      result = unit.fit_output;
+      return result;
+    }
+    if (seq_ - 1 == unit.seq && FLAGS_enable_lane_mark_tracking) {
+      last_input = unit.fit_input;
+      pnc::PathPoint trans_pt;
+      for (auto& pt : last_input) {
+        trans_pt.set_x(pt.x());
+        trans_pt.set_y(pt.y());
+        pnc::PathPointPropagate(unit.em_loc, em_loc_, &trans_pt);
+        pt.set_x(trans_pt.x());
+        pt.set_y(trans_pt.y());
+      }
+    }
+  }
+
+  const auto& ori_pts = lanemark.pts_vehicle_coord();
+  if (ori_pts.empty()) {
+    return result;
+  }
+
+  // generate fit_data
+  std::vector<pnc::Point3D>::iterator fb, fe;
+  double min_d = std::numeric_limits<double>::max();
+  double accu_d = 0.0;
+  bool find_fb = false;
+  bool find_fe = false;
+  for (auto it = last_input.begin(); it != last_input.end(); ++it) {
+    double tmp_d =
+        std::hypot(it->x() - ori_pts[0].x(), 2, it->y() - ori_pts[0].y());
+    if (tmp_d > min_d) {
+      if (!find_fb) {
+        fb = it;
+        find_fb = true;
+      } else {
+        if (it->z() - fb->z() > keep_dist) {
+          fe = it;
+          find_fe = true;
+        }
+      }
+    } else {
+      min_d = tmp_d;
+    }
+  }
+  if (!find_fe) {
+    fe = last_input.end();
+  }
+
+  std::vector<pnc::Point3D> fit_data(fb, fe);
+  fit_data.insert(fit_data.end(), ori_pts.begin() + fit_data.size(), ori_pts.end());
+  double accu_s = 0.0;
+  for (auto i = 0; i < fit_data.size(); ++i) {
+    if (i > 0) {
+      accu_s += std::hypot(fit_data[i].x() - fit_data[i - 1].x(),
+                           fit_data[i].y() - fit_data[i - 1].y());
+    }
+    fit_data[i].set_z(accu_s);
+  }
+
+  // check if polynomial fitting can be used
+  static constexpr double close_dist = 0.2;
+  static constexpr double close_radio = 0.9;
+  if (PolynomialAndCheck(fit_data, line_step, close_dist, close_radio, &result)) {
+    TrackingUnit unit(lanemark.id(), seq_, em_loc_);
+    unit.set_fit_input(fit_data);
+    unit.set_fit_output(result);
+    tracking_units_.emplace_back(std::move(unit));
+    return result;
+  }
+
+  // cubic spline fitting
+  static constexpr double curvature_weight = 0.1;
+  if (CubicSpline(fit_data, seg_dist, line_step, curvature_weight, &result)) {
+    TrackingUnit unit(lanemark.id(), seq_, em_loc_);
+    unit.set_fit_input(fit_data);
+    unit.set_fit_output(result);
+    tracking_units_.emplace_back(std::move(unit));
+    return result;
+  }
+
+  return result;
+}
+
+bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
+                              const double seg_dist,
+                              const double line_step,
+                              const double curvature_weight,
+                              std::vector<pose2d_t>* const output) {
+  auto input_size = input.size();
+  if (input_size < 6) {
+    return false;
+  }
+
+  std::vector<pnc::Point3D> fit_data;
+  for (auto i = 0; i < input_size; ++i) {
+    if (i == 0 || input[i].z() - fit_data.back().z() >= seg_dist) {
+      fit_data.emplace_back(input[i]);
+    }
+  }
+  if (fit_data.empty()) {
+    return false;
+  }
+
+  auto node_num = fit_data.size();
+  Eigen::VectorXd xdata(node_num);
+  Eigen::VectorXd ydata(node_num);
+  Eigen::VectorXd sdata(node_num);
+  for (auto i = 0; i < node_num; ++i) {
+    xdata(i) = fit_data[i].x();
+    ydata(i) = fit_data[i].y();
+    sdata(i) = fit_data[i].z();
+  }
+
+  auto start_x = input.front().x();
+  auto start_y = input.front().y();
+  auto start_theta = std::atan2(input[1].y() - start_y, input[1].x() - start_x);
+  auto start_curvature = pnc::CurveMath::ComputeCurvature(
+      pnc::Vec2d(start_x, start_y), pnc::Vec2d(input[1].x(), input[1].y()),
+      pnc::Vec2d(input[2].x(), input[2].y()));
+  auto end_x = input.back().x();
+  auto end_y = input.back().y();
+  auto end_theta = std::atan2(end_y - input[input_size - 2].y(),
+                              end_x - input[input_size - 2].x());
+  auto end_curvature = pnc::CurveMath::ComputeCurvature(
+      pnc::Vec2d(input[input_size - 3].x(), input[input_size - 3].y()),
+      pnc::Vec2d(input[input_size - 2].x(), input[input_size - 2].y()),
+      pnc::Vec2d(end_x, end_y));
+
+  Eigen::VectorXd x_constraints(6), y_constraints(6);
+  x_constraints << start_x, std::cos(start_theta),
+      -std::sin(start_theta) * start_curvature, end_x, std::cos(end_theta),
+      -std::sin(end_theta) * end_curvature;
+  y_constraints << start_y, std::sin(start_theta),
+      std::cos(start_theta) * start_curvature, end_y, std::sin(end_theta),
+      std::cos(end_theta) * end_curvature;
+
+  pnc::CubicSplineSmoother spline_sx, spline_sy;
+  spline_sx.init(sdata, xdata, curvature_weight, x_constraints);
+  spline_sy.init(sdata, ydata, curvature_weight, y_constraints);
+
+  size_t piece_idx;
+  for (double s = 0.0; s <= fit_data.back().z(); s += line_step) {
+    piece_idx = spline_sx.CalPieceIndex(s);
+    auto x_dx_d2x = spline_sx.Evaluate(s, piece_idx);
+    auto y_dy_d2y = spline_sy.Evaluate(s, piece_idx);
+    output->emplace_back(std::make_pair(x_dx_d2x(0), y_dy_d2y(0)));
+  }
+  return true;
+}
+
+bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
+                                     const double line_step,
+                                     const double close_dist,
+                                     const double close_radio,
+                                     std::vector<pose2d_t>* const output) {
+  Eigen::Matrix<float, 4, 1> coeff;
+  std::vector<Eigen::Matrix<float, 2, 1>> xy_points;
+
+  xy_points.resize(input.size());
+  for (auto i = 0; i < input.size(); ++i) {
+    xy_points[i](0) = input[i].x();
+    xy_points[i](1) = input[i].y();
+  }
+
+  // TODO: maybe we should use curve_vehicle from perception
+  if (!pnc::CurveMath::PolyFit(xy_points, 3, &coeff)) {
+    return false;
+  }
+
+  auto evaluate = [&](double x) {
+    return ((coeff(3) * x + coeff(2)) * x + coeff(1)) * x + coeff(0);
+  };
+
+  int close_pts_size = 0;
+  for (auto const& pt : xy_points) {
+    if (std::abs(pt.y() - evaluate(pt.x())) < close_dist) {
+      ++close_pts_size;
+    }
+  }
+
+  if (static_cast<double>(close_pts_size) / xy_points.size() < close_radio) {
+    return false;
+  }
+
+  for (double x = xy_points.front()(0); x < xy_points.back()(0); x += line_step) {
+    output->emplace_back(std::make_pair(x, evaluate(x)));
   }
   return true;
 }

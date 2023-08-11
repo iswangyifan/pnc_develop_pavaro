@@ -107,6 +107,11 @@ void EmLanesConversion(
 
   // error_code
   proto_ptr->set_error_code(static_cast<ErrorCode>(msg_ptr->error_code));
+
+  // localize_pose
+  proto_ptr->mutable_em_pose()->set_x(msg_ptr->localize_state.x);
+  proto_ptr->mutable_em_pose()->set_y(msg_ptr->localize_state.y);
+  proto_ptr->mutable_em_pose()->set_theta(msg_ptr->localize_state.theta);
 }
 
 } // namespace pnc

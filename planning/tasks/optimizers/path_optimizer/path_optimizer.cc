@@ -4,6 +4,9 @@
 
 #include "planning/tasks/optimizers/path_optimizer/path_optimizer.h"
 
+#include <ctime>
+#include <fstream>
+
 #include "common/logger/logger.h"
 #include "common/util/truck_helper.h"
 
@@ -75,6 +78,7 @@ bool PathOptimizer::Process(
       reference_line, planning_start_point, &path_boundary);
   if (!status) {
     AERROR << "Truck Model Optimizer Failed.";
+    // LogInfoToFile();
     return false;
   }
 
@@ -397,6 +401,84 @@ void PathOptimizer::LogPlannedPath() {
     AINFO << sl_pt.ShortDebugString();
     // AINFO << pt.ShortDebugString();
   }
+}
+
+void PathOptimizer::CreateLogFile(std::fstream& log_file, std::string name) {
+  time_t raw_time;
+  std::time(&raw_time);
+  std::tm time_tm;
+  localtime_r(&raw_time, &time_tm);
+
+  std::string dir = getenv("HOME");
+  dir += "/path_optimizer_log";
+
+  if (access(dir.c_str(), 0) == -1) {
+    std::string command = "mkdir -p " + dir;
+    system(command.c_str());
+  }
+
+  char time_str[80];
+  strftime(time_str, 80, "%F-%H%M%S_", &time_tm);
+  dir = dir + "/" + name + time_str + ".csv";
+  // dir = dir + "/" + name + ".csv";
+
+  log_file.close();
+  log_file.open(dir.c_str(), std::ios_base::out);
+  log_file.flags(std::ios::fixed);
+}
+
+void PathOptimizer::LogInfoToFile() {
+
+  std::fstream path_data;
+  CreateLogFile(path_data, "path_data");
+  
+  const auto& start_point = reference_line_info_->planning_start_point().path_point();
+  path_data << "start point" << std::endl;
+  path_data << "x,y,theta,kappa,init_v,target_v" << std::endl;
+  path_data << start_point.x() << ","
+            << start_point.y() << ","
+            << start_point.theta() << ","
+            << start_point.kappa() << ","
+            << reference_line_info_->planning_start_point().v() << ","
+            << reference_line_info_->cruise_speed() << std::endl;
+
+  path_data << "reference line" << std::endl;
+  path_data << "x,y,theta,kappa,s" << std::endl;
+  const auto& reference_points = reference_line_info_->reference_line().reference_points();
+  for (const auto& pt : reference_points) {
+    path_data << pt.x() << ","
+              << pt.y() << ","
+              << pt.theta() << ","
+              << pt.kappa() << "," 
+              << pt.s() << std::endl;
+  }
+  
+  const auto& boundary = reference_line_info_->path_boundary();
+  const auto& lane_boundary = boundary.lane_boundary();
+  const auto& obstacle_boundary = boundary.obstacle_boundary();
+  const auto& path_boundary = boundary.path_boundary();
+
+  path_data << "boundary" << std::endl;
+  path_data << "start_s,delta_s" << std::endl;
+  path_data << boundary.start_s() << ","
+            << boundary.delta_s() << std::endl;
+  
+  path_data << "lane boundary" << std::endl;
+  for (const auto& bound : lane_boundary) {
+    path_data << bound.first << "," << bound.second << std::endl;
+  }
+
+  path_data << "obstacle boundary" << std::endl;
+  for (const auto& bound : obstacle_boundary) {
+    path_data << bound.first << "," << bound.second << std::endl;
+  }
+
+  path_data << "path boundary" << std::endl;
+  for (const auto& bound : path_boundary) {
+    path_data << bound.first << "," << bound.second << std::endl;
+  }
+
+  path_data.close();
 }
 
 } // namespace planning

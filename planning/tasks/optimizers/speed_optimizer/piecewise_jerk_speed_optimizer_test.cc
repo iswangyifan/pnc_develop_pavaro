@@ -79,8 +79,8 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
     // weight
     SpeedOptimizerWeights config;
     config.set_dds(1.0);
-    config.set_ddds(500.0);
-    config.set_a_c(3000.0);
+    config.set_ddds(400.0);
+    config.set_a_c(1000.0);
     config.set_s_ref(5.0);
     config.set_ds_ref(1.0);
     config.set_dds_slack(100.0);
