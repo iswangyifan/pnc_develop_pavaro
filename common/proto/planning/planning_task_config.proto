@@ -31,6 +31,7 @@ message PathBoundDeciderConfig {
   optional double adc_bound_buffer = 7;
   optional double adc_buff_coeff = 8;
   optional double obstacles_bound_lat_max = 9;
+  optional double passible_buff = 10;
 
 }
 
