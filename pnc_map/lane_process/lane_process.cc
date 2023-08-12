@@ -648,13 +648,14 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
   } else {
     auto fb = last_input.begin();
     auto fe = last_input.end();
-    double min_d = std::numeric_limits<double>::max();
+    double min_d2 = std::numeric_limits<double>::max();
     bool find_fb = false;
     auto target = ori_pts[0];
     for (auto it = last_input.begin(); it != last_input.end(); ++it) {
-      double tmp_d = std::hypot(it->x() - target.x(), it->y() - target.y());
-      if (tmp_d < min_d) {
-        min_d = tmp_d;
+      double tmp_d2 = (it->x() - target.x()) * (it->x() - target.x()) +
+                      (it->y() - target.y()) * (it->y() - target.y());
+      if (tmp_d2 < min_d2) {
+        min_d2 = tmp_d2;
         continue;
       }
       if (!find_fb) {
@@ -670,14 +671,15 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
     fit_data = std::vector<pnc::Point3D>(fb, fe);
     int fb_pos = 0;
     if (!fit_data.empty()) {
-      min_d = std::numeric_limits<double>::max();
+      min_d2 = std::numeric_limits<double>::max();
       target = fit_data.back();
       for (auto it = ori_pts.begin(); it != ori_pts.end(); ++it, ++fb_pos) {
-        double tmp_d = std::hypot(it->x() - target.x(), it->y() - target.y());
-        if (tmp_d > min_d) {
+        double tmp_d2 = (it->x() - target.x()) * (it->x() - target.x()) +
+                        (it->y() - target.y()) * (it->y() - target.y());
+        if (tmp_d2 > min_d2) {
           break;
         }
-        min_d = tmp_d;
+        min_d2 = tmp_d2;
       }
     }
     fit_data.insert(fit_data.end(), ori_pts.begin() + fb_pos, ori_pts.end());
@@ -697,17 +699,17 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
   static constexpr double close_radio = 0.9;
   if (PolynomialAndCheck(fit_data, line_step, close_dist, close_radio, &result)) {
     TrackingUnit unit(lanemark.id(), seq_, em_loc_);
-    unit.set_fit_input(fit_data);
+    unit.set_fit_input(std::move(fit_data));
     unit.set_fit_output(result);
     tracking_units_.emplace_back(std::move(unit));
     return result;
   }
 
   // cubic spline fitting
-  static constexpr double curvature_weight = 0.1;
-  if (CubicSpline(fit_data, seg_dist, line_step, curvature_weight, &result)) {
+  static constexpr double smooth = 0.1;
+  if (CubicSpline(fit_data, seg_dist, line_step, smooth, &result)) {
     TrackingUnit unit(lanemark.id(), seq_, em_loc_);
-    unit.set_fit_input(fit_data);
+    unit.set_fit_input(std::move(fit_data));
     unit.set_fit_output(result);
     tracking_units_.emplace_back(std::move(unit));
     return result;
@@ -719,22 +721,17 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
 bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
                               const double seg_dist,
                               const double line_step,
-                              const double curvature_weight,
+                              const double smooth,
                               std::vector<pose2d_t>* const output) {
-  auto input_size = input.size();
-  if (input_size < 6) {
-    return false;
-  }
-
   std::vector<pnc::Point3D> fit_data;
   size_t last_idx = 0;
-  for (auto i = 0; i < input_size; ++i) {
+  for (auto i = 0; i < input.size(); ++i) {
     if (i == 0 || input[i].z() - fit_data.back().z() >= seg_dist) {
       fit_data.emplace_back(input[i]);
       last_idx = i;
     }
   }
-  if (fit_data.empty()) {
+  if (fit_data.empty() || last_idx < 2) {
     return false;
   }
 
@@ -772,8 +769,8 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
       std::cos(end_theta) * end_curvature;
 
   pnc::CubicSplineSmoother spline_sx, spline_sy;
-  spline_sx.init(sdata, xdata, curvature_weight, x_constraints);
-  spline_sy.init(sdata, ydata, curvature_weight, y_constraints);
+  spline_sx.init(sdata, xdata, smooth, x_constraints);
+  spline_sy.init(sdata, ydata, smooth, y_constraints);
 
   for (double s = 0.0; s <= fit_data.back().z(); s += line_step) {
     output->emplace_back(
@@ -802,7 +799,7 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
   }
 
   auto evaluate = [&](double x) {
-    return ((coeff(3) * x + coeff(2)) * x + coeff(1)) * x + coeff(0);
+    return EvaluateCubicPolynomial(coeff(0), coeff(1), coeff(2), coeff(3), x);
   };
 
   int close_pts_size = 0;

@@ -11,6 +11,7 @@
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "common/util/coordinate.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "pnc_map/data_pool.h"
 #include "std_msgs/msg/color_rgba.hpp"
@@ -228,10 +229,11 @@ void PlanningNode::destination_callback(
 
 void PlanningNode::PublishDebugMarker(
     const planning_msgs::msg::Planning& traj) {
+  auto pnc_loc = deepway::pnc::TruckStateProvider::localize_pose();
   visualization_msgs::msg::MarkerArray debug_marker;
   //(1)traj marker
   visualization_msgs::msg::Marker traj_marker;
-  traj_marker.header.frame_id = "base_link";
+  traj_marker.header.frame_id = "map";
   // traj_marker.header.stamp = this->get_clock()->now();
   traj_marker.ns = "traj";
   if (debug_marker.markers.empty()) {
@@ -251,6 +253,8 @@ void PlanningNode::PublishDebugMarker(
     geometry_msgs::msg::Point point;
     point.x = traj.trajectory_point[i].path_point.x;
     point.y = traj.trajectory_point[i].path_point.y;
+    deepway::pnc::TransformVehicleToLocalCoord(
+        pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
     traj_marker.points.emplace_back(std::move(point));
     std_msgs::msg::ColorRGBA color;
     static const double max_v_threshold = 28.0;
@@ -270,7 +274,7 @@ void PlanningNode::PublishDebugMarker(
   auto reflines = deepway::pnc_map::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
-    ref_marker.header.frame_id = "base_link";
+    ref_marker.header.frame_id = "map";
     // ref_marker.header.stamp = this->get_clock()->now();
     ref_marker.ns = "refline";
     if (debug_marker.markers.empty()) {
@@ -292,6 +296,8 @@ void PlanningNode::PublishDebugMarker(
       geometry_msgs::msg::Point point;
       point.x = ref_points[i].x();
       point.y = ref_points[i].y();
+      deepway::pnc::TransformVehicleToLocalCoord(
+          pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
       ref_marker.points.emplace_back(std::move(point));
     }
     debug_marker.markers.push_back(ref_marker);
