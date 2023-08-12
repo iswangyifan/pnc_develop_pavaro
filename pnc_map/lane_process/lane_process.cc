@@ -727,9 +727,11 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
   }
 
   std::vector<pnc::Point3D> fit_data;
+  size_t last_idx = 0;
   for (auto i = 0; i < input_size; ++i) {
     if (i == 0 || input[i].z() - fit_data.back().z() >= seg_dist) {
       fit_data.emplace_back(input[i]);
+      last_idx = i;
     }
   }
   if (fit_data.empty()) {
@@ -752,13 +754,13 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
   auto start_curvature = pnc::CurveMath::ComputeCurvature(
       pnc::Vec2d(start_x, start_y), pnc::Vec2d(input[1].x(), input[1].y()),
       pnc::Vec2d(input[2].x(), input[2].y()));
-  auto end_x = input.back().x();
-  auto end_y = input.back().y();
-  auto end_theta = std::atan2(end_y - input[input_size - 2].y(),
-                              end_x - input[input_size - 2].x());
+  auto end_x = input[last_idx].x();
+  auto end_y = input[last_idx].y();
+  auto end_theta = std::atan2(end_y - input[last_idx - 1].y(),
+                              end_x - input[last_idx - 1].x());
   auto end_curvature = pnc::CurveMath::ComputeCurvature(
-      pnc::Vec2d(input[input_size - 3].x(), input[input_size - 3].y()),
-      pnc::Vec2d(input[input_size - 2].x(), input[input_size - 2].y()),
+      pnc::Vec2d(input[last_idx - 2].x(), input[last_idx - 2].y()),
+      pnc::Vec2d(input[last_idx - 1].x(), input[last_idx - 1].y()),
       pnc::Vec2d(end_x, end_y));
 
   Eigen::VectorXd x_constraints(6), y_constraints(6);
@@ -773,12 +775,9 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
   spline_sx.init(sdata, xdata, curvature_weight, x_constraints);
   spline_sy.init(sdata, ydata, curvature_weight, y_constraints);
 
-  size_t piece_idx;
   for (double s = 0.0; s <= fit_data.back().z(); s += line_step) {
-    piece_idx = spline_sx.CalPieceIndex(s);
-    auto x_dx_d2x = spline_sx.Evaluate(s, piece_idx);
-    auto y_dy_d2y = spline_sy.Evaluate(s, piece_idx);
-    output->emplace_back(std::make_pair(x_dx_d2x(0), y_dy_d2y(0)));
+    output->emplace_back(
+        std::make_pair(spline_sx.Evaluate(s), spline_sy.Evaluate(s)));
   }
   return true;
 }
