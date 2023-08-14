@@ -20,6 +20,7 @@ public:
     }
 
     Eigen::Vector3d Evaluate(double x, size_t piece_index);
+    double Evaluate(double x);
     size_t CalPieceIndex(double x);
 
 private:
