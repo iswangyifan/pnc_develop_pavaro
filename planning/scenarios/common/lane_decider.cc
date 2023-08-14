@@ -409,23 +409,16 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
       return false;
     }
 
-    double back_static_obstacle_safe_dis =
-        frame.truck_state().trailer_state_valid()
-            ? config_.back_static_obstacle_safe_dis() +
-                  truck_config_.trailer_config().front_edge_to_center() +
-                  truck_config_.trailer_config().back_edge_to_center()
-            : config_.back_static_obstacle_safe_dis();
-
     double current_speed =
         frame.truck_state().tractor_state().linear_velocity();
     double th_max_dist_back =
         back_obstacle_ptr->is_static()
-            ? back_static_obstacle_safe_dis
+            ? config_.back_static_obstacle_safe_dis()
             : (current_speed * config_.max_safe_distance_back_time() +
                config_.min_obst_dist_back());
     double th_min_dist_back =
         back_obstacle_ptr->is_static()
-            ? back_static_obstacle_safe_dis
+            ? config_.back_static_obstacle_safe_dis()
             : current_speed * config_.min_safe_distance_back_time() +
                   config_.min_obst_dist_back();
     ADEBUG << "th_max_dist_back = " << th_max_dist_back;
@@ -873,6 +866,7 @@ bool LaneDecider::IsChangLaneforLeftRoad(Frame* const frame) const {
       return false;
     }
   }
+  return false;
 }
 
 void LaneDecider::UpdateStatus(const LaneChangeStatus::Status& status_code,
