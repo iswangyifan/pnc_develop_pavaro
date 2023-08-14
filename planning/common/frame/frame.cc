@@ -281,8 +281,8 @@ void Frame::DestinationConvert() {
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
   double destination_x = local_view_.routing->destination().x();
   double destination_y = local_view_.routing->destination().y();
-  deepway::pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
-                                             localize_pose.heading,
+  deepway::pnc::TransformLocalToVehicleCoord(local_view_.global_localization->position().x(), local_view_.global_localization->position().y(),
+                                             local_view_.global_localization->eular_angles().x(),
                                              &destination_x, &destination_y);
   destination_xy_.set_x(destination_x);
   destination_xy_.set_y(destination_y);

@@ -41,6 +41,7 @@ find_package(control_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
+find_package(routing_msgs REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -162,7 +163,8 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                           control_msgs
                           localization_msgs
                           perception_msgs
-                          planning_msgs)
+                          planning_msgs
+                          routing_msgs)
 ament_package()
  
 # find_package(GTest REQUIRED)

@@ -99,6 +99,11 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
       destination_topic, 1,
       std::bind(&PlanningNode::destination_callback, this,
                 std::placeholders::_1));
+  // 7. Subscripte destination
+  std::string routing_topic = "/map/routing";
+  sub_routing_ = this->create_subscription<routing_msgs::msg::RoutingInfo>(
+      routing_topic, 1,
+      std::bind(&PlanningNode::routing_callback, this, std::placeholders::_1));
 
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
@@ -125,6 +130,7 @@ void PlanningNode::InitLocalView() {
       std::make_shared<deepway::pnc::PredictionObstacles>();
   local_view_.chassis_info = std::make_shared<deepway::pnc::ChassisInfo>();
   local_view_.localization = std::make_shared<deepway::pnc::Localization>();
+  local_view_.global_localization = std::make_shared<deepway::pnc::Localization>();
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
@@ -179,7 +185,10 @@ void PlanningNode::emlanes_callback(
 
 void PlanningNode::localization_callback(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+  //loc in vehicle coodinate
   deepway::pnc::LocalizationConversion(msg, local_view_.localization.get());
+  //loc in global coodinate
+  deepway::pnc::GlobalLocalizationConversion(msg, local_view_.global_localization.get());
 }
 
 void PlanningNode::brake_callback(
@@ -225,6 +234,14 @@ void PlanningNode::destination_callback(
   destination.y = msg.pose.position.y;
   deepway::pnc::Point2DConversion(destination,
                                   local_view_.routing->mutable_destination());
+  local_view_.routing->set_valid(true);
+}
+
+void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
+  common_msgs::msg::Point2D destination;
+  deepway::pnc::Point2DConversion(destination,
+                                  local_view_.routing->mutable_destination());
+  local_view_.routing->set_valid(true);
 }
 
 void PlanningNode::PublishDebugMarker(
