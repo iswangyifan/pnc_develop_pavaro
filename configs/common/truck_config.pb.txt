@@ -4,14 +4,14 @@ truck_id {
 }
 
 tractor_config {
-  front_edge_to_center: 3.235
-  back_edge_to_center: 5.683
+  front_edge_to_center: 4.459
+  back_edge_to_center: 4.459
   left_edge_to_center: 1.25
   right_edge_to_center: 1.25
   rear_axle_to_center: 3.016
-  front_overhang_length: 1.515
+  front_overhang_length: 1.296
   wheel_base: 5.175
-  back_overhang_length: 1.425
+  back_overhang_length: 1.443
   length: 8.918
   width:2.5
   height: 3.35
