@@ -385,8 +385,6 @@ bool ControlNode::Init() {
            << " s.";
   }
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(40));
-
   callback_group_control_ = this->create_callback_group(
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
 
