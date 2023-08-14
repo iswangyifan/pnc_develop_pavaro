@@ -171,5 +171,11 @@ Eigen::Vector3d CubicSplineSmoother::Evaluate(double x, size_t piece_idx) {
     return val_dif1_dif2;
 }
 
+double CubicSplineSmoother::Evaluate(double x) {
+    auto piece_idx = CalPieceIndex(x);
+    auto y_dy_d2y = Evaluate(x, piece_idx);
+    return y_dy_d2y(0);
+}
+
 }  // namespace pnc
 }  // namespace deepway

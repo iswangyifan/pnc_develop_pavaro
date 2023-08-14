@@ -1,16 +1,12 @@
+#!/bin/bash
+
 source /deepway/intergration/install/setup.bash
 
-if [[ $# -gt 0 ]] 
-then
- if [[ $1 == "-p" ]]
- then
-        sim_mode="sim_mode:=p"
- else
-        sim_mode="sim_mode:=pnc"
- fi
-fi
+set -e
 
-use_sim_time="use_sim_time:=true"
+control_mode="control_mode:=p" # p(perfect_control), k(kinematics_control) or t(torque_control)
+
+use_sim_time="use_sim_time:=true" # true or false
 
 ros2 bag record -a -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
 
@@ -18,7 +14,7 @@ rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_con
 
 sleep 1
 
-ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.xml $sim_mode $use_sim_time &
+ros2 launch dynamic_model_simulator dynamic_model_simulator.launch.xml $control_mode $use_sim_time &
 
 ros2 launch perception_simulator perception_simulator.launch.xml $use_sim_time &
 
@@ -48,5 +44,5 @@ pkill -f emlanes_simulat
 pkill -f planning
 pkill -f planning_debug
 pkill -f control_debug
-pkill -f control
+pkill -f control_node
 pkill -f rosbag
