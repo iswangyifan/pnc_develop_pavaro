@@ -18,6 +18,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rosgraph_msgs/msg/clock.hpp"
 #include "rviz_common/panel.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
@@ -87,12 +88,14 @@ class SimulationPanel : public rviz_common::Panel {
   void ClickResetInitStateButton();
   void ClickCheckPlanningChart();
   void ClickCheckControlChart();
+  void SetSimRate(const QString &label);
 
  private:
   void PoseGrabberCallback(
       const geometry_msgs::msg::PoseStamped::SharedPtr msg);
   void GoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
   //   void PublishDestinationMarker();
+  void Timer();
 
  private:
   QComboBox *box_label_;
@@ -101,7 +104,9 @@ class SimulationPanel : public rviz_common::Panel {
   QLineEdit *text_width_;
   QLineEdit *text_height_;
   QLineEdit *text_v_;
+  QComboBox *box_v_;
   QLineEdit *text_life_time_;
+  QComboBox *box_life_time_;
   QLineEdit *text_destination_x_;
   QLineEdit *text_destination_y_;
   QPushButton *start_simulation_;
@@ -113,6 +118,7 @@ class SimulationPanel : public rviz_common::Panel {
   QPushButton *reset_init_;
   QCheckBox *checkbox_planning_chart_;
   QCheckBox *checkbox_control_chart_;
+  QComboBox *box_sim_rate_;
 
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
@@ -125,6 +131,11 @@ class SimulationPanel : public rviz_common::Panel {
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr
       destination_pub_;
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr des_marker_pub_;
+  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_pub_;
+  //   rclcpp::TimerBase::SharedPtr timer_;
+  double sim_rate_ = 1.0;
+  rclcpp::Time real_time_;
+  rosgraph_msgs::msg::Clock msg_;
   int object_id_ = 1;
 };
 

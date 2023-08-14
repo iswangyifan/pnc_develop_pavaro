@@ -86,9 +86,16 @@ bool LateralShiftDecider::Process(ReferenceLineInfo* const reference_line_info,
 
   ADEBUG << "shift direction is " << candidate_type << ", shift distance is "
          << candidate_shift_distance;
-
+  ADEBUG << " Before ShiftArbitration shift direction is "
+         << internal_->planning_status().lateral_shift_status().type()
+         << ", shift distance is "
+         << internal_->planning_status().lateral_shift_status().distance_m();
   // 7.Update status
   ShiftArbitration(candidate_type, candidate_shift_distance);
+  ADEBUG << " After ShiftArbitration shift direction is "
+         << internal_->planning_status().lateral_shift_status().type()
+         << ", shift distance is "
+         << internal_->planning_status().lateral_shift_status().distance_m();
   return true;
 }
 
@@ -109,12 +116,12 @@ void LateralShiftDecider::ShiftArbitration(
     return;
   } else if (lateral_shift_status.type() == LateralShiftStatus::NONE &&
              candidate_type != LateralShiftStatus::NONE) {
-    AINFO << "Last type is none, but current type is not none.";
     safe_count_ = 0;
     hold_on_direction_count_ = 0;
     hold_on_distance_count_ = 0;
     ++warnning_count_;
-    if (warnning_count_ >= decider_config.warnning_count()) {
+    AINFO << "Last type is none, but current type is not none. warnning_count_ : " << warnning_count_;
+    if (warnning_count_ > decider_config.warnning_count()) {
       UpdateLateralShiftStatus(target_id_, candidate_type, candidate_shift_distance);
       AINFO << "New target obstacle appers, shift distance("
             << candidate_shift_distance << "), shift direction("
@@ -124,13 +131,13 @@ void LateralShiftDecider::ShiftArbitration(
     return;
   } else if (lateral_shift_status.type() != LateralShiftStatus::NONE &&
              candidate_type == LateralShiftStatus::NONE) {
-    AINFO << "Last type is not none, but current type is none.";
     hold_on_direction_count_ = 0;
     hold_on_distance_count_ = 0;
     warnning_count_ = 0;
     ++safe_count_;
+    AINFO << "Last type is not none, but current type is none. safe_count_ : " << safe_count_;
     AINFO << "target_obstacle disappers, safe_count " << safe_count_;
-    if (safe_count_ >= decider_config.safe_count()) {
+    if (safe_count_ > decider_config.safe_count()) {
       UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
       AINFO << "Disable lateral shift.";
       safe_count_ = 0;
@@ -145,7 +152,7 @@ void LateralShiftDecider::ShiftArbitration(
       ++hold_on_direction_count_;
       AINFO << "Shift direction changed, counting ... "
             << hold_on_direction_count_;
-      if (hold_on_direction_count_ >=
+      if (hold_on_direction_count_ >
           decider_config.hold_on_direction_count()) {
         AINFO << "Change shift direction.";
         UpdateLateralShiftStatus(target_id_, candidate_type, candidate_shift_distance);
@@ -154,14 +161,14 @@ void LateralShiftDecider::ShiftArbitration(
       return;
     }
 
-    if (candidate_shift_distance > lateral_shift_status.distance_m()) {
+    if (candidate_shift_distance < lateral_shift_status.distance_m()) {
       hold_on_direction_count_ = 0;
       ++hold_on_distance_count_;
       AINFO << "Shift distance changes from "
             << lateral_shift_status.distance_m() << " to "
             << candidate_shift_distance << ", counting ... "
             << hold_on_distance_count_;
-      if (hold_on_distance_count_ >= decider_config.hold_on_distance_count()) {
+      if (hold_on_distance_count_ > decider_config.hold_on_distance_count()) {
         AINFO << "Change shift distance(" << candidate_shift_distance << ")";
         UpdateLateralShiftStatus(target_id_, lateral_shift_status.type(),
                                  candidate_shift_distance);
@@ -200,14 +207,13 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
   for (const auto* obstacle :
        reference_line_info.path_decision().obstacles().Items()) {
     const auto& obj_sl_boundary = obstacle->sl_boundary();
-    if (obj_sl_boundary.end_s() <
-        adc_frenet_s_ - decider_config.backward_check_distance()) {  // 0.0
+    if (obj_sl_boundary.end_s() < adc_frenet_s_) {
       AINFO << " Back obstacle (id:" << obstacle->id()
             << ", end_s:" << obj_sl_boundary.end_s() << ") is far from adc.";
       continue;
     } else if (obj_sl_boundary.start_s() >
                adc_frenet_s_ +
-                   decider_config.forward_check_distance()) {  // 100
+                   decider_config.forward_check_distance()) {  // 150
       AINFO << " Front obstacle (id:" << obstacle->id()
             << ", start_s:" << obj_sl_boundary.start_s()
             << ") is far from adc.";
@@ -221,7 +227,10 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       lane_width_left = decider_config.default_lane_width() / 2.0;
       lane_width_right = decider_config.default_lane_width() / 2.0;
     }
-    if (obj_sl_boundary.start_l() >
+    if (obj_sl_boundary.start_l() * obj_sl_boundary.end_l() < pnc::kMathEpsilon) {
+      AINFO << "Obstacle is cross reference line.";
+      continue;
+    } else if (obj_sl_boundary.start_l() >
             lane_width_left + decider_config.lat_safe_buff() ||
         obj_sl_boundary.end_l() <
             -lane_width_right - decider_config.lat_safe_buff()) {  // 0.5
@@ -299,15 +308,15 @@ bool LateralShiftDecider::NeedPayAttention(
     same_direction = heading_difference < (M_PI / 2.0);
   }
 
-  double ego_v = adc_speed_;
-  double obj_v = obstacle.speed();
+  const double ego_v = adc_speed_;
+  const double obj_v = obstacle.speed();
 
   ADEBUG << "ego speed is " << ego_v << " , obj speed is " << obj_v;
   ADEBUG << "Obstacle is same direction with ego ? " << same_direction;
   ADEBUG << "obj_sl_boundary.start_s() " << obj_sl_boundary.start_s()
          << ", adc_frenet_s_ " << adc_frenet_s_;
   ADEBUG << "decider_config.check_time_on_same_direction() "
-         << decider_config.check_time_on_same_direction();
+         << decider_config.check_time_on_same_direction(); //5s
   ADEBUG << "decider_config.check_time_on_opposite_direction() "
          << decider_config.check_time_on_opposite_direction();
 
@@ -374,11 +383,15 @@ bool LateralShiftDecider::UpdateADCState(
       reference_line.GetFrenetPoint(planning_start_point.path_point());
   adc_frenet_s_ = adc_sl_info.s();
   adc_frenet_l_ = adc_sl_info.l();
-  adc_speed_ =
-      reference_line_info.truck_state().tractor_state().linear_velocity();
+  adc_speed_ = planning_start_point.v();
+      // reference_line_info.truck_state().tractor_state().linear_velocity();
   ADEBUG << "adc_frenet_s is " << adc_frenet_s_ 
          << ", adc_frenet_l is " << adc_frenet_l_ 
          << ", adc_speed is " << adc_speed_;
+  // AERROR << "speed error: "
+  //        << adc_speed_ - reference_line_info.truck_state()
+  //                            .tractor_state()
+  //                            .linear_velocity();
 
   if (reference_line_info.truck_state().trailer_state_valid()) {
     AINFO << "Trailer state is valid.";

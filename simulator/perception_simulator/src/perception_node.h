@@ -15,7 +15,7 @@
 #include "object.h"
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "simulator/emlanes_simulator/hdmap_interface/hdmap_interface.h"
+#include "simulator/common/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
@@ -44,8 +44,8 @@ class PerceptionNode : public rclcpp::Node {
         this->create_publisher<perception_msgs::msg::PredictionObstacles>(
             "/em/prediction", 1);
 
-    object_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(100),
+    object_timer_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(100),
         std::bind(&PerceptionNode::ObjectTimerCallback, this));
 
     InitParam();

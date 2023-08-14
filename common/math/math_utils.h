@@ -7,6 +7,7 @@
 
 #include "pnc_point.pb.h"
 #include "common/math/vec2d.h"
+#include <vector>
 
 // TODO(mpt): just small function, not class
 namespace deepway {

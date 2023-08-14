@@ -20,16 +20,25 @@ namespace simulator {
 void DynamicModelNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
-  this->declare_parameter<std::string>("sim_mode", "");
+  this->declare_parameter<std::string>("control_mode", "");
   this->declare_parameter<std::string>("truck_config_file", "");
-  std::string gflag_config_file_path, sim_mode, truck_config_file;
+  std::string gflag_config_file_path, control_mode, truck_config_file;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
-  this->get_parameter("sim_mode", sim_mode);
+  this->get_parameter("control_mode", control_mode);
   this->get_parameter("truck_config_file", truck_config_file);
-  if (sim_mode == "p") {
-    perfect_sim_ = true;
+  if (control_mode == "p") {
+    control_mode_ = ControlMode::PERFECT;
+    AINFO << "control_mode: perfect";
+  } else if (control_mode == "k") {
+    control_mode_ = ControlMode::KINEMATICS;
+    AINFO << "control_mode: kinematics";
+  } else if (control_mode == "t") {
+    control_mode_ = ControlMode::TORQUE;
+    AINFO << "control_mode: torque";
+  } else {
+    // default perfect
+    AINFO << "control_mode: perfect";
   }
-  AINFO << "sim_mode: " << (perfect_sim_ ? "perfect_sim" : "kinematics_sim");
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -211,7 +220,7 @@ void DynamicModelNode::ResetInitStateCallback(
 }
 
 void DynamicModelNode::TimerCallback() {
-  if (perfect_sim_) {
+  if (control_mode_ == ControlMode::PERFECT) {
     UpdateDynamicModelWithPerfectControl();
   } else {
     // UpdateDynamicModel();
@@ -394,6 +403,10 @@ void DynamicModelNode::PublishLoc() {
   loc.local_localize_result.linear_acceleration_in_vehicle.x = acc_cmd_;
   loc.local_localize_result.linear_acceleration_in_vehicle.y = 0.0;
   loc.local_localize_result.linear_acceleration_in_vehicle.z = 0.0;
+  // loc.global_localize_result
+  loc.global_localize_result.global_level.yaw = theta_1_;
+  loc.global_localize_result.global_level.mercator_x = x_1_;
+  loc.global_localize_result.global_level.mercator_y = y_1_;
 
   loc_pub_->publish(std::move(loc));
 }
@@ -482,6 +495,7 @@ void DynamicModelNode::PublishOverlayText() {
   std::stringstream planning_ss;
   planning_ss << std::fixed;
   if (planning_traj_) {
+    planning_ss << "time: " << planning_traj_->header.timestamp_sec << "\n";
     planning_ss << "scenario_type:  ";
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {

@@ -4,6 +4,7 @@
 
 #include "planning/tasks/optimizers/speed_optimizer/speed_optimizer.h"
 
+#include <ctime>
 #include <fstream>
 
 #include "planning/common/path/path_data.h"
@@ -16,10 +17,15 @@ namespace deepway {
 namespace planning {
 constexpr double kMathEpsilon = 1e-5;
 
-constexpr double kStopBuffer = 5.0;
-constexpr double kYieldBuffer = 5.0;
-constexpr double kFollowBuffer = 5.0;
-constexpr double kOverTakeBuffer = 10.0;
+// constexpr double kStopBuffer = 5.0;
+// constexpr double kYieldBuffer = 5.0;
+// constexpr double kFollowBuffer = 5.0;
+// constexpr double kOverTakeBuffer = 10.0;
+
+constexpr double kStopBuffer = 0.0;
+constexpr double kYieldBuffer = 0.0;
+constexpr double kFollowBuffer = 0.0;
+constexpr double kOverTakeBuffer = 0.0;
 
 SpeedOptimizer::SpeedOptimizer(
     const pnc::TaskConfig& config,
@@ -50,7 +56,7 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
     AERROR << "Empty speed data";
     return false;
   }
-  ADEBUG << DebugString();
+  // ADEBUG << DebugString();
   // ADEBUG << path_data.DebugString();
   // ADEBUG << reference_speed_data.DebugString();
 
@@ -185,6 +191,8 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   }
   piecewise_jerk_speed_optimizer.set_ds_bounds(ds_bounds_);
 
+  // AERROR << st_graph_data.speed_limit().DebugString();
+
   // optimize and get speed data
   std::vector<double> opt_s;
   std::vector<double> opt_ds;
@@ -199,6 +207,9 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   speed_data->AppendSpeedPoint(0.0, opt_s[0], opt_ds[0], opt_dds[0], 0.0);
   for (int i = 1; i < num_of_knots; i++) {
     if (opt_ds[i] <= 0.0) {
+      for(int j = i;j<num_of_knots;j++){
+        speed_data->AppendSpeedPoint(delta_t * j, opt_s[i-1], 0.0, 0.0, 0.0);
+      }
       break;
     }
     speed_data->AppendSpeedPoint(delta_t * i, opt_s[i], opt_ds[i], opt_dds[i],
@@ -206,7 +217,28 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   }
 
   // ADEBUG << speed_data->DebugString();
-  reference_line_info->AddCost(std::fabs(piecewise_jerk_speed_optimizer.ObjectiveValue()));
+  reference_line_info->AddCost(
+      std::fabs(piecewise_jerk_speed_optimizer.ObjectiveValue()));
+#if 0
+  if (piecewise_jerk_speed_optimizer.IterNum() > 1500) {
+    std::fstream speed_opt_input;
+    CreateLogFile(speed_opt_input, "ref_speed_data");
+    speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
+                    << piecewise_jerk_speed_optimizer.IterNum() << std::endl;
+    speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
+                    << "," << init_s[2] << std::endl;
+    speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
+                    << std::endl;
+    for (int i = 0; i < num_of_knots; i++) {
+      speed_opt_input << s_ref[i] << "," << ds_ref[i] << ","
+                      << warm_start_val[2 * num_of_knots + i] << ","
+                      << kappa_ref[i] << "," << s_bounds[i].first << ","
+                      << s_bounds[i].second << "," << ds_bounds_[i].first << ","
+                      << ds_bounds_[i].second << std::endl;
+    }
+    speed_opt_input.close();
+  }
+#endif
 
   DrawDebugInfo();
   return true;
@@ -220,12 +252,12 @@ double SpeedOptimizer::MinVelocity(double t, double init_v, double init_a) {
   double temp_t = (init_a - FLAGS_longitudinal_acceleration_lower_bound) /
                   (-FLAGS_longitudinal_jerk_lower_bound);
   if (temp_t >= t) {
-    double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * t +
+    double v = init_v + init_a * t +
                0.5 * FLAGS_longitudinal_jerk_lower_bound * t * t;
     return v >= 0 ? v : 0.0;
   }
 
-  double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * temp_t +
+  double v = init_v + init_a * temp_t +
              0.5 * FLAGS_longitudinal_jerk_lower_bound * temp_t * temp_t;
   v = v + FLAGS_longitudinal_acceleration_lower_bound * (t - temp_t);
   return v >= 0 ? v : 0.0;
@@ -276,7 +308,7 @@ void SpeedOptimizer::DrawDebugInfo() {
         point2d->set_x(speed_point.t());
         point2d->set_y(speed_point.s());
       }
-      
+
       if (reference_line_info_->st_graph_data().st_boundaries().size() > 0) {
         // s_up
         auto s_upper_line_ptr = iter->add_line();
@@ -288,12 +320,12 @@ void SpeedOptimizer::DrawDebugInfo() {
           point2d->set_x(j * 0.1);
           point2d->set_y(s_bounds_[j].second);
         }
-      // s_lb
+        // s_lb
         auto s_lower_line_ptr = iter->add_line();
         s_lower_line_ptr->set_label("s_lb");
         (*s_lower_line_ptr->mutable_properties())["color"] = "k";
         (*s_lower_line_ptr->mutable_properties())["linestyle"] = "dashed";
-        for (int j = 1; j < s_bounds_.size()-1; j++) {
+        for (int j = 1; j < s_bounds_.size() - 1; j++) {
           pnc::Point2D* point2d = s_lower_line_ptr->add_point();
           point2d->set_x(j * 0.1);
           point2d->set_y(s_bounds_[j].first);
@@ -374,6 +406,30 @@ void SpeedOptimizer::DrawDebugInfo() {
     point2d->set_x(speed_point.t());
     point2d->set_y(speed_point.da());
   }
+}
+
+void SpeedOptimizer::CreateLogFile(std::fstream& log_file, std::string name) {
+  time_t raw_time;
+  std::time(&raw_time);
+  std::tm time_tm;
+  localtime_r(&raw_time, &time_tm);
+
+  std::string dir = getenv("HOME");
+  dir += "/speed_optimizer_log";
+
+  if (access(dir.c_str(), 0) == -1) {
+    std::string command = "mkdir -p " + dir;
+    system(command.c_str());
+  }
+
+  // char time_str[80];
+  // strftime(time_str, 80, "%F-%H%M%S_", &time_tm);
+  // dir = dir + "/" + time_str + name + ".csv";
+  dir = dir + "/" + name + ".csv";
+
+  log_file.close();
+  log_file.open(dir.c_str(), std::ios_base::out);
+  log_file.flags(std::ios::fixed);
 }
 
 }  // namespace planning

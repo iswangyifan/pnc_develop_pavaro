@@ -26,7 +26,7 @@ bool QPSolver::Optimize() {
   WarmStart(osqp_work);
 
   osqp_solve(osqp_work);
-  ADEBUG << DebugString(osqp_work);
+  // ADEBUG << DebugString(osqp_work);
   auto status = osqp_work->info->status_val;
 
   if (status < 0 || (status != 1 && status != 2)) {
@@ -51,6 +51,7 @@ bool QPSolver::Optimize() {
   }
 
   obj_val_ = osqp_work->info->obj_val;
+  iter_num_ = osqp_work->info->iter;
 
   // clean up
   osqp_cleanup(osqp_work);
@@ -66,8 +67,8 @@ OSQPSettings* QPSolver::SolverDefaultSetting() {
   settings->polish = true;
   settings->verbose = true;
   settings->scaled_termination = true;
-  // settings->eps_abs = 1.0e-5;
-  // settings->eps_rel = 1.0e-5;
+  // settings->eps_abs = 1.0e-2;
+  // settings->eps_rel = 1.0e-2;
   // settings->eps_prim_inf = 1.0e-5;
   // settings->eps_dual_inf = 1.0e-5;
   return settings;

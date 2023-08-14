@@ -9,7 +9,9 @@
 #include <QLineEdit>
 #include <QRadioButton>
 #include <QVBoxLayout>
+#include <thread>
 
+#include "common/logger/logger.h"
 #include "rviz_common/interaction/selection_manager.hpp"
 #include "rviz_common/properties/property_tree_widget.hpp"
 #include "rviz_common/visualization_manager.hpp"
@@ -25,7 +27,16 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   grid->addWidget(new QLabel("v:"), 0, 0);
   text_v_ = new QLineEdit();
   text_v_->setText("0.0");
-  grid->addWidget(text_v_, 0, 1);
+  // text_v_->setClearButtonEnabled(true);
+  // text_v_->setPlaceholderText("m/s");
+  box_v_ = new QComboBox();
+  box_v_->setLineEdit(text_v_);
+  // grid->addWidget(text_v_, 0, 1);
+  box_v_->addItem("0");
+  box_v_->addItem("3.0");
+  box_v_->addItem("10.0");
+  box_v_->addItem("20.0");
+  grid->addWidget(box_v_, 0, 1);
   grid->addWidget(new QLabel("type:"), 0, 2);
   box_label_ = new QComboBox();
   connect(box_label_, SIGNAL(currentTextChanged(QString)), this,
@@ -49,8 +60,16 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   // 2
   grid->addWidget(new QLabel("life_time:"), 2, 0);
   text_life_time_ = new QLineEdit();
+  // text_life_time_->setText("60.0");
+  box_life_time_ = new QComboBox();
+  box_life_time_->setLineEdit(text_life_time_);
+  box_life_time_->addItem("30.0");
+  box_life_time_->addItem("60.0");
+  box_life_time_->addItem("120.0");
+  box_life_time_->addItem("240.0");
   text_life_time_->setText("60.0");
-  grid->addWidget(text_life_time_, 2, 1);
+  // grid->addWidget(text_life_time_, 2, 1);
+  grid->addWidget(box_life_time_, 2, 1);
   grid->addWidget(new QLabel("des_x:"), 2, 2);
   text_destination_x_ = new QLineEdit();
   text_destination_x_->setText("0.0");
@@ -108,6 +127,12 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
           SLOT(ClickStartSimulationButton()));
   grid->addWidget(start_simulation_, 5, 2);
 
+  grid->addWidget(new QLabel("sim_rate:"), 5, 3);
+  box_sim_rate_ = new QComboBox();
+  connect(box_sim_rate_, SIGNAL(currentTextChanged(QString)), this,
+          SLOT(SetSimRate(QString)));
+  grid->addWidget(box_sim_rate_, 5, 4);
+
   setLayout(grid);
 
   box_label_->addItem(QString(DEFALUT_CAR_LABEL));
@@ -120,6 +145,13 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   box_path_label_->addItem("lane");   // 0
   box_path_label_->addItem("line");   // 1
   box_path_label_->addItem("curve");  // 2
+
+  box_sim_rate_->addItem("1");
+  box_sim_rate_->addItem("0");
+  box_sim_rate_->addItem("2");
+  box_sim_rate_->addItem("0.5");
+  box_sim_rate_->addItem("0.1");
+  box_sim_rate_->addItem("0.05");
 }
 
 void SimulationPanel::onInitialize() {
@@ -148,6 +180,17 @@ void SimulationPanel::onInitialize() {
 
   destination_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>(
       "/pnc/destination", 1);
+
+  clock_pub_ = node_->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
+
+  // timer_ = node_->create_wall_timer(std::chrono::nanoseconds(1),
+  //                                   std::bind(&SimulationPanel::Timer,
+  //                                   this));
+
+  real_time_ = node_->get_clock()->now();
+  msg_.clock = real_time_;
+  std::thread clock_thread(&SimulationPanel::Timer, this);
+  clock_thread.detach();
 }
 
 void SimulationPanel::SetDefalutParam(const QString &label) {
@@ -176,6 +219,25 @@ void SimulationPanel::SetDefalutParam(const QString &label) {
     text_width_->setText(DEFALUT_STATIC_WIDTH);
     text_height_->setText(DEFALUT_STATIC_HEIGHT);
     text_v_->setText(DEFALUT_STATIC_SPEED);
+  }
+}
+
+void SimulationPanel::SetSimRate(const QString &label) {
+  if (!node_) {
+    return;
+  }
+  if (label == "1") {
+    sim_rate_ = 1;
+  } else if (label == "0") {
+    sim_rate_ = 0;
+  } else if (label == "2") {
+    sim_rate_ = 2;
+  } else if (label == "0.5") {
+    sim_rate_ = 0.5;
+  } else if (label == "0.1") {
+    sim_rate_ = 0.1;
+  } else if (label == "0.05") {
+    sim_rate_ = 0.05;
   }
 }
 
@@ -281,12 +343,28 @@ void SimulationPanel::PoseGrabberCallback(
 //   marker.color.b = 0.0;
 //   marker.color.g = 0.0;
 //   marker.color.r = 1.0;
-//   marker.color.a = 1.0;
+//   marker.color.a = 1.0;s
 //   marker.pose.position.x = text_destination_x_->text().toDouble();
 //   marker.pose.position.y = text_destination_y_->text().toDouble();
 //   marker.pose.position.z = 0;
 //   des_marker_pub_->publish(marker);
 // }
+
+void SimulationPanel::Timer() {
+  if (!node_) {
+    return;
+  }
+  while (true) {
+    auto t = node_->get_clock()->now();
+    double sec = double(msg_.clock.sec) + double(msg_.clock.nanosec) / 1.0e9 +
+                 (t - real_time_).seconds() * sim_rate_;
+    msg_.clock.sec = sec;
+    msg_.clock.nanosec = 1.0e9 * (sec - msg_.clock.sec);
+    clock_pub_->publish(msg_);
+    real_time_ = t;
+    usleep(1000);
+  }
+}
 
 }  // namespace simulator
 }  // namespace deepway

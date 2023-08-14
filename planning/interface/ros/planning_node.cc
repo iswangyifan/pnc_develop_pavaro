@@ -11,9 +11,10 @@
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "common/util/coordinate.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 #include "pnc_map/data_pool.h"
 #include "std_msgs/msg/color_rgba.hpp"
-#include "planning/common/planning_gflags/planning_gflags.h"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   DeclareParameter();
@@ -110,8 +111,9 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           debug_marker_topic, 10);
 
   // Create Timer
-  timer_ = this->create_wall_timer(std::chrono::milliseconds(100),
-                                   std::bind(&PlanningNode::Run, this));
+  timer_ = rclcpp::create_timer(this, this->get_clock(),
+                                std::chrono::milliseconds(100),
+                                std::bind(&PlanningNode::Run, this));
 
   InitLocalView();
   // Init planner
@@ -141,15 +143,19 @@ void PlanningNode::DeclareParameter() {
 void PlanningNode::LoadYamlConfig() {
   this->get_parameter("proto_config_file_path", proto_config_file_path_);
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
-  this->get_parameter("scenario_lane_follow_config_file", scenario_lane_follow_config_file_);
-  this->get_parameter("lane_decider_default_config_file", lane_decider_default_config_file_);
+  this->get_parameter("scenario_lane_follow_config_file",
+                      scenario_lane_follow_config_file_);
+  this->get_parameter("lane_decider_default_config_file",
+                      lane_decider_default_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
   this->get_parameter("log_dir", log_dir_);
 }
 
 void PlanningNode::ResetFilePath() {
-  deepway::planning::FLAGS_scenario_lane_follow_config_file = scenario_lane_follow_config_file_;
-  deepway::planning::FLAGS_lane_decider_default_config_file = lane_decider_default_config_file_;
+  deepway::planning::FLAGS_scenario_lane_follow_config_file =
+      scenario_lane_follow_config_file_;
+  deepway::planning::FLAGS_lane_decider_default_config_file =
+      lane_decider_default_config_file_;
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
 }
@@ -223,11 +229,12 @@ void PlanningNode::destination_callback(
 
 void PlanningNode::PublishDebugMarker(
     const planning_msgs::msg::Planning& traj) {
+  auto pnc_loc = deepway::pnc::TruckStateProvider::localize_pose();
   visualization_msgs::msg::MarkerArray debug_marker;
   //(1)traj marker
   visualization_msgs::msg::Marker traj_marker;
-  traj_marker.header.frame_id = "base_link";
-  // traj_marker.header.stamp = rclcpp::Clock().now();
+  traj_marker.header.frame_id = "map";
+  // traj_marker.header.stamp = this->get_clock()->now();
   traj_marker.ns = "traj";
   if (debug_marker.markers.empty()) {
     traj_marker.id = 0;
@@ -246,6 +253,8 @@ void PlanningNode::PublishDebugMarker(
     geometry_msgs::msg::Point point;
     point.x = traj.trajectory_point[i].path_point.x;
     point.y = traj.trajectory_point[i].path_point.y;
+    deepway::pnc::TransformVehicleToLocalCoord(
+        pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
     traj_marker.points.emplace_back(std::move(point));
     std_msgs::msg::ColorRGBA color;
     static const double max_v_threshold = 28.0;
@@ -265,8 +274,8 @@ void PlanningNode::PublishDebugMarker(
   auto reflines = deepway::pnc_map::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
-    ref_marker.header.frame_id = "base_link";
-    // ref_marker.header.stamp = rclcpp::Clock().now();
+    ref_marker.header.frame_id = "map";
+    // ref_marker.header.stamp = this->get_clock()->now();
     ref_marker.ns = "refline";
     if (debug_marker.markers.empty()) {
       ref_marker.id = 0;
@@ -287,6 +296,8 @@ void PlanningNode::PublishDebugMarker(
       geometry_msgs::msg::Point point;
       point.x = ref_points[i].x();
       point.y = ref_points[i].y();
+      deepway::pnc::TransformVehicleToLocalCoord(
+          pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
       ref_marker.points.emplace_back(std::move(point));
     }
     debug_marker.markers.push_back(ref_marker);
@@ -297,11 +308,14 @@ void PlanningNode::PublishDebugMarker(
 }
 
 int PlanningNode::Run() {
+  AINFO << "==================================================================="
+           "=============";
   deepway::planning::ADCTrajectory trajectory_pb;
   planning_.Process(local_view_, &trajectory_pb);
   planning_msgs::msg::Planning planning_msg;
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
   PublishDebugMarker(planning_msg);
+  AINFO << std::fixed << "timestamp: " << planning_msg.header.timestamp_sec;
   return 0;
 }

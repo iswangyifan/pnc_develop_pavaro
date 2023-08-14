@@ -30,6 +30,14 @@ struct HDMap {
   std::unordered_map<int, pnc::Vec2d> points_map;
   std::unordered_map<int, std::vector<int>> lines_map;
   std::unordered_map<int, std::vector<int>> lanes_map;  // left right
+
+  void Reset() {
+    hdmap_lanes.clear();
+    hdmap_lanes_map.clear();
+    points_map.clear();
+    lines_map.clear();
+    lanes_map.clear();
+  }
 };
 
 }  // namespace simulator

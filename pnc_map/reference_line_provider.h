@@ -12,7 +12,6 @@
 
 #include "pnc_map/lane_process/lane_process.h"
 #include "em_lane.pb.h"
-#include "truck_state.pb.h"
 
 namespace deepway {
 namespace pnc_map {
@@ -29,12 +28,18 @@ class ReferenceLineProvider {
   void Stop() {}
 
   bool CreateReferenceLines(const std::shared_ptr<pnc::EmLanes>& em_lines,
+                            const pnc::LocalizePose& pnc_loc,
                             std::list<ReferenceLine>* reference_lines);
+
+  double time_delay_ms() {
+    return time_delay_ms_;
+  }
 
  private:
   pnc::TruckState truck_state_;
   std::list<ReferenceLine> reference_lines_;
   std::queue<std::list<ReferenceLine>> reference_lines_history_;
+  double time_delay_ms_;
 };
 
 }  // namespace pnc_map

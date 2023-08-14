@@ -17,4 +17,4 @@ DECLARE_string(hdmap_config_file);
 }  // namespace pnc
 }  // namespace deepway
 
-#endif // COMMON_GFLAGS_GLOBAL_GFLAGS_H_
+#endif  // COMMON_GFLAGS_GLOBAL_GFLAGS_H_

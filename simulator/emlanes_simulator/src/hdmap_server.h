@@ -9,7 +9,7 @@
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_msgs/msg/em_lanes.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "simulator/emlanes_simulator/hdmap_interface/hdmap_interface.h"
+#include "simulator/common/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
@@ -23,8 +23,9 @@ struct pose_t {
 };
 
 class HDMapServerNode : public rclcpp::Node {
-static constexpr double START_DIST = -10.0;
-static constexpr double END_DIST = 100.0;
+  static constexpr double START_DIST = -50.0;
+  static constexpr double END_DIST = 200.0;
+
  public:
   HDMapServerNode() : Node("emlanes_simulator") {
     hdmap_marker_pub_ =
@@ -50,8 +51,8 @@ static constexpr double END_DIST = 100.0;
 
     PublishHDMapMarker();
 
-    em_lane_timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(50),
+    em_lane_timer_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(50),
         std::bind(&HDMapServerNode::EMLaneTimerCallback, this));
   }
 
@@ -76,7 +77,6 @@ static constexpr double END_DIST = 100.0;
   rclcpp::Publisher<perception_msgs::msg::EmLanes>::SharedPtr em_lane_pub_;
   rclcpp::TimerBase::SharedPtr em_lane_timer_;
   std::shared_ptr<HDMapInterface> hdmap_interface_;
-  localization_msgs::msg::LocalizeOutput loc_data_;
   pose_t truck_pose_;
   std::string hdmap_config_file_;
 };

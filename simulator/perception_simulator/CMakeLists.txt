@@ -28,6 +28,7 @@ add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_H
 
 set(pnc_map_folder ${CMAKE_CURRENT_LIST_DIR}/../../pnc_map)
 set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
+set(simulator_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 file(GLOB PLANNING_FILES
      ${proto_gen_folder}/*.pb.cc
@@ -43,6 +44,8 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/time/time.cc
      ${pnc_common_folder}/third_party/collision_lib/gjk.cc
      ${pnc_common_folder}/util/coordinate.cc
+     ${simulator_common_folder}/scenario_interface/scenario_interface.cc
+     ${simulator_common_folder}/hdmap_interface/hdmap_interface.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
@@ -55,7 +58,6 @@ ament_auto_add_executable(perception_simulator_node
                src/main.cpp
                src/object.cpp
                src/perception_node.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/../emlanes_simulator/hdmap_interface/hdmap_interface.cc
                ${PLANNING_FILES}
                )
 

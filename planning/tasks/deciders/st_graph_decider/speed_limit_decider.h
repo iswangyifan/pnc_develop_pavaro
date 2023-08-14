@@ -3,6 +3,7 @@
  *****************************************************************************/
 #ifndef PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_SPEED_LIMIT_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_SPEED_LIMIT_DECIDER_H_
+#include <deque>
 
 #include "planning/common/frame/frame.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
@@ -18,13 +19,18 @@ class SpeedLimitDecider {
       Frame* const frame);
 
   bool GetSpeedLimit(SpeedLimit* const speed_limit);
+ public:
+  double maxKappaSlidingWindow(const std::vector<pnc::PathPoint>& planned_path,
+                               int i);
+
  private:
-   SpeedLimitDecider() = default;
-   SpeedLimitDecider(const SpeedLimitDecider& speed_limit_decider);
-   const StGraphDeciderConfig& st_graph_config_;
-   ReferenceLineInfo* reference_line_info_;
-   Frame* frame_;
- 
+  SpeedLimitDecider() = default;
+  SpeedLimitDecider(const SpeedLimitDecider& speed_limit_decider);
+  const StGraphDeciderConfig& st_graph_config_;
+  ReferenceLineInfo* reference_line_info_;
+  Frame* frame_;
+  std::deque<int> index_q_;
+  int sliding_window_size_;
 };
 
 } // namespace planning    

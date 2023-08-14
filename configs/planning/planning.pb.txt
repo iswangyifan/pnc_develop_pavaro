@@ -4,8 +4,7 @@ default_task_config: {
     enabled: true
     lat_safe_buff: 0.5
     backward_safe_buff: 10.0
-    backward_check_distance: 0.0
-    forward_check_distance: 100
+    forward_check_distance: 150
     lat_check_threshold: 1.0
     default_lane_width: 3.75
     forward_detection_zone_min: 15.0
@@ -33,6 +32,7 @@ default_task_config: {
     adc_bound_buffer: 0.3
     adc_buff_coeff: 0.0
     obstacles_bound_lat_max: 8.0
+    passible_buff: 0.6
   }
 }
 
@@ -43,18 +43,18 @@ default_task_config: {
     defalut_weights {
       area: 1.5
       l: 10.0
-      theta: 100.0
+      theta: 10.0
       beta: 0.0
-      kappa: 10.0
-      dkappa: 100000.0
+      kappa: 100000.0
+      dkappa: 10000000.0
     }
     lane_change_weights {
       area: 1.5
       l: 10.0
       theta: 100.0
       beta: 0.0
-      kappa: 10.0
-      dkappa: 100000.0
+      kappa: 100000.0
+      dkappa: 10000000.0
     }
   }
 }
@@ -76,7 +76,9 @@ default_task_config: {
   task_type: ST_GRAPH_DECIDER
   st_graph_decider_config {
     enabled: true
-    max_centric_acceleration_limit: 5
+    max_centric_acceleration_limit: 3
+    enable_preview_speed_limit: true
+    preveiw_speed_limit_delta_s: 50
   }
 }
 
@@ -94,6 +96,7 @@ default_task_config: {
       jerk: 10.0
       collision_dist: 0
       follow_dist: 0
+      centripetal_acc: 20
     }
     has_obs_weights {
       guide_velocity: 1.0
@@ -101,6 +104,15 @@ default_task_config: {
       jerk: 10.0
       collision_dist: 100.0
       follow_dist: 20
+      centripetal_acc: 20      
+    }
+    has_stop_decision_weights {
+      guide_velocity: 3.0
+      accelerate: 15.0
+      jerk: 10.0
+      collision_dist: 100.0
+      follow_dist: 1
+      centripetal_acc: 20
     }
   }
 }
@@ -111,8 +123,8 @@ default_task_config: {
     enabled: true
     default_weights {
       dds: 1.0
-      ddds: 500.0
-      a_c: 3000.0
+      ddds: 400.0
+      a_c: 1000.0
       s_ref: 5.0
       ds_ref: 1.0
       dds_slack: 100.0

@@ -8,12 +8,32 @@
 #include "em_lane.pb.h"
 #include "truck_state.pb.h"
 #include "pnc_map/reference_line.h"
+#include "common/truck_state/truck_state_provider.h"
 #include <list>
 #include <memory>
 #include <utility>
 
 namespace deepway {
 namespace pnc_map {
+
+typedef std::pair<double, double> pose2d_t;
+
+struct TrackingUnit {
+  int id;
+  uint64_t seq;
+  pnc::LocalizePose em_loc;
+  std::vector<pnc::Point3D> fit_input; // x/y: last fit point coord, z: last fit point s
+  std::vector<pose2d_t> fit_output;
+
+  TrackingUnit(int id, uint64_t seq, pnc::LocalizePose em_loc)
+      : id(id), seq(seq), em_loc(em_loc){};
+  void set_fit_input(const std::vector<pnc::Point3D>& input) {
+    fit_input = input;
+  };
+  void set_fit_output(const std::vector<pose2d_t>& output) {
+    fit_output = output;
+  };
+};
 
 class LaneProcess {
  public:
@@ -25,6 +45,10 @@ class LaneProcess {
     return instance;
   }
 
+  void UpdateTrackingUnits(const uint64_t seq,
+                           const pnc::LocalizePose& em_loc,
+                           const pnc::LocalizePose& pnc_loc);
+
   bool Process(
     const pnc::LaneMark& left_lanemark,
     const pnc::LaneMark& right_lanemark,
@@ -33,6 +57,11 @@ class LaneProcess {
 
  private:
   bool ConvertLaneMarkerToPath(
+      const pnc::LaneMark& nearest_left_lane,
+      const pnc::LaneMark& nearest_right_lane,
+      ReferenceLine* const reference_line);
+
+  bool ConvertLaneMarkerPtsToPath(
       const pnc::LaneMark& nearest_left_lane,
       const pnc::LaneMark& nearest_right_lane,
       ReferenceLine* const reference_line);
@@ -67,6 +96,67 @@ class LaneProcess {
       const pnc::CubicCurve& left_lane,
       const pnc::CubicCurve& right_lane,
       pnc::Path* const path);
+
+  bool ComputePathPointsProfile(const std::vector<pnc::Vec2d>& points,
+                                std::vector<double>* const headings,
+                                std::vector<double>* const accu_s,
+                                std::vector<double>* const kappa,
+                                std::vector<double>* const dkappa,
+                                std::vector<double>* const ddkappa);
+
+  void NormalizePoints(std::vector<pose2d_t>* xy_points) {
+    zero_x_ = xy_points->front().first;
+    zero_y_ = xy_points->front().second;
+    std::for_each(xy_points->begin(), xy_points->end(),
+                  [this](pose2d_t& point) {
+                    auto curr_x = point.first;
+                    auto curr_y = point.second;
+                    pose2d_t xy(curr_x - zero_x_, curr_y - zero_y_);
+                    point = std::move(xy);
+                  });
+  }
+
+  void DeNormalizePoints(std::vector<pose2d_t>* xy_points) {
+    std::for_each(xy_points->begin(), xy_points->end(),
+                  [this](pose2d_t& point) {
+                    auto curr_x = point.first;
+                    auto curr_y = point.second;
+                    pose2d_t xy(curr_x + zero_x_, curr_y + zero_y_);
+                    point = std::move(xy);
+                  });
+  }
+
+  std::vector<pose2d_t> FitLaneMark(const pnc::LaneMark& lanemark,
+                                    const double seg_dist,
+                                    const double line_step,
+                                    const double keep_dist);
+
+  bool CubicSpline(const std::vector<pnc::Point3D>& input,
+                   const double seg_dist,
+                   const double line_step,
+                   const double curvature_weight,
+                   std::vector<pose2d_t>* const output);
+
+  bool PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
+                          const double line_step,
+                          const double close_dist,
+                          const double close_radio,
+                          std::vector<pose2d_t>* const output);
+
+  void PathTransform(const pnc::LocalizePose& from,
+                     const pnc::LocalizePose& to,
+                     std::vector<pose2d_t>* const path);
+
+  void PathTransform(const pnc::LocalizePose& from,
+                     const pnc::LocalizePose& to,
+                     std::vector<pnc::Point3D>* const path);
+
+ private:
+  double zero_x_, zero_y_;
+  unsigned int seq_;
+  pnc::LocalizePose em_loc_;
+  pnc::LocalizePose pnc_loc_;
+  std::list<TrackingUnit> tracking_units_;
 };
 
 }  // namespace pnc_map

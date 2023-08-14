@@ -10,6 +10,7 @@ import "debug.proto";
 import "planning_status.proto";
 import "error_code.proto";
 import "object_decision.proto";
+import "latency_stats.proto";
 
 message ADCTrajectory {
   optional pnc.Header header = 1;
@@ -36,7 +37,7 @@ message ADCTrajectory {
   // lane id target reference line
   optional int32 target_lane_id = 10;
 
-  repeated TaskStatus task_status = 11;
+  optional pnc.LatencyStats latency_stats = 11;
 
   optional ScenarioStatus scenario_status = 12;
 
@@ -55,9 +56,4 @@ message ADCTrajectory {
   optional double target_speed = 19;
 
   optional LaneChangeStatus lane_change_status = 20;
-}
-
-message TaskStatus {
-  optional string name = 1;
-  optional double cost_time_ms = 2;
 }

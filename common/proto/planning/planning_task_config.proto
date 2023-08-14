@@ -6,20 +6,19 @@ message LateralShiftDeciderConfig {
   optional bool enabled = 1;
   optional double lat_safe_buff = 2;
   optional double backward_safe_buff = 3;
-  optional double backward_check_distance = 4;
-  optional double forward_check_distance = 5;
-  optional double lat_check_threshold = 6;
-  optional double default_lane_width = 7;
-  optional double forward_detection_zone_min = 8;
-  optional double backward_detection_zone_min = 9;
-  optional double forward_detection_time_length = 10;
-  optional double check_time_on_same_direction = 11;
-  optional double check_time_on_opposite_direction = 12;
-  optional double lateral_shift_distance_max = 13;
-  optional int32 safe_count = 14;
-  optional int32 hold_on_direction_count = 15;
-  optional int32 hold_on_distance_count = 16;
-  optional int32 warnning_count = 17;
+  optional double forward_check_distance = 4;
+  optional double lat_check_threshold = 5;
+  optional double default_lane_width = 6;
+  optional double forward_detection_zone_min = 7;
+  optional double backward_detection_zone_min = 8;
+  optional double forward_detection_time_length = 9;
+  optional double check_time_on_same_direction = 10;
+  optional double check_time_on_opposite_direction = 11;
+  optional double lateral_shift_distance_max = 12;
+  optional int32 safe_count = 13;
+  optional int32 hold_on_direction_count = 14;
+  optional int32 hold_on_distance_count = 15;
+  optional int32 warnning_count = 16;
 }
 
 message PathBoundDeciderConfig {
@@ -32,6 +31,7 @@ message PathBoundDeciderConfig {
   optional double adc_bound_buffer = 7;
   optional double adc_buff_coeff = 8;
   optional double obstacles_bound_lat_max = 9;
+  optional double passible_buff = 10;
 
 }
 
@@ -61,6 +61,8 @@ message StGraphDeciderConfig {
   optional double static_obs_nudge_speed_ratio = 8 [default = 1.0];
   optional double dynamic_obs_nudge_speed_ratio = 9 [default = 1.0];
   optional bool enable_nudge_slow_down = 10 [default = true];
+  optional bool enable_preview_speed_limit = 11 [default = false];
+  optional int32 preveiw_speed_limit_delta_s = 12 [default = 10];
 }
 
 message SpeedDeciderConfig {
@@ -78,9 +80,11 @@ message SpeedDeciderConfig {
   optional double max_delta_v = 12 [default = 33.0];
   optional double max_acceleration = 13 [default = 4.0];
   optional double max_jerk = 14 [default = 4.0];
+ 
   optional SpeedDeciderWeights default_weights = 15;
   optional SpeedDeciderWeights has_obs_weights = 16;
-  
+  optional SpeedDeciderWeights has_stop_decision_weights = 17;
+  optional double max_start_dec_t = 18 [default = 4];
   optional bool enable_speed_limit = 20 [default = false];
   optional double lon_dist_cost_std = 21 [default = 0.5];
 }
@@ -105,6 +109,7 @@ message SpeedDeciderWeights {
   optional double jerk = 4 [default = 1.0];
   optional double collision_dist = 5 [default = 1.0];
   optional double follow_dist = 6;
+  optional double centripetal_acc = 7 [default = 1.0];
 
 }
 

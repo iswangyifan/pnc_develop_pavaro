@@ -61,7 +61,7 @@ bool Planning::Process(const LocalView& local_view,
     GenerateStopTrajectory(ptr_trajectory_pb);
     return false;
   }
-  
+
   local_view_ = local_view;
   const double start_timestamp = pnc::Time::NowInSeconds();
   if (!CheckInput()) {
@@ -98,8 +98,10 @@ bool Planning::Process(const LocalView& local_view,
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();
 
   std::list<ReferenceLine> reference_lines;
+  // todo by tony: get em_loc by timestamp (no api for now)
+  auto em_loc = localize_pose;
   status = reference_line_provider_ptr_->CreateReferenceLines(
-      local_view.em_lanes, &reference_lines);
+      local_view_.em_lanes, localize_pose, &reference_lines);
   if (!status) {
     AERROR << "Create Reference lines failed.";
     GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
@@ -153,7 +155,10 @@ bool Planning::CheckInput() {
   if (now_timestamp_ms -
           local_view_.localization->header().timestamp_sec() * to_millin >
       FLAGS_location_msg_delay_threshold) {
-    AERROR << "Input localization is delay!";
+    AERROR << "Input localization is delay! "
+           << now_timestamp_ms -
+                  local_view_.localization->header().timestamp_sec() * to_millin
+           << "  " << FLAGS_location_msg_delay_threshold;
     return false;
   }
 
@@ -234,7 +239,6 @@ bool Planning::Plan(
   Scenario::Status status = scenario->Process(frame_.get());
   if (status == Scenario::Status::UNKNOWN) {
     AERROR << "Scenario Status ERROR!";
-    internal_->clear_publishable_trajectory();
     return false;
   }
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
@@ -262,8 +266,8 @@ void Planning::FillPlanningPb(const bool replan,
   const double dt = start_time - ptr_trajectory_pb->header().timestamp_sec();
   for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
     p.set_relative_time(p.relative_time() + dt);
-  } 
- 
+  }
+
   ptr_trajectory_pb->set_is_replan(replan);
   ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
       internal_->planning_status().scenario_status());
@@ -277,10 +281,22 @@ void Planning::FillPlanningPb(const bool replan,
   if (best_reference_line_info) {
     ptr_trajectory_pb->set_target_lane_id(
         std::stoi(best_reference_line_info->reference_line().id()));
-    ptr_trajectory_pb->set_target_speed(best_reference_line_info->cruise_speed());
-    ptr_trajectory_pb->set_trajectory_type(best_reference_line_info->trajectory_type());
+    ptr_trajectory_pb->set_target_speed(
+        best_reference_line_info->cruise_speed());
+    ptr_trajectory_pb->set_trajectory_type(
+        best_reference_line_info->trajectory_type());
+    ptr_trajectory_pb->mutable_latency_stats()->MergeFrom(
+        best_reference_line_info->latency_stats());
   }
   
+  const double total_time_ms = (pnc::Time::NowInSeconds() - start_time) * 1000.0;
+  ptr_trajectory_pb->mutable_latency_stats()->set_total_time_ms(total_time_ms);
+
+  auto* pnc_map_task =
+        ptr_trajectory_pb->mutable_latency_stats()->add_task_stats();
+  pnc_map_task->set_name("pnc_map");
+  pnc_map_task->set_time_ms(reference_line_provider_ptr_->time_delay_ms());
+
   if (internal_->planning_status().has_scenario_status()) {
     ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
         internal_->planning_status().scenario_status());
@@ -296,8 +312,8 @@ void Planning::FillPlanningPb(const bool replan,
         internal_->planning_status().lane_change_status());
   }
 
-  ptr_trajectory_pb->mutable_debug()->CopyFrom(
-      internal_->debug_info());
+  ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+  //TODO(mpt): add obstacle decision type
 }
 
 void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
@@ -315,7 +331,8 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   }
 }
 
-void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
+//TODO(xinwei): Estop in danerous, highway and overload especially
+void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
                                       pnc::TruckState* truck_state) {
   internal_->clear_publishable_trajectory();
   FillHeader(ptr_trajectory_pb);
@@ -326,6 +343,8 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
 
   TrajectoryPoint tp;
   auto* path_point = tp.mutable_path_point();
+  //TODO(xinwei): x,y,theta of TruckState is equal to zero in vehicle body coordinate.
+  //use zero directly.
   if (truck_state != nullptr) {
     path_point->set_x(truck_state->tractor_state().x());
     path_point->set_y(truck_state->tractor_state().y());
@@ -344,6 +363,8 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
     next_point->CopyFrom(tp);
   }
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+  ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+  ADEBUG << "Generate stop trajectory";
 }
 
 void Planning::TransformLastPublishedTrajectory(

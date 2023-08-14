@@ -175,9 +175,10 @@ ament_package()
 #               #  tasks/deciders/path_bound_decider/path_bound_decider_test.cc 
 #               #  tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
 #               #  tasks/deciders/path_decider/path_decider_test/path_decider_test.cc 
-#               #  tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
+#         #       tasks/deciders/st_graph_decider/speed_limit_decider_test.cc
+#                tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
 #               #  tasks/optimizers/speed_optimizer/speed_optimizer_test.cc
-#               #  tasks/optimizers/path_optimizer/truck_model_optimizer_test.cc
+#         #        tasks/optimizers/path_optimizer/path_optimizer_file_test.cc
 #                ${PLANNING_FILES})
 # target_link_libraries(planning_test 
 #                       gflags

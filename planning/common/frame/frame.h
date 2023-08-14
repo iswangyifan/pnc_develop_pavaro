@@ -51,13 +51,17 @@ class Frame {
   const Obstacle* CreateStaticVirtualObstacle(const std::string& id,
                                               const pnc::Box2d& box);
 
-  void CalculationCurrentReferenceLineInfo();
-  void CalculationLeftReferenceLineInfo();
-  void CalculationRightReferenceLineInfo();
+  ReferenceLineInfo* GetCurrentReferenceLineInfo() {
+    return cur_reference_line_info_;
+  }
 
-  ReferenceLineInfo* GetCurrentReferenceLineInfo() {return cur_reference_line_info_;}
-  ReferenceLineInfo* GetLeftReferenceLineInfo() {return left_reference_line_info_;}
-  ReferenceLineInfo* GetRightReferenceLineInfo() {return right_reference_line_info_;}
+  ReferenceLineInfo* GetLeftReferenceLineInfo() {
+    return left_reference_line_info_;
+  }
+
+  ReferenceLineInfo* GetRightReferenceLineInfo() {
+    return right_reference_line_info_;
+  }
 
   const ReferenceLineInfo* FindDriveReferenceLineInfo();
 
@@ -80,7 +84,7 @@ class Frame {
   void AlignPredictionTime();
   void AddObstacle(const Obstacle& obstacle);
   void DestinationConvert();
-
+  void CalculationReferenceLineInfo();
  private:
   double planning_start_time_;
   LocalView local_view_;

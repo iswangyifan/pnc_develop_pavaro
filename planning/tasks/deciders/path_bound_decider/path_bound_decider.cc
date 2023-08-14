@@ -292,7 +292,9 @@ bool PathBoundDecider::GenerateObstaclesBound(
         
         double passible_bound_left = std::fmin(std::get<2>(lane_bound[i]), std::get<2>((*obstacles_bound)[i]));
         double passible_bound_right = std::fmax(std::get<1>(lane_bound[i]), std::get<1>((*obstacles_bound)[i]));
-        if ((passible_bound_left - passible_bound_right) < tractor_width_) {
+        if ((passible_bound_left - passible_bound_right) <
+            tractor_width_ +
+                config_.path_bound_decider_config().passible_buff()) {
           ADEBUG << "Path is blocked at s = " << curr_s;
           path_blocked_idx = static_cast<int>(i);
           if (!obs_id_to_direction.empty()) {
@@ -337,11 +339,11 @@ bool PathBoundDecider::GenerateObstaclesBound(
   ADEBUG << "obstacles bound size is " << obstacles_bound->size();
   TrimPathBounds(path_blocked_idx, obstacles_bound);
   ADEBUG << "trim obstacles bound size is " << obstacles_bound->size();
-  for(int i = 0; i < obstacles_bound->size(); ++i) {
-    ADEBUG << std::get<0>((*obstacles_bound)[i]) << " , "
-          << std::get<1>((*obstacles_bound)[i]) << " , "
-          << std::get<2>((*obstacles_bound)[i]);
-  }
+  // for(int i = 0; i < obstacles_bound->size(); ++i) {
+  //   ADEBUG << std::get<0>((*obstacles_bound)[i]) << " , "
+  //         << std::get<1>((*obstacles_bound)[i]) << " , "
+  //         << std::get<2>((*obstacles_bound)[i]);
+  // }
   return true;
 }
 

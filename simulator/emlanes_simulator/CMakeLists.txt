@@ -24,6 +24,7 @@ add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_H
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
+set(simulator_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
 file(GLOB PLANNING_FILES
      ${proto_gen_folder}/*.pb.cc
      ${pnc_common_folder}/file/file.cc
@@ -34,6 +35,9 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/line_segment2d.cc
      ${pnc_common_folder}/math/curve_math.cc
      ${pnc_common_folder}/util/coordinate.cc
+     ${pnc_common_folder}/time/time.cc
+     ${simulator_common_folder}/scenario_interface/scenario_interface.cc
+     ${simulator_common_folder}/hdmap_interface/hdmap_interface.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
@@ -45,7 +49,6 @@ include_directories(
 ament_auto_add_executable(emlanes_simulator_node
                           src/main.cpp
                           src/hdmap_server.cpp
-                          hdmap_interface/hdmap_interface.cc
                           ${PLANNING_FILES}
                           )
 

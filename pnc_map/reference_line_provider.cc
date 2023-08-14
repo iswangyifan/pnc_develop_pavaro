@@ -3,9 +3,11 @@
  *****************************************************************************/
 
 #include "pnc_map/reference_line_provider.h"
+#include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 
 #include "common/logger/logger.h"
-#include "common/truck_state/truck_state_provider.h"
+#include "common/time/time.h"
+#include "common/util/coordinate.h"
 #include "pnc_map/data_pool.h"
 
 namespace deepway {
@@ -13,6 +15,7 @@ namespace pnc_map {
 
 bool ReferenceLineProvider::CreateReferenceLines(
     const std::shared_ptr<pnc::EmLanes>& em_lines,
+    const pnc::LocalizePose& pnc_loc,
     std::list<ReferenceLine>* reference_lines) {
   auto get_lane_mark = [&](int id, pnc::LaneMark* const lane_mark) {
     bool found = false;
@@ -49,9 +52,16 @@ bool ReferenceLineProvider::CreateReferenceLines(
     return false;
   }
 
+  auto start = pnc::Time::NowInSeconds();
   reference_lines->clear();
   auto lane_process = pnc_map::LaneProcess::GetInstance();
 
+  static uint64_t seq = 0;
+  pnc::LocalizePose em_loc;
+  em_loc.x = em_lines->em_pose().x();
+  em_loc.y = em_lines->em_pose().y();
+  em_loc.heading = em_lines->em_pose().theta();
+  lane_process->UpdateTrackingUnits(seq++, em_loc, pnc_loc);
   for (const auto& lane : em_lines->lane_info()) {
     ReferenceLine ref_line{};
 
@@ -135,6 +145,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     reference_lines->emplace_back(ref_line);
   }
+
+  time_delay_ms_ = (pnc::Time::NowInSeconds() - start) * 1000.0;
+  AERROR << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";
 
   DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;

@@ -27,6 +27,9 @@ class StGraphDecider : public Task {
 //       const std::vector<const STBoundary*>& st_boundaries);
 
  private:
+ void DrawDebugInfo();
+
+ private:
   StGraphDeciderConfig st_graph_decider_config_;
   PathData* path_data_;
   

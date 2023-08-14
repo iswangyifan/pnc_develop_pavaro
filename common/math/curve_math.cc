@@ -17,7 +17,7 @@ double CurveMath::ComputeCurvature(
   const double a = dx * d2y - dy * d2x;
   auto norm_square = dx * dx + dy * dy;
   auto norm = std::sqrt(norm_square);
-  const double b = norm * norm_square;
+  const double b = norm * norm_square + 1e-6;
   return a / b;
 }
 
