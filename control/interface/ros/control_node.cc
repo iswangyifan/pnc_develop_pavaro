@@ -64,6 +64,7 @@ void ControlNode::GetTrajectory(
          << " s.";
 
   // convert msg to trajectory of local view
+  deepway::pnc::PlanningConversion(msg, &trajectory_);
 }
 
 void ControlNode::GetLocalization(
@@ -389,7 +390,8 @@ bool ControlNode::Init() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
 
   // control_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
-  //                                          std::bind(&ControlNode::Run, this));
+  //                                          std::bind(&ControlNode::Run,
+  //                                          this));
   control_timer_ = rclcpp::create_timer(this, this->get_clock(),
                                         std::chrono::milliseconds(20),
                                         std::bind(&ControlNode::Run, this));
@@ -420,9 +422,12 @@ void ControlNode::Run() {
     return;
   }
 
-  if (trajectory_generator_.Trajectory().trajectory_point().empty()) {
-    ADEBUG << "[ControlNode] planning trajectory not received!";
-    return;
+  if (FLAGS_control_test_by_pseudo_trajectory) {
+    if (trajectory_generator_.Trajectory().trajectory_point().empty()) {
+      ADEBUG << "[ControlNode] planning trajectory not received!";
+      return;
+    }
+  } else {
   }
 
   if (fist_time_cal_) {
@@ -442,8 +447,11 @@ void ControlNode::Run() {
          << " ms.";
   pre_data_recorder_time_ = start_time;
 
-  local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
-      trajectory_generator_.Trajectory());
+  if (FLAGS_control_test_by_pseudo_trajectory) {
+    local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
+        trajectory_generator_.Trajectory());
+  } else {
+  }
 
   local_view_.localization =
       std::make_shared<deepway::pnc::Localization>(localization_);
@@ -584,7 +592,8 @@ void ControlNode::ControlTrajectoriesVisualization(
 
   // for (int i = 0;
   //      i <
-  //      control_command.debug().mpc_debug().predicted_trajectory().size() - 1;
+  //      control_command.debug().mpc_debug().predicted_trajectory().size() -
+  //      1;
   //      ++i) {
   //   auto point =
   //   control_command.debug().mpc_debug().predicted_trajectory()[i];
