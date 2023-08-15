@@ -42,8 +42,10 @@ int main(int argc, char** argv) {
   // }
   std::cout << "version: " << VERSION << std::endl;
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<PlanningNode>("planning"));
+  rclcpp::executors::MultiThreadedExecutor executor;
+  auto planning_node = std::make_shared<PlanningNode>("planning");
+  executor.add_node(planning_node);
+  executor.spin();
   rclcpp::shutdown();
-  
   return 0;
 }
