@@ -273,6 +273,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           }
           // lower_s = std::fmin(path_data_.TotalLength(), lower_s);
           upper_s = std::fmin(path_data_.TotalLength(), upper_s);
+          upper_s = std::fmax(upper_s, lower_s);
           if (find_low && find_up) {
             lower_st_points->emplace_back(lower_s, traj_point_time);
             upper_st_points->emplace_back(upper_s, traj_point_time);
