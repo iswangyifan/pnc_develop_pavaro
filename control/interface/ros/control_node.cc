@@ -393,9 +393,9 @@ bool ControlNode::Init() {
   // control_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
   //                                          std::bind(&ControlNode::Run,
   //                                          this));
-  // control_timer_ = rclcpp::create_timer(this, this->get_clock(),
-  //                                       std::chrono::milliseconds(20),
-  //                                       std::bind(&ControlNode::Run, this));
+  control_timer_ = rclcpp::create_timer(this, this->get_clock(),
+                                        std::chrono::milliseconds(20),
+                                        std::bind(&ControlNode::Run, this));
   // th_loop_.reset(new std::thread(std::bind(&ControlNode::Loop, this)));
 
   return true;

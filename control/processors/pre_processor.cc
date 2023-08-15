@@ -79,9 +79,9 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     AERROR << "[PreProcessor] TruckStateProvider::Update failed";
   }
   pnc::LocalizePose localize_pose_origin;  // from planning
-  localize_pose_origin.x = 0;
-  localize_pose_origin.y = 0;
-  localize_pose_origin.heading = 0;
+  localize_pose_origin.x = local_view->trajectory->localize_pose().x();
+  localize_pose_origin.y = local_view->trajectory->localize_pose().y();
+  localize_pose_origin.heading = local_view->trajectory->localize_pose().theta();
 
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
 

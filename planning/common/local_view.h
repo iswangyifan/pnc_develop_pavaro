@@ -21,7 +21,6 @@ struct LocalView {
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
   std::shared_ptr<pnc::Localization> localization;
-  std::shared_ptr<pnc::Localization> global_localization;
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;
   std::shared_ptr<pnc::EmLanes> em_lanes;
   std::shared_ptr<pnc::Routing> routing;

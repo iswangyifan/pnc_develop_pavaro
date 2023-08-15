@@ -18,7 +18,7 @@ DEFINE_string(scenario_algin_config_file,
 DEFINE_bool(query_forward_time_point_only, false,
             "only use the trajectory point in future");
 
-DEFINE_bool(control_test_by_pseudo_trajectory, true,
+DEFINE_bool(control_test_by_pseudo_trajectory, false,
             "control test by generated trajectory");
 
 }  // namespace control

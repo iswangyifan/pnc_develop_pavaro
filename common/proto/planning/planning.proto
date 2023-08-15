@@ -56,4 +56,6 @@ message ADCTrajectory {
   optional double target_speed = 19;
 
   optional LaneChangeStatus lane_change_status = 20;
+
+  optional pnc.PathPoint localize_pose = 21;
 }
