@@ -311,6 +311,10 @@ void Planning::FillPlanningPb(const bool replan,
   }
 
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+  auto* localize_pose = ptr_trajectory_pb->mutable_localize_pose();
+  localize_pose->set_x(last_localize_pose_.x);
+  localize_pose->set_y(last_localize_pose_.y);
+  localize_pose->set_theta(last_localize_pose_.heading);
   //TODO(mpt): add obstacle decision type
 }
 
@@ -362,6 +366,11 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
   }
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
   ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+
+  auto* localize_pose = ptr_trajectory_pb->mutable_localize_pose();
+  localize_pose->set_x(last_localize_pose_.x);
+  localize_pose->set_y(last_localize_pose_.y);
+  localize_pose->set_theta(last_localize_pose_.heading);
   ADEBUG << "Generate stop trajectory";
 }
 

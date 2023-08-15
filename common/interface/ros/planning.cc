@@ -151,6 +151,12 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
       }
     }
   }
+
+  if (proto.has_localize_pose()) {
+    msg_ptr->localize_state.x = proto.localize_pose().x();
+    msg_ptr->localize_state.y = proto.localize_pose().y();
+    msg_ptr->localize_state.theta = proto.localize_pose().theta();
+  }
 }
 
 // msg to proto
@@ -321,6 +327,11 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
           TurnSignal::TURN_NONE);
       break;
   }
+
+  auto* localize_pose = proto->mutable_localize_pose();
+  localize_pose->set_x(msg_ptr->localize_state.x);
+  localize_pose->set_y(msg_ptr->localize_state.y);
+  localize_pose->set_theta(msg_ptr->localize_state.theta);
 
   proto->mutable_latency_stats()->set_total_time_ms(
       msg_ptr->latency_stats.total_time_ms);
