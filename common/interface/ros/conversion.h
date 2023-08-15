@@ -148,6 +148,10 @@ void LocalizationConversion(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
     Localization* const proto_ptr);
 
+void GlobalLocalizationConversion(
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
+    Localization* const proto_ptr);
+
 // prediction message conversion
 void PerceptionObstacleConversion(
     const perception_msgs::msg::EmObstacle& msg,
