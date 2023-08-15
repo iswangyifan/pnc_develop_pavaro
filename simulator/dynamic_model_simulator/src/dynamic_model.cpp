@@ -585,7 +585,22 @@ void DynamicModelNode::PublishOverlayText() {
   // chassis overlay
   rviz_2d_overlay_msgs::msg::OverlayText chassis_ov_msg;
   std::stringstream chassis_ss;
-  chassis_ss << std::fixed << "x:  " << x_1_ << "\n"
+  std::string cm;
+  switch (control_mode_) {
+    case ControlMode::PERFECT:
+      cm = "PERFECT";
+      break;
+    case ControlMode::KINEMATICS:
+      cm = "KINEMATICS";
+      break;
+    case ControlMode::TORQUE:
+      cm = "TORQUE";
+      break;
+    default:
+      break;
+  }
+  chassis_ss << std::fixed << "control_mode: " << cm << "\n"
+             << "x:  " << x_1_ << "\n"
              << "y:  " << y_1_ << "\n"
              << "heading:  " << theta_1_ << "\n"
              << "v:  " << v_x1_ << "\n"

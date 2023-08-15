@@ -63,6 +63,7 @@ bool Planning::Process(const LocalView& local_view,
   }
 
   local_view_ = local_view;
+
   const double start_timestamp = pnc::Time::NowInSeconds();
   if (!CheckInput()) {
     AERROR << "LocalView Input Check Failed.";
