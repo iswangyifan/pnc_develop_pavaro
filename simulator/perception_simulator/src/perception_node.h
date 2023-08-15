@@ -13,6 +13,7 @@
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
 #include "object.h"
+#include "perception_msgs/msg/em_obstacles.hpp"
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "simulator/common/hdmap_interface/hdmap_interface.h"
@@ -44,6 +45,9 @@ class PerceptionNode : public rclcpp::Node {
         this->create_publisher<perception_msgs::msg::PredictionObstacles>(
             "/em/prediction", 1);
 
+    em_object_pub_ = this->create_publisher<perception_msgs::msg::EmObstacles>(
+        "/em/obstacles", 1);
+
     object_timer_ = rclcpp::create_timer(
         this, this->get_clock(), std::chrono::milliseconds(100),
         std::bind(&PerceptionNode::ObjectTimerCallback, this));
@@ -65,10 +69,16 @@ class PerceptionNode : public rclcpp::Node {
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void LocCallback(const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+  perception_msgs::msg::PredictionObstacles GeneratePredObs(
+      const std::vector<std::shared_ptr<Object>>& objs);
+  perception_msgs::msg::EmObstacles GenerateEmObs(
+      const std::vector<std::shared_ptr<Object>>& objs);
 
  private:
   rclcpp::Publisher<perception_msgs::msg::PredictionObstacles>::SharedPtr
       pred_object_pub_;
+  rclcpp::Publisher<perception_msgs::msg::EmObstacles>::SharedPtr
+      em_object_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       object_marker_pub_;
   rclcpp::TimerBase::SharedPtr object_timer_;
@@ -85,6 +95,7 @@ class PerceptionNode : public rclcpp::Node {
 
   std::shared_ptr<HDMapInterface> hdmap_interface_;
   std::string hdmap_config_file_;
+  bool publish_em_obs_ = false;
 };
 
 }  // namespace simulator
