@@ -59,10 +59,11 @@ void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   ADEBUG << "[ControlNode] Trajectory message received, num: "
          << msg->header.sequence_num;
+  ADEBUG << "[ControlNode] Trajectory message received, sent time: "
+         << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
   ADEBUG << "[ControlNode]  receive time : " << std::fixed
          << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
          << " s.";
-
   // convert msg to trajectory of local view
   deepway::pnc::PlanningConversion(msg, &trajectory_);
 }
@@ -392,9 +393,9 @@ bool ControlNode::Init() {
   // control_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
   //                                          std::bind(&ControlNode::Run,
   //                                          this));
-  control_timer_ = rclcpp::create_timer(this, this->get_clock(),
-                                        std::chrono::milliseconds(20),
-                                        std::bind(&ControlNode::Run, this));
+  // control_timer_ = rclcpp::create_timer(this, this->get_clock(),
+  //                                       std::chrono::milliseconds(20),
+  //                                       std::bind(&ControlNode::Run, this));
   // th_loop_.reset(new std::thread(std::bind(&ControlNode::Loop, this)));
 
   return true;
@@ -423,11 +424,12 @@ void ControlNode::Run() {
   }
 
   if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
-    if (trajectory_generator_.Trajectory().trajectory_point().empty()) {
-      ADEBUG << "[ControlNode] planning trajectory not received!";
-      return;
-    }
-  } else {
+    trajectory_ = trajectory_generator_.Trajectory();
+  }
+
+  if (trajectory_.trajectory_point().empty()) {
+    AERROR << "[ControlNode] planning trajectory not received!";
+    return;
   }
 
   if (fist_time_cal_) {
@@ -447,11 +449,8 @@ void ControlNode::Run() {
          << " ms.";
   pre_data_recorder_time_ = start_time;
 
-  if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
-    local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
-        trajectory_generator_.Trajectory());
-  } else {
-  }
+  local_view_.trajectory =
+      std::make_shared<deepway::planning::ADCTrajectory>(trajectory_);
 
   local_view_.localization =
       std::make_shared<deepway::pnc::Localization>(localization_);
