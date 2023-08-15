@@ -5,6 +5,7 @@
 #ifndef CONTROL_INTERFACE_ROS_CONTROL_NODE_H_
 #define CONTROL_INTERFACE_ROS_CONTROL_NODE_H_
 
+#include <atomic>
 #include <string>
 
 #include "control/control.h"
@@ -22,11 +23,11 @@
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
+#include "rosbag2_cpp/writer.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
-#include "rosbag2_cpp/writer.hpp"
 
 class ControlNode : public rclcpp::Node {
  public:
@@ -36,8 +37,6 @@ class ControlNode : public rclcpp::Node {
   void ResetFilePath();
   bool Init();
   void Run();
-
-  void DataRecorder();
 
  private:
   void GetTrajectory(const planning_msgs::msg::Planning::SharedPtr msg);
@@ -66,12 +65,14 @@ class ControlNode : public rclcpp::Node {
   void PlanningTrajectoriesVisualization(
       const deepway::control::LocalView& local_view);
 
+  void Loop();
+  void CreateReaders();
+
  private:
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
       trajectory_reader_;
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       localization_reader_;
-
   rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr brake_reader_;
   rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr
       gear_box_reader_;
@@ -84,9 +85,21 @@ class ControlNode : public rclcpp::Node {
       wheel_speed_reader_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       vehicle_body_reader_;
-
   rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr
       trailer_angle_reader_;
+
+  rclcpp::CallbackGroup::SharedPtr callback_group_traj_;
+  rclcpp::CallbackGroup::SharedPtr callback_group_loc_;
+  rclcpp::CallbackGroup::SharedPtr callback_group_brake_;
+  rclcpp::CallbackGroup::SharedPtr callback_group_gear_;
+  rclcpp::CallbackGroup::SharedPtr callback_group_throttle__;
+  rclcpp::CallbackGroup::SharedPtr callback_group_steer_;
+  rclcpp::CallbackGroup::SharedPtr callback_group_vehicle_speed_;
+  rclcpp::CallbackGroup::SharedPtr callback_group_wheel_speed_;
+  rclcpp::CallbackGroup::SharedPtr callback_group_vehicle_body_;
+  rclcpp::CallbackGroup::SharedPtr callback_group_trailer_angle_;
+
+  rclcpp::CallbackGroup::SharedPtr callback_group_control_;
 
   // rclcpp::Subscription<std_msgs::msg::String>::SharedPtr pad_reader_;
 
@@ -98,7 +111,6 @@ class ControlNode : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr control_timer_;
 
   // for data recorder
-  rclcpp::TimerBase::SharedPtr data_recorder_timer_;
   std::unique_ptr<rosbag2_cpp::Writer> data_writer_;
   double data_recorder_time_ = 0.0;
 
@@ -119,13 +131,19 @@ class ControlNode : public rclcpp::Node {
   deepway::pnc::Chassis chassis_;
   deepway::pnc::ChassisInfo chassis_info_;
 
-  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
-
   deepway::control::TrajectoryGenerator trajectory_generator_;
   visualization_msgs::msg::MarkerArray marker_array_;
 
-  bool fist_time_cal = true;
+  bool fist_time_cal_ = true;
+  std::atomic<bool> planning_received_ = false;
   double control_node_start_time_ = 0.0;
+  double pre_data_recorder_time_ = 0.0;
+
+  std::shared_ptr<std::thread> th_loop_;
+  std::shared_ptr<std::thread> th_reader_;
+
+  std::mutex loc_mutex_;
+  std::mutex chassis_info_mutex_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

@@ -38,13 +38,17 @@ message Debug {
   optional PreDebug pre_debug = 3;
   optional LongitudinalDebug longitudinal_debug = 4;
   optional LateralDebug lateral_debug = 5;
+  optional MassIdentificationDebug mass_identification_debug = 6;
+
+  optional double record_time = 13;
+  optional double cost_time = 15;
 }
 
 message MpcDebug {
   repeated deepway.pnc.TrajectoryPoint predicted_trajectory = 1;
   repeated double matrix_q_updated = 2;
   repeated double matrix_r_updated = 3;
-  repeated double matrix_state = 4;    
+  repeated double matrix_state = 4;
   repeated deepway.pnc.TrajectoryPoint resample_trajectory = 5;
   optional deepway.pnc.TrajectoryPoint matched_point = 6;
   optional double calculated_cost_time = 7;  //[ms]
@@ -56,19 +60,30 @@ message MpcDebug {
   optional double mpc_y_error_average = 13;
   optional double mpc_v_error_average = 14;
   optional double mpc_phi_error_average = 15;
+  optional double iteration_number = 16;
+  optional double solve_status = 17;
+  optional double cost_time = 18;
 
+  optional double state_cost_precept = 19;
+  optional double control_cost_precept = 20;
+  optional double control_rate_cost_precept = 21;
+  optional double cost_of_state_x = 22;
+  optional double cost_of_state_y = 23;
+  optional double cost_of_state_v = 24;
+  optional double cost_of_state_phi = 25;
 }
 
 message PostDebug {
   optional double test = 1;
-
+  optional double cost_time = 2;
 }
 
 message PreDebug {
   optional double localization_x = 1;
   optional double localization_y = 2;
   optional double localization_heading = 3;
-
+  optional double cost_time = 4;
+  optional double test_1 = 5;
 }
 
 message LongitudinalDebug {
@@ -76,8 +91,15 @@ message LongitudinalDebug {
   optional double path_remain = 2;
   optional double vehicle_mass = 3;
   optional deepway.pnc.TrajectoryPoint preview_point = 4;
+  optional double cost_time = 5;
 }
 
 message LateralDebug {
   optional double real_steer_wheel_angle = 1;
+  optional double cost_time = 5;
+}
+
+message MassIdentificationDebug {
+  optional double test = 1;
+  optional double cost_time = 5;
 }

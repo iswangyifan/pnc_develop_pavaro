@@ -50,10 +50,10 @@ class DependencyInjector {
   }
   const double steer_angle_rate() { return steer_angle_rate_; }
 
-  void set_task_now_time(const double task_now_time) {
-    task_now_time_ = task_now_time;
+  void set_matched_point_index(const int32_t matched_point_index) {
+    matched_point_index_ = matched_point_index;
   }
-  const double task_now_time() { return task_now_time_; }
+  const int32_t matched_point_index() { return matched_point_index_; }
 
  private:
   // control status, internal state;
@@ -70,7 +70,7 @@ class DependencyInjector {
   double jerk_;
   double steer_angle_rate_;
 
-  double task_now_time_;
+  int32_t matched_point_index_;
 };
 }  // namespace control
 }  // namespace deepway

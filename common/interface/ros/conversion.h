@@ -16,37 +16,37 @@
 #include "pnc_point.pb.h"
 
 // chassis message
+#include "chassis.pb.h"
 #include "chassis_msgs/msg/brake_info.hpp"
 #include "chassis_msgs/msg/gear_box_info.hpp"
 #include "chassis_msgs/msg/steer_info.hpp"
 #include "chassis_msgs/msg/throttle_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "chassis_msgs/msg/vehicle_speed_info.hpp"
-#include "chassis.pb.h"
 
 // control message
-#include "control_msgs/msg/control.hpp"
 #include "control.pb.h"
+#include "control_msgs/msg/control.hpp"
 
 // localization message
-#include "localization_msgs/msg/localize_output.hpp"
 #include "localization.pb.h"
+#include "localization_msgs/msg/localize_output.hpp"
 
 // prediction message
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "prediction_obstacle.pb.h"
 
 // planning message
-#include "planning_msgs/msg/planning.hpp"
 #include "planning.pb.h"
+#include "planning_msgs/msg/planning.hpp"
 
 // trailer detection message
 #include "perception_msgs/msg/trailer_detection.hpp"
 #include "trailer_detection.pb.h"
 
 // emlanes message
-#include "perception_msgs/msg/em_lanes.hpp"
 #include "em_lane.pb.h"
+#include "perception_msgs/msg/em_lanes.hpp"
 
 // chart message
 #include "chart_msgs/msg/axis.hpp"
@@ -60,63 +60,47 @@
 #include "chart_msgs/msg/string_variable_pari.hpp"
 #include "debug.pb.h"
 
-
 namespace deepway {
 namespace pnc {
 
 // common meesage converison
-void HeaderConversion(
-    const common_msgs::msg::Header& msg,
-    Header* const proto);
+void HeaderConversion(const common_msgs::msg::Header& msg, Header* const proto);
 
-void HeaderConversion(
-    const Header& proto,
-    common_msgs::msg::Header* const msg);
+void HeaderConversion(const Header& proto, common_msgs::msg::Header* const msg);
 
-void Point2DConversion(
-    const common_msgs::msg::Point2D& msg,
-    Point2D* const proto);
+void Point2DConversion(const common_msgs::msg::Point2D& msg,
+                       Point2D* const proto);
 
-void Point2DConversion(
-    const Point2D& proto,
-    common_msgs::msg::Point2D* msg);
+void Point2DConversion(const Point2D& proto, common_msgs::msg::Point2D* msg);
 
-void Vector3DConversion(
-    const common_msgs::msg::Vector3D& msg,
-    Point3D* const proto);
+void Vector3DConversion(const common_msgs::msg::Vector3D& msg,
+                        Point3D* const proto);
 
-void Point3DConversion(
-    const common_msgs::msg::Point3D& msg,
-    Point3D* const proto);
+void Point3DConversion(const common_msgs::msg::Point3D& msg,
+                       Point3D* const proto);
 
-void PathPointConversion(
-    const common_msgs::msg::PathPoint& msg,
-    PathPoint* const proto);
+void PathPointConversion(const common_msgs::msg::PathPoint& msg,
+                         PathPoint* const proto);
 
-void PathPointConversion(
-    const PathPoint& proto,
-    common_msgs::msg::PathPoint* const msg);
+void PathPointConversion(const PathPoint& proto,
+                         common_msgs::msg::PathPoint* const msg);
 
-void TrajectoryPointConversion(
-    const common_msgs::msg::TrajectoryPoint& msg,
-    TrajectoryPoint* const proto);
+void TrajectoryPointConversion(const common_msgs::msg::TrajectoryPoint& msg,
+                               TrajectoryPoint* const proto);
 
-void TrajectoryPointConversion(
-    const TrajectoryPoint& proto,
-    common_msgs::msg::TrajectoryPoint* const msg);
+void TrajectoryPointConversion(const TrajectoryPoint& proto,
+                               common_msgs::msg::TrajectoryPoint* const msg);
 
 // chassis info message conversion
-void BrakeInfoConversion(
-    const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
-    BrakeInfo* const proto_ptr);
+void BrakeInfoConversion(const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
+                         BrakeInfo* const proto_ptr);
 
 void ThrottleInfoConversion(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
     ThrottleInfo* const proto_ptr);
 
-void SteerInfoConversion(
-    const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
-    SteerInfo* const proto_ptr);
+void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
+                         SteerInfo* const proto_ptr);
 
 void VehicleSpeedInfoConversion(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
@@ -124,25 +108,22 @@ void VehicleSpeedInfoConversion(
 
 void VehicleBodyInfoConversion(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
-    VehicleBodyInfo* const proto_ptr) ;
+    VehicleBodyInfo* const proto_ptr);
 
 void GearBoxInfoConversion(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
     GearBoxInfo* const proto_ptr);
 
 // control message conversion
-void ControlConversion(
-    const control_msgs::msg::Control::SharedPtr msg,
-    control::ControlCommand* const proto);
+void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
+                       control::ControlCommand* const proto);
 
-void ControlConversion(
-    const control::ControlCommand& proto,
-    control_msgs::msg::Control* const msg);
+void ControlConversion(const control::ControlCommand& proto,
+                       control_msgs::msg::Control* const msg);
 
 // localization message conversion
-void QuaternionConversion(
-    const common_msgs::msg::Quaternion& msg,
-    Quaternion* const proto);
+void QuaternionConversion(const common_msgs::msg::Quaternion& msg,
+                          Quaternion* const proto);
 
 void LocalizationConversion(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
@@ -153,9 +134,8 @@ void GlobalLocalizationConversion(
     Localization* const proto_ptr);
 
 // prediction message conversion
-void PerceptionObstacleConversion(
-    const perception_msgs::msg::EmObstacle& msg,
-    PerceptionObstacle* const proto_ptr);
+void PerceptionObstacleConversion(const perception_msgs::msg::EmObstacle& msg,
+                                  PerceptionObstacle* const proto_ptr);
 
 void PredicitonTrajectoryConversion(
     const perception_msgs::msg::PredictionTrajectory& msg,
@@ -170,54 +150,42 @@ void PredictionConversion(
     PredictionObstacles* const proto_ptr);
 
 // planning message conversion
-void PlanningConversion(
-    const planning::ADCTrajectory& proto,
-    planning_msgs::msg::Planning* const msg_ptr);
+void PlanningConversion(const planning::ADCTrajectory& proto,
+                        planning_msgs::msg::Planning* const msg_ptr);
+
+void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
+                        planning::ADCTrajectory* const proto);
 
 // trailer detection message conversion
 void TrailerDetectionConversion(
-   const perception_msgs::msg::TrailerDetection::SharedPtr msg_ptr, 
-   TrailerDetection* const proto_ptr);
+    const perception_msgs::msg::TrailerDetection::SharedPtr msg_ptr,
+    TrailerDetection* const proto_ptr);
 
 // emlanes message conversion
-void EmLanesConversion(
-    const perception_msgs::msg::EmLanes::SharedPtr msg_ptr, 
-    EmLanes* proto_ptr);
+void EmLanesConversion(const perception_msgs::msg::EmLanes::SharedPtr msg_ptr,
+                       EmLanes* proto_ptr);
 
 // debug and chart message conversion
-void DebugConversion(
-    const Debug& proto,
-    chart_msgs::msg::Debug* const msg);
+void DebugConversion(const Debug& proto, chart_msgs::msg::Debug* const msg);
 
-void ChartConversion(
-    const Chart& proto,
-    chart_msgs::msg::Chart* const msg);
+void ChartConversion(const Chart& proto, chart_msgs::msg::Chart* const msg);
 
-void LineConversion(
-    const Line& proto,
-    chart_msgs::msg::Line* const msg);
+void LineConversion(const Line& proto, chart_msgs::msg::Line* const msg);
 
-void PolygonConversion(
-    const Polygon& proto, 
-    chart_msgs::msg::Polygon* const msg);
+void PolygonConversion(const Polygon& proto,
+                       chart_msgs::msg::Polygon* const msg);
 
-void OptionsConversion(
-    const Options& proto,
-    chart_msgs::msg::Options* const msg);
+void OptionsConversion(const Options& proto,
+                       chart_msgs::msg::Options* const msg);
 
-void AxisConversion(
-    const Axis& proto,
-    chart_msgs::msg::Axis* const msg);
+void AxisConversion(const Axis& proto, chart_msgs::msg::Axis* const msg);
 
-void RGBAConverison(
-    const std::string& color,
-    chart_msgs::msg::ColorRGBA* const msg);
+void RGBAConverison(const std::string& color,
+                    chart_msgs::msg::ColorRGBA* const msg);
 
-void LineStyleConversion(
-    const std::string& style,
-    uint8_t* msg);
+void LineStyleConversion(const std::string& style, uint8_t* msg);
 
-} // namespace pnc
-} // namespace deepway
+}  // namespace pnc
+}  // namespace deepway
 
-#endif // COMMON_INTERFACE_ROS_CONVERSION_H_
+#endif  // COMMON_INTERFACE_ROS_CONVERSION_H_

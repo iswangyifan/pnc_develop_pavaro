@@ -315,12 +315,9 @@ OSQPSettings* MpcSolver::MpcProblemSettings() {
     settings->verbose = config_.enable_print_log();
     settings->max_iter = config_.max_iteration();
     settings->eps_abs = config_.eps_abs();
-    // settings->eps_rel = config_.eps_rel();
-    // settings->time_limit = config_.time_limit();
-    // setting->enable_adaptive_rho = ; allow adaptive
-    // settings->rho_update_interval = ;
-    // settings->scaling = ;
-    // osqp_data->warm_start = ;
+    settings->warm_start = config_.enable_warm_start();
+    settings->eps_rel = config_.eps_rel();
+    settings->time_limit = config_.time_limit();
 
     return settings;
   }
@@ -389,40 +386,46 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
   // ADEBUG<< "[MpcSolver] osqp_setup time = "
   //        << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
+  // warm start
+  c_float* start_x = nullptr;
+  if (config_.enable_warm_start()) {
+    if (start_x_.size() == total_param_num_) {
+      start_x = CopyData(start_x_);
+      osqp_warm_start_x(osqp_workspace, start_x);
+    }
+  }
+
   osqp_solve(osqp_workspace);
 
-  // ADEBUG<< "[MpcSolver] status:" << osqp_workspace->info->status;
+  ADEBUG << "[MpcSolver] status:" << osqp_workspace->info->status;
+  ADEBUG << "[MpcSolver] number of iterations taken:"
+         << osqp_workspace->info->iter;
+  ADEBUG << "[MpcSolver] total time (seconds): "
+         << osqp_workspace->info->run_time;
+
   // ADEBUG<< "[MpcSolver] status value:" << status;
-  // ADEBUG<< "[MpcSolver] number of iterations taken:"
-  //       << osqp_workspace->info->iter;
   // ADEBUG<< "[MpcSolver] polish status: " <<
   // osqp_workspace->info->status_polish;
-  // ADEBUG << "[MpcSolver] time taken for setup phase(seconds)
-  //     : " << osqp_workspace->info->setup_time;
-  // ADEBUG<< "[MpcSolver] time taken for solve phase (seconds): "
-  //       << osqp_workspace->info->solve_time;
-  // ADEBUG<< "[MpcSolver] time taken for polish phase (seconds): "
-  //       << osqp_workspace->info->polish_time;
-  // ADEBUG<< "[MpcSolver] total time (seconds): "
-  //       << osqp_workspace->info->run_time;
 
-  auto status = osqp_workspace->info->status_val;
-  bool succeed = (status == 1 || status == 2 || status == -2);
-  if (status == -2) {
+  solve_status_ = osqp_workspace->info->status_val;
+  iteration_number_ = osqp_workspace->info->iter;
+
+  bool succeed =
+      (solve_status_ == 1 || solve_status_ == 2 || solve_status_ == -2);
+  if (solve_status_ == -2) {
     AERROR << "[MpcSolver] mpc optimization time out.";
   }
 
   if (!succeed) {
     AERROR << "[MpcSolver] failed optimization status:\t"
            << osqp_workspace->info->status;
-    OsqpCleanUpData(osqp_workspace, data, settings);
+    OsqpCleanUpData(osqp_workspace, data, settings, start_x);
     return false;
   } else if (osqp_workspace->solution == nullptr) {
     AERROR << "[MpcSolver] The solution from OSQP is nullptr";
-    OsqpCleanUpData(osqp_workspace, data, settings);
+    OsqpCleanUpData(osqp_workspace, data, settings, start_x);
     return false;
   }
-  ADEBUG << "[MpcSolver] The solution from OSQP is success!";
 
   // take predicted vehicle state and control command
   std::vector<double> tmp;
@@ -445,17 +448,30 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
     control_cmd->emplace_back(tmp);
   }
 
-  ADEBUG << "[MpcSolver] control_command ac:" << control_cmd->front()[0];
-  ADEBUG << "[MpcSolver] control_command steer:" << control_cmd->front()[1];
-
   // Cleanup
-  OsqpCleanUpData(osqp_workspace, data, settings);
+  OsqpCleanUpData(osqp_workspace, data, settings, start_x);
 
   return true;
 }
 
+void MpcSolver::SetWarmStart(const std::vector<std::vector<double>> start_x,
+                             const std::vector<std::vector<double>> start_u) {
+  start_x_.clear();
+  for (const auto state : start_x) {
+    for (const auto x : state) {
+      start_x_.emplace_back(x);
+    }
+  }
+
+  for (const auto state : start_u) {
+    for (const auto x : state) {
+      start_x_.emplace_back(x);
+    }
+  }
+}
+
 void MpcSolver::OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
-                                OSQPSettings* settings) {
+                                OSQPSettings* settings, c_float* start_x) {
   if (osqp_workspace != nullptr) {
     osqp_cleanup(osqp_workspace);
     osqp_workspace = nullptr;
@@ -485,6 +501,11 @@ void MpcSolver::OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
   if (data->A->x != nullptr) {
     delete[] data->A->x;
     data->A->x = nullptr;
+  }
+
+    if (start_x != nullptr) {
+    delete[] start_x;
+    start_x = nullptr;
   }
 
   if (data != nullptr) {

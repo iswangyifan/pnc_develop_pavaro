@@ -25,17 +25,17 @@ bool Control::Init(const std::string proto_config_file_path) {
     AERROR << "[Control] Loss Truck State Config.";
     return false;
   }
-  ADEBUG << "[Control] before TaskFactory::Init.";
+  // ADEBUG << "[Control] before TaskFactory::Init.";
   // TaskFactory init
   TaskFactory::Init(control_conf_, injector_);
-  ADEBUG << "[Control] before scenario_manager_.Init.";
+  // ADEBUG << "[Control] before scenario_manager_.Init.";
 
   // scenario manager init
   if (!scenario_manager_.Init(control_conf_, injector_)) {
     AERROR << "[Control] ScenarioManager::Init Failed. ";
     return false;
   }
-  ADEBUG << "[Control] before pre_processor_.Init.";
+  // ADEBUG << "[Control] before pre_processor_.Init.";
 
   // pre and post processor init
   if (!pre_processor_.Init(control_conf_.pre_processor_config(), injector_)) {

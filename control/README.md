@@ -25,4 +25,5 @@
 ### ros2 topic pub -r 100 /chassis/wheel_speed chassis_msgs/msg/WheelSpeedInfo "{}"
 ### ros2 topic pub -r 100 /chassis/vehicle_body chassis_msgs/msg/VehicleBodyInfo "{}"
 ### ros2 topic echo /pnc/control
+### ros2 topic pub --once  /pnc/planning planning_msgs/msg/Planning  "{}"
 

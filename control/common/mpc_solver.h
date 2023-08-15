@@ -39,11 +39,15 @@ class MpcSolver {
   bool Solve(std::vector<std::vector<double>>* const predicted_state,
              std::vector<std::vector<double>>* const control_cmd);
 
+  void SetWarmStart(const std::vector<std::vector<double>> start_x,
+                    const std::vector<std::vector<double>> start_u);
+  const size_t IterationNumber() { return iteration_number_; };
+  const size_t SolveStatus() { return solve_status_; };
+
  private:
   void CalculateKernel(std::vector<c_float>* P_data,
                        std::vector<c_int>* P_indices,
                        std::vector<c_int>* P_indptr);
-                       
   void CalculateMatrixAc(std::vector<c_float>* A_data,
                          std::vector<c_int>* A_indices,
                          std::vector<c_int>* A_indptr);
@@ -53,7 +57,7 @@ class MpcSolver {
   OSQPSettings* MpcProblemSettings();
   OSQPData* FormulateMpcProblem();
   void OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
-                       OSQPSettings* settings);
+                       OSQPSettings* settings, c_float* start_x);
 
   template <typename T>
   T* CopyData(const std::vector<T>& vec) {
@@ -94,6 +98,12 @@ class MpcSolver {
   Eigen::VectorXd gradient_;
   Eigen::VectorXd lowerBound_;
   Eigen::VectorXd upperBound_;
+
+  // warm start
+  std::vector<c_float> start_x_;
+
+  size_t solve_status_ = -3;
+  size_t iteration_number_ = 0;
 };
 
 }  // namespace control

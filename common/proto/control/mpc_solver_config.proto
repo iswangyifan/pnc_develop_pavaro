@@ -12,4 +12,6 @@ message MpcSolverConfig {
   optional bool enable_print_log = 7;
   optional int32 prediction_horizon = 8;
   optional int32 control_horizon = 9;
+  optional bool enable_warm_start = 10;
+
 }

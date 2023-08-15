@@ -4,8 +4,9 @@
 
 #include "control/tasks/mpc_optimizer.h"
 
+#include <iomanip>
+
 #include "common/logger/logger.h"
-#include "common/time/time.h"
 #include "control/common/control_gflags.h"
 
 namespace deepway {
@@ -119,6 +120,8 @@ bool MpcOptimizer::Execute(const LocalView& local_view,
 
 bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
                                          ControlCommand* const cmd) {
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
+
   auto planning_published_trajectory = local_view.trajectory.get();
   trajectory_analyzer_ =
       std::move(TrajectoryAnalyzer(planning_published_trajectory));
@@ -136,16 +139,29 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   if (config_.find_matched_point_by_position()) {
     // find matched point by nearest position
     matched_point = trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
+    debug->mutable_matched_point()->CopyFrom(matched_point);
+
   } else {
     // calculated matched point based on time
-    const double current_control_time = pnc::Time::NowInSeconds();
+    double current_control_time = pnc::Time::NowInSeconds();
+    // ADEBUG << "[MpcOptimizer]  matched point time: = " << std::fixed
+    //        << std::setprecision(10) << current_control_time << " s. ";
+    
     matched_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
         current_control_time);
+
+    // for debug
+    auto matched_point_by_position =
+        trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
+    debug->mutable_matched_point()->CopyFrom(matched_point_by_position);
   }
+
+  size_t index = trajectory_analyzer_.IndexStart();
+  injector_->set_matched_point_index(index);
+
   ADEBUG << "[MpcOptimizer] find_matched_point_time = "
          << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
 
-  debug->mutable_matched_point()->CopyFrom(matched_point);
   ADEBUG << "[MpcOptimizer] matched_point: "
          << matched_point.ShortDebugString();
   const double x_station_error = matched_point.path_point().x() - 0.0;
@@ -155,7 +171,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   const double real_vehicle_speed = pnc::TruckStateProvider::speed();
   const double speed_error = matched_point.v() - real_vehicle_speed;
-  if (std::fabs(x_station_error) > 3.0) {
+  if (std::fabs(speed_error) > 3.0) {
     AERROR << "[MpcOptimizer] MPC speed error is too large.";
   }
 
@@ -178,7 +194,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   if (mpc_init_end_time >
       trajectory_analyzer_.trajectory_points().back().relative_time()) {
-    AERROR << "[MpcOptimizer] MPC Path is too short for prediction";
+    ADEBUG << "[MpcOptimizer] MPC Path is too short for prediction";
     // return false;
   }
 
@@ -235,9 +251,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory.begin(), resample_trajectory.end()});
 
-  for (const auto& point : resample_trajectory) {
-    ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
-  }
+  // for (const auto& point : resample_trajectory) {
+  //   ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
+  // }
 
   UpdateMatrixStateBound(resample_trajectory);
 
@@ -272,6 +288,10 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
                    lower_state_bound_vec_, upper_state_bound_vec_,
                    reference_state_vec_, config_.solver_config());
 
+  if (config_.solver_config().enable_warm_start()) {
+    solver.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
+  }
+
   ADEBUG << "[MpcOptimizer] MPC construction time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
@@ -297,8 +317,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   } else {
     mpc_failure_count_ = 0;
-    ADEBUG << "[MpcOptimizer] MPC solver success !";
+    // ADEBUG << "[MpcOptimizer] MPC solver success !";
   }
+
+  debug->set_solve_status(solver.SolveStatus());
+  debug->set_iteration_number(solver.IterationNumber());
 
   auto end_time = pnc::Time::NowInMilliSeconds();
   debug->set_calculated_cost_time(end_time - start_time);
@@ -307,7 +330,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   acc_raw = control_cmd[0][0];
   steer_angle_raw = control_cmd[0][1];
-  jerk_raw = (control_cmd[1][0] - control_cmd[0][0]) / FLAGS_control_period;
+  jerk_raw = (control_cmd[1][0] - control_cmd[0][0]) / mpc_ts_;
   steer_angle_rate_raw = (control_cmd[1][1] - control_cmd[0][1]) / mpc_ts_;
 
   // mpc calculation result
@@ -318,26 +341,98 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "[mpcOptimizer] raw acceleration : " << acc_raw;
   ADEBUG << "[mpcOptimizer] raw steering : " << steer_angle_raw;
 
-  for (size_t i = 0; i < control_cmd.size(); i++) {
-    ADEBUG << "[mpcOptimizer] acceleration i: " << i
-           << ",cmd: " << control_cmd[i][0]
-           << ", steering: " << control_cmd[i][1];
-  }
+  // for (size_t i = 0; i < control_cmd.size(); i++) {
+  //   ADEBUG << "[mpcOptimizer] acceleration i: " << i
+  //          << ",cmd: " << control_cmd[i][0]
+  //          << ", steering: " << control_cmd[i][1];
+  // }
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
   debug->set_jerk(jerk_raw);
   debug->set_steer_angle_rate(steer_angle_rate_raw);
 
-  // calculate predicted trajectory
+  // calculate predicted trajectory and state cost
+  cost_of_state_x_ = 0.0;
+  cost_of_state_y_ = 0.0;
+  cost_of_state_v_ = 0.0;
+  cost_of_state_phi_ = 0.0;
   CalculatePredictedTrajectory(&predicted_state, debug);
+
+  // calculate control cost
+  cost_of_control_acc_ = 0.0;
+  cost_of_control_steer_ = 0.0;
+  cost_of_control_rate_acc_ = 0.0;
+  cost_of_control_rate_phi_ = 0.0;
+
+  for (size_t i = 0; i < control_cmd.size(); i++) {
+    cost_of_control_acc_ +=
+        matrix_r_updated_(0, 0) * control_cmd[i][0] * control_cmd[i][0];
+    cost_of_control_steer_ +=
+        matrix_r_updated_(1, 1) * control_cmd[i][1] * control_cmd[i][1];
+  }
+
+  for (size_t i = 0; i < control_cmd.size() - 1; i++) {
+    cost_of_control_rate_acc_ += matrix_rd_(0, 0) *
+                                 (control_cmd[i + 1][0] - control_cmd[i][0]) *
+                                 (control_cmd[i + 1][0] - control_cmd[i][0]);
+    cost_of_control_rate_phi_ += matrix_rd_(1, 1) *
+                                 (control_cmd[i + 1][1] - control_cmd[i][1]) *
+                                 (control_cmd[i + 1][1] - control_cmd[i][1]);
+  }
+
+  double total_cost = cost_of_state_x_ + cost_of_state_y_ + cost_of_state_v_ +
+                      cost_of_state_phi_ + cost_of_control_acc_ +
+                      cost_of_control_steer_ + cost_of_control_rate_acc_ +
+                      cost_of_control_rate_phi_;
+
+  cost_of_state_x_ /= total_cost;
+  cost_of_state_y_ /= total_cost;
+  cost_of_state_v_ /= total_cost;
+  cost_of_state_phi_ /= total_cost;
+  double state_cost_precept = (cost_of_state_x_ + cost_of_state_y_ +
+                               cost_of_state_v_ + cost_of_state_phi_) *
+                              100.0;
+  debug->set_cost_of_state_x(cost_of_state_x_ * 100.0);
+  debug->set_cost_of_state_y(cost_of_state_y_ * 100.0);
+  debug->set_cost_of_state_v(cost_of_state_v_ * 100.0);
+  debug->set_cost_of_state_phi(cost_of_state_phi_);
+  debug->set_state_cost_precept(state_cost_precept);
+
+  ADEBUG << "[MpcOptimizer] cost_of_state_x_ = " << cost_of_state_x_ * 100.0
+         << " %.";
+  ADEBUG << "[MpcOptimizer] cost_of_state_y_ = " << cost_of_state_y_ * 100.0
+         << " %.";
+  ADEBUG << "[MpcOptimizer] cost_of_state_v_ = " << cost_of_state_v_ * 100.0
+         << " %.";
+  ADEBUG << "[MpcOptimizer] cost_of_state_phi_ = " << cost_of_state_phi_ * 100.0
+         << " %.";
+  ADEBUG << "[MpcOptimizer] state_cost_precept = " << state_cost_precept
+         << " %.";
+
+  cost_of_control_acc_ /= total_cost;
+  cost_of_control_steer_ /= total_cost;
+  double control_cost_precept =
+      (cost_of_control_acc_ + cost_of_control_steer_) * 100.0;
+  ADEBUG << "[MpcOptimizer] control_cost_precept = " << control_cost_precept
+         << " %.";
+  debug->set_control_cost_precept(control_cost_precept);
+
+  cost_of_control_rate_acc_ /= total_cost;
+  cost_of_control_rate_phi_ /= total_cost;
+  double control_rate_cost_precept =
+      (cost_of_control_rate_acc_ + cost_of_control_rate_phi_) * 100.0;
+  ADEBUG << "[MpcOptimizer] control_rate_cost_precept = "
+         << control_rate_cost_precept << " %.";
+  debug->set_control_rate_cost_precept(control_rate_cost_precept);
 
   pre_predicted_state_ = std::move(predicted_state);
   pre_control_cmd_ = std::move(control_cmd);
 
   ADEBUG << "[MpcOptimizer] after cost time = "
          << pnc::Time::NowInMilliSeconds() - end_time << " ms. ";
-
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
   return true;
 }
 
@@ -523,19 +618,18 @@ void MpcOptimizer::CalculatePredictedTrajectory(
     tmp.set_v(predicted_state->at(i)[2]);
     tmp.set_relative_time(relative_time_debug);
     if (i == 0) {
-      tmp.set_a(0);
+      tmp.set_a(0);  // ?
     } else {
       tmp.set_a((predicted_state->at(i)[2] - previous_speed) / mpc_ts_);
     }
-      previous_speed = predicted_state->at(i)[2];
-    ADEBUG << "[MpcOptimizer] i: " << i
-           << ",predicted_state:" << tmp.ShortDebugString();
+    previous_speed = predicted_state->at(i)[2];
+    // ADEBUG << "[MpcOptimizer] i: " << i
+    //        << ",predicted_state:" << tmp.ShortDebugString();
     predicted_trajectory.emplace_back(tmp);
 
     relative_time_debug += mpc_ts_;
 
     // compare reference and predicted
-
     mpc_x_error_average +=
         std::fabs(reference_state_vec_[i](0) - predicted_state->at(i)[0]);
     mpc_y_error_average +=
@@ -544,6 +638,43 @@ void MpcOptimizer::CalculatePredictedTrajectory(
         std::fabs(reference_state_vec_[i](2) - predicted_state->at(i)[2]);
     mpc_phi_error_average +=
         std::fabs(reference_state_vec_[i](3) - predicted_state->at(i)[3]);
+
+    // calculate state cost
+    if (i != predicted_state->size() - 1) {
+      cost_of_state_x_ +=
+          matrix_q_updated_(0, 0) *
+          (reference_state_vec_[i](0) - predicted_state->at(i)[0]) *
+          (reference_state_vec_[i](0) - predicted_state->at(i)[0]);
+      cost_of_state_y_ +=
+          matrix_q_updated_(1, 1) *
+          (reference_state_vec_[i](1) - predicted_state->at(i)[1]) *
+          (reference_state_vec_[i](1) - predicted_state->at(i)[1]);
+      cost_of_state_v_ +=
+          matrix_q_updated_(2, 2) *
+          (reference_state_vec_[i](2) - predicted_state->at(i)[2]) *
+          (reference_state_vec_[i](2) - predicted_state->at(i)[2]);
+      cost_of_state_phi_ +=
+          matrix_q_updated_(3, 3) *
+          (reference_state_vec_[i](3) - predicted_state->at(i)[3]) *
+          (reference_state_vec_[i](3) - predicted_state->at(i)[3]);
+    } else {
+      cost_of_state_x_ +=
+          matrix_qf_(0, 0) *
+          (reference_state_vec_[i](0) - predicted_state->at(i)[0]) *
+          (reference_state_vec_[i](0) - predicted_state->at(i)[0]);
+      cost_of_state_y_ +=
+          matrix_qf_(1, 1) *
+          (reference_state_vec_[i](1) - predicted_state->at(i)[1]) *
+          (reference_state_vec_[i](1) - predicted_state->at(i)[1]);
+      cost_of_state_v_ +=
+          matrix_qf_(2, 2) *
+          (reference_state_vec_[i](2) - predicted_state->at(i)[2]) *
+          (reference_state_vec_[i](2) - predicted_state->at(i)[2]);
+      cost_of_state_phi_ +=
+          matrix_qf_(3, 3) *
+          (reference_state_vec_[i](3) - predicted_state->at(i)[3]) *
+          (reference_state_vec_[i](3) - predicted_state->at(i)[3]);
+    }
   }
 
   mpc_x_error_average /= (prediction_horizon_ + 1);
@@ -551,10 +682,11 @@ void MpcOptimizer::CalculatePredictedTrajectory(
   mpc_v_error_average /= (prediction_horizon_ + 1);
   mpc_phi_error_average /= (prediction_horizon_ + 1);
 
-  ADEBUG << "[MpcOptimizer] mpc_x_error_average: " << mpc_x_error_average;
-  ADEBUG << "[MpcOptimizer] mpc_y_error_average: " << mpc_y_error_average;
-  ADEBUG << "[MpcOptimizer] mpc_v_error_average: " << mpc_v_error_average;
-  ADEBUG << "[MpcOptimizer] mpc_phi_error_average: " << mpc_phi_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_x_error_average: " << mpc_x_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_y_error_average: " << mpc_y_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_v_error_average: " << mpc_v_error_average;
+  // ADEBUG << "[MpcOptimizer] mpc_phi_error_average: " <<
+  // mpc_phi_error_average;
 
   debug->set_mpc_x_error_average(mpc_x_error_average);
   debug->set_mpc_y_error_average(mpc_y_error_average);
