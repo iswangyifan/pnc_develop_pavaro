@@ -26,7 +26,6 @@ static std::shared_mutex chassis_info_vehiclespeed_mutex;
 static std::shared_mutex chassis_info_vehiclebody_mutex;
 static std::shared_mutex chassis_info_gearbox_mutex;
 static std::shared_mutex localization_mutex;
-static std::shared_mutex global_localization_mutex;
 static std::shared_mutex trailer_detection_mutex;
 static std::shared_mutex em_lanes_mutex;
 static std::shared_mutex routing_mutex;
@@ -35,7 +34,6 @@ struct LocalView {
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
   std::shared_ptr<pnc::Localization> localization;
-  std::shared_ptr<pnc::Localization> global_localization;
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;
   std::shared_ptr<pnc::EmLanes> em_lanes;
   std::shared_ptr<pnc::Routing> routing;
@@ -68,12 +66,6 @@ struct LocalView {
           deepway::planning::localization_mutex);
       this->localization =
           std::make_shared<pnc::Localization>(*(local_view_.localization));
-    }
-    if (local_view_.global_localization) {
-      std::shared_lock<std::shared_mutex> lock(
-          deepway::planning::global_localization_mutex);
-      this->global_localization = std::make_shared<pnc::Localization>(
-          *(local_view_.global_localization));
     }
     if (local_view_.trailer_detection) {
       std::shared_lock<std::shared_mutex> lock(

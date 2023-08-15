@@ -31,7 +31,7 @@ class PreProcessor {
  private:
   std::shared_ptr<DependencyInjector> injector_;
   PreProcessorConfig control_conf_;
-  pnc::LocalizePose last_localize_pose_;
+  // pnc::LocalizePose last_localize_pose_;
 };
 
 }  // namespace control

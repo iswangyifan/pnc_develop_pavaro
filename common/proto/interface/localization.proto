@@ -16,6 +16,7 @@ message Localization {
   optional Quaternion orientation = 7;
   optional Point3D eular_angles = 8;
   optional LocalizeState state = 9;
+  optional PathPoint gloal_localize = 10;
 }
 
 // A unit quaternion that represents a spatial rotation. See the link below for

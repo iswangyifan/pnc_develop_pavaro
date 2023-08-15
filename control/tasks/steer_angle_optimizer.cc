@@ -26,12 +26,12 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
   steer_single_direction_max_degree_ =
       truck_param_.tractor_config().max_steer_angle() / 180.0 * M_PI;
   max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
-  // ADEBUG << "[SteerAngleOptimizer] max_steer_degree: " << max_steer_degree_;
+  ADEBUG << "[SteerAngleOptimizer] max_steer_degree: " << max_steer_degree_;
   // //
   max_steer_rate_ = truck_param_.tractor_config().max_steer_angle_rate() /
                     steer_ratio_ / 180.0 * M_PI;
-  // ADEBUG << "[SteerAngleOptimizer] max_steer_rate: "
-  //        << max_steer_rate_;  // 400deg/s
+  ADEBUG << "[SteerAngleOptimizer] max_steer_rate: "
+         << max_steer_rate_;  // 400deg/s
 
   // load steer limit table
   if (!LoadSteerLimitTable()) {
@@ -68,6 +68,8 @@ bool SteerAngleOptimizer::LoadSteerLimitTable() {
 
 bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                                   ControlCommand* const cmd) {
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
+
   auto debug = cmd->mutable_debug()->mutable_lateral_debug();
   debug->Clear();
 
@@ -155,9 +157,14 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   double steering_angle_rate_command =
       steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
 
-  //for simulation
+  // for simulation
   // cmd->set_steering(steering_angle_command);
-  cmd->set_steering(injector_->steering() * steer_ratio_ * 180 / M_PI);
+  double sim_steering = injector_->steering();
+  sim_steering =
+      pnc::Clamp(sim_steering, previous_sim_steering_ - max_steer_rate_ * FLAGS_control_period,
+                 previous_sim_steering_ + max_steer_rate_ * FLAGS_control_period);
+  previous_sim_steering_ = sim_steering;
+  cmd->set_steering(sim_steering * steer_ratio_ * 180 / M_PI);
 
   cmd->set_steering_rate(steering_angle_rate_command);
 
@@ -166,6 +173,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // ADEBUG << "[SteerAngleOptimizer] steer_angle rate command: "
   //        << cmd->steering_rate() << " deg/s";
 
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
   return true;
 }
 

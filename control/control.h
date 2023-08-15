@@ -26,6 +26,7 @@ class Control {
   ~Control() = default;
   bool Init(const std::string proto_config_file_path);
   bool Proc(LocalView& local_view, ControlCommand* const cmd);
+  std::shared_ptr<DependencyInjector> Injector() { return injector_; }
 
  private:
   bool VehicleMotionControl(const LocalView& local_view,

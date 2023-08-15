@@ -26,6 +26,7 @@ bool PreProcessor::Init(const PreProcessorConfig& control_conf,
 }
 
 void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
   // init estop and estop reason
   injector_->set_estop(false);
   injector_->estop_reason().clear();
@@ -77,34 +78,27 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     injector_->set_estop_reason("update truck state failed.");
     AERROR << "[PreProcessor] TruckStateProvider::Update failed";
   }
+  pnc::LocalizePose localize_pose_origin;  // from planning
+  localize_pose_origin.x = local_view->trajectory->localize_pose().x();
+  localize_pose_origin.y = local_view->trajectory->localize_pose().y();
+  localize_pose_origin.heading = local_view->trajectory->localize_pose().theta();
 
-  // trajectory transform 0,0,0, now state
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
 
   debug->set_localization_x(localize_pose.x);
   debug->set_localization_y(localize_pose.y);
   debug->set_localization_heading(localize_pose.heading);
 
-  // if (last_localize_pose_.is_valid && localize_pose.is_valid) {
-  //   for (auto trajectory_point : local_view->trajectory->trajectory_point())
-  //   {
-  //     pnc::PathPointPropagate(last_localize_pose_, localize_pose,
-  //                             trajectory_point.mutable_path_point());
-  //     if (std::fabs(trajectory_point.path_point().x()) < 1) {
-  //       ADEBUG << "[PreProcessor] PathPointPropagate point: "
-  //              << trajectory_point.ShortDebugString();
-  //     }
-  //   }
-  // }
-  // last_localize_pose_ = localize_pose;
-
-  last_localize_pose_.x = 0;
-  last_localize_pose_.y = 0;
-  last_localize_pose_.heading = 0;
+  // trajectory transform 0,0,0, now state
+  if (FLAGS_control_test_by_pseudo_trajectory) {
+    localize_pose_origin.x = 0;
+    localize_pose_origin.y = 0;
+    localize_pose_origin.heading = 0;
+  }
 
   std::vector<pnc::TrajectoryPoint> cal_trajectory;
   for (auto trajectory_point : local_view->trajectory->trajectory_point()) {
-    pnc::PathPointPropagate(last_localize_pose_, localize_pose,
+    pnc::PathPointPropagate(localize_pose_origin, localize_pose,
                             trajectory_point.mutable_path_point());
 
     // if (trajectory_point.relative_time() < 0.5 ||
@@ -124,7 +118,8 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   //          << local_view->trajectory->trajectory_point(i).ShortDebugString();
   // }
 
-  // ADEBUG << "[PreProcessor] PreProcessor::Proc Success.";
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
 }
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {

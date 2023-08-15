@@ -48,6 +48,8 @@ class SteerAngleOptimizer : public Task {
 
   bool first_frame_ = true;
 
+  double previous_sim_steering_ = 0.0;
+
 
 
 

@@ -154,8 +154,6 @@ void PlanningNode::InitLocalView() {
       std::make_shared<deepway::pnc::PredictionObstacles>();
   local_view_.chassis_info = std::make_shared<deepway::pnc::ChassisInfo>();
   local_view_.localization = std::make_shared<deepway::pnc::Localization>();
-  local_view_.global_localization =
-      std::make_shared<deepway::pnc::Localization>();
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
@@ -216,14 +214,9 @@ void PlanningNode::emlanes_callback(
 void PlanningNode::localization_callback(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
   // loc in vehicle coodinate
-  deepway::planning::localization_mutex.lock();
+  std::shared_lock<std::shared_mutex> lock(
+      deepway::planning::localization_mutex);
   deepway::pnc::LocalizationConversion(msg, local_view_.localization.get());
-  deepway::planning::localization_mutex.unlock();
-  // loc in global coodinate
-  deepway::planning::global_localization_mutex.lock();
-  deepway::pnc::GlobalLocalizationConversion(
-      msg, local_view_.global_localization.get());
-  deepway::planning::global_localization_mutex.unlock();
 }
 
 void PlanningNode::brake_callback(

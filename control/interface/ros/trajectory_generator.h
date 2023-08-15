@@ -5,17 +5,19 @@
 #ifndef CONTROL_INTERFACES_ROS_TRAJECTORY_GENERATOR_H_
 #define CONTROL_INTERFACES_ROS_TRAJECTORY_GENERATOR_H_
 
-#include <string>
 #include <math.h>
-#include "planning.pb.h"
+
+#include <string>
+
 #include "common/math/interpolation_1d.h"
+#include "control/interface/ros/quintic_polynomials_planner.h"
+#include "planning.pb.h"
 
 namespace deepway {
 namespace control {
 
 class TrajectoryGenerator {
  public:
-
   void GenerateStraightTrajectoryConstSpeed();
   void GenerateStraightTrajectoryAcc();
 
@@ -26,14 +28,28 @@ class TrajectoryGenerator {
 
   void GenerateSineWaveTrajectoryConstSpeed();
   void GenerateSineWaveTrajectoryAcc();
+  void GenerateSineWaveTrajectoryAccHighSpeed();
 
-  const planning::ADCTrajectory Trajectory() {
-    return trajectory_;
-  }
+  void GenerateDoubleLaneChangeTrajectoryConstSpeed();
+  void GenerateDoubleLaneChangeTrajectoryConstSpeedB();
+  void GenerateDoubleLaneChangeTrajectoryAcc();
+
+  // five order splines
+  void GenerateTrajectoryByFiveOrderSplines();
+
+  const planning::ADCTrajectory Trajectory() { return trajectory_; }
 
  private:
+  bool QuinticPolynomialsPlanner(const double sx, const double sy,
+                                 const double syaw, const double sv,
+                                 const double sa, const double gx,
+                                 const double gy, const double gyaw,
+                                 const double gv, const double ga,
+                                 const double max_accel, const double max_jerk,
+                                 const double max_speed, const double dt);
+
   planning::ADCTrajectory trajectory_;
-  
+
   double pre_s_ = 0.0;
   double pre_x_ = 0.0;
   double pre_y_ = 0.0;
@@ -43,6 +59,14 @@ class TrajectoryGenerator {
   deepway::pnc::Interpolation1D s_y_;
   deepway::pnc::Interpolation1D s_theta_;
   deepway::pnc::Interpolation1D s_kappa_;
+
+  std::vector<double> time_;
+  std::vector<double> rx_;
+  std::vector<double> ry_;
+  std::vector<double> ryaw_;
+  std::vector<double> rv_;
+  std::vector<double> ra_;
+  std::vector<double> rj_;
 };
 
 }  // namespace control
