@@ -272,9 +272,23 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
   if (current_lane_front_obs_index_ >= 0) {
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
 
+    double current_speed = cur_reference_line_info_->truck_state()
+                               .tractor_state()
+                               .linear_velocity();
+    double distance_thr = 10;
+    distance_thr = current_speed * current_speed *
+                       config_.static_obstacle_dis_thr_factor();
+    ADEBUG << "static_distance_thr_before = " << distance_thr;
+    if (distance_thr < config_.min_dis_thr()) {
+      distance_thr = config_.min_dis_thr();
+    } else if (distance_thr > config_.max_dis_thr()) {
+      distance_thr = config_.max_dis_thr();
+    }
+     ADEBUG << "static_distance_thr_after = " << distance_thr;
     if (obst_ptr) {
       ADEBUG << "obst_ptr->speed() = " << obst_ptr->speed();
-      if (obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
+      if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
+          (current_lane_closest_obs_dist_front_ < distance_thr)) {
         counter++;
       } else {
         counter = 0;
