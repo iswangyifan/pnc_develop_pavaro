@@ -422,7 +422,7 @@ void ControlNode::Run() {
     return;
   }
 
-  if (FLAGS_control_test_by_pseudo_trajectory) {
+  if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
     if (trajectory_generator_.Trajectory().trajectory_point().empty()) {
       ADEBUG << "[ControlNode] planning trajectory not received!";
       return;
@@ -447,7 +447,7 @@ void ControlNode::Run() {
          << " ms.";
   pre_data_recorder_time_ = start_time;
 
-  if (FLAGS_control_test_by_pseudo_trajectory) {
+  if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
     local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
         trajectory_generator_.Trajectory());
   } else {

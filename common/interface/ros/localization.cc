@@ -36,5 +36,31 @@ void LocalizationConversion(
       static_cast<LocalizeState>(msg_ptr->local_localize_state));
 }
 
+void GlobalLocalizationConversion(
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
+    Localization* const proto_ptr) {
+  //header
+  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+
+  //position
+  proto_ptr->mutable_position()->set_x(msg_ptr->global_localize_result.global_level.mercator_x);
+  proto_ptr->mutable_position()->set_y(msg_ptr->global_localize_result.global_level.mercator_y);
+  proto_ptr->mutable_position()->set_z(msg_ptr->global_localize_result.global_level.mercator_z);
+
+  //vel in utm
+  proto_ptr->mutable_linear_velocity()->set_x(msg_ptr->global_localize_result.global_level.vel_x);
+  proto_ptr->mutable_linear_velocity()->set_y(msg_ptr->global_localize_result.global_level.vel_y);
+  proto_ptr->mutable_linear_velocity()->set_z(msg_ptr->global_localize_result.global_level.vel_z);
+
+  //euler angle(yaw, pitch, roll)
+  proto_ptr->mutable_eular_angles()->set_x(msg_ptr->global_localize_result.global_level.yaw);
+  proto_ptr->mutable_eular_angles()->set_y(msg_ptr->global_localize_result.global_level.pitch);
+  proto_ptr->mutable_eular_angles()->set_z(msg_ptr->global_localize_result.global_level.roll);
+
+  //global loc state
+  proto_ptr->set_state(
+      static_cast<LocalizeState>(msg_ptr->global_localize_state));
+}
+
 }  // namespace pnc
 }  // namespace deepway

@@ -22,6 +22,7 @@
 #include "perception_msgs/msg/em_lanes.hpp"
 #include "perception_msgs/msg/prediction_obstacles.hpp"
 #include "perception_msgs/msg/trailer_detection.hpp"
+#include "routing_msgs/msg/routing_info.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "common/util/color_bar.h"
@@ -59,6 +60,8 @@ class PlanningNode : public rclcpp::Node {
 
   void destination_callback(const geometry_msgs::msg::PoseStamped msg);
 
+  void routing_callback(const routing_msgs::msg::RoutingInfo msg);
+
   void PublishDebugMarker(const planning_msgs::msg::Planning& traj);
 
  private:
@@ -83,7 +86,9 @@ class PlanningNode : public rclcpp::Node {
 
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
       sub_destination_;
-
+  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr
+      sub_routing_;
+      
   // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
