@@ -156,7 +156,7 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
   // param
   static constexpr double segment_dist = 5.0;
   static constexpr double line_step = 0.5;
-  static constexpr double tracking_dist = 50.0;
+  static constexpr double tracking_dist = 100.0;
 
   // generate left/right line
   auto left_points = FitLaneMark(left_lanemark, segment_dist, line_step, tracking_dist);
@@ -654,12 +654,12 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
     for (auto it = last_input.begin(); it != last_input.end(); ++it) {
       double tmp_d2 = (it->x() - target.x()) * (it->x() - target.x()) +
                       (it->y() - target.y()) * (it->y() - target.y());
-      if (tmp_d2 < min_d2) {
+      if (tmp_d2 <= min_d2) {
         min_d2 = tmp_d2;
         continue;
       }
       if (!find_fb) {
-        fb = it;
+        fb = std::prev(it);
         find_fb = true;
         continue;
       }
