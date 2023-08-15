@@ -23,9 +23,11 @@ void PerceptionNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("hdmap_config_file", "");
+  this->declare_parameter<bool>("publish_em_obs", false);
   std::string gflag_config_file_path;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("hdmap_config_file", hdmap_config_file_);
+  this->get_parameter("publish_em_obs", publish_em_obs_);
 
   // init gflag param
   pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -221,12 +223,25 @@ void PerceptionNode::PublishObject() {
     }
   }
 
-  // generate obj to perception msg
+  if (publish_em_obs_) {
+    perception_msgs::msg::EmObstacles em_obs = GenerateEmObs(objs);
+    em_object_pub_->publish(std::move(em_obs));
+  } else {
+    perception_msgs::msg::PredictionObstacles pred_obs = GeneratePredObs(objs);
+    pred_object_pub_->publish(std::move(pred_obs));
+  }
+}
+
+perception_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
+    const std::vector<std::shared_ptr<Object>> &objs) {
   perception_msgs::msg::PredictionObstacles pred_obs;
   pred_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
   static int pred_obs_seq_num = 1;
   pred_obs.header.sequence_num = pred_obs_seq_num++;
-  pred_obs.header.module_name = "perception";
+  pred_obs.header.module_name = "prediction";
+  pred_obs.localize_state.x = loc_x_;
+  pred_obs.localize_state.y = loc_y_;
+  pred_obs.localize_state.theta = loc_heading_;
   for (const auto &obj : objs) {
     perception_msgs::msg::PredictionObstacle po;
     // po.perception_obstacle
@@ -324,7 +339,77 @@ void PerceptionNode::PublishObject() {
 
     pred_obs.prediction_obstacle.push_back(po);
   }
-  pred_object_pub_->publish(pred_obs);
+
+  return pred_obs;
+}
+
+perception_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs(
+    const std::vector<std::shared_ptr<Object>> &objs) {
+  perception_msgs::msg::EmObstacles em_obs;
+  em_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
+  static int em_obs_seq_num = 1;
+  em_obs.header.sequence_num = em_obs_seq_num++;
+  em_obs.header.module_name = "em_obstacles";
+  em_obs.localize_state.x = loc_x_;
+  em_obs.localize_state.y = loc_y_;
+  em_obs.localize_state.theta = loc_heading_;
+  for (const auto &obj : objs) {
+    perception_msgs::msg::EmObstacle po;
+    po.timestamp = pnc::Time::NowInSeconds();
+    po.id = obj->id;
+    po.position.x = obj->x;
+    po.position.y = obj->y;
+    po.position.z = 0.0;
+    po.velocity.x = obj->v * std::cos(obj->heading);
+    po.velocity.y = obj->v * std::sin(obj->heading);
+    po.velocity.z = 0.0;
+    po.acceleration.x = 0.0;
+    po.acceleration.y = 0.0;
+    po.acceleration.z = 0.0;
+    // po.position_covariance
+    // po.velocity_covariance
+    // po.acceleration_covariance
+    po.theta = obj->heading;
+    po.length = obj->length;
+    po.width = obj->width;
+    po.height = obj->height;
+    if (obj->object_class == ObjectClass::UNKNOW) {
+      po.type = perception_msgs::msg::EmObstacle::UNKNOWN;
+      po.sub_type = perception_msgs::msg::EmObstacle::ST_UNKNOWN;
+    } else if (obj->object_class == ObjectClass::STATIC) {
+      po.type = perception_msgs::msg::EmObstacle::UNKNOWN_UNMOVABLE;
+      po.sub_type = perception_msgs::msg::EmObstacle::ST_UNKNOWN_UNMOVABLE;
+    } else if (obj->object_class == ObjectClass::PEOPLE) {
+      po.type = perception_msgs::msg::EmObstacle::PEDESTRIAN;
+      po.sub_type = perception_msgs::msg::EmObstacle::ST_PEDESTRIAN;
+    } else if (obj->object_class == ObjectClass::BICYCLE) {
+      po.type = perception_msgs::msg::EmObstacle::BICYCLE;
+      po.sub_type = perception_msgs::msg::EmObstacle::ST_CYCLIST;
+    } else if (obj->object_class == ObjectClass::CAR) {
+      po.type = perception_msgs::msg::EmObstacle::VEHICLE;
+      po.sub_type = perception_msgs::msg::EmObstacle::ST_CAR;
+    } else if (obj->object_class == ObjectClass::TRUCK) {
+      po.type = perception_msgs::msg::EmObstacle::VEHICLE;
+      po.sub_type = perception_msgs::msg::EmObstacle::ST_TRUCK;
+    }
+    po.lane_ids.push_back(obj->nearest_lane_id);  //?
+    pnc::Box2d box(obj->x, obj->y, obj->heading, obj->length, obj->width);
+    std::vector<pnc::Vec2d> corners = box.corners();
+    for (const auto &corner : corners) {
+      common_msgs::msg::Point3D point;
+      point.x = corner.x();
+      point.y = corner.y();
+      point.z = 0.0;
+      po.polygon_point.push_back(std::move(point));
+    }
+    // po.tracking_time
+    // po.fusion_state
+    // po.measurements
+    // po.trajectory
+
+    em_obs.em_obstacle.push_back(po);
+  }
+  return em_obs;
 }
 
 void PerceptionNode::PublishObjectMarker() {
