@@ -430,7 +430,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       double obs_up_left_s = st_boundary_ptr->upper_left_point().s();
       double traj_s_min_t =  s_poly_ptr->Eval(0, obs_btm_left_t);
       double desired_dist = traj_v * thw + safe_distance;
-      double dist = 0;
+      double dist = 200;
       if (st_boundary_ptr->GetBoundarySRange(t, obs_s_lower, obs_s_upper)) {
         if (traj_s_min_t < obs_btm_left_s && traj_s < obs_s_lower) {
           dist = obs_s_lower - traj_s;
@@ -438,11 +438,11 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
           dist = traj_s - obs_s_upper;
         } 
         double error_desired_dist = std::fabs(dist - desired_dist);
-        double collosion_dist_cost =
-            std::exp(-dist * dist / (2.0 * sigma * sigma));
-        collision_dist_cost_sqr_sum +=
-            collosion_dist_cost * collosion_dist_cost;
-        collision_dist_cost_abs_sum += collosion_dist_cost;
+        // double collosion_dist_cost =
+        //     std::exp(-dist * dist / (2.0 * sigma * sigma));
+        // collision_dist_cost_sqr_sum +=
+        //     collosion_dist_cost * collosion_dist_cost;
+        // collision_dist_cost_abs_sum += collosion_dist_cost;
 
         follow_cost_sqr_sum += t * t * error_desired_dist;
         follow_cost_weight_sum += t * t;
@@ -457,9 +457,10 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
 
     }
   }
-  double collision_dist_cost_sum = collision_dist_cost_sqr_sum /
-                                   (collision_dist_cost_abs_sum + kDoubleEpsilon) * 
-                                   weight_collision_dist_;
+  // double collision_dist_cost_sum = collision_dist_cost_sqr_sum /
+  //                                  (collision_dist_cost_abs_sum + kDoubleEpsilon) * 
+  //                                  weight_collision_dist_;
+  double collision_dist_cost_sum = 0.0;
   double follow_dist_cost_sum = follow_cost_sqr_sum /
                                 (follow_cost_weight_sum + kDoubleEpsilon) *
                                 weight_follow_dist_;
