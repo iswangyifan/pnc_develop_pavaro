@@ -336,7 +336,7 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
       ADEBUG << "current_speed = " << current_speed;
       double distance_thr = 30;
       if (current_speed > obstacle_v) {
-        distance_thr = (current_speed - obstacle_v) *
+        distance_thr = (current_speed - obstacle_v) * (current_speed - obstacle_v) *
                            config_.relative_speed_dis_thr_factor() +
                        current_speed * config_.ego_speed_dis_thr_factor1();
       } else {
@@ -372,7 +372,7 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
   return false;
 }
 
-// Judge if it has enough speace for lanechange in adjacent lane.
+// Judge if it has enough space for lanechange in adjacent lane.
 bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     const Frame& frame, const int closest_obs_front_index,
     const int closest_obs_back_index, const double closest_obs_dist_front,

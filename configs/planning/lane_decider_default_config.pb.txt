@@ -18,8 +18,8 @@ obs_speed_counter_thr: 2
 obs_speed_ratio: 1.05
 traffic_efficiency_ratio: 0.8
 ego_speed_limit_lane_change: 28 
-relative_speed_dis_thr_factor: 5
-ego_speed_dis_thr_factor1: 3
+relative_speed_dis_thr_factor: 0.55
+ego_speed_dis_thr_factor1: 1
 ego_speed_dis_thr_factor2: 4
 static_obstacle_dis_thr_factor: 0.55
 min_dis_thr: 10
