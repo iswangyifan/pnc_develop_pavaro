@@ -367,11 +367,18 @@ void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
   }
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
   ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
-
-  auto* localize_pose = ptr_trajectory_pb->mutable_localize_pose();
-  localize_pose->set_x(last_localize_pose_.x);
-  localize_pose->set_y(last_localize_pose_.y);
-  localize_pose->set_theta(last_localize_pose_.heading);
+  
+  if (last_localize_pose_.is_valid) {
+    auto* localize_pose = ptr_trajectory_pb->mutable_localize_pose();
+    localize_pose->set_x(last_localize_pose_.x);
+    localize_pose->set_y(last_localize_pose_.y);
+    localize_pose->set_theta(last_localize_pose_.heading);
+  } else {
+    ptr_trajectory_pb->clear_trajectory_point();
+    pnc::EStop estop;
+    estop.set_is_estop(true);
+    estop.set_reason("Localize is unvalid");
+  }
   ADEBUG << "Generate stop trajectory";
 }
 
