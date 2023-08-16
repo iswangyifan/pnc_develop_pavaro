@@ -52,6 +52,19 @@ void EmLanesConversion(
     proto_lane_info->set_lane_id(msg_lane_info.lane_id);
     proto_lane_info->set_leftline_id(msg_lane_info.leftline_id);
     proto_lane_info->set_rightline_id(msg_lane_info.rightline_id);
+
+    proto_lane_info->mutable_curve_center()->set_c0(msg_lane_info.curve_center.c0);
+    proto_lane_info->mutable_curve_center()->set_c1(msg_lane_info.curve_center.c1);
+    proto_lane_info->mutable_curve_center()->set_c2(msg_lane_info.curve_center.c2);
+    proto_lane_info->mutable_curve_center()->set_c3(msg_lane_info.curve_center.c3);
+    proto_lane_info->mutable_curve_center()->set_start(msg_lane_info.curve_center.start);
+    proto_lane_info->mutable_curve_center()->set_end(msg_lane_info.curve_center.end);
+    proto_lane_info->clear_pts_center();
+    for (auto const& p : msg_lane_info.pts_center) {
+      auto *pp = proto_lane_info->add_pts_center();
+      Point3DConversion(p, pp);
+    }
+
     proto_lane_info->set_lane_type(static_cast<LaneType>(msg_lane_info.lane_type));
     proto_lane_info->set_max_speed_limit(msg_lane_info.max_speed_limit);
     proto_lane_info->set_min_speed_limit(msg_lane_info.min_speed_limit);

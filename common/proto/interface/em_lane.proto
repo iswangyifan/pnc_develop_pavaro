@@ -175,6 +175,9 @@ message LaneInfo {
   optional int32 leftline_id = 2;
   optional int32 rightline_id = 3;
 
+  optional CubicCurve curve_center = 16;
+  repeated pnc.Point3D pts_center = 17;
+
   optional LaneType lane_type = 4; 
   optional float max_speed_limit = 5; 
   optional float min_speed_limit = 6; 
