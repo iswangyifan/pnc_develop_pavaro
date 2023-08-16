@@ -17,15 +17,10 @@ namespace deepway {
 namespace planning {
 constexpr double kMathEpsilon = 1e-5;
 
-// constexpr double kStopBuffer = 5.0;
-// constexpr double kYieldBuffer = 5.0;
-// constexpr double kFollowBuffer = 5.0;
-// constexpr double kOverTakeBuffer = 10.0;
-
-constexpr double kStopBuffer = 0.0;
-constexpr double kYieldBuffer = 0.0;
-constexpr double kFollowBuffer = 0.0;
-constexpr double kOverTakeBuffer = 0.0;
+constexpr double kStopBuffer = 5.0;
+constexpr double kYieldBuffer = 5.0;
+constexpr double kFollowBuffer = 5.0;
+constexpr double kOverTakeBuffer = 10.0;
 
 SpeedOptimizer::SpeedOptimizer(
     const pnc::TaskConfig& config,
@@ -111,8 +106,9 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
 
       if (s_lower_bound > s_upper_bound) {
         AERROR << "s_lower_bound larger than s_upper_bound on STGraph";
-        speed_data->clear();
-        return false;
+        // speed_data->clear();
+        // return false;
+        s_upper_bound = s_lower_bound;
       }
     }
     s_bounds.emplace_back(s_lower_bound, s_upper_bound);
@@ -207,8 +203,8 @@ bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
   speed_data->AppendSpeedPoint(0.0, opt_s[0], opt_ds[0], opt_dds[0], 0.0);
   for (int i = 1; i < num_of_knots; i++) {
     if (opt_ds[i] <= 0.0) {
-      for(int j = i;j<num_of_knots;j++){
-        speed_data->AppendSpeedPoint(delta_t * j, opt_s[i-1], 0.0, 0.0, 0.0);
+      for (int j = i; j < num_of_knots; j++) {
+        speed_data->AppendSpeedPoint(delta_t * j, opt_s[i - 1], 0.0, 0.0, 0.0);
       }
       break;
     }
@@ -252,8 +248,8 @@ double SpeedOptimizer::MinVelocity(double t, double init_v, double init_a) {
   double temp_t = (init_a - FLAGS_longitudinal_acceleration_lower_bound) /
                   (-FLAGS_longitudinal_jerk_lower_bound);
   if (temp_t >= t) {
-    double v = init_v + init_a * t +
-               0.5 * FLAGS_longitudinal_jerk_lower_bound * t * t;
+    double v =
+        init_v + init_a * t + 0.5 * FLAGS_longitudinal_jerk_lower_bound * t * t;
     return v >= 0 ? v : 0.0;
   }
 
