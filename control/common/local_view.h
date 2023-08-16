@@ -16,7 +16,6 @@ namespace deepway {
 namespace control {
 
 struct LocalView {
-  std::shared_ptr<pnc::Chassis> chassis;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
   std::shared_ptr<pnc::Localization> localization;
   std::shared_ptr<planning::ADCTrajectory> trajectory;

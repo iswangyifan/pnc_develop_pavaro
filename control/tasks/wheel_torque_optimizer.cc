@@ -232,7 +232,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //        << cmd->acceleration();
 
   // 14. set gear location, need add more algorithms in L4 project
-  CalculateGearPositionCommand(local_view.chassis->gear_position(), cmd);
+  CalculateGearPositionCommand(
+      local_view.chassis_info->gear_info().gearbox_actual(), cmd);
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);

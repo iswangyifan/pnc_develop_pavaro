@@ -67,6 +67,7 @@ class ControlNode : public rclcpp::Node {
 
   void Loop();
   void CreateReaders();
+  void ControlVisualization(deepway::control::ControlCommand* const  control_command);
 
  private:
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
@@ -128,7 +129,6 @@ class ControlNode : public rclcpp::Node {
   // for debug
   deepway::planning::ADCTrajectory trajectory_;
   deepway::pnc::Localization localization_;
-  deepway::pnc::Chassis chassis_;
   deepway::pnc::ChassisInfo chassis_info_;
 
   deepway::control::TrajectoryGenerator trajectory_generator_;

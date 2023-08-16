@@ -81,7 +81,11 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   pnc::LocalizePose localize_pose_origin;  // from planning
   localize_pose_origin.x = local_view->trajectory->localize_pose().x();
   localize_pose_origin.y = local_view->trajectory->localize_pose().y();
-  localize_pose_origin.heading = local_view->trajectory->localize_pose().theta();
+  localize_pose_origin.heading =
+      local_view->trajectory->localize_pose().theta();
+  ADEBUG << "[PreProcessor] localize_pose_origin x: " << localize_pose_origin.x
+         << ",y :" << localize_pose_origin.y
+         << ", theta:" << localize_pose_origin.heading;
 
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
 
@@ -101,11 +105,10 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     pnc::PathPointPropagate(localize_pose_origin, localize_pose,
                             trajectory_point.mutable_path_point());
 
-    // if (trajectory_point.relative_time() < 0.5 ||
-    //     trajectory_point.relative_time() > 4.5) {
-    //   ADEBUG << "[PreProcessor] PathPointPropagate point: "
-    //          << trajectory_point.ShortDebugString();
-    // }
+    if (trajectory_point.relative_time() < 0.5) {
+      ADEBUG << "[PreProcessor] PathPointPropagate point: "
+             << trajectory_point.ShortDebugString();
+    }
 
     cal_trajectory.emplace_back(trajectory_point);
   }
@@ -129,7 +132,7 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
   }
 
   // need double confirm time with planning module
-  double current_timestamp = pnc::Time::NowInMilliSeconds();
+  double current_timestamp = pnc::Time::NowInSeconds();
 
   double localization_diff =
       current_timestamp - local_view->localization->header().timestamp_sec();
@@ -137,17 +140,18 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
   if (localization_diff > (control_conf_.max_localization_miss_num() *
                            control_conf_.localization_period())) {
     AERROR << "[PreProcessor] Localization msg lost for "
-           << std::setprecision(6) << localization_diff << "s";
+           << std::setprecision(6) << localization_diff << " s";
     return false;
   }
 
-  double chassis_diff =
-      current_timestamp - local_view->chassis->header().timestamp_sec();
+  double chassis_info_diff =
+      current_timestamp -
+      local_view->chassis_info->gear_info().header().timestamp_sec();
 
-  if (chassis_diff >
+  if (chassis_info_diff >
       (control_conf_.max_chassis_miss_num() * control_conf_.chassis_period())) {
     AERROR << "[PreProcessor] Chassis msg lost for " << std::setprecision(6)
-           << chassis_diff << "s";
+           << chassis_info_diff << " s";
     return false;
   }
 
@@ -157,7 +161,7 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
   if (trajectory_diff > (control_conf_.max_planning_miss_num() *
                          control_conf_.trajectory_period())) {
     AERROR << "[PreProcessor] Trajectory msg lost for " << std::setprecision(6)
-           << trajectory_diff << "s";
+           << trajectory_diff << " s";
     return false;
   }
 

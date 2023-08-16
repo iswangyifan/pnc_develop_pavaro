@@ -251,9 +251,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory.begin(), resample_trajectory.end()});
 
-  // for (const auto& point : resample_trajectory) {
-  //   ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
-  // }
+  for (const auto& point : resample_trajectory) {
+    ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
+  }
 
   UpdateMatrixStateBound(resample_trajectory);
 
