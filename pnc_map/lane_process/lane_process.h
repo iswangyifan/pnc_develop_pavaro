@@ -21,12 +21,12 @@ typedef std::pair<double, double> pose2d_t;
 struct TrackingUnit {
   int id;
   uint64_t seq;
-  pnc::LocalizePose em_loc;
+  pnc::LocalizePose loc;
   std::vector<pnc::Point3D> fit_input; // x/y: last fit point coord, z: last fit point s
   std::vector<pose2d_t> fit_output;
 
-  TrackingUnit(int id, uint64_t seq, pnc::LocalizePose em_loc)
-      : id(id), seq(seq), em_loc(em_loc){};
+  TrackingUnit(int id, uint64_t seq, pnc::LocalizePose loc)
+      : id(id), seq(seq), loc(loc){};
   void set_fit_input(const std::vector<pnc::Point3D>& input) {
     fit_input = input;
   };
@@ -52,6 +52,10 @@ class LaneProcess {
   bool Process(
     const pnc::LaneMark& left_lanemark,
     const pnc::LaneMark& right_lanemark,
+    const pnc::LaneInfo& lane_info,
+    ReferenceLine* const reference_line);
+
+  bool CenterLineProcess(
     const pnc::LaneInfo& lane_info,
     ReferenceLine* const reference_line);
 
@@ -137,11 +141,23 @@ class LaneProcess {
                    const double curvature_weight,
                    std::vector<pose2d_t>* const output);
 
+  bool CubicSpline(const std::vector<pnc::Point3D>& input,
+                   const double seg_dist,
+                   const double line_step,
+                   const double curvature_weight,
+                   ReferenceLine* const reference_line);
+
   bool PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
                           const double line_step,
                           const double close_dist,
                           const double close_radio,
                           std::vector<pose2d_t>* const output);
+
+  bool PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
+                          const double line_step,
+                          const double close_dist,
+                          const double close_radio,
+                          ReferenceLine* const reference_line);
 
   void PathTransform(const pnc::LocalizePose& from,
                      const pnc::LocalizePose& to,

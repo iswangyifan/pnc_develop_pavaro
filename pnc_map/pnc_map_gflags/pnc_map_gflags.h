@@ -14,7 +14,8 @@ namespace pnc_map {
 DECLARE_double(max_navigation_length);
 DECLARE_bool(use_side_lane);
 DECLARE_bool(use_side_lane_in_lane_change);
-DECLARE_bool(use_lane_mark_pts);
+DECLARE_bool(use_line_pts);
+DECLARE_bool(use_center_line);
 DECLARE_bool(enable_smooth_reference_line);
 DECLARE_bool(enable_reference_line_pose_correction);
 DECLARE_bool(enable_lane_mark_tracking);

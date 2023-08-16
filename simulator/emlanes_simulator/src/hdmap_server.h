@@ -64,10 +64,10 @@ class HDMapServerNode : public rclcpp::Node {
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
   void PublishHDMapMarker();
   void EMLaneTimerCallback();
-  auto GetLaneMarkPoints(int current_id, bool right = true)
+  auto GetLanePoints(int current_id, uint8_t line_choise) // right:0 center:1 left:2
       -> std::vector<common_msgs::msg::Point3D>;
-  void GetLaneMarkCurve(const std::vector<common_msgs::msg::Point3D>& points,
-                        perception_msgs::msg::CubicCurve& curve);
+  void GetCurveFromPts(const std::vector<common_msgs::msg::Point3D>& points,
+                       perception_msgs::msg::CubicCurve* const curve);
 
  private:
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
