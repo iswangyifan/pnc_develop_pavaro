@@ -2,8 +2,6 @@
 
 source /deepway/intergration/install/setup.bash
 
-set -e
-
 control_mode="control_mode:=k" # p(perfect_control), k(kinematics_control) or t(torque_control)
 
 if [[ $# -gt 0 ]] 
@@ -68,4 +66,5 @@ pkill -f planning
 pkill -f planning_debug
 pkill -f control_debug
 pkill -f control_node
+pkill -f prediction
 pkill -f rosbag
