@@ -34,7 +34,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/polygon2d.cc
      ${pnc_common_folder}/math/vec2d.cc
 #      ${pnc_common_folder}/gflags/gflag_gflags.cc
-#      ${pnc_common_folder}/time/time.cc
+     ${pnc_common_folder}/time/time.cc
      ${pnc_common_folder}/file/file.cc
      ${pnc_common_folder}/third_party/collision_lib/gjk.cc
     )
