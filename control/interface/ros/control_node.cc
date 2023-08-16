@@ -49,8 +49,6 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
       new deepway::pnc::GlogHelper{"Control"}};
 
   ADEBUG << "[ControlNode] " << name << " Node Created!";
-  // ADEBUG << "[ControlNode] gflag_config_file_path_: "
-  //        << gflag_config_file_path_;
 
   Init();
 }
@@ -71,140 +69,103 @@ void ControlNode::GetTrajectory(
 void ControlNode::GetLocalization(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
   // convert msg to localization of local view
-  localization_.mutable_header()->set_timestamp_sec(msg->header.timestamp_sec);
-  localization_.mutable_position()->set_x(
-      msg->local_localize_result.position.x);
-  localization_.mutable_position()->set_y(
-      msg->local_localize_result.position.y);
-  localization_.set_heading(msg->local_localize_result.euler_ypr.z);
+  LocalizationConversion(msg, &localization_);
 
-  localization_.mutable_orientation()->set_qw(1);
-
-  // localization_.mutable_linear_velocity()->set_x(
-  //     msg->local_localize_result.velocity_in_vehicle.x);
-  // localization_.mutable_linear_velocity()->set_y(
-  //     msg->local_localize_result.velocity_in_vehicle.y);
-
-  localization_.mutable_linear_velocity()->set_x(
-      msg->local_localize_result.velocity.x);
-  localization_.mutable_linear_velocity()->set_y(
-      msg->local_localize_result.velocity.y);
-
-  localization_.mutable_linear_acceleration()->set_x(
-      msg->local_localize_result.linear_acceleration_in_vehicle.x);
-  localization_.mutable_linear_acceleration()->set_y(
-      msg->local_localize_result.linear_acceleration_in_vehicle.y);
-
-  localization_.mutable_angular_velocity()->set_x(0);
-  localization_.mutable_angular_velocity()->set_y(0);
-  localization_.mutable_angular_velocity()->set_z(
-      msg->local_localize_result.angular_velocity_in_vehicle.z);
-
-  localization_.mutable_eular_angles()->set_x(0);
-  localization_.mutable_eular_angles()->set_y(0);
-  localization_.mutable_eular_angles()->set_z(
-      msg->local_localize_result.euler_ypr.z);
-
+  ADEBUG << "[ControlNode] Localization message received, sent time: "
+         << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
+  ADEBUG << "[ControlNode] Localization message received, num: "
+         << msg->header.sequence_num;
   ADEBUG << "[ControlNode] localization x: " << localization_.position().x()
          << ", y: " << localization_.position().y()
          << ", heading: " << localization_.heading();
   ADEBUG << "[ControlNode] localization speed: "
          << localization_.linear_velocity().x();
-  ADEBUG << "[ControlNode] Localization message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode] Localization message received, sent time: "
-         << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
 }
 
 void ControlNode::GetBrakeInfo(
     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
-  ADEBUG << "[ControlNode] BrakeInfo message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
+  // ADEBUG << "[ControlNode] BrakeInfo message received, num: "
+  //        << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
 
   // convert msg to chassis of local view, simulation not used.
+  BrakeInfoConversion(msg, chassis_info_.mutable_brake_info());
 }
 
 void ControlNode::GetGearBoxInfo(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-  chassis_info_.mutable_gear_info()->set_gearbox_actual(
-      deepway::pnc::GearPosition::DRIVE);
-  chassis_info_.mutable_gear_info()->set_gearbox_command(
-      deepway::pnc::GearPosition::DRIVE);
-  ADEBUG << "[ControlNode] GearBoxInfo message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
+  // chassis_info_.mutable_gear_info()->set_gearbox_actual(
+  //     deepway::pnc::GearPosition::DRIVE);
+  // chassis_info_.mutable_gear_info()->set_gearbox_command(
+  //     deepway::pnc::GearPosition::DRIVE);
+  // ADEBUG << "[ControlNode] GearBoxInfo message received, num: "
+  //        << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
+  GearBoxInfoConversion(msg, chassis_info_.mutable_gear_info());
 }
 
 void ControlNode::GetSteerInfo(
     const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
-  chassis_info_.mutable_steer_info()->set_steer_angle_actual(
-      msg->steer_angle_actual);
-  ADEBUG << "[ControlNode] SteerInfo message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
+  // ADEBUG << "[ControlNode] SteerInfo message received, num: "
+  //        << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
+  SteerInfoConversion(msg, chassis_info_.mutable_steer_info());
 }
 
 void ControlNode::GetThrottleInfo(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
-  // this message is not used in simulation
-  chassis_info_.mutable_throttle_info()->set_motor_torque_actual(
-      msg->motor_torque_actual);
-  ADEBUG << "[ControlNode] ThrottleInfo message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
+  // ADEBUG << "[ControlNode] ThrottleInfo message received, num: "
+  //        << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
+  ThrottleInfoConversion(msg, chassis_info_.mutable_throttle_info());
 }
 void ControlNode::GetVehicleSpeedInfo(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
-  chassis_info_.mutable_vehicle_speed_info()->set_speed(msg->speed);
-  chassis_info_.mutable_vehicle_speed_info()->set_acceleration(
-      msg->acceleration);
-  ADEBUG << "[ControlNode] VehicleSpeedInfo message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
+  // ADEBUG << "[ControlNode] VehicleSpeedInfo message received, num: "
+  //        << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
+  VehicleSpeedInfoConversion(msg, chassis_info_.mutable_vehicle_speed_info());
 }
 void ControlNode::GetWheelSpeedInfo(
     const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
-  ADEBUG << "[ControlNode] WheelSpeedInfo message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
+  // ADEBUG << "[ControlNode] WheelSpeedInfo message received, num: "
+  //        << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
 
   // not used till now.
 }
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
-  chassis_info_.mutable_vehicle_body_info()->set_vehicle_mass(15400);
-  chassis_info_.mutable_vehicle_body_info()->set_is_trailer_jointed(false);
-  ADEBUG << "[ControlNode] VehicleBodyInfo message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
+  // ADEBUG << "[ControlNode] VehicleBodyInfo message received, num: "
+  //        << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
+  VehicleBodyInfoConversion(msg, chassis_info_.mutable_vehicle_body_info());
 }
 
 void ControlNode::GetTrailerDetectionInfo(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
-  ADEBUG << "[ControlNode] GetTrailerDetectionInfo message received, num: "
-         << msg->header.sequence_num;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
-  // simulation not used
+  // ADEBUG << "[ControlNode] GetTrailerDetectionInfo message received, num: "
+  //        << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
 }
 
 void ControlNode::GetPad(const std_msgs::msg::String::SharedPtr msg) {}
@@ -319,32 +280,11 @@ void ControlNode::CreateReaders() {
           trailer_angle_topic, trailer_angle_qos,
           std::bind(&ControlNode::GetTrailerDetectionInfo, this,
                     std::placeholders::_1));
-
-  // const std::string pad_topic = "PadTopic";
-  // int queue_length_04 = 2;
-  // pad_reader_ = this->create_subscription<std_msgs::msg::String>(
-  //     pad_topic, queue_length_04,
-  //     std::bind(&ControlNode::GetPad, this, std::placeholders::_1));
-}
-
-void ControlNode::Loop() {
-  while (true) {
-    AINFO << "1111111: ";
-    const auto start_time = deepway::pnc::Time::NowInMilliSeconds();
-    Run();
-    const auto end_time = deepway::pnc::Time::NowInMilliSeconds();
-
-    int32_t time11 = 20 * 1000 - (int32_t)((end_time - start_time) * 1000.0);
-    AINFO << "22222222: " << time11 << " micro s";
-    std::this_thread::sleep_for(std::chrono::microseconds(time11));
-  }
 }
 
 bool ControlNode::Init() {
   // Create Subscriptions
   CreateReaders();
-  // th_reader_.reset(
-  //     new std::thread(std::bind(&ControlNode::CreateReaders, this)));
 
   // Create Publisher
   const std::string control_topic = "/pnc/control";
@@ -353,6 +293,8 @@ bool ControlNode::Init() {
       control_topic, control_topic_queue_length);
   marker_writer_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
       "control/predicted_trajectory_topic", 5);
+  visualization_debug_writer_ = this->create_publisher<chart_msgs::msg::Debug>(
+      "/pnc/control_debug_chart", 10);
 
   if (!control_.Init(proto_config_file_path_)) {
     AERROR << "[ControlNode] Init() Failed!";
@@ -390,13 +332,9 @@ bool ControlNode::Init() {
   callback_group_control_ = this->create_callback_group(
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
 
-  // control_timer_ = this->create_wall_timer(std::chrono::milliseconds(20),
-  //                                          std::bind(&ControlNode::Run,
-  //                                          this));
   control_timer_ = rclcpp::create_timer(this, this->get_clock(),
                                         std::chrono::milliseconds(20),
                                         std::bind(&ControlNode::Run, this));
-  // th_loop_.reset(new std::thread(std::bind(&ControlNode::Loop, this)));
 
   return true;
 }
@@ -460,22 +398,27 @@ void ControlNode::Run() {
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
 
-  // optimize blew algorithms later
-  chassis_.set_steering_angle(chassis_info_.steer_info().steer_angle_actual());
-  chassis_.set_gear_position(chassis_info_.gear_info().gearbox_command());
-  local_view_.chassis = std::make_shared<deepway::pnc::Chassis>(chassis_);
-
   control_.Proc(local_view_, &control_command_);
 
   control_command_.mutable_debug()->mutable_pre_debug()->set_test_1(
       control_cycle_time * 1000.0);  // for debug
 
+  // visualization_debug
+  const double visualization_debug_time =
+      deepway::pnc::Time::NowInMilliSeconds();
+  ControlVisualization(&control_command_);
+  ADEBUG << "[ControlNode] visualization_debug_time:"
+         << deepway::pnc::Time::NowInMilliSeconds() - visualization_debug_time
+         << " ms.";
+
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command_, &msg);
+  auto debug_msg = msg.visualization_debug;
   control_writer_->publish(std::move(msg));
   ADEBUG << "[ControlNode] ControlCommand has sent, acc :"
          << control_command_.acceleration()
          << ", steering: " << control_command_.steering();
+  visualization_debug_writer_->publish(std::move(debug_msg));
 
   const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
   PlanningTrajectoriesVisualization(local_view_);
@@ -492,6 +435,155 @@ void ControlNode::Run() {
     ADEBUG << "[ControlNode] ControlNode time:" << delta_time << " ms.";
   }
   control_command_.mutable_debug()->set_cost_time(delta_time);  // pre frame
+}
+
+void ControlNode::ControlVisualization(
+    deepway::control::ControlCommand* const control_command) {
+  auto resample_trajectory =
+      control_command->debug().mpc_debug().resample_trajectory();
+  auto predicted_trajectory =
+      control_command->debug().mpc_debug().predicted_trajectory();
+  if (predicted_trajectory.size() < 1) {
+    return;
+  }
+
+  control_command->mutable_visualization_debug()->Clear();
+  // x and y position
+  deepway::pnc::Chart* chart_x_y =
+      control_command->mutable_visualization_debug()->add_charts();
+  chart_x_y->set_title("x_y_resample_vs_predicted");
+  chart_x_y->mutable_options()->mutable_x()->set_min(-1.0);
+  chart_x_y->mutable_options()->mutable_x()->set_max(11.0);
+  chart_x_y->mutable_options()->mutable_x()->set_label_string("x(m)");
+  chart_x_y->mutable_options()->mutable_y()->set_min(-2.0);
+  chart_x_y->mutable_options()->mutable_y()->set_max(2.0);
+  chart_x_y->mutable_options()->mutable_y()->set_label_string("y(m)");
+
+  deepway::pnc::Line* line_resample = chart_x_y->add_line();
+  line_resample->set_label("resample");
+  (*line_resample->mutable_properties())["color"] = "k";
+  for (const auto& pt : resample_trajectory) {
+    deepway::pnc::Point2D* point2d = line_resample->add_point();
+    point2d->set_x(pt.path_point().x());
+    point2d->set_y(pt.path_point().y());
+  }
+  deepway::pnc::Line* line_predicted = chart_x_y->add_line();
+  line_predicted->set_label("predicted");
+  (*line_predicted->mutable_properties())["color"] = "r";
+  for (const auto& pt : predicted_trajectory) {
+    deepway::pnc::Point2D* point2d = line_predicted->add_point();
+    point2d->set_x(pt.path_point().x());
+    point2d->set_y(pt.path_point().y());
+  }
+
+  // theta
+  deepway::pnc::Chart* chart_theta =
+      control_command->mutable_visualization_debug()->add_charts();
+  chart_theta->set_title("theta_resample_vs_predicted");
+  chart_theta->mutable_options()->mutable_x()->set_min(0);
+  chart_theta->mutable_options()->mutable_x()->set_max(0.5);
+  chart_theta->mutable_options()->mutable_x()->set_label_string("t(s)");
+  chart_theta->mutable_options()->mutable_y()->set_label_string("heading(rad)");
+  chart_theta->mutable_options()->mutable_y()->set_min(-1.0);
+  chart_theta->mutable_options()->mutable_y()->set_max(1.0);
+
+  deepway::pnc::Line* line_resample_theta = chart_theta->add_line();
+  line_resample_theta->set_label("resample");
+  (*line_resample_theta->mutable_properties())["color"] = "k";
+  deepway::pnc::Line* line_predicted_theta = chart_theta->add_line();
+  line_predicted_theta->set_label("predicted");
+  (*line_predicted_theta->mutable_properties())["color"] = "r";
+
+  for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+    deepway::pnc::Point2D* point2d = line_resample_theta->add_point();
+    point2d->set_x(predicted_trajectory[i].relative_time());
+    point2d->set_y(resample_trajectory[i].path_point().theta());
+
+    deepway::pnc::Point2D* point = line_predicted_theta->add_point();
+    point->set_x(predicted_trajectory[i].relative_time());
+    point->set_y(predicted_trajectory[i].path_point().theta());
+  }
+
+  // speed
+  deepway::pnc::Chart* chart_speed =
+      control_command->mutable_visualization_debug()->add_charts();
+  chart_speed->set_title("speed_resample_vs_predicted");
+  chart_speed->mutable_options()->mutable_x()->set_min(0);
+  chart_speed->mutable_options()->mutable_x()->set_max(0.5);
+  chart_speed->mutable_options()->mutable_x()->set_label_string("t(s)");
+  chart_speed->mutable_options()->mutable_y()->set_label_string("speed(m/s)");
+  const double max_speed =
+      resample_trajectory[0].v() >
+              resample_trajectory[resample_trajectory.size() - 1].v()
+          ? resample_trajectory[0].v()
+          : resample_trajectory[resample_trajectory.size() - 1].v();
+  const double min_speed =
+      resample_trajectory[0].v() <
+              resample_trajectory[resample_trajectory.size() - 1].v()
+          ? resample_trajectory[0].v()
+          : resample_trajectory[resample_trajectory.size() - 1].v();
+  chart_speed->mutable_options()->mutable_y()->set_min(min_speed - 2.0);
+  chart_speed->mutable_options()->mutable_y()->set_max(max_speed + 2.0);
+
+  deepway::pnc::Line* line_resample_speed = chart_speed->add_line();
+  line_resample_speed->set_label("resample");
+  (*line_resample_speed->mutable_properties())["color"] = "k";
+
+  deepway::pnc::Line* line_predicted_speed = chart_speed->add_line();
+  line_predicted_speed->set_label("predicted");
+  (*line_predicted_speed->mutable_properties())["color"] = "r";
+
+  for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+    deepway::pnc::Point2D* point2d = line_resample_speed->add_point();
+    point2d->set_x(predicted_trajectory[i].relative_time());
+    point2d->set_y(resample_trajectory[i].v());
+
+    deepway::pnc::Point2D* point = line_predicted_speed->add_point();
+    point->set_x(predicted_trajectory[i].relative_time());
+    point->set_y(predicted_trajectory[i].v());
+  }
+
+  // acceleration
+  deepway::pnc::Chart* chart_acceleration =
+      control_command->mutable_visualization_debug()->add_charts();
+  chart_acceleration->set_title("acceleration_resample_vs_predicted");
+  chart_acceleration->mutable_options()->mutable_x()->set_min(0);
+  chart_acceleration->mutable_options()->mutable_x()->set_max(0.5);
+  chart_acceleration->mutable_options()->mutable_x()->set_label_string("t(s)");
+  chart_acceleration->mutable_options()->mutable_y()->set_label_string(
+      "acceleration(m/s2)");
+  const double max_acc =
+      resample_trajectory[1].a() >
+              resample_trajectory[resample_trajectory.size() - 1].a()
+          ? resample_trajectory[1].a()
+          : resample_trajectory[resample_trajectory.size() - 1].a();
+  const double min_acc =
+      resample_trajectory[1].a() <
+              resample_trajectory[resample_trajectory.size() - 1].a()
+          ? resample_trajectory[1].a()
+          : resample_trajectory[resample_trajectory.size() - 1].a();
+  chart_acceleration->mutable_options()->mutable_y()->set_min(min_acc - 0.5);
+  chart_acceleration->mutable_options()->mutable_y()->set_max(max_acc + 0.5);
+
+  deepway::pnc::Line* line_resample_acc = chart_acceleration->add_line();
+  line_resample_acc->set_label("resample");
+  (*line_resample_acc->mutable_properties())["color"] = "k";
+
+  deepway::pnc::Line* line_predicted_acc = chart_acceleration->add_line();
+  line_predicted_acc->set_label("predicted");
+  (*line_predicted_acc->mutable_properties())["color"] = "r";
+
+  for (size_t i = 1; i < predicted_trajectory.size(); i++) {
+    deepway::pnc::Point2D* point2d = line_resample_acc->add_point();
+    point2d->set_x(predicted_trajectory[i].relative_time());
+    point2d->set_y(resample_trajectory[i].a());
+
+    deepway::pnc::Point2D* point = line_predicted_acc->add_point();
+    point->set_x(predicted_trajectory[i].relative_time());
+    point->set_y(predicted_trajectory[i].a());
+  }
+
+  // command
 }
 
 void ControlNode::PlanningTrajectoriesVisualization(
@@ -514,10 +606,10 @@ void ControlNode::PlanningTrajectoriesVisualization(
   planning_marker.color.a = 1.0;
 
   const int32_t index = control_.Injector()->matched_point_index();
-  const int32_t start_index = (index - 40) < 0 ? 0 : (index - 40);
+  const int32_t start_index = (index - 100) < 0 ? 0 : (index - 100);
   const int32_t end_index =
-      (index + 40) < local_view.trajectory->trajectory_point().size() - 1
-          ? (index + 40)
+      (index + 100) < local_view.trajectory->trajectory_point().size() - 1
+          ? (index + 100)
           : local_view.trajectory->trajectory_point().size() - 1;
 
   for (size_t i = start_index; i < end_index; ++i) {

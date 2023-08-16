@@ -108,7 +108,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
     first_frame_ = false;
   }
   double real_steer_angel_limit =
-      local_view.chassis->steering_angle();  // wheel angle, rad
+      local_view.chassis_info->steer_info()
+          .steer_angle_actual();  // wheel angle, rad
   // ADEBUG << "[SteerAngleOptimizer] real steer wheel angle: "
   //        << real_steer_angel_limit << " rad.";
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
@@ -117,8 +118,10 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
   if (std::fabs(pnc::TruckStateProvider::speed()) <
           config_.steer_angle_not_move_threshold() &&
-      (local_view.chassis->gear_position() == pnc::GearPosition::DRIVE ||
-       local_view.chassis->gear_position() == pnc::GearPosition::REVERSE)) {
+      (local_view.chassis_info->gear_info().gearbox_actual() ==
+           pnc::GearPosition::DRIVE ||
+       local_view.chassis_info->gear_info().gearbox_actual() ==
+           pnc::GearPosition::REVERSE)) {
     // how to judge the first frame
     if (!first_frame_) {
       steer_angle = pre_steering_angle_;
@@ -160,9 +163,10 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // for simulation
   // cmd->set_steering(steering_angle_command);
   double sim_steering = injector_->steering();
-  sim_steering =
-      pnc::Clamp(sim_steering, previous_sim_steering_ - max_steer_rate_ * FLAGS_control_period,
-                 previous_sim_steering_ + max_steer_rate_ * FLAGS_control_period);
+  sim_steering = pnc::Clamp(
+      sim_steering,
+      previous_sim_steering_ - max_steer_rate_ * FLAGS_control_period,
+      previous_sim_steering_ + max_steer_rate_ * FLAGS_control_period);
   previous_sim_steering_ = sim_steering;
   cmd->set_steering(sim_steering * steer_ratio_ * 180 / M_PI);
 

@@ -127,6 +127,10 @@ void ControlConversion(const control::ControlCommand& proto,
       break;
   }
 
+  if (proto.has_visualization_debug()) {
+    DebugConversion(proto.visualization_debug(), &(msg->visualization_debug));
+  }
+
   // debug info
   msg->debug.cost_time = proto.debug().cost_time();
   msg->debug.record_time = proto.debug().record_time();
