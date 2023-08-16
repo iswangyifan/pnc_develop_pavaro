@@ -139,6 +139,7 @@ class DynamicModelNode : public rclcpp::Node {
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void TimerCallback();
   void MarkerTimerCallback();
+  double CalAccFromTorque(double torque);
 
   void PublishLoc();
   void PublishChassis();
@@ -233,6 +234,16 @@ class DynamicModelNode : public rclcpp::Node {
   rclcpp::Time planning_traj_time_;
 
   std::unique_ptr<planning_msgs::msg::Planning> planning_traj_;
+
+  //torque control param
+  double R = 0;//轮胎半径
+  double M = 0;//车重
+  double g = 0.98; //重力加速度
+  double f = 0.015; //滚阻
+  double Ca = 1.2258; //风阻系数
+  double A = 8.5;//迎风面积
+  double P_rou = 1.2258;//空气密度
+  double theta_slope = 0;//坡度
 
   // default_start_loc
   const double default_start_x_ = 79.8727;
