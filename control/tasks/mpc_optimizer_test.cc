@@ -52,7 +52,6 @@ TEST(MpcOptimizerTest, ComputationTimeTest) {
   local_view.localization =
       std::make_shared<deepway::pnc::Localization>(localization);
   deepway::pnc::ChassisInfo chassis_info;
-  local_view.chassis = std::make_shared<deepway::pnc::Chassis>(chassis);
   local_view.chassis_info =
       std::make_shared<deepway::pnc::ChassisInfo>(chassis_info);
 

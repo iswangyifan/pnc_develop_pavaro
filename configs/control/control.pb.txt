@@ -27,7 +27,7 @@ truck_state_config {
 
 
 pre_processor_config {
-  enable_input_timestamp_check: 0
+  enable_input_timestamp_check: true
   max_localization_miss_num: 20
   max_chassis_miss_num: 20
   max_planning_miss_num: 20
