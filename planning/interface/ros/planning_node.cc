@@ -11,6 +11,7 @@
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "pnc_map/data_pool.h"
@@ -378,6 +379,8 @@ int PlanningNode::Run() {
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
   PublishDebugMarker(planning_msg);
-  AINFO << std::fixed << "timestamp: " << planning_msg.header.timestamp_sec;
+  AINFO << std::fixed << "traj_timestamp: "
+        << deepway::pnc::Time::NowInDateWithSec(
+               planning_msg.header.timestamp_sec);
   return 0;
 }
