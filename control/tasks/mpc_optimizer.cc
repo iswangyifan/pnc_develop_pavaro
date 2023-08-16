@@ -146,7 +146,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     double current_control_time = pnc::Time::NowInSeconds();
     // ADEBUG << "[MpcOptimizer]  matched point time: = " << std::fixed
     //        << std::setprecision(10) << current_control_time << " s. ";
-    
+
     matched_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
         current_control_time);
 
@@ -385,6 +385,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
                       cost_of_state_phi_ + cost_of_control_acc_ +
                       cost_of_control_steer_ + cost_of_control_rate_acc_ +
                       cost_of_control_rate_phi_;
+  if (total_cost < 0.001) {
+    total_cost = 0.001;
+  }
 
   cost_of_state_x_ /= total_cost;
   cost_of_state_y_ /= total_cost;

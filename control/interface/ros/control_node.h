@@ -65,7 +65,6 @@ class ControlNode : public rclcpp::Node {
   void PlanningTrajectoriesVisualization(
       const deepway::control::LocalView& local_view);
 
-  void Loop();
   void CreateReaders();
   void ControlVisualization(deepway::control::ControlCommand* const  control_command);
 
@@ -102,11 +101,11 @@ class ControlNode : public rclcpp::Node {
 
   rclcpp::CallbackGroup::SharedPtr callback_group_control_;
 
-  // rclcpp::Subscription<std_msgs::msg::String>::SharedPtr pad_reader_;
-
   // marker for predicted trajectory debug
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_writer_;
+
+  rclcpp::Publisher<chart_msgs::msg::Debug>::SharedPtr visualization_debug_writer_;
 
   rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr control_writer_;
   rclcpp::TimerBase::SharedPtr control_timer_;

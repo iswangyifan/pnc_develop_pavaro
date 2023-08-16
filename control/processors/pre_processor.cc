@@ -105,10 +105,10 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     pnc::PathPointPropagate(localize_pose_origin, localize_pose,
                             trajectory_point.mutable_path_point());
 
-    if (trajectory_point.relative_time() < 0.5) {
-      ADEBUG << "[PreProcessor] PathPointPropagate point: "
-             << trajectory_point.ShortDebugString();
-    }
+    // if (trajectory_point.relative_time() < 0.5) {
+    //   ADEBUG << "[PreProcessor] PathPointPropagate point: "
+    //          << trajectory_point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(trajectory_point);
   }
@@ -127,7 +127,7 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
   if (!control_conf_.enable_input_timestamp_check()) {
-    // ADEBUG << "[PreProcessor] Skip input timestamp check by config settings";
+    ADEBUG << "[PreProcessor] Skip input timestamp check by config settings";
     return true;
   }
 
