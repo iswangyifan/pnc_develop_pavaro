@@ -157,6 +157,14 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->localize_state.y = proto.localize_pose().y();
     msg_ptr->localize_state.theta = proto.localize_pose().theta();
   }
+
+  if (proto.has_estop()) {
+    msg_ptr->estop.is_estop = proto.estop().is_estop();
+    msg_ptr->estop.reason = proto.estop().reason();
+  } else {
+    msg_ptr->estop.is_estop = false;
+    msg_ptr->estop.reason = "";
+  }
 }
 
 // msg to proto
@@ -338,6 +346,8 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   // if (proto.has_debug()) {
   //   DebugConversion(proto.debug(), &(msg_ptr->debug));
   // }
+  proto->mutable_estop()->set_is_estop(msg_ptr->estop.is_estop);
+  proto->mutable_estop()->set_reason(msg_ptr->estop.reason);
 }
 
 }  // namespace pnc
