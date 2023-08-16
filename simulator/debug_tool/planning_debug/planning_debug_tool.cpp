@@ -56,11 +56,11 @@ void DebugTool::DebugInfoCallback(
     }
   }
   if (!flag) {
-    plt::figure_size("Planning Debug Charts",400 * col_num, 400 * row_num);
+    plt::figure_size("Planning Debug Charts", 400 * col_num, 400 * row_num);
     flag = true;
   }
   plt::clf();
-  plt::figtext(0, 0, std::to_string(msg->header.timestamp_sec));
+  plt::figtext(0, 0, pnc::Time::NowInDateWithSec(msg->header.timestamp_sec));
   for (int i = 0; i < size; i++) {
     plt::subplot(row_num, col_num, i + 1);
     // plt::subplots_adjust({{"hspace", 0.4}});
