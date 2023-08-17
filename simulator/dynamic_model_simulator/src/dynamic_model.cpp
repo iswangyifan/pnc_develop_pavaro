@@ -64,6 +64,11 @@ void DynamicModelNode::InitParam() {
   max_vehicle_acc_ = truck_config.tractor_config().max_acceleration();
   min_vehicle_speed_ = truck_config.min_vehicle_speed() / 3.6;
   max_vehicle_speed_ = truck_config.max_vehicle_speed() / 3.6;
+
+  R = truck_config.wheel_rolling_radius();
+  M = truck_config.tractor_config().tractor_mass_min_limit() +
+      truck_config.tractor_config().tractor_mass_max_limit();
+  M /= 2.0;
 }
 
 void DynamicModelNode::Reset() {
@@ -272,10 +277,27 @@ void DynamicModelNode::PlanningTrajCallback(
   }
 }
 
+double DynamicModelNode::CalAccFromTorque(double torque) {
+  double val_1 = torque / R;
+  double val_2 = Ca * P_rou * A * v_x1_ * v_x1_ / 2.0;
+  double val_3 = M * g * std::sin(theta_slope);
+  double val_4 = f * M * g * std::cos(theta_slope);
+  double F = val_1 - (val_2 + val_3 + val_4);
+  return F / M;
+}
+
 void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
   const auto& now = pnc::Time::NowInSeconds();
-  acc_cmd_ = msg->acceleration;
+  if (control_mode_ == ControlMode::TORQUE) {
+    if (msg->wheel_torque > 0) {
+      acc_cmd_ = CalAccFromTorque(msg->wheel_torque);
+    } else {
+      acc_cmd_ = msg->decelerate;
+    }
+  } else {
+    acc_cmd_ = msg->acceleration;
+  }
   wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
   if (control_cmd_time_stamp_ > 0) {
     control_time_ = now - control_cmd_time_stamp_;
@@ -495,7 +517,10 @@ void DynamicModelNode::PublishOverlayText() {
   std::stringstream planning_ss;
   planning_ss << std::fixed;
   if (planning_traj_) {
-    planning_ss << "time: " << planning_traj_->header.timestamp_sec << "\n";
+    planning_ss << "traj_timestamp: "
+                << pnc::Time::NowInDateWithSec(
+                       planning_traj_->header.timestamp_sec)
+                << "\n";
     planning_ss << "scenario_type:  ";
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {

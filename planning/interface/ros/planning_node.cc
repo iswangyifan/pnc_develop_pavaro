@@ -11,6 +11,7 @@
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "pnc_map/data_pool.h"
@@ -192,7 +193,7 @@ void PlanningNode::ResetFilePath() {
 void PlanningNode::prediction_callback(
     const perception_msgs::msg::PredictionObstacles::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::prediction_obstacles_mutex);
+      deepway::planning::LocalView::prediction_obstacles_mutex);
   deepway::pnc::PredictionConversion(msg,
                                      local_view_.prediction_obstacles.get());
 }
@@ -200,29 +201,30 @@ void PlanningNode::prediction_callback(
 void PlanningNode::trailer_detection_callback(
     const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::trailer_detection_mutex);
+      deepway::planning::LocalView::trailer_detection_mutex);
   deepway::pnc::TrailerDetectionConversion(msg,
                                            local_view_.trailer_detection.get());
 }
 
 void PlanningNode::emlanes_callback(
     const perception_msgs::msg::EmLanes::SharedPtr msg) {
-  std::unique_lock<std::shared_mutex> lock(deepway::planning::em_lanes_mutex);
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::em_lanes_mutex);
   deepway::pnc::EmLanesConversion(msg, local_view_.em_lanes.get());
 }
 
 void PlanningNode::localization_callback(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
   // loc in vehicle coodinate
-  std::shared_lock<std::shared_mutex> lock(
-      deepway::planning::localization_mutex);
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::localization_mutex);
   deepway::pnc::LocalizationConversion(msg, local_view_.localization.get());
 }
 
 void PlanningNode::brake_callback(
     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::chassis_info_brake_mutex);
+      deepway::planning::LocalView::chassis_info_brake_mutex);
   deepway::pnc::BrakeInfoConversion(
       msg, local_view_.chassis_info->mutable_brake_info());
 }
@@ -230,7 +232,7 @@ void PlanningNode::brake_callback(
 void PlanningNode::throttle_callback(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::chassis_info_throttle_mutex);
+      deepway::planning::LocalView::chassis_info_throttle_mutex);
   deepway::pnc::ThrottleInfoConversion(
       msg, local_view_.chassis_info->mutable_throttle_info());
 }
@@ -238,7 +240,7 @@ void PlanningNode::throttle_callback(
 void PlanningNode::steer_callback(
     const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::chassis_info_steer_mutex);
+      deepway::planning::LocalView::chassis_info_steer_mutex);
   deepway::pnc::SteerInfoConversion(
       msg, local_view_.chassis_info->mutable_steer_info());
 }
@@ -246,7 +248,7 @@ void PlanningNode::steer_callback(
 void PlanningNode::vehicle_speed_callback(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::chassis_info_vehiclespeed_mutex);
+      deepway::planning::LocalView::chassis_info_vehiclespeed_mutex);
   deepway::pnc::VehicleSpeedInfoConversion(
       msg, local_view_.chassis_info->mutable_vehicle_speed_info());
 }
@@ -254,7 +256,7 @@ void PlanningNode::vehicle_speed_callback(
 void PlanningNode::vehicle_body_callback(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::chassis_info_vehiclebody_mutex);
+      deepway::planning::LocalView::chassis_info_vehiclebody_mutex);
   deepway::pnc::VehicleBodyInfoConversion(
       msg, local_view_.chassis_info->mutable_vehicle_body_info());
 }
@@ -262,14 +264,15 @@ void PlanningNode::vehicle_body_callback(
 void PlanningNode::gear_box_callback(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::chassis_info_gearbox_mutex);
+      deepway::planning::LocalView::chassis_info_gearbox_mutex);
   deepway::pnc::GearBoxInfoConversion(
       msg, local_view_.chassis_info->mutable_gear_info());
 }
 
 void PlanningNode::destination_callback(
     const geometry_msgs::msg::PoseStamped msg) {
-  std::unique_lock<std::shared_mutex> lock(deepway::planning::routing_mutex);
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::routing_mutex);
   common_msgs::msg::Point2D destination;
   destination.x = msg.pose.position.x;
   destination.y = msg.pose.position.y;
@@ -279,7 +282,8 @@ void PlanningNode::destination_callback(
 }
 
 void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
-  std::unique_lock<std::shared_mutex> lock(deepway::planning::routing_mutex);
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::routing_mutex);
   common_msgs::msg::Point2D destination;
   deepway::pnc::Point2DConversion(destination,
                                   local_view_.routing->mutable_destination());
@@ -375,6 +379,8 @@ int PlanningNode::Run() {
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
   PublishDebugMarker(planning_msg);
-  AINFO << std::fixed << "timestamp: " << planning_msg.header.timestamp_sec;
+  AINFO << std::fixed << "traj_timestamp: "
+        << deepway::pnc::Time::NowInDateWithSec(
+               planning_msg.header.timestamp_sec);
   return 0;
 }

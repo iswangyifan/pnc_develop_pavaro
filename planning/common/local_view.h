@@ -14,23 +14,22 @@
 #include "prediction_obstacle.pb.h"
 #include "routing.pb.h"
 #include "trailer_detection.pb.h"
-
 namespace deepway {
 namespace planning {
 
-static std::shared_mutex prediction_obstacles_mutex;
-static std::shared_mutex chassis_info_brake_mutex;
-static std::shared_mutex chassis_info_throttle_mutex;
-static std::shared_mutex chassis_info_steer_mutex;
-static std::shared_mutex chassis_info_vehiclespeed_mutex;
-static std::shared_mutex chassis_info_vehiclebody_mutex;
-static std::shared_mutex chassis_info_gearbox_mutex;
-static std::shared_mutex localization_mutex;
-static std::shared_mutex trailer_detection_mutex;
-static std::shared_mutex em_lanes_mutex;
-static std::shared_mutex routing_mutex;
-
 struct LocalView {
+  static inline std::shared_mutex prediction_obstacles_mutex = {};
+  static inline std::shared_mutex chassis_info_brake_mutex = {};
+  static inline std::shared_mutex chassis_info_throttle_mutex = {};
+  static inline std::shared_mutex chassis_info_steer_mutex = {};
+  static inline std::shared_mutex chassis_info_vehiclespeed_mutex = {};
+  static inline std::shared_mutex chassis_info_vehiclebody_mutex = {};
+  static inline std::shared_mutex chassis_info_gearbox_mutex = {};
+  static inline std::shared_mutex localization_mutex = {};
+  static inline std::shared_mutex trailer_detection_mutex = {};
+  static inline std::shared_mutex em_lanes_mutex = {};
+  static inline std::shared_mutex routing_mutex = {};
+
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
   std::shared_ptr<pnc::Localization> localization;
@@ -40,48 +39,63 @@ struct LocalView {
 
   LocalView& operator=(const LocalView& local_view_) {
     if (local_view_.prediction_obstacles) {
-      std::shared_lock<std::shared_mutex> lock(
-          deepway::planning::prediction_obstacles_mutex);
-      this->prediction_obstacles = std::make_shared<pnc::PredictionObstacles>(
-          *(local_view_.prediction_obstacles));
+      std::shared_lock<std::shared_mutex> lock(prediction_obstacles_mutex);
+      if (this->prediction_obstacles) {
+        *(this->prediction_obstacles) = *(local_view_.prediction_obstacles);
+      } else {
+        this->prediction_obstacles = std::make_shared<pnc::PredictionObstacles>(
+            *(local_view_.prediction_obstacles));
+      }
     }
     if (local_view_.chassis_info) {
-      std::shared_lock<std::shared_mutex> lock1(
-          deepway::planning::chassis_info_brake_mutex);
-      std::shared_lock<std::shared_mutex> lock2(
-          deepway::planning::chassis_info_throttle_mutex);
-      std::shared_lock<std::shared_mutex> lock3(
-          deepway::planning::chassis_info_steer_mutex);
+      std::shared_lock<std::shared_mutex> lock1(chassis_info_brake_mutex);
+      std::shared_lock<std::shared_mutex> lock2(chassis_info_throttle_mutex);
+      std::shared_lock<std::shared_mutex> lock3(chassis_info_steer_mutex);
       std::shared_lock<std::shared_mutex> lock4(
-          deepway::planning::chassis_info_vehiclespeed_mutex);
-      std::shared_lock<std::shared_mutex> lock5(
-          deepway::planning::chassis_info_vehiclebody_mutex);
-      std::shared_lock<std::shared_mutex> lock6(
-          deepway::planning::chassis_info_gearbox_mutex);
-      this->chassis_info =
-          std::make_shared<pnc::ChassisInfo>(*(local_view_.chassis_info));
+          chassis_info_vehiclespeed_mutex);
+      std::shared_lock<std::shared_mutex> lock5(chassis_info_vehiclebody_mutex);
+      std::shared_lock<std::shared_mutex> lock6(chassis_info_gearbox_mutex);
+      if (this->chassis_info) {
+        *(this->chassis_info) = *(local_view_.chassis_info);
+      } else {
+        this->chassis_info =
+            std::make_shared<pnc::ChassisInfo>(*(local_view_.chassis_info));
+      }
     }
     if (local_view_.localization) {
-      std::shared_lock<std::shared_mutex> lock(
-          deepway::planning::localization_mutex);
-      this->localization =
-          std::make_shared<pnc::Localization>(*(local_view_.localization));
+      std::shared_lock<std::shared_mutex> lock(localization_mutex);
+      if (this->localization) {
+        *(this->localization) = *(local_view_.localization);
+      } else {
+        this->localization =
+            std::make_shared<pnc::Localization>(*(local_view_.localization));
+      }
     }
     if (local_view_.trailer_detection) {
-      std::shared_lock<std::shared_mutex> lock(
-          deepway::planning::trailer_detection_mutex);
-      this->trailer_detection = std::make_shared<pnc::TrailerDetection>(
-          *(local_view_.trailer_detection));
+      std::shared_lock<std::shared_mutex> lock(trailer_detection_mutex);
+      if (this->trailer_detection) {
+        *(this->trailer_detection) = *(local_view_.trailer_detection);
+      } else {
+        this->trailer_detection = std::make_shared<pnc::TrailerDetection>(
+            *(local_view_.trailer_detection));
+      }
     }
     if (local_view_.em_lanes) {
-      std::shared_lock<std::shared_mutex> lock(
-          deepway::planning::em_lanes_mutex);
-      this->em_lanes = std::make_shared<pnc::EmLanes>(*(local_view_.em_lanes));
+      std::shared_lock<std::shared_mutex> lock(em_lanes_mutex);
+      if (this->em_lanes) {
+        *(this->em_lanes) = *(local_view_.em_lanes);
+      } else {
+        this->em_lanes =
+            std::make_shared<pnc::EmLanes>(*(local_view_.em_lanes));
+      }
     }
     if (local_view_.routing) {
-      std::shared_lock<std::shared_mutex> lock(
-          deepway::planning::routing_mutex);
-      this->routing = std::make_shared<pnc::Routing>(*(local_view_.routing));
+      std::shared_lock<std::shared_mutex> lock(routing_mutex);
+      if (this->routing) {
+        *(this->routing) = *(local_view_.routing);
+      } else {
+        this->routing = std::make_shared<pnc::Routing>(*(local_view_.routing));
+      }
     }
     return *this;
   }
