@@ -176,6 +176,7 @@ stage_config: {
   task_config: {
     task_type: MASS_IDENTIFICATION
     mass_identification_config: {
+      enable_mass_identification_task: false
       mass_filter_window_size: 30
       enable_mass_filter: false
 

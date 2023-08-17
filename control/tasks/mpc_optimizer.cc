@@ -140,6 +140,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     // find matched point by nearest position
     matched_point = trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
     debug->mutable_matched_point()->CopyFrom(matched_point);
+    ADEBUG << "[MpcOptimizer] matched_point: "
+           << matched_point.ShortDebugString();
 
   } else {
     // calculated matched point based on time
@@ -154,6 +156,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     auto matched_point_by_position =
         trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
     debug->mutable_matched_point()->CopyFrom(matched_point_by_position);
+    ADEBUG << "[MpcOptimizer] matched_point: "
+           << matched_point_by_position.ShortDebugString();
   }
 
   size_t index = trajectory_analyzer_.IndexStart();
@@ -162,8 +166,6 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "[MpcOptimizer] find_matched_point_time = "
          << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
 
-  ADEBUG << "[MpcOptimizer] matched_point: "
-         << matched_point.ShortDebugString();
   const double x_station_error = matched_point.path_point().x() - 0.0;
   if (std::fabs(x_station_error) > 5.0) {
     AERROR << "[MpcOptimizer] MPC x station error is too large.";
@@ -402,23 +404,24 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_cost_of_state_phi(cost_of_state_phi_);
   debug->set_state_cost_precept(state_cost_precept);
 
-  ADEBUG << "[MpcOptimizer] cost_of_state_x_ = " << cost_of_state_x_ * 100.0
-         << " %.";
-  ADEBUG << "[MpcOptimizer] cost_of_state_y_ = " << cost_of_state_y_ * 100.0
-         << " %.";
-  ADEBUG << "[MpcOptimizer] cost_of_state_v_ = " << cost_of_state_v_ * 100.0
-         << " %.";
-  ADEBUG << "[MpcOptimizer] cost_of_state_phi_ = " << cost_of_state_phi_ * 100.0
-         << " %.";
-  ADEBUG << "[MpcOptimizer] state_cost_precept = " << state_cost_precept
-         << " %.";
+  // ADEBUG << "[MpcOptimizer] cost_of_state_x_ = " << cost_of_state_x_ * 100.0
+  //        << " %.";
+  // ADEBUG << "[MpcOptimizer] cost_of_state_y_ = " << cost_of_state_y_ * 100.0
+  //        << " %.";
+  // ADEBUG << "[MpcOptimizer] cost_of_state_v_ = " << cost_of_state_v_ * 100.0
+  //        << " %.";
+  // ADEBUG << "[MpcOptimizer] cost_of_state_phi_ = " << cost_of_state_phi_ *
+  // 100.0
+  //        << " %.";
+  // ADEBUG << "[MpcOptimizer] state_cost_precept = " << state_cost_precept
+  //        << " %.";
 
   cost_of_control_acc_ /= total_cost;
   cost_of_control_steer_ /= total_cost;
   double control_cost_precept =
       (cost_of_control_acc_ + cost_of_control_steer_) * 100.0;
-  ADEBUG << "[MpcOptimizer] control_cost_precept = " << control_cost_precept
-         << " %.";
+  // ADEBUG << "[MpcOptimizer] control_cost_precept = " << control_cost_precept
+  //        << " %.";
   debug->set_control_cost_precept(control_cost_precept);
 
   cost_of_control_rate_acc_ /= total_cost;
