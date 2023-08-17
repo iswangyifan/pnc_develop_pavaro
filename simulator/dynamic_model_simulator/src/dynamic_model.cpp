@@ -290,7 +290,11 @@ void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
   const auto& now = pnc::Time::NowInSeconds();
   if (control_mode_ == ControlMode::TORQUE) {
-    acc_cmd_ = CalAccFromTorque(msg->wheel_torque);
+    if (msg->wheel_torque > 0) {
+      acc_cmd_ = CalAccFromTorque(msg->wheel_torque);
+    } else {
+      acc_cmd_ = msg->decelerate;
+    }
   } else {
     acc_cmd_ = msg->acceleration;
   }
