@@ -67,6 +67,9 @@ void DebugTool::DebugInfoCallback(
     plt::title(charts[i].title);
     plt::xlim(charts[i].options.x.min, charts[i].options.x.max);
     plt::ylim(charts[i].options.y.min, charts[i].options.y.max);
+    if(charts[i].title == "x-y"){
+      plt::axis("equal");
+    }
     // plt::axis("square");
     plt::xlabel(charts[i].options.x.label_string);
     plt::ylabel(charts[i].options.y.label_string);
