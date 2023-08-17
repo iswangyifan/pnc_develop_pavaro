@@ -44,6 +44,8 @@ namespace detail {
 static std::string s_backend;
 
 struct _interpreter {
+  // PyObject* s_python_function_use;
+
   PyObject* s_python_function_arrow;
   PyObject* s_python_function_show;
   PyObject* s_python_function_close;
@@ -99,6 +101,7 @@ struct _interpreter {
   PyObject* s_python_function_colorbar;
   PyObject* s_python_function_subplots_adjust;
   PyObject* s_python_function_figtext;
+  PyObject* s_python_function_ioff;
 
   /* For now, _interpreter is implemented as a singleton since its currently not
      possible to have
@@ -171,12 +174,12 @@ struct _interpreter {
     Py_SetProgramName(name);
     Py_Initialize();
 
-// wchar_t const* dummy_args[] = {
-//     L"Python",
-//     NULL};  // const is needed because literals must not be modified
-// wchar_t const** argv = dummy_args;
-// int argc = sizeof(dummy_args) / sizeof(dummy_args[0]) - 1;
-// PySys_SetArgv(argc, const_cast<wchar_t **>(argv));
+    // wchar_t const* dummy_args[] = {
+    //     L"Python",
+    //     NULL};  // const is needed because literals must not be modified
+    // wchar_t const** argv = dummy_args;
+    // int argc = sizeof(dummy_args) / sizeof(dummy_args[0]) - 1;
+    // PySys_SetArgv(argc, const_cast<wchar_t **>(argv));
 
 #ifndef WITHOUT_NUMPY
     import_numpy();  // initialize numpy C-API
@@ -221,6 +224,8 @@ struct _interpreter {
     if (!pylabmod) {
       throw std::runtime_error("Error loading module pylab!");
     }
+
+    // s_python_function_use = safe_import(matplotlib, "use");
 
     s_python_function_arrow = safe_import(pymod, "arrow");
     s_python_function_show = safe_import(pymod, "show");
@@ -274,6 +279,7 @@ struct _interpreter {
     s_python_function_colorbar = PyObject_GetAttrString(pymod, "colorbar");
     s_python_function_subplots_adjust = safe_import(pymod, "subplots_adjust");
     s_python_function_figtext = safe_import(pymod, "figtext");
+    s_python_function_ioff = safe_import(pymod, "ioff");
 #ifndef WITHOUT_NUMPY
     s_python_function_imshow = safe_import(pymod, "imshow");
 #endif
@@ -1689,9 +1695,9 @@ inline void figure_size(const std::string& str, size_t w, size_t h) {
   PyDict_SetItemString(kwargs, "figsize", size);
   PyDict_SetItemString(kwargs, "dpi", PyLong_FromSize_t(dpi));
 
-  PyObject* res =
-      PyObject_Call(detail::_interpreter::get().s_python_function_figure,
-                    /*detail::_interpreter::get().s_python_empty_tuple, */args, kwargs);
+  PyObject* res = PyObject_Call(
+      detail::_interpreter::get().s_python_function_figure,
+      /*detail::_interpreter::get().s_python_empty_tuple, */ args, kwargs);
 
   Py_DECREF(kwargs);
 
@@ -2288,8 +2294,8 @@ inline void close() {
   Py_DECREF(res);
 }
 
-inline void figtext(long x,long y,const std::string& str) {
-    detail::_interpreter::get();
+inline void figtext(long x, long y, const std::string& str) {
+  detail::_interpreter::get();
 
   // construct positional args
   PyObject* args = PyTuple_New(3);
@@ -2297,11 +2303,40 @@ inline void figtext(long x,long y,const std::string& str) {
   PyTuple_SetItem(args, 1, PyFloat_FromDouble(y));
   PyTuple_SetItem(args, 2, PyString_FromString(str.c_str()));
 
-  PyObject* res =
-      PyObject_CallObject(detail::_interpreter::get().s_python_function_figtext,args);
+  PyObject* res = PyObject_CallObject(
+      detail::_interpreter::get().s_python_function_figtext, args);
 
-  if (!res) throw std::runtime_error("Call to close() failed.");
+  if (!res) throw std::runtime_error("Call to figtext() failed.");
+
+  Py_DECREF(res);
 }
+
+inline void ioff() {
+  detail::_interpreter::get();
+
+  PyObject* res =
+      PyObject_CallObject(detail::_interpreter::get().s_python_function_ioff,
+                          detail::_interpreter::get().s_python_empty_tuple);
+
+  if (!res) throw std::runtime_error("Call to ioff() failed.");
+
+  Py_DECREF(res);
+}
+
+// inline void use(const std::string& str){
+//     detail::_interpreter::get();
+
+//   // construct positional args
+//   PyObject* args = PyTuple_New(1);
+//   PyTuple_SetItem(args, 0, PyString_FromString(str.c_str()));
+
+//   PyObject* res = PyObject_CallObject(
+//       detail::_interpreter::get().s_python_function_use, args);
+
+//   if (!res) throw std::runtime_error("Call to use() failed.");
+
+//   Py_DECREF(res);
+// }
 
 inline void xkcd() {
   detail::_interpreter::get();
@@ -2507,8 +2542,8 @@ struct plot_impl<std::false_type> {
     detail::_interpreter::get();
 
     // 2-phase lookup for distance, begin, end
-    using std::distance;
     using std::begin;
+    using std::distance;
     using std::end;
 
     auto xs = distance(begin(x), end(x));

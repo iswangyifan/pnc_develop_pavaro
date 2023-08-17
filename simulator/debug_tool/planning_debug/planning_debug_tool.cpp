@@ -57,6 +57,7 @@ void DebugTool::DebugInfoCallback(
   }
   if (!flag) {
     plt::figure_size("Planning Debug Charts", 400 * col_num, 400 * row_num);
+    plt::ioff();
     flag = true;
   }
   plt::clf();
