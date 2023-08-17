@@ -393,7 +393,7 @@ void SpeedOptimizer::DrawDebugInfo() {
       FLAGS_longitudinal_jerk_lower_bound * 1.1);
   jerk_chart->mutable_options()->mutable_y()->set_max(
       FLAGS_longitudinal_jerk_upper_bound * 1.1);
-  jerk_chart->mutable_options()->mutable_y()->set_label_string("kappa(m/s^3)");
+  jerk_chart->mutable_options()->mutable_y()->set_label_string("jerk(m/s^3)");
   auto qp_jerk_line = jerk_chart->add_line();
   qp_jerk_line->set_label("QP");
   (*qp_jerk_line->mutable_properties())["color"] = "r";

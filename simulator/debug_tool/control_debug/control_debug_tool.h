@@ -16,7 +16,7 @@
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "simulator/debug_tool/matplotlibcpp.h"
 #include "rclcpp/rclcpp.hpp"
-#include "chart_msgs/msg/debug.hpp"
+#include "control_msgs/msg/control.hpp"
 
 namespace plt = matplotlibcpp;
 
@@ -32,8 +32,8 @@ class DebugTool : public rclcpp::Node {
         std::bind(&DebugTool::OpenDebugCallback, this, std::placeholders::_1));
 
     debug_info_sub_ =
-        this->create_subscription<chart_msgs::msg::Debug>(
-            "/pnc/control_debug_chart", 10,
+        this->create_subscription<control_msgs::msg::Control>(
+            "/pnc/control", 10,
             std::bind(&DebugTool::DebugInfoCallback, this,
                       std::placeholders::_1));
     // // load yaml param
@@ -60,7 +60,7 @@ class DebugTool : public rclcpp::Node {
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
   void DebugInfoCallback(
-      const chart_msgs::msg::Debug::SharedPtr msg);
+      const control_msgs::msg::Control::SharedPtr msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
   std::string ToLineTypeKeyWord(const uint val);
@@ -68,7 +68,7 @@ class DebugTool : public rclcpp::Node {
  private:
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       open_debug_sub_;
-  rclcpp::Subscription<chart_msgs::msg::Debug>::SharedPtr
+  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr
       debug_info_sub_;
   bool flag = false;
   int row_num = 0;
