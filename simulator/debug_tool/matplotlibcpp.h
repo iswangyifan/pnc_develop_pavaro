@@ -102,6 +102,7 @@ struct _interpreter {
   PyObject* s_python_function_subplots_adjust;
   PyObject* s_python_function_figtext;
   PyObject* s_python_function_ioff;
+  PyObject* s_python_function_delaxes;
 
   /* For now, _interpreter is implemented as a singleton since its currently not
      possible to have
@@ -280,6 +281,7 @@ struct _interpreter {
     s_python_function_subplots_adjust = safe_import(pymod, "subplots_adjust");
     s_python_function_figtext = safe_import(pymod, "figtext");
     s_python_function_ioff = safe_import(pymod, "ioff");
+    s_python_function_delaxes = safe_import(pymod, "delaxes");
 #ifndef WITHOUT_NUMPY
     s_python_function_imshow = safe_import(pymod, "imshow");
 #endif
@@ -2319,6 +2321,18 @@ inline void ioff() {
                           detail::_interpreter::get().s_python_empty_tuple);
 
   if (!res) throw std::runtime_error("Call to ioff() failed.");
+
+  Py_DECREF(res);
+}
+
+inline void delaxes() {
+  detail::_interpreter::get();
+
+  PyObject* res =
+      PyObject_CallObject(detail::_interpreter::get().s_python_function_delaxes,
+                          detail::_interpreter::get().s_python_empty_tuple);
+
+  if (!res) throw std::runtime_error("Call to delaxes() failed.");
 
   Py_DECREF(res);
 }
