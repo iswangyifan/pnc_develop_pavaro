@@ -256,9 +256,15 @@ bool TruckStateProvider::ConstructFromLocalization(
   }
 
   if (localization.has_linear_acceleration()) {
-    mutable_tractor_state->set_linear_acceleration(
+    if (localization.linear_acceleration().x() >= 0.0) {
+      mutable_tractor_state->set_linear_acceleration(
         std::hypot(localization.linear_acceleration().x(), 
                    localization.linear_acceleration().y()));
+    } else {
+      mutable_tractor_state->set_linear_acceleration(
+        -std::hypot(localization.linear_acceleration().x(), 
+                    localization.linear_acceleration().y()));
+    }
   } else {
     AERROR << "Invalid localization input. localization linear_acceleration is empty.";
     if (!chassis_info.has_vehicle_speed_info()) {
