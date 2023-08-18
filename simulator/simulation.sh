@@ -2,7 +2,7 @@
 
 source /deepway/intergration/install/setup.bash
 
-control_mode="control_mode:=k" # p(perfect_control), k(kinematics_control) or t(torque_control)
+control_mode="control_mode:=t" # p(perfect_control), k(kinematics_control) or t(torque_control)
 
 if [[ $# -gt 0 ]] 
  then
