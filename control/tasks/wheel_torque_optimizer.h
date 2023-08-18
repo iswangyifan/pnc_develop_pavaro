@@ -5,6 +5,8 @@
 #ifndef CONTROL_TASKS_WHEEL_TORQUE_OPTIMIZER_H_
 #define CONTROL_TASKS_WHEEL_TORQUE_OPTIMIZER_H_
 
+#include "common/math/interpolation_2d.h"
+#include "common/filter/second_order_lowpass_filter.h"
 #include "common/filter/first_order_lowpass_filter.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -26,13 +28,14 @@ class WheelTorqueOptimizer : public Task {
  private:
   void InitFilters();
   void CalculateCommandByPathRemain(LongitudinalDebug* const debug,
-                                    double* const brake_acceleration_cmd);
+                                    double* const acceleration_cmd);
   void GetPathRemain(LongitudinalDebug* const debug);
 
   double InverseLongitudinalModel(LongitudinalDebug* const debug,
                                   const double& acceleration_cmd);
   void CalculateGearPositionCommand(const pnc::GearPosition& gear_position,
                                     ControlCommand* const cmd);
+  bool LoadScheduler();
 
  private:
   WheelTorqueOptimizerConfig config_;
@@ -48,10 +51,10 @@ class WheelTorqueOptimizer : public Task {
   double preview_acceleration_reference_;
   double previous_sim_acc_ = 0.0;
 
-  pnc::FirstOrderLowPassFilter brake_filter_;
-  pnc::FirstOrderLowPassFilter acceleration_filter_;
-  pnc::FirstOrderLowPassFilter wheel_torque_filter_;
-  pnc::FirstOrderLowPassFilter pitch_angle_filter_;
+  pnc::SecondOrderLowPassFilter brake_filter_;
+  pnc::SecondOrderLowPassFilter acceleration_filter_;
+  pnc::SecondOrderLowPassFilter wheel_torque_filter_;
+  pnc::SecondOrderLowPassFilter pitch_angle_filter_;
 
   bool full_stop_ = false;
   uint32_t enter_full_stop_count_ = 0;
@@ -61,6 +64,7 @@ class WheelTorqueOptimizer : public Task {
   int vehicle_deceleration_count_ = 0;
 
   double pre_current_control_time_ = 0.0;
+  std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 
 };
 
