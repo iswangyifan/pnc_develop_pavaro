@@ -6,7 +6,7 @@ find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(Python3 COMPONENTS Interpreter Development)
 find_package(planning_msgs REQUIRED)
-find_package(chart_msgs REQUIRED)
+find_package(control_msgs REQUIRED)
 include_directories(${Python3_INCLUDE_DIRS})
 
 ament_auto_find_build_dependencies()

@@ -24,11 +24,11 @@ void DebugTool::OpenDebugCallback(
   }
 }
 
-void DebugTool::DebugInfoCallback(const chart_msgs::msg::Debug::SharedPtr msg) {
+void DebugTool::DebugInfoCallback(const control_msgs::msg::Control::SharedPtr msg) {
   if (!open_debug) {
     return;
   }
-  const auto& charts = msg->charts;
+  const auto& charts = msg->visualization_debug.charts;
   int size = charts.size();
   if (size == 0) {
     return;
