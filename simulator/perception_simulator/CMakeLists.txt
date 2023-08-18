@@ -44,8 +44,9 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/time/time.cc
      ${pnc_common_folder}/third_party/collision_lib/gjk.cc
      ${pnc_common_folder}/util/coordinate.cc
-     ${simulator_common_folder}/scenario_interface/scenario_interface.cc
+#      ${simulator_common_folder}/scenario_interface/scenario_interface.cc
      ${simulator_common_folder}/hdmap_interface/hdmap_interface.cc
+     ${simulator_common_folder}/tinyxml/tinyxml2.cpp
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
@@ -64,7 +65,6 @@ ament_auto_add_executable(perception_simulator_node
 target_link_libraries(perception_simulator_node
                       glog::glog
                       ${Protobuf_LIBRARIES}
-                      /usr/lib/x86_64-linux-gnu/libtinyxml.so
                       osqp::osqp
                       hpipm
                       absl::strings

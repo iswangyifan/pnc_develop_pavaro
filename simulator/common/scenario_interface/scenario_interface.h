@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "simulator/common/scenario_interface/scenario.h"
-#include "tinyxml.h"
+#include "simulator/common/tinyxml/tinyxml2.h"
 
 namespace deepway {
 namespace simulator {
