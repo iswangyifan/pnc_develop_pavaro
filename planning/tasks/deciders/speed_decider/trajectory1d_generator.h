@@ -71,6 +71,7 @@ class Trajectory1dGenerator {
                                       const double t_min_density,
                                       std::vector<STPoint>* const st_points);
 
+  void CalculateLongitudinalBoundary();
   double CalculateTrajectoryCost(
       const std::vector<std::pair<double, double>>& ref_s_dot,
       const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr);
@@ -120,12 +121,22 @@ class Trajectory1dGenerator {
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
   FeasibleRegion feasible_region_;
+  // weight
   double weight_guide_velocity_;
   double weight_lon_accelerate_;
   double weight_centripetal_acc_;
   double weight_lon_jerk_;
   double weight_collision_dist_;
   double weight_follow_dist_;
+  
+  // longitudinal bounday
+  double s_lower_bound_ = -1;
+  double speed_lower_bound_ = -0.5;
+  double acceleration_lower_bound_;
+  double acceleration_upper_bound_;
+  double jerk_lower_bound_;
+  double jerk_upper_bound_;
+  
 
 };
 }  // namespace planning

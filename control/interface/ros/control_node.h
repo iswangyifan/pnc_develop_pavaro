@@ -105,8 +105,6 @@ class ControlNode : public rclcpp::Node {
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_writer_;
 
-  rclcpp::Publisher<chart_msgs::msg::Debug>::SharedPtr visualization_debug_writer_;
-
   rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr control_writer_;
   rclcpp::TimerBase::SharedPtr control_timer_;
 

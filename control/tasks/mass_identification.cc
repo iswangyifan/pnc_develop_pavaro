@@ -43,11 +43,20 @@ bool MassIdentification::Init(const pnc::TaskConfig& config) {
 bool MassIdentification::Execute(const LocalView& local_view,
                                  ControlCommand* const cmd) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
-
   auto debug = cmd->mutable_debug()->mutable_mass_identification_debug();
   debug->Clear();
 
-  double vehicle_mass = 22360;  // get from chassis?
+  double vehicle_mass =
+      (tractor_mass_min_limit_ + tractor_mass_max_limit_) / 2.0;
+
+  if (!config_.enable_mass_identification_task()) {
+    ADEBUG << "[MassIdentification] skip mass identification task by config.";
+    injector_->set_vehicle_mass(vehicle_mass);
+    return true;
+  }
+
+  // add mass identification process...
+
   if (config_.enable_mass_filter()) {
     vehicle_mass = mass_mean_filter_.Update(vehicle_mass);
   }

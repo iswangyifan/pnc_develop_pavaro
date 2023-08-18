@@ -24,11 +24,11 @@ stage_config: {
         control_horizon: 4
         enable_warm_start: true
       }
-      weight_x: 25
+      weight_x: 400
       weight_y: 20
       weight_v: 20
       weight_phi: 20
-      weight_xf: 250
+      weight_xf: 400
       weight_yf: 200
       weight_vf: 200
       weight_phif: 200
@@ -176,6 +176,7 @@ stage_config: {
   task_config: {
     task_type: MASS_IDENTIFICATION
     mass_identification_config: {
+      enable_mass_identification_task: false
       mass_filter_window_size: 30
       enable_mass_filter: false
 
