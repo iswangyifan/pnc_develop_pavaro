@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "simulator/common/hdmap_interface/hdmap.h"
-#include "tinyxml.h"
+#include "simulator/common/tinyxml/tinyxml2.h"
 
 namespace deepway {
 namespace simulator {
@@ -25,7 +25,7 @@ class HDMapInterface {
   }
   bool InitHDMap(const char* file_path);
 
-  bool InitHDMapWithScenario(const char* file_path);
+  // bool InitHDMapWithScenario(const char* file_path);
 
   std::shared_ptr<HDMap> const GetHDMap() { return hdmap_; }
   int GetNearestLaneId(double x, double y, double theta, int id = -1);
