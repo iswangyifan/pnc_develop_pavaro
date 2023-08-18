@@ -127,7 +127,6 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       osqp::osqp
                       glog::glog
                       ${Protobuf_LIBRARIES}
-                      /usr/lib/x86_64-linux-gnu/libtinyxml.so
                       hpipm
                       blasfeo
                       absl::strings
@@ -192,7 +191,6 @@ ament_package()
 #                       GTest::GTest
 #                       GTest::Main
 #                       ${GTEST_MAIN_LIBRARIES}
-#                       /usr/lib/x86_64-linux-gnu/libtinyxml.so
 #                       hpipm
 #                       blasfeo
 #                       absl::strings)

@@ -36,8 +36,9 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/curve_math.cc
      ${pnc_common_folder}/util/coordinate.cc
      ${pnc_common_folder}/time/time.cc
-     ${simulator_common_folder}/scenario_interface/scenario_interface.cc
+#      ${simulator_common_folder}/scenario_interface/scenario_interface.cc
      ${simulator_common_folder}/hdmap_interface/hdmap_interface.cc
+     ${simulator_common_folder}/tinyxml/tinyxml2.cpp
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
@@ -55,7 +56,6 @@ ament_auto_add_executable(emlanes_simulator_node
 target_link_libraries(emlanes_simulator_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
-                      /usr/lib/x86_64-linux-gnu/libtinyxml.so
                       )
 
 ament_auto_package()

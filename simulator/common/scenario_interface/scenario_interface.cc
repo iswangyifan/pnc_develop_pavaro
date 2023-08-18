@@ -5,6 +5,9 @@
 #include "simulator/common/scenario_interface/scenario_interface.h"
 
 #include "common/logger/logger.h"
+
+using namespace tinyxml2;
+
 namespace deepway {
 namespace simulator {
 
