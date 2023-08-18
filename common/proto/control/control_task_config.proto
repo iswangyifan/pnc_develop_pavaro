@@ -78,6 +78,7 @@ message SteerAngleOptimizerConfig {
 }
 
 message MassIdentificationConfig {
-  optional bool enable_mass_filter = 1;
-  optional int32 mass_filter_window_size = 2;
+  optional bool enable_mass_identification_task = 1;
+  optional bool enable_mass_filter = 2;
+  optional int32 mass_filter_window_size = 3;
 }

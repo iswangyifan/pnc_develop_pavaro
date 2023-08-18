@@ -293,8 +293,6 @@ bool ControlNode::Init() {
       control_topic, control_topic_queue_length);
   marker_writer_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
       "control/predicted_trajectory_topic", 5);
-  visualization_debug_writer_ = this->create_publisher<chart_msgs::msg::Debug>(
-      "/pnc/control_debug_chart", 10);
 
   if (!control_.Init(proto_config_file_path_)) {
     AERROR << "[ControlNode] Init() Failed!";
@@ -413,12 +411,10 @@ void ControlNode::Run() {
 
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command_, &msg);
-  auto debug_msg = msg.visualization_debug;
   control_writer_->publish(std::move(msg));
   ADEBUG << "[ControlNode] ControlCommand has sent, acc :"
          << control_command_.acceleration()
          << ", steering: " << control_command_.steering();
-  visualization_debug_writer_->publish(std::move(debug_msg));
 
   const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
   PlanningTrajectoriesVisualization(local_view_);
