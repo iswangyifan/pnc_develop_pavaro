@@ -275,6 +275,7 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
     const std::vector<std::shared_ptr<PolynomialXOrder>>& lon_trajectory_bundle,
     std::shared_ptr<PolynomialXOrder> final_poly_ptr) {
   if (lon_trajectory_bundle.empty()) {
+    AERROR << "lon_trajectory_bundle is empty";
     return false;
   }
 
@@ -287,6 +288,7 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
     set_weights(speed_decider_config_.has_obs_weights());
   }
   const auto& ref_s_dot = ComputeGuideVelocity();
+  CalculateLongitudinalBoundary();
   std::vector<std::pair<double, std::shared_ptr<PolynomialXOrder>>>
       cost_sample_poly_vec;
   for (const auto& lon_trajectory : lon_trajectory_bundle) {
@@ -330,6 +332,19 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
   return false;
 }
 
+void Trajectory1dGenerator::CalculateLongitudinalBoundary() {
+  constexpr static double kBoundayScaleFactor = 1.1;
+  acceleration_lower_bound_ =
+      std::fmin(FLAGS_longitudinal_acceleration_lower_bound, init_s_[2]) *
+      kBoundayScaleFactor;
+  acceleration_upper_bound_ =
+      std::fmax(FLAGS_longitudinal_acceleration_upper_bound, init_s_[2]) *
+      kBoundayScaleFactor;
+  jerk_lower_bound_ = FLAGS_longitudinal_jerk_lower_bound * kBoundayScaleFactor;
+  jerk_upper_bound_ = FLAGS_longitudinal_jerk_upper_bound * kBoundayScaleFactor;
+  
+}
+
 double Trajectory1dGenerator::CalculateTrajectoryCost(
     const std::vector<std::pair<double, double>>& ref_s_dot,
     const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr) {
@@ -368,12 +383,14 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       traj_a = 0;
       traj_jerk = 0;
     }
-    if (traj_s < -1.0 || traj_v < -0.5) {
+    if (traj_s < s_lower_bound_ || traj_v < speed_lower_bound_) {
+      // ADEBUG << "traj_s or  traj_v is out of the range,"
+      //        << " t: " << t << "s, traj_s: " << traj_s << "m, traj_v: " << traj_v;
       return -1.0;
     }
     // calculate acc_cost
-    if (traj_a < FLAGS_longitudinal_acceleration_lower_bound ||
-        traj_a > FLAGS_longitudinal_acceleration_upper_bound) {
+    if (traj_a < acceleration_lower_bound_ ||
+        traj_a > acceleration_upper_bound_) {
       // ADEBUG << "acceleration is out of the range,"
       //        << " t: " << t << "s, acc: " << traj_a;
       return -1.0;
@@ -393,8 +410,8 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
     }
 
     // calculate jerk_cost
-    if (traj_jerk < FLAGS_longitudinal_jerk_lower_bound ||
-        traj_jerk > FLAGS_longitudinal_jerk_upper_bound) {
+    if (traj_jerk < jerk_lower_bound_ ||
+        traj_jerk > jerk_upper_bound_) {
       // ADEBUG << "jerk is out of the range,"
       //        << " t: " << t << "s, jerk: " << traj_jerk;
       return -1.0;
