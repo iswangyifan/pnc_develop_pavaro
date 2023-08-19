@@ -66,6 +66,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
   if (!config_.enable_mass_identification_task()) {
     ADEBUG << "[MassIdentification] skip mass identification task by config.";
     injector_->set_vehicle_mass(12446.0);
+    return true;
   }
 
   run_count_++;
