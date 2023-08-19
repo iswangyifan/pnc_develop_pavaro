@@ -66,7 +66,8 @@ class ControlNode : public rclcpp::Node {
       const deepway::control::LocalView& local_view);
 
   void CreateReaders();
-  void ControlVisualization(deepway::control::ControlCommand* const  control_command);
+  void ControlVisualization(
+      deepway::control::ControlCommand* const control_command);
 
  private:
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
@@ -92,7 +93,7 @@ class ControlNode : public rclcpp::Node {
   rclcpp::CallbackGroup::SharedPtr callback_group_loc_;
   rclcpp::CallbackGroup::SharedPtr callback_group_brake_;
   rclcpp::CallbackGroup::SharedPtr callback_group_gear_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_throttle__;
+  rclcpp::CallbackGroup::SharedPtr callback_group_throttle_;
   rclcpp::CallbackGroup::SharedPtr callback_group_steer_;
   rclcpp::CallbackGroup::SharedPtr callback_group_vehicle_speed_;
   rclcpp::CallbackGroup::SharedPtr callback_group_wheel_speed_;
@@ -108,10 +109,6 @@ class ControlNode : public rclcpp::Node {
   rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr control_writer_;
   rclcpp::TimerBase::SharedPtr control_timer_;
 
-  // for data recorder
-  std::unique_ptr<rosbag2_cpp::Writer> data_writer_;
-  double data_recorder_time_ = 0.0;
-
   deepway::control::Control control_;
   deepway::control::LocalView local_view_;
   deepway::control::ControlCommand control_command_;
@@ -123,7 +120,7 @@ class ControlNode : public rclcpp::Node {
   std::string log_dir_;
 
   uint32_t num_ = 0;
-  // for debug
+
   deepway::planning::ADCTrajectory trajectory_;
   deepway::pnc::Localization localization_;
   deepway::pnc::ChassisInfo chassis_info_;
@@ -132,15 +129,13 @@ class ControlNode : public rclcpp::Node {
   visualization_msgs::msg::MarkerArray marker_array_;
 
   bool fist_time_cal_ = true;
-  std::atomic<bool> planning_received_ = false;
+  double data_recorder_time_ = 0.0;
   double control_node_start_time_ = 0.0;
   double pre_data_recorder_time_ = 0.0;
 
-  std::shared_ptr<std::thread> th_loop_;
-  std::shared_ptr<std::thread> th_reader_;
-
-  std::mutex loc_mutex_;
+  std::mutex localization_mutex_;
   std::mutex chassis_info_mutex_;
+  std::mutex trajectory_mutex_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

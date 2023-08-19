@@ -50,7 +50,7 @@ double DigitalFilter::Compute(const std::deque<double>& values,
                               const std::size_t coeff_start,
                               const std::size_t coeff_end) {
   if (coeff_end >= coefficients.size() || coeff_start > coeff_end ||
-      coeff_end - coeff_start + 1 == coefficients.size()) {
+      (coeff_end - coeff_start + 1 != values.size())) {
     return 0.0;
   }
   double sum = 0.0;

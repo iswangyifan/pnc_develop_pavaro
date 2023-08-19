@@ -65,6 +65,7 @@ message WheelTorqueOptimizerConfig {
   optional bool enable_acceleration_filter = 26;
   optional bool enable_wheel_torque_filter = 27;
   optional bool enable_pitch_angle_filter = 28;
+  optional ResistanceForceCalibrationTable resistance_force_table = 29; 
 }
 
 message SteerAngleOptimizerConfig {
@@ -81,4 +82,15 @@ message MassIdentificationConfig {
   optional bool enable_mass_identification_task = 1;
   optional bool enable_mass_filter = 2;
   optional int32 mass_filter_window_size = 3;
+  optional ResistanceForceCalibrationTable resistance_force_table = 4;
+}
+
+message ResistanceForceCalibrationTable {
+  repeated ResistanceForceCalibrationInfo scheduler = 1;
+}
+
+message  ResistanceForceCalibrationInfo {
+  optional double speed_kph = 1;
+  optional double mass_kg = 2;
+  optional double force_n = 3;
 }

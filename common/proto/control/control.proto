@@ -104,5 +104,18 @@ message LateralDebug {
 
 message MassIdentificationDebug {
   optional double test = 1;
-  optional double cost_time = 5;
+  optional double cost_time = 2;
+  optional double resistance_force_n = 3;
+  optional double whole_force = 4;
+  optional double v_ego_filter = 5;
+  optional double whole_force_filter = 6;
+  optional double accleration_x_by_v = 7;
+  optional double accleration_x_mean_filter = 8;
+  optional double whole_force_mean_filter = 9;
+  optional uint32 deque_size = 10;
+  optional double weight_mean_divide = 11;
+  optional uint32 stop_count_reset = 12;
+  optional uint32 stop_count = 13;
+  optional double weight_mean_divide_fast = 14;
+  optional double accleration_x_by_v_filter = 15;
 }

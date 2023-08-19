@@ -109,6 +109,7 @@ message ThrottleInfo {
   // unit rpm
   optional double motor_speed = 9;
   optional double veh_max_drv_tq = 10;
+  optional double veh_max_rgn_tq = 11;
 }
 
 message VehicleSpeedInfo {

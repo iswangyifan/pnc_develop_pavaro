@@ -69,7 +69,133 @@ stage_config: {
   task_config: {
     task_type: WHEEL_TORQUE_OPTIMIZER
     wheel_torque_optimizer_config: {
-      
+      resistance_force_table {
+        scheduler{
+          speed_kph : 10
+          mass_kg : 11400
+          force_n : 1395
+        }
+        scheduler{
+          speed_kph : 50
+          mass_kg : 11400
+          force_n : 1395
+        }
+        scheduler{
+          speed_kph : 60
+          mass_kg : 11400
+          force_n : 1395
+        }
+        scheduler{
+          speed_kph : 70
+          mass_kg : 11400
+          force_n : 1652
+        }
+        scheduler{
+          speed_kph : 80
+          mass_kg : 11400
+          force_n : 1831
+        }
+        scheduler{
+          speed_kph : 10
+          mass_kg : 19000
+          force_n : 2220
+        }
+        scheduler{
+          speed_kph : 50
+          mass_kg : 19000
+          force_n : 1992
+        }
+        scheduler{
+          speed_kph : 60
+          mass_kg : 19000
+          force_n : 2068
+        }
+        scheduler{
+          speed_kph : 70
+          mass_kg : 19000
+          force_n : 2529
+        }
+        scheduler{
+          speed_kph : 80
+          mass_kg : 19000
+          force_n : 3193
+        }
+        scheduler{
+          speed_kph : 10
+          mass_kg : 34000
+          force_n : 2540
+        }
+        scheduler{
+          speed_kph : 50
+          mass_kg : 34000
+          force_n : 2540
+        }
+        scheduler{
+          speed_kph : 60
+          mass_kg : 34000
+          force_n : 2540
+        }
+        scheduler{
+          speed_kph : 70
+          mass_kg : 34000
+          force_n : 3168
+        }
+        scheduler{
+          speed_kph : 80
+          mass_kg : 34000
+          force_n : 3801
+        }
+        scheduler{
+          speed_kph : 10
+          mass_kg : 49000
+          force_n : 3200
+        }
+        scheduler{
+          speed_kph : 50
+          mass_kg : 49000
+          force_n : 3200
+        }
+        scheduler{
+          speed_kph : 60
+          mass_kg : 49000
+          force_n : 3369
+        }
+        scheduler{
+          speed_kph : 70
+          mass_kg : 49000
+          force_n : 3938
+        }
+        scheduler{
+          speed_kph : 80
+          mass_kg : 49000
+          force_n : 5008
+        }
+        scheduler{
+          speed_kph : 10
+          mass_kg : 55000
+          force_n : 3464
+        }
+        scheduler{
+          speed_kph : 50
+          mass_kg : 55000
+          force_n : 3464
+        }
+        scheduler{
+          speed_kph : 60
+          mass_kg : 55000
+          force_n : 3700
+        }
+        scheduler{
+          speed_kph : 70
+          mass_kg : 55000
+          force_n : 4246
+        }
+        scheduler{
+          speed_kph : 80
+          mass_kg : 55000
+          force_n : 5490
+        }
+      }
     }
   }
 
