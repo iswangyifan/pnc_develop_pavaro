@@ -3,12 +3,11 @@
  *****************************************************************************/
 
 #include "control/tasks/mass_identification.h"
+
 #include "control/common/control_gflags.h"
 
-namespace deepway
-{
-namespace control
-{
+namespace deepway {
+namespace control {
 
 MassIdentification::MassIdentification(
     const pnc::TaskConfig &config,
@@ -17,191 +16,208 @@ MassIdentification::MassIdentification(
 
 MassIdentification::~MassIdentification() {}
 
-bool MassIdentification::Init(const pnc::TaskConfig &config)
-{
-    config_ = config.mass_identification_config();
-    ADEBUG << "[MassIdentification] config: "
-           << config.ShortDebugString();
-    ADEBUG << "[MassIdentification] MassIdentificationConfig: "
-           << config_.ShortDebugString();
+bool MassIdentification::Init(const pnc::TaskConfig &config) {
+  config_ = config.mass_identification_config();
+  ADEBUG << "[MassIdentification] config: " << config.ShortDebugString();
+  ADEBUG << "[MassIdentification] MassIdentificationConfig: "
+         << config_.ShortDebugString();
 
-    // ADEBUG << "[MassIdentification] load vehicle config.";
-    truck_param_ = pnc::TruckConfigProvider::GetConfig();
-    // tractor_mass_min_limit_ = truck_param_.tractor_config()
-    //                               .tractor_mass_min_limit();  // tractor min mass
-    // tractor_mass_max_limit_ = truck_param_.tractor_config()
-    //                               .tractor_mass_max_limit();  // tractor max mass
-    tractor_trailer_mass_min_limit_ =
-        truck_param_.trailer_config()
-            .tractor_trailer_mass_min_limit(); // tractor + empty trailer
-    tractor_trailer_mass_max_limit_ =
-        truck_param_.trailer_config().tractor_trailer_mass_max_limit(); //
+  // ADEBUG << "[MassIdentification] load vehicle config.";
+  truck_param_ = pnc::TruckConfigProvider::GetConfig();
+  // tractor_mass_min_limit_ = truck_param_.tractor_config()
+  //                               .tractor_mass_min_limit();  // tractor min
+  //                               mass
+  // tractor_mass_max_limit_ = truck_param_.tractor_config()
+  //                               .tractor_mass_max_limit();  // tractor max
+  //                               mass
+  tractor_trailer_mass_min_limit_ =
+      truck_param_.trailer_config()
+          .tractor_trailer_mass_min_limit();  // tractor + empty trailer
+  tractor_trailer_mass_max_limit_ =
+      truck_param_.trailer_config().tractor_trailer_mass_max_limit();  //
 
-    const auto &resistance_force_table = config_.resistance_force_table();
-    pnc::Interpolation2D::DataType xyz1;
-    for (const auto &scheduler : resistance_force_table.scheduler()) {
-        xyz1.push_back(std::make_tuple(scheduler.speed_kph(), scheduler.mass_kg(), scheduler.force_n()));
-    }
-    resistance_force_interpolation_.reset(new pnc::Interpolation2D);
-    if (!resistance_force_interpolation_->Init(xyz1)) {
-        AERROR << "[WheelTorqueOptimizer] Fail to load resistance force table";
-        return false;
-    }
-    digital_filter_acceleration_x_.Init(FLAGS_control_period, 3.0);
-    digital_filter_v_mps_.Init(FLAGS_control_period, 2.0);
-    digital_filter_whole_force_.Init(FLAGS_control_period, 2.0);
-    digital_filter_ay_cal_.Init(FLAGS_control_period, 4.0);
+  const auto &resistance_force_table = config_.resistance_force_table();
+  pnc::Interpolation2D::DataType xyz1;
+  for (const auto &scheduler : resistance_force_table.scheduler()) {
+    xyz1.push_back(std::make_tuple(scheduler.speed_kph(), scheduler.mass_kg(),
+                                   scheduler.force_n()));
+  }
+  resistance_force_interpolation_.reset(new pnc::Interpolation2D);
+  if (!resistance_force_interpolation_->Init(xyz1)) {
+    AERROR << "[WheelTorqueOptimizer] Fail to load resistance force table";
+    return false;
+  }
+  digital_filter_acceleration_x_.Init(FLAGS_control_period, 3.0);
+  digital_filter_v_mps_.Init(FLAGS_control_period, 2.0);
+  digital_filter_whole_force_.Init(FLAGS_control_period, 2.0);
+  digital_filter_ay_cal_.Init(FLAGS_control_period, 4.0);
 
-    std::uint_fast8_t filter_window_size = 50;
-    acceleration_x_mean_filter_ = pnc::MeanFilter(filter_window_size);
-    whole_force_mean_filter_ = pnc::MeanFilter(filter_window_size);
+  std::uint_fast8_t filter_window_size = 50;
+  acceleration_x_mean_filter_ = pnc::MeanFilter(filter_window_size);
+  whole_force_mean_filter_ = pnc::MeanFilter(filter_window_size);
 
-    // ADEBUG << "[MassIdentification] Init success";
-    return true;
+  // ADEBUG << "[MassIdentification] Init success";
+  return true;
 }
 
 bool MassIdentification::Execute(const LocalView &local_view,
-                                 ControlCommand *const cmd)
-{
-    const double task_start_time = pnc::Time::NowInMilliSeconds();
-    run_count_++;
-    if (run_count_ >= 100) { // 系统刚启动时，信息不准确，先不进行计算
-        run_count_ = 100;
-    }
-    ++run_5Hz_count_;
+                                 ControlCommand *const cmd) {
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
+  if (!config_.enable_mass_identification_task()) {
+    ADEBUG << "[MassIdentification] skip mass identification task by config.";
+    injector_->set_vehicle_mass(12446.0);
+  }
 
-    auto *debug = cmd->mutable_debug()->mutable_mass_identification_debug();
-    debug->Clear();
-    double timestamp_now = pnc::Time::NowInMilliSeconds();
-    time_diff_s_ = std::max(std::min((timestamp_now - timestamp_last_) / (1e3), 1.0), 0.001);
-    timestamp_last_ = timestamp_now;
-    if (run_count_ >= 100) {
-        EstimateWeight(local_view, debug);
-    }
-    if (run_5Hz_count_ >= 10) {
-        run_5Hz_count_ = 0;
-    } // 5Hz
+  run_count_++;
+  if (run_count_ >= 100) {  // 系统刚启动时，信息不准确，先不进行计算
+    run_count_ = 100;
+  }
+  ++run_5Hz_count_;
 
-    // injector_->set_vehicle_mass(weight_mean_divide_);
-    injector_->set_vehicle_mass(11000);
-    // ADEBUG << "[MassIdentification] vehicle_mass: " << vehicle_mass;
+  auto *debug = cmd->mutable_debug()->mutable_mass_identification_debug();
+  debug->Clear();
+  double timestamp_now = pnc::Time::NowInMilliSeconds();
+  time_diff_s_ =
+      std::max(std::min((timestamp_now - timestamp_last_) / (1e3), 1.0), 0.001);
+  timestamp_last_ = timestamp_now;
+  if (run_count_ >= 100) {
+    EstimateWeight(local_view, debug);
+  }
+  if (run_5Hz_count_ >= 10) {
+    run_5Hz_count_ = 0;
+  }  // 5Hz
 
-    const double task_end_time = pnc::Time::NowInMilliSeconds();
-    debug->set_cost_time(task_end_time - task_start_time);
-    return true;
+  // injector_->set_vehicle_mass(weight_mean_divide_);
+  injector_->set_vehicle_mass(11000);
+  // ADEBUG << "[MassIdentification] vehicle_mass: " << vehicle_mass;
+
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
+  return true;
 }
 
 void MassIdentification::Reset() {}
 
-void MassIdentification::EstimateWeight(const LocalView &local_view, MassIdentificationDebug *debug)
-{
-    // MLOG(CONTROL, INFO) << "start estimate weight:";
-    double v_ego = pnc::TruckStateProvider::speed();
-    double steer_angle_deg = local_view.chassis_info->steer_info().steer_angle_actual();
-    double wheel_torque = local_view.chassis_info->throttle_info().motor_torque_actual();
-    double pitch_angle = pnc::TruckStateProvider::pitch();
-    double roll_angle = pnc::TruckStateProvider::roll();
-    double resistance_force_N =
-        resistance_force_interpolation_->Interpolate(std::make_pair(v_ego * 3.6, weight_mean_divide_));
-    double wheel_radius = 0.527;
-    // double whole_force = wheel_torque / wheel_radius -
-    // resistance_force_N-9.8*(pitch_angle-mean_pitch_)*weight_mean_divide_;
-    double whole_force = wheel_torque / wheel_radius - resistance_force_N;
-    double v_ego_filter = digital_filter_v_mps_.Filter(v_ego);
-    double whole_force_filter = digital_filter_whole_force_.Filter(whole_force);
+void MassIdentification::EstimateWeight(const LocalView &local_view,
+                                        MassIdentificationDebug *debug) {
+  // MLOG(CONTROL, INFO) << "start estimate weight:";
+  double v_ego = pnc::TruckStateProvider::speed();
+  double steer_angle_deg =
+      local_view.chassis_info->steer_info().steer_angle_actual();
+  double wheel_torque =
+      local_view.chassis_info->throttle_info().motor_torque_actual();
+  double pitch_angle = pnc::TruckStateProvider::pitch();
+  double roll_angle = pnc::TruckStateProvider::roll();
+  double resistance_force_N = resistance_force_interpolation_->Interpolate(
+      std::make_pair(v_ego * 3.6, weight_mean_divide_));
+  double wheel_radius = 0.527;
+  // double whole_force = wheel_torque / wheel_radius -
+  // resistance_force_N-9.8*(pitch_angle-mean_pitch_)*weight_mean_divide_;
+  double whole_force = wheel_torque / wheel_radius - resistance_force_N;
+  double v_ego_filter = digital_filter_v_mps_.Filter(v_ego);
+  double whole_force_filter = digital_filter_whole_force_.Filter(whole_force);
 
-    double accleration_x = (v_ego_filter - v_ego_last_) / time_diff_s_;
-    double accleration_x_filter = digital_filter_acceleration_x_.Filter(accleration_x);
-    double accleration_x_mean_filter = acceleration_x_mean_filter_.Update(accleration_x);
-    double whole_force_mean_filter = whole_force_mean_filter_.Update(whole_force_filter);
-    // 最开始的几帧不进行计算，因为车速不对
-    // double vehicle_weight_kg_new = 0;
-    uint16_t data_size = 500;
+  double accleration_x = (v_ego_filter - v_ego_last_) / time_diff_s_;
+  double accleration_x_filter =
+      digital_filter_acceleration_x_.Filter(accleration_x);
+  double accleration_x_mean_filter =
+      acceleration_x_mean_filter_.Update(accleration_x);
+  double whole_force_mean_filter =
+      whole_force_mean_filter_.Update(whole_force_filter);
+  // 最开始的几帧不进行计算，因为车速不对
+  // double vehicle_weight_kg_new = 0;
+  uint16_t data_size = 500;
 
-    if (v_ego < 0.1) {
-        stop_count_++;
-    } else {
-        stop_count_ = 0;
+  if (v_ego < 0.1) {
+    stop_count_++;
+  } else {
+    stop_count_ = 0;
+  }
+  if (stop_count_ * FLAGS_control_period >= 300.0) {
+    stop_count_reset_ = data_size_reset_;
+    stop_count_ = 15001;  // 300s/0.02+1
+  }
+
+  double deque_size = 0;
+  if (whole_force_mean_filter > 2000.0 && whole_force_filter > 2000.0 &&
+      accleration_x_mean_filter > 0.2 && v_ego < 20.0 && v_ego > 1.0 &&
+      std::abs(steer_angle_deg) < 90.0 && accleration_x_filter > 0.1 &&
+      abs(pitch_angle) < 0.0262) {
+    if (deque_x_.size() < 50) {  // fast estimate
+      sum_x_fast_ += accleration_x_filter;
+      sum_y_fast_ += whole_force_filter;
+      weight_mean_divide_fast_ = sum_y_fast_ / sum_x_fast_;
+      weight_mean_divide_fast_ = std::max(
+          std::min(weight_mean_divide_fast_, tractor_trailer_mass_max_limit_),
+          tractor_trailer_mass_min_limit_);
     }
-    if (stop_count_ * FLAGS_control_period >= 300.0) {
-        stop_count_reset_ = data_size_reset_;
-        stop_count_ = 15001; // 300s/0.02+1
+    if (run_5Hz_count_ == 10) {
+      bool status = CalWeightSlowRate(
+          data_size, accleration_x_filter,
+          whole_force_filter);  // 当停车时间比较长时，清空一部分存储的内容
     }
+  }
 
-    double deque_size = 0;
-    if (whole_force_mean_filter > 2000.0 && whole_force_filter > 2000.0 && accleration_x_mean_filter > 0.2 &&
-        v_ego < 20.0 && v_ego > 1.0 && std::abs(steer_angle_deg) < 90.0 && accleration_x_filter > 0.1 &&
-        abs(pitch_angle) < 0.0262) {
-        if (deque_x_.size() < 50) { // fast estimate
-            sum_x_fast_ += accleration_x_filter;
-            sum_y_fast_ += whole_force_filter;
-            weight_mean_divide_fast_ = sum_y_fast_ / sum_x_fast_;
-            weight_mean_divide_fast_ = std::max(std::min(weight_mean_divide_fast_, tractor_trailer_mass_max_limit_), tractor_trailer_mass_min_limit_);
-        }
-        if (run_5Hz_count_ == 10) {
-            bool status = CalWeightSlowRate(
-                data_size, accleration_x_filter, whole_force_filter); // 当停车时间比较长时，清空一部分存储的内容
-        }
-    }
+  v_ego_last_ = v_ego_filter;
 
-    v_ego_last_ = v_ego_filter;
-
-    // debug info
-    debug->set_resistance_force_n(resistance_force_N);
-    debug->set_whole_force(whole_force);
-    debug->set_v_ego_filter(v_ego_filter);
-    debug->set_whole_force_filter(whole_force_filter);
-    debug->set_accleration_x_by_v(accleration_x);
-    debug->set_accleration_x_mean_filter(accleration_x_mean_filter);
-    debug->set_whole_force_mean_filter(whole_force_mean_filter);
-    debug->set_deque_size(deque_x_.size());
-    debug->set_weight_mean_divide(weight_mean_divide_);
-    debug->set_stop_count_reset(stop_count_reset_);
-    debug->set_stop_count(stop_count_);
-    debug->set_weight_mean_divide_fast(weight_mean_divide_fast_);
-    debug->set_accleration_x_by_v_filter(accleration_x_filter);
-    // return true;
+  // debug info
+  debug->set_resistance_force_n(resistance_force_N);
+  debug->set_whole_force(whole_force);
+  debug->set_v_ego_filter(v_ego_filter);
+  debug->set_whole_force_filter(whole_force_filter);
+  debug->set_accleration_x_by_v(accleration_x);
+  debug->set_accleration_x_mean_filter(accleration_x_mean_filter);
+  debug->set_whole_force_mean_filter(whole_force_mean_filter);
+  debug->set_deque_size(deque_x_.size());
+  debug->set_weight_mean_divide(weight_mean_divide_);
+  debug->set_stop_count_reset(stop_count_reset_);
+  debug->set_stop_count(stop_count_);
+  debug->set_weight_mean_divide_fast(weight_mean_divide_fast_);
+  debug->set_accleration_x_by_v_filter(accleration_x_filter);
+  // return true;
 }
 
-bool MassIdentification::CalWeightSlowRate(uint16_t data_size, double x, double y)
-{
-
-    if (deque_x_.size() >= data_size && x < (0.7 * sum_x_ / deque_x_.size())) {
-        return false;
-    }
-    if (abs(weight_mean_divide_ - y / x) / weight_mean_divide_ > 0.5 && deque_x_.size() > 50) {
-        x *= 0.2; // 减少异常数据的影响
-        y *= 0.2;
-    }
-    deque_x_.push_back(x);
-    deque_y_.push_back(y);
-    sum_x_ += x;
-    sum_y_ += y;
-    if (stop_count_reset_ > 0) {
-        stop_count_reset_--;
-        data_size = data_size_reset_;
-    } else {
-        stop_count_reset_ = 0;
-    }
-    while (deque_x_.size() > data_size) {
-        double removed_x = deque_x_.front();
-        double removed_y = deque_y_.front();
-        deque_x_.pop_front();
-        deque_y_.pop_front();
-        sum_x_ -= removed_x;
-        sum_y_ -= removed_y;
-    }
-    if (deque_x_.size() >= 50) {
-        weight_mean_divide_ = sum_y_ / sum_x_;
-        weight_mean_divide_ = std::max(std::min(weight_mean_divide_, tractor_trailer_mass_max_limit_), tractor_trailer_mass_min_limit_);
-    } else {
-        weight_mean_divide_ = weight_mean_divide_fast_;
-    }
-    // 发现计算的车重总是比实际的要稍微大一点，可能是由于轮胎的滑移导致的，所以乘一定的缩放系数
-    weight_mean_divide_ *= 0.96;
-    return true;
+bool MassIdentification::CalWeightSlowRate(uint16_t data_size, double x,
+                                           double y) {
+  if (deque_x_.size() >= data_size && x < (0.7 * sum_x_ / deque_x_.size())) {
+    return false;
+  }
+  if (abs(weight_mean_divide_ - y / x) / weight_mean_divide_ > 0.5 &&
+      deque_x_.size() > 50) {
+    x *= 0.2;  // 减少异常数据的影响
+    y *= 0.2;
+  }
+  deque_x_.push_back(x);
+  deque_y_.push_back(y);
+  sum_x_ += x;
+  sum_y_ += y;
+  if (stop_count_reset_ > 0) {
+    stop_count_reset_--;
+    data_size = data_size_reset_;
+  } else {
+    stop_count_reset_ = 0;
+  }
+  while (deque_x_.size() > data_size) {
+    double removed_x = deque_x_.front();
+    double removed_y = deque_y_.front();
+    deque_x_.pop_front();
+    deque_y_.pop_front();
+    sum_x_ -= removed_x;
+    sum_y_ -= removed_y;
+  }
+  if (deque_x_.size() >= 50) {
+    weight_mean_divide_ = sum_y_ / sum_x_;
+    weight_mean_divide_ =
+        std::max(std::min(weight_mean_divide_, tractor_trailer_mass_max_limit_),
+                 tractor_trailer_mass_min_limit_);
+  } else {
+    weight_mean_divide_ = weight_mean_divide_fast_;
+  }
+  // 发现计算的车重总是比实际的要稍微大一点，可能是由于轮胎的滑移导致的，所以乘一定的缩放系数
+  weight_mean_divide_ *= 0.96;
+  return true;
 }
 
-} // namespace control
+}  // namespace control
 
-} // namespace deepway
+}  // namespace deepway

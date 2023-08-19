@@ -22,7 +22,7 @@ int main(int argc, char const *argv[]) {
   auto control_node = std::make_shared<ControlNode>("control");
 
   rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions(),
-                                                    20, true);
+                                                    10, true);
   executor.add_node(control_node);
 
   executor.spin();

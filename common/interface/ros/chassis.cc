@@ -35,7 +35,7 @@ void ThrottleInfoConversion(
   proto_ptr->set_throttle_fault(msg_ptr->throttle_fault);
   proto_ptr->set_motor_speed(msg_ptr->motor_speed);
   proto_ptr->set_veh_max_drv_tq(msg_ptr->veh_max_drv_tq);
-  proto_ptr->set_veh_max_rgn_tq(msg_ptr->veh_max_rgn_tq);
+  // proto_ptr->set_veh_max_rgn_tq(msg_ptr->veh_max_rgn_tq);
 }
 
 void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,

@@ -170,12 +170,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
             acceleration_filter_.Filter(acceleration_cmd);
         ADEBUG << "[WheelTorqueOptimizer] cmd after filter: "
            << acceleration_cmd;
-        for(auto pr1:acceleration_filter_.denominators()){
-            AERROR << "[WheelTorqueOptimizer] proc acceleration_filter_.denominators():" << pr1;
-        }
-        for(auto pr2:acceleration_filter_.numerators()){
-            AERROR << "[WheelTorqueOptimizer] proc acceleration_filter_.numerators():" << pr2;
-        }
+        // for(auto pr1:acceleration_filter_.denominators()){
+        //     AERROR << "[WheelTorqueOptimizer] proc acceleration_filter_.denominators():" << pr1;
+        // }
+        // for(auto pr2:acceleration_filter_.numerators()){
+        //     AERROR << "[WheelTorqueOptimizer] proc acceleration_filter_.numerators():" << pr2;
+        // }
     }
 
     // 6. vice longitudinal dynamics
@@ -267,11 +267,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     cmd->set_speed(pnc::TruckStateProvider::speed());
     // cmd->set_acceleration(brake_acceleration_cmd);
     double sim_acc = injector_->acceleration();
-    // sim_acc = pnc::Clamp(
-    //     sim_acc,
-    //     previous_sim_acc_ - config_.vehicle_jerk_limit() * FLAGS_control_period,
-    //     previous_sim_acc_ + config_.vehicle_jerk_limit() * FLAGS_control_period);
-    // previous_sim_acc_ = sim_acc;
+    sim_acc = pnc::Clamp(
+        sim_acc,
+        previous_sim_acc_ - config_.vehicle_jerk_limit() * FLAGS_control_period,
+        previous_sim_acc_ + config_.vehicle_jerk_limit() * FLAGS_control_period);
+    previous_sim_acc_ = sim_acc;
 
     cmd->set_acceleration(sim_acc);
 
