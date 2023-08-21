@@ -41,9 +41,9 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
 
   // Create Subscriptions
   // 1. Subscripte prediction
-  std::string prediction_topic = "/em/prediction";
+  std::string prediction_topic = "/perception/em/prediction";
   sub_prediction_ =
-      this->create_subscription<perception_msgs::msg::PredictionObstacles>(
+      this->create_subscription<perception_em_msgs::msg::PredictionObstacles>(
           prediction_topic, 1,
           std::bind(&PlanningNode::prediction_callback, this,
                     std::placeholders::_1),
@@ -52,7 +52,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   // 2. Subscripte trailer detection
   std::string trailer_detection_topic = "/em/trailer_angle";
   sub_trailer_detection_ =
-      this->create_subscription<perception_msgs::msg::TrailerDetection>(
+      this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
           trailer_detection_topic, 1,
           std::bind(&PlanningNode::trailer_detection_callback, this,
                     std::placeholders::_1),
@@ -60,7 +60,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
 
   // 3. Subscripte em lanes
   std::string emlanes_topic = "/em/emlanes";
-  sub_emlanes_ = this->create_subscription<perception_msgs::msg::EmLanes>(
+  sub_emlanes_ = this->create_subscription<perception_em_msgs::msg::EmLanes>(
       emlanes_topic, 1,
       std::bind(&PlanningNode::emlanes_callback, this, std::placeholders::_1),
       GenerateSubOpt());
@@ -75,42 +75,42 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           GenerateSubOpt());
 
   // 5. Subscripte chassis
-  std::string brake_topic = "/chassis/brake";
-  sub_brake_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
+  std::string brake_topic = "/data_interface/chassis/brake";
+  sub_brake_ = this->create_subscription<canbus_chassis_msgs::msg::BrakeInfo>(
       brake_topic, 1,
       std::bind(&PlanningNode::brake_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
-  std::string throttle_topic = "/chassis/throttle";
-  sub_throttle_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
+  std::string throttle_topic = "/data_interface/chassis/throttle";
+  sub_throttle_ = this->create_subscription<canbus_chassis_msgs::msg::ThrottleInfo>(
       throttle_topic, 1,
       std::bind(&PlanningNode::throttle_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
-  std::string steer_topic = "/chassis/steer";
-  sub_steer_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
+  std::string steer_topic = "/data_interface/chassis/steer";
+  sub_steer_ = this->create_subscription<canbus_chassis_msgs::msg::SteerInfo>(
       steer_topic, 1,
       std::bind(&PlanningNode::steer_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
-  std::string vehicle_speed_topic = "/chassis/vehicle_speed";
+  std::string vehicle_speed_topic = "/data_interface/chassis/vehicle_speed";
   sub_vehicle_speed_ =
-      this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
+      this->create_subscription<canbus_chassis_msgs::msg::VehicleSpeedInfo>(
           vehicle_speed_topic, 1,
           std::bind(&PlanningNode::vehicle_speed_callback, this,
                     std::placeholders::_1),
           GenerateSubOpt());
 
-  std::string vehicle_body_topic = "/chassis/vehicle_body";
+  std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   sub_vehicle_body_ =
-      this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
+      this->create_subscription<canbus_chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, 1,
           std::bind(&PlanningNode::vehicle_body_callback, this,
                     std::placeholders::_1),
           GenerateSubOpt());
 
-  std::string gear_box_topic = "/chassis/gear";
-  sub_gear_box_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
+  std::string gear_box_topic = "/data_interface/chassis/gear";
+  sub_gear_box_ = this->create_subscription<canbus_chassis_msgs::msg::GearBoxInfo>(
       gear_box_topic, 1,
       std::bind(&PlanningNode::gear_box_callback, this, std::placeholders::_1),
       GenerateSubOpt());
@@ -191,7 +191,7 @@ void PlanningNode::ResetFilePath() {
 }
 
 void PlanningNode::prediction_callback(
-    const perception_msgs::msg::PredictionObstacles::SharedPtr msg) {
+    const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::prediction_obstacles_mutex);
   deepway::pnc::PredictionConversion(msg,
@@ -199,7 +199,7 @@ void PlanningNode::prediction_callback(
 }
 
 void PlanningNode::trailer_detection_callback(
-    const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
+    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::trailer_detection_mutex);
   deepway::pnc::TrailerDetectionConversion(msg,
@@ -207,7 +207,7 @@ void PlanningNode::trailer_detection_callback(
 }
 
 void PlanningNode::emlanes_callback(
-    const perception_msgs::msg::EmLanes::SharedPtr msg) {
+    const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::em_lanes_mutex);
   deepway::pnc::EmLanesConversion(msg, local_view_.em_lanes.get());
@@ -222,7 +222,7 @@ void PlanningNode::localization_callback(
 }
 
 void PlanningNode::brake_callback(
-    const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::chassis_info_brake_mutex);
   deepway::pnc::BrakeInfoConversion(
@@ -230,7 +230,7 @@ void PlanningNode::brake_callback(
 }
 
 void PlanningNode::throttle_callback(
-    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::chassis_info_throttle_mutex);
   deepway::pnc::ThrottleInfoConversion(
@@ -238,7 +238,7 @@ void PlanningNode::throttle_callback(
 }
 
 void PlanningNode::steer_callback(
-    const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::SteerInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::chassis_info_steer_mutex);
   deepway::pnc::SteerInfoConversion(
@@ -246,7 +246,7 @@ void PlanningNode::steer_callback(
 }
 
 void PlanningNode::vehicle_speed_callback(
-    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::chassis_info_vehiclespeed_mutex);
   deepway::pnc::VehicleSpeedInfoConversion(
@@ -254,7 +254,7 @@ void PlanningNode::vehicle_speed_callback(
 }
 
 void PlanningNode::vehicle_body_callback(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::chassis_info_vehiclebody_mutex);
   deepway::pnc::VehicleBodyInfoConversion(
@@ -262,7 +262,7 @@ void PlanningNode::vehicle_body_callback(
 }
 
 void PlanningNode::gear_box_callback(
-    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::chassis_info_gearbox_mutex);
   deepway::pnc::GearBoxInfoConversion(

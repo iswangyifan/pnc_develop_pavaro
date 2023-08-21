@@ -17,12 +17,12 @@
 
 // chassis message
 #include "chassis.pb.h"
-#include "chassis_msgs/msg/brake_info.hpp"
-#include "chassis_msgs/msg/gear_box_info.hpp"
-#include "chassis_msgs/msg/steer_info.hpp"
-#include "chassis_msgs/msg/throttle_info.hpp"
-#include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "chassis_msgs/msg/vehicle_speed_info.hpp"
+#include "canbus_chassis_msgs/msg/brake_info.hpp"
+#include "canbus_chassis_msgs/msg/gear_box_info.hpp"
+#include "canbus_chassis_msgs/msg/steer_info.hpp"
+#include "canbus_chassis_msgs/msg/throttle_info.hpp"
+#include "canbus_chassis_msgs/msg/vehicle_body_info.hpp"
+#include "canbus_chassis_msgs/msg/vehicle_speed_info.hpp"
 
 // control message
 #include "control.pb.h"
@@ -33,7 +33,7 @@
 #include "localization_msgs/msg/localize_output.hpp"
 
 // prediction message
-#include "perception_msgs/msg/prediction_obstacles.hpp"
+#include "perception_em_msgs/msg/prediction_obstacles.hpp"
 #include "prediction_obstacle.pb.h"
 
 // planning message
@@ -41,12 +41,12 @@
 #include "planning_msgs/msg/planning.hpp"
 
 // trailer detection message
-#include "perception_msgs/msg/trailer_detection.hpp"
+#include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "trailer_detection.pb.h"
 
 // emlanes message
 #include "em_lane.pb.h"
-#include "perception_msgs/msg/em_lanes.hpp"
+#include "perception_em_msgs/msg/em_lanes.hpp"
 
 // chart message
 #include "chart_msgs/msg/axis.hpp"
@@ -92,26 +92,26 @@ void TrajectoryPointConversion(const TrajectoryPoint& proto,
                                common_msgs::msg::TrajectoryPoint* const msg);
 
 // chassis info message conversion
-void BrakeInfoConversion(const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
+void BrakeInfoConversion(const canbus_chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
                          BrakeInfo* const proto_ptr);
 
 void ThrottleInfoConversion(
-    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
+    const canbus_chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
     ThrottleInfo* const proto_ptr);
 
-void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
+void SteerInfoConversion(const canbus_chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
                          SteerInfo* const proto_ptr);
 
 void VehicleSpeedInfoConversion(
-    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
+    const canbus_chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
     VehicleSpeedInfo* const proto_ptr);
 
 void VehicleBodyInfoConversion(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
+    const canbus_chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
     VehicleBodyInfo* const proto_ptr);
 
 void GearBoxInfoConversion(
-    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
+    const canbus_chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
     GearBoxInfo* const proto_ptr);
 
 // control message conversion
@@ -134,19 +134,19 @@ void GlobalLocalizationConversion(
     Localization* const proto_ptr);
 
 // prediction message conversion
-void PerceptionObstacleConversion(const perception_msgs::msg::EmObstacle& msg,
+void PerceptionObstacleConversion(const perception_em_msgs::msg::EmObstacle& msg,
                                   PerceptionObstacle* const proto_ptr);
 
 void PredicitonTrajectoryConversion(
-    const perception_msgs::msg::PredictionTrajectory& msg,
+    const perception_em_msgs::msg::PredictionTrajectory& msg,
     PredictionTrajectory* const proto_ptr);
 
 void PredictionObstacleConversion(
-    const perception_msgs::msg::PredictionObstacle& msg,
+    const perception_em_msgs::msg::PredictionObstacle& msg,
     PredictionObstacle* const proto_ptr);
 
 void PredictionConversion(
-    const perception_msgs::msg::PredictionObstacles::SharedPtr msg_ptr,
+    const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg_ptr,
     PredictionObstacles* const proto_ptr);
 
 // planning message conversion
@@ -158,11 +158,11 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
 
 // trailer detection message conversion
 void TrailerDetectionConversion(
-    const perception_msgs::msg::TrailerDetection::SharedPtr msg_ptr,
+    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg_ptr,
     TrailerDetection* const proto_ptr);
 
 // emlanes message conversion
-void EmLanesConversion(const perception_msgs::msg::EmLanes::SharedPtr msg_ptr,
+void EmLanesConversion(const perception_em_msgs::msg::EmLanes::SharedPtr msg_ptr,
                        EmLanes* proto_ptr);
 
 // debug and chart message conversion

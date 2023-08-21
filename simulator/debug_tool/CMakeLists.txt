@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-project(debug_tool)
+project(debug_tool_package)
 
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)

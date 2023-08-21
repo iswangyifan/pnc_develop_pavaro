@@ -93,7 +93,7 @@ void ControlNode::GetLocalization(
 }
 
 void ControlNode::GetBrakeInfo(
-    const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] BrakeInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -107,7 +107,7 @@ void ControlNode::GetBrakeInfo(
 }
 
 void ControlNode::GetGearBoxInfo(
-    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
   // chassis_info_.mutable_gear_info()->set_gearbox_actual(
   //     deepway::pnc::GearPosition::DRIVE);
   // chassis_info_.mutable_gear_info()->set_gearbox_command(
@@ -124,7 +124,7 @@ void ControlNode::GetGearBoxInfo(
 }
 
 void ControlNode::GetSteerInfo(
-    const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::SteerInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] SteerInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -136,7 +136,7 @@ void ControlNode::GetSteerInfo(
 }
 
 void ControlNode::GetThrottleInfo(
-    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] ThrottleInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -148,7 +148,7 @@ void ControlNode::GetThrottleInfo(
          << std::this_thread::get_id();
 }
 void ControlNode::GetVehicleSpeedInfo(
-    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] VehicleSpeedInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -160,7 +160,7 @@ void ControlNode::GetVehicleSpeedInfo(
          << std::this_thread::get_id();
 }
 void ControlNode::GetWheelSpeedInfo(
-    const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] WheelSpeedInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -171,7 +171,7 @@ void ControlNode::GetWheelSpeedInfo(
          << std::this_thread::get_id();
 }
 void ControlNode::GetVehicleBodyInfo(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+    const canbus_chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] VehicleBodyInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -184,7 +184,7 @@ void ControlNode::GetVehicleBodyInfo(
 }
 
 void ControlNode::GetTrailerDetectionInfo(
-    const perception_msgs::msg::TrailerDetection::SharedPtr msg) {
+    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   // ADEBUG << "[ControlNode] GetTrailerDetectionInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -224,9 +224,9 @@ void ControlNode::CreateReaders() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
   auto brake_opt = rclcpp::SubscriptionOptions();
   brake_opt.callback_group = callback_group_brake_;
-  const std::string brake_topic = "/chassis/brake";
+  const std::string brake_topic = "/data_interface/chassis/brake";
   int brake_qos = 1;
-  brake_reader_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
+  brake_reader_ = this->create_subscription<canbus_chassis_msgs::msg::BrakeInfo>(
       brake_topic, brake_qos,
       std::bind(&ControlNode::GetBrakeInfo, this, std::placeholders::_1),
       brake_opt);
@@ -235,9 +235,9 @@ void ControlNode::CreateReaders() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
   auto gear_box_opt = rclcpp::SubscriptionOptions();
   gear_box_opt.callback_group = callback_group_gear_;
-  const std::string gear_box_topic = "/chassis/gear";
+  const std::string gear_box_topic = "/data_interface/chassis/gear";
   int gear_box_qos = 1;
-  gear_box_reader_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
+  gear_box_reader_ = this->create_subscription<canbus_chassis_msgs::msg::GearBoxInfo>(
       gear_box_topic, gear_box_qos,
       std::bind(&ControlNode::GetGearBoxInfo, this, std::placeholders::_1),
       brake_opt);
@@ -246,9 +246,9 @@ void ControlNode::CreateReaders() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
   auto throttle_opt = rclcpp::SubscriptionOptions();
   throttle_opt.callback_group = callback_group_throttle_;
-  const std::string throttle_topic = "/chassis/throttle";
+  const std::string throttle_topic = "/data_interface/chassis/throttle";
   int throttle_qos = 1;
-  throttle_reader_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
+  throttle_reader_ = this->create_subscription<canbus_chassis_msgs::msg::ThrottleInfo>(
       throttle_topic, throttle_qos,
       std::bind(&ControlNode::GetThrottleInfo, this, std::placeholders::_1),
       brake_opt);
@@ -257,9 +257,9 @@ void ControlNode::CreateReaders() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
   auto steer_opt = rclcpp::SubscriptionOptions();
   steer_opt.callback_group = callback_group_steer_;
-  const std::string steer_topic = "/chassis/steer";
+  const std::string steer_topic = "/data_interface/chassis/steer";
   int steer_qos = 1;
-  steer_reader_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
+  steer_reader_ = this->create_subscription<canbus_chassis_msgs::msg::SteerInfo>(
       steer_topic, steer_qos,
       std::bind(&ControlNode::GetSteerInfo, this, std::placeholders::_1),
       brake_opt);
@@ -268,10 +268,10 @@ void ControlNode::CreateReaders() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
   auto vehicle_speed_opt = rclcpp::SubscriptionOptions();
   vehicle_speed_opt.callback_group = callback_group_vehicle_speed_;
-  const std::string vehicle_speed_topic = "/chassis/vehicle_speed";
+  const std::string vehicle_speed_topic = "/data_interface/chassis/vehicle_speed";
   int vehicle_speed_qos = 1;
   vehicle_speed_reader_ =
-      this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
+      this->create_subscription<canbus_chassis_msgs::msg::VehicleSpeedInfo>(
           vehicle_speed_topic, vehicle_speed_qos,
           std::bind(&ControlNode::GetVehicleSpeedInfo, this,
                     std::placeholders::_1),
@@ -281,10 +281,10 @@ void ControlNode::CreateReaders() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
   auto wheel_speed_opt = rclcpp::SubscriptionOptions();
   wheel_speed_opt.callback_group = callback_group_wheel_speed_;
-  const std::string wheel_speed_topic = "/chassis/wheel_speed";
+  const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
   int wheel_speed_qos = 1;
   wheel_speed_reader_ =
-      this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
+      this->create_subscription<canbus_chassis_msgs::msg::WheelSpeedInfo>(
           wheel_speed_topic, wheel_speed_qos,
           std::bind(&ControlNode::GetWheelSpeedInfo, this,
                     std::placeholders::_1),
@@ -294,10 +294,10 @@ void ControlNode::CreateReaders() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
   auto vehicle_body_opt = rclcpp::SubscriptionOptions();
   vehicle_body_opt.callback_group = callback_group_vehicle_body_;
-  const std::string vehicle_body_topic = "/chassis/vehicle_body";
+  const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   int vehicle_body_qos = 1;
   vehicle_body_reader_ =
-      this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
+      this->create_subscription<canbus_chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, vehicle_body_qos,
           std::bind(&ControlNode::GetVehicleBodyInfo, this,
                     std::placeholders::_1),
@@ -310,7 +310,7 @@ void ControlNode::CreateReaders() {
   const std::string trailer_angle_topic = "/em/trailer_angle";
   int trailer_angle_qos = 1;
   trailer_angle_reader_ =
-      this->create_subscription<perception_msgs::msg::TrailerDetection>(
+      this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
           trailer_angle_topic, trailer_angle_qos,
           std::bind(&ControlNode::GetTrailerDetectionInfo, this,
                     std::placeholders::_1),

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.5)
 
-project(planning)
+project(planning_package)
 
 # Default to C99
 if(NOT CMAKE_C_STANDARD)
@@ -36,10 +36,10 @@ find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
 find_package(chart_msgs REQUIRED)
-find_package(chassis_msgs REQUIRED)
+find_package(canbus_chassis_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
-find_package(perception_msgs REQUIRED)
+find_package(perception_em_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)
 
@@ -117,7 +117,7 @@ include_directories(${Boost_INCLUDE_DIRS})
 # add_library(${PROJECT_NAME} SHARED
 #             ${PLANNING_FILES})
 
-set(PROJECT_NAME_NODE ${PROJECT_NAME}_node)
+set(PROJECT_NAME_NODE planning_node)
 add_executable(${PROJECT_NAME_NODE} interface/ros/main.cc
                ${PLANNING_FILES})
 
@@ -158,10 +158,10 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                           visualization_msgs 
                           common_msgs
                           chart_msgs
-                          chassis_msgs
+                          canbus_chassis_msgs
                           control_msgs
                           localization_msgs
-                          perception_msgs
+                          perception_em_msgs
                           planning_msgs
                           routing_msgs)
 ament_package()
@@ -197,9 +197,9 @@ ament_package()
 # ament_target_dependencies(planning_test rclcpp geometry_msgs 
 #                           visualization_msgs
 #                           planning_msgs
-#                           perception_msgs
+#                           perception_em_msgs
 #                           localization_msgs
 #                           control_msgs
 #                           common_msgs
-#                           chassis_msgs
+#                           canbus_chassis_msgs
 #                           chart_msgs) 

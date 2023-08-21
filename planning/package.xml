@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>planning</name>
+  <name>planning_package</name>
   <version>1.0.0</version>
   <description>The planning package</description>
 
@@ -14,13 +14,13 @@
   <depend>visualization_msgs</depend>
   <depend>common_msgs</depend>
   <depend>chart_msgs</depend>
-  <depend>chassis_msgs</depend>
+  <depend>canbus_chassis_msgs</depend>
   <depend>control_msgs</depend>
   <depend>localization_msgs</depend>
-  <depend>perception_msgs</depend>
+  <depend>perception_em_msgs</depend>
   <depend>planning_msgs</depend>
   <depend>routing_msgs</depend>
-  <depend>pnc_proto</depend>
+  <depend>pnc_proto_package</depend>
 
   <exec_depend>ros2launch</exec_depend>
 
