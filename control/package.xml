@@ -19,7 +19,7 @@
   <depend>tf2_ros</depend>
 
   <depend>planning_msgs</depend>
-  <depend>canbus_chassis_msgs</depend>
+  <depend>chassis_msgs</depend>
   <depend>localization_msgs</depend>
   <depend>visualization_msgs</depend>
   <depend>perception_em_msgs</depend>

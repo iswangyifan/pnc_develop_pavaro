@@ -7,7 +7,7 @@
 namespace deepway {
 namespace pnc {
 
-void BrakeInfoConversion(const canbus_chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
+void BrakeInfoConversion(const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
                          BrakeInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_deceleration_command(msg_ptr->deceleration_command);
@@ -23,7 +23,7 @@ void BrakeInfoConversion(const canbus_chassis_msgs::msg::BrakeInfo::SharedPtr ms
 }
 
 void ThrottleInfoConversion(
-    const canbus_chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
+    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
     ThrottleInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_pedal_output(msg_ptr->pedal_output);
@@ -38,7 +38,7 @@ void ThrottleInfoConversion(
   // proto_ptr->set_veh_max_rgn_tq(msg_ptr->veh_max_rgn_tq);
 }
 
-void SteerInfoConversion(const canbus_chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
+void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
                          SteerInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_steer_angle_isvalid(msg_ptr->steer_angle_isvalid);
@@ -52,7 +52,7 @@ void SteerInfoConversion(const canbus_chassis_msgs::msg::SteerInfo::SharedPtr ms
 }
 
 void VehicleSpeedInfoConversion(
-    const canbus_chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
+    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
     VehicleSpeedInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_isvalid(msg_ptr->isvalid);
@@ -62,7 +62,7 @@ void VehicleSpeedInfoConversion(
 }
 
 void VehicleBodyInfoConversion(
-    const canbus_chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
+    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
     VehicleBodyInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_vehicle_mass(msg_ptr->vehicle_mass);
@@ -70,7 +70,7 @@ void VehicleBodyInfoConversion(
 }
 
 void GearBoxInfoConversion(
-    const canbus_chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
+    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
     GearBoxInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_gearbox_command(

@@ -28,7 +28,7 @@ find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
-find_package(canbus_chassis_msgs REQUIRED)
+find_package(chassis_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(tf2 REQUIRED)
@@ -158,7 +158,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         std_msgs 
                         control_msgs
                         planning_msgs
-                        canbus_chassis_msgs
+                        chassis_msgs
                         localization_msgs
                         visualization_msgs
                         tf2
@@ -196,7 +196,7 @@ ament_target_dependencies(${PROJECT_NAME_TEST}
                         std_msgs 
                         control_msgs
                         planning_msgs
-                        canbus_chassis_msgs
+                        chassis_msgs
                         localization_msgs
                         visualization_msgs
                         tf2

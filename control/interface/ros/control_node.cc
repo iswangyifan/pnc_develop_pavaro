@@ -93,7 +93,7 @@ void ControlNode::GetLocalization(
 }
 
 void ControlNode::GetBrakeInfo(
-    const canbus_chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
+    const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] BrakeInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -107,7 +107,7 @@ void ControlNode::GetBrakeInfo(
 }
 
 void ControlNode::GetGearBoxInfo(
-    const canbus_chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
+    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
   // chassis_info_.mutable_gear_info()->set_gearbox_actual(
   //     deepway::pnc::GearPosition::DRIVE);
   // chassis_info_.mutable_gear_info()->set_gearbox_command(
@@ -124,7 +124,7 @@ void ControlNode::GetGearBoxInfo(
 }
 
 void ControlNode::GetSteerInfo(
-    const canbus_chassis_msgs::msg::SteerInfo::SharedPtr msg) {
+    const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] SteerInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -136,7 +136,7 @@ void ControlNode::GetSteerInfo(
 }
 
 void ControlNode::GetThrottleInfo(
-    const canbus_chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
+    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] ThrottleInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -148,7 +148,7 @@ void ControlNode::GetThrottleInfo(
          << std::this_thread::get_id();
 }
 void ControlNode::GetVehicleSpeedInfo(
-    const canbus_chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
+    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] VehicleSpeedInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -160,7 +160,7 @@ void ControlNode::GetVehicleSpeedInfo(
          << std::this_thread::get_id();
 }
 void ControlNode::GetWheelSpeedInfo(
-    const canbus_chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
+    const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] WheelSpeedInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -171,7 +171,7 @@ void ControlNode::GetWheelSpeedInfo(
          << std::this_thread::get_id();
 }
 void ControlNode::GetVehicleBodyInfo(
-    const canbus_chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
   // ADEBUG << "[ControlNode] VehicleBodyInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -226,7 +226,7 @@ void ControlNode::CreateReaders() {
   brake_opt.callback_group = callback_group_brake_;
   const std::string brake_topic = "/data_interface/chassis/brake";
   int brake_qos = 1;
-  brake_reader_ = this->create_subscription<canbus_chassis_msgs::msg::BrakeInfo>(
+  brake_reader_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
       brake_topic, brake_qos,
       std::bind(&ControlNode::GetBrakeInfo, this, std::placeholders::_1),
       brake_opt);
@@ -237,7 +237,7 @@ void ControlNode::CreateReaders() {
   gear_box_opt.callback_group = callback_group_gear_;
   const std::string gear_box_topic = "/data_interface/chassis/gear";
   int gear_box_qos = 1;
-  gear_box_reader_ = this->create_subscription<canbus_chassis_msgs::msg::GearBoxInfo>(
+  gear_box_reader_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
       gear_box_topic, gear_box_qos,
       std::bind(&ControlNode::GetGearBoxInfo, this, std::placeholders::_1),
       brake_opt);
@@ -248,7 +248,7 @@ void ControlNode::CreateReaders() {
   throttle_opt.callback_group = callback_group_throttle_;
   const std::string throttle_topic = "/data_interface/chassis/throttle";
   int throttle_qos = 1;
-  throttle_reader_ = this->create_subscription<canbus_chassis_msgs::msg::ThrottleInfo>(
+  throttle_reader_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
       throttle_topic, throttle_qos,
       std::bind(&ControlNode::GetThrottleInfo, this, std::placeholders::_1),
       brake_opt);
@@ -259,7 +259,7 @@ void ControlNode::CreateReaders() {
   steer_opt.callback_group = callback_group_steer_;
   const std::string steer_topic = "/data_interface/chassis/steer";
   int steer_qos = 1;
-  steer_reader_ = this->create_subscription<canbus_chassis_msgs::msg::SteerInfo>(
+  steer_reader_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
       steer_topic, steer_qos,
       std::bind(&ControlNode::GetSteerInfo, this, std::placeholders::_1),
       brake_opt);
@@ -271,7 +271,7 @@ void ControlNode::CreateReaders() {
   const std::string vehicle_speed_topic = "/data_interface/chassis/vehicle_speed";
   int vehicle_speed_qos = 1;
   vehicle_speed_reader_ =
-      this->create_subscription<canbus_chassis_msgs::msg::VehicleSpeedInfo>(
+      this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
           vehicle_speed_topic, vehicle_speed_qos,
           std::bind(&ControlNode::GetVehicleSpeedInfo, this,
                     std::placeholders::_1),
@@ -284,7 +284,7 @@ void ControlNode::CreateReaders() {
   const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
   int wheel_speed_qos = 1;
   wheel_speed_reader_ =
-      this->create_subscription<canbus_chassis_msgs::msg::WheelSpeedInfo>(
+      this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
           wheel_speed_topic, wheel_speed_qos,
           std::bind(&ControlNode::GetWheelSpeedInfo, this,
                     std::placeholders::_1),
@@ -297,7 +297,7 @@ void ControlNode::CreateReaders() {
   const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   int vehicle_body_qos = 1;
   vehicle_body_reader_ =
-      this->create_subscription<canbus_chassis_msgs::msg::VehicleBodyInfo>(
+      this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, vehicle_body_qos,
           std::bind(&ControlNode::GetVehicleBodyInfo, this,
                     std::placeholders::_1),
