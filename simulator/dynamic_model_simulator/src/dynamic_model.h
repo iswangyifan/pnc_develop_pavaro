@@ -5,13 +5,13 @@
 #ifndef SIMULATOR_DYNAMIC_MODEL_H_
 #define SIMULATOR_DYNAMIC_MODEL_H_
 
-#include "canbus_chassis_msgs/msg/brake_info.hpp"
-#include "canbus_chassis_msgs/msg/gear_box_info.hpp"
-#include "canbus_chassis_msgs/msg/steer_info.hpp"
-#include "canbus_chassis_msgs/msg/throttle_info.hpp"
-#include "canbus_chassis_msgs/msg/vehicle_body_info.hpp"
-#include "canbus_chassis_msgs/msg/vehicle_speed_info.hpp"
-#include "canbus_chassis_msgs/msg/wheel_speed_info.hpp"
+#include "chassis_msgs/msg/brake_info.hpp"
+#include "chassis_msgs/msg/gear_box_info.hpp"
+#include "chassis_msgs/msg/steer_info.hpp"
+#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "chassis_msgs/msg/vehicle_speed_info.hpp"
+#include "chassis_msgs/msg/wheel_speed_info.hpp"
 // #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
@@ -46,31 +46,31 @@ class DynamicModelNode : public rclcpp::Node {
         "/localization/output", 1);
 
     chassis_brakeinfo_pub_ =
-        this->create_publisher<canbus_chassis_msgs::msg::BrakeInfo>("/data_interface/chassis/brake",
+        this->create_publisher<chassis_msgs::msg::BrakeInfo>("/data_interface/chassis/brake",
                                                              1);
 
     chassis_gearboxinfo_pub_ =
-        this->create_publisher<canbus_chassis_msgs::msg::GearBoxInfo>("/data_interface/chassis/gear",
+        this->create_publisher<chassis_msgs::msg::GearBoxInfo>("/data_interface/chassis/gear",
                                                                1);
 
     chassis_throttleinfo_pub_ =
-        this->create_publisher<canbus_chassis_msgs::msg::ThrottleInfo>(
+        this->create_publisher<chassis_msgs::msg::ThrottleInfo>(
             "/data_interface/chassis/throttle", 1);
 
     chassis_vehiclespeedinfo_pub_ =
-        this->create_publisher<canbus_chassis_msgs::msg::VehicleSpeedInfo>(
+        this->create_publisher<chassis_msgs::msg::VehicleSpeedInfo>(
             "/data_interface/chassis/vehicle_speed", 1);
 
     chassis_wheelspeedinfo_pub_ =
-        this->create_publisher<canbus_chassis_msgs::msg::WheelSpeedInfo>(
+        this->create_publisher<chassis_msgs::msg::WheelSpeedInfo>(
             "/data_interface/chassis/wheel_speed", 1);
 
     chassis_vehiclebodyinfo_pub_ =
-        this->create_publisher<canbus_chassis_msgs::msg::VehicleBodyInfo>(
+        this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
             "/data_interface/chassis/vehicle_body", 1);
 
     chassis_steerinfo_pub_ =
-        this->create_publisher<canbus_chassis_msgs::msg::SteerInfo>(
+        this->create_publisher<chassis_msgs::msg::SteerInfo>(
             "/data_interface/chassis/steer", 1);
 
     trailer_pose_pub_ =
@@ -158,19 +158,19 @@ class DynamicModelNode : public rclcpp::Node {
 
   rclcpp::Publisher<localization_msgs::msg::LocalizeOutput>::SharedPtr loc_pub_;
 
-  rclcpp::Publisher<canbus_chassis_msgs::msg::BrakeInfo>::SharedPtr
+  rclcpp::Publisher<chassis_msgs::msg::BrakeInfo>::SharedPtr
       chassis_brakeinfo_pub_;
-  rclcpp::Publisher<canbus_chassis_msgs::msg::GearBoxInfo>::SharedPtr
+  rclcpp::Publisher<chassis_msgs::msg::GearBoxInfo>::SharedPtr
       chassis_gearboxinfo_pub_;
-  rclcpp::Publisher<canbus_chassis_msgs::msg::ThrottleInfo>::SharedPtr
+  rclcpp::Publisher<chassis_msgs::msg::ThrottleInfo>::SharedPtr
       chassis_throttleinfo_pub_;
-  rclcpp::Publisher<canbus_chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
+  rclcpp::Publisher<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
       chassis_vehiclespeedinfo_pub_;
-  rclcpp::Publisher<canbus_chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
+  rclcpp::Publisher<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
       chassis_wheelspeedinfo_pub_;
-  rclcpp::Publisher<canbus_chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+  rclcpp::Publisher<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       chassis_vehiclebodyinfo_pub_;
-  rclcpp::Publisher<canbus_chassis_msgs::msg::SteerInfo>::SharedPtr
+  rclcpp::Publisher<chassis_msgs::msg::SteerInfo>::SharedPtr
       chassis_steerinfo_pub_;
 
   rclcpp::Publisher<perception_em_msgs::msg::TrailerDetection>::SharedPtr

@@ -36,7 +36,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
 find_package(chart_msgs REQUIRED)
-find_package(canbus_chassis_msgs REQUIRED)
+find_package(chassis_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(perception_em_msgs REQUIRED)
@@ -158,7 +158,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                           visualization_msgs 
                           common_msgs
                           chart_msgs
-                          canbus_chassis_msgs
+                          chassis_msgs
                           control_msgs
                           localization_msgs
                           perception_em_msgs
@@ -201,5 +201,5 @@ ament_package()
 #                           localization_msgs
 #                           control_msgs
 #                           common_msgs
-#                           canbus_chassis_msgs
+#                           chassis_msgs
 #                           chart_msgs) 
