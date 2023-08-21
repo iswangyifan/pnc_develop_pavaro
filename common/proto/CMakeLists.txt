@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.5)
 
 # set the project name
-project(pnc_proto)
+project(pnc_proto_package)
 
 set(CMAKE_CXX_STANDARD 11)
 
@@ -98,18 +98,18 @@ endforeach()
 
 PROTOBUF_GENERATE_CPP(${proto_gen_folder} PROTO_SRCS PROTO_HDRS "${PNC_PROTO_FILES}")
 
-add_library(${PROJECT_NAME} STATIC
+add_library(pnc_proto STATIC
             ${PROTO_SRCS})
 
-# install(TARGETS ${PROJECT_NAME} DESTINATION ${proto_lib_folder})
+# install(TARGETS pnc_proto DESTINATION ${proto_lib_folder})
 
 # install to default directory using colcon
-install(TARGETS ${PROJECT_NAME} 
+install(TARGETS pnc_proto 
         DESTINATION
-        ARCHIVE DESTINATION lib/${PROJECT_NAME}
-        LIBRARY DESTINATION lib/${PROJECT_NAME}
-        RUNTIME DESTINATION lib/${PROJECT_NAME})
+        ARCHIVE DESTINATION lib/pnc_proto
+        LIBRARY DESTINATION lib/pnc_proto
+        RUNTIME DESTINATION lib/pnc_proto)
 
 message(STATUS "<-------------------->")
-message(STATUS "${PROJECT_NAME} Build SUCCESS!")
+message(STATUS "pnc_proto Build SUCCESS!")
 message(STATUS "<-------------------->")

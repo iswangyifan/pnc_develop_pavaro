@@ -7,7 +7,7 @@
 
 #include "common/logger/logger.h"
 #include "localization_msgs/msg/localize_output.hpp"
-#include "perception_msgs/msg/em_lanes.hpp"
+#include "perception_em_msgs/msg/em_lanes.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "simulator/common/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
@@ -35,7 +35,7 @@ class HDMapServerNode : public rclcpp::Node {
             rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
 
     em_lane_pub_ =
-        this->create_publisher<perception_msgs::msg::EmLanes>("/em/emlanes", 1);
+        this->create_publisher<perception_em_msgs::msg::EmLanes>("/em/emlanes", 1);
 
     localization_sub_ =
         this->create_subscription<localization_msgs::msg::LocalizeOutput>(
@@ -67,14 +67,14 @@ class HDMapServerNode : public rclcpp::Node {
   auto GetLanePoints(int current_id, uint8_t line_choise) // right:0 center:1 left:2
       -> std::vector<common_msgs::msg::Point3D>;
   void GetCurveFromPts(const std::vector<common_msgs::msg::Point3D>& points,
-                       perception_msgs::msg::CubicCurve* const curve);
+                       perception_em_msgs::msg::CubicCurve* const curve);
 
  private:
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       localization_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       hdmap_marker_pub_;
-  rclcpp::Publisher<perception_msgs::msg::EmLanes>::SharedPtr em_lane_pub_;
+  rclcpp::Publisher<perception_em_msgs::msg::EmLanes>::SharedPtr em_lane_pub_;
   rclcpp::TimerBase::SharedPtr em_lane_timer_;
   std::shared_ptr<HDMapInterface> hdmap_interface_;
   pose_t truck_pose_;

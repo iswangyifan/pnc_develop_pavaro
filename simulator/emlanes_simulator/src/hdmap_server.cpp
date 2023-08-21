@@ -210,7 +210,7 @@ void HDMapServerNode::PublishHDMapMarker() {
 }
 
 void HDMapServerNode::EMLaneTimerCallback() {
-  perception_msgs::msg::EmLanes em_lane_msg;
+  perception_em_msgs::msg::EmLanes em_lane_msg;
   // header (do not use in reference_line_probider.cc, give only basic elements)
   em_lane_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   em_lane_msg.header.frame_id = "base_link";
@@ -238,7 +238,7 @@ void HDMapServerNode::EMLaneTimerCallback() {
   while (true) {
     auto left_id = hdmap_interface_->GetLeftId(current_id);
 
-    perception_msgs::msg::LaneMark lane_mark {};
+    perception_em_msgs::msg::LaneMark lane_mark {};
     lane_mark.type = 1;           // LBR_MARKING_SINGLE_DASHED_LINE
     lane_mark.color = 2;          // COLOR_WHITE
     lane_mark.quality = 2;        // HIGH0
@@ -254,7 +254,7 @@ void HDMapServerNode::EMLaneTimerCallback() {
     lane_mark.linetype_sections.front().end_point = lane_mark.curve_vehicle_coord.end;
     em_lane_msg.lane_mark.emplace_back(lane_mark);
 
-    perception_msgs::msg::LaneInfo lane_info {};
+    perception_em_msgs::msg::LaneInfo lane_info {};
     // lane_info.lane_id = current_id;
     lane_info.lane_id = lane_order; // only for simulation
     lane_info.leftline_id = lane_mark_id + 1;
@@ -384,7 +384,7 @@ auto HDMapServerNode::GetLanePoints(int current_id, uint8_t line_choise) // righ
 
 void HDMapServerNode::GetCurveFromPts(
     const std::vector<common_msgs::msg::Point3D>& points,
-    perception_msgs::msg::CubicCurve* const curve) {
+    perception_em_msgs::msg::CubicCurve* const curve) {
   Eigen::Matrix<float, 4, 1> coeff;
   // std::vector<Eigen::Matrix<float, 2, 1>> selected_xy_points;
   std::vector<Eigen::Matrix<float, 2, 1>> xy_points;
