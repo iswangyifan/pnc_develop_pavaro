@@ -307,7 +307,7 @@ void ControlNode::CreateReaders() {
       rclcpp::CallbackGroupType::MutuallyExclusive, true);
   auto trailer_angle_opt = rclcpp::SubscriptionOptions();
   trailer_angle_opt.callback_group = callback_group_trailer_angle_;
-  const std::string trailer_angle_topic = "/em/trailer_angle";
+  const std::string trailer_angle_topic = "/perception/em/trailer_angle";
   int trailer_angle_qos = 1;
   trailer_angle_reader_ =
       this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
