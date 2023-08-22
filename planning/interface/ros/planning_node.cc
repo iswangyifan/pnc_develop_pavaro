@@ -50,7 +50,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           GenerateSubOpt());
 
   // 2. Subscripte trailer detection
-  std::string trailer_detection_topic = "/em/trailer_angle";
+  std::string trailer_detection_topic = "/perception/em/trailer_angle";
   sub_trailer_detection_ =
       this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
           trailer_detection_topic, 1,
@@ -59,7 +59,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           GenerateSubOpt());
 
   // 3. Subscripte em lanes
-  std::string emlanes_topic = "/em/emlanes";
+  std::string emlanes_topic = "/perception/em/emlanes";
   sub_emlanes_ = this->create_subscription<perception_em_msgs::msg::EmLanes>(
       emlanes_topic, 1,
       std::bind(&PlanningNode::emlanes_callback, this, std::placeholders::_1),

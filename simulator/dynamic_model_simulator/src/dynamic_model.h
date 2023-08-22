@@ -75,7 +75,7 @@ class DynamicModelNode : public rclcpp::Node {
 
     trailer_pose_pub_ =
         this->create_publisher<perception_em_msgs::msg::TrailerDetection>(
-            "/em/trailer_angle", 1);
+            "/perception/em/trailer_angle", 1);
 
     marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
         "/dynamic_model/viz/ego_model", 1);
