@@ -227,7 +227,8 @@ void PerceptionNode::PublishObject() {
     perception_em_msgs::msg::EmObstacles em_obs = GenerateEmObs(objs);
     em_object_pub_->publish(std::move(em_obs));
   } else {
-    perception_em_msgs::msg::PredictionObstacles pred_obs = GeneratePredObs(objs);
+    perception_em_msgs::msg::PredictionObstacles pred_obs =
+        GeneratePredObs(objs);
     pred_object_pub_->publish(std::move(pred_obs));
   }
 }
@@ -264,7 +265,8 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
     po.perception_obstacle.width = obj->width;
     po.perception_obstacle.height = obj->height;
     if (obj->object_class == ObjectClass::UNKNOW) {
-      po.perception_obstacle.type = perception_em_msgs::msg::EmObstacle::UNKNOWN;
+      po.perception_obstacle.type =
+          perception_em_msgs::msg::EmObstacle::UNKNOWN;
       po.perception_obstacle.sub_type =
           perception_em_msgs::msg::EmObstacle::ST_UNKNOWN;
     } else if (obj->object_class == ObjectClass::STATIC) {
@@ -278,15 +280,18 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
       po.perception_obstacle.sub_type =
           perception_em_msgs::msg::EmObstacle::ST_PEDESTRIAN;
     } else if (obj->object_class == ObjectClass::BICYCLE) {
-      po.perception_obstacle.type = perception_em_msgs::msg::EmObstacle::BICYCLE;
+      po.perception_obstacle.type =
+          perception_em_msgs::msg::EmObstacle::BICYCLE;
       po.perception_obstacle.sub_type =
           perception_em_msgs::msg::EmObstacle::ST_CYCLIST;
     } else if (obj->object_class == ObjectClass::CAR) {
-      po.perception_obstacle.type = perception_em_msgs::msg::EmObstacle::VEHICLE;
+      po.perception_obstacle.type =
+          perception_em_msgs::msg::EmObstacle::VEHICLE;
       po.perception_obstacle.sub_type =
           perception_em_msgs::msg::EmObstacle::ST_CAR;
     } else if (obj->object_class == ObjectClass::TRUCK) {
-      po.perception_obstacle.type = perception_em_msgs::msg::EmObstacle::VEHICLE;
+      po.perception_obstacle.type =
+          perception_em_msgs::msg::EmObstacle::VEHICLE;
       po.perception_obstacle.sub_type =
           perception_em_msgs::msg::EmObstacle::ST_TRUCK;
     }
@@ -489,31 +494,33 @@ void PerceptionNode::PublishObjectMarker() {
   }
 
   // trajectory
-  for (const auto &it : objects_) {
-    auto obj = it.second;
-    visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "map";
-    marker.ns = "object_trajectory";
-    if (marker_array.markers.empty()) {
-      marker.id = 0;
-    } else {
-      marker.id = marker_array.markers.back().id + 1;
+  if (!publish_em_obs_) {
+    for (const auto &it : objects_) {
+      auto obj = it.second;
+      visualization_msgs::msg::Marker marker;
+      marker.header.frame_id = "map";
+      marker.ns = "object_trajectory";
+      if (marker_array.markers.empty()) {
+        marker.id = 0;
+      } else {
+        marker.id = marker_array.markers.back().id + 1;
+      }
+      marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+      marker.action = visualization_msgs::msg::Marker::ADD;
+      marker.scale.x = 0.3;
+      marker.scale.y = 0.3;
+      marker.color.r = 1.0;
+      marker.color.g = 0.0;
+      marker.color.b = 0.0;
+      marker.color.a = 0.6;
+      for (const auto &traj_point : obj->trajectory) {
+        geometry_msgs::msg::Point point;
+        point.x = traj_point.x;
+        point.y = traj_point.y;
+        marker.points.emplace_back(std::move(point));
+      }
+      marker_array.markers.push_back(std::move(marker));
     }
-    marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
-    marker.action = visualization_msgs::msg::Marker::ADD;
-    marker.scale.x = 0.3;
-    marker.scale.y = 0.3;
-    marker.color.r = 1.0;
-    marker.color.g = 0.0;
-    marker.color.b = 0.0;
-    marker.color.a = 0.6;
-    for (const auto &traj_point : obj->trajectory) {
-      geometry_msgs::msg::Point point;
-      point.x = traj_point.x;
-      point.y = traj_point.y;
-      marker.points.emplace_back(std::move(point));
-    }
-    marker_array.markers.push_back(std::move(marker));
   }
   object_marker_pub_->publish(marker_array);
 
