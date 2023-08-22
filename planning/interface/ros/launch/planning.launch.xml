@@ -1,17 +1,17 @@
 <launch>
   <!-- args that can be set from the command line or a default will be used -->
-  <arg name="gflag_config_file_path" default="$(find-pkg-share pnc_configs)/planning/planning.conf"/>
-  <arg name="proto_config_file_path" default="$(find-pkg-share pnc_configs)/planning/planning.pb.txt"/>
-  <arg name="scenario_lane_follow_config_file" default="$(find-pkg-share pnc_configs)/planning/scenarios/lane_follow_scenario_config.pb.txt"/>
-  <arg name="lane_decider_default_config_file" default="$(find-pkg-share pnc_configs)/planning/lane_decider_default_config.pb.txt"/>
-  <arg name="truck_config_file" default="$(find-pkg-share pnc_configs)/common/truck_config.pb.txt"/>
+  <arg name="gflag_config_file_path" default="$(find-pkg-share pnc_configs_package)/planning/planning.conf"/>
+  <arg name="proto_config_file_path" default="$(find-pkg-share pnc_configs_package)/planning/planning.pb.txt"/>
+  <arg name="scenario_lane_follow_config_file" default="$(find-pkg-share pnc_configs_package)/planning/scenarios/lane_follow_scenario_config.pb.txt"/>
+  <arg name="lane_decider_default_config_file" default="$(find-pkg-share pnc_configs_package)/planning/lane_decider_default_config.pb.txt"/>
+  <arg name="truck_config_file" default="$(find-pkg-share pnc_configs_package)/common/truck_config.pb.txt"/>
   
   <!-- temporary -->
   <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
   <arg name="use_sim_time" default="false"/>
 
   <!-- start a planning_node in the planning namespace -->
-  <node pkg="planning" exec="planning_node" name="planning" namespace="planning">
+  <node pkg="planning_package" exec="planning_node" name="planning">
     <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
     <param name="proto_config_file_path" value="$(var proto_config_file_path)"/>
     <param name="scenario_lane_follow_config_file" value="$(var scenario_lane_follow_config_file)"/>

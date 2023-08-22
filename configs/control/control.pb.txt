@@ -5,16 +5,16 @@ default_task_config: {
   }
 }
 
+default_task_config: {  
+  task_type: MASS_IDENTIFICATION  
+}
+
 default_task_config: {
   task_type: WHEEL_TORQUE_OPTIMIZER
 }
 
 default_task_config: {  
-  task_type: STEER_ANGLE_OPTIMIZER  
-}
-
-default_task_config: {  
-  task_type: MASS_IDENTIFICATION  
+  task_type: STEER_ANGLE_OPTIMIZER
 }
 
 truck_state_config {

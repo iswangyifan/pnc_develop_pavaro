@@ -19,9 +19,9 @@
 #include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
-#include "perception_msgs/msg/em_lanes.hpp"
-#include "perception_msgs/msg/prediction_obstacles.hpp"
-#include "perception_msgs/msg/trailer_detection.hpp"
+#include "perception_em_msgs/msg/em_lanes.hpp"
+#include "perception_em_msgs/msg/prediction_obstacles.hpp"
+#include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "routing_msgs/msg/routing_info.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
@@ -41,10 +41,10 @@ class PlanningNode : public rclcpp::Node {
 
  private:
   void prediction_callback(
-      const perception_msgs::msg::PredictionObstacles::SharedPtr msg);
+      const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg);
   void trailer_detection_callback(
-      const perception_msgs::msg::TrailerDetection::SharedPtr msg);
-  void emlanes_callback(const perception_msgs::msg::EmLanes::SharedPtr msg);
+      const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
+  void emlanes_callback(const perception_em_msgs::msg::EmLanes::SharedPtr msg);
 
   void localization_callback(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
@@ -66,11 +66,11 @@ class PlanningNode : public rclcpp::Node {
 
  private:
   // Subscription
-  rclcpp::Subscription<perception_msgs::msg::PredictionObstacles>::SharedPtr
+  rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
       sub_prediction_;
-  rclcpp::Subscription<perception_msgs::msg::TrailerDetection>::SharedPtr
+  rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       sub_trailer_detection_;
-  rclcpp::Subscription<perception_msgs::msg::EmLanes>::SharedPtr sub_emlanes_;
+  rclcpp::Subscription<perception_em_msgs::msg::EmLanes>::SharedPtr sub_emlanes_;
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       sub_localization_;
   // chassis info

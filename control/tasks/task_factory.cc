@@ -21,6 +21,11 @@ void TaskFactory::RegisterTasks(
     const std::shared_ptr<DependencyInjector>& injector) {
   task_map_[pnc::TaskType::MPC_OPTIMIZER] = std::make_shared<MpcOptimizer>(
       default_task_config_map_[pnc::TaskType::MPC_OPTIMIZER], injector);
+      
+  task_map_[pnc::TaskType::MASS_IDENTIFICATION] =
+      std::make_shared<MassIdentification>(
+          default_task_config_map_[pnc::TaskType::MASS_IDENTIFICATION],
+          injector);
 
   task_map_[pnc::TaskType::WHEEL_TORQUE_OPTIMIZER] =
       std::make_shared<WheelTorqueOptimizer>(
@@ -32,10 +37,6 @@ void TaskFactory::RegisterTasks(
           default_task_config_map_[pnc::TaskType::STEER_ANGLE_OPTIMIZER],
           injector);
 
-  task_map_[pnc::TaskType::MASS_IDENTIFICATION] =
-      std::make_shared<MassIdentification>(
-          default_task_config_map_[pnc::TaskType::MASS_IDENTIFICATION],
-          injector);
   // other task...
 }
 

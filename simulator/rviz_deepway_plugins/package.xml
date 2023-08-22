@@ -11,7 +11,7 @@
 
   <build_depend>qtbase5-dev</build_depend>
   <build_depend>rviz_ogre_vendor</build_depend>
-  <build_depend>pnc_proto</build_depend>
+  <build_depend>pnc_proto_package</build_depend>
 
   <!-- <build_export_depend>rviz_ogre_vendor</build_export_depend> -->
 

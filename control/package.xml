@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>control</name>
+  <name>control_package</name>
   <version>1.0.0</version>
   <description>The control package</description>
 
@@ -10,7 +10,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
-  <depend>pnc_proto</depend>
+  <depend>pnc_proto_package</depend>
   <depend>rosbag2_cpp</depend>
 
   <depend>std_msgs</depend>
@@ -22,7 +22,7 @@
   <depend>chassis_msgs</depend>
   <depend>localization_msgs</depend>
   <depend>visualization_msgs</depend>
-  <depend>perception_msgs</depend>
+  <depend>perception_em_msgs</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

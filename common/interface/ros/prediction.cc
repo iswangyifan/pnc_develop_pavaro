@@ -8,7 +8,7 @@ namespace deepway {
 namespace pnc {
 
 void PredictionTrajectoryConversion(
-    const perception_msgs::msg::PredictionTrajectory& msg,
+    const perception_em_msgs::msg::PredictionTrajectory& msg,
     PredictionTrajectory* const proto_ptr) {
   proto_ptr->set_probability(msg.probability);
 
@@ -22,7 +22,7 @@ void PredictionTrajectoryConversion(
 }
 
 void PredictionObstacleConversion(
-    const perception_msgs::msg::PredictionObstacle& msg,
+    const perception_em_msgs::msg::PredictionObstacle& msg,
     PredictionObstacle* const proto_ptr) {
   PerceptionObstacleConversion(msg.perception_obstacle,
                                proto_ptr->mutable_perception_obstacle());
@@ -36,7 +36,7 @@ void PredictionObstacleConversion(
 }
 
 void PredictionConversion(
-    const perception_msgs::msg::PredictionObstacles::SharedPtr msg_ptr,
+    const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg_ptr,
     PredictionObstacles* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
 

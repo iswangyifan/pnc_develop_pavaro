@@ -482,7 +482,7 @@ void DynamicModelNode::PublishChassis() {
 }
 
 void DynamicModelNode::PublishTrailerPose() {
-  perception_msgs::msg::TrailerDetection trailer_pose_msg;
+  perception_em_msgs::msg::TrailerDetection trailer_pose_msg;
   static int trailer_pose_msg_seq_num = 1;
   trailer_pose_msg.header.sequence_num = trailer_pose_msg_seq_num++;
   trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();

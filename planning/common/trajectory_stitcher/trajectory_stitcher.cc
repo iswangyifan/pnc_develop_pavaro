@@ -111,7 +111,7 @@ TrajectoryStitcher::ComputeReinitStitchingTrajectory(
   reinit_point.mutable_path_point()->set_kappa(truck_state.tractor_state().kappa());
   reinit_point.set_v(truck_state.tractor_state().linear_velocity());
   reinit_point.set_a(truck_state.tractor_state().linear_acceleration());
-  reinit_point.set_relative_time(current_timestamp);
+  reinit_point.set_relative_time(0.0);
   if (truck_state.trailer_state_valid()) {
     reinit_point.mutable_path_point()->set_theta_sub(truck_state.trailer_state().heading());
   } else {

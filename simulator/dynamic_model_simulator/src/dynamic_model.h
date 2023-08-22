@@ -21,7 +21,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
-#include "perception_msgs/msg/trailer_detection.hpp"
+#include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
@@ -46,36 +46,36 @@ class DynamicModelNode : public rclcpp::Node {
         "/localization/output", 1);
 
     chassis_brakeinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::BrakeInfo>("/chassis/brake",
+        this->create_publisher<chassis_msgs::msg::BrakeInfo>("/data_interface/chassis/brake",
                                                              1);
 
     chassis_gearboxinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::GearBoxInfo>("/chassis/gear",
+        this->create_publisher<chassis_msgs::msg::GearBoxInfo>("/data_interface/chassis/gear",
                                                                1);
 
     chassis_throttleinfo_pub_ =
         this->create_publisher<chassis_msgs::msg::ThrottleInfo>(
-            "/chassis/throttle", 1);
+            "/data_interface/chassis/throttle", 1);
 
     chassis_vehiclespeedinfo_pub_ =
         this->create_publisher<chassis_msgs::msg::VehicleSpeedInfo>(
-            "/chassis/vehicle_speed", 1);
+            "/data_interface/chassis/vehicle_speed", 1);
 
     chassis_wheelspeedinfo_pub_ =
         this->create_publisher<chassis_msgs::msg::WheelSpeedInfo>(
-            "/chassis/wheel_speed", 1);
+            "/data_interface/chassis/wheel_speed", 1);
 
     chassis_vehiclebodyinfo_pub_ =
         this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
-            "/chassis/vehicle_body", 1);
+            "/data_interface/chassis/vehicle_body", 1);
 
     chassis_steerinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::SteerInfo>("/chassis/steer",
-                                                             1);
+        this->create_publisher<chassis_msgs::msg::SteerInfo>(
+            "/data_interface/chassis/steer", 1);
 
     trailer_pose_pub_ =
-        this->create_publisher<perception_msgs::msg::TrailerDetection>(
-            "/em/trailer_angle", 1);
+        this->create_publisher<perception_em_msgs::msg::TrailerDetection>(
+            "/perception/em/trailer_angle", 1);
 
     marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
         "/dynamic_model/viz/ego_model", 1);
@@ -173,7 +173,7 @@ class DynamicModelNode : public rclcpp::Node {
   rclcpp::Publisher<chassis_msgs::msg::SteerInfo>::SharedPtr
       chassis_steerinfo_pub_;
 
-  rclcpp::Publisher<perception_msgs::msg::TrailerDetection>::SharedPtr
+  rclcpp::Publisher<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       trailer_pose_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_pub_;

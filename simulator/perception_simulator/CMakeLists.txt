@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.5)
-project(perception_simulator)
+project(perception_simulator_package)
 
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(osqp REQUIRED)
 find_package(absl REQUIRED)
-find_package(perception_msgs REQUIRED)
+find_package(perception_em_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 ament_auto_find_build_dependencies()
 

@@ -10,7 +10,7 @@ namespace deepway {
 namespace pnc {
 
 void TrailerDetectionConversion(
-   const perception_msgs::msg::TrailerDetection::SharedPtr msg_ptr, 
+   const perception_em_msgs::msg::TrailerDetection::SharedPtr msg_ptr, 
    TrailerDetection* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_valid(msg_ptr->valid);

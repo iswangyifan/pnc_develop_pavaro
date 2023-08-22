@@ -28,7 +28,7 @@ Scenario::Scenario(const pnc::ScenarioConfig& config,
   }
   for (int i = 0; i < config_.stage_config()[0].task_type_size(); ++i) {
     auto task_type = config_.stage_config()[0].task_type(i);
-    if (task_config_map.find(task_type) != task_config_map.end()) {
+    if (task_config_map.find(task_type) == task_config_map.end()) {
       ADEBUG << "[Scenario]  Task: " << pnc::TaskType_Name(task_type)
             << " used but not configured";
     }

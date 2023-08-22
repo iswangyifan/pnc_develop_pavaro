@@ -8,7 +8,7 @@ namespace deepway {
 namespace pnc {
 
 void PerceptionObstacleConversion(
-    const perception_msgs::msg::EmObstacle& msg,
+    const perception_em_msgs::msg::EmObstacle& msg,
     PerceptionObstacle* const proto_ptr) {
   proto_ptr->set_id(msg.id);
   Point3DConversion(msg.position, proto_ptr->mutable_position());

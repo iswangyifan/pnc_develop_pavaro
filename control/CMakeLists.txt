@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.5)
 
-project(control)
+project(control_package)
 
 # Default to C99
 if(NOT CMAKE_C_STANDARD)
@@ -33,7 +33,7 @@ find_package(localization_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
-find_package(perception_msgs REQUIRED)
+find_package(perception_em_msgs REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
 
 # if(BUILD_TESTING)
@@ -120,7 +120,7 @@ include_directories(${Boost_INCLUDE_DIRS})
 
 # add_library(${PROJECT_NAME} SHARED
 #             ${CONTROL_FILES})
-set(PROJECT_NAME_NODE ${PROJECT_NAME}_node)
+set(PROJECT_NAME_NODE control_node)
 add_executable(${PROJECT_NAME_NODE} interface/ros/main.cc
                ${CONTROL_FILES})
 
@@ -163,12 +163,12 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         visualization_msgs
                         tf2
                         tf2_ros
-                        perception_msgs
+                        perception_em_msgs
                         rosbag2_cpp)
 
 find_package(GTest REQUIRED)
 
-set(PROJECT_NAME_TEST ${PROJECT_NAME}_test)
+set(PROJECT_NAME_TEST control_test)
 
 add_executable(${PROJECT_NAME_TEST} 
                 common/mpc_solver_test.cc
@@ -201,7 +201,7 @@ ament_target_dependencies(${PROJECT_NAME_TEST}
                         visualization_msgs
                         tf2
                         tf2_ros
-                        perception_msgs
+                        perception_em_msgs
                         rosbag2_cpp)
 
 install(TARGETS ${PROJECT_NAME_TEST}
