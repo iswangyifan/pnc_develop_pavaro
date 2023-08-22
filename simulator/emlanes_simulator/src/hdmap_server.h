@@ -35,7 +35,7 @@ class HDMapServerNode : public rclcpp::Node {
             rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
 
     em_lane_pub_ =
-        this->create_publisher<perception_em_msgs::msg::EmLanes>("/perception/em/emlanes", 1);
+        this->create_publisher<perception_em_msgs::msg::EmLanes>("/perception/em/lanes", 1);
 
     localization_sub_ =
         this->create_subscription<localization_msgs::msg::LocalizeOutput>(
