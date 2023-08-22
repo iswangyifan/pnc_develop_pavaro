@@ -59,7 +59,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           GenerateSubOpt());
 
   // 3. Subscripte em lanes
-  std::string emlanes_topic = "/perception/em/emlanes";
+  std::string emlanes_topic = "/perception/em/lanes";
   sub_emlanes_ = this->create_subscription<perception_em_msgs::msg::EmLanes>(
       emlanes_topic, 1,
       std::bind(&PlanningNode::emlanes_callback, this, std::placeholders::_1),
