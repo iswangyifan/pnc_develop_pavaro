@@ -4,6 +4,8 @@
 
 #include "planning/tasks/optimizers/speed_optimizer/speed_optimizer.h"
 
+#include <google/protobuf/text_format.h>
+
 #include <ctime>
 #include <fstream>
 
@@ -286,6 +288,13 @@ std::string SpeedOptimizer::DebugString() const {
      << FLAGS_longitudinal_jerk_upper_bound -
             FLAGS_comfortable_longitudinal_jerk_upper_bound
      << "]\n";
+
+  const auto& weight_config =
+      config_.speed_optimizer_config().default_weights();
+  std::string out_str;
+  ::google::protobuf::TextFormat::PrintToString(weight_config, &out_str);
+  ss << out_str;
+
   return ss.str();
 }
 
