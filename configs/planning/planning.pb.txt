@@ -122,12 +122,12 @@ default_task_config: {
   speed_optimizer_config {
     enabled: true
     default_weights {
-      dds: 1.0
-      ddds: 400.0
+      dds: 20.0
+      ddds: 3000.0
       a_c: 500.0
       s_ref: 5.0
       ds_ref: 1.0
-      dds_slack: 100.0
+      dds_slack: 100000.0
       ddds_slack: 1000.0
     }
   }
