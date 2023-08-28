@@ -32,8 +32,25 @@ void LocalizationConversion(
                        proto_ptr->mutable_orientation());
   Vector3DConversion(msg_ptr->local_localize_result.euler_ypr,
                      proto_ptr->mutable_eular_angles());
-  proto_ptr->set_state(
-      static_cast<LocalizeState>(msg_ptr->local_localize_state));
+  switch (msg_ptr->local_localize_state) {
+    case localization_msgs::msg::LocalizeOutput::UNKNOWN_L:
+      proto_ptr->set_state(LocalizeState::UNKNOWN_L);
+      break;
+    case localization_msgs::msg::LocalizeOutput::WAIT_L:
+      proto_ptr->set_state(LocalizeState::WAIT_L);
+      break;
+    case localization_msgs::msg::LocalizeOutput::INITIALIZING_L:
+      proto_ptr->set_state(LocalizeState::INITIALIZING_L);
+      break;
+    case localization_msgs::msg::LocalizeOutput::TRACKING_L:
+      proto_ptr->set_state(LocalizeState::TRACKING_L);
+      break;
+    case localization_msgs::msg::LocalizeOutput::ERROR_L:
+      proto_ptr->set_state(LocalizeState::ERROR_L);
+      break;
+    default:
+      proto_ptr->set_state(LocalizeState::UNKNOWN_L);
+  }
   proto_ptr->mutable_gloal_localize()->set_x(msg_ptr->global_localize_result.global_level.mercator_x);
   proto_ptr->mutable_gloal_localize()->set_y(msg_ptr->global_localize_result.global_level.mercator_y);
   proto_ptr->mutable_gloal_localize()->set_z(msg_ptr->global_localize_result.global_level.mercator_z);
