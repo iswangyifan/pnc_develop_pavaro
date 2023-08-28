@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
 #include "common/util/truck_helper.h"
@@ -25,10 +26,12 @@ bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
                  const std::list<ReferenceLine>& reference_lines,
                  const LocalView& local_view) {
+  const double time_1 = pnc::Time::NowInSeconds();
   planning_start_time_ = current_timestamp;
   planning_start_point_ = planning_start_point;
   truck_state_ = truck_state;
   local_view_ = local_view;
+  
   Reset();
   if (!InitFrameData()) {
     return false;
@@ -37,6 +40,8 @@ bool Frame::Init(const double current_timestamp,
     return false;
   }
   CalculationReferenceLineInfo();
+  const double time_2 = pnc::Time::NowInSeconds();
+  AINFO << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
   return true;
 }
 
@@ -87,6 +92,8 @@ void Frame::AlignPredictionTime() {
 
 bool Frame::BuildReferenceLineInfo(
     const std::list<ReferenceLine>& reference_lines) {
+  
+  const double time_1 = pnc::Time::NowInSeconds();
   reference_line_infos_.clear();
   double min_dis = std::numeric_limits<double>::infinity();
 
@@ -115,6 +122,8 @@ bool Frame::BuildReferenceLineInfo(
       reference_line_infos_.push_back(reference_line_info);
     }
   }
+  const double time_2 = pnc::Time::NowInSeconds();
+  AINFO << "cost time for BuildReferenceLineInfo is: " << (time_2 - time_1) * 1e3 << " ms";
   return !ego_lane_id_.empty();
 }
 
@@ -132,7 +141,8 @@ const ReferenceLineInfo* Frame::FindDriveReferenceLineInfo() {
 }
 
 void Frame::CalculationReferenceLineInfo() {
-  using ReferenceLineInfoPair = std::pair<ReferenceLineInfo*, double>;
+  using ReferenceLineInfoPair = std::pair<ReferenceLineInfo*, double>;\
+  const double time_1 = pnc::Time::NowInSeconds();
   std::vector<ReferenceLineInfoPair> left_reference_line_info_group;
   std::vector<ReferenceLineInfoPair> right_reference_line_info_group;
   for (auto& reference_line_info : reference_line_infos_) {
@@ -180,6 +190,8 @@ void Frame::CalculationReferenceLineInfo() {
   } else {
     right_reference_line_info_ = nullptr;
   }
+  const double time_2 = pnc::Time::NowInSeconds();
+  AINFO << "cost time for CalculationReferenceLineInfo is: " << (time_2 - time_1) * 1e3 << " ms";
 }
 
 const Obstacle* Frame::CreateStopObstacle(
