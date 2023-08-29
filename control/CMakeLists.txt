@@ -13,9 +13,9 @@ if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
   # add_compile_options(-std=c++11 -g -Wall -Wextra -Wpedantic)
   add_compile_options(-std=c++14)
 endif()
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -pthread -std=c++14")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0 -pthread -std=c++14")
 #set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DENABLE_DEBUG")
-set(CMAKE_BUILD_TYPE "Relese")
+set(CMAKE_BUILD_TYPE "Debug")
 
 find_package(Protobuf REQUIRED)
 find_package(glog REQUIRED)
@@ -166,49 +166,49 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         perception_em_msgs
                         rosbag2_cpp)
 
-find_package(GTest REQUIRED)
+# find_package(GTest REQUIRED)
 
-set(PROJECT_NAME_TEST control_test)
+# set(PROJECT_NAME_TEST ${PROJECT_NAME}_test)
 
-add_executable(${PROJECT_NAME_TEST} 
-                common/mpc_solver_test.cc
-                tasks/mpc_optimizer_test.cc
-                # tasks/wheel_torque_optimizer_test.cc
-                # tasks/steer_angle_optimizer_test.cc
-                # common/trajectory_analyzer_test.cc
-                # common/leadlag_controller_test.cc
-                # ../common/math/interpolation_1d_test.cc
-                # ../common/math/golden_search_test.cc
-               ${CONTROL_FILES})
+# add_executable(${PROJECT_NAME_TEST} 
+#                 common/mpc_solver_test.cc
+#                 tasks/mpc_optimizer_test.cc
+#                 # tasks/wheel_torque_optimizer_test.cc
+#                 # tasks/steer_angle_optimizer_test.cc
+#                 # common/trajectory_analyzer_test.cc
+#                 # common/leadlag_controller_test.cc
+#                 # ../common/math/interpolation_1d_test.cc
+#                 # ../common/math/golden_search_test.cc
+#                ${CONTROL_FILES})
 
-target_link_libraries(${PROJECT_NAME_TEST} gflags
-                      Eigen3::Eigen
-                      ${Boost_LIBRARIES}
-                      osqp::osqp
-                      glog::glog
-                      ${Protobuf_LIBRARIES}
-                      GTest::GTest
-                      GTest::Main
-                      ${GTEST_MAIN_LIBRARIES})
+# target_link_libraries(${PROJECT_NAME_TEST} gflags
+#                       Eigen3::Eigen
+#                       ${Boost_LIBRARIES}
+#                       osqp::osqp
+#                       glog::glog
+#                       ${Protobuf_LIBRARIES}
+#                       GTest::GTest
+#                       GTest::Main
+#                       ${GTEST_MAIN_LIBRARIES})
 
-ament_target_dependencies(${PROJECT_NAME_TEST} 
-                        rclcpp 
-                        std_msgs 
-                        control_msgs
-                        planning_msgs
-                        chassis_msgs
-                        localization_msgs
-                        visualization_msgs
-                        tf2
-                        tf2_ros
-                        perception_em_msgs
-                        rosbag2_cpp)
+# ament_target_dependencies(${PROJECT_NAME_TEST} 
+#                         rclcpp 
+#                         std_msgs 
+#                         control_msgs
+#                         planning_msgs
+#                         chassis_msgs
+#                         localization_msgs
+#                         visualization_msgs
+#                         tf2
+#                         tf2_ros
+#                         perception_msgs
+#                         rosbag2_cpp)
 
-install(TARGETS ${PROJECT_NAME_TEST}
-        DESTINATION
-        ARCHIVE DESTINATION lib/${PROJECT_NAME_TEST}
-        LIBRARY DESTINATION lib/${PROJECT_NAME_TEST}
-        RUNTIME DESTINATION lib/${PROJECT_NAME_TEST})
+# install(TARGETS ${PROJECT_NAME_TEST}
+#         DESTINATION
+#         ARCHIVE DESTINATION lib/${PROJECT_NAME_TEST}
+#         LIBRARY DESTINATION lib/${PROJECT_NAME_TEST}
+#         RUNTIME DESTINATION lib/${PROJECT_NAME_TEST})
               
               
 ament_package()

@@ -7,7 +7,7 @@
 
 #include "control/tasks/task.h"
 
-#include "common/math/interpolation_1d.h"
+#include "common/math/interpolation_1d_linear.h"
 #include "common/math/math_utils.h"
 
 #include "common/truck_config/truck_config_provider.h"
@@ -40,7 +40,7 @@ class SteerAngleOptimizer : public Task {
   pnc::TruckConfig truck_param_;
 
   pnc::FirstOrderLowPassFilter steer_angle_filter_;
-  std::unique_ptr<pnc::Interpolation1D>  steer_angle_limit_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear>  steer_angle_limit_table_;
   
   LeadlagController leadlag_controller_;
 

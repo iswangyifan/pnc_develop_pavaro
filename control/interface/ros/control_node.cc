@@ -66,8 +66,7 @@ void ControlNode::GetTrajectory(
          << std::this_thread::get_id();
 
   // convert msg to trajectory of local view
-  std::lock_guard<std::mutex> lock(trajectory_mutex_);
-  deepway::pnc::PlanningConversion(msg, &trajectory_);
+  deepway::pnc::PlanningConversion(msg, trajectory_.get());
 }
 
 void ControlNode::GetLocalization(
@@ -81,7 +80,6 @@ void ControlNode::GetLocalization(
          << msg->header.sequence_num;
 
   // convert msg to localization of local view
-  std::lock_guard<std::mutex> lock(localization_mutex_);
   LocalizationConversion(msg, &localization_);
   ADEBUG << "[ControlNode] localization x: " << localization_.position().x()
          << ", y: " << localization_.position().y()
@@ -101,23 +99,17 @@ void ControlNode::GetBrakeInfo(
   //        << " s.";
 
   // convert msg to chassis of local view
-  std::lock_guard<std::mutex> lock(chassis_info_mutex_);
   BrakeInfoConversion(msg, chassis_info_.mutable_brake_info());
   ADEBUG << "[ControlNode] GetBrakeInfo thread: " << std::this_thread::get_id();
 }
 
 void ControlNode::GetGearBoxInfo(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-  // chassis_info_.mutable_gear_info()->set_gearbox_actual(
-  //     deepway::pnc::GearPosition::DRIVE);
-  // chassis_info_.mutable_gear_info()->set_gearbox_command(
-  //     deepway::pnc::GearPosition::DRIVE);
   // ADEBUG << "[ControlNode] GearBoxInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  std::lock_guard<std::mutex> lock(chassis_info_mutex_);
   GearBoxInfoConversion(msg, chassis_info_.mutable_gear_info());
   ADEBUG << "[ControlNode] GetGearBoxInfo thread: "
          << std::this_thread::get_id();
@@ -130,7 +122,6 @@ void ControlNode::GetSteerInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  std::lock_guard<std::mutex> lock(chassis_info_mutex_);
   SteerInfoConversion(msg, chassis_info_.mutable_steer_info());
   ADEBUG << "[ControlNode] GetSteerInfo thread: " << std::this_thread::get_id();
 }
@@ -142,7 +133,6 @@ void ControlNode::GetThrottleInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  std::lock_guard<std::mutex> lock(chassis_info_mutex_);
   ThrottleInfoConversion(msg, chassis_info_.mutable_throttle_info());
   ADEBUG << "[ControlNode] GetThrottleInfo thread: "
          << std::this_thread::get_id();
@@ -154,7 +144,6 @@ void ControlNode::GetVehicleSpeedInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  std::lock_guard<std::mutex> lock(chassis_info_mutex_);
   VehicleSpeedInfoConversion(msg, chassis_info_.mutable_vehicle_speed_info());
   ADEBUG << "[ControlNode] GetVehicleSpeedInfo thread: "
          << std::this_thread::get_id();
@@ -177,13 +166,13 @@ void ControlNode::GetVehicleBodyInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  std::lock_guard<std::mutex> lock(chassis_info_mutex_);
   VehicleBodyInfoConversion(msg, chassis_info_.mutable_vehicle_body_info());
   ADEBUG << "[ControlNode] GetVehicleBodyInfo thread: "
          << std::this_thread::get_id();
 }
 
 void ControlNode::GetTrailerDetectionInfo(
+    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   // ADEBUG << "[ControlNode] GetTrailerDetectionInfo message received, num: "
   //        << msg->header.sequence_num;
@@ -197,127 +186,85 @@ void ControlNode::GetTrailerDetectionInfo(
 void ControlNode::GetPad(const std_msgs::msg::String::SharedPtr msg) {}
 
 void ControlNode::CreateReaders() {
-  callback_group_traj_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto trajectory_opt = rclcpp::SubscriptionOptions();
-  trajectory_opt.callback_group = callback_group_traj_;
   const std::string trajectory_topic = "/pnc/planning";
   int trajectory_qos = 1;
   trajectory_reader_ = this->create_subscription<planning_msgs::msg::Planning>(
       trajectory_topic, trajectory_qos,
-      std::bind(&ControlNode::GetTrajectory, this, std::placeholders::_1),
-      trajectory_opt);
+      std::bind(&ControlNode::GetTrajectory, this, std::placeholders::_1));
 
-  callback_group_loc_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto localization_opt = rclcpp::SubscriptionOptions();
-  localization_opt.callback_group = callback_group_loc_;
   const std::string localization_topic = "/localization/output";
   int localization_qos = 1;
   localization_reader_ =
       this->create_subscription<localization_msgs::msg::LocalizeOutput>(
           localization_topic, localization_qos,
-          std::bind(&ControlNode::GetLocalization, this, std::placeholders::_1),
-          localization_opt);
+          std::bind(&ControlNode::GetLocalization, this,
+                    std::placeholders::_1));
 
-  callback_group_brake_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto brake_opt = rclcpp::SubscriptionOptions();
-  brake_opt.callback_group = callback_group_brake_;
   const std::string brake_topic = "/data_interface/chassis/brake";
   int brake_qos = 1;
   brake_reader_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
       brake_topic, brake_qos,
-      std::bind(&ControlNode::GetBrakeInfo, this, std::placeholders::_1),
-      brake_opt);
+      std::bind(&ControlNode::GetBrakeInfo, this, std::placeholders::_1));
 
-  callback_group_gear_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto gear_box_opt = rclcpp::SubscriptionOptions();
-  gear_box_opt.callback_group = callback_group_gear_;
   const std::string gear_box_topic = "/data_interface/chassis/gear";
   int gear_box_qos = 1;
   gear_box_reader_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
       gear_box_topic, gear_box_qos,
-      std::bind(&ControlNode::GetGearBoxInfo, this, std::placeholders::_1),
-      brake_opt);
+      std::bind(&ControlNode::GetGearBoxInfo, this, std::placeholders::_1));
 
-  callback_group_throttle_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto throttle_opt = rclcpp::SubscriptionOptions();
-  throttle_opt.callback_group = callback_group_throttle_;
   const std::string throttle_topic = "/data_interface/chassis/throttle";
   int throttle_qos = 1;
   throttle_reader_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
       throttle_topic, throttle_qos,
-      std::bind(&ControlNode::GetThrottleInfo, this, std::placeholders::_1),
-      brake_opt);
+      std::bind(&ControlNode::GetThrottleInfo, this, std::placeholders::_1));
 
-  callback_group_steer_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto steer_opt = rclcpp::SubscriptionOptions();
-  steer_opt.callback_group = callback_group_steer_;
   const std::string steer_topic = "/data_interface/chassis/steer";
   int steer_qos = 1;
   steer_reader_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
       steer_topic, steer_qos,
-      std::bind(&ControlNode::GetSteerInfo, this, std::placeholders::_1),
-      brake_opt);
+      std::bind(&ControlNode::GetSteerInfo, this, std::placeholders::_1));
 
-  callback_group_vehicle_speed_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto vehicle_speed_opt = rclcpp::SubscriptionOptions();
-  vehicle_speed_opt.callback_group = callback_group_vehicle_speed_;
-  const std::string vehicle_speed_topic = "/data_interface/chassis/vehicle_speed";
+  const std::string vehicle_speed_topic =
+      "/data_interface/chassis/vehicle_speed";
   int vehicle_speed_qos = 1;
   vehicle_speed_reader_ =
       this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
           vehicle_speed_topic, vehicle_speed_qos,
           std::bind(&ControlNode::GetVehicleSpeedInfo, this,
-                    std::placeholders::_1),
-          brake_opt);
+                    std::placeholders::_1));
 
-  callback_group_wheel_speed_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto wheel_speed_opt = rclcpp::SubscriptionOptions();
-  wheel_speed_opt.callback_group = callback_group_wheel_speed_;
   const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
   int wheel_speed_qos = 1;
   wheel_speed_reader_ =
       this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
           wheel_speed_topic, wheel_speed_qos,
           std::bind(&ControlNode::GetWheelSpeedInfo, this,
-                    std::placeholders::_1),
-          brake_opt);
+                    std::placeholders::_1));
 
-  callback_group_vehicle_body_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto vehicle_body_opt = rclcpp::SubscriptionOptions();
-  vehicle_body_opt.callback_group = callback_group_vehicle_body_;
   const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   int vehicle_body_qos = 1;
   vehicle_body_reader_ =
       this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, vehicle_body_qos,
           std::bind(&ControlNode::GetVehicleBodyInfo, this,
-                    std::placeholders::_1),
-          brake_opt);
+                    std::placeholders::_1));
 
-  callback_group_trailer_angle_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-  auto trailer_angle_opt = rclcpp::SubscriptionOptions();
-  trailer_angle_opt.callback_group = callback_group_trailer_angle_;
   const std::string trailer_angle_topic = "/perception/em/trailer_angle";
   int trailer_angle_qos = 1;
   trailer_angle_reader_ =
       this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
+      this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
           trailer_angle_topic, trailer_angle_qos,
           std::bind(&ControlNode::GetTrailerDetectionInfo, this,
-                    std::placeholders::_1),
-          brake_opt);
+                    std::placeholders::_1));
 }
 
 bool ControlNode::Init() {
+  // init local view
+  local_view_.trailer_detection =
+      std::make_shared<deepway::pnc::TrailerDetection>();
+  trajectory_ = std::make_shared<deepway::planning::ADCTrajectory>();
+
   // Create Subscriptions
   CreateReaders();
 
@@ -362,12 +309,9 @@ bool ControlNode::Init() {
            << " s.";
   }
 
-  callback_group_control_ = this->create_callback_group(
-      rclcpp::CallbackGroupType::MutuallyExclusive, true);
-
-  control_timer_ = rclcpp::create_timer(
-      this, this->get_clock(), std::chrono::milliseconds(20),
-      std::bind(&ControlNode::Run, this), callback_group_control_);
+  control_timer_ = rclcpp::create_timer(this, this->get_clock(),
+                                        std::chrono::milliseconds(20),
+                                        std::bind(&ControlNode::Run, this));
 
   return true;
 }
@@ -375,54 +319,21 @@ bool ControlNode::Init() {
 void ControlNode::Run() {
   const double start_time = deepway::pnc::Time::NowInSeconds();
   ADEBUG << "[ControlNode] Run thread: " << std::this_thread::get_id();
-  // receive localization
-  {
-    std::lock_guard<std::mutex> lock(localization_mutex_);
-    if (!localization_.has_position()) {
-      AERROR << "[ControlNode] Localization info not received!";
-      return;
-    } else {
-      local_view_.localization =
-          std::make_shared<deepway::pnc::Localization>(localization_);
-    }
-  }
-  // receive chassis info
-  {
-    std::lock_guard<std::mutex> lock(chassis_info_mutex_);
-    if (!chassis_info_.has_vehicle_body_info()) {
-      AERROR << "[ControlNode] vehicle body info not received!";
-      return;
-    }
-    // steer info, gear box info
-    if (!chassis_info_.has_steer_info()) {
-      AERROR << "[ControlNode] steer info not received!";
-      return;
-    }
-    // gear box info
-    if (!chassis_info_.has_gear_info()) {
-      AERROR << "[ControlNode] gear info not received!";
-      return;
-    }
-    local_view_.chassis_info =
-        std::make_shared<deepway::pnc::ChassisInfo>(chassis_info_);
-    local_view_.trailer_detection =
-        std::make_shared<deepway::pnc::TrailerDetection>();
-  }
 
   if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
-    trajectory_ = trajectory_generator_.Trajectory();
+    trajectory_ = std::make_shared<deepway::planning::ADCTrajectory>(
+        trajectory_generator_.Trajectory());
   }
 
-  // receive trajectory
-  {
-    std::lock_guard<std::mutex> lock(trajectory_mutex_);
-    if (trajectory_.trajectory_point().empty()) {
-      AERROR << "[ControlNode] planning trajectory not received!";
-      return;
-    } else {
-      local_view_.trajectory =
-          std::make_shared<deepway::planning::ADCTrajectory>(trajectory_);
-    }
+  if (trajectory_->trajectory_point().empty()) {
+    AERROR << "[ControlNode] planning trajectory not received!";
+    return;
+  } else {
+    local_view_.trajectory = trajectory_;
+    local_view_.localization =
+        std::make_shared<deepway::pnc::Localization>(localization_);
+    local_view_.chassis_info =
+        std::make_shared<deepway::pnc::ChassisInfo>(chassis_info_);
   }
 
   if (fist_time_cal_) {
@@ -450,7 +361,7 @@ void ControlNode::Run() {
   // visualization_debug
   const double visualization_debug_time =
       deepway::pnc::Time::NowInMilliSeconds();
-  ControlVisualization(&control_command_);
+  // ControlVisualization(&control_command_);
   ADEBUG << "[ControlNode] visualization_debug_time:"
          << deepway::pnc::Time::NowInMilliSeconds() - visualization_debug_time
          << " ms.";
@@ -462,12 +373,13 @@ void ControlNode::Run() {
          << control_command_.acceleration()
          << ", steering: " << control_command_.steering();
 
-  const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
-  PlanningTrajectoriesVisualization(local_view_);
-  ControlTrajectoriesVisualization(control_command_);
-  ADEBUG << "[ControlNode] show_trajectory_time:"
-         << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
-         << " ms.";
+  // const double show_trajectory_time =
+  // deepway::pnc::Time::NowInMilliSeconds();
+  // PlanningTrajectoriesVisualization(local_view_);
+  // ControlTrajectoriesVisualization(control_command_);
+  // ADEBUG << "[ControlNode] show_trajectory_time:"
+  //        << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
+  //        << " ms.";
 
   const double delta_time =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;

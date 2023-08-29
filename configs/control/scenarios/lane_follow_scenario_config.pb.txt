@@ -21,21 +21,21 @@ stage_config: {
         time_limit: 1
         polish:true
         enable_print_log: true
-        prediction_horizon: 20
-        control_horizon: 8
+        prediction_horizon: 10
+        control_horizon: 4
         enable_warm_start: true
       }
-      weight_x: 400
-      weight_y: 2000
-      weight_v: 20
-      weight_phi: 20
-      weight_xf: 400
-      weight_yf: 2000
-      weight_vf: 200
-      weight_phif: 200
-      weight_a: 1
-      weight_steer: 1
-      weight_jerk: 1000
+      weight_x: 40
+      weight_y: 20
+      weight_v: 2
+      weight_phi: 2
+      weight_xf: 40
+      weight_yf: 20
+      weight_vf: 20
+      weight_phif: 20
+      weight_a: 0.1
+      weight_steer: 0.1
+      weight_jerk: 100
       weight_steer_rate: 1000
 
       delta_x:300
@@ -243,9 +243,9 @@ stage_config: {
     wheel_torque_optimizer_config: {
       max_path_length_when_stopped: 0.5
       standstill_acceleration: -2.0
-      wheel_torque_rate_limit: 5000
-      wheel_torque_max_limit: 15000
-      wheel_torque_min_limit: 0
+      wheel_torque_rate_limit: 10000
+      wheel_torque_max_limit: 20000
+      wheel_torque_min_limit: -5000
       wheel_torque_filter_cutoff_freq: 5.0
       acceleration_filter_cutoff_freq: 5.0
       break_filter_cutoff_freq: 5.0

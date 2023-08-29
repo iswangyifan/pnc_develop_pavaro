@@ -8,7 +8,7 @@
 #include <memory>
 
 #include "Eigen/Core"
-#include "common/math/interpolation_1d.h"
+#include "common/math/interpolation_1d_linear.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "control/common/mpc_solver.h"
 #include "control/common/trajectory_analyzer.h"
@@ -91,9 +91,12 @@ class MpcOptimizer : public Task {
   std::vector<Eigen::VectorXd> reference_state_vec_;
 
   TrajectoryAnalyzer trajectory_analyzer_;
+  pnc::TrajectoryPoint matched_point_;
+  std::vector<pnc::TrajectoryPoint> resample_trajectory_;
+  std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
 
-  std::unique_ptr<pnc::Interpolation1D> heading_interpolation_table_;
-  std::unique_ptr<pnc::Interpolation1D> steer_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_interpolation_table_;
 
   // for mpc calculate error
   std::vector<std::vector<double>> pre_predicted_state_;

@@ -89,19 +89,6 @@ class ControlNode : public rclcpp::Node {
   rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       trailer_angle_reader_;
 
-  rclcpp::CallbackGroup::SharedPtr callback_group_traj_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_loc_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_brake_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_gear_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_throttle_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_steer_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_vehicle_speed_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_wheel_speed_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_vehicle_body_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_trailer_angle_;
-
-  rclcpp::CallbackGroup::SharedPtr callback_group_control_;
-
   // marker for predicted trajectory debug
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_writer_;
@@ -121,7 +108,7 @@ class ControlNode : public rclcpp::Node {
 
   uint32_t num_ = 0;
 
-  deepway::planning::ADCTrajectory trajectory_;
+  std::shared_ptr<deepway::planning::ADCTrajectory> trajectory_;
   deepway::pnc::Localization localization_;
   deepway::pnc::ChassisInfo chassis_info_;
 
@@ -132,10 +119,6 @@ class ControlNode : public rclcpp::Node {
   double data_recorder_time_ = 0.0;
   double control_node_start_time_ = 0.0;
   double pre_data_recorder_time_ = 0.0;
-
-  std::mutex localization_mutex_;
-  std::mutex chassis_info_mutex_;
-  std::mutex trajectory_mutex_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

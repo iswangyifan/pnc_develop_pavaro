@@ -37,7 +37,8 @@ class MpcSolver {
             const MpcSolverConfig& config);
 
   bool Solve(std::vector<std::vector<double>>* const predicted_state,
-             std::vector<std::vector<double>>* const control_cmd);
+             std::vector<std::vector<double>>* const
+                 control_cmd);  // cost too much cpu
 
   void SetWarmStart(const std::vector<std::vector<double>> start_x,
                     const std::vector<std::vector<double>> start_u);
@@ -53,9 +54,10 @@ class MpcSolver {
                          std::vector<c_int>* A_indptr);
 
   void CalculateGradient();
-  void CalculateConstraintVectors();
+  void CalculateConstraintVectors(std::vector<c_float>* lower_bounds,
+                                  std::vector<c_float>* upper_bounds);
   OSQPSettings* MpcProblemSettings();
-  OSQPData* FormulateMpcProblem();
+  OSQPData* FormulateMpcProblem();  // cost too much cpu
   void OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
                        OSQPSettings* settings, c_float* start_x);
 
@@ -96,8 +98,8 @@ class MpcSolver {
   size_t constraint_num_;   // number of constrains
 
   Eigen::VectorXd gradient_;
-  Eigen::VectorXd lowerBound_;
-  Eigen::VectorXd upperBound_;
+  // Eigen::VectorXd lowerBound_;
+  // Eigen::VectorXd upperBound_;
 
   // warm start
   std::vector<c_float> start_x_;

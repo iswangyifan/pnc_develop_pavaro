@@ -53,11 +53,11 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
 
 bool SteerAngleOptimizer::LoadSteerLimitTable() {
   const auto& steer_scheduler = config_.steer_gain_scheduler();
-  pnc::Interpolation1D::DataType xy;
+  pnc::Interpolation1DLinear::DataType xy;
   for (const auto& scheduler : steer_scheduler.scheduler()) {
     xy.push_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
-  steer_angle_limit_table_.reset(new pnc::Interpolation1D);
+  steer_angle_limit_table_.reset(new pnc::Interpolation1DLinear);
   if (!steer_angle_limit_table_->Init(xy)) {
     AERROR << "[MpcOptimizer] steer_angle_limit_table_ Fail to load gain "
               "scheduler.";
@@ -74,14 +74,14 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   debug->Clear();
 
   double steer_angle = injector_->steering();
-  // ADEBUG << "[SteerAngleOptimizer] raw steer_angle: " << steer_angle;
+  ADEBUG << "[SteerAngleOptimizer] raw steer_angle: " << steer_angle;
 
   // 1. leadlag controller for actuator compensation
   if (config_.enable_leadlag_controller()) {
     steer_angle =
         leadlag_controller_.Control(steer_angle, FLAGS_control_period);
-    // ADEBUG << "[SteerAngleOptimizer] steer_angle after leadlag: "
-    //        << steer_angle;
+    ADEBUG << "[SteerAngleOptimizer] steer_angle after leadlag: "
+           << steer_angle;
   }
 
   // 2. limit steer angle by current vehicle speed
@@ -90,15 +90,14 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       steer_angle_limit_table_->Interpolate(pnc::TruckStateProvider::speed());
   steer_angle = pnc::Clamp(steer_angle, -1 * steer_limited_by_speed,
                            steer_limited_by_speed);
-  // ADEBUG << "[SteerAngleOptimizer] steer_angle after limit by vehicle speed:
-  // "
-  //        << steer_angle;
+  ADEBUG << "[SteerAngleOptimizer] steer_angle after limit by vehicle speed: "
+         << steer_angle;
 
   // 3. digital filter
   if (config_.enable_steer_angle_filter()) {
     steer_angle = steer_angle_filter_.Filter(steer_angle);
-    // ADEBUG << "[SteerAngleOptimizer] steer_angle after filter: " <<
-    // steer_angle;
+    ADEBUG << "[SteerAngleOptimizer] steer_angle after filter: " <<
+    steer_angle;
   }
 
   // 3.5 zero position compensation
@@ -110,11 +109,11 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   double real_steer_angel_limit =
       local_view.chassis_info->steer_info()
           .steer_angle_actual();  // wheel angle, rad
-  // ADEBUG << "[SteerAngleOptimizer] real steer wheel angle: "
-  //        << real_steer_angel_limit << " rad.";
+  ADEBUG << "[SteerAngleOptimizer] real steer wheel angle: "
+         << real_steer_angel_limit << " rad.";
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
-  // ADEBUG << "[SteerAngleOptimizer] vehicle speed: "
-  //        << pnc::TruckStateProvider::speed();
+  ADEBUG << "[SteerAngleOptimizer] vehicle speed: "
+         << pnc::TruckStateProvider::speed();
 
   if (std::fabs(pnc::TruckStateProvider::speed()) <
           config_.steer_angle_not_move_threshold() &&
@@ -129,47 +128,47 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       steer_angle = real_steer_angel_limit;
     }
 
-    // ADEBUG << "[SteerAngleOptimizer] steer_angle in standstill: "
-    //        << steer_angle;
+    ADEBUG << "[SteerAngleOptimizer] steer_angle in standstill: "
+           << steer_angle;
   }
 
   // 5.  steering wheel rate limit
   steer_angle = pnc::Clamp(
       steer_angle, pre_steering_angle_ - max_steer_rate_ * FLAGS_control_period,
       pre_steering_angle_ + max_steer_rate_ * FLAGS_control_period);
-  // ADEBUG << "[SteerAngleOptimizer] steer_angle after rate limit: "
-  //        << steer_angle;
+  ADEBUG << "[SteerAngleOptimizer] steer_angle after rate limit: "
+         << steer_angle;
 
   // 5.5 clamp the steer angle based on chassis real steer angle
-  steer_angle = pnc::Clamp(steer_angle,
-                           real_steer_angel_limit - config_.real_steer_limit(),
-                           real_steer_angel_limit + config_.real_steer_limit());
+  // steer_angle = pnc::Clamp(steer_angle,
+  //                          real_steer_angel_limit - config_.real_steer_limit(),
+  //                          real_steer_angel_limit + config_.real_steer_limit());
 
   // 6. steering wheel physic limit
   steer_angle = pnc::Clamp(steer_angle, -1 * max_steer_degree_,
                            max_steer_degree_);  // rad
-  // ADEBUG << "[SteerAngleOptimizer] steer_angle after physics limit: "
-  //        << steer_angle << " rad.";
+  ADEBUG << "[SteerAngleOptimizer] steer_angle after physics limit: "
+         << steer_angle << " rad.";
   double steering_angle_rate =
       (steer_angle - pre_steering_angle_) / FLAGS_control_period;  // rad/s
-  pre_steering_angle_ = steer_angle;
 
   // 7. final steer command
   double steering_angle_command =
       steer_angle * steer_ratio_ * 180 / M_PI;  // deg
   double steering_angle_rate_command =
       steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
+  pre_steering_angle_ = steer_angle;
 
   // for simulation
-  // cmd->set_steering(steering_angle_command);
-  double sim_steering = injector_->steering();
-  sim_steering = pnc::Clamp(
-      sim_steering,
-      previous_sim_steering_ - max_steer_rate_ * FLAGS_control_period,
-      previous_sim_steering_ + max_steer_rate_ * FLAGS_control_period);
-  previous_sim_steering_ = sim_steering;
-  cmd->set_steering(sim_steering * steer_ratio_ * 180 / M_PI);
+  // double sim_steering = injector_->steering();
+  // sim_steering = pnc::Clamp(
+  //     sim_steering,
+  //     previous_sim_steering_ - max_steer_rate_ * FLAGS_control_period,
+  //     previous_sim_steering_ + max_steer_rate_ * FLAGS_control_period);
+  // previous_sim_steering_ = sim_steering;
+  // cmd->set_steering(sim_steering * steer_ratio_ * 180 / M_PI);
 
+  cmd->set_steering(steering_angle_command);
   cmd->set_steering_rate(steering_angle_rate_command);
 
   ADEBUG << "[SteerAngleOptimizer] steer_angle command: " << cmd->steering()
