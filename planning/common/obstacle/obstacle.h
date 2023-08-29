@@ -39,6 +39,7 @@ class Obstacle {
   const std::string& id() const { return id_; }
   void set_id(const std::string id) { id_ = id; }
   double speed() const { return speed_; }
+  double acceleration() const { return acceleration_; }
   bool is_static() const { return is_static_; }
   bool is_virtual() const { return is_virtual_; }
   bool is_caution() const { return is_caution_; }
@@ -114,6 +115,7 @@ class Obstacle {
   bool is_virtual_ = false;
   bool is_caution_ = false;
   double speed_ = 0.0;
+  double acceleration_ = 0.0;
 
   pnc::PerceptionObstacle perception_obstacle_;
   pnc::Box2d bounding_box_;

@@ -29,6 +29,9 @@ message LaneChangeStatus {
   optional string path_id = 2;
   optional double timestamp = 3;
   optional pnc.TurnSignal turn_signal = 4;
+  optional double prepare_acceleration = 5;
+  optional double prepare_speed = 6;
+  optional double prepare_time = 7;
 }
 
 message LateralShiftStatus {

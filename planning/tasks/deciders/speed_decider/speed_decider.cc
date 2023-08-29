@@ -70,9 +70,11 @@ bool SpeedDecider::GenerateLonPolynomial(
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
   double cruising_speed = reference_line_info_->cruise_speed();
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+
+  const auto& lane_change_status = internal_->planning_status().lane_change_status();
   Trajectory1dGenerator trajectory1d_generator(
       cruising_speed, speed_decider_config_, truck_config, init_s,
-      reference_line_info_->path_data(), st_graph_data);
+      reference_line_info_->path_data(), st_graph_data, lane_change_status);
 
   std::vector<std::shared_ptr<pnc::PolynomialXOrder>> lon_trajectory_boundle;
   if (!trajectory1d_generator.GenerateLonTrajectoryBundle(
