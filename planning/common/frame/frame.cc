@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "common/logger/logger.h"
+#include "common/thread_pool/thread_pool.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
@@ -31,7 +32,7 @@ bool Frame::Init(const double current_timestamp,
   planning_start_point_ = planning_start_point;
   truck_state_ = truck_state;
   local_view_ = local_view;
-  
+
   Reset();
   if (!InitFrameData()) {
     return false;
@@ -92,7 +93,6 @@ void Frame::AlignPredictionTime() {
 
 bool Frame::BuildReferenceLineInfo(
     const std::list<ReferenceLine>& reference_lines) {
-  
   const double time_1 = pnc::Time::NowInSeconds();
   reference_line_infos_.clear();
   double min_dis = std::numeric_limits<double>::infinity();
@@ -101,9 +101,24 @@ bool Frame::BuildReferenceLineInfo(
                       truck_state_.tractor_state().y());
   pnc::SLPoint truck_sl;
 
+  // std::vector<std::future<std::shared_ptr<ReferenceLineInfo>>> futures;
+  // auto pool = deepway::pnc::ThreadPool::Instance();
+  // auto init_ref_info =
+  //     [](std::shared_ptr<ReferenceLineInfo> reference_line_info_ptr,
+  //        const decltype(obstacles())& obs)
+  //     -> std::shared_ptr<ReferenceLineInfo> {
+  //   if (reference_line_info_ptr->Init(obs)) {
+  //     return reference_line_info_ptr;
+  //   } else {
+  //     return nullptr;
+  //   }
+  // };
+
   for (const ReferenceLine& reference_line : reference_lines) {
-    ReferenceLineInfo reference_line_info(truck_state_, planning_start_point_,
-                                          reference_line);
+    ReferenceLineInfo reference_line_info(truck_state_,
+    planning_start_point_, reference_line);
+    // auto reference_line_info_ptr = std::make_shared<ReferenceLineInfo>(
+    //     truck_state_, planning_start_point_, reference_line);
 
     if (reference_line.is_recommended_lane()) {
       recommended_lane_id_ = reference_line.id();
@@ -118,12 +133,24 @@ bool Frame::BuildReferenceLineInfo(
       ego_lane_id_ = reference_line.id();
     }
 
+    // futures.push_back(
+    //     pool->submit(init_ref_info, reference_line_info_ptr, obstacles()));
+
     if (reference_line_info.Init(obstacles())) {
       reference_line_infos_.push_back(reference_line_info);
     }
   }
+
+  // for (auto& future : futures) {
+  //   const auto& res = future.get();
+  //   if (res) {
+  //     reference_line_infos_.push_back(*res);
+  //   }
+  // }
+
   const double time_2 = pnc::Time::NowInSeconds();
-  AINFO << "cost time for BuildReferenceLineInfo is: " << (time_2 - time_1) * 1e3 << " ms";
+  AINFO << "cost time for BuildReferenceLineInfo is: "
+        << (time_2 - time_1) * 1e3 << " ms";
   return !ego_lane_id_.empty();
 }
 
@@ -141,7 +168,7 @@ const ReferenceLineInfo* Frame::FindDriveReferenceLineInfo() {
 }
 
 void Frame::CalculationReferenceLineInfo() {
-  using ReferenceLineInfoPair = std::pair<ReferenceLineInfo*, double>;\
+  using ReferenceLineInfoPair = std::pair<ReferenceLineInfo*, double>;
   const double time_1 = pnc::Time::NowInSeconds();
   std::vector<ReferenceLineInfoPair> left_reference_line_info_group;
   std::vector<ReferenceLineInfoPair> right_reference_line_info_group;
@@ -191,7 +218,8 @@ void Frame::CalculationReferenceLineInfo() {
     right_reference_line_info_ = nullptr;
   }
   const double time_2 = pnc::Time::NowInSeconds();
-  AINFO << "cost time for CalculationReferenceLineInfo is: " << (time_2 - time_1) * 1e3 << " ms";
+  AINFO << "cost time for CalculationReferenceLineInfo is: "
+        << (time_2 - time_1) * 1e3 << " ms";
 }
 
 const Obstacle* Frame::CreateStopObstacle(
