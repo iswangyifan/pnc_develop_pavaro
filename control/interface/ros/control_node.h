@@ -108,7 +108,7 @@ class ControlNode : public rclcpp::Node {
 
   uint32_t num_ = 0;
 
-  std::shared_ptr<deepway::planning::ADCTrajectory> trajectory_;
+  deepway::planning::ADCTrajectory trajectory_;
   deepway::pnc::Localization localization_;
   deepway::pnc::ChassisInfo chassis_info_;
 
