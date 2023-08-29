@@ -295,10 +295,10 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
   // save trajectory to table
-  deepway::pnc::Interpolation1D::DataType table_x;
-  deepway::pnc::Interpolation1D::DataType table_y;
-  deepway::pnc::Interpolation1D::DataType table_theta;
-  deepway::pnc::Interpolation1D::DataType table_kappa;
+  deepway::pnc::Interpolation1DLinear::DataType table_x;
+  deepway::pnc::Interpolation1DLinear::DataType table_y;
+  deepway::pnc::Interpolation1DLinear::DataType table_theta;
+  deepway::pnc::Interpolation1DLinear::DataType table_kappa;
 
   // int count = 300;
 
@@ -545,10 +545,10 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeed() {
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
   // save trajectory to table
-  deepway::pnc::Interpolation1D::DataType table_x;
-  deepway::pnc::Interpolation1D::DataType table_y;
-  deepway::pnc::Interpolation1D::DataType table_theta;
-  deepway::pnc::Interpolation1D::DataType table_kappa;
+  deepway::pnc::Interpolation1DLinear::DataType table_x;
+  deepway::pnc::Interpolation1DLinear::DataType table_y;
+  deepway::pnc::Interpolation1DLinear::DataType table_theta;
+  deepway::pnc::Interpolation1DLinear::DataType table_kappa;
 
   for (size_t i = 0; i < 310; i++) {
     point.set_v(vehicle_speed);

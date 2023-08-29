@@ -13,6 +13,7 @@
 #include "planning/common/speed/st_graph_data.h"
 #include "planning/tasks/deciders/speed_decider/feasible_region.h"
 #include "planning_config.pb.h"
+#include "planning_status.pb.h"
 #include "truck_config.pb.h"
 #include "planning/tasks/deciders/speed_decider/kinematics_model.h"
 
@@ -26,7 +27,8 @@ class Trajectory1dGenerator {
                         const pnc::TruckConfig& truck_config,
                         const std::array<double, 3>& init_s,
                         const PathData& path_data,
-                        const StGraphData& st_graph_data);
+                        const StGraphData& st_graph_data,
+                        const LaneChangeStatus& lane_change_status);
 
   ~Trajectory1dGenerator() = default;
 
@@ -117,6 +119,7 @@ class Trajectory1dGenerator {
   std::array<double, 3> init_s_;
   PathData path_data_;
   StGraphData st_graph_data_;
+  LaneChangeStatus lane_change_status_;
   double cruising_speed_;
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();

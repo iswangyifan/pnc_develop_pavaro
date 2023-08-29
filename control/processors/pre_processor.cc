@@ -13,8 +13,8 @@ namespace control {
 
 bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
-  // ADEBUG << "[PreProcessor] PreProcessorConfig: "
-  //        << control_conf.ShortDebugString();
+  ADEBUG << "[PreProcessor] PreProcessorConfig: "
+         << control_conf.ShortDebugString();
   // ADEBUG << "[PreProcessor] PreProcessor::Init Success.";
   return true;
 }
@@ -100,26 +100,11 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     localize_pose_origin.heading = 0;
   }
 
-  std::vector<pnc::TrajectoryPoint> cal_trajectory;
-  for (auto trajectory_point : local_view->trajectory->trajectory_point()) {
+  for (auto& trajectory_point :
+       *local_view->trajectory->mutable_trajectory_point()) {
     pnc::PathPointPropagate(localize_pose_origin, localize_pose,
                             trajectory_point.mutable_path_point());
-
-    // if (trajectory_point.relative_time() < 0.5) {
-    //   ADEBUG << "[PreProcessor] PathPointPropagate point: "
-    //          << trajectory_point.ShortDebugString();
-    // }
-
-    cal_trajectory.emplace_back(trajectory_point);
   }
-
-  local_view->trajectory->mutable_trajectory_point()->CopyFrom(
-      {cal_trajectory.begin(), cal_trajectory.end()});
-
-  // for (size_t i = 0; i < 20; i++) {
-  //   ADEBUG << "[PreProcessor] local view point: "
-  //          << local_view->trajectory->trajectory_point(i).ShortDebugString();
-  // }
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);

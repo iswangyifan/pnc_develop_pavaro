@@ -84,6 +84,7 @@ message SpeedDeciderConfig {
   optional SpeedDeciderWeights default_weights = 15;
   optional SpeedDeciderWeights has_obs_weights = 16;
   optional SpeedDeciderWeights has_stop_decision_weights = 17;
+  optional SpeedDeciderWeights lane_change_prepare_weights = 22;
   optional double max_start_dec_t = 18 [default = 4];
   optional bool enable_speed_limit = 20 [default = false];
   optional double lon_dist_cost_std = 21 [default = 0.5];

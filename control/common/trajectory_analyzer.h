@@ -46,7 +46,6 @@ class TrajectoryAnalyzer {
                                             const double y) const;
 
   std::vector<pnc::TrajectoryPoint> trajectory_points_;
-  std::vector<double> relative_time_;
   double header_time_ = 0.0;
   size_t index_start_ = 0;
 };

@@ -256,7 +256,8 @@ void MpcSolver::CalculateMatrixAc(std::vector<c_float>* A_data,
   A_indptr->emplace_back(ind_p);
 }
 
-void MpcSolver::CalculateConstraintVectors() {
+void MpcSolver::CalculateConstraintVectors(std::vector<c_float>* lower_bounds,
+                                           std::vector<c_float>* upper_bounds) {
   // 1. Calculate the lower and the upper inequality vectors
   Eigen::VectorXd lowerInequality = Eigen::MatrixXd::Zero(
       total_param_num_ + control_dim_ * (control_horizon_ - 1), 1);
@@ -292,14 +293,23 @@ void MpcSolver::CalculateConstraintVectors() {
   for (size_t i = 1; i < prediction_horizon_ + 1; i++) {
     lowerEquality.block(state_dim_ * i, 0, state_dim_, 1) = -1 * matrix_c_[i];
   }
-  Eigen::VectorXd upperEquality = lowerEquality;
-
+  // Eigen::VectorXd upperEquality = lowerEquality;
   // 3. Merge inequality and equality vectors
-  lowerBound_ = Eigen::VectorXd(constraint_num_);
-  lowerBound_ << lowerEquality, lowerInequality;
+  // *lower_bounds = Eigen::VectorXd(constraint_num_);
+  // *lower_bounds << lowerEquality, lowerInequality;
 
-  upperBound_ = Eigen::VectorXd(constraint_num_);
-  upperBound_ << upperEquality, upperInequality;
+  // *upper_bounds = Eigen::VectorXd(constraint_num_);
+  // *upper_bounds << upperEquality, upperInequality;
+
+  for (size_t i = 0; i < state_num_; i++) {
+    lower_bounds->emplace_back(lowerEquality[i]);
+    upper_bounds->emplace_back(lowerEquality[i]);
+  }
+  for (size_t i = 0;
+       i < total_param_num_ + control_dim_ * (control_horizon_ - 1); i++) {
+    lower_bounds->emplace_back(lowerInequality[i]);
+    upper_bounds->emplace_back(upperInequality[i]);
+  }
 }
 
 OSQPSettings* MpcSolver::MpcProblemSettings() {
@@ -358,9 +368,11 @@ OSQPData* MpcSolver::FormulateMpcProblem() {
     // ADEBUG<< "[MpcSolver] CalculateEqualityConstraint time = "
     //       << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
-    CalculateConstraintVectors();
-    data->l = lowerBound_.data();
-    data->u = upperBound_.data();
+    std::vector<c_float> lower_bounds;
+    std::vector<c_float> upper_bounds;
+    CalculateConstraintVectors(&lower_bounds, &upper_bounds);
+    data->l = CopyData(lower_bounds);
+    data->u = CopyData(upper_bounds);
 
     return data;
   }
@@ -402,10 +414,6 @@ bool MpcSolver::Solve(std::vector<std::vector<double>>* const predicted_state,
          << osqp_workspace->info->iter;
   ADEBUG << "[MpcSolver] total time (seconds): "
          << osqp_workspace->info->run_time;
-
-  // ADEBUG<< "[MpcSolver] status value:" << status;
-  // ADEBUG<< "[MpcSolver] polish status: " <<
-  // osqp_workspace->info->status_polish;
 
   solve_status_ = osqp_workspace->info->status_val;
   iteration_number_ = osqp_workspace->info->iter;
@@ -503,7 +511,7 @@ void MpcSolver::OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
     data->A->x = nullptr;
   }
 
-    if (start_x != nullptr) {
+  if (start_x != nullptr) {
     delete[] start_x;
     start_x = nullptr;
   }

@@ -9,7 +9,7 @@
 
 #include <string>
 
-#include "common/math/interpolation_1d.h"
+#include "common/math/interpolation_1d_linear.h"
 #include "control/interface/ros/quintic_polynomials_planner.h"
 #include "planning.pb.h"
 
@@ -55,10 +55,10 @@ class TrajectoryGenerator {
   double pre_y_ = 0.0;
   double pre_heading_ = 0.0;
 
-  deepway::pnc::Interpolation1D s_x_;
-  deepway::pnc::Interpolation1D s_y_;
-  deepway::pnc::Interpolation1D s_theta_;
-  deepway::pnc::Interpolation1D s_kappa_;
+  deepway::pnc::Interpolation1DLinear s_x_;
+  deepway::pnc::Interpolation1DLinear s_y_;
+  deepway::pnc::Interpolation1DLinear s_theta_;
+  deepway::pnc::Interpolation1DLinear s_kappa_;
 
   std::vector<double> time_;
   std::vector<double> rx_;
