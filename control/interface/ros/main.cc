@@ -19,13 +19,9 @@
 int main(int argc, char const *argv[]) {
   rclcpp::init(argc, argv);
 
-  auto control_node = std::make_shared<ControlNode>("control");
+  rclcpp::spin(std::make_shared<ControlNode>("control"));
 
-  rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions(),
-                                                    10, true);
-  executor.add_node(control_node);
-
-  executor.spin();
+  rclcpp::shutdown();
 
   return 0;
 }

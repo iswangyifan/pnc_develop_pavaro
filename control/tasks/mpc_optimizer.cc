@@ -36,6 +36,12 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   // init value
   matrix_state_ = Eigen::VectorXd::Zero(state_size_, 1);
 
+  resample_trajectory_.resize(prediction_horizon_ + 1);
+  predicted_trajectory_.resize(prediction_horizon_ + 1);
+  matrix_a_vec_.resize(prediction_horizon_ + 1, matrix_ad_);
+  matrix_b_vec_.resize(prediction_horizon_ + 1, matrix_bd_);
+  matrix_c_vec_.resize(prediction_horizon_ + 1, matrix_cd_);
+
   if (!LoadInitialQRState()) {
     return false;
   }
@@ -89,21 +95,21 @@ bool MpcOptimizer::LoadInitialQRState() {
 bool MpcOptimizer::LoadMpcGainScheduler() {
   const auto& heading_scheduler = config_.heading_gain_scheduler();
   const auto& steering_scheduler = config_.steer_weight_gain_scheduler();
-  pnc::Interpolation1D::DataType xy1, xy2;
+  pnc::Interpolation1DLinear::DataType xy1, xy2;
   for (const auto& scheduler : heading_scheduler.scheduler()) {
     xy1.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
   for (const auto& scheduler : steering_scheduler.scheduler()) {
     xy2.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
-  heading_interpolation_table_.reset(new pnc::Interpolation1D);
+  heading_interpolation_table_.reset(new pnc::Interpolation1DLinear);
   if (!heading_interpolation_table_->Init(xy1)) {
     AERROR << "[MpcOptimizer] heading_interpolation_table Fail to load gain "
               "scheduler.";
     return false;
   }
 
-  steer_interpolation_table_.reset(new pnc::Interpolation1D);
+  steer_interpolation_table_.reset(new pnc::Interpolation1DLinear);
   if (!steer_interpolation_table_->Init(xy2)) {
     AERROR << "[MpcOptimizer] steer_interpolation_table Fail to load gain "
               "scheduler.";
@@ -135,13 +141,13 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   }
 
   const double find_matched_point_time = pnc::Time::NowInMilliSeconds();
-  pnc::TrajectoryPoint matched_point;
   if (config_.find_matched_point_by_position()) {
     // find matched point by nearest position
-    matched_point = trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
-    debug->mutable_matched_point()->CopyFrom(matched_point);
+    matched_point_ =
+        std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+    debug->mutable_matched_point()->CopyFrom(matched_point_);
     ADEBUG << "[MpcOptimizer] matched_point: "
-           << matched_point.ShortDebugString();
+           << matched_point_.ShortDebugString();
 
   } else {
     // calculated matched point based on time
@@ -149,15 +155,13 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     // ADEBUG << "[MpcOptimizer]  matched point time: = " << std::fixed
     //        << std::setprecision(10) << current_control_time << " s. ";
 
-    matched_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
-        current_control_time);
+    matched_point_ =
+        std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
+            current_control_time));
 
-    // for debug
-    auto matched_point_by_position =
-        trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0);
-    debug->mutable_matched_point()->CopyFrom(matched_point_by_position);
+    debug->mutable_matched_point()->CopyFrom(matched_point_);
     ADEBUG << "[MpcOptimizer] matched_point: "
-           << matched_point_by_position.ShortDebugString();
+           << matched_point_.ShortDebugString();
   }
 
   size_t index = trajectory_analyzer_.IndexStart();
@@ -166,13 +170,13 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "[MpcOptimizer] find_matched_point_time = "
          << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
 
-  const double x_station_error = matched_point.path_point().x() - 0.0;
+  const double x_station_error = matched_point_.path_point().x() - 0.0;
   if (std::fabs(x_station_error) > 5.0) {
     AERROR << "[MpcOptimizer] MPC x station error is too large.";
   }
 
   const double real_vehicle_speed = pnc::TruckStateProvider::speed();
-  const double speed_error = matched_point.v() - real_vehicle_speed;
+  const double speed_error = matched_point_.v() - real_vehicle_speed;
   if (std::fabs(speed_error) > 3.0) {
     AERROR << "[MpcOptimizer] MPC speed error is too large.";
   }
@@ -182,14 +186,14 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   double d_matched = 0.0;
   double d_dot_matched = 0.0;
   trajectory_analyzer_.ToTrajectoryFrame(
-      0, 0, 0, real_vehicle_speed, matched_point.path_point(), &s_matched,
+      0, 0, 0, real_vehicle_speed, matched_point_.path_point(), &s_matched,
       &s_dot_matched, &d_matched, &d_dot_matched);
 
   injector_->set_s_matched(s_matched);
   injector_->set_s_dot_matched(s_dot_matched);
 
   // set mpc initial time
-  double mpc_init_start_time_ = matched_point.relative_time();
+  double mpc_init_start_time_ = matched_point_.relative_time();
   // check trajectory length
   const double mpc_init_end_time =
       mpc_init_start_time_ + prediction_horizon_ * mpc_ts_;
@@ -240,9 +244,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
          << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
 
   const double find_resample_trajectory_time = pnc::Time::NowInMilliSeconds();
-  std::vector<pnc::TrajectoryPoint> resample_trajectory;
+  resample_trajectory_.clear();
   if (!trajectory_analyzer_.ResampleTrajectory(mpc_sample_time,
-                                               &resample_trajectory)) {
+                                               &resample_trajectory_)) {
     AERROR << "[MpcOptimizer] ResampleTrajectory failed. ";
     return false;
   }
@@ -251,13 +255,13 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
          << " ms. ";
 
   debug->mutable_resample_trajectory()->CopyFrom(
-      {resample_trajectory.begin(), resample_trajectory.end()});
+      {resample_trajectory_.begin(), resample_trajectory_.end()});
 
-  for (const auto& point : resample_trajectory) {
-    ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
-  }
+  // for (const auto& point : resample_trajectory_) {
+  //   ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
+  // }
 
-  UpdateMatrixStateBound(resample_trajectory);
+  UpdateMatrixStateBound(resample_trajectory_);
 
   // update Q R
   UpdateQRMatrix(debug);
@@ -474,9 +478,9 @@ void MpcOptimizer::UpdateMatrixStateBound(
 
   // update matrix, A B C. based on reference point
   int index = 0;
-  matrix_a_vec_.clear();
-  matrix_b_vec_.clear();
-  matrix_c_vec_.clear();
+  // matrix_a_vec_.clear();
+  // matrix_b_vec_.clear();
+  // matrix_c_vec_.clear();
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double v = resample_trajectory[i].v();
     const double phi = resample_trajectory[i].path_point().theta();
@@ -511,9 +515,9 @@ void MpcOptimizer::UpdateMatrixStateBound(
     // ADEBUG << "[MpcOptimizer] matrix_cd_: ";
     // ADEBUG << matrix_cd_;
 
-    matrix_a_vec_.emplace_back(matrix_ad_);
-    matrix_b_vec_.emplace_back(matrix_bd_);
-    matrix_c_vec_.emplace_back(matrix_cd_);
+    matrix_a_vec_[i] = matrix_ad_;
+    matrix_b_vec_[i] = matrix_bd_;
+    matrix_c_vec_[i] = matrix_cd_;
 
     // reference state
     reference_state(0) = resample_trajectory[i].path_point().x();
@@ -607,31 +611,31 @@ void MpcOptimizer::UpdateControlBound() {
 void MpcOptimizer::CalculatePredictedTrajectory(
     const std::vector<std::vector<double>>* const predicted_state,
     MpcDebug* const debug) {
-  std::vector<pnc::TrajectoryPoint> predicted_trajectory;
   double relative_time_debug = 0.0;  // double confirm
   double previous_speed = 0.0;
-
   double mpc_x_error_average = 0.0;
   double mpc_y_error_average = 0.0;
   double mpc_v_error_average = 0.0;
   double mpc_phi_error_average = 0.0;
 
   for (size_t i = 0; i < predicted_state->size(); i++) {
-    pnc::TrajectoryPoint tmp;
-    tmp.mutable_path_point()->set_x(predicted_state->at(i)[0]);
-    tmp.mutable_path_point()->set_y(predicted_state->at(i)[1]);
-    tmp.mutable_path_point()->set_theta(predicted_state->at(i)[3]);
-    tmp.set_v(predicted_state->at(i)[2]);
-    tmp.set_relative_time(relative_time_debug);
+    predicted_trajectory_[i].mutable_path_point()->set_x(
+        predicted_state->at(i)[0]);
+    predicted_trajectory_[i].mutable_path_point()->set_y(
+        predicted_state->at(i)[1]);
+    predicted_trajectory_[i].mutable_path_point()->set_theta(
+        predicted_state->at(i)[3]);
+    predicted_trajectory_[i].set_v(predicted_state->at(i)[2]);
+    predicted_trajectory_[i].set_relative_time(relative_time_debug);
     if (i == 0) {
-      tmp.set_a(0);  // ?
+      predicted_trajectory_[i].set_a(0);  // ?
     } else {
-      tmp.set_a((predicted_state->at(i)[2] - previous_speed) / mpc_ts_);
+      predicted_trajectory_[i].set_a(
+          (predicted_state->at(i)[2] - previous_speed) / mpc_ts_);
     }
     previous_speed = predicted_state->at(i)[2];
     // ADEBUG << "[MpcOptimizer] i: " << i
     //        << ",predicted_state:" << tmp.ShortDebugString();
-    predicted_trajectory.emplace_back(tmp);
 
     relative_time_debug += mpc_ts_;
 
@@ -700,7 +704,7 @@ void MpcOptimizer::CalculatePredictedTrajectory(
   debug->set_mpc_phi_error_average(mpc_phi_error_average);
 
   debug->mutable_predicted_trajectory()->CopyFrom(
-      {predicted_trajectory.begin(), predicted_trajectory.end()});
+      {predicted_trajectory_.begin(), predicted_trajectory_.end()});
 }
 
 void MpcOptimizer::Reset() {}

@@ -51,6 +51,8 @@ class WheelTorqueOptimizer : public Task {
   double preview_acceleration_reference_;
   double previous_sim_acc_ = 0.0;
 
+  pnc::TrajectoryPoint preview_point_;
+
   pnc::SecondOrderLowPassFilter brake_filter_;
   pnc::SecondOrderLowPassFilter acceleration_filter_;
   pnc::SecondOrderLowPassFilter wheel_torque_filter_;
