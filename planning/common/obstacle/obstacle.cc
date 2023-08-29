@@ -39,6 +39,8 @@ Obstacle::Obstacle(const std::string& id,
   is_virtual_ = (perception_obstacle.id() < 0);
   speed_ = std::hypot(perception_obstacle.velocity().x(),
                       perception_obstacle.velocity().y());
+  acceleration_ = std::hypot(perception_obstacle.acceleration().x(),
+                      perception_obstacle.acceleration().y());
 }
 
 Obstacle::Obstacle(const std::string& id,
