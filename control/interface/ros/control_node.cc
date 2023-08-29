@@ -66,7 +66,7 @@ void ControlNode::GetTrajectory(
          << std::this_thread::get_id();
 
   // convert msg to trajectory of local view
-  deepway::pnc::PlanningConversion(msg, trajectory_.get());
+  deepway::pnc::PlanningConversion(msg, &trajectory_);
 }
 
 void ControlNode::GetLocalization(
@@ -173,7 +173,6 @@ void ControlNode::GetVehicleBodyInfo(
 
 void ControlNode::GetTrailerDetectionInfo(
     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
-    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   // ADEBUG << "[ControlNode] GetTrailerDetectionInfo message received, num: "
   //        << msg->header.sequence_num;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -253,7 +252,6 @@ void ControlNode::CreateReaders() {
   int trailer_angle_qos = 1;
   trailer_angle_reader_ =
       this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
-      this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
           trailer_angle_topic, trailer_angle_qos,
           std::bind(&ControlNode::GetTrailerDetectionInfo, this,
                     std::placeholders::_1));
@@ -263,7 +261,7 @@ bool ControlNode::Init() {
   // init local view
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
-  trajectory_ = std::make_shared<deepway::planning::ADCTrajectory>();
+  // trajectory_ = std::make_shared<deepway::planning::ADCTrajectory>();
 
   // Create Subscriptions
   CreateReaders();
@@ -321,15 +319,14 @@ void ControlNode::Run() {
   ADEBUG << "[ControlNode] Run thread: " << std::this_thread::get_id();
 
   if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
-    trajectory_ = std::make_shared<deepway::planning::ADCTrajectory>(
-        trajectory_generator_.Trajectory());
+    trajectory_ = trajectory_generator_.Trajectory();
   }
 
-  if (trajectory_->trajectory_point().empty()) {
+  if (trajectory_.trajectory_point().empty()) {
     AERROR << "[ControlNode] planning trajectory not received!";
     return;
   } else {
-    local_view_.trajectory = trajectory_;
+    local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory >(trajectory_);
     local_view_.localization =
         std::make_shared<deepway::pnc::Localization>(localization_);
     local_view_.chassis_info =
