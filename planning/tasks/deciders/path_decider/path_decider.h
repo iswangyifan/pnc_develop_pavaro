@@ -17,7 +17,7 @@ class PathDecider : public Task {
               const std::shared_ptr<PlanningInternal>& internal);
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(ReferenceLineInfo* const reference_line_info,
+  bool Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                Frame* const frame) override;
 
  private:
@@ -35,15 +35,15 @@ class PathDecider : public Task {
       const std::vector<pnc::FrenetFramePoint>& frenet_path,
       const SLBoundary& sl) const;
   void AddPathEndStop(Frame* const frame,
-                      ReferenceLineInfo* const reference_line_info);
+                      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
   int BuildStopDecision(const std::string& stop_wall_id,
                         const double stop_line_s, const double stop_distance,
                         Frame* const frame,
-                        ReferenceLineInfo* const reference_line_info);
+                        std::shared_ptr<ReferenceLineInfo> const reference_line_info);
   void AddDestinationStop(Frame* const frame,
-                      ReferenceLineInfo* const reference_line_info);
+                      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
   void AddReferencelineEndStop(Frame* const frame,
-                      ReferenceLineInfo* const reference_line_info);
+                      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
                     
  private:
   static constexpr char const* PATH_END_VO_ID_PREFIX = "PATH_END_";

@@ -31,39 +31,41 @@ class Frame {
             const std::list<pnc_map::ReferenceLine>& reference_lines,
             const LocalView& local_view);
 
-  std::list<ReferenceLineInfo*>* GetPrioritizedReferenceLineInfos() {
-    return &prioritized_reference_line_info_ptrs_;
+  std::list<std::shared_ptr<ReferenceLineInfo>>
+  GetPrioritizedReferenceLineInfos() {
+    return prioritized_reference_line_info_ptrs_;
   }
 
   void SetPrioritizedReferenceLineInfos(
-      const std::list<ReferenceLineInfo*>& reference_line_infos) {
+      const std::list<std::shared_ptr<ReferenceLineInfo>>&
+          reference_line_infos) {
     prioritized_reference_line_info_ptrs_ = reference_line_infos;
   }
 
-  std::list<ReferenceLineInfo>* GetReferenceLineInfos() {
-    return &reference_line_infos_;
+  std::list<std::shared_ptr<ReferenceLineInfo>> GetReferenceLineInfos() {
+    return reference_line_infos_;
   }
 
   const Obstacle* CreateStopObstacle(
-      ReferenceLineInfo* const reference_line_info,
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::string& obstacle_id, const double obstacle_s);
 
   const Obstacle* CreateStaticVirtualObstacle(const std::string& id,
                                               const pnc::Box2d& box);
 
-  ReferenceLineInfo* GetCurrentReferenceLineInfo() {
+  std::shared_ptr<ReferenceLineInfo> GetCurrentReferenceLineInfo() {
     return cur_reference_line_info_;
   }
 
-  ReferenceLineInfo* GetLeftReferenceLineInfo() {
+  std::shared_ptr<ReferenceLineInfo> GetLeftReferenceLineInfo() {
     return left_reference_line_info_;
   }
 
-  ReferenceLineInfo* GetRightReferenceLineInfo() {
+  std::shared_ptr<ReferenceLineInfo> GetRightReferenceLineInfo() {
     return right_reference_line_info_;
   }
 
-  const ReferenceLineInfo* FindDriveReferenceLineInfo();
+  const std::shared_ptr<ReferenceLineInfo> FindDriveReferenceLineInfo();
 
   const std::vector<const Obstacle*> obstacles() const;
 
@@ -85,17 +87,19 @@ class Frame {
   void AddObstacle(const Obstacle& obstacle);
   void DestinationConvert();
   void CalculationReferenceLineInfo();
+
  private:
   double planning_start_time_;
   LocalView local_view_;
   pnc::TrajectoryPoint planning_start_point_;
   pnc::TruckState truck_state_;
   IndexedObstacles obstacles_;
-  std::list<ReferenceLineInfo> reference_line_infos_;
-  ReferenceLineInfo* cur_reference_line_info_ = nullptr;
-  ReferenceLineInfo* left_reference_line_info_ = nullptr;
-  ReferenceLineInfo* right_reference_line_info_ = nullptr;
-  std::list<ReferenceLineInfo*> prioritized_reference_line_info_ptrs_;
+  std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_;
+  std::shared_ptr<ReferenceLineInfo> cur_reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> left_reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> right_reference_line_info_ = nullptr;
+  std::list<std::shared_ptr<ReferenceLineInfo>>
+      prioritized_reference_line_info_ptrs_;
   std::string ego_lane_id_;
   std::string recommended_lane_id_;
   pnc::Vec2d destination_xy_;

@@ -52,7 +52,7 @@ void PathBoundDecider::Init(const pnc::TaskConfig& config) { config_ = config; }
 
 void PathBoundDecider::Reset() {}
 
-bool PathBoundDecider::Process(ReferenceLineInfo* const reference_line_info,
+bool PathBoundDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                                Frame* const frame) {
   PathBound lane_bound;
   PathBound obstacles_bound;

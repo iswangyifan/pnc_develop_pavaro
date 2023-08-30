@@ -18,7 +18,7 @@ class StBoundaryMapper {
  public:
   StBoundaryMapper(
       const StGraphDeciderConfig& st_graph_decider_config,
-      ReferenceLineInfo* const reference_line_info, 
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info, 
       Frame* const frame); 
 
   ~StBoundaryMapper() = default;
@@ -55,7 +55,7 @@ class StBoundaryMapper {
   StBoundaryMapper() = default;
   StBoundaryMapper(const StBoundaryMapper& st_boundary_mapper);
   const StGraphDeciderConfig& st_graph_config_;
-  ReferenceLineInfo* reference_line_info_;
+  std::shared_ptr<ReferenceLineInfo> reference_line_info_;
   Frame* frame_;
   PathData path_data_;
   pnc::TruckConfig truck_config_;

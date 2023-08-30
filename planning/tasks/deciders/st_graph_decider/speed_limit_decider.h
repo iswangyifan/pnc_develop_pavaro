@@ -15,7 +15,7 @@ class SpeedLimitDecider {
  public:
   SpeedLimitDecider(
       const StGraphDeciderConfig& st_graph_config,
-      ReferenceLineInfo* const reference_line_info, 
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info, 
       Frame* const frame);
 
   bool GetSpeedLimit(SpeedLimit* const speed_limit);
@@ -27,7 +27,7 @@ class SpeedLimitDecider {
   SpeedLimitDecider() = default;
   SpeedLimitDecider(const SpeedLimitDecider& speed_limit_decider);
   const StGraphDeciderConfig& st_graph_config_;
-  ReferenceLineInfo* reference_line_info_;
+  std::shared_ptr<ReferenceLineInfo> reference_line_info_;
   Frame* frame_;
   std::deque<int> index_q_;
   int sliding_window_size_;

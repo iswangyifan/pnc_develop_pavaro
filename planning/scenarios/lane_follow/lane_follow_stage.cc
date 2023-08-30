@@ -28,9 +28,9 @@ Stage::Status LaneFollowStage::Process(Frame* frame) {
   if(!lane_decider_status) {
     return Stage::Status::ERROR;
   }
-  std::list<ReferenceLineInfo*>* reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
+  auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   const double now_time = frame->planning_start_time();
-  for (auto& reference_line_info : *reference_line_infos) {
+  for (auto& reference_line_info : reference_line_infos) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
     if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
         !status) {

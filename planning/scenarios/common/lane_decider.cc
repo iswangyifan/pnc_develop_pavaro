@@ -38,10 +38,10 @@ LaneDecider::LaneDecider(const LaneDeciderConfig& config,
 bool LaneDecider::Process(Frame* const frame) {
   auto* lane_change_status =
       internal_->mutable_planning_status()->mutable_lane_change_status();
-  auto* reference_line_infos = frame->GetReferenceLineInfos();
-  ADEBUG << "reference_line_infos.size() = " << reference_line_infos->size();
-  auto* cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
-  if (reference_line_infos->empty() || !cur_refrence_line_info) {
+  auto reference_line_infos = frame->GetReferenceLineInfos();
+  ADEBUG << "reference_line_infos.size() = " << reference_line_infos.size();
+  auto cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+  if (reference_line_infos.empty() || !cur_refrence_line_info) {
     AERROR
         << "Reference lines empty or cur_reference_line_info_ is not existed.";
     return false;
@@ -851,21 +851,21 @@ bool LaneDecider::CheckLaneBend(const Frame& frame) const {
 }
 
 bool LaneDecider::CheckLaneChangeEnd(Frame* frame) {
-  std::list<ReferenceLineInfo>* reference_lne_infos =
+  auto reference_lne_infos =
       frame->GetReferenceLineInfos();
   pnc::Vec2d truck_xy{
-      (*reference_lne_infos).front().truck_state().tractor_state().x(),
-      (*reference_lne_infos).front().truck_state().tractor_state().y()};
+      (reference_lne_infos).front()->truck_state().tractor_state().x(),
+      (reference_lne_infos).front()->truck_state().tractor_state().y()};
   pnc::SLPoint truck_sl;
-  (*reference_lne_infos).front().reference_line().XYToSL(truck_xy, &truck_sl);
+  (reference_lne_infos).front()->reference_line().XYToSL(truck_xy, &truck_sl);
 
   if (truck_sl.l() < config_.lane_change_l_thr()) {
-    auto* reference_line_info_priority =
+    auto reference_line_info_priority =
         frame->GetPrioritizedReferenceLineInfos();
-    auto iter = (*reference_line_info_priority).begin();
-    while (iter != reference_line_info_priority->end()) {
+    auto iter = (reference_line_info_priority).begin();
+    while (iter != reference_line_info_priority.end()) {
       if ((*iter)->is_change_lane()) {
-        reference_line_info_priority->erase(iter);
+        reference_line_info_priority.erase(iter);
       }
       iter++;
     }
@@ -976,7 +976,7 @@ bool LaneDecider::CheckLaneByDirection(Frame* const frame) {
 }
 bool LaneDecider::SetPrioritizedReferenceLineInfos(
     const LaneChangeDirection& direction, Frame* const frame) {
-  std::list<ReferenceLineInfo*> reference_line_infos_priority;
+  std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
   if (!cur_reference_line_info_) {
     AERROR << "Cur reference_line is not existed";
     return false;
@@ -1027,17 +1027,17 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(Frame* const frame,
 // TODO:reference_line nums will depend on map interface.
 // It will be modified in future;
 bool LaneDecider::IsOnNonRightRoad(Frame* const frame) const {
-  const auto* reference_line_infos = frame->GetReferenceLineInfos();
+  const auto reference_line_infos = frame->GetReferenceLineInfos();
   pnc::LaneOrder cur_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
-  if ((*reference_line_infos).size() <= 3) {
+  if ((reference_line_infos).size() <= 3) {
     if (cur_lane_order == pnc::LaneOrder::FIRST_LANE) {
       return false;
     } else {
       ADEBUG << "truck is on non-right road,road_size <= 3";
       return true;
     }
-  } else if ((*reference_line_infos).size() >= 4) {
+  } else if ((reference_line_infos).size() >= 4) {
     if (cur_lane_order == pnc::LaneOrder::FIRST_LANE ||
         cur_lane_order == pnc::LaneOrder::SECOND_LANE) {
       return false;
@@ -1052,14 +1052,14 @@ bool LaneDecider::IsOnNonRightRoad(Frame* const frame) const {
 // TODO:reference_line nums will depend on map interface.
 // It will be modified in future;
 bool LaneDecider::IsChangLaneforLeftRoad(Frame* const frame) const {
-  const auto* reference_line_infos = frame->GetReferenceLineInfos();
+  const auto reference_line_infos = frame->GetReferenceLineInfos();
   pnc::LaneOrder cur_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
   ADEBUG << "ecur_lane_order = " << cur_lane_order;
-  if ((*reference_line_infos).size() <= 1) {
+  if ((reference_line_infos).size() <= 1) {
     ADEBUG << "There is no left lane, lane change is not allowed";
     return false;
-  } else if ((*reference_line_infos).size() <= 4) {
+  } else if ((reference_line_infos).size() <= 4) {
     if (cur_lane_order == pnc::LaneOrder::FIRST_LANE) {
       ADEBUG << "ego is on rightmost road,allow to change left";
       return true;

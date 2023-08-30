@@ -33,7 +33,7 @@ void SpeedOptimizer::Init(const pnc::TaskConfig& config) { config_ = config; }
 
 void SpeedOptimizer::Reset() {}
 
-bool SpeedOptimizer::Process(ReferenceLineInfo* const reference_line_info,
+bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                              Frame* const frame) {
   Task::Process(reference_line_info, frame);
 

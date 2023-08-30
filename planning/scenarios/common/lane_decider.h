@@ -95,9 +95,9 @@ class LaneDecider {
   std::pair<std::array<double, 3>, double> ego_lane_front_closest_obs_;
   std::array<double, 3> truck_state_;
   pnc::SLPoint truck_sl_;
-  ReferenceLineInfo* cur_reference_line_info_;
-  ReferenceLineInfo* left_reference_line_info_;
-  ReferenceLineInfo* right_reference_line_info_;
+  std::shared_ptr<ReferenceLineInfo> cur_reference_line_info_;
+  std::shared_ptr<ReferenceLineInfo> left_reference_line_info_;
+  std::shared_ptr<ReferenceLineInfo> right_reference_line_info_;
   std::unique_ptr<LaneChangeSpeedDecider> lane_change_speed_decider_ptr_;
 };
 
