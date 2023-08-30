@@ -11,10 +11,10 @@
 namespace deepway {
 namespace pnc {
 
-std::random_device rd;  // 真实随机数产生器
-std::mt19937 mt(rd());  // 生成计算随机数mt
+std::random_device rd;  
+std::mt19937 mt(rd());  
 std::uniform_int_distribution<int> dist(
-    -1000, 1000);  // 生成-1000到1000之间的离散均匀分布数
+    -1000, 1000);  
 auto rnd = std::bind(dist, mt);
 
 void simulate_hard_computation() {

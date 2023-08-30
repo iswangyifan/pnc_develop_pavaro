@@ -147,7 +147,7 @@ class PathDeciderTest : public ::testing::Test {
     }
   }
 
-  void GeneratePathData(ReferenceLineInfo* reference_line_info) {
+  void GeneratePathData(std::shared_ptr<ReferenceLineInfo> reference_line_info) {
   auto* path_data = reference_line_info->mutable_path_data();
   std::vector<pnc::PathPoint> path_points;
   for (int i = 0; i < 200; ++i) {

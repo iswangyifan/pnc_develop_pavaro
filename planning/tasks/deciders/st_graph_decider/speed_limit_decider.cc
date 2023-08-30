@@ -14,7 +14,7 @@ namespace planning {
 
 SpeedLimitDecider::SpeedLimitDecider(
     const StGraphDeciderConfig& st_graph_config,
-    ReferenceLineInfo* const reference_line_info, Frame* const frame)
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame)
     : st_graph_config_(st_graph_config),
       reference_line_info_(reference_line_info),
       frame_(frame) {}

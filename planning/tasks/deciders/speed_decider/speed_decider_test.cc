@@ -196,7 +196,7 @@ class SpeedDeciderTest : public testing::Test {
     return path_data;
   }
 
-  void UpdateReferenceLineInfo(ReferenceLineInfo* reference_line_info) {  
+  void UpdateReferenceLineInfo(std::shared_ptr<ReferenceLineInfo> reference_line_info) {  
     auto path_data = GeneratePathData();
     PathData* mutable_path_data = reference_line_info->mutable_path_data();
     *mutable_path_data = path_data;
@@ -219,7 +219,7 @@ class SpeedDeciderTest : public testing::Test {
     pnc::PredictionObstacles prediction_obstacles_;
     pnc::Chassis chassis_;
     pnc::Localization localization_;
-    pnc::PadMessage pad_message_;
+    pnc::PadMessage pad_message_; 
 
     planning::Frame frame_;
     planning::LocalView local_view_;

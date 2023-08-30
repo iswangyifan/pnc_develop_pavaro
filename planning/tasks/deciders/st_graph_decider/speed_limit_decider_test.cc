@@ -180,7 +180,7 @@ class SpeedLimitDeciderTest : public testing::Test {
     return path_data;
   }
 
-  void UpdateReferenceLineInfo(ReferenceLineInfo* reference_line_info) {  
+  void UpdateReferenceLineInfo(std::shared_ptr<ReferenceLineInfo> reference_line_info) {  
     auto path_data = GeneratePathData();
     PathData* mutable_path_data = reference_line_info->mutable_path_data();
     *mutable_path_data = path_data;
