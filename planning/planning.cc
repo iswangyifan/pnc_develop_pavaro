@@ -211,13 +211,13 @@ bool Planning::CheckInput() {
   //   return false;
   // }
 
-  // if (now_timestamp_ms -
-  //         local_view_.prediction_obstacles->header().timestamp_sec() *
-  //             to_millin >
-  //     FLAGS_prediction_msg_delay_threshold) {
-  //   AERROR << "Input prediction_obstacles is delay!";
-  //   return false;
-  // }
+  if (now_timestamp_ms -
+          local_view_.prediction_obstacles->header().timestamp_sec() *
+              to_millin >
+      FLAGS_prediction_msg_delay_threshold) {
+    AERROR << "Input prediction_obstacles is delay!";
+    return false;
+  }
 
   if (now_timestamp_ms -
           local_view_.trailer_detection->header().timestamp_sec() * to_millin >

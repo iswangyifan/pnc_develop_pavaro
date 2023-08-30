@@ -5,7 +5,7 @@
 #include "planning/common/reference_line_info/reference_line_info.h"
 
 #include <cmath>
-#include "common/time/time.h"
+
 #include "common/logger/logger.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/truck_helper.h"
@@ -32,9 +32,6 @@ ReferenceLineInfo::ReferenceLineInfo(const pnc::TruckState& truck_state,
       reference_line_(reference_line) {}
 
 bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
-
-  const double t1 = pnc::Time::NowInSeconds();
-
   const auto& path_point = planning_start_point_.path_point();
   Box2d tractor_box = pnc::TruckHelper::TractorBox(path_point);
   
@@ -78,10 +75,6 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
     return false;
   }
   set_cruise_speed(FLAGS_default_cruise_speed);
-
-
-  AERROR <<"ref_line_info init: "<< (pnc::Time::NowInSeconds() - t1)*1000 << " ms";
-
   return true;
 }
 
