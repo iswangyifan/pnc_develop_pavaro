@@ -5,6 +5,7 @@
 #include "planning/scenarios/scenario_manager.h"
 
 #include "planning/scenarios/lane_follow/lane_follow_scenario.h"
+#include "planning/scenarios/road_change/road_change_scenario.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning_scenario_config.pb.h"
 #include "common/logger/logger.h"
@@ -31,8 +32,16 @@ void ScenarioManager::Observe(const Frame& frame) {
 }
 
 void ScenarioManager::ScenarioDispatch(const Frame& frame) {
-  pnc::ScenarioType scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-  if (current_scenario_->scenario_type()!= scenario_type) {
+  pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
+  if (current_scenario_->scenario_type() != pnc::ScenarioType::ROAD_CHANGE &&
+      frame.DistToChangePoint() < FLAGS_road_change_in_distance_threshold) {
+    scenario_type = pnc::ScenarioType::ROAD_CHANGE;
+  }
+  if (current_scenario_->scenario_type() == pnc::ScenarioType::ROAD_CHANGE &&
+      frame.DistToChangePoint() > FLAGS_road_change_out_distance_threshold) {
+    scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  }
+  if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ = CreateScenario(scenario_type);
   }
 }
@@ -45,6 +54,8 @@ void ScenarioManager::UpdatePlanningInternal(
 bool ScenarioManager::RegisterScenarios() {
   ACHECK(Scenario::LoadConfig(FLAGS_scenario_lane_follow_config_file, 
                               &scenario_config_map_[pnc::ScenarioType::LANE_FOLLOW]));
+  ACHECK(Scenario::LoadConfig(FLAGS_scenario_road_change_config_file, 
+                              &scenario_config_map_[pnc::ScenarioType::ROAD_CHANGE]));
   return true;
 }
 
@@ -54,6 +65,9 @@ std::unique_ptr<Scenario> ScenarioManager::CreateScenario(
   switch(scenario_type) {
     case pnc::ScenarioType::LANE_FOLLOW:
       ptr.reset(new LaneFollowScenario(scenario_config_map_[scenario_type], internal_));
+      break;
+    case pnc::ScenarioType::ROAD_CHANGE:
+      ptr.reset(new RoadChangeScenario(scenario_config_map_[scenario_type], internal_));
       break;
     default:
       return nullptr;

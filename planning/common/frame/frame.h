@@ -77,6 +77,8 @@ class Frame {
   const pnc::TrajectoryPoint& planning_start_point() const;
   const bool NearDestination() const;
   const pnc::Vec2d& destination() const;
+  const double DistToChangePoint() const;
+  const std::vector<std::string>& LanesToChangePoint() const;
 
  private:
   void Reset();
@@ -87,7 +89,7 @@ class Frame {
   void AddObstacle(const Obstacle& obstacle);
   void DestinationConvert();
   void CalculationReferenceLineInfo();
-
+  void BuildRoadChangeInfo();
  private:
   double planning_start_time_;
   LocalView local_view_;
@@ -104,6 +106,9 @@ class Frame {
   static std::string last_ego_lane_id_;
   std::string recommended_lane_id_;
   pnc::Vec2d destination_xy_;
+  static inline pnc::Vec2d change_point_xy_ = {};
+  static inline uint32_t change_direction_ = {};
+  static inline std::vector<std::string> lane_ids_ = {};
 };
 
 }  // namespace planning

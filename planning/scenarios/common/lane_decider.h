@@ -23,6 +23,8 @@ class LaneDecider {
               std::shared_ptr<PlanningInternal>& internal);
   ~LaneDecider() = default;
   bool Process(Frame* const frame);
+  bool Process(const std::string& target_lane_id,
+               Frame* const frame);
 
  private:
   void LaneDeciderInit(Frame* const frame);

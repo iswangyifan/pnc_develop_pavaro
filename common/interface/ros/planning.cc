@@ -43,6 +43,8 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
 
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
+  } else if (proto.scenario_status().scenario_type() == ScenarioType::ROAD_CHANGE) {
+    msg_ptr->scenario_type = planning_msgs::msg::Planning::ROAD_CHANGE;
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
@@ -55,6 +57,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              StageType::LANE_FOLLOW_DEFAULT_STAGE) {
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::ROAD_CHANGE_DEFAULT_STAGE) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE;
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
@@ -209,6 +215,9 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   if (msg_ptr->scenario_type == planning_msgs::msg::Planning::LANE_FOLLOW) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::LANE_FOLLOW);
+  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::ROAD_CHANGE) {
+    proto->mutable_scenario_status()->set_scenario_type(
+        ScenarioType::ROAD_CHANGE);
   }
 
   if (msg_ptr->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
@@ -217,6 +226,10 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::LANE_FOLLOW_DEFAULT_STAGE);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::ROAD_CHANGE_DEFAULT_STAGE);
   }
 
   planning::ObjectDecision obstacle_decision_temp;

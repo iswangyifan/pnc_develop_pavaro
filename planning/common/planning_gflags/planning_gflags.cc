@@ -15,6 +15,15 @@ DEFINE_double(planning_loop_rate, 10, "planning module loop rate, hz");
 DEFINE_string(scenario_lane_follow_config_file, 
     "configs/planning/scenarios/lane_follow_scenario_config.pb.txt", 
     "lane follow scenario config file.");
+DEFINE_string(scenario_road_change_config_file, 
+    "configs/planning/scenarios/road_change_scenario_config.pb.txt", 
+    "road change scenario config file.");
+
+// scenario condition
+DEFINE_double(road_change_in_distance_threshold, 2000.0, 
+    "Distance when change into RoadChange scenario.");
+DEFINE_double(road_change_out_distance_threshold, 2500.0, 
+    "Distance when out from RoadChange scenario.");
 
 // lane decider default config file
 DEFINE_string(lane_decider_default_config_file,
@@ -34,6 +43,7 @@ DEFINE_double(speed_lon_decision_horizon, 200.0,
               "Longitudinal horizon for speed decision making (meter)");
 
 DEFINE_double(default_cruise_speed, 5.0, "default cruise speed");
+DEFINE_double(road_change_cruise_speed, 11.1, "road change cruise speed");
 DEFINE_double(trajectory_time_length, 8.0, "Trajectory time length");
 DEFINE_double(
     trajectory_time_min_interval, 0.02,

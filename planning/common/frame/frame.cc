@@ -42,6 +42,7 @@ bool Frame::Init(const double current_timestamp,
     return false;
   }
   CalculationReferenceLineInfo();
+  BuildRoadChangeInfo();
   const double time_2 = pnc::Time::NowInSeconds();
   ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
   return true;
@@ -345,6 +346,90 @@ void Frame::DestinationConvert() {
 }
 
 const pnc::Vec2d& Frame::destination() const { return destination_xy_; }
+
+void Frame::BuildRoadChangeInfo() {
+  if (!local_view_.routing->mutable_header()->has_timestamp_sec() ||
+      pnc::Time::NowInSeconds() -
+              local_view_.routing->mutable_header()->timestamp_sec() >
+          1.0) {
+    return;
+  }
+
+  auto equal = [] (double x, double y) { return std::abs(x - y) < 1e-6; };
+  if (equal(local_view_.routing->change_point().x(), change_point_xy_.x()) &&
+      equal(local_view_.routing->change_point().y(), change_point_xy_.y()) &&
+      local_view_.routing->direction() == change_direction_) {
+    return;
+  }
+
+  change_point_xy_.set_x(local_view_.routing->change_point().x());
+  change_point_xy_.set_y(local_view_.routing->change_point().y());
+  change_direction_ = local_view_.routing->direction();
+
+  // todo by tony: analyze lane path from hdmap
+  lane_ids_.clear();
+  if (cur_reference_line_info_) {
+    lane_ids_.emplace_back(cur_reference_line_info_->reference_line().id());
+  }
+  switch (change_direction_) {
+    case 1:
+      if (left_reference_line_info_) {
+        lane_ids_.emplace_back(
+            left_reference_line_info_->reference_line().id());
+      }
+      break;
+    case 2:
+      if (right_reference_line_info_) {
+        lane_ids_.emplace_back(
+            right_reference_line_info_->reference_line().id());
+      }
+      break;
+    case 0:
+    case 3:
+    default:
+      break;
+  }
+}
+
+const double Frame::DistToChangePoint() const {
+  auto equal = [](double x, double y) { return std::abs(x - y) < 1e-6; };
+  if (equal(0, change_point_xy_.x()) && equal(0, change_point_xy_.y())) {
+    return std::numeric_limits<double>::max();
+  }
+
+  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+  double local_x = change_point_xy_.x();
+  double local_y = change_point_xy_.y();
+  deepway::pnc::TransformLocalToVehicleCoord(
+      local_view_.localization->gloal_localize().x(),
+      local_view_.localization->gloal_localize().y(),
+      local_view_.localization->gloal_localize().theta(), &local_x, &local_y);
+
+  auto distance =
+      std::hypot(local_x - truck_state_.tractor_state().x(),
+                 local_y - truck_state_.tractor_state().y());
+  if (!cur_reference_line_info_) {
+    return distance;
+  }
+
+  pnc::Vec2d point_xy(local_x, local_y);
+  pnc::SLPoint point_sl;
+  if (!cur_reference_line_info_->reference_line().XYToSL(point_xy, &point_sl)) {
+    return distance;
+  }
+
+  if (distance < 200 && point_sl.l() < 10 &&
+      point_sl.s() < cur_reference_line_info_->reference_line().length()) {
+    ADEBUG << "extremely close to change point " << point_sl.s();
+    return point_sl.s();
+  }
+
+  return distance;
+}
+
+const std::vector<std::string>& Frame::LanesToChangePoint() const {
+  return lane_ids_;
+}
 
 void Frame::Reset() {
   ego_lane_id_.clear();
