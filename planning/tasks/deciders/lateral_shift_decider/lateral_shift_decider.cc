@@ -23,7 +23,7 @@ void LateralShiftDecider::Init(const pnc::TaskConfig& config) {
 
 void LateralShiftDecider::Reset() {}
 
-bool LateralShiftDecider::Process(ReferenceLineInfo* const reference_line_info,
+bool LateralShiftDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                                   Frame* const frame) {
   if (frame == nullptr) {
     AINFO << " frame is null";

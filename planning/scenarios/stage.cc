@@ -48,7 +48,7 @@ Stage::Stage(const pnc::StageConfig& config,
   }
 }
 
-void Stage::PlanFallbackTrajectory(ReferenceLineInfo* reference_line_info) {
+void Stage::PlanFallbackTrajectory(std::shared_ptr<ReferenceLineInfo> reference_line_info) {
   const double unit_s = 1.0;
   const auto& reference_line = reference_line_info->reference_line();
   const auto& start_point = reference_line_info->planning_start_point().path_point();
@@ -121,7 +121,7 @@ SpeedData Stage::GenerateStopProfile(const double init_speed,
   return speed_data;
 }
 
-bool Stage::ProcessTaskOnReferenceLine(ReferenceLineInfo* const reference_line_info, Frame* frame) {
+bool Stage::ProcessTaskOnReferenceLine(std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* frame) {
   // if (!reference_line_info->drivable()) {
   //   return false;
   // }
@@ -169,7 +169,7 @@ bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
   return true;
 }
 
-void Stage::RecordDebugInfo(ReferenceLineInfo* reference_line_info,
+void Stage::RecordDebugInfo(std::shared_ptr<ReferenceLineInfo> reference_line_info,
                             const std::string& name,
                             const double time_diff_ms) {
 

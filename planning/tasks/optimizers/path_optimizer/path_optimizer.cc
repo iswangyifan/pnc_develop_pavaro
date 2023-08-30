@@ -36,7 +36,7 @@ void PathOptimizer::Reset() {
 }
 
 bool PathOptimizer::Process(
-    ReferenceLineInfo* const reference_line_info, Frame* const frame) {
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame) {
   Task::Process(reference_line_info, frame);
 
   if (!config_.path_optimizer_config().enabled()) {

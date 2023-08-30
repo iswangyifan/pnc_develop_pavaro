@@ -16,7 +16,7 @@ class SpeedOptimizer : public Task {
                  const std::shared_ptr<PlanningInternal>& internal);
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(ReferenceLineInfo* const reference_line_info,
+  bool Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                Frame* const frame) override;
   std::string DebugString() const;
   void DrawDebugInfo();

@@ -18,7 +18,7 @@ void PathDecider::Init(const pnc::TaskConfig& config) { config_ = config; }
 
 void PathDecider::Reset() {}
 
-bool PathDecider::Process(ReferenceLineInfo* const reference_line_info,
+bool PathDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                           Frame* const frame) {
   ADEBUG << "PathDecider in";
   Task::Process(reference_line_info, frame);
@@ -179,7 +179,7 @@ ObjectStop PathDecider::GenerateObjectStopDecision(
 }
 
 void PathDecider::AddPathEndStop(Frame* const frame,
-                                 ReferenceLineInfo* const reference_line_info) {
+                                 std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
   if(reference_line_info->path_data().frenet_points().size() == 0) {
     return;
   }
@@ -204,7 +204,7 @@ void PathDecider::AddPathEndStop(Frame* const frame,
 }
 
 void PathDecider::AddDestinationStop(
-    Frame* const frame, ReferenceLineInfo* const reference_line_info) {
+    Frame* const frame, std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
   if (!frame->NearDestination()) {
     return;
   }
@@ -230,7 +230,7 @@ void PathDecider::AddDestinationStop(
 }
 
 void PathDecider::AddReferencelineEndStop(
-    Frame* const frame, ReferenceLineInfo* const reference_line_info) {
+    Frame* const frame, std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
   double remain_s = reference_line_info->reference_line().length() -
                     reference_line_info->tractor_sl_boundary().end_s();
   ADEBUG <<"remain_s = " << remain_s;
@@ -257,7 +257,7 @@ void PathDecider::AddReferencelineEndStop(
 int PathDecider::BuildStopDecision(
     const std::string& stop_wall_id, const double stop_line_s,
     const double stop_distance, Frame* const frame,
-    ReferenceLineInfo* const reference_line_info) {
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
   CHECK_NOTNULL(frame);
   CHECK_NOTNULL(reference_line_info);
 

@@ -33,7 +33,7 @@ void SpeedDecider::Reset() {
   frame_ = nullptr;
 }
 
-bool SpeedDecider::Process(ReferenceLineInfo* const reference_line_info,
+bool SpeedDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                            Frame* const frame) {
   if (reference_line_info == nullptr || frame == nullptr) {
     AERROR << "ptr reference line info is nullptr";

@@ -24,7 +24,7 @@ class Task {
   virtual void Init(const pnc::TaskConfig& config) = 0;
   virtual void Reset() = 0;
 
-  virtual bool Process(ReferenceLineInfo* const reference_line_info, Frame* const frame);
+  virtual bool Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame);
   virtual bool Process(Frame* frame);
   const std::string& name() const {
     return name_;
@@ -35,7 +35,7 @@ class Task {
   pnc::TaskConfig config_;
   std::shared_ptr<PlanningInternal> internal_;
   Frame* frame_;
-  ReferenceLineInfo* reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> reference_line_info_ = nullptr;
 };
 
 } // namespace planning
