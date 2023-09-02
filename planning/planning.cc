@@ -58,7 +58,7 @@ bool Planning::Process(const LocalView& local_view,
   frame_.reset(new Frame());
   if (frame_ == nullptr) {
     AERROR << "Frame ptr is nullptr.";
-    GenerateStopTrajectory(ptr_trajectory_pb);
+    GenerateFallbackTrajectory(ptr_trajectory_pb);
     return false;
   }
 
@@ -67,19 +67,20 @@ bool Planning::Process(const LocalView& local_view,
   const double start_timestamp = pnc::Time::NowInSeconds();
   if (!CheckInput()) {
     AERROR << "LocalView Input Check Failed.";
-    GenerateStopTrajectory(ptr_trajectory_pb);
+    GenerateFallbackTrajectory(ptr_trajectory_pb);
     return false;
   }
 
   bool status = pnc::TruckStateProvider::Update(
       *(local_view_.localization), *(local_view_.chassis_info),
       *(local_view_.trailer_detection));
-  // for debug
+
   if (!status) {
     AERROR << "Truck State Provider Update Failed.";
-    GenerateStopTrajectory(ptr_trajectory_pb);
+    GenerateFallbackTrajectory(ptr_trajectory_pb);
     return false;
   }
+
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
 
@@ -103,7 +104,7 @@ bool Planning::Process(const LocalView& local_view,
       local_view_.em_lanes, localize_pose, &reference_lines);
   if (!status) {
     AERROR << "Create Reference lines failed.";
-    GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
+    GenerateFallbackTrajectory(ptr_trajectory_pb);
     return false;
   }
 
@@ -114,8 +115,10 @@ bool Planning::Process(const LocalView& local_view,
 
   if (status) {
     FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
+    internal_->mutable_last_planning_status()->CopyFrom(internal_->planning_status());
+    internal_->set_fallback_counter(0);
   } else {
-    GenerateStopTrajectory(ptr_trajectory_pb, &truck_state);
+    GenerateFallbackTrajectory(ptr_trajectory_pb);
   }
   return true;
 }
@@ -335,51 +338,50 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
 }
 
 //TODO(xinwei): Estop in danerous, highway and overload especially
-void Planning::GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb,
-                                      pnc::TruckState* truck_state) {
-  internal_->clear_publishable_trajectory();
+void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
-  ptr_trajectory_pb->clear_trajectory_point();
+  internal_->mutable_planning_status()->CopyFrom(internal_->last_planning_status());
 
-  const double max_t = FLAGS_fallback_total_time;  // default: 3.0
-  const double unit_t = FLAGS_fallback_time_unit;  // default: 0.1
-
-  TrajectoryPoint tp;
-  auto* path_point = tp.mutable_path_point();
-  //TODO(xinwei): x,y,theta of TruckState is equal to zero in vehicle body coordinate.
-  //use zero directly.
-  if (truck_state != nullptr) {
-    path_point->set_x(truck_state->tractor_state().x());
-    path_point->set_y(truck_state->tractor_state().y());
-    path_point->set_theta(truck_state->tractor_state().heading());
-  } else {
-    path_point->set_x(0.0);
-    path_point->set_y(0.0);
-    path_point->set_theta(0.0);
-  }
-  path_point->set_s(0.0);
-  tp.set_v(0.0);
-  tp.set_a(0.0);
-  for (double t = 0.0; t < max_t; t += unit_t) {
-    tp.set_relative_time(t);
-    auto next_point = ptr_trajectory_pb->add_trajectory_point();
-    next_point->CopyFrom(tp);
-  }
-  ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
-  ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
-  
-  if (last_localize_pose_.is_valid) {
-    auto* localize_pose = ptr_trajectory_pb->mutable_localize_pose();
-    localize_pose->set_x(last_localize_pose_.x);
-    localize_pose->set_y(last_localize_pose_.y);
-    localize_pose->set_theta(last_localize_pose_.heading);
-  } else {
+  PublishableTrajectory* last_trajectory_ptr = internal_->mutable_publishable_trajectory();
+  if (!last_trajectory_ptr || last_trajectory_ptr->empty()) {
     ptr_trajectory_pb->clear_trajectory_point();
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("Localize is unvalid");
+    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+    ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+    return;
   }
-  ADEBUG << "Generate stop trajectory";
+  
+  // this condition occurs when no localize anytime
+  if (!last_localize_pose_.is_valid) {
+    ptr_trajectory_pb->clear_trajectory_point();
+    pnc::EStop estop;
+    estop.set_is_estop(true);
+    estop.set_reason("Localize is unvalid");
+    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+    ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+    return;
+  }
+
+  ptr_trajectory_pb->mutable_trajectory_point()->CopyFrom(
+      {last_trajectory_ptr->begin(), last_trajectory_ptr->end()});
+  double dt = last_trajectory_ptr->header_time() - ptr_trajectory_pb->header().timestamp_sec();
+  for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
+    p.set_relative_time(p.relative_time() + dt);
+  }
+  FillPlanningPb(false, ptr_trajectory_pb);
+  ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+
+  int fallback_counter = internal_->fallback_counter() + 1;
+  internal_->set_fallback_counter(fallback_counter);
+  if (fallback_counter >= FLAGS_fallback_counter_threshold) {
+    internal_->set_is_report_mrm(true);
+  }
+
+  last_trajectory_ptr->set_header_time(ptr_trajectory_pb->header().timestamp_sec());
+  last_trajectory_ptr->UpdateRelativeTime(dt);
+  ADEBUG << "Generate fallback trajectory";
 }
 
 void Planning::TransformLastPublishedTrajectory(

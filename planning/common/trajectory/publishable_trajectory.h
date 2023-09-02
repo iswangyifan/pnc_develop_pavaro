@@ -25,6 +25,10 @@ class PublishableTrajectory : public DiscretizedTrajectory {
     return header_time_;
   }
 
+  void set_header_time(const double header_time) {
+    header_time_ = header_time;
+  }
+
   void PopulateTrajectoryProtobuf(ADCTrajectory* trajectory_pb);
 
  private:

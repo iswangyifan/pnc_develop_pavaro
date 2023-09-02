@@ -69,10 +69,6 @@ class Stage {
 
   bool ProcessTaskOnOpenSpace(Frame* frame);
 
-  void PlanFallbackTrajectory(std::shared_ptr<ReferenceLineInfo> reference_line_info);
-
-  SpeedData GenerateStopProfile(const double init_speed, const double init_acc);
-
   void RecordDebugInfo(std::shared_ptr<ReferenceLineInfo> reference_line_info,
                        const std::string& name, const double time_diff_ms);
 
