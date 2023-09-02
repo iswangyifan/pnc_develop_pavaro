@@ -42,8 +42,6 @@ Stage::Status LaneFollowStage::Process(Frame* frame) {
       return Stage::Status::PROCESSING;
     } else {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
-      PlanFallbackTrajectory(reference_line_info);
-      reference_line_info->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
       return Stage::Status::ERROR;
     }
   }

@@ -147,5 +147,11 @@ const TrajectoryPoint& DiscretizedTrajectory::TrajectoryPointAt(
   return data()[index];
 }
 
+void DiscretizedTrajectory::UpdateRelativeTime(const double dt) {
+  for (size_t i = 0; i < size(); ++i) {
+    data()[i].set_relative_time(data()[i].relative_time() + dt);
+  }
+}
+
 } // namespace planning
 } // namespace deepway

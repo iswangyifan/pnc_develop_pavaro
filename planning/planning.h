@@ -44,8 +44,7 @@ class Planning {
 
   void FillHeader(ADCTrajectory* const ptr_trajectory_pb);
 
-  void GenerateStopTrajectory(ADCTrajectory* ptr_trajectory_pb, 
-                              pnc::TruckState* truck_state = nullptr);
+  void GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb);
 
   void TransformLastPublishedTrajectory(
       const pnc::LocalizePose& last_localize_pose,

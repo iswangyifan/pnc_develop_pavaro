@@ -117,6 +117,7 @@ DEFINE_double(prediction_msg_delay_threshold, 200,
               "prediction msg delay threshold");
 DEFINE_double(trailer_msg_delay_threshold, 200, 
               "trailer msg delay threshold");
-DEFINE_double(fallback_reference_line_cost, 1000, "fallback reference line cost");
+
+DEFINE_double(fallback_counter_threshold, 1, "fallback counter threshold");
 }  // namespace planning
 } // namesapce deepway
