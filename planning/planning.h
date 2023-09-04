@@ -52,6 +52,7 @@ class Planning {
       PublishableTrajectory* const prev_trajectory);
 
  private:
+  uint64_t sequence_num_ = 0;
   PlanningConfig config_;
   LocalView local_view_;
   ScenarioManager scenario_manager_;
