@@ -21,7 +21,7 @@ stage_config: {
         time_limit: 1
         polish:true
         enable_print_log: true
-        prediction_horizon: 10
+        prediction_horizon: 40
         control_horizon: 4
         enable_warm_start: true
       }

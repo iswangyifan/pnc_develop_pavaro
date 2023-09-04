@@ -22,15 +22,10 @@ double PointDistanceSquare(const pnc::TrajectoryPoint &point, const double x,
 }
 }  // namespace
 
-TrajectoryAnalyzer::TrajectoryAnalyzer(
+void TrajectoryAnalyzer::Update(
     const planning::ADCTrajectory *planning_published_trajectory) {
   header_time_ = planning_published_trajectory->header().timestamp_sec();
-  // trajectory_points_.clear();
 
-  // for (const auto &point : planning_published_trajectory->trajectory_point())
-  // {
-  //   trajectory_points_.emplace_back(point);
-  // }
   trajectory_points_ = std::vector<deepway::pnc::TrajectoryPoint>(
       planning_published_trajectory->trajectory_point().begin(),
       planning_published_trajectory->trajectory_point().end());

@@ -22,6 +22,10 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
   proto->set_emergency_light(msg->emergency_light);
   proto->set_vehicle_mass(msg->vehicle_mass);
 
+  proto->set_wheel_torque_isvalid(msg->wheel_torque_isvalid);
+  proto->set_decelerate_isvalid(msg->decelerate_isvalid);
+  proto->set_steering_isvalid(msg->steering_isvalid);
+
   // gear
   switch (msg->gear_position) {
     case 0:
@@ -89,6 +93,10 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->parking_brake = proto.parking_brake();
   msg->emergency_light = proto.emergency_light();
   msg->vehicle_mass = proto.vehicle_mass();
+
+  msg->wheel_torque_isvalid = proto.wheel_torque_isvalid();
+  msg->decelerate_isvalid = proto.decelerate_isvalid();
+  msg->steering_isvalid = proto.steering_isvalid();
 
   // gear
   switch (proto.gear()) {

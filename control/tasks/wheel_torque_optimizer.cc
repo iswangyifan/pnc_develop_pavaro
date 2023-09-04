@@ -44,7 +44,8 @@ bool WheelTorqueOptimizer::LoadScheduler() {
   const auto &resistance_force_table = config_.resistance_force_table();
   pnc::Interpolation2D::DataType xyz1;
   for (const auto &scheduler : resistance_force_table.scheduler()) {
-    xyz1.push_back(std::make_tuple(scheduler.speed_kph(), scheduler.mass_kg(), scheduler.force_n()));
+    xyz1.push_back(std::make_tuple(scheduler.speed_kph(), scheduler.mass_kg(),
+                                   scheduler.force_n()));
   }
   resistance_force_interpolation_.reset(new pnc::Interpolation2D);
   if (!resistance_force_interpolation_->Init(xyz1)) {
@@ -65,14 +66,6 @@ void WheelTorqueOptimizer::InitFilters() {
     acceleration_filter_ = pnc::SecondOrderLowPassFilter(
         FLAGS_control_period, config_.acceleration_filter_cutoff_freq());
   }
-  AERROR << "[WheelTorqueOptimizer] FLAGS_control_period:" << FLAGS_control_period;
-  AERROR << "[WheelTorqueOptimizer] acceleration_filter_cutoff_freq:" << config_.acceleration_filter_cutoff_freq();
-  for (auto pr1 : acceleration_filter_.denominators()) {
-    AERROR << "[WheelTorqueOptimizer] proc acceleration_filter_.denominators():" << pr1;
-  }
-  for (auto pr2 : acceleration_filter_.numerators()) {
-    AERROR << "[WheelTorqueOptimizer] proc acceleration_filter_.numerators():" << pr2;
-  }
 
   if (config_.enable_brake_filter()) {
     brake_filter_ = pnc::SecondOrderLowPassFilter(
@@ -90,7 +83,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
   trajectory_message_ = local_view.trajectory.get();
-  trajectory_analyzer_ = TrajectoryAnalyzer(trajectory_message_);
+  trajectory_analyzer_.Update(trajectory_message_);
   auto debug = cmd->mutable_debug()->mutable_longitudinal_debug();
   debug->Clear();
 
@@ -122,12 +115,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //        << acceleration_cmd;
 
   // 3. acceleration physics limit
-  acceleration_cmd =
-      pnc::Clamp(acceleration_cmd,
-                 -1 * truck_param_.tractor_config().max_deceleration(),
-                 truck_param_.tractor_config().max_acceleration());
-  // ADEBUG << "[WheelTorqueOptimizer] cmd after physics limit: "
-  //        << acceleration_cmd;
+  acceleration_cmd = pnc::Clamp(
+      acceleration_cmd, -1 * truck_param_.tractor_config().max_deceleration(),
+      truck_param_.tractor_config().max_acceleration());
+  ADEBUG << "[WheelTorqueOptimizer] cmd after physics limit: "
+         << acceleration_cmd;
 
   // 4. vehicle stop logic
   acceleration_cmd_kinematic_ =
@@ -135,10 +127,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                 (2 * std::max(path_remain_, 0.1)));
   acceleration_cmd_kinematic_ =
       pnc::Clamp(acceleration_cmd_kinematic_, -2.0, 0.0);
-
+  ADEBUG << "[WheelTorqueOptimizer] path_remain_: " << path_remain_;
   if (path_remain_ < 5.0 && pnc::TruckStateProvider::speed() <= 3.5) {
-    acceleration_cmd =
-        std::max(acceleration_cmd, acceleration_cmd_kinematic_);
+    acceleration_cmd = std::max(acceleration_cmd, acceleration_cmd_kinematic_);
     if (path_remain_ < 1.0 && preview_acceleration_reference_ < 0.01) {
       acceleration_cmd = std::min(acceleration_cmd, -1.0);
     }
@@ -155,28 +146,20 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 5. acceleration rate limit
   acceleration_cmd =
       pnc::Clamp(acceleration_cmd,
-                 previous_acceleration_cmd_ - config_.vehicle_jerk_limit() * FLAGS_control_period,
-                 previous_acceleration_cmd_ + config_.vehicle_jerk_limit() * FLAGS_control_period);
+                 previous_acceleration_cmd_ -
+                     config_.vehicle_jerk_limit() * FLAGS_control_period,
+                 previous_acceleration_cmd_ +
+                     config_.vehicle_jerk_limit() * FLAGS_control_period);
   previous_acceleration_cmd_ = acceleration_cmd;
-  ADEBUG << "[WheelTorqueOptimizer] cmd after rate limit: "
-         << acceleration_cmd;
+  ADEBUG << "[WheelTorqueOptimizer] cmd after rate limit: " << acceleration_cmd;
 
   if (config_.enable_acceleration_filter()) {
-    acceleration_cmd =
-        acceleration_filter_.Filter(acceleration_cmd);
-    ADEBUG << "[WheelTorqueOptimizer] cmd after filter: "
-           << acceleration_cmd;
-    // for(auto pr1:acceleration_filter_.denominators()){
-    //     AERROR << "[WheelTorqueOptimizer] proc acceleration_filter_.denominators():" << pr1;
-    // }
-    // for(auto pr2:acceleration_filter_.numerators()){
-    //     AERROR << "[WheelTorqueOptimizer] proc acceleration_filter_.numerators():" << pr2;
-    // }
+    acceleration_cmd = acceleration_filter_.Filter(acceleration_cmd);
+    ADEBUG << "[WheelTorqueOptimizer] cmd after filter: " << acceleration_cmd;
   }
 
   // 6. vice longitudinal dynamics
-  double wheel_torque_cmd =
-      InverseLongitudinalModel(debug, acceleration_cmd);
+  double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
   // ADEBUG  << "[WheelTorqueOptimizer] wheel_torque_cmd after "
   // "InverseLongitudinalModel: " << wheel_torque_cmd;
 
@@ -206,7 +189,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // // max motor torque is 500Nm
   // bool use_ebs_brake=1;
   double brake_acceleration_cmd = 0.0;
-  // if (use_ebs_brake && vehicle_acceleration_count_ >= control_command_switch_count) {
+  // if (use_ebs_brake && vehicle_acceleration_count_ >=
+  // control_command_switch_count) {
   //     brake_acceleration_cmd = 0.0;
   // } else {
   //     wheel_torque_cmd = 0.0;
@@ -223,37 +207,44 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     brake_acceleration_cmd = 0.0;
   }
 
-  // if (pnc::TruckStateProvider::speed() <= 25 / 3.6 && wheel_torque_cmd <= 0) {
+  // if (pnc::TruckStateProvider::speed() <= 25 / 3.6 && wheel_torque_cmd <= 0)
+  // {
   //   wheel_torque_cmd = 0.0;
   // }
 
   // 10. wheel torque rate limit，扭矩限制和车重有关
-  wheel_torque_cmd = pnc::Clamp(
-      wheel_torque_cmd,
-      previous_wheel_torque_cmd_ - config_.wheel_torque_rate_limit() * FLAGS_control_period,
-      previous_wheel_torque_cmd_ + config_.wheel_torque_rate_limit() * FLAGS_control_period);
+  wheel_torque_cmd =
+      pnc::Clamp(wheel_torque_cmd,
+                 previous_wheel_torque_cmd_ -
+                     config_.wheel_torque_rate_limit() * FLAGS_control_period,
+                 previous_wheel_torque_cmd_ +
+                     config_.wheel_torque_rate_limit() * FLAGS_control_period);
   previous_wheel_torque_cmd_ = wheel_torque_cmd;  // ??
-  ADEBUG << "[WheelTorqueOptimizer] cmd after rate limit: " << wheel_torque_cmd;
+  ADEBUG << "[WheelTorqueOptimizer] torque_cmd after rate limit: "
+         << wheel_torque_cmd;
 
   // 11. wheel torque filter
   if (config_.enable_wheel_torque_filter()) {
     wheel_torque_cmd = wheel_torque_filter_.Filter(wheel_torque_cmd);
-    ADEBUG << "[WheelTorqueOptimizer] cmd after filter: " << wheel_torque_cmd;
+    ADEBUG << "[WheelTorqueOptimizer] torque_cmd after filter: "
+           << wheel_torque_cmd;
   }
 
   // 12. wheel torque physics limit
   wheel_torque_cmd =
       pnc::Clamp(wheel_torque_cmd, config_.wheel_torque_max_limit(),
                  config_.wheel_torque_min_limit());
-  ADEBUG << "[WheelTorqueOptimizer] cmd after physics limit: "
+  ADEBUG << "[WheelTorqueOptimizer] torque_cmd after physics limit: "
          << wheel_torque_cmd;
-  if(brake_acceleration_cmd<-0.01){
+  if (brake_acceleration_cmd < -0.01) {
     wheel_torque_cmd = 0.0;
   }
 
   // 13. set control command for real vehicle
   // use_ebs_brake = 1; // this meaning ?
+  cmd->set_decelerate_isvalid(true);
   cmd->set_decelerate(brake_acceleration_cmd);
+  cmd->set_wheel_torque_isvalid(true);
   cmd->set_wheel_torque(wheel_torque_cmd);
 
   ADEBUG << "[WheelTorqueOptimizer] wheel_torque_cmd: " << cmd->wheel_torque();
@@ -276,7 +267,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //        << cmd->acceleration();
 
   // 14. set gear location, need add more algorithms in L4 project
-  CalculateGearPositionCommand(local_view.chassis_info->gear_info().gearbox_actual(), cmd);
+  CalculateGearPositionCommand(
+      local_view.chassis_info->gear_info().gearbox_actual(), cmd);
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
@@ -363,21 +355,21 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
     } else {
       // ADEBUG << "[WheelTorqueOptimizer] the point by speed condition.";
     }
-
-    double s_matched = injector_->s_matched();
-    debug->set_path_remain(
-        trajectory_message_->trajectory_point(stop_index).path_point().s() -
-        s_matched);
-    path_remain_ =
-        trajectory_message_->trajectory_point(stop_index).path_point().s() -
-        s_matched;
-    // ADEBUG << "[WheelTorqueOptimizer] path remain: " << path_remain_;
   }
+
+  double s_matched = injector_->s_matched();
+  debug->set_path_remain(
+      trajectory_message_->trajectory_point(stop_index).path_point().s() -
+      s_matched);
+  path_remain_ =
+      trajectory_message_->trajectory_point(stop_index).path_point().s() -
+      s_matched;
+  // ADEBUG << "[WheelTorqueOptimizer] path remain: " << path_remain_;
 }
 
 double WheelTorqueOptimizer::InverseLongitudinalModel(
     LongitudinalDebug *const debug, const double &acceleration_cmd) {
-  bool use_resistance_force_calib = true;
+  bool use_resistance_force_calib = false;
   // vehicle mass need changed by time
   const double vehicle_mass = injector_->vehicle_mass();  // 11446 22360 kg
   // ADEBUG << "[WheelTorqueOptimizer] vehicle_mass: " << vehicle_mass;
@@ -414,8 +406,8 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
     force_resistance = resistance_force_interpolation_->Interpolate(
         std::make_pair(pnc::TruckStateProvider::speed() * 3.6, vehicle_mass));
   } else {
-    force_resistance =
-        force_rolling_resistance + force_air_resistance + force_grade_resistance;
+    force_resistance = force_rolling_resistance + force_air_resistance +
+                       force_grade_resistance;
   }
 
   double force_inertial = vehicle_mass * acceleration_cmd;
@@ -441,9 +433,7 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
   // ADEBUG << "[WheelTorqueOptimizer] gear_position: " << cmd->gear();
 }
 
-void WheelTorqueOptimizer::Reset() {
-  previous_acceleration_cmd_ = 0.0;
-}
+void WheelTorqueOptimizer::Reset() { previous_acceleration_cmd_ = 0.0; }
 
 }  // namespace control
 

@@ -21,27 +21,29 @@ namespace control {
 
 class MpcSolver {
  public:
-  MpcSolver(const std::vector<Eigen::MatrixXd>& matrix_a,
-            const std::vector<Eigen::MatrixXd>& matrix_b,
-            const std::vector<Eigen::MatrixXd>& matrix_c,
-            const Eigen::MatrixXd& matrix_q, const Eigen::MatrixXd& matrix_q_f,
-            const Eigen::MatrixXd& matrix_r, const Eigen::MatrixXd& matrix_rd,
-            const Eigen::VectorXd& matrix_initial_x,
-            const Eigen::VectorXd& matrix_u_lower,
-            const Eigen::VectorXd& matrix_u_upper,
-            const Eigen::VectorXd& matrix_dot_u_lower,
-            const Eigen::VectorXd& matrix_dot_u_upper,
-            const std::vector<Eigen::VectorXd>& matrix_x_lower,
-            const std::vector<Eigen::VectorXd>& matrix_x_upper,
-            const std::vector<Eigen::VectorXd>& matrix_x_ref,
-            const MpcSolverConfig& config);
+  MpcSolver() = default;
+  ~MpcSolver();
+  void Update(const std::vector<Eigen::MatrixXd>& matrix_a,
+              const std::vector<Eigen::MatrixXd>& matrix_b,
+              const std::vector<Eigen::MatrixXd>& matrix_c,
+              const Eigen::VectorXd& matrix_initial_x,
+              const std::vector<Eigen::VectorXd>& matrix_x_ref);
 
-  bool Solve(std::vector<std::vector<double>>* const predicted_state,
-             std::vector<std::vector<double>>* const
-                 control_cmd);  // cost too much cpu
+  void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
+            const Eigen::MatrixXd& matrix_q_f, const Eigen::MatrixXd& matrix_r,
+            const Eigen::MatrixXd& matrix_rd, const double delta_x,
+            const double delta_y, const double delta_v, const double delta_phi);
 
-  void SetWarmStart(const std::vector<std::vector<double>> start_x,
-                    const std::vector<std::vector<double>> start_u);
+  void SetControlBound(const Eigen::VectorXd& matrix_u_lower,
+                       const Eigen::VectorXd& matrix_u_upper,
+                       const Eigen::VectorXd& matrix_dot_u_lower,
+                       const Eigen::VectorXd& matrix_dot_u_upper);
+
+  bool Solve(std::vector<double>* const predicted_state,
+             std::vector<double>* const control_cmd);  // cost too much cpu
+
+  void SetWarmStart(const std::vector<double>& start_x,
+                    const std::vector<double>& start_u);
   const size_t IterationNumber() { return iteration_number_; };
   const size_t SolveStatus() { return solve_status_; };
 
@@ -49,17 +51,20 @@ class MpcSolver {
   void CalculateKernel(std::vector<c_float>* P_data,
                        std::vector<c_int>* P_indices,
                        std::vector<c_int>* P_indptr);
-  void CalculateMatrixAc(std::vector<c_float>* A_data,
+  void CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
+                         const std::vector<Eigen::MatrixXd>& matrix_b,
+                         std::vector<c_float>* A_data,
                          std::vector<c_int>* A_indices,
                          std::vector<c_int>* A_indptr);
 
   void CalculateGradient();
-  void CalculateConstraintVectors(std::vector<c_float>* lower_bounds,
+  void CalculateConstraintVectors(const Eigen::VectorXd& matrix_initial_x,
+                                  const std::vector<Eigen::MatrixXd>& matrix_c,
+                                  std::vector<c_float>* lower_bounds,
                                   std::vector<c_float>* upper_bounds);
-  OSQPSettings* MpcProblemSettings();
-  OSQPData* FormulateMpcProblem();  // cost too much cpu
+
   void OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
-                       OSQPSettings* settings, c_float* start_x);
+                       c_float* start_x);
 
   template <typename T>
   T* CopyData(const std::vector<T>& vec) {
@@ -69,22 +74,19 @@ class MpcSolver {
   }
 
  private:
-  std::vector<Eigen::MatrixXd> matrix_a_;
-  std::vector<Eigen::MatrixXd> matrix_b_;
-  std::vector<Eigen::MatrixXd> matrix_c_;
-
   Eigen::MatrixXd matrix_q_;
   Eigen::MatrixXd matrix_q_f_;
   Eigen::MatrixXd matrix_r_;
   Eigen::MatrixXd matrix_r_d_;
-  Eigen::VectorXd matrix_initial_x_;
-  const Eigen::VectorXd matrix_u_lower_;
-  const Eigen::VectorXd matrix_u_upper_;
-  const Eigen::VectorXd matrix_dot_u_lower_;
-  const Eigen::VectorXd matrix_dot_u_upper_;
-  const std::vector<Eigen::VectorXd> matrix_x_lower_;
-  const std::vector<Eigen::VectorXd> matrix_x_upper_;
-  const std::vector<Eigen::VectorXd> matrix_x_ref_;
+
+  Eigen::VectorXd matrix_u_lower_;
+  Eigen::VectorXd matrix_u_upper_;
+  Eigen::VectorXd matrix_dot_u_lower_;
+  Eigen::VectorXd matrix_dot_u_upper_;
+
+  std::vector<Eigen::VectorXd> matrix_x_ref_;
+
+  Eigen::VectorXd delta_state_;
 
   MpcSolverConfig config_;
   size_t prediction_horizon_;
@@ -103,6 +105,12 @@ class MpcSolver {
 
   // warm start
   std::vector<c_float> start_x_;
+
+  OSQPSettings* settings_;
+  OSQPData* work_data_;
+
+  Eigen::VectorXd matrix_first_u_lower_;
+  Eigen::VectorXd matrix_first_u_upper_;
 
   size_t solve_status_ = -3;
   size_t iteration_number_ = 0;

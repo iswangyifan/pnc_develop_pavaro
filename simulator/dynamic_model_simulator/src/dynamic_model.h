@@ -46,12 +46,12 @@ class DynamicModelNode : public rclcpp::Node {
         "/localization/output", 1);
 
     chassis_brakeinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::BrakeInfo>("/data_interface/chassis/brake",
-                                                             1);
+        this->create_publisher<chassis_msgs::msg::BrakeInfo>(
+            "/data_interface/chassis/brake", 1);
 
     chassis_gearboxinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::GearBoxInfo>("/data_interface/chassis/gear",
-                                                               1);
+        this->create_publisher<chassis_msgs::msg::GearBoxInfo>(
+            "/data_interface/chassis/gear", 1);
 
     chassis_throttleinfo_pub_ =
         this->create_publisher<chassis_msgs::msg::ThrottleInfo>(
@@ -235,15 +235,15 @@ class DynamicModelNode : public rclcpp::Node {
 
   std::unique_ptr<planning_msgs::msg::Planning> planning_traj_;
 
-  //torque control param
-  double R = 0;//轮胎半径
-  double M = 0;//车重
-  double g = 0.98; //重力加速度
-  double f = 0.015; //滚阻
-  double Ca = 1.2258; //风阻系数
-  double A = 8.5;//迎风面积
-  double P_rou = 1.2258;//空气密度
-  double theta_slope = 0;//坡度
+  // torque control param
+  double R = 0;            //轮胎半径
+  double M = 0;            //车重
+  double g = 0.98;         //重力加速度
+  double f = 0.015;        //滚阻
+  double Ca = 0.8;         //风阻系数
+  double A = 8.5;          //迎风面积
+  double P_rou = 1.2258;   //空气密度
+  double theta_slope = 0;  //坡度
 
   // default_start_loc
   const double default_start_x_ = 79.8727;

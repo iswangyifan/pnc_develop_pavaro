@@ -78,20 +78,33 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     injector_->set_estop_reason("update truck state failed.");
     AERROR << "[PreProcessor] TruckStateProvider::Update failed";
   }
-  pnc::LocalizePose localize_pose_origin;  // from planning
-  localize_pose_origin.x = local_view->trajectory->localize_pose().x();
-  localize_pose_origin.y = local_view->trajectory->localize_pose().y();
-  localize_pose_origin.heading =
-      local_view->trajectory->localize_pose().theta();
+  pnc::LocalizePose localize_pose_origin;
+  if (std::fabs(last_timestamp_ -
+                local_view->trajectory->header().timestamp_sec()) > 0.02) {
+    // from planning
+    localize_pose_origin.x = local_view->trajectory->localize_pose().x();
+    localize_pose_origin.y = local_view->trajectory->localize_pose().y();
+    localize_pose_origin.heading =
+        local_view->trajectory->localize_pose().theta();
+
+  } else {
+    // from last localization
+    localize_pose_origin.x = last_localize_pose_.x;
+    localize_pose_origin.y = last_localize_pose_.y;
+    localize_pose_origin.heading = last_localize_pose_.heading;
+  }
+
   ADEBUG << "[PreProcessor] localize_pose_origin x: " << localize_pose_origin.x
          << ",y :" << localize_pose_origin.y
          << ", theta:" << localize_pose_origin.heading;
 
-  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+  last_timestamp_ = local_view->trajectory->header().timestamp_sec();
 
+  auto localize_pose = pnc::TruckStateProvider::localize_pose();
   debug->set_localization_x(localize_pose.x);
   debug->set_localization_y(localize_pose.y);
   debug->set_localization_heading(localize_pose.heading);
+  last_localize_pose_ = localize_pose;
 
   // trajectory transform 0,0,0, now state
   if (FLAGS_control_test_by_pseudo_trajectory) {

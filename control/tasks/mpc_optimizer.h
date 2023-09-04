@@ -41,7 +41,7 @@ class MpcOptimizer : public Task {
   void UpdateQRMatrix(MpcDebug* const debug);
   void UpdateControlBound();
   void CalculatePredictedTrajectory(
-      const std::vector<std::vector<double>>* const predicted_state,
+      const std::vector<double>* const predicted_state,
       MpcDebug* const debug);
 
  private:
@@ -71,10 +71,8 @@ class MpcOptimizer : public Task {
 
   // gain matrix
   Eigen::MatrixXd matrix_r_;
-  Eigen::MatrixXd matrix_r_updated_;
   Eigen::MatrixXd matrix_rd_;
   Eigen::MatrixXd matrix_q_;
-  Eigen::MatrixXd matrix_q_updated_;
   Eigen::MatrixXd matrix_qf_;
 
   // state and control bound
@@ -82,8 +80,8 @@ class MpcOptimizer : public Task {
   Eigen::VectorXd upper_control_bound_;
   Eigen::VectorXd lower_control_rate_bound_;
   Eigen::VectorXd upper_control_rate_bound_;
-  std::vector<Eigen::VectorXd> lower_state_bound_vec_;
-  std::vector<Eigen::VectorXd> upper_state_bound_vec_;
+//   std::vector<Eigen::VectorXd> lower_state_bound_vec_;
+//   std::vector<Eigen::VectorXd> upper_state_bound_vec_;
 
   // state matrix [4,1]
   Eigen::VectorXd matrix_state_;
@@ -95,12 +93,14 @@ class MpcOptimizer : public Task {
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
 
+  MpcSolver mpc_solver_;
+
   std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_interpolation_table_;
 
   // for mpc calculate error
-  std::vector<std::vector<double>> pre_predicted_state_;
-  std::vector<std::vector<double>> pre_control_cmd_;
+  std::vector<double> pre_predicted_state_;
+  std::vector<double> pre_control_cmd_;
   int mpc_failure_count_ = 0;
 
   double cost_of_state_x_ = 0.0;
