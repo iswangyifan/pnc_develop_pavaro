@@ -112,7 +112,7 @@ DEFINE_bool(ignore_prediction_message_delay, false, "ignore localize message del
 DEFINE_double(prediction_msg_delay_threshold, 0.3, "prediction msg delay threshold, unit: s.");
 DEFINE_bool(ignore_trailer_message_delay, true, "ignore localize message delay.");
 DEFINE_double(trailer_msg_delay_threshold, 0.5, "trailer msg delay threshold, unit: s.");
-DEFINE_bool(ignore_routing_message_delay, false, "ignore localize message delay.");
+DEFINE_bool(ignore_routing_message_delay, true, "ignore localize message delay.");
 DEFINE_double(routing_msg_delay_threshold, 1.0, "trailer msg delay threshold, unit: s.");
 
 DEFINE_double(fallback_counter_threshold, 1, "fallback counter threshold");
