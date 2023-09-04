@@ -127,104 +127,94 @@ bool Planning::CheckInput() {
   if (!local_view_.localization->has_header()) {
     AERROR << "Input localization is not ready!";
     return false;
-  } else if (!local_view_.chassis_info->brake_info().has_header() ||
-             !local_view_.chassis_info->gear_info().has_header() ||
-             !local_view_.chassis_info->steer_info().has_header() ||
-             !local_view_.chassis_info->throttle_info().has_header() ||
-             !local_view_.chassis_info->vehicle_speed_info().has_header() ||
-             !local_view_.chassis_info->vehicle_body_info().has_header()) {
+  } 
+
+  if (!local_view_.chassis_info->brake_info().has_header() ||
+      !local_view_.chassis_info->gear_info().has_header() ||
+      !local_view_.chassis_info->steer_info().has_header() ||
+      !local_view_.chassis_info->throttle_info().has_header() ||
+      !local_view_.chassis_info->vehicle_speed_info().has_header() ||
+      !local_view_.chassis_info->vehicle_body_info().has_header()) {
     AERROR << "Input chassis_info is not ready!";
     return false;
   }
-  // else if (!local_view_.em_lanes->has_header()) {
-  //   AERROR << "Input em_lanes is not ready!";
-  //   return false;
-  // }
-  else if (!local_view_.prediction_obstacles->has_header()) {
+
+  if (!local_view_.em_lanes->has_header()) {
+    AERROR << "Input em_lanes is not ready!";
+    return false;
+  }
+
+  if (!local_view_.prediction_obstacles->has_header()) {
     AERROR << "Input prediction_obstacles is not ready!";
     return false;
-  } else if (!local_view_.trailer_detection->has_header()) {
-    AERROR << "Input trailer_detection is not ready!";
-    return false;
   }
-  //  else if (!local_view_.routing->has_header()) {
-  //   AERROR << "Input routing is not ready!";
-  //   return false;
-  // }
+  
+  const double now = pnc::Time::NowInSeconds();
 
-  const double now_timestamp_ms = pnc::Time::NowInMilliSeconds();
-  constexpr double to_millin = 1000.0;
-  if (now_timestamp_ms -
-          local_view_.localization->header().timestamp_sec() * to_millin >
-      FLAGS_location_msg_delay_threshold) {
+  if (!FLAGS_ignore_localize_message_delay && 
+      (now - local_view_.localization->header().timestamp_sec() >
+       FLAGS_localize_msg_delay_threshold)) {
     AERROR << "Input localization is delay! "
-           << now_timestamp_ms -
-                  local_view_.localization->header().timestamp_sec() * to_millin
-           << "  " << FLAGS_location_msg_delay_threshold;
+           << now - local_view_.localization->header().timestamp_sec()
+           << " > " << FLAGS_localize_msg_delay_threshold;
     return false;
   }
 
-  if (now_timestamp_ms -
-          local_view_.chassis_info->brake_info().header().timestamp_sec() *
-              to_millin >
-      FLAGS_chassis_msg_delay_threshold) {
-    AERROR << "Input brake_info is delay!";
-    return false;
-  } else if (now_timestamp_ms - local_view_.chassis_info->gear_info()
-                                        .header()
-                                        .timestamp_sec() *
-                                    to_millin >
-             FLAGS_chassis_msg_delay_threshold) {
-    AERROR << "Input gear_info is delay!";
-    return false;
-  } else if (now_timestamp_ms - local_view_.chassis_info->steer_info()
-                                        .header()
-                                        .timestamp_sec() *
-                                    to_millin >
-             FLAGS_chassis_msg_delay_threshold) {
-    AERROR << "Input steer_info is delay!";
-    return false;
-  } else if (now_timestamp_ms - local_view_.chassis_info->throttle_info()
-                                        .header()
-                                        .timestamp_sec() *
-                                    to_millin >
-             FLAGS_chassis_msg_delay_threshold) {
-    AERROR << "Input throttle_info is delay!";
-    return false;
-  } else if (now_timestamp_ms - local_view_.chassis_info->vehicle_speed_info()
-                                        .header()
-                                        .timestamp_sec() *
-                                    to_millin >
-             FLAGS_chassis_msg_delay_threshold) {
-    AERROR << "Input vehicle_speed_info is delay!";
-    return false;
-  } else if (now_timestamp_ms - local_view_.chassis_info->vehicle_body_info()
-                                        .header()
-                                        .timestamp_sec() *
-                                    to_millin >
-             FLAGS_chassis_msg_delay_threshold) {
-    AERROR << "Input vehicle_body_info is delay!";
-    return false;
+  if (!FLAGS_ignore_chassis_message_delay) {
+    if (now - local_view_.chassis_info->brake_info().header().timestamp_sec() >
+        FLAGS_chassis_msg_delay_threshold) {
+      AERROR << "Input brake_info is delay!";
+      return false;
+    } else if (now - local_view_.chassis_info->gear_info().header().timestamp_sec() >
+               FLAGS_chassis_msg_delay_threshold) {
+      AERROR << "Input gear_info is delay!";
+      return false;
+    } else if (now - local_view_.chassis_info->steer_info().header().timestamp_sec() >
+               FLAGS_chassis_msg_delay_threshold) {
+      AERROR << "Input steer_info is delay!";
+      return false;
+    } else if (now - local_view_.chassis_info->throttle_info().header().timestamp_sec() >
+               FLAGS_chassis_msg_delay_threshold) {
+      AERROR << "Input throttle_info is delay!";
+      return false;
+    } else if (now - local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec() >
+               FLAGS_chassis_msg_delay_threshold) {
+      AERROR << "Input vehicle_speed_info is delay!";
+      return false;
+    } else if (now - local_view_.chassis_info->vehicle_body_info().header().timestamp_sec() >
+               FLAGS_chassis_msg_delay_threshold) {
+      AERROR << "Input vehicle_body_info is delay!";
+      return false;
+    }
   }
 
-  // if (now_timestamp_ms -
-  //         local_view_.em_lanes->header().timestamp_sec() * to_millin >
-  //     FLAGS_em_lanes_msg_delay_threshold) {
-  //   AERROR << "Input em_lanes is delay!";
-  //   return false;
-  // }
-
-  if (now_timestamp_ms -
-          local_view_.prediction_obstacles->header().timestamp_sec() *
-              to_millin >
-      FLAGS_prediction_msg_delay_threshold) {
+  if (!FLAGS_ignore_prediction_message_delay &&
+      (now - local_view_.prediction_obstacles->header().timestamp_sec() >
+       FLAGS_prediction_msg_delay_threshold)) {
     AERROR << "Input prediction_obstacles is delay!";
     return false;
   }
 
-  if (now_timestamp_ms -
-          local_view_.trailer_detection->header().timestamp_sec() * to_millin >
-      FLAGS_trailer_msg_delay_threshold) {
+  if (!FLAGS_ignore_emlanes_message_delay &&
+      (now - local_view_.em_lanes->header().timestamp_sec() >
+       FLAGS_emlanes_msg_delay_threshold)) {
+    AERROR << "Input em_lanes is delay!";
+    return false;
+  }
+  
+  if (!FLAGS_ignore_trailer_message_delay && !local_view_.trailer_detection->has_header()) {
+    AERROR << "Input trailer_detection is not ready!";
+    return false;
+  }
+  
+  if (!FLAGS_ignore_routing_message_delay && !local_view_.routing->has_header()) {
+    AERROR << "Input routing is not ready!";
+    return false;
+  }
+
+  if (!FLAGS_ignore_trailer_message_delay &&
+      (now - local_view_.trailer_detection->header().timestamp_sec() >
+       FLAGS_trailer_msg_delay_threshold)) {
     AERROR << "Input trailer_detection is delay!";
     return false;
   }
@@ -350,6 +340,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     estop.set_reason("Localize is unvalid");
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+    internal_->Clear();
     return;
   }
   
@@ -361,6 +352,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     estop.set_reason("Localize is unvalid");
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+    internal_->Clear();
     return;
   }
 

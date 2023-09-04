@@ -25,6 +25,8 @@ class PlanningInternal {
   void Clear() {
     clear_planning_status();
     clear_publishable_trajectory();
+    is_report_mrm_ = false;
+    fallback_counter_ = 0;
   }
 
   const PlanningStatus& planning_status() const {
@@ -61,6 +63,7 @@ class PlanningInternal {
 
   void clear_planning_status() {
     planning_status_.Clear();
+    last_planning_status_.Clear();
   }
 
   void clear_publishable_trajectory() {
