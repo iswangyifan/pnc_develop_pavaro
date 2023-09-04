@@ -325,6 +325,8 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
     ptr_trajectory_pb->mutable_header()->set_radar_timestamp(
         local_view_.prediction_obstacles->header().radar_timestamp());
   }
+  header->set_sequence_num(++sequence_num_);
+  header->set_frame_id("vehicle");
 }
 
 //TODO(xinwei): Estop in danerous, highway and overload especially
