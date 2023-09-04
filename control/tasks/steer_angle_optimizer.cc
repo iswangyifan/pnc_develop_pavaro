@@ -168,6 +168,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // previous_sim_steering_ = sim_steering;
   // cmd->set_steering(sim_steering * steer_ratio_ * 180 / M_PI);
 
+  cmd->set_steering_isvalid(true);
   cmd->set_steering(steering_angle_command);
   cmd->set_steering_rate(steering_angle_rate_command);
 

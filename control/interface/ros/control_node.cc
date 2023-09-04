@@ -66,7 +66,12 @@ void ControlNode::GetTrajectory(
          << std::this_thread::get_id();
 
   // convert msg to trajectory of local view
-  deepway::pnc::PlanningConversion(msg, &trajectory_);
+  deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
+
+  if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
+    trajectory_ptr_ = std::make_shared<deepway::planning::ADCTrajectory>(
+        trajectory_generator_.Trajectory());
+  }
 }
 
 void ControlNode::GetLocalization(
@@ -80,12 +85,12 @@ void ControlNode::GetLocalization(
          << msg->header.sequence_num;
 
   // convert msg to localization of local view
-  LocalizationConversion(msg, &localization_);
-  ADEBUG << "[ControlNode] localization x: " << localization_.position().x()
-         << ", y: " << localization_.position().y()
-         << ", heading: " << localization_.heading();
+  LocalizationConversion(msg, localization_.get());
+  ADEBUG << "[ControlNode] localization x: " << localization_->position().x()
+         << ", y: " << localization_->position().y()
+         << ", heading: " << localization_->heading();
   ADEBUG << "[ControlNode] localization speed: "
-         << localization_.linear_velocity().x();
+         << localization_->linear_velocity().x();
   ADEBUG << "[ControlNode] GetLocalization thread: "
          << std::this_thread::get_id();
 }
@@ -99,7 +104,7 @@ void ControlNode::GetBrakeInfo(
   //        << " s.";
 
   // convert msg to chassis of local view
-  BrakeInfoConversion(msg, chassis_info_.mutable_brake_info());
+  BrakeInfoConversion(msg, chassis_info_->mutable_brake_info());
   ADEBUG << "[ControlNode] GetBrakeInfo thread: " << std::this_thread::get_id();
 }
 
@@ -110,7 +115,7 @@ void ControlNode::GetGearBoxInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  GearBoxInfoConversion(msg, chassis_info_.mutable_gear_info());
+  GearBoxInfoConversion(msg, chassis_info_->mutable_gear_info());
   ADEBUG << "[ControlNode] GetGearBoxInfo thread: "
          << std::this_thread::get_id();
 }
@@ -122,7 +127,7 @@ void ControlNode::GetSteerInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  SteerInfoConversion(msg, chassis_info_.mutable_steer_info());
+  SteerInfoConversion(msg, chassis_info_->mutable_steer_info());
   ADEBUG << "[ControlNode] GetSteerInfo thread: " << std::this_thread::get_id();
 }
 
@@ -133,7 +138,7 @@ void ControlNode::GetThrottleInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  ThrottleInfoConversion(msg, chassis_info_.mutable_throttle_info());
+  ThrottleInfoConversion(msg, chassis_info_->mutable_throttle_info());
   ADEBUG << "[ControlNode] GetThrottleInfo thread: "
          << std::this_thread::get_id();
 }
@@ -144,7 +149,7 @@ void ControlNode::GetVehicleSpeedInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  VehicleSpeedInfoConversion(msg, chassis_info_.mutable_vehicle_speed_info());
+  VehicleSpeedInfoConversion(msg, chassis_info_->mutable_vehicle_speed_info());
   ADEBUG << "[ControlNode] GetVehicleSpeedInfo thread: "
          << std::this_thread::get_id();
 }
@@ -166,7 +171,7 @@ void ControlNode::GetVehicleBodyInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  VehicleBodyInfoConversion(msg, chassis_info_.mutable_vehicle_body_info());
+  VehicleBodyInfoConversion(msg, chassis_info_->mutable_vehicle_body_info());
   ADEBUG << "[ControlNode] GetVehicleBodyInfo thread: "
          << std::this_thread::get_id();
 }
@@ -261,7 +266,15 @@ bool ControlNode::Init() {
   // init local view
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
-  // trajectory_ = std::make_shared<deepway::planning::ADCTrajectory>();
+
+  trajectory_ptr_ = std::make_shared<deepway::planning::ADCTrajectory>();
+  local_view_.trajectory = trajectory_ptr_;
+
+  localization_ = std::make_shared<deepway::pnc::Localization>();
+  local_view_.localization = localization_;
+
+  chassis_info_ = std::make_shared<deepway::pnc::ChassisInfo>();
+  local_view_.chassis_info = chassis_info_;
 
   // Create Subscriptions
   CreateReaders();
@@ -318,19 +331,28 @@ void ControlNode::Run() {
   const double start_time = deepway::pnc::Time::NowInSeconds();
   ADEBUG << "[ControlNode] Run thread: " << std::this_thread::get_id();
 
-  if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
-    trajectory_ = trajectory_generator_.Trajectory();
+  if (!localization_->has_position()) {
+    AERROR << "[ControlNode] Localization info not received!";
+    return;
+  }
+  if (!chassis_info_->has_vehicle_body_info()) {
+    AERROR << "[ControlNode] vehicle body info not received!";
+    return;
+  }
+  // steer info, gear box info
+  if (!chassis_info_->has_steer_info()) {
+    AERROR << "[ControlNode] steer info not received!";
+    return;
+  }
+  // gear box info
+  if (!chassis_info_->has_gear_info()) {
+    AERROR << "[ControlNode] gear info not received!";
+    return;
   }
 
-  if (trajectory_.trajectory_point().empty()) {
+  if (local_view_.trajectory->trajectory_point().empty()) {
     AERROR << "[ControlNode] planning trajectory not received!";
     return;
-  } else {
-    local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory >(trajectory_);
-    local_view_.localization =
-        std::make_shared<deepway::pnc::Localization>(localization_);
-    local_view_.chassis_info =
-        std::make_shared<deepway::pnc::ChassisInfo>(chassis_info_);
   }
 
   if (fist_time_cal_) {
@@ -370,13 +392,14 @@ void ControlNode::Run() {
          << control_command_.acceleration()
          << ", steering: " << control_command_.steering();
 
-  // const double show_trajectory_time =
-  // deepway::pnc::Time::NowInMilliSeconds();
-  // PlanningTrajectoriesVisualization(local_view_);
-  // ControlTrajectoriesVisualization(control_command_);
-  // ADEBUG << "[ControlNode] show_trajectory_time:"
-  //        << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
-  //        << " ms.";
+  if (deepway::control::FLAGS_control_test_by_pseudo_trajectory) {
+    const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
+    PlanningTrajectoriesVisualization(local_view_);
+    ControlTrajectoriesVisualization(control_command_);
+    ADEBUG << "[ControlNode] show_trajectory_time:"
+           << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
+           << " ms.";
+  }
 
   const double delta_time =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;

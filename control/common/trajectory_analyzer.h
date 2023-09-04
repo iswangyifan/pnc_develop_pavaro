@@ -17,8 +17,7 @@ namespace control {
 class TrajectoryAnalyzer {
  public:
   TrajectoryAnalyzer() = default;
-  TrajectoryAnalyzer(
-      const planning::ADCTrajectory* planning_published_trajectory);
+  void Update(const planning::ADCTrajectory* planning_published_trajectory);
   ~TrajectoryAnalyzer() = default;
 
   pnc::TrajectoryPoint QueryNearestPointByAbsoluteTime(const double t);
