@@ -26,7 +26,10 @@ SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
   speed_decider_config_ = config.speed_decider_config();
 }
 
-void SpeedDecider::Init(const pnc::TaskConfig& config) { config_ = config; }
+void SpeedDecider::Init(const pnc::TaskConfig& config) { 
+  config_ = config; 
+  speed_decider_config_ = config.speed_decider_config();
+}
 
 void SpeedDecider::Reset() {
   reference_line_info_ = nullptr;
@@ -79,7 +82,7 @@ bool SpeedDecider::GenerateLonPolynomial(
   std::vector<std::shared_ptr<pnc::PolynomialXOrder>> lon_trajectory_boundle;
   if (!trajectory1d_generator.GenerateLonTrajectoryBundle(
           &lon_trajectory_boundle)) {
-    AINFO << "generate longitudianl trajectory boundle failed";
+    AERROR << "generate longitudianl trajectory boundle failed.";
     return false;
   }
   ADEBUG << "longitudianl trajectory boundle size is: "
@@ -87,13 +90,14 @@ bool SpeedDecider::GenerateLonPolynomial(
 
   if (!trajectory1d_generator.TrajectoryEvaluate(lon_trajectory_boundle,
                                                  final_poly_ptr)) {
-    AINFO << "the cost of all longitudianl trajectories is less than zero";
+    AERROR << "the cost of all longitudianl trajectories is less than zero";
     return false;
   }
   ADEBUG << "final polynomial end state: s = "
          << final_poly_ptr->end_state().first[0]
          << "m ,v= " << final_poly_ptr->end_state().first[1]
-         << "m/s ,t = " << final_poly_ptr->end_state().second;
+         << "m/s ,t = " << final_poly_ptr->end_state().second 
+         << "s, label= " << final_poly_ptr->label();
   return true;
 }
 
