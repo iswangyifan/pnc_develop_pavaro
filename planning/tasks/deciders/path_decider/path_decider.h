@@ -35,29 +35,29 @@ class PathDecider : public Task {
       const std::vector<pnc::FrenetFramePoint>& frenet_path,
       const SLBoundary& sl) const;
 
-  void AddPathEndStop(
+  int AddPathEndStop(
+      Frame* const frame,
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+  int AddDestinationStop(
+      Frame* const frame,
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+  int AddReferencelineEndStop(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
   int BuildStopDecision(
-      const std::string& stop_wall_id,
-      const double stop_line_s, const double stop_distance,
-      Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
-  
-  void AddDestinationStop(
-      Frame* const frame,
+      const std::string& stop_wall_id, const double stop_line_s,
+      const double stop_distance, Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-  void AddReferencelineEndStop(
-      Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
-                    
  private:
   pnc::TruckConfig truck_config_;
   static constexpr char const* PATH_END_VO_ID_PREFIX = "PATH_END_";
   static constexpr char const* DESTINATION_VO_ID_PREFIX = "DESTINATION_";
-  static constexpr char const* REFERENCELINE_END_VO_ID_PREFIX = "REFERENCELINE_END_";
+  static constexpr char const* REFERENCELINE_END_VO_ID_PREFIX =
+      "REFERENCELINE_END_";
 };
 
 }  // namespace planning
