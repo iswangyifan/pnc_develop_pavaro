@@ -100,7 +100,9 @@ DEFINE_double(obstacle_lon_start_buffer, 3.0,
 DEFINE_double(obstacle_lon_end_buffer, 2.0,
               "obstacle longitudinal end buffer (meters) for deciding "
               "path boundaries");
-
+              
+DEFINE_double(keep_lane_id_range,2.7, 
+              "range in ego lane between ego positon to farmost edge");
 // delay of subscribe topic
 DEFINE_bool(ignore_localize_message_delay, false, "ignore localize message delay.");
 DEFINE_double(localize_msg_delay_threshold, 0.2, "location msg delay threshold, unit: s.");

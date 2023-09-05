@@ -53,4 +53,5 @@ message LaneDeciderConfig {
   optional int32 select_space_failure_counter = 48;
   optional bool enable_lane_change_speed_decider = 49;
   optional double space_hysteresis_buffer = 50;
+  optional double lane_change_sucess_judge_buffer = 51;
 }
