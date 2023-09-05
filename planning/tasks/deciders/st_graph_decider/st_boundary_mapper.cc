@@ -29,17 +29,17 @@ StBoundaryMapper::StBoundaryMapper(
     : st_graph_config_(st_graph_decider_config),
       reference_line_info_(reference_line_info), 
       frame_(frame) {
-      path_data_ = reference_line_info_->path_data();
-      truck_config_ = pnc::TruckConfigProvider::GetConfig();
+  path_data_ = reference_line_info_->path_data();
+  truck_config_ = pnc::TruckConfigProvider::GetConfig();
 }
 
 bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   if (path_data_.TotalLength() < kDoubleEpsilon) {
-    AERROR << "path data length is too short.";
+    AERROR << "The length of planned path is too short.";
     return false;
   }
   if (path_data_.planned_path().size() < 2) {
-    AERROR << "Number of path points is too few. ";
+    AERROR << "Number of path points is too few.";
     return false;
   }
   // ADEBUG << path_data_.DebugString();
@@ -100,6 +100,7 @@ void StBoundaryMapper::ComputeSTBoundary(Obstacle* const obstacle_ptr) {
   if (!GetOverlapBoundaryPoints(path_data_.planned_path(), *obstacle_ptr,
                                 &upper_st_points, &lower_st_points)) {
     AINFO << "Failed get overlap boundary points";
+    return;
   }
 
   STBoundary st_boundary = STBoundary::CreateInstance(
@@ -114,8 +115,7 @@ void StBoundaryMapper::ComputeSTBoundaryWithDecision(
     const ObjectDecisionType& decision, 
     Obstacle* const obstacle) const {
   ADEBUG << "ComputeSTBoundaryWithDecision";
-  return;
-    
+  return; 
 }
 
 void StBoundaryMapper::GenerateStopStBoundary(
@@ -154,7 +154,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
 
     const pnc::Box2d& obs_box = obstacle.bounding_box();
     for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
-      const pnc::PathPoint path_point = path_data_.GetPathPointByS(pt_s);
+      const pnc::PathPoint& path_point = path_data_.GetPathPointByS(pt_s);
       distance = CalculateBoxDistance(path_point, obs_box);
       ADEBUG << "The distance between path_point_s: " << pt_s
              << " and obs id: " << obstacle.id() << " is: " << distance;
@@ -324,8 +324,8 @@ pnc::Box2d StBoundaryMapper::GenerateTractorBox(
   double center_y = path_point.y() + sin(path_point.theta()) * l;
 
   return pnc::Box2d(center_x, center_y, path_point.theta(), 
-               truck_config_.tractor_config().length(), 
-               truck_config_.tractor_config().width() + l_buffer);
+                    truck_config_.tractor_config().length(), 
+                    truck_config_.tractor_config().width() + l_buffer);
 }
 
 // calcuate trailer's box
@@ -341,8 +341,8 @@ pnc::Box2d StBoundaryMapper::GenerateTrailerBox(
   double center_y = hitch_y - sin(path_point.theta_sub()) * l;
 
   return pnc::Box2d(center_x, center_y, path_point.theta_sub(),
-               truck_config_.trailer_config().length(), 
-               truck_config_.trailer_config().width() + l_buffer);
+                    truck_config_.trailer_config().length(), 
+                    truck_config_.trailer_config().width() + l_buffer);
 }
 
 } // namespace planning

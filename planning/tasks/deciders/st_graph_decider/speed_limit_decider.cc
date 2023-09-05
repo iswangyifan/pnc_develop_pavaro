@@ -42,7 +42,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     double speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
     double cal_kappa = planned_path.at(i).kappa();
     if (st_graph_config_.enable_preview_speed_limit()) {
-     cal_kappa = maxKappaSlidingWindow(planned_path, i);
+     cal_kappa = MaxKappaInSlidingWindow(planned_path, i);
     }
     if (std::fabs(cal_kappa) > st_graph_config_.minimal_kappa()) {
         speed_limit_from_centripetal_acc =
@@ -54,8 +54,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     // ADEBUG << "speed_limit_from_centripetal_acc: " << speed_limit_from_centripetal_acc;
 
     //speed limit from nudge
-    double speed_limit_from_nudge = 
-        std::numeric_limits<double>::max();
+    double speed_limit_from_nudge = std::numeric_limits<double>::max();
     auto path_decision = reference_line_info_->path_decision();
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
       if(obstacle_ptr->is_virtual()) {
@@ -115,8 +114,8 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   return true;
 }
 
-double SpeedLimitDecider::maxKappaSlidingWindow(
-    const std::vector<pnc::PathPoint>& planned_path, int i) {
+double SpeedLimitDecider::MaxKappaInSlidingWindow(
+    const std::vector<pnc::PathPoint>& planned_path, const int i) {
   int k = sliding_window_size_;
   if (i > planned_path.size() - k) {
     return planned_path[index_q_.front()].kappa();

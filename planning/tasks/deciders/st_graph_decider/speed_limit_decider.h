@@ -19,13 +19,14 @@ class SpeedLimitDecider {
       Frame* const frame);
 
   bool GetSpeedLimit(SpeedLimit* const speed_limit);
- public:
-  double maxKappaSlidingWindow(const std::vector<pnc::PathPoint>& planned_path,
-                               int i);
 
  private:
   SpeedLimitDecider() = default;
   SpeedLimitDecider(const SpeedLimitDecider& speed_limit_decider);
+  double MaxKappaInSlidingWindow(
+      const std::vector<pnc::PathPoint>& planned_path, const int i);
+
+ private:
   const StGraphDeciderConfig& st_graph_config_;
   std::shared_ptr<ReferenceLineInfo> reference_line_info_;
   Frame* frame_;
