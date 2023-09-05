@@ -24,73 +24,72 @@ bag_dir=""
 play_speed=1.0
 
 while [ $# -gt 0 ]; do
-        case $1 in
-                --bag)
-                        bag_dir=$2
-                        echo "bag dir is ${2}"
-                        shift 2;
-                        ;;
-                -b)
-                        bag_dir=$2
-                        echo "bag dir is ${2}"
-                        shift 2;
-                        ;;
-                -pre)
-                        ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
-                        remap="$remap $prediction_remap"
-                        shift 1;
-                        ;;
-                -p)
-                        ros2 launch planning_package planning.launch.xml use_sim_time:=true &
-                        ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=p publish_clock:=false &
-                        remap="$remap $planning_remap $debug_tool_remap"
-                        shift 1;
-                        ;;
-                -c)
-                        ros2 launch control_package control.launch.xml use_sim_time:=true &
-                        ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
-                        remap="$remap $control_remap $debug_tool_remap"
-                        shift 1;
-                        ;;
-                -pnc)
-                        ros2 launch planning_package planning.launch.xml use_sim_time:=true &
-                        ros2 launch control_package control.launch.xml use_sim_time:=true &
-                        ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
-                        remap="$remap $planning_remap $control_remap $debug_tool_remap"
-                        shift 1;
-                        ;;
-                -ppnc)
-                        ros2 launch planning_package planning.launch.xml use_sim_time:=true &
-                        ros2 launch control_package control.launch.xml use_sim_time:=true &
-                        ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
-                        ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
-                        remap="$remap $planning_remap $control_remap $prediction_remap $debug_tool_remap"
-                        shift 1;
-                        ;;        
-                -r)
-                        play_speed=$2
-                        echo "play speed is ${2}"
-                        shift 2;
-                        ;;
-                -rate)
-                        play_speed=$2
-                        echo "play speed is ${2}"
-                        shift 2;
-                        ;;
-                # )
-        esac
+  case $1 in
+    --bag)
+      bag_dir=$2
+      echo "bag dir is ${2}"
+      shift 2;
+      ;;
+    -b)
+      bag_dir=$2
+      echo "bag dir is ${2}"
+      shift 2;
+      ;;
+    -pre)
+      ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
+      remap="$remap $prediction_remap"
+      shift 1;
+      ;;
+    -p)
+      ros2 launch planning_package planning.launch.xml use_sim_time:=true &
+      ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=p publish_clock:=false &
+      remap="$remap $planning_remap $debug_tool_remap"
+      shift 1;
+      ;;
+    -c)
+      ros2 launch control_package control.launch.xml use_sim_time:=true &
+      ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
+      remap="$remap $control_remap $debug_tool_remap"
+      shift 1;
+      ;;
+    -pnc)
+      ros2 launch planning_package planning.launch.xml use_sim_time:=true &
+      ros2 launch control_package control.launch.xml use_sim_time:=true &
+      ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
+      remap="$remap $planning_remap $control_remap $debug_tool_remap"
+      shift 1;
+      ;;
+    -ppnc)
+      ros2 launch planning_package planning.launch.xml use_sim_time:=true &
+      ros2 launch control_package control.launch.xml use_sim_time:=true &
+      ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
+      ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
+      remap="$remap $planning_remap $control_remap $prediction_remap $debug_tool_remap"
+      shift 1;
+      ;;        
+    -r)
+      play_speed=$2
+      echo "play speed is ${2}"
+      shift 2;
+      ;;
+    -rate)
+      play_speed=$2
+      echo "play speed is ${2}"
+      shift 2;
+      ;;
+  esac
 done
 
 bag_topics=""
 while read line
 do      
-        if [[ ${line:0:5} == "name:" ]]
+  if [[ ${line:0:5} == "name:" ]]
+    then
+      if [[ ${line:0:12} != "name: /clock" ]]
         then
-                if [[ ${line:0:12} != "name: /clock" ]]
-                then
-                        bag_topics="$bag_topics ${line#*:}"
-                fi
+          bag_topics="$bag_topics ${line#*:}"
         fi
+      fi
 done < $bag_dir/metadata.yaml
 
 ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed
