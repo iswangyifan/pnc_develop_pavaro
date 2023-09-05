@@ -35,16 +35,17 @@ Trajectory1dGenerator::Trajectory1dGenerator(
       st_graph_data_(st_graph_data),
       lane_change_status_(lane_change_status),
       cruising_speed_(cruising_speed),
-      feasible_region_(init_s){};
+      feasible_region_(init_s) {}
 
 bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
   const auto& st_boundaries = st_graph_data_.st_boundaries();
-  ADEBUG << "init_s state:"
+  ADEBUG << "init state of plannint start point"
          << ", s: " << init_s_[0] << " ,v: " << init_s_[1]
          << ", a: " << init_s_[2];
   if (!GenerateSpeedProfilesForCruising(lon_trajectory_bundle_ptr)) {
+    AERROR << "Failed to generate Cruising speed profiles.";
     return false;
   }
   if (!st_boundaries.empty()) {
@@ -107,6 +108,7 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
 
   for (const auto& end_sample_state : end_sample_states) {
     auto s_poly = std::make_shared<PolynomialXOrder>();
+    s_poly->set_label("Cruising");
     CalculateQuarticPolyCurve(
         init_s_[0], init_s_[1], init_s_[2], end_sample_state.first[1],
         end_sample_state.first[2], end_sample_state.second, s_poly.get());
@@ -150,6 +152,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
     State end_state = {end_s, 0.0, 0.0};
     SampleState end_sample_state = std::make_pair(end_state, t);
     auto s_poly = std::make_shared<PolynomialXOrder>();
+    s_poly->set_label("Stop");
     CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_state[0],
                               end_state[1], end_state[2], t, s_poly.get());
     lon_trajectory_bundle_ptr->emplace_back(s_poly);
@@ -164,7 +167,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
   size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, -1.0, 1.0, &st_points)) {
+  if (GetStBoundarySurroundingPoints(st_boundary, true, 1.0, &st_points)) {
     double limit_speed = cruising_speed_;
     ADEBUG << "Get StBoundary Surrounding Points size is: " << st_points.size();
     for (const auto& st_point : st_points) {
@@ -192,6 +195,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
         }
         double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
         auto s_poly = std::make_shared<PolynomialXOrder>();
+        s_poly->set_label("Follow");
         CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_s,
                                   end_v, 0.0, t, s_poly.get());
         lon_trajectory_bundle_ptr->push_back(s_poly);
@@ -210,7 +214,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
   size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, 1.0, 1.0, &st_points)) {
+  if (GetStBoundarySurroundingPoints(st_boundary, false, 1.0, &st_points)) {
     double limit_speed = cruising_speed_;
     for (const auto& st_point : st_points) {
       double t = st_point.t();
@@ -235,6 +239,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
         }
         double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
         auto s_poly = std::make_shared<PolynomialXOrder>();
+        s_poly->set_label("Overtake");
         CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_s,
                                   end_v, 0.0, t, s_poly.get());
         lon_trajectory_bundle_ptr->push_back(s_poly);
@@ -247,11 +252,11 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
 }
 
 bool Trajectory1dGenerator::GetStBoundarySurroundingPoints(
-    const STBoundary& st_boundary, const double s_dist,
+    const STBoundary& st_boundary, const bool is_lower_bound,
     const double t_min_density, std::vector<STPoint>* const st_points) {
   st_points->clear();
   double t_0 = 0.0, t_1 = 0.0;
-  if (s_dist >= kDoubleEpsilon) {
+  if (!is_lower_bound) {
     t_0 = st_boundary.upper_left_point().t();
     t_1 = st_boundary.upper_right_point().t();
   } else {
@@ -265,7 +270,7 @@ bool Trajectory1dGenerator::GetStBoundarySurroundingPoints(
   for (double t = t_0; t <= t_1; t += t_min_density) {
     double s_lower = 0, s_upper = 0;
     st_boundary.GetBoundarySRange(t, s_lower, s_upper);
-    double s = (s_dist < 1e-6) ? s_lower : s_upper;
+    double s = is_lower_bound ? s_lower : s_upper;
     st_points->emplace_back(s, t);
   }
   return true;
@@ -317,7 +322,8 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
     ADEBUG << "final polynomial end state: s = "
            << final_poly_ptr->end_state().first[0]
            << "m ,v= " << final_poly_ptr->end_state().first[1]
-           << "m/s ,t = " << final_poly_ptr->end_state().second;
+           << "m/s ,t = " << final_poly_ptr->end_state().second
+           << "s, label = " << final_poly_ptr->label();
     return true;
     // for (const auto& cost_sample_poly : cost_sample_poly_vec) {
     //   if (!IsCollision(cost_sample_poly.second)) {
@@ -547,10 +553,9 @@ Trajectory1dGenerator::ComputeGuideVelocity() {
     acc =
         pnc::Clamp(acc, FLAGS_comfortable_longitudinal_acceleration_lower_bound,
                    FLAGS_comfortable_longitudinal_acceleration_upper_bound);
-    ADEBUG << "cruising motion init, v = " << init_s_[1] << " ,a = " << acc;
+    ADEBUG << "ego cruising motion init, v = " << init_s_[1] << " ,a = " << acc;
     motion->Init(0.0, init_s_[1], acc);
     piecewise_motions.emplace_back(0.0, FLAGS_trajectory_time_length, motion);
-
   } else if (!has_stop_point_ && lane_change_status_.status() ==
                                      LaneChangeStatus::LANE_CHANGE_PREPARE) {
     // calculate accelerate motion
@@ -565,8 +570,8 @@ Trajectory1dGenerator::ComputeGuideVelocity() {
       piecewise_motions.emplace_back(
           0.0, std::fmin(FLAGS_trajectory_time_length, accelerate_time),
           acc_motion);
-      ADEBUG << "accelerate motion init, v = " << init_s_[1]
-             << " ,a = " << acc_cmd << " , end_t = "
+      ADEBUG << "ego accelerate motion init, v = " << init_s_[1]
+             << " ,a = " << acc_cmd << " ,end_t = "
              << std::fmin(FLAGS_trajectory_time_length, accelerate_time);
     } else {
       accelerate_time = 0.0;
@@ -584,9 +589,9 @@ Trajectory1dGenerator::ComputeGuideVelocity() {
 
       piecewise_motions.emplace_back(accelerate_time,
                                      FLAGS_trajectory_time_length, uniform_spd);
-      ADEBUG << "uniform_spd motion init, v = " << acc_motion_end_v
+      ADEBUG << "ego uniform_spd motion init, v = " << acc_motion_end_v
              << " ,a = " << 0.0
-             << " , end_t = " << FLAGS_trajectory_time_length;
+             << " ,end_t = " << FLAGS_trajectory_time_length;
     }
 
   } else {
@@ -621,8 +626,8 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
     double safe_dist = std::fmax(0.0, stop_s);
     double d_cmd = -init_s_[1] * init_s_[1] / (2 * safe_dist + kDoubleEpsilon);
     ConstantAccelerationModelT* motion = new ConstantAccelerationModelT();
-    ADEBUG << "uncomfort dec motion init, v = " << init_s_[1]
-           << " ,a = " << d_cmd << " , end_t = " << init_s_[1] / d_comfort;
+    ADEBUG << "ego uncomfort dec motion init, v = " << init_s_[1]
+           << " ,a = " << d_cmd << " ,end_t = " << init_s_[1] / d_comfort;
     motion->Init(0.0, init_s_[1], d_cmd);
     piecewise_motions_ptr->emplace_back(0.0, FLAGS_trajectory_time_length,
                                         motion);
@@ -634,12 +639,12 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
   if (start_dec_t < speed_decider_config_.max_start_dec_t()) {
     ConstantAccelerationModelT* uniform_spd = new ConstantAccelerationModelT();
     uniform_spd->Init(0.0, init_s_[1], 0.0);
-    ADEBUG << "uniform_spd motion init, v = " << init_s_[1] << " ,a = " << 0.0
-           << " , end_t = " << start_dec_t;
+    ADEBUG << "ego uniform_spd motion init, v = " << init_s_[1] << " ,a = " << 0.0
+           << " ,end_t = " << start_dec_t;
     piecewise_motions_ptr->emplace_back(0, start_dec_t, uniform_spd);
     ConstantAccelerationModelT* dec_motion = new ConstantAccelerationModelT();
     dec_motion->Init(stop_s - comfort_stop_dist, init_s_[1], d_comfort);
-    ADEBUG << "comfort dec motion init, v = " << init_s_[1]
+    ADEBUG << "ego comfort dec motion init, v = " << init_s_[1]
            << " ,a = " << d_comfort
            << " ,end_t: " << start_dec_t + init_s_[1] / d_comfort;
     piecewise_motions_ptr->emplace_back(
@@ -655,7 +660,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
       start_dec_t = (v_1 - init_s_[1]) / (a_comfort + kDoubleEpsilon);
       ConstantAccelerationModelT* acc_motion = new ConstantAccelerationModelT();
       acc_motion->Init(0.0, init_s_[1], a_comfort);
-      ADEBUG << "comfort acc motion init, v = " << init_s_[1]
+      ADEBUG << "ego comfort acc motion init, v = " << init_s_[1]
              << " ,a = " << a_comfort << " , end_t = " << start_dec_t;
       piecewise_motions_ptr->emplace_back(0, start_dec_t, acc_motion);
       ConstantAccelerationModelT* dec_motion = new ConstantAccelerationModelT();
@@ -674,7 +679,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
           (cruising_speed_ - init_s_[1]) / (a_comfort + kDoubleEpsilon);
       ConstantAccelerationModelT* acc_motion = new ConstantAccelerationModelT();
       acc_motion->Init(0.0, init_s_[1], a_comfort);
-      ADEBUG << "comfort acc motion init, v = " << init_s_[1]
+      ADEBUG << "ego comfort acc motion init, v = " << init_s_[1]
              << " ,a = " << a_comfort << " , end_t = " << start_cruise_t;
       piecewise_motions_ptr->emplace_back(0, start_cruise_t, acc_motion);
       // cruising model
@@ -686,7 +691,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
       ConstantAccelerationModelT* cruise_motion =
           new ConstantAccelerationModelT();
       cruise_motion->Init(acc_dist, cruising_speed_, 0);
-      ADEBUG << "cruise motion init, v = " << cruising_speed_ << " ,a = " << 0.0
+      ADEBUG << "ego cruise motion init, v = " << cruising_speed_ << " ,a = " << 0.0
              << " , end_t = " << start_dec_t;
       piecewise_motions_ptr->emplace_back(start_cruise_t, start_dec_t,
                                           cruise_motion);
@@ -694,7 +699,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
       // constant deceleration model
       ConstantAccelerationModelT* dec_motion = new ConstantAccelerationModelT();
       dec_motion->Init(stop_s - dec_dist, cruising_speed_, d_comfort);
-      ADEBUG << "comfort dec motion init, v = " << cruising_speed_
+      ADEBUG << "ego comfort dec motion init, v = " << cruising_speed_
              << " ,a = " << d_comfort
              << " ,end_t: " << start_dec_t + cruising_speed_ / d_comfort;
       piecewise_motions_ptr->emplace_back(
@@ -759,5 +764,4 @@ void Trajectory1dGenerator::CalculateQuarticPolyCurve(
 };
 
 }  // namespace planning
-
 }  // namespace deepway

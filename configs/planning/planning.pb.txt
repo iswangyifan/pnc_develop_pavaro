@@ -92,10 +92,23 @@ default_task_config: {
   task_type: SPEED_DECIDER
   speed_decider_config {
     enabled: true
-    lon_dist_cost_std: 30
-
-    default_s_sample_buffer: 50
+    total_time: 8.0
+    min_sample_time: 0.1
+    num_velocity_sample: 9.0
+    min_velocity_resolution: 1.0
+    lon_stop_distance_buffer: 5.0 
+    lon_follow_distance_buffer: 1.0
+    lon_overtake_distance_buffer: 1.0
+    default_s_sample_buffer: 50.0
+    min_s_resolution: 1.0
+    dense_time_resolution: 0.1
+    max_delta_v: 33.0
+    max_acceleration: 4.0
+    max_jerk: 4.0
+    max_start_dec_t: 4.0
     enable_speed_limit: true
+    lon_dist_cost_std: 30
+    
     default_weights {
       guide_velocity: 20.0
       accelerate: 15.0
@@ -127,7 +140,7 @@ default_task_config: {
       collision_dist: 100.0
       follow_dist: 2.0
       centripetal_acc: 20
-      }
+    }
   }
 }
 

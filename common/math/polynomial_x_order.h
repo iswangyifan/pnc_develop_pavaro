@@ -3,8 +3,10 @@
  *****************************************************************************/
 #ifndef COMMON_MATH_POLYNOMIAL_X_ORDER_H_
 #define COMMON_MATH_POLYNOMIAL_X_ORDER_H_
+
 #include <vector>
 #include <array>
+#include <string>
 
 namespace deepway {
 namespace pnc {
@@ -23,16 +25,20 @@ class PolynomialXOrder {
 
   const std::pair<std::array<double, 3>, double>& end_state() const;
 
+  const std::string& label() const;
+
   void set_start_state(const std::array<double, 3>& start_state);
 
-
   void set_end_state(const std::pair<std::array<double, 3>, double>& end_state);
+
+  void set_label(const std::string& label);
 
  private:
   double x_norm_;
   std::vector<std::vector<double>> coef_at_order_;
   std::array<double, 3> start_state_{0.0, 0.0, 0.0};
   std::pair<std::array<double, 3>, double> end_state_;
+  std::string label_;
 }; 
 } // namespace pnc  
 } // namespace deepway
