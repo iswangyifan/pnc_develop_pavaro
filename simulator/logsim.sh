@@ -23,16 +23,15 @@ topics="/localization/output
         /data_interface/chassis/brake
         /data_interface/chassis/vehicle_body
 
-        /dynamic_model/planning_overlay
-        /dynamic_model/chassis_overlay 
-        /dynamic_model/viz/ego_model
-        
+        /pnc/destination
+     
         /tf
         /tf_static
-        /perception_node/viz/object
+
+        /perception/viz/object
+        /prediction/viz/object
         /rviz_deepway_panel/viz/destination
-        /hdmap/viz/hdmap_marker
-        /pnc/destination
-        /prediction/viz/object"
+        /hdmap/viz/hdmap_marker"
+        
 
 ros2 bag play *** --topics $topics --clock  
