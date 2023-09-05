@@ -267,7 +267,9 @@ void Planning::FillPlanningPb(const bool replan,
       internal_->planning_status().lane_change_status().turn_signal();
   ptr_trajectory_pb->set_turn_signal(turn_signal);
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
-  ptr_trajectory_pb->set_lane_id(std::stoi(frame_->ego_lane_id()));
+  if (!frame_->ego_lane_id().empty()) {
+    ptr_trajectory_pb->set_lane_id(std::stoi(frame_->ego_lane_id()));
+  }
 
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
   if (best_reference_line_info) {
