@@ -67,6 +67,8 @@ DECLARE_double(obstacle_lon_start_buffer);
 DECLARE_double(obstacle_lon_end_buffer);
 DECLARE_double(max_centripetal_acceleration);
 
+DECLARE_double(keep_lane_id_range);
+
 // delay of subscribe topic
 DECLARE_bool(ignore_localize_message_delay);
 DECLARE_double(localize_msg_delay_threshold);

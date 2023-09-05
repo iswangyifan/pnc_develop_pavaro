@@ -101,6 +101,7 @@ class Frame {
   std::list<std::shared_ptr<ReferenceLineInfo>>
       prioritized_reference_line_info_ptrs_;
   std::string ego_lane_id_;
+  static std::string last_ego_lane_id_;
   std::string recommended_lane_id_;
   pnc::Vec2d destination_xy_;
 };
