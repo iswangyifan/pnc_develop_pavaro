@@ -12,7 +12,9 @@ namespace planning {
 
 PathDecider::PathDecider(const pnc::TaskConfig& config,
                          const std::shared_ptr<PlanningInternal>& internal)
-    : Task(config, internal) {}
+    : Task(config, internal) {
+  truck_config_ = deepway::pnc::TruckConfigProvider::GetConfig();
+}
 
 void PathDecider::Init(const pnc::TaskConfig& config) { config_ = config; }
 
@@ -54,24 +56,23 @@ bool PathDecider::MakeStaticObstacleDecision(
     const PathData& path_data, const std::string& blocking_obstacle_id,
     PathDecision* const path_decision) {
   // Sanity checks and get important values.
-  auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
   ACHECK(path_decision);
   const auto frenet_path = path_data.frenet_points();
-  AINFO << "frenet_points.size()" << frenet_path.size();
+  ADEBUG << "frenet points size of planned path: " << frenet_path.size();
   if (frenet_path.empty()) {
-    AERROR << "Path is empty.";
+    AERROR << "planned Path is empty.";
     return false;
   }
-  const double half_width = truck_config.tractor_config().width() / 2.0;
+  const double half_width = truck_config_.tractor_config().width() / 2.0;
   const double lateral_radius =
       half_width + config_.path_decider_config().lateral_ignore_buffer();  // 3m
-  AINFO << "half_width" << half_width;
-  AINFO << "lateral_radius" << lateral_radius;
+  ADEBUG << "half width of truck: " << half_width;
+  ADEBUG << "lateral radius buffer to nudge: " << lateral_radius;
   // Go through every obstacle and make decisions.
-  ADEBUG << "obstacle_size = " << path_decision->obstacles().Items().size();
+  ADEBUG << "obstacles size: " << path_decision->obstacles().Items().size();
   for (const auto* obstacle : path_decision->obstacles().Items()) {
-    AINFO << "obstacle_id" << obstacle->id();
-    ADEBUG << "obstacle->is_static()? = " << obstacle->is_static();
+    ADEBUG << "obstacle id: " << obstacle->id()
+           << ", " << (obstacle->is_static() ? "is static." : "is not static.");
     const std::string& obstacle_id = obstacle->id();
     if (!obstacle->is_static() || obstacle->is_virtual()) {
       continue;
@@ -90,27 +91,28 @@ bool PathDecider::MakeStaticObstacleDecision(
     }
     if (obstacle->id() == blocking_obstacle_id) {
       // Add stop decision
-      ADEBUG << "Blocking obstacle = " << blocking_obstacle_id;
+      ADEBUG << "Blocking obstacle id: " << blocking_obstacle_id;
       ObjectDecisionType object_decision;
       *object_decision.mutable_stop() = GenerateObjectStopDecision(*obstacle);
-      ADEBUG << "stop_distance_m = "
+      ADEBUG << "stop distance is: "
              << object_decision.mutable_stop()->distance_m();
-      ADEBUG << "mutable_stop_point()->x() = "
-             << object_decision.mutable_stop()->mutable_stop_point()->x();
-      ADEBUG << "mutable_stop_point()->y() = "
-             << object_decision.mutable_stop()->mutable_stop_point()->y();
+      ADEBUG << "stop point coordinate (x, y) = ("
+             << object_decision.mutable_stop()->mutable_stop_point()->x()
+             << " ,"
+             << object_decision.mutable_stop()->mutable_stop_point()->y()
+             << ")";
       path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
       continue;
     }
-    AINFO << "obstacle_id" << obstacle->id();
+
     // IGNORE by default and if obstacle is not in path s at all.
     ObjectDecisionType object_decision;
     object_decision.mutable_ignore();
     const auto& sl_boundary = obstacle->sl_boundary();
-    ADEBUG << "sl_boundary.end_s() = " << sl_boundary.end_s();
-    ADEBUG << "sl_boundary.start_s() = " << sl_boundary.start_s();
-    ADEBUG << "frenet_path.front().s() = " << frenet_path.front().s();
-    ADEBUG << "frenet_path.back().s() = " << frenet_path.back().s();
+    ADEBUG << "start_s of obstacle is: " << sl_boundary.start_s();
+    ADEBUG << "end_s of obstacle is: " << sl_boundary.end_s();
+    ADEBUG << "start_s of planned path is: " << frenet_path.front().s();
+    ADEBUG << "end_s of planned path is:  = " << frenet_path.back().s();
     if (sl_boundary.end_s() < frenet_path.front().s() ||
         sl_boundary.start_s() > frenet_path.back().s()) {
       path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
@@ -119,15 +121,13 @@ bool PathDecider::MakeStaticObstacleDecision(
     }
 
     const auto frenet_point = GetNearestPoint(frenet_path, sl_boundary);
-    ADEBUG << "frenet_point.s() = " << frenet_point.s();
-    ADEBUG << "frenet_point.l() = " << frenet_point.l();
     const double curr_l = frenet_point.l();
     double min_nudge_l =
         half_width + config_.path_decider_config().static_obstacle_buffer();
     ADEBUG << "min_nudge_l = " << min_nudge_l;
     ADEBUG << "curr_l = " << curr_l;
-    ADEBUG << "l_boundary.end_l() = " << sl_boundary.end_l();
-    ADEBUG << "l_boundary.start_l() = " << sl_boundary.start_l();
+    ADEBUG << "start_s of obstacle is: " << sl_boundary.start_l();
+    ADEBUG << "end_s of obstacle is: " << sl_boundary.end_l();
     if (curr_l - lateral_radius > sl_boundary.end_l() ||
         curr_l + lateral_radius < sl_boundary.start_l()) {
       // IGNORE if laterally too far away.
@@ -136,14 +136,16 @@ bool PathDecider::MakeStaticObstacleDecision(
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
     } else if (sl_boundary.end_l() >= curr_l - min_nudge_l &&
                sl_boundary.start_l() <= curr_l + min_nudge_l) {
-      AINFO << "NURGE STOP";
+      AINFO << "obstacle is too close to truck: STOP";
       *object_decision.mutable_stop() = GenerateObjectStopDecision(*obstacle);
-      ADEBUG << "stop_distance_m = "
+      ADEBUG << "stop distance is: "
              << object_decision.mutable_stop()->distance_m();
-      ADEBUG << "mutable_stop_point()->x() = "
-             << object_decision.mutable_stop()->mutable_stop_point()->x();
-      ADEBUG << "mutable_stop_point()->y() = "
-             << object_decision.mutable_stop()->mutable_stop_point()->y();
+      ADEBUG << "stop point coordinate (x, y) = ("
+             << object_decision.mutable_stop()->mutable_stop_point()->x()
+             << " ,"
+             << object_decision.mutable_stop()->mutable_stop_point()->y()
+             << ")";
+      path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
     } else {
       // NUDGE if laterally very close.
       if (sl_boundary.end_l() < curr_l - min_nudge_l) {
@@ -166,8 +168,7 @@ ObjectStop PathDecider::GenerateObjectStopDecision(
     const Obstacle& obstacle) const {
   ObjectStop object_stop;
   object_stop.set_distance_m(-config_.path_decider_config().stop_distance());
-  ADEBUG << "obstacle.sl_boundary().start_s() = "
-         << obstacle.sl_boundary().start_s();
+  ADEBUG << "start_s of obstacle is: "<< obstacle.sl_boundary().start_s();
   const double stop_ref_s = obstacle.sl_boundary().start_s() -
                             config_.path_decider_config().stop_distance();
   const auto stop_ref_point =
@@ -178,8 +179,9 @@ ObjectStop PathDecider::GenerateObjectStopDecision(
   return object_stop;
 }
 
-void PathDecider::AddPathEndStop(Frame* const frame,
-                                 std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+void PathDecider::AddPathEndStop(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
   if(reference_line_info->path_data().frenet_points().size() == 0) {
     return;
   }
@@ -189,14 +191,16 @@ void PathDecider::AddPathEndStop(Frame* const frame,
     const std::string stop_wall_id =
         PATH_END_VO_ID_PREFIX + reference_line_info->reference_line().id();
     ADEBUG << "stop_wall_id = " << stop_wall_id;
-    ADEBUG << "stop_line_s = "
-           << reference_line_info->path_data().frenet_points().back().s();
+    const double stop_s = truck_config_.tractor_config().wheel_base() 
+        + truck_config_.tractor_config().front_overhang_length() + 1.0;
     const double path_end_obstable_s =
-      std::fmax(0.0, reference_line_info->path_data().frenet_points().back().s() - 5.0);
+      std::fmax(0.0, reference_line_info->path_data().frenet_points().back().s() - stop_s);
+    ADEBUG << "stop_line_s = "
+           << reference_line_info->path_data().frenet_points().back().s() - stop_s;
     int status = BuildStopDecision(
-        stop_wall_id,
-        path_end_obstable_s, 0.0,
-        frame, reference_line_info);
+                     stop_wall_id,
+                     path_end_obstable_s, 0.0,
+                     frame, reference_line_info);
     if (status < 0) {
       AWARN << "Create path_end stop wall failure";
     }
@@ -225,7 +229,7 @@ void PathDecider::AddDestinationStop(
       config_.path_decider_config().virtual_obstacle_stop_distance(), frame,
       reference_line_info);
   if (status < 0) {
-    AWARN << "Create destination stop wall failure";
+    AERROR << "Create destination stop wall failure";
   }
 }
 
@@ -250,7 +254,7 @@ void PathDecider::AddReferencelineEndStop(
       config_.path_decider_config().virtual_obstacle_stop_distance(), frame,
       reference_line_info);
   if (status < 0) {
-    AWARN << "Create referenceline_end stop wall failure";
+    AERROR << "Create referenceline_end stop wall failure";
   }
 }
 
@@ -273,21 +277,15 @@ int PathDecider::BuildStopDecision(
   // create virtual stop wall
   const auto* obstacle =
       frame->CreateStopObstacle(reference_line_info, stop_wall_id, stop_line_s);
-  ADEBUG << "obstacle->id() = " << obstacle->id();
-  ADEBUG << "obstacle->isVirtual() = " << obstacle->is_virtual();
-  ADEBUG << "obstacle->is_static() = " << obstacle->is_static();
-  ADEBUG << "perception_obstacle().position().x"
-         << obstacle->perception_obstacle().position().x();
-  ADEBUG << "perception_obstacle().position().y"
-         << obstacle->perception_obstacle().position().y();
-  ADEBUG << "perception_obstacle().heading = "
-         << obstacle->perception_obstacle().heading();
-  ADEBUG << "perception_obstacle().velocity = "
-         << obstacle->perception_obstacle().velocity().x();
-  ADEBUG << "perception_obstacle().length = "
-         << obstacle->perception_obstacle().length();
-  ADEBUG << "perception_obstacle().width = "
-         << obstacle->perception_obstacle().width();
+  ADEBUG << "obstacle id: " << obstacle->id() << ", is "
+         << (obstacle->is_virtual() ? "Virtual." : "not Virtual.")
+         << " is  " << (obstacle->is_static() ? "static." : "not static.")
+         << ",x: "<< obstacle->perception_obstacle().position().x()
+         << ",y: "<< obstacle->perception_obstacle().position().y()
+         << ",heading: " << obstacle->perception_obstacle().heading()
+         << ",speed: " << obstacle->perception_obstacle().velocity().x()
+         << ",length: " << obstacle->perception_obstacle().length()
+         << ",width: " << obstacle->perception_obstacle().width();
 
   if (!obstacle) {
     AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
@@ -304,7 +302,7 @@ int PathDecider::BuildStopDecision(
   ADEBUG << "end_l = " << stop_wall->sl_boundary().end_l();
   // build stop decision
   const double stop_s = stop_line_s - stop_distance;
-  AINFO << "stop_s = " << stop_s;
+  ADEBUG << "stop_s = " << stop_s;
   const auto& stop_point = reference_line.GetReferencePoint(stop_s);
   const double stop_heading = reference_line.GetReferencePoint(stop_s).theta();
 
