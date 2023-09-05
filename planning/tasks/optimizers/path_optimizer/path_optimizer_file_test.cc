@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "planning/tasks/optimizers/path_optimizer/path_optimizer.h"
+#include "planning/tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.h"
 
 #include <fstream>
 
@@ -23,7 +24,7 @@ class PathOptimizerFileTest : public ::testing::Test {
     LoadPlaningConfig();
     
     std::string dir = getenv("HOME");
-    dir += "/path_optimizer_log/path_data2023-08-09-190111_.csv";
+    dir += "/path_optimizer_log/path_data2023-08-31-162827_.csv";
     std::ifstream csv_data(dir.c_str(), std::ios::in);
 
     std::string line;
@@ -148,6 +149,7 @@ class PathOptimizerFileTest : public ::testing::Test {
   planning::PlanningConfig config_;
   pnc::TaskConfig task_config_;
   TruckModelOptimizer truck_model_optimizer_;
+  // TruckModelOptimizerOSQP truck_model_optimizer_;
   pnc_map::ReferenceLine reference_line_;
   std::vector<std::pair<double, double>> lane_boundary_;
   std::vector<std::pair<double, double>> obstacle_boundary_;

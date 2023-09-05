@@ -31,10 +31,10 @@ class TruckModelOptimizer {
   };
 
   enum CornerType {
-    FRONT_CORNER = 11,
-    FRONT_AXLE = 12,
-    REAR_AXLE = 13,
-    REAR_CORNER = 14,
+    FRONT_CORNER = 1,
+    FRONT_AXLE = 2,
+    REAR_AXLE = 3,
+    REAR_CORNER = 4,
   };
 
   TruckModelOptimizer() = default;
