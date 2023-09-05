@@ -97,10 +97,10 @@ class LaneDecider {
   pnc::SLPoint truck_sl_;
   pnc::SLPoint front_bumper_sl_;
   pnc::SLPoint last_front_bumper_sl_;
-  double left_lane_width_ = 3.75 / 2;
-  double right_lane_width_ = 3.75 / 2;
-  double last_left_lane_width_ = 3.75 / 2;
-  double last_right_lane_width_ = 3.75 / 2;
+  double left_lane_width_ = 3.75 / 2.0;
+  double right_lane_width_ = 3.75 / 2.0;
+  double last_left_lane_width_ = 3.75 / 2.0;
+  double last_right_lane_width_ = 3.75 / 2.0;
   std::shared_ptr<ReferenceLineInfo> cur_reference_line_info_;
   std::shared_ptr<ReferenceLineInfo> left_reference_line_info_;
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_;
