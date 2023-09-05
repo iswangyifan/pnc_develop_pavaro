@@ -56,7 +56,7 @@ bool Stage::ProcessTaskOnReferenceLine(std::shared_ptr<ReferenceLineInfo> const 
     double start = pnc::Time::NowInSeconds();
     bool status = task_ptr->Process(reference_line_info, frame);
     double cost_time = (pnc::Time::NowInSeconds() - start) * 1000.0;
-    AERROR << "Cost Time of Task " << task_ptr->name() << " is: " << cost_time << "ms.";
+    ADEBUG << "Cost Time of Task " << task_ptr->name() << " is: " << cost_time << "ms.";
     RecordDebugInfo(reference_line_info, task_ptr->name(), cost_time);
     if (status == false) {
       AERROR << "Task " << task_ptr->name() << " Process Failed!";
