@@ -18,7 +18,6 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "rosgraph_msgs/msg/clock.hpp"
 #include "rviz_common/panel.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
@@ -131,11 +130,6 @@ class SimulationPanel : public rviz_common::Panel {
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr
       destination_pub_;
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr des_marker_pub_;
-  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_pub_;
-  //   rclcpp::TimerBase::SharedPtr timer_;
-  double sim_rate_ = 1.0;
-  rclcpp::Time real_time_;
-  rosgraph_msgs::msg::Clock msg_;
   int object_id_ = 1;
 };
 

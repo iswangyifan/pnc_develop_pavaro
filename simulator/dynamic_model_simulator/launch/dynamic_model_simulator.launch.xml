@@ -7,6 +7,7 @@
   <!-- temporary -->
   <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
   <arg name="use_sim_time" default="false"/>
+  <arg name="is_trailer" default="false"/>
 
   <node pkg="dynamic_model_simulator_package" exec="dynamic_model_simulator_node" name="dynamic_model">
     <param name="control_mode" value="$(var control_mode)"/>
@@ -15,5 +16,6 @@
     <param name="truck_config_file" value="$(var truck_config_file)"/>
     <param name="log_dir" value="$(var log_dir)"/>
     <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <param name="is_trailer" value="$(var is_trailer)"/>
   </node>
 </launch>
