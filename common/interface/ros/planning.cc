@@ -115,8 +115,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
           planning_msgs::msg::LaneChangeStatus::LANE_CHANGE;
     } else {
     }
-    msg_ptr->lane_change_status.path_id =
+    if (!proto.lane_change_status().path_id().empty()) {
+      msg_ptr->lane_change_status.path_id =
         std::stoi(proto.lane_change_status().path_id());
+    }
     msg_ptr->lane_change_status.timestamp =
         proto.lane_change_status().timestamp();
     msg_ptr->lane_change_status.turn_signal =
