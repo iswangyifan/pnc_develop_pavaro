@@ -44,7 +44,7 @@ void StGraphDecider::Reset() {
 bool StGraphDecider::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame) {
   if (reference_line_info == nullptr || frame == nullptr) {
-    AERROR << "ptr reference line info is nullptr";
+    AERROR << "Pointer of reference line info is nullptr";
     return false;
   }
   Task::Process(reference_line_info, frame);
