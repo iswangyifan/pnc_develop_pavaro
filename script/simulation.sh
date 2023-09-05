@@ -28,7 +28,7 @@ if [[ $# -gt 0 ]]
  fi
 fi
 
-ros2 bag record -a -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
+ros2 bag record -a -x /clock -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
 
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
