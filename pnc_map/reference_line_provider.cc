@@ -147,7 +147,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
   }
 
   time_delay_ms_ = (pnc::Time::NowInSeconds() - start) * 1000.0;
-  AERROR << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";
+  ADEBUG << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";
 
   DataPool::Instance()->set_reference_lines(*reference_lines);
   return true;
