@@ -57,6 +57,9 @@ if [[ $# -gt 0 ]]
        ros2 launch planning_package planning.launch.xml $use_sim_time &
        ros2 launch control_package control.launch.xml $use_sim_time &
        ros2 launch prediction_package prediction.launch.xml $use_sim_time &
+ elif [[ $1 == "-pre" ]]
+  then
+       ros2 launch prediction_package prediction.launch.xml $use_sim_time &
  fi
 fi
 

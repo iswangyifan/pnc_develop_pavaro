@@ -74,9 +74,7 @@ Visualization Manager:
       Enabled: true
       Name: Sim Perception Obj
       Namespaces:
-        object_info: true
-        object_model: true
-        object_trajectory: true
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -233,21 +231,26 @@ Visualization Manager:
   Value: true
   Views:
     Current:
-      Angle: 0
-      Class: rviz_default_plugins/TopDownOrtho
+      Class: rviz_default_plugins/ThirdPersonFollower
+      Distance: 68.21269226074219
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
+      Focal Point:
+        X: -7.740902900695801
+        Y: -8.21295166015625
+        Z: -1.6276678707072278e-06
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Scale: 10
+      Pitch: 0.5797971487045288
       Target Frame: base_link
-      Value: TopDownOrtho (rviz_default_plugins)
-      X: 0
-      Y: 0
+      Value: ThirdPersonFollower (rviz_default_plugins)
+      Yaw: 3.232344388961792
     Saved:
       - Angle: 0
         Class: rviz_default_plugins/TopDownOrtho
