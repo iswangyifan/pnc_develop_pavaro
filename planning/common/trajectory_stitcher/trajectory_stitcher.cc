@@ -17,7 +17,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const pnc::TruckState& truck_state, const double current_timestamp,
     const double planning_cycle_time, const PublishableTrajectory* prev_trajectory) {
   if (!FLAGS_enable_trajectory_stitcher) {
-    AINFO << "stitch is disabled by gflags.";
+    ADEBUG << "stitch is disabled by gflags.";
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
 
@@ -88,7 +88,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   const double zero_s = stitching_trajectory.back().path_point().s();
   for (auto& tp : stitching_trajectory) {
     if (!tp.has_path_point()) {
-      AINFO << "replan for previous trajectory missed path point";
+      AWARN << "replan for previous trajectory missed path point";
       return ComputeReinitStitchingTrajectory(planning_cycle_time,
                                               truck_state);
     }

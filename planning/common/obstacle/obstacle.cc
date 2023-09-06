@@ -126,8 +126,6 @@ pnc::Box2d Obstacle::GetBoundingBox(
 
 std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     const pnc::PredictionObstacles& predictions) {
-  
-  const double time_1 = pnc::Time::NowInSeconds();
   std::list<std::unique_ptr<Obstacle>> obstacles;
   ADEBUG << "prediction obstacle size: " << predictions.prediction_obstacle_size();
   for (const auto& prediction_obstacle : predictions.prediction_obstacle()) {
@@ -169,8 +167,6 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
       ++trajectory_index;
     }
   }
-  const double time_2 = pnc::Time::NowInSeconds();
-  AINFO << "cost time for CreateObstacles is: " << (time_2 - time_1) * 1e3 << " ms";
   return obstacles;
 }
 
