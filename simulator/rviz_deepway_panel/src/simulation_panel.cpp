@@ -180,17 +180,6 @@ void SimulationPanel::onInitialize() {
 
   destination_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>(
       "/pnc/destination", 1);
-
-  clock_pub_ = node_->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
-
-  // timer_ = node_->create_wall_timer(std::chrono::nanoseconds(1),
-  //                                   std::bind(&SimulationPanel::Timer,
-  //                                   this));
-
-  real_time_ = node_->get_clock()->now();
-  msg_.clock = real_time_;
-  std::thread clock_thread(&SimulationPanel::Timer, this);
-  clock_thread.detach();
 }
 
 void SimulationPanel::SetDefalutParam(const QString &label) {
@@ -226,19 +215,25 @@ void SimulationPanel::SetSimRate(const QString &label) {
   if (!node_) {
     return;
   }
+  double sim_rate = 1.0;
   if (label == "1") {
-    sim_rate_ = 1;
+    sim_rate = 1;
   } else if (label == "0") {
-    sim_rate_ = 0;
+    sim_rate = 0;
   } else if (label == "2") {
-    sim_rate_ = 2;
+    sim_rate = 2;
   } else if (label == "0.5") {
-    sim_rate_ = 0.5;
+    sim_rate = 0.5;
   } else if (label == "0.1") {
-    sim_rate_ = 0.1;
+    sim_rate = 0.1;
   } else if (label == "0.05") {
-    sim_rate_ = 0.05;
+    sim_rate = 0.05;
   }
+  // publish change_sim_rate cmd
+  geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
+  psd_obj_cmd.header.frame_id = "change_sim_rate";
+  psd_obj_cmd.pose.covariance[0] = sim_rate;
+  command_pub_->publish(psd_obj_cmd);
 }
 
 void SimulationPanel::ClickCheckPlanningChart() {
@@ -328,42 +323,6 @@ void SimulationPanel::PoseGrabberCallback(
   marker.pose.position.y = msg->pose.position.y;
   marker.pose.position.z = 0;
   des_marker_pub_->publish(marker);
-}
-
-// void SimulationPanel::PublishDestinationMarker() {
-//   visualization_msgs::msg::Marker marker;
-//   marker.header.frame_id = "map";
-//   marker.ns = "destination";
-//   marker.id = 0;
-//   marker.type = 2;
-//   marker.action = 0;
-//   marker.scale.x = 1.0;
-//   marker.scale.y = 1.0;
-//   marker.scale.z = 1.0;
-//   marker.color.b = 0.0;
-//   marker.color.g = 0.0;
-//   marker.color.r = 1.0;
-//   marker.color.a = 1.0;s
-//   marker.pose.position.x = text_destination_x_->text().toDouble();
-//   marker.pose.position.y = text_destination_y_->text().toDouble();
-//   marker.pose.position.z = 0;
-//   des_marker_pub_->publish(marker);
-// }
-
-void SimulationPanel::Timer() {
-  if (!node_) {
-    return;
-  }
-  while (true) {
-    auto t = node_->get_clock()->now();
-    double sec = double(msg_.clock.sec) + double(msg_.clock.nanosec) / 1.0e9 +
-                 (t - real_time_).seconds() * sim_rate_;
-    msg_.clock.sec = sec;
-    msg_.clock.nanosec = 1.0e9 * (sec - msg_.clock.sec);
-    clock_pub_->publish(msg_);
-    real_time_ = t;
-    usleep(1000);
-  }
 }
 
 }  // namespace simulator

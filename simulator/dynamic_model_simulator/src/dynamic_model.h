@@ -12,7 +12,6 @@
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "chassis_msgs/msg/wheel_speed_info.hpp"
-// #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
@@ -24,9 +23,7 @@
 #include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
 #include "tf2_ros/transform_broadcaster.h"
-#include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -77,25 +74,10 @@ class DynamicModelNode : public rclcpp::Node {
         this->create_publisher<perception_em_msgs::msg::TrailerDetection>(
             "/perception/em/trailer_angle", 1);
 
-    marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
-        "/dynamic_model/viz/ego_model", 1);
-
-    planning_overlay_pub_ =
-        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/dynamic_model/planning_overlay", 1);
-
-    chassis_overlay_pub_ =
-        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/dynamic_model/chassis_overlay", 1);
-
     // timer
     timer_ = rclcpp::create_timer(
         this, this->get_clock(), std::chrono::milliseconds(20),
         std::bind(&DynamicModelNode::TimerCallback, this));
-
-    marker_timer_ = rclcpp::create_timer(
-        this, this->get_clock(), std::chrono::milliseconds(20),
-        std::bind(&DynamicModelNode::MarkerTimerCallback, this));
 
     // sub
     reset_localization_sub_ = this->create_subscription<
@@ -138,14 +120,12 @@ class DynamicModelNode : public rclcpp::Node {
   void ResetInitStateCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void TimerCallback();
-  void MarkerTimerCallback();
   double CalAccFromTorque(double torque);
 
   void PublishLoc();
   void PublishChassis();
   void PublishTrailerPose();
   void PublishTF();
-  void PublishOverlayText();
 
  private:
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -175,14 +155,8 @@ class DynamicModelNode : public rclcpp::Node {
 
   rclcpp::Publisher<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       trailer_pose_pub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      marker_pub_;
 
-  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
-      planning_overlay_pub_,
-      chassis_overlay_pub_;
-
-  rclcpp::TimerBase::SharedPtr timer_, marker_timer_;
+  rclcpp::TimerBase::SharedPtr timer_;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 

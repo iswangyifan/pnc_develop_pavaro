@@ -39,7 +39,7 @@ class PerceptionNode : public rclcpp::Node {
 
     object_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/perception_node/viz/object", 1);
+            "/perception/viz/object", 1);
 
     pred_object_pub_ =
         this->create_publisher<perception_em_msgs::msg::PredictionObstacles>(

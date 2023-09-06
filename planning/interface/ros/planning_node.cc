@@ -199,7 +199,7 @@ void PlanningNode::prediction_callback(
 }
 
 void PlanningNode::trailer_detection_callback(
-    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
+  const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::trailer_detection_mutex);
   deepway::pnc::TrailerDetectionConversion(msg,

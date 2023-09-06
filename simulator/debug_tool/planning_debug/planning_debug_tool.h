@@ -13,10 +13,21 @@
 #include "common/gflags/global_gflags.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "common/time/time.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common_msgs/msg/vehicle_signal.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
-#include "simulator/debug_tool/matplotlibcpp.h"
+#include "localization_msgs/msg/localize_output.hpp"
+#include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
+#include "simulator/debug_tool/matplotlibcpp.h"
+#include "tf2/LinearMath/Quaternion.h"
+#include "tf2/utils.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
+#include "rosgraph_msgs/msg/clock.hpp"
 
 namespace plt = matplotlibcpp;
 
@@ -26,54 +37,125 @@ namespace simulator {
 class DebugTool : public rclcpp::Node {
  public:
   DebugTool() : Node("debug_tool") {
+    InitParam();
     open_debug_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
-        "/rviz_deepway_panel/command", 10,
-        std::bind(&DebugTool::OpenDebugCallback, this, std::placeholders::_1));
+        "/rviz_deepway_panel/command", 1,
+        std::bind(&DebugTool::SimCmdCallback, this, std::placeholders::_1));
 
-    debug_info_sub_ =
+    planning_traj_sub_ =
         this->create_subscription<planning_msgs::msg::Planning>(
             "/pnc/planning", 10,
-            std::bind(&DebugTool::DebugInfoCallback, this,
+            std::bind(&DebugTool::PlanningTrajCallback, this,
                       std::placeholders::_1));
-    // load yaml param
-    // this->declare_parameter<std::string>("gflag_config_file_path", "");
-    // this->declare_parameter<std::string>("log_dir", "");
-    // std::string gflag_config_file_path;
-    // std::string log_dir;
-    // this->get_parameter("gflag_config_file_path", gflag_config_file_path);
-    // this->get_parameter("log_dir", log_dir);
 
-    // // init gflag param
-    // pnc::File::GetGflagConfig(gflag_config_file_path);
-    // FLAGS_log_dir = log_dir;
-    // // set log file
-    // static std::shared_ptr<pnc::GlogHelper> gh_ptr{
-    //     new pnc::GlogHelper{"debug_tool"}};
+    localization_sub_ =
+        this->create_subscription<localization_msgs::msg::LocalizeOutput>(
+            "/localization/output", 1,
+            std::bind(&DebugTool::LocalizationCallback, this,
+                      std::placeholders::_1));
+
+    trailer_sub_ =
+        this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
+            "/perception/em/trailer_angle", 1,
+            std::bind(&DebugTool::TrailerDetectionCallback, this,
+                      std::placeholders::_1));
+
+    marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
+        "/debug_tool/viz/ego_model", 1);
+
+    planning_overlay_pub_ =
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/planning_overlay", 1);
+
+    chassis_overlay_pub_ =
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/chassis_overlay", 1);
+
+    clock_pub_ =
+        this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
+
+    marker_timer_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(20),
+        std::bind(&DebugTool::MarkerTimerCallback, this));
+
+    std::thread chart_thread(std::bind(&DebugTool::GenerateChart, this));
+    chart_thread.detach();
+
+    if (publish_clock_) {
+      real_time_ = this->get_clock()->now();
+      msg_.clock = real_time_;
+      std::thread clock_thread(&DebugTool::PublishClock, this);
+      clock_thread.detach();
+    }
 
     AINFO << "debug_tool Node Created!";
   }
   ~DebugTool() = default;
 
  private:
-  void OpenDebugCallback(
+  void InitParam();
+  void SimCmdCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
-  void DebugInfoCallback(
-      const planning_msgs::msg::Planning::SharedPtr msg);
+  void PlanningTrajCallback(const planning_msgs::msg::Planning::SharedPtr msg);
+
+  void LocalizationCallback(
+      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+
+  void TrailerDetectionCallback(
+      const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
   std::string ToLineTypeKeyWord(const uint val);
+  void PublishOverlayText();
+  void MarkerTimerCallback();
+  void GenerateChart();
+  void PublishClock();
 
  private:
+  rclcpp::TimerBase::SharedPtr marker_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       open_debug_sub_;
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
-      debug_info_sub_;
-  bool flag = false;
+      planning_traj_sub_;
+  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
+      localization_sub_;
+  rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
+      trailer_sub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      marker_pub_;
+  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+      planning_overlay_pub_,
+      chassis_overlay_pub_;
+  bool figure_has_opened = false;
   int row_num = 0;
   int col_num = 0;
   bool open_debug = false;
+
+  std::unique_ptr<planning_msgs::msg::Planning> planning_traj_ = nullptr;
+  std::unique_ptr<localization_msgs::msg::LocalizeOutput> localization_ =
+      nullptr;
+  bool is_trailer_ = false;
+  double trailer_angle_ = 0.0;
+
+  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_pub_;
+  bool publish_clock_ = false;
+  double sim_rate_ = 1.0;
+  rclcpp::Time real_time_;
+  rosgraph_msgs::msg::Clock msg_;
+
+  std::string control_mode_;
+  double tractor_rear_to_back_;
+  double tractor_length_;
+  double tractor_width_;
+  double tractor_height_;
+  double trailer_rear_to_back_;
+  double trailer_length_;
+  double trailer_width_;
+  double trailer_height_;
+  double tractor_rear_axle_to_hitch_;
+  double trailer_wheel_base_;
 };
 
 }  // namespace simulator
