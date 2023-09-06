@@ -36,7 +36,7 @@ class DynamicModelNode : public rclcpp::Node {
     InitParam();
 
     Reset();
-    CalculateTrailerPose();
+    ResetTrailerPose();
 
     // pub
     loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
@@ -112,7 +112,8 @@ class DynamicModelNode : public rclcpp::Node {
   void Reset();
   void UpdateDynamicModel();
   void UpdateDynamicModelWithPerfectControl();
-  void CalculateTrailerPose();
+  void ResetTrailerPose();
+  void CalculateTrailerXY();
   void PlanningTrajCallback(const planning_msgs::msg::Planning::SharedPtr msg);
   void ControlCmdCallback(const control_msgs::msg::Control::SharedPtr msg);
   void ResetLocalizationCallback(
@@ -169,12 +170,12 @@ class DynamicModelNode : public rclcpp::Node {
   double x_2_;
   double y_2_;
   double theta_2_;
-  double l_2_;
+  double l_2_;  // trailer wheel base
   double v_x2_;
 
   double delta_;  // tractor front wheel angle
-  double d_;
-  double v_p_;  // hinge speed
+  double d_;      // tractor rear to hinge
+  double v_p_;    // hinge speed
 
   // tractor and trailer size
   // double tractor_rear_to_front_ = 3.0;
@@ -210,14 +211,14 @@ class DynamicModelNode : public rclcpp::Node {
   std::unique_ptr<planning_msgs::msg::Planning> planning_traj_;
 
   // torque control param
-  double R = 0;            //轮胎半径
-  double M = 0;            //车重
-  double g = 0.98;         //重力加速度
-  double f = 0.015;        //滚阻
-  double Ca = 0.8;         //风阻系数
-  double A = 8.5;          //迎风面积
-  double P_rou = 1.2258;   //空气密度
-  double theta_slope = 0;  //坡度
+  double R = 0;            // 轮胎半径
+  double M = 0;            // 车重
+  double g = 0.98;         // 重力加速度
+  double f = 0.015;        // 滚阻
+  double Ca = 0.8;         // 风阻系数
+  double A = 8.5;          // 迎风面积
+  double P_rou = 1.2258;   // 空气密度
+  double theta_slope = 0;  // 坡度
 
   // default_start_loc
   const double default_start_x_ = 79.8727;

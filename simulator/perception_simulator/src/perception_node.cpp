@@ -433,7 +433,7 @@ void PerceptionNode::PublishObjectMarker() {
   for (const auto &it : objects_) {
     auto obj = it.second;
     visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "map";
+    marker.header.frame_id = "local";
     marker.ns = "object_model";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -465,7 +465,7 @@ void PerceptionNode::PublishObjectMarker() {
   for (const auto &it : objects_) {
     auto obj = it.second;
     visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "map";
+    marker.header.frame_id = "local";
     marker.ns = "object_info";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -498,7 +498,7 @@ void PerceptionNode::PublishObjectMarker() {
     for (const auto &it : objects_) {
       auto obj = it.second;
       visualization_msgs::msg::Marker marker;
-      marker.header.frame_id = "map";
+      marker.header.frame_id = "local";
       marker.ns = "object_trajectory";
       if (marker_array.markers.empty()) {
         marker.id = 0;
