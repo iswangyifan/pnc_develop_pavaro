@@ -13,9 +13,6 @@
 #include "planning/tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
 
-namespace {
-const double kDenseTimeResolution = 0.1;
-}  // namespace
 namespace deepway {
 namespace planning {
 
@@ -39,7 +36,7 @@ void SpeedDecider::Reset() {
 bool SpeedDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                            Frame* const frame) {
   if (reference_line_info == nullptr || frame == nullptr) {
-    AERROR << "ptr reference line info is nullptr";
+    AERROR << "The pointer to reference line info is nullptr";
     return false;
   }
   Task::Process(reference_line_info, frame);
@@ -113,7 +110,7 @@ bool SpeedDecider::MakeObjectsDecision(
 
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
-        st_boundary.min_t() > speed_decider_config_.total_time()) {
+        st_boundary.min_t() > FLAGS_trajectory_time_length) {
       // st_boundary.set_boundary_type(STBoundary::BoundaryType::IGNORE);
       continue;
     }
