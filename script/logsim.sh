@@ -2,8 +2,6 @@
 
 source /deepway/intergration/install/setup.bash
 
-rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
-
 prediction_remap="/perception/em/obstacles:=/origin/perception/em/obstacles
                   /prediction/viz/object:=/prediction/viz/object"
 
@@ -21,6 +19,11 @@ remap="/test_topic:=/origin/test_topic"
         
 bag_dir=""
 
+prediction_cmd=false
+control_cmd=false
+planning_cmd=false
+debug_tool_cmd=false
+
 play_speed=1.0
 
 while [ $# -gt 0 ]; do
@@ -36,34 +39,34 @@ while [ $# -gt 0 ]; do
       shift 2;
       ;;
     -pre)
-      ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
+      prediction_cmd=true
       remap="$remap $prediction_remap"
       shift 1;
       ;;
     -p)
-      ros2 launch planning_package planning.launch.xml use_sim_time:=true &
-      ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=p publish_clock:=false &
+      planning_cmd=true
+      debug_tool_cmd=true
       remap="$remap $planning_remap $debug_tool_remap"
       shift 1;
       ;;
     -c)
-      ros2 launch control_package control.launch.xml use_sim_time:=true &
-      ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
+      control_cmd=true
+      debug_tool_cmd=true
       remap="$remap $control_remap $debug_tool_remap"
       shift 1;
       ;;
     -pnc)
-      ros2 launch planning_package planning.launch.xml use_sim_time:=true &
-      ros2 launch control_package control.launch.xml use_sim_time:=true &
-      ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
+      planning_cmd=true
+      control_cmd=true
+      debug_tool_cmd=true
       remap="$remap $planning_remap $control_remap $debug_tool_remap"
       shift 1;
       ;;
     -ppnc)
-      ros2 launch planning_package planning.launch.xml use_sim_time:=true &
-      ros2 launch control_package control.launch.xml use_sim_time:=true &
-      ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
-      ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
+      prediction_cmd=true
+      planning_cmd=true
+      control_cmd=true
+      debug_tool_cmd=true
       remap="$remap $planning_remap $control_remap $prediction_remap $debug_tool_remap"
       shift 1;
       ;;        
@@ -77,20 +80,58 @@ while [ $# -gt 0 ]; do
       echo "play speed is ${2}"
       shift 2;
       ;;
+    *)
+      echo "unknown option: $1"
+      exit
+      ;;
   esac
 done
+
+if [[ $bag_dir == "" ]]
+  then
+    echo "bag_dir null !"
+    exit 
+fi
+
+if [ ! -d $bag_dir ]
+  then
+    echo "$bag_dir no such directory !"
+    exit 
+fi
 
 bag_topics=""
 while read line
 do      
   if [[ ${line:0:5} == "name:" ]]
     then
-      if [[ ${line:0:12} != "name: /clock" ]]
-        then
-          bag_topics="$bag_topics ${line#*:}"
-        fi
-      fi
+    if [[ ${line:0:12} != "name: /clock" ]]
+      then
+        bag_topics="$bag_topics ${line#*:}"
+    fi
+  fi
 done < $bag_dir/metadata.yaml
+
+rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
+
+if [ $prediction_cmd == true ]
+  then
+    ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
+fi
+
+if [ $control_cmd == true ]
+  then
+    ros2 launch control_package control.launch.xml use_sim_time:=true &
+fi
+
+if [ $planning_cmd == true ]
+  then
+    ros2 launch planning_package planning.launch.xml use_sim_time:=true &
+fi
+
+if [ $debug_tool_cmd == true ]
+  then
+    ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
+fi
 
 ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed
 
