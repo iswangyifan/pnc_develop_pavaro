@@ -345,6 +345,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     internal_->Clear();
+    AERROR << "Generate fallback trajectory";
     return;
   }
   
@@ -357,6 +358,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     internal_->Clear();
+    AERROR << "Generate fallback trajectory";
     return;
   }
 
@@ -377,7 +379,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
 
   last_trajectory_ptr->set_header_time(ptr_trajectory_pb->header().timestamp_sec());
   last_trajectory_ptr->UpdateRelativeTime(dt);
-  ADEBUG << "Generate fallback trajectory";
+  AERROR << "Generate fallback trajectory";
 }
 
 void Planning::TransformLastPublishedTrajectory(

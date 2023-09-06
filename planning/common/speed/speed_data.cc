@@ -25,8 +25,6 @@ SpeedData::SpeedData(std::vector<pnc::SpeedPoint> speed_points)
 void SpeedData::AppendSpeedPoint(const double t, const double s, 
                                  const double v, const double a, 
                                  const double da) {
-  // static std::mutex mutex_speedpoint;
-  // UNIQUE_LOCK_MULTITHREAD(mutex_speedpoint);
   if (!empty()) {
     ACHECK(back().t() < t);
   }

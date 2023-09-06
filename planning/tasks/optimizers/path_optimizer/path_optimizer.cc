@@ -61,11 +61,11 @@ bool PathOptimizer::Process(
 
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
   if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
-    AINFO << "IN LaneChange!";
+    ADEBUG << "IN LaneChange!";
     truck_model_optimizer_.set_weights(
         config_.path_optimizer_config().lane_change_weights());
   } else {
-    AINFO << "IN LaneFollow!";
+    ADEBUG << "IN LaneFollow!";
     truck_model_optimizer_.set_weights(
         config_.path_optimizer_config().defalut_weights());
   }

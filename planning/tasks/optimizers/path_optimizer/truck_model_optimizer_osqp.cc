@@ -102,11 +102,11 @@ bool TruckModelOptimizerOSQP::GetOptimizePath(
       pt.set_kappa(solution_.back() / scale_factor_[3]);
     }
     frenet_points.push_back(pt);
-    // AINFO << "l = " << pt.l();
-    // AINFO << "tractor_heading_error = " << pt.tractor_heading_error();
-    // AINFO << "trailer_heading_error = " << pt.trailer_heading_error();
-    // AINFO << "kappa = " << pt.kappa();
-    // AINFO << "----------------------------------------";
+    // ADEBUG << "l = " << pt.l();
+    // ADEBUG << "tractor_heading_error = " << pt.tractor_heading_error();
+    // ADEBUG << "trailer_heading_error = " << pt.trailer_heading_error();
+    // ADEBUG << "kappa = " << pt.kappa();
+    // ADEBUG << "----------------------------------------";
   }
   path_data->set_reference_points(reference_points_);
   if (!path_data->set_frenet_points(frenet_points)) {
@@ -275,10 +275,10 @@ void TruckModelOptimizerOSQP::CalculateReferencePoints(
     num_of_state_ = 2;
     kernel_dim_ = 3 * num_of_knots_ - 1;
   }
-  // AINFO << "FLAGS_enable_gradually_discretization: " << FLAGS_enable_gradually_discretization;
-  // AINFO << "reference length is: " << reference_points_.back().s() - reference_points_.front().s();
-  // AINFO << "num_of_knots_ = " << num_of_knots_;
-  // AINFO << "kernel_dim_ = " << kernel_dim_;
+  // ADEBUG << "FLAGS_enable_gradually_discretization: " << FLAGS_enable_gradually_discretization;
+  // ADEBUG << "reference length is: " << reference_points_.back().s() - reference_points_.front().s();
+  // ADEBUG << "num_of_knots_ = " << num_of_knots_;
+  // ADEBUG << "kernel_dim_ = " << kernel_dim_;
 }
 
 void TruckModelOptimizerOSQP::CalculateEquilibriumPoints(
@@ -534,7 +534,6 @@ double TruckModelOptimizerOSQP::CalculateTractorStationByInIndex(
     const size_t index, const double length) {
   const auto& reference_point = reference_points_[index];
   // const auto& equilibrium_point = equilibrium_points_[index];
-
   return reference_point.s() + length;
 }
 
@@ -542,9 +541,7 @@ double TruckModelOptimizerOSQP::CalculateTrailerStationByInIndex(
     const size_t index, const double length) {
   const auto& reference_point = reference_points_[index];
   // const auto& equilibrium_point = equilibrium_points_[index];
-
-  return reference_point.s() + 
-         length;
+  return reference_point.s() + length;
 }
 
 std::pair<double, double> 

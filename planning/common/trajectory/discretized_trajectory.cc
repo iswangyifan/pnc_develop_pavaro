@@ -19,7 +19,7 @@ DiscretizedTrajectory::DiscretizedTrajectory(
   assign(trajectory.trajectory_point().begin(),
          trajectory.trajectory_point().end());
   if (empty()) {
-    AERROR << "trajectory points is empty!";
+    AWARN << "trajectory points is empty!";
   }
 }
     
@@ -28,7 +28,7 @@ DiscretizedTrajectory::DiscretizedTrajectory(
     const std::vector<TrajectoryPoint>& trajectory_points)
     : std::vector<TrajectoryPoint>(trajectory_points) {
   if (trajectory_points.empty()) {
-    AERROR << "trajectory points is empty!";
+    AWARN << "trajectory points is empty!";
   }
 }
   
@@ -39,7 +39,7 @@ void DiscretizedTrajectory::set_trajectory_points(
     
 TrajectoryPoint DiscretizedTrajectory::StartPoint() const {
   if (empty()) {
-    AERROR << "trajectory is empty, return a default construct TrajectoryPoint.";
+    AWARN << "trajectory is empty, return a default construct TrajectoryPoint.";
     TrajectoryPoint tp;
     return tp;
   }

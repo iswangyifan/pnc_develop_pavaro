@@ -43,7 +43,7 @@ bool Frame::Init(const double current_timestamp,
   }
   CalculationReferenceLineInfo();
   const double time_2 = pnc::Time::NowInSeconds();
-  AINFO << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
+  ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
   return true;
 }
 
@@ -53,8 +53,7 @@ bool Frame::InitFrameData() {
     return false;
   }
   AlignPredictionTime();
-  for (auto& ptr :
-       Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
+  for (auto& ptr : Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
     AddObstacle(*ptr);
   }
   DestinationConvert();
@@ -201,8 +200,8 @@ bool Frame::BuildReferenceLineInfo(
       ego_lane_id_ = reference_line_info->reference_line().id();
     }
   }
-  AINFO << "cost time for BuildReferenceLineInfo is: "
-        << (pnc::Time::NowInSeconds() - time_1) * 1e3 << " ms";
+  ADEBUG << "cost time for BuildReferenceLineInfo is: "
+         << (pnc::Time::NowInSeconds() - time_1) * 1e3 << " ms";
   return !ego_lane_id_.empty();
 }
 
@@ -279,8 +278,8 @@ void Frame::CalculationReferenceLineInfo() {
     right_reference_line_info_ = nullptr;
   }
   const double time_2 = pnc::Time::NowInSeconds();
-  AINFO << "cost time for CalculationReferenceLineInfo is: "
-        << (time_2 - time_1) * 1e3 << " ms";
+  ADEBUG << "cost time for CalculationReferenceLineInfo is: "
+         << (time_2 - time_1) * 1e3 << " ms";
 }
 
 const Obstacle* Frame::CreateStopObstacle(
