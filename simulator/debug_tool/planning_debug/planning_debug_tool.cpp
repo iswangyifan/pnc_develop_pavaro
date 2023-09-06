@@ -4,115 +4,209 @@
  *****************************************************************************/
 #include "simulator/debug_tool/planning_debug/planning_debug_tool.h"
 
-#include "common/time/time.h"
-
 namespace deepway {
 namespace simulator {
 
-void DebugTool::OpenDebugCallback(
+void DebugTool::InitParam() {
+  // load yaml param
+  this->declare_parameter<std::string>("gflag_config_file_path", "");
+  this->declare_parameter<std::string>("control_mode", "KINEMATICS");
+  this->declare_parameter<std::string>("truck_config_file", "");
+  this->declare_parameter<bool>("publish_clock", false);
+  std::string gflag_config_file_path, truck_config_file;
+  this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+  this->get_parameter("control_mode", control_mode_);
+  if (control_mode_ == "p") {
+    control_mode_ = "PERFECT";
+  } else if (control_mode_ == "k") {
+    control_mode_ = "KINEMATICS";
+  } else if (control_mode_ == "t") {
+    control_mode_ = "TORQUE";
+  }
+  this->get_parameter("truck_config_file", truck_config_file);
+  this->get_parameter("publish_clock", publish_clock_);
+
+  // init gflag param
+  deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
+  deepway::pnc::FLAGS_truck_config_file = truck_config_file;
+  // get truck config
+  auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
+
+  tractor_rear_to_back_ = truck_config.tractor_config().back_overhang_length();
+  tractor_length_ = truck_config.tractor_config().length();
+  tractor_width_ = truck_config.tractor_config().width();
+  tractor_height_ = truck_config.tractor_config().height();
+
+  trailer_rear_to_back_ = truck_config.trailer_config().back_overhang_length();
+  trailer_length_ = truck_config.trailer_config().length();
+  trailer_width_ = truck_config.trailer_config().width();
+  trailer_height_ = truck_config.trailer_config().height();
+
+  trailer_wheel_base_ = truck_config.trailer_config().wheel_base();
+  tractor_rear_axle_to_hitch_ =
+      truck_config.tractor_rear_axle_to_hitch();  // d>0 lizhou //d<0 guozhou
+}
+
+void DebugTool::SimCmdCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
   if (msg->header.frame_id == "planning_chart") {
-    ADEBUG << "Receive open debug msg: " << msg->header.frame_id << "  "
+    ADEBUG << "Receive SimCmd msg: " << msg->header.frame_id << "  "
            << msg->pose.covariance[0];
     if (msg->pose.covariance[0] > 0) {
       open_debug = true;
     } else {
       open_debug = false;
-      plt::close();
-      flag = false;
     }
+  } else if (msg->header.frame_id == "change_sim_rate") {
+    ADEBUG << "Receive SimCmd msg: " << msg->header.frame_id
+           << "  sim_rate:" << msg->pose.covariance[0];
+    sim_rate_ = msg->pose.covariance[0];
   }
 }
 
-void DebugTool::DebugInfoCallback(
-    const planning_msgs::msg::Planning::SharedPtr msg) {
-  if (!open_debug) {
-    return;
-  }
-  const auto& charts = msg->debug.charts;
-  int size = charts.size();
-  if (size == 0) {
-    return;
+void DebugTool::LocalizationCallback(
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+  if (!localization_) {
+    localization_ =
+        std::make_unique<localization_msgs::msg::LocalizeOutput>(*msg);
   } else {
-    if (size <= 4) {
-      row_num = size;
-      col_num = 1;
-    } else if (size == 5 || size == 6) {
-      row_num = 3;
-      col_num = 2;
-    } else if (size == 7 || size == 8) {
-      row_num = 4;
-      col_num = 2;
-    } else if (size == 9) {
-      row_num = 3;
-      col_num = 3;
-    } else {
-      row_num = 4;
-      if ((size % 4) != 0) {
-        col_num = int(size / 4) + 1;
-      } else {
-        col_num = int(size / 4);
-      }
-    }
+    *localization_ = *msg;
   }
-  if (!flag) {
-    plt::figure_size("Planning Debug Charts", 400 * col_num, 400 * row_num);
-    plt::ioff();
-    flag = true;
-  }
-  plt::clf();
-  plt::figtext(0, 0, pnc::Time::NowInDateWithSec(msg->header.timestamp_sec));
-  for (int i = 0; i < size; i++) {
-    plt::subplot(row_num, col_num, i + 1);
-    // plt::subplots_adjust({{"hspace", 0.4}});
-    plt::title(charts[i].title);
-    plt::xlim(charts[i].options.x.min, charts[i].options.x.max);
-    plt::ylim(charts[i].options.y.min, charts[i].options.y.max);
-    if(charts[i].title == "x-y"){
-      plt::axis("equal");
-    }
-    // plt::axis("square");
-    plt::xlabel(charts[i].options.x.label_string);
-    plt::ylabel(charts[i].options.y.label_string);
-    // lines
-    for (const auto& line : charts[i].lines) {
-      std::vector<double> xx, yy;
-      for (const auto& point : line.point) {
-        xx.push_back(point.x);
-        yy.push_back(point.y);
-      }
-      auto color = ToColorKeyWord(line.color.r, line.color.g, line.color.b);
-      auto line_type = ToLineTypeKeyWord(line.line_type);
-      plt::plot(
-          xx, yy,
-          {{"color", color}, {"linestyle", line_type}, {"label", line.label}});
-      if (!line.hide_label_in_legend) {
-        plt::legend();
-      }
-    }
-    // polygons
-    for (const auto& polygon : charts[i].polygons) {
-      std::vector<double> xx, yy;
-      for (const auto& point : polygon.point) {
-        xx.push_back(point.x);
-        yy.push_back(point.y);
-      }
-      if (!xx.empty()) {
-        xx.push_back(xx.front());
-        yy.push_back(yy.front());
-      }
-      auto color =
-          ToColorKeyWord(polygon.color.r, polygon.color.g, polygon.color.b);
-      plt::plot(xx, yy, {{"color", color}, {"label", polygon.label}});
-      if (!polygon.hide_label_in_legend) {
-        plt::legend();
-      }
-    }
-  }
+}
 
-  plt::tight_layout();
-  // plt::draw();
-  plt::pause(0.000011);
+void DebugTool::TrailerDetectionCallback(
+    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
+  is_trailer_ = msg->valid;
+  trailer_angle_ = msg->theta;
+}
+
+void DebugTool::PlanningTrajCallback(
+    const planning_msgs::msg::Planning::SharedPtr msg) {
+  if (!planning_traj_) {
+    planning_traj_ = std::make_unique<planning_msgs::msg::Planning>(*msg);
+  } else {
+    *planning_traj_ = *msg;
+  }
+}
+
+void DebugTool::GenerateChart() {
+  while (true) {
+    if (!open_debug) {
+      if (figure_has_opened) {
+        plt::close();
+        figure_has_opened = false;
+      }
+      std::this_thread::yield();
+      continue;
+    }
+
+    if (!planning_traj_) {
+      std::this_thread::yield();
+      continue;
+    }
+
+    const auto planning_traj = *planning_traj_;
+    const auto& charts = planning_traj.debug.charts;
+    int size = charts.size();
+    if (size == 0) {
+      continue;
+    } else {
+      if (size <= 4) {
+        row_num = size;
+        col_num = 1;
+      } else if (size == 5 || size == 6) {
+        row_num = 3;
+        col_num = 2;
+      } else if (size == 7 || size == 8) {
+        row_num = 4;
+        col_num = 2;
+      } else if (size == 9) {
+        row_num = 3;
+        col_num = 3;
+      } else {
+        row_num = 4;
+        if ((size % 4) != 0) {
+          col_num = int(size / 4) + 1;
+        } else {
+          col_num = int(size / 4);
+        }
+      }
+    }
+
+    if (!figure_has_opened) {
+      plt::figure_size("Planning Debug Charts", 400 * col_num, 400 * row_num);
+      plt::ioff();
+      figure_has_opened = true;
+    }
+    plt::clf();
+    plt::figtext(
+        0, 0, pnc::Time::NowInDateWithSec(planning_traj.header.timestamp_sec));
+    for (int i = 0; i < size; i++) {
+      plt::subplot(row_num, col_num, i + 1);
+      // plt::subplots_adjust({{"hspace", 0.4}});
+      plt::title(charts[i].title);
+      plt::xlim(charts[i].options.x.min, charts[i].options.x.max);
+      plt::ylim(charts[i].options.y.min, charts[i].options.y.max);
+      if (charts[i].title == "x-y") {
+        plt::axis("equal");
+      }
+      // plt::axis("square");
+      plt::xlabel(charts[i].options.x.label_string);
+      plt::ylabel(charts[i].options.y.label_string);
+      // lines
+      for (const auto& line : charts[i].lines) {
+        std::vector<double> xx, yy;
+        for (const auto& point : line.point) {
+          xx.push_back(point.x);
+          yy.push_back(point.y);
+        }
+        auto color = ToColorKeyWord(line.color.r, line.color.g, line.color.b);
+        auto line_type = ToLineTypeKeyWord(line.line_type);
+        plt::plot(xx, yy,
+                  {{"color", color},
+                   {"linestyle", line_type},
+                   {"label", line.label}});
+        if (!line.hide_label_in_legend) {
+          plt::legend();
+        }
+      }
+      // polygons
+      for (const auto& polygon : charts[i].polygons) {
+        std::vector<double> xx, yy;
+        for (const auto& point : polygon.point) {
+          xx.push_back(point.x);
+          yy.push_back(point.y);
+        }
+        if (!xx.empty()) {
+          xx.push_back(xx.front());
+          yy.push_back(yy.front());
+        }
+        auto color =
+            ToColorKeyWord(polygon.color.r, polygon.color.g, polygon.color.b);
+        plt::plot(xx, yy, {{"color", color}, {"label", polygon.label}});
+        if (!polygon.hide_label_in_legend) {
+          plt::legend();
+        }
+      }
+    }
+
+    plt::tight_layout();
+    // plt::draw();
+    plt::pause(0.000011);
+  }
+}
+
+void DebugTool::PublishClock() {
+  while (true) {
+    auto t = this->get_clock()->now();
+    double sec = double(msg_.clock.sec) + double(msg_.clock.nanosec) / 1.0e9 +
+                 (t - real_time_).seconds() * sim_rate_;
+    msg_.clock.sec = sec;
+    msg_.clock.nanosec = 1.0e9 * (sec - msg_.clock.sec);
+    clock_pub_->publish(msg_);
+    real_time_ = t;
+    usleep(1000);
+  }
 }
 
 std::string DebugTool::ToColorKeyWord(const float r, const float g,
@@ -143,6 +237,223 @@ std::string DebugTool::ToLineTypeKeyWord(const uint val) {
     return "dotted";
   }
   return "solid";
+}
+
+void DebugTool::MarkerTimerCallback() {
+  visualization_msgs::msg::MarkerArray marker_array;
+  // display tractor model
+  visualization_msgs::msg::Marker tractor_marker;
+  // tractor_marker.header.frame_id = "map";
+  tractor_marker.header.frame_id = "base_link";
+  // tractor_marker.header.stamp = this->get_clock()->now();
+  tractor_marker.ns = "tractor";
+  if (marker_array.markers.empty()) {
+    tractor_marker.id = 0;
+  } else {
+    tractor_marker.id = marker_array.markers.back().id + 1;
+  }
+  tractor_marker.type = 1;
+  tractor_marker.action = 0;
+  tractor_marker.scale.x = tractor_length_;
+  tractor_marker.scale.y = tractor_width_;
+  tractor_marker.scale.z = tractor_height_;
+  tractor_marker.color.b = 0.0;
+  tractor_marker.color.g = 0.0;
+  tractor_marker.color.r = 1.0;
+  tractor_marker.color.a = 0.5;
+
+  double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
+  // double tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
+  double tractor_box_center_x = shift_dis;
+  // double tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
+  double tractor_box_center_y = 0.0;
+  tractor_marker.pose.position.x = tractor_box_center_x;
+  tractor_marker.pose.position.y = tractor_box_center_y;
+  tractor_marker.pose.position.z = 0.0;
+  tf2::Quaternion temp_qua;
+  // temp_qua.setRPY(0.0, 0.0, theta_1_);
+  temp_qua.setRPY(0.0, 0.0, 0.0);
+  tractor_marker.pose.orientation.x = temp_qua.x();
+  tractor_marker.pose.orientation.y = temp_qua.y();
+  tractor_marker.pose.orientation.z = temp_qua.z();
+  tractor_marker.pose.orientation.w = temp_qua.w();
+  marker_array.markers.push_back(tractor_marker);
+
+  // display trailer model
+  if (is_trailer_) {
+    visualization_msgs::msg::Marker trailer_marker;
+    trailer_marker.header.frame_id = "base_link";
+    // trailer_marker.header.stamp = this->get_clock()->now();
+    trailer_marker.ns = "trailer";
+    if (marker_array.markers.empty()) {
+      trailer_marker.id = 0;
+    } else {
+      trailer_marker.id = marker_array.markers.back().id + 1;
+    }
+    trailer_marker.type = 1;
+    trailer_marker.action = 0;
+    trailer_marker.scale.x = trailer_length_;
+    trailer_marker.scale.y = trailer_width_;
+    trailer_marker.scale.z = trailer_height_;
+    trailer_marker.color.b = 1.0;
+    trailer_marker.color.g = 1.0;
+    trailer_marker.color.r = 1.0;
+    trailer_marker.color.a = 0.4;
+
+    // hinge point
+    double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
+    double hinge_y = 0.0;
+    // trailer point
+    double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle_);
+    double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle_);
+
+    shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
+    double trailer_box_center_x =
+        trailer_x + shift_dis * std::cos(trailer_angle_);
+    double trailer_box_center_y =
+        trailer_y + shift_dis * std::sin(trailer_angle_);
+    trailer_marker.pose.position.x = trailer_box_center_x;
+    trailer_marker.pose.position.y = trailer_box_center_y;
+    trailer_marker.pose.position.z = 0.0;
+    temp_qua.setRPY(0.0, 0.0, trailer_angle_);
+    trailer_marker.pose.orientation.x = temp_qua.x();
+    trailer_marker.pose.orientation.y = temp_qua.y();
+    trailer_marker.pose.orientation.z = temp_qua.z();
+    trailer_marker.pose.orientation.w = temp_qua.w();
+    marker_array.markers.push_back(trailer_marker);
+  }
+
+  // marker_array.markers.push_back(hinge_marker);
+  marker_pub_->publish(marker_array);
+  // publish overlay text
+  PublishOverlayText();
+}
+
+void DebugTool::PublishOverlayText() {
+  // planning overlay
+  rviz_2d_overlay_msgs::msg::OverlayText planning_ov_msg;
+  std::stringstream planning_ss;
+  planning_ss << std::fixed;
+  if (planning_traj_) {
+    planning_ss << "traj_timestamp: "
+                << pnc::Time::NowInDateWithSec(
+                       planning_traj_->header.timestamp_sec)
+                << "\n";
+    planning_ss << "scenario_type:  ";
+    if (planning_traj_->scenario_type ==
+        planning_msgs::msg::Planning::LANE_FOLLOW) {
+      planning_ss << "LANE_FOLLOW";
+    }
+    planning_ss << "\n";
+    planning_ss << "stage_type:  ";
+    if (planning_traj_->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
+      planning_ss << "NO_STAGE";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
+      planning_ss << "LANE_FOLLOW_DEFAULT_STAGE";
+    }
+    planning_ss << "\n";
+    planning_ss << "trajectory_type: ";
+    if (planning_traj_->trajectory_type ==
+        planning_msgs::msg::Planning::NORMAL) {
+      planning_ss << "NORMAL";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::PATH_FALLBACK) {
+      planning_ss << "PATH_FALLBACK";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::SPEED_FALLBACK) {
+      planning_ss << "SPEED_FALLBACK";
+    } else if (planning_traj_->trajectory_type ==
+               planning_msgs::msg::Planning::TRAJECTORY_FALLBACK) {
+      planning_ss << "TRAJECTORY_FALLBACK";
+    }
+    planning_ss << "\n";
+    planning_ss << "target_lane_id: " << planning_traj_->target_lane_id << "\n"
+                << "lane_id: " << planning_traj_->lane_id << "\n"
+                << "is_replan: "
+                << (planning_traj_->is_replan ? "true" : "false") << "  "
+                << planning_traj_->replan_reason << "\n"
+                << "total_path_length: " << planning_traj_->total_path_length
+                << "\n"
+                << "total_path_time: " << planning_traj_->total_path_time;
+    planning_ss << "\n";
+    planning_ss << "lat_shift id: " << planning_traj_->lateral_shift_obstacle.id
+                << " dir: "
+                << (planning_traj_->lateral_shift_obstacle.direction == 0
+                        ? "NONE"
+                        : (planning_traj_->lateral_shift_obstacle.direction == 1
+                               ? "LEFT"
+                               : "RIGHT"))
+                << "  dis: " << planning_traj_->lateral_shift_obstacle.distance;
+    planning_ss << "\n";
+    planning_ss << "lane_change status: ";
+    if (planning_traj_->lane_change_status.status ==
+        planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW) {
+      planning_ss << "LANE_FOLLOW";
+    } else if (planning_traj_->lane_change_status.status ==
+               planning_msgs::msg::LaneChangeStatus::LANE_CHANGE_PREPARE) {
+      planning_ss << "LANE_CHANGE_PREPARE";
+    } else if (planning_traj_->lane_change_status.status ==
+               planning_msgs::msg::LaneChangeStatus::LANE_CHANGE) {
+      planning_ss << "LANE_CHANGE";
+    }
+    planning_ss << " path_id: " << planning_traj_->lane_change_status.path_id;
+    planning_ss << "\n";
+    planning_ss << "turn_signal: ";
+    if (planning_traj_->turn_signal ==
+        common_msgs::msg::VehicleSignal::TURN_NONE) {
+      planning_ss << "TURN_NONE";
+    } else if (planning_traj_->turn_signal ==
+               common_msgs::msg::VehicleSignal::TURN_LEFT) {
+      planning_ss << "TURN_LEFT";
+    } else if (planning_traj_->turn_signal ==
+               common_msgs::msg::VehicleSignal::TURN_RIGHT) {
+      planning_ss << "TURN_RIGHT";
+    }
+    planning_ss << "\n";
+    planning_ss << "target_speed: " << planning_traj_->target_speed;
+    planning_ss << "\n";
+    planning_ss << "error_code: " << planning_traj_->error_code;
+    planning_ss << "\n";
+  }
+  planning_ov_msg.text = planning_ss.str();
+  planning_ov_msg.fg_color.a = 1.0;
+  planning_ov_msg.fg_color.r = 0.96f;
+  planning_ov_msg.fg_color.g = 0.22f;
+  planning_ov_msg.fg_color.b = 0.06f;
+  planning_ov_msg.width = 200;
+  planning_ov_msg.height = 40;
+  planning_overlay_pub_->publish(planning_ov_msg);
+
+  // chassis overlay
+  rviz_2d_overlay_msgs::msg::OverlayText chassis_ov_msg;
+  std::stringstream chassis_ss;
+  chassis_ss << "control_mode: " << control_mode_ << "\n"
+             << "use_trailer: " << (is_trailer_ ? "True" : "False") << "\n"
+             << "publish_clock: " << (publish_clock_ ? "True" : "False")
+             << "\n";
+  if (localization_) {
+    chassis_ss << "x:  " << localization_->local_localize_result.position.x
+               << "\n"
+               << "y:  " << localization_->local_localize_result.position.y
+               << "\n"
+               << "heading:  "
+               << localization_->local_localize_result.euler_ypr.z << "\n"
+               << "v:  "
+               << localization_->local_localize_result.velocity_in_vehicle.x
+               << "\n"
+               << "a: "
+               << localization_->local_localize_result
+                      .linear_acceleration_in_vehicle.x;
+  }
+  chassis_ov_msg.text = chassis_ss.str();
+  chassis_ov_msg.fg_color.a = 1.0;
+  chassis_ov_msg.fg_color.r = 0.96f;
+  chassis_ov_msg.fg_color.g = 0.22f;
+  chassis_ov_msg.fg_color.b = 0.06f;
+  chassis_ov_msg.width = 200;
+  chassis_ov_msg.height = 40;
+  chassis_overlay_pub_->publish(chassis_ov_msg);
 }
 
 }  // namespace simulator

@@ -11,7 +11,7 @@ find_package(chassis_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
-find_package(rviz_2d_overlay_msgs REQUIRED)
+# find_package(rviz_2d_overlay_msgs REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(

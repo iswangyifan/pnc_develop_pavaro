@@ -96,8 +96,6 @@ bool Frame::BuildReferenceLineInfo(
   const double time_1 = pnc::Time::NowInSeconds();
   reference_line_infos_.clear();
 
-#define multi_thread_flag 1
-#if multi_thread_flag
   std::vector<std::future<std::shared_ptr<ReferenceLineInfo>>> futures;
   auto pool = deepway::pnc::ThreadPool::Instance();
   auto init_ref_info =
@@ -110,7 +108,6 @@ bool Frame::BuildReferenceLineInfo(
       return nullptr;
     }
   };
-#endif
 
   for (const ReferenceLine& reference_line : reference_lines) {
     auto reference_line_info = std::make_shared<ReferenceLineInfo>(
@@ -120,62 +117,19 @@ bool Frame::BuildReferenceLineInfo(
       recommended_lane_id_ = reference_line.id();
     }
 
-#if multi_thread_flag
     futures.push_back(
         pool->submit(init_ref_info, reference_line_info, obstacles()));
-    // futures.push_back(std::async(std::launch::async, init_ref_info,
-    //                              reference_line_info, obstacles()));
-#else
-    if (reference_line_info->Init(obstacles())) {
-      reference_line_infos_.push_back(reference_line_info);
-    }
-#endif
+    // if (reference_line_info->Init(obstacles())) {
+    //   reference_line_infos_.push_back(reference_line_info);
+    // }
   }
 
-#if multi_thread_flag
   for (auto& future : futures) {
     auto res = future.get();
     if (res) {
       reference_line_infos_.push_back(res);
     }
   }
-#endif
-
-#if 0
-  const double time_2 = pnc::Time::NowInSeconds();
-  for (const ReferenceLine& reference_line : reference_lines) {
-    auto reference_line_info = std::make_shared<ReferenceLineInfo>(
-        truck_state_, planning_start_point_, reference_line);
-    reference_line_info->Init(obstacles());
-  }
-  const double time_3 = pnc::Time::NowInSeconds();
-
-  decltype(futures) f1;
-  for (const ReferenceLine& reference_line : reference_lines) {
-    auto reference_line_info = std::make_shared<ReferenceLineInfo>(
-        truck_state_, planning_start_point_, reference_line);
-    f1.push_back(std::async(std::launch::async, init_ref_info,
-                            reference_line_info, obstacles()));
-  }
-  for (auto& f : f1) {
-    f.get();
-  }
-  const double time_4 = pnc::Time::NowInSeconds();
-
-  decltype(futures) f2;
-  for (const ReferenceLine& reference_line : reference_lines) {
-    auto reference_line_info = std::make_shared<ReferenceLineInfo>(
-        truck_state_, planning_start_point_, reference_line);
-    f2.push_back(pool->submit(init_ref_info, reference_line_info, obstacles()));
-  }
-  for (auto& f : f2) {
-    f.get();
-  }
-  const double time_5 = pnc::Time::NowInSeconds();
-
-  AERROR <<(time_3 - time_2) * 1000 << "," << (time_4 - time_3) * 1000<<","
-         << (time_5 - time_4) * 1000;
-#endif
 
   double min_dis = std::numeric_limits<double>::infinity();
   pnc::Vec2d truck_xy(planning_start_point_.path_point().x(),
