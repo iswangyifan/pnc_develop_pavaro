@@ -13,9 +13,6 @@
 #include "planning/tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
 
-namespace {
-const double kDenseTimeResolution = 0.1;
-}  // namespace
 namespace deepway {
 namespace planning {
 
@@ -26,7 +23,10 @@ SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
   speed_decider_config_ = config.speed_decider_config();
 }
 
-void SpeedDecider::Init(const pnc::TaskConfig& config) { config_ = config; }
+void SpeedDecider::Init(const pnc::TaskConfig& config) { 
+  config_ = config; 
+  speed_decider_config_ = config.speed_decider_config();
+}
 
 void SpeedDecider::Reset() {
   reference_line_info_ = nullptr;
@@ -36,7 +36,7 @@ void SpeedDecider::Reset() {
 bool SpeedDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                            Frame* const frame) {
   if (reference_line_info == nullptr || frame == nullptr) {
-    AERROR << "ptr reference line info is nullptr";
+    AERROR << "The pointer to reference line info is nullptr";
     return false;
   }
   Task::Process(reference_line_info, frame);
@@ -79,7 +79,7 @@ bool SpeedDecider::GenerateLonPolynomial(
   std::vector<std::shared_ptr<pnc::PolynomialXOrder>> lon_trajectory_boundle;
   if (!trajectory1d_generator.GenerateLonTrajectoryBundle(
           &lon_trajectory_boundle)) {
-    AINFO << "generate longitudianl trajectory boundle failed";
+    AERROR << "generate longitudianl trajectory boundle failed.";
     return false;
   }
   ADEBUG << "longitudianl trajectory boundle size is: "
@@ -87,13 +87,14 @@ bool SpeedDecider::GenerateLonPolynomial(
 
   if (!trajectory1d_generator.TrajectoryEvaluate(lon_trajectory_boundle,
                                                  final_poly_ptr)) {
-    AINFO << "the cost of all longitudianl trajectories is less than zero";
+    AERROR << "the cost of all longitudianl trajectories is less than zero";
     return false;
   }
   ADEBUG << "final polynomial end state: s = "
          << final_poly_ptr->end_state().first[0]
          << "m ,v= " << final_poly_ptr->end_state().first[1]
-         << "m/s ,t = " << final_poly_ptr->end_state().second;
+         << "m/s ,t = " << final_poly_ptr->end_state().second 
+         << "s, label= " << final_poly_ptr->label();
   return true;
 }
 
@@ -109,7 +110,7 @@ bool SpeedDecider::MakeObjectsDecision(
 
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
-        st_boundary.min_t() > speed_decider_config_.total_time()) {
+        st_boundary.min_t() > FLAGS_trajectory_time_length) {
       // st_boundary.set_boundary_type(STBoundary::BoundaryType::IGNORE);
       continue;
     }

@@ -221,11 +221,11 @@ class SpeedLimitDeciderTest : public testing::Test {
 //   EXPECT_TRUE(planned_path.size() == speed_limit.speed_limit_points().size());
 // }
 
-TEST_F(SpeedLimitDeciderTest, maxKappaSlidingWindow) {
+TEST_F(SpeedLimitDeciderTest, MaxKappaInSlidingWindow) {
 
   const auto& planned_path = reference_line_info_.path_data().planned_path();
   for (int i = 0; i < planned_path.size(); ++i) {
-    ADEBUG << "max_kappa" << maxKappaSlidingWindow(planned_path, i);
+    ADEBUG << "max_kappa" << MaxKappaInSlidingWindow(planned_path, i);
   }
    
   EXPECT_TRUE(ret);

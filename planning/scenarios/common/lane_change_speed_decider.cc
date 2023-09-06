@@ -89,7 +89,7 @@ bool LaneChangeSpeedDecider::Process(
          << ", " << (*feasible_state)[1] << ", " << (*feasible_state)[2]
          << "], cost: " << min_cost;
   double cost_time = (pnc::Time::NowInSeconds() - start) * 1000.0;
-  AERROR << "Cost time of LaneChangeSpeedDecider is: " << cost_time << "ms.";
+  ADEBUG << "Cost time of LaneChangeSpeedDecider is: " << cost_time << "ms.";
 
   return ret;
 }

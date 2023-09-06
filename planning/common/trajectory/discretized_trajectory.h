@@ -57,6 +57,8 @@ class DiscretizedTrajectory : public std::vector<pnc::TrajectoryPoint> {
   size_t NumOfPoints() const { return size(); }
 
   virtual void Clear() { clear(); }
+
+  void UpdateRelativeTime(const double dt);
 };
 
 } // namespace planning

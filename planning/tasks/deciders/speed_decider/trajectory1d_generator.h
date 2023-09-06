@@ -69,7 +69,7 @@ class Trajectory1dGenerator {
           lon_trajectory_bundle_ptr);
 
   bool GetStBoundarySurroundingPoints(const STBoundary& st_boundary,
-                                      const double s_dist,
+                                      const bool is_lower_bound,
                                       const double t_min_density,
                                       std::vector<STPoint>* const st_points);
 
@@ -139,9 +139,9 @@ class Trajectory1dGenerator {
   double acceleration_upper_bound_;
   double jerk_lower_bound_;
   double jerk_upper_bound_;
-  
-
 };
+
 }  // namespace planning
 }  // namespace deepway
+
 #endif  // PLANNING_TASKS_DECIDERS_SPEED_DECIDER_TRAJECTORY1D_GENERATOR_H_

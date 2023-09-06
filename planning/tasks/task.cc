@@ -15,7 +15,7 @@ Task::Task(const pnc::TaskConfig& config,
 }
 
 bool Task::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame) {
-  AINFO << name_ << " Process";
+  ADEBUG << name_ << " Process";
   frame_ = frame;
   reference_line_info_ = reference_line_info;
   return true;

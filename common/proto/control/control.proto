@@ -33,6 +33,11 @@ message ControlCommand {
   optional pnc.ErrorCode error_code = 14;
 
   optional pnc.Debug visualization_debug = 15;
+
+  // true: FSM state is control
+  optional bool wheel_torque_isvalid = 16;
+  optional bool decelerate_isvalid = 17;
+  optional bool steering_isvalid = 18;
 }
 
 message Debug {

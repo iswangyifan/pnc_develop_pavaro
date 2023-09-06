@@ -21,6 +21,7 @@ namespace planning {
 namespace {
 using ReferenceLine = pnc_map::ReferenceLine;
 }  // namespace
+std::string Frame::last_ego_lane_id_;
 
 bool Frame::Init(const double current_timestamp,
                  const pnc::TrajectoryPoint& planning_start_point,
@@ -42,7 +43,7 @@ bool Frame::Init(const double current_timestamp,
   }
   CalculationReferenceLineInfo();
   const double time_2 = pnc::Time::NowInSeconds();
-  AINFO << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
+  ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
   return true;
 }
 
@@ -52,8 +53,7 @@ bool Frame::InitFrameData() {
     return false;
   }
   AlignPredictionTime();
-  for (auto& ptr :
-       Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
+  for (auto& ptr : Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
     AddObstacle(*ptr);
   }
   DestinationConvert();
@@ -95,11 +95,6 @@ bool Frame::BuildReferenceLineInfo(
     const std::list<ReferenceLine>& reference_lines) {
   const double time_1 = pnc::Time::NowInSeconds();
   reference_line_infos_.clear();
-  double min_dis = std::numeric_limits<double>::infinity();
-
-  pnc::Vec2d truck_xy(truck_state_.tractor_state().x(),
-                      truck_state_.tractor_state().y());
-  pnc::SLPoint truck_sl;
 
   std::vector<std::future<std::shared_ptr<ReferenceLineInfo>>> futures;
   auto pool = deepway::pnc::ThreadPool::Instance();
@@ -122,19 +117,8 @@ bool Frame::BuildReferenceLineInfo(
       recommended_lane_id_ = reference_line.id();
     }
 
-    if (!reference_line.XYToSL(truck_xy, &truck_sl)) {
-      continue;
-    }
-
-    if (std::fabs(truck_sl.l()) < min_dis) {
-      min_dis = std::fabs(truck_sl.l());
-      ego_lane_id_ = reference_line.id();
-    }
-
     futures.push_back(
         pool->submit(init_ref_info, reference_line_info, obstacles()));
-    // futures.push_back(std::async(std::launch::async, init_ref_info,
-    //                              reference_line_info, obstacles()));
     // if (reference_line_info->Init(obstacles())) {
     //   reference_line_infos_.push_back(reference_line_info);
     // }
@@ -147,8 +131,31 @@ bool Frame::BuildReferenceLineInfo(
     }
   }
 
-  AINFO << "cost time for BuildReferenceLineInfo is: "
-        << (pnc::Time::NowInSeconds() - time_1) * 1e3 << " ms";
+  double min_dis = std::numeric_limits<double>::infinity();
+  pnc::Vec2d truck_xy(planning_start_point_.path_point().x(),
+                      planning_start_point_.path_point().y());
+
+  pnc::SLPoint truck_sl;
+  for (const auto& reference_line_info : reference_line_infos_) {
+    if (!reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl)) {
+      continue;
+    }
+
+    if (!last_ego_lane_id_.empty() &&
+        std::fabs(truck_sl.l()) < FLAGS_keep_lane_id_range &&
+        last_ego_lane_id_ == reference_line_info->reference_line().id()) {
+      min_dis = truck_sl.l();
+      ego_lane_id_ = reference_line_info->reference_line().id();
+      break;
+    }
+
+    if (std::fabs(truck_sl.l()) < min_dis) {
+      min_dis = std::fabs(truck_sl.l());
+      ego_lane_id_ = reference_line_info->reference_line().id();
+    }
+  }
+  ADEBUG << "cost time for BuildReferenceLineInfo is: "
+         << (pnc::Time::NowInSeconds() - time_1) * 1e3 << " ms";
   return !ego_lane_id_.empty();
 }
 
@@ -169,6 +176,7 @@ void Frame::CalculationReferenceLineInfo() {
   using ReferenceLineInfoPair =
       std::pair<std::shared_ptr<ReferenceLineInfo>, double>;
   const double time_1 = pnc::Time::NowInSeconds();
+
   std::vector<ReferenceLineInfoPair> left_reference_line_info_group;
   std::vector<ReferenceLineInfoPair> right_reference_line_info_group;
   for (auto& reference_line_info : reference_line_infos_) {
@@ -178,8 +186,8 @@ void Frame::CalculationReferenceLineInfo() {
       continue;
     }
 
-    pnc::Vec2d truck_xy(truck_state_.tractor_state().x(),
-                        truck_state_.tractor_state().y());
+    pnc::Vec2d truck_xy(planning_start_point_.path_point().x(),
+                        planning_start_point_.path_point().y());
     pnc::SLPoint truck_sl;
     if (!reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl)) {
       continue;
@@ -193,6 +201,13 @@ void Frame::CalculationReferenceLineInfo() {
       }
     }
   }
+
+  if (cur_reference_line_info_ == nullptr) {
+    last_ego_lane_id_.clear();
+  } else {
+    last_ego_lane_id_ = ego_lane_id_;
+  }
+
   std::sort(left_reference_line_info_group.begin(),
             left_reference_line_info_group.end(),
             [](const ReferenceLineInfoPair& left,
@@ -217,8 +232,8 @@ void Frame::CalculationReferenceLineInfo() {
     right_reference_line_info_ = nullptr;
   }
   const double time_2 = pnc::Time::NowInSeconds();
-  AINFO << "cost time for CalculationReferenceLineInfo is: "
-        << (time_2 - time_1) * 1e3 << " ms";
+  ADEBUG << "cost time for CalculationReferenceLineInfo is: "
+         << (time_2 - time_1) * 1e3 << " ms";
 }
 
 const Obstacle* Frame::CreateStopObstacle(

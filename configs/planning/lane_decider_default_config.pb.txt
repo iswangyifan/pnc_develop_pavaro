@@ -48,3 +48,4 @@ no_need_change_counter_thr: 10
 select_space_failure_counter: 5
 enable_lane_change_speed_decider: true
 space_hysteresis_buffer: 1.0
+lane_change_sucess_judge_buffer: 0.8

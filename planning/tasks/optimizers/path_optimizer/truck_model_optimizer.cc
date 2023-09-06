@@ -182,9 +182,8 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
                                          start_point.kappa()).finished();
   }
   ADEBUG << "Start Point: " << start_point.ShortDebugString();
-  ADEBUG << "start_point.theta: " << start_point.theta();
-  ADEBUG << "reference_point.theta: " << reference_point.theta();
-  ADEBUG << "init_state_: (l, theta, kappa) = ("
+  ADEBUG << "reference point: " << reference_point.ShortDebugString();
+  ADEBUG << "init state: (l, theta, kappa) = ("
          << l << ", " << tractor_theta_error << ", " 
          << start_point.kappa() << ")";
 }
@@ -203,10 +202,10 @@ void TruckModelOptimizer::InitLocalVirables(
       truck_config_.tractor_config().wheel_base() -
       truck_config_.tractor_config().front_overhang_length();
   cost_ = std::numeric_limits<double>::infinity();
-  // ADEBUG << "boundary_start_s_: " << boundary_start_s_;
-  // ADEBUG << "boundary_delta_s_: " << boundary_delta_s_;
-  // ADEBUG << "boundary_end_s_: " << boundary_end_s_;
-  // ADEBUG << "planning_end_s_: " << planning_end_s_;
+  ADEBUG << "boundary start_s: " << boundary_start_s_;
+  ADEBUG << "boundary delta_s: " << boundary_delta_s_;
+  ADEBUG << "boundary end_s: " << boundary_end_s_;
+  ADEBUG << "planning end_s: " << planning_end_s_;
 }
 
 bool TruckModelOptimizer::Check() {
@@ -223,10 +222,10 @@ bool TruckModelOptimizer::Check() {
 
 bool TruckModelOptimizer::Optimize() {
   if (TruckStateProvider::is_trailer_jointed()) {
-    AINFO << "Path Optimizer With Trailer.";
+    ADEBUG << "Path Optimizer With Trailer.";
     return OptimizeWithTrailer();
   } else {
-    AINFO << "Path Optimizer Without Trailer.";
+    ADEBUG << "Path Optimizer Without Trailer.";
     return OptimizeOnlyTractor();
   }
 }
