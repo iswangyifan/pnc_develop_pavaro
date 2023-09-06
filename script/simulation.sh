@@ -24,7 +24,10 @@ if [[ $# -gt 0 ]]
  then
  if [[ $1 == "-ppnc" ]]
   then
-       publish_em_obs="publish_em_obs:=true"
+      publish_em_obs="publish_em_obs:=true"
+ elif [[ $1 == "-pre" ]]
+  then
+      publish_em_obs="publish_em_obs:=true"
  fi
 fi
 

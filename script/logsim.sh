@@ -75,7 +75,7 @@ while [ $# -gt 0 ]; do
       echo "play speed is ${2}"
       shift 2;
       ;;
-    -rate)
+    --rate)
       play_speed=$2
       echo "play speed is ${2}"
       shift 2;
