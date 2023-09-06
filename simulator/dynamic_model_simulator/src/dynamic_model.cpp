@@ -27,7 +27,7 @@ void DynamicModelNode::InitParam() {
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("control_mode", control_mode);
   this->get_parameter("truck_config_file", truck_config_file);
-  this->get_parameter("is_trailer",is_trailer_);
+  this->get_parameter("is_trailer", is_trailer_);
   if (control_mode == "p") {
     control_mode_ = ControlMode::PERFECT;
     AINFO << "control_mode: perfect";
@@ -79,9 +79,7 @@ void DynamicModelNode::Reset() {
   theta_1_ = default_start_heading_;
   v_x1_ = 0.0;
 
-  x_2_ = 0.0 - d_ - l_2_;
-  y_2_ = 0.0;
-  theta_2_ = 0.0;
+  ResetTrailerPose();
   v_x2_ = 0.0;
 
   delta_ = 0.0;
@@ -94,7 +92,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
   if (!planning_traj_) {
     v_x1_ = 0;
     acc_cmd_ = 0.0;
-    CalculateTrailerPose();
+    ResetTrailerPose();
     v_x2_ = v_x1_;
     return;
   }
@@ -118,6 +116,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     theta_1_ = point.path_point.theta;
     v_x1_ = 0;
     acc_cmd_ = 0.0;
+    theta_2_ = point.path_point.theta_sub;
   } else {
     for (int i = 0; i < size; i++) {
       if (traj_points[i].relative_time >= t) {
@@ -126,13 +125,14 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
         theta_1_ = traj_points[i].path_point.theta;
         v_x1_ = traj_points[i].v;
         acc_cmd_ = traj_points[i].a;
+        theta_2_ = traj_points[i].path_point.theta_sub;
         break;
       }
     }
   }
 
   // update trailer
-  CalculateTrailerPose();
+  CalculateTrailerXY();
   v_x2_ = v_x1_;
 }
 
@@ -183,24 +183,19 @@ void DynamicModelNode::UpdateDynamicModel() {
   theta_2_ += d_theta_2 * t;
   v_x2_ = std::hypot(trailer_v_x, trailer_v_y);
 
-  // hinge_point
+  CalculateTrailerXY();
+}
+
+void DynamicModelNode::ResetTrailerPose() {
+  theta_2_ = theta_1_;
+  CalculateTrailerXY();
+}
+
+void DynamicModelNode::CalculateTrailerXY() {
   double hinge_x = x_1_ - d_ * std::cos(theta_1_);
   double hinge_y = y_1_ - d_ * std::sin(theta_1_);
   x_2_ = hinge_x - l_2_ * std::cos(theta_2_);
   y_2_ = hinge_y - l_2_ * std::sin(theta_2_);
-}
-
-void DynamicModelNode::CalculateTrailerPose() {
-  // update x_2_ y_2_ theta_2_
-  double new_d = -d_;
-  double anchor_x = x_1_ + new_d * std::cos(theta_1_);
-  double anchor_y = y_1_ + new_d * std::sin(theta_1_);
-
-  double new_l_2 = l_2_;
-  x_2_ = anchor_x - new_l_2 * std::cos(theta_1_);
-  y_2_ = anchor_y - new_l_2 * std::sin(theta_1_);
-
-  theta_2_ = theta_1_;
 }
 
 void DynamicModelNode::ResetLocalizationCallback(
@@ -210,7 +205,7 @@ void DynamicModelNode::ResetLocalizationCallback(
   x_1_ = msg->pose.pose.position.x;
   y_1_ = msg->pose.pose.position.y;
   theta_1_ = tf2::getYaw(msg->pose.pose.orientation);
-  CalculateTrailerPose();
+  ResetTrailerPose();
 }
 
 void DynamicModelNode::ResetInitStateCallback(
@@ -268,6 +263,11 @@ void DynamicModelNode::PlanningTrajCallback(
   // change vehicle to local
   double local_x, local_y, local_theta;
   for (std::size_t i = 0; i < planning_traj_->trajectory_point.size(); i++) {
+    // diff_theta between tractor and trailer
+    double diff_theta =
+        planning_traj_->trajectory_point[i].path_point.theta_sub -
+        planning_traj_->trajectory_point[i].path_point.theta;
+
     local_x = planning_traj_->trajectory_point[i].path_point.x;
     local_y = planning_traj_->trajectory_point[i].path_point.y;
     local_theta = planning_traj_->trajectory_point[i].path_point.theta;
@@ -276,6 +276,9 @@ void DynamicModelNode::PlanningTrajCallback(
     planning_traj_->trajectory_point[i].path_point.x = local_x;
     planning_traj_->trajectory_point[i].path_point.y = local_y;
     planning_traj_->trajectory_point[i].path_point.theta = local_theta;
+    // trailer_theta
+    planning_traj_->trajectory_point[i].path_point.theta_sub =
+        planning_traj_->trajectory_point[i].path_point.theta + diff_theta;
   }
 }
 
@@ -314,7 +317,7 @@ void DynamicModelNode::PublishLoc() {
   loc.header.sequence_num = loc_seq_num++;
   loc.header.timestamp_sec = pnc::Time::NowInSeconds();
   loc.header.module_name = "localization";
-  loc.header.frame_id = "map";
+  loc.header.frame_id = "local";
   // loc.sequence
   loc.sys_time_us = pnc::Time::NowInSeconds();
   // loc.utc_time_sec =
@@ -376,7 +379,7 @@ void DynamicModelNode::PublishChassis() {
   vehicle_speed_info.header.sequence_num = seq_num;
   vehicle_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   vehicle_speed_info.header.module_name = "canbus";
-  vehicle_speed_info.header.frame_id = "map";
+  vehicle_speed_info.header.frame_id = "vehicle";
   vehicle_speed_info.isvalid = true;
   vehicle_speed_info.speed = v_x1_;
   vehicle_speed_info.acceleration = acc_cmd_;
@@ -409,15 +412,15 @@ void DynamicModelNode::PublishTrailerPose() {
   trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   trailer_pose_msg.header.module_name = "perception";
   trailer_pose_msg.valid = is_trailer_;
-  trailer_pose_msg.theta = theta_2_;
+  trailer_pose_msg.theta = theta_2_ - theta_1_;  // vechicle
   trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }
 
 void DynamicModelNode::PublishTF() {
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = this->get_clock()->now();
-  t.header.frame_id = "map";
-  t.child_frame_id = "base_link";
+  t.header.frame_id = "local";
+  t.child_frame_id = "vehicle";
 
   t.transform.translation.x = x_1_;
   t.transform.translation.y = y_1_;

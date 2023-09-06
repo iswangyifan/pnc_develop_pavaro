@@ -77,7 +77,7 @@ void DebugTool::LocalizationCallback(
 void DebugTool::TrailerDetectionCallback(
     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   is_trailer_ = msg->valid;
-  trailer_angle_ = msg->theta;
+  trailer_angle_ = msg->theta;  // vehicle
 }
 
 void DebugTool::PlanningTrajCallback(
@@ -243,8 +243,8 @@ void DebugTool::MarkerTimerCallback() {
   visualization_msgs::msg::MarkerArray marker_array;
   // display tractor model
   visualization_msgs::msg::Marker tractor_marker;
-  // tractor_marker.header.frame_id = "map";
-  tractor_marker.header.frame_id = "base_link";
+  // tractor_marker.header.frame_id = "local";
+  tractor_marker.header.frame_id = "vehicle";
   // tractor_marker.header.stamp = this->get_clock()->now();
   tractor_marker.ns = "tractor";
   if (marker_array.markers.empty()) {
@@ -282,7 +282,7 @@ void DebugTool::MarkerTimerCallback() {
   // display trailer model
   if (is_trailer_) {
     visualization_msgs::msg::Marker trailer_marker;
-    trailer_marker.header.frame_id = "base_link";
+    trailer_marker.header.frame_id = "vehicle";
     // trailer_marker.header.stamp = this->get_clock()->now();
     trailer_marker.ns = "trailer";
     if (marker_array.markers.empty()) {
@@ -428,9 +428,13 @@ void DebugTool::PublishOverlayText() {
   // chassis overlay
   rviz_2d_overlay_msgs::msg::OverlayText chassis_ov_msg;
   std::stringstream chassis_ss;
+  chassis_ss << std::fixed;
   chassis_ss << "control_mode: " << control_mode_ << "\n"
-             << "use_trailer: " << (is_trailer_ ? "True" : "False") << "\n"
-             << "publish_clock: " << (publish_clock_ ? "True" : "False")
+             << "use_trailer: " << (is_trailer_ ? "True" : "False") << "\n";
+  if (is_trailer_) {
+    chassis_ss << "trailer_angle: " << trailer_angle_ << "\n";
+  }
+  chassis_ss << "publish_clock: " << (publish_clock_ ? "True" : "False")
              << "\n";
   if (localization_) {
     chassis_ss << "x:  " << localization_->local_localize_result.position.x

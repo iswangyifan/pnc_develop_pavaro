@@ -564,7 +564,7 @@ void ControlNode::PlanningTrajectoriesVisualization(
     const deepway::control::LocalView& local_view) {
   visualization_msgs::msg::Marker planning_marker;
 
-  planning_marker.header.frame_id = "base_link";
+  planning_marker.header.frame_id = "vehicle";
   planning_marker.ns = "planning_trajectory";
   planning_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
   planning_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -607,7 +607,7 @@ void ControlNode::ControlTrajectoriesVisualization(
   }
   // 1. predicted trajectory
   visualization_msgs::msg::Marker predicted_marker;
-  predicted_marker.header.frame_id = "base_link";
+  predicted_marker.header.frame_id = "vehicle";
   predicted_marker.ns = "predicted_trajectory";
   predicted_marker.type = visualization_msgs::msg::Marker::SPHERE;
   predicted_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -640,7 +640,7 @@ void ControlNode::ControlTrajectoriesVisualization(
   }
 
   // visualization_msgs::msg::Marker predicted_text_marker;
-  // predicted_text_marker.header.frame_id = "base_link";
+  // predicted_text_marker.header.frame_id = "vehicle";
   // predicted_text_marker.ns = "predicted_trajectory_text";
   // predicted_text_marker.type =
   //     visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
@@ -678,7 +678,7 @@ void ControlNode::ControlTrajectoriesVisualization(
   // 2. resample trajectory
   visualization_msgs::msg::Marker resample_marker;
 
-  resample_marker.header.frame_id = "base_link";
+  resample_marker.header.frame_id = "vehicle";
   resample_marker.ns = "resample_trajectory";
   resample_marker.type = visualization_msgs::msg::Marker::ARROW;
   resample_marker.action = visualization_msgs::msg::Marker::ADD;
