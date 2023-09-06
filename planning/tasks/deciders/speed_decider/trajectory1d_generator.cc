@@ -70,21 +70,16 @@ bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
 bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
+  size_t init_size = lon_trajectory_bundle_ptr->size();
   if (cruising_speed_ < -1e-3) {
     return false;
   }
   std::vector<double> t_samples;
   double t_min = 3.0;
-  double t_step = 1.0;
+  double t_step = speed_decider_config_.time_sample_resolution();
   for (double t = t_min; t <= FLAGS_trajectory_time_length; t += t_step) {
     t_samples.push_back(t);
   }
-  // for (size_t i = 1; i < num_of_t_sample; ++i) {
-  //   auto ratio =
-  //       static_cast<double>(i) / static_cast<double>(num_of_t_sample - 1);
-  //   t_samples[i] = FLAGS_trajectory_time_length * ratio;
-  // }
-  // t_samples[0] = speed_decider_config_.min_sample_time();
 
   std::vector<SampleState> end_sample_states;
   for (size_t j = 0; j < t_samples.size(); ++j) {
@@ -100,20 +95,21 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
 
     v_step = std::fmin(speed_decider_config_.min_velocity_resolution(), v_step);
     for (double v_tmp = v_upper; v_tmp >= v_lower; v_tmp -= v_step) {
-      State end_state = {0.0, v_tmp, 0.0};
-      SampleState end_sample_state = std::make_pair(end_state, t);
-      end_sample_states.push_back(end_sample_state);
+      end_sample_states.emplace_back(
+          std::pair<State, double>({0.0, v_tmp, 0.0}, t));
     }
   }
 
   for (const auto& end_sample_state : end_sample_states) {
-    auto s_poly = std::make_shared<PolynomialXOrder>();
+    const auto& s_poly = std::make_shared<PolynomialXOrder>();
     s_poly->set_label("Cruising");
     CalculateQuarticPolyCurve(
         init_s_[0], init_s_[1], init_s_[2], end_sample_state.first[1],
         end_sample_state.first[2], end_sample_state.second, s_poly.get());
-    lon_trajectory_bundle_ptr->push_back(s_poly);
+    lon_trajectory_bundle_ptr->emplace_back(s_poly);
   }
+  size_t end_size = lon_trajectory_bundle_ptr->size();
+  ADEBUG << "Speed sample size For Cruising is: " << end_size - init_size;
   return true;
 }
 
@@ -138,6 +134,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
     const STBoundary& st_boundary,
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
+  size_t init_size = lon_trajectory_bundle_ptr->size();
   static constexpr size_t num_of_t_sample = 9;
   std::array<double, num_of_t_sample> t_samples;
   for (size_t i = 1; i < num_of_t_sample; ++i) {
@@ -149,14 +146,14 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
   for (const auto& t : t_samples) {
     double end_s = st_boundary.bottom_left_point().s() -
                    speed_decider_config_.lon_stop_distance_buffer();
-    State end_state = {end_s, 0.0, 0.0};
-    SampleState end_sample_state = std::make_pair(end_state, t);
-    auto s_poly = std::make_shared<PolynomialXOrder>();
+    const auto& s_poly = std::make_shared<PolynomialXOrder>();
     s_poly->set_label("Stop");
-    CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_state[0],
-                              end_state[1], end_state[2], t, s_poly.get());
+    CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_s,
+                              0.0, 0.0, t, s_poly.get());
     lon_trajectory_bundle_ptr->emplace_back(s_poly);
   }
+  size_t end_size = lon_trajectory_bundle_ptr->size();
+  ADEBUG << "Speed sample size For Stop is: " << end_size - init_size;
   return;
 }
 
@@ -167,7 +164,8 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
   size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, true, 1.0, &st_points)) {
+  if (GetStBoundarySurroundingPoints(
+          st_boundary, true, speed_decider_config_.time_sample_resolution(), &st_points)) {
     double limit_speed = cruising_speed_;
     ADEBUG << "Get StBoundary Surrounding Points size is: " << st_points.size();
     for (const auto& st_point : st_points) {
@@ -194,11 +192,11 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
           limit_speed = speed_limit.GetSpeedLimitByS(end_s);
         }
         double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
-        auto s_poly = std::make_shared<PolynomialXOrder>();
+        const auto& s_poly = std::make_shared<PolynomialXOrder>();
         s_poly->set_label("Follow");
         CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_s,
                                   end_v, 0.0, t, s_poly.get());
-        lon_trajectory_bundle_ptr->push_back(s_poly);
+        lon_trajectory_bundle_ptr->emplace_back(s_poly);
       }
     }
   }
@@ -214,7 +212,8 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
   size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
-  if (GetStBoundarySurroundingPoints(st_boundary, false, 1.0, &st_points)) {
+  if (GetStBoundarySurroundingPoints(
+          st_boundary, false, speed_decider_config_.time_sample_resolution(), &st_points)) {
     double limit_speed = cruising_speed_;
     for (const auto& st_point : st_points) {
       double t = st_point.t();
@@ -238,11 +237,11 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
           limit_speed = speed_limit.GetSpeedLimitByS(end_s);
         }
         double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
-        auto s_poly = std::make_shared<PolynomialXOrder>();
+        const auto& s_poly = std::make_shared<PolynomialXOrder>();
         s_poly->set_label("Overtake");
         CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_s,
                                   end_v, 0.0, t, s_poly.get());
-        lon_trajectory_bundle_ptr->push_back(s_poly);
+        lon_trajectory_bundle_ptr->emplace_back(s_poly);
       }
     }
   }
@@ -325,16 +324,6 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
            << "m/s ,t = " << final_poly_ptr->end_state().second
            << "s, label = " << final_poly_ptr->label();
     return true;
-    // for (const auto& cost_sample_poly : cost_sample_poly_vec) {
-    //   if (!IsCollision(cost_sample_poly.second)) {
-    //     *final_poly_ptr = *cost_sample_poly.second;
-    //     ADEBUG << "final polynomial end state: s = "
-    //            << final_poly_ptr->end_state().first[0]
-    //            << "m ,v= " << final_poly_ptr->end_state().first[1]
-    //            << "m/s ,t = " << final_poly_ptr->end_state().second;
-    //     return true;
-    //   }
-    // }
   }
   return false;
 }
@@ -622,12 +611,13 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
       stop_point_s_ - speed_decider_config_.lon_stop_distance_buffer();
   double comfort_stop_dist =
       -init_s_[1] * init_s_[1] / (2 * d_comfort - kDoubleEpsilon);
-  if (comfort_stop_dist > stop_s) {
+  if (comfort_stop_dist > stop_s || (init_s_[1] < 1.0 && stop_s < 10)) {
     double safe_dist = std::fmax(0.0, stop_s);
     double d_cmd = -init_s_[1] * init_s_[1] / (2 * safe_dist + kDoubleEpsilon);
+    d_cmd = std::fmin(d_cmd, d_comfort);
     ConstantAccelerationModelT* motion = new ConstantAccelerationModelT();
     ADEBUG << "ego uncomfort dec motion init, v = " << init_s_[1]
-           << " ,a = " << d_cmd << " ,end_t = " << init_s_[1] / d_comfort;
+           << " ,a = " << d_cmd << " ,end_t = " << -init_s_[1] / d_comfort;
     motion->Init(0.0, init_s_[1], d_cmd);
     piecewise_motions_ptr->emplace_back(0.0, FLAGS_trajectory_time_length,
                                         motion);
@@ -646,7 +636,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
     dec_motion->Init(stop_s - comfort_stop_dist, init_s_[1], d_comfort);
     ADEBUG << "ego comfort dec motion init, v = " << init_s_[1]
            << " ,a = " << d_comfort
-           << " ,end_t: " << start_dec_t + init_s_[1] / d_comfort;
+           << " ,end_t: " << start_dec_t - init_s_[1] / d_comfort;
     piecewise_motions_ptr->emplace_back(
         start_dec_t, FLAGS_trajectory_time_length, dec_motion);
     return;
@@ -666,7 +656,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
       ConstantAccelerationModelT* dec_motion = new ConstantAccelerationModelT();
       dec_motion->Init(stop_s - dec_dist, v_1, d_comfort);
       ADEBUG << "comfort dec motion init, v = " << v_1 << " ,a = " << d_comfort
-             << " ,end_t: " << start_dec_t + v_1 / d_comfort;
+             << " ,end_t: " << start_dec_t - v_1 / d_comfort;
       piecewise_motions_ptr->emplace_back(
           start_dec_t, FLAGS_trajectory_time_length, dec_motion);
 
@@ -701,7 +691,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
       dec_motion->Init(stop_s - dec_dist, cruising_speed_, d_comfort);
       ADEBUG << "ego comfort dec motion init, v = " << cruising_speed_
              << " ,a = " << d_comfort
-             << " ,end_t: " << start_dec_t + cruising_speed_ / d_comfort;
+             << " ,end_t: " << start_dec_t - cruising_speed_ / d_comfort;
       piecewise_motions_ptr->emplace_back(
           start_dec_t, FLAGS_trajectory_time_length, dec_motion);
     }
