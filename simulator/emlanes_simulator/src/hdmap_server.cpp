@@ -44,7 +44,7 @@ void HDMapServerNode::PublishHDMapMarker() {
   // left_lane_boundary
   for (const auto &it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "map";
+    marker.header.frame_id = "local";
     marker.ns = "left_boundary";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -72,7 +72,7 @@ void HDMapServerNode::PublishHDMapMarker() {
   // right_lane_boundary
   for (const auto &it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "map";
+    marker.header.frame_id = "local";
     marker.ns = "right_boundary";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -100,7 +100,7 @@ void HDMapServerNode::PublishHDMapMarker() {
   // lane_center
   // for (const auto &it : hdmap->hdmap_lanes) {
   //   visualization_msgs::msg::Marker marker;
-  //   marker.header.frame_id = "map";
+  //   marker.header.frame_id = "local";
   //   marker.ns = "center_line";
   //   if (marker_array.markers.empty()) {
   //     marker.id = 0;
@@ -139,7 +139,7 @@ void HDMapServerNode::PublishHDMapMarker() {
       }
 
       visualization_msgs::msg::Marker marker;
-      marker.header.frame_id = "map";
+      marker.header.frame_id = "local";
       marker.ns = "lane_dir";
       if (marker_array.markers.empty()) {
         marker.id = 0;
@@ -179,7 +179,7 @@ void HDMapServerNode::PublishHDMapMarker() {
   // lane_id
   for (const auto &it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "map";
+    marker.header.frame_id = "local";
     marker.ns = "id";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -213,7 +213,7 @@ void HDMapServerNode::EMLaneTimerCallback() {
   perception_em_msgs::msg::EmLanes em_lane_msg;
   // header (do not use in reference_line_probider.cc, give only basic elements)
   em_lane_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
-  em_lane_msg.header.frame_id = "base_link";
+  em_lane_msg.header.frame_id = "vehicle";
   // em_lane_msg.module_name = "hdmap_server";
   static uint32_t sequence_num = 1;
   em_lane_msg.header.sequence_num = sequence_num++;

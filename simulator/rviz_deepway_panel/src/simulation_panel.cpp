@@ -307,7 +307,7 @@ void SimulationPanel::PoseGrabberCallback(
 
   // publish destination marker
   visualization_msgs::msg::Marker marker;
-  marker.header.frame_id = "map";
+  marker.header.frame_id = "local";
   marker.ns = "destination";
   marker.id = 0;
   marker.type = 2;

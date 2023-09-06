@@ -31,9 +31,9 @@ Visualization Manager:
       Frame Timeout: 15
       Frames:
         All Enabled: true
-        base_link:
+        local:
           Value: true
-        map:
+        vehicle:
           Value: true
       Marker Scale: 1
       Name: TF
@@ -41,8 +41,8 @@ Visualization Manager:
       Show Axes: true
       Show Names: false
       Tree:
-        map:
-          base_link:
+        local:
+          vehicle:
             {}
       Update Interval: 0
       Value: true
@@ -182,7 +182,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
-    Fixed Frame: map
+    Fixed Frame: local
     Frame Rate: 30
   Name: root
   Tools:
@@ -248,7 +248,7 @@ Visualization Manager:
       Name: Current View
       Near Clip Distance: 0.009999999776482582
       Pitch: 0.5797971487045288
-      Target Frame: base_link
+      Target Frame: vehicle
       Value: ThirdPersonFollower (rviz_default_plugins)
       Yaw: 3.232344388961792
     Saved:
@@ -263,7 +263,7 @@ Visualization Manager:
         Name: TopDownOrtho
         Near Clip Distance: 0.009999999776482582
         Scale: 1.62396240234375
-        Target Frame: map
+        Target Frame: vehicle
         Value: TopDownOrtho (rviz_default_plugins)
         X: -8.819437026977539
         Y: -26.458311080932617
@@ -278,7 +278,7 @@ Visualization Manager:
         Name: TopDownOrtho
         Near Clip Distance: 0.009999999776482582
         Scale: 10
-        Target Frame: base_link
+        Target Frame: vehicle
         Value: TopDownOrtho (rviz_default_plugins)
         X: 0
         Y: 0
@@ -299,7 +299,7 @@ Visualization Manager:
         Name: ThirdPersonFollower
         Near Clip Distance: 0.009999999776482582
         Pitch: 0.5797971487045288
-        Target Frame: base_link
+        Target Frame: vehicle
         Value: ThirdPersonFollower (rviz_default_plugins)
         Yaw: 3.232344388961792
 Window Geometry:

@@ -296,7 +296,7 @@ void PlanningNode::PublishDebugMarker(
   visualization_msgs::msg::MarkerArray debug_marker;
   //(1)traj marker
   visualization_msgs::msg::Marker traj_marker;
-  traj_marker.header.frame_id = "map";
+  traj_marker.header.frame_id = "local";
   // traj_marker.header.stamp = this->get_clock()->now();
   traj_marker.ns = "traj";
   if (debug_marker.markers.empty()) {
@@ -337,7 +337,7 @@ void PlanningNode::PublishDebugMarker(
   auto reflines = deepway::pnc_map::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
-    ref_marker.header.frame_id = "map";
+    ref_marker.header.frame_id = "local";
     // ref_marker.header.stamp = this->get_clock()->now();
     ref_marker.ns = "refline";
     if (debug_marker.markers.empty()) {
