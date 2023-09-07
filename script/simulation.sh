@@ -2,6 +2,8 @@
 
 source /deepway/intergration/install/setup.bash
 
+source_cmd="source /deepway/intergration/install/setup.bash;"
+
 is_trailer="is_trailer:=false"
 
 control_mode="control_mode:=k" # p(perfect_control), k(kinematics_control) or t(torque_control)
@@ -47,22 +49,22 @@ if [[ $# -gt 0 ]]
 	then
 	if [[ $1 == "-p" ]]
 		then
-			ros2 launch planning_package planning.launch.xml $use_sim_time &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
 	elif [[ $1 == "-c" ]]
 		then
-			ros2 launch control_package control.launch.xml $use_sim_time &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml $use_sim_time" &
 	elif [[ $1 == "-pnc" ]]
 		then
-			ros2 launch planning_package planning.launch.xml $use_sim_time &
-			ros2 launch control_package control.launch.xml $use_sim_time &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml $use_sim_time" &
 	elif [[ $1 == "-ppnc" ]]
 		then
-			ros2 launch planning_package planning.launch.xml $use_sim_time &
-			ros2 launch control_package control.launch.xml $use_sim_time &
-			ros2 launch prediction_package prediction.launch.xml $use_sim_time &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml $use_sim_time" &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch prediction_package prediction.launch.xml $use_sim_time" &
 	elif [[ $1 == "-pre" ]]
 		then
-			ros2 launch prediction_package prediction.launch.xml $use_sim_time &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch prediction_package prediction.launch.xml $use_sim_time" &
 	fi
 fi
 
@@ -77,4 +79,4 @@ pkill -f planning_debug
 pkill -f control_debug
 pkill -f control_node
 pkill -f prediction
-pkill -f rosbag
+pkill -f rosbag2_reco
