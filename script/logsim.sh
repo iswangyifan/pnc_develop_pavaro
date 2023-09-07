@@ -104,10 +104,10 @@ while read line
 do      
   if [[ ${line:0:5} == "name:" ]]
     then
-    if [[ ${line:0:12} != "name: /clock" ]]
-      then
-        bag_topics="$bag_topics ${line#*:}"
-    fi
+      if [[ ${line:0:12} != "name: /clock" ]]
+        then
+          bag_topics="$bag_topics ${line#*:}"
+      fi
   fi
 done < $bag_dir/metadata.yaml
 
