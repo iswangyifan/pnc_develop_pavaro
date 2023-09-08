@@ -37,8 +37,9 @@ message PathBoundDeciderConfig {
 
 message PathOptimizerConfig {
   optional bool enabled = 1;
-  optional PathOptimizerWeights defalut_weights = 2;
-  optional PathOptimizerWeights lane_change_weights = 3;
+  optional bool enable_multi_thread = 2;
+  optional PathOptimizerWeights defalut_weights = 3;
+  optional PathOptimizerWeights lane_change_weights = 4;
 }
 
 message PathDeciderConfig {

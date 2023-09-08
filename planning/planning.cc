@@ -83,7 +83,7 @@ bool Planning::Process(const LocalView& local_view,
 
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
-
+  ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y << " " << localize_pose.heading;
   TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
                                    internal_->mutable_publishable_trajectory());
 

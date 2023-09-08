@@ -40,6 +40,10 @@ void PredictionConversion(
     PredictionObstacles* const proto_ptr) {
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
 
+  proto_ptr->mutable_localization_pose()->set_x(msg_ptr->localize_state.x);
+  proto_ptr->mutable_localization_pose()->set_y(msg_ptr->localize_state.y);
+  proto_ptr->mutable_localization_pose()->set_theta(msg_ptr->localize_state.theta);
+  
   proto_ptr->clear_prediction_obstacle();
   for (const auto& msg_obj : msg_ptr->prediction_obstacle) {
     auto proto_obj = proto_ptr->add_prediction_obstacle();

@@ -21,6 +21,7 @@ class LateralShiftDecider : public Task {
  private:
   bool UpdateADCState(const ReferenceLineInfo& reference_line_info,
                       const Frame& frame);
+  bool IsOutOfLane(const ReferenceLineInfo& reference_line_info) const;
   void GetDistanceBetweenObstacleToBoundary(
       const ReferenceLineInfo& reference_line_info,
       double* left_distance_to_boundary, double* right_distance_to_boundary);

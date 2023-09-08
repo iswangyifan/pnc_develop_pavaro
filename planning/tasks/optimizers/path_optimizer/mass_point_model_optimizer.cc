@@ -132,9 +132,6 @@ void MassPointModelOptimizer::CalculateStartPointConstraint(
   start_point_constraint_.set_tractor_heading_error(
       pnc::NormalizeAngle(start_point.theta() - reference_point.theta()));
   start_point_constraint_.set_kappa(start_point.kappa());
-  // ADEBUG << "init error : " <<  start_point_constraint_.l() << ", "
-  //        << start_point_constraint_.tractor_heading_error() << ", "
-  //        << start_point_constraint_.kappa();
 }
 
 void MassPointModelOptimizer::CalculateKernelAndOffset(
