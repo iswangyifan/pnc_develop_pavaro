@@ -68,6 +68,19 @@ const d_ocp_qp_ipm_arg* DOcpQpIpmArgWrapper::get() const {
   return &ocp_qp_ipm_arg_hpipm_; 
 }
 
+void DOcpQpIpmArgWrapper::resize(const std::shared_ptr<DOcpQpDimWrapper>& dim) {
+  const hpipm_size_t new_memsize = d_ocp_qp_ipm_arg_memsize(dim->get());
+  if (memory_ && new_memsize > memsize_) {
+    free(memory_);
+    memory_ = nullptr;
+  }
+  memsize_ = std::max(memsize_, new_memsize);
+  if (!memory_) {
+    memory_ = malloc(memsize_);
+    d_ocp_qp_ipm_arg_create(dim->get(), &ocp_qp_ipm_arg_hpipm_, memory_);
+  }
+}
+
 void DOcpQpIpmArgWrapper::resize() {
   d_ocp_qp_dim ocp_qp_dim_hpipm; // this does nothing in the below
   const hpipm_size_t new_memsize = d_ocp_qp_ipm_arg_memsize(&ocp_qp_dim_hpipm);

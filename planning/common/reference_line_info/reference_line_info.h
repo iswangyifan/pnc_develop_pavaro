@@ -51,8 +51,8 @@ class ReferenceLineInfo {
   const SpeedData& speed_data() const;
   SpeedData* mutable_speed_data();
 
-  const PathBoundary& path_boundary() const;
-  PathBoundary* mutable_path_boundary();
+  const std::vector<PathBoundary>& path_boundary() const;
+  std::vector<PathBoundary>* mutable_path_boundary();
 
   const StGraphData& st_graph_data() const;
   StGraphData* mutable_st_graph_data();
@@ -141,7 +141,7 @@ class ReferenceLineInfo {
   PathDecision path_decision_;
   Obstacle* blocking_obstacle_ = nullptr;
 
-  PathBoundary path_boundary_;
+  std::vector<PathBoundary> path_boundary_;
   StGraphData st_graph_data_;
 
   PathData path_data_;

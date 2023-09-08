@@ -81,6 +81,7 @@ bool TruckModelOptimizerOSQP::OptimizePath(
     return false;
   }
   cost_ = obj_val_;
+  status_ = true;
   return true;
 }
 
@@ -576,6 +577,8 @@ void TruckModelOptimizerOSQP::InitLocalVirables(
       truck_config_.tractor_config().wheel_base() -
       truck_config_.tractor_config().front_overhang_length();
   cost_ = std::numeric_limits<double>::infinity();
+  status_ = false;
+  boundary_label_ = boundary->label();
 }
 
 bool TruckModelOptimizerOSQP::Check() {
@@ -633,6 +636,14 @@ void TruckModelOptimizerOSQP::CalculateControlCostTerm(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
     int* const value_index) {
   const double scale_factor = scale_factor_[3] * scale_factor_[3];
+  if (num_of_knots_ <= 2) {
+    for (int i = 0; i < num_of_knots_ - 1; ++i) {
+      columns->at(num_of_state_ * num_of_knots_ + i).emplace_back(
+          *value_index, (weights_.kappa()) / scale_factor);
+      ++*value_index;
+    }
+    return;
+  }
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     if (i == 0) {
       columns->at(num_of_state_ * num_of_knots_ + i).emplace_back(
@@ -819,21 +830,24 @@ void TruckModelOptimizerOSQP::AddUpperAndLowerConstraints(
 
   const double v = (TruckStateProvider::speed() + cruise_speed_) / 2.0 + 
       pnc::kMathEpsilon;
-  for (int i = 1; i < num_of_knots_ - 1; ++i) {
-    // kappa constraints: N - 2
-    variables->at(num_of_state_ * num_of_knots_ + i).emplace_back(*constraint_index, 1.0);
-    lower_bounds->at(*constraint_index) = -kappa_limit_  * scale_factor_[3];
-    upper_bounds->at(*constraint_index) = kappa_limit_ * scale_factor_[3];
-    ++*constraint_index;
+  if (num_of_knots_ > 2) {
+    for (int i = 1; i < num_of_knots_ - 1; ++i) {
+      // kappa constraints: N - 2
+      variables->at(num_of_state_ * num_of_knots_ + i).emplace_back(*constraint_index, 1.0);
+      lower_bounds->at(*constraint_index) = -kappa_limit_  * scale_factor_[3];
+      upper_bounds->at(*constraint_index) = kappa_limit_ * scale_factor_[3];
+      ++*constraint_index;
  
-    // dkappa constraints, convert to time domain: N - 2
-    variables->at(num_of_state_ * num_of_knots_ + i - 1).emplace_back(*constraint_index, -1.0);
-    variables->at(num_of_state_ * num_of_knots_ + i).emplace_back(*constraint_index, 1.);
-    double delta_s = index_delta_s_map_.find(i)->second;
-    lower_bounds->at(*constraint_index) = -dkappa_limit_ * delta_s / v  * scale_factor_[3];
-    upper_bounds->at(*constraint_index) = dkappa_limit_ * delta_s / v * scale_factor_[3];
-    ++*constraint_index;
+      // dkappa constraints, convert to time domain: N - 2
+      variables->at(num_of_state_ * num_of_knots_ + i - 1).emplace_back(*constraint_index, -1.0);
+      variables->at(num_of_state_ * num_of_knots_ + i).emplace_back(*constraint_index, 1.);
+      double delta_s = index_delta_s_map_.find(i)->second;
+      lower_bounds->at(*constraint_index) = -dkappa_limit_ * delta_s / v  * scale_factor_[3];
+      upper_bounds->at(*constraint_index) = dkappa_limit_ * delta_s / v * scale_factor_[3];
+      ++*constraint_index;
+    }
   }
+
 
   if (TruckStateProvider::is_trailer_jointed()) {
     // Trailer and Tractor heading error constraints: N - 1

@@ -17,6 +17,7 @@
 #include "perception_obstacle.pb.h"
 #include "prediction_obstacle.pb.h"
 #include "object_decision.pb.h"
+#include "localization.pb.h"
 #include "sl_boundary.pb.h"
 
 namespace deepway {

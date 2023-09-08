@@ -30,6 +30,9 @@ PathBoundary::PathBoundary(
     , delta_s_(delta_s)
     , path_boundary_(std::move(path_boundary)) {}
 
+void PathBoundary::set_label(const std::string& label) { label_ = label; }
+const std::string& PathBoundary::label() const { return label_; }
+
 const double PathBoundary::start_s() const { return start_s_; }
 
 const double PathBoundary::delta_s() const { return delta_s_; }
@@ -78,6 +81,14 @@ void PathBoundary::set_blocking_obstacle_id(const std::string& obs_id) {
 
 const std::string& PathBoundary::blocking_obstacle_id() const {
   return blocking_obstacle_id_;
+}
+
+void PathBoundary::set_is_path_boundary_clear(const bool is_path_boundary_clear) {
+  is_path_boundary_clear_ = is_path_boundary_clear;
+}
+
+const bool PathBoundary::is_path_boundary_clear() const {
+  return is_path_boundary_clear_;
 }
 
 void PathBoundary::MergeBoundary() {

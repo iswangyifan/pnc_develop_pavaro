@@ -97,7 +97,7 @@ void OcpQpDim::CheckSize(const std::vector<OcpQp>& ocp_qp) const {
   ACHECK(ocp_qp[N].q.size() == nx[N])
       << "ocp_qp[" << N << "].q.size() must to be " << nx[N];
   // check box constraints on x
-  for (unsigned int i = 0; i < N; ++i) {
+  for (unsigned int i = 0; i <= N; ++i) {
     ACHECK(ocp_qp[i].idxbx.size() == nbx[i])
         << "ocp_qp[" << i << "].idxbx.size() must to be " << nbx[i];
     ACHECK(ocp_qp[i].lbx.size() == nbx[i])

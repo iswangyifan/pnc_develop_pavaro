@@ -9,7 +9,8 @@
 #include "common/math/math_utils.h"
 #include "common/math/polygon2d.h"
 #include "common/time/time.h"
-
+#include "common/util/coordinate.h"
+#include "common/truck_state/truck_state_provider.h"
 namespace deepway {
 namespace planning {
 
@@ -18,6 +19,7 @@ const double kStBoundaryDeltaS = 0.2;        // meters
 const double kStBoundarySparseDeltaS = 1.0;  // meters
 const double kStBoundaryDeltaT = 0.05;       // seconds
 }  // namespace
+
 
 Obstacle::Obstacle(const std::string& id,
                    const pnc::PerceptionObstacle& perception_obstacle,
@@ -127,43 +129,82 @@ pnc::Box2d Obstacle::GetBoundingBox(
 std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     const pnc::PredictionObstacles& predictions) {
   std::list<std::unique_ptr<Obstacle>> obstacles;
+  pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
+
   ADEBUG << "prediction obstacle size: " << predictions.prediction_obstacle_size();
+
+  pnc::LocalizePose from;
+  pnc::LocalizePose to;
+  from.x = predictions.localization_pose().x();
+  from.y = predictions.localization_pose().y();
+  from.heading = predictions.localization_pose().theta();
+  to.x = localize_pose.x;
+  to.y = localize_pose.y;
+  to.heading = localize_pose.heading;
+  
   for (const auto& prediction_obstacle : predictions.prediction_obstacle()) {
-    if (!IsValidPerceptionObstacle(prediction_obstacle.perception_obstacle())) {
+    pnc::PredictionObstacle temp_prediction_obstacle;
+    temp_prediction_obstacle.CopyFrom(prediction_obstacle);
+    if (!IsValidPerceptionObstacle(temp_prediction_obstacle.perception_obstacle())) {
       AERROR << "Invalid perception obstacle: "
-             << prediction_obstacle.perception_obstacle().DebugString();
+             << temp_prediction_obstacle.perception_obstacle().DebugString();
       continue;
     }
     const auto perception_id =
-        std::to_string(prediction_obstacle.perception_obstacle().id());
-    if (prediction_obstacle.prediction_trajectory().empty()) {
+        std::to_string(temp_prediction_obstacle.perception_obstacle().id());
+
+    pnc::PathPoint point;
+    point.set_x(temp_prediction_obstacle.perception_obstacle().position().x());
+    point.set_y(temp_prediction_obstacle.perception_obstacle().position().y());
+    point.set_theta(temp_prediction_obstacle.perception_obstacle().heading());
+    ADEBUG << " trans before " << point.x() << " " << point.y() << " " << point.theta();
+    pnc::PathPointPropagate(from, to, &point);
+    ADEBUG << " trans after " << point.x() << " " << point.y() << " " << point.theta();
+
+    temp_prediction_obstacle.mutable_perception_obstacle()->mutable_position()->set_x(point.x()),
+    temp_prediction_obstacle.mutable_perception_obstacle()->mutable_position()->set_y(point.y()),
+    temp_prediction_obstacle.mutable_perception_obstacle()->set_heading(point.theta());
+    
+    if (temp_prediction_obstacle.prediction_trajectory().empty()) {
       obstacles.emplace_back(
-          new Obstacle(perception_id, prediction_obstacle.perception_obstacle(),
-                       prediction_obstacle.is_static()));
+          new Obstacle(perception_id, temp_prediction_obstacle.perception_obstacle(),
+                       temp_prediction_obstacle.is_static()));
       continue;
     }
 
     int trajectory_index = 0;
-    for (const auto& prediction_trajectory : prediction_obstacle.prediction_trajectory()) {
+    for (auto prediction_trajectory =
+             temp_prediction_obstacle.mutable_prediction_trajectory()->begin();
+         prediction_trajectory !=
+         temp_prediction_obstacle.mutable_prediction_trajectory()->end();
+         ++prediction_trajectory) {
       bool is_valid_trajectory = true;
-      for (const auto& point : prediction_trajectory.trajectory().trajectory_point()) {
-        if (!IsValidTrajectoryPoint(point)) {
-          AERROR << "obj:" << perception_id
-                 << " TrajectoryPoint: " << prediction_trajectory.trajectory().ShortDebugString()
+      for (auto point = prediction_trajectory->mutable_trajectory()
+                             ->mutable_trajectory_point()
+                             ->begin();
+           point != prediction_trajectory->mutable_trajectory()
+                        ->mutable_trajectory_point()
+                        ->end(); ++point) {
+        if (!IsValidTrajectoryPoint(*point)) {
+          AERROR << "obj:" << perception_id << " TrajectoryPoint: "
+                 << prediction_trajectory->trajectory().ShortDebugString()
                  << " is NOT valid.";
           is_valid_trajectory = false;
           break;
         }
+
+        pnc::PathPointPropagate(from, to, point->mutable_path_point());
       }
       if (!is_valid_trajectory) {
         continue;
       }
       const std::string obstacle_id =
           perception_id + "_" + std::to_string(trajectory_index);
-      obstacles.emplace_back(
-          new Obstacle(obstacle_id, prediction_obstacle.perception_obstacle(),
-                       prediction_trajectory.trajectory(),
-                       prediction_obstacle.is_static()));
+
+      obstacles.emplace_back(new Obstacle(
+          obstacle_id, temp_prediction_obstacle.perception_obstacle(),
+          prediction_trajectory->trajectory(),
+          temp_prediction_obstacle.is_static()));
       ++trajectory_index;
     }
   }

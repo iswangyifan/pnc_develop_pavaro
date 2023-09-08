@@ -5,6 +5,8 @@
 #ifndef COMMON_THIRD_PARTY_HPIPM_CPP_WRAPPER_D_OCP_QP_DIM_ARG_WRAPPWE_H_
 #define COMMON_THIRD_PARTY_HPIPM_CPP_WRAPPER_D_OCP_QP_DIM_ARG_WRAPPWE_H_
 
+#include <memory>
+
 #include "common/third_party/hpipm_cpp/wrapper/d_ocp_qp_dim_wrapper.h"
 #include "Eigen/Core"
 
@@ -43,6 +45,8 @@ class DOcpQpIpmArgWrapper {
   /// @brief Gets the const pointer to the hpipm instance.
   /// @return const pointer to the hpipm resource.
   const d_ocp_qp_ipm_arg* get() const;
+
+  void resize(const std::shared_ptr<DOcpQpDimWrapper>& dim);
  
  private:
   void copy(const DOcpQpIpmArgWrapper& other);

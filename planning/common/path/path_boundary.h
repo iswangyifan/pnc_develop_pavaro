@@ -20,6 +20,9 @@ class PathBoundary {
   PathBoundary(const double start_s, const double delta_s,
                const std::vector<std::pair<double, double>>& path_boundary);
 
+  void set_label(const std::string& label);
+  const std::string& label() const;
+
   void set_start_s(const double& start_s);
   const double start_s() const;
 
@@ -38,6 +41,10 @@ class PathBoundary {
   void set_blocking_obstacle_id(const std::string& obs_id);
   const std::string& blocking_obstacle_id() const;
 
+  void set_is_path_boundary_clear(const bool is_path_boundary_clear);
+
+  const bool is_path_boundary_clear() const;
+
   bool Vailed() const;
 
   double Length() const;
@@ -45,6 +52,7 @@ class PathBoundary {
  private:
   void MergeBoundary();
  private:
+  std::string label_ = "regular";
   double start_s_ = 0.0;
   double delta_s_ = 0.0;
   std::vector<std::pair<double, double>> lane_boundary_;
@@ -52,6 +60,7 @@ class PathBoundary {
   // merge lane_boundary_ and obstacle_boundary_
   std::vector<std::pair<double, double>> path_boundary_;
   std::string blocking_obstacle_id_ = "";
+  bool is_path_boundary_clear_ = true;
 };
 
 } // namespace planning 
