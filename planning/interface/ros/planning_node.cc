@@ -165,6 +165,7 @@ void PlanningNode::DeclareParameter() {
   this->declare_parameter<std::string>("proto_config_file_path", "");
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("scenario_lane_follow_config_file", "");
+  this->declare_parameter<std::string>("scenario_road_change_config_file", "");
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
@@ -175,6 +176,8 @@ void PlanningNode::LoadYamlConfig() {
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
   this->get_parameter("scenario_lane_follow_config_file",
                       scenario_lane_follow_config_file_);
+  this->get_parameter("scenario_road_change_config_file",
+                      scenario_road_change_config_file_);
   this->get_parameter("lane_decider_default_config_file",
                       lane_decider_default_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
@@ -184,6 +187,8 @@ void PlanningNode::LoadYamlConfig() {
 void PlanningNode::ResetFilePath() {
   deepway::planning::FLAGS_scenario_lane_follow_config_file =
       scenario_lane_follow_config_file_;
+  deepway::planning::FLAGS_scenario_road_change_config_file =
+      scenario_road_change_config_file_;
   deepway::planning::FLAGS_lane_decider_default_config_file =
       lane_decider_default_config_file_;
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
@@ -284,10 +289,22 @@ void PlanningNode::destination_callback(
 void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::routing_mutex);
-  common_msgs::msg::Point2D destination;
-  deepway::pnc::Point2DConversion(destination,
-                                  local_view_.routing->mutable_destination());
-  local_view_.routing->set_valid(true);
+  if (msg.e_mercator_x != 0 || msg.e_mercator_y != 0) {
+    common_msgs::msg::Point2D destination;
+    deepway::pnc::Point2DConversion(destination,
+                                    local_view_.routing->mutable_destination());
+    local_view_.routing->set_valid(true);
+  }
+  if (msg.mercator_x != 0 || msg.mercator_y != 0) {
+    common_msgs::msg::Point2D change_point;
+    change_point.x = msg.mercator_x;
+    change_point.y = msg.mercator_y;
+    deepway::pnc::Point2DConversion(
+        change_point, local_view_.routing->mutable_change_point());
+  }
+  local_view_.routing->set_direction(static_cast<uint32_t>(msg.direction));
+  local_view_.routing->mutable_header()->set_timestamp_sec(
+      deepway::pnc::Time::NowInSeconds());
 }
 
 void PlanningNode::PublishDebugMarker(

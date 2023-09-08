@@ -343,6 +343,9 @@ void DebugTool::PublishOverlayText() {
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {
       planning_ss << "LANE_FOLLOW";
+    } else if (planning_traj_->scenario_type ==
+               planning_msgs::msg::Planning::ROAD_CHANGE) {
+      planning_ss << "ROAD_CHANGE";
     }
     planning_ss << "\n";
     planning_ss << "stage_type:  ";
@@ -351,6 +354,9 @@ void DebugTool::PublishOverlayText() {
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
       planning_ss << "LANE_FOLLOW_DEFAULT_STAGE";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE) {
+      planning_ss << "ROAD_CHANGE_DEFAULT_STAGE";
     }
     planning_ss << "\n";
     planning_ss << "trajectory_type: ";

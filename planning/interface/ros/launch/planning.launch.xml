@@ -3,6 +3,7 @@
   <arg name="gflag_config_file_path" default="$(find-pkg-share pnc_configs_package)/planning/planning.conf"/>
   <arg name="proto_config_file_path" default="$(find-pkg-share pnc_configs_package)/planning/planning.pb.txt"/>
   <arg name="scenario_lane_follow_config_file" default="$(find-pkg-share pnc_configs_package)/planning/scenarios/lane_follow_scenario_config.pb.txt"/>
+  <arg name="scenario_road_change_config_file" default="$(find-pkg-share pnc_configs_package)/planning/scenarios/road_change_scenario_config.pb.txt"/>
   <arg name="lane_decider_default_config_file" default="$(find-pkg-share pnc_configs_package)/planning/lane_decider_default_config.pb.txt"/>
   <arg name="truck_config_file" default="$(find-pkg-share pnc_configs_package)/common/truck_config.pb.txt"/>
   
@@ -15,6 +16,7 @@
     <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
     <param name="proto_config_file_path" value="$(var proto_config_file_path)"/>
     <param name="scenario_lane_follow_config_file" value="$(var scenario_lane_follow_config_file)"/>
+    <param name="scenario_road_change_config_file" value="$(var scenario_road_change_config_file)"/>
     <param name="lane_decider_default_config_file" value="$(var lane_decider_default_config_file)"/>
     <param name="truck_config_file" value="$(var truck_config_file)"/>
     <param name="log_dir" value="$(var log_dir)"/>
