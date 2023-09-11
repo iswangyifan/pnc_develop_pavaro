@@ -13,6 +13,9 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
 
+#include "common/util/coordinate.h"
+#include "common/truck_state/truck_state_provider.h"
+
 namespace deepway {
 namespace planning {
 namespace {
@@ -129,6 +132,41 @@ bool PathBoundDecider::Process(
   if (frame == nullptr || reference_line_info == nullptr) {
     ADEBUG << " Input is null";
     return false;
+  }
+
+  // TODO： generate emergency pull over path bound
+  // test
+  auto* emergency_pull_over_status = internal_->mutable_planning_status()
+                                         ->mutable_emergency_pull_over_status();
+  const bool plan_pull_over_path =
+      emergency_pull_over_status->plan_pull_over_path();
+  if (plan_pull_over_path) {
+    ADEBUG << "path_bound_decider: plan_pull_over_path";
+    if (!emergency_pull_over_status->has_position()) {
+      ADEBUG << "Search pull over position.";
+      const auto& pull_over_point =
+          reference_line_info->reference_line().GetReferencePoint(100.0);
+      double pull_over_x = pull_over_point.x();
+      double pull_over_y = pull_over_point.y();
+      double pull_over_heading = pull_over_point.theta();
+      ADEBUG << "Vehicle frame, pull_over_x: " << pull_over_x
+             << ", pull_over_y: " << pull_over_y
+             << ", pull_over_heading: " << pull_over_heading;
+      auto localize_pose = pnc::TruckStateProvider::localize_pose();
+      pnc::TransformVehicleToLocalCoord(localize_pose.x, localize_pose.y,
+                                        localize_pose.heading, &pull_over_x,
+                                        &pull_over_y, &pull_over_heading);
+      ADEBUG << "Local frame, pull_over_x: " << pull_over_x
+             << ", pull_over_y: " << pull_over_y
+             << ", pull_over_heading: " << pull_over_heading;
+      emergency_pull_over_status->mutable_position()->set_x(pull_over_x);
+      emergency_pull_over_status->mutable_position()->set_y(pull_over_y);
+      emergency_pull_over_status->set_theta(pull_over_heading);
+      emergency_pull_over_status->set_length_front(1.0);
+      emergency_pull_over_status->set_length_back(1.0);
+      emergency_pull_over_status->set_width_left(1.3);
+      emergency_pull_over_status->set_width_right(1.3);
+    }
   }
 
   // Initialization

@@ -13,6 +13,8 @@ DECLARE_double(planning_loop_rate);
 
 // scenario config file
 DECLARE_string(scenario_lane_follow_config_file);
+DECLARE_string(scenario_emergency_pull_over_config_file);
+DECLARE_string(scenario_emergency_stop_config_file);
 DECLARE_string(scenario_road_change_config_file);
 
 // scenario condition

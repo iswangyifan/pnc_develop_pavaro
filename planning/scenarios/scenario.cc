@@ -41,7 +41,7 @@ Scenario::Status Scenario::Process(Frame* frame) {
     scenario_status_ = Status::FINISHED;
     return scenario_status_;
   }
-
+  ADEBUG << "Current stage: " << pnc::StageType_Name(current_stage_->stage_type());
   Stage::Status stage_status = current_stage_->Process(frame);
 
   while (stage_status == Stage::Status::NEXT) {

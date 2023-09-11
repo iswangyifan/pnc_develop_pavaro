@@ -53,24 +53,32 @@ bool LaneChangeSpeedDecider::Process(
     for (const auto& obs_i : target_lane_obs_vec) {
       State obs_final_state;
       PredictObsStateConstantV(obs_i.first, sample_i[2], &obs_final_state);
-      target_obs_final_state_vec.emplace_back(std::make_pair(obs_final_state, 
-                                                             obs_i.second));
+      target_obs_final_state_vec.emplace_back(obs_final_state, obs_i.second);
     }
+
     /* Calculate final state of front closest obstacle in ego lane */
     ObsState front_obs_final_state;
-    PredictObsStateConstantV(ego_lane_front_closest_obs.first, sample_i[2],
-                             &front_obs_final_state.first);
+    if (ego_lane_front_closest_obs.first[0] <= init_state[0] ||
+        ego_lane_front_closest_obs.second < 1e-6) {
+      front_obs_final_state.first = {std::numeric_limits<float>::max(),
+                                     std::numeric_limits<float>::max(), 0.0};
+      front_obs_final_state.second = ego_lane_front_closest_obs.second;
+    } else {
+      PredictObsStateConstantV(ego_lane_front_closest_obs.first, sample_i[2],
+                               &front_obs_final_state.first);
+      front_obs_final_state.second = ego_lane_front_closest_obs.second;
+    }
 
     /* Calculate final state of ego vehicle */
     State ego_final_state;
     PredictEgoStateConstantAcc(init_state, sample_i, &ego_final_state);
 
     if (CheckTargetLaneSpace(ego_final_state, target_obs_final_state_vec) &&
-        CheckEgoLaneFrontSpace(ego_final_state, front_obs_final_state)) {
+         CheckEgoLaneFrontSpace(ego_final_state, front_obs_final_state)) {
       /* Calulate state cost */
-      double sample_cost = CalSampleCost(init_state, ego_final_state, 
-                                         sample_i[2]);
-      // feasible_samples.emplace_back(std::make_pair(sample_i, sample_cost));
+      double sample_cost =
+          CalSampleCost(init_state, ego_final_state, sample_i[2]);
+      // feasible_samples.emplace_back(sample_i, sample_cost);
       if (sample_cost < min_cost) {
         min_cost = sample_cost;
         *feasible_state = sample_i;
@@ -84,7 +92,9 @@ bool LaneChangeSpeedDecider::Process(
   //          << ", " << sample.first[1] << ", " << sample.first[2]
   //          << "], cost: " << sample.second;
   // }
-
+  if (!ret) {
+    ADEBUG << "LaneChangeSpeedDecider: Can't find feasible space!";
+  }
   ADEBUG << "feasible_state [a, v, t]: [" << (*feasible_state)[0]
          << ", " << (*feasible_state)[1] << ", " << (*feasible_state)[2]
          << "], cost: " << min_cost;

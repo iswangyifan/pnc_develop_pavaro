@@ -746,6 +746,17 @@ bool LaneDecider::PreLaneChangeDesision(Frame* const frame,
   if (config_.enable_lane_change_ego_speed() && !CheckEgoSpeedSatisfied()) {
     return false;
   }
+
+  const auto& emergency_pull_over_status =
+      internal_->planning_status().emergency_pull_over_status();
+  if (emergency_pull_over_status.lane_change_right() &&
+      cur_reference_line_info_->reference_line().lane_order() !=
+          pnc::LaneOrder::FIRST_LANE && right_reference_line_info_) {
+    *direction = LaneChangeDirection::RIGHT;
+    ADEBUG << "Emergency pull over, need to change lane";
+    return true;
+  }
+
   if (config_.enable_lane_change_non_right_road() &&
       CheckLongTimeOnNonRightRoad(frame, direction)) {
     ADEBUG << "On non-right road, need to change lane";
@@ -1012,7 +1023,7 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
     return false;
   }
 
-  if (current_lane_front_obs_index_ >= 0) {
+  if ( /* current_lane_front_obs_index_ >= 0 */ true) {
     if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
       if (lane_change_speed_decider_ptr_->Process(
               cur_reference_line_info_->cruise_speed(), left_lane_obstacles_,

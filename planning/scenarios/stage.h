@@ -64,6 +64,10 @@ class Stage {
     return name_;
   }
 
+  void SetScenarioConfig(const pnc::ScenarioConfig* const scenario_config) {
+    scenario_config_ = scenario_config;
+  }
+
  protected:
   bool ProcessTaskOnReferenceLine(std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* frame);
 
@@ -72,9 +76,12 @@ class Stage {
   void RecordDebugInfo(std::shared_ptr<ReferenceLineInfo> reference_line_info,
                        const std::string& name, const double time_diff_ms);
 
+  virtual Stage::Status FinishScenario();
+
  protected:
   std::string name_;
   pnc::StageConfig config_;
+  const pnc::ScenarioConfig* scenario_config_ = nullptr;
   Status status_ = Status::UNKNOWN;
   std::map<pnc::TaskType, std::shared_ptr<Task>> task_map_;
   std::vector<std::shared_ptr<Task>> task_list_;
