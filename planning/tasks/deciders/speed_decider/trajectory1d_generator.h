@@ -77,7 +77,8 @@ class Trajectory1dGenerator {
   double CalculateTrajectoryCost(
       const std::vector<std::pair<double, double>>& ref_s_dot,
       const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr);
-  
+  double MinVelocityInKinematicConstraints(double t, double init_v,
+                                           double init_a);
   void set_weights(const SpeedDeciderWeights& weights_config);
 
   bool IsCollision(const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr);

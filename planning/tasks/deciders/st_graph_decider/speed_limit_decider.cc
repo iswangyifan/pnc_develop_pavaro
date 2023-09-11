@@ -58,7 +58,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     auto path_decision = reference_line_info_->path_decision();
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
       if(obstacle_ptr->is_virtual()) {
-        ADEBUG << "obstacle: " << obstacle_ptr->id() << " is virtual";
+        // ADEBUG << "obstacle: " << obstacle_ptr->id() << " is virtual";
         continue;
       }
       if(!obstacle_ptr->lateral_decision().has_nudge()) {

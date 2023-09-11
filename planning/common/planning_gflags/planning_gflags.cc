@@ -24,6 +24,12 @@ DEFINE_double(road_change_in_distance_threshold, 2000.0,
     "Distance when change into RoadChange scenario.");
 DEFINE_double(road_change_out_distance_threshold, 2500.0, 
     "Distance when out from RoadChange scenario.");
+DEFINE_string(scenario_emergency_pull_over_config_file,
+              "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
+              "emergency pull over scenario config file.");
+DEFINE_string(scenario_emergency_stop_config_file,
+              "configs/planning/scenarios/emergency_stop_config.pb.txt",
+              "emergency stop scenario config file.");
 
 // lane decider default config file
 DEFINE_string(lane_decider_default_config_file,

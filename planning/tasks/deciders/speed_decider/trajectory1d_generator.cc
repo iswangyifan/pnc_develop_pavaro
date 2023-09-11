@@ -346,10 +346,10 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   if (!s_poly_ptr) {
     return -1.0;
   }
+  const auto& speed_limit = st_graph_data_.speed_limit();
 
   double traj_s = 0.0, traj_v = 0.0, traj_a = 0.0, traj_jerk = 0.0;
   double end_sample_t = s_poly_ptr->end_state().second;
-
   double collision_dist_cost_sqr_sum = 0.0;
   double collision_dist_cost_abs_sum = 0.0;
   double sigma = speed_decider_config_.lon_dist_cost_std();
@@ -377,6 +377,11 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       traj_a = 0;
       traj_jerk = 0;
     }
+
+    // double limit_speed = std::fmin(cruising_speed_, speed_limit.GetSpeedLimitByS(traj_s));
+    // double min_v_constraint = MinVelocityInKinematicConstraints(t, init_s_[1], init_s_[2]);
+
+    // double speed_upper_bound = std::fmax(limit_speed, min_v_constraint) * 1.1;
     if (traj_s < s_lower_bound_ || traj_v < speed_lower_bound_) {
       // ADEBUG << "traj_s or  traj_v is out of the range,"
       //        << " t: " << t << "s, traj_s: " << traj_s << "m, traj_v: " <<
@@ -502,6 +507,24 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   return cost_sum;
 }
 
+double Trajectory1dGenerator::MinVelocityInKinematicConstraints(double t, double init_v, double init_a) {
+  if (init_a <= FLAGS_longitudinal_acceleration_lower_bound) {
+    double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * t;
+    return v >= 0 ? v : 0.0;
+  }
+  double temp_t = (init_a - FLAGS_longitudinal_acceleration_lower_bound) /
+                  (-FLAGS_longitudinal_jerk_lower_bound);
+  if (temp_t >= t) {
+    double v =
+        init_v + init_a * t + 0.5 * FLAGS_longitudinal_jerk_lower_bound * t * t;
+    return v >= 0 ? v : 0.0;
+  }
+
+  double v = init_v + init_a * temp_t +
+             0.5 * FLAGS_longitudinal_jerk_lower_bound * temp_t * temp_t;
+  v = v + FLAGS_longitudinal_acceleration_lower_bound * (t - temp_t);
+  return v >= 0 ? v : 0.0;
+}
 bool Trajectory1dGenerator::IsCollision(
     const std::shared_ptr<PolynomialXOrder>& s_poly_ptr) {
   if (!s_poly_ptr) {
@@ -623,6 +646,47 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
                                         motion);
     return;
   }
+  if (init_s_[1] > cruising_speed_) {
+    
+    double start_cruise_t = (cruising_speed_ - init_s_[1]) / (d_comfort - kDoubleEpsilon);
+    if (start_cruise_t >= speed_decider_config_.dense_time_resolution()) {
+      ConstantAccelerationModelT* dec2cruise_motion =
+          new ConstantAccelerationModelT();
+      dec2cruise_motion->Init(0.0, init_s_[1], d_comfort);
+      ADEBUG << "ego decelrate to cruising speed init, v = " << init_s_[1]
+             << " ,a = " << d_comfort << " ,end_t = " << start_cruise_t;
+      piecewise_motions_ptr->emplace_back(0, start_cruise_t, dec2cruise_motion);
+    } else {
+      start_cruise_t = 0.0;
+    }
+    double start_dec_t =
+        start_cruise_t +
+        (stop_s + init_s_[1] * init_s_[1] / (2 * d_comfort - kDoubleEpsilon)) /
+            (cruising_speed_ + kDoubleEpsilon);
+    if (start_dec_t >= speed_decider_config_.dense_time_resolution()) {
+      ConstantAccelerationModelT* cruising_spd =
+          new ConstantAccelerationModelT();
+      cruising_spd->Init(0.0, cruising_speed_, 0.0);
+      ADEBUG << "ego uniform_spd motion init, v = " << cruising_speed_
+             << " ,a = " << 0.0 << " ,end_t = " << start_dec_t;
+      piecewise_motions_ptr->emplace_back(start_cruise_t, start_dec_t,
+                                          cruising_spd);
+    } else {
+      start_dec_t = 0.0;
+    }
+    
+    double dec2zero_t = start_dec_t - cruising_speed_ / (d_comfort - kDoubleEpsilon);
+    ConstantAccelerationModelT* dec2zero_motion = new ConstantAccelerationModelT();
+    dec2zero_motion->Init(0.0, cruising_speed_, d_comfort);
+    ADEBUG << "ego comfort decelrate to zero motion init, v = " << init_s_[1]
+           << " ,a = " << d_comfort
+           << " ,end_t: " << dec2zero_t;
+    piecewise_motions_ptr->emplace_back(
+        start_dec_t, FLAGS_trajectory_time_length, dec2zero_motion);
+    return;
+
+  }
+
   double start_dec_t =
       (stop_s - comfort_stop_dist) / (init_s_[1] + kDoubleEpsilon);
 

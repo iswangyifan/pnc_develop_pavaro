@@ -166,6 +166,8 @@ void PlanningNode::DeclareParameter() {
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("scenario_lane_follow_config_file", "");
   this->declare_parameter<std::string>("scenario_road_change_config_file", "");
+  this->declare_parameter<std::string>("scenario_emergency_pull_over_config_file", "");
+  this->declare_parameter<std::string>("scenario_emergency_stop_config_file", "");
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
@@ -178,6 +180,10 @@ void PlanningNode::LoadYamlConfig() {
                       scenario_lane_follow_config_file_);
   this->get_parameter("scenario_road_change_config_file",
                       scenario_road_change_config_file_);
+  this->get_parameter("scenario_emergency_pull_over_config_file",
+                      scenario_emergency_pull_over_config_file_);
+  this->get_parameter("scenario_emergency_stop_config_file",
+                      scenario_emergency_stop_config_file_);
   this->get_parameter("lane_decider_default_config_file",
                       lane_decider_default_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
@@ -189,6 +195,10 @@ void PlanningNode::ResetFilePath() {
       scenario_lane_follow_config_file_;
   deepway::planning::FLAGS_scenario_road_change_config_file =
       scenario_road_change_config_file_;
+  deepway::planning::FLAGS_scenario_emergency_pull_over_config_file =
+      scenario_emergency_pull_over_config_file_;
+  deepway::planning::FLAGS_scenario_emergency_stop_config_file =
+      scenario_emergency_stop_config_file_;
   deepway::planning::FLAGS_lane_decider_default_config_file =
       lane_decider_default_config_file_;
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;

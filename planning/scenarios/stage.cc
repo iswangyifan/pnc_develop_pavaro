@@ -107,5 +107,10 @@ void Stage::RecordDebugInfo(std::shared_ptr<ReferenceLineInfo> reference_line_in
   ptr_stats->set_time_ms(time_diff_ms);
 }
 
+Stage::Status Stage::FinishScenario() {
+  next_stage_type_ = pnc::StageType::NO_STAGE;
+  return Stage::Status::FINISHED;
+}
+
 } // namespace planning
 } // namespace deepway
