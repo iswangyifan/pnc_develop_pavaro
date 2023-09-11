@@ -72,7 +72,7 @@ Stage::Status EmergencyPullOverStageLaneChange::FinishStage() {
                                ->mutable_emergency_pull_over_status();
   pull_over_status->set_lane_change_right(false);
   next_stage_type_ = pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN;
-  return Stage::Status::NEXT;
+  return Stage::Status::FINISHED;
 }
 
 void EmergencyPullOverStageLaneChange::UpdateStatus(

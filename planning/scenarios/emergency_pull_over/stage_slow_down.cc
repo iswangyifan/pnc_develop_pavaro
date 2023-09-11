@@ -20,7 +20,6 @@ EmergencyPullOverStageSlowDown::EmergencyPullOverStageSlowDown(
 Stage::Status EmergencyPullOverStageSlowDown::Process(Frame* frame) {
   Stage::Process(frame);
   const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
-  const auto& reference_line = reference_line_info->reference_line();
 
   const double target_slow_down_speed =
       scenario_config_->emergency_pull_over_config().target_slow_down_speed();
