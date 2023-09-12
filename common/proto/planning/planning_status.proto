@@ -13,6 +13,13 @@ message PlanningStatus {
   optional LateralShiftStatus lateral_shift_status = 3;
   optional EmergencyStopStatus emergency_stop_status = 4;
   optional EmergencyPullOverStatus emergency_pull_over_status = 5;
+  optional PathPointToPassThrough path_point_to_pass_through = 6;   // mandatory pass through this point for path plan
+}
+
+message PathPointToPassThrough {
+  optional double x = 1;
+  optional double y = 2;
+  optional double theta = 3;
 }
 
 message ScenarioStatus {
