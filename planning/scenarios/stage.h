@@ -73,6 +73,8 @@ class Stage {
 
   bool ProcessTaskOnOpenSpace(Frame* frame);
 
+  void UpdateObjectDecisionStatus(std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
   void RecordDebugInfo(std::shared_ptr<ReferenceLineInfo> reference_line_info,
                        const std::string& name, const double time_diff_ms);
 

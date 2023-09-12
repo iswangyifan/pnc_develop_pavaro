@@ -5,15 +5,17 @@ package deepway.planning;
 import "pnc_point.proto";
 import "scenario_config.proto";
 import "stage_config.proto";
+import "object_decision.proto";
 import "vehicle_signal.proto";
 
 message PlanningStatus {
   optional ScenarioStatus scenario_status = 1;
   optional LaneChangeStatus lane_change_status = 2;
   optional LateralShiftStatus lateral_shift_status = 3;
-  optional EmergencyStopStatus emergency_stop_status = 4;
-  optional EmergencyPullOverStatus emergency_pull_over_status = 5;
-  optional PathPointToPassThrough path_point_to_pass_through = 6;   // mandatory pass through this point for path plan
+  repeated ObjectDecision object_decision_status = 4;
+  optional EmergencyStopStatus emergency_stop_status = 5;
+  optional EmergencyPullOverStatus emergency_pull_over_status = 6;
+  optional PathPointToPassThrough path_point_to_pass_through = 7;   // mandatory pass through this point for path plan
 }
 
 message PathPointToPassThrough {

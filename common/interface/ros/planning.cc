@@ -96,7 +96,6 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   for (const auto& obstacle : proto.object_decision()) {
     // TODO:skip the id conversion from proto and wait for assurance about it
     // later.
-    obstacle_decision_temp.id = 0;
     if (obstacle.decision().has_ignore()) {
       obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::IGNORE;
@@ -116,6 +115,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
       obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::NUDGE;
     }
+    if(obstacle.id().empty()) {
+      continue;
+    }
+    obstacle_decision_temp.id = std::stoi(obstacle.id());
     msg_ptr->obstalce_decision.emplace_back(obstacle_decision_temp);
   }
 

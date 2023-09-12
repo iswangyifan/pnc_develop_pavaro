@@ -53,11 +53,12 @@ class PathDecider : public Task {
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
  private:
+ std::shared_ptr<PlanningInternal> internal_;
   pnc::TruckConfig truck_config_;
-  static constexpr char const* PATH_END_VO_ID_PREFIX = "PATH_END_";
-  static constexpr char const* DESTINATION_VO_ID_PREFIX = "DESTINATION_";
+  static constexpr char const* PATH_END_VO_ID_PREFIX = "8000000";
+  static constexpr char const* DESTINATION_VO_ID_PREFIX = "8100000";
   static constexpr char const* REFERENCELINE_END_VO_ID_PREFIX =
-      "REFERENCELINE_END_";
+      "8200000";
 };
 
 }  // namespace planning

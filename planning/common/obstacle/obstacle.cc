@@ -198,8 +198,8 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
       if (!is_valid_trajectory) {
         continue;
       }
-      const std::string obstacle_id =
-          perception_id + "_" + std::to_string(trajectory_index);
+      //TODO,imagine obstacle has one trajectory.
+      const std::string obstacle_id = perception_id;
 
       obstacles.emplace_back(new Obstacle(
           obstacle_id, temp_prediction_obstacle.perception_obstacle(),
@@ -316,13 +316,12 @@ bool Obstacle::set_lateral_decision(const ObjectDecisionType& decision) {
 }
 
 bool Obstacle::IsLongitudinalDecision(const ObjectDecisionType& decision) {
-  return decision.has_ignore() || decision.has_stop() || 
+  return decision.has_ignore() || decision.has_stop() || decision.has_overtake() ||
          decision.has_follow() || decision.has_yield();
 }
 
 bool Obstacle::IsLateralDecision(const ObjectDecisionType& decision) {
-  return decision.has_ignore() || decision.has_overtake() || 
-         decision.has_nudge();
+  return decision.has_ignore() || decision.has_nudge();
 }
 
 bool Obstacle::HasLongitudinalDecision() const {
