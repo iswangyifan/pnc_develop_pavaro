@@ -348,6 +348,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("Localize is unvalid");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     internal_->Clear();
@@ -361,6 +362,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("Localize is unvalid");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     internal_->Clear();
