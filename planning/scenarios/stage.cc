@@ -5,12 +5,12 @@
 
 #include "planning/scenarios/stage.h"
 
-#include <unordered_map>
 #include <limits>
+#include <unordered_map>
 
 #include "common/logger/logger.h"
-#include "common/time/time.h"
 #include "common/math/vec2d.h"
+#include "common/time/time.h"
 #include "common/util/point_factory.h"
 #include "planning/common/constraint_checker/constraint_checker.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
@@ -21,11 +21,12 @@ namespace deepway {
 namespace planning {
 
 Stage::Stage(const pnc::StageConfig& config,
-             const std::shared_ptr<PlanningInternal>& internal) 
-             : config_(config), internal_(internal) {
+             const std::shared_ptr<PlanningInternal>& internal)
+    : config_(config), internal_(internal) {
   name_ = pnc::StageType_Name(config.stage_type());
   next_stage_type_ = config_.stage_type();
-  std::unordered_map<pnc::TaskType, const pnc::TaskConfig*, std::hash<int>> task_config_map;
+  std::unordered_map<pnc::TaskType, const pnc::TaskConfig*, std::hash<int>>
+      task_config_map;
   for (const auto& task_config : config_.task_config()) {
     task_config_map[task_config.task_type()] = &task_config;
   }
@@ -48,7 +49,9 @@ Stage::Stage(const pnc::StageConfig& config,
   }
 }
 
-bool Stage::ProcessTaskOnReferenceLine(std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* frame) {
+bool Stage::ProcessTaskOnReferenceLine(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    Frame* frame) {
   // if (!reference_line_info->drivable()) {
   //   return false;
   // }
@@ -56,15 +59,19 @@ bool Stage::ProcessTaskOnReferenceLine(std::shared_ptr<ReferenceLineInfo> const 
     double start = pnc::Time::NowInSeconds();
     bool status = task_ptr->Process(reference_line_info, frame);
     double cost_time = (pnc::Time::NowInSeconds() - start) * 1000.0;
-    ADEBUG << "Cost Time of Task " << task_ptr->name() << " is: " << cost_time << "ms.";
+    ADEBUG << "Cost Time of Task " << task_ptr->name() << " is: " << cost_time
+           << "ms.";
     RecordDebugInfo(reference_line_info, task_ptr->name(), cost_time);
     if (status == false) {
       AERROR << "Task " << task_ptr->name() << " Process Failed!";
       reference_line_info->set_drivable(false);
       reference_line_info->set_cost(std::numeric_limits<double>::infinity());
+      UpdateObjectDecisionStatus(reference_line_info);
       return false;
     }
   }
+
+  UpdateObjectDecisionStatus(reference_line_info);
 
   DiscretizedTrajectory trajectory;
   if (!reference_line_info->CombinePathAndSpeedProfile(&trajectory)) {
@@ -86,7 +93,6 @@ bool Stage::ProcessTaskOnReferenceLine(std::shared_ptr<ReferenceLineInfo> const 
 }
 
 bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
-
   for (const auto& task_ptr : task_list_) {
     bool status = task_ptr->Process(frame);
     if (status == false) {
@@ -96,10 +102,38 @@ bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
   return true;
 }
 
-void Stage::RecordDebugInfo(std::shared_ptr<ReferenceLineInfo> reference_line_info,
-                            const std::string& name,
-                            const double time_diff_ms) {
+void Stage::UpdateObjectDecisionStatus(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  internal_->mutable_planning_status()
+      ->mutable_object_decision_status()
+      ->Clear();
+  auto obstacles = reference_line_info->path_decision()->obstacles();
+  for (const auto* obstacle : obstacles.Items()) {
+    if (!obstacle) {
+      continue;
+    }
+   
+    if (obstacle->HasLongitudinalDecision() || obstacle->HasLateralDecision()) {
+      auto* object_desision_status =
+          internal_->mutable_planning_status()->add_object_decision_status();
+      if (obstacle->HasLongitudinalDecision()) {
+        object_desision_status->mutable_decision()->CopyFrom(
+            obstacle->longitudinal_decision());
+        object_desision_status->set_id(obstacle->id());
+      } else if (obstacle->HasLateralDecision()) {
+        object_desision_status->mutable_decision()->CopyFrom(
+            obstacle->lateral_decision());
+        object_desision_status->set_id(obstacle->id());
+      }
+    } else {
+      continue;
+    }
+  }
+}
 
+void Stage::RecordDebugInfo(
+    std::shared_ptr<ReferenceLineInfo> reference_line_info,
+    const std::string& name, const double time_diff_ms) {
   auto ptr_latency_stats = reference_line_info->mutable_latency_stats();
 
   auto ptr_stats = ptr_latency_stats->add_task_stats();
@@ -112,5 +146,5 @@ Stage::Status Stage::FinishScenario() {
   return Stage::Status::FINISHED;
 }
 
-} // namespace planning
-} // namespace deepway
+}  // namespace planning
+}  // namespace deepway

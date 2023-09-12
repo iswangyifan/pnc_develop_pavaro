@@ -12,7 +12,7 @@ namespace planning {
 
 PathDecider::PathDecider(const pnc::TaskConfig& config,
                          const std::shared_ptr<PlanningInternal>& internal)
-    : Task(config, internal) {
+    : internal_(internal), Task(config, internal) {
   truck_config_ = deepway::pnc::TruckConfigProvider::GetConfig();
 }
 
@@ -91,7 +91,7 @@ bool PathDecider::MakeStaticObstacleDecision(
     if (obstacle->HasLongitudinalDecision() &&
         obstacle->longitudinal_decision().has_ignore() &&
         obstacle->HasLateralDecision() &&
-        obstacle->lateral_decision().has_ignore()) {
+        obstacle->lateral_decision().has_ignore()) { 
       continue;
     }
     if (obstacle->HasLongitudinalDecision() &&

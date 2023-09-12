@@ -306,6 +306,12 @@ void Planning::FillPlanningPb(const bool replan,
         internal_->planning_status().lane_change_status());
   }
 
+  auto& object_decision_status = internal_->mutable_planning_status()->object_decision_status();
+  for(const auto& decision : object_decision_status) {
+    auto object_desision = ptr_trajectory_pb->add_object_decision();
+    object_desision->CopyFrom(decision);
+  }
+
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
   auto* localize_pose = ptr_trajectory_pb->mutable_localize_pose();
   localize_pose->set_x(last_localize_pose_.x);
