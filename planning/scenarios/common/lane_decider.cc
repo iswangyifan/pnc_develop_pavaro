@@ -548,11 +548,25 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
       if (counter > config_.obs_speed_counter_thr()) {
         counter = config_.obs_speed_counter_thr();
         if (IsChangLaneforLeftRoad(frame) && left_reference_line_info_) {
-          *direction = LaneChangeDirection::LEFT;
-          return true;
+          if(left_lane_closest_obs_dist_front_ >= 0) {
+            auto* obst_left_ptr = frame->obstacles()[left_lane_front_obs_index_];
+            if(obst_left_ptr) {
+              if(obst_left_ptr->speed() > config_.static_obstacle_speed_threshold()) {
+                *direction = LaneChangeDirection::LEFT;
+                return true;
+              }
+            }
+          } 
         } else if (right_reference_line_info_) {
-          *direction = LaneChangeDirection::RIGHT;
-          return true;
+          if(right_lane_closest_obs_dist_front_ >= 0) {
+            auto* obst_right_ptr = frame->obstacles()[right_lane_front_obs_index_];
+            if(obst_right_ptr) {
+              if(obst_right_ptr->speed() > config_.static_obstacle_speed_threshold()) {
+                *direction = LaneChangeDirection::RIGHT;
+                return true;
+              }
+            }
+          }
         } else {
           return false;
         }
@@ -583,6 +597,9 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(Frame* const frame,
     double judge_speed = std::fmax(current_speed, target_cruise_speed);
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
     if (obst_ptr) {
+      if(obst_ptr->is_static()) {
+        return false;
+      }
       obstacle_v = obst_ptr->speed();
       ADEBUG << "obstacle_v: = " << obstacle_v
              << " target_cruise_speed: = " << target_cruise_speed
@@ -948,7 +965,7 @@ void LaneDecider::JudgeTrafficEfficiency(const double front_obstacle_v,
       }
     } else {
       right_ok = true;
-      AWARN << "right low speed obstacle is null in JudgeTrafficEfficiencyFun";
+      AWARN << "right low speed obstacle is not existed";
     }
   } else {
     right_ok = false;
