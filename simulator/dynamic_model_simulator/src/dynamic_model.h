@@ -75,9 +75,17 @@ class DynamicModelNode : public rclcpp::Node {
             "/perception/em/trailer_angle", 1);
 
     // timer
-    timer_ = rclcpp::create_timer(
+    timer_100Hz_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(10),
+        std::bind(&DynamicModelNode::TimerCallback100Hz, this));
+
+    timer_50Hz_ = rclcpp::create_timer(
         this, this->get_clock(), std::chrono::milliseconds(20),
-        std::bind(&DynamicModelNode::TimerCallback, this));
+        std::bind(&DynamicModelNode::TimerCallback50Hz, this));
+
+    timer_10Hz_ = rclcpp::create_timer(
+        this, this->get_clock(), std::chrono::milliseconds(100),
+        std::bind(&DynamicModelNode::TimerCallback10Hz, this));
 
     // sub
     reset_localization_sub_ = this->create_subscription<
@@ -120,12 +128,12 @@ class DynamicModelNode : public rclcpp::Node {
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void ResetInitStateCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
-  void TimerCallback();
+  void TimerCallback100Hz();
+  void TimerCallback50Hz();
+  void TimerCallback10Hz();
   double CalAccFromTorque(double torque);
 
   void PublishLoc();
-  void PublishChassis();
-  void PublishTrailerPose();
   void PublishTF();
 
  private:
@@ -157,7 +165,7 @@ class DynamicModelNode : public rclcpp::Node {
   rclcpp::Publisher<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       trailer_pose_pub_;
 
-  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::TimerBase::SharedPtr timer_100Hz_,timer_50Hz_,timer_10Hz_;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 

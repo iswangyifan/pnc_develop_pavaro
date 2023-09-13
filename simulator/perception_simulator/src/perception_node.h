@@ -49,7 +49,7 @@ class PerceptionNode : public rclcpp::Node {
         "/perception/em/obstacles", 1);
 
     object_timer_ = rclcpp::create_timer(
-        this, this->get_clock(), std::chrono::milliseconds(50),
+        this, this->get_clock(), std::chrono::milliseconds(100),
         std::bind(&PerceptionNode::ObjectTimerCallback, this));
 
     InitParam();
