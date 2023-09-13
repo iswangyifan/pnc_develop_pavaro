@@ -2,16 +2,18 @@
 
 source /deepway/intergration/install/setup.bash
 
-is_trailer="is_trailer:=true"
+source_cmd="source /deepway/intergration/install/setup.bash;"
+
+is_trailer="is_trailer:=false"
 
 control_mode="control_mode:=k" # p(perfect_control), k(kinematics_control) or t(torque_control)
 
 if [[ $# -gt 0 ]] 
  then
- if [[ $1 == "-p" ]]
-  then
-       control_mode="control_mode:=p"
- fi
+	if [[ $1 == "-p" ]]
+		then
+			control_mode="control_mode:=p"
+	fi
 fi
 
 use_sim_time="use_sim_time:=true" # true or false
@@ -22,13 +24,13 @@ publish_em_obs="publish_em_obs:=false" # true or false
 
 if [[ $# -gt 0 ]] 
  then
- if [[ $1 == "-ppnc" ]]
-  then
-      publish_em_obs="publish_em_obs:=true"
- elif [[ $1 == "-pre" ]]
-  then
-      publish_em_obs="publish_em_obs:=true"
- fi
+	if [[ $1 == "-ppnc" ]]
+		then
+			publish_em_obs="publish_em_obs:=true"
+	elif [[ $1 == "-pre" ]]
+		then
+			publish_em_obs="publish_em_obs:=true"
+	fi
 fi
 
 ros2 bag record -a -x /clock -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
@@ -43,27 +45,27 @@ ros2 launch perception_simulator_package perception_simulator.launch.xml $use_si
 
 ros2 launch emlanes_simulator_package emlanes_simulator.launch.xml $use_sim_time &
 
-if [[ $# -gt 0 ]] 
- then
- if [[ $1 == "-p" ]]
-  then
-       ros2 launch planning_package planning.launch.xml $use_sim_time &
- elif [[ $1 == "-c" ]]
-  then
-       ros2 launch control_package control.launch.xml $use_sim_time &
- elif [[ $1 == "-pnc" ]]
-  then
-       ros2 launch planning_package planning.launch.xml $use_sim_time &
-       ros2 launch control_package control.launch.xml $use_sim_time &
- elif [[ $1 == "-ppnc" ]]
-  then
-       ros2 launch planning_package planning.launch.xml $use_sim_time &
-       ros2 launch control_package control.launch.xml $use_sim_time &
-       ros2 launch prediction_package prediction.launch.xml $use_sim_time &
- elif [[ $1 == "-pre" ]]
-  then
-       ros2 launch prediction_package prediction.launch.xml $use_sim_time &
- fi
+if [[ $# -gt 0 ]]                 
+	then
+	if [[ $1 == "-p" ]]
+		then
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
+	elif [[ $1 == "-c" ]]
+		then
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml $use_sim_time" &
+	elif [[ $1 == "-pnc" ]]
+		then
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml $use_sim_time" &
+	elif [[ $1 == "-ppnc" ]]
+		then
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml $use_sim_time" &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch prediction_package prediction.launch.xml $use_sim_time" &
+	elif [[ $1 == "-pre" ]]
+		then
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch prediction_package prediction.launch.xml $use_sim_time" &
+	fi
 fi
 
 ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_clock
@@ -77,4 +79,4 @@ pkill -f planning_debug
 pkill -f control_debug
 pkill -f control_node
 pkill -f prediction
-pkill -f rosbag
+pkill -f rosbag2_reco
