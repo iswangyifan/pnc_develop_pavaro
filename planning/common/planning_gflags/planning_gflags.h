@@ -13,6 +13,13 @@ DECLARE_double(planning_loop_rate);
 
 // scenario config file
 DECLARE_string(scenario_lane_follow_config_file);
+DECLARE_string(scenario_emergency_pull_over_config_file);
+DECLARE_string(scenario_emergency_stop_config_file);
+DECLARE_string(scenario_road_change_config_file);
+
+// scenario condition
+DECLARE_double(road_change_in_distance_threshold);
+DECLARE_double(road_change_out_distance_threshold);
 
 // lane decider default config file
 DECLARE_string(lane_decider_default_config_file);
@@ -26,6 +33,7 @@ DECLARE_double(speed_lon_decision_horizon);
 
 // parameters for trajectory planning
 DECLARE_double(default_cruise_speed);
+DECLARE_double(road_change_cruise_speed);
 DECLARE_double(trajectory_time_length);
 DECLARE_double(trajectory_time_min_interval);
 DECLARE_double(trajectory_time_max_interval);

@@ -26,12 +26,12 @@ void LateralShiftDecider::Reset() {}
 bool LateralShiftDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                                   Frame* const frame) {
   if (frame == nullptr) {
-    AERROR << " frame is null";
+    ADEBUG << " frame is null";
     return false;
   }
 
   if (reference_line_info == nullptr) {
-    AERROR << " reference_line_info is null";
+    ADEBUG << " reference_line_info is null";
     return false;
   }
   // 1. Status checks
@@ -60,6 +60,12 @@ bool LateralShiftDecider::Process(std::shared_ptr<ReferenceLineInfo> const refer
     return true;
   }
 
+  if (IsOutOfLane(*reference_line_info)) {
+    ADEBUG << "Ego Box is out of current lane.";
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
+    return true;    
+  }
+
   // 3. Go through every obstacle and preprocess it.
   double left_distance_to_boundary = std::numeric_limits<double>::max();
   double right_distance_to_boundary = std::numeric_limits<double>::max();
@@ -73,8 +79,8 @@ bool LateralShiftDecider::Process(std::shared_ptr<ReferenceLineInfo> const refer
   double right_candidate_shift_distance =
       CalculateShiftDistances(right_distance_to_boundary);
   ADEBUG << "left_candidate_shift_distance = " << left_candidate_shift_distance
-         << ", right_candidate_shift_distance = "
-         << right_candidate_shift_distance;
+        << ", right_candidate_shift_distance = "
+        << right_candidate_shift_distance;
 
   // 5. Select shift direction
   LateralShiftStatus::Type candidate_type = LateralShiftStatus::NONE;
@@ -124,8 +130,8 @@ void LateralShiftDecider::ShiftArbitration(
     if (warnning_count_ > decider_config.warnning_count()) {
       UpdateLateralShiftStatus(target_id_, candidate_type, candidate_shift_distance);
       ADEBUG << "New target obstacle appers, shift distance("
-             << candidate_shift_distance << "), shift direction("
-             << candidate_type << ")";
+            << candidate_shift_distance << "), shift direction("
+            << candidate_type << ")";
       warnning_count_ = 0;
     }
     return;
@@ -151,7 +157,7 @@ void LateralShiftDecider::ShiftArbitration(
       hold_on_distance_count_ = 0;
       ++hold_on_direction_count_;
       ADEBUG << "Shift direction changed, counting ... "
-             << hold_on_direction_count_;
+            << hold_on_direction_count_;
       if (hold_on_direction_count_ >
           decider_config.hold_on_direction_count()) {
         ADEBUG << "Change shift direction.";
@@ -165,9 +171,9 @@ void LateralShiftDecider::ShiftArbitration(
       hold_on_direction_count_ = 0;
       ++hold_on_distance_count_;
       ADEBUG << "Shift distance changes from "
-             << lateral_shift_status.distance_m() << " to "
-             << candidate_shift_distance << ", counting ... "
-             << hold_on_distance_count_;
+            << lateral_shift_status.distance_m() << " to "
+            << candidate_shift_distance << ", counting ... "
+            << hold_on_distance_count_;
       if (hold_on_distance_count_ > decider_config.hold_on_distance_count()) {
         ADEBUG << "Change shift distance(" << candidate_shift_distance << ")";
         UpdateLateralShiftStatus(target_id_, lateral_shift_status.type(),
@@ -209,14 +215,14 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
     const auto& obj_sl_boundary = obstacle->sl_boundary();
     if (obj_sl_boundary.end_s() < adc_frenet_s_) {
       ADEBUG << " Back obstacle (id:" << obstacle->id()
-             << ", end_s:" << obj_sl_boundary.end_s() << ") is far from adc.";
+            << ", end_s:" << obj_sl_boundary.end_s() << ") is far from adc.";
       continue;
     } else if (obj_sl_boundary.start_s() >
                adc_frenet_s_ +
                    decider_config.forward_check_distance()) {  // 150
       ADEBUG << " Front obstacle (id:" << obstacle->id()
-             << ", start_s:" << obj_sl_boundary.start_s()
-             << ") is far from adc.";
+            << ", start_s:" << obj_sl_boundary.start_s()
+            << ") is far from adc.";
       continue;
     }
 
@@ -235,16 +241,16 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
         obj_sl_boundary.end_l() <
             -lane_width_right - decider_config.lat_safe_buff()) {  // 0.5
       ADEBUG << " Lateral obstacle (id:" << obstacle->id()
-             << ", l:" << obj_sl_boundary.start_l() << "~"
-             << obj_sl_boundary.end_l() << ") is far from adc.";
+            << ", l:" << obj_sl_boundary.start_l() << "~"
+            << obj_sl_boundary.end_l() << ") is far from adc.";
       continue;
     } else if ((obj_sl_boundary.start_l() > -lane_width_right &&
                 obj_sl_boundary.start_l() < lane_width_left) ||
                (obj_sl_boundary.end_l() > -lane_width_right &&
                 obj_sl_boundary.end_l() < lane_width_left)) {
       ADEBUG << " Lateral obstacle (id:" << obstacle->id()
-             << ", l:" << obj_sl_boundary.start_l() << "~"
-             << obj_sl_boundary.end_l() << ") is in current lane.";
+            << ", l:" << obj_sl_boundary.start_l() << "~"
+            << obj_sl_boundary.end_l() << ") is in current lane.";
       continue;
     }
 
@@ -256,13 +262,13 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
         left_candidate_obstacles.insert(
             std::pair<double, std::string>(distance_to_bound, obstacle->id()));
         ADEBUG << "Distacne to left bound is " << distance_to_bound
-               << " less than " << decider_config.lat_safe_buff();
+              << " less than " << decider_config.lat_safe_buff();
       } else {
         distance_to_bound = -obj_sl_boundary.end_l() - lane_width_right;
         right_candidate_obstacles.insert(
             std::pair<double, std::string>(distance_to_bound, obstacle->id()));
         ADEBUG << "Distacne to right bound is " << distance_to_bound
-               << " less than " << decider_config.lat_safe_buff();
+              << " less than " << decider_config.lat_safe_buff();
       }
     } else {
       ADEBUG << "No need pay attention to obstacle (id: " << obstacle->id() << ").";
@@ -273,9 +279,9 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
   left_target_id_ = std::get<1>(*left_candidate_obstacles.begin());
   right_target_id_ = std::get<1>(*right_candidate_obstacles.begin());
   ADEBUG << " Left target id is " << left_target_id_
-         << ", distance to left boundary is " << *left_distance_to_boundary;
+        << ", distance to left boundary is " << *left_distance_to_boundary;
   ADEBUG << " Right target id is " << right_target_id_
-         << ", distance to right boundary is " << *right_distance_to_boundary;
+        << ", distance to right boundary is " << *right_distance_to_boundary;
 }
 
 bool LateralShiftDecider::NeedPayAttention(
@@ -325,7 +331,7 @@ bool LateralShiftDecider::NeedPayAttention(
     if (obj_sl_boundary.start_s() - adc_frenet_s_ <
         (ego_v - obj_v) * decider_config.check_time_on_same_direction()) {
       ADEBUG << "ego caught up with obj in "
-             << decider_config.check_time_on_same_direction() << " s.";
+            << decider_config.check_time_on_same_direction() << " s.";
       return true;
     }
   } else if (!same_direction && obj_sl_boundary.start_s() > adc_frenet_s_) {
@@ -333,7 +339,7 @@ bool LateralShiftDecider::NeedPayAttention(
     if (obj_sl_boundary.start_s() - adc_frenet_s_ <
         (ego_v + obj_v) * decider_config.check_time_on_opposite_direction()) {
       ADEBUG << "ego caught up with obj in "
-             << decider_config.check_time_on_opposite_direction() << " s.";
+            << decider_config.check_time_on_opposite_direction() << " s.";
       return true;
     }
   }
@@ -356,17 +362,18 @@ void LateralShiftDecider::SelectShiftDirection(
     const double& lateral_shift_distance_right,
     LateralShiftStatus::Type* const candidate_type,
     double* const candidate_shift_distance) {
+  constexpr double kMyEpsilon = 0.01;
   target_id_ = "";
-  if (lateral_shift_distance_left > pnc::kMathEpsilon &&
-      lateral_shift_distance_right > pnc::kMathEpsilon) {
-    AINFO << "left and right are both dangerous, can't shift.";
-  } else if (lateral_shift_distance_left > pnc::kMathEpsilon) {
-    AINFO << "shift to left.";
+  if (lateral_shift_distance_left > kMyEpsilon &&
+      lateral_shift_distance_right > kMyEpsilon) {
+    ADEBUG << "left and right are both dangerous, can't shift.";
+  } else if (lateral_shift_distance_left > kMyEpsilon) {
+    ADEBUG << "shift to left.";
     *candidate_type = LateralShiftStatus::LEFT;
     *candidate_shift_distance = lateral_shift_distance_left;
     target_id_ = left_target_id_;
-  } else if (lateral_shift_distance_right > pnc::kMathEpsilon) {
-    AINFO << "shift to right.";
+  } else if (lateral_shift_distance_right > kMyEpsilon) {
+    ADEBUG << "shift to right.";
     *candidate_type = LateralShiftStatus::RIGHT;
     *candidate_shift_distance = lateral_shift_distance_right;
     target_id_ = right_target_id_;
@@ -400,7 +407,7 @@ bool LateralShiftDecider::UpdateADCState(
     double trailer_heading =
         reference_line_info.truck_state().trailer_state().heading();
     ADEBUG << "Trailer heading is " << trailer_heading << ", Tractor_heading is "
-           << tractor_heading;
+          << tractor_heading;
     if (std::fabs(trailer_heading - tractor_heading) > M_PI / 6.0) {
       AERROR << "Trailer and tractor heading error is too large.";
       return false;
@@ -410,5 +417,21 @@ bool LateralShiftDecider::UpdateADCState(
   }
   return true;
 }
+
+bool LateralShiftDecider::IsOutOfLane(const ReferenceLineInfo& reference_line_info) const {
+  double adc_bound_left = reference_line_info.tractor_sl_boundary().end_l();
+  double adc_bound_right = reference_line_info.tractor_sl_boundary().start_l();
+
+  double curr_lane_left_width = 0.0;
+  double curr_lane_right_width = 0.0;
+
+  reference_line_info.reference_line().GetLaneWidth(
+      adc_frenet_s_, curr_lane_left_width, curr_lane_right_width);
+  if (adc_bound_left > curr_lane_left_width || adc_bound_right < - curr_lane_right_width) {
+    return true;
+  }
+  return false;
+}
+
 }  // namespace planning
 }  // namespace deepway

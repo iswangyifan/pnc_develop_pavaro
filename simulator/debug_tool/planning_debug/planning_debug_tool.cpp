@@ -343,6 +343,15 @@ void DebugTool::PublishOverlayText() {
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {
       planning_ss << "LANE_FOLLOW";
+    } else if (planning_traj_->scenario_type ==
+               planning_msgs::msg::Planning::ROAD_CHANGE) {
+      planning_ss << "ROAD_CHANGE";
+    } else if (planning_traj_->scenario_type ==
+               planning_msgs::msg::Planning::EMERGENCY_PULL_OVER) {
+      planning_ss << "EMERGENCY_PULL_OVER";
+    } else if (planning_traj_->scenario_type ==
+               planning_msgs::msg::Planning::EMERGENCY_STOP) {
+      planning_ss << "EMERGENCY_STOP";
     }
     planning_ss << "\n";
     planning_ss << "stage_type:  ";
@@ -351,6 +360,27 @@ void DebugTool::PublishOverlayText() {
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
       planning_ss << "LANE_FOLLOW_DEFAULT_STAGE";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE) {
+      planning_ss << "ROAD_CHANGE_DEFAULT_STAGE";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_LANE_CHANGE) {
+      planning_ss << "EMERGENCY_PULL_OVER_LANE_CHANGE";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_SLOW_DOWN) {
+      planning_ss << "EMERGENCY_PULL_OVER_SLOW_DOWN";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_APPROACH) {
+      planning_ss << "EMERGENCY_PULL_OVER_APPROACH";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY) {
+      planning_ss << "EMERGENCY_PULL_OVER_STANDBY";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH) {
+      planning_ss << "EMERGENCY_STOP_APPROACH";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::EMERGENCY_STOP_STANDBY) {
+      planning_ss << "EMERGENCY_STOP_STANDBY";
     }
     planning_ss << "\n";
     planning_ss << "trajectory_type: ";

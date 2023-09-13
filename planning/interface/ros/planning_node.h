@@ -103,6 +103,9 @@ class PlanningNode : public rclcpp::Node {
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;
   std::string scenario_lane_follow_config_file_;
+  std::string scenario_road_change_config_file_;
+  std::string scenario_emergency_pull_over_config_file_;
+  std::string scenario_emergency_stop_config_file_;
   std::string lane_decider_default_config_file_;
   std::string truck_config_file_;
   std::string log_dir_;

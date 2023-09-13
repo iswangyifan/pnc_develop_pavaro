@@ -180,8 +180,7 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
   // static std::vector<std::pair<double, double>> ds_bounds;
   ds_bounds_.clear();
   for (int i = 0; i < num_of_knots; i++) {
-    const double speed_limit =
-        st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i]);
+    const double speed_limit = st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i]);
     const double min_speed = MinVelocity(i * 0.1, init_s[1], init_s[2]);
     const double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);

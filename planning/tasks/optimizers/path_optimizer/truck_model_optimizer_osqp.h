@@ -64,6 +64,14 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
     return cost_;
   }
 
+  bool status() const {
+    return status_;
+  }
+
+  const std::string& boundary_label() const {
+    return boundary_label_;
+  }
+
  protected:
   void CalculateKernelAndOffset(
       std::vector<c_float>* const P_data, 
@@ -186,6 +194,8 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
       int* const constraint_index);
 
  private:
+  bool status_ = false;
+  std::string boundary_label_;
   double cost_ = std::numeric_limits<double>::infinity();
   pnc::TruckConfig truck_config_;
   PathOptimizerWeights weights_;

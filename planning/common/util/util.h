@@ -1,0 +1,25 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef PLANNING_COMMON_UTIL_UTIL_H_
+#define PLANNING_COMMON_UTIL_UTIL_H_
+
+#include "planning/common/frame/frame.h"
+#include "planning/common/reference_line_info/reference_line_info.h"
+#include "planning/common/planning_internal/planning_internal.h"
+
+namespace deepway {
+namespace planning {
+namespace util {
+
+int BuildStopDecision(
+    const std::string& stop_wall_id, const double stop_line_s,
+    const double stop_distance, Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+}  // namespace util
+}  // namespace planning
+}  // namespace deepway
+
+#endif // PLANNING_COMMON_UTIL_UTIL_H_

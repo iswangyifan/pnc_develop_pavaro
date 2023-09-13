@@ -6,6 +6,7 @@
 
 #include <ctime>
 #include <fstream>
+#include <future>
 
 #include "common/logger/logger.h"
 #include "common/util/truck_helper.h"
@@ -24,6 +25,11 @@ PathOptimizer::PathOptimizer(
     const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {
   truck_model_optimizer_.Init();
+  if (config_.path_optimizer_config().enable_multi_thread()) {
+    for (auto& optimizer : truck_model_optimizers_) {
+      optimizer.Init();
+    }
+  }
 }
 
 void PathOptimizer::Init(const pnc::TaskConfig& config) {
@@ -44,53 +50,138 @@ bool PathOptimizer::Process(
     return true;
   }
 
-  const PathBoundary& path_boundary = reference_line_info_->path_boundary();
-  if (!path_boundary.Vailed()) {
-    AERROR << "Path Optimizer Failed, because path boundary error.";
-    return false;
-  }
-
-  const PathPoint& planning_start_point = 
-      reference_line_info_->planning_start_point().path_point();
-  const ReferenceLine& reference_line = reference_line_info_->reference_line();
-  
   if (!internal_->planning_status().has_lane_change_status()) {
     AERROR << "Do not get lane change status.";
     return false;
   }
 
+  if (config_.path_optimizer_config().enable_multi_thread()) {
+    ADEBUG << "optimizer with multi thread.";
+    return OptimizeMultiThread();
+  } else {
+    ADEBUG << "optimizer with single thread.";
+    return OptimizeSequence();
+  }
+}
+
+bool PathOptimizer::OptimizeMultiThread() {
+  const auto& planning_start_point = 
+      reference_line_info_->planning_start_point().path_point();
+
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
+
+  PathOptimizerWeights optimizer_weights = config_.path_optimizer_config().defalut_weights();
   if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
     ADEBUG << "IN LaneChange!";
-    truck_model_optimizer_.set_weights(
-        config_.path_optimizer_config().lane_change_weights());
-  } else {
-    ADEBUG << "IN LaneFollow!";
-    truck_model_optimizer_.set_weights(
-        config_.path_optimizer_config().defalut_weights());
+    optimizer_weights = config_.path_optimizer_config().lane_change_weights();
   }
   
-  const double init_speed = reference_line_info_->planning_start_point().v();
-  const double cruise_speed = reference_line_info->cruise_speed();
-  truck_model_optimizer_.SetSpeedInfo(init_speed, cruise_speed);
+  double init_speed = reference_line_info_->planning_start_point().v();
+  double cruise_speed = reference_line_info_->cruise_speed();
+  
+  const auto& reference_line = reference_line_info_->reference_line();
 
-  bool status = truck_model_optimizer_.OptimizePath(
-      reference_line, planning_start_point, &path_boundary);
+  const std::vector<PathBoundary>& path_boundarys = reference_line_info_->path_boundary();
+  if (path_boundarys.size() != 2) {
+    AERROR << "Path Boundary size is not equal to 2!";
+    return false;
+  }
+  
+  std::vector<std::future<bool>> results;
+  for (int i = 0; i < 2; ++i) {
+    auto& optimizer = truck_model_optimizers_[i];
+    optimizer.set_weights(optimizer_weights);
+    optimizer.SetSpeedInfo(init_speed, cruise_speed);
+    const auto& boundary = path_boundarys[i];
+    results.push_back(
+        std::async(std::launch::async, &TruckModelOptimizer::OptimizePath, &optimizer, 
+            reference_line, planning_start_point, &boundary));
+  }
+  
+  bool status = false;
+  for (auto& result : results) {
+    status = status || result.get();
+  }
+
   if (!status) {
-    AERROR << "Truck Model Optimizer Failed.";
-    // LogInfoToFile();
+    AERROR << "Path Optimizer failed with all boundary.";
     return false;
   }
 
+  bool use_regular = false;
+  for (auto& optimizer : truck_model_optimizers_) {
+    if (optimizer.status() && optimizer.boundary_label() == "regular") {
+      use_regular = true;
+    }
+  }
+
   auto* path_data = reference_line_info_->mutable_path_data();
-  status = truck_model_optimizer_.GetOptimizePath(path_data);
+  for (auto& optimizer : truck_model_optimizers_) {
+    if (use_regular && optimizer.boundary_label() == "regular") {
+      optimizer.GetOptimizePath(path_data);
+      break;
+    } else if (!use_regular && optimizer.boundary_label() == "fallback") {
+      optimizer.GetOptimizePath(path_data);
+      break;
+    } 
+  }
+
+  DrawSLDebugInfo();
+  DrawCartesianDebugInfo();
+  // LogPlannedPath();
+  return true;
+}
+
+bool PathOptimizer::OptimizeSequence() {
+  const auto& planning_start_point = 
+      reference_line_info_->planning_start_point().path_point();
+
+  const auto& lane_change_status = internal_->planning_status().lane_change_status();
+  if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
+    ADEBUG << "IN LaneChange!";
+    truck_model_optimizer_.set_weights(config_.path_optimizer_config().lane_change_weights());
+  } else {
+    ADEBUG << "IN LaneFollow!";
+    truck_model_optimizer_.set_weights(config_.path_optimizer_config().defalut_weights());
+  }
+  
+  double init_speed = reference_line_info_->planning_start_point().v();
+  double cruise_speed = reference_line_info_->cruise_speed();
+  truck_model_optimizer_.SetSpeedInfo(init_speed, cruise_speed);
+  
+  const auto& reference_line = reference_line_info_->reference_line();
+
+  const std::vector<PathBoundary>& path_boundarys = reference_line_info_->path_boundary();
+  bool status = false;
+  for (const auto& path_boundary : path_boundarys) {
+    if (!path_boundary.Vailed()) {
+      AERROR << path_boundary.label() << "path boundary is not vailed!";
+      continue;
+    }
+    
+    status = truck_model_optimizer_.OptimizePath(
+        reference_line, planning_start_point, &path_boundary);
+    if (!status) {
+      AERROR << "Truck Model Optimizer Failed with " << path_boundary.label() << " boundary.";
+      // LogInfoToFile();
+      continue;
+    }
+
+    auto* path_data = reference_line_info_->mutable_path_data();
+    status = truck_model_optimizer_.GetOptimizePath(path_data);
+    
+    if (status && path_boundary.label() == "regular") {
+      break;
+    }
+    
+  }
 
   if (!status) {
     AERROR << "Can Not get optimize path.";
     return false;
   }
   
-  reference_line_info->AddCost(std::fabs(truck_model_optimizer_.cost()));
+  reference_line_info_->AddCost(std::fabs(truck_model_optimizer_.cost()));
   DrawSLDebugInfo();
   DrawCartesianDebugInfo();
   // LogPlannedPath();
@@ -107,7 +198,8 @@ void PathOptimizer::DrawSLDebugInfo() {
   const auto& planned_sl_path = path_data.frenet_points();
   const auto& planned_path = path_data.planned_path();
 
-  const auto& path_boundary = reference_line_info_->path_boundary();
+  const auto& path_boundarys = reference_line_info_->path_boundary();
+  const auto path_boundary = path_boundarys.front();
   double start_s = path_boundary.start_s();
   double delta_s = path_boundary.delta_s();
 
@@ -274,7 +366,8 @@ void PathOptimizer::DrawCartesianDebugInfo() {
   const auto& path_data = reference_line_info_->path_data();
   const auto& planned_path = path_data.planned_path();
 
-  const auto& path_boundary = reference_line_info_->path_boundary();
+  const auto& path_boundarys = reference_line_info_->path_boundary();
+  const auto path_boundary = path_boundarys.front();
   double start_s = path_boundary.start_s();
   double delta_s = path_boundary.delta_s();
 
@@ -453,7 +546,8 @@ void PathOptimizer::LogInfoToFile() {
               << pt.s() << std::endl;
   }
   
-  const auto& boundary = reference_line_info_->path_boundary();
+  const auto& boundarys = reference_line_info_->path_boundary();
+  const auto boundary = boundarys.front();
   const auto& lane_boundary = boundary.lane_boundary();
   const auto& obstacle_boundary = boundary.obstacle_boundary();
   const auto& path_boundary = boundary.path_boundary();

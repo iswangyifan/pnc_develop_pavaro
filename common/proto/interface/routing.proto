@@ -39,4 +39,6 @@ message Routing {
   // optional ChargingStationInfo charging_station_info = 7;
   // optional TollStationInfo toll_station_info = 8;
   // optional ServiceStationInfo servive_station_info = 9;
+  optional pnc.Point2D change_point = 10;
+  optional uint32 direction = 11; // 0 不换道 1 向左 2 向右 3 不可用
 }

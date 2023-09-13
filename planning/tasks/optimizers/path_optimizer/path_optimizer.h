@@ -23,6 +23,8 @@ class PathOptimizer : public Task {
                Frame* const frame) override;
 
  private:
+  bool OptimizeMultiThread();
+  bool OptimizeSequence();
   void DrawSLDebugInfo();
   void DrawCartesianDebugInfo();
   void LogPlannedPath();
@@ -32,7 +34,8 @@ class PathOptimizer : public Task {
  private:
   TruckModelOptimizer truck_model_optimizer_;
   // MassPointModelOptimizer truck_model_optimizer_;
-  // TruckModelOptimizerOSQP truck_model_optimizer_;
+  std::vector<TruckModelOptimizer> 
+      truck_model_optimizers_{TruckModelOptimizer(), TruckModelOptimizer()};
 };
 
 } // namespace planning

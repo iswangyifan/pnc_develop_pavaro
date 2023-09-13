@@ -169,11 +169,11 @@ SpeedData* ReferenceLineInfo::mutable_speed_data() {
   return &speed_data_; 
 }
 
-const PathBoundary& ReferenceLineInfo::path_boundary() const {
+const std::vector<PathBoundary>& ReferenceLineInfo::path_boundary() const {
   return path_boundary_;
 }
 
-PathBoundary* ReferenceLineInfo::mutable_path_boundary() {
+std::vector<PathBoundary>* ReferenceLineInfo::mutable_path_boundary() {
   return &path_boundary_;
 }
 

@@ -55,6 +55,14 @@ class TruckModelOptimizer {
     return cost_;
   }
 
+  bool status() const {
+    return status_;
+  }
+
+  const std::string& boundary_label() const {
+    return boundary_label_;
+  }
+
  private:
   void InitLocalVirables(
       const pnc::PathPoint& start_point,
@@ -108,7 +116,14 @@ class TruckModelOptimizer {
 
   void SetWarmStartValue();
 
+  TruckModelOptimizer::Partial CalculateTrailerEdgeLaterOffsetCoeffTest(
+      const CornerType& type, const double kappa);
+  TruckModelOptimizer::Partial CalculateTractorEdgeLaterOffsetCoeffTest(
+      const CornerType& type, const double kappa);
+
  private:
+  bool status_ = false;
+  std::string boundary_label_;
   double cost_ = std::numeric_limits<double>::infinity();
   pnc::TruckConfig truck_config_;
   PathOptimizerWeights weights_;
@@ -132,6 +147,55 @@ class TruckModelOptimizer {
   std::vector<pnc::hpipm::OcpQpSolution> solution_;
   Eigen::VectorXd init_state_;
   // std::array<double, 4> scale_factor_ = {{1.0, 100.0, 100.0, 100.0}};
+  std::vector<pnc::FrenetFramePoint> frenet_points_;
+  // truck
+  std::vector<pnc::hpipm::OcpQp> truck_ocp_qps_;
+
+  Eigen::MatrixXd truck_sys_ = Eigen::MatrixXd::Zero(4, 4);
+  Eigen::MatrixXd truck_control_ = Eigen::MatrixXd::Zero(4, 1);
+  Eigen::VectorXd truck_dis_ = Eigen::VectorXd::Zero(4);
+
+  Eigen::MatrixXd truck_Q_ = Eigen::MatrixXd::Zero(4, 4);
+  Eigen::MatrixXd truck_R_ = Eigen::MatrixXd::Zero(1, 1);
+  Eigen::MatrixXd truck_S_ = Eigen::MatrixXd::Zero(1, 4);
+  Eigen::VectorXd truck_q_ = Eigen::VectorXd::Zero(4);
+  Eigen::VectorXd truck_r_ = Eigen::VectorXd::Zero(1);
+
+  Eigen::MatrixXd truck_C_ = Eigen::MatrixXd::Zero(4, 4);
+  Eigen::MatrixXd truck_D_ = Eigen::MatrixXd::Zero(4, 1);
+  Eigen::VectorXd truck_lg_ = Eigen::VectorXd::Zero(4);
+  Eigen::VectorXd truck_ug_ = Eigen::VectorXd::Zero(4);
+
+  Eigen::MatrixXd truck_C_lane_ = Eigen::MatrixXd::Zero(2, 4);
+  Eigen::MatrixXd truck_D_lane_ = Eigen::MatrixXd::Zero(2, 1);
+  Eigen::VectorXd truck_lg_lane_ = Eigen::VectorXd::Zero(2);
+  Eigen::VectorXd truck_ug_lane_ = Eigen::VectorXd::Zero(2);
+
+  // tractor
+  std::vector<pnc::hpipm::OcpQp> tractor_ocp_qps_;
+
+  Eigen::MatrixXd tractor_sys_ = Eigen::MatrixXd::Zero(3, 3);
+  Eigen::MatrixXd tractor_control_ = Eigen::MatrixXd::Zero(3, 1);
+  Eigen::VectorXd tractor_dis_ = Eigen::VectorXd::Zero(3);
+
+  Eigen::MatrixXd tractor_Q_ = Eigen::MatrixXd::Zero(3, 3);
+  Eigen::MatrixXd tractor_R_ = Eigen::MatrixXd::Zero(1, 1);
+  Eigen::MatrixXd tractor_S_ = Eigen::MatrixXd::Zero(1, 3);
+  Eigen::VectorXd tractor_q_ = Eigen::VectorXd::Zero(3);
+  Eigen::VectorXd tractor_r_ = Eigen::VectorXd::Zero(1);
+
+  Eigen::MatrixXd tractor_C_ = Eigen::MatrixXd::Zero(3, 3);
+  Eigen::MatrixXd tractor_D_ = Eigen::MatrixXd::Zero(3, 1);
+  Eigen::VectorXd tractor_lg_ = Eigen::VectorXd::Zero(3);
+  Eigen::VectorXd tractor_ug_ = Eigen::VectorXd::Zero(3);
+
+  Eigen::MatrixXd tractor_C_lane_ = Eigen::MatrixXd::Zero(1, 3);
+  Eigen::MatrixXd tractor_D_lane_ = Eigen::MatrixXd::Zero(1, 1);
+  Eigen::VectorXd tractor_lg_lane_= Eigen::VectorXd::Zero(1);
+  Eigen::VectorXd tractor_ug_lane_ = Eigen::VectorXd::Zero(1);
+
+  Eigen::VectorXd negative_kl_ = Eigen::VectorXd::Zero(1);
+  Eigen::VectorXd positive_kl_ = Eigen::VectorXd::Zero(1);
 };
 
 } // namespace planning

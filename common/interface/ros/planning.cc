@@ -43,8 +43,16 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
 
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
+  } else if (proto.scenario_status().scenario_type() == ScenarioType::ROAD_CHANGE) {
+    msg_ptr->scenario_type = planning_msgs::msg::Planning::ROAD_CHANGE;
   } else if (proto.scenario_status().scenario_type() ==
-             ScenarioType::CONTROL_LANE_FOLLOW) {
+             ScenarioType::EMERGENCY_STOP) {
+    msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_STOP;
+  } else if (proto.scenario_status().scenario_type() ==
+             ScenarioType::EMERGENCY_PULL_OVER) {
+    msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_PULL_OVER;
+  } else if (proto.scenario_status().scenario_type() ==
+           ScenarioType::CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::CONTROL_ALIGN) {
   }
@@ -55,6 +63,32 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              StageType::LANE_FOLLOW_DEFAULT_STAGE) {
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::EMERGENCY_STOP_APPROACH) {
+    msg_ptr->stage_type = planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::EMERGENCY_STOP_STANDBY) {
+    msg_ptr->stage_type = planning_msgs::msg::Planning::EMERGENCY_STOP_STANDBY;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::EMERGENCY_PULL_OVER_LANE_CHANGE) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_LANE_CHANGE;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_SLOW_DOWN;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::EMERGENCY_PULL_OVER_APPROACH) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_APPROACH;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::EMERGENCY_PULL_OVER_STANDBY) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::ROAD_CHANGE_DEFAULT_STAGE) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE;
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
@@ -62,7 +96,6 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   for (const auto& obstacle : proto.object_decision()) {
     // TODO:skip the id conversion from proto and wait for assurance about it
     // later.
-    obstacle_decision_temp.id = 0;
     if (obstacle.decision().has_ignore()) {
       obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::IGNORE;
@@ -82,6 +115,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
       obstacle_decision_temp.decision =
           planning_msgs::msg::ObstacleDecision::NUDGE;
     }
+    if(obstacle.id().empty()) {
+      continue;
+    }
+    obstacle_decision_temp.id = std::stoi(obstacle.id());
     msg_ptr->obstalce_decision.emplace_back(obstacle_decision_temp);
   }
 
@@ -209,6 +246,17 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   if (msg_ptr->scenario_type == planning_msgs::msg::Planning::LANE_FOLLOW) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::LANE_FOLLOW);
+  } else if (msg_ptr->scenario_type ==
+             planning_msgs::msg::Planning::EMERGENCY_STOP) {
+    proto->mutable_scenario_status()->set_scenario_type(
+        ScenarioType::EMERGENCY_STOP);
+  } else if (msg_ptr->scenario_type ==
+             planning_msgs::msg::Planning::EMERGENCY_PULL_OVER) {
+    proto->mutable_scenario_status()->set_scenario_type(
+        ScenarioType::EMERGENCY_PULL_OVER);
+  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::ROAD_CHANGE) {
+    proto->mutable_scenario_status()->set_scenario_type(
+        ScenarioType::ROAD_CHANGE);
   }
 
   if (msg_ptr->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
@@ -217,6 +265,34 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::LANE_FOLLOW_DEFAULT_STAGE);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::ROAD_CHANGE_DEFAULT_STAGE);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::EMERGENCY_STOP_APPROACH);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::EMERGENCY_STOP_STANDBY) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::EMERGENCY_STOP_STANDBY);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_LANE_CHANGE) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::EMERGENCY_PULL_OVER_LANE_CHANGE);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_SLOW_DOWN) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::EMERGENCY_PULL_OVER_SLOW_DOWN);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_APPROACH) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::EMERGENCY_PULL_OVER_APPROACH);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::EMERGENCY_PULL_OVER_STANDBY);
   }
 
   planning::ObjectDecision obstacle_decision_temp;

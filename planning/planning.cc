@@ -83,7 +83,7 @@ bool Planning::Process(const LocalView& local_view,
 
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
-
+  ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y << " " << localize_pose.heading;
   TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
                                    internal_->mutable_publishable_trajectory());
 
@@ -283,6 +283,30 @@ void Planning::FillPlanningPb(const bool replan,
         best_reference_line_info->latency_stats());
   }
   
+  ptr_trajectory_pb->mutable_object_decision()->Clear();
+  if(best_reference_line_info) {
+    auto obstacles = best_reference_line_info->path_decision()->obstacles();
+    for (const auto* obstacle : obstacles.Items()) {
+      if (!obstacle) {
+        continue;
+      }
+      if (obstacle->HasLongitudinalDecision() || obstacle->HasLateralDecision()) {
+        auto* object_desision = ptr_trajectory_pb->add_object_decision();
+        if (obstacle->HasLongitudinalDecision()) {
+          object_desision->mutable_decision()->CopyFrom(
+              obstacle->longitudinal_decision());
+          object_desision->set_id(obstacle->id());
+        } else if (obstacle->HasLateralDecision()) {
+          object_desision->mutable_decision()->CopyFrom(
+              obstacle->lateral_decision());
+          object_desision->set_id(obstacle->id());
+        }
+      } else {
+        continue;
+      }
+    }
+  }
+  
   const double total_time_ms = (pnc::Time::NowInSeconds() - start_time) * 1000.0;
   ptr_trajectory_pb->mutable_latency_stats()->set_total_time_ms(total_time_ms);
 
@@ -342,6 +366,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("Localize is unvalid");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     internal_->Clear();
@@ -355,6 +380,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("Localize is unvalid");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     internal_->Clear();
