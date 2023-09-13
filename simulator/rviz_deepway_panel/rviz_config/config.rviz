@@ -263,7 +263,7 @@ Visualization Manager:
         Name: TopDownOrtho
         Near Clip Distance: 0.009999999776482582
         Scale: 1.62396240234375
-        Target Frame: vehicle
+        Target Frame: local
         Value: TopDownOrtho (rviz_default_plugins)
         X: -8.819437026977539
         Y: -26.458311080932617
