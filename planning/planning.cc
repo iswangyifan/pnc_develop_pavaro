@@ -283,6 +283,30 @@ void Planning::FillPlanningPb(const bool replan,
         best_reference_line_info->latency_stats());
   }
   
+  ptr_trajectory_pb->mutable_object_decision()->Clear();
+  if(best_reference_line_info) {
+    auto obstacles = best_reference_line_info->path_decision()->obstacles();
+    for (const auto* obstacle : obstacles.Items()) {
+      if (!obstacle) {
+        continue;
+      }
+      if (obstacle->HasLongitudinalDecision() || obstacle->HasLateralDecision()) {
+        auto* object_desision = ptr_trajectory_pb->add_object_decision();
+        if (obstacle->HasLongitudinalDecision()) {
+          object_desision->mutable_decision()->CopyFrom(
+              obstacle->longitudinal_decision());
+          object_desision->set_id(obstacle->id());
+        } else if (obstacle->HasLateralDecision()) {
+          object_desision->mutable_decision()->CopyFrom(
+              obstacle->lateral_decision());
+          object_desision->set_id(obstacle->id());
+        }
+      } else {
+        continue;
+      }
+    }
+  }
+  
   const double total_time_ms = (pnc::Time::NowInSeconds() - start_time) * 1000.0;
   ptr_trajectory_pb->mutable_latency_stats()->set_total_time_ms(total_time_ms);
 
@@ -304,12 +328,6 @@ void Planning::FillPlanningPb(const bool replan,
   if (internal_->planning_status().has_lane_change_status()) {
     ptr_trajectory_pb->mutable_lane_change_status()->CopyFrom(
         internal_->planning_status().lane_change_status());
-  }
-
-  auto& object_decision_status = internal_->mutable_planning_status()->object_decision_status();
-  for(const auto& decision : object_decision_status) {
-    auto object_desision = ptr_trajectory_pb->add_object_decision();
-    object_desision->CopyFrom(decision);
   }
 
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
