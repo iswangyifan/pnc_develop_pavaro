@@ -66,12 +66,9 @@ bool Stage::ProcessTaskOnReferenceLine(
       AERROR << "Task " << task_ptr->name() << " Process Failed!";
       reference_line_info->set_drivable(false);
       reference_line_info->set_cost(std::numeric_limits<double>::infinity());
-      UpdateObjectDecisionStatus(reference_line_info);
       return false;
     }
   }
-
-  UpdateObjectDecisionStatus(reference_line_info);
 
   DiscretizedTrajectory trajectory;
   if (!reference_line_info->CombinePathAndSpeedProfile(&trajectory)) {
@@ -100,35 +97,6 @@ bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
     }
   }
   return true;
-}
-
-void Stage::UpdateObjectDecisionStatus(
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  internal_->mutable_planning_status()
-      ->mutable_object_decision_status()
-      ->Clear();
-  auto obstacles = reference_line_info->path_decision()->obstacles();
-  for (const auto* obstacle : obstacles.Items()) {
-    if (!obstacle) {
-      continue;
-    }
-   
-    if (obstacle->HasLongitudinalDecision() || obstacle->HasLateralDecision()) {
-      auto* object_desision_status =
-          internal_->mutable_planning_status()->add_object_decision_status();
-      if (obstacle->HasLongitudinalDecision()) {
-        object_desision_status->mutable_decision()->CopyFrom(
-            obstacle->longitudinal_decision());
-        object_desision_status->set_id(obstacle->id());
-      } else if (obstacle->HasLateralDecision()) {
-        object_desision_status->mutable_decision()->CopyFrom(
-            obstacle->lateral_decision());
-        object_desision_status->set_id(obstacle->id());
-      }
-    } else {
-      continue;
-    }
-  }
 }
 
 void Stage::RecordDebugInfo(
