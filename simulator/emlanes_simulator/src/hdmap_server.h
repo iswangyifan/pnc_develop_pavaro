@@ -52,7 +52,7 @@ class HDMapServerNode : public rclcpp::Node {
     PublishHDMapMarker();
 
     em_lane_timer_ = rclcpp::create_timer(
-        this, this->get_clock(), std::chrono::milliseconds(50),
+        this, this->get_clock(), std::chrono::milliseconds(100),
         std::bind(&HDMapServerNode::EMLaneTimerCallback, this));
   }
 

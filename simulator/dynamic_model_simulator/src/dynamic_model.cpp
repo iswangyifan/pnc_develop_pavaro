@@ -221,7 +221,7 @@ void DynamicModelNode::ResetInitStateCallback(
   acc_cmd_ = msg->pose.pose.orientation.y;
 }
 
-void DynamicModelNode::TimerCallback() {
+void DynamicModelNode::TimerCallback100Hz() {
   if (control_mode_ == ControlMode::PERFECT) {
     UpdateDynamicModelWithPerfectControl();
   } else {
@@ -242,14 +242,72 @@ void DynamicModelNode::TimerCallback() {
   // publish loc
   PublishLoc();
 
-  // publish chassis
-  PublishChassis();
-
-  // publish trailer pose
-  PublishTrailerPose();
-
   // publish tf
   PublishTF();
+
+  static int seq_num = 1;
+  // vehicle_speed_info
+  chassis_msgs::msg::VehicleSpeedInfo vehicle_speed_info;
+  vehicle_speed_info.header.sequence_num = seq_num;
+  vehicle_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  vehicle_speed_info.header.module_name = "canbus";
+  vehicle_speed_info.header.frame_id = "vehicle";
+  vehicle_speed_info.isvalid = true;
+  vehicle_speed_info.speed = v_x1_;
+  vehicle_speed_info.acceleration = acc_cmd_;
+  vehicle_speed_info.direction = chassis_msgs::msg::VehicleSpeedInfo::FORWARD;
+  chassis_vehiclespeedinfo_pub_->publish(std::move(vehicle_speed_info));
+  // steer_info
+  chassis_msgs::msg::SteerInfo steer_info;
+  steer_info.header.sequence_num = seq_num;
+  steer_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  chassis_steerinfo_pub_->publish(std::move(steer_info));
+
+  seq_num++;
+}
+
+void DynamicModelNode::TimerCallback50Hz() {
+  static int seq_num = 1;
+  // brake_info
+  chassis_msgs::msg::BrakeInfo brake_info;
+  brake_info.header.sequence_num = seq_num;
+  brake_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  chassis_brakeinfo_pub_->publish(std::move(brake_info));
+  // gear_box_info
+  chassis_msgs::msg::GearBoxInfo gear_box_info;
+  gear_box_info.header.sequence_num = seq_num;
+  gear_box_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  chassis_gearboxinfo_pub_->publish(std::move(gear_box_info));
+  // throttle_info
+  chassis_msgs::msg::ThrottleInfo throttle_info;
+  throttle_info.header.sequence_num = seq_num;
+  throttle_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  chassis_throttleinfo_pub_->publish(std::move(throttle_info));
+  // wheel_speed_info
+  chassis_msgs::msg::WheelSpeedInfo wheel_speed_info;
+  wheel_speed_info.header.sequence_num = seq_num;
+  wheel_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  chassis_wheelspeedinfo_pub_->publish(std::move(wheel_speed_info));
+  // vehicle_body_info
+  chassis_msgs::msg::VehicleBodyInfo vehicle_body_info;
+  vehicle_body_info.header.sequence_num = seq_num;
+  vehicle_body_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  vehicle_body_info.is_trailer_jointed = is_trailer_;
+  chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
+
+  seq_num++;
+}
+
+void DynamicModelNode::TimerCallback10Hz() {
+  // publish trailer pose
+  perception_em_msgs::msg::TrailerDetection trailer_pose_msg;
+  static int trailer_pose_msg_seq_num = 1;
+  trailer_pose_msg.header.sequence_num = trailer_pose_msg_seq_num++;
+  trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
+  trailer_pose_msg.header.module_name = "perception";
+  trailer_pose_msg.valid = is_trailer_;
+  trailer_pose_msg.theta = theta_2_ - theta_1_;  // vechicle
+  trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }
 
 void DynamicModelNode::PlanningTrajCallback(
@@ -355,65 +413,6 @@ void DynamicModelNode::PublishLoc() {
   loc.global_localize_result.global_level.mercator_y = y_1_;
 
   loc_pub_->publish(std::move(loc));
-}
-
-void DynamicModelNode::PublishChassis() {
-  static int seq_num = 1;
-  // brake_info
-  chassis_msgs::msg::BrakeInfo brake_info;
-  brake_info.header.sequence_num = seq_num;
-  brake_info.header.timestamp_sec = pnc::Time::NowInSeconds();
-  chassis_brakeinfo_pub_->publish(std::move(brake_info));
-  // gear_box_info
-  chassis_msgs::msg::GearBoxInfo gear_box_info;
-  gear_box_info.header.sequence_num = seq_num;
-  gear_box_info.header.timestamp_sec = pnc::Time::NowInSeconds();
-  chassis_gearboxinfo_pub_->publish(std::move(gear_box_info));
-  // throttle_info
-  chassis_msgs::msg::ThrottleInfo throttle_info;
-  throttle_info.header.sequence_num = seq_num;
-  throttle_info.header.timestamp_sec = pnc::Time::NowInSeconds();
-  chassis_throttleinfo_pub_->publish(std::move(throttle_info));
-  // vehicle_speed_info
-  chassis_msgs::msg::VehicleSpeedInfo vehicle_speed_info;
-  vehicle_speed_info.header.sequence_num = seq_num;
-  vehicle_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
-  vehicle_speed_info.header.module_name = "canbus";
-  vehicle_speed_info.header.frame_id = "vehicle";
-  vehicle_speed_info.isvalid = true;
-  vehicle_speed_info.speed = v_x1_;
-  vehicle_speed_info.acceleration = acc_cmd_;
-  vehicle_speed_info.direction = chassis_msgs::msg::VehicleSpeedInfo::FORWARD;
-  chassis_vehiclespeedinfo_pub_->publish(std::move(vehicle_speed_info));
-  // wheel_speed_info
-  chassis_msgs::msg::WheelSpeedInfo wheel_speed_info;
-  wheel_speed_info.header.sequence_num = seq_num;
-  wheel_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
-  chassis_wheelspeedinfo_pub_->publish(std::move(wheel_speed_info));
-  // vehicle_body_info
-  chassis_msgs::msg::VehicleBodyInfo vehicle_body_info;
-  vehicle_body_info.header.sequence_num = seq_num;
-  vehicle_body_info.header.timestamp_sec = pnc::Time::NowInSeconds();
-  vehicle_body_info.is_trailer_jointed = is_trailer_;
-  chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
-  // steer_info
-  chassis_msgs::msg::SteerInfo steer_info;
-  steer_info.header.sequence_num = seq_num;
-  steer_info.header.timestamp_sec = pnc::Time::NowInSeconds();
-  chassis_steerinfo_pub_->publish(std::move(steer_info));
-
-  seq_num++;
-}
-
-void DynamicModelNode::PublishTrailerPose() {
-  perception_em_msgs::msg::TrailerDetection trailer_pose_msg;
-  static int trailer_pose_msg_seq_num = 1;
-  trailer_pose_msg.header.sequence_num = trailer_pose_msg_seq_num++;
-  trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
-  trailer_pose_msg.header.module_name = "perception";
-  trailer_pose_msg.valid = is_trailer_;
-  trailer_pose_msg.theta = theta_2_ - theta_1_;  // vechicle
-  trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }
 
 void DynamicModelNode::PublishTF() {
