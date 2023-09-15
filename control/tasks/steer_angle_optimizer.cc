@@ -108,7 +108,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
   double real_steer_angel_limit =
       local_view.chassis_info->steer_info()
-          .steer_angle_actual();  // wheel angle, rad
+          .steer_angle_actual() / steer_ratio_;  // wheel angle, rad
   ADEBUG << "[SteerAngleOptimizer] real steer wheel angle: "
          << real_steer_angel_limit << " rad.";
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
@@ -132,6 +132,13 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
            << steer_angle;
   }
 
+  // if (local_view.chassis_info->vehicle_body_info().hnp_work_status() != 2)
+  // {
+  //   ADEBUG <<"111111111111111111";
+  //   steer_angle = real_steer_angel_limit;
+  // }
+  
+
   // 5.  steering wheel rate limit
   steer_angle = pnc::Clamp(
       steer_angle, pre_steering_angle_ - max_steer_rate_ * FLAGS_control_period,
@@ -140,6 +147,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
          << steer_angle;
 
   // 5.5 clamp the steer angle based on chassis real steer angle
+
   // steer_angle = pnc::Clamp(steer_angle,
   //                          real_steer_angel_limit - config_.real_steer_limit(),
   //                          real_steer_angel_limit + config_.real_steer_limit());
@@ -170,7 +178,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
   cmd->set_steering_isvalid(true);
   cmd->set_steering(steering_angle_command);
-  cmd->set_steering_rate(steering_angle_rate_command);
+  cmd->set_steering_rate(495);
 
   ADEBUG << "[SteerAngleOptimizer] steer_angle command: " << cmd->steering()
          << " deg.";

@@ -344,11 +344,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "[mpcOptimizer] raw acceleration : " << acc_raw;
   ADEBUG << "[mpcOptimizer] raw steering : " << steer_angle_raw;
 
-  // for (size_t i = 0; i < control_cmd.size(); i++) {
-  //   ADEBUG << "[mpcOptimizer] acceleration i: " << i
-  //          << ",cmd: " << control_cmd[i][0]
-  //          << ", steering: " << control_cmd[i][1];
-  // }
+  for (size_t i = 0; i < control_cmd.size(); i+=2) {
+    ADEBUG << "[mpcOptimizer] acceleration i: " << i
+           << ",cmd: " << control_cmd[i]
+           << ", steering: " << control_cmd[i + 1];
+  }
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);

@@ -376,15 +376,15 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   debug->set_vehicle_mass(vehicle_mass);
   double force_rolling_resistance =
       vehicle_mass * GRA_ACC * config_.rolling_coefficient();
-  // ADEBUG << "[WheelTorqueOptimizer] force_rolling_resistance: "
-  //        << force_rolling_resistance;
+  ADEBUG << "[WheelTorqueOptimizer] force_rolling_resistance: "
+         << force_rolling_resistance;
 
   double force_air_resistance = 0.5 * config_.aero_coefficient() *
                                 config_.frontal_area() * config_.air_density() *
                                 pnc::TruckStateProvider::speed() *
                                 pnc::TruckStateProvider::speed();
-  // ADEBUG << "[WheelTorqueOptimizer] force_air_resistance: "
-  //        << force_air_resistance;
+  ADEBUG << "[WheelTorqueOptimizer] force_air_resistance: "
+         << force_air_resistance;
 
   // slope calculation
   double vehicle_pitch_angle = 0.0;
@@ -396,10 +396,13 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   }
 
   double force_grade_resistance = 0.0;
-  force_grade_resistance =
-      vehicle_mass * GRA_ACC * std::sin(vehicle_pitch_angle);
-  // ADEBUG << "[WheelTorqueOptimizer] force_grade_resistance: "
-  //        << force_grade_resistance;
+  // common this beacause of vehicle_pitch_angle is not correct
+  // force_grade_resistance =
+  //     vehicle_mass * GRA_ACC * std::sin(vehicle_pitch_angle);
+  ADEBUG << "[WheelTorqueOptimizer] vehicle_pitch_angle: "
+         << vehicle_pitch_angle;
+  ADEBUG << "[WheelTorqueOptimizer] force_grade_resistance: "
+         << force_grade_resistance;
 
   double force_resistance = 0;
   if (use_resistance_force_calib) {
@@ -411,7 +414,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   }
 
   double force_inertial = vehicle_mass * acceleration_cmd;
-  // ADEBUG << "[WheelTorqueOptimizer] force_inertial: " << force_inertial;
+  ADEBUG << "[WheelTorqueOptimizer] force_inertial: " << force_inertial;
   double wheel_torque =
       (force_resistance + force_inertial) * truck_param_.wheel_rolling_radius();
   return wheel_torque;
@@ -430,7 +433,7 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
   } else {
     cmd->set_gear(gear_position);
   }
-  // ADEBUG << "[WheelTorqueOptimizer] gear_position: " << cmd->gear();
+  ADEBUG << "[WheelTorqueOptimizer] gear_position: " << cmd->gear();
 }
 
 void WheelTorqueOptimizer::Reset() { previous_acceleration_cmd_ = 0.0; }
@@ -438,3 +441,4 @@ void WheelTorqueOptimizer::Reset() { previous_acceleration_cmd_ = 0.0; }
 }  // namespace control
 
 }  // namespace deepway
+

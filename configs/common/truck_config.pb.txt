@@ -10,7 +10,7 @@ tractor_config {
   right_edge_to_center: 1.25
   rear_axle_to_center: 3.016
   front_overhang_length: 1.296
-  wheel_base: 5.175
+  wheel_base: 5.85
   back_overhang_length: 1.443
   length: 8.918
   width:2.5
@@ -20,8 +20,8 @@ tractor_config {
   max_acceleration: 4.0
   max_deceleration: 6.0
   max_torque: 1600.0
-  max_steer_angle: 900.0
-  max_steer_angle_rate: 400.0
+  max_steer_angle: 800.0
+  max_steer_angle_rate: 200.0
   steer_ratio: 24.85
   max_abs_speed_when_stopped: 0.2
   brake_deadzone: 0.01
