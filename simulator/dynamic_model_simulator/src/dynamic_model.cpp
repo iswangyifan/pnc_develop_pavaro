@@ -261,6 +261,7 @@ void DynamicModelNode::TimerCallback100Hz() {
   chassis_msgs::msg::SteerInfo steer_info;
   steer_info.header.sequence_num = seq_num;
   steer_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  steer_info.steer_angle_actual = wheel_angle_ * steer_ratio_;
   chassis_steerinfo_pub_->publish(std::move(steer_info));
 
   seq_num++;
