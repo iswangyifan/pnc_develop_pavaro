@@ -31,22 +31,69 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
   if (ego_iter != lane_ids.end() && ego_iter != lane_ids.end() - 1) {
     target_lane_id = *std::next(ego_iter);
   }
-  bool lane_decider_status = lane_decider_ptr_->Process(target_lane_id, frame);
-  if(!lane_decider_status) {
+  if(!lane_decider_ptr_->Process(target_lane_id, frame)) {
     return Stage::Status::ERROR;
   }
   auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
-  if (reference_line_infos.size() > 1 &&
-      frame->DistToChangePoint() <
-          500 * std::distance(ego_iter, lane_ids.end() - 1)) { // todo by tony: more information from map
-    reference_line_infos.pop_back();
+  const double lane_segment = 500;
+  int lanes_to_target = std::distance(ego_iter, lane_ids.end() - 1);
+  auto change_point_dist = frame->DistToChangePoint();
+  if (reference_line_infos.size() == 2 && lanes_to_target > 0 &&
+      change_point_dist <= lane_segment * lanes_to_target) {
+    change_point_dist -= lane_segment * (lanes_to_target - 1);
+    auto target_ref_line_info = reference_line_infos.front();
+    auto self_ref_line_info = reference_line_infos.back();
+
+    pnc::Vec2d truck_xy(frame->truck_state().tractor_state().x(),
+                        frame->truck_state().tractor_state().y());
+    pnc::SLPoint truck_sl;
+    const double truck_s =
+        self_ref_line_info->reference_line().XYToSL(truck_xy, &truck_sl)
+            ? truck_sl.s()
+            : 25;
+    auto through_s = std::max(0.0, truck_s + change_point_dist);
+    const auto& through_point =
+        target_ref_line_info->reference_line().GetReferencePoint(through_s);
+    auto through = internal_->mutable_planning_status()
+                       ->mutable_path_point_to_pass_through();
+    through->set_x(through_point.x());
+    through->set_y(through_point.y());
+    through->set_theta(through_point.theta());
+
+    const std::string stop_id =
+        "8300000" + self_ref_line_info->reference_line().id();
+    const double stop_margin = 10.0;
+    auto stop_s = std::max(0.0, through_s - stop_margin);
+    const auto* obstacle =
+        frame->CreateStopObstacle(self_ref_line_info, stop_id, stop_s);
+    if (!obstacle) {
+      AERROR << "Failed to create obstacle [" << stop_id << "]";
+    }
+    const auto* stop_wall = self_ref_line_info->AddObstacle(obstacle);
+    if (!stop_wall) {
+      AERROR << "Failed to add obstacle[" << stop_id << "] to self lane";
+    }
+    const auto& stop_point =
+        self_ref_line_info->reference_line().GetReferencePoint(stop_s);
+
+    ObjectDecisionType stop;
+    auto* stop_decision = stop.mutable_stop();
+    stop_decision->set_distance_m(0.0);
+    stop_decision->set_stop_heading(stop_point.theta());
+    stop_decision->mutable_stop_point()->set_x(stop_point.x());
+    stop_decision->mutable_stop_point()->set_y(stop_point.y());
+    stop_decision->mutable_stop_point()->set_z(0.0);
+    auto* path_decision = self_ref_line_info->path_decision();
+    path_decision->SetLongitudinalDecision(stop_wall->id(), stop);
+    
+    auto speed =
+        std::min(FLAGS_road_change_cruise_speed,
+                 target_ref_line_info->reference_line().GetSpeedLimitFromS(through_s));
+    target_ref_line_info->set_cruise_speed(speed);
+    self_ref_line_info->set_cruise_speed(speed);
   }
   const double now_time = frame->planning_start_time();
   for (auto& reference_line_info : reference_line_infos) {
-    // auto speed =
-    //     std::min(FLAGS_road_change_cruise_speed,
-    //              reference_line_info->reference_line().GetSpeedLimitFromS(0.0));
-    // reference_line_info->set_cruise_speed(speed);
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
     if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
         !status) {
