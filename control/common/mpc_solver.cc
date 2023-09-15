@@ -17,11 +17,11 @@ MpcSolver::~MpcSolver() {
   }
 }
 
-void MpcSolver::Init(const MpcSolverConfig& config,
-                     const Eigen::MatrixXd& matrix_q,
-                     const Eigen::MatrixXd& matrix_q_f,
-                     const Eigen::MatrixXd& matrix_r,
-                     const Eigen::MatrixXd& matrix_rd, const double delta_x,
+void MpcSolver::Init(const MpcSolverConfig &config,
+                     const Eigen::MatrixXd &matrix_q,
+                     const Eigen::MatrixXd &matrix_q_f,
+                     const Eigen::MatrixXd &matrix_r,
+                     const Eigen::MatrixXd &matrix_rd, const double delta_x,
                      const double delta_y, const double delta_v,
                      const double delta_phi) {
   config_ = std::move(config);
@@ -55,7 +55,7 @@ void MpcSolver::Init(const MpcSolverConfig& config,
   matrix_first_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
 
   // settings
-  settings_ = reinterpret_cast<OSQPSettings*>(c_malloc(sizeof(OSQPSettings)));
+  settings_ = reinterpret_cast<OSQPSettings *>(c_malloc(sizeof(OSQPSettings)));
   if (settings_ != nullptr) {
     osqp_set_default_settings(settings_);
 
@@ -70,21 +70,21 @@ void MpcSolver::Init(const MpcSolverConfig& config,
   }
 }
 
-void MpcSolver::SetControlBound(const Eigen::VectorXd& matrix_u_lower,
-                                const Eigen::VectorXd& matrix_u_upper,
-                                const Eigen::VectorXd& matrix_dot_u_lower,
-                                const Eigen::VectorXd& matrix_dot_u_upper) {
+void MpcSolver::SetControlBound(const Eigen::VectorXd &matrix_u_lower,
+                                const Eigen::VectorXd &matrix_u_upper,
+                                const Eigen::VectorXd &matrix_dot_u_lower,
+                                const Eigen::VectorXd &matrix_dot_u_upper) {
   matrix_u_lower_ = matrix_u_lower;
   matrix_u_upper_ = matrix_u_upper;
   matrix_dot_u_lower_ = matrix_dot_u_lower;
   matrix_dot_u_upper_ = matrix_dot_u_upper;
 }
 
-void MpcSolver::Update(const std::vector<Eigen::MatrixXd>& matrix_a,
-                       const std::vector<Eigen::MatrixXd>& matrix_b,
-                       const std::vector<Eigen::MatrixXd>& matrix_c,
-                       const Eigen::VectorXd& matrix_initial_x,
-                       const std::vector<Eigen::VectorXd>& matrix_x_ref) {
+void MpcSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
+                       const std::vector<Eigen::MatrixXd> &matrix_b,
+                       const std::vector<Eigen::MatrixXd> &matrix_c,
+                       const Eigen::VectorXd &matrix_initial_x,
+                       const std::vector<Eigen::VectorXd> &matrix_x_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
 
   matrix_x_ref_ = std::move(matrix_x_ref);
@@ -95,7 +95,7 @@ void MpcSolver::Update(const std::vector<Eigen::MatrixXd>& matrix_a,
   // }
 
   // formulate problem
-  work_data_ = reinterpret_cast<OSQPData*>(c_malloc(sizeof(OSQPData)));
+  work_data_ = reinterpret_cast<OSQPData *>(c_malloc(sizeof(OSQPData)));
   if (work_data_ != nullptr) {
     work_data_->n = total_param_num_;
     work_data_->m = constraint_num_;
@@ -138,9 +138,9 @@ void MpcSolver::Update(const std::vector<Eigen::MatrixXd>& matrix_a,
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 }
 
-void MpcSolver::CalculateKernel(std::vector<c_float>* P_data,
-                                std::vector<c_int>* P_indices,
-                                std::vector<c_int>* P_indptr) {
+void MpcSolver::CalculateKernel(std::vector<c_float> *P_data,
+                                std::vector<c_int> *P_indices,
+                                std::vector<c_int> *P_indptr) {
   std::vector<std::vector<std::pair<c_int, c_float>>> Kernel_columns;
   Kernel_columns.resize(total_param_num_);
   size_t value_index = 0;
@@ -195,7 +195,7 @@ void MpcSolver::CalculateKernel(std::vector<c_float>* P_data,
   int ind_p = 0;
   for (size_t i = 0; i < total_param_num_; ++i) {
     P_indptr->emplace_back(ind_p);
-    for (const auto& row_data_pair : Kernel_columns[i]) {
+    for (const auto &row_data_pair : Kernel_columns[i]) {
       P_data->emplace_back(row_data_pair.second);    // val
       P_indices->emplace_back(row_data_pair.first);  // row
       ++ind_p;
@@ -219,11 +219,11 @@ void MpcSolver::CalculateGradient() {
   }
 }
 
-void MpcSolver::CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
-                                  const std::vector<Eigen::MatrixXd>& matrix_b,
-                                  std::vector<c_float>* A_data,
-                                  std::vector<c_int>* A_indices,
-                                  std::vector<c_int>* A_indptr) {
+void MpcSolver::CalculateMatrixAc(const std::vector<Eigen::MatrixXd> &matrix_a,
+                                  const std::vector<Eigen::MatrixXd> &matrix_b,
+                                  std::vector<c_float> *A_data,
+                                  std::vector<c_int> *A_indices,
+                                  std::vector<c_int> *A_indptr) {
   std::vector<std::vector<std::pair<c_int, c_float>>> Ac_columns;
   Ac_columns.resize(total_param_num_);
 
@@ -272,7 +272,6 @@ void MpcSolver::CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
             i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
         ++value_index;
       }
-
     } else {
       // matrix B Bottom
       for (size_t j = 0; j < control_dim_; j++) {
@@ -323,7 +322,7 @@ void MpcSolver::CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
   int ind_p = 0;
   for (size_t i = 0; i < total_param_num_; ++i) {
     A_indptr->emplace_back(ind_p);
-    for (const auto& row_data_pair : Ac_columns[i]) {
+    for (const auto &row_data_pair : Ac_columns[i]) {
       A_data->emplace_back(row_data_pair.second);    // val
       A_indices->emplace_back(row_data_pair.first);  // row
       ++ind_p;
@@ -333,9 +332,9 @@ void MpcSolver::CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
 }
 
 void MpcSolver::CalculateConstraintVectors(
-    const Eigen::VectorXd& matrix_initial_x,
-    const std::vector<Eigen::MatrixXd>& matrix_c,
-    std::vector<c_float>* lower_bounds, std::vector<c_float>* upper_bounds) {
+    const Eigen::VectorXd &matrix_initial_x,
+    const std::vector<Eigen::MatrixXd> &matrix_c,
+    std::vector<c_float> *lower_bounds, std::vector<c_float> *upper_bounds) {
   // 1. Calculate the lower and the upper inequality vectors
   Eigen::VectorXd lowerInequality = Eigen::MatrixXd::Zero(
       total_param_num_ + control_dim_ * (control_horizon_ - 1), 1);
@@ -397,19 +396,19 @@ void MpcSolver::CalculateConstraintVectors(
   }
 }
 
-bool MpcSolver::Solve(std::vector<double>* const predicted_state,
-                      std::vector<double>* const control_cmd) {
+bool MpcSolver::Solve(std::vector<double> *const predicted_state,
+                      std::vector<double> *const control_cmd) {
   const double start_time = pnc::Time::NowInMilliSeconds();
   // predicted_state->resize(state_num_);
   // control_cmd->resize(control_num_);
 
-  OSQPWorkspace* osqp_workspace = nullptr;
+  OSQPWorkspace *osqp_workspace = nullptr;
   osqp_workspace = osqp_setup(work_data_, settings_);
   ADEBUG << "[MpcSolver] osqp_setup time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
   // warm start
-  c_float* start_x = nullptr;
+  c_float *start_x = nullptr;
   if (config_.enable_warm_start()) {
     if (start_x_.size() == total_param_num_) {
       start_x = CopyData(start_x_);
@@ -453,13 +452,11 @@ bool MpcSolver::Solve(std::vector<double>* const predicted_state,
   matrix_first_u_lower_ = Eigen::VectorXd::Zero(control_dim_);
   matrix_first_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
   matrix_first_u_lower_ << osqp_workspace->solution->x[state_num_] -
-                               2.0 * config_.mpc_ts() * 0.5,
-      osqp_workspace->solution->x[state_num_ + 1] -
-          6.98 * config_.mpc_ts() * 0.5;
+                               2.0 * 0.02 * 0.5,
+      osqp_workspace->solution->x[state_num_ + 1] - 0.14 * 0.02;
   matrix_first_u_upper_ << osqp_workspace->solution->x[state_num_] +
-                               2.0 * config_.mpc_ts() * 0.5,
-      osqp_workspace->solution->x[state_num_ + 1] +
-          6.98 * config_.mpc_ts() * 0.5;
+                               2.0 * 0.02 * 0.5,
+      osqp_workspace->solution->x[state_num_ + 1] + 0.14 * 0.02;
 
   for (size_t i = 0; i < control_num_; ++i) {
     control_cmd->emplace_back(osqp_workspace->solution->x[i + state_num_]);
@@ -471,14 +468,14 @@ bool MpcSolver::Solve(std::vector<double>* const predicted_state,
   return true;
 }
 
-void MpcSolver::SetWarmStart(const std::vector<double>& start_x,
-                             const std::vector<double>& start_u) {
+void MpcSolver::SetWarmStart(const std::vector<double> &start_x,
+                             const std::vector<double> &start_u) {
   start_x_ = start_x;
   start_x_.insert(start_x_.end(), start_u.begin(), start_u.end());
 }
 
-void MpcSolver::OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
-                                c_float* start_x) {
+void MpcSolver::OsqpCleanUpData(OSQPWorkspace *osqp_workspace, OSQPData *data,
+                                c_float *start_x) {
   if (osqp_workspace != nullptr) {
     osqp_cleanup(osqp_workspace);
     osqp_workspace = nullptr;
@@ -508,6 +505,15 @@ void MpcSolver::OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
   if (data->A->x != nullptr) {
     delete[] data->A->x;
     data->A->x = nullptr;
+  }
+
+  if (data->l != nullptr) {
+    delete[] data->l;
+    data->l = nullptr;
+  }
+  if (data->u != nullptr) {
+    delete[] data->u;
+    data->u = nullptr;
   }
 
   if (start_x != nullptr) {

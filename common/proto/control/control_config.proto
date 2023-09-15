@@ -24,5 +24,17 @@ message PreProcessorConfig {
 }
 
 message PostProcessorConfig {
-  optional double soft_estop_brake = 1;  
+  optional double soft_estop_brake = 1; 
+  optional double steering = 2;  
+  optional double steering_rate = 3;  
+  optional double wheel_torque_before = 4;  
+  optional double decelerate_before = 5;  
+  optional int32 gear_before = 6;
+  optional int32 gear_after = 10;  
+  optional int32 time_count = 7;  
+  optional double wheel_torque_after = 8;  
+  optional double decelerate_after = 9; 
+  optional bool parking_brake_before = 11; 
+  optional bool parking_brake_after = 12; 
+
 }
