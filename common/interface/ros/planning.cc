@@ -301,32 +301,29 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   for (const auto& obstacle : msg_ptr->obstalce_decision) {
     // TODO:skip the id conversion from proto and wait for assurance about it
     // later.
-    obstacle_decision_temp.set_id(0);
+    if(obstacle.id == 0) {
+      continue;
+    }
     if (obstacle.decision == planning_msgs::msg::ObstacleDecision::IGNORE) {
-      planning::ObjectIgnore ignore;
-      obstacle_decision_temp.mutable_decision()->set_allocated_ignore(&ignore);
+      obstacle_decision_temp.mutable_decision()->mutable_ignore();
     } else if (obstacle.decision ==
                planning_msgs::msg::ObstacleDecision::STOP) {
-      planning::ObjectStop stop;
-      obstacle_decision_temp.mutable_decision()->set_allocated_stop(&stop);
+      obstacle_decision_temp.mutable_decision()->mutable_stop();
     } else if (obstacle.decision ==
                planning_msgs::msg::ObstacleDecision::FOLLOW) {
-      planning::ObjectFollow follow;
-      obstacle_decision_temp.mutable_decision()->set_allocated_follow(&follow);
+      obstacle_decision_temp.mutable_decision()->mutable_follow();
     } else if (obstacle.decision ==
                planning_msgs::msg::ObstacleDecision::YIELD) {
-      planning::ObjectYield yield;
-      obstacle_decision_temp.mutable_decision()->set_allocated_yield(&yield);
+      obstacle_decision_temp.mutable_decision()->mutable_yield();
     } else if (obstacle.decision ==
                planning_msgs::msg::ObstacleDecision::OVERTAKE) {
       planning::ObjectOvertake overtake;
-      obstacle_decision_temp.mutable_decision()->set_allocated_overtake(
-          &overtake);
+      obstacle_decision_temp.mutable_decision()->mutable_overtake();
     } else if (obstacle.decision ==
                planning_msgs::msg::ObstacleDecision::NUDGE) {
-      planning::ObjectNudge nudge;
-      obstacle_decision_temp.mutable_decision()->set_allocated_nudge(&nudge);
+      obstacle_decision_temp.mutable_decision()->mutable_nudge();
     }
+    obstacle_decision_temp.set_id(std::to_string(obstacle.id));
     obstacle_decision_temp_vec.emplace_back(obstacle_decision_temp);
   }
   proto->mutable_object_decision()->CopyFrom(

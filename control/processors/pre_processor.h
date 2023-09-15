@@ -12,6 +12,7 @@
 #include "control/common/dependency_injector.h"
 #include "control/common/local_view.h"
 #include "control_config.pb.h"
+#include "planning.pb.h"
 
 namespace deepway {
 namespace control {
@@ -33,6 +34,8 @@ class PreProcessor {
   PreProcessorConfig control_conf_;
   pnc::LocalizePose last_localize_pose_;
   double last_timestamp_ = 0.0;
+
+  int planning_sequence_num_ = -1;
 };
 
 }  // namespace control

@@ -14,29 +14,29 @@ stage_config: {
     task_type: MPC_OPTIMIZER
     mpc_optimizer_config: {
       solver_config: {
-        mpc_ts: 0.04
+        mpc_ts: 0.1
         eps_abs: 0.001     
         eps_rel: 0.001     
         max_iteration: 500
         time_limit: 1
         polish:true
-        enable_print_log: true
-        prediction_horizon: 40
-        control_horizon: 4
+        enable_print_log: false
+        prediction_horizon: 20
+        control_horizon: 10
         enable_warm_start: true
       }
       weight_x: 40
-      weight_y: 20
-      weight_v: 2
-      weight_phi: 2
+      weight_y: 100
+      weight_v: 200
+      weight_phi: 200
       weight_xf: 40
-      weight_yf: 20
-      weight_vf: 20
-      weight_phif: 20
+      weight_yf: 100
+      weight_vf: 200
+      weight_phif: 200
       weight_a: 0.1
       weight_steer: 0.1
-      weight_jerk: 100
-      weight_steer_rate: 1000
+      weight_jerk: 10000
+      weight_steer_rate: 10000
 
       delta_x:300
       delta_y: 10
@@ -401,8 +401,8 @@ stage_config: {
     task_type: STEER_ANGLE_OPTIMIZER
     steer_angle_optimizer_config: {
       angle_filter_cutoff_freq: 20
-      steer_angle_not_move_threshold: 0.01
-      real_steer_limit: 1.0
+      steer_angle_not_move_threshold: -0.01
+      real_steer_limit: 0.017
       leadlag_config: {
         intermediate_state_saturation_level: 3000
         alpha: 1.0

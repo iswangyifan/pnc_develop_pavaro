@@ -13,8 +13,8 @@ DECLARE_double(control_period);
 DECLARE_string(scenario_lane_follow_config_file);
 DECLARE_string(scenario_algin_config_file);
 
-DECLARE_bool(query_forward_time_point_only);
 DECLARE_bool(control_test_by_pseudo_trajectory);
+DECLARE_bool(real_vehicle_control_interface_test);
 
 }  // namespace control
 }  // namespace deepway

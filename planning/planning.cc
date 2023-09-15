@@ -83,7 +83,8 @@ bool Planning::Process(const LocalView& local_view,
 
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
-  ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y << " " << localize_pose.heading;
+  ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y
+         << " " << localize_pose.heading;
   TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
                                    internal_->mutable_publishable_trajectory());
 
@@ -115,7 +116,8 @@ bool Planning::Process(const LocalView& local_view,
 
   if (status) {
     FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
-    internal_->mutable_last_planning_status()->CopyFrom(internal_->planning_status());
+    internal_->mutable_last_planning_status()->CopyFrom(
+        internal_->planning_status());
     internal_->set_fallback_counter(0);
   } else {
     GenerateFallbackTrajectory(ptr_trajectory_pb);
@@ -127,7 +129,7 @@ bool Planning::CheckInput() {
   if (!local_view_.localization->has_header()) {
     AERROR << "Input localization is not ready!";
     return false;
-  } 
+  }
 
   if (!local_view_.chassis_info->brake_info().has_header() ||
       !local_view_.chassis_info->gear_info().has_header() ||
@@ -148,15 +150,15 @@ bool Planning::CheckInput() {
     AERROR << "Input prediction_obstacles is not ready!";
     return false;
   }
-  
+
   const double now = pnc::Time::NowInSeconds();
 
-  if (!FLAGS_ignore_localize_message_delay && 
+  if (!FLAGS_ignore_localize_message_delay &&
       (now - local_view_.localization->header().timestamp_sec() >
        FLAGS_localize_msg_delay_threshold)) {
     AERROR << "Input localization is delay! "
-           << now - local_view_.localization->header().timestamp_sec()
-           << " > " << FLAGS_localize_msg_delay_threshold;
+           << now - local_view_.localization->header().timestamp_sec() << " > "
+           << FLAGS_localize_msg_delay_threshold;
     return false;
   }
 
@@ -165,23 +167,33 @@ bool Planning::CheckInput() {
         FLAGS_chassis_msg_delay_threshold) {
       AERROR << "Input brake_info is delay!";
       return false;
-    } else if (now - local_view_.chassis_info->gear_info().header().timestamp_sec() >
+    } else if (now - local_view_.chassis_info->gear_info()
+                         .header()
+                         .timestamp_sec() >
                FLAGS_chassis_msg_delay_threshold) {
       AERROR << "Input gear_info is delay!";
       return false;
-    } else if (now - local_view_.chassis_info->steer_info().header().timestamp_sec() >
+    } else if (now - local_view_.chassis_info->steer_info()
+                         .header()
+                         .timestamp_sec() >
                FLAGS_chassis_msg_delay_threshold) {
       AERROR << "Input steer_info is delay!";
       return false;
-    } else if (now - local_view_.chassis_info->throttle_info().header().timestamp_sec() >
+    } else if (now - local_view_.chassis_info->throttle_info()
+                         .header()
+                         .timestamp_sec() >
                FLAGS_chassis_msg_delay_threshold) {
       AERROR << "Input throttle_info is delay!";
       return false;
-    } else if (now - local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec() >
+    } else if (now - local_view_.chassis_info->vehicle_speed_info()
+                         .header()
+                         .timestamp_sec() >
                FLAGS_chassis_msg_delay_threshold) {
       AERROR << "Input vehicle_speed_info is delay!";
       return false;
-    } else if (now - local_view_.chassis_info->vehicle_body_info().header().timestamp_sec() >
+    } else if (now - local_view_.chassis_info->vehicle_body_info()
+                         .header()
+                         .timestamp_sec() >
                FLAGS_chassis_msg_delay_threshold) {
       AERROR << "Input vehicle_body_info is delay!";
       return false;
@@ -201,13 +213,15 @@ bool Planning::CheckInput() {
     AERROR << "Input em_lanes is delay!";
     return false;
   }
-  
-  if (!FLAGS_ignore_trailer_message_delay && !local_view_.trailer_detection->has_header()) {
+
+  if (!FLAGS_ignore_trailer_message_delay &&
+      !local_view_.trailer_detection->has_header()) {
     AERROR << "Input trailer_detection is not ready!";
     return false;
   }
-  
-  if (!FLAGS_ignore_routing_message_delay && !local_view_.routing->has_header()) {
+
+  if (!FLAGS_ignore_routing_message_delay &&
+      !local_view_.routing->has_header()) {
     AERROR << "Input routing is not ready!";
     return false;
   }
@@ -282,16 +296,18 @@ void Planning::FillPlanningPb(const bool replan,
     ptr_trajectory_pb->mutable_latency_stats()->MergeFrom(
         best_reference_line_info->latency_stats());
   }
-  
+
   ptr_trajectory_pb->mutable_object_decision()->Clear();
-  if(best_reference_line_info) {
+  if (best_reference_line_info) {
     auto obstacles = best_reference_line_info->path_decision()->obstacles();
     for (const auto* obstacle : obstacles.Items()) {
       if (!obstacle) {
         continue;
       }
-      if (obstacle->HasLongitudinalDecision() || obstacle->HasLateralDecision()) {
+      if (obstacle->HasLongitudinalDecision() ||
+          obstacle->HasLateralDecision()) {
         auto* object_desision = ptr_trajectory_pb->add_object_decision();
+
         if (obstacle->HasLongitudinalDecision()) {
           object_desision->mutable_decision()->CopyFrom(
               obstacle->longitudinal_decision());
@@ -306,12 +322,13 @@ void Planning::FillPlanningPb(const bool replan,
       }
     }
   }
-  
-  const double total_time_ms = (pnc::Time::NowInSeconds() - start_time) * 1000.0;
+
+  const double total_time_ms =
+      (pnc::Time::NowInSeconds() - start_time) * 1000.0;
   ptr_trajectory_pb->mutable_latency_stats()->set_total_time_ms(total_time_ms);
 
   auto* pnc_map_task =
-        ptr_trajectory_pb->mutable_latency_stats()->add_task_stats();
+      ptr_trajectory_pb->mutable_latency_stats()->add_task_stats();
   pnc_map_task->set_name("pnc_map");
   pnc_map_task->set_time_ms(reference_line_provider_ptr_->time_delay_ms());
 
@@ -335,7 +352,7 @@ void Planning::FillPlanningPb(const bool replan,
   localize_pose->set_x(last_localize_pose_.x);
   localize_pose->set_y(last_localize_pose_.y);
   localize_pose->set_theta(last_localize_pose_.heading);
-  //TODO(mpt): add obstacle decision type
+  // TODO(mpt): add obstacle decision type
 }
 
 void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
@@ -355,12 +372,14 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   header->set_frame_id("vehicle");
 }
 
-//TODO(xinwei): Estop in danerous, highway and overload especially
+// TODO(xinwei): Estop in danerous, highway and overload especially
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
-  internal_->mutable_planning_status()->CopyFrom(internal_->last_planning_status());
+  internal_->mutable_planning_status()->CopyFrom(
+      internal_->last_planning_status());
 
-  PublishableTrajectory* last_trajectory_ptr = internal_->mutable_publishable_trajectory();
+  PublishableTrajectory* last_trajectory_ptr =
+      internal_->mutable_publishable_trajectory();
   if (!last_trajectory_ptr || last_trajectory_ptr->empty()) {
     ptr_trajectory_pb->clear_trajectory_point();
     pnc::EStop estop;
@@ -373,7 +392,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     AERROR << "Generate fallback trajectory";
     return;
   }
-  
+
   // this condition occurs when no localize anytime
   if (!last_localize_pose_.is_valid) {
     ptr_trajectory_pb->clear_trajectory_point();
@@ -390,7 +409,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
 
   ptr_trajectory_pb->mutable_trajectory_point()->CopyFrom(
       {last_trajectory_ptr->begin(), last_trajectory_ptr->end()});
-  double dt = last_trajectory_ptr->header_time() - ptr_trajectory_pb->header().timestamp_sec();
+  double dt = last_trajectory_ptr->header_time() -
+              ptr_trajectory_pb->header().timestamp_sec();
   for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
     p.set_relative_time(p.relative_time() + dt);
   }
@@ -403,7 +423,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     internal_->set_is_report_mrm(true);
   }
 
-  last_trajectory_ptr->set_header_time(ptr_trajectory_pb->header().timestamp_sec());
+  last_trajectory_ptr->set_header_time(
+      ptr_trajectory_pb->header().timestamp_sec());
   last_trajectory_ptr->UpdateRelativeTime(dt);
   AERROR << "Generate fallback trajectory";
 }

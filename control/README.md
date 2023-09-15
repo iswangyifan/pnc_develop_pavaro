@@ -17,13 +17,28 @@
 ### ros2 topic pub -r 100 /localization/output localization_msgs/msg/LocalizeOutput "{}"
 ### ros2 topic pub -r 100 /pnc/planning planning_msgs/msg/Planning  "{}"
 ### ros2 topic pub -r 100 /em/trailer_angle perception_msgs/msg/TrailerDetection "{}"
-### ros2 topic pub -r 100 /chassis/brake chassis_msgs/msg/BrakeInfo "{}"
-### ros2 topic pub -r 100 /chassis/gear chassis_msgs/msg/GearBoxInfo "{}"
-### ros2 topic pub -r 100 /chassis/throttle chassis_msgs/msg/ThrottleInfo "{}"
-### ros2 topic pub -r 100 /chassis/steer chassis_msgs/msg/SteerInfo "{}"
-### ros2 topic pub -r 100 /chassis/vehicle_speed chassis_msgs/msg/VehicleSpeedInfo "{}"
-### ros2 topic pub -r 100 /chassis/wheel_speed chassis_msgs/msg/WheelSpeedInfo "{}"
-### ros2 topic pub -r 100 /chassis/vehicle_body chassis_msgs/msg/VehicleBodyInfo "{}"
+### ros2 topic pub -r 100 /data_interface/chassis/brake chassis_msgs/msg/BrakeInfo "{}"
+### ros2 topic pub -r 100 /data_interface/chassis/gear chassis_msgs/msg/GearBoxInfo "{}"
+### ros2 topic pub -r 100 /data_interface/chassis/throttle chassis_msgs/msg/ThrottleInfo "{}"
+### ros2 topic pub -r 100 /data_interface/chassis/steer chassis_msgs/msg/SteerInfo "{}"
+### ros2 topic pub -r 100 /data_interface/chassis/vehicle_speed chassis_msgs/msg/VehicleSpeedInfo "{}"
+### ros2 topic pub -r 100 /data_interface/chassis/wheel_speed chassis_msgs/msg/WheelSpeedInfo "{}"
+### ros2 topic pub -r 100 /data_interface/chassis/vehicle_body chassis_msgs/msg/VehicleBodyInfo "{}"
 ### ros2 topic echo /pnc/control
 ### ros2 topic pub --once  /pnc/planning planning_msgs/msg/Planning  "{}"
+ros2 topic pub -r 100 /data_interface/chassis/steer chassis_msgs/msg/SteerInfo  "{steer_angle_actual: 50}"
 
+
+ros2 topic pub -r 100 /pnc/control control_msgs/msg/Control "{wheel_torque: 0.0}"
+
+
+scp intergration.zip pegasus@172.16.1.112:~/dw_ros_ws-orin_runtime-docker/docker/
+
+cd ~/dw_ros_ws-orin_runtime-docker/docker/intergration/install_pnc/pnc_configs_package/share/pnc_configs_package/control
+
+ros2 topic echo /data_interface/chassis/vehicle_speed
+ros2 topic echo /data_interface/chassis/gear
+ros2 topic echo /data_interface/data_interface/chassis/vehicle_body
+
+rviz2 -d /deepway/caokun.rviz
+ros2 launch hmi_rviz_package hmi_rviz.launch.xml & sleep 0.1;

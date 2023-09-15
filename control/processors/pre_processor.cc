@@ -50,6 +50,15 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     return;
   }
 
+  // for planning fall back
+  if (local_view->trajectory->trajectory_type() !=
+      planning::ADCTrajectory::NORMAL) {
+    injector_->set_estop(true);
+    injector_->set_estop_reason("Planning message fallback");
+    AERROR << "[PreProcessor] Planning message fallback.";
+    return;
+  }
+
   if (!CheckTimestamp(local_view)) {
     injector_->set_estop(true);
     injector_->set_estop_reason("Input message time out");
@@ -79,14 +88,15 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     AERROR << "[PreProcessor] TruckStateProvider::Update failed";
   }
   pnc::LocalizePose localize_pose_origin;
-  if (std::fabs(last_timestamp_ -
-                local_view->trajectory->header().timestamp_sec()) > 0.02) {
+  if (planning_sequence_num_ !=
+      static_cast<int>(local_view->trajectory->header().sequence_num())) {
     // from planning
     localize_pose_origin.x = local_view->trajectory->localize_pose().x();
     localize_pose_origin.y = local_view->trajectory->localize_pose().y();
     localize_pose_origin.heading =
         local_view->trajectory->localize_pose().theta();
-
+    planning_sequence_num_ =
+        static_cast<int>(local_view->trajectory->header().sequence_num());
   } else {
     // from last localization
     localize_pose_origin.x = last_localize_pose_.x;
@@ -139,7 +149,7 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
                            control_conf_.localization_period())) {
     AERROR << "[PreProcessor] Localization msg lost for "
            << std::setprecision(6) << localization_diff << " s";
-    return false;
+    // return false;
   }
 
   double chassis_info_diff =
@@ -150,7 +160,7 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
       (control_conf_.max_chassis_miss_num() * control_conf_.chassis_period())) {
     AERROR << "[PreProcessor] Chassis msg lost for " << std::setprecision(6)
            << chassis_info_diff << " s";
-    return false;
+    // return false;
   }
 
   double trajectory_diff =
@@ -160,7 +170,7 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
                          control_conf_.trajectory_period())) {
     AERROR << "[PreProcessor] Trajectory msg lost for " << std::setprecision(6)
            << trajectory_diff << " s";
-    return false;
+    // return false;
   }
 
   return true;
