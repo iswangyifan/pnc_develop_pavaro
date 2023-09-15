@@ -6,7 +6,6 @@
 #define PLANNING_SCENARIOS_EMERGENCY_STOP_STAGE_APPROACH_H_
 
 #include "planning/scenarios/stage.h"
-#include "planning/scenarios/common/lane_decider.h"
 #include "planning.pb.h"
 #include "planning_status.pb.h"
 
@@ -22,9 +21,6 @@ class EmergencyStopStageApproach : public Stage {
 
  private:
   Stage::Status FinishStage();
-  
- private:
-  std::unique_ptr<LaneDecider> lane_decider_ptr_;
 };
 
 } // namespace planning
