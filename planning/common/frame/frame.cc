@@ -413,15 +413,18 @@ const double Frame::DistToChangePoint() const {
   }
 
   pnc::Vec2d point_xy(local_x, local_y);
-  pnc::SLPoint point_sl;
-  if (!cur_reference_line_info_->reference_line().XYToSL(point_xy, &point_sl)) {
+  pnc::Vec2d truck_xy(truck_state_.tractor_state().x(),
+                      truck_state_.tractor_state().y());
+  pnc::SLPoint point_sl, truck_sl;
+  if (!cur_reference_line_info_->reference_line().XYToSL(point_xy, &point_sl) ||
+      !cur_reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl)) {
     return distance;
   }
 
   if (distance < 200 && point_sl.l() < 10 &&
       point_sl.s() < cur_reference_line_info_->reference_line().length()) {
     ADEBUG << "extremely close to change point " << point_sl.s();
-    return point_sl.s();
+    return point_sl.s() - truck_sl.s();
   }
 
   return distance;

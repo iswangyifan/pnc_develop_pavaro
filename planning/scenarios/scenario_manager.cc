@@ -36,7 +36,7 @@ void ScenarioManager::Observe(const Frame& frame) {
 
 void ScenarioManager::ScenarioDispatch(const Frame& frame) {
   // default: LANE_FOLLOW
-  pnc::ScenarioType scenario_type = default_scenario_type_;
+  pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
 
   // TODO(wsy): select MRM scenario from system function state machine
 
