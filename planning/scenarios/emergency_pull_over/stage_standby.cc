@@ -66,7 +66,7 @@ Stage::Status EmergencyPullOverStageStandby::Process(Frame* frame) {
            << ", pull_over_s: " << pull_over_sl.s()
            << ", stop_line_s: " << stop_line_s;
 
-    const std::string virtual_obstacle_id = "EMERGENCY_PULL_OVER";
+    const std::string virtual_obstacle_id = "8293899";
     int ret = planning::util::BuildStopDecision(virtual_obstacle_id,
                                                 stop_line_s, stop_distance,
                                                 frame, reference_line_info);

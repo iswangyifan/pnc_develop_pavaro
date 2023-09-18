@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "planning/scenarios/emergency_stop/emergency_stop_scenario.h"
+#include "planning/scenarios/emergency_stop/stage_recenter.h"
 #include "planning/scenarios/emergency_stop/stage_approach.h"
 #include "planning/scenarios/emergency_stop/stage_standby.h"
 #include "common/logger/logger.h"
@@ -17,6 +18,11 @@ std::unique_ptr<Stage> EmergencyStopScenario::CreateStage(
   pnc::StageType stage_type = stage_config.stage_type();
   ADEBUG << "EmergencyStopScenario::CreateStage, stage_type: " << stage_type;
   switch (stage_type) {
+    case pnc::StageType::EMERGENCY_STOP_RECENTER: {
+      stage_ptr = std::unique_ptr<Stage>(
+          new EmergencyStopStageRecenter(stage_config, internal));
+      break;
+    }
     case pnc::StageType::EMERGENCY_STOP_APPROACH: {
       stage_ptr = std::unique_ptr<Stage>(
           new EmergencyStopStageApproach(stage_config, internal));

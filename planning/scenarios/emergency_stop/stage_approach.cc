@@ -19,31 +19,12 @@ constexpr double kDistanceBuffer = 2.0;
 
 EmergencyStopStageApproach::EmergencyStopStageApproach(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
-    : Stage(config, internal) {
-  if (config.has_lane_decider_config()) {
-    lane_decider_ptr_.reset(
-        new LaneDecider(config_.lane_decider_config(), internal_));
-  } else {
-    lane_decider_ptr_.reset(new LaneDecider(internal_));
-  }
-}
+    : Stage(config, internal) {}
 
 Stage::Status EmergencyStopStageApproach::Process(Frame* frame) {
   Stage::Process(frame);
-  bool lane_decider_status = lane_decider_ptr_->Process(frame);
-  if (!lane_decider_status) {
-    return Stage::Status::ERROR;
-  }
-
-  std::shared_ptr<ReferenceLineInfo>  reference_line_info = nullptr;
-  if (internal_->planning_status().lane_change_status().status() ==
-      LaneChangeStatus::LANE_CHANGE) {
-    auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
-    reference_line_info = reference_line_infos.front();
-  } else {
-    reference_line_info = frame->GetCurrentReferenceLineInfo();
-  }
-
+  const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
+  ADEBUG << "Current ref line id:" << reference_line_info->path_id();
   const auto& reference_line = reference_line_info->reference_line();
   const double ego_speed =
       reference_line_info->truck_state().tractor_state().linear_velocity();
@@ -127,7 +108,7 @@ Stage::Status EmergencyStopStageApproach::Process(Frame* frame) {
     emergency_stop_fence_point->set_y(stop_point_y);
   }
   
-  const std::string virtual_obstacle_id = "EMERGENCY_STOP";
+  const std::string virtual_obstacle_id = "8293899";
   int ret = planning::util::BuildStopDecision(virtual_obstacle_id,
                                                  stop_line_s, stop_distance,
                                                  frame, reference_line_info);
