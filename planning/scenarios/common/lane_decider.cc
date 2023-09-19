@@ -198,6 +198,7 @@ bool LaneDecider::Process(Frame* const frame) {
 }
 
 bool LaneDecider::Process(const std::string& target_lane_id,
+                          const bool ignore_prepare,
                           Frame* const frame) {
   auto* lane_change_status =
       internal_->mutable_planning_status()->mutable_lane_change_status();
@@ -235,9 +236,16 @@ bool LaneDecider::Process(const std::string& target_lane_id,
                 : LaneChangeDirection::RIGHT;
         if (CheckLaneByDirection(frame) &&
             (CheckSpaceByDirection(frame) || SelectSpaceByDirection(frame))) {
-          ADEBUG << "RoadChange Stage: update status to lane_change_prepare";
-          UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, now,
-                       frame->ego_lane_id());
+          if (ignore_prepare) {
+            ADEBUG << "RoadChange Stage: update status to lane_change";
+            change_direction_ = pre_desision_direction_;
+            UpdateStatus(LaneChangeStatus::LANE_CHANGE, now,
+                         frame->ego_lane_id());
+          } else {
+            ADEBUG << "RoadChange Stage: update status to lane_change_prepare";
+            UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, now,
+                         frame->ego_lane_id());
+          }
         } else {
           ADEBUG << "RoadChange Stage: condition not satisfied, keep forward";
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
@@ -246,6 +254,13 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       }
       break;
     case LaneChangeStatus::LANE_CHANGE_PREPARE:
+      if (ignore_prepare) {
+        ADEBUG << "RoadChange Stage: ignore prepare change to change";
+        change_direction_ = pre_desision_direction_;
+        no_need_change_counter_ = 0;
+        UpdateStatus(LaneChangeStatus::LANE_CHANGE, now, frame->ego_lane_id());
+        break;
+      }
       if (CheckLaneByDirection(frame)) {
         if (CheckSpaceByDirection(frame)) {
           if (now - lane_change_status->timestamp() >

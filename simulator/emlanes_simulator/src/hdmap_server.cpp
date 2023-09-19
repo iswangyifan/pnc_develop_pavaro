@@ -32,6 +32,7 @@ void HDMapServerNode::LocalizationCallback(
   truck_pose_.y = msg->local_localize_result.position.y;
   truck_pose_.z = msg->local_localize_result.position.z;
   truck_pose_.yaw = msg->local_localize_result.euler_ypr.z;
+  loc_received_ = true;
 }
 
 void HDMapServerNode::PublishHDMapMarker() {
@@ -210,6 +211,7 @@ void HDMapServerNode::PublishHDMapMarker() {
 }
 
 void HDMapServerNode::EMLaneTimerCallback() {
+  if (!loc_received_) return;
   perception_em_msgs::msg::EmLanes em_lane_msg;
   // header (do not use in reference_line_probider.cc, give only basic elements)
   em_lane_msg.header.timestamp_sec = pnc::Time::NowInSeconds();

@@ -24,6 +24,7 @@ class LaneDecider {
   ~LaneDecider() = default;
   bool Process(Frame* const frame);
   bool Process(const std::string& target_lane_id,
+               const bool ignore_prepare,
                Frame* const frame);
 
  private:
