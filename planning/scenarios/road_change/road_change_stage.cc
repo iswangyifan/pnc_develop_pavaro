@@ -30,18 +30,24 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       std::find(lane_ids.begin(), lane_ids.end(), frame->ego_lane_id());
   if (ego_iter != lane_ids.end() && ego_iter != lane_ids.end() - 1) {
     target_lane_id = *std::next(ego_iter);
-  }
-  if(!lane_decider_ptr_->Process(target_lane_id, frame)) {
-    return Stage::Status::ERROR;
-  }
-  auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
+  }  
   const double lane_segment = 500;
   int lanes_to_target = std::distance(ego_iter, lane_ids.end() - 1);
   auto change_point_dist = frame->DistToChangePoint();
-  if (reference_line_infos.size() == 2 && lanes_to_target > 0 &&
-      change_point_dist <= lane_segment * lanes_to_target) {
-    change_point_dist -= lane_segment * (lanes_to_target - 1);
-    auto target_ref_line_info = reference_line_infos.front();
+  bool near = lanes_to_target > 0 &&
+              change_point_dist <= lane_segment * lanes_to_target;
+  if(!lane_decider_ptr_->Process(target_lane_id, near, frame)) {
+    return Stage::Status::ERROR;
+  }
+  auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
+  if (near) {
+    auto current_lane_remain =
+        change_point_dist - lane_segment * (lanes_to_target - 1);
+    if (current_lane_remain < 0) {
+      AERROR << "RoadChange: missing: lanes_to_target: " << lanes_to_target
+             << " current_lane_remain: " << current_lane_remain;
+      // TODO(tony): what action should we do here?
+    }
     auto self_ref_line_info = reference_line_infos.back();
 
     pnc::Vec2d truck_xy(frame->truck_state().tractor_state().x(),
@@ -49,21 +55,13 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     pnc::SLPoint truck_sl;
     const double truck_s =
         self_ref_line_info->reference_line().XYToSL(truck_xy, &truck_sl)
-            ? truck_sl.s()
-            : 25;
-    auto through_s = std::max(0.0, truck_s + change_point_dist);
-    const auto& through_point =
-        target_ref_line_info->reference_line().GetReferencePoint(through_s);
-    auto through = internal_->mutable_planning_status()
-                       ->mutable_path_point_to_pass_through();
-    through->set_x(through_point.x());
-    through->set_y(through_point.y());
-    through->set_theta(through_point.theta());
+            ? truck_sl.s() : 25;
 
+    const double stop_margin = 10.0;
     const std::string stop_id =
         "8300000" + self_ref_line_info->reference_line().id();
-    const double stop_margin = 10.0;
-    auto stop_s = std::max(0.0, through_s - stop_margin);
+    auto stop_s = std::max(0.0, truck_s + current_lane_remain - stop_margin);
+    // TODO(tony): stop_s = 0 tranjectory fallback will not stop
     const auto* obstacle =
         frame->CreateStopObstacle(self_ref_line_info, stop_id, stop_s);
     if (!obstacle) {
@@ -85,12 +83,29 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     stop_decision->mutable_stop_point()->set_z(0.0);
     auto* path_decision = self_ref_line_info->path_decision();
     path_decision->SetLongitudinalDecision(stop_wall->id(), stop);
-    
-    auto speed =
-        std::min(FLAGS_road_change_cruise_speed,
-                 target_ref_line_info->reference_line().GetSpeedLimitFromS(through_s));
-    target_ref_line_info->set_cruise_speed(speed);
+
+    auto speed = std::min(
+        // FLAGS_road_change_cruise_speed,
+        5.55,
+        self_ref_line_info->reference_line().GetSpeedLimitFromS(stop_s));
     self_ref_line_info->set_cruise_speed(speed);
+
+    if (reference_line_infos.size() > 1) {
+      auto target_ref_line_info = reference_line_infos.front();
+      auto through_s = stop_s + stop_margin;
+      const auto& through_point =
+          target_ref_line_info->reference_line().GetReferencePoint(through_s);
+      auto through = internal_->mutable_planning_status()
+                         ->mutable_path_point_to_pass_through();
+      through->set_x(through_point.x());
+      through->set_y(through_point.y());
+      through->set_theta(through_point.theta());
+
+      speed = std::min(
+          FLAGS_road_change_cruise_speed,
+          target_ref_line_info->reference_line().GetSpeedLimitFromS(through_s));
+      target_ref_line_info->set_cruise_speed(speed);
+    }
   }
   const double now_time = frame->planning_start_time();
   for (auto& reference_line_info : reference_line_infos) {

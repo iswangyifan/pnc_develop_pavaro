@@ -423,8 +423,9 @@ const double Frame::DistToChangePoint() const {
 
   if (distance < 200 && point_sl.l() < 10 &&
       point_sl.s() < cur_reference_line_info_->reference_line().length()) {
-    ADEBUG << "extremely close to change point " << point_sl.s();
-    return point_sl.s() - truck_sl.s();
+    auto s_diff = point_sl.s() - truck_sl.s();
+    ADEBUG << "extremely close to change point " << s_diff;
+    return s_diff;
   }
 
   return distance;

@@ -152,7 +152,12 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
         break;
       }
     }
-    fit_data = std::vector<pnc::Point3D>(fb, fe);
+    if (min_d2 > 4.0) {
+      AERROR << "LaneProcess : tracking target too far from current "
+             << std::sqrt(min_d2);
+    } else {
+      fit_data = std::vector<pnc::Point3D>(fb, fe);
+    }
     int fb_pos = 0;
     if (!fit_data.empty()) {
       min_d2 = std::numeric_limits<double>::max();
@@ -800,7 +805,12 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
         break;
       }
     }
-    fit_data = std::vector<pnc::Point3D>(fb, fe);
+    if (min_d2 > 4.0) {
+      AERROR << "LaneProcess : tracking target too far from current "
+             << std::sqrt(min_d2);
+    } else {
+      fit_data = std::vector<pnc::Point3D>(fb, fe);
+    }
     int fb_pos = 0;
     if (!fit_data.empty()) {
       min_d2 = std::numeric_limits<double>::max();

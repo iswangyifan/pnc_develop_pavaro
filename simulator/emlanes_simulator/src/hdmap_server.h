@@ -27,7 +27,7 @@ class HDMapServerNode : public rclcpp::Node {
   static constexpr double END_DIST = 200.0;
 
  public:
-  HDMapServerNode() : Node("emlanes_simulator") {
+  HDMapServerNode() : Node("emlanes_simulator"), loc_received_(false) {
     hdmap_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             // "/hdmap/viz/hdmap_marker", 1);
@@ -79,6 +79,7 @@ class HDMapServerNode : public rclcpp::Node {
   std::shared_ptr<HDMapInterface> hdmap_interface_;
   pose_t truck_pose_;
   std::string hdmap_config_file_;
+  bool loc_received_;
 };
 
 }  // namespace simulator
