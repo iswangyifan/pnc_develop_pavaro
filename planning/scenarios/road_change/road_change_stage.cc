@@ -24,6 +24,7 @@ RoadChangeStage::RoadChangeStage(
 
 Stage::Status RoadChangeStage::Process(Frame* frame) {
   Stage::Process(frame);
+  internal_->mutable_planning_status()->clear_path_point_to_pass_through();
   auto lane_ids = frame->LanesToChangePoint();
   auto target_lane_id = frame->ego_lane_id();
   auto ego_iter =
