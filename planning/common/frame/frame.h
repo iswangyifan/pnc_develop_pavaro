@@ -26,7 +26,7 @@ class Frame {
   // ~Frame() = default;
   ~Frame() {
     if (stitching_trajectory_ != nullptr) {
-      stitching_trajectory_ == nullptr;}
+      stitching_trajectory_ = nullptr;}
     }
 
   bool Init(const double current_timestamp,
