@@ -7,12 +7,14 @@
 #include <iomanip>
 
 #include "common/math/math_utils.h"
+#include "common/math/math_utils.h"
 #include "common/time/time.h"
 #include "math.h"
 
 namespace deepway {
 namespace control {
 
+bool PostProcessor::Init(const PostProcessorConfig &control_conf) {
 bool PostProcessor::Init(const PostProcessorConfig &control_conf) {
   control_conf_ = control_conf;
   ADEBUG << "[PostProcessor] PostProcessorConfig: "
@@ -23,12 +25,15 @@ bool PostProcessor::Init(const PostProcessorConfig &control_conf) {
 
 bool PostProcessor::Init(const PostProcessorConfig &control_conf,
                          const std::shared_ptr<DependencyInjector> &injector) {
+bool PostProcessor::Init(const PostProcessorConfig &control_conf,
+                         const std::shared_ptr<DependencyInjector> &injector) {
   injector_ = injector;
   ADEBUG << "[MassIdentification] load vehicle config.";
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   return Init(control_conf);
 }
 
+bool PostProcessor::Proc(ControlCommand *control_command) {
 bool PostProcessor::Proc(ControlCommand *control_command) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 

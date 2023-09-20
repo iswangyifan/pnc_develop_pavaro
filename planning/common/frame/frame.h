@@ -23,10 +23,15 @@ namespace planning {
 class Frame {
  public:
   Frame() = default;
-  ~Frame() = default;
+  // ~Frame() = default;
+  ~Frame() {
+    if (stitching_trajectory_ != nullptr) {
+      stitching_trajectory_ == nullptr;}
+    }
 
   bool Init(const double current_timestamp,
-            const pnc::TrajectoryPoint& planning_start_point,
+            std::vector<pnc::TrajectoryPoint>* const
+            stitching_trajectory,
             const pnc::TruckState& truck_state,
             const std::list<pnc_map::ReferenceLine>& reference_lines,
             const LocalView& local_view);
@@ -63,6 +68,11 @@ class Frame {
 
   std::shared_ptr<ReferenceLineInfo> GetRightReferenceLineInfo() {
     return right_reference_line_info_;
+  }
+
+  std::vector<pnc::TrajectoryPoint>* const 
+    mutable_stitching_trajectory() {
+    return stitching_trajectory_;
   }
 
   const std::shared_ptr<ReferenceLineInfo> FindDriveReferenceLineInfo();
@@ -102,6 +112,7 @@ class Frame {
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_ = nullptr;
   std::list<std::shared_ptr<ReferenceLineInfo>>
       prioritized_reference_line_info_ptrs_;
+  std::vector<pnc::TrajectoryPoint>* stitching_trajectory_ = nullptr;
   std::string ego_lane_id_;
   static std::string last_ego_lane_id_;
   std::string recommended_lane_id_;

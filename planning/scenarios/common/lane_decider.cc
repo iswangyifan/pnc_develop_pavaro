@@ -567,8 +567,15 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
             auto* obst_left_ptr = frame->obstacles()[left_lane_front_obs_index_];
             if(obst_left_ptr) {
               if(obst_left_ptr->speed() > config_.static_obstacle_speed_threshold()) {
+                if(left_lane_closest_obs_dist_front_ >= 0) {
+            auto* obst_left_ptr = frame->obstacles()[left_lane_front_obs_index_];
+            if(obst_left_ptr) {
+              if(obst_left_ptr->speed() > config_.static_obstacle_speed_threshold()) {
                 *direction = LaneChangeDirection::LEFT;
-                return true;
+                      return true;
+              }
+            }
+          } 
               }
             }
           } 
@@ -612,6 +619,9 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(Frame* const frame,
     double judge_speed = std::fmax(current_speed, target_cruise_speed);
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
     if (obst_ptr) {
+      if(obst_ptr->is_static()) {
+        return false;
+      }
       if(obst_ptr->is_static()) {
         return false;
       }
@@ -778,6 +788,17 @@ bool LaneDecider::PreLaneChangeDesision(Frame* const frame,
   if (config_.enable_lane_change_ego_speed() && !CheckEgoSpeedSatisfied()) {
     return false;
   }
+
+  const auto& emergency_pull_over_status =
+      internal_->planning_status().emergency_pull_over_status();
+  if (emergency_pull_over_status.lane_change_right() &&
+      cur_reference_line_info_->reference_line().lane_order() !=
+          pnc::LaneOrder::FIRST_LANE && right_reference_line_info_) {
+    *direction = LaneChangeDirection::RIGHT;
+    ADEBUG << "Emergency pull over, need to change lane";
+    return true;
+  }
+
 
   const auto& emergency_pull_over_status =
       internal_->planning_status().emergency_pull_over_status();
