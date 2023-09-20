@@ -99,7 +99,6 @@ bool Planning::Process(const LocalView& local_view,
           internal_->mutable_publishable_trajectory());
 
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();
-
   std::list<ReferenceLine> reference_lines;
   status = reference_line_provider_ptr_->CreateReferenceLines(
       local_view_.em_lanes, localize_pose, &reference_lines);
@@ -109,9 +108,10 @@ bool Planning::Process(const LocalView& local_view,
     return false;
   }
 
-  frame_->Init(start_timestamp, planning_start_point, truck_state,
+  // frame_->Init(start_timestamp, planning_start_point, truck_state,
+  //              reference_lines, local_view_);
+  frame_->Init(start_timestamp, &stitching_trajectory, truck_state,
                reference_lines, local_view_);
-
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {
