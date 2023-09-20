@@ -28,26 +28,23 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
 
   // gear
   switch (msg->gear_position) {
-    case 0:
-      proto->set_gear(GearPosition::NEUTRAL);
+    case chassis_msgs::msg::GearBoxInfo::GEAR_UNKNOWN:
+      proto->set_gear(GearPosition::GEAR_UNKNOWN);
       break;
-    case 1:
-      proto->set_gear(GearPosition::DRIVE);
+    case chassis_msgs::msg::GearBoxInfo::GEAR_P:
+      proto->set_gear(GearPosition::GEAR_P);
       break;
-    case 2:
-      proto->set_gear(GearPosition::REVERSE);
+    case chassis_msgs::msg::GearBoxInfo::GEAR_R:
+      proto->set_gear(GearPosition::GEAR_R);
       break;
-    case 3:
-      proto->set_gear(GearPosition::PARKING);
+    case chassis_msgs::msg::GearBoxInfo::GEAR_N:
+      proto->set_gear(GearPosition::GEAR_N);
       break;
-    case 4:
-      proto->set_gear(GearPosition::LOW);
-      break;
-    case 5:
-      proto->set_gear(GearPosition::INVALID);
+    case chassis_msgs::msg::GearBoxInfo::GEAR_D:
+      proto->set_gear(GearPosition::GEAR_D);
       break;
     default:
-      proto->set_gear(GearPosition::NONE);
+      proto->set_gear(GearPosition::GEAR_UNKNOWN);
       break;
   }
 
@@ -100,26 +97,23 @@ void ControlConversion(const control::ControlCommand& proto,
 
   // gear
   switch (proto.gear()) {
-    case GearPosition::NEUTRAL:
-      msg->gear_position = 0;
+    case GearPosition::GEAR_UNKNOWN:
+      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_UNKNOWN;
       break;
-    case GearPosition::DRIVE:
-      msg->gear_position = 1;
+    case GearPosition::GEAR_P:
+      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_P;
       break;
-    case GearPosition::REVERSE:
-      msg->gear_position = 2;
+    case GearPosition::GEAR_R:
+      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_R;
       break;
-    case GearPosition::PARKING:
-      msg->gear_position = 3;
+    case GearPosition::GEAR_N:
+      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_N;
       break;
-    case GearPosition::LOW:
-      msg->gear_position = 4;
-      break;
-    case GearPosition::INVALID:
-      msg->gear_position = 5;
+    case GearPosition::GEAR_D:
+      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_D;
       break;
     default:
-      msg->gear_position = 6;
+      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_UNKNOWN;
       break;
   }
 

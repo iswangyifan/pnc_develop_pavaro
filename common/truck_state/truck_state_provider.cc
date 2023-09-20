@@ -214,15 +214,9 @@ bool TruckStateProvider::ConstructFromLocalization(
     return false;
   }
   const auto& orientation = localization.orientation();
-  if (localization.has_heading()) {
-    // use vehicle body coordinate
-    // mutable_tractor_state->set_heading(localization.heading());
-    localize_pose_.heading = localization.heading();
+  if (localization.has_eular_angles()) {
+    localize_pose_.heading = localization.eular_angles().x();
   } else {
-    // use vehicle body coordinate
-    // mutable_tractor_state->set_heading(
-    //     QuaternionToHeading(orientation.qw(), orientation.qx(),
-    //                         orientation.qy(), orientation.qz()));
     localize_pose_.heading = QuaternionToHeading(orientation.qw(), orientation.qx(),
                                                  orientation.qy(), orientation.qz());
   }
@@ -236,9 +230,11 @@ bool TruckStateProvider::ConstructFromLocalization(
       tractor_y() + rear_axle_to_center * std::sin(tractor_heading()));
 
   if (localization.has_linear_velocity()) {
-    mutable_tractor_state->set_linear_velocity(
-        std::hypot(localization.linear_velocity().x(), 
-                   localization.linear_velocity().y()));
+    if (std::fabs(localization.linear_velocity().x() < 0.1)) {
+      mutable_tractor_state->set_linear_velocity(0.0);
+    } else {
+      mutable_tractor_state->set_linear_velocity(localization.linear_velocity().x());
+    }
   } else {
     AERROR << "Invalid localization input. localization linear_velocity is empty.";
     // return false;
@@ -256,14 +252,10 @@ bool TruckStateProvider::ConstructFromLocalization(
   }
 
   if (localization.has_linear_acceleration()) {
-    if (localization.linear_acceleration().x() >= 0.0) {
-      mutable_tractor_state->set_linear_acceleration(
-        std::hypot(localization.linear_acceleration().x(), 
-                   localization.linear_acceleration().y()));
+    if (std::fabs(localization.linear_acceleration().x()) >= 0.05) {
+      mutable_tractor_state->set_linear_acceleration(localization.linear_acceleration().x());
     } else {
-      mutable_tractor_state->set_linear_acceleration(
-        -std::hypot(localization.linear_acceleration().x(), 
-                    localization.linear_acceleration().y()));
+      mutable_tractor_state->set_linear_acceleration(0.0);
     }
   } else {
     AERROR << "Invalid localization input. localization linear_acceleration is empty.";
@@ -288,9 +280,9 @@ bool TruckStateProvider::ConstructFromLocalization(
   }
 
   if (localization.has_eular_angles()) {
-    mutable_tractor_state->set_roll(localization.eular_angles().y());
-    mutable_tractor_state->set_pitch(localization.eular_angles().x());
-    mutable_tractor_state->set_yaw(localization.eular_angles().z());
+    mutable_tractor_state->set_roll(localization.eular_angles().z());
+    mutable_tractor_state->set_pitch(localization.eular_angles().y());
+    mutable_tractor_state->set_yaw(localization.eular_angles().x());
   } else {
     AERROR << "Invalid localization input. localization eular_angles is empty.";
     EulerAnglesZXYd euler_angle(orientation.qw(), orientation.qx(),
@@ -310,7 +302,7 @@ bool TruckStateProvider::ConstructFromChassis(const ChassisInfo& chassis_info) {
     mutable_tractor_state->set_gear(chassis_info.gear_info().gearbox_actual());
   } else {
     AERROR << "Invalid chassis input. chassis gear_position is empty.";
-    mutable_tractor_state->set_gear(GearPosition::NONE);
+    mutable_tractor_state->set_gear(GearPosition::GEAR_UNKNOWN);
     return false;
   }
 

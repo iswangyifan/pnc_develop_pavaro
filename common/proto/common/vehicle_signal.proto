@@ -11,16 +11,15 @@ enum TurnSignal {
 enum Direction {
   FORWARD = 0;
   BACKWARD = 1;
+  STANDSTILL = 2;
 }
 
 enum GearPosition {
-  NEUTRAL = 0;
-  DRIVE = 1;
-  REVERSE = 2;
-  PARKING = 3;
-  LOW = 4;
-  INVALID = 5;
-  NONE = 6;
+  GEAR_UNKNOWN = 0;
+  GEAR_P = 1;
+  GEAR_R = 2;
+  GEAR_N = 3;
+  GEAR_D = 4;
 }
 
 enum DrivingMode {

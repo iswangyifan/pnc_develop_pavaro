@@ -217,13 +217,13 @@ void ControlNode::GetPad(const std_msgs::msg::String::SharedPtr msg) {}
 void ControlNode::CreateReaders()
 {
   const std::string trajectory_topic = "/pnc/planning";
-  int trajectory_qos = 1;
+  int trajectory_qos = 10;
   trajectory_reader_ = this->create_subscription<planning_msgs::msg::Planning>(
       trajectory_topic, trajectory_qos,
       std::bind(&ControlNode::GetTrajectory, this, std::placeholders::_1));
 
   const std::string localization_topic = "/localization/output";
-  int localization_qos = 1;
+  int localization_qos = 10;
   localization_reader_ =
       this->create_subscription<localization_msgs::msg::LocalizeOutput>(
           localization_topic, localization_qos,
@@ -231,32 +231,32 @@ void ControlNode::CreateReaders()
                     std::placeholders::_1));
 
   const std::string brake_topic = "/data_interface/chassis/brake";
-  int brake_qos = 1;
+  int brake_qos = 10;
   brake_reader_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
       brake_topic, brake_qos,
       std::bind(&ControlNode::GetBrakeInfo, this, std::placeholders::_1));
 
   const std::string gear_box_topic = "/data_interface/chassis/gear";
-  int gear_box_qos = 1;
+  int gear_box_qos = 10;
   gear_box_reader_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
       gear_box_topic, gear_box_qos,
       std::bind(&ControlNode::GetGearBoxInfo, this, std::placeholders::_1));
 
   const std::string throttle_topic = "/data_interface/chassis/throttle";
-  int throttle_qos = 1;
+  int throttle_qos = 10;
   throttle_reader_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
       throttle_topic, throttle_qos,
       std::bind(&ControlNode::GetThrottleInfo, this, std::placeholders::_1));
 
   const std::string steer_topic = "/data_interface/chassis/steer";
-  int steer_qos = 1;
+  int steer_qos = 10;
   steer_reader_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
       steer_topic, steer_qos,
       std::bind(&ControlNode::GetSteerInfo, this, std::placeholders::_1));
 
   const std::string vehicle_speed_topic =
       "/data_interface/chassis/vehicle_speed";
-  int vehicle_speed_qos = 1;
+  int vehicle_speed_qos = 10;
   vehicle_speed_reader_ =
       this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
           vehicle_speed_topic, vehicle_speed_qos,
@@ -264,7 +264,7 @@ void ControlNode::CreateReaders()
                     std::placeholders::_1));
 
   const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
-  int wheel_speed_qos = 1;
+  int wheel_speed_qos = 10;
   wheel_speed_reader_ =
       this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
           wheel_speed_topic, wheel_speed_qos,
@@ -272,7 +272,7 @@ void ControlNode::CreateReaders()
                     std::placeholders::_1));
 
   const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
-  int vehicle_body_qos = 1;
+  int vehicle_body_qos = 10;
   vehicle_body_reader_ =
       this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, vehicle_body_qos,
@@ -280,7 +280,7 @@ void ControlNode::CreateReaders()
                     std::placeholders::_1));
 
   const std::string trailer_angle_topic = "/perception/em/trailer_angle";
-  int trailer_angle_qos = 1;
+  int trailer_angle_qos = 10;
   trailer_angle_reader_ =
       this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
           trailer_angle_topic, trailer_angle_qos,
