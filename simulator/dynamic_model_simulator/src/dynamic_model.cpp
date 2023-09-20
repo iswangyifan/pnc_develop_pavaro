@@ -389,9 +389,9 @@ void DynamicModelNode::PublishLoc() {
   loc.local_localize_result.rotation.qy = temp_qua.y();
   loc.local_localize_result.rotation.qz = temp_qua.z();
   loc.local_localize_result.rotation.qw = temp_qua.w();
-  loc.local_localize_result.euler_ypr.x = 0.0;
+  loc.local_localize_result.euler_ypr.x = theta_1_;
   loc.local_localize_result.euler_ypr.y = 0.0;
-  loc.local_localize_result.euler_ypr.z = theta_1_;
+  loc.local_localize_result.euler_ypr.z = 0.0;
   loc.local_localize_result.position.x = x_1_;
   loc.local_localize_result.position.y = y_1_;
   loc.local_localize_result.position.z = 0.0;

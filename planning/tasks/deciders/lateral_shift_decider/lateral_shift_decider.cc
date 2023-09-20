@@ -368,13 +368,13 @@ void LateralShiftDecider::SelectShiftDirection(
       lateral_shift_distance_right > kMyEpsilon) {
     ADEBUG << "left and right are both dangerous, can't shift.";
   } else if (lateral_shift_distance_left > kMyEpsilon) {
-    ADEBUG << "shift to left.";
-    *candidate_type = LateralShiftStatus::LEFT;
+    ADEBUG << "Left is unsafe, and shift to right.";
+    *candidate_type = LateralShiftStatus::RIGHT;
     *candidate_shift_distance = lateral_shift_distance_left;
     target_id_ = left_target_id_;
   } else if (lateral_shift_distance_right > kMyEpsilon) {
-    ADEBUG << "shift to right.";
-    *candidate_type = LateralShiftStatus::RIGHT;
+    ADEBUG << "Right is unsafe, and shift to left.";
+    *candidate_type = LateralShiftStatus::LEFT;
     *candidate_shift_distance = lateral_shift_distance_right;
     target_id_ = right_target_id_;
   }
