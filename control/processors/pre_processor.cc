@@ -15,7 +15,6 @@ bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
   ADEBUG << "[PreProcessor] PreProcessorConfig: "
          << control_conf.ShortDebugString();
-  // ADEBUG << "[PreProcessor] PreProcessor::Init Success.";
   return true;
 }
 
@@ -33,13 +32,6 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
 
   auto debug = cmd->mutable_debug()->mutable_pre_debug();
   debug->Clear();
-
-  // common blew function temperaryily
-  // if (local_view->trajectory->estop().is_estop()) {
-  //   injector_->set_estop(true);
-  //   injector_->set_estop_reason(local_view->trajectory->estop().reason());
-  //   return;
-  // }
 
   if (local_view->trajectory->trajectory_point().empty()) {
     injector_->set_estop(true);
@@ -65,17 +57,6 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     AERROR << "[PreProcessor] Input message time out.";
     return;
   }
-
-  // // input debug， replan
-  // for (auto trajectory_point : local_view->trajectory->trajectory_point()) {
-  //   if (std::abs(trajectory_point.v()) <
-  //           control_conf_.minimum_speed_resolution() &&
-  //       std::abs(trajectory_point.a()) <
-  //           control_conf_.max_acceleration_when_stopped()) {
-  //     trajectory_point.set_v(0.0);
-  //     trajectory_point.set_a(0.0);
-  //   }
-  // }
 
   // update truck state
   const bool status = pnc::TruckStateProvider::Update(
@@ -104,10 +85,6 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     localize_pose_origin.heading = last_localize_pose_.heading;
   }
 
-  ADEBUG << "[PreProcessor] localize_pose_origin x: " << localize_pose_origin.x
-         << ",y :" << localize_pose_origin.y
-         << ", theta:" << localize_pose_origin.heading;
-
   last_timestamp_ = local_view->trajectory->header().timestamp_sec();
 
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
@@ -115,13 +92,6 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   debug->set_localization_y(localize_pose.y);
   debug->set_localization_heading(localize_pose.heading);
   last_localize_pose_ = localize_pose;
-
-  // trajectory transform 0,0,0, now state
-  if (FLAGS_control_test_by_pseudo_trajectory) {
-    localize_pose_origin.x = 0;
-    localize_pose_origin.y = 0;
-    localize_pose_origin.heading = 0;
-  }
 
   for (auto& trajectory_point :
        *local_view->trajectory->mutable_trajectory_point()) {
@@ -139,7 +109,6 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
     return true;
   }
 
-  // need double confirm time with planning module
   double current_timestamp = pnc::Time::NowInSeconds();
 
   double localization_diff =

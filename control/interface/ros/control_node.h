@@ -9,7 +9,6 @@
 #include <string>
 
 #include "control/control.h"
-#include "control/interface/ros/trajectory_generator.h"
 #include "rclcpp/rclcpp.hpp"
 // ros msgs
 #include "chassis_msgs/msg/brake_info.hpp"
@@ -58,12 +57,8 @@ class ControlNode : public rclcpp::Node {
   void GetVehicleBodyInfo(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
 
-  void GetPad(const std_msgs::msg::String::SharedPtr msg);
-
   void ControlTrajectoriesVisualization(
       const deepway::control::ControlCommand& control_command_);
-  void PlanningTrajectoriesVisualization(
-      const deepway::control::LocalView& local_view);
 
   void CreateReaders();
   void ControlVisualization(
@@ -112,7 +107,6 @@ class ControlNode : public rclcpp::Node {
   std::shared_ptr<deepway::pnc::Localization> localization_;
   std::shared_ptr<deepway::pnc::ChassisInfo> chassis_info_;
 
-  deepway::control::TrajectoryGenerator trajectory_generator_;
   visualization_msgs::msg::MarkerArray marker_array_;
 
   bool fist_time_cal_ = true;

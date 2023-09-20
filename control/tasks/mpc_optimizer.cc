@@ -489,9 +489,10 @@ void MpcOptimizer::UpdateMatrixStateBound(
   // matrix_b_vec_.clear();
   // matrix_c_vec_.clear();
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
-    const double v = resample_trajectory[i].v();
+    const double v = std::max(2.0, resample_trajectory[i].v());
     const double phi = resample_trajectory[i].path_point().theta();
     const double kappa = resample_trajectory[i].path_point().kappa();
+    
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double delta = std::atan(wheel_base_ * kappa);
