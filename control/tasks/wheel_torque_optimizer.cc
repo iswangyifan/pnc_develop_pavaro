@@ -424,11 +424,11 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
     const pnc::GearPosition &gear_position, ControlCommand *const cmd) {
   if (std::fabs(pnc::TruckStateProvider::speed()) <
           config_.max_abs_speed_when_stopped() ||
-      gear_position == pnc::GearPosition::NEUTRAL) {
+      gear_position == pnc::GearPosition::GEAR_N) {
     if (trajectory_message_->direction() == pnc::Direction::FORWARD) {
-      cmd->set_gear(pnc::GearPosition::DRIVE);
+      cmd->set_gear(pnc::GearPosition::GEAR_D);
     } else {
-      cmd->set_gear(pnc::GearPosition::REVERSE);
+      cmd->set_gear(pnc::GearPosition::GEAR_R);
     }
   } else {
     cmd->set_gear(gear_position);

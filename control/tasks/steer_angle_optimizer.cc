@@ -118,9 +118,9 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   if (std::fabs(pnc::TruckStateProvider::speed()) <
           config_.steer_angle_not_move_threshold() &&
       (local_view.chassis_info->gear_info().gearbox_actual() ==
-           pnc::GearPosition::DRIVE ||
+           pnc::GearPosition::GEAR_D ||
        local_view.chassis_info->gear_info().gearbox_actual() ==
-           pnc::GearPosition::REVERSE)) {
+           pnc::GearPosition::GEAR_R)) {
     // how to judge the first frame
     if (!first_frame_) {
       steer_angle = pre_steering_angle_;

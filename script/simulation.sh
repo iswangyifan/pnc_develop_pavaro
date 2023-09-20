@@ -1,8 +1,8 @@
 #!/bin/bash
 
-source /deepway/intergration/install/setup.bash
+source /deepway/integration/install/setup.bash
 
-source_cmd="source /deepway/intergration/install/setup.bash;"
+source_cmd="source /deepway/integration/install/setup.bash;"
 
 is_trailer="is_trailer:=false"
 

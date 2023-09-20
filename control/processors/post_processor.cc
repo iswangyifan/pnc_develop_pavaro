@@ -51,7 +51,7 @@ bool PostProcessor::Proc(ControlCommand *control_command) {
     }
 
     control_command->set_decelerate(control_conf_.soft_estop_brake());
-    control_command->set_gear(pnc::GearPosition::DRIVE);
+    control_command->set_gear(pnc::GearPosition::GEAR_D);
 
     control_command->set_acceleration(control_conf_.soft_estop_brake());
   }
@@ -69,22 +69,19 @@ bool PostProcessor::Proc(ControlCommand *control_command) {
 
       switch (control_conf_.gear_before()) {
         case 0:
-          gear_position = pnc::GearPosition::NEUTRAL;
+          gear_position = pnc::GearPosition::GEAR_N;
           break;
         case 1:
-          gear_position = pnc::GearPosition::DRIVE;
+          gear_position = pnc::GearPosition::GEAR_D;
           break;
         case 2:
-          gear_position = pnc::GearPosition::REVERSE;
+          gear_position = pnc::GearPosition::GEAR_R;
           break;
         case 3:
-          gear_position = pnc::GearPosition::PARKING;
-          break;
-        case 4:
-          gear_position = pnc::GearPosition::LOW;
+          gear_position = pnc::GearPosition::GEAR_P;
           break;
         default:
-          gear_position = pnc::GearPosition::NONE;
+          gear_position = pnc::GearPosition::GEAR_UNKNOWN;
           break;
       }
       control_command->set_gear(gear_position);
@@ -108,22 +105,19 @@ bool PostProcessor::Proc(ControlCommand *control_command) {
 
       switch (control_conf_.gear_after()) {
         case 0:
-          gear_position = pnc::GearPosition::NEUTRAL;
+          gear_position = pnc::GearPosition::GEAR_N;
           break;
         case 1:
-          gear_position = pnc::GearPosition::DRIVE;
+          gear_position = pnc::GearPosition::GEAR_D;
           break;
         case 2:
-          gear_position = pnc::GearPosition::REVERSE;
+          gear_position = pnc::GearPosition::GEAR_R;
           break;
         case 3:
-          gear_position = pnc::GearPosition::PARKING;
-          break;
-        case 4:
-          gear_position = pnc::GearPosition::LOW;
+          gear_position = pnc::GearPosition::GEAR_P;
           break;
         default:
-          gear_position = pnc::GearPosition::NONE;
+          gear_position = pnc::GearPosition::GEAR_UNKNOWN;
           break;
       }
       control_command->set_gear(gear_position);
