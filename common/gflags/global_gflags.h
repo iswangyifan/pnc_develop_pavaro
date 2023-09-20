@@ -14,6 +14,8 @@ DECLARE_string(truck_config_file);
 
 DECLARE_string(hdmap_config_file);
 
+DECLARE_bool(use_sim_time);
+
 }  // namespace pnc
 }  // namespace deepway
 

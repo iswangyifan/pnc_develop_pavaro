@@ -24,6 +24,7 @@ void HDMapServerNode::InitParam() {
   this->get_parameter("hdmap_config_file", hdmap_config_file_);
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
+  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
 }
 
 void HDMapServerNode::LocalizationCallback(

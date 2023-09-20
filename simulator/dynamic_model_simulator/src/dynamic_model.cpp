@@ -45,6 +45,7 @@ void DynamicModelNode::InitParam() {
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
   deepway::pnc::FLAGS_truck_config_file = truck_config_file;
+  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
   // get truck config
   auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
 
