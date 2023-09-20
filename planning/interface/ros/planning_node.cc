@@ -386,9 +386,7 @@ void PlanningNode::PublishDebugMarker(
       geometry_msgs::msg::Point point;
       point.x = ref_points[i].x();
       point.y = ref_points[i].y();
-      // deepway::pnc::TransformVehicleToLocalCoord(
-      //     pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
-      // ref_marker.points.emplace_back(std::move(point));
+      ref_marker.points.emplace_back(std::move(point));
     }
     debug_marker.markers.push_back(ref_marker);
   }
