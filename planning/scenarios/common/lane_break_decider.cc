@@ -41,14 +41,13 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     best_reference_line_info_->path_decision()->obstacles().Items();
   // 2. stop obs flag
   bool has_stop_obs = false;
-  double param_tbd = 0;
+  double param_tbd = 20;
   for (auto obstacle_ptr : obstacles) {
     double obstacle_ptr_start_s = obstacle_ptr->st_boundary().min_s();
     double delta_s = obstacle_ptr_start_s - 
       best_reference_line_info_->planning_start_point().path_point().s()-
       (truck_config_.tractor_config().wheel_base() +
       truck_config_.tractor_config().front_overhang_length() + 1.0);
-    param_tbd = 20;
     ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s << ","
       << "obstacle_ptr_start_s : " << obstacle_ptr_start_s;
     if (obstacle_ptr->longitudinal_decision().has_stop() && 
