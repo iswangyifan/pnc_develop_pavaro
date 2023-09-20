@@ -10,7 +10,7 @@
   <arg name="truck_config_file" default="$(find-pkg-share pnc_configs_package)/common/truck_config.pb.txt"/>
   
   <!-- temporary -->
-  <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
+  <arg name="log_dir" default="/deepway/log"/>
   <arg name="use_sim_time" default="false"/>
 
   <!-- start a planning_node in the planning namespace -->
