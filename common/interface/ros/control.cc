@@ -224,7 +224,7 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.pre_debug.localization_heading =
       proto.debug().pre_debug().localization_heading();
   msg->debug.pre_debug.cost_time = proto.debug().pre_debug().cost_time();
-  msg->debug.pre_debug.test_1 = proto.debug().pre_debug().test_1();
+  msg->debug.pre_debug.test_1 = proto.debug().pre_debug().control_cycle_time();
 
   msg->debug.post_debug.test = proto.debug().post_debug().test();
   msg->debug.post_debug.cost_time = proto.debug().post_debug().cost_time();

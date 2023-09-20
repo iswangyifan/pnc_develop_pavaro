@@ -800,15 +800,15 @@ bool LaneDecider::PreLaneChangeDesision(Frame* const frame,
   }
 
 
-  const auto& emergency_pull_over_status =
-      internal_->planning_status().emergency_pull_over_status();
-  if (emergency_pull_over_status.lane_change_right() &&
-      cur_reference_line_info_->reference_line().lane_order() !=
-          pnc::LaneOrder::FIRST_LANE && right_reference_line_info_) {
-    *direction = LaneChangeDirection::RIGHT;
-    ADEBUG << "Emergency pull over, need to change lane";
-    return true;
-  }
+  // const auto& emergency_pull_over_status =
+  //     internal_->planning_status().emergency_pull_over_status();
+  // if (emergency_pull_over_status.lane_change_right() &&
+  //     cur_reference_line_info_->reference_line().lane_order() !=
+  //         pnc::LaneOrder::FIRST_LANE && right_reference_line_info_) {
+  //   *direction = LaneChangeDirection::RIGHT;
+  //   ADEBUG << "Emergency pull over, need to change lane";
+  //   return true;
+  // }
 
   if (config_.enable_lane_change_non_right_road() &&
       CheckLongTimeOnNonRightRoad(frame, direction)) {

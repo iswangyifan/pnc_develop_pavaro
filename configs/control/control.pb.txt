@@ -40,15 +40,4 @@ pre_processor_config {
 
 post_processor_config {
   soft_estop_brake: -0.5
-  steering: 0.0  
-  steering_rate: 900 
-  wheel_torque_before: 0.0
-  decelerate_before: 0.0  
-  gear_before: 1
-  gear_after: 1
-  time_count: 1000
-  wheel_torque_after: 0.0
-  decelerate_after: 0.0  
-  parking_brake_before: false
-  parking_brake_after: false
 }

@@ -422,17 +422,23 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
 void WheelTorqueOptimizer::CalculateGearPositionCommand(
     const pnc::GearPosition &gear_position, ControlCommand *const cmd) {
+  ADEBUG << "trajectory_message_->direction(): "
+         << trajectory_message_->direction();
   if (std::fabs(pnc::TruckStateProvider::speed()) <
           config_.max_abs_speed_when_stopped() ||
       gear_position == pnc::GearPosition::GEAR_N) {
     if (trajectory_message_->direction() == pnc::Direction::FORWARD) {
       cmd->set_gear(pnc::GearPosition::GEAR_D);
+      ADEBUG << "gear drive";
     } else {
       cmd->set_gear(pnc::GearPosition::GEAR_R);
+      ADEBUG << "gear reverse";
     }
   } else {
     cmd->set_gear(gear_position);
+    ADEBUG << "follow real gear_position: " << gear_position;
   }
+  cmd->set_gear(pnc::GearPosition::GEAR_D);
   ADEBUG << "[WheelTorqueOptimizer] gear_position: " << cmd->gear();
 }
 
@@ -441,4 +447,3 @@ void WheelTorqueOptimizer::Reset() { previous_acceleration_cmd_ = 0.0; }
 }  // namespace control
 
 }  // namespace deepway
-

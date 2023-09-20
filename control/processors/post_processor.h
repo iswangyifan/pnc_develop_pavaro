@@ -29,7 +29,7 @@ class PostProcessor {
   pnc::TruckConfig truck_param_;
   std::shared_ptr<DependencyInjector> injector_;
 
-  double pre_steering_target_;
+  double pre_steering_target_ = 0.0;
   bool first_frame_ = true;
 
   int32_t control_count_ = 0;
