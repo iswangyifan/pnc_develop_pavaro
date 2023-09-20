@@ -398,16 +398,16 @@ void PlanningNode::PublishDebugMarker(
 }
 
 int PlanningNode::Run() {
-  AINFO << "==================================================================="
-           "=============";
+  ADEBUG << "==================================================================="
+            "=============";
   deepway::planning::ADCTrajectory trajectory_pb;
   planning_.Process(local_view_, &trajectory_pb);
   planning_msgs::msg::Planning planning_msg;
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
   PublishDebugMarker(planning_msg);
-  AINFO << std::fixed << "traj_timestamp: "
-        << deepway::pnc::Time::NowInDateWithSec(
-               planning_msg.header.timestamp_sec);
+  ADEBUG << std::fixed << "traj_timestamp: "
+         << deepway::pnc::Time::NowInDateWithSec(
+              planning_msg.header.timestamp_sec);
   return 0;
 }
