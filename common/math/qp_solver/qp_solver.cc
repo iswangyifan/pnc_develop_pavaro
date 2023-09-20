@@ -65,7 +65,7 @@ OSQPSettings* QPSolver::SolverDefaultSetting() {
       reinterpret_cast<OSQPSettings*>(c_malloc(sizeof(OSQPSettings)));
   osqp_set_default_settings(settings);
   settings->polish = true;
-  settings->verbose = true;
+  settings->verbose = false;
   settings->scaled_termination = true;
   // settings->eps_abs = 1.0e-2;
   // settings->eps_rel = 1.0e-2;

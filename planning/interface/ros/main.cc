@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
   //   std::cout << desc << std::endl;
   //   exit(1);
   // }
-  std::cout << "version: " << VERSION << std::endl;
+  // std::cout << "version: " << VERSION << std::endl;
   rclcpp::init(argc, argv);
   rclcpp::executors::MultiThreadedExecutor executor;
   auto planning_node = std::make_shared<PlanningNode>("planning");
