@@ -1,0 +1,43 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef PLANNING_SCENARIOS_COMMON_LANE_BREAK_DECIDER_H_
+#define PLANNING_SCENARIOS_COMMON_LANE_BREAK_DECIDER_H_
+
+#include "common/truck_config/truck_config_provider.h"
+#include "planning/common/obstacle/obstacle.h"
+#include "planning/common/planning_internal/planning_internal.h"
+#include "planning/common/frame/frame.h"
+#include "common/math/math_utils.h"
+namespace deepway {
+namespace planning {
+
+enum class LaneBreakStatus {
+  FOLLOW = 1,
+  BREAK = 2
+};
+class LaneBreakDecider {
+ public:
+  LaneBreakDecider();
+  ~LaneBreakDecider() = default;
+  bool Process(Frame* const frame);
+
+ private:
+  bool UpdateLaneBreakStatus(Frame* const frame);
+  bool UpdateDriveReferenceLineInfoSpeedData(Frame* const frame);
+
+ private:
+  pnc::TruckConfig truck_config_;
+  // default lane break status
+  LaneBreakStatus status_ = LaneBreakStatus::FOLLOW;
+  // time counting
+  int ego_start_counter_ = 0; 
+  int ego_stop_counter_ = 0;
+  std::shared_ptr<ReferenceLineInfo> best_reference_line_info_ = nullptr;
+};
+
+} // namespace planning
+} // namespace deepway
+
+#endif  // PLANNING_SCENARIOS_COMMON_LANE_BREAK_DECIDER_H_

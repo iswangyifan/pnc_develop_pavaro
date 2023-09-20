@@ -44,7 +44,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   std::string prediction_topic = "/perception/em/prediction";
   sub_prediction_ =
       this->create_subscription<perception_em_msgs::msg::PredictionObstacles>(
-          prediction_topic, 1,
+          prediction_topic, 10,
           std::bind(&PlanningNode::prediction_callback, this,
                     std::placeholders::_1),
           GenerateSubOpt());
@@ -53,7 +53,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   std::string trailer_detection_topic = "/perception/em/trailer_angle";
   sub_trailer_detection_ =
       this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
-          trailer_detection_topic, 1,
+          trailer_detection_topic, 10,
           std::bind(&PlanningNode::trailer_detection_callback, this,
                     std::placeholders::_1),
           GenerateSubOpt());
@@ -61,7 +61,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   // 3. Subscripte em lanes
   std::string emlanes_topic = "/perception/em/lanes";
   sub_emlanes_ = this->create_subscription<perception_em_msgs::msg::EmLanes>(
-      emlanes_topic, 1,
+      emlanes_topic, 10,
       std::bind(&PlanningNode::emlanes_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
@@ -69,7 +69,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   std::string localization_topic = "/localization/output";
   sub_localization_ =
       this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-          localization_topic, 1,
+          localization_topic, 10,
           std::bind(&PlanningNode::localization_callback, this,
                     std::placeholders::_1),
           GenerateSubOpt());
@@ -77,26 +77,26 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   // 5. Subscripte chassis
   std::string brake_topic = "/data_interface/chassis/brake";
   sub_brake_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
-      brake_topic, 1,
+      brake_topic, 10,
       std::bind(&PlanningNode::brake_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
   std::string throttle_topic = "/data_interface/chassis/throttle";
   sub_throttle_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
-      throttle_topic, 1,
+      throttle_topic, 10,
       std::bind(&PlanningNode::throttle_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
   std::string steer_topic = "/data_interface/chassis/steer";
   sub_steer_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
-      steer_topic, 1,
+      steer_topic, 10,
       std::bind(&PlanningNode::steer_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
   std::string vehicle_speed_topic = "/data_interface/chassis/vehicle_speed";
   sub_vehicle_speed_ =
       this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
-          vehicle_speed_topic, 1,
+          vehicle_speed_topic, 10,
           std::bind(&PlanningNode::vehicle_speed_callback, this,
                     std::placeholders::_1),
           GenerateSubOpt());
@@ -104,28 +104,28 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   sub_vehicle_body_ =
       this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
-          vehicle_body_topic, 1,
+          vehicle_body_topic, 10,
           std::bind(&PlanningNode::vehicle_body_callback, this,
                     std::placeholders::_1),
           GenerateSubOpt());
 
   std::string gear_box_topic = "/data_interface/chassis/gear";
   sub_gear_box_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
-      gear_box_topic, 1,
+      gear_box_topic, 10,
       std::bind(&PlanningNode::gear_box_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
   // 6. Subscripte destination
   std::string destination_topic = "/pnc/destination";
   sub_destination_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
-      destination_topic, 1,
+      destination_topic, 10,
       std::bind(&PlanningNode::destination_callback, this,
                 std::placeholders::_1),
       GenerateSubOpt());
   // 7. Subscripte destination
   std::string routing_topic = "/map/routing";
   sub_routing_ = this->create_subscription<routing_msgs::msg::RoutingInfo>(
-      routing_topic, 1,
+      routing_topic, 10,
       std::bind(&PlanningNode::routing_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
@@ -323,7 +323,7 @@ void PlanningNode::PublishDebugMarker(
   visualization_msgs::msg::MarkerArray debug_marker;
   //(1)traj marker
   visualization_msgs::msg::Marker traj_marker;
-  traj_marker.header.frame_id = "local";
+  traj_marker.header.frame_id = "vehicle";
   // traj_marker.header.stamp = this->get_clock()->now();
   traj_marker.ns = "traj";
   if (debug_marker.markers.empty()) {
@@ -343,8 +343,8 @@ void PlanningNode::PublishDebugMarker(
     geometry_msgs::msg::Point point;
     point.x = traj.trajectory_point[i].path_point.x;
     point.y = traj.trajectory_point[i].path_point.y;
-    deepway::pnc::TransformVehicleToLocalCoord(
-        pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
+    // deepway::pnc::TransformVehicleToLocalCoord(
+    //     pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
     traj_marker.points.emplace_back(std::move(point));
     std_msgs::msg::ColorRGBA color;
     static const double max_v_threshold = 28.0;
@@ -364,7 +364,7 @@ void PlanningNode::PublishDebugMarker(
   auto reflines = deepway::pnc_map::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
-    ref_marker.header.frame_id = "local";
+    ref_marker.header.frame_id = "vehicle";
     // ref_marker.header.stamp = this->get_clock()->now();
     ref_marker.ns = "refline";
     if (debug_marker.markers.empty()) {
@@ -386,9 +386,9 @@ void PlanningNode::PublishDebugMarker(
       geometry_msgs::msg::Point point;
       point.x = ref_points[i].x();
       point.y = ref_points[i].y();
-      deepway::pnc::TransformVehicleToLocalCoord(
-          pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
-      ref_marker.points.emplace_back(std::move(point));
+      // deepway::pnc::TransformVehicleToLocalCoord(
+      //     pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
+      // ref_marker.points.emplace_back(std::move(point));
     }
     debug_marker.markers.push_back(ref_marker);
   }
@@ -398,16 +398,16 @@ void PlanningNode::PublishDebugMarker(
 }
 
 int PlanningNode::Run() {
-  AINFO << "==================================================================="
-           "=============";
+  ADEBUG << "==================================================================="
+            "=============";
   deepway::planning::ADCTrajectory trajectory_pb;
   planning_.Process(local_view_, &trajectory_pb);
   planning_msgs::msg::Planning planning_msg;
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
   PublishDebugMarker(planning_msg);
-  AINFO << std::fixed << "traj_timestamp: "
-        << deepway::pnc::Time::NowInDateWithSec(
-               planning_msg.header.timestamp_sec);
+  ADEBUG << std::fixed << "traj_timestamp: "
+         << deepway::pnc::Time::NowInDateWithSec(
+              planning_msg.header.timestamp_sec);
   return 0;
 }

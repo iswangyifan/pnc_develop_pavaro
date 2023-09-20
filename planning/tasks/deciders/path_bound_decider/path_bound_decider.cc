@@ -765,8 +765,8 @@ bool PathBoundDecider::CheckBlocking(
 
   std::string left_blocking_obstacle_id = "";
   std::string right_blocking_obstacle_id = "";
-  int left_blocked_idx = std::numeric_limits<double>::max();
-  int right_blocked_idx = std::numeric_limits<double>::max();
+  int left_blocked_idx = std::numeric_limits<int>::max();
+  int right_blocked_idx = std::numeric_limits<int>::max();
   for (const auto& section : externded_left_obstacle_bound_sections) {
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       left_blocking_obstacle_id = section.obstacle_id;

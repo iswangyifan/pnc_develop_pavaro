@@ -24,13 +24,15 @@ using ReferenceLine = pnc_map::ReferenceLine;
 std::string Frame::last_ego_lane_id_;
 
 bool Frame::Init(const double current_timestamp,
-                 const pnc::TrajectoryPoint& planning_start_point,
+                 std::vector<pnc::TrajectoryPoint>* const
+                 stitching_trajectory,
                  const pnc::TruckState& truck_state,
                  const std::list<ReferenceLine>& reference_lines,
                  const LocalView& local_view) {
   const double time_1 = pnc::Time::NowInSeconds();
   planning_start_time_ = current_timestamp;
-  planning_start_point_ = planning_start_point;
+  planning_start_point_ = stitching_trajectory->back();
+  stitching_trajectory_ = stitching_trajectory;
   truck_state_ = truck_state;
   local_view_ = local_view;
 
@@ -42,6 +44,7 @@ bool Frame::Init(const double current_timestamp,
     return false;
   }
   CalculationReferenceLineInfo();
+  BuildRoadChangeInfo();
   BuildRoadChangeInfo();
   const double time_2 = pnc::Time::NowInSeconds();
   ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
@@ -423,8 +426,9 @@ const double Frame::DistToChangePoint() const {
 
   if (distance < 200 && point_sl.l() < 10 &&
       point_sl.s() < cur_reference_line_info_->reference_line().length()) {
-    ADEBUG << "extremely close to change point " << point_sl.s();
-    return point_sl.s() - truck_sl.s();
+    auto s_diff = point_sl.s() - truck_sl.s();
+    ADEBUG << "extremely close to change point " << s_diff;
+    return s_diff;
   }
 
   return distance;

@@ -58,7 +58,7 @@ void VehicleSpeedInfoConversion(
   proto_ptr->set_isvalid(msg_ptr->isvalid);
   proto_ptr->set_speed(msg_ptr->speed);
   proto_ptr->set_acceleration(msg_ptr->acceleration);
-  proto_ptr->set_direction(static_cast<Direction>(msg_ptr->direction));
+  // proto_ptr->set_direction(static_cast<Direction>(msg_ptr->direction));
 }
 
 void VehicleBodyInfoConversion(
@@ -67,6 +67,7 @@ void VehicleBodyInfoConversion(
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
   proto_ptr->set_vehicle_mass(msg_ptr->vehicle_mass);
   proto_ptr->set_is_trailer_jointed(msg_ptr->is_trailer_jointed);
+  proto_ptr->set_hnp_work_status(static_cast<int>(msg_ptr->hnp_work_status));
 }
 
 void GearBoxInfoConversion(
@@ -77,6 +78,7 @@ void GearBoxInfoConversion(
       static_cast<GearPosition>(msg_ptr->gearbox_command));
   proto_ptr->set_gearbox_actual(
       static_cast<GearPosition>(msg_ptr->gearbox_actual));
+  
   proto_ptr->set_gearbox_fault(msg_ptr->gearbox_fault);
 }
 

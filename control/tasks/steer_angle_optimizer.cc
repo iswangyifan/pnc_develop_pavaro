@@ -118,9 +118,9 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   if (std::fabs(pnc::TruckStateProvider::speed()) <
           config_.steer_angle_not_move_threshold() &&
       (local_view.chassis_info->gear_info().gearbox_actual() ==
-           pnc::GearPosition::DRIVE ||
+           pnc::GearPosition::GEAR_D ||
        local_view.chassis_info->gear_info().gearbox_actual() ==
-           pnc::GearPosition::REVERSE)) {
+           pnc::GearPosition::GEAR_R)) {
     // how to judge the first frame
     if (!first_frame_) {
       steer_angle = pre_steering_angle_;
@@ -138,7 +138,6 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   //   steer_angle = real_steer_angel_limit;
   // }
   
-
   // 5.  steering wheel rate limit
   steer_angle = pnc::Clamp(
       steer_angle, pre_steering_angle_ - max_steer_rate_ * FLAGS_control_period,
@@ -147,10 +146,9 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
          << steer_angle;
 
   // 5.5 clamp the steer angle based on chassis real steer angle
-
-  // steer_angle = pnc::Clamp(steer_angle,
-  //                          real_steer_angel_limit - config_.real_steer_limit(),
-  //                          real_steer_angel_limit + config_.real_steer_limit());
+  steer_angle = pnc::Clamp(steer_angle,
+                           real_steer_angel_limit - config_.real_steer_limit(),
+                           real_steer_angel_limit + config_.real_steer_limit());
 
   // 6. steering wheel physic limit
   steer_angle = pnc::Clamp(steer_angle, -1 * max_steer_degree_,
@@ -167,23 +165,12 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
   pre_steering_angle_ = steer_angle;
 
-  // for simulation
-  // double sim_steering = injector_->steering();
-  // sim_steering = pnc::Clamp(
-  //     sim_steering,
-  //     previous_sim_steering_ - max_steer_rate_ * FLAGS_control_period,
-  //     previous_sim_steering_ + max_steer_rate_ * FLAGS_control_period);
-  // previous_sim_steering_ = sim_steering;
-  // cmd->set_steering(sim_steering * steer_ratio_ * 180 / M_PI);
-
   cmd->set_steering_isvalid(true);
   cmd->set_steering(steering_angle_command);
-  cmd->set_steering_rate(495);
+  cmd->set_steering_rate(495.0);
 
   ADEBUG << "[SteerAngleOptimizer] steer_angle command: " << cmd->steering()
          << " deg.";
-  // ADEBUG << "[SteerAngleOptimizer] steer_angle rate command: "
-  //        << cmd->steering_rate() << " deg/s";
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);

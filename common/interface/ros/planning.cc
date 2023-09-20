@@ -64,6 +64,9 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE;
   } else if (proto.scenario_status().stage_type() ==
+             StageType::EMERGENCY_STOP_RECENTER) {
+    msg_ptr->stage_type = planning_msgs::msg::Planning::EMERGENCY_STOP_RECENTER;
+  } else if (proto.scenario_status().stage_type() ==
              StageType::EMERGENCY_STOP_APPROACH) {
     msg_ptr->stage_type = planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH;
   } else if (proto.scenario_status().stage_type() ==
@@ -269,6 +272,10 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::ROAD_CHANGE_DEFAULT_STAGE);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::EMERGENCY_STOP_RECENTER) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::EMERGENCY_STOP_RECENTER);
   } else if (msg_ptr->stage_type ==
              planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH) {
     proto->mutable_scenario_status()->set_stage_type(

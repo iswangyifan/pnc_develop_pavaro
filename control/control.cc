@@ -17,7 +17,6 @@
 #include "control/common/control_gflags.h"
 #include "control/tasks/task_factory.h"
 
-
 namespace deepway {
 namespace control {
 
@@ -61,60 +60,17 @@ bool Control::Init(const std::string proto_config_file_path) {
 }
 
 bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
-  if (!FLAGS_real_vehicle_control_interface_test) {
-    // pre processor execute
-    pre_processor_.Proc(&local_view, cmd);
+  pre_processor_.Proc(&local_view, cmd);
 
-    if (!injector_->estop()) {
-      auto status = VehicleMotionControl(local_view, cmd);
-      if (!status) {
-        AERROR << "[Control] VehicleMotionControl Failed !";
-        injector_->set_estop(true);
-        injector_->set_estop_reason("Tasks Calculated Failed!");
-      }
-    }
-  } else {
-    ADEBUG << "[Control] Control Real Vehicle Test !";
-    // check update truck state
-    if (!local_view.chassis_info->has_vehicle_speed_info()) {
-      AERROR << "Invalid chassis input. chassis vehicle_speed_info is empty.";
-    } else {
-      const auto &vehicle_speed_info =
-          local_view.chassis_info->vehicle_speed_info();
-      if (!local_view.chassis_info->vehicle_speed_info().has_speed()) {
-        AERROR << "Invalid vehicle_speed_info input. vehicle_speed_info "
-                  "speed_ms is empty.";
-      }
-
-      if (!local_view.chassis_info->vehicle_speed_info().has_acceleration()) {
-        AERROR << "Invalid vehicle_speed_info input. vehicle_speed_info "
-                  "acceleration is empty.";
-      }
-    }
-
-    if (!(local_view.chassis_info->has_gear_info() &&
-          local_view.chassis_info->gear_info().has_gearbox_actual())) {
-      AERROR << "chassis gear_position is empty. ";
-    }
-
-    if (!(local_view.chassis_info->has_steer_info() &&
-          local_view.chassis_info->steer_info().has_steer_angle_actual())) {
-      AERROR << "chassis steer position is empty. ";
-    }
-
-    if (!(local_view.chassis_info->has_vehicle_body_info() &&
-          local_view.chassis_info->vehicle_body_info()
-              .has_is_trailer_jointed())) {
-      AERROR << "Invalid chassis input. chassis trailer_jointed is empty.";
-    }
-
-    if (!(local_view.chassis_info->has_vehicle_body_info() &&
-          local_view.chassis_info->vehicle_body_info().has_vehicle_mass())) {
-      AERROR << "Invalid chassis input. chassis mass is empty.";
+  if (!injector_->estop()) {
+    auto status = VehicleMotionControl(local_view, cmd);
+    if (!status) {
+      AERROR << "[Control] VehicleMotionControl Failed !";
+      injector_->set_estop(true);
+      injector_->set_estop_reason("Tasks Calculated Failed!");
     }
   }
 
-  // post process execution
   post_processor_.Proc(cmd);
 
   return true;
