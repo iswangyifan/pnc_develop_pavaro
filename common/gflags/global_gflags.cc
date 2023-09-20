@@ -11,5 +11,7 @@ DEFINE_string(truck_config_file, "pnc/configs/common/truck_config.pb.txt", "truc
 
 DEFINE_string(hdmap_config_file, "pnc/configs/pnc_map/hdmap/Town01.osm", "hdmap config file.");
 
+DEFINE_bool(use_sim_time, false, "use ros sim time.");
+
 }  // namespace pnc
 }  // namespace deepway
