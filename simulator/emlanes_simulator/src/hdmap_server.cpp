@@ -32,7 +32,7 @@ void HDMapServerNode::LocalizationCallback(
   truck_pose_.x = msg->local_localize_result.position.x;
   truck_pose_.y = msg->local_localize_result.position.y;
   truck_pose_.z = msg->local_localize_result.position.z;
-  truck_pose_.yaw = msg->local_localize_result.euler_ypr.z;
+  truck_pose_.yaw = msg->local_localize_result.euler_ypr.x;
   loc_received_ = true;
 }
 
