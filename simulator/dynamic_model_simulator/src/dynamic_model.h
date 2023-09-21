@@ -174,6 +174,7 @@ class DynamicModelNode : public rclcpp::Node {
   double theta_1_;
   double l_1_;
   double v_x1_;
+  double a_x1_;
 
   double x_2_;
   double y_2_;

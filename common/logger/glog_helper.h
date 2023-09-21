@@ -32,7 +32,10 @@ class GlogHelper {
     }
 
     FLAGS_logbufsecs = 0;
-    FLAGS_stderrthreshold = google::ERROR;
+    // set by config
+    // FLAGS_stderrthreshold = google::ERROR;
+    // This parameter defines the maximum size to 
+    // which a log file can grow before Service Manager rotates to a new log file.
     FLAGS_max_log_size = 100;
     FLAGS_stop_logging_if_full_disk = true;
     google::InitGoogleLogging(program);
