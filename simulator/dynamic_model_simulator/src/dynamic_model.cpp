@@ -79,6 +79,7 @@ void DynamicModelNode::Reset() {
   y_1_ = default_start_y_;
   theta_1_ = default_start_heading_;
   v_x1_ = 0.0;
+  a_x1_ = 0.0;
 
   ResetTrailerPose();
   v_x2_ = 0.0;
@@ -93,6 +94,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
   if (!planning_traj_) {
     v_x1_ = 0;
     acc_cmd_ = 0.0;
+    a_x1_ = 0.0;
     ResetTrailerPose();
     v_x2_ = v_x1_;
     return;
@@ -117,6 +119,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     theta_1_ = point.path_point.theta;
     v_x1_ = 0;
     acc_cmd_ = 0.0;
+    a_x1_ = 0.0;
     theta_2_ = point.path_point.theta_sub;
   } else {
     for (int i = 0; i < size; i++) {
@@ -126,6 +129,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
         theta_1_ = traj_points[i].path_point.theta;
         v_x1_ = traj_points[i].v;
         acc_cmd_ = traj_points[i].a;
+        a_x1_ = traj_points[i].a;
         theta_2_ = traj_points[i].path_point.theta_sub;
         break;
       }
@@ -151,10 +155,12 @@ void DynamicModelNode::UpdateDynamicModel() {
   double d_theta_1 = v_x1_ * std::tan(delta_) / l_1_;
 
   double cal_v = v_x1_ + acc_cmd_ * t;
-  if (cal_v >= 0) {
+  if (cal_v >= pnc::kMathEpsilon) {
     v_x1_ = cal_v;
+    a_x1_ = acc_cmd_;
   } else {
     v_x1_ = 0.0;
+    a_x1_ = 0.0;
     tractor_v_x = 0.0;
     tractor_v_y = 0.0;
     tractor_acc_x = 0.0;
@@ -255,7 +261,7 @@ void DynamicModelNode::TimerCallback100Hz() {
   vehicle_speed_info.header.frame_id = "vehicle";
   vehicle_speed_info.isvalid = true;
   vehicle_speed_info.speed = v_x1_;
-  vehicle_speed_info.acceleration = acc_cmd_;
+  vehicle_speed_info.acceleration = a_x1_;
   vehicle_speed_info.direction = chassis_msgs::msg::VehicleSpeedInfo::FORWARD;
   chassis_vehiclespeedinfo_pub_->publish(std::move(vehicle_speed_info));
   // steer_info
@@ -406,7 +412,7 @@ void DynamicModelNode::PublishLoc() {
   loc.local_localize_result.angular_velocity_in_vehicle.y = 0.0;
   loc.local_localize_result.angular_velocity_in_vehicle.z =
       v_x1_ * std::tan(delta_) / l_1_;
-  loc.local_localize_result.linear_acceleration_in_vehicle.x = acc_cmd_;
+  loc.local_localize_result.linear_acceleration_in_vehicle.x = a_x1_;
   loc.local_localize_result.linear_acceleration_in_vehicle.y = 0.0;
   loc.local_localize_result.linear_acceleration_in_vehicle.z = 0.0;
   // loc.global_localize_result
