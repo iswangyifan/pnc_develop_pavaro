@@ -3,7 +3,10 @@
  *****************************************************************************/
 
 #include "lane_process.h"
-#include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
+
+#include <algorithm>
+#include <limits>
+#include <fstream>
 
 #include "common/logger/logger.h"
 #include "common/util/coordinate.h"
@@ -12,9 +15,7 @@
 #include "common/math/interpolation_1d.h"
 #include "common/math/smoothness/fem_pos_deviation_osqp_interface.h"
 #include "common/math/smoothness/cubic_spline_smoother.h"
-#include <algorithm>
-#include <limits>
-#include <fstream>
+#include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 
 namespace deepway {
 namespace pnc_map {
@@ -45,7 +46,7 @@ bool LaneProcess::Process(
     return CenterLineProcess(lane_info, refenrence_line);
   }
 
-  if (FLAGS_use_line_pts) {
+  if (FLAGS_prioritize_line_pts) {
     return ConvertLaneMarkerPtsToPath(left_lanemark, right_lanemark,
                                       refenrence_line);
   }
@@ -78,39 +79,34 @@ bool LaneProcess::Process(
 bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
                                     ReferenceLine* const reference_line) {
   // generate original points
-  std::vector<pnc::Point3D> ori_pts;
-  if (!FLAGS_use_line_pts) {
+  std::vector<pnc::Point3D> origin_pts;
+  if (FLAGS_prioritize_line_pts && !lane_info.pts_center().empty()) {
+    origin_pts = std::vector<pnc::Point3D>(lane_info.pts_center().begin(),
+                                           lane_info.pts_center().end());
+  } else {
     if (!lane_info.has_curve_center()) {
       AERROR << "LaneProcess : curve param is missing!";
       return false;
     }
 
     const auto& curve = lane_info.curve_center();
-    for (double x = curve.start(); x <= curve.end(); x += 1.0) {
-      pnc::Point3D p{};
-      p.set_x(x);
-      p.set_y(EvaluateCubicPolynomial(curve.c0(), curve.c1(), curve.c2(),
-                                      curve.c3(), x));
-      ori_pts.emplace_back(std::move(p));
+    for (double x = curve.start(); x <= curve.end(); x += 0.5) {
+      pnc::Point3D pt{};
+      pt.set_x(x);
+      pt.set_y(EvaluateCubicPolynomial(curve.c0(), curve.c1(), curve.c2(),
+                                       curve.c3(), x));
+      origin_pts.emplace_back(std::move(pt));
     }
-  } else {
-    if (!lane_info.pts_center().size()) {
-      AERROR << "LaneProcess : pts param is missing!";
-      return false;
-    }
-
-    ori_pts = std::vector<pnc::Point3D>(lane_info.pts_center().begin(),
-                                        lane_info.pts_center().end());
   }
 
-  if (ori_pts.empty()) {
-    AERROR << "LaneProcess : ori pts is empty!";
+  if (origin_pts.empty()) {
+    AERROR << "LaneProcess : origin points is empty!";
     return false;
   }
 
   // coordinates transformation
   if (FLAGS_enable_reference_line_pose_correction) {
-    PathTransform(em_loc_, pnc_loc_, &ori_pts);
+    PathTransform(em_loc_, pnc_loc_, &origin_pts);
   }
 
   // get tracking infomation from last seq
@@ -128,13 +124,13 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
   static constexpr double tracking_dist = 100.0;
   std::vector<pnc::Point3D> fit_data;
   if (last_input.empty()) {
-    fit_data = ori_pts;
+    fit_data = origin_pts;
   } else {
     auto fb = last_input.begin();
     auto fe = last_input.end();
     double min_d2 = std::numeric_limits<double>::max();
     bool find_fb = false;
-    auto target = ori_pts[0];
+    auto target = origin_pts[0];
     for (auto it = last_input.begin(); it != last_input.end(); ++it) {
       double tmp_d2 = (it->x() - target.x()) * (it->x() - target.x()) +
                       (it->y() - target.y()) * (it->y() - target.y());
@@ -162,7 +158,7 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
     if (!fit_data.empty()) {
       min_d2 = std::numeric_limits<double>::max();
       target = fit_data.back();
-      for (auto it = ori_pts.begin(); it != ori_pts.end(); ++it, ++fb_pos) {
+      for (auto it = origin_pts.begin(); it != origin_pts.end(); ++it, ++fb_pos) {
         double tmp_d2 = (it->x() - target.x()) * (it->x() - target.x()) +
                         (it->y() - target.y()) * (it->y() - target.y());
         if (tmp_d2 > min_d2) {
@@ -171,7 +167,7 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
         min_d2 = tmp_d2;
       }
     }
-    fit_data.insert(fit_data.end(), ori_pts.begin() + fb_pos, ori_pts.end());
+    fit_data.insert(fit_data.end(), origin_pts.begin() + fb_pos, origin_pts.end());
   }
   double accu_s = 0.0;
   for (auto i = 0; i < fit_data.size(); ++i) {
@@ -998,7 +994,7 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
                       return std::abs(pt.y() - evaluate(pt.x())) < close_dist;
                     });
 
-  if (FLAGS_use_line_pts &&
+  if (FLAGS_prioritize_line_pts &&
       static_cast<double>(close_pts_size) / xy_points.size() < close_radio) {
     return false;
   }

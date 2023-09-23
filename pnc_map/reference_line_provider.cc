@@ -14,15 +14,15 @@ namespace deepway {
 namespace pnc_map {
 
 bool ReferenceLineProvider::CreateReferenceLines(
-    const std::shared_ptr<pnc::EmLanes>& em_lines,
+    const std::shared_ptr<pnc::EmLanes>& em_lanes,
     const pnc::LocalizePose& pnc_loc,
     std::list<ReferenceLine>* reference_lines) {
   auto get_lane_mark = [&](int id, pnc::LaneMark* const lane_mark) {
     bool found = false;
-    for (const auto& tmp : em_lines->lane_mark()) {
-      if (tmp.id() == id) {
+    for (const auto& tmp_lane_mark : em_lanes->lane_mark()) {
+      if (tmp_lane_mark.id() == id) {
         found = true;
-        *lane_mark = tmp;
+        *lane_mark = tmp_lane_mark;
         break;
       }
     }
@@ -30,20 +30,20 @@ bool ReferenceLineProvider::CreateReferenceLines(
     return found;
   };
 
-  auto get_road_width = [&](int order) {
-    double lw = 0.0;
-    double rw = 0.0;
-    for (const auto& lane : em_lines->lane_info()) {
-      if (order > lane.lane_order()) { // right
-        rw += lane.width();
-      } else if (order < lane.lane_order()) { // left
-        lw += lane.width();
+  auto get_road_width = [&](int lane_order) {
+    double lift_road_width = 0.0;
+    double right_road_width = 0.0;
+    for (const auto& lane_info : em_lanes->lane_info()) {
+      if (lane_order > lane_info.lane_order()) { // right
+        right_road_width += lane_info.width();
+      } else if (lane_order < lane_info.lane_order()) { // left
+        lift_road_width += lane_info.width();
       } else { // current
-        lw += 0.5 * lane.width();
-        rw += 0.5 * lane.width();
+        lift_road_width += 0.5 * lane_info.width();
+        right_road_width += 0.5 * lane_info.width();
       }
     }
-    std::pair<double, double> res = std::make_pair(lw, rw);
+    std::pair<double, double> res = std::make_pair(lift_road_width, right_road_width);
     return res;
   };
 
@@ -54,72 +54,76 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
   auto start = pnc::Time::NowInSeconds();
   reference_lines->clear();
-  auto lane_process = pnc_map::LaneProcess::GetInstance();
 
   static uint64_t seq = 0;
   pnc::LocalizePose em_loc;
-  em_loc.x = em_lines->em_pose().x();
-  em_loc.y = em_lines->em_pose().y();
-  em_loc.heading = em_lines->em_pose().theta();
-  lane_process->UpdateTrackingUnits(seq++, em_loc, pnc_loc);
-  for (const auto& lane : em_lines->lane_info()) {
-    ReferenceLine ref_line{};
+  em_loc.x = em_lanes->em_pose().x();
+  em_loc.y = em_lanes->em_pose().y();
+  em_loc.heading = em_lanes->em_pose().theta();
+  lane_process_.UpdateTrackingUnits(seq++, em_loc, pnc_loc);
+  
+  for (const auto& lane_info : em_lanes->lane_info()) {
+    ReferenceLine reference_line{};
 
     // get lane id
-    int lane_id = lane.lane_id();
-    int left_id = lane.leftline_id();
-    int right_id = lane.rightline_id();
+    int lane_id = lane_info.lane_id();
+    int left_lane_mark_id = lane_info.leftline_id();
+    int right_lane_mark_id = lane_info.rightline_id();
 
     // get side lane marks
-    pnc::LaneMark left_lm, right_lm;
-    bool can_get_left = get_lane_mark(left_id, &left_lm);
-    bool can_get_right = get_lane_mark(right_id, &right_lm);
-    if (!can_get_left || !can_get_right) {
+    pnc::LaneMark left_lane_mark, right_lane_mark;
+    bool has_left_lane_mark = get_lane_mark(left_lane_mark_id, &left_lane_mark);
+    bool has_right_lane_mark = get_lane_mark(right_lane_mark_id, &right_lane_mark);
+    if (!has_left_lane_mark || !has_right_lane_mark) {
       AERROR << "Lane " << lane_id << " get left or right lanemark failed.";
       continue;
     }
 
     // lane process
-    if (!lane_process->Process(left_lm, right_lm, lane, &ref_line)) {
+    if (!lane_process_.Process(left_lane_mark, right_lane_mark, lane_info, &reference_line)) {
       AERROR << "Current lane " << lane_id << " generate centerline failed.";
       continue;
     }
 
-    ref_line.set_id(std::to_string(lane_id));
+    reference_line.set_id(std::to_string(lane_id));
     auto left_lane =
-        std::find_if(em_lines->lane_info().begin(), em_lines->lane_info().end(),
-                     [&](const pnc::LaneInfo& l) {
-                       return l.lane_order() == lane.lane_order() + 1;
+        std::find_if(em_lanes->lane_info().begin(), em_lanes->lane_info().end(),
+                     [&](const pnc::LaneInfo& lane_info) {
+                       return lane_info.lane_order() == lane_info.lane_order() + 1;
                      });
-    auto has_left_lane = left_lane != em_lines->lane_info().end();
-    auto right_lane =
-        std::find_if(em_lines->lane_info().begin(), em_lines->lane_info().end(),
-                     [&](const pnc::LaneInfo& l) {
-                       return l.lane_order() == lane.lane_order() - 1;
-                     });
-    auto has_right_lane = right_lane != em_lines->lane_info().end();
-    ref_line.set_left_lane_id(has_left_lane ? std::to_string(left_lane->lane_id()) : "");
-    ref_line.set_right_lane_id(has_right_lane ? std::to_string(right_lane->lane_id()) : "");
-    ref_line.set_lane_width(lane.width());
-    auto road_width = get_road_width(lane.lane_order());
-    ref_line.set_left_road_width(road_width.first);
-    ref_line.set_right_road_width(road_width.second);
-    ref_line.set_min_speed_limit(lane.min_speed_limit());
-    ref_line.set_max_speed_limit(lane.max_speed_limit());
-    ref_line.set_left_lane_marking_type(left_lm.type());
-    ref_line.set_right_lane_marking_type(right_lm.type());
-    ref_line.set_restricted_lane_type(lane.restricted_lane_type());
-    ref_line.set_lane_order(lane.lane_order());
-    ref_line.set_is_emergency_lane(lane.lane_type() == pnc::LaneType::LAT_EMERGENCY);
-    ref_line.set_is_death_lane(lane.is_lane_ending());
-    //TODO(mpt): get from map egine
-    ref_line.set_is_recommended_lane(false);  // will be deleted !!!
+    bool has_left_lane = left_lane != em_lanes->lane_info().end();
 
-    if (lane.hdmap_lane_data_size() > 0) {
-      for (auto const& hdmap_unit : lane.hdmap_lane_data()) {
+    auto right_lane =
+        std::find_if(em_lanes->lane_info().begin(), em_lanes->lane_info().end(),
+                     [&](const pnc::LaneInfo& lane_info) {
+                       return lane_info.lane_order() == lane_info.lane_order() - 1;
+                     });
+    bool has_right_lane = right_lane != em_lanes->lane_info().end();
+
+    reference_line.set_left_lane_id(has_left_lane ? std::to_string(left_lane->lane_id()) : "");
+    reference_line.set_right_lane_id(has_right_lane ? std::to_string(right_lane->lane_id()) : "");
+    reference_line.set_lane_width(lane_info.width());
+    auto road_width = get_road_width(lane_info.lane_order());
+    reference_line.set_left_road_width(road_width.first);
+    reference_line.set_right_road_width(road_width.second);
+    reference_line.set_min_speed_limit(lane_info.min_speed_limit());
+    reference_line.set_max_speed_limit(lane_info.max_speed_limit());
+    reference_line.set_left_lane_marking_type(left_lane_mark.type());
+    reference_line.set_right_lane_marking_type(right_lane_mark.type());
+    reference_line.set_restricted_lane_type(lane_info.restricted_lane_type());
+    reference_line.set_lane_order(lane_info.lane_order());
+    reference_line.set_is_emergency_lane(lane_info.lane_type() == pnc::LaneType::LAT_EMERGENCY);
+    reference_line.set_is_death_lane(lane_info.is_lane_ending());
+    //TODO(mpt): get from map egine
+    reference_line.set_is_recommended_lane(false);  // will be deleted !!!
+
+    if (lane_info.hdmap_lane_data_size() > 0) {
+      for (auto const& hdmap_unit : lane_info.hdmap_lane_data()) {
         if (hdmap_unit.left_linemarking().pts_vehicle_coord().empty() ||
-            hdmap_unit.right_linemarking().pts_vehicle_coord().empty())
+            hdmap_unit.right_linemarking().pts_vehicle_coord().empty()) {
           continue;
+        }
+        
         auto left_start_s = std::hypot(
             hdmap_unit.left_linemarking().pts_vehicle_coord().begin()->x(),
             hdmap_unit.left_linemarking().pts_vehicle_coord().begin()->y());
@@ -132,18 +136,20 @@ bool ReferenceLineProvider::CreateReferenceLines(
         auto right_end_s = std::hypot(
             (hdmap_unit.right_linemarking().pts_vehicle_coord().end() - 1)->x(),
             (hdmap_unit.right_linemarking().pts_vehicle_coord().end() - 1)->y());
-        if (left_start_s > ref_line.length() || left_end_s < 0 ||
-            right_start_s > ref_line.length() || right_end_s < 0)
-          continue;
 
-        ref_line.AddSpeedLimit(std::min(left_start_s, right_start_s),
-                               std::max(left_end_s, right_end_s),
-                               hdmap_unit.max_speed_limit());
+        if (left_start_s > reference_line.length() || left_end_s < 0 ||
+            right_start_s > reference_line.length() || right_end_s < 0) {
+          continue;
+        }
+        
+        reference_line.AddSpeedLimit(std::min(left_start_s, right_start_s),
+                                     std::max(left_end_s, right_end_s),
+                                     hdmap_unit.max_speed_limit());
       }
     } else {
-      ref_line.AddSpeedLimit(0.0, ref_line.length(), lane.max_speed_limit());
+      reference_line.AddSpeedLimit(0.0, reference_line.length(), lane_info.max_speed_limit());
     }
-    reference_lines->emplace_back(ref_line);
+    reference_lines->emplace_back(reference_line);
   }
 
   time_delay_ms_ = (pnc::Time::NowInSeconds() - start) * 1000.0;
