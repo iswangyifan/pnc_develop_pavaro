@@ -1,6 +1,8 @@
 #!/bin/bash
 
-source /deepway/integration/install/setup.bash
+source /deepway/intergration/install/setup.bash
+
+source_cmd="source /deepway/intergration/install/setup.bash;"
 
 prediction_remap="/perception/em/obstacles:=/origin/perception/em/obstacles
                   /prediction/viz/object:=/prediction/viz/object"
@@ -11,18 +13,21 @@ planning_remap="/pnc/planning:=/origin/pnc/planning
 control_remap="/pnc/control:=/origin/pnc/control
                control/predicted_trajectory_topic:=origin/control/predicted_trajectory_topic"
 
-debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model 
+debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model
+                  /debug_tool/viz/em_lanes:=/origin/debug_tool/viz/em_lanes
+                  /debug_tool/chassis_overlay:=/origin/debug_tool/chassis_overlay
                   /debug_tool/planning_overlay:=/origin/debug_tool/planning_overlay
-                  /debug_tool/chassis_overlay:=/origin/debug_tool/chassis_overlay"
-                  
-remap="/test_topic:=/origin/test_topic"
+                  /perception/viz/object:=/origin/perception/viz/object"
+                 
+remap=$debug_tool_remap
         
 bag_dir=""
+
+start_offset=0.00001
 
 prediction_cmd=false
 control_cmd=false
 planning_cmd=false
-debug_tool_cmd=false
 
 play_speed=1.0
 
@@ -45,29 +50,25 @@ while [ $# -gt 0 ]; do
       ;;
     -p)
       planning_cmd=true
-      debug_tool_cmd=true
-      remap="$remap $planning_remap $debug_tool_remap"
+      remap="$remap $planning_remap"
       shift 1;
       ;;
     -c)
       control_cmd=true
-      debug_tool_cmd=true
-      remap="$remap $control_remap $debug_tool_remap"
+      remap="$remap $control_remap"
       shift 1;
       ;;
     -pnc)
       planning_cmd=true
       control_cmd=true
-      debug_tool_cmd=true
-      remap="$remap $planning_remap $control_remap $debug_tool_remap"
+      remap="$remap $planning_remap $control_remap"
       shift 1;
       ;;
     -ppnc)
       prediction_cmd=true
       planning_cmd=true
       control_cmd=true
-      debug_tool_cmd=true
-      remap="$remap $planning_remap $control_remap $prediction_remap $debug_tool_remap"
+      remap="$remap $planning_remap $control_remap $prediction_remap"
       shift 1;
       ;;        
     -r)
@@ -80,6 +81,16 @@ while [ $# -gt 0 ]; do
       echo "play speed is ${2}"
       shift 2;
       ;;
+    -s)
+      start_offset=$2
+      echo "play start_offset is ${2}"
+      shift 2;
+    ;;
+    --start_offset)
+      start_offset=$2
+      echo "play start_offset is ${2}"
+      shift 2;
+    ;;
     *)
       echo "unknown option: $1"
       exit
@@ -111,7 +122,7 @@ do
   fi
 done < $bag_dir/metadata.yaml
 
-rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
+rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/log_sim_config.rviz &
 
 if [ $prediction_cmd == true ]
   then
@@ -120,20 +131,17 @@ fi
 
 if [ $control_cmd == true ]
   then
-    ros2 launch control_package control.launch.xml use_sim_time:=true &
+    terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml use_sim_time:=true" &
 fi
 
 if [ $planning_cmd == true ]
   then
-    ros2 launch planning_package planning.launch.xml use_sim_time:=true &
+    terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml use_sim_time:=true" &
 fi
 
-if [ $debug_tool_cmd == true ]
-  then
-    ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
-fi
+ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false publish_obj_marker:=true &
 
-ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed
+ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed --start-offset $start_offset
 
 pkill -f rviz2
 pkill -f planning_debug
