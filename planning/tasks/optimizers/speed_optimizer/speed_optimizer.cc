@@ -64,7 +64,7 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
     ADEBUG << "error: init_v < 0.0";
     init_s[1] = 0.0;
   }
-  if(init_s[1] + 0.1 * init_s[2] < 0.0){
+  if(init_s[1] + 0.01 * init_s[2] < 0.0){
     ADEBUG << "error: init_a too small ! < 0.0";
     init_s[2] = 0.0;
   }
