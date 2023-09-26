@@ -203,6 +203,7 @@ void PlanningNode::ResetFilePath() {
       lane_decider_default_config_file_;
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
+  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
 }
 
 void PlanningNode::prediction_callback(
@@ -364,7 +365,7 @@ void PlanningNode::PublishDebugMarker(
   auto reflines = deepway::pnc_map::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
-    ref_marker.header.frame_id = "vehicle";
+    ref_marker.header.frame_id = "local";
     // ref_marker.header.stamp = this->get_clock()->now();
     ref_marker.ns = "refline";
     if (debug_marker.markers.empty()) {
@@ -386,9 +387,12 @@ void PlanningNode::PublishDebugMarker(
       geometry_msgs::msg::Point point;
       point.x = ref_points[i].x();
       point.y = ref_points[i].y();
-      // deepway::pnc::TransformVehicleToLocalCoord(
-      //     pnc_loc.x, pnc_loc.y, pnc_loc.heading, &point.x, &point.y);
-      // ref_marker.points.emplace_back(std::move(point));
+      deepway::pnc::TransformVehicleToLocalCoord(
+          local_view_.localization->gloal_localize().x(),
+          local_view_.localization->gloal_localize().y(),
+          local_view_.localization->gloal_localize().theta(), &point.x,
+          &point.y);
+      ref_marker.points.emplace_back(std::move(point));
     }
     debug_marker.markers.push_back(ref_marker);
   }

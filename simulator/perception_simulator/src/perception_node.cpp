@@ -31,6 +31,7 @@ void PerceptionNode::InitParam() {
 
   // init gflag param
   pnc::File::GetGflagConfig(gflag_config_file_path);
+  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
 }
 
 void PerceptionNode::ObjectTimerCallback() {

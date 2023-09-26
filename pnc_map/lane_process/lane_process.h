@@ -5,13 +5,14 @@
 #ifndef PNC_MAP_LANE_PROCESS_LANE_PROCESS_H_
 #define PNC_MAP_LANE_PROCESS_LANE_PROCESS_H_
 
+#include <list>
+#include <memory>
+#include <utility>
+
 #include "em_lane.pb.h"
 #include "truck_state.pb.h"
 #include "pnc_map/reference_line.h"
 #include "common/truck_state/truck_state_provider.h"
-#include <list>
-#include <memory>
-#include <utility>
 
 namespace deepway {
 namespace pnc_map {
@@ -39,11 +40,6 @@ class LaneProcess {
  public:
   LaneProcess() = default;
   ~LaneProcess() = default;
-
-  static std::shared_ptr<LaneProcess> GetInstance() {
-    static auto instance = std::make_shared<LaneProcess>();
-    return instance;
-  }
 
   void UpdateTrackingUnits(const uint64_t seq,
                            const pnc::LocalizePose& em_loc,

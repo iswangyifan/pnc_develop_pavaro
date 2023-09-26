@@ -24,6 +24,7 @@ void HDMapServerNode::InitParam() {
   this->get_parameter("hdmap_config_file", hdmap_config_file_);
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
+  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
 }
 
 void HDMapServerNode::LocalizationCallback(
@@ -31,7 +32,7 @@ void HDMapServerNode::LocalizationCallback(
   truck_pose_.x = msg->local_localize_result.position.x;
   truck_pose_.y = msg->local_localize_result.position.y;
   truck_pose_.z = msg->local_localize_result.position.z;
-  truck_pose_.yaw = msg->local_localize_result.euler_ypr.z;
+  truck_pose_.yaw = msg->local_localize_result.euler_ypr.x;
   loc_received_ = true;
 }
 
