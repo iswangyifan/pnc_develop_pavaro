@@ -1,8 +1,8 @@
 #!/bin/bash
 
-source /deepway/intergration/install/setup.bash
+source /deepway/integration/install/setup.bash
 
-source_cmd="source /deepway/intergration/install/setup.bash;"
+source_cmd="source /deepway/integration/install/setup.bash;"
 
 prediction_remap="/perception/em/obstacles:=/origin/perception/em/obstacles
                   /prediction/viz/object:=/prediction/viz/object"
