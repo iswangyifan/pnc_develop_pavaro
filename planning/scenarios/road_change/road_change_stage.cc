@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "planning/common/planning_gflags/planning_gflags.h"
+#include "planning/common/util/util.h"
 #include "planning/scenarios/road_change/road_change_stage.h"
 
 #include "common/time/time.h"
@@ -60,30 +61,13 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
 
     const double stop_margin = 10.0;
     const std::string stop_id =
-        "8300000" + self_ref_line_info->reference_line().id();
+        "830000" + self_ref_line_info->reference_line().id();
     auto stop_s = std::max(0.0, truck_s + current_lane_remain - stop_margin);
-    // TODO(tony): stop_s = 0 tranjectory fallback will not stop
-    const auto* obstacle =
-        frame->CreateStopObstacle(self_ref_line_info, stop_id, stop_s);
-    if (!obstacle) {
-      AERROR << "Failed to create obstacle [" << stop_id << "]";
+    // TODO(tony): stop_s = 0 trajectory fallback will not stop
+    if (!planning::util::BuildStopDecision(stop_id, stop_s, 0.0, frame,
+                                           self_ref_line_info)) {
+      AERROR << "RoadChange : BuildStopDecision error!";
     }
-    const auto* stop_wall = self_ref_line_info->AddObstacle(obstacle);
-    if (!stop_wall) {
-      AERROR << "Failed to add obstacle[" << stop_id << "] to self lane";
-    }
-    const auto& stop_point =
-        self_ref_line_info->reference_line().GetReferencePoint(stop_s);
-
-    ObjectDecisionType stop;
-    auto* stop_decision = stop.mutable_stop();
-    stop_decision->set_distance_m(0.0);
-    stop_decision->set_stop_heading(stop_point.theta());
-    stop_decision->mutable_stop_point()->set_x(stop_point.x());
-    stop_decision->mutable_stop_point()->set_y(stop_point.y());
-    stop_decision->mutable_stop_point()->set_z(0.0);
-    auto* path_decision = self_ref_line_info->path_decision();
-    path_decision->SetLongitudinalDecision(stop_wall->id(), stop);
 
     auto speed = std::min(
         // FLAGS_road_change_cruise_speed,
