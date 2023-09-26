@@ -13,6 +13,7 @@ void DebugTool::InitParam() {
   this->declare_parameter<std::string>("control_mode", "KINEMATICS");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<bool>("publish_clock", false);
+  this->declare_parameter<bool>("publish_obj_marker", false);
   std::string gflag_config_file_path, truck_config_file;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("control_mode", control_mode_);
@@ -25,6 +26,7 @@ void DebugTool::InitParam() {
   }
   this->get_parameter("truck_config_file", truck_config_file);
   this->get_parameter("publish_clock", publish_clock_);
+  this->get_parameter("publish_obj_marker", publish_obj_marker_);
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -78,6 +80,118 @@ void DebugTool::TrailerDetectionCallback(
     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   is_trailer_ = msg->valid;
   trailer_angle_ = msg->theta;  // vehicle
+}
+
+void DebugTool::EmlanesCallback(
+    const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
+  visualization_msgs::msg::MarkerArray marker_array;
+
+  for (const auto& lane_mark : msg->lane_mark) {
+    // 得到每条车道线的方程和起止点
+    int id = lane_mark.position;
+    float c0 = lane_mark.curve_vehicle_coord.c0;
+    float c1 = lane_mark.curve_vehicle_coord.c1;
+    float c2 = lane_mark.curve_vehicle_coord.c2;
+    float c3 = lane_mark.curve_vehicle_coord.c3;
+    float s_start = lane_mark.curve_vehicle_coord.start;
+    float s_end = lane_mark.curve_vehicle_coord.end;
+
+    visualization_msgs::msg::Marker em_lane_marker;
+    em_lane_marker.header.frame_id = "vehicle";
+    if (marker_array.markers.empty()) {
+      em_lane_marker.id = 0;
+    } else {
+      em_lane_marker.id = marker_array.markers.back().id + 1;
+    }
+    em_lane_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    em_lane_marker.action = visualization_msgs::msg::Marker::ADD;
+    em_lane_marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    em_lane_marker.scale.x = 0.1;
+    em_lane_marker.scale.y = 0.1;
+    em_lane_marker.scale.z = 0.1;
+
+    if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
+      em_lane_marker.ns = "ego_lane";
+      em_lane_marker.color.r = 1.0;
+      em_lane_marker.color.g = 1.0;
+      em_lane_marker.color.b = 0.0;
+      em_lane_marker.color.a = 0.5;
+    } else {
+      em_lane_marker.ns = "other_lane";
+      em_lane_marker.color.r = 1.0;
+      em_lane_marker.color.g = 1.0;
+      em_lane_marker.color.b = 1.0;
+      em_lane_marker.color.a = 0.3;
+    }
+
+    // 在起止点区间内采样，得到离散点
+    float s_diff = 0.5;
+    int16_t n_pnt = (s_end > s_start) ? (int16_t(s_end - s_start) / s_diff) : 0;
+    for (int16_t i = 0; i < n_pnt; i++) {
+      geometry_msgs::msg::Point point;
+      point.x = s_start + float(i) * s_diff;
+      point.y = c0 + c1 * point.x + c2 * point.x * point.x +
+                c3 * point.x * point.x * point.x;
+      em_lane_marker.points.emplace_back(std::move(point));
+    }
+
+    marker_array.markers.push_back(em_lane_marker);
+  }
+
+  em_lanes_marker_pub_->publish(marker_array);
+}
+
+void DebugTool::VehicleBodyCallback(
+    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+  if (!vehicle_body_) {
+    vehicle_body_ = std::make_unique<chassis_msgs::msg::VehicleBodyInfo>(*msg);
+  } else {
+    *vehicle_body_ = *msg;
+  }
+}
+
+void DebugTool::EmObstaclesCallback(
+    const perception_em_msgs::msg::EmObstacles::SharedPtr msg) {
+  if (!publish_obj_marker_) {
+    return;
+  }
+  visualization_msgs::msg::MarkerArray marker_array;
+
+  // model
+  for (auto const& obstacle : msg->em_obstacle) {
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "vehicle";
+    marker.ns = "object_model";
+    marker.id = obstacle.id;
+    marker.type = visualization_msgs::msg::Marker::CUBE;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.pose.position.x = obstacle.position.x;
+    marker.pose.position.y = obstacle.position.y;
+    marker.pose.position.z = obstacle.position.z;
+    marker.pose.orientation.x = 0.0;
+    marker.pose.orientation.y = 0.0;
+    marker.pose.orientation.z =
+        0.0;  // sin(obstacle.theta / 2.0);// TODO：正方向待确定
+    marker.pose.orientation.w = 1.0;   // cos(obstacle.theta / 2.0);
+    marker.scale.x = obstacle.width;   // obstacle.length;
+    marker.scale.y = obstacle.length;  // obstacle.width;
+    marker.scale.z = obstacle.height;
+    marker.color.a = 1.0;
+    marker.color.r = 1.0;
+    marker.color.g = 0.0;
+    marker.color.b = 0.0;
+
+    builtin_interfaces::msg::Duration duration;
+    duration.sec = 0;
+    duration.nanosec = 5000000;  // 5ms
+    marker.lifetime = duration;
+    marker.text = "EmObstacles";
+    marker_array.markers.push_back(marker);
+  }
+
+  // info
+
+  em_object_marker_pub_->publish(marker_array);
 }
 
 void DebugTool::PlanningTrajCallback(
@@ -324,7 +438,7 @@ void DebugTool::MarkerTimerCallback() {
   }
 
   // marker_array.markers.push_back(hinge_marker);
-  marker_pub_->publish(marker_array);
+  ego_marker_pub_->publish(marker_array);
   // publish overlay text
   PublishOverlayText();
 }
@@ -375,9 +489,6 @@ void DebugTool::PublishOverlayText() {
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY) {
       planning_ss << "EMERGENCY_PULL_OVER_STANDBY";
-    } else if (planning_traj_->stage_type ==
-               planning_msgs::msg::Planning::EMERGENCY_STOP_RECENTER) {
-      planning_ss << "EMERGENCY_STOP_RECENTER";
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH) {
       planning_ss << "EMERGENCY_STOP_APPROACH";
@@ -470,18 +581,20 @@ void DebugTool::PublishOverlayText() {
   chassis_ss << "publish_clock: " << (publish_clock_ ? "True" : "False")
              << "\n";
   if (localization_) {
-    chassis_ss << "x:  " << localization_->local_localize_result.position.x
-               << "\n"
-               << "y:  " << localization_->local_localize_result.position.y
-               << "\n"
-               << "heading:  "
-               << localization_->local_localize_result.euler_ypr.z << "\n"
-               << "v:  "
-               << localization_->local_localize_result.velocity_in_vehicle.x
-               << "\n"
-               << "a: "
-               << localization_->local_localize_result
-                      .linear_acceleration_in_vehicle.x;
+    chassis_ss
+        << "x:  " << localization_->local_localize_result.position.x << "\n"
+        << "y:  " << localization_->local_localize_result.position.y << "\n"
+        << "heading:  " << localization_->local_localize_result.euler_ypr.x
+        << "\n"
+        << "v:  " << localization_->local_localize_result.velocity_in_vehicle.x
+        << "\n"
+        << "a: "
+        << localization_->local_localize_result.linear_acceleration_in_vehicle.x
+        << "\n";
+  }
+  if (vehicle_body_) {
+    chassis_ss << "hnp_work_status: " << int(vehicle_body_->hnp_work_status)
+               << "\n";
   }
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;

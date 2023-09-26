@@ -10,6 +10,7 @@ find_package(control_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
+find_package(chassis_msgs REQUIRED)
 find_package(rviz_2d_overlay_msgs REQUIRED)
 include_directories(${Python3_INCLUDE_DIRS})
 

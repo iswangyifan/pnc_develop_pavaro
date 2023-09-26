@@ -51,7 +51,7 @@ void LocalizationConversion(
     default:
       proto_ptr->set_state(LocalizeState::UNKNOWN_L);
   }
-  proto_ptr->set_heading(msg_ptr->local_localize_result.euler_ypr.z);
+  proto_ptr->set_heading(msg_ptr->local_localize_result.euler_ypr.x);
   proto_ptr->mutable_gloal_localize()->set_x(msg_ptr->global_localize_result.global_level.mercator_x);
   proto_ptr->mutable_gloal_localize()->set_y(msg_ptr->global_localize_result.global_level.mercator_y);
   proto_ptr->mutable_gloal_localize()->set_z(msg_ptr->global_localize_result.global_level.mercator_z);
