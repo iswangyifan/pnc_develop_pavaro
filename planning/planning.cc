@@ -146,10 +146,10 @@ bool Planning::CheckInput() {
     return false;
   }
 
-  if (!local_view_.prediction_obstacles->has_header()) {
-    AERROR << "Input prediction_obstacles is not ready!";
-    return false;
-  }
+  // if (!local_view_.prediction_obstacles->has_header()) {
+  //   AERROR << "Input prediction_obstacles is not ready!";
+  //   return false;
+  // }
 
   const double now = pnc::Time::NowInSeconds();
 
