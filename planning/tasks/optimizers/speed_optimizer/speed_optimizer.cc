@@ -60,6 +60,14 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
   const StGraphData& st_graph_data = reference_line_info->st_graph_data();
   const std::array<double, 3> init_s = {0.0, st_graph_data.init_point().v(),
                                         st_graph_data.init_point().a()};
+  if(init_s[1] < 0.0){
+    ADEBUG << "error: init_v < 0.0";
+    init_s[1] = 0.0;
+  }
+  if(init_s[1] + 0.01 * init_s[2] < 0.0){
+    ADEBUG << "error: init_a too small ! < 0.0";
+    init_s[2] = 0.0;
+  }
   ADEBUG << "init state: " << init_s[0] << ", " << init_s[1] << ", "
          << init_s[2];
 

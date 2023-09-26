@@ -369,6 +369,12 @@ void DynamicModelNode::ControlCmdCallback(
   } else {
     acc_cmd_ = msg->acceleration;
   }
+
+  //if speed == 0,set acc = 0
+  if(v_x1_ <= 0.0 && acc_cmd_ < 0.0){
+    acc_cmd_ = 0.0;
+  }
+
   wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
   if (control_cmd_time_stamp_ > 0) {
     control_time_ = now - control_cmd_time_stamp_;
