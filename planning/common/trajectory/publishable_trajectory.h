@@ -29,7 +29,7 @@ class PublishableTrajectory : public DiscretizedTrajectory {
     header_time_ = header_time;
   }
 
-  void PopulateTrajectoryProtobuf(ADCTrajectory* trajectory_pb);
+  bool PopulateTrajectoryProtobuf(ADCTrajectory* trajectory_pb);
 
  private:
   double header_time_ = 0.0;

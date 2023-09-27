@@ -58,7 +58,9 @@ bool TruckModelOptimizerOSQP::OptimizePath(
     const PathPoint& start_point,
     const PathBoundary* const boundary) {
   // 1. Init local virables
-  InitLocalVirables(start_point, boundary);
+  if (!InitLocalVirables(start_point, boundary)) {
+    return false;
+  }
 
   // 2. calculate reference points
   CalculateReferencePoints(reference_line);
@@ -563,10 +565,12 @@ TruckModelOptimizerOSQP::CalculateBoundByS(
   return bound;
 }
 
-void TruckModelOptimizerOSQP::InitLocalVirables(
+bool TruckModelOptimizerOSQP::InitLocalVirables(
     const pnc::PathPoint& start_point,
     const PathBoundary* const boundary) {
-  CHECK(boundary);
+  if (!boundary) {
+    return false;
+  }
   path_boundary_ = boundary;
   boundary_start_s_ = boundary->start_s();
   boundary_delta_s_ = boundary->delta_s();
@@ -579,6 +583,7 @@ void TruckModelOptimizerOSQP::InitLocalVirables(
   cost_ = std::numeric_limits<double>::infinity();
   status_ = false;
   boundary_label_ = boundary->label();
+  return true;
 }
 
 bool TruckModelOptimizerOSQP::Check() {

@@ -189,7 +189,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
       for (double end_s = s_lower; end_s <= s_upper;
            end_s += speed_decider_config_.min_s_resolution()) {
         if (speed_decider_config_.enable_speed_limit()) {
-          limit_speed = speed_limit.GetSpeedLimitByS(end_s);
+          speed_limit.GetSpeedLimitByS(end_s, &limit_speed);
         }
         double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
         const auto& s_poly = std::make_shared<PolynomialXOrder>();
@@ -234,7 +234,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
       for (double end_s = s_lower; end_s <= s_upper;
            end_s += speed_decider_config_.min_s_resolution()) {
         if (speed_decider_config_.enable_speed_limit()) {
-          limit_speed = speed_limit.GetSpeedLimitByS(end_s);
+          speed_limit.GetSpeedLimitByS(end_s, &limit_speed);
         }
         double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
         const auto& s_poly = std::make_shared<PolynomialXOrder>();
@@ -378,7 +378,8 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       traj_jerk = 0;
     }
 
-    // double limit_speed = std::fmin(cruising_speed_, speed_limit.GetSpeedLimitByS(traj_s));
+    // double limit_speed;
+    // limit_speed = std::fmin(cruising_speed_, speed_limit.GetSpeedLimitByS(traj_s, &limit_speed));
     // double min_v_constraint = MinVelocityInKinematicConstraints(t, init_s_[1], init_s_[2]);
 
     // double speed_upper_bound = std::fmax(limit_speed, min_v_constraint) * 1.1;
@@ -426,8 +427,8 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
 
     if (speed_decider_config_.enable_speed_limit()) {
       traj_s = std::fmax(0.0, traj_s);
-      double limit_speed =
-          st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s);
+      double limit_speed;
+      st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s, &limit_speed);
       delta_v = std::fmin(ref_s_dot[i].second, limit_speed) - traj_v;
     } else {
       delta_v = ref_s_dot[i].second - traj_v;

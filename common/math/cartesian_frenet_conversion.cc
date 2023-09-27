@@ -70,15 +70,17 @@ void CartesianFrenetConverter::cartesian_to_frenet(
   *ptr_s = rs;
 }
 
-void CartesianFrenetConverter::frenet_to_cartesian(
+bool CartesianFrenetConverter::frenet_to_cartesian(
     const double rs, const double rx, const double ry, const double rtheta,
     const double rkappa, const double rdkappa,
     const std::array<double, 3>& s_condition,
     const std::array<double, 3>& d_condition, double* const ptr_x,
     double* const ptr_y, double* const ptr_theta, double* const ptr_kappa,
     double* const ptr_v, double* const ptr_a) {
-  ACHECK(std::abs(rs - s_condition[0]) < 1.0e-6)
-      << "The reference point s and s_condition[0] don't match";
+  if (std::fabs(rs - s_condition[0]) >= 1.0e-6) {
+    AERROR << "The reference point s and s_condition[0] don't match";
+    return false;
+  }
 
   const double cos_theta_r = std::cos(rtheta);
   const double sin_theta_r = std::sin(rtheta);
@@ -113,6 +115,7 @@ void CartesianFrenetConverter::frenet_to_cartesian(
   *ptr_a = s_condition[2] * one_minus_kappa_r_d / cos_delta_theta +
            s_condition[1] * s_condition[1] / cos_delta_theta *
                (d_condition[1] * delta_theta_prime - kappa_r_d_prime);
+  return true;
 }
 
 double CartesianFrenetConverter::CalculateTheta(const double rtheta,

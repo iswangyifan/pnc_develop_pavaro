@@ -233,8 +233,6 @@ class KalmanFilter {
 template <typename T, unsigned int XN, unsigned int ZN, unsigned int UN>
 inline void KalmanFilter<T, XN, ZN, UN>::Predict(
     const Eigen::Matrix<T, UN, 1> &u) {
-  ACHECK(is_initialized_);
-
   x_ = F_ * x_ + B_ * u;
 
   P_ = F_ * P_ * F_.transpose() + Q_;
@@ -243,7 +241,6 @@ inline void KalmanFilter<T, XN, ZN, UN>::Predict(
 template <typename T, unsigned int XN, unsigned int ZN, unsigned int UN>
 inline void KalmanFilter<T, XN, ZN, UN>::Correct(
     const Eigen::Matrix<T, ZN, 1> &z) {
-  ACHECK(is_initialized_);
   y_ = z - H_ * x_;
 
   S_ = static_cast<Eigen::Matrix<T, ZN, ZN>>(H_ * P_ * H_.transpose() + R_);

@@ -17,7 +17,6 @@ PiecewiseJerkSpeedOptimizer::PiecewiseJerkSpeedOptimizer(
     const size_t num_of_knots, const double delta_t,
     const std::array<double, 3>& s_init)
     : pnc::QPSolver(5000) {
-  ACHECK(num_of_knots >= 2);
   num_of_knots_ = num_of_knots;
   kernel_dim_ = 5 * num_of_knots - 1;
   delta_t_ = delta_t;
@@ -43,7 +42,10 @@ bool PiecewiseJerkSpeedOptimizer::Optimize(
   if (!pnc::QPSolver::Optimize()) {
     return false;
   }
-  ACHECK(s && ds && dds);
+  if (s == nullptr || ds == nullptr || dds == nullptr) {
+    AERROR << "Input ptr is nullptr.";
+    return false;
+  }
   s->clear();
   ds->clear();
   dds->clear();
@@ -57,13 +59,11 @@ bool PiecewiseJerkSpeedOptimizer::Optimize(
 
 void PiecewiseJerkSpeedOptimizer::set_s_bounds(
     const std::vector<std::pair<double, double>>& s_bounds) {
-  ACHECK(s_bounds.size() == num_of_knots_);
   s_bounds_ = s_bounds;
 }
 
 void PiecewiseJerkSpeedOptimizer::set_ds_bounds(
     const std::vector<std::pair<double, double>>& ds_bounds) {
-  ACHECK(ds_bounds.size() == num_of_knots_);
   ds_bounds_ = ds_bounds;
 }
 
@@ -99,22 +99,37 @@ void PiecewiseJerkSpeedOptimizer::set_ddds_slack_bounds(
   }
 }
 
-void PiecewiseJerkSpeedOptimizer::set_s_ref(
+bool PiecewiseJerkSpeedOptimizer::set_s_ref(
     const std::vector<double>& s_ref) {
-  ACHECK(s_ref.size() == num_of_knots_);
+  if (s_ref.size() != num_of_knots_) {
+    AERROR << "size of reference s is " << s_ref.size()
+           << ", not equal to " << num_of_knots_;
+    return false;
+  }
   s_ref_ = s_ref;
+  return true;
 }
 
-void PiecewiseJerkSpeedOptimizer::set_ds_ref(
+bool PiecewiseJerkSpeedOptimizer::set_ds_ref(
     const std::vector<double>& ds_ref) {
-  ACHECK(ds_ref.size() == num_of_knots_);
+  if (ds_ref.size() != num_of_knots_) {
+    AERROR << "size of reference ds is " << ds_ref.size()
+           << ", not equal to " << num_of_knots_;
+    return false;
+  }
   ds_ref_ = ds_ref;
+  return true;
 }
 
-void PiecewiseJerkSpeedOptimizer::set_kappa_ref(
+bool PiecewiseJerkSpeedOptimizer::set_kappa_ref(
     const std::vector<double>& kappa_ref) {
-  ACHECK(kappa_ref.size() == num_of_knots_);
+  if (kappa_ref.size() != num_of_knots_) {
+    AERROR << "size of reference kappa is " << kappa_ref.size()
+           << ", not equal to " << num_of_knots_;
+    return false;
+  }
   kappa_ref_ = kappa_ref;
+  return true;
 }
 
 void PiecewiseJerkSpeedOptimizer::set_weight(
@@ -133,7 +148,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
     std::vector<c_int>* P_indices,
     std::vector<c_int>* P_indptr,
     std::vector<c_float>* q) {
-  ACHECK(P_data && P_indices && P_indptr && q);
+
   const int n = static_cast<int>(num_of_knots_);
   const int num_of_variables = 5 * n - 1;
   const int num_of_nonzeros = 5 * n - 1 + (n - 1);
@@ -199,7 +214,6 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
     value_index++;
   }
 
-  ACHECK(value_index == num_of_nonzeros);
   int ind_p = 0;
   for (int i = 0; i < num_of_variables; ++i) {
     P_indptr->emplace_back(ind_p);
@@ -225,7 +239,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
     std::vector<c_int>* A_indptr,
     std::vector<c_float>* lower_bounds,
     std::vector<c_float>* upper_bounds) {
-  ACHECK(A_data && A_indices && A_indptr && lower_bounds && upper_bounds);
+
   const int num_of_variables =
       5 * num_of_knots_ - 1;  // s s' s'' dds_slack ddds_slack
   const int num_of_constraints = num_of_variables + 3 * (num_of_knots_ - 1) + 3;
@@ -239,15 +253,11 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
   CalculateAffineInequalityConstraint(
       lower_bounds, upper_bounds, &variables, &constraint_index);
 
-  ACHECK(constraint_index == num_of_variables + num_of_knots_ - 1);
-
   CalculateAffineEquationConstraint(
       lower_bounds, upper_bounds, &variables, &constraint_index);
 
   CalculateAffineStartConstraint(
     lower_bounds, upper_bounds, &variables, &constraint_index);
-
-  ACHECK(constraint_index == num_of_constraints);
 
   int ind_p = 0;
   for (int i = 0; i < num_of_variables; ++i) {
@@ -266,7 +276,6 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
     std::vector<c_float>* const upper_bounds,
     std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
     int* const constraint_index) {
-  ACHECK(lower_bounds && upper_bounds && variables && constraint_index);
   const int n = num_of_knots_;
   for (int i = 0; i < variables->size(); i++) {
     if (i < n) {
@@ -328,7 +337,6 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineEquationConstraint(
     std::vector<c_float>* const upper_bounds,
     std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
     int* const constraint_index) {
-  ACHECK(lower_bounds && upper_bounds && variables && constraint_index);
   const int n = num_of_knots_;
   // s(i+1)' - s(i)' - 0.5 * delta_t * s(i)'' - 0.5 * delta_t * s(i+1)''
   for (int i = 0; i < n - 1; i++) {
@@ -372,7 +380,6 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineStartConstraint(
     std::vector<c_float>* const upper_bounds,
     std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
     int* const constraint_index) {
-  ACHECK(lower_bounds && upper_bounds && variables && constraint_index);
   const int n = num_of_knots_;
   // s_init
   (*variables)[0].emplace_back(*constraint_index, 1.0);

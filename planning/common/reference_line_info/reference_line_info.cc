@@ -211,7 +211,10 @@ const std::string ReferenceLineInfo::path_id() const {
 
 bool ReferenceLineInfo::CombinePathAndSpeedProfile(
     DiscretizedTrajectory* ptr_discretized_trajectory) {
-  ACHECK(ptr_discretized_trajectory != nullptr);
+  if (ptr_discretized_trajectory == nullptr) {
+    AERROR << "Input ptr is null.";
+    return false;
+  }
   
   const double relative_time = planning_start_point_.relative_time();
   const double start_s = planning_start_point_.path_point().s();
@@ -239,7 +242,10 @@ bool ReferenceLineInfo::CombinePathAndSpeedProfile(
     if (speed_point.s() > path_data_.TotalLength()) {
       break;
     }
-    pnc::PathPoint path_point = path_data_.GetPathPointByS(speed_point.s());
+    pnc::PathPoint path_point;
+    if (!path_data_.GetPathPointByS(speed_point.s(), &path_point)) {
+      return false;
+    }
     path_point.set_s(speed_point.s() + start_s);
     pnc::TrajectoryPoint trajectory_point;
     trajectory_point.mutable_path_point()->CopyFrom(path_point);

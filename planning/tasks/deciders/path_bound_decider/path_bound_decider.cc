@@ -123,8 +123,14 @@ bool PathBoundDecider::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     Frame* const frame) {
   // Sanity checks.
-  ACHECK(frame);
-  ACHECK(reference_line_info);
+  if (frame == nullptr) {
+    AERROR << "Frame ptr is nullptr.";
+    return false;
+  }
+  if (reference_line_info == nullptr) {
+    AERROR << "ReferenceLineInfo ptr is nullptr.";
+    return false;
+  }
 
   auto* path_boundary = reference_line_info->mutable_path_boundary();
   std::string blocking_obstacle_id;

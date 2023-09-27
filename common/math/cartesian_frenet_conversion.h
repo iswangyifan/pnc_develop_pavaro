@@ -50,7 +50,7 @@ class CartesianFrenetConverter {
    * Convert a vehicle state in Frenet frame to Cartesian frame.
    * Combine two independent 1d movement w.r.t. reference line to a 2d movement.
    */
-  static void frenet_to_cartesian(const double rs, const double rx,
+  static bool frenet_to_cartesian(const double rs, const double rx,
                                   const double ry, const double rtheta,
                                   const double rkappa, const double rdkappa,
                                   const std::array<double, 3>& s_condition,

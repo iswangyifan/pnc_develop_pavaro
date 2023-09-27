@@ -65,7 +65,8 @@ class LineSegment2d {
   Vec2d unit_direction_;
   double heading_ = 0.0;
   double length_ = 0.0;
-};  
+}; 
+ 
 } // namespace pnc
 } // namespace deepway
 #endif // COMMON_MATH_LINE_SEGMENT2D_H_

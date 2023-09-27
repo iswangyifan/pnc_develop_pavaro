@@ -12,8 +12,14 @@ int BuildStopDecision(
     const std::string& stop_wall_id, const double stop_line_s,
     const double stop_distance, Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  CHECK_NOTNULL(frame);
-  CHECK_NOTNULL(reference_line_info);
+  if (frame == nullptr) {
+    AERROR << "frame ptr is nullptr";
+    return -1;
+  }
+  if (reference_line_info == nullptr) {
+    AERROR << "reference lint info ptr is nullptr";
+    return -1;
+  }
 
   // check
   // ADEBUG << "stop_line_s = " << stop_line_s;

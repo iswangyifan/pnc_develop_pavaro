@@ -20,7 +20,10 @@ class SpeedLimit final {
  
   void AppendSpeedLimit(const double s, const double v) {
     if (!speed_limit_points_.empty()) {
-      DCHECK_GE(s, speed_limit_points_.back().first);
+      if (s < speed_limit_points_.back().first) {
+        AWARN << "Append s is little than the last s.";
+        return;
+      }
     }
     speed_limit_points_.emplace_back(s, v);
   }
@@ -29,9 +32,17 @@ class SpeedLimit final {
     return speed_limit_points_;
   }
 
-  double GetSpeedLimitByS(const double s) const {
-    CHECK_GE(speed_limit_points_.size(), 2U);
-    DCHECK_GE(s, speed_limit_points_.front().first);
+  bool GetSpeedLimitByS(const double s, double* const speed_limit) const {
+    if (speed_limit_points_.size() < 2) {
+      return false;
+    }
+    if (speed_limit == nullptr) {
+      return false;
+    }
+    if (s < speed_limit_points_.front().first) {
+      AERROR << "Lookup s is little.";
+      return false;
+    }
 
     auto compare_s = [](const std::pair<double, double>& point, const double s) {
       return point.first < s;
@@ -41,9 +52,11 @@ class SpeedLimit final {
                                      speed_limit_points_.end(), s, compare_s);
     
     if (it_lower == speed_limit_points_.end()) {
-      return (it_lower - 1)->second;
+      *speed_limit = (it_lower - 1)->second;
+      return true;
     }
-    return it_lower->second;
+    *speed_limit = it_lower->second;
+    return true;
   }
 
   void Clear() {

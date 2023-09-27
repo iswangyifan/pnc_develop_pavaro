@@ -34,22 +34,22 @@ class DiscretizedTrajectory : public std::vector<pnc::TrajectoryPoint> {
 
   virtual pnc::TrajectoryPoint Evaluate(const double relative_time) const;
 
-  virtual size_t QueryLowerBoundPoint(
-      const double relative_time, const double epsilon = 1.0e-5) const;
+  virtual bool QueryLowerBoundPoint(
+      const double relative_time, size_t* const index, const double epsilon = 1.0e-5) const;
 
   virtual size_t QueryNearestPoint(
       const pnc::Vec2d& position) const;
 
-  virtual void AppendTrajectoryPoint(
+  virtual bool AppendTrajectoryPoint(
       const pnc::TrajectoryPoint& trajectory_point);
 
-  virtual void AppendTrajectoryPoints(
+  virtual bool AppendTrajectoryPoints(
       const std::vector<pnc::TrajectoryPoint>& trajectory_points);
 
-  virtual void PrependTrajectoryPoint(
+  virtual bool PrependTrajectoryPoint(
       const pnc::TrajectoryPoint& trajectory_point);
 
-  virtual void PrependTrajectoryPoints(
+  virtual bool PrependTrajectoryPoints(
       const std::vector<pnc::TrajectoryPoint>& trajectory_points);
 
   const pnc::TrajectoryPoint& TrajectoryPointAt(const size_t index) const;

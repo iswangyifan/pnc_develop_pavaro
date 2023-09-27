@@ -65,7 +65,7 @@ class MassPointModelOptimizer : public pnc::QPSolver {
   void SetWarmStartX() override;
 
  private:
-  void InitLocalVirables(
+  bool InitLocalVirables(
       const pnc::PathPoint& start_point,
       const PathBoundary* const boundary);
 

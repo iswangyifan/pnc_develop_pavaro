@@ -54,7 +54,10 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   
   for (const auto* obstacle_item_ptr : path_decision->obstacles().Items()) {
     Obstacle* obstacle_ptr = path_decision->Find(obstacle_item_ptr->id());
-    CHECK(obstacle_ptr != nullptr);
+    if (obstacle_ptr == nullptr) {
+      AWARN << "obstacle ptr is nullptr.";
+      continue;
+    }
     if (!obstacle_ptr->HasLongitudinalDecision()) {
       ComputeSTBoundary(obstacle_ptr);
       continue;
@@ -154,7 +157,10 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
 
     const pnc::Box2d& obs_box = obstacle.bounding_box();
     for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
-      const pnc::PathPoint& path_point = path_data_.GetPathPointByS(pt_s);
+      pnc::PathPoint path_point;
+      if (!path_data_.GetPathPointByS(pt_s, &path_point)) {
+        return false;
+      }
       distance = CalculateBoxDistance(path_point, obs_box);
       ADEBUG << "The distance between path_point_s: " << pt_s
              << " and obs id: " << obstacle.id() << " is: " << distance;
@@ -209,7 +215,10 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         continue;
       }
       for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
-        const pnc::PathPoint& path_point = path_data_.GetPathPointByS(pt_s);
+        pnc::PathPoint path_point;
+        if (!path_data_.GetPathPointByS(pt_s, &path_point)) {
+          return false;
+        }
         distance = CalculateBoxDistance(path_point, obs_box);
         // ADEBUG << "The distance between path_point_s: " << pt_s
         //        << " and obs id: " << obstacle.id()
@@ -235,7 +244,10 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
               break;
             }
             if (!find_low) {
-              const auto& path_point = path_data_.GetPathPointByS(lower_s);
+              pnc::PathPoint path_point;
+              if (!path_data_.GetPathPointByS(lower_s, &path_point)) {
+                return false;
+              }
               if (!CheckOverlap(path_point, obs_box)) {
                 lower_s += fine_tuning_step_length;
               } else {
@@ -253,7 +265,10 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
               }
             }
             if (!find_up) {
-              const auto& path_point = path_data_.GetPathPointByS(upper_s);
+              pnc::PathPoint path_point;
+              if (!path_data_.GetPathPointByS(upper_s, &path_point)) {
+                return false;
+              }
               if (!CheckOverlap(path_point, obs_box)) {
                 upper_s -= fine_tuning_step_length;
               } else {

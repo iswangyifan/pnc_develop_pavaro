@@ -62,7 +62,9 @@ bool MassPointModelOptimizer::OptimizePath(
     const PathPoint& start_point,
     const PathBoundary* const boundary) {
   // 1. Init local virables
-  InitLocalVirables(start_point, boundary);
+  if(!InitLocalVirables(start_point, boundary)) {
+    return false;
+  }
 
   // 2. calculate reference points
   CalculateReferencePoints(reference_line);
@@ -335,10 +337,12 @@ MassPointModelOptimizer::CalculateBoundByS(
   return bound;
 }
 
-void MassPointModelOptimizer::InitLocalVirables(
+bool MassPointModelOptimizer::InitLocalVirables(
     const pnc::PathPoint& start_point,
     const PathBoundary* const boundary) {
-  CHECK(boundary);
+  if (!boundary) {
+    return false;
+  }
   path_boundary_ = boundary;
   boundary_start_s_ = boundary->start_s();
   boundary_delta_s_ = boundary->delta_s();
@@ -348,6 +352,7 @@ void MassPointModelOptimizer::InitLocalVirables(
   planning_end_s_ = boundary_end_s_ - 
       truck_config_.tractor_config().wheel_base() -
       truck_config_.tractor_config().front_overhang_length();
+  return true;
 }
 
 bool MassPointModelOptimizer::Check() {
