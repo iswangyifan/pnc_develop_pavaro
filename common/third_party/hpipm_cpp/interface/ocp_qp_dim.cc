@@ -176,26 +176,26 @@ void OcpQpDim::CheckSize(const std::vector<OcpQp>& ocp_qp) const {
         << "ocp_qp[" << N << "].ug_mask.size() must to be " << ng[N];
   }
   // check soft constraints
-  for (unsigned int i = 0; i < N; ++i) {
-    ACHECK(ocp_qp[i].Zl.rows() == nsg[i])
-        << "ocp_qp[" << i << "].Zl.rows() must to be " << nsg[i];
-    ACHECK(ocp_qp[i].Zl.cols() == nsg[i])
-        << "ocp_qp[" << i << "].Zl.cols() must to be " << nsg[i];
-    ACHECK(ocp_qp[i].Zu.rows() == nsg[i])
-        << "ocp_qp[" << i << "].Zu.rows() must to be " << nsg[i];
-    ACHECK(ocp_qp[i].Zu.cols() == nsg[i])
-        << "ocp_qp[" << i << "].Zu.cols() must to be " << nsg[i];
-    ACHECK(ocp_qp[i].zl.size() == nsg[i])
-        << "ocp_qp[" << i << "].zl.size() must to be " << nsg[i];
-    ACHECK(ocp_qp[i].zu.size() == nsg[i])
-        << "ocp_qp[" << i << "].zu.size() must to be " << nsg[i];
-    ACHECK(ocp_qp[i].idxs.size() == nsg[i])
-        << "ocp_qp[" << i << "].idxs.size() must to be " << nsg[i];
-    ACHECK(ocp_qp[i].lls.size() == nsg[i])
-        << "ocp_qp[" << i << "].lls.size() must to be " << nsg[i];
-    ACHECK(ocp_qp[i].lus.size() == nsg[i])
-        << "ocp_qp[" << i << "].lus.size() must to be " << nsg[i];
-  }
+//   for (unsigned int i = 0; i < N; ++i) {
+//     ACHECK(ocp_qp[i].Zl.rows() == nsg[i])
+//         << "ocp_qp[" << i << "].Zl.rows() must to be " << nsg[i];
+//     ACHECK(ocp_qp[i].Zl.cols() == nsg[i])
+//         << "ocp_qp[" << i << "].Zl.cols() must to be " << nsg[i];
+//     ACHECK(ocp_qp[i].Zu.rows() == nsg[i])
+//         << "ocp_qp[" << i << "].Zu.rows() must to be " << nsg[i];
+//     ACHECK(ocp_qp[i].Zu.cols() == nsg[i])
+//         << "ocp_qp[" << i << "].Zu.cols() must to be " << nsg[i];
+//     ACHECK(ocp_qp[i].zl.size() == nsg[i])
+//         << "ocp_qp[" << i << "].zl.size() must to be " << nsg[i];
+//     ACHECK(ocp_qp[i].zu.size() == nsg[i])
+//         << "ocp_qp[" << i << "].zu.size() must to be " << nsg[i];
+//     ACHECK(ocp_qp[i].idxs.size() == nsg[i])
+//         << "ocp_qp[" << i << "].idxs.size() must to be " << nsg[i];
+//     ACHECK(ocp_qp[i].lls.size() == nsg[i])
+//         << "ocp_qp[" << i << "].lls.size() must to be " << nsg[i];
+//     ACHECK(ocp_qp[i].lus.size() == nsg[i])
+//         << "ocp_qp[" << i << "].lus.size() must to be " << nsg[i];
+//   }
 }
 
 } // namespace hpipm

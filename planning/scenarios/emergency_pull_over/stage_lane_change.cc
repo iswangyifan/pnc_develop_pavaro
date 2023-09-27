@@ -11,6 +11,8 @@
 namespace deepway {
 namespace planning {
 
+constexpr double kInLaneOffset = 0.5;
+
 EmergencyPullOverStageLaneChange::EmergencyPullOverStageLaneChange(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
     : Stage(config, internal) {
@@ -52,7 +54,18 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
     if (reference_line_info->path_id() == frame->ego_lane_id() &&
         reference_line_info->reference_line().lane_order() ==
             pnc::LaneOrder::FIRST_LANE) {
-      return FinishStage();
+      pnc::SLPoint truck_sl;
+      reference_line_info->reference_line().XYToSL(
+          {frame->planning_start_point().path_point().x(),
+           frame->planning_start_point().path_point().y()},
+          &truck_sl);
+      if (std::abs(truck_sl.l()) <= kInLaneOffset) {
+        ADEBUG << "ego_l[" << truck_sl.l() << "] <= kInLaneOffset["
+           << kInLaneOffset << "], lane change stage finished";
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
+                     reference_line_info->path_id());
+        return FinishStage();
+      }
     }
 
     if (status) {

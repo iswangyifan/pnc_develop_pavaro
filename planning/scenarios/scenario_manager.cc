@@ -39,6 +39,12 @@ void ScenarioManager::ScenarioDispatch(const Frame& frame) {
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
 
   // TODO(wsy): select MRM scenario from system function state machine
+  // // test
+  // static bool transit_to_emergency_pull_over = false;
+  // if (pnc::TruckStateProvider::speed() > 5 || transit_to_emergency_pull_over) {
+  //   scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+  //   transit_to_emergency_pull_over = true;
+  // }
 
   if (current_scenario_->scenario_type() != pnc::ScenarioType::ROAD_CHANGE &&
       frame.DistToChangePoint() < FLAGS_road_change_in_distance_threshold) {
@@ -51,6 +57,7 @@ void ScenarioManager::ScenarioDispatch(const Frame& frame) {
 
   ADEBUG << "Current scenario: "
          << pnc::ScenarioType_Name(current_scenario_->scenario_type());
+  UpdatePlanningInternal(frame, scenario_type);
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ = CreateScenario(scenario_type);
   }
@@ -58,6 +65,12 @@ void ScenarioManager::ScenarioDispatch(const Frame& frame) {
 
 void ScenarioManager::UpdatePlanningInternal(
     const Frame& frame, const pnc::ScenarioType& scenario_type) {
+  // Update emergency pull over status
+  if (scenario_type != pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+    auto* pull_over_status = internal_->mutable_planning_status()
+                                ->mutable_emergency_pull_over_status();
+    pull_over_status->set_plan_pull_over_path(false);
+  }
   
 }
 

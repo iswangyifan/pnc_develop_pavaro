@@ -32,6 +32,9 @@ message PathBoundDeciderConfig {
   optional double adc_buff_coeff = 8;
   optional double obstacles_bound_lat_max = 9;
   optional double passible_buff = 10;
+  optional double pull_over_approach_lon_distance_adjust_factor = 11;
+  optional double pull_over_road_edge_buffer = 12;
+  optional double pull_over_obstacle_buffer = 13;
 
 }
 
@@ -99,6 +102,11 @@ message PathOptimizerWeights {
   optional double beta = 4 [default = 1.0];
   optional double kappa = 5 [default = 1.0];
   optional double dkappa = 6 [default = 1.0];
+  optional double target_l_slack = 7 [default = 10000.0];
+  optional double target_theta_slack = 8 [default = 10000.0];
+
+  optional double max_target_l_slack_ = 9 [default = 0.2];
+  optional double max_target_theta_slack_ = 10 [default = 0.17];
 }
 
 message SpeedDeciderWeights {
