@@ -117,16 +117,16 @@ void DebugTool::EmlanesCallback(
 
     if (lane_mark.type == 1) {
       // sigle dash line
-      SingleDashLine sdl(6,2);
+      SingleDashLine sdl(4,6);
       sdl.set_frame_id("vehicle");
       sdl.set_lifetime_in_seconds(0.5);
-      sdl.set_scale(0.2, 0.2, 0.2);
+      sdl.set_scale(0.15, 0.15, 0.15);
       sdl.set_points(points);
       if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
         sdl.set_rgba(1.0, 1.0, 0.0, 0.5);
         sdl.set_ns("ego_lane");
       } else {
-        sdl.set_rgba(1.0, 1.0, 1.0, 0.3);
+        sdl.set_rgba(1.0, 1.0, 1.0, 0.5);
         sdl.set_ns("other_lane");
       }
       const auto& markers = sdl.GetMarkers(new_id);
@@ -138,13 +138,13 @@ void DebugTool::EmlanesCallback(
       SingleSolidLine ssl;
       ssl.set_frame_id("vehicle");
       ssl.set_lifetime_in_seconds(1.0);
-      ssl.set_scale(0.1, 0.1, 0.1);
+      ssl.set_scale(0.15, 0.15, 0.15);
       ssl.set_points(points);
       if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
         ssl.set_rgba(1.0, 1.0, 0.0, 0.5);
         ssl.set_ns("ego_lane");
       } else {
-        ssl.set_rgba(1.0, 1.0, 1.0, 0.3);
+        ssl.set_rgba(1.0, 1.0, 1.0, 0.5);
         ssl.set_ns("other_lane");
       }
       marker_array.markers.push_back(ssl.GetMarker(new_id));
