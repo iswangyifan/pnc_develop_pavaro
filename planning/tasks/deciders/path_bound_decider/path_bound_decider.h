@@ -16,7 +16,8 @@ struct ObstacleBoundSection {
   size_t end_idx;
   std::string obstacle_id;
   ObstacleBoundSection() = default;
-  ObstacleBoundSection(const size_t input_start_idx, const size_t input_end_idx, const std::string& input_id) {
+  ObstacleBoundSection(const size_t input_start_idx, const size_t input_end_idx,
+                       const std::string& input_id) {
     start_idx = input_start_idx;
     end_idx = input_end_idx;
     obstacle_id = input_id;
@@ -27,6 +28,7 @@ struct ObstacleBoundSection {
     obstacle_id = other.obstacle_id;
   }
 };
+
 class PathBoundDecider : public Task {
  public:
   PathBoundDecider(const pnc::TaskConfig& config,
@@ -39,39 +41,71 @@ class PathBoundDecider : public Task {
  private:
   void InitPathBoundDecider(const Frame& frame,
                             const ReferenceLineInfo& reference_line_info);
+  void TrimPathBounds(const int path_blocked_idx,
+                      std::vector<std::tuple<double, double, double>>* const
+                          path_boundaries) const;
+  
+  bool InitPathBound(
+      const pnc_map::ReferenceLine& reference_line,
+      std::vector<std::tuple<double, double, double>>* const path_bound);
 
-  void TrimPathBounds(
-      const int path_blocked_idx,
-      std::vector<std::tuple<double, double, double>>* const path_boundaries) const;
-  void ADCBoundWithBuffer(const ReferenceLineInfo& reference_line_info,
-                          double* const adc_bound_left,
-                          double* const adc_bound_right);
-  bool InitLaneBound(
-      const ReferenceLineInfo& reference_line_info,
+  bool InitLaneBoundByFallbackBound(
+      const std::vector<std::tuple<double, double, double>>& fallback_bound,
       std::vector<std::tuple<double, double, double>>* const lane_bound);
 
-  bool InitObstacleBound(
+  bool InitObstacleBoundByLaneBound(
       const ReferenceLineInfo& reference_line_info,
       const std::vector<std::tuple<double, double, double>>& lane_bound,
       std::vector<std::tuple<double, double, double>>* const obstacles_bound);
 
-  bool GenerateLaneBound(
+  bool GenerateRegularFallBackBound(
       const ReferenceLineInfo& reference_line_info,
-      std::vector<std::tuple<double, double, double>>* const lane_bound);
+      const std::pair<double, double>& shift_distance,
+      const std::pair<double, double>& adc_bound,
+      std::vector<std::tuple<double, double, double>>* const fallback_bound);
+  bool GeneratePullOverFallBackBound(
+      const ReferenceLineInfo& reference_line_info,
+      const std::pair<double, double>& adc_bound,
+      std::vector<std::tuple<double, double, double>>* const fallback_bound);
 
-  bool GenerateObstaclesBound(
+  bool GenerateEmergencyPullOverBound(
+      const ReferenceLineInfo& reference_line_info,
+      const std::pair<double, double>& shift_distance,
+      const std::pair<double, double>& adc_bound,
+      std::vector<std::tuple<double, double, double>>* const lane_bound,
+      std::vector<std::tuple<double, double, double>>* const obstacles_bound,
+      std::string* const blocking_obstacle_id, bool* const is_bound_clear);
+
+  bool GenerateRegularBound(
+      const ReferenceLineInfo& reference_line_info,
+      std::vector<std::tuple<double, double, double>>* const lane_bound,
+      std::vector<std::tuple<double, double, double>>* const obstacles_bound,
+      std::string* const blocking_obstacle_id, bool* const is_bound_clear);
+
+  bool GenerateStaticObstaclesBound(
       const ReferenceLineInfo& reference_line_info,
       std::vector<std::tuple<double, double, double>>* const obstacles_bound,
       std::vector<ObstacleBoundSection>* const left_obstacle_bound_sections,
       std::vector<ObstacleBoundSection>* const right_obstacle_bound_sections);
+
   bool UpdateLaneBoundByObstacleBound(
       const std::vector<std::tuple<double, double, double>>& obstacles_bound,
       std::vector<std::tuple<double, double, double>>* const lane_bound);
+
   bool GetBoundaryFromLanesAndADC(
       const ReferenceLineInfo& reference_line_info,
-      std::vector<std::tuple<double, double, double>>* const lane_bound);
+      const std::pair<double, double>& shift_distance,
+      const std::pair<double, double>& adc_bound,
+      std::vector<std::tuple<double, double, double>>* const path_bound);
+  void UpdatePullOverBoundaryByLaneAndADC(
+      const ReferenceLineInfo& reference_line_info,
+      const std::pair<double, double>& adc_bound,
+      std::vector<std::tuple<double, double, double>>* const path_bound);
+  bool GetBoundaryFromRoad(
+      const ReferenceLineInfo& reference_line_info,
+      std::vector<std::tuple<double, double, double>>* const path_bound);
 
-  void UpdateObstaclesBoundaryAndCenterLineWithBuffer(
+  void UpdateObstaclesBoundaryAndCenterLine(
       size_t idx, double left_bound, double right_bound,
       std::vector<std::tuple<double, double, double>>* const path_boundaries,
       double* const center_line);
@@ -92,13 +126,17 @@ class PathBoundDecider : public Task {
   SortObstaclesForSweepLine(
       const IndexedList<std::string, Obstacle>& indexed_obstacles);
 
-  void DrawDebugInfo(const PathBoundary& path_bound, const std::string& title);
   double GetWidthAccordingtoKappa(const double kappa,
                                   const double margin) const;
+  void SampleKappas(const pnc_map::ReferenceLine& reference_line,
+                    const double s_range_start, const double s_range_end,
+                    const double s_resolution,
+                    std::vector<double>* const sample_kappas) const;
   void FiltKappas(const std::vector<double>& origin_kappas,
                   std::vector<double>* const filted_kappas) const;
   double GetWidthAccordingKappa(const double length, const double width,
                                 const double kappa, const double margin) const;
+
   bool ExtendBound(
       const std::vector<ObstacleBoundSection>& left_obstacle_bound_sections,
       const std::vector<ObstacleBoundSection>& right_obstacle_bound_sections,
@@ -107,10 +145,12 @@ class PathBoundDecider : public Task {
       std::vector<std::tuple<double, double, double>>* const lane_bound,
       std::vector<std::tuple<double, double, double>>* const obstacles_bound)
       const;
+
   void ExtendLaneBound(
       const std::vector<ObstacleBoundSection>& sections, const bool is_left,
       const std::vector<std::tuple<double, double, double>>& obstacles_bound,
       std::vector<std::tuple<double, double, double>>* const lane_bound) const;
+
   bool CheckBlocking(
       const ReferenceLineInfo& reference_line_info,
       const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
@@ -119,10 +159,39 @@ class PathBoundDecider : public Task {
       std::vector<std::tuple<double, double, double>>* const obstacles_bound,
       std::string* const blocking_obstacle_id,
       bool* const is_bound_clear) const;
-  void CalculateTrajectoryKappas(
+
+  void FiltTrajectoryKappas(
       const pnc_map::ReferenceLine& reference_line, const double s_range_start,
       const double s_range_end, const double s_resolution,
-      std::vector<double>* const reference_points_kappas);
+      std::vector<double>* const filted_kappas);
+
+  int IsPointWithinPathBound(
+      const ReferenceLineInfo& reference_line_info, const double x,
+      const double y,
+      const std::vector<std::tuple<double, double, double>>& path_bound) const;
+
+  bool UpdatePullOverPosition(
+      const Frame& frame, const ReferenceLineInfo& reference_line_info, 
+      std::vector<std::tuple<double, double, double>>* const path_bound,
+      std::vector<std::tuple<double, double, double>>* const lane_bound) const;
+
+  void FindEmergencyPullOverS(const ReferenceLineInfo& reference_line_info,
+                              double* pull_over_s) const;
+
+  bool SearchPullOverPosition(
+      const Frame& frame, const ReferenceLineInfo& reference_line_info,
+      const std::vector<std::tuple<double, double, double>>& path_bound,
+      std::tuple<double, double, double, int>* const pull_over_configuration) const;
+
+  void DrawDebugInfo(const PathBoundary& path_bound, const std::string& title);
+
+  void DrawPullOverInfo(const pnc_map::ReferenceLine& reference_line);
+
+  std::pair<double, double> UpdateShiftDistance(
+      const pnc_map::ReferenceLine& reference_line);
+
+  std::pair<double, double> ADCBoundWithBuffer(
+      const ReferenceLineInfo& reference_line_info) const;
 
  private:
   double adc_frenet_s_ = 0.0;
@@ -137,9 +206,11 @@ class PathBoundDecider : public Task {
   double s_range_start_ = 0.0;
   double s_range_end_ = 0.0;
   double s_resolution_ = 0.0;
-  std::vector<double> filted_kappas_;
+  
   bool left_lane_bound_soft_ = true;
   bool right_lane_bound_soft_ = true;
+
+  std::vector<double> filted_kappas_;
 };
 
 }  // namespace planning
