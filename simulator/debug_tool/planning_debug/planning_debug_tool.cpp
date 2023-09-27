@@ -4,6 +4,8 @@
  *****************************************************************************/
 #include "simulator/debug_tool/planning_debug/planning_debug_tool.h"
 
+#include "simulator/common/line_marker/line_marker.h"
+
 namespace deepway {
 namespace simulator {
 
@@ -96,46 +98,57 @@ void DebugTool::EmlanesCallback(
     float s_start = lane_mark.curve_vehicle_coord.start;
     float s_end = lane_mark.curve_vehicle_coord.end;
 
-    visualization_msgs::msg::Marker em_lane_marker;
-    em_lane_marker.header.frame_id = "vehicle";
-    if (marker_array.markers.empty()) {
-      em_lane_marker.id = 0;
-    } else {
-      em_lane_marker.id = marker_array.markers.back().id + 1;
-    }
-    em_lane_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
-    em_lane_marker.action = visualization_msgs::msg::Marker::ADD;
-    em_lane_marker.lifetime = rclcpp::Duration::from_seconds(0.1);
-    em_lane_marker.scale.x = 0.1;
-    em_lane_marker.scale.y = 0.1;
-    em_lane_marker.scale.z = 0.1;
-
-    if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
-      em_lane_marker.ns = "ego_lane";
-      em_lane_marker.color.r = 1.0;
-      em_lane_marker.color.g = 1.0;
-      em_lane_marker.color.b = 0.0;
-      em_lane_marker.color.a = 0.5;
-    } else {
-      em_lane_marker.ns = "other_lane";
-      em_lane_marker.color.r = 1.0;
-      em_lane_marker.color.g = 1.0;
-      em_lane_marker.color.b = 1.0;
-      em_lane_marker.color.a = 0.3;
-    }
-
     // 在起止点区间内采样，得到离散点
+    std::vector<deepway::pnc::Vec2d> points;
     float s_diff = 0.5;
     int16_t n_pnt = (s_end > s_start) ? (int16_t(s_end - s_start) / s_diff) : 0;
     for (int16_t i = 0; i < n_pnt; i++) {
-      geometry_msgs::msg::Point point;
-      point.x = s_start + float(i) * s_diff;
-      point.y = c0 + c1 * point.x + c2 * point.x * point.x +
-                c3 * point.x * point.x * point.x;
-      em_lane_marker.points.emplace_back(std::move(point));
+      double x = s_start + float(i) * s_diff;
+      double y = c0 + c1 * x + c2 * x * x + c3 * x * x * x;
+      points.emplace_back(x, y);
     }
 
-    marker_array.markers.push_back(em_lane_marker);
+    int new_id = 0;
+    if (marker_array.markers.empty()) {
+      new_id = 0;
+    } else {
+      new_id = marker_array.markers.back().id + 1;
+    }
+
+    if (lane_mark.type == 1) {
+      // sigle dash line
+      SingleDashLine sdl(6,2);
+      sdl.set_frame_id("vehicle");
+      sdl.set_lifetime_in_seconds(0.5);
+      sdl.set_scale(0.2, 0.2, 0.2);
+      sdl.set_points(points);
+      if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
+        sdl.set_rgba(1.0, 1.0, 0.0, 0.5);
+        sdl.set_ns("ego_lane");
+      } else {
+        sdl.set_rgba(1.0, 1.0, 1.0, 0.3);
+        sdl.set_ns("other_lane");
+      }
+      const auto& markers = sdl.GetMarkers(new_id);
+      for (const auto& marker : markers) {
+        marker_array.markers.push_back(marker);
+      }
+    } else {
+      // single solid line
+      SingleSolidLine ssl;
+      ssl.set_frame_id("vehicle");
+      ssl.set_lifetime_in_seconds(1.0);
+      ssl.set_scale(0.1, 0.1, 0.1);
+      ssl.set_points(points);
+      if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
+        ssl.set_rgba(1.0, 1.0, 0.0, 0.5);
+        ssl.set_ns("ego_lane");
+      } else {
+        ssl.set_rgba(1.0, 1.0, 1.0, 0.3);
+        ssl.set_ns("other_lane");
+      }
+      marker_array.markers.push_back(ssl.GetMarker(new_id));
+    }
   }
 
   em_lanes_marker_pub_->publish(marker_array);
