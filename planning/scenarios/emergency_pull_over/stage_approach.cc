@@ -15,7 +15,8 @@
 namespace deepway {
 namespace planning {
 
-constexpr double kStopDistanceTolerance = 8.0;
+constexpr double kStopDistanceTolerance = 5.0;
+constexpr double kStopDistanceBuffer = 3.0;
 
 EmergencyPullOverStageApproach::EmergencyPullOverStageApproach(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
@@ -54,12 +55,13 @@ Stage::Status EmergencyPullOverStageApproach::Process(Frame* frame) {
     reference_line.XYToSL(pull_over_xy, &pull_over_sl);
     const double stop_distance =
         scenario_config_->emergency_pull_over_config().stop_distance();
-    stop_line_s = pull_over_sl.s() + stop_distance +
+    stop_line_s = pull_over_sl.s() + stop_distance + kStopDistanceBuffer +
                   tractor_config.front_edge_to_center() +
                   tractor_config.rear_axle_to_center();
     ADEBUG << "stop_distance: " << stop_distance
            << ", pull_over_s: " << pull_over_sl.s()
-           << ", stop_line_s: " << stop_line_s;
+           << ", stop_line_s: " << stop_line_s
+           << ", pull_over_l: " << pull_over_sl.l();
 
     const std::string virtual_obstacle_id = "8293899";
     int ret = planning::util::BuildStopDecision(virtual_obstacle_id,
@@ -77,7 +79,10 @@ Stage::Status EmergencyPullOverStageApproach::Process(Frame* frame) {
   if (stop_line_s > 0.0) {
     const double ego_front_edge_s =
         reference_line_info->tractor_sl_boundary().end_s();
-    double distance = stop_line_s - ego_front_edge_s;
+    double distance =
+        stop_line_s - ego_front_edge_s -
+        scenario_config_->emergency_pull_over_config().stop_distance() -
+        kStopDistanceBuffer;
     const double ego_speed =
       reference_line_info->truck_state().tractor_state().linear_velocity();
     ADEBUG << "ego_speed: " << ego_speed << ", distance: " << distance;

@@ -124,7 +124,8 @@ bool LaneDecider::Process(Frame* const frame) {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
     }
   } else if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
-    ADEBUG << "lane change status";
+    ADEBUG << "lane change status, change_direction_: "
+           << static_cast<int>(change_direction_);
     double lane_change_sucess_judge_dis = last_left_lane_width_;
     if (change_direction_ == LaneChangeDirection::LEFT) {
       lane_change_sucess_judge_dis =
@@ -791,10 +792,11 @@ bool LaneDecider::PreLaneChangeDesision(Frame* const frame,
 
   const auto& emergency_pull_over_status =
       internal_->planning_status().emergency_pull_over_status();
-  if (emergency_pull_over_status.lane_change_right() &&
+  if (emergency_pull_over_status.lane_change_right() /*&&
       cur_reference_line_info_->reference_line().lane_order() !=
-          pnc::LaneOrder::FIRST_LANE && right_reference_line_info_) {
+          pnc::LaneOrder::FIRST_LANE && right_reference_line_info_*/) {
     *direction = LaneChangeDirection::RIGHT;
+    change_direction_ = LaneChangeDirection::RIGHT;
     ADEBUG << "Emergency pull over, need to change lane";
     return true;
   }

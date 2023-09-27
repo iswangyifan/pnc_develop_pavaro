@@ -63,10 +63,16 @@ class TruckModelOptimizer {
     return boundary_label_;
   }
 
+  void SetTarget(const double x, const double y, const double theta);
+
  private:
   void InitLocalVirables(
       const pnc::PathPoint& start_point,
       const PathBoundary* const boundary);
+
+  void RsetTargetInfo();
+
+  void CalculateTargetInfo(const pnc_map::ReferenceLine& reference_line);
 
   void CalculateStartPointConstraint(
       const pnc::PathPoint& start_point);
@@ -139,6 +145,15 @@ class TruckModelOptimizer {
   double boundary_end_s_;
   double planning_end_s_;
 
+  // target info
+  bool has_target_ = false;
+  double target_x_ = 0.0;
+  double target_y_ = 0.0;
+  double target_theta_ = 0.0;
+  double target_l_ = 0.0;
+  double target_theta_error_ = 0.0;
+  int target_index_ = std::numeric_limits<int>::max();
+
   std::unordered_map<int, double> index_delta_s_map_;
   pnc::PathPoint planning_start_point_;
   std::vector<pnc::PathPoint> reference_points_;
@@ -196,6 +211,14 @@ class TruckModelOptimizer {
 
   Eigen::VectorXd negative_kl_ = Eigen::VectorXd::Zero(1);
   Eigen::VectorXd positive_kl_ = Eigen::VectorXd::Zero(1);
+
+  // slack matrxi
+  Eigen::MatrixXd Zl_ = Eigen::MatrixXd::Zero(2, 2);
+  Eigen::MatrixXd Zu_ = Eigen::MatrixXd::Zero(2, 2);
+  Eigen::VectorXd zl_ = Eigen::VectorXd::Zero(2);
+  Eigen::VectorXd zu_ = Eigen::VectorXd::Zero(2);
+  Eigen::VectorXd lls_ = Eigen::VectorXd::Zero(2);
+  Eigen::VectorXd lus_ = Eigen::VectorXd::Zero(2);
 };
 
 } // namespace planning

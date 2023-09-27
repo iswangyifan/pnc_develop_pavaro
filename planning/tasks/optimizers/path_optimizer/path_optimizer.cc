@@ -92,6 +92,12 @@ bool PathOptimizer::OptimizeMultiThread() {
     auto& optimizer = truck_model_optimizers_[i];
     optimizer.set_weights(optimizer_weights);
     optimizer.SetSpeedInfo(init_speed, cruise_speed);
+
+    if (internal_->planning_status().has_path_point_to_pass_through()) {
+      auto& target = internal_->planning_status().path_point_to_pass_through();
+      optimizer.SetTarget(target.x(), target.y(), target.theta());
+    }
+    
     const auto& boundary = path_boundarys[i];
     results.push_back(
         std::async(std::launch::async, &TruckModelOptimizer::OptimizePath, &optimizer, 
@@ -118,9 +124,11 @@ bool PathOptimizer::OptimizeMultiThread() {
   auto* path_data = reference_line_info_->mutable_path_data();
   for (auto& optimizer : truck_model_optimizers_) {
     if (use_regular && optimizer.boundary_label() == "regular") {
+      ADEBUG << "Use regular bound.";
       optimizer.GetOptimizePath(path_data);
       break;
     } else if (!use_regular && optimizer.boundary_label() == "fallback") {
+      ADEBUG << "Use fallback bound.";
       optimizer.GetOptimizePath(path_data);
       break;
     } 
@@ -157,6 +165,11 @@ bool PathOptimizer::OptimizeSequence() {
     if (!path_boundary.Vailed()) {
       AERROR << path_boundary.label() << "path boundary is not vailed!";
       continue;
+    }
+
+    if (internal_->planning_status().has_path_point_to_pass_through()) {
+      auto& target = internal_->planning_status().path_point_to_pass_through();
+      truck_model_optimizer_.SetTarget(target.x(), target.y(), target.theta());
     }
     
     status = truck_model_optimizer_.OptimizePath(
