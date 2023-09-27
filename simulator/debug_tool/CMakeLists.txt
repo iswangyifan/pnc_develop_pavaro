@@ -43,6 +43,8 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/truck_config/truck_config_provider.cc
      ${pnc_common_folder}/time/time.cc     
      ${pnc_common_folder}/third_party/collision_lib/gjk.cc
+     ${pnc_common_folder}/math/line_segments.cc
+     ${pnc_common_folder}/math/line_segment2d.cc
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
