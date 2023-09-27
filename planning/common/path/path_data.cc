@@ -23,16 +23,26 @@ double PathData::TotalLength() const {
   return planned_path_.back().s() - planned_path_.front().s();
 }
 
-pnc::PathPoint PathData::GetPathPointByS(const double s) const {
-  ACHECK(!planned_path_.empty());
+bool PathData::GetPathPointByS(const double s, pnc::PathPoint* const pt) const {
+  if (planned_path_.empty()) {
+    AERROR << "planned path is empty.";
+    return false;
+  }
+  if (pt == nullptr) {
+    AERROR << "Input point ptr is nullptr.";
+    return false;
+  }
   auto it_lower = QueryLowerBound(planned_path_, s);
   if (it_lower == planned_path_.begin()) {
-    return planned_path_.front();
+    *pt = planned_path_.front();
+    return true;
   }
   if (it_lower == planned_path_.end()) {
-    return planned_path_.back();
+    *pt = planned_path_.back();
+    return true;
   }
-  return pnc::Interpolate(*(it_lower - 1), *it_lower, s);
+  *pt = pnc::Interpolate(*(it_lower - 1), *it_lower, s);
+  return true;
 }
 
 bool PathData::set_frenet_points(

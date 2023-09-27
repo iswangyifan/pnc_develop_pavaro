@@ -62,7 +62,7 @@ struct OcpQpIpmSolverSettings {
   int split_step = 0;
 
   /// @brief Check the settings. If something is wrong, throws an exception.
-  void CheckSettings() const;
+  bool CheckSettings() const;
 };
 
 } // namespace hpipm

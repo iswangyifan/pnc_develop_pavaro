@@ -73,7 +73,7 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
 
 pnc::TrajectoryPoint TrajectoryAnalyzer::QueryMatchedTrajectoryPoint(
     const double x, const double y) {
-  CHECK_GT(trajectory_points_.size(), 0U);
+  // CHECK_GT(trajectory_points_.size(), 0U);
 
   double d_min = PointDistanceSquare(trajectory_points_.front(), x, y);
   size_t index_min = 0;

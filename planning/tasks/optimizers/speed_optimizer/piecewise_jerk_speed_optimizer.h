@@ -39,11 +39,11 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   void set_ddds_slack_bounds(const double slack_lower_bound,
                              const double slack_upper_bound);
 
-  void set_s_ref(const std::vector<double>& s_ref);
+  bool set_s_ref(const std::vector<double>& s_ref);
 
-  void set_ds_ref(const std::vector<double>& ds_ref);
+  bool set_ds_ref(const std::vector<double>& ds_ref);
 
-  void set_kappa_ref(const std::vector<double>& kappa_ref);
+  bool set_kappa_ref(const std::vector<double>& kappa_ref);
 
   void set_weight(const SpeedOptimizerWeights& config);
 

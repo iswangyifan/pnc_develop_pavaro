@@ -65,7 +65,10 @@ double LineSegment2d::DistanceTo(const Vec2d &point) const {
 
 double LineSegment2d::DistanceTo(const Vec2d &point,
                                  Vec2d *const nearest_pt) const {
-  ACHECK(nearest_pt != NULL);
+  if (nearest_pt == NULL) {
+    AERROR << "Input ptr is null";
+    return 0.0;
+  }
   if (length_ <= kMathEpsilon) {
     *nearest_pt = start_;
     return point.DistanceTo(start_);
@@ -103,7 +106,10 @@ double LineSegment2d::DistanceSquareTo(const Vec2d &point) const {
 
 double LineSegment2d::DistanceSquareTo(const Vec2d &point,
                                        Vec2d *const nearest_pt) const {
-  ACHECK(nearest_pt != NULL);
+  if (nearest_pt == NULL) {
+    AERROR << "Input ptr is null";
+    return 0.0;
+  }
   if (length_ <= kMathEpsilon) {
     *nearest_pt = start_;
     return point.DistanceSquareTo(start_);
@@ -151,7 +157,10 @@ bool LineSegment2d::HasIntersect(const LineSegment2d &other_segment) const {
 
 bool LineSegment2d::GetIntersect(const LineSegment2d &other_segment,
                                  Vec2d *const point) const {
-  ACHECK(point != NULL);
+  if (point == NULL) {
+    AERROR << "Input ptr is null";
+    return false;
+  }
   if (IsPointIn(other_segment.start())) {
     *point = other_segment.start();
     return true;
@@ -192,7 +201,10 @@ bool LineSegment2d::GetIntersect(const LineSegment2d &other_segment,
 // return distance with perpendicular foot point.
 double LineSegment2d::GetPerpendicularFoot(const Vec2d &point,
                                            Vec2d *const foot_point) const {
-  ACHECK(foot_point != NULL);
+  if (foot_point == NULL) {
+    AERROR << "Input ptr is null";
+    return 0.0;
+  }
   if (length_ <= kMathEpsilon) {
     *foot_point = start_;
     return point.DistanceTo(start_);
@@ -204,5 +216,5 @@ double LineSegment2d::GetPerpendicularFoot(const Vec2d &point,
   return std::abs(x0 * unit_direction_.y() - y0 * unit_direction_.x());
 }
 
-}
-}
+} // namespace pnc
+} // namespace deepway

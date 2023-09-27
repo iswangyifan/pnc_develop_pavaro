@@ -22,13 +22,16 @@ SpeedData::SpeedData(std::vector<pnc::SpeedPoint> speed_points)
   }); 
 }
 
-void SpeedData::AppendSpeedPoint(const double t, const double s, 
+bool SpeedData::AppendSpeedPoint(const double t, const double s, 
                                  const double v, const double a, 
                                  const double da) {
   if (!empty()) {
-    ACHECK(back().t() < t);
+    if (back().t() >= t) {
+      return false;
+    }
   }
   push_back(pnc::PointFactory::ToSpeedPoint(s, t, v, a, da));
+  return true;
 }
 
 bool SpeedData::EvaluateByTime(

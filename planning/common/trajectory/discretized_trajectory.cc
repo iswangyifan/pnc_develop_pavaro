@@ -75,19 +75,27 @@ TrajectoryPoint DiscretizedTrajectory::Evaluate(
   return pnc::Interpolate(*(it_lower - 1), *it_lower, relative_time);
 }
 
-size_t DiscretizedTrajectory::QueryLowerBoundPoint(
-    const double relative_time, const double epsilon) const {
-  ACHECK(!empty());
+bool DiscretizedTrajectory::QueryLowerBoundPoint(
+    const double relative_time, size_t* const index, const double epsilon) const {
+  if (empty()) {
+    return false;
+  }
+
+  if (index == nullptr) {
+    return false;
+  }
 
   if (relative_time >= back().relative_time()) {
-    return size() - 1;
+    *index = size() - 1;
+    return true;
   }
   auto comp = [&epsilon](const TrajectoryPoint& tp, 
-                        const double time) {
+                         const double time) {
     return tp.relative_time() + epsilon < time;                  
   };
   auto it_lower = std::lower_bound(begin(), end(), relative_time, comp);
-  return std::distance(begin(), it_lower);
+  *index = std::distance(begin(), it_lower);
+  return true;
 }
 
 size_t DiscretizedTrajectory::QueryNearestPoint(
@@ -106,44 +114,59 @@ size_t DiscretizedTrajectory::QueryNearestPoint(
   return index_min;
 }
 
-void DiscretizedTrajectory::AppendTrajectoryPoint(
+bool DiscretizedTrajectory::AppendTrajectoryPoint(
     const TrajectoryPoint& trajectory_point) {
   if (!empty()) {
-    CHECK_GT(trajectory_point.relative_time(), back().relative_time());
+    if (trajectory_point.relative_time() <= back().relative_time()) {
+      AERROR << "AppendTrajectoryPoint relative time error.";
+      return false;
+    }
   }
   push_back(trajectory_point);
+  return true;
 }
 
-void DiscretizedTrajectory::AppendTrajectoryPoints(
+bool DiscretizedTrajectory::AppendTrajectoryPoints(
     const std::vector<TrajectoryPoint>& trajectory_points) {
   if (!empty()) {
-    CHECK_GT(trajectory_points.front().relative_time(), back().relative_time());
+    if (trajectory_points.front().relative_time() <= back().relative_time()) {
+      AERROR << "AppendTrajectoryPoints relative time error.";
+      return false;
+    }
   }
   for (const auto& pt : trajectory_points) {
     push_back(pt);
   }
+  return true;
 }
 
-void DiscretizedTrajectory::PrependTrajectoryPoint(
+bool DiscretizedTrajectory::PrependTrajectoryPoint(
     const pnc::TrajectoryPoint& trajectory_point) {
   if (!empty()) {
-    ACHECK(trajectory_point.relative_time() < front().relative_time());
+    if (trajectory_point.relative_time() >= front().relative_time()) {
+      AERROR << "PrependTrajectoryPoint relative time error.";
+      return false;
+    }
   }
   insert(begin(), trajectory_point);
+  return true;
 }
 
-void DiscretizedTrajectory::PrependTrajectoryPoints(
+bool DiscretizedTrajectory::PrependTrajectoryPoints(
     const std::vector<TrajectoryPoint>& trajectory_points) {
   if (!empty() && trajectory_points.size() > 1) {
-    ACHECK(trajectory_points.back().relative_time() <
-        front().relative_time());
+    if (trajectory_points.back().relative_time() >=
+        front().relative_time()) {
+      AERROR << "PrependTrajectoryPoints relative time error.";
+      return false;
+    }
   }
   insert(begin(), trajectory_points.begin(), trajectory_points.end());
+  return true;
 }
       
 const TrajectoryPoint& DiscretizedTrajectory::TrajectoryPointAt(
     const size_t index) const {
-  CHECK_LT(index, NumOfPoints());
   return data()[index];
 }
 

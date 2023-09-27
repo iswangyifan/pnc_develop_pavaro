@@ -58,7 +58,7 @@ class FemPosDeviationOsqpInterface {
   const std::vector<double>& opt_y() const { return y_; }
 
  private:
-  void CalculateKernel(std::vector<c_float>* P_data,
+  bool CalculateKernel(std::vector<c_float>* P_data,
                        std::vector<c_int>* P_indices,
                        std::vector<c_int>* P_indptr);
 

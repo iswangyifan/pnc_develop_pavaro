@@ -21,7 +21,7 @@ class DiscretizedPath : public std::vector<pnc::PathPoint> {
 
   double Length() const;
 
-  pnc::PathPoint Evaluate(const double s) const;
+  bool Evaluate(const double s, pnc::PathPoint* const pt) const;
 
  protected:
   std::vector<pnc::PathPoint>::const_iterator QueryLowerBound(const double s) const;

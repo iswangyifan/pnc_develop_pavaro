@@ -22,16 +22,24 @@ double DiscretizedPath::Length() const {
   return back().s() - front().s();
 }
 
-pnc::PathPoint DiscretizedPath::Evaluate(const double s) const {
-  ACHECK(!empty());
+bool DiscretizedPath::Evaluate(const double s, pnc::PathPoint* const pt) const {
+  if (empty()) {
+    return false;
+  }
+  if (pt == nullptr) {
+    return false;
+  }
   auto it_lower = QueryLowerBound(s);
   if (it_lower == begin()) {
-    return front();
+    *pt = front();
+    return true;
   }
   if (it_lower == end()) {
-    return back();
+    *pt = back();
+    return true;
   }
-  return pnc::Interpolate(*(it_lower - 1), *it_lower, s);
+  *pt = pnc::Interpolate(*(it_lower - 1), *it_lower, s);
+  return true;
 }
 
 std::vector<pnc::PathPoint>::const_iterator 

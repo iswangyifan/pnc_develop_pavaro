@@ -66,7 +66,7 @@ class TruckModelOptimizer {
   void SetTarget(const double x, const double y, const double theta);
 
  private:
-  void InitLocalVirables(
+  bool InitLocalVirables(
       const pnc::PathPoint& start_point,
       const PathBoundary* const boundary);
 

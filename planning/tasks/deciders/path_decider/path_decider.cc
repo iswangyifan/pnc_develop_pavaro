@@ -64,7 +64,10 @@ bool PathDecider::MakeStaticObstacleDecision(
     const PathData& path_data, const std::string& blocking_obstacle_id,
     PathDecision* const path_decision) {
   // Sanity checks and get important values.
-  ACHECK(path_decision);
+  if (path_decision == nullptr) {
+    AERROR << "Path decision ptr is nullptr.";
+    return false;
+  }
   const auto frenet_path = path_data.frenet_points();
   if (frenet_path.empty()) {
     AERROR << "planned Path is empty.";

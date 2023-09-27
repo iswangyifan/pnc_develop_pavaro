@@ -46,14 +46,14 @@ double Vec2d::InnerProd(const Vec2d &other) const {
 }
 
 Vec2d Vec2d::rotate(const double angle) const {
-  return Vec2d(x_ * cos(angle) - y_ * sin(angle),
-               x_ * sin(angle) + y_ * cos(angle));
+  return Vec2d(x_ * std::cos(angle) - y_ * std::sin(angle),
+               x_ * std::sin(angle) + y_ * std::cos(angle));
 }
 
 void Vec2d::SelfRotate(const double angle) {
   double tmp_x = x_;
-  x_ = x_ * cos(angle) - y_ * sin(angle);
-  y_ = tmp_x * sin(angle) + y_ * cos(angle);
+  x_ = x_ * std::cos(angle) - y_ * std::sin(angle);
+  y_ = tmp_x * std::sin(angle) + y_ * std::cos(angle);
 }
 
 Vec2d Vec2d::operator+(const Vec2d &other) const {
@@ -69,8 +69,7 @@ Vec2d Vec2d::operator*(const double ratio) const {
 }
 
 Vec2d Vec2d::operator/(const double ratio) const {
-  CHECK_GT(std::abs(ratio), kMathEpsilon);
-  return Vec2d(x_ / ratio, y_ / ratio);
+  return Vec2d(x_ / (ratio + kMathEpsilon), y_ / (ratio + kMathEpsilon));
 }
 
 Vec2d &Vec2d::operator+=(const Vec2d &other) {
@@ -92,15 +91,14 @@ Vec2d &Vec2d::operator*=(const double ratio) {
 }
 
 Vec2d &Vec2d::operator/=(const double ratio) {
-  CHECK_GT(std::abs(ratio), kMathEpsilon);
-  x_ /= ratio;
-  y_ /= ratio;
+  x_ /= (ratio + kMathEpsilon);
+  y_ /= (ratio + kMathEpsilon);
   return *this;
 }
 
 bool Vec2d::operator==(const Vec2d &other) const {
-  return (std::abs(x_ - other.x()) < kMathEpsilon &&
-          std::abs(y_ - other.y()) < kMathEpsilon);
+  return (std::fabs(x_ - other.x()) < kMathEpsilon &&
+          std::fabs(y_ - other.y()) < kMathEpsilon);
 }
 
 Vec2d operator*(const double ratio, const Vec2d &vec) { return vec * ratio; }

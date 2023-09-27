@@ -40,7 +40,9 @@ bool FemPosDeviationOsqpInterface::Solve() {
   std::vector<c_float> P_data;
   std::vector<c_int> P_indices;
   std::vector<c_int> P_indptr;
-  CalculateKernel(&P_data, &P_indices, &P_indptr);
+  if (!CalculateKernel(&P_data, &P_indices, &P_indptr)) {
+    return false;
+  }
 
   // Calculate affine constraints
   std::vector<c_float> A_data;
@@ -108,10 +110,13 @@ bool FemPosDeviationOsqpInterface::Solve() {
   return true;
 }
 
-void FemPosDeviationOsqpInterface::CalculateKernel(
+bool FemPosDeviationOsqpInterface::CalculateKernel(
     std::vector<c_float>* P_data, std::vector<c_int>* P_indices,
     std::vector<c_int>* P_indptr) {
-  CHECK_GT(num_of_variables_, 4);
+  if (num_of_variables_ < 4) {
+    AERROR << "num of variables is " << num_of_variables_;
+    return false;
+  }
 
   // Three quadratic penalties are involved:
   // 1. Penalty x on distance between middle point and point by finite element
@@ -190,7 +195,10 @@ void FemPosDeviationOsqpInterface::CalculateKernel(
     ++col_num;
   }
 
-  CHECK_EQ(col_num, num_of_variables_);
+  if (col_num != num_of_variables_) {
+    AERROR << "Calculate Kernel Error.";
+    return false;
+  }
 
   int ind_p = 0;
   for (int i = 0; i < col_num; ++i) {
@@ -204,6 +212,7 @@ void FemPosDeviationOsqpInterface::CalculateKernel(
     }
   }
   P_indptr->push_back(ind_p);
+  return true;
 }
 
 void FemPosDeviationOsqpInterface::CalculateOffset(std::vector<c_float>* q) {
@@ -238,7 +247,6 @@ void FemPosDeviationOsqpInterface::CalculateAffineConstraint(
 
 void FemPosDeviationOsqpInterface::SetPrimalWarmStart(
     std::vector<c_float>* primal_warm_start) {
-  CHECK_EQ(ref_points_.size(), static_cast<size_t>(num_of_points_));
   for (const auto& ref_point_xy : ref_points_) {
     primal_warm_start->push_back(ref_point_xy.first);
     primal_warm_start->push_back(ref_point_xy.second);
@@ -253,7 +261,6 @@ bool FemPosDeviationOsqpInterface::OptimizeWithOsqp(
     std::vector<c_float>* lower_bounds, std::vector<c_float>* upper_bounds,
     std::vector<c_float>* q, std::vector<c_float>* primal_warm_start,
     OSQPData* data, OSQPWorkspace** work, OSQPSettings* settings) {
-  CHECK_EQ(lower_bounds->size(), upper_bounds->size());
 
   data->n = kernel_dim;
   data->m = num_affine_constraint;

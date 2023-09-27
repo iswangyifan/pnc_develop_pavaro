@@ -99,7 +99,9 @@ bool TruckModelOptimizer::OptimizePath(
     const PathPoint& start_point,
     const PathBoundary* const boundary) {
   // 1. Init local virables
-  InitLocalVirables(start_point, boundary);
+  if(!InitLocalVirables(start_point, boundary)) {
+    return false;
+  }
 
   // 2. calculate reference points
   CalculateReferencePoints(reference_line);
@@ -237,10 +239,13 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   ADEBUG << "init state: " << init_state_;
 }
 
-void TruckModelOptimizer::InitLocalVirables(
+bool TruckModelOptimizer::InitLocalVirables(
     const PathPoint& start_point,
     const PathBoundary* const boundary) {
-  CHECK(boundary);
+  if (boundary == nullptr) {
+    AERROR << "Path boundary ptr is nullptr.";
+    return false;
+  }
   path_boundary_ = boundary;
   boundary_start_s_ = boundary->start_s();
   boundary_delta_s_ = boundary->delta_s();
@@ -257,6 +262,7 @@ void TruckModelOptimizer::InitLocalVirables(
   ADEBUG << "boundary_delta_s_: " << boundary_delta_s_;
   ADEBUG << "boundary_end_s_: " << boundary_end_s_;
   ADEBUG << "planning_end_s_: " << planning_end_s_;
+  return true;
 }
 
 bool TruckModelOptimizer::Check() {

@@ -12,7 +12,10 @@ namespace planning {
 STBoundary::STBoundary(
     const std::vector<std::pair<STPoint, STPoint>>& point_pairs,
     bool is_accurate_boundary) {
-  ACHECK(IsValid(point_pairs)) << "The input point_pairs are NOT valid";
+  if (!IsValid(point_pairs)) {
+    AERROR << "The input point_pairs are NOT valid";
+    return;
+  } 
 
   std::vector<std::pair<STPoint, STPoint>> reduced_pairs(point_pairs);
   if (!is_accurate_boundary) {
@@ -177,8 +180,10 @@ bool STBoundary::GetBoundarySlopes(const double t, double& ds_lower,
 bool STBoundary::GetIndexRange(const std::vector<STPoint>& points, 
                                const double t, size_t* left, 
                                size_t* right) const {
-  ACHECK(left != NULL);
-  ACHECK(right != NULL);
+  if (left == NULL || right == NULL) {
+    AERROR << "Input ptr is null.";
+    return false;
+  }
 
   if (t < points.front().t() || t > points.back().t()) {
     AERROR << "t is out of range. t = " << t;
@@ -308,6 +313,7 @@ bool STBoundary::IsPointInBoundary(const STPoint& st_point) const {
 
 STBoundary STBoundary::ExpandByS(const double s) const {
   if (lower_points_.empty()) {
+    AERROR << "lower points is empty.";
     return STBoundary();
   }
   std::vector<std::pair<STPoint, STPoint>> point_pairs;
@@ -347,7 +353,10 @@ STBoundary STBoundary::ExpandByT(const double t) const {
   }
 
   size_t length = lower_points_.size();
-  DCHECK_GE(length, 2U);
+  if (length < 2) {
+    AERROR << "lower points size is " << length;
+    return STBoundary();
+  }
 
   const double right_delta_t =
       lower_points_[length - 1].t() - lower_points_[length - 2].t();

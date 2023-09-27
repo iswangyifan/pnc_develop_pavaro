@@ -35,8 +35,11 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
       current_timestamp - prev_trajectory->header_time();
   size_t prev_trajectory_size = prev_trajectory->NumOfPoints();
 
-  size_t time_matched_index =
-      prev_trajectory->QueryLowerBoundPoint(veh_relative_time);
+  size_t time_matched_index;
+  if (!prev_trajectory->QueryLowerBoundPoint(veh_relative_time, &time_matched_index)) {
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
+
   if (time_matched_index == 0 &&
       veh_relative_time < prev_trajectory->StartPoint().relative_time()) {
     AINFO << "current time smaller than the previous trajectory's first time";
@@ -72,8 +75,10 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   }
 
   double forward_rel_time = veh_relative_time + planning_cycle_time;
-  size_t forward_time_index =
-      prev_trajectory->QueryLowerBoundPoint(forward_rel_time);
+  size_t forward_time_index;
+  if (!prev_trajectory->QueryLowerBoundPoint(forward_rel_time, &forward_time_index)) {
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
   ADEBUG << "Position matched index:\t" << position_matched_index;
   ADEBUG << "Time matched index:\t" << time_matched_index;
 
