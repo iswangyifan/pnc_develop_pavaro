@@ -5,12 +5,12 @@
 #include "simulator/emlanes_simulator/src/hdmap_server.h"
 
 #include "common/file/file.h"
-#include "common/math/math_utils.h"
-#include "common/math/line_segments.h"
 #include "common/math/curve_math.h"
+#include "common/math/line_segments.h"
+#include "common/math/math_utils.h"
+#include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "tf2/utils.h"
-#include "common/time/time.h"
 
 namespace deepway {
 namespace simulator {
@@ -40,11 +40,11 @@ void HDMapServerNode::PublishHDMapMarker() {
   if (!hdmap_interface_) {
     return;
   }
-  const auto &hdmap = hdmap_interface_->GetHDMap();
+  const auto& hdmap = hdmap_interface_->GetHDMap();
   // hdmap display
   visualization_msgs::msg::MarkerArray marker_array;
   // left_lane_boundary
-  for (const auto &it : hdmap->hdmap_lanes) {
+  for (const auto& it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "local";
     marker.ns = "left_boundary";
@@ -62,7 +62,7 @@ void HDMapServerNode::PublishHDMapMarker() {
     marker.color.g = 1.0;
     marker.color.b = 1.0;
     marker.color.a = 0.4;
-    for (const auto &vec_point : it.left_boundary) {
+    for (const auto& vec_point : it.left_boundary) {
       geometry_msgs::msg::Point point;
       point.x = vec_point.x();
       point.y = vec_point.y();
@@ -72,7 +72,7 @@ void HDMapServerNode::PublishHDMapMarker() {
   }
 
   // right_lane_boundary
-  for (const auto &it : hdmap->hdmap_lanes) {
+  for (const auto& it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "local";
     marker.ns = "right_boundary";
@@ -128,8 +128,8 @@ void HDMapServerNode::PublishHDMapMarker() {
 
   std::shared_ptr<pnc::Vec2d> last_point = nullptr;
   int arrow_num = 0;
-  for (const auto &it : hdmap->hdmap_lanes) {
-    for (const auto &vec_point : it.center_line) {
+  for (const auto& it : hdmap->hdmap_lanes) {
+    for (const auto& vec_point : it.center_line) {
       arrow_num++;
       if (arrow_num % 800 != 0) {
         if (!last_point) {
@@ -179,7 +179,7 @@ void HDMapServerNode::PublishHDMapMarker() {
   }
 
   // lane_id
-  for (const auto &it : hdmap->hdmap_lanes) {
+  for (const auto& it : hdmap->hdmap_lanes) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "local";
     marker.ns = "id";
@@ -236,44 +236,48 @@ void HDMapServerNode::EMLaneTimerCallback() {
   }
 
   // lane_mark and lane_info
-  uint8_t lane_order = 1; // FIRST_LANE
+  uint8_t lane_order = 1;  // FIRST_LANE
   int lane_mark_id = 0;
   while (true) {
     auto left_id = hdmap_interface_->GetLeftId(current_id);
 
-    perception_em_msgs::msg::LaneMark lane_mark {};
-    lane_mark.type = 1;           // LBR_MARKING_SINGLE_DASHED_LINE
-    lane_mark.color = 2;          // COLOR_WHITE
-    lane_mark.quality = 2;        // HIGH0
-    lane_mark.id = lane_mark_id;  // hdmap_interface_ no defined
-    lane_mark.quality_status = 0; // NORMAL
-    lane_mark.source_type = 1;    // HDMAP
-    lane_mark.position = 0;       // POSITION_UNKNOWN
+    perception_em_msgs::msg::LaneMark lane_mark{};
+    lane_mark.type = 1;            // LBR_MARKING_SINGLE_DASHED_LINE
+    lane_mark.color = 2;           // COLOR_WHITE
+    lane_mark.quality = 2;         // HIGH0
+    lane_mark.id = lane_mark_id;   // hdmap_interface_ no defined
+    lane_mark.quality_status = 0;  // NORMAL
+    lane_mark.source_type = 1;     // HDMAP
+    lane_mark.position = 0;        // POSITION_UNKNOWN
     lane_mark.pts_vehicle_coord = GetLanePoints(current_id, 0);
-    GetCurveFromPts(lane_mark.pts_vehicle_coord, &lane_mark.curve_vehicle_coord);
+    GetCurveFromPts(lane_mark.pts_vehicle_coord,
+                    &lane_mark.curve_vehicle_coord);
     lane_mark.linetype_sections.resize(1);
-    lane_mark.linetype_sections.front().type = 1; // LBR_MARKING_SINGLE_DASHED_LINE
-    lane_mark.linetype_sections.front().start_point = lane_mark.curve_vehicle_coord.start;
-    lane_mark.linetype_sections.front().end_point = lane_mark.curve_vehicle_coord.end;
+    lane_mark.linetype_sections.front().type =
+        1;  // LBR_MARKING_SINGLE_DASHED_LINE
+    lane_mark.linetype_sections.front().start_point =
+        lane_mark.curve_vehicle_coord.start;
+    lane_mark.linetype_sections.front().end_point =
+        lane_mark.curve_vehicle_coord.end;
     em_lane_msg.lane_mark.emplace_back(lane_mark);
 
-    perception_em_msgs::msg::LaneInfo lane_info {};
+    perception_em_msgs::msg::LaneInfo lane_info{};
     // lane_info.lane_id = current_id;
-    lane_info.lane_id = lane_order; // only for simulation
+    lane_info.lane_id = lane_order;  // only for simulation
     lane_info.leftline_id = lane_mark_id + 1;
     lane_info.rightline_id = lane_mark_id;
     lane_info.pts_center = GetLanePoints(current_id, 1);
     GetCurveFromPts(lane_info.pts_center, &lane_info.curve_center);
-    lane_info.lane_type = 0;          // LAT_NORMA
-    lane_info.max_speed_limit = 28.0; // 100km/h
+    lane_info.lane_type = 0;           // LAT_NORMA
+    lane_info.max_speed_limit = 28.0;  // 100km/h
     lane_info.min_speed_limit = 0.0;
     lane_info.width = 3.5;
     // hdmap_lane_data
     // incoming_lane_ids
-    lane_info.restricted_lane_type = 0; // RESTRICTED_LANE_TYPE_NONE
-    lane_info.leftline_quality = 2;     // HIGH0
-    lane_info.rightline_quality = 2;    // HIGH0
-    lane_info.is_lane_ending = 0;       // false
+    lane_info.restricted_lane_type = 0;  // RESTRICTED_LANE_TYPE_NONE
+    lane_info.leftline_quality = 2;      // HIGH0
+    lane_info.rightline_quality = 2;     // HIGH0
+    lane_info.is_lane_ending = 0;        // false
     lane_info.lane_end_length = 9999;
     lane_info.lane_order = lane_order;
     em_lane_msg.lane_info.emplace_back(lane_info);
@@ -281,11 +285,15 @@ void HDMapServerNode::EMLaneTimerCallback() {
     if (left_id <= 0) {
       lane_mark.id = lane_mark_id + 1;
       lane_mark.pts_vehicle_coord = GetLanePoints(current_id, 2);
-      GetCurveFromPts(lane_mark.pts_vehicle_coord, &lane_mark.curve_vehicle_coord);
+      GetCurveFromPts(lane_mark.pts_vehicle_coord,
+                      &lane_mark.curve_vehicle_coord);
       lane_mark.linetype_sections.resize(1);
-      lane_mark.linetype_sections.front().type = 1; // LBR_MARKING_SINGLE_DASHED_LINE
-      lane_mark.linetype_sections.front().start_point = lane_mark.curve_vehicle_coord.start;
-      lane_mark.linetype_sections.front().end_point = lane_mark.curve_vehicle_coord.end;
+      lane_mark.linetype_sections.front().type =
+          1;  // LBR_MARKING_SINGLE_DASHED_LINE
+      lane_mark.linetype_sections.front().start_point =
+          lane_mark.curve_vehicle_coord.start;
+      lane_mark.linetype_sections.front().end_point =
+          lane_mark.curve_vehicle_coord.end;
       em_lane_msg.lane_mark.emplace_back(lane_mark);
       break;
     }
@@ -300,7 +308,8 @@ void HDMapServerNode::EMLaneTimerCallback() {
   em_lane_pub_->publish(em_lane_msg);
 }
 
-auto HDMapServerNode::GetLanePoints(int current_id, uint8_t line_choise) // right:0 center:1 left:2
+auto HDMapServerNode::GetLanePoints(
+    int current_id, uint8_t line_choise)  // right:0 center:1 left:2
     -> std::vector<common_msgs::msg::Point3D> {
   auto insert_points = [](const Lane& lane_source, uint8_t line_choise,
                           std::vector<pnc::Vec2d>* target) {
@@ -326,20 +335,22 @@ auto HDMapServerNode::GetLanePoints(int current_id, uint8_t line_choise) // righ
 
   const auto& lane = hdmap_interface_->GetLane(current_id);
   std::vector<pnc::Vec2d> points;
-  const std::vector<int>* predecessor_ids = hdmap_interface_->GetPredecessorIds(current_id);
+  const std::vector<int>* predecessor_ids =
+      hdmap_interface_->GetPredecessorIds(current_id);
   if (predecessor_ids && !predecessor_ids->empty()) {
     int id = predecessor_ids->front();
-    const auto &pre_lane = hdmap_interface_->GetLane(id);
+    const auto& pre_lane = hdmap_interface_->GetLane(id);
     insert_points(pre_lane, line_choise, &points);
   }
 
   insert_points(lane, line_choise, &points);
 
   double succ_lane_length = 0.0;
-  const std::vector<int>* successor_ids = hdmap_interface_->GetSuccessorIds(current_id);
+  const std::vector<int>* successor_ids =
+      hdmap_interface_->GetSuccessorIds(current_id);
   while (successor_ids && succ_lane_length < 100 && !successor_ids->empty()) {
     int id = successor_ids->front();
-    const auto &succ_lane = hdmap_interface_->GetLane(id);
+    const auto& succ_lane = hdmap_interface_->GetLane(id);
     insert_points(succ_lane, line_choise, &points);
     succ_lane_length += succ_lane.length;
     successor_ids = hdmap_interface_->GetSuccessorIds(id);
