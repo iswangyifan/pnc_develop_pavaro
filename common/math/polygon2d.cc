@@ -26,11 +26,17 @@ Polygon2d::Polygon2d(const Box2d& box) {
 bool Polygon2d::IsOverlap(Polygon2d& polygon) {
   if (!is_convex_) {
     ComputeConvexHull();
-    ACHECK(is_convex_);
+    if (!is_convex_) {
+      AERROR << "Polygon is not convex, ingore.";
+      return false;
+    }
   }
   if (polygon.is_convex()) {
     polygon.ComputeConvexHull();
-    ACHECK(polygon.is_convex());
+    if (!polygon.is_convex()) {
+      AERROR << "Polygon is not convex, ingore.";
+      return false;
+    }
   }
 
   if (polygon.max_x() < min_x_ || polygon.min_x() > max_x_ ||
@@ -44,7 +50,10 @@ bool Polygon2d::IsOverlap(Polygon2d& polygon) {
 bool Polygon2d::IsOverlap(const Box2d& box) {
   if (!is_convex_) {
     ComputeConvexHull();
-    ACHECK(is_convex_);
+    if (!is_convex_) {
+      AERROR << "Polygon is not convex, ingore.";
+      return false;
+    }
   }
 
   if (box.max_x() < min_x_ || box.min_x() > max_x_ ||
@@ -111,7 +120,11 @@ double Polygon2d::DistanceTo(const Polygon2d& polygon) {
 
 void Polygon2d::BuildFromPoints() {
   num_of_corners_ = static_cast<int>(corners_.size());
-  CHECK_GE(num_of_corners_, 3);
+  if (num_of_corners_ < 3) {
+    AERROR << "Polygon corner number is " << num_of_corners_;
+    is_convex_ = false;
+    return;
+  }
 
   // Make sure the points are in ccw order
   double area = 0.0;
@@ -125,7 +138,11 @@ void Polygon2d::BuildFromPoints() {
   }
 
   area /= 2.0;
-  CHECK_GT(area, kMathEpsilon);
+  if (area <= kMathEpsilon) {
+    AERROR << "Polygon area is 0.";
+    is_convex_ = false;
+    return; 
+  }
 
   // Check convexity.
   is_convex_ = true;

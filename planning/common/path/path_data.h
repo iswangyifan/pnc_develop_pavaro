@@ -42,7 +42,7 @@ class PathData {
 
   double TotalLength() const;
 
-  pnc::PathPoint GetPathPointByS(const double s) const;
+  bool GetPathPointByS(const double s, pnc::PathPoint* const pt) const;
 
   std::string DebugString() const;
   

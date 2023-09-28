@@ -27,8 +27,11 @@ StGraphDecider::StGraphDecider(
     const pnc::TaskConfig& config, 
     const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {
-  CHECK(config.has_st_graph_decider_config());
-  st_graph_decider_config_ = config.st_graph_decider_config();
+  if (config.has_st_graph_decider_config()) {
+    st_graph_decider_config_ = config.st_graph_decider_config();
+  } else {
+    AERROR << "Loaded config has not st_graph_decider_config.";
+  }
 }
 
 void StGraphDecider::Init(const pnc::TaskConfig& config) {

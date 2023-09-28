@@ -75,16 +75,28 @@ void ScenarioManager::UpdatePlanningInternal(
 }
 
 bool ScenarioManager::RegisterScenarios() {
-  ACHECK(Scenario::LoadConfig(FLAGS_scenario_lane_follow_config_file, 
-                              &scenario_config_map_[pnc::ScenarioType::LANE_FOLLOW]));
-  ACHECK(Scenario::LoadConfig(FLAGS_scenario_road_change_config_file, 
-                              &scenario_config_map_[pnc::ScenarioType::ROAD_CHANGE]));
-  ACHECK(Scenario::LoadConfig(
-      FLAGS_scenario_emergency_pull_over_config_file,
-      &scenario_config_map_[pnc::ScenarioType::EMERGENCY_PULL_OVER]));
-  ACHECK(Scenario::LoadConfig(
-      FLAGS_scenario_emergency_stop_config_file,
-      &scenario_config_map_[pnc::ScenarioType::EMERGENCY_STOP]));
+  if (!Scenario::LoadConfig(FLAGS_scenario_lane_follow_config_file, 
+                            &scenario_config_map_[pnc::ScenarioType::LANE_FOLLOW])) {
+    AERROR << "Register Scenario LANE_FOLLOW ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(FLAGS_scenario_road_change_config_file, 
+                            &scenario_config_map_[pnc::ScenarioType::ROAD_CHANGE])) {
+    AERROR << "Register Scenario ROAD_CHANGE ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(
+          FLAGS_scenario_emergency_pull_over_config_file,
+          &scenario_config_map_[pnc::ScenarioType::EMERGENCY_PULL_OVER])) {
+    AERROR << "Register Scenario EMERGENCY_PULL_OVER ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(
+          FLAGS_scenario_emergency_stop_config_file,
+          &scenario_config_map_[pnc::ScenarioType::EMERGENCY_STOP])) {
+    AERROR << "Register Scenario EMERGENCY_STOP ERROR.";
+    return false;
+  }
   return true;
 }
 

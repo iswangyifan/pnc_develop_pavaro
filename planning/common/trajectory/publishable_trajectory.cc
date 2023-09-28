@@ -19,9 +19,12 @@ PublishableTrajectory::PublishableTrajectory(const ADCTrajectory& trajectory_pb)
     : DiscretizedTrajectory(trajectory_pb),
       header_time_(trajectory_pb.header().timestamp_sec()) {}
 
-void PublishableTrajectory::PopulateTrajectoryProtobuf(
+bool PublishableTrajectory::PopulateTrajectoryProtobuf(
     ADCTrajectory* trajectory_pb) {
-  CHECK_NOTNULL(trajectory_pb);
+  if (trajectory_pb == nullptr) {
+    AERROR << "Trajectory ptr is nullptr.";
+    return false;
+  }
   trajectory_pb->mutable_header()->set_timestamp_sec(header_time_);
   trajectory_pb->mutable_trajectory_point()->CopyFrom({begin(), end()});
   if (!empty()) {
@@ -29,6 +32,7 @@ void PublishableTrajectory::PopulateTrajectoryProtobuf(
     trajectory_pb->set_total_path_length(last_tp.path_point().s());
     trajectory_pb->set_total_path_time(last_tp.relative_time());
   }
+  return true;
 }
 
 } // namespace planning

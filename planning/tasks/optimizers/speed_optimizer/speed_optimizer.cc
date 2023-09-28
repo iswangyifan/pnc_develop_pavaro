@@ -171,24 +171,35 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
 
     ds_ref[i] = speed_point.v();
     s_ref[i] = speed_point.s();
-    const pnc::PathPoint& path_point =
-        path_data.GetPathPointByS(speed_point.s());
+    pnc::PathPoint path_point;
+    if (!path_data.GetPathPointByS(speed_point.s(), &path_point)) {
+      return false;
+    }
     kappa_ref[i] = path_point.kappa();
 
     warm_start_val[i] = speed_point.s();
     warm_start_val[num_of_knots + i] = speed_point.v();
     warm_start_val[2 * num_of_knots + i] = speed_point.a();
   }
-  piecewise_jerk_speed_optimizer.set_s_ref(s_ref);
-  piecewise_jerk_speed_optimizer.set_ds_ref(ds_ref);
-  piecewise_jerk_speed_optimizer.set_kappa_ref(kappa_ref);
+  if (!piecewise_jerk_speed_optimizer.set_s_ref(s_ref)) {
+    return false;
+  }
+  if (!piecewise_jerk_speed_optimizer.set_ds_ref(ds_ref)) {
+    return false;
+  }
+  if (!piecewise_jerk_speed_optimizer.set_kappa_ref(kappa_ref)) {
+    return false;
+  }
   piecewise_jerk_speed_optimizer.set_warm_start_val(warm_start_val);
 
   // ds_bounds
   // static std::vector<std::pair<double, double>> ds_bounds;
   ds_bounds_.clear();
+  double speed_limit;
   for (int i = 0; i < num_of_knots; i++) {
-    const double speed_limit = st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i]);
+    if (!st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i], &speed_limit)) {
+      return false;
+    }
     const double min_speed = MinVelocity(i * 0.1, init_s[1], init_s[2]);
     const double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);

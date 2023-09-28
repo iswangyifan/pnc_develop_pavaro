@@ -46,7 +46,10 @@ double AngleSlerp(const double a0, const double a1, const double t) {
 
 SLPoint Interpolate(const SLPoint& p0, 
                     const SLPoint& p1, const double w) {
-  CHECK_GE(w, 0.0);
+  if (w < -1e-10) {
+    AERROR << "Input ratio " << w << ", is little than 0. Return First Point";
+    return p0;
+  }
   SLPoint p;
   p.set_s((1 - w) * p0.s() + w * p1.s());
   p.set_l((1 - w) * p0.l() + w * p1.l());

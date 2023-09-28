@@ -38,18 +38,6 @@ std::ostream& operator<<(std::ostream& os, const HpipmStatus& hpipm_status);
 /// @brief Ipm Solver
 class OcpQpIpmSolver {
  public:
-  // /// @brief Constructor
-  // /// @param[in] ocp_qp OCP-QP problem
-  // /// @param[in] solver_settings Solver settings
-  // OcpQpIpmSolver(
-  //     const std::vector<OcpQp>& ocp_qp,
-  //     const OcpQpIpmSolverSettings& solver_settings=OcpQpIpmSolverSettings());
-  
-  // /// @brief Constructor
-  // /// @param[in] solver_settings Solver settings
-  // OcpQpIpmSolver(
-  //     const OcpQpIpmSolverSettings& solver_settings=OcpQpIpmSolverSettings());
-
   /// @brief Constructor
   OcpQpIpmSolver();
   
@@ -74,18 +62,10 @@ class OcpQpIpmSolver {
 
   /// @brief Resizes the solver.
   /// @param[in] ocp_qp OCP-QP problem.
-  void resize(const std::vector<OcpQp>& ocp_qp);
+  bool resize(const std::vector<OcpQp>& ocp_qp);
 
   HpipmStatus solve(std::vector<OcpQp>& ocp_qp, 
                     std::vector<OcpQpSolution>& solution);
-
-  // /// @brief Solves the OCP-QP problem.
-  // /// @param[in] x0 Initial state.
-  // /// @param[in] ocp_qp OCP-QP problem.
-  // /// @param[out] qp_sol Solution of the OCP-QP problem.
-  // /// @return Solver status.
-  // HpipmStatus solve(const Eigen::VectorXd& x0, std::vector<OcpQp>& ocp_qp, 
-  //                   std::vector<OcpQpSolution>& qp_sol);
 
   /// @brief Get the Ipm solver settings.
   /// @return const reference to the Ipm solver settings.
@@ -99,9 +79,6 @@ class OcpQpIpmSolver {
   OcpQpIpmSolverSettings solver_settings_;
   OcpQpIpmSolverStatistics solver_statistics_;
   OcpQpDim dim_;
-
-  // struct WrapperHolder; // Pimpl
-  // std::unique_ptr<WrapperHolder> wrapper_holder_;
 
   // raw pointer storage
   std::vector<double*> A_ptr_; 

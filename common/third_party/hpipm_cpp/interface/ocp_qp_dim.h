@@ -20,10 +20,6 @@ struct OcpQpDim {
   /// @param[in] N Horizon length.
   OcpQpDim(const unsigned int N);
 
-  /// @brief Constructor.
-  /// @param[in] ocp_qp QCP-QP data.
-  OcpQpDim(const std::vector<OcpQp>& ocp_qp);
-
   /// @brief Default constructor.
   OcpQpDim() = default;
 
@@ -48,11 +44,11 @@ struct OcpQpDim {
 
   /// @brief Resizes the dimension.
   /// @param[in] ocp_qp OCP-Qp data.
-  void resize(const std::vector<OcpQp>& ocp_qp);
+  bool resize(const std::vector<OcpQp>& ocp_qp);
   
   /// @brief Check the sizes of OCP-QP data. If something is wrong, throws an exception.
   /// @param[in] ocp_qp OCP-Qp data. 
-  void CheckSize(const std::vector<OcpQp>& ocp_qp) const;
+  bool CheckSize(const std::vector<OcpQp>& ocp_qp) const;
 
   /// @brief Horizon length.
   unsigned int N;

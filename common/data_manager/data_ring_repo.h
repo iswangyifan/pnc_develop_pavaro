@@ -46,9 +46,6 @@ class DataRingRepo {
 
 template <class DataType>
 DataRingRepo<DataType>::DataRingRepo(const size_t max_size) {
-  CHECK_GE(max_size, 0) << "DataRingRepo Initialization Error! "
-                        << "max_size must be great than 0.";
-
   std::lock_guard<std::mutex> lock(data_mutex_);
   data_ = new DataPair[max_size];
   max_size_ = max_size;

@@ -19,8 +19,11 @@ namespace planning {
 SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
                            const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {
-  CHECK(config.has_speed_decider_config());
-  speed_decider_config_ = config.speed_decider_config();
+  if (config.has_speed_decider_config()) {
+    speed_decider_config_ = config.speed_decider_config();
+  } else {
+    AERROR << "Loaded config has not speed_decider_config.";
+  }
 }
 
 void SpeedDecider::Init(const pnc::TaskConfig& config) { 

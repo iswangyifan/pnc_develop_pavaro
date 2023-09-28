@@ -190,7 +190,7 @@ void MpcSolver::CalculateKernel(std::vector<c_float> *P_data,
       value_index++;
     }
   }
-  CHECK_EQ(value_index, total_param_num_);
+  // CHECK_EQ(value_index, total_param_num_);
 
   int ind_p = 0;
   for (size_t i = 0; i < total_param_num_; ++i) {
@@ -317,7 +317,7 @@ void MpcSolver::CalculateMatrixAc(const std::vector<Eigen::MatrixXd> &matrix_a,
     }
   }
 
-  CHECK_EQ(value_index, total_param_num_);
+  // CHECK_EQ(value_index, total_param_num_);
 
   int ind_p = 0;
   for (size_t i = 0; i < total_param_num_; ++i) {

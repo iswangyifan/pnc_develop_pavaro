@@ -19,7 +19,7 @@ class SpeedData : public std::vector<pnc::SpeedPoint> {
 
   explicit SpeedData(std::vector<pnc::SpeedPoint> speed_points);
 
-  void AppendSpeedPoint(const double t, const double s, const double v, 
+  bool AppendSpeedPoint(const double t, const double s, const double v, 
                         const double a, const double da);
   
   bool EvaluateByTime(const double t, 

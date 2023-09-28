@@ -26,8 +26,14 @@ Box2d::Box2d(
     , width_(width) 
     , half_length_(length / 2.0)
     , half_width_(width / 2.0) {
-  CHECK_GT(length_, -kMathEpsilon);
-  CHECK_GT(width_, -kMathEpsilon);
+  if (length_ <= kMathEpsilon) {
+    AWARN << "length is " << width_ << " , too little.";
+    length_ = 0.0;
+  }
+  if (width_ <= kMathEpsilon) {
+    AWARN << "length is " << width_ << " , too little.";
+    width_ = 0.0;
+  }
   sin_heading_ = std::sin(heading);
   cos_heading_ = std::cos(heading);
   InitCorners();
@@ -45,8 +51,14 @@ Box2d::Box2d(
     , width_(width) 
     , half_length_(length / 2.0)
     , half_width_(width / 2.0) {
-  CHECK_GT(length_, -kMathEpsilon);
-  CHECK_GT(width_, -kMathEpsilon);
+  if (length_ <= kMathEpsilon) {
+    AWARN << "length is " << width_ << " , too little.";
+    length_ = 0.0;
+  }
+  if (width_ <= kMathEpsilon) {
+    AWARN << "length is " << width_ << " , too little.";
+    width_ = 0.0;
+  }
   sin_heading_ = std::sin(heading);
   cos_heading_ = std::cos(heading);
   InitCorners();

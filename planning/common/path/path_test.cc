@@ -84,8 +84,8 @@ TEST(DiscretizedPath, Init) {
   auto pts = GeneratePathPoints();
   DiscretizedPath path(pts);
   EXPECT_NEAR(path.Length(), 100.0, pnc::kMathEpsilon);
-
-  pnc::PathPoint pt = path.Evaluate(-2.0);
+  pnc::PathPoint pt;
+  path.Evaluate(-2.0, &pt);
   EXPECT_NEAR(pt.x(), 0.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.y(), 0.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.z(), 0.0, pnc::kMathEpsilon);
@@ -95,7 +95,7 @@ TEST(DiscretizedPath, Init) {
   EXPECT_NEAR(pt.s(), 0.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.theta_sub(), M_PI_2, pnc::kMathEpsilon);
 
-  pt = path.Evaluate(120.0);
+  path.Evaluate(120.0, &pt);
   EXPECT_NEAR(pt.x(), 0.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.y(), 100.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.z(), 0.0, pnc::kMathEpsilon);
@@ -105,7 +105,7 @@ TEST(DiscretizedPath, Init) {
   EXPECT_NEAR(pt.s(), 100.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.theta_sub(), M_PI_2, pnc::kMathEpsilon);
 
-  pt = path.Evaluate(10.0);
+  path.Evaluate(10.0, &pt);
   EXPECT_NEAR(pt.x(), 0.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.y(), 10.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.z(), 0.0, pnc::kMathEpsilon);
@@ -115,7 +115,7 @@ TEST(DiscretizedPath, Init) {
   EXPECT_NEAR(pt.s(), 10.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.theta_sub(), M_PI_2, pnc::kMathEpsilon);
 
-  pt = path.Evaluate(50.5);
+  path.Evaluate(50.5, &pt);
   EXPECT_NEAR(pt.x(), 0.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.y(), 50.5, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.z(), 0.0, pnc::kMathEpsilon);
@@ -180,7 +180,8 @@ TEST(PathData, All) {
     
   }
 
-  pnc::PathPoint pt = path_data.GetPathPointByS(0.0);
+  pnc::PathPoint pt;
+  path_data.GetPathPointByS(0.0, &pt);
   EXPECT_NEAR(pt.x(), 0.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.y(), 0.0, pnc::kMathEpsilon);
   EXPECT_NEAR(pt.z(), 0.0, pnc::kMathEpsilon);

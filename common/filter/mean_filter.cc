@@ -9,16 +9,22 @@ namespace pnc {
 
 MeanFilter::MeanFilter(const std::uint_fast8_t window_size)
     : window_size_(window_size) {
-  CHECK_GT(window_size_, 0);
-  CHECK_LE(window_size_, std::numeric_limits<std::uint_fast8_t>::max() / 2);
+  if (window_size_ <= 0) {
+    AERROR  << "MeanFilter window size is " << window_size_;
+    window_size_ = 1;
+  }
+  if (window_size_ > std::numeric_limits<std::uint_fast8_t>::max() / 2) {
+    AERROR  << "MeanFilter window size is " << window_size_;
+    window_size_ = std::numeric_limits<std::uint_fast8_t>::max() / 2;
+  }
   initialized_ = true;
 }
 
 double MeanFilter::Update(const double measurement) {
-  ACHECK(initialized_);
-  CHECK_LE(values_.size(), window_size_);
-  CHECK_LE(min_candidates_.size(), window_size_);
-  CHECK_LE(max_candidates_.size(), window_size_);
+  if (!initialized_) {
+    AERROR << "MeanFilter is not initialized, return orign value.";
+    return measurement;
+  }
   ++time_;
   time_ %= static_cast<std::uint_fast8_t>(2 * window_size_);
   if (values_.size() == window_size_) {
@@ -41,7 +47,6 @@ void MeanFilter::Clear() {
 }
 
 void MeanFilter::RemoveEarliest() {
-  CHECK_EQ(values_.size(), window_size_);
   double removed = values_.front();
   values_.pop_front();
   sum_ -= removed;
@@ -84,10 +89,8 @@ double MeanFilter::GetMax() const {
 
 bool MeanFilter::ShouldPopOldestCandidate(const std::uint_fast8_t old_time) const {
   if (old_time < window_size_) {
-    CHECK_LE(time_, old_time + window_size_);
     return old_time + window_size_ == time_;
   } else if (time_ < window_size_) {
-    CHECK_GE(old_time, time_ + window_size_);
     return old_time == time_ + window_size_;
   } else {
     return false;
