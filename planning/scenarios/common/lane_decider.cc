@@ -225,8 +225,11 @@ bool LaneDecider::Process(const std::string& target_lane_id,
     is_first_run = false;
   }
 
+  static int lane_change_stay_counter = 0;  
+  const int stay_threshold = ignore_prepare ? 10 : std::numeric_limits<int>::max();
   switch (lane_change_status->status()) {
     case LaneChangeStatus::LANE_FOLLOW:
+      lane_change_stay_counter = 0;
       if (target_lane_id == frame->ego_lane_id()) {
         ADEBUG << "RoadChange Stage: target lane equal with ego, keep forward";
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
@@ -261,6 +264,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       }
       break;
     case LaneChangeStatus::LANE_CHANGE_PREPARE:
+      lane_change_stay_counter = 0;
       if (ignore_prepare) {
         ADEBUG << "RoadChange Stage: ignore prepare change to change";
         change_direction_ = pre_desision_direction_;
@@ -313,20 +317,21 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       }
       break;
     case LaneChangeStatus::LANE_CHANGE:
+      ++lane_change_stay_counter;
       if (frame->ego_lane_id() == target_lane_id) {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
         change_direction_ = LaneChangeDirection::FORWARD;
         ADEBUG << "RoadChange Stage: lane change sucess";
       }
-      if (!CheckLaneByDirection(frame)) {
+      if (!CheckLaneByDirection(frame) && lane_change_stay_counter < stay_threshold) {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
         change_direction_ = LaneChangeDirection::FORWARD;
         ADEBUG << "update status lane_change to lane_follow, lane change "
                   "failure, lane condition is not content";
       }
-      if (!CheckSpaceByDirection(frame)) {
+      if (!CheckSpaceByDirection(frame) && lane_change_stay_counter < stay_threshold) {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
         change_direction_ = LaneChangeDirection::FORWARD;
@@ -335,6 +340,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       }
       break;
     default:
+      lane_change_stay_counter = 0;
       ADEBUG << "RoadChange Stage: lane_change_status->status() error ";
   }
 

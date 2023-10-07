@@ -45,7 +45,6 @@ bool Frame::Init(const double current_timestamp,
   }
   CalculationReferenceLineInfo();
   BuildRoadChangeInfo();
-  BuildRoadChangeInfo();
   const double time_2 = pnc::Time::NowInSeconds();
   ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
   return true;
