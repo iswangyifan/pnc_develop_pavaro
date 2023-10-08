@@ -64,8 +64,8 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
         "830000" + self_ref_line_info->reference_line().id();
     auto stop_s = std::max(0.0, truck_s + current_lane_remain - stop_margin);
     // TODO(tony): stop_s = 0 trajectory fallback will not stop
-    if (!planning::util::BuildStopDecision(stop_id, stop_s, 0.0, frame,
-                                           self_ref_line_info)) {
+    if (-1 == planning::util::BuildStopDecision(stop_id, stop_s, 0.0, frame,
+                                                self_ref_line_info)) {
       AERROR << "RoadChange : BuildStopDecision error!";
     }
 
@@ -85,6 +85,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       through->set_x(through_point.x());
       through->set_y(through_point.y());
       through->set_theta(through_point.theta());
+      ADEBUG << "RoadChange : set through point! " << through->ShortDebugString();
 
       speed = std::min(
           FLAGS_road_change_cruise_speed,
@@ -97,7 +98,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
     if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
         !status) {
-      ADEBUG << "update status lane_change to lane_follow";
+      ADEBUG << "RoadChange : update status lane_change to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
       continue;
     }
