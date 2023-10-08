@@ -9,8 +9,8 @@ back_static_obstacle_safe_dis: 5
 near_safe_speed_diff_ratio: 0.0
 far_safe_speed_diff_ratio: 0.3
 curv_radius_thr: 20
-lane_follow_keep_time: 2
-lane_change_prepare_keep_time: 0.2
+lane_follow_keep_time: 30
+lane_change_prepare_keep_time: 2
 lane_change_l_thr: 0.5
 non_right_lane_running_time: 10
 static_obstacle_speed_threshold: 0.5
