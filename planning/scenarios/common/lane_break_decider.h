@@ -5,11 +5,19 @@
 #ifndef PLANNING_SCENARIOS_COMMON_LANE_BREAK_DECIDER_H_
 #define PLANNING_SCENARIOS_COMMON_LANE_BREAK_DECIDER_H_
 
-#include "common/truck_config/truck_config_provider.h"
-#include "planning/common/obstacle/obstacle.h"
-#include "planning/common/planning_internal/planning_internal.h"
-#include "planning/common/frame/frame.h"
+#include <memory>
+
 #include "common/math/math_utils.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common/truck_state/truck_state_provider.h"
+
+#include "planning/common/frame/frame.h"
+#include "planning/common/obstacle/obstacle.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
+#include "planning/common/planning_internal/planning_internal.h"
+#include "planning/common/reference_line_info/reference_line_info.h"
+#include "planning/common/speed/speed_data.h"
+
 namespace deepway {
 namespace planning {
 
