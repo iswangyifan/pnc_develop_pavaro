@@ -8,6 +8,7 @@ find_package(osqp REQUIRED)
 find_package(absl REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
+find_package(logutility REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
@@ -55,6 +56,8 @@ include_directories(
     ${proto_gen_folder}
     )
 
+include_directories(${logutility_INCLUDE_DIRS})
+
 ament_auto_add_executable(perception_simulator_node
                src/main.cpp
                src/object.cpp
@@ -68,6 +71,7 @@ target_link_libraries(perception_simulator_node
                       osqp::osqp
                       hpipm
                       absl::strings
+                      ${logutility_LIBRARIES}
                       )
 
 ament_auto_package()

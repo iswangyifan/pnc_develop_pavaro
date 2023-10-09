@@ -7,7 +7,7 @@
   <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
   <arg name="use_sim_time" default="false"/>
 
-  <node pkg="emlanes_simulator_package" exec="emlanes_simulator_node" name="emlanes_simulator">
+  <node pkg="emlanes_simulator_package" exec="emlanes_simulator_node" name="emlanes_simulator" ros_args="--log-level debug --log-level rcl:=info --log-level rclcpp:=info --log-level rmw_fastrtps_cpp:=info">
     <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
     <param name="hdmap_config_file" value="$(var hdmap_config_file)"/>
     <param name="truck_config_file" value="$(var truck_config_file)"/>

@@ -9,7 +9,7 @@
   <arg name="use_sim_time" default="false"/>
   <arg name="is_trailer" default="false"/>
 
-  <node pkg="dynamic_model_simulator_package" exec="dynamic_model_simulator_node" name="dynamic_model">
+  <node pkg="dynamic_model_simulator_package" exec="dynamic_model_simulator_node" name="dynamic_model" ros_args="--log-level debug --log-level rcl:=info --log-level rclcpp:=info --log-level rmw_fastrtps_cpp:=info">
     <param name="control_mode" value="$(var control_mode)"/>
     <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
     <param name="hdmap_config_file" value="$(var hdmap_config_file)"/>
