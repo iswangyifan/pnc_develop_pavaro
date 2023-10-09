@@ -11,6 +11,7 @@ find_package(chassis_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
+find_package(logutility REQUIRED)
 # find_package(rviz_2d_overlay_msgs REQUIRED)
 ament_auto_find_build_dependencies()
 
@@ -47,6 +48,8 @@ include_directories(
     ${INCLUDE_DIRECTORIES}
     ${proto_gen_folder})
 
+include_directories(${logutility_INCLUDE_DIRS})
+
 ament_auto_add_executable(dynamic_model_simulator_node
                           src/main.cpp
                           src/dynamic_model.cpp
@@ -57,6 +60,7 @@ target_link_libraries(dynamic_model_simulator_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
                       osqp::osqp
+                      ${logutility_LIBRARIES}
                       )
 
 ament_auto_package()

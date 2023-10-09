@@ -42,6 +42,7 @@ find_package(localization_msgs REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)
+find_package(logutility REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -113,6 +114,7 @@ include_directories(
     ${proto_gen_folder})
 
 include_directories(${Boost_INCLUDE_DIRS})
+include_directories(${logutility_INCLUDE_DIRS})
 
 # add_library(${PROJECT_NAME} SHARED
 #             ${PLANNING_FILES})
@@ -130,6 +132,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       hpipm
                       blasfeo
                       absl::strings
+                      ${logutility_LIBRARIES}
                       )
 
 # install configs
@@ -194,7 +197,8 @@ ament_package()
 #                       ${GTEST_MAIN_LIBRARIES}
 #                       hpipm
 #                       blasfeo
-#                       absl::strings)
+#                       absl::strings
+                #       ${logutility_LIBRARIES})
 # ament_target_dependencies(planning_test rclcpp geometry_msgs 
 #                           visualization_msgs
 #                           planning_msgs

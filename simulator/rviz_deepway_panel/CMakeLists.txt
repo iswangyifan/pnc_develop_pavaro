@@ -27,6 +27,7 @@ find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(glog REQUIRED)
+find_package(logutility REQUIRED)
 
 execute_process(
         COMMAND git rev-parse --short HEAD
@@ -41,6 +42,7 @@ execute_process(
         OUTPUT_STRIP_TRAILING_WHITESPACE
 )
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
+include_directories(${logutility_INCLUDE_DIRS})
 
 # ament_package_xml()
 # set(ROS_DISTRO "ROS 2")
@@ -77,6 +79,7 @@ target_link_libraries(${PROJECT_NAME}
         rviz_ogre_vendor::OgreOverlay
         Qt5::Widgets
         glog::glog
+        ${logutility_LIBRARIES}
         )
 
 ament_target_dependencies(${PROJECT_NAME}

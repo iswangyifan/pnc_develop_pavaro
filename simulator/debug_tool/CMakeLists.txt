@@ -12,7 +12,9 @@ find_package(perception_em_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
 find_package(chassis_msgs REQUIRED)
 find_package(rviz_2d_overlay_msgs REQUIRED)
+find_package(logutility REQUIRED)
 include_directories(${Python3_INCLUDE_DIRS})
+include_directories(${logutility_INCLUDE_DIRS})
 
 ament_auto_find_build_dependencies()
 
@@ -63,6 +65,7 @@ target_link_libraries(planning_debug_tool_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
                       python3.8
+                      ${logutility_LIBRARIES}
                       )
 
 ament_auto_add_executable(control_debug_tool_node
@@ -75,6 +78,7 @@ target_link_libraries(control_debug_tool_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
                       python3.8
+                      ${logutility_LIBRARIES}
                       )
 
 ament_auto_package()

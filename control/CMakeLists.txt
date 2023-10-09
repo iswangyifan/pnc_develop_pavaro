@@ -35,6 +35,7 @@ find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
+find_package(logutility REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -117,6 +118,7 @@ include_directories(
 # message(STATUS "====================================")
 # message(STATUS ${CMAKE_CURRENT_LIST_DIR})
 include_directories(${Boost_INCLUDE_DIRS})
+include_directories(${logutility_INCLUDE_DIRS})
 
 # add_library(${PROJECT_NAME} SHARED
 #             ${CONTROL_FILES})
@@ -130,6 +132,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       osqp::osqp
                       glog::glog
                       ${Protobuf_LIBRARIES}
+                      ${logutility_LIBRARIES}
                       )
 
 # install configs
@@ -189,7 +192,8 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
 #                       ${Protobuf_LIBRARIES}
 #                       GTest::GTest
 #                       GTest::Main
-#                       ${GTEST_MAIN_LIBRARIES})
+#                       ${GTEST_MAIN_LIBRARIES}
+# ${logutility_LIBRARIES})
 
 # ament_target_dependencies(${PROJECT_NAME_TEST} 
 #                         rclcpp 

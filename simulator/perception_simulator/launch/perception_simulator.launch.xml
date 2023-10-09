@@ -8,7 +8,7 @@
   <arg name="use_sim_time" default="false"/>
   <arg name="publish_em_obs" default="false"/>
 
-  <node pkg="perception_simulator_package" exec="perception_simulator_node" name="perception_simulator">
+  <node pkg="perception_simulator_package" exec="perception_simulator_node" name="perception_simulator" ros_args="--log-level debug --log-level rcl:=info --log-level rclcpp:=info --log-level rmw_fastrtps_cpp:=info">
     <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
     <param name="hdmap_config_file" value="$(var hdmap_config_file)"/>
     <param name="truck_config_file" value="$(var truck_config_file)"/>

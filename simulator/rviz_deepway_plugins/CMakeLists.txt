@@ -9,8 +9,10 @@ find_package(rviz_ogre_vendor REQUIRED)
 find_package(Qt5 REQUIRED COMPONENTS Widgets Test)
 find_package(geometry_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(logutility REQUIRED)
 # find_package(rviz_default_plugins REQUIRED)
 find_package(visualization_msgs REQUIRED)
+include_directories(${logutility_INCLUDE_DIRS})
 
 set(rviz_deepway_plugins_headers_to_moc
   include/goal_tool.hpp
@@ -40,6 +42,7 @@ target_include_directories(rviz_deepway_plugins PUBLIC
 target_link_libraries(rviz_deepway_plugins PUBLIC
   rviz_ogre_vendor::OgreMain
   rviz_ogre_vendor::OgreOverlay
+  ${logutility_LIBRARIES}
 )
 
 # Causes the visibility macros to use dllexport rather than dllimport,
