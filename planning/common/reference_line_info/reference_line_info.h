@@ -92,6 +92,7 @@ class ReferenceLineInfo {
   const std::string path_id() const;
   void set_trajectory(const DiscretizedTrajectory& trajectory);
   const DiscretizedTrajectory& trajectory() const;
+  DiscretizedTrajectory* mutable_trajectory();
 
   const ADCTrajectory::TrajectoryType& trajectory_type() const {
     return trajectory_type_;

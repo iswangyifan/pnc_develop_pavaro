@@ -58,16 +58,24 @@ void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   ADEBUG << "[ControlNode] Trajectory message received, num: "
          << msg->header.sequence_num;
-  ADEBUG << "[ControlNode] Trajectory message received, sent time: "
-         << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
-  ADEBUG << "[ControlNode]  receive time : " << std::fixed
-         << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-         << " s.";
-  ADEBUG << "[ControlNode] GetTrajectory thread: "
-         << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] Trajectory message received, sent time: "
+  //        << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
+  // ADEBUG << "[ControlNode]  receive time : " << std::fixed
+  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+  //        << " s.";
+  // ADEBUG << "[ControlNode] GetTrajectory thread: "
+  //        << std::this_thread::get_id();
+  ADEBUG << "[ControlNode] total path length: " << msg->total_path_length;
+  ADEBUG << "[ControlNode] path time: " << msg->total_path_time;
+  ADEBUG << "[ControlNode] is replan: " << msg->is_replan;
+  ADEBUG << "[ControlNode] trajectory type: " << (int)(msg->trajectory_type);
 
   // convert msg to trajectory of local view
   deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
+  for (int i = 0; i < trajectory_ptr_->trajectory_point().size(); ++i) {
+    ADEBUG << "trajectory point i: " << i << ", "
+           << trajectory_ptr_->trajectory_point()[i].ShortDebugString();
+  }
 }
 
 void ControlNode::GetLocalization(
@@ -84,11 +92,11 @@ void ControlNode::GetLocalization(
   LocalizationConversion(msg, localization_.get());
   ADEBUG << "[ControlNode] localization x: " << localization_->position().x()
          << ", y: " << localization_->position().y()
-         << ", heading: " << localization_->heading();
+         << ", heading: " << localization_->eular_angles().x();
   ADEBUG << "[ControlNode] localization speed: "
          << localization_->linear_velocity().x();
-  ADEBUG << "[ControlNode] GetLocalization thread: "
-         << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetLocalization thread: "
+  //        << std::this_thread::get_id();
 }
 
 void ControlNode::GetBrakeInfo(
@@ -101,7 +109,7 @@ void ControlNode::GetBrakeInfo(
 
   // convert msg to chassis of local view
   BrakeInfoConversion(msg, chassis_info_->mutable_brake_info());
-  ADEBUG << "[ControlNode] GetBrakeInfo thread: " << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetBrakeInfo thread: " << std::this_thread::get_id();
 }
 
 void ControlNode::GetGearBoxInfo(
@@ -112,8 +120,8 @@ void ControlNode::GetGearBoxInfo(
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   GearBoxInfoConversion(msg, chassis_info_->mutable_gear_info());
-  ADEBUG << "[ControlNode] GetGearBoxInfo thread: "
-         << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetGearBoxInfo thread: "
+  //        << std::this_thread::get_id();
 }
 
 void ControlNode::GetSteerInfo(
@@ -125,7 +133,7 @@ void ControlNode::GetSteerInfo(
   //        << " s.";
   SteerInfoConversion(msg, chassis_info_->mutable_steer_info());
 
-  ADEBUG << "[ControlNode] GetSteerInfo thread: " << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetSteerInfo thread: " << std::this_thread::get_id();
 }
 
 void ControlNode::GetThrottleInfo(
@@ -136,8 +144,8 @@ void ControlNode::GetThrottleInfo(
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   ThrottleInfoConversion(msg, chassis_info_->mutable_throttle_info());
-  ADEBUG << "[ControlNode] GetThrottleInfo thread: "
-         << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetThrottleInfo thread: "
+  //        << std::this_thread::get_id();
 }
 void ControlNode::GetVehicleSpeedInfo(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
@@ -147,8 +155,11 @@ void ControlNode::GetVehicleSpeedInfo(
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   VehicleSpeedInfoConversion(msg, chassis_info_->mutable_vehicle_speed_info());
-  ADEBUG << "[ControlNode] GetVehicleSpeedInfo thread: "
-         << std::this_thread::get_id();
+    ADEBUG << "[ControlNode] chassis vehicle speed: "
+         << msg->speed;
+
+  // ADEBUG << "[ControlNode] GetVehicleSpeedInfo thread: "
+  //        << std::this_thread::get_id();
 }
 void ControlNode::GetWheelSpeedInfo(
     const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
@@ -157,9 +168,8 @@ void ControlNode::GetWheelSpeedInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-
-  ADEBUG << "[ControlNode] GetWheelSpeedInfo thread: "
-         << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetWheelSpeedInfo thread: "
+  //        << std::this_thread::get_id();
 }
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
@@ -169,8 +179,8 @@ void ControlNode::GetVehicleBodyInfo(
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   VehicleBodyInfoConversion(msg, chassis_info_->mutable_vehicle_body_info());
-  ADEBUG << "[ControlNode] GetVehicleBodyInfo thread: "
-         << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetVehicleBodyInfo thread: "
+  //        << std::this_thread::get_id();
 }
 
 void ControlNode::GetTrailerDetectionInfo(
@@ -180,8 +190,8 @@ void ControlNode::GetTrailerDetectionInfo(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  ADEBUG << "[ControlNode] GetTrailerDetectionInfo thread: "
-         << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetTrailerDetectionInfo thread: "
+  //        << std::this_thread::get_id();
 }
 
 void ControlNode::CreateReaders() {

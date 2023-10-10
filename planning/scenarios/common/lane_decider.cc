@@ -804,6 +804,9 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
 
 bool LaneDecider::PreLaneChangeDesision(Frame* const frame,
                                         LaneChangeDirection* direction) {
+  if(!config_.enable_lane_change()) {
+    return false;
+  }
   if (config_.enable_lane_change_ego_speed() && !CheckEgoSpeedSatisfied()) {
     return false;
   }

@@ -422,7 +422,7 @@ void DynamicModelNode::PublishLoc() {
   loc.local_localize_result.linear_acceleration_in_vehicle.y = 0.0;
   loc.local_localize_result.linear_acceleration_in_vehicle.z = 0.0;
   // loc.global_localize_result
-  loc.global_localize_result.global_level.yaw = theta_1_;
+  loc.global_localize_result.global_level.yaw = pnc::NormalizeAngle(theta_1_ - M_PI_2);
   loc.global_localize_result.global_level.mercator_x = x_1_;
   loc.global_localize_result.global_level.mercator_y = y_1_;
 
