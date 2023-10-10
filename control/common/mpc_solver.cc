@@ -399,8 +399,6 @@ void MpcSolver::CalculateConstraintVectors(
 bool MpcSolver::Solve(std::vector<double> *const predicted_state,
                       std::vector<double> *const control_cmd) {
   const double start_time = pnc::Time::NowInMilliSeconds();
-  // predicted_state->resize(state_num_);
-  // control_cmd->resize(control_num_);
 
   OSQPWorkspace *osqp_workspace = nullptr;
   osqp_workspace = osqp_setup(work_data_, settings_);
@@ -436,10 +434,14 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
   if (!succeed) {
     AERROR << "[MpcSolver] failed optimization status:\t"
            << osqp_workspace->info->status;
+    predicted_state->resize(state_num_);
+    control_cmd->resize(control_num_);
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   } else if (osqp_workspace->solution == nullptr) {
     AERROR << "[MpcSolver] The solution from OSQP is nullptr";
+    predicted_state->resize(state_num_);
+    control_cmd->resize(control_num_);
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   }

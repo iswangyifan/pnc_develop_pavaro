@@ -26,11 +26,11 @@ stage_config: {
         enable_warm_start: true
       }
       weight_x: 1
-      weight_y: 10
+      weight_y: 50
       weight_v: 1
       weight_phi: 200
       weight_xf: 10
-      weight_yf: 100
+      weight_yf: 500
       weight_vf: 10
       weight_phif: 2000
       weight_a: 10
