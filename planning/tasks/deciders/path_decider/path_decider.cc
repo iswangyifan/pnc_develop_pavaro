@@ -204,15 +204,11 @@ int PathDecider::AddPathEndStop(
     const std::string stop_wall_id =
         PATH_END_VO_ID_PREFIX + reference_line_info->reference_line().id();
     ADEBUG << "stop_wall_id = " << stop_wall_id;
-    const double stop_s =
-        truck_config_.tractor_config().wheel_base() +
-        truck_config_.tractor_config().front_overhang_length() + 1.0;
     const double path_end_obstable_s = std::fmax(
         0.0,
-        reference_line_info->path_data().frenet_points().back().s() - stop_s);
+        reference_line_info->path_data().frenet_points().back().s());
     ADEBUG << "stop_line_s = "
-           << reference_line_info->path_data().frenet_points().back().s() -
-                  stop_s;
+           << reference_line_info->path_data().frenet_points().back().s();
     int status = BuildStopDecision(stop_wall_id, path_end_obstable_s, 0.0,
                                    frame, reference_line_info);
     if (status < 0) {
