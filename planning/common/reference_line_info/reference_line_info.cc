@@ -269,5 +269,9 @@ const DiscretizedTrajectory& ReferenceLineInfo::trajectory() const {
   return trajectory_;
 }
 
+DiscretizedTrajectory* ReferenceLineInfo::mutable_trajectory() { 
+  return &trajectory_; 
+}
+
 } // namespace planning
 } // namespace deepway
