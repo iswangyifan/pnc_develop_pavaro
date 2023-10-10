@@ -19,7 +19,7 @@ LaneFollowStage::LaneFollowStage(
   } else {
     lane_decider_ptr_.reset(new LaneDecider(internal_));
   }
-  lane_break_decider_ptr_.reset(new LaneBreakDecider());
+  lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
 }
 
 // TODO(mpt): refine

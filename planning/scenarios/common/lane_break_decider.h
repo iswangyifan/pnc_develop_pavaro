@@ -22,24 +22,21 @@
 namespace deepway {
 namespace planning {
 
-enum class LaneBreakStatus {
-  FOLLOW = 1,
-  BREAK = 2
-};
 class LaneBreakDecider {
  public:
-  LaneBreakDecider();
+  LaneBreakDecider(std::shared_ptr<PlanningInternal>& internal);
   ~LaneBreakDecider() = default;
   bool Process(Frame* const frame);
 
  private:
+  void UpdateStatus(const LaneBreakDeciderStatus::Status& status_code);
   bool UpdateLaneBreakStatus(Frame* const frame);
   bool UpdateDriveReferenceLineInfoSpeedData(Frame* const frame);
 
  private:
+  std::shared_ptr<PlanningInternal> internal_;
+  bool is_first_run_ = true;
   pnc::TruckConfig truck_config_;
-  // default lane break status
-  LaneBreakStatus status_ = LaneBreakStatus::FOLLOW;
   // time counting
   int ego_start_counter_ = 0; 
   int ego_stop_counter_ = 0;

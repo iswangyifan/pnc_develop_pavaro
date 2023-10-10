@@ -7,7 +7,8 @@
 namespace deepway {
 namespace planning {
 
-LaneBreakDecider::LaneBreakDecider(){
+LaneBreakDecider::LaneBreakDecider(std::shared_ptr<PlanningInternal>& internal)
+    : internal_(internal) {
   truck_config_ = deepway::pnc::TruckConfigProvider::GetConfig();
 }
 
@@ -16,12 +17,29 @@ bool LaneBreakDecider::Process(Frame* const frame) {
     AERROR<< "[LaneBreakDecider] frame is nullptr...";
     return false;
   }
+  if (is_first_run_) {
+    auto* status =
+        internal_->mutable_planning_status()
+            ->mutable_lane_break_decider_status();
+    if (!status->has_status()) {
+      ADEBUG << "[LaneBreakDecider] has no status()";
+      UpdateStatus(LaneBreakDeciderStatus::FOLLOW);
+    is_first_run_ = false;
+    }
+  }
   // Traverse obstacles and update lane break status
   if (UpdateLaneBreakStatus(frame)) {
     // update trajectory speed data
     return UpdateDriveReferenceLineInfoSpeedData(frame);
   } 
   return false;
+}
+
+void LaneBreakDecider::UpdateStatus(
+    const LaneBreakDeciderStatus::Status& status_code) {
+  auto* status =
+      internal_->mutable_planning_status()->mutable_lane_break_decider_status();
+  status->set_status(status_code);
 }
 
 bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
@@ -39,6 +57,9 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
   bool has_stop_obs = false;
   constexpr double kMinDistance = 10; // kMinDistance is TBD
   for (auto obstacle_ptr : obstacles) {
+    if (obstacle_ptr->st_boundary().IsEmpty()) {
+      continue;
+    }
     double delta_s = obstacle_ptr->st_boundary().min_s();
     ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s;
     if (obstacle_ptr->longitudinal_decision().has_stop() && 
@@ -57,18 +78,20 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
   }
   ego_start_counter_ = pnc::Clamp(ego_start_counter_, 0, 10);
   ego_stop_counter_ = pnc::Clamp(ego_stop_counter_, 0, 10);
-  // update lane break status
-  if (status_ == LaneBreakStatus::FOLLOW) {
+  // update lane break decider status
+  auto* status =
+      internal_->mutable_planning_status()->mutable_lane_break_decider_status();
+  if (status->status() == LaneBreakDeciderStatus::FOLLOW) {
     if (ego_stop_counter_ >= 5) {
-      status_ = LaneBreakStatus::BREAK;
+      UpdateStatus(LaneBreakDeciderStatus::BREAK);
     }
   } else {
     if (ego_start_counter_ >= 3) {
-      status_ = LaneBreakStatus::FOLLOW;
+      UpdateStatus(LaneBreakDeciderStatus::FOLLOW);
     }
   }
-  ADEBUG << "[LaneBreakDecider] status_ is :" 
-         << static_cast<int>(status_) << ","
+  ADEBUG << "[LaneBreakDecider] status is :" 
+         << static_cast<int>(status->status()) << ","
          << "truck speed is : " << pnc::TruckStateProvider::speed() << ","
          << "ego_is_stop : " << ego_is_stop << ","
          << "has_stop_obs : " << has_stop_obs << ","
@@ -78,12 +101,14 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
 }
 
 bool LaneBreakDecider::UpdateDriveReferenceLineInfoSpeedData(
-  Frame* const frame) {
+    Frame* const frame) {
   DiscretizedTrajectory* planning_trajectory = 
       best_reference_line_info_->mutable_trajectory();
   std::vector<pnc::TrajectoryPoint>* const stitching_trajectory =
       frame->mutable_stitching_trajectory();
-  if (status_ == LaneBreakStatus::BREAK) {
+  auto* status =
+      internal_->mutable_planning_status()->mutable_lane_break_decider_status();
+  if (status->status() == LaneBreakDeciderStatus::BREAK) {
     // reset planning trajectory
     // std::for_each(planning_trajectory->begin(), planning_trajectory->end(), 
     //               [](pnc::TrajectoryPoint &point){
