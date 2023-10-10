@@ -118,7 +118,8 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
                            control_conf_.localization_period())) {
     AERROR << "[PreProcessor] Localization msg lost for "
            << std::setprecision(6) << localization_diff << " s";
-    // return false;
+    AERROR << "[PreProcessor] --------------- Emergency stop  because of Localization msg lost -------------!!!";
+    return false;
   }
 
   double chassis_info_diff =

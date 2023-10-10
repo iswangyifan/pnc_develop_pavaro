@@ -127,6 +127,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                 (2 * std::max(path_remain_, 0.1)));
   acceleration_cmd_kinematic_ =
       pnc::Clamp(acceleration_cmd_kinematic_, -2.0, 0.0);
+  ADEBUG << "[WheelTorqueOptimizer] acceleration_cmd_kinematic_: "
+         << acceleration_cmd_kinematic_;
   ADEBUG << "[WheelTorqueOptimizer] path_remain_: " << path_remain_;
   if (path_remain_ < 5.0 && pnc::TruckStateProvider::speed() <= 3.5) {
     acceleration_cmd = std::max(acceleration_cmd, acceleration_cmd_kinematic_);
@@ -248,8 +250,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   cmd->set_wheel_torque(wheel_torque_cmd);
 
   ADEBUG << "[WheelTorqueOptimizer] wheel_torque_cmd: " << cmd->wheel_torque();
-  // ADEBUG << "[WheelTorqueOptimizer] brake_acceleration_cmd: "
-  //         << cmd->decelerate();
+  ADEBUG << "[WheelTorqueOptimizer] brake_acceleration_cmd: "
+         << cmd->decelerate();
 
   // accelerate_for_sim for simulation
   cmd->set_speed(pnc::TruckStateProvider::speed());
@@ -266,7 +268,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // ADEBUG << "[WheelTorqueOptimizer] acceleration for simulation: "
   //        << cmd->acceleration();
 
-  // 14. set gear location, need add more algorithms in L4 project
+  // 14. set gear location
   CalculateGearPositionCommand(
       local_view.chassis_info->gear_info().gearbox_actual(), cmd);
 
@@ -282,7 +284,7 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
 
   if (full_stop_) {
     *acceleration_cmd = config_.standstill_acceleration();
-    // ADEBUG << "[WheelTorqueOptimizer] stop position reached";
+    AERROR << "[WheelTorqueOptimizer] stop position reached";
     debug->set_is_full_stop(true);
 
     if (((std::fabs(preview_acceleration_reference_) >
@@ -305,7 +307,7 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
               config_.max_abs_acceleration_when_stopped() &&
           std::fabs(preview_speed_reference_) <=
               config_.max_abs_speed_when_stopped()) ||
-         std::abs(path_remain_) < config_.max_path_length_when_stopped())) {
+         std::fabs(path_remain_) < config_.max_path_length_when_stopped())) {
       ++enter_full_stop_count_;
     } else {
       enter_full_stop_count_ = 0;
@@ -318,43 +320,12 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
 }
 
 void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
-  int stop_index = 0;
-  static constexpr double kSpeedThreshold = 1e-3;
-  static constexpr double kForwardAccThreshold = -1e-2;
-  static constexpr double kBackWardAccThreshold = 1e-1;
-  static constexpr double kParkingSpeed = 0.1;
-  if (trajectory_message_->direction() == pnc::Direction::FORWARD) {
-    while (stop_index < trajectory_message_->trajectory_point_size()) {
-      auto &current_trajectory_point =
-          trajectory_message_->trajectory_point(stop_index);
-      if (std::fabs(current_trajectory_point.v()) < kSpeedThreshold &&
-          current_trajectory_point.a() > kForwardAccThreshold &&
-          current_trajectory_point.a() < 0.0) {
-        break;
-      }
-      stop_index++;
-    }
-  } else {  // backward
-    while (stop_index < trajectory_message_->trajectory_point_size()) {
-      auto &current_trajectory_point =
-          trajectory_message_->trajectory_point(stop_index);
-      if (current_trajectory_point.v() < kSpeedThreshold &&
-          current_trajectory_point.a() < kBackWardAccThreshold &&
-          current_trajectory_point.a() > 0.0) {
-        break;
-      }
-      stop_index++;
-    }
-  }
+  const int stop_index = trajectory_message_->trajectory_point_size() - 1;
 
-  if (stop_index == trajectory_message_->trajectory_point_size()) {
-    stop_index--;
-    if (std::fabs(trajectory_message_->trajectory_point(stop_index).v()) <
-        kParkingSpeed) {
-      // ADEBUG << "[WheelTorqueOptimizer] the point as parking point.";
-    } else {
-      // ADEBUG << "[WheelTorqueOptimizer] the point by speed condition.";
-    }
+  if (std::fabs(trajectory_message_->trajectory_point(stop_index).v()) < 0.1) {
+    AERROR << "[WheelTorqueOptimizer] the point as parking point.";
+  } else {
+    ADEBUG << "[WheelTorqueOptimizer] the point by speed condition.";
   }
 
   double s_matched = injector_->s_matched();
@@ -364,7 +335,6 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
   path_remain_ =
       trajectory_message_->trajectory_point(stop_index).path_point().s() -
       s_matched;
-  // ADEBUG << "[WheelTorqueOptimizer] path remain: " << path_remain_;
 }
 
 double WheelTorqueOptimizer::InverseLongitudinalModel(
@@ -396,7 +366,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   }
 
   double force_grade_resistance = 0.0;
-  // common this beacause of vehicle_pitch_angle is not correct
+  // common this because of vehicle_pitch_angle is not correct
   // force_grade_resistance =
   //     vehicle_mass * GRA_ACC * std::sin(vehicle_pitch_angle);
   ADEBUG << "[WheelTorqueOptimizer] vehicle_pitch_angle: "
@@ -422,22 +392,6 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
 void WheelTorqueOptimizer::CalculateGearPositionCommand(
     const pnc::GearPosition &gear_position, ControlCommand *const cmd) {
-  ADEBUG << "trajectory_message_->direction(): "
-         << trajectory_message_->direction();
-  if (std::fabs(pnc::TruckStateProvider::speed()) <
-          config_.max_abs_speed_when_stopped() ||
-      gear_position == pnc::GearPosition::GEAR_N) {
-    if (trajectory_message_->direction() == pnc::Direction::FORWARD) {
-      cmd->set_gear(pnc::GearPosition::GEAR_D);
-      ADEBUG << "gear drive";
-    } else {
-      cmd->set_gear(pnc::GearPosition::GEAR_R);
-      ADEBUG << "gear reverse";
-    }
-  } else {
-    cmd->set_gear(gear_position);
-    ADEBUG << "follow real gear_position: " << gear_position;
-  }
   cmd->set_gear(pnc::GearPosition::GEAR_D);
   ADEBUG << "[WheelTorqueOptimizer] gear_position: " << cmd->gear();
 }
