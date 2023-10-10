@@ -3,6 +3,8 @@
  *****************************************************************************/
 
 #include "common/interface/ros/conversion.h"
+#include "math.h"
+#include "common/math/math_utils.h"
 
 namespace deepway {
 namespace pnc {
@@ -55,7 +57,7 @@ void LocalizationConversion(
   proto_ptr->mutable_gloal_localize()->set_x(msg_ptr->global_localize_result.global_level.mercator_x);
   proto_ptr->mutable_gloal_localize()->set_y(msg_ptr->global_localize_result.global_level.mercator_y);
   proto_ptr->mutable_gloal_localize()->set_z(msg_ptr->global_localize_result.global_level.mercator_z);
-  proto_ptr->mutable_gloal_localize()->set_theta(msg_ptr->global_localize_result.global_level.yaw);
+  proto_ptr->mutable_gloal_localize()->set_theta(NormalizeAngle(msg_ptr->global_localize_result.global_level.yaw + M_PI_2));
 }
 
 }  // namespace pnc
