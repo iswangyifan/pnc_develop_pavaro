@@ -13,5 +13,6 @@
     <param name="truck_config_file" value="$(var truck_config_file)"/>
     <param name="log_dir" value="$(var log_dir)"/>
     <param name="use_sim_time" value="$(var use_sim_time)"/>
+    <param name="map_data_path" value="$(find-pkg-share map_package)"/>
   </node>
 </launch>

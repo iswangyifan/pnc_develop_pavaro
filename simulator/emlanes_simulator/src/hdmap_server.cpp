@@ -25,6 +25,9 @@ void HDMapServerNode::InitParam() {
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+
+  this->declare_parameter("map_data_path", "");
+  map_data_path_ = this->get_parameter("map_data_path").as_string();
 }
 
 void HDMapServerNode::LocalizationCallback(
@@ -90,7 +93,7 @@ void HDMapServerNode::PublishHDMapMarker() {
     marker.color.g = 1.0;
     marker.color.b = 1.0;
     marker.color.a = 0.4;
-    for (const auto &vec_point : it.right_boundary) {
+    for (const auto& vec_point : it.right_boundary) {
       geometry_msgs::msg::Point point;
       point.x = vec_point.x();
       point.y = vec_point.y();
@@ -374,7 +377,7 @@ auto HDMapServerNode::GetLanePoints(
 
   // change local to vehicle
   double xx, yy;
-  for (auto &p : new_points) {
+  for (auto& p : new_points) {
     xx = p.x();
     yy = p.y();
     pnc::TransformLocalToVehicleCoord(truck_pose_.x, truck_pose_.y,
@@ -414,7 +417,8 @@ void HDMapServerNode::GetCurveFromPts(
     return;
   }
 
-  // if (!pnc::CurveMath::RansacFitting<float>(xy_points, &selected_xy_points, &coeff, 200, 8, 0.1f)) {
+  // if (!pnc::CurveMath::RansacFitting<float>(xy_points, &selected_xy_points,
+  // &coeff, 200, 8, 0.1f)) {
   //   AWARN << "RansacFitting failed!";
   //   return;
   // }

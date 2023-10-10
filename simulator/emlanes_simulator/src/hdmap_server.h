@@ -11,6 +11,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "simulator/common/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "map_engine_adapter.h"
 
 namespace deepway {
 namespace simulator {
@@ -44,6 +45,12 @@ class HDMapServerNode : public rclcpp::Node {
                       std::placeholders::_1));
 
     InitParam();
+
+    //init map engine
+    std::string dbpath = map_data_path_ + "/../map/map.db";
+    std::string map_engine_type = "dw";// dw kd tx
+    deepway::map::MapEngineAdapter::get_instance().load_map(dbpath, map_engine_type);
+
     hdmap_interface_ = HDMapInterface::GetInstance();
     if (!hdmap_interface_->InitHDMap(hdmap_config_file_.c_str())) {
       AERROR << "HDMap init failed !";
@@ -80,6 +87,8 @@ class HDMapServerNode : public rclcpp::Node {
   pose_t truck_pose_;
   std::string hdmap_config_file_;
   bool loc_received_;
+
+  std::string map_data_path_;
 };
 
 }  // namespace simulator

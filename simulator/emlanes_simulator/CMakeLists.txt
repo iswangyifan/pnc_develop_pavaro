@@ -7,6 +7,7 @@ find_package(Protobuf REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(logutility REQUIRED)
+find_package(map_package REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
@@ -50,6 +51,8 @@ include_directories(
 
 include_directories(${logutility_INCLUDE_DIRS})
 
+include_directories(${map_package_INCLUDE_DIRS})
+
 ament_auto_add_executable(emlanes_simulator_node
                           src/main.cpp
                           src/hdmap_server.cpp
@@ -60,6 +63,7 @@ target_link_libraries(emlanes_simulator_node
                       ${Protobuf_LIBRARIES}
                       glog::glog
                       ${logutility_LIBRARIES}
+                      ${map_package_LIBRARIES}
                       )
 
 ament_auto_package()
