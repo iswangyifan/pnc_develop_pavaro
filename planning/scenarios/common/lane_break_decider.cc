@@ -79,25 +79,44 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
 
 bool LaneBreakDecider::UpdateDriveReferenceLineInfoSpeedData(
   Frame* const frame) {
-  SpeedData* speed_data = 
-      best_reference_line_info_->mutable_speed_data();
+  DiscretizedTrajectory* planning_trajectory = 
+      best_reference_line_info_->mutable_trajectory();
   std::vector<pnc::TrajectoryPoint>* const stitching_trajectory =
       frame->mutable_stitching_trajectory();
   if (status_ == LaneBreakStatus::BREAK) {
-    std::for_each(speed_data->begin(), speed_data->end(), 
-                  [](pnc::SpeedPoint &speed_point){
-      speed_point.set_s(0.0);
-      speed_point.set_v(0.0);
-      speed_point.set_a(0.0);
-      speed_point.set_da(0.0);
-      });
-    std::for_each(stitching_trajectory->begin(), stitching_trajectory->end(), 
-                  [](pnc::TrajectoryPoint &point){
-      point.mutable_path_point()->set_s(0.0);
-      point.set_v(0.0);
-      point.set_a(0.0);
-      point.set_da(0.0);
-      });
+    // reset planning trajectory
+    // std::for_each(planning_trajectory->begin(), planning_trajectory->end(), 
+    //               [](pnc::TrajectoryPoint &point){
+    //   point.mutable_path_point()->set_x(0.0);
+    //   point.mutable_path_point()->set_y(0.0);
+    //   point.mutable_path_point()->set_theta(0.0);
+    //   point.mutable_path_point()->set_s(0.0);
+    //   point.set_v(0.0);
+    //   point.set_a(0.0);
+    //   point.set_da(0.0);
+    // });
+    planning_trajectory->clear();
+    // reset stitching trajectory
+    // std::for_each(stitching_trajectory->begin(), stitching_trajectory->end(), 
+    //               [](pnc::TrajectoryPoint &point){
+    //   point.mutable_path_point()->set_x(0.0);
+    //   point.mutable_path_point()->set_y(0.0);
+    //   point.mutable_path_point()->set_theta(0.0);
+    //   point.mutable_path_point()->set_s(0.0);
+    //   point.set_v(0.0);
+    //   point.set_a(0.0);
+    //   point.set_da(0.0);
+    // });
+    pnc::TrajectoryPoint &reserve_point = stitching_trajectory->back();
+    reserve_point.mutable_path_point()->set_x(0.0);
+    reserve_point.mutable_path_point()->set_y(0.0);
+    reserve_point.mutable_path_point()->set_theta(0.0);
+    reserve_point.mutable_path_point()->set_s(0.0);
+    reserve_point.set_v(0.0);
+    reserve_point.set_a(0.0);
+    reserve_point.set_da(0.0);
+    stitching_trajectory->clear();
+    stitching_trajectory->emplace_back(reserve_point);
   }
   return true;
 }

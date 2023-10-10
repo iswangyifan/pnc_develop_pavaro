@@ -16,6 +16,7 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/planning_internal/planning_internal.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
+#include "planning/common/trajectory/discretized_trajectory.h"
 #include "planning/common/speed/speed_data.h"
 
 namespace deepway {
