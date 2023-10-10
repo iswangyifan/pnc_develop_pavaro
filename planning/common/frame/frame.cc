@@ -24,8 +24,7 @@ using ReferenceLine = pnc_map::ReferenceLine;
 std::string Frame::last_ego_lane_id_;
 
 bool Frame::Init(const double current_timestamp,
-                 std::vector<pnc::TrajectoryPoint>* const
-                 stitching_trajectory,
+                 std::vector<pnc::TrajectoryPoint>* const stitching_trajectory,
                  const pnc::TruckState& truck_state,
                  const std::list<ReferenceLine>& reference_lines,
                  const LocalView& local_view) {
@@ -56,7 +55,8 @@ bool Frame::InitFrameData() {
     return false;
   }
   AlignPredictionTime();
-  for (auto& ptr : Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
+  for (auto& ptr :
+       Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
     AddObstacle(*ptr);
   }
   DestinationConvert();
@@ -357,7 +357,7 @@ void Frame::BuildRoadChangeInfo() {
     return;
   }
 
-  auto equal = [] (double x, double y) { return std::abs(x - y) < 1e-6; };
+  auto equal = [](double x, double y) { return std::abs(x - y) < 1e-6; };
   if (equal(local_view_.routing->change_point().x(), change_point_xy_.x()) &&
       equal(local_view_.routing->change_point().y(), change_point_xy_.y()) &&
       local_view_.routing->direction() == change_direction_) {
@@ -407,9 +407,8 @@ const double Frame::DistToChangePoint() const {
       local_view_.localization->gloal_localize().y(),
       local_view_.localization->gloal_localize().theta(), &local_x, &local_y);
 
-  auto distance =
-      std::hypot(local_x - truck_state_.tractor_state().x(),
-                 local_y - truck_state_.tractor_state().y());
+  auto distance = std::hypot(local_x - truck_state_.tractor_state().x(),
+                             local_y - truck_state_.tractor_state().y());
   if (!cur_reference_line_info_) {
     return distance;
   }
