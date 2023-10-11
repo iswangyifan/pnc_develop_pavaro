@@ -74,7 +74,7 @@ execute_process(
 )
 
 
-add_definitions("-DVERSION=\"${PROJECT_NAME}_VERSION}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
+add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
