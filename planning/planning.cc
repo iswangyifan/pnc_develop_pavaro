@@ -95,7 +95,8 @@ bool Planning::Process(const LocalView& local_view,
 
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
       TrajectoryStitcher::ComputeStitchingTrajectory(
-          truck_state, start_timestamp, planning_cycle_time,
+          truck_state, local_view_.HNP_status.get(),
+          start_timestamp, planning_cycle_time,
           internal_->mutable_publishable_trajectory());
 
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();

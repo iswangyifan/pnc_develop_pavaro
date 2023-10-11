@@ -60,6 +60,9 @@
 #include "chart_msgs/msg/string_variable_pari.hpp"
 #include "debug.pb.h"
 
+// HNPStatus message
+#include "hnp_status.pb.h"
+
 namespace deepway {
 namespace pnc {
 
@@ -184,6 +187,11 @@ void RGBAConverison(const std::string& color,
                     chart_msgs::msg::ColorRGBA* const msg);
 
 void LineStyleConversion(const std::string& style, uint8_t* msg);
+
+// HNPStatus message conversion
+void HNPStatusConversion(
+    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
+    HNPStatus* const proto_ptr);
 
 }  // namespace pnc
 }  // namespace deepway

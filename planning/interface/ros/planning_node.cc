@@ -159,6 +159,7 @@ void PlanningNode::InitLocalView() {
       std::make_shared<deepway::pnc::TrailerDetection>();
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
   local_view_.routing = std::make_shared<deepway::pnc::Routing>();
+  local_view_.HNP_status = std::make_shared<deepway::pnc::HNPStatus>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -271,10 +272,15 @@ void PlanningNode::vehicle_speed_callback(
 
 void PlanningNode::vehicle_body_callback(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
-  std::unique_lock<std::shared_mutex> lock(
+  std::unique_lock<std::shared_mutex> lock_veh_body(
       deepway::planning::LocalView::chassis_info_vehiclebody_mutex);
   deepway::pnc::VehicleBodyInfoConversion(
       msg, local_view_.chassis_info->mutable_vehicle_body_info());
+
+  std::unique_lock<std::shared_mutex> lock_hnp_status(
+      deepway::planning::LocalView::hnp_status_mutex);
+  deepway::pnc::HNPStatusConversion(
+      msg, local_view_.HNP_status.get());
 }
 
 void PlanningNode::gear_box_callback(
