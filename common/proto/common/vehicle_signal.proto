@@ -31,3 +31,41 @@ enum DrivingMode {
   // security mode when manual intervention happens, only response status
   EMERGENCY_MODE = 4;
 }
+
+enum BeamLampType {
+  BEAM_OFF = 0;
+  BEAM_HIGH = 1;
+  BEAM_LOW = 2;
+  BEAM_FLASH = 3;
+}
+
+enum WiperType {
+  WIPER_OFF = 0;
+  WIPER_AUTO_OFF = 1;
+  WIPER_OFF_MOVING = 2;
+  WIPER_MANUAL_OFF = 3;
+  WIPER_MANUAL_ON = 4;
+  WIPER_MANUAL_LOW = 5;
+  WIPER_MANUAL_HIGH = 6;
+  WIPER_MIST_FLICK = 7;
+  WIPER_WASH = 8;
+  WIPER_AUTO_LOW = 9;
+  WIPER_AUTO_HIGH = 10;
+  WIPER_COURTESY_WIPE = 11;
+  WIPER_AUTO_ADJUST = 12;
+  WIPER_RESERVED = 13;
+  WIPER_STALLED = 14;
+  WIPER_NO_DATA = 15;
+}
+
+message VehicleBodyControl {
+  optional TurnSignal turn_signal = 1;
+  optional BeamLampType beam_lamp = 2;
+  optional WiperType wiper = 3;
+  optional bool horn = 4 [default = false];
+
+  optional bool emergency_light = 5 [default = false];
+
+  optional bool temporary_stop_request = 6 [default = false];
+  optional bool epb_request = 7 [default = false];
+}

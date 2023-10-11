@@ -1,0 +1,14 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+message HNPStatus {
+  enum Status {
+    HNP_REJECT = 0;
+    HNP_READY = 1;
+    HNP_CONTROL = 2;
+    HNP_FAILURE = 10;
+  };
+
+  optional Status status = 1;
+}
