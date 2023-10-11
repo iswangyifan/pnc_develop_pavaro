@@ -22,9 +22,9 @@ bool LaneBreakDecider::Process(Frame* const frame) {
         internal_->mutable_planning_status()
             ->mutable_lane_break_decider_status();
     if (!status->has_status()) {
-      ADEBUG << "[LaneBreakDecider] has no status()";
+      ADEBUG << "[LaneBreakDecider] has no status.";
       UpdateStatus(LaneBreakDeciderStatus::FOLLOW);
-    is_first_run_ = false;
+      is_first_run_ = false;
     }
   }
   // Traverse obstacles and update lane break status
@@ -132,7 +132,7 @@ bool LaneBreakDecider::UpdateDriveReferenceLineInfoSpeedData(
     //   point.set_a(0.0);
     //   point.set_da(0.0);
     // });
-    pnc::TrajectoryPoint &reserve_point = stitching_trajectory->back();
+    pnc::TrajectoryPoint& reserve_point = stitching_trajectory->back();
     reserve_point.mutable_path_point()->set_x(0.0);
     reserve_point.mutable_path_point()->set_y(0.0);
     reserve_point.mutable_path_point()->set_theta(0.0);
