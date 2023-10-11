@@ -25,6 +25,9 @@ message ControlCommand {
   optional pnc.TurnSignal turn_signal = 10;
   optional bool emergency_light = 11;
 
+  // replace turn_signal and emergency_light
+  optional pnc.VehicleBodyControl vehicle_body_control = 19;
+
   // debug info
   optional Debug debug = 12;
 
