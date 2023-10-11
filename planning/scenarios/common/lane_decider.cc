@@ -64,12 +64,15 @@ bool LaneDecider::Process(Frame* const frame) {
     }
     lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
     if (IsNeedChangeLane(frame) && CheckLaneByDirection(frame) &&
-        (CheckSpaceByDirection(frame) || SelectSpaceByDirection(frame)) &&
-        (now - lane_change_status->timestamp() >
-         config_.lane_follow_keep_time())) {
-      UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, now,
+        (CheckSpaceByDirection(frame) || SelectSpaceByDirection(frame))) {
+      if(now - lane_change_status->timestamp() >
+         config_.lane_follow_keep_time()) {
+        UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, now,
                    frame->ego_lane_id());
-      ADEBUG << "update status lane_follow to lane_change_prepare";
+        ADEBUG << "update status lane_follow to lane_change_prepare";
+      } else {
+        ADEBUG << "lane change is allowed, wait for lane_follow_keep_time for lane_prepare";
+      }
     }
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
@@ -87,6 +90,8 @@ bool LaneDecider::Process(Frame* const frame) {
             no_need_change_counter_ = 0;
             UpdateStatus(LaneChangeStatus::LANE_CHANGE, now,
                          frame->ego_lane_id());
+          } else {
+            ADEBUG << "lane_prepare status, wait for prepare_keep_time";
           }
         } else {
           static int select_space_failure_counter = 0;
@@ -156,9 +161,6 @@ bool LaneDecider::Process(Frame* const frame) {
           ADEBUG << "update status lane_change to lane_follow, lane change "
                     "failure, space  is not content";
         }
-        // if (IsOnNonRightRoad(frame)) {
-        //   non_right_lane_time_ = pnc::Time::NowInSeconds();
-        // }
       } else {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
@@ -180,11 +182,6 @@ bool LaneDecider::Process(Frame* const frame) {
       }
     }
   }
-  // if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW &&
-  //     last_status != LaneChangeStatus::LANE_FOLLOW) {
-  //   non_right_lane_time_ = pnc::Time::NowInSeconds();
-  // }
-  // last_status = lane_change_status->status();
   last_left_lane_width_ = left_lane_width_;
   last_right_lane_width_ = right_lane_width_;
   last_front_bumper_sl_.set_l(front_bumper_sl_.l());
