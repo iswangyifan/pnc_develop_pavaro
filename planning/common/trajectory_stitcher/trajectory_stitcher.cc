@@ -14,10 +14,13 @@ namespace deepway {
 namespace planning {
 
 std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory (
-    const pnc::TruckState& truck_state, const double current_timestamp,
-    const double planning_cycle_time, const PublishableTrajectory* prev_trajectory) {
+    const pnc::TruckState& truck_state, 
+    const pnc::HNPStatus* const hnp_status,
+    const double current_timestamp,
+    const double planning_cycle_time, 
+    const PublishableTrajectory* prev_trajectory) {
   if (!FLAGS_enable_trajectory_stitcher) {
-    ADEBUG << "stitch is disabled by gflags.";
+    AINFO << "stitch is disabled by gflags.";
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
 
@@ -26,6 +29,13 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
   
+  if (hnp_status->has_status() && 
+      (hnp_status->status() == pnc::HNPStatus::HNP_REJECT ||
+       hnp_status->status() == pnc::HNPStatus::HNP_READY ||
+       hnp_status->status() == pnc::HNPStatus::HNP_FAILURE)) {
+    AINFO << "replan for HNP Status is not in Control status.";
+    return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
+  }
   // if (truck_state.driving_mode() != pnc::DrivingMode::COMPLETE_AUTO_DRIVE) {
   //   AINFO << "replan for nor not in auto driving mode.";
   //   return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
