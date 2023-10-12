@@ -93,6 +93,8 @@ class SimulationPanel : public rviz_common::Panel {
   void PoseGrabberCallback(
       const geometry_msgs::msg::PoseStamped::SharedPtr msg);
   void GoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
+  void ResetLocalizationCallback(
+      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   //   void PublishDestinationMarker();
   void Timer();
 
@@ -124,6 +126,8 @@ class SimulationPanel : public rviz_common::Panel {
       goal_pose_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
       pose_grabber_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+      reset_localization_sub_;
 
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       command_pub_;
