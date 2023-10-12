@@ -777,7 +777,7 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     }
 
     // back obs is not far(middle far), check speed is satisfied
-    if (closest_obs_dist_back > th_min_dist_back) {
+    if (closest_obs_dist_back < th_min_dist_back) {
       double min_safe_speed_ratio = 1.0 - config_.near_safe_speed_diff_ratio();
       double max_safe_speed_ratio = 1.0 + config_.far_safe_speed_diff_ratio();
       double v_obj_back_judge = 0;
