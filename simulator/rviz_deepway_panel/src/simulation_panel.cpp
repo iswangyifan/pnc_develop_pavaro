@@ -16,6 +16,8 @@
 #include "rviz_common/properties/property_tree_widget.hpp"
 #include "rviz_common/visualization_manager.hpp"
 #include "tf2/utils.h"
+#include "tf2/LinearMath/Quaternion.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -171,6 +173,12 @@ void SimulationPanel::onInitialize() {
           std::bind(&SimulationPanel::PoseGrabberCallback, this,
                     std::placeholders::_1));
 
+  reset_localization_sub_ =
+      node_->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
+          "/initialpose", 10,
+          std::bind(&SimulationPanel::ResetLocalizationCallback, this,
+                    std::placeholders::_1));
+
   command_pub_ =
       node_->create_publisher<geometry_msgs::msg::PoseWithCovarianceStamped>(
           "/rviz_deepway_panel/command", 1);
@@ -323,6 +331,15 @@ void SimulationPanel::PoseGrabberCallback(
   marker.pose.position.y = msg->pose.position.y;
   marker.pose.position.z = 0;
   des_marker_pub_->publish(marker);
+}
+
+void SimulationPanel::ResetLocalizationCallback(
+    const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
+  AINFO << "Receive reset loc command !";
+  text_init_x_->setText(std::to_string(msg->pose.pose.position.x).c_str());
+  text_init_y_->setText(std::to_string(msg->pose.pose.position.y).c_str());
+  text_init_heading_->setText(
+      std::to_string(tf2::getYaw(msg->pose.pose.orientation)).c_str());
 }
 
 }  // namespace simulator
