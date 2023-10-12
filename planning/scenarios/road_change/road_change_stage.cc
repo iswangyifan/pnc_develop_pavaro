@@ -94,18 +94,33 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     }
   }
   const double now_time = frame->planning_start_time();
+  bool special_fall_back = false;
   for (auto& reference_line_info : reference_line_infos) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
-    if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
-        !status) {
+    if (internal_->planning_status().lane_change_status().status() ==
+            LaneChangeStatus::LANE_CHANGE && !status) {
       ADEBUG << "RoadChange : update status lane_change to lane_follow";
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
+                   reference_line_info->path_id());
+      special_fall_back = near;
       continue;
     }
     if (status) {
       return Stage::Status::PROCESSING;
     } else {
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
+      if (special_fall_back) {
+        AINFO << "RoadChange : publish stop trajectory";
+        auto special_ref = reference_line_infos.front();
+        special_ref->set_trajectory(GenerateStopTrajectory(frame));
+        special_ref->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+        special_ref->set_drivable(true);
+        special_ref->set_cost(0.0);
+        UpdateStatus(LaneChangeStatus::LANE_CHANGE, now_time,
+                     reference_line_info->path_id());
+        return Stage::Status::PROCESSING;
+      }
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
+                   reference_line_info->path_id());
       return Stage::Status::ERROR;
     }
   }
@@ -121,6 +136,71 @@ void RoadChangeStage::UpdateStatus(
   lane_change_status->set_timestamp(timestamp);
   lane_change_status->set_path_id(path_id);
   lane_change_status->set_status(status_code);
+}
+
+DiscretizedTrajectory RoadChangeStage::GenerateStopTrajectory(
+    Frame* frame) const {
+  auto* stitching_trajectory = frame->mutable_stitching_trajectory();
+  bool empty_stitching_trajectory = stitching_trajectory->empty();
+  DiscretizedTrajectory stop_trajectory;
+
+  const double kDenseTimeReso = FLAGS_trajectory_time_min_interval;
+  const double kSparseTimeReso = FLAGS_trajectory_time_max_interval;
+  const double kDenseTimeSec = FLAGS_trajectory_time_high_density_period;
+  const double kTotalTimeSec = FLAGS_trajectory_time_length;
+  const double kAcc = FLAGS_longitudinal_acceleration_lower_bound;
+  if (kAcc > 0.0) {
+    AERROR << "RoadChange : kAcc error: " << kAcc;
+  }
+
+  pnc::TrajectoryPoint start_point;
+  if (!empty_stitching_trajectory) {
+    start_point = stitching_trajectory->back();
+    start_point.set_a(kAcc);
+    stitching_trajectory->clear();
+    stitching_trajectory->emplace_back(start_point);
+  } else {
+    AINFO << "empty_stitching_trajectory, use zero point";
+    pnc::PathPoint path_point;
+    path_point.set_x(0.0);
+    path_point.set_y(0.0);
+    path_point.set_theta(0.0);
+    path_point.set_kappa(0.0);
+    path_point.set_dkappa(0.0);
+    path_point.set_ddkappa(0.0);
+    path_point.set_s(0.0);
+    path_point.set_theta_sub(0.0);
+    start_point.mutable_path_point()->CopyFrom(path_point);
+    start_point.set_v(0.0);
+    start_point.set_a(0.0);
+    start_point.set_relative_time(0.0);
+  }
+  
+  auto traj_point = start_point;
+  auto cos = std::cos(start_point.path_point().theta());
+  auto sin = std::sin(start_point.path_point().theta());
+  for (auto cur_rel_time = kDenseTimeReso; cur_rel_time < kTotalTimeSec;) {
+    auto diff_time =
+        cur_rel_time < kDenseTimeSec ? kDenseTimeReso : kSparseTimeReso;
+    if (traj_point.v() > 0.0) {
+      auto target_v = std::max(0.0, traj_point.v() + kAcc * diff_time);
+      auto delta_s = 0.5 * (traj_point.v() + target_v) * diff_time;
+      traj_point.set_a((target_v - traj_point.v()) / diff_time);
+      traj_point.set_v(target_v);
+      auto* pt = traj_point.mutable_path_point();
+      pt->set_s(pt->s() + delta_s);
+      pt->set_x(pt->x() + delta_s * cos);
+      pt->set_y(pt->y() + delta_s * sin);
+    } else {
+      traj_point.set_v(0.0);
+      traj_point.set_a(0.0);
+    }
+    traj_point.set_relative_time(start_point.relative_time() + cur_rel_time);
+    stop_trajectory.AppendTrajectoryPoint(traj_point);
+    cur_rel_time += diff_time;
+  }
+
+  return stop_trajectory;
 }
 
 } // namespace planning

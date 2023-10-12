@@ -234,23 +234,27 @@ bool LaneDecider::Process(const std::string& target_lane_id,
                      left_reference_line_info_->reference_line().id() &&
                  target_lane_id !=
                      right_reference_line_info_->reference_line().id()) {
-        ADEBUG << "RoadChange Stage: target lane not reachable, keep forward";
+        ADEBUG << "RoadChange Stage: target lane " << target_lane_id
+               << "not reachable, keep forward";
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
       } else {
         pre_desision_direction_ =
             target_lane_id == left_reference_line_info_->reference_line().id()
                 ? LaneChangeDirection::LEFT
                 : LaneChangeDirection::RIGHT;
-        if (CheckLaneByDirection(frame) &&
-            (CheckSpaceByDirection(frame) || SelectSpaceByDirection(frame))) {
-          if (ignore_prepare) {
+        if (CheckLaneByDirection(frame)) {
+          if (CheckSpaceByDirection(frame)) {
             ADEBUG << "RoadChange Stage: update status to lane_change";
             change_direction_ = pre_desision_direction_;
             UpdateStatus(LaneChangeStatus::LANE_CHANGE, now,
                          frame->ego_lane_id());
-          } else {
+          } else if (!ignore_prepare && SelectSpaceByDirection(frame)) {
             ADEBUG << "RoadChange Stage: update status to lane_change_prepare";
             UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, now,
+                         frame->ego_lane_id());
+          } else {
+            ADEBUG << "RoadChange Stage: condition not satisfied, keep forward";
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
                          frame->ego_lane_id());
           }
         } else {
@@ -262,17 +266,10 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       break;
     case LaneChangeStatus::LANE_CHANGE_PREPARE:
       lane_change_stay_counter = 0;
-      if (ignore_prepare) {
-        ADEBUG << "RoadChange Stage: ignore prepare change to change";
-        change_direction_ = pre_desision_direction_;
-        no_need_change_counter_ = 0;
-        UpdateStatus(LaneChangeStatus::LANE_CHANGE, now, frame->ego_lane_id());
-        break;
-      }
       if (CheckLaneByDirection(frame)) {
         if (CheckSpaceByDirection(frame)) {
-          if (now - lane_change_status->timestamp() >
-              config_.lane_change_prepare_keep_time()) {
+          if (ignore_prepare || now - lane_change_status->timestamp() >
+                                    config_.lane_change_prepare_keep_time()) {
             ADEBUG << "update status lane_change_prepare to lane_change";
             change_direction_ = pre_desision_direction_;
             no_need_change_counter_ = 0;
@@ -733,12 +730,15 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     if (closest_obs_dist_front < th_max_dist_front) {
       double min_safe_speed_ratio = 1.0 - config_.far_safe_speed_diff_ratio();
       double max_safe_speed_ratio = 1.0 + config_.near_safe_speed_diff_ratio();
-      double v_obj_front_judge =
+      double v_obj_front_judge = 0;
+      if (current_speed > 0) {
+        v_obj_front_judge =
           (current_speed * max_safe_speed_ratio -
            current_speed * min_safe_speed_ratio) /
               (th_max_dist_front - th_min_dist_front) *
               (th_max_dist_front - closest_obs_dist_front) +
           current_speed * min_safe_speed_ratio;
+      } 
       ADEBUG << "v_obj_front_judge = " << v_obj_front_judge;
       ADEBUG << "front_obstacle_v = " << front_obstacle_ptr->speed();
       if (front_obstacle_ptr->speed() < v_obj_front_judge) {
@@ -777,10 +777,12 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     }
 
     // back obs is not far(middle far), check speed is satisfied
-    if (closest_obs_dist_back > th_min_dist_back) {
+    if (closest_obs_dist_back < th_min_dist_back) {
       double min_safe_speed_ratio = 1.0 - config_.near_safe_speed_diff_ratio();
       double max_safe_speed_ratio = 1.0 + config_.far_safe_speed_diff_ratio();
-      double v_obj_back_judge =
+      double v_obj_back_judge = 0;
+      if (current_speed > 0) {
+        v_obj_back_judge =
           back_obstacle_ptr->is_static()
               ? 0
               : (current_speed * min_safe_speed_ratio -
@@ -788,6 +790,7 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
                         (th_max_dist_back - th_min_dist_back) *
                         (th_max_dist_back - closest_obs_dist_back) +
                     current_speed * max_safe_speed_ratio;
+      } 
       ADEBUG << "v_obj_back_judge = " << v_obj_back_judge;
       ADEBUG << "back_obstacle_v = " << back_obstacle_ptr->speed();
       if (back_obstacle_ptr->speed() > v_obj_back_judge) {

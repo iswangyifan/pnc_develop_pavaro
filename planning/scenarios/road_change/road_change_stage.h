@@ -26,6 +26,8 @@ class RoadChangeStage : public Stage {
                     const double timestamp,
                     const std::string& path_id);
 
+  DiscretizedTrajectory GenerateStopTrajectory(Frame* frame) const;
+
  private:
   std::unique_ptr<LaneDecider> lane_decider_ptr_;
 };
