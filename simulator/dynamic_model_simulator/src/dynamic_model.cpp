@@ -301,6 +301,7 @@ void DynamicModelNode::TimerCallback50Hz() {
   vehicle_body_info.header.sequence_num = seq_num;
   vehicle_body_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   vehicle_body_info.is_trailer_jointed = is_trailer_;
+  vehicle_body_info.hnp_work_status = chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL;
   chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
 
   seq_num++;

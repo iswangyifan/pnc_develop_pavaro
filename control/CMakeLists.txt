@@ -21,7 +21,10 @@ find_package(Protobuf REQUIRED)
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)
 find_package(Eigen3 REQUIRED)
-find_package(Boost REQUIRED)
+find_package(Boost REQUIRED COMPONENTS
+  system
+  thread
+  program_options)
 find_package(osqp REQUIRED)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -71,7 +74,7 @@ execute_process(
 )
 
 
-add_definitions("-DVERSION=\"${PROJECT_NAME}_VERSION}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
+add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)

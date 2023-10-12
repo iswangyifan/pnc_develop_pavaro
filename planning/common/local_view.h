@@ -14,6 +14,8 @@
 #include "prediction_obstacle.pb.h"
 #include "routing.pb.h"
 #include "trailer_detection.pb.h"
+#include "hnp_status.pb.h"
+
 namespace deepway {
 namespace planning {
 
@@ -29,6 +31,7 @@ struct LocalView {
   static inline std::shared_mutex trailer_detection_mutex = {};
   static inline std::shared_mutex em_lanes_mutex = {};
   static inline std::shared_mutex routing_mutex = {};
+  static inline std::shared_mutex hnp_status_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -36,18 +39,19 @@ struct LocalView {
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;
   std::shared_ptr<pnc::EmLanes> em_lanes;
   std::shared_ptr<pnc::Routing> routing;
+  std::shared_ptr<pnc::HNPStatus> HNP_status;
 
-  LocalView& operator=(const LocalView& local_view_) {
-    if (local_view_.prediction_obstacles) {
+  LocalView& operator=(const LocalView& local_view) {
+    if (local_view.prediction_obstacles) {
       std::shared_lock<std::shared_mutex> lock(prediction_obstacles_mutex);
       if (this->prediction_obstacles) {
-        *(this->prediction_obstacles) = *(local_view_.prediction_obstacles);
+        *(this->prediction_obstacles) = *(local_view.prediction_obstacles);
       } else {
         this->prediction_obstacles = std::make_shared<pnc::PredictionObstacles>(
-            *(local_view_.prediction_obstacles));
+            *(local_view.prediction_obstacles));
       }
     }
-    if (local_view_.chassis_info) {
+    if (local_view.chassis_info) {
       std::shared_lock<std::shared_mutex> lock1(chassis_info_brake_mutex);
       std::shared_lock<std::shared_mutex> lock2(chassis_info_throttle_mutex);
       std::shared_lock<std::shared_mutex> lock3(chassis_info_steer_mutex);
@@ -56,45 +60,53 @@ struct LocalView {
       std::shared_lock<std::shared_mutex> lock5(chassis_info_vehiclebody_mutex);
       std::shared_lock<std::shared_mutex> lock6(chassis_info_gearbox_mutex);
       if (this->chassis_info) {
-        *(this->chassis_info) = *(local_view_.chassis_info);
+        *(this->chassis_info) = *(local_view.chassis_info);
       } else {
         this->chassis_info =
-            std::make_shared<pnc::ChassisInfo>(*(local_view_.chassis_info));
+            std::make_shared<pnc::ChassisInfo>(*(local_view.chassis_info));
       }
     }
-    if (local_view_.localization) {
+    if (local_view.localization) {
       std::shared_lock<std::shared_mutex> lock(localization_mutex);
       if (this->localization) {
-        *(this->localization) = *(local_view_.localization);
+        *(this->localization) = *(local_view.localization);
       } else {
         this->localization =
-            std::make_shared<pnc::Localization>(*(local_view_.localization));
+            std::make_shared<pnc::Localization>(*(local_view.localization));
       }
     }
-    if (local_view_.trailer_detection) {
+    if (local_view.trailer_detection) {
       std::shared_lock<std::shared_mutex> lock(trailer_detection_mutex);
       if (this->trailer_detection) {
-        *(this->trailer_detection) = *(local_view_.trailer_detection);
+        *(this->trailer_detection) = *(local_view.trailer_detection);
       } else {
         this->trailer_detection = std::make_shared<pnc::TrailerDetection>(
-            *(local_view_.trailer_detection));
+            *(local_view.trailer_detection));
       }
     }
-    if (local_view_.em_lanes) {
+    if (local_view.em_lanes) {
       std::shared_lock<std::shared_mutex> lock(em_lanes_mutex);
       if (this->em_lanes) {
-        *(this->em_lanes) = *(local_view_.em_lanes);
+        *(this->em_lanes) = *(local_view.em_lanes);
       } else {
         this->em_lanes =
-            std::make_shared<pnc::EmLanes>(*(local_view_.em_lanes));
+            std::make_shared<pnc::EmLanes>(*(local_view.em_lanes));
       }
     }
-    if (local_view_.routing) {
+    if (local_view.routing) {
       std::shared_lock<std::shared_mutex> lock(routing_mutex);
       if (this->routing) {
-        *(this->routing) = *(local_view_.routing);
+        *(this->routing) = *(local_view.routing);
       } else {
-        this->routing = std::make_shared<pnc::Routing>(*(local_view_.routing));
+        this->routing = std::make_shared<pnc::Routing>(*(local_view.routing));
+      }
+    }
+    if (local_view.HNP_status) {
+      std::shared_lock<std::shared_mutex> lock(hnp_status_mutex);
+      if (this->HNP_status) {
+        *(this->HNP_status) = *(local_view.HNP_status);
+      } else {
+        this->HNP_status = std::make_shared<pnc::HNPStatus>(*(local_view.HNP_status));
       }
     }
     return *this;
