@@ -82,9 +82,9 @@ deploy.sh脚本用来从调试本拷贝产出到域控，输入参数说明如�
 |-ppnc|all 4 package|
 
 **注意：**   
-*（1）目前仅支持在需要在docker外部使用；     
-（2）使用前需要安装如下指令：    
-sudo apt-get install ping expect sshpass  
+*（1）目前仅支持在docker外部使用；     
+（2）使用前需要安装如下指令,若已安装，则忽略：    
+sudo apt-get install iputils-ping expect sshpass  
 (3)需要将脚本拷贝到与integration同级目录运行*    
 
 ***使用示例***
