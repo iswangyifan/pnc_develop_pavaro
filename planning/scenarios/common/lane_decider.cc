@@ -223,7 +223,8 @@ bool LaneDecider::Process(const std::string& target_lane_id,
   }
 
   static int lane_change_stay_counter = 0;  
-  const int stay_threshold = ignore_prepare ? 10 : std::numeric_limits<int>::max();
+  const int stay_threshold = std::numeric_limits<int>::max();
+  // const int stay_threshold = ignore_prepare ? 10 : std::numeric_limits<int>::max();
   switch (lane_change_status->status()) {
     case LaneChangeStatus::LANE_FOLLOW:
       lane_change_stay_counter = 0;
@@ -336,6 +337,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
     default:
       lane_change_stay_counter = 0;
       ADEBUG << "RoadChange Stage: lane_change_status->status() error ";
+      break;
   }
 
   ADEBUG << "RoadChange Stage: "

@@ -32,8 +32,8 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       std::find(lane_ids.begin(), lane_ids.end(), frame->ego_lane_id());
   if (ego_iter != lane_ids.end() && ego_iter != lane_ids.end() - 1) {
     target_lane_id = *std::next(ego_iter);
-  }  
-  const double lane_segment = 500;
+  }
+  const double lane_segment = FLAGS_road_change_near_distance_threshold;
   int lanes_to_target = std::distance(ego_iter, lane_ids.end() - 1);
   auto change_point_dist = frame->DistToChangePoint();
   bool near = lanes_to_target > 0 &&
@@ -94,7 +94,6 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     }
   }
   const double now_time = frame->planning_start_time();
-  bool special_fall_back = false;
   for (auto& reference_line_info : reference_line_infos) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
     if (internal_->planning_status().lane_change_status().status() ==
@@ -102,25 +101,22 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       ADEBUG << "RoadChange : update status lane_change to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
                    reference_line_info->path_id());
-      special_fall_back = near;
       continue;
     }
     if (status) {
       return Stage::Status::PROCESSING;
     } else {
-      if (special_fall_back) {
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
+                   reference_line_info->path_id());
+      if (near) {
         AINFO << "RoadChange : publish stop trajectory";
         auto special_ref = reference_line_infos.front();
         special_ref->set_trajectory(GenerateStopTrajectory(frame));
         special_ref->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
         special_ref->set_drivable(true);
         special_ref->set_cost(0.0);
-        UpdateStatus(LaneChangeStatus::LANE_CHANGE, now_time,
-                     reference_line_info->path_id());
         return Stage::Status::PROCESSING;
       }
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
-                   reference_line_info->path_id());
       return Stage::Status::ERROR;
     }
   }
