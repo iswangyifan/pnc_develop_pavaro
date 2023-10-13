@@ -106,7 +106,7 @@ bool PathOptimizer::OptimizeMultiThread() {
   
   bool status = false;
   for (auto& result : results) {
-    status = status || result.get();
+    status = result.get() || status;
   }
 
   if (!status) {

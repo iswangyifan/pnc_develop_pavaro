@@ -20,7 +20,7 @@
 
 // glog
 // #define ADEBUG VLOG(4) << "[DEBUG] "
-// #define AINFO DEEPWAY_INFO(INFO)
+// #define AINFO LOG(INFO)
 // #define AWARN LOG(WARNING)
 // #define AERROR LOG(ERROR)
 // #define AFATAL LOG(FATAL)
