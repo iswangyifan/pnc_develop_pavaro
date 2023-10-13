@@ -552,13 +552,13 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
     double distance_thr = 10;
     distance_thr = current_speed * current_speed *
                    config_.static_obstacle_dis_thr_factor();
-    ADEBUG << "static_distance_thr  = " << distance_thr;
+    ADEBUG << "static_obstacle_detect_distance for lane_change  = " << distance_thr;
     if (distance_thr < config_.min_dis_thr()) {
       distance_thr = config_.min_dis_thr();
     } else if (distance_thr > config_.max_dis_thr()) {
       distance_thr = config_.max_dis_thr();
     }
-    ADEBUG << "static_distance_thr with limit = " << distance_thr;
+    ADEBUG << "static_obstacle_detect_distance with limit for lane_change = " << distance_thr;
     if (obst_ptr) {
       ADEBUG << "obst_ptr->speed() = " << obst_ptr->speed();
       if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
@@ -570,37 +570,37 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
       if (counter > config_.obs_speed_counter_thr()) {
         counter = config_.obs_speed_counter_thr();
         if (IsChangLaneforLeftRoad(frame) && left_reference_line_info_) {
-          if (left_lane_closest_obs_dist_front_ >= 0) {
+          if (left_lane_front_obs_index_ >= 0) {
             auto* obst_left_ptr =
                 frame->obstacles()[left_lane_front_obs_index_];
             if (obst_left_ptr) {
               if (obst_left_ptr->speed() >
                   config_.static_obstacle_speed_threshold()) {
-                if (left_lane_closest_obs_dist_front_ >= 0) {
-                  auto* obst_left_ptr =
-                      frame->obstacles()[left_lane_front_obs_index_];
-                  if (obst_left_ptr) {
-                    if (obst_left_ptr->speed() >
-                        config_.static_obstacle_speed_threshold()) {
-                      *direction = LaneChangeDirection::LEFT;
-                      return true;
-                    }
-                  }
-                }
+                ADEBUG << "left_front of ego obstacle speed = " << obst_left_ptr->speed();
+                *direction = LaneChangeDirection::LEFT;
+                return true;
               }
             }
+          } else {
+            *direction = LaneChangeDirection::LEFT;
+            return true;
           }
         } else if (right_reference_line_info_) {
-          if (right_lane_closest_obs_dist_front_ >= 0) {
+          if (right_lane_front_obs_index_ >= 0) {
             auto* obst_right_ptr =
-                frame->obstacles()[right_lane_front_obs_index_];
+                frame->obstacles()[right_lane_front_obs_index_
+                ];
             if (obst_right_ptr) {
+              ADEBUG << "right_front of ego obstacle speed = " << obst_right_ptr->speed();
               if (obst_right_ptr->speed() >
                   config_.static_obstacle_speed_threshold()) {
                 *direction = LaneChangeDirection::RIGHT;
                 return true;
               }
             }
+          } else {
+            *direction = LaneChangeDirection::RIGHT;
+            return true;
           }
         } else {
           return false;
@@ -618,6 +618,7 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
     counter = 0;
     return false;
   }
+  return false;
 }
 
 bool LaneDecider::CheckAheadObsSpeedIsLow(Frame* const frame,
