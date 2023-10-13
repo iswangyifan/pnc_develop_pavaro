@@ -20,6 +20,7 @@ DECLARE_string(scenario_road_change_config_file);
 // scenario condition
 DECLARE_double(road_change_in_distance_threshold);
 DECLARE_double(road_change_out_distance_threshold);
+DECLARE_double(road_change_near_distance_threshold);
 
 // lane decider default config file
 DECLARE_string(lane_decider_default_config_file);
