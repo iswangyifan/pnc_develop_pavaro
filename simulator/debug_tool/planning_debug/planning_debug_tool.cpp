@@ -87,7 +87,6 @@ void DebugTool::TrailerDetectionCallback(
 void DebugTool::EmlanesCallback(
     const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
   visualization_msgs::msg::MarkerArray marker_array;
-
   for (const auto& lane_mark : msg->lane_mark) {
     // 得到每条车道线的方程和起止点
     int id = lane_mark.position;
@@ -595,6 +594,8 @@ void DebugTool::PublishOverlayText() {
              << "\n";
   if (localization_) {
     chassis_ss
+        << "lon:  " << localization_->global_localize_result.global_level.longitude << "\n"
+        << "lat:  " << localization_->global_localize_result.global_level.latitude << "\n"
         << "x:  " << localization_->local_localize_result.position.x << "\n"
         << "y:  " << localization_->local_localize_result.position.y << "\n"
         << "heading:  " << localization_->local_localize_result.euler_ypr.x

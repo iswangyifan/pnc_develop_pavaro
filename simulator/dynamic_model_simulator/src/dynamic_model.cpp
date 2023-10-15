@@ -10,6 +10,7 @@
 #include "common/math/math_utils.h"
 #include "common/util/coordinate.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
+#include "simulator/common/transform_wgs84_utm/projection_tool.h"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
@@ -72,6 +73,10 @@ void DynamicModelNode::InitParam() {
   M = truck_config.tractor_config().tractor_mass_min_limit() +
       truck_config.tractor_config().tractor_mass_max_limit();
   M /= 2.0;
+
+  // map
+  this->declare_parameter("map_data_path", "");
+  map_data_path_ = this->get_parameter("map_data_path").as_string();
 }
 
 void DynamicModelNode::Reset() {
@@ -301,7 +306,8 @@ void DynamicModelNode::TimerCallback50Hz() {
   vehicle_body_info.header.sequence_num = seq_num;
   vehicle_body_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   vehicle_body_info.is_trailer_jointed = is_trailer_;
-  vehicle_body_info.hnp_work_status = chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL;
+  vehicle_body_info.hnp_work_status =
+      chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL;
   chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_info));
 
   seq_num++;
@@ -371,8 +377,8 @@ void DynamicModelNode::ControlCmdCallback(
     acc_cmd_ = msg->acceleration;
   }
 
-  //if speed == 0,set acc = 0
-  if(v_x1_ <= 0.0 && acc_cmd_ < 0.0){
+  // if speed == 0,set acc = 0
+  if (v_x1_ <= 0.0 && acc_cmd_ < 0.0) {
     acc_cmd_ = 0.0;
   }
 
@@ -392,11 +398,11 @@ void DynamicModelNode::PublishLoc() {
   loc.header.module_name = "localization";
   loc.header.frame_id = "local";
   // loc.sequence
-  loc.sys_time_us = pnc::Time::NowInSeconds();
-  // loc.utc_time_sec =
+  loc.sys_time_us = pnc::Time::NowInNanoSeconds() / 1000.0;  // us
+  loc.utc_time_sec = pnc::Time::NowInSeconds();              // sec
   loc.local_localize_state = localization_msgs::msg::LocalizeOutput::TRACKING_L;
   // loc.local_localize_result.sequence
-  loc.local_localize_result.sys_time_us = pnc::Time::NowInSeconds();  //?
+  loc.local_localize_result.sys_time_us = loc.sys_time_us;  // us
   tf2::Quaternion temp_qua;
   temp_qua.setRPY(0.0, 0.0, theta_1_);
   loc.local_localize_result.rotation.qx = temp_qua.x();
@@ -422,10 +428,37 @@ void DynamicModelNode::PublishLoc() {
   loc.local_localize_result.linear_acceleration_in_vehicle.x = a_x1_;
   loc.local_localize_result.linear_acceleration_in_vehicle.y = 0.0;
   loc.local_localize_result.linear_acceleration_in_vehicle.z = 0.0;
+  loc.local_localize_result.veh_fuse_vel_scale = 1;
   // loc.global_localize_result
-  loc.global_localize_result.global_level.yaw = pnc::NormalizeAngle(theta_1_ - M_PI_2);
+  loc.global_localize_result.sys_time_us = loc.sys_time_us;
+  loc.global_localize_state =
+      localization_msgs::msg::LocalizeOutput::AHRS_FUSE_ALL_GOOD;
+  loc.global_localize_result.global_level.yaw =
+      pnc::NormalizeAngle(theta_1_ - M_PI_2);
   loc.global_localize_result.global_level.mercator_x = x_1_;
   loc.global_localize_result.global_level.mercator_y = y_1_;
+  // lat and lon
+  ProjectionTool::convert_utm2lonlat(
+      loc.global_localize_result.global_level.mercator_x,
+      loc.global_localize_result.global_level.mercator_y,
+      loc.global_localize_result.global_level.longitude,
+      loc.global_localize_result.global_level.latitude, 50, false);
+  // lane_id
+  deepway::imap::GpsCoord gps;
+  gps.lon = loc.global_localize_result.global_level.longitude;
+  gps.lat = loc.global_localize_result.global_level.latitude;
+  deepway::map::MapEngineAdapter::get_instance().update_current_position(gps);
+  deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
+  uint32_t lane_id;
+  deepway::map::MapEngineAdapter::get_instance().get_lane_id_by_gps(gps,
+                                                                    &lane_id);
+  loc.global_localize_result.lane_level.lane_id = std::move(lane_id);
+  // link_id
+  uint32_t link_id;
+  std::vector<uint32_t> lane_ids;
+  deepway::map::MapEngineAdapter::get_instance().get_link_id_by_gps(
+      gps, &link_id, lane_ids);
+  loc.global_localize_result.road_level.link_id = std::move(link_id);
 
   loc_pub_->publish(std::move(loc));
 }

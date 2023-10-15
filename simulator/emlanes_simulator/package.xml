@@ -18,7 +18,7 @@
   <build_depend>pnc_proto_package</build_depend>
   <build_depend>localization_msgs</build_depend>
   <build_depend>perception_em_msgs</build_depend>
-  <build_depend>map_package</build_depend>
+  <!-- <build_depend>map_package</build_depend> -->
   <depend>logutility</depend>
 
   <exec_depend>rclcpp</exec_depend>
@@ -30,7 +30,7 @@
   <exec_depend>tf2_geometry_msgs</exec_depend>
   <exec_depend>localization_msgs</exec_depend>
   <exec_depend>perception_em_msgs</exec_depend>
-  <exec_depend>map_package</exec_depend>
+  <!-- <exec_depend>map_package</exec_depend> -->
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

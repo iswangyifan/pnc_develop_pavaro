@@ -92,6 +92,7 @@ struct Object {
   double vehicle_x;
   double vehicle_y;
   double vehicle_heading;
+  std::vector<TrajectoryPoint> vehicle_trajectory;
 };
 
 }  // namespace simulator

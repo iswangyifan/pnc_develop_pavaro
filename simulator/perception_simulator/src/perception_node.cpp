@@ -194,6 +194,8 @@ void PerceptionNode::PublishObject() {
       obj->trajectory[i].y = vehicle_y;
       obj->trajectory[i].theta = vehicle_heading;
     }
+    object.second->vehicle_trajectory = obj->trajectory;
+
     objs.push_back(obj);
   }
 
@@ -434,7 +436,7 @@ void PerceptionNode::PublishObjectMarker() {
   for (const auto &it : objects_) {
     auto obj = it.second;
     visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "local";
+    marker.header.frame_id = "vehicle";
     marker.ns = "object_model";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -443,7 +445,7 @@ void PerceptionNode::PublishObjectMarker() {
     }
     marker.type = 1;
     marker.action = 0;
-    marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    // marker.lifetime = rclcpp::Duration::from_seconds(0.1);
     marker.scale.x = obj->length;
     marker.scale.y = obj->width;
     marker.scale.z = obj->height;
@@ -451,11 +453,11 @@ void PerceptionNode::PublishObjectMarker() {
     marker.color.g = 1.0;
     marker.color.r = 1.0;
     marker.color.a = 0.7;
-    marker.pose.position.x = obj->x;
-    marker.pose.position.y = obj->y;
+    marker.pose.position.x = obj->vehicle_x;
+    marker.pose.position.y = obj->vehicle_y;
     marker.pose.position.z = 0.0;
     tf2::Quaternion temp_qua;
-    temp_qua.setRPY(0.0, 0.0, obj->heading);
+    temp_qua.setRPY(0.0, 0.0, obj->vehicle_heading);
     marker.pose.orientation.x = temp_qua.x();
     marker.pose.orientation.y = temp_qua.y();
     marker.pose.orientation.z = temp_qua.z();
@@ -467,7 +469,7 @@ void PerceptionNode::PublishObjectMarker() {
   for (const auto &it : objects_) {
     auto obj = it.second;
     visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "local";
+    marker.header.frame_id = "vehicle";
     marker.ns = "object_info";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -477,14 +479,14 @@ void PerceptionNode::PublishObjectMarker() {
 
     marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
     marker.action = visualization_msgs::msg::Marker::ADD;
-    marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    // marker.lifetime = rclcpp::Duration::from_seconds(0.1);
     marker.scale.z = 0.6;
     marker.color.r = 1.0;
     marker.color.g = 1.0;
     marker.color.b = 1.0;
     marker.color.a = 1.0;
-    marker.pose.position.x = obj->x;
-    marker.pose.position.y = obj->y;
+    marker.pose.position.x = obj->vehicle_x;
+    marker.pose.position.y = obj->vehicle_y;
     marker.pose.position.z = 0.0;
     std::stringstream ss;
     ss << "id:" << obj->id << " type:" << Name(obj->object_class) << "\n"
@@ -501,7 +503,7 @@ void PerceptionNode::PublishObjectMarker() {
     for (const auto &it : objects_) {
       auto obj = it.second;
       visualization_msgs::msg::Marker marker;
-      marker.header.frame_id = "local";
+      marker.header.frame_id = "vehicle";
       marker.ns = "object_trajectory";
       if (marker_array.markers.empty()) {
         marker.id = 0;
@@ -510,14 +512,14 @@ void PerceptionNode::PublishObjectMarker() {
       }
       marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
       marker.action = visualization_msgs::msg::Marker::ADD;
-      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+      // marker.lifetime = rclcpp::Duration::from_seconds(0.1);
       marker.scale.x = 0.3;
       marker.scale.y = 0.3;
       marker.color.r = 1.0;
       marker.color.g = 0.0;
       marker.color.b = 0.0;
       marker.color.a = 0.6;
-      for (const auto &traj_point : obj->trajectory) {
+      for (const auto &traj_point : obj->vehicle_trajectory) {
         geometry_msgs::msg::Point point;
         point.x = traj_point.x;
         point.y = traj_point.y;
@@ -555,6 +557,11 @@ void PerceptionNode::ObjectCommandCallback(
   if (msg->header.frame_id == "add_object") {
     objects_[id] = std::make_shared<Object>(*msg);
     objects_[id]->start_time = this->get_clock()->now();
+    // transform vehicle to local
+    pnc::TransformVehicleToLocalCoord(
+        loc_x_, loc_y_, loc_heading_, &(objects_[id]->start_x),
+        &(objects_[id]->start_y), &(objects_[id]->start_heading));
+     objects_[id]->Reset();
   } else {
     // TODO
   }

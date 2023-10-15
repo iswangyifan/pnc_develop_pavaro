@@ -1,9 +1,5 @@
 #!/bin/bash
 
-source /deepway/integration/install/setup.bash
-
-source_cmd="source /deepway/integration/install/setup.bash;"
-
 is_trailer="is_trailer:=false"
 
 control_mode="control_mode:=k" # p(perfect_control), k(kinematics_control) or t(torque_control)
@@ -33,6 +29,12 @@ if [[ $# -gt 0 ]]
 	fi
 fi
 
+# local source and setup
+
+source /deepway/integration/install/setup.bash
+
+source_cmd="source /deepway/integration/install/setup.bash;"
+
 ros2 bag record -a -x /clock -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
 
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
@@ -43,7 +45,7 @@ ros2 launch dynamic_model_simulator_package dynamic_model_simulator.launch.xml $
 
 ros2 launch perception_simulator_package perception_simulator.launch.xml $use_sim_time $publish_em_obs &
 
-ros2 launch emlanes_simulator_package emlanes_simulator.launch.xml $use_sim_time &
+# ros2 launch emlanes_simulator_package emlanes_simulator.launch.xml $use_sim_time &
 
 if [[ $# -gt 0 ]]                 
 	then
@@ -68,7 +70,13 @@ if [[ $# -gt 0 ]]
 	fi
 fi
 
-ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_clock
+ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_clock &
+
+# product source and setup
+# source_product_cmd="source /deepway/integration_product/install/setup.bash;"
+# terminator --new-tab -x bash -c "$source_product_cmd ros2 launch em_executor_pkg em_lane.launch.xml $use_sim_time"
+source /deepway/integration_product/install/setup.bash
+ros2 launch em_executor_pkg em_lane.launch.xml $use_sim_time
 
 pkill -f dynamic_mode
 pkill -f perception_simu

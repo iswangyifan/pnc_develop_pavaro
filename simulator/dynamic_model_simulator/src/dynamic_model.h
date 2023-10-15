@@ -20,6 +20,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
+#include "map_engine_adapter.h"
 #include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -34,6 +35,12 @@ class DynamicModelNode : public rclcpp::Node {
  public:
   DynamicModelNode() : Node("dynamic_model_simulator") {
     InitParam();
+
+    // init map engine
+    std::string dbpath = map_data_path_ + "/../map/map.db";
+    std::string map_engine_type = "dw";  // dw kd tx
+    deepway::map::MapEngineAdapter::get_instance().load_map(dbpath,
+                                                            map_engine_type);
 
     Reset();
     ResetTrailerPose();
@@ -165,7 +172,7 @@ class DynamicModelNode : public rclcpp::Node {
   rclcpp::Publisher<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       trailer_pose_pub_;
 
-  rclcpp::TimerBase::SharedPtr timer_100Hz_,timer_50Hz_,timer_10Hz_;
+  rclcpp::TimerBase::SharedPtr timer_100Hz_, timer_50Hz_, timer_10Hz_;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
@@ -230,9 +237,22 @@ class DynamicModelNode : public rclcpp::Node {
   double theta_slope = 0;  // 坡度
 
   // default_start_loc
-  const double default_start_x_ = 79.8727;
-  const double default_start_y_ = -34.3851;
-  const double default_start_heading_ = -0.0152659;
+  const double default_global_x_ = 523899.2959292396;
+  const double default_global_y_ = 4303104.423089111;
+  const double default_global_heading_ =
+      -2.5057102090186216;  // north gheading + pi/2 = lheding
+
+  const double default_start_x_ = default_global_x_;
+  const double default_start_y_ = default_global_y_;
+  const double default_start_heading_ = default_global_heading_ + M_PI_2;
+
+  //   const double default_start_x_ = 79.8727;
+  //   const double default_start_y_ = -34.3851;
+  //   const double default_start_heading_ = -0.0152659;
+
+  // map
+  std::string map_data_path_;
+//   deepway::map::LocalizationAroundMap around_map_;
 };
 
 }  // namespace simulator
