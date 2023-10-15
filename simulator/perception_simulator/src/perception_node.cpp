@@ -32,6 +32,10 @@ void PerceptionNode::InitParam() {
   // init gflag param
   pnc::File::GetGflagConfig(gflag_config_file_path);
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+
+  // map
+  this->declare_parameter("map_data_path", "");
+  map_data_path_ = this->get_parameter("map_data_path").as_string();
 }
 
 void PerceptionNode::ObjectTimerCallback() {
@@ -561,7 +565,7 @@ void PerceptionNode::ObjectCommandCallback(
     pnc::TransformVehicleToLocalCoord(
         loc_x_, loc_y_, loc_heading_, &(objects_[id]->start_x),
         &(objects_[id]->start_y), &(objects_[id]->start_heading));
-     objects_[id]->Reset();
+    objects_[id]->Reset();
   } else {
     // TODO
   }
@@ -572,6 +576,16 @@ void PerceptionNode::LocCallback(
   loc_x_ = msg->local_localize_result.position.x;
   loc_y_ = msg->local_localize_result.position.y;
   loc_heading_ = msg->local_localize_result.euler_ypr.x;
+  // update map
+  deepway::imap::GpsCoord gps;
+  gps.lon = msg->global_localize_result.global_level.longitude;
+  gps.lat = msg->global_localize_result.global_level.latitude;
+  deepway::map::MapEngineAdapter::get_instance().update_current_position(gps);
+  deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
+  if (!around_map_) {
+    around_map_ = std::make_shared<deepway::map::LocalizationAroundMap>();
+  }
+  deepway::map::MapEngineAdapter::get_instance().get_around_map((*around_map_));
 }
 
 }  // namespace simulator
