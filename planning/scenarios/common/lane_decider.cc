@@ -311,35 +311,57 @@ bool LaneDecider::Process(const std::string& target_lane_id,
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
       }
       break;
-    case LaneChangeStatus::LANE_CHANGE:
+    case LaneChangeStatus::LANE_CHANGE: {
       ++lane_change_stay_counter;
-      if (frame->ego_lane_id() == target_lane_id) {
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
-        pre_desision_direction_ = LaneChangeDirection::FORWARD;
-        change_direction_ = LaneChangeDirection::FORWARD;
-        ADEBUG << "RoadChange Stage: lane change sucess";
-      }
-      if (!CheckLaneByDirection(frame) && lane_change_stay_counter < stay_threshold) {
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
-        pre_desision_direction_ = LaneChangeDirection::FORWARD;
-        change_direction_ = LaneChangeDirection::FORWARD;
-        ADEBUG << "update status lane_change to lane_follow, lane change "
-                  "failure, lane condition is not content";
-      }
-      if (!CheckSpaceByDirection(frame) && lane_change_stay_counter < stay_threshold) {
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
-        pre_desision_direction_ = LaneChangeDirection::FORWARD;
-        change_direction_ = LaneChangeDirection::FORWARD;
-        ADEBUG << "update status lane_change to lane_follow, lane change "
-                  "failure, space  is not content";
+      double lane_change_sucess_judge_dis =
+          (change_direction_ == LaneChangeDirection::LEFT
+               ? last_left_lane_width_
+               : last_right_lane_width_) -
+          config_.lane_change_sucess_judge_buffer();
+      ADEBUG << "last bumper l = " << last_front_bumper_sl_.l();
+      ADEBUG << "lane_change_sucess_judge_dis = "
+             << lane_change_sucess_judge_dis;
+      if (std::fabs(last_front_bumper_sl_.l()) < lane_change_sucess_judge_dis) {
+        if (!CheckLaneByDirection(frame) &&
+            lane_change_stay_counter < stay_threshold) {
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+                       frame->ego_lane_id());
+          pre_desision_direction_ = LaneChangeDirection::FORWARD;
+          change_direction_ = LaneChangeDirection::FORWARD;
+          ADEBUG << "update status lane_change to lane_follow, lane change "
+                    "failure, lane condition is not content";
+        }
+        if (!CheckSpaceByDirection(frame) &&
+            lane_change_stay_counter < stay_threshold) {
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+                       frame->ego_lane_id());
+          pre_desision_direction_ = LaneChangeDirection::FORWARD;
+          change_direction_ = LaneChangeDirection::FORWARD;
+          ADEBUG << "update status lane_change to lane_follow, lane change "
+                    "failure, space  is not content";
+        }
+      } else {
+        ADEBUG << "lane_change sucess, not check lane and space "
+                  ", but lane_change state still in lane_change";
+        if (frame->ego_lane_id() == target_lane_id) {
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+                       frame->ego_lane_id());
+          pre_desision_direction_ = LaneChangeDirection::FORWARD;
+          change_direction_ = LaneChangeDirection::FORWARD;
+          ADEBUG << "RoadChange Stage: lane change sucess";
+        }
       }
       break;
+    }
     default:
       lane_change_stay_counter = 0;
       ADEBUG << "RoadChange Stage: lane_change_status->status() error ";
       break;
   }
 
+  last_left_lane_width_ = left_lane_width_;
+  last_right_lane_width_ = right_lane_width_;
+  last_front_bumper_sl_.set_l(front_bumper_sl_.l());
   ADEBUG << "RoadChange Stage: "
          << " pre_desision_direction_ = "
          << static_cast<int>(pre_desision_direction_)
