@@ -93,6 +93,8 @@ DECLARE_bool(ignore_routing_message_delay);
 DECLARE_double(routing_msg_delay_threshold);
 
 DECLARE_double(fallback_counter_threshold);
+DECLARE_double(longitudinal_safe_distance);
+DECLARE_double(longitudinal_follow_time_gap);
 } // namespace planning
 } // namesapce deepway
 
