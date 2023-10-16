@@ -123,8 +123,9 @@ default_task_config: {
       accelerate: 15.0
       jerk: 10.0
       collision_dist: 0
-      follow_dist: 0
+      follow_dist: 0.0
       centripetal_acc: 20
+      follow_spd : 0.0  
     }
     has_obs_weights {
       guide_velocity: 15.0
@@ -132,15 +133,17 @@ default_task_config: {
       jerk: 10.0
       collision_dist: 140.0
       follow_dist: 7.0
-      centripetal_acc: 20.0      
+      centripetal_acc: 20.0    
+      follow_spd : 35.0  
     }
     has_stop_decision_weights {
       guide_velocity: 3.0
       accelerate: 15.0
       jerk: 10.0
       collision_dist: 100.0
-      follow_dist: 1.0
+      follow_dist: 2.0
       centripetal_acc: 20.0
+      follow_spd : 10.0  
     }
     lane_change_prepare_weights {
       guide_velocity: 10.0
@@ -149,6 +152,7 @@ default_task_config: {
       collision_dist: 100.0
       follow_dist: 2.0
       centripetal_acc: 20.0
+      follow_spd : 10.0  
     }
   }
 }

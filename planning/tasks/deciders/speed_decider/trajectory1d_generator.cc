@@ -67,6 +67,23 @@ bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
   return true;
 }
 
+void Trajectory1dGenerator::GenerateSpeedProfilesWithDecision(
+    const STBoundary& st_boundary,
+    std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
+        lon_trajectory_bundle_ptr) {
+  if (st_boundary.boundary_type() == BoundaryType::STOP) {
+    has_stop_point_ = true;
+    stop_point_s_ = st_boundary.bottom_left_point().s();
+    GenerateSpeedProfilesForStopping(st_boundary, lon_trajectory_bundle_ptr);
+  } else if (st_boundary.boundary_type() == BoundaryType::FOLLOW) {
+    GenerateSpeedProfilesForFollow(st_boundary, lon_trajectory_bundle_ptr);
+  } else if (st_boundary.boundary_type() == BoundaryType::OVERTAKE) {
+    GenerateSpeedProfilesForOvertake(st_boundary, lon_trajectory_bundle_ptr);
+  } else {
+    ADEBUG << "error boundary type ";
+  }
+}
+
 bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
@@ -111,23 +128,6 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
   size_t end_size = lon_trajectory_bundle_ptr->size();
   ADEBUG << "Speed sample size For Cruising is: " << end_size - init_size;
   return true;
-}
-
-void Trajectory1dGenerator::GenerateSpeedProfilesWithDecision(
-    const STBoundary& st_boundary,
-    std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
-        lon_trajectory_bundle_ptr) {
-  if (st_boundary.boundary_type() == BoundaryType::STOP) {
-    has_stop_point_ = true;
-    stop_point_s_ = st_boundary.bottom_left_point().s();
-    GenerateSpeedProfilesForStopping(st_boundary, lon_trajectory_bundle_ptr);
-  } else if (st_boundary.boundary_type() == BoundaryType::FOLLOW) {
-    GenerateSpeedProfilesForFollow(st_boundary, lon_trajectory_bundle_ptr);
-  } else if (st_boundary.boundary_type() == BoundaryType::OVERTAKE) {
-    GenerateSpeedProfilesForOvertake(st_boundary, lon_trajectory_bundle_ptr);
-  } else {
-    ADEBUG << "error boundary type ";
-  }
 }
 
 void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
@@ -183,9 +183,6 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
       if (s_upper - s_lower < 1e-3) {
         continue;
       }
-      // ADEBUG << "easible_region_.SLower: " << feasible_region_.SLower(t) <<
-      // ", feasible_region_.SUpper(t): " << feasible_region_.SUpper(t); ADEBUG
-      // << "s_lower: " << s_lower << ", s_upper: " << s_upper;
       for (double end_s = s_lower; end_s <= s_upper;
            end_s += speed_decider_config_.min_s_resolution()) {
         if (speed_decider_config_.enable_speed_limit()) {
@@ -353,7 +350,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   double collision_dist_cost_sqr_sum = 0.0;
   double collision_dist_cost_abs_sum = 0.0;
   double sigma = speed_decider_config_.lon_dist_cost_std();
-  double speed_cost_sqr_sum = 0.0;
+  double speed_cost_abs_sum = 0.0;
   double speed_cost_weight_sum = 0.0;
   double acc_cost_sqr_sum = 0.0;
   double acc_cost_abs_sum = 0.0;
@@ -361,7 +358,8 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   double centripetal_acc_sqr_sum = 0.0;
   double jerk_cost_sqr_sum = 0.0;
   double jerk_cost_abs_sum = 0.0;
-  double follow_cost_sqr_sum = 0.0;
+  double follow_dist_cost_abs_sum = 0.0;
+  double follow_spd_cost_abs_sum = 0.0;
   double follow_cost_weight_sum = 0.0;
 
   for (size_t i = 0; i < ref_s_dot.size(); ++i) {
@@ -424,32 +422,38 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
 
     // calculate guide velocity cost
     double delta_v = 0.0;
-
+    double limit_speed;
     if (speed_decider_config_.enable_speed_limit()) {
       traj_s = std::fmax(0.0, traj_s);
-      double limit_speed;
       st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s, &limit_speed);
+      limit_speed = std::fmin(limit_speed, cruising_speed_);
       delta_v = std::fmin(ref_s_dot[i].second, limit_speed) - traj_v;
     } else {
-      delta_v = ref_s_dot[i].second - traj_v;
+      limit_speed = cruising_speed_;
+      delta_v = std::fmin(limit_speed ,ref_s_dot[i].second) - traj_v;
     }
-    speed_cost_sqr_sum += t * t * std::fabs(delta_v);
+    speed_cost_abs_sum += t * t * std::fabs(delta_v);
     speed_cost_weight_sum += t * t;
 
-    // calculate distance cost and follow cost
-    double thw = 2.5;
-    double safe_distance = 3.0;
-
+    // calculate collision cost and follow cost
+    double thw = FLAGS_longitudinal_follow_time_gap;
+    double safe_distance = FLAGS_longitudinal_safe_distance;
     for (const auto* st_boundary_ptr : st_graph_data_.st_boundaries()) {
       double obs_s_lower = st_graph_data_.path_length();
       double obs_s_upper = 0.0;
+      // obstacle st_boundary info in min_t
       double obs_btm_left_t = st_boundary_ptr->bottom_left_point().t();
       double obs_btm_left_s = st_boundary_ptr->bottom_left_point().s();
       double obs_up_left_s = st_boundary_ptr->upper_left_point().s();
       double traj_s_min_t = s_poly_ptr->Eval(0, obs_btm_left_t);
+      
       double desired_dist = traj_v * thw + safe_distance;
-      double follow_dist = 200, collision_dist = 0.0;
+      double follow_dist = 200, collision_dist = 0.0, obs_spd = 30;
+      
       if (st_boundary_ptr->GetBoundarySRange(t, obs_s_lower, obs_s_upper)) {
+        double ds_lower = 0.0, ds_upper = 0.0;
+        st_boundary_ptr->GetBoundarySlopes(t, ds_lower, ds_upper);
+        obs_spd = (ds_lower + ds_upper) / 2;
         if (traj_s_min_t < obs_btm_left_s && traj_s < obs_s_lower) {
           follow_dist = obs_s_lower - traj_s;
           collision_dist = follow_dist;
@@ -458,14 +462,16 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
           collision_dist = follow_dist;
         }
         double error_desired_dist = std::fabs(follow_dist - desired_dist);
+        double error_spd = std::fabs(std::fmin(obs_spd, limit_speed) - traj_v);
         double collosion_dist_cost =
             std::exp(-collision_dist * collision_dist / (2.0 * sigma * sigma));
         collision_dist_cost_sqr_sum +=
             collosion_dist_cost * collosion_dist_cost;
         collision_dist_cost_abs_sum += collosion_dist_cost;
 
-        follow_cost_sqr_sum += t * t * error_desired_dist;
-        follow_cost_weight_sum += t * t;
+        follow_dist_cost_abs_sum += t * error_desired_dist ;
+        follow_spd_cost_abs_sum += t * error_spd;
+        follow_cost_weight_sum += t;
         // ADEBUG << "t: " << t
         //        << ", distance between traj_s and obs is : " << dist
         //        << " , and collosion_dist_cost is: " << collosion_dist_cost
@@ -480,10 +486,13 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       collision_dist_cost_sqr_sum /
       (collision_dist_cost_abs_sum + kDoubleEpsilon) * weight_collision_dist_;
   // double collision_dist_cost_sum = 0.0;
-  double follow_dist_cost_sum = follow_cost_sqr_sum /
+  double follow_dist_cost_sum = follow_dist_cost_abs_sum /
                                 (follow_cost_weight_sum + kDoubleEpsilon) *
                                 weight_follow_dist_;
-  double speed_cost_sum = speed_cost_sqr_sum /
+  double follow_spd_cost_sum  = follow_spd_cost_abs_sum /
+                                (follow_cost_weight_sum + kDoubleEpsilon) *
+                                weight_follow_spd_;
+  double speed_cost_sum = speed_cost_abs_sum /
                           (speed_cost_weight_sum + kDoubleEpsilon) *
                           weight_guide_velocity_;
   double acc_cost_sum = acc_cost_sqr_sum / (acc_cost_abs_sum + kDoubleEpsilon) *
@@ -495,8 +504,8 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
                          (jerk_cost_abs_sum + kDoubleEpsilon) *
                          weight_lon_jerk_;
   double cost_sum = collision_dist_cost_sum + follow_dist_cost_sum +
-                    centripetal_acc_cost_sum + speed_cost_sum + acc_cost_sum +
-                    jerk_cost_sum;
+                    follow_spd_cost_sum + centripetal_acc_cost_sum +
+                    speed_cost_sum + acc_cost_sum + jerk_cost_sum;
 
   // ADEBUG << "cost_sum: " << cost_sum
   //        << " , collision_dist_cost: " << collision_dist_cost_sum
@@ -526,6 +535,7 @@ double Trajectory1dGenerator::MinVelocityInKinematicConstraints(double t, double
   v = v + FLAGS_longitudinal_acceleration_lower_bound * (t - temp_t);
   return v >= 0 ? v : 0.0;
 }
+
 bool Trajectory1dGenerator::IsCollision(
     const std::shared_ptr<PolynomialXOrder>& s_poly_ptr) {
   if (!s_poly_ptr) {
@@ -773,6 +783,7 @@ void Trajectory1dGenerator::set_weights(
   weight_collision_dist_ = weights_config.collision_dist();
   weight_follow_dist_ = weights_config.follow_dist();
   weight_centripetal_acc_ = weights_config.centripetal_acc();
+  weight_follow_spd_ = weights_config.follow_spd();
 }
 
 void Trajectory1dGenerator::CalculateQuinticPolyCurve(

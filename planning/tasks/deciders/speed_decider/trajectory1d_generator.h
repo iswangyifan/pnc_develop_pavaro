@@ -132,6 +132,7 @@ class Trajectory1dGenerator {
   double weight_lon_jerk_;
   double weight_collision_dist_;
   double weight_follow_dist_;
+  double weight_follow_spd_;
   
   // longitudinal bounday
   double s_lower_bound_ = -1;
