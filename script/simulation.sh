@@ -18,12 +18,13 @@ publish_clock="publish_clock:=true" # true or false
 
 publish_em_obs="publish_em_obs:=false" # true or false
 
-use_map_engine="false"
+use_map_engine="true"
 
 if [ $use_map_engine == "false" ];then
   default_loc="x:=79.8727 y:=-34.3851 heading:=-0.0152659"
 else
-  default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
+  # default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
+  default_loc="x:=523927.977185 y:=4303087.751501 heading:=2.173838"
 fi
 
 if [[ $# -gt 0 ]] 
