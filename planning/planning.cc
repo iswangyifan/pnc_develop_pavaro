@@ -376,8 +376,8 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
 // TODO(xinwei): Estop in danerous, highway and overload especially
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
-  internal_->mutable_planning_status()->CopyFrom(
-      internal_->last_planning_status());
+  // internal_->mutable_planning_status()->CopyFrom(
+  //     internal_->last_planning_status());
 
   PublishableTrajectory* last_trajectory_ptr =
       internal_->mutable_publishable_trajectory();

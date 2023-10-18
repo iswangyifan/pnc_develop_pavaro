@@ -20,6 +20,7 @@ DECLARE_string(scenario_road_change_config_file);
 // scenario condition
 DECLARE_double(road_change_in_distance_threshold);
 DECLARE_double(road_change_out_distance_threshold);
+DECLARE_double(road_change_near_distance_threshold);
 
 // lane decider default config file
 DECLARE_string(lane_decider_default_config_file);
@@ -92,6 +93,8 @@ DECLARE_bool(ignore_routing_message_delay);
 DECLARE_double(routing_msg_delay_threshold);
 
 DECLARE_double(fallback_counter_threshold);
+DECLARE_double(longitudinal_safe_distance);
+DECLARE_double(longitudinal_follow_time_gap);
 } // namespace planning
 } // namesapce deepway
 

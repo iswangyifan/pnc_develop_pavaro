@@ -24,6 +24,8 @@ DEFINE_double(road_change_in_distance_threshold, 2000.0,
     "Distance when change into RoadChange scenario.");
 DEFINE_double(road_change_out_distance_threshold, 2500.0, 
     "Distance when out from RoadChange scenario.");
+DEFINE_double(road_change_near_distance_threshold, 500.0, 
+    "Distance when judge extremely close to change point in RoadChange scenario.");
 DEFINE_string(scenario_emergency_pull_over_config_file,
               "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
               "emergency pull over scenario config file.");
@@ -134,5 +136,9 @@ DEFINE_bool(ignore_routing_message_delay, true, "ignore routing message delay.")
 DEFINE_double(routing_msg_delay_threshold, 1.0, "trailer msg delay threshold, unit: s.");
 
 DEFINE_double(fallback_counter_threshold, 1, "fallback counter threshold");
+DEFINE_double(longitudinal_safe_distance, 5,
+              ", longitudinal safe distance, unit: m.");
+DEFINE_double(longitudinal_follow_time_gap, 2.5,
+              "longitudinal time gap between vehicles in follow, unit: s.");
 }  // namespace planning
 } // namesapce deepway
