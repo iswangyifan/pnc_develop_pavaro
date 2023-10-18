@@ -12,6 +12,7 @@
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
+#include "simulator/common/transform_wgs84_utm/projection_tool.h"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
 #include "tf2_ros/transform_broadcaster.h"
@@ -36,6 +37,8 @@ void PerceptionNode::InitParam() {
   // map
   this->declare_parameter("map_data_path", "");
   map_data_path_ = this->get_parameter("map_data_path").as_string();
+  this->declare_parameter<bool>("use_map_engine", true);
+  this->get_parameter("use_map_engine", use_map_engine_);
 }
 
 void PerceptionNode::ObjectTimerCallback() {
@@ -79,7 +82,10 @@ void PerceptionNode::UpdateObject() {
             obj.second->y + obj.second->v * std::sin(obj.second->heading) * t,
             obj.second->heading, obj.second->v, t);
       }
-    } else if (obj.second->object_path_class == ObjectPathClass::LANE) {
+    }
+
+    else if (!use_map_engine_ &&
+             obj.second->object_path_class == ObjectPathClass::LANE) {
       // TODO
       // cal current lane
       // update lane id if first update
@@ -149,17 +155,109 @@ void PerceptionNode::UpdateObject() {
                                             obj.second->v, t);
       }
 
-    } else {
-      // TODO
+      // update lane id
+      obj.second->nearest_lane_id = hdmap_interface_->GetNearestLaneId(
+          obj.second->x, obj.second->y, obj.second->heading,
+          obj.second->nearest_lane_id);
     }
 
-    // obj lane id
-    if (hdmap_interface_) {
-      auto id = hdmap_interface_->GetNearestLaneId(obj.second->x, obj.second->y,
-                                                   obj.second->heading,
-                                                   obj.second->nearest_lane_id);
-      obj.second->nearest_lane_id = id;
+    else if (use_map_engine_ &&
+             obj.second->object_path_class == ObjectPathClass::LANE) {
+      // (1)compute gps
+      deepway::imap::GpsCoord gps;
+      ProjectionTool::convert_utm2lonlat(obj.second->x, obj.second->y, gps.lon,
+                                         gps.lat, 50, false);
+      // (2)compute lanes
+      uint32_t current_lane_id;
+      deepway::map::MapEngineAdapter::get_instance().get_lane_id_by_gps(
+          gps, &current_lane_id);
+      auto lane_ptr =
+          deepway::map::MapEngineAdapter::get_instance().get_lane_by_lane_id(
+              current_lane_id);
+      obj.second->nearest_lane_id = current_lane_id;
+
+      if (!(obj.second->line_segs)) {
+        // (3)compute points
+        std::vector<pnc::Vec2d> points;
+        // double succ_length = 0.0;
+        while (lane_ptr) {
+          const auto &geo = lane_ptr->get_geometry();
+          for (const auto &it : geo) {
+            // lon_lat to utm
+            double utm_x, utm_y;
+            ProjectionTool::convert_lonlat2utm(
+                double(it.x) / 1e8, double(it.y) / 1e8, utm_x, utm_y);
+            points.emplace_back(std::move(utm_x), std::move(utm_y));
+          }
+
+          // if (succ_length > (obj.second->v * obj.second->traj_time)) {
+          //   break;
+          // }
+          auto succ_ids = lane_ptr->get_successor_lanes_ids();
+          if (!succ_ids.empty()) {
+            lane_ptr = deepway::map::MapEngineAdapter::get_instance()
+                           .get_lane_by_lane_id(succ_ids.front());
+            // if (lane_ptr) {
+            //   succ_length += (lane_ptr->get_length() / 100.0);
+            // }
+          } else {
+            break;
+          }
+        }
+        // AERROR << "succ_length: " << succ_length;
+        // (3)compute projection
+        obj.second->line_segs = std::make_shared<pnc::LineSegments>(points);
+      }
+      auto &line_segs = *(obj.second->line_segs);
+      const auto &points = obj.second->line_segs->GetPoints();
+
+      double s, l;
+      int index;
+      line_segs.GetProjection({obj.second->x, obj.second->y}, &s, &l);
+      double next_s = s + obj.second->v * delta_t;
+      double next_x, next_y;
+      line_segs.GetXY(next_s, &next_x, &next_y);
+      obj.second->heading = (pnc::Vec2d(next_x, next_y) -
+                             pnc::Vec2d(obj.second->x, obj.second->y))
+                                .Angle();
+      obj.second->x = next_x;
+      obj.second->y = next_y;
+
+      // fix static obs direction problem
+      if (obj.second->v < 1e-3) {
+        double t_next_x, t_next_y;
+        line_segs.GetXY(next_s + 2.0, &t_next_x, &t_next_y);
+        obj.second->heading = (pnc::Vec2d(t_next_x, t_next_y) -
+                               pnc::Vec2d(obj.second->x, obj.second->y))
+                                  .Angle();
+      }
+
+      // (4)update x y heading and pre_traj
+      obj.second->trajectory.clear();
+      for (double t = 0.0; t <= obj.second->traj_time;
+           t += obj.second->traj_time_resolution) {
+        double step_s = next_s + obj.second->v * t;
+        if (step_s > line_segs.Length()) {
+          if (t < 1.0) {
+            obj.second->object_path_class = ObjectPathClass::LINE;
+          }
+          break;
+        }
+        line_segs.GetXY(step_s, &next_x, &next_y, &index);
+
+        double step_heading = 0.0;
+        if (index < points.size() - 1) {
+          step_heading = (points[index + 1] - points[index]).Angle();
+        } else {
+          step_heading = (points[index] - points[index - 1]).Angle();
+        }
+        obj.second->trajectory.emplace_back(next_x, next_y, step_heading,
+                                            obj.second->v, t);
+      }
     }
+    // else if(){
+    //   //TODO
+    // }
   }
 
   // update sim_time
@@ -167,44 +265,9 @@ void PerceptionNode::UpdateObject() {
 }
 
 void PerceptionNode::PublishObject() {
-  // change local to vehicle
-  std::vector<std::shared_ptr<Object>> objs;
-  for (const auto &object : objects_) {
-    auto obj = std::make_shared<Object>(*(object.second));
-
-    // x y heading
-    double vehicle_x = obj->x, vehicle_y = obj->y,
-           vehicle_heading = obj->heading;
-    pnc::TransformLocalToVehicleCoord(loc_x_, loc_y_, loc_heading_, &vehicle_x,
-                                      &vehicle_y, &vehicle_heading);
-    obj->x = vehicle_x;
-    obj->y = vehicle_y;
-    obj->heading = vehicle_heading;
-
-    // record vehicle coridate to debug
-    object.second->vehicle_x = vehicle_x;
-    object.second->vehicle_y = vehicle_y;
-    object.second->vehicle_heading = vehicle_heading;
-
-    // prediction_traj
-    for (std::size_t i = 0; i < obj->trajectory.size(); i++) {
-      vehicle_x = obj->trajectory[i].x;
-      vehicle_y = obj->trajectory[i].y;
-      vehicle_heading = obj->trajectory[i].theta;
-      pnc::TransformLocalToVehicleCoord(loc_x_, loc_y_, loc_heading_,
-                                        &vehicle_x, &vehicle_y,
-                                        &vehicle_heading);
-      obj->trajectory[i].x = vehicle_x;
-      obj->trajectory[i].y = vehicle_y;
-      obj->trajectory[i].theta = vehicle_heading;
-    }
-    object.second->vehicle_trajectory = obj->trajectory;
-
-    objs.push_back(obj);
-  }
-
   // s and kappa
-  for (const auto &obj : objs) {
+  for (const auto &object : objects_) {
+    auto obj = object.second;
     // s
     if (!(obj->trajectory.empty())) {
       obj->trajectory.front().s = 0.0;
@@ -230,18 +293,42 @@ void PerceptionNode::PublishObject() {
     }
   }
 
+  // change local to vehicle
+  for (const auto &object : objects_) {
+    auto obj = object.second;
+
+    // compute vehicle_x,vehicle_y,vehicle_heading
+    double lx = obj->x, ly = obj->y, lh = obj->heading;
+    pnc::TransformLocalToVehicleCoord(loc_x_, loc_y_, loc_heading_, &lx, &ly,
+                                      &lh);
+    obj->vehicle_x = lx;
+    obj->vehicle_y = ly;
+    obj->vehicle_heading = lh;
+
+    // compute vehicle prediction_traj
+    obj->vehicle_trajectory = obj->trajectory;
+    for (std::size_t i = 0; i < obj->trajectory.size(); i++) {
+      lx = obj->trajectory[i].x;
+      ly = obj->trajectory[i].y;
+      lh = obj->trajectory[i].theta;
+      pnc::TransformLocalToVehicleCoord(loc_x_, loc_y_, loc_heading_, &lx, &ly,
+                                        &lh);
+      obj->vehicle_trajectory[i].x = lx;
+      obj->vehicle_trajectory[i].y = ly;
+      obj->vehicle_trajectory[i].theta = lh;
+    }
+  }
+
   if (publish_em_obs_) {
-    perception_em_msgs::msg::EmObstacles em_obs = GenerateEmObs(objs);
+    perception_em_msgs::msg::EmObstacles em_obs = GenerateEmObs();
     em_object_pub_->publish(std::move(em_obs));
   } else {
-    perception_em_msgs::msg::PredictionObstacles pred_obs =
-        GeneratePredObs(objs);
+    perception_em_msgs::msg::PredictionObstacles pred_obs = GeneratePredObs();
     pred_object_pub_->publish(std::move(pred_obs));
   }
 }
 
-perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
-    const std::vector<std::shared_ptr<Object>> &objs) {
+perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
   perception_em_msgs::msg::PredictionObstacles pred_obs;
   pred_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
   static int pred_obs_seq_num = 1;
@@ -250,16 +337,17 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
   pred_obs.localize_state.x = loc_x_;
   pred_obs.localize_state.y = loc_y_;
   pred_obs.localize_state.theta = loc_heading_;
-  for (const auto &obj : objs) {
+  for (const auto &object : objects_) {
+    auto obj = object.second;
     perception_em_msgs::msg::PredictionObstacle po;
     // po.perception_obstacle
     po.perception_obstacle.timestamp = pnc::Time::NowInSeconds();
     po.perception_obstacle.id = obj->id;
-    po.perception_obstacle.position.x = obj->x;
-    po.perception_obstacle.position.y = obj->y;
+    po.perception_obstacle.position.x = obj->vehicle_x;
+    po.perception_obstacle.position.y = obj->vehicle_y;
     po.perception_obstacle.position.z = 0.0;
-    po.perception_obstacle.velocity.x = obj->v * std::cos(obj->heading);
-    po.perception_obstacle.velocity.y = obj->v * std::sin(obj->heading);
+    po.perception_obstacle.velocity.x = obj->v * std::cos(obj->vehicle_heading);
+    po.perception_obstacle.velocity.y = obj->v * std::sin(obj->vehicle_heading);
     po.perception_obstacle.velocity.z = 0.0;
     po.perception_obstacle.acceleration.x = 0.0;
     po.perception_obstacle.acceleration.y = 0.0;
@@ -267,7 +355,7 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
     // po.perception_obstacle.position_covariance
     // po.perception_obstacle.velocity_covariance
     // po.perception_obstacle.acceleration_covariance
-    po.perception_obstacle.theta = obj->heading;
+    po.perception_obstacle.theta = obj->vehicle_heading;
     po.perception_obstacle.length = obj->length;
     po.perception_obstacle.width = obj->width;
     po.perception_obstacle.height = obj->height;
@@ -303,7 +391,8 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
           perception_em_msgs::msg::EmObstacle::ST_TRUCK;
     }
     po.perception_obstacle.lane_ids.push_back(obj->nearest_lane_id);  //?
-    pnc::Box2d box(obj->x, obj->y, obj->heading, obj->length, obj->width);
+    pnc::Box2d box(obj->vehicle_x, obj->vehicle_y, obj->vehicle_heading,
+                   obj->length, obj->width);
     std::vector<pnc::Vec2d> corners = box.corners();
     for (const auto &corner : corners) {
       common_msgs::msg::Point3D point;
@@ -321,7 +410,7 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
     // default 1 trajectory
     perception_em_msgs::msg::PredictionTrajectory pred_traj;
     pred_traj.probability = 1.0;
-    for (const auto &traj_point : obj->trajectory) {
+    for (const auto &traj_point : obj->vehicle_trajectory) {
       common_msgs::msg::TrajectoryPoint traj_point_msg;
       traj_point_msg.path_point.x = traj_point.x;
       traj_point_msg.path_point.y = traj_point.y;
@@ -355,8 +444,7 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs(
   return pred_obs;
 }
 
-perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs(
-    const std::vector<std::shared_ptr<Object>> &objs) {
+perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs() {
   perception_em_msgs::msg::EmObstacles em_obs;
   em_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
   static int em_obs_seq_num = 1;
@@ -365,15 +453,16 @@ perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs(
   em_obs.localize_state.x = loc_x_;
   em_obs.localize_state.y = loc_y_;
   em_obs.localize_state.theta = loc_heading_;
-  for (const auto &obj : objs) {
+  for (const auto &object : objects_) {
+    auto obj = object.second;
     perception_em_msgs::msg::EmObstacle po;
     po.timestamp = pnc::Time::NowInSeconds();
     po.id = obj->id;
-    po.position.x = obj->x;
-    po.position.y = obj->y;
+    po.position.x = obj->vehicle_x;
+    po.position.y = obj->vehicle_y;
     po.position.z = 0.0;
-    po.velocity.x = obj->v * std::cos(obj->heading);
-    po.velocity.y = obj->v * std::sin(obj->heading);
+    po.velocity.x = obj->v * std::cos(obj->vehicle_heading);
+    po.velocity.y = obj->v * std::sin(obj->vehicle_heading);
     po.velocity.z = 0.0;
     po.acceleration.x = 0.0;
     po.acceleration.y = 0.0;
@@ -381,7 +470,7 @@ perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs(
     // po.position_covariance
     // po.velocity_covariance
     // po.acceleration_covariance
-    po.theta = obj->heading;
+    po.theta = obj->vehicle_heading;
     po.length = obj->length;
     po.width = obj->width;
     po.height = obj->height;
@@ -405,7 +494,8 @@ perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs(
       po.sub_type = perception_em_msgs::msg::EmObstacle::ST_TRUCK;
     }
     po.lane_ids.push_back(obj->nearest_lane_id);  //?
-    pnc::Box2d box(obj->x, obj->y, obj->heading, obj->length, obj->width);
+    pnc::Box2d box(obj->vehicle_x, obj->vehicle_y, obj->vehicle_heading,
+                   obj->length, obj->width);
     std::vector<pnc::Vec2d> corners = box.corners();
     for (const auto &corner : corners) {
       common_msgs::msg::Point3D point;
@@ -559,13 +649,22 @@ void PerceptionNode::ObjectCommandCallback(
   //   }
   // } else
   if (msg->header.frame_id == "add_object") {
+    AINFO << "add_object";
     objects_[id] = std::make_shared<Object>(*msg);
     objects_[id]->start_time = this->get_clock()->now();
     // transform vehicle to local
-    pnc::TransformVehicleToLocalCoord(
-        loc_x_, loc_y_, loc_heading_, &(objects_[id]->start_x),
-        &(objects_[id]->start_y), &(objects_[id]->start_heading));
-    objects_[id]->Reset();
+    double vx = objects_[id]->start_vehicle_x;
+    double vy = objects_[id]->start_vehicle_y;
+    double vh = objects_[id]->start_vehicle_heading;
+    pnc::TransformVehicleToLocalCoord(loc_x_, loc_y_, loc_heading_, &vx, &vy,
+                                      &vh);
+    objects_[id]->start_x = vx;
+    objects_[id]->start_y = vy;
+    objects_[id]->start_heading = vh;
+    objects_[id]->x = objects_[id]->start_x;
+    objects_[id]->y = objects_[id]->start_y;
+    objects_[id]->heading = objects_[id]->start_heading;
+    AINFO << objects_[id]->DebugString();
   } else {
     // TODO
   }
@@ -576,16 +675,18 @@ void PerceptionNode::LocCallback(
   loc_x_ = msg->local_localize_result.position.x;
   loc_y_ = msg->local_localize_result.position.y;
   loc_heading_ = msg->local_localize_result.euler_ypr.x;
-  // update map
-  deepway::imap::GpsCoord gps;
-  gps.lon = msg->global_localize_result.global_level.longitude;
-  gps.lat = msg->global_localize_result.global_level.latitude;
-  deepway::map::MapEngineAdapter::get_instance().update_current_position(gps);
-  deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
-  if (!around_map_) {
-    around_map_ = std::make_shared<deepway::map::LocalizationAroundMap>();
+  if (use_map_engine_) {
+    // update map
+    deepway::imap::GpsCoord gps;
+    gps.lon = msg->global_localize_result.global_level.longitude;
+    gps.lat = msg->global_localize_result.global_level.latitude;
+    deepway::map::MapEngineAdapter::get_instance().update_current_position(gps);
+    deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
   }
-  deepway::map::MapEngineAdapter::get_instance().get_around_map((*around_map_));
+  // if (!around_map_) {
+  //   around_map_ = std::make_shared<deepway::map::LocalizationAroundMap>();
+  // }
+  // deepway::map::MapEngineAdapter::get_instance().get_around_map((*around_map_));
 }
 
 }  // namespace simulator

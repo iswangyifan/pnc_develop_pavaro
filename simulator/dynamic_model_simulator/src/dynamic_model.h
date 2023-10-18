@@ -236,23 +236,12 @@ class DynamicModelNode : public rclcpp::Node {
   double P_rou = 1.2258;   // 空气密度
   double theta_slope = 0;  // 坡度
 
-  // default_start_loc
-  const double default_global_x_ = 523899.2959292396;
-  const double default_global_y_ = 4303104.423089111;
-  const double default_global_heading_ =
-      -2.5057102090186216;  // north gheading + pi/2 = lheding
-
-  const double default_start_x_ = default_global_x_;
-  const double default_start_y_ = default_global_y_;
-  const double default_start_heading_ = default_global_heading_ + M_PI_2;
-
-  //   const double default_start_x_ = 79.8727;
-  //   const double default_start_y_ = -34.3851;
-  //   const double default_start_heading_ = -0.0152659;
+  double default_start_x_ = 79.8727;
+  double default_start_y_ = -34.3851;
+  double default_start_heading_ = -0.0152659;
 
   // map
   std::string map_data_path_;
-//   deepway::map::LocalizationAroundMap around_map_;
 };
 
 }  // namespace simulator

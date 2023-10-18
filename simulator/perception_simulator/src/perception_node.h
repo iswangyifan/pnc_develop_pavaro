@@ -57,15 +57,21 @@ class PerceptionNode : public rclcpp::Node {
     InitParam();
 
     // init map engine
-    std::string dbpath = map_data_path_ + "/../map/map.db";
-    std::string map_engine_type = "dw";  // dw kd tx
-    deepway::map::MapEngineAdapter::get_instance().load_map(dbpath,
-                                                            map_engine_type);
-
-    hdmap_interface_ = HDMapInterface::GetInstance();
-    if (!hdmap_interface_->InitHDMap(hdmap_config_file_.c_str())) {
-      AERROR << "HDMap init failed !";
+    if (use_map_engine_) {
+      AINFO << "use_map_engine !";
+      std::string dbpath = map_data_path_ + "/../map/map.db";
+      std::string map_engine_type = "dw";  // dw kd tx
+      deepway::map::MapEngineAdapter::get_instance().load_map(dbpath,
+                                                              map_engine_type);
+    } else {
+      AINFO << "not use_map_engine !";
+      hdmap_interface_ = HDMapInterface::GetInstance();
+      if (!hdmap_interface_->InitHDMap(hdmap_config_file_.c_str())) {
+        AERROR << "HDMap init failed !";
+      }
     }
+
+    AINFO << "perception simulator node created!";
   }
   ~PerceptionNode() = default;
 
@@ -78,10 +84,8 @@ class PerceptionNode : public rclcpp::Node {
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void LocCallback(const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
-  perception_em_msgs::msg::PredictionObstacles GeneratePredObs(
-      const std::vector<std::shared_ptr<Object>>& objs);
-  perception_em_msgs::msg::EmObstacles GenerateEmObs(
-      const std::vector<std::shared_ptr<Object>>& objs);
+  perception_em_msgs::msg::PredictionObstacles GeneratePredObs();
+  perception_em_msgs::msg::EmObstacles GenerateEmObs();
 
  private:
   rclcpp::Publisher<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
@@ -107,8 +111,9 @@ class PerceptionNode : public rclcpp::Node {
   bool publish_em_obs_ = false;
 
   // map
+  bool use_map_engine_ = true;
   std::string map_data_path_;
-  std::shared_ptr<deepway::map::LocalizationAroundMap> around_map_;
+  //   std::shared_ptr<deepway::map::LocalizationAroundMap> around_map_;
 };
 
 }  // namespace simulator

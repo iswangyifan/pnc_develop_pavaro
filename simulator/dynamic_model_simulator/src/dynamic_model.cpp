@@ -77,6 +77,14 @@ void DynamicModelNode::InitParam() {
   // map
   this->declare_parameter("map_data_path", "");
   map_data_path_ = this->get_parameter("map_data_path").as_string();
+
+  // default start loc
+  this->declare_parameter<double>("default_start_x", 79.8727);
+  this->get_parameter("default_start_x", default_start_x_);
+  this->declare_parameter<double>("default_start_y", -34.3851);
+  this->get_parameter("default_start_y", default_start_y_);
+  this->declare_parameter<double>("default_start_heading", -0.0152659);
+  this->get_parameter("default_start_heading", default_start_heading_);
 }
 
 void DynamicModelNode::Reset() {
@@ -214,9 +222,14 @@ void DynamicModelNode::ResetLocalizationCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
   AINFO << "Receive reset loc command !";
   Reset();
-  x_1_ = msg->pose.pose.position.x;
-  y_1_ = msg->pose.pose.position.y;
-  theta_1_ = tf2::getYaw(msg->pose.pose.orientation);
+  // change vehicle to local
+  double vx = msg->pose.pose.position.x;
+  double vy = msg->pose.pose.position.y;
+  double vh = tf2::getYaw(msg->pose.pose.orientation);
+  pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &vx, &vy, &vh);
+  x_1_ = vx;
+  y_1_ = vy;
+  theta_1_ = vh;
   ResetTrailerPose();
 }
 
