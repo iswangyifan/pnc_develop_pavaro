@@ -3,8 +3,7 @@ Panels:
     Help Height: 78
     Name: Displays
     Property Tree Widget:
-      Expanded:
-        - /HDMap1/Topic1
+      Expanded: ~
       Splitter Ratio: 0.43824702501296997
     Tree Height: 887
   - Class: rviz_common/Selection
@@ -26,26 +25,6 @@ Panels:
 Visualization Manager:
   Class: ""
   Displays:
-    - Class: rviz_default_plugins/TF
-      Enabled: true
-      Frame Timeout: 15
-      Frames:
-        All Enabled: true
-        local:
-          Value: true
-        vehicle:
-          Value: true
-      Marker Scale: 1
-      Name: TF
-      Show Arrows: true
-      Show Axes: true
-      Show Names: false
-      Tree:
-        local:
-          vehicle:
-            {}
-      Update Interval: 0
-      Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
       Name: EgoModel Marker
@@ -74,28 +53,15 @@ Visualization Manager:
       Enabled: true
       Name: Sim Perception Obj
       Namespaces:
-        {}
+        object_info: true
+        object_model: true
+        object_trajectory: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /perception/viz/object
-      Value: true
-    - Class: rviz_default_plugins/MarkerArray
-      Enabled: true
-      Name: HDMap
-      Namespaces:
-        id: true
-        lane_dir: true
-        left_boundary: true
-        right_boundary: true
-      Topic:
-        Depth: 5
-        Durability Policy: Transient Local
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /hdmap/viz/hdmap_marker
       Value: true
     - Class: rviz_default_plugins/Marker
       Enabled: true
@@ -143,7 +109,7 @@ Visualization Manager:
         Value: /debug_tool/chassis_overlay
       Value: true
       font: Noto Mono
-      height: 300
+      height: 600
       hor_alignment: left
       hor_dist: 600
       line width: 2
@@ -179,10 +145,23 @@ Visualization Manager:
       ver_alignment: top
       ver_dist: 10
       width: 800
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: EMLane Marker
+      Namespaces:
+        ego_lane: true
+        other_lane: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /debug_tool/viz/em_lanes
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
-    Fixed Frame: local
+    Fixed Frame: vehicle
     Frame Rate: 30
   Name: root
   Tools:
@@ -231,26 +210,21 @@ Visualization Manager:
   Value: true
   Views:
     Current:
-      Class: rviz_default_plugins/ThirdPersonFollower
-      Distance: 68.21269226074219
+      Angle: -0.6449999213218689
+      Class: rviz_default_plugins/TopDownOrtho
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
-      Focal Point:
-        X: -7.740902900695801
-        Y: -8.21295166015625
-        Z: -1.6276678707072278e-06
-      Focal Shape Fixed Size: true
-      Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.5797971487045288
+      Scale: 10.7625093460083
       Target Frame: vehicle
-      Value: ThirdPersonFollower (rviz_default_plugins)
-      Yaw: 3.232344388961792
+      Value: TopDownOrtho (rviz_default_plugins)
+      X: 11.231745719909668
+      Y: -2.251417636871338
     Saved:
       - Angle: 0
         Class: rviz_default_plugins/TopDownOrtho
@@ -319,4 +293,4 @@ Window Geometry:
     collapsed: false
   Width: 2560
   X: 0
-  Y: 0
+  Y: 1

@@ -5,9 +5,11 @@
 #ifndef SIMULATOR_OBJECT_H_
 #define SIMULATOR_OBJECT_H_
 
+#include <fstream>
 #include <vector>
-#include "rclcpp/rclcpp.hpp"
+#include "common/math/line_segments.h"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "rclcpp/rclcpp.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -45,6 +47,19 @@ enum class ObjectPathClass {
   LANE = 3,
 };
 
+static std::string Name(const ObjectPathClass &type) {
+  switch (type) {
+    case ObjectPathClass::LINE:
+      return "LINE";
+    case ObjectPathClass::LANE:
+      return "LANE";
+    case ObjectPathClass::CURVE:
+      return "CURVE";
+    default:
+      return "UNKNOW";
+  }
+}
+
 struct TrajectoryPoint {
   TrajectoryPoint() {}
   TrajectoryPoint(double _x, double _y, double _theta, double _v, double _t)
@@ -61,9 +76,9 @@ struct TrajectoryPoint {
 struct Object {
   Object() = default;
   Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd);
-  Object(const Object& obj);
+  // Object(const Object &obj);
   ~Object() = default;
-  void Reset();
+  std::string DebugString();
 
   int id;
   ObjectClass object_class;
@@ -74,24 +89,26 @@ struct Object {
   double length;
   double width;
   double height;
-  double start_x;
-  double start_y;
-  double start_heading;
-
+  double start_x, start_vehicle_x;
+  double start_y, start_vehicle_y;
+  double start_heading, start_vehicle_heading;
   double remaining_time;
+  double v;
+  double traj_time = 8.0;
+  double traj_time_resolution = 0.1;
+  int nearest_lane_id = -1;
+
   double x;
   double y;
   double heading;
-  double v;
-
-  double traj_time = 8.0;
-  double traj_time_resolution = 0.1;
   std::vector<TrajectoryPoint> trajectory;
 
-  int nearest_lane_id = -1;
   double vehicle_x;
   double vehicle_y;
   double vehicle_heading;
+  std::vector<TrajectoryPoint> vehicle_trajectory;
+
+  std::shared_ptr<pnc::LineSegments> line_segs=nullptr;
 };
 
 }  // namespace simulator

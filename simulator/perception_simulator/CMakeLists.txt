@@ -9,6 +9,7 @@ find_package(absl REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(logutility REQUIRED)
+find_package(map_package REQUIRED)
 ament_auto_find_build_dependencies()
 
 execute_process(
@@ -46,6 +47,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/third_party/collision_lib/gjk.cc
      ${pnc_common_folder}/util/coordinate.cc
 #      ${simulator_common_folder}/scenario_interface/scenario_interface.cc
+     ${simulator_common_folder}/transform_wgs84_utm/projection_tool.cc
      ${simulator_common_folder}/hdmap_interface/hdmap_interface.cc
      ${simulator_common_folder}/tinyxml/tinyxml2.cpp
     )
@@ -57,6 +59,8 @@ include_directories(
     )
 
 include_directories(${logutility_INCLUDE_DIRS})
+
+include_directories(${map_package_INCLUDE_DIRS})
 
 ament_auto_add_executable(perception_simulator_node
                src/main.cpp
@@ -72,6 +76,7 @@ target_link_libraries(perception_simulator_node
                       hpipm
                       absl::strings
                       ${logutility_LIBRARIES}
+                      ${map_package_LIBRARIES}
                       )
 
 ament_auto_package()

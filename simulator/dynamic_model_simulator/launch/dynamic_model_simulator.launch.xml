@@ -8,6 +8,15 @@
   <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
   <arg name="use_sim_time" default="false"/>
   <arg name="is_trailer" default="false"/>
+  <arg name="use_map_engine" default="true"/>
+
+  <!-- <arg name="x" default="79.8727"/>
+  <arg name="y" default="-34.3851"/>
+  <arg name="heading" default="-0.0152659"/> -->
+
+  <arg name="x" default="523899.2959292396"/>
+  <arg name="y" default="4303104.423089111"/>
+  <arg name="heading" default="-0.934914"/>
 
   <node pkg="dynamic_model_simulator_package" exec="dynamic_model_simulator_node" name="dynamic_model" ros_args="--log-level debug --log-level rcl:=info --log-level rclcpp:=info --log-level rmw_fastrtps_cpp:=info">
     <param name="control_mode" value="$(var control_mode)"/>
@@ -17,5 +26,10 @@
     <param name="log_dir" value="$(var log_dir)"/>
     <param name="use_sim_time" value="$(var use_sim_time)"/>
     <param name="is_trailer" value="$(var is_trailer)"/>
+    <param name="map_data_path" value="$(find-pkg-share map_package)"/>
+
+    <param name="default_start_x" value="$(var x)"/>
+    <param name="default_start_y" value="$(var y)"/>
+    <param name="default_start_heading" value="$(var heading)"/>
   </node>
 </launch>
