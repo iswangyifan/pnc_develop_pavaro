@@ -539,7 +539,9 @@ void PerceptionNode::PublishObjectMarker() {
     }
     marker.type = 1;
     marker.action = 0;
-    // marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    if (obj->remaining_time < 0.2) {
+      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    }
     marker.scale.x = obj->length;
     marker.scale.y = obj->width;
     marker.scale.z = obj->height;
@@ -573,7 +575,9 @@ void PerceptionNode::PublishObjectMarker() {
 
     marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
     marker.action = visualization_msgs::msg::Marker::ADD;
-    // marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    if (obj->remaining_time < 0.2) {
+      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    }
     marker.scale.z = 0.6;
     marker.color.r = 1.0;
     marker.color.g = 1.0;
@@ -606,7 +610,9 @@ void PerceptionNode::PublishObjectMarker() {
       }
       marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
       marker.action = visualization_msgs::msg::Marker::ADD;
-      // marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+      if (obj->remaining_time < 0.2) {
+        marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+      }
       marker.scale.x = 0.3;
       marker.scale.y = 0.3;
       marker.color.r = 1.0;
