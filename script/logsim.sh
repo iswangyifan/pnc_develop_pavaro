@@ -4,7 +4,7 @@ source /deepway/integration/install/setup.bash
 
 source_cmd="source /deepway/integration/install/setup.bash;"
 
-prediction_remap="/perception/em/obstacles:=/origin/perception/em/obstacles
+prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction
                   /prediction/viz/object:=/prediction/viz/object"
 
 planning_remap="/pnc/planning:=/origin/pnc/planning
@@ -126,7 +126,7 @@ rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_con
 
 if [ $prediction_cmd == true ]
   then
-    ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
+    terminator --new-tab -x bash -c "$source_cmd ros2 launch prediction_package prediction.launch.xml use_sim_time:=true" &
 fi
 
 if [ $control_cmd == true ]
