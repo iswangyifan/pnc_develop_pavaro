@@ -15,8 +15,8 @@
 #include "rviz_common/interaction/selection_manager.hpp"
 #include "rviz_common/properties/property_tree_widget.hpp"
 #include "rviz_common/visualization_manager.hpp"
-#include "tf2/utils.h"
 #include "tf2/LinearMath/Quaternion.h"
+#include "tf2/utils.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace deepway {
@@ -135,6 +135,25 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
           SLOT(SetSimRate(QString)));
   grid->addWidget(box_sim_rate_, 5, 4);
 
+  // 6
+  left_lane_change_but_ = new QPushButton();
+  left_lane_change_but_->setText("LEFT");
+  connect(left_lane_change_but_, SIGNAL(clicked()), this,
+          SLOT(ClickLeftLaneChangeButton()));
+  grid->addWidget(left_lane_change_but_, 6, 0);
+
+  cancel_lane_change_but_ = new QPushButton();
+  cancel_lane_change_but_->setText("CANCEL");
+  connect(cancel_lane_change_but_, SIGNAL(clicked()), this,
+          SLOT(ClickCancelLaneChangeButton()));
+  grid->addWidget(cancel_lane_change_but_, 6, 1);
+
+  right_lane_change_but_ = new QPushButton();
+  right_lane_change_but_->setText("RIGHT");
+  connect(right_lane_change_but_, SIGNAL(clicked()), this,
+          SLOT(ClickRightLaneChangeButton()));
+  grid->addWidget(right_lane_change_but_, 6, 2);
+
   setLayout(grid);
 
   box_label_->addItem(QString(DEFALUT_CAR_LABEL));
@@ -186,8 +205,8 @@ void SimulationPanel::onInitialize() {
   des_marker_pub_ = node_->create_publisher<visualization_msgs::msg::Marker>(
       "/rviz_deepway_panel/viz/destination", 1);
 
-  destination_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>(
-      "/pnc/destination", 1);
+  planning_cmd_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>(
+      "/pnc/panel_cmd", 1);
 }
 
 void SimulationPanel::SetDefalutParam(const QString &label) {
@@ -269,9 +288,34 @@ void SimulationPanel::ClickCheckControlChart() {
 void SimulationPanel::ClickStartSimulationButton() {
   // publish start command
   geometry_msgs::msg::PoseStamped des_point;
+  des_point.header.frame_id = "destination";
   des_point.pose.position.x = text_destination_x_->text().toDouble();
   des_point.pose.position.y = text_destination_y_->text().toDouble();
-  destination_pub_->publish(des_point);
+  planning_cmd_pub_->publish(des_point);
+}
+
+void SimulationPanel::ClickLeftLaneChangeButton() {
+  // publish start command
+  geometry_msgs::msg::PoseStamped des_point;
+  des_point.header.frame_id = "lane_change";
+  des_point.pose.position.x = -1.0;
+  planning_cmd_pub_->publish(des_point);
+}
+
+void SimulationPanel::ClickRightLaneChangeButton() {
+  // publish start command
+  geometry_msgs::msg::PoseStamped des_point;
+  des_point.header.frame_id = "lane_change";
+  des_point.pose.position.x = 1.0;
+  planning_cmd_pub_->publish(des_point);
+}
+
+void SimulationPanel::ClickCancelLaneChangeButton() {
+  // publish start command
+  geometry_msgs::msg::PoseStamped des_point;
+  des_point.header.frame_id = "lane_change";
+  des_point.pose.position.x = 0;
+  planning_cmd_pub_->publish(des_point);
 }
 
 void SimulationPanel::ClickResetInitStateButton() {

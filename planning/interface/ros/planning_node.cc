@@ -115,12 +115,11 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
       std::bind(&PlanningNode::gear_box_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
-  // 6. Subscripte destination
-  std::string destination_topic = "/pnc/destination";
-  sub_destination_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
-      destination_topic, 10,
-      std::bind(&PlanningNode::destination_callback, this,
-                std::placeholders::_1),
+  // 6. Subscripte panel cmd
+  std::string panel_cmd_topic = "/pnc/panel_cmd";
+  sub_panel_cmd_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
+      panel_cmd_topic, 10,
+      std::bind(&PlanningNode::panel_cmd_callback, this, std::placeholders::_1),
       GenerateSubOpt());
   // 7. Subscripte destination
   std::string routing_topic = "/map/routing";
@@ -167,8 +166,10 @@ void PlanningNode::DeclareParameter() {
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("scenario_lane_follow_config_file", "");
   this->declare_parameter<std::string>("scenario_road_change_config_file", "");
-  this->declare_parameter<std::string>("scenario_emergency_pull_over_config_file", "");
-  this->declare_parameter<std::string>("scenario_emergency_stop_config_file", "");
+  this->declare_parameter<std::string>(
+      "scenario_emergency_pull_over_config_file", "");
+  this->declare_parameter<std::string>("scenario_emergency_stop_config_file",
+                                       "");
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
@@ -216,7 +217,7 @@ void PlanningNode::prediction_callback(
 }
 
 void PlanningNode::trailer_detection_callback(
-  const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
+    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::trailer_detection_mutex);
   deepway::pnc::TrailerDetectionConversion(msg,
@@ -279,8 +280,7 @@ void PlanningNode::vehicle_body_callback(
 
   std::unique_lock<std::shared_mutex> lock_hnp_status(
       deepway::planning::LocalView::hnp_status_mutex);
-  deepway::pnc::HNPStatusConversion(
-      msg, local_view_.HNP_status.get());
+  deepway::pnc::HNPStatusConversion(msg, local_view_.HNP_status.get());
 }
 
 void PlanningNode::gear_box_callback(
@@ -291,16 +291,21 @@ void PlanningNode::gear_box_callback(
       msg, local_view_.chassis_info->mutable_gear_info());
 }
 
-void PlanningNode::destination_callback(
+void PlanningNode::panel_cmd_callback(
     const geometry_msgs::msg::PoseStamped msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::routing_mutex);
-  common_msgs::msg::Point2D destination;
-  destination.x = msg.pose.position.x;
-  destination.y = msg.pose.position.y;
-  deepway::pnc::Point2DConversion(destination,
-                                  local_view_.routing->mutable_destination());
-  local_view_.routing->set_valid(true);
+  if (msg.header.frame_id == "destination") {
+    common_msgs::msg::Point2D destination;
+    destination.x = msg.pose.position.x;
+    destination.y = msg.pose.position.y;
+    deepway::pnc::Point2DConversion(destination,
+                                    local_view_.routing->mutable_destination());
+    local_view_.routing->set_valid(true);
+  } else if (msg.header.frame_id == "lane_change") {
+    // TODO
+    AINFO <<"test----  "<< msg.pose.position.x;//-1: left 0:cancel 1:right
+  }
 }
 
 void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
@@ -408,8 +413,9 @@ void PlanningNode::PublishDebugMarker(
 }
 
 int PlanningNode::Run() {
-  ADEBUG << "==================================================================="
-            "=============";
+  ADEBUG
+      << "==================================================================="
+         "=============";
   deepway::planning::ADCTrajectory trajectory_pb;
   planning_.Process(local_view_, &trajectory_pb);
   planning_msgs::msg::Planning planning_msg;
@@ -418,6 +424,6 @@ int PlanningNode::Run() {
   PublishDebugMarker(planning_msg);
   ADEBUG << std::fixed << "traj_timestamp: "
          << deepway::pnc::Time::NowInDateWithSec(
-              planning_msg.header.timestamp_sec);
+                planning_msg.header.timestamp_sec);
   return 0;
 }
