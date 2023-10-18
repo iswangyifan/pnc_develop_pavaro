@@ -88,6 +88,9 @@ class SimulationPanel : public rviz_common::Panel {
   void ClickCheckPlanningChart();
   void ClickCheckControlChart();
   void SetSimRate(const QString &label);
+  void ClickLeftLaneChangeButton();
+  void ClickRightLaneChangeButton();
+  void ClickCancelLaneChangeButton();
 
  private:
   void PoseGrabberCallback(
@@ -121,6 +124,10 @@ class SimulationPanel : public rviz_common::Panel {
   QCheckBox *checkbox_control_chart_;
   QComboBox *box_sim_rate_;
 
+  QPushButton *left_lane_change_but_;
+  QPushButton *right_lane_change_but_;
+  QPushButton *cancel_lane_change_but_;
+
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
       goal_pose_sub_;
@@ -132,7 +139,7 @@ class SimulationPanel : public rviz_common::Panel {
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       command_pub_;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr
-      destination_pub_;
+      planning_cmd_pub_;
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr des_marker_pub_;
   int object_id_ = 1;
 };
