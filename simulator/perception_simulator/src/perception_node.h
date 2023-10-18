@@ -12,6 +12,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
+#include "map_engine_adapter.h"
 #include "object.h"
 #include "perception_em_msgs/msg/em_obstacles.hpp"
 #include "perception_em_msgs/msg/prediction_obstacles.hpp"
@@ -43,20 +44,34 @@ class PerceptionNode : public rclcpp::Node {
 
     pred_object_pub_ =
         this->create_publisher<perception_em_msgs::msg::PredictionObstacles>(
-             "/perception/em/prediction", 1);
+            "/perception/em/prediction", 1);
 
-    em_object_pub_ = this->create_publisher<perception_em_msgs::msg::EmObstacles>(
-        "/perception/em/obstacles", 1);
+    em_object_pub_ =
+        this->create_publisher<perception_em_msgs::msg::EmObstacles>(
+            "/perception/em/obstacles", 1);
 
     object_timer_ = rclcpp::create_timer(
         this, this->get_clock(), std::chrono::milliseconds(100),
         std::bind(&PerceptionNode::ObjectTimerCallback, this));
 
     InitParam();
-    hdmap_interface_ = HDMapInterface::GetInstance();
-    if (!hdmap_interface_->InitHDMap(hdmap_config_file_.c_str())) {
-      AERROR << "HDMap init failed !";
+
+    // init map engine
+    if (use_map_engine_) {
+      AINFO << "use_map_engine !";
+      std::string dbpath = map_data_path_ + "/../map/map.db";
+      std::string map_engine_type = "dw";  // dw kd tx
+      deepway::map::MapEngineAdapter::get_instance().load_map(dbpath,
+                                                              map_engine_type);
+    } else {
+      AINFO << "not use_map_engine !";
+      hdmap_interface_ = HDMapInterface::GetInstance();
+      if (!hdmap_interface_->InitHDMap(hdmap_config_file_.c_str())) {
+        AERROR << "HDMap init failed !";
+      }
     }
+
+    AINFO << "perception simulator node created!";
   }
   ~PerceptionNode() = default;
 
@@ -69,10 +84,8 @@ class PerceptionNode : public rclcpp::Node {
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void LocCallback(const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
-  perception_em_msgs::msg::PredictionObstacles GeneratePredObs(
-      const std::vector<std::shared_ptr<Object>>& objs);
-  perception_em_msgs::msg::EmObstacles GenerateEmObs(
-      const std::vector<std::shared_ptr<Object>>& objs);
+  perception_em_msgs::msg::PredictionObstacles GeneratePredObs();
+  perception_em_msgs::msg::EmObstacles GenerateEmObs();
 
  private:
   rclcpp::Publisher<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
@@ -96,6 +109,11 @@ class PerceptionNode : public rclcpp::Node {
   std::shared_ptr<HDMapInterface> hdmap_interface_;
   std::string hdmap_config_file_;
   bool publish_em_obs_ = false;
+
+  // map
+  bool use_map_engine_ = true;
+  std::string map_data_path_;
+  //   std::shared_ptr<deepway::map::LocalizationAroundMap> around_map_;
 };
 
 }  // namespace simulator

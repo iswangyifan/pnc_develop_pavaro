@@ -25,6 +25,9 @@ void HDMapServerNode::InitParam() {
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+
+  // this->declare_parameter("map_data_path", "");
+  // map_data_path_ = this->get_parameter("map_data_path").as_string();
 }
 
 void HDMapServerNode::LocalizationCallback(
@@ -34,7 +37,68 @@ void HDMapServerNode::LocalizationCallback(
   truck_pose_.z = msg->local_localize_result.position.z;
   truck_pose_.yaw = msg->local_localize_result.euler_ypr.x;
   loc_received_ = true;
+  truck_pose_.lat = msg->global_localize_result.global_level.latitude;
+  truck_pose_.lon = msg->global_localize_result.global_level.longitude;
 }
+
+// void HDMapServerNode::PublishAroundMapMarker() {
+//   visualization_msgs::msg::MarkerArray marker_array;
+//   for (auto iter = around_map_.lanes.begin(); iter != around_map_.lanes.end();
+//        iter++) {
+//     //  AERROR << "laneid: "<< iter->second->laneid;
+//     //  AERROR << "linkid: "<< iter->second->linkid;
+//     //(2)line
+//     for (const auto& marking : iter->second->marking_list) {
+//       visualization_msgs::msg::Marker marker;
+//       marker.header.frame_id = "local";
+//       marker.ns = "lane";
+//       if (marker_array.markers.empty()) {
+//         marker.id = 0;
+//       } else {
+//         marker.id = marker_array.markers.back().id + 1;
+//       }
+//       marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+//       marker.action = visualization_msgs::msg::Marker::ADD;
+//       marker.scale.x = 0.1;
+//       marker.scale.y = 0.1;
+//       marker.color.r = 1.0;
+//       marker.color.g = 1.0;
+//       marker.color.b = 1.0;
+//       marker.color.a = 0.4;
+//       for (const auto& lon_lat_point : marking->geometry) {
+//         geometry_msgs::msg::Point point;
+//         ProjectionTool::convert_lonlat2utm(lon_lat_point.x, lon_lat_point.y,
+//                                            point.x, point.y);
+//         marker.points.emplace_back(std::move(point));
+//       }
+//       marker_array.markers.push_back(std::move(marker));
+//     }
+
+//     //(2)lane_id
+//     visualization_msgs::msg::Marker id_marker;
+//     id_marker.header.frame_id = "local";
+//     id_marker.ns = "id";
+//     if (marker_array.markers.empty()) {
+//       id_marker.id = 0;
+//     } else {
+//       id_marker.id = marker_array.markers.back().id + 1;
+//     }
+//     id_marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+//     id_marker.action = visualization_msgs::msg::Marker::ADD;
+//     id_marker.scale.z = 0.6;
+//     id_marker.color.r = 0.0;
+//     id_marker.color.g = 1.0;
+//     id_marker.color.b = 1.0;
+//     id_marker.color.a = 1.0;
+//     ProjectionTool::convert_lonlat2utm(
+//         iter->second->geometry.front().x, iter->second->geometry.front().y,
+//         id_marker.pose.position.x, id_marker.pose.position.y);
+//     id_marker.pose.position.z = 0.0;
+//     id_marker.text = std::to_string(iter->second->laneid);
+//     marker_array.markers.push_back(std::move(id_marker));
+//   }
+//   around_map_marker_pub_->publish(std::move(marker_array));
+// }
 
 void HDMapServerNode::PublishHDMapMarker() {
   if (!hdmap_interface_) {
@@ -90,7 +154,7 @@ void HDMapServerNode::PublishHDMapMarker() {
     marker.color.g = 1.0;
     marker.color.b = 1.0;
     marker.color.a = 0.4;
-    for (const auto &vec_point : it.right_boundary) {
+    for (const auto& vec_point : it.right_boundary) {
       geometry_msgs::msg::Point point;
       point.x = vec_point.x();
       point.y = vec_point.y();
@@ -374,7 +438,7 @@ auto HDMapServerNode::GetLanePoints(
 
   // change local to vehicle
   double xx, yy;
-  for (auto &p : new_points) {
+  for (auto& p : new_points) {
     xx = p.x();
     yy = p.y();
     pnc::TransformLocalToVehicleCoord(truck_pose_.x, truck_pose_.y,
@@ -414,7 +478,8 @@ void HDMapServerNode::GetCurveFromPts(
     return;
   }
 
-  // if (!pnc::CurveMath::RansacFitting<float>(xy_points, &selected_xy_points, &coeff, 200, 8, 0.1f)) {
+  // if (!pnc::CurveMath::RansacFitting<float>(xy_points, &selected_xy_points,
+  // &coeff, 200, 8, 0.1f)) {
   //   AWARN << "RansacFitting failed!";
   //   return;
   // }

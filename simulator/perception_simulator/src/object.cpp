@@ -41,48 +41,56 @@ Object::Object(const geometry_msgs::msg::PoseWithCovarianceStamped& psd) {
   length = psd.pose.covariance[4];
   width = psd.pose.covariance[5];
   height = psd.pose.covariance[6];
-  start_x = psd.pose.pose.position.x;
-  start_y = psd.pose.pose.position.y;
-  start_heading = tf2::getYaw(psd.pose.pose.orientation);
+  start_vehicle_x = psd.pose.pose.position.x;
+  start_vehicle_y = psd.pose.pose.position.y;
+  start_vehicle_heading = tf2::getYaw(psd.pose.pose.orientation);
 
-  Reset();
-}
-
-Object::Object(const Object& obj) {
-  id = obj.id;
-  object_class = obj.object_class;
-  start_v = obj.start_v;
-  start_time = obj.start_time;
-  life_time = obj.life_time;
-  object_path_class = obj.object_path_class;
-  length = obj.length;
-  width = obj.width;
-  height = obj.height;
-  start_x = obj.start_x;
-  start_y = obj.start_y;
-  start_heading = obj.start_heading;
-
-  remaining_time = obj.remaining_time;
-  x = obj.x;
-  y = obj.y;
-  heading = obj.heading;
-  v = obj.v;
-
-  traj_time = obj.traj_time;
-  traj_time_resolution = obj.traj_time_resolution;
-  trajectory = obj.trajectory;
-
-  nearest_lane_id = obj.nearest_lane_id;
-}
-
-void Object::Reset() {
-  // start_time
   remaining_time = life_time;
-  x = start_x;
-  y = start_y;
-  heading = start_heading;
   v = start_v;
   nearest_lane_id = -1;
+}
+
+// Object::Object(const Object& obj) {
+//   id = obj.id;
+//   object_class = obj.object_class;
+//   start_v = obj.start_v;
+//   start_time = obj.start_time;
+//   life_time = obj.life_time;
+//   object_path_class = obj.object_path_class;
+//   length = obj.length;
+//   width = obj.width;
+//   height = obj.height;
+//   start_vx = obj.start_x;
+//   start_y = obj.start_y;
+//   start_heading = obj.start_heading;
+
+//   remaining_time = obj.remaining_time;
+//   x = obj.x;
+//   y = obj.y;
+//   heading = obj.heading;
+//   v = obj.v;
+
+//   traj_time = obj.traj_time;
+//   traj_time_resolution = obj.traj_time_resolution;
+//   trajectory = obj.trajectory;
+
+//   nearest_lane_id = obj.nearest_lane_id;
+// }
+
+std::string Object::DebugString() {
+  std::stringstream ss;
+  ss << std::fixed << "id: " << id << "\n"
+     << "obj_type: " << Name(object_class) << "\n"
+     << "path_type: " << Name(object_path_class) << "\n"
+     << "life_time: " << life_time << "\n"
+     << "length: " << length << "  width: " << width << "  height: " << height
+     << "\n"
+     << "start_vehicle_x: " << start_vehicle_x
+     << "  start_vehicle_y: " << start_vehicle_y
+     << "  start_vehicle_heading: " << start_vehicle_heading << "\n"
+     << "start_x: " << start_x << "  start_y: " << start_y
+     << "  start_heading: " << start_heading;
+  return ss.str();
 }
 
 }  // namespace simulator

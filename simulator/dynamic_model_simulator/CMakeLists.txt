@@ -12,6 +12,7 @@ find_package(localization_msgs REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(common_msgs REQUIRED)
 find_package(logutility REQUIRED)
+find_package(map_package REQUIRED)
 # find_package(rviz_2d_overlay_msgs REQUIRED)
 ament_auto_find_build_dependencies()
 
@@ -31,6 +32,7 @@ add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_H
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
+set(simulator_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
 file(GLOB PLANNING_FILES
      ${proto_gen_folder}/*.pb.cc
      ${pnc_common_folder}/file/file.cc
@@ -40,6 +42,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/vec2d.cc
      ${pnc_common_folder}/time/time.cc
      ${pnc_common_folder}/util/coordinate.cc
+     ${simulator_common_folder}/transform_wgs84_utm/projection_tool.cpp
     )
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
@@ -49,6 +52,8 @@ include_directories(
     ${proto_gen_folder})
 
 include_directories(${logutility_INCLUDE_DIRS})
+
+include_directories(${map_package_INCLUDE_DIRS})
 
 ament_auto_add_executable(dynamic_model_simulator_node
                           src/main.cpp
@@ -61,6 +66,7 @@ target_link_libraries(dynamic_model_simulator_node
                       glog::glog
                       osqp::osqp
                       ${logutility_LIBRARIES}
+                      ${map_package_LIBRARIES}
                       )
 
 ament_auto_package()
