@@ -77,6 +77,10 @@ class LaneDecider {
 
   LaneChangeDirection change_direction_ = LaneChangeDirection::FORWARD;
   LaneChangeDirection pre_desision_direction_ = LaneChangeDirection::FORWARD;
+  LaneChangeDirection change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+  LaneChangeDirection last_change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+  bool change_direction_enable_ = false;
+  bool last_change_direction_enable_ = false;
 
   int current_lane_front_obs_index_ = -1;
   int current_lane_back_obs_index_ = -1;
@@ -108,6 +112,7 @@ class LaneDecider {
   std::shared_ptr<ReferenceLineInfo> left_reference_line_info_;
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_;
   std::unique_ptr<LaneChangeSpeedDecider> lane_change_speed_decider_ptr_;
+
 };
 
 }  // namespace planning
