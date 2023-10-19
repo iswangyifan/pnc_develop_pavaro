@@ -5,7 +5,7 @@ source /deepway/integration/install/setup.bash
 source_cmd="source /deepway/integration/install/setup.bash;"
 
 prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction
-                  /prediction/viz/object:=/prediction/viz/object"
+                  /prediction/viz/object:=/origin/prediction/viz/object"
 
 planning_remap="/pnc/planning:=/origin/pnc/planning
                 /pnc/debug_marker:=/origin/pnc/debug_marker"
