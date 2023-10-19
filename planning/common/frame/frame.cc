@@ -347,6 +347,26 @@ void Frame::DestinationConvert() {
   destination_xy_.set_y(destination_y);
 }
 
+//TODO(liuzhenhuan):temp funciton for lane_change_by_panel
+pnc::TurnSignal Frame::LaneChangeByPanel() const{
+  if(local_view_.lane_change_by_paddle->lane_change_command_from_panel == -1) {
+    return pnc::TurnSignal::TURN_LEFT;
+  } else if(local_view_.lane_change_by_paddle->lane_change_command_from_panel == 1) {
+    return pnc::TurnSignal::TURN_RIGHT;
+  } else {
+    return pnc::TurnSignal::TURN_NONE;
+  }
+}
+
+//TODO(liuzhenhuan):temp funciton for lane_change_by_panel
+bool Frame::LaneChangeByPanelTriggerStatus() const {
+  if(local_view_.lane_change_by_paddle->lane_change_trigger) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
 const pnc::Vec2d& Frame::destination() const { return destination_xy_; }
 
 void Frame::BuildRoadChangeInfo() {

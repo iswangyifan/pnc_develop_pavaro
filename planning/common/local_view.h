@@ -18,7 +18,10 @@
 
 namespace deepway {
 namespace planning {
-
+struct Lane_Change_By_Paddle{
+  int lane_change_command_from_panel;
+  bool lane_change_trigger; 
+};
 struct LocalView {
   static inline std::shared_mutex prediction_obstacles_mutex = {};
   static inline std::shared_mutex chassis_info_brake_mutex = {};
@@ -32,6 +35,7 @@ struct LocalView {
   static inline std::shared_mutex em_lanes_mutex = {};
   static inline std::shared_mutex routing_mutex = {};
   static inline std::shared_mutex hnp_status_mutex = {};
+  static inline std::shared_mutex lane_change_by_panel_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -40,6 +44,8 @@ struct LocalView {
   std::shared_ptr<pnc::EmLanes> em_lanes;
   std::shared_ptr<pnc::Routing> routing;
   std::shared_ptr<pnc::HNPStatus> HNP_status;
+  std::shared_ptr<Lane_Change_By_Paddle> lane_change_by_paddle;
+  
 
   LocalView& operator=(const LocalView& local_view) {
     if (local_view.prediction_obstacles) {
@@ -107,6 +113,14 @@ struct LocalView {
         *(this->HNP_status) = *(local_view.HNP_status);
       } else {
         this->HNP_status = std::make_shared<pnc::HNPStatus>(*(local_view.HNP_status));
+      }
+    }
+    if (local_view.lane_change_by_paddle) {
+      std::shared_lock<std::shared_mutex> lock(lane_change_by_panel_mutex);
+      if(this->lane_change_by_paddle) {
+        *(this->lane_change_by_paddle) = *(local_view.lane_change_by_paddle);
+      } else {
+        this->lane_change_by_paddle = std::make_shared<Lane_Change_By_Paddle>(*(local_view.lane_change_by_paddle));
       }
     }
     return *this;

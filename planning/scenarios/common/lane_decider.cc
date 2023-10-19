@@ -57,6 +57,13 @@ bool LaneDecider::Process(Frame* const frame) {
     is_first_run = false;
   }
 
+  if(change_direction_enable_ && lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
+    change_direction_ = change_direction_by_paddle_;
+    ADEBUG << "lane_change triggered by paddle, direction is " << static_cast<int>(change_direction_by_paddle_);
+    UpdateStatus(LaneChangeStatus::LANE_CHANGE, now,
+                   frame->ego_lane_id());
+  }
+
   if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
     ADEBUG << "lane follow status";
     if (!IsOnNonRightRoad(frame)) {
@@ -144,30 +151,42 @@ bool LaneDecider::Process(Frame* const frame) {
     ADEBUG << "last bumper l = " << last_front_bumper_sl_.l();
     ADEBUG << "lane_change_sucess_judge_dis = " << lane_change_sucess_judge_dis;
     if (std::fabs(last_front_bumper_sl_.l()) < lane_change_sucess_judge_dis) {
-      if (IsNeedChangeLane(frame)) {
-        if (!CheckLaneByDirection(frame)) {
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
-                       frame->ego_lane_id());
+      if(last_change_direction_enable_ && !change_direction_enable_) {
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+                      frame->ego_lane_id());
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
+          change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+          change_direction_enable_ = false;
           ADEBUG << "update status lane_change to lane_follow, lane change "
-                    "failure, lane condition is not content";
-        }
-        if (!CheckSpaceByDirection(frame)) {
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
-                       frame->ego_lane_id());
+                    "conceled by paddle";
+      }
+      if(!last_change_direction_enable_ && !change_direction_enable_) {
+        if (IsNeedChangeLane(frame)) {
+          if (!CheckLaneByDirection(frame)) {
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+                        frame->ego_lane_id());
+            pre_desision_direction_ = LaneChangeDirection::FORWARD;
+            change_direction_ = LaneChangeDirection::FORWARD;
+            ADEBUG << "update status lane_change to lane_follow, lane change "
+                      "failure, lane condition is not content";
+          }
+          if (!CheckSpaceByDirection(frame)) {
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+                        frame->ego_lane_id());
+            pre_desision_direction_ = LaneChangeDirection::FORWARD;
+            change_direction_ = LaneChangeDirection::FORWARD;
+            ADEBUG << "update status lane_change to lane_follow, lane change "
+                      "failure, space  is not content";
+          }
+        } else {
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
-          ADEBUG << "update status lane_change to lane_follow, lane change "
-                    "failure, space  is not content";
+          ADEBUG
+              << "update status lane_change to lane_follow, lane change need is "
+                "not exsited in lane_change, space  is not content";
         }
-      } else {
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
-        pre_desision_direction_ = LaneChangeDirection::FORWARD;
-        change_direction_ = LaneChangeDirection::FORWARD;
-        ADEBUG
-            << "update status lane_change to lane_follow, lane change need is "
-               "not exsited in lane_change, space  is not content";
       }
     } else {
       ADEBUG << "lane_change sucess, not check lane and space, but lane_change "
@@ -177,6 +196,8 @@ bool LaneDecider::Process(Frame* const frame) {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
         change_direction_ = LaneChangeDirection::FORWARD;
+        change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+        change_direction_enable_ = false;
         ADEBUG
             << "update status lane_change to lane_follow, lane change sucess";
       }
@@ -185,6 +206,7 @@ bool LaneDecider::Process(Frame* const frame) {
   last_left_lane_width_ = left_lane_width_;
   last_right_lane_width_ = right_lane_width_;
   last_front_bumper_sl_.set_l(front_bumper_sl_.l());
+  last_change_direction_enable_ = change_direction_enable_;
   ADEBUG << "pre_desision_direction_ = "
          << static_cast<int>(pre_desision_direction_);
   ADEBUG << "change_direction_ = " << static_cast<int>(change_direction_);
@@ -832,6 +854,13 @@ bool LaneDecider::PreLaneChangeDesision(Frame* const frame,
   if(!config_.enable_lane_change()) {
     return false;
   }
+
+  // if(change_direction_enable_) {
+  //   *direction = change_direction_by_paddle_;
+  //   ADEBUG << "paddle enable lane_change, direction is " << static_cast<int>(change_direction_by_paddle_);
+  //   return true;
+  // }
+
   if (config_.enable_lane_change_ego_speed() && !CheckEgoSpeedSatisfied()) {
     return false;
   }
@@ -1359,6 +1388,22 @@ void LaneDecider::LaneDeciderInit(Frame* const frame) {
     left_lane_width_ = 3.75 / 2.0;
     right_lane_width_ = 3.75 / 2.0;
     AERROR << "Failed to get lane width ";
+  }
+  pnc::TurnSignal turn_signal = frame->LaneChangeByPanel();
+  ADEBUG << "turn_signal = " << static_cast<int>(turn_signal);
+  bool trigger = frame->LaneChangeByPanelTriggerStatus();
+  ADEBUG << "trigger = " << trigger;
+  if(trigger) {
+    if(turn_signal == pnc::TurnSignal::TURN_LEFT) {
+      change_direction_by_paddle_ = LaneChangeDirection::LEFT;
+      change_direction_enable_ = true;
+    } else if(turn_signal == pnc::TurnSignal::TURN_RIGHT) {
+      change_direction_by_paddle_ = LaneChangeDirection::RIGHT;
+      change_direction_enable_ = true;
+    } else {
+      change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+      change_direction_enable_ = false;
+    }
   }
   GetNearObstaclesInfo(frame);
 }
