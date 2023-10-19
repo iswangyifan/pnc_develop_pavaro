@@ -122,7 +122,7 @@ do
   fi
 done < $bag_dir/metadata.yaml
 
-rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/log_sim_config.rviz &
+rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
 if [ $prediction_cmd == true ]
   then
