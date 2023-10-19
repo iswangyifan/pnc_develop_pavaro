@@ -136,23 +136,31 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   grid->addWidget(box_sim_rate_, 5, 4);
 
   // 6
+  lane_change_group_ = new QGroupBox("paddle_lane_change");
+  lane_change_group_->setCheckable(true);
+  lane_change_group_->setChecked(false);
+  QHBoxLayout *lane_change_hl = new QHBoxLayout();
+
   left_lane_change_but_ = new QPushButton();
   left_lane_change_but_->setText("LEFT");
   connect(left_lane_change_but_, SIGNAL(clicked()), this,
           SLOT(ClickLeftLaneChangeButton()));
-  grid->addWidget(left_lane_change_but_, 6, 0);
+  lane_change_hl->addWidget(left_lane_change_but_);
 
   cancel_lane_change_but_ = new QPushButton();
   cancel_lane_change_but_->setText("CANCEL");
   connect(cancel_lane_change_but_, SIGNAL(clicked()), this,
           SLOT(ClickCancelLaneChangeButton()));
-  grid->addWidget(cancel_lane_change_but_, 6, 1);
+  lane_change_hl->addWidget(cancel_lane_change_but_);
 
   right_lane_change_but_ = new QPushButton();
   right_lane_change_but_->setText("RIGHT");
   connect(right_lane_change_but_, SIGNAL(clicked()), this,
           SLOT(ClickRightLaneChangeButton()));
-  grid->addWidget(right_lane_change_but_, 6, 2);
+  lane_change_hl->addWidget(right_lane_change_but_);
+
+  lane_change_group_->setLayout(lane_change_hl);
+  grid->addWidget(lane_change_group_, 6, 0, 1, 3);
 
   setLayout(grid);
 

@@ -4,6 +4,8 @@
 #ifndef RVIZ_SIMULATION_PANEL_H_
 #define RVIZ_SIMULATION_PANEL_H_
 
+#include <QGroupBox>
+#include <QHBoxLayout>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -124,6 +126,7 @@ class SimulationPanel : public rviz_common::Panel {
   QCheckBox *checkbox_control_chart_;
   QComboBox *box_sim_rate_;
 
+  QGroupBox *lane_change_group_;
   QPushButton *left_lane_change_but_;
   QPushButton *right_lane_change_but_;
   QPushButton *cancel_lane_change_but_;
