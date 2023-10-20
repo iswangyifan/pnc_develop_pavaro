@@ -47,9 +47,6 @@ void PerceptionNode::ObjectTimerCallback() {
 
   // publish object
   PublishObject();
-
-  // publish object marker
-  PublishObjectMarker();
 }
 
 void PerceptionNode::UpdateObject() {
@@ -330,6 +327,7 @@ void PerceptionNode::PublishObject() {
 
 perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
   perception_em_msgs::msg::PredictionObstacles pred_obs;
+  pred_obs.header.version = 99999;  // for simulation info display
   pred_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
   static int pred_obs_seq_num = 1;
   pred_obs.header.sequence_num = pred_obs_seq_num++;
@@ -341,6 +339,8 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
     auto obj = object.second;
     perception_em_msgs::msg::PredictionObstacle po;
     // po.perception_obstacle
+    po.perception_obstacle.tracking_time =
+        obj->remaining_time;  // for simulation
     po.perception_obstacle.timestamp = pnc::Time::NowInSeconds();
     po.perception_obstacle.id = obj->id;
     po.perception_obstacle.position.x = obj->vehicle_x;
@@ -446,6 +446,7 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
 
 perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs() {
   perception_em_msgs::msg::EmObstacles em_obs;
+  em_obs.header.version = 99999;  // for simulation info display
   em_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
   static int em_obs_seq_num = 1;
   em_obs.header.sequence_num = em_obs_seq_num++;
@@ -456,6 +457,7 @@ perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs() {
   for (const auto &object : objects_) {
     auto obj = object.second;
     perception_em_msgs::msg::EmObstacle po;
+    po.tracking_time = obj->remaining_time;  // for simulation
     po.timestamp = pnc::Time::NowInSeconds();
     po.id = obj->id;
     po.position.x = obj->vehicle_x;
@@ -512,125 +514,6 @@ perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs() {
     em_obs.em_obstacle.push_back(po);
   }
   return em_obs;
-}
-
-void PerceptionNode::PublishObjectMarker() {
-  visualization_msgs::msg::MarkerArray marker_array;
-  // 有障碍物数量发生变化，要进行一次显示清空
-  if (old_obj_size_ != objects_.size()) {
-    // clear old marker
-    visualization_msgs::msg::Marker delete_marker;
-    delete_marker.action = 3;
-    marker_array.markers.push_back(delete_marker);
-    object_marker_pub_->publish(marker_array);
-  }
-  marker_array.markers.clear();
-
-  // model
-  for (const auto &it : objects_) {
-    auto obj = it.second;
-    visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "vehicle";
-    marker.ns = "object_model";
-    if (marker_array.markers.empty()) {
-      marker.id = 0;
-    } else {
-      marker.id = marker_array.markers.back().id + 1;
-    }
-    marker.type = 1;
-    marker.action = 0;
-    if (obj->remaining_time < 0.2) {
-      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
-    }
-    marker.scale.x = obj->length;
-    marker.scale.y = obj->width;
-    marker.scale.z = obj->height;
-    marker.color.b = 1.0;
-    marker.color.g = 1.0;
-    marker.color.r = 1.0;
-    marker.color.a = 0.7;
-    marker.pose.position.x = obj->vehicle_x;
-    marker.pose.position.y = obj->vehicle_y;
-    marker.pose.position.z = 0.0;
-    tf2::Quaternion temp_qua;
-    temp_qua.setRPY(0.0, 0.0, obj->vehicle_heading);
-    marker.pose.orientation.x = temp_qua.x();
-    marker.pose.orientation.y = temp_qua.y();
-    marker.pose.orientation.z = temp_qua.z();
-    marker.pose.orientation.w = temp_qua.w();
-    marker_array.markers.push_back(std::move(marker));
-  }
-
-  // info
-  for (const auto &it : objects_) {
-    auto obj = it.second;
-    visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = "vehicle";
-    marker.ns = "object_info";
-    if (marker_array.markers.empty()) {
-      marker.id = 0;
-    } else {
-      marker.id = marker_array.markers.back().id + 1;
-    }
-
-    marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
-    marker.action = visualization_msgs::msg::Marker::ADD;
-    if (obj->remaining_time < 0.2) {
-      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
-    }
-    marker.scale.z = 0.6;
-    marker.color.r = 1.0;
-    marker.color.g = 1.0;
-    marker.color.b = 1.0;
-    marker.color.a = 1.0;
-    marker.pose.position.x = obj->vehicle_x;
-    marker.pose.position.y = obj->vehicle_y;
-    marker.pose.position.z = 0.0;
-    std::stringstream ss;
-    ss << "id:" << obj->id << " type:" << Name(obj->object_class) << "\n"
-       << "t:" << obj->remaining_time << " v:" << obj->v << "\n"
-       << "lane_id:" << obj->nearest_lane_id
-       << " heading:" << obj->vehicle_heading << "\n"
-       << "x:" << obj->vehicle_x << " y:" << obj->vehicle_y;
-    marker.text = ss.str();
-    marker_array.markers.push_back(std::move(marker));
-  }
-
-  // trajectory
-  if (!publish_em_obs_) {
-    for (const auto &it : objects_) {
-      auto obj = it.second;
-      visualization_msgs::msg::Marker marker;
-      marker.header.frame_id = "vehicle";
-      marker.ns = "object_trajectory";
-      if (marker_array.markers.empty()) {
-        marker.id = 0;
-      } else {
-        marker.id = marker_array.markers.back().id + 1;
-      }
-      marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
-      marker.action = visualization_msgs::msg::Marker::ADD;
-      if (obj->remaining_time < 0.2) {
-        marker.lifetime = rclcpp::Duration::from_seconds(0.1);
-      }
-      marker.scale.x = 0.3;
-      marker.scale.y = 0.3;
-      marker.color.r = 1.0;
-      marker.color.g = 0.0;
-      marker.color.b = 0.0;
-      marker.color.a = 0.6;
-      for (const auto &traj_point : obj->vehicle_trajectory) {
-        geometry_msgs::msg::Point point;
-        point.x = traj_point.x;
-        point.y = traj_point.y;
-        marker.points.emplace_back(std::move(point));
-      }
-      marker_array.markers.push_back(std::move(marker));
-    }
-  }
-  object_marker_pub_->publish(marker_array);
-
-  old_obj_size_ = objects_.size();
 }
 
 void PerceptionNode::ObjectCommandCallback(

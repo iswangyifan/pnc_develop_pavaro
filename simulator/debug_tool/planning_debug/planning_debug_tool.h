@@ -21,6 +21,7 @@
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_em_msgs/msg/em_lanes.hpp"
 #include "perception_em_msgs/msg/em_obstacles.hpp"
+#include "perception_em_msgs/msg/prediction_obstacles.hpp"
 #include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -80,6 +81,12 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::EmObstaclesCallback, this,
                       std::placeholders::_1));
 
+    prediction_obstacles_sub_ =
+        this->create_subscription<perception_em_msgs::msg::PredictionObstacles>(
+            "/perception/em/prediction", 1,
+            std::bind(&DebugTool::PredictionObstaclesCallback, this,
+                      std::placeholders::_1));
+
     ego_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model", 1);
@@ -98,7 +105,7 @@ class DebugTool : public rclcpp::Node {
 
     em_object_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/perception/viz/object", 1);
+            "/perception/viz/object", 1);//em_obs and pre_obs visualization use same topic
 
     clock_pub_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
 
@@ -141,6 +148,9 @@ class DebugTool : public rclcpp::Node {
   void EmObstaclesCallback(
       const perception_em_msgs::msg::EmObstacles::SharedPtr msg);
 
+  void PredictionObstaclesCallback(
+      const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg);
+
   std::string ToColorKeyWord(const float r, const float g, const float b);
   std::string ToLineTypeKeyWord(const uint val);
   void PublishOverlayText();
@@ -164,6 +174,8 @@ class DebugTool : public rclcpp::Node {
       vehicle_body_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::EmObstacles>::SharedPtr
       em_obstacles_sub_;
+  rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
+      prediction_obstacles_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_,
       em_lanes_marker_pub_, em_object_marker_pub_;
@@ -200,7 +212,97 @@ class DebugTool : public rclcpp::Node {
   double trailer_wheel_base_;
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
-  bool publish_obj_marker_ = false;
+  bool publish_em_obs_ = false;
+};
+
+inline std::string ToObsTypeString(int val) {
+  switch (val) {
+    case 0:
+      return "UNKNOW";
+    case 1:
+      return "UNKNOWN_MOVABLE";
+    case 2:
+      return "UNKNOWN_UNMOVABLE";
+    case 3:
+      return "PEDESTRIAN";
+    case 4:
+      return "BICYCLE";
+    case 5:
+      return "VEHICLE";
+    default:
+      return "UNKNOW";
+  }
+};
+
+inline std::string ToObsSubTypeString(int val) {
+  switch (val) {
+    case 0:
+      return "ST_UNKNOWN";
+    case 1:
+      return "UNKNOWN_MOVABLE";
+    case 2:
+      return "UNKNOWN_UNMOVABLE";
+    case 3:
+      return "ST_CAR";
+    case 4:
+      return "ST_VAN";
+    case 5:
+      return "ST_TRUCK";
+    case 6:
+      return "ST_BUS";
+    case 7:
+      return "ST_CYCLIST";
+    case 8:
+      return "ST_MOTORCYCLIST";
+    case 9:
+      return "ST_TRICYCLIST";
+    case 10:
+      return "ST_PEDESTRIAN";
+    case 11:
+      return "ST_TRAFFICCONE";
+    case 12:
+      return "ST_CAT";
+    case 13:
+      return "ST_DOG";
+    case 14:
+      return "ST_TRAFFICCONE_DOWN";
+    case 15:
+      return "ST_SAFETY_TRIANGLE";
+    case 16:
+      return "ST_SECURITY_ARM_BARRIER";
+    case 17:
+      return "ST_VEGETATION";
+    case 18:
+      return "ST_FENCE";
+    case 19:
+      return "ST_BARRIER_CONE";
+    case 20:
+      return "ST_BARRIER_DELINEATOR";
+    case 21:
+      return "ST_BARRIER_WATER";
+    case 22:
+      return "ST_BARRIER_BUCKET";
+    case 23:
+      return "ST_BARRIER_CEMENT";
+    case 24:
+      return "ST_BARRIER_STONE";
+    case 25:
+      return "ST_BARRIER_NO_PARKING_SIGN";
+    case 26:
+      return "ST_BARRIER_TEMPORARY_SIGN";
+    case 27:
+      return "ST_BARRIER_TRIANGLE";
+    case 28:
+      return "ST_BARRIER_WHEEL_STOPPER";
+    case 29:
+      return "ST_BARRIER_PARKING_LOCK";
+    case 30:
+      return "ST_VAN_MICRO";
+    case 31:
+      return "ST_VAN_MEDIUM";
+    default:
+      return "ST_UNKNOWN";
+  }
 };
 
 }  // namespace simulator

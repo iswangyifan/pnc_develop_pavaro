@@ -83,7 +83,7 @@ if [[ $# -gt 0 ]]
 	fi
 fi
 
-ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_clock &
+ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_clock $publish_em_obs &
 
 if [ $use_map_engine == "false" ];then
 	ros2 launch emlanes_simulator_package emlanes_simulator.launch.xml $use_sim_time 

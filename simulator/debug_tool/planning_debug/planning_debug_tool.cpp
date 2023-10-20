@@ -15,7 +15,7 @@ void DebugTool::InitParam() {
   this->declare_parameter<std::string>("control_mode", "KINEMATICS");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<bool>("publish_clock", false);
-  this->declare_parameter<bool>("publish_obj_marker", false);
+  this->declare_parameter<bool>("publish_em_obs", false);
   std::string gflag_config_file_path, truck_config_file;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("control_mode", control_mode_);
@@ -28,7 +28,7 @@ void DebugTool::InitParam() {
   }
   this->get_parameter("truck_config_file", truck_config_file);
   this->get_parameter("publish_clock", publish_clock_);
-  this->get_parameter("publish_obj_marker", publish_obj_marker_);
+  this->get_parameter("publish_em_obs", publish_em_obs_);
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -116,7 +116,7 @@ void DebugTool::EmlanesCallback(
 
     if (lane_mark.type == 1) {
       // sigle dash line
-      SingleDashLine sdl(4,6);
+      SingleDashLine sdl(4, 6);
       sdl.set_frame_id("vehicle");
       sdl.set_lifetime_in_seconds(0.5);
       sdl.set_scale(0.15, 0.15, 0.15);
@@ -162,46 +162,235 @@ void DebugTool::VehicleBodyCallback(
   }
 }
 
-void DebugTool::EmObstaclesCallback(
-    const perception_em_msgs::msg::EmObstacles::SharedPtr msg) {
-  if (!publish_obj_marker_) {
+void DebugTool::PredictionObstaclesCallback(
+    const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg) {
+  if (publish_em_obs_) {
     return;
   }
+
   visualization_msgs::msg::MarkerArray marker_array;
+  static int pred_obs_size = msg->prediction_obstacle.size();
+  if (pred_obs_size != msg->prediction_obstacle.size()) {
+    pred_obs_size = msg->prediction_obstacle.size();
+    visualization_msgs::msg::Marker delete_marker;
+    delete_marker.action = 3;
+    marker_array.markers.push_back(delete_marker);
+    em_object_marker_pub_->publish(marker_array);
+  }
+  marker_array.markers.clear();
+
+  // model
+  for (auto const& pre_obstacle : msg->prediction_obstacle) {
+    const auto& obstacle = pre_obstacle.perception_obstacle;
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "vehicle";
+    marker.ns = "object_model";
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
+    marker.type = visualization_msgs::msg::Marker::CUBE;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.pose.position.x = obstacle.position.x;
+    marker.pose.position.y = obstacle.position.y;
+    marker.pose.position.z = obstacle.position.z;
+    tf2::Quaternion temp_qua;
+    temp_qua.setRPY(0.0, 0.0, obstacle.theta);
+    marker.pose.orientation.x = temp_qua.x();
+    marker.pose.orientation.y = temp_qua.y();
+    marker.pose.orientation.z = temp_qua.z();
+    marker.pose.orientation.w = temp_qua.w();
+    marker.scale.x = obstacle.length;  // obstacle.length;
+    marker.scale.y = obstacle.width;   // obstacle.width;
+    marker.scale.z = obstacle.height;
+    marker.color.a = 0.7;
+    marker.color.r = 1.0;
+    marker.color.g = 1.0;
+    marker.color.b = 1.0;
+
+    if (msg->header.version = 99999 && obstacle.tracking_time < 0.2) {
+      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    }
+
+    marker_array.markers.push_back(std::move(marker));
+  }
+
+  // info
+  for (auto const& pre_obstacle : msg->prediction_obstacle) {
+    const auto& obstacle = pre_obstacle.perception_obstacle;
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "vehicle";
+    marker.ns = "object_info";
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
+
+    marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.scale.z = 0.6;
+    marker.color.r = 1.0;
+    marker.color.g = 1.0;
+    marker.color.b = 1.0;
+    marker.color.a = 1.0;
+    marker.pose.position.x = obstacle.position.x;
+    marker.pose.position.y = obstacle.position.y;
+    marker.pose.position.z = 0.0;
+
+    std::stringstream ss;
+    ss << std::fixed;
+    if (msg->header.version = 99999) {
+      ss << "t:" << obstacle.tracking_time << " ";
+    }
+    ss << "id:" << obstacle.id << "\n"
+       << "type:" << ToObsTypeString(obstacle.type)
+       << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"
+       << "x:" << obstacle.position.x << " y:" << obstacle.position.y << "\n"
+       << "heading:" << obstacle.theta
+       << " v:" << std::hypot(obstacle.velocity.x, obstacle.velocity.y) << "\n";
+    marker.text = ss.str();
+
+    if (msg->header.version = 99999 && obstacle.tracking_time < 0.2) {
+      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    }
+
+    marker_array.markers.push_back(std::move(marker));
+  }
+
+  // traj
+  for (auto const& pre_obstacle : msg->prediction_obstacle) {
+    const auto& obstacle = pre_obstacle.perception_obstacle;//use lifetime
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "vehicle";
+    marker.ns = "object_trajectory";
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
+    marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.scale.x = 0.3;
+    marker.scale.y = 0.3;
+    marker.color.r = 1.0;
+    marker.color.g = 0.0;
+    marker.color.b = 0.0;
+    marker.color.a = 0.6;
+
+    if (msg->header.version = 99999 && obstacle.tracking_time < 0.2) {
+      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    }
+
+    for (const auto& pred_traj : pre_obstacle.prediction_trajectory) {
+      marker.points.clear();
+      for (const auto& traj_point : pred_traj.trajectory) {
+        geometry_msgs::msg::Point point;
+        point.x = traj_point.path_point.x;
+        point.y = traj_point.path_point.y;
+        marker.points.emplace_back(std::move(point));
+      }
+      marker_array.markers.push_back(marker);
+    }
+  }
+
+  // publish marker_array
+  em_object_marker_pub_->publish(marker_array);
+}
+
+void DebugTool::EmObstaclesCallback(
+    const perception_em_msgs::msg::EmObstacles::SharedPtr msg) {
+  if (!publish_em_obs_) {
+    return;
+  }
+
+  visualization_msgs::msg::MarkerArray marker_array;
+  static int em_obs_size = msg->em_obstacle.size();
+  if (em_obs_size != msg->em_obstacle.size()) {
+    em_obs_size = msg->em_obstacle.size();
+    visualization_msgs::msg::Marker delete_marker;
+    delete_marker.action = 3;
+    marker_array.markers.push_back(delete_marker);
+    em_object_marker_pub_->publish(marker_array);
+  }
+  marker_array.markers.clear();
 
   // model
   for (auto const& obstacle : msg->em_obstacle) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
     marker.ns = "object_model";
-    marker.id = obstacle.id;
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
     marker.type = visualization_msgs::msg::Marker::CUBE;
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.pose.position.x = obstacle.position.x;
     marker.pose.position.y = obstacle.position.y;
     marker.pose.position.z = obstacle.position.z;
-    marker.pose.orientation.x = 0.0;
-    marker.pose.orientation.y = 0.0;
-    marker.pose.orientation.z =
-        0.0;  // sin(obstacle.theta / 2.0);// TODO：正方向待确定
-    marker.pose.orientation.w = 1.0;   // cos(obstacle.theta / 2.0);
-    marker.scale.x = obstacle.width;   // obstacle.length;
-    marker.scale.y = obstacle.length;  // obstacle.width;
+    tf2::Quaternion temp_qua;
+    temp_qua.setRPY(0.0, 0.0, obstacle.theta);
+    marker.pose.orientation.x = temp_qua.x();
+    marker.pose.orientation.y = temp_qua.y();
+    marker.pose.orientation.z = temp_qua.z();
+    marker.pose.orientation.w = temp_qua.w();
+    marker.scale.x = obstacle.length;  // obstacle.length;
+    marker.scale.y = obstacle.width;   // obstacle.width;
     marker.scale.z = obstacle.height;
-    marker.color.a = 1.0;
+    marker.color.a = 0.7;
     marker.color.r = 1.0;
-    marker.color.g = 0.0;
-    marker.color.b = 0.0;
-
-    builtin_interfaces::msg::Duration duration;
-    duration.sec = 0;
-    duration.nanosec = 5000000;  // 5ms
-    marker.lifetime = duration;
-    marker.text = "EmObstacles";
-    marker_array.markers.push_back(marker);
+    marker.color.g = 1.0;
+    marker.color.b = 1.0;
+    if (msg->header.version = 99999 && obstacle.tracking_time < 0.2) {
+      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    }
+    marker_array.markers.push_back(std::move(marker));
   }
 
   // info
+  for (auto const& obstacle : msg->em_obstacle) {
+    visualization_msgs::msg::Marker marker;
+    marker.header.frame_id = "vehicle";
+    marker.ns = "object_info";
+    if (marker_array.markers.empty()) {
+      marker.id = 0;
+    } else {
+      marker.id = marker_array.markers.back().id + 1;
+    }
+
+    marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+    marker.action = visualization_msgs::msg::Marker::ADD;
+    marker.scale.z = 0.6;
+    marker.color.r = 1.0;
+    marker.color.g = 1.0;
+    marker.color.b = 1.0;
+    marker.color.a = 1.0;
+    marker.pose.position.x = obstacle.position.x;
+    marker.pose.position.y = obstacle.position.y;
+    marker.pose.position.z = 0.0;
+
+    std::stringstream ss;
+    ss << std::fixed;
+    if (msg->header.version = 99999) {
+      ss << "t:" << obstacle.tracking_time << " ";
+    }
+    ss << "id:" << obstacle.id << "\n"
+       << "type:" << ToObsTypeString(obstacle.type)
+       << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"
+       << "x:" << obstacle.position.x << " y:" << obstacle.position.y << "\n"
+       << "heading:" << obstacle.theta
+       << " v:" << std::hypot(obstacle.velocity.x, obstacle.velocity.y) << "\n";
+    marker.text = ss.str();
+
+    if (msg->header.version = 99999 && obstacle.tracking_time < 0.2) {
+      marker.lifetime = rclcpp::Duration::from_seconds(0.1);
+    }
+
+    marker_array.markers.push_back(std::move(marker));
+  }
 
   em_object_marker_pub_->publish(marker_array);
 }
@@ -594,8 +783,10 @@ void DebugTool::PublishOverlayText() {
              << "\n";
   if (localization_) {
     chassis_ss
-        << "lon:  " << localization_->global_localize_result.global_level.longitude << "\n"
-        << "lat:  " << localization_->global_localize_result.global_level.latitude << "\n"
+        << "lon:  "
+        << localization_->global_localize_result.global_level.longitude << "\n"
+        << "lat:  "
+        << localization_->global_localize_result.global_level.latitude << "\n"
         << "x:  " << localization_->local_localize_result.position.x << "\n"
         << "y:  " << localization_->local_localize_result.position.y << "\n"
         << "heading:  " << localization_->local_localize_result.euler_ypr.x

@@ -38,10 +38,6 @@ class PerceptionNode : public rclcpp::Node {
         std::bind(&PerceptionNode::ObjectCommandCallback, this,
                   std::placeholders::_1));
 
-    object_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/perception/viz/object", 1);
-
     pred_object_pub_ =
         this->create_publisher<perception_em_msgs::msg::PredictionObstacles>(
             "/perception/em/prediction", 1);
@@ -80,7 +76,6 @@ class PerceptionNode : public rclcpp::Node {
   void ObjectTimerCallback();
   void UpdateObject();
   void PublishObject();
-  void PublishObjectMarker();
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void LocCallback(const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
@@ -92,8 +87,6 @@ class PerceptionNode : public rclcpp::Node {
       pred_object_pub_;
   rclcpp::Publisher<perception_em_msgs::msg::EmObstacles>::SharedPtr
       em_object_pub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      object_marker_pub_;
   rclcpp::TimerBase::SharedPtr object_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
