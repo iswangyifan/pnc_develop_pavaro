@@ -141,9 +141,9 @@ default_task_config: {
       accelerate: 15.0
       jerk: 10.0
       collision_dist: 100.0
-      follow_dist: 2.0
+      follow_dist: 1.0
       centripetal_acc: 20.0
-      follow_spd : 10.0  
+      follow_spd : 0.0  
     }
     lane_change_prepare_weights {
       guide_velocity: 10.0
@@ -152,7 +152,7 @@ default_task_config: {
       collision_dist: 100.0
       follow_dist: 2.0
       centripetal_acc: 20.0
-      follow_spd : 10.0  
+      follow_spd : 8.0  
     }
   }
 }

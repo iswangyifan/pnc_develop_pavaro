@@ -99,7 +99,7 @@ class PlanningNode : public rclcpp::Node {
 
   deepway::planning::Planning planning_;
   deepway::planning::LocalView local_view_;
-
+  bool lane_change_by_paddle_flag_ = false;
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;
   std::string scenario_lane_follow_config_file_;

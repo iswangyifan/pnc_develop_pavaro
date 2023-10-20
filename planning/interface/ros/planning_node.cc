@@ -159,6 +159,7 @@ void PlanningNode::InitLocalView() {
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
   local_view_.routing = std::make_shared<deepway::pnc::Routing>();
   local_view_.HNP_status = std::make_shared<deepway::pnc::HNPStatus>();
+  local_view_.lane_change_by_paddle = std::make_shared<deepway::planning::Lane_Change_By_Paddle>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -303,8 +304,11 @@ void PlanningNode::panel_cmd_callback(
                                     local_view_.routing->mutable_destination());
     local_view_.routing->set_valid(true);
   } else if (msg.header.frame_id == "lane_change") {
-    // TODO
-    AINFO <<"test----  "<< msg.pose.position.x;//-1: left 0:cancel 1:right
+    // TODO(liuzhenhuan):temp function
+    std::unique_lock<std::shared_mutex> lock_hnp_status(
+      deepway::planning::LocalView::lane_change_by_panel_mutex);
+    local_view_.lane_change_by_paddle->lane_change_trigger = true;
+    local_view_.lane_change_by_paddle->lane_change_command_from_panel = msg.pose.position.x;
   }
 }
 
@@ -422,6 +426,16 @@ int PlanningNode::Run() {
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
   PublishDebugMarker(planning_msg);
+
+  //TODO(liuzhenhuan):Temp lane_change_trigger function
+  if(lane_change_by_paddle_flag_) {
+    local_view_.lane_change_by_paddle->lane_change_trigger = false;
+    lane_change_by_paddle_flag_ = false;
+  }
+  if(local_view_.lane_change_by_paddle->lane_change_trigger) {
+    lane_change_by_paddle_flag_ = true;
+  }
+
   ADEBUG << std::fixed << "traj_timestamp: "
          << deepway::pnc::Time::NowInDateWithSec(
                 planning_msg.header.timestamp_sec);
