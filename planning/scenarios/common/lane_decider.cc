@@ -58,6 +58,7 @@ bool LaneDecider::Process(Frame* const frame) {
   }
 
   if(change_direction_enable_ && lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
+    pre_desision_direction_ = change_direction_by_paddle_;
     change_direction_ = change_direction_by_paddle_;
     ADEBUG << "lane_change triggered by paddle, direction is " << static_cast<int>(change_direction_by_paddle_);
     UpdateStatus(LaneChangeStatus::LANE_CHANGE, now,
@@ -854,12 +855,6 @@ bool LaneDecider::PreLaneChangeDesision(Frame* const frame,
   if(!config_.enable_lane_change()) {
     return false;
   }
-
-  // if(change_direction_enable_) {
-  //   *direction = change_direction_by_paddle_;
-  //   ADEBUG << "paddle enable lane_change, direction is " << static_cast<int>(change_direction_by_paddle_);
-  //   return true;
-  // }
 
   if (config_.enable_lane_change_ego_speed() && !CheckEgoSpeedSatisfied()) {
     return false;
