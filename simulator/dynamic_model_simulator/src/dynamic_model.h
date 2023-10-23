@@ -24,7 +24,6 @@
 #include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "tf2_ros/transform_broadcaster.h"
 
 namespace deepway {
 namespace simulator {
@@ -117,8 +116,8 @@ class DynamicModelNode : public rclcpp::Node {
         "/pnc/control", 10,
         std::bind(&DynamicModelNode::ControlCmdCallback, this,
                   std::placeholders::_1));
-    // tf
-    tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+    // // tf
+    // tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
   }
   ~DynamicModelNode() = default;
 
@@ -141,7 +140,7 @@ class DynamicModelNode : public rclcpp::Node {
   double CalAccFromTorque(double torque);
 
   void PublishLoc();
-  void PublishTF();
+  //   void PublishTF();
 
  private:
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -174,7 +173,7 @@ class DynamicModelNode : public rclcpp::Node {
 
   rclcpp::TimerBase::SharedPtr timer_100Hz_, timer_50Hz_, timer_10Hz_;
 
-  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
+  //   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   double x_1_;
   double y_1_;

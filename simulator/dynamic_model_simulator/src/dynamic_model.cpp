@@ -268,7 +268,7 @@ void DynamicModelNode::TimerCallback100Hz() {
   PublishLoc();
 
   // publish tf
-  PublishTF();
+  // PublishTF();
 
   static int seq_num = 1;
   // vehicle_speed_info
@@ -476,24 +476,24 @@ void DynamicModelNode::PublishLoc() {
   loc_pub_->publish(std::move(loc));
 }
 
-void DynamicModelNode::PublishTF() {
-  geometry_msgs::msg::TransformStamped t;
-  t.header.stamp = this->get_clock()->now();
-  t.header.frame_id = "local";
-  t.child_frame_id = "vehicle";
+// void DynamicModelNode::PublishTF() {
+//   geometry_msgs::msg::TransformStamped t;
+//   t.header.stamp = this->get_clock()->now();
+//   t.header.frame_id = "local";
+//   t.child_frame_id = "vehicle";
 
-  t.transform.translation.x = x_1_;
-  t.transform.translation.y = y_1_;
-  t.transform.translation.z = 0.0;
-  tf2::Quaternion q;
-  q.setRPY(0, 0, theta_1_);
-  t.transform.rotation.x = q.x();
-  t.transform.rotation.y = q.y();
-  t.transform.rotation.z = q.z();
-  t.transform.rotation.w = q.w();
+//   t.transform.translation.x = x_1_;
+//   t.transform.translation.y = y_1_;
+//   t.transform.translation.z = 0.0;
+//   tf2::Quaternion q;
+//   q.setRPY(0, 0, theta_1_);
+//   t.transform.rotation.x = q.x();
+//   t.transform.rotation.y = q.y();
+//   t.transform.rotation.z = q.z();
+//   t.transform.rotation.w = q.w();
 
-  tf_br_->sendTransform(t);
-}
+//   tf_br_->sendTransform(t);
+// }
 
 }  // namespace simulator
 }  // namespace deepway
