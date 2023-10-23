@@ -32,6 +32,7 @@
 #include "tf2/utils.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "tf2_ros/transform_broadcaster.h"
 
 namespace plt = matplotlibcpp;
 
@@ -105,7 +106,8 @@ class DebugTool : public rclcpp::Node {
 
     em_object_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/perception/viz/object", 1);//em_obs and pre_obs visualization use same topic
+            "/perception/viz/object",
+            1);  // em_obs and pre_obs visualization use same topic
 
     clock_pub_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
 
@@ -122,6 +124,9 @@ class DebugTool : public rclcpp::Node {
       std::thread clock_thread(&DebugTool::PublishClock, this);
       clock_thread.detach();
     }
+
+    // tf
+    tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 
     AINFO << "debug_tool Node Created!";
   }
@@ -157,6 +162,7 @@ class DebugTool : public rclcpp::Node {
   void MarkerTimerCallback();
   void GenerateChart();
   void PublishClock();
+  void PublishTF();
 
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
@@ -213,6 +219,8 @@ class DebugTool : public rclcpp::Node {
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   bool publish_em_obs_ = false;
+
+  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 };
 
 inline std::string ToObsTypeString(int val) {
