@@ -22,7 +22,8 @@ class TrajectoryStitcher {
       const pnc::HNPStatus* const hnp_status,
       const double current_timestamp,
       const double planning_cycle_time, 
-      const PublishableTrajectory* prev_trajectory);
+      const PublishableTrajectory* prev_trajectory,
+      std::string* const replan_reason);
 
   static void TransformLastPublishedTrajectory(
       const double x_diff, const double y_diff, const double theta_diff,

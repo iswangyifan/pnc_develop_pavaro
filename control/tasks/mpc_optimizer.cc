@@ -263,9 +263,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory_.begin(), resample_trajectory_.end()});
 
-  for (const auto& point : resample_trajectory_) {
-    ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
-  }
+  // for (const auto& point : resample_trajectory_) {
+  //   ADEBUG << "[MpcOptimizer] resample_point: " << point.ShortDebugString();
+  // }
 
   UpdateMatrixStateBound(resample_trajectory_);
 
@@ -344,11 +344,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "[mpcOptimizer] raw acceleration : " << acc_raw;
   ADEBUG << "[mpcOptimizer] raw steering : " << steer_angle_raw;
 
-  for (size_t i = 0; i < control_cmd.size(); i+=2) {
-    ADEBUG << "[mpcOptimizer] acceleration i: " << i
-           << ",cmd: " << control_cmd[i]
-           << ", steering: " << control_cmd[i + 1];
-  }
+  // for (size_t i = 0; i < control_cmd.size(); i+=2) {
+  //   ADEBUG << "[mpcOptimizer] acceleration i: " << i
+  //          << ",cmd: " << control_cmd[i]
+  //          << ", steering: " << control_cmd[i + 1];
+  // }
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
@@ -387,11 +387,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   // for (size_t i = 0; i < control_horizon_ - 1; i++) {
   //   cost_of_control_rate_acc_ +=
-  //       matrix_rd_(0, 0) * (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]) *
-  //       (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]);
+  //       matrix_rd_(0, 0) * (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0])
+  //       * (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]);
   //   cost_of_control_rate_phi_ +=
-  //       matrix_rd_(1, 1) * (control_cmd[i * 2 + 3] - control_cmd[i * 2 + 1]) *
-  //       (control_cmd[i * 2 + 3] - control_cmd[i * 2 + 1]);
+  //       matrix_rd_(1, 1) * (control_cmd[i * 2 + 3] - control_cmd[i * 2 + 1])
+  //       * (control_cmd[i * 2 + 3] - control_cmd[i * 2 + 1]);
   // }
 
   double total_cost = cost_of_state_x_ + cost_of_state_y_ + cost_of_state_v_ +
@@ -492,7 +492,6 @@ void MpcOptimizer::UpdateMatrixStateBound(
     const double v = std::max(2.0, resample_trajectory[i].v());
     const double phi = resample_trajectory[i].path_point().theta();
     const double kappa = resample_trajectory[i].path_point().kappa();
-    
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double delta = std::atan(wheel_base_ * kappa);
@@ -567,6 +566,7 @@ void MpcOptimizer::UpdateQRMatrix(MpcDebug* const debug) {
                               pnc::TruckStateProvider::speed());
     matrix_r_(1, 1) = matrix_r_(1, 1) * steer_interpolation_table_->Interpolate(
                                             pnc::TruckStateProvider::speed());
+    ADEBUG << "[MpcOptimizer] UpdateQRMatrix: ";
 
     // add set function later...
     // mpc_solver.set_
@@ -641,8 +641,8 @@ void MpcOptimizer::CalculatePredictedTrajectory(
           (predicted_trajectory_[i].v() - previous_speed) / mpc_ts_);
     }
     previous_speed = predicted_trajectory_[i].v();
-    ADEBUG << "[MpcOptimizer] i: " << i << ",predicted_state:"
-           << predicted_trajectory_[i].ShortDebugString();
+    // ADEBUG << "[MpcOptimizer] i: " << i << ",predicted_state:"
+    //        << predicted_trajectory_[i].ShortDebugString();
 
     relative_time_debug += mpc_ts_;
 
