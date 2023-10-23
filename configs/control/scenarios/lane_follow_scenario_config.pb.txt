@@ -35,8 +35,8 @@ stage_config: {
       weight_phif: 2000
       weight_a: 10
       weight_steer: 800
-      weight_jerk: 1
-      weight_steer_rate: 800
+      weight_jerk: 800
+      weight_steer_rate: 80000
 
       delta_x:300
       delta_y: 10
@@ -46,23 +46,23 @@ stage_config: {
       find_matched_point_by_position: false
 
       vehicle_jerk_limit: 2.0
-      enable_gain_scheduler: false
+      enable_gain_scheduler: true
       heading_gain_scheduler: {
         scheduler {
           speed: 2.5
           ratio: 1.0
         }
         scheduler {
-          speed: 5
+          speed: 11
           ratio: 1.0
         }
         scheduler {
           speed: 15
-          ratio: 0.4
+          ratio: 1.0
         }
         scheduler {
           speed: 20
-          ratio: 0.35
+          ratio: 1.0
         }
         scheduler {
           speed: 25
@@ -77,24 +77,24 @@ stage_config: {
           ratio: 1.0
         }
         scheduler {
-          speed: 5
+          speed: 8
           ratio: 1.0
         }
         scheduler {
           speed: 10
-          ratio: 1.1
+          ratio: 1.3
         }
         scheduler {
           speed: 15
-          ratio: 1.1
+          ratio: 1.3
         }
         scheduler {
           speed: 20
-          ratio: 1.35
+          ratio: 1.3
         }
         scheduler {
           speed: 25
-          ratio: 1.55
+          ratio: 1.3
         }
       }
 

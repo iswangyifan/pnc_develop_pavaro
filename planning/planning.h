@@ -39,7 +39,7 @@ class Planning {
       const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
       ADCTrajectory* const ptr_trajectory_pb);
 
-  void FillPlanningPb(const bool replan,
+  void FillPlanningPb(const bool replan, const std::string& replan_reason,
                       ADCTrajectory* const ptr_trajectory_pb);
 
   void FillHeader(ADCTrajectory* const ptr_trajectory_pb);

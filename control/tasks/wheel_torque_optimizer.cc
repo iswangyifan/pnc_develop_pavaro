@@ -393,7 +393,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 void WheelTorqueOptimizer::CalculateGearPositionCommand(
     const pnc::GearPosition &gear_position, ControlCommand *const cmd) {
   cmd->set_gear(pnc::GearPosition::GEAR_D);
-  ADEBUG << "[WheelTorqueOptimizer] gear_position: " << cmd->gear();
+  // ADEBUG << "[WheelTorqueOptimizer] gear_position: " << cmd->gear();
 }
 
 void WheelTorqueOptimizer::Reset() { previous_acceleration_cmd_ = 0.0; }

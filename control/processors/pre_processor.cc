@@ -140,7 +140,9 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
                          control_conf_.trajectory_period())) {
     AERROR << "[PreProcessor] Trajectory msg lost for " << std::setprecision(6)
            << trajectory_diff << " s";
-    // return false;
+    AERROR << "[PreProcessor] --------------- Emergency stop  because of trajectory msg lost -------------!!!";
+    
+    return false;
   }
 
   return true;
