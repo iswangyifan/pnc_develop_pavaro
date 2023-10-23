@@ -85,7 +85,7 @@ void DebugTool::PublishTF() {
   // t.header.stamp = this->get_clock()->now();
   t.header.stamp.sec = localization_->header.timestamp_sec;
   t.header.stamp.nanosec =
-      (localization_->header.timestamp_sec - t.header.stamp.nanosec) * 1e9;
+      (localization_->header.timestamp_sec - t.header.stamp.sec) * 1e9;
   t.header.frame_id = "local";
   t.child_frame_id = "vehicle";
 
