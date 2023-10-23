@@ -76,6 +76,30 @@ void DebugTool::LocalizationCallback(
   } else {
     *localization_ = *msg;
   }
+  // publish tf
+  PublishTF();
+}
+
+void DebugTool::PublishTF() {
+  geometry_msgs::msg::TransformStamped t;
+  // t.header.stamp = this->get_clock()->now();
+  t.header.stamp.sec = localization_->header.timestamp_sec;
+  t.header.stamp.nanosec =
+      (localization_->header.timestamp_sec - t.header.stamp.nanosec) * 1e9;
+  t.header.frame_id = "local";
+  t.child_frame_id = "vehicle";
+
+  t.transform.translation.x = localization_->local_localize_result.position.x;
+  t.transform.translation.y = localization_->local_localize_result.position.y;
+  t.transform.translation.z = 0.0;
+  tf2::Quaternion q;
+  q.setRPY(0, 0, localization_->local_localize_result.euler_ypr.x);
+  t.transform.rotation.x = q.x();
+  t.transform.rotation.y = q.y();
+  t.transform.rotation.z = q.z();
+  t.transform.rotation.w = q.w();
+
+  tf_br_->sendTransform(t);
 }
 
 void DebugTool::TrailerDetectionCallback(
@@ -118,7 +142,7 @@ void DebugTool::EmlanesCallback(
       // sigle dash line
       SingleDashLine sdl(4, 6);
       sdl.set_frame_id("vehicle");
-      sdl.set_lifetime_in_seconds(0.5);
+      sdl.set_lifetime_in_seconds(0.2);
       sdl.set_scale(0.15, 0.15, 0.15);
       sdl.set_points(points);
       if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
@@ -136,7 +160,7 @@ void DebugTool::EmlanesCallback(
       // single solid line
       SingleSolidLine ssl;
       ssl.set_frame_id("vehicle");
-      ssl.set_lifetime_in_seconds(1.0);
+      ssl.set_lifetime_in_seconds(0.2);
       ssl.set_scale(0.15, 0.15, 0.15);
       ssl.set_points(points);
       if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
@@ -261,7 +285,7 @@ void DebugTool::PredictionObstaclesCallback(
 
   // traj
   for (auto const& pre_obstacle : msg->prediction_obstacle) {
-    const auto& obstacle = pre_obstacle.perception_obstacle;//use lifetime
+    const auto& obstacle = pre_obstacle.perception_obstacle;  // use lifetime
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
     marker.ns = "object_trajectory";
