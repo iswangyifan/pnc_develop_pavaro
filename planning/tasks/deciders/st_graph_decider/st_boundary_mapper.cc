@@ -58,6 +58,9 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
       AWARN << "obstacle ptr is nullptr.";
       continue;
     }
+    ADEBUG << "obstacle id: " << obstacle_ptr->id() 
+           << " , prediction trajectory size is: " 
+           << obstacle_ptr->trajectory().trajectory_point_size();
     if (!obstacle_ptr->HasLongitudinalDecision()) {
       ComputeSTBoundary(obstacle_ptr);
       continue;

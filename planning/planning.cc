@@ -93,11 +93,12 @@ bool Planning::Process(const LocalView& local_view,
   const double planning_cycle_time =
       1.0 / static_cast<double>(FLAGS_planning_loop_rate);
 
+  std::string replan_reason = "";
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, local_view_.HNP_status.get(),
           start_timestamp, planning_cycle_time,
-          internal_->mutable_publishable_trajectory());
+          internal_->mutable_publishable_trajectory(),&replan_reason);
 
   pnc::TrajectoryPoint planning_start_point = stitching_trajectory.back();
   std::list<ReferenceLine> reference_lines;
@@ -116,7 +117,7 @@ bool Planning::Process(const LocalView& local_view,
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {
-    FillPlanningPb(stitching_trajectory.size() == 1, ptr_trajectory_pb);
+    FillPlanningPb(stitching_trajectory.size() == 1, replan_reason, ptr_trajectory_pb);
     internal_->mutable_last_planning_status()->CopyFrom(
         internal_->planning_status());
     internal_->set_fallback_counter(0);
@@ -266,6 +267,7 @@ bool Planning::Plan(
 }
 
 void Planning::FillPlanningPb(const bool replan,
+                              const std::string& replan_reason,
                               ADCTrajectory* const ptr_trajectory_pb) {
   double start_time = ptr_trajectory_pb->header().timestamp_sec();
   FillHeader(ptr_trajectory_pb);
@@ -275,6 +277,7 @@ void Planning::FillPlanningPb(const bool replan,
     p.set_relative_time(p.relative_time() + dt);
   }
 
+  ptr_trajectory_pb->set_replan_reason(replan_reason);
   ptr_trajectory_pb->set_is_replan(replan);
   ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
       internal_->planning_status().scenario_status());
@@ -415,7 +418,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
     p.set_relative_time(p.relative_time() + dt);
   }
-  FillPlanningPb(false, ptr_trajectory_pb);
+  std::string replan_reason = "";
+  FillPlanningPb(false, replan_reason, ptr_trajectory_pb);
   ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
 
   int fallback_counter = internal_->fallback_counter() + 1;

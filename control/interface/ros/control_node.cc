@@ -65,17 +65,17 @@ void ControlNode::GetTrajectory(
   //        << " s.";
   // ADEBUG << "[ControlNode] GetTrajectory thread: "
   //        << std::this_thread::get_id();
-  ADEBUG << "[ControlNode] total path length: " << msg->total_path_length;
+  // ADEBUG << "[ControlNode] total path length: " << msg->total_path_length;
   ADEBUG << "[ControlNode] path time: " << msg->total_path_time;
-  ADEBUG << "[ControlNode] is replan: " << msg->is_replan;
-  ADEBUG << "[ControlNode] trajectory type: " << (int)(msg->trajectory_type);
+  ADEBUG << "[ControlNode] is replan: " << msg->is_replan
+         << ", trajectory type: " << (int)(msg->trajectory_type);
 
   // convert msg to trajectory of local view
   deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
-  for (int i = 0; i < trajectory_ptr_->trajectory_point().size(); ++i) {
-    ADEBUG << "trajectory point i: " << i << ", "
-           << trajectory_ptr_->trajectory_point()[i].ShortDebugString();
-  }
+  // for (int i = 0; i < trajectory_ptr_->trajectory_point().size(); ++i) {
+  //   ADEBUG << "trajectory point i: " << i << ", "
+  //          << trajectory_ptr_->trajectory_point()[i].ShortDebugString();
+  // }
 }
 
 void ControlNode::GetLocalization(
@@ -85,16 +85,16 @@ void ControlNode::GetLocalization(
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
-  ADEBUG << "[ControlNode] Localization message received, num: "
-         << msg->header.sequence_num;
+  // ADEBUG << "[ControlNode] Localization message received, num: "
+  //        << msg->header.sequence_num;
 
   // convert msg to localization of local view
   LocalizationConversion(msg, localization_.get());
-  ADEBUG << "[ControlNode] localization x: " << localization_->position().x()
-         << ", y: " << localization_->position().y()
-         << ", heading: " << localization_->eular_angles().x();
-  ADEBUG << "[ControlNode] localization speed: "
-         << localization_->linear_velocity().x();
+  // ADEBUG << "[ControlNode] localization x: " << localization_->position().x()
+  //        << ", y: " << localization_->position().y()
+  //        << ", heading: " << localization_->eular_angles().x();
+  // ADEBUG << "[ControlNode] localization speed: "
+  //        << localization_->linear_velocity().x();
   // ADEBUG << "[ControlNode] GetLocalization thread: "
   //        << std::this_thread::get_id();
 }
@@ -109,7 +109,8 @@ void ControlNode::GetBrakeInfo(
 
   // convert msg to chassis of local view
   BrakeInfoConversion(msg, chassis_info_->mutable_brake_info());
-  // ADEBUG << "[ControlNode] GetBrakeInfo thread: " << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetBrakeInfo thread: " <<
+  // std::this_thread::get_id();
 }
 
 void ControlNode::GetGearBoxInfo(
@@ -133,7 +134,8 @@ void ControlNode::GetSteerInfo(
   //        << " s.";
   SteerInfoConversion(msg, chassis_info_->mutable_steer_info());
 
-  // ADEBUG << "[ControlNode] GetSteerInfo thread: " << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] GetSteerInfo thread: " <<
+  // std::this_thread::get_id();
 }
 
 void ControlNode::GetThrottleInfo(
@@ -155,8 +157,8 @@ void ControlNode::GetVehicleSpeedInfo(
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   VehicleSpeedInfoConversion(msg, chassis_info_->mutable_vehicle_speed_info());
-    ADEBUG << "[ControlNode] chassis vehicle speed: "
-         << msg->speed;
+  // ADEBUG << "[ControlNode] chassis vehicle speed: "
+  //      << msg->speed;
 
   // ADEBUG << "[ControlNode] GetVehicleSpeedInfo thread: "
   //        << std::this_thread::get_id();
@@ -306,7 +308,7 @@ bool ControlNode::Init() {
 
 void ControlNode::Run() {
   const double start_time = deepway::pnc::Time::NowInSeconds();
-  ADEBUG << "[ControlNode] Run thread: " << std::this_thread::get_id();
+  // ADEBUG << "[ControlNode] Run thread: " << std::this_thread::get_id();
 
   if (fist_time_cal_) {
     control_node_start_time_ = start_time;
@@ -341,9 +343,10 @@ void ControlNode::Run() {
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command_, &msg);
   control_writer_->publish(std::move(msg));
-  ADEBUG << "[ControlNode] ControlCommand has sent, acc :"
-         << control_command_.acceleration()
-         << ", steering: " << control_command_.steering();
+  ADEBUG << "[ControlNode] ControlCommand has sent, wheel_torque :"
+         << control_command_.wheel_torque()
+         << ", steering: " << control_command_.steering()
+         << "dec: " << control_command_.decelerate();
 
   const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
   ControlTrajectoriesVisualization(control_command_);
