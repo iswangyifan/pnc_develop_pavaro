@@ -31,8 +31,8 @@
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "visualization_msgs/msg/marker_array.hpp"
 #include "tf2_ros/transform_broadcaster.h"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 namespace plt = matplotlibcpp;
 
@@ -106,8 +106,11 @@ class DebugTool : public rclcpp::Node {
 
     em_object_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/perception/viz/object",
-            1);  // em_obs and pre_obs visualization use same topic
+            "/debug_tool/perception/viz/object", 1);
+
+    pred_traj_marker_pub_ =
+        this->create_publisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/prediction/viz/traj", 1);
 
     clock_pub_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
 
@@ -184,7 +187,7 @@ class DebugTool : public rclcpp::Node {
       prediction_obstacles_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_,
-      em_lanes_marker_pub_, em_object_marker_pub_;
+      em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_;
   rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
       planning_overlay_pub_,
       chassis_overlay_pub_;
@@ -218,8 +221,6 @@ class DebugTool : public rclcpp::Node {
   double trailer_wheel_base_;
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
-  bool publish_em_obs_ = false;
-
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 };
 

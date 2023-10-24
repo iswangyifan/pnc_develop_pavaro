@@ -16,7 +16,7 @@ use_sim_time="use_sim_time:=true" # true or false
 
 publish_clock="publish_clock:=true" # true or false
 
-publish_em_obs="publish_em_obs:=false" # true or false
+publish_pred_traj="publish_pred_traj:=true"
 
 use_map_engine="true"
 
@@ -31,10 +31,10 @@ if [[ $# -gt 0 ]]
  then
 	if [[ $1 == "-ppnc" ]]
 		then
-			publish_em_obs="publish_em_obs:=true"
+			publish_pred_traj="publish_pred_traj:=false"
 	elif [[ $1 == "-pre" ]]
 		then
-			publish_em_obs="publish_em_obs:=true"
+			publish_pred_traj="publish_pred_traj:=false"
 	fi
 fi
 
@@ -50,7 +50,7 @@ sleep 1
 
 ros2 launch dynamic_model_simulator_package dynamic_model_simulator.launch.xml $control_mode $use_sim_time $is_trailer $default_loc&
 
-ros2 launch perception_simulator_package perception_simulator.launch.xml $use_sim_time $publish_em_obs use_map_engine:=$use_map_engine &
+ros2 launch perception_simulator_package perception_simulator.launch.xml $use_sim_time $publish_pred_traj use_map_engine:=$use_map_engine &
 
 if [[ $# -gt 0 ]]                 
 	then
@@ -83,7 +83,7 @@ if [[ $# -gt 0 ]]
 	fi
 fi
 
-ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_clock $publish_em_obs &
+ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_clock &
 
 if [ $use_map_engine == "false" ];then
 	ros2 launch emlanes_simulator_package emlanes_simulator.launch.xml $use_sim_time 

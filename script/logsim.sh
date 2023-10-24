@@ -4,8 +4,7 @@ source /deepway/integration/install/setup.bash
 
 source_cmd="source /deepway/integration/install/setup.bash;"
 
-prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction
-                  /prediction/viz/object:=/origin/prediction/viz/object"
+prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction"
 
 planning_remap="/pnc/planning:=/origin/pnc/planning
                 /pnc/debug_marker:=/origin/pnc/debug_marker"
@@ -17,7 +16,8 @@ debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model
                   /debug_tool/viz/em_lanes:=/origin/debug_tool/viz/em_lanes
                   /debug_tool/chassis_overlay:=/origin/debug_tool/chassis_overlay
                   /debug_tool/planning_overlay:=/origin/debug_tool/planning_overlay
-                  /perception/viz/object:=/origin/perception/viz/object"
+                  /debug_tool/perception/viz/object:=/origin/debug_tool/perception/viz/object
+                  /debug_tool/prediction/viz/traj:=/origin/debug_tool/prediction/viz/traj"
                  
 remap=$debug_tool_remap
         
@@ -126,6 +126,7 @@ rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_con
 
 if [ $prediction_cmd == true ]
   then
+    pred_traj_marker=false
     terminator --new-tab -x bash -c "$source_cmd ros2 launch prediction_package prediction.launch.xml use_sim_time:=true" &
 fi
 
@@ -139,7 +140,7 @@ if [ $planning_cmd == true ]
     terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml use_sim_time:=true" &
 fi
 
-ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false publish_em_obs:=$prediction_cmd &
+ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
 
 ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed --start-offset $start_offset
 
