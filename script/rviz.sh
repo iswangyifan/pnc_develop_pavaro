@@ -4,7 +4,7 @@ source /deepway/integration/install/setup.bash
 
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
-ros2 launch debug_tool_package debug_tool.launch.xml publish_clock:=false publish_em_obs:=true 
+ros2 launch debug_tool_package debug_tool.launch.xml publish_clock:=false
 
 pkill -f rviz2
 pkill -f planning_debug
