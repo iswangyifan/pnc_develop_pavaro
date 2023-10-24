@@ -99,6 +99,13 @@ void DebugTool::PublishTF() {
   t.transform.rotation.z = q.z();
   t.transform.rotation.w = q.w();
 
+  // t.header.frame_id = "vehicle";
+  // t.child_frame_id = "local";
+  // tf2::Transform tf2_tf;
+  // tf2::fromMsg(t.transform, tf2_tf);
+  // tf2_tf = tf2_tf.inverse();
+  // t.transform = tf2::toMsg(tf2_tf);
+
   tf_br_->sendTransform(t);
 }
 
