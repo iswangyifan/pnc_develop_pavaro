@@ -200,7 +200,7 @@ void DebugTool::PredictionObstaclesCallback(
     visualization_msgs::msg::Marker delete_marker;
     delete_marker.action = 3;
     marker_array.markers.push_back(delete_marker);
-    em_object_marker_pub_->publish(marker_array);
+    pred_traj_marker_pub_->publish(marker_array);
   }
   marker_array.markers.clear();
 
@@ -217,11 +217,11 @@ void DebugTool::PredictionObstaclesCallback(
     }
     marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
     marker.action = visualization_msgs::msg::Marker::ADD;
-    marker.scale.x = 0.3;
-    marker.scale.y = 0.3;
+    marker.scale.x = 0.7;
+    marker.scale.y = 0.7;
     marker.color.r = 1.0;
-    marker.color.g = 0.0;
-    marker.color.b = 0.0;
+    marker.color.g = 1.0;
+    marker.color.b = 1.0;
     marker.color.a = 0.6;
 
     if (msg->header.version == 99999 && obstacle.tracking_time < 0.2) {
@@ -282,9 +282,9 @@ void DebugTool::EmObstaclesCallback(
     marker.scale.y = obstacle.width;   // obstacle.width;
     marker.scale.z = obstacle.height;
     marker.color.a = 0.7;
-    marker.color.r = 1.0;
+    marker.color.r = 0.0;
     marker.color.g = 1.0;
-    marker.color.b = 1.0;
+    marker.color.b = 0.0;
     if (msg->header.version == 99999 && obstacle.tracking_time < 0.2) {
       marker.lifetime = rclcpp::Duration::from_seconds(0.1);
     }
