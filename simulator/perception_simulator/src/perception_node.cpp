@@ -24,11 +24,11 @@ void PerceptionNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("hdmap_config_file", "");
-  this->declare_parameter<bool>("publish_em_obs", false);
+  this->declare_parameter<bool>("publish_pred_traj", true);
   std::string gflag_config_file_path;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("hdmap_config_file", hdmap_config_file_);
-  this->get_parameter("publish_em_obs", publish_em_obs_);
+  this->get_parameter("publish_pred_traj", publish_pred_traj_);
 
   // init gflag param
   pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -316,10 +316,10 @@ void PerceptionNode::PublishObject() {
     }
   }
 
-  if (publish_em_obs_) {
-    perception_em_msgs::msg::EmObstacles em_obs = GenerateEmObs();
-    em_object_pub_->publish(std::move(em_obs));
-  } else {
+  perception_em_msgs::msg::EmObstacles em_obs = GenerateEmObs();
+  em_object_pub_->publish(std::move(em_obs));
+
+  if (publish_pred_traj_) {
     perception_em_msgs::msg::PredictionObstacles pred_obs = GeneratePredObs();
     pred_object_pub_->publish(std::move(pred_obs));
   }

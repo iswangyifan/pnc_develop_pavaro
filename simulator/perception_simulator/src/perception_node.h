@@ -101,7 +101,7 @@ class PerceptionNode : public rclcpp::Node {
 
   std::shared_ptr<HDMapInterface> hdmap_interface_;
   std::string hdmap_config_file_;
-  bool publish_em_obs_ = false;
+  bool publish_pred_traj_ = true;
 
   // map
   bool use_map_engine_ = true;
