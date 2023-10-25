@@ -281,9 +281,6 @@ void Planning::FillPlanningPb(const bool replan,
   ptr_trajectory_pb->set_is_replan(replan);
   ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
       internal_->planning_status().scenario_status());
-  pnc::TurnSignal turn_signal =
-      internal_->planning_status().lane_change_status().turn_signal();
-  ptr_trajectory_pb->set_turn_signal(turn_signal);
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
   if (!frame_->ego_lane_id().empty()) {
     ptr_trajectory_pb->set_lane_id(std::stoi(frame_->ego_lane_id()));
@@ -355,6 +352,8 @@ void Planning::FillPlanningPb(const bool replan,
     ptr_trajectory_pb->mutable_lane_change_status()->CopyFrom(
         internal_->planning_status().lane_change_status());
   }
+  
+  Fill_vehicle_signal(ptr_trajectory_pb);
 
   if (internal_->planning_status().has_parking_space()) {
     ptr_trajectory_pb->mutable_parking_space()->CopyFrom(
@@ -385,11 +384,68 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   header->set_frame_id("vehicle");
 }
 
+void Planning::Fill_vehicle_signal(ADCTrajectory* const ptr_trajectory_pb) {
+  // turn signal
+  auto turn_signal =
+      internal_->planning_status().lane_change_status().turn_signal();
+  ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(turn_signal);
+
+  // beam_lamp
+  ptr_trajectory_pb->mutable_vehicle_body_control()->set_beam_lamp(
+      pnc::BeamLampType::BEAM_OFF);
+
+  // wiper
+  ptr_trajectory_pb->mutable_vehicle_body_control()->set_wiper(
+      pnc::WiperType::WIPER_OFF);
+
+  // horn
+  ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(false);
+
+  // emergency signal
+  pnc::ScenarioType scenario_status =
+      internal_->planning_status().scenario_status().scenario_type();
+  if (scenario_status == pnc::ScenarioType::EMERGENCY_PULL_OVER ||
+      scenario_status == pnc::ScenarioType::EMERGENCY_STOP) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
+  } else {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(false);
+  }
+
+  // temporary_stop_request/parking epb status
+  double now = pnc::Time::NowInSeconds();
+  static double temporary_stop_request_start_time = pnc::Time::NowInSeconds();
+  auto break_decider_signal =
+      internal_->planning_status().lane_break_decider_status().status();
+ 
+  if (break_decider_signal == LaneBreakDeciderStatus::BREAK) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_temporary_stop_request(
+        true);
+  } else {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_temporary_stop_request(
+        false);
+  }
+  bool is_temporary_stop_request =
+      ptr_trajectory_pb->vehicle_body_control().temporary_stop_request();
+  static bool is_temporary_stop_request_flag = false;
+  if (is_temporary_stop_request && !is_temporary_stop_request_flag) {
+    temporary_stop_request_start_time = now;
+    is_temporary_stop_request_flag = true;
+  } else if (!is_temporary_stop_request) {
+    is_temporary_stop_request_flag = false;
+    temporary_stop_request_start_time = now;
+  }
+  if ((now - temporary_stop_request_start_time) >= 10.0) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(true);
+  } else {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(false);
+  }
+} 
+
 // TODO(xinwei): Estop in danerous, highway and overload especially
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
-  // internal_->mutable_planning_status()->CopyFrom(
-  //     internal_->last_planning_status());
+  internal_->mutable_planning_status()->CopyFrom(
+      internal_->last_planning_status());
 
   PublishableTrajectory* last_trajectory_ptr =
       internal_->mutable_publishable_trajectory();

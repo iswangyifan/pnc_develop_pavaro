@@ -21,7 +21,7 @@ struct LocalView {
   std::shared_ptr<pnc::Localization> localization;
   std::shared_ptr<planning::ADCTrajectory> trajectory;
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;
-  std::shared_ptr<pnc::HNPStatus> HNP_status;
+  std::shared_ptr<pnc::HNPStatus> hnp_status;
 };
 
 }  // namespace control

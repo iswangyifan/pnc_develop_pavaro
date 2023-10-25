@@ -41,7 +41,8 @@ class Planning {
 
   void FillPlanningPb(const bool replan, const std::string& replan_reason,
                       ADCTrajectory* const ptr_trajectory_pb);
-
+  
+	void Fill_vehicle_signal(ADCTrajectory* const ptr_trajectory_pb);
   void FillHeader(ADCTrajectory* const ptr_trajectory_pb);
 
   void GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb);
