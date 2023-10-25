@@ -570,7 +570,7 @@ void PerceptionNode::LocCallback(
     gps.lon = msg->global_localize_result.global_level.longitude;
     gps.lat = msg->global_localize_result.global_level.latitude;
     deepway::map::MapEngineAdapter::get_instance().update_current_position(gps);
-    deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
+    // deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
   }
   // if (!around_map_) {
   //   around_map_ = std::make_shared<deepway::map::LocalizationAroundMap>();
