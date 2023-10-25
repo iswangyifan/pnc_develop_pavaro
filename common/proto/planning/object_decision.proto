@@ -25,14 +25,20 @@ message ObjectStop {
 
 message ObjectFollow {
   optional double distance_m = 1;
+  optional pnc.Point3D fence_point = 2;
+  optional double fence_heading = 3;
 }
 
 message ObjectYield {
   optional double distance_m = 1;
+  optional pnc.Point3D fence_point = 2;
+  optional double fence_heading = 3;
 }
 
 message ObjectOvertake {
   optional double distance_m = 1;
+  optional pnc.Point3D fence_point = 2;
+  optional double fence_heading = 3;
 }
 
 message ObjectNudge {
@@ -47,5 +53,7 @@ message ObjectNudge {
 
 message ObjectDecision {
   optional string id = 1;
-  optional ObjectDecisionType decision = 2;
+  // virtual obstacle when id is negative
+  optional int32 obstacle_id = 2;
+  optional ObjectDecisionType decision = 3;
 }

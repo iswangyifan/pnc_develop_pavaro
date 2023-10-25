@@ -413,7 +413,40 @@ void PlanningNode::PublishDebugMarker(
     }
     debug_marker.markers.push_back(ref_marker);
   }
+  //(3) parking space polygon marker
+  if (traj.parking_space.id >= 0) {
+    AERROR << "Parking space polygon marker";
+    visualization_msgs::msg::Marker parking_marker;
+    parking_marker.header.frame_id = "vehicle";
+    parking_marker.ns = "parking_space";
+    if (debug_marker.markers.empty()) {
+      parking_marker.id = 0;
+    } else {
+      parking_marker.id = debug_marker.markers.back().id + 1;
+    }
+    parking_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    parking_marker.action = visualization_msgs::msg::Marker::ADD;
+    parking_marker.scale.x = 0.3;
+    parking_marker.scale.y = 0.3;
+    parking_marker.scale.z = 0.3;
+    parking_marker.color.b = 0.3;
+    parking_marker.color.g = 1.0;
+    parking_marker.color.r = 0.3;
+    parking_marker.color.a = 0.5;
 
+    for (int i = 0; i < traj.parking_space.polygon.size(); i++) {
+      geometry_msgs::msg::Point point;
+      point.x = traj.parking_space.polygon[i].x;
+      point.y = traj.parking_space.polygon[i].y;
+      AERROR << "point " << point.x << " " << point.y;
+      parking_marker.points.emplace_back(std::move(point));
+    }
+    if (!parking_marker.points.empty()) {
+      parking_marker.points.emplace_back(parking_marker.points.front());
+    } 
+
+    debug_marker.markers.push_back(parking_marker);
+  }
   pub_debug_marker_->publish(debug_marker);
   deepway::pnc_map::DataPool::Instance()->clear();
 }

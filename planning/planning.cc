@@ -303,7 +303,7 @@ void Planning::FillPlanningPb(const bool replan,
 
   ptr_trajectory_pb->mutable_object_decision()->Clear();
   if (best_reference_line_info) {
-    auto obstacles = best_reference_line_info->path_decision()->obstacles();
+    auto& obstacles = best_reference_line_info->path_decision()->obstacles();
     for (const auto* obstacle : obstacles.Items()) {
       if (!obstacle) {
         continue;
@@ -315,11 +315,16 @@ void Planning::FillPlanningPb(const bool replan,
         if (obstacle->HasLongitudinalDecision()) {
           object_desision->mutable_decision()->CopyFrom(
               obstacle->longitudinal_decision());
-          object_desision->set_id(obstacle->id());
         } else if (obstacle->HasLateralDecision()) {
           object_desision->mutable_decision()->CopyFrom(
               obstacle->lateral_decision());
-          object_desision->set_id(obstacle->id());
+        }
+
+        object_desision->set_id(obstacle->id());
+        if (obstacle->is_virtual()) {
+          object_desision->set_obstacle_id(-1);
+        } else {
+          object_desision->set_obstacle_id(obstacle->perception_id());
         }
       } else {
         continue;
@@ -351,12 +356,16 @@ void Planning::FillPlanningPb(const bool replan,
         internal_->planning_status().lane_change_status());
   }
 
+  if (internal_->planning_status().has_parking_space()) {
+    ptr_trajectory_pb->mutable_parking_space()->CopyFrom(
+        internal_->planning_status().parking_space());
+  }
+
   ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
   auto* localize_pose = ptr_trajectory_pb->mutable_localize_pose();
   localize_pose->set_x(last_localize_pose_.x);
   localize_pose->set_y(last_localize_pose_.y);
   localize_pose->set_theta(last_localize_pose_.heading);
-  // TODO(mpt): add obstacle decision type
 }
 
 void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
