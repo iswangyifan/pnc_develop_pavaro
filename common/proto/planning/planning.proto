@@ -46,10 +46,8 @@ message ADCTrajectory {
 
   optional LateralShiftStatus lateral_shift_status = 14;
 
-  optional pnc.TurnSignal turn_signal = 15;
-
   // replace turn_signal and emergency_light
-  optional pnc.VehicleBodyControl vehicle_body_control = 23;
+  optional pnc.VehicleBodyControl vehicle_body_control = 15;
 
   optional pnc.ErrorCode error_code = 16;
 

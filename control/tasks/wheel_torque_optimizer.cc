@@ -244,9 +244,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 13. set control command for real vehicle
   // use_ebs_brake = 1; // this meaning ?
-  cmd->set_decelerate_isvalid(true);
+
+  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL) {
+    cmd->set_decelerate_isvalid(true);
+    cmd->set_wheel_torque_isvalid(true);
+  } else {
+    cmd->set_decelerate_isvalid(false);
+    cmd->set_wheel_torque_isvalid(false);
+  }
+
   cmd->set_decelerate(brake_acceleration_cmd);
-  cmd->set_wheel_torque_isvalid(true);
   cmd->set_wheel_torque(wheel_torque_cmd);
 
   ADEBUG << "[WheelTorqueOptimizer] wheel_torque_cmd: " << cmd->wheel_torque();

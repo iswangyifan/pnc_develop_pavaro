@@ -168,7 +168,6 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
       static_cast<uint8_t>(proto.lateral_shift_status().type());
   msg_ptr->lateral_shift_obstacle.distance =
       proto.lateral_shift_status().distance_m();
-  msg_ptr->turn_signal = proto.turn_signal();
   msg_ptr->error_code = static_cast<uint16_t>(proto.error_code());
 
   msg_ptr->target_speed = proto.target_speed();
@@ -198,8 +197,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     }
     msg_ptr->lane_change_status.timestamp =
         proto.lane_change_status().timestamp();
-    msg_ptr->lane_change_status.turn_signal =
-        static_cast<uint8_t>(proto.lane_change_status().turn_signal());
+
+
+    // msg_ptr->lane_change_status.turn_signal =
+    //     static_cast<uint8_t>(proto.lane_change_status().turn_signal());
   } else {
   }
 
@@ -245,6 +246,47 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->estop.reason = "";
   }
 
+  if(proto.has_vehicle_body_control()) {
+    if(proto.vehicle_body_control().turn_signal() == TurnSignal::TURN_LEFT) {
+      msg_ptr->turn_signal = 1;
+    } else if(proto.vehicle_body_control().turn_signal() == TurnSignal::TURN_RIGHT) {
+      msg_ptr->turn_signal = 2;
+    } else {
+      msg_ptr->turn_signal = 0;
+    }
+    if(proto.vehicle_body_control().turn_signal() == TurnSignal::TURN_LEFT) {
+      msg_ptr->turn_signal = 1;
+    } else if(proto.vehicle_body_control().turn_signal() == TurnSignal::TURN_RIGHT) {
+      msg_ptr->turn_signal = 2;
+    } else {
+      msg_ptr->turn_signal = 0;
+    }
+
+    msg_ptr->temporary_stop_request = proto.vehicle_body_control().temporary_stop_request();
+    msg_ptr->epb_request = proto.vehicle_body_control().epb_request();
+    msg_ptr->emergency_light = proto.vehicle_body_control().emergency_light();
+    if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_OFF) {
+       msg_ptr->low_light = false;
+       msg_ptr->high_light = false;
+       msg_ptr->overtake_light = false;
+    } else if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_HIGH) {
+      msg_ptr->low_light = false;
+      msg_ptr->high_light = true;
+      msg_ptr->overtake_light = false;
+    } else if (proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_LOW) {
+      msg_ptr->low_light = true;
+      msg_ptr->high_light = false;
+      msg_ptr->overtake_light = false;
+    } else if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_FLASH){
+      msg_ptr->low_light = false;
+      msg_ptr->high_light = false;
+      msg_ptr->overtake_light = true;
+    }
+    msg_ptr->horn_request = proto.vehicle_body_control().horn();
+    //TODO(liuzhenhuan):need fill for collision_risk
+    msg_ptr->collision_risk = false;
+  }
+  
   if (proto.has_parking_space()) {
     msg_ptr->parking_space.id = proto.parking_space().id(); 
     common_msgs::msg::Point3D point_msg;
@@ -350,13 +392,13 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
 
   switch (msg_ptr->turn_signal) {
     case 1:
-      proto->set_turn_signal(TurnSignal::TURN_LEFT);
+      proto->mutable_vehicle_body_control()->set_turn_signal(TurnSignal::TURN_LEFT);
       break;
     case 2:
-      proto->set_turn_signal(TurnSignal::TURN_RIGHT);
+      proto->mutable_vehicle_body_control()->set_turn_signal(TurnSignal::TURN_RIGHT);
       break;
     default:
-      proto->set_turn_signal(TurnSignal::TURN_NONE);
+      proto->mutable_vehicle_body_control()->set_turn_signal(TurnSignal::TURN_NONE);
       break;
   }
 
@@ -421,6 +463,22 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   // }
   proto->mutable_estop()->set_is_estop(msg_ptr->estop.is_estop);
   proto->mutable_estop()->set_reason(msg_ptr->estop.reason);
+
+  //vehicle_body_control
+  proto->mutable_vehicle_body_control()->set_temporary_stop_request(msg_ptr->temporary_stop_request);
+  proto->mutable_vehicle_body_control()->set_epb_request(msg_ptr->epb_request);
+  proto->mutable_vehicle_body_control()->set_emergency_light(msg_ptr->emergency_light);
+  if(msg_ptr->low_light) {
+    proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_LOW);
+  } else if(msg_ptr->high_light) {
+    proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_HIGH);
+  } else if(msg_ptr->overtake_light){
+    proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_FLASH);
+  } else {
+    proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_OFF);
+  }
+  proto->mutable_vehicle_body_control()->set_horn(msg_ptr->horn_request);
+
 }
 
 }  // namespace pnc

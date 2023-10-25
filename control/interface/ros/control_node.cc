@@ -51,6 +51,11 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
 
   ADEBUG << "[ControlNode] " << name << " Node Created!";
 
+  // add time for logger
+  ADEBUG << std::fixed << "[ControlNode] logger start time: "
+         << deepway::pnc::Time::NowInDateWithSec(
+                deepway::pnc::Time::NowInSeconds());
+
   Init();
 }
 
@@ -157,8 +162,7 @@ void ControlNode::GetVehicleSpeedInfo(
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   VehicleSpeedInfoConversion(msg, chassis_info_->mutable_vehicle_speed_info());
-  // ADEBUG << "[ControlNode] chassis vehicle speed: "
-  //      << msg->speed;
+  // ADEBUG << "[ControlNode] chassis vehicle speed: " << msg->speed;
 
   // ADEBUG << "[ControlNode] GetVehicleSpeedInfo thread: "
   //        << std::this_thread::get_id();
@@ -181,6 +185,8 @@ void ControlNode::GetVehicleBodyInfo(
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   VehicleBodyInfoConversion(msg, chassis_info_->mutable_vehicle_body_info());
+  HNPStatusConversion(msg, local_view_.hnp_status.get());
+
   // ADEBUG << "[ControlNode] GetVehicleBodyInfo thread: "
   //        << std::this_thread::get_id();
 }
@@ -283,6 +289,8 @@ bool ControlNode::Init() {
   chassis_info_ = std::make_shared<deepway::pnc::ChassisInfo>();
   local_view_.chassis_info = chassis_info_;
 
+  local_view_.hnp_status = std::make_shared<deepway::pnc::HNPStatus>();
+
   // Create Subscriptions
   CreateReaders();
 
@@ -339,6 +347,23 @@ void ControlNode::Run() {
   ADEBUG << "[ControlNode] visualization_debug_time:"
          << deepway::pnc::Time::NowInMilliSeconds() - visualization_debug_time
          << " ms.";
+
+  // directly transmission signal from planning module
+  control_command_.mutable_vehicle_body_control()->set_turn_signal(
+      trajectory_ptr_->vehicle_body_control().turn_signal());
+  control_command_.mutable_vehicle_body_control()->set_beam_lamp(
+      trajectory_ptr_->vehicle_body_control().beam_lamp());
+  control_command_.mutable_vehicle_body_control()->set_wiper(
+      trajectory_ptr_->vehicle_body_control().wiper());
+  control_command_.mutable_vehicle_body_control()->set_horn(
+      trajectory_ptr_->vehicle_body_control().horn());
+  control_command_.mutable_vehicle_body_control()->set_emergency_light(
+      trajectory_ptr_->vehicle_body_control().emergency_light());
+  control_command_.mutable_vehicle_body_control()->set_temporary_stop_request(
+      trajectory_ptr_->vehicle_body_control().temporary_stop_request());
+  control_command_.mutable_vehicle_body_control()->set_epb_request(
+      trajectory_ptr_->vehicle_body_control().epb_request());
+  // collision_risk
 
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command_, &msg);
