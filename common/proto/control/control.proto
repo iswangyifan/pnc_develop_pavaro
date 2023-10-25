@@ -22,11 +22,10 @@ message ControlCommand {
 
   // parking brake engage.
   optional bool parking_brake = 9;
-  optional pnc.TurnSignal turn_signal = 10;
-  optional bool emergency_light = 11;
+  optional bool standstill_brake = 10;
 
   // replace turn_signal and emergency_light
-  optional pnc.VehicleBodyControl vehicle_body_control = 19;
+  optional pnc.VehicleBodyControl vehicle_body_control = 11;
 
   // debug info
   optional Debug debug = 12;
@@ -41,6 +40,8 @@ message ControlCommand {
   optional bool wheel_torque_isvalid = 16;
   optional bool decelerate_isvalid = 17;
   optional bool steering_isvalid = 18;
+
+  
 }
 
 message Debug {

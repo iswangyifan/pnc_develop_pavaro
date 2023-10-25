@@ -96,8 +96,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // 3. digital filter
   if (config_.enable_steer_angle_filter()) {
     steer_angle = steer_angle_filter_.Filter(steer_angle);
-    ADEBUG << "[SteerAngleOptimizer] steer_angle after filter: " <<
-    steer_angle;
+    ADEBUG << "[SteerAngleOptimizer] steer_angle after filter: " << steer_angle;
   }
 
   // 3.5 zero position compensation
@@ -107,8 +106,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
     first_frame_ = false;
   }
   double real_steer_angel_limit =
-      local_view.chassis_info->steer_info()
-          .steer_angle_actual() / steer_ratio_;  // wheel angle, rad
+      local_view.chassis_info->steer_info().steer_angle_actual() /
+      steer_ratio_;  // wheel angle, rad
   ADEBUG << "[SteerAngleOptimizer] real steer wheel angle: "
          << real_steer_angel_limit << " rad.";
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
@@ -137,7 +136,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   //   ADEBUG <<"111111111111111111";
   //   steer_angle = real_steer_angel_limit;
   // }
-  
+
   // 5.  steering wheel rate limit
   steer_angle = pnc::Clamp(
       steer_angle, pre_steering_angle_ - max_steer_rate_ * FLAGS_control_period,
@@ -165,7 +164,12 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
   pre_steering_angle_ = steer_angle;
 
-  cmd->set_steering_isvalid(true);
+  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL) {
+    cmd->set_steering_isvalid(true);
+  } else {
+    cmd->set_steering_isvalid(false);
+  }
+
   cmd->set_steering(steering_angle_command);
   cmd->set_steering_rate(495.0);
 

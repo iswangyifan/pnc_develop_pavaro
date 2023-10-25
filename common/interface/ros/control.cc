@@ -19,7 +19,6 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
   proto->set_speed(msg->speed);
   proto->set_steering_rate(msg->steering_rate);
   proto->set_parking_brake(msg->parking_brake);
-  proto->set_emergency_light(msg->emergency_light);
   proto->set_vehicle_mass(msg->vehicle_mass);
 
   proto->set_wheel_torque_isvalid(msg->wheel_torque_isvalid);
@@ -45,18 +44,6 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
       break;
     default:
       proto->set_gear(GearPosition::GEAR_UNKNOWN);
-      break;
-  }
-
-  switch (msg->turn_signal) {
-    case 1:
-      proto->set_turn_signal(TurnSignal::TURN_LEFT);
-      break;
-    case 2:
-      proto->set_turn_signal(TurnSignal::TURN_RIGHT);
-      break;
-    default:
-      proto->set_turn_signal(TurnSignal::TURN_NONE);
       break;
   }
 
@@ -87,13 +74,34 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->acceleration = proto.acceleration();
   msg->speed = proto.speed();
   msg->steering_rate = proto.steering_rate();
-  msg->parking_brake = proto.parking_brake();
-  msg->emergency_light = proto.emergency_light();
   msg->vehicle_mass = proto.vehicle_mass();
 
   msg->wheel_torque_isvalid = proto.wheel_torque_isvalid();
   msg->decelerate_isvalid = proto.decelerate_isvalid();
   msg->steering_isvalid = proto.steering_isvalid();
+
+  msg->turn_signal =
+      static_cast<uint>(proto.vehicle_body_control().turn_signal());
+
+  switch (proto.vehicle_body_control().beam_lamp()) {
+    case pnc::BeamLampType::BEAM_LOW:
+      msg->low_light = true;
+      break;
+    case pnc::BeamLampType::BEAM_HIGH:
+      msg->high_light = true;
+      break;
+    case pnc::BeamLampType::BEAM_FLASH:
+      msg->overtake_light = true;
+      break;
+    default:
+      break;
+  }
+
+  msg->horn_request = proto.vehicle_body_control().horn();
+  msg->emergency_light = proto.vehicle_body_control().emergency_light();
+  msg->standstill_brake = proto.vehicle_body_control().temporary_stop_request();
+  msg->parking_brake = proto.vehicle_body_control().epb_request();
+  // wiper, collision_risk
 
   // gear
   switch (proto.gear()) {
@@ -114,18 +122,6 @@ void ControlConversion(const control::ControlCommand& proto,
       break;
     default:
       msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_UNKNOWN;
-      break;
-  }
-
-  switch (proto.turn_signal()) {
-    case TurnSignal::TURN_LEFT:
-      msg->turn_signal = 1;
-      break;
-    case TurnSignal::TURN_RIGHT:
-      msg->turn_signal = 2;
-      break;
-    default:
-      msg->turn_signal = 0;
       break;
   }
 
