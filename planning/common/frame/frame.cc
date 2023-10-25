@@ -377,12 +377,12 @@ void Frame::BuildRoadChangeInfo() {
     return;
   }
 
-  auto equal = [](double x, double y) { return std::abs(x - y) < 1e-6; };
-  if (equal(local_view_.routing->change_point().x(), change_point_xy_.x()) &&
-      equal(local_view_.routing->change_point().y(), change_point_xy_.y()) &&
-      local_view_.routing->direction() == change_direction_) {
-    return;
-  }
+  // auto equal = [](double x, double y) { return std::abs(x - y) < 1e-6; };
+  // if (equal(local_view_.routing->change_point().x(), change_point_xy_.x()) &&
+  //     equal(local_view_.routing->change_point().y(), change_point_xy_.y()) &&
+  //     local_view_.routing->direction() == change_direction_) {
+  //   return;
+  // }
 
   change_point_xy_.set_x(local_view_.routing->change_point().x());
   change_point_xy_.set_y(local_view_.routing->change_point().y());

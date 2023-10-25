@@ -192,7 +192,7 @@ class PathBoundDecider : public Task {
 
   std::pair<double, double> ADCBoundWithBuffer(
       const ReferenceLineInfo& reference_line_info) const;
-
+  bool GenerateEmergencyPullOverPolygon() const;
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
