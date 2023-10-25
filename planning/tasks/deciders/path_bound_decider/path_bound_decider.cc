@@ -181,7 +181,7 @@ bool PathBoundDecider::Process(
       return false;
     }
     /*-----------------------------regular bound----------------------------*/
-    AERROR << "Calculating emergence pull over bound!!";
+    AINFO << "Calculating emergence pull over bound!!";
     if (!InitLaneBoundByFallbackBound(fallback_bound, &lane_bound)) {
       AERROR << "Failed to initialize lane bound.";
       return false;
@@ -227,7 +227,7 @@ bool PathBoundDecider::Process(
     if (internal_->planning_status()
             .emergency_pull_over_status()
             .has_position()) {
-      AERROR << "plan_pull_over_path is finished. ";
+      AINFO << "plan_pull_over_path is finished. ";
       internal_->mutable_planning_status()
           ->clear_path_point_to_pass_through();
       internal_->mutable_planning_status()
@@ -1204,12 +1204,12 @@ bool PathBoundDecider::CheckBlocking(
                 std::get<1>(obstacles_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
       path_blocked_idx = i;
-      AERROR << "path_blocked_idx: " << path_blocked_idx
+      ADEBUG << "path_blocked_idx: " << path_blocked_idx
              << ", lane_width_limited_by_kappa: " << lane_width_limited_by_kappa
              << ", obtacle_width_limited_by_kappa : "
              << obtacle_width_limited_by_kappa << " filted_kappas_.at(i) "
              << filted_kappas_.at(i);
-      AERROR << std::get<1>(obstacles_bound->at(i)) << " , " << 
+      ADEBUG << std::get<1>(obstacles_bound->at(i)) << " , " << 
                 std::get<2>(obstacles_bound->at(i));
       break;
     }
@@ -1247,7 +1247,7 @@ bool PathBoundDecider::CheckBlocking(
                               opposite_back_section_iter, left_iter->start_idx);
     if (opposite_back_section_iter ==
         externded_right_obstacle_bound_sections.rend()) {
-      AERROR << "rend";
+      // AINFO << "rend";
       continue;
     } else {
       double lat_dis =
@@ -1257,14 +1257,14 @@ bool PathBoundDecider::CheckBlocking(
       double lon_dis =
           s_resolution_ * static_cast<int>(left_iter->start_idx -
                                            opposite_back_section_iter->end_idx);
-      AERROR << "left_iter start_idx : " << left_iter->start_idx;
-      AERROR << "opposite_back_section_iter end_idx : "
+      ADEBUG << "left_iter start_idx : " << left_iter->start_idx;
+      ADEBUG << "opposite_back_section_iter end_idx : "
              << opposite_back_section_iter->end_idx;
-      AERROR << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
+      ADEBUG << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
              << ", lon_distance_limit(lat_dis) " << lon_distance_limit(lat_dis);
       if (lon_dis < lon_distance_limit(lat_dis)) {
         path_blocked_idx = left_iter->start_idx;
-        AERROR << "path_blocked_idx: " << path_blocked_idx;
+        ADEBUG << "path_blocked_idx: " << path_blocked_idx;
         break;
       }
     }
@@ -1282,7 +1282,7 @@ bool PathBoundDecider::CheckBlocking(
         opposite_back_section_iter, right_iter->start_idx);
     if (opposite_back_section_iter ==
         externded_left_obstacle_bound_sections.rend()) {
-      AERROR << "rend";
+      // ADEBUG << "rend";
       continue;
     } else {
       double lat_dis =
@@ -1293,14 +1293,14 @@ bool PathBoundDecider::CheckBlocking(
       double lon_dis =
           s_resolution_ * static_cast<int>(right_iter->start_idx -
                                            opposite_back_section_iter->end_idx);
-      AERROR << "right_iter start_idx : " << right_iter->start_idx;
-      AERROR << "opposite_back_section_iter end_idx : "
+      ADEBUG << "right_iter start_idx : " << right_iter->start_idx;
+      ADEBUG << "opposite_back_section_iter end_idx : "
              << opposite_back_section_iter->end_idx;
-      AERROR << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
+      ADEBUG << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
              << ", lon_distance_limit(lat_dis) " << lon_distance_limit(lat_dis);
       if (lon_dis < lon_distance_limit(lat_dis)) {
         path_blocked_idx = right_iter->start_idx;
-        AERROR << "path_blocked_idx: " << path_blocked_idx;
+        ADEBUG << "path_blocked_idx: " << path_blocked_idx;
         break;
       }
     }
