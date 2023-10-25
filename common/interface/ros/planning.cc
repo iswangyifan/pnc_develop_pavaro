@@ -100,28 +100,65 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     // TODO:skip the id conversion from proto and wait for assurance about it
     // later.
     if (obstacle.decision().has_ignore()) {
-      obstacle_decision_temp.decision =
+      obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::IGNORE;
     } else if (obstacle.decision().has_stop()) {
-      obstacle_decision_temp.decision =
+      obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::STOP;
+      if (obstacle.decision().stop().has_stop_point() && 
+          obstacle.decision().stop().has_stop_heading()) {
+        obstacle_decision_temp.fence_point.x = 
+            obstacle.decision().stop().stop_point().x();
+        obstacle_decision_temp.fence_point.y = 
+            obstacle.decision().stop().stop_point().y();
+        obstacle_decision_temp.fence_heading = 
+            obstacle.decision().stop().stop_heading();
+      }
     } else if (obstacle.decision().has_follow()) {
-      obstacle_decision_temp.decision =
+      obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::FOLLOW;
+      if (obstacle.decision().follow().has_fence_point() && 
+          obstacle.decision().follow().has_fence_heading()) {
+        obstacle_decision_temp.fence_point.x = 
+            obstacle.decision().follow().fence_point().x();
+        obstacle_decision_temp.fence_point.y = 
+            obstacle.decision().follow().fence_point().y();
+        obstacle_decision_temp.fence_heading = 
+            obstacle.decision().follow().fence_heading();
+      }
     } else if (obstacle.decision().has_yield()) {
-      obstacle_decision_temp.decision =
+      obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::YIELD;
+      if (obstacle.decision().yield().has_fence_point() && 
+          obstacle.decision().yield().has_fence_heading()) {
+        obstacle_decision_temp.fence_point.x = 
+            obstacle.decision().yield().fence_point().x();
+        obstacle_decision_temp.fence_point.y = 
+            obstacle.decision().yield().fence_point().y();
+        obstacle_decision_temp.fence_heading = 
+            obstacle.decision().yield().fence_heading();
+      }
     } else if (obstacle.decision().has_overtake()) {
-      obstacle_decision_temp.decision =
+      obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::OVERTAKE;
+      if (obstacle.decision().overtake().has_fence_point() && 
+          obstacle.decision().overtake().has_fence_heading()) {
+        obstacle_decision_temp.fence_point.x = 
+            obstacle.decision().overtake().fence_point().x();
+        obstacle_decision_temp.fence_point.y = 
+            obstacle.decision().overtake().fence_point().y();
+        obstacle_decision_temp.fence_heading = 
+            obstacle.decision().overtake().fence_heading();
+      }
     } else if (obstacle.decision().has_nudge()) {
-      obstacle_decision_temp.decision =
+      obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::NUDGE;
     }
-    if(obstacle.id().empty()) {
+    if (obstacle.id().empty()) {
       continue;
     }
-    obstacle_decision_temp.id = std::stoi(obstacle.id());
+    obstacle_decision_temp.id = obstacle.id();
+    obstacle_decision_temp.obstacle_id = obstacle.obstacle_id();
     msg_ptr->obstalce_decision.emplace_back(obstacle_decision_temp);
   }
 
@@ -206,6 +243,15 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   } else {
     msg_ptr->estop.is_estop = false;
     msg_ptr->estop.reason = "";
+  }
+
+  if (proto.has_parking_space()) {
+    msg_ptr->parking_space.id = proto.parking_space().id(); 
+    common_msgs::msg::Point3D point_msg;
+    for (const auto& point_proto : proto.parking_space().polygon()) {
+      Point3DConversion(point_proto, &point_msg);
+      msg_ptr->parking_space.polygon.emplace_back(point_msg);
+    }
   }
 }
 
@@ -301,61 +347,6 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_PULL_OVER_STANDBY);
   }
-
-  planning::ObjectDecision obstacle_decision_temp;
-  std::vector<planning::ObjectDecision> obstacle_decision_temp_vec;
-
-  for (const auto& obstacle : msg_ptr->obstalce_decision) {
-    // TODO:skip the id conversion from proto and wait for assurance about it
-    // later.
-    if(obstacle.id == 0) {
-      continue;
-    }
-    if (obstacle.decision == planning_msgs::msg::ObstacleDecision::IGNORE) {
-      obstacle_decision_temp.mutable_decision()->mutable_ignore();
-    } else if (obstacle.decision ==
-               planning_msgs::msg::ObstacleDecision::STOP) {
-      obstacle_decision_temp.mutable_decision()->mutable_stop();
-    } else if (obstacle.decision ==
-               planning_msgs::msg::ObstacleDecision::FOLLOW) {
-      obstacle_decision_temp.mutable_decision()->mutable_follow();
-    } else if (obstacle.decision ==
-               planning_msgs::msg::ObstacleDecision::YIELD) {
-      obstacle_decision_temp.mutable_decision()->mutable_yield();
-    } else if (obstacle.decision ==
-               planning_msgs::msg::ObstacleDecision::OVERTAKE) {
-      planning::ObjectOvertake overtake;
-      obstacle_decision_temp.mutable_decision()->mutable_overtake();
-    } else if (obstacle.decision ==
-               planning_msgs::msg::ObstacleDecision::NUDGE) {
-      obstacle_decision_temp.mutable_decision()->mutable_nudge();
-    }
-    obstacle_decision_temp.set_id(std::to_string(obstacle.id));
-    obstacle_decision_temp_vec.emplace_back(obstacle_decision_temp);
-  }
-  proto->mutable_object_decision()->CopyFrom(
-      {obstacle_decision_temp_vec.begin(), obstacle_decision_temp_vec.end()});
-
-  proto->mutable_lateral_shift_status()->set_obstacle_id(
-      msg_ptr->lateral_shift_obstacle.id);
-
-  switch (msg_ptr->lateral_shift_obstacle.direction) {
-    case 1:
-      proto->mutable_lateral_shift_status()->set_type(
-          planning::LateralShiftStatus::LEFT);
-      break;
-    case 2:
-      proto->mutable_lateral_shift_status()->set_type(
-          planning::LateralShiftStatus::RIGHT);
-      break;
-    default:
-      proto->mutable_lateral_shift_status()->set_type(
-          planning::LateralShiftStatus::NONE);
-      break;
-  }
-
-  proto->mutable_lateral_shift_status()->set_distance_m(
-      msg_ptr->lateral_shift_obstacle.distance);
 
   switch (msg_ptr->turn_signal) {
     case 1:

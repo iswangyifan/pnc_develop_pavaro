@@ -12,6 +12,7 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/reference_line_info/reference_line_info.h"
 
+#include "common/math/box2d.h"
 #include "common/util/coordinate.h"
 #include "common/util/truck_helper.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -219,8 +220,8 @@ bool PathBoundDecider::Process(
       internal_->mutable_planning_status()
           ->mutable_emergency_pull_over_status()
           ->clear_position();
+      internal_->mutable_planning_status()->clear_parking_space();    
     }
-    
     // Draw ego box, pull over position, reference line
     DrawPullOverInfo(reference_line_info->reference_line());
   } else {
@@ -336,8 +337,16 @@ bool PathBoundDecider::UpdatePullOverPosition(const Frame& frame,
                                ->mutable_emergency_pull_over_status();
   auto* path_point_to_pass_through = internal_->mutable_planning_status()
                                          ->mutable_path_point_to_pass_through();
+  
+  internal_->mutable_planning_status()->clear_parking_space();
+
+  auto* parking_space = internal_->mutable_planning_status()->mutable_parking_space();
+  parking_space->set_id(-1);
+
   constexpr int kTrimBuff = 40;
   int curr_idx = -1;
+  
+
   if (pull_over_status->has_position()) {
     double x_vhe = pull_over_status->position().x();
     double y_vhe = pull_over_status->position().y();
@@ -357,10 +366,14 @@ bool PathBoundDecider::UpdatePullOverPosition(const Frame& frame,
     path_point_to_pass_through->set_x(x_vhe);
     path_point_to_pass_through->set_y(y_vhe);
     path_point_to_pass_through->set_theta(theta_vhe);
+
+    GenerateEmergencyPullOverPolygon();
+
     ADEBUG << "curr_idx is " << curr_idx;
   }
   if (curr_idx < 0) {
     ADEBUG << "Search pull over position ...";
+    parking_space->set_id(-1);
     std::tuple<double, double, double, int> pull_over_configuration;
     if (!SearchPullOverPosition(frame, reference_line_info, *path_bound,
                                 &pull_over_configuration)) {
@@ -371,6 +384,8 @@ bool PathBoundDecider::UpdatePullOverPosition(const Frame& frame,
     path_point_to_pass_through->set_x(std::get<0>(pull_over_configuration));
     path_point_to_pass_through->set_y(std::get<1>(pull_over_configuration));
     path_point_to_pass_through->set_theta(std::get<2>(pull_over_configuration));
+
+    GenerateEmergencyPullOverPolygon();
 
     double local_pull_over_x = std::get<0>(pull_over_configuration);
     double local_pull_over_y = std::get<1>(pull_over_configuration);
@@ -399,6 +414,43 @@ bool PathBoundDecider::UpdatePullOverPosition(const Frame& frame,
   }
   TrimPathBounds(curr_idx + kTrimBuff, path_bound);
   TrimPathBounds(curr_idx + kTrimBuff, lane_bound);
+  return true;
+}
+
+bool PathBoundDecider::GenerateEmergencyPullOverPolygon() const {
+  if (!internal_->planning_status()
+           .emergency_pull_over_status()
+           .has_position()) {
+    internal_->mutable_planning_status()->mutable_parking_space()->set_id(-1);
+    return false;
+  }
+  auto pull_over_status =
+      internal_->planning_status().emergency_pull_over_status();
+  auto path_point_to_pass_through =
+      internal_->planning_status().path_point_to_pass_through();
+  auto* parking_space =
+      internal_->mutable_planning_status()->mutable_parking_space();
+
+  parking_space->set_id(0);
+
+  double pull_over_x = path_point_to_pass_through.x();
+  double pull_over_y = path_point_to_pass_through.y();
+  double pull_over_theta = path_point_to_pass_through.theta();
+
+  double dx = (pull_over_status.length_front() - pull_over_status.length_back()) / 2.0;
+  double dy = (pull_over_status.width_left() - pull_over_status.width_right()) / 2.0;
+  double center_x = pull_over_x + dx * std::cos(pull_over_theta) - dy * std::sin(pull_over_theta);
+  double center_y = pull_over_y + dx * std::sin(pull_over_theta) + dy * std::cos(pull_over_theta);
+  double length = pull_over_status.length_front() + pull_over_status.length_back();
+  double width = pull_over_status.width_left() + pull_over_status.width_right();
+
+  auto box = pnc::Box2d(center_x, center_y, pull_over_theta, length, width);
+  for (const auto& corner : box.corners()) {
+    auto* point3d = parking_space->add_polygon();
+    point3d->set_x(corner.x());
+    point3d->set_y(corner.y());
+    point3d->set_z(0.0);
+  }
   return true;
 }
 

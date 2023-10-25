@@ -7,6 +7,7 @@ import "scenario_config.proto";
 import "stage_config.proto";
 import "object_decision.proto";
 import "vehicle_signal.proto";
+import "parking_space.proto";
 
 message PlanningStatus {
   optional ScenarioStatus scenario_status = 1;
@@ -15,7 +16,8 @@ message PlanningStatus {
   optional EmergencyStopStatus emergency_stop_status = 4;
   optional EmergencyPullOverStatus emergency_pull_over_status = 5;
   optional PathPointToPassThrough path_point_to_pass_through = 6;   // mandatory pass through this point for path plan
-  optional LaneBreakDeciderStatus lane_break_decider_status = 7;
+  optional ParkingSpace parking_space = 7;
+  optional LaneBreakDeciderStatus lane_break_decider_status = 8;
 }
 
 message PathPointToPassThrough {

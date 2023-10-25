@@ -1,0 +1,17 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+import "pnc_point.proto";
+
+message ParkingSpace {
+  optional int32 id = 1;
+  repeated pnc.Point3D polygon = 2;
+}
+
+message ParkingLot {
+  optional int32 id = 1;
+  repeated pnc.Point3D polygon = 2;
+  repeated ParkingSpace parking_spaces = 3;
+  optional int32 parking_space_id = 4;
+}

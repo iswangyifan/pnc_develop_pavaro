@@ -78,9 +78,15 @@ void Point2DConversion(const Point2D& proto, common_msgs::msg::Point2D* msg);
 
 void Vector3DConversion(const common_msgs::msg::Vector3D& msg,
                         Point3D* const proto);
+                        
+void Vector3DConversion(const Point3D& proto,
+                        common_msgs::msg::Vector3D* const msg);
 
 void Point3DConversion(const common_msgs::msg::Point3D& msg,
                        Point3D* const proto);
+
+void Point3DConversion(const Point3D& proto,
+                       common_msgs::msg::Point3D* const msg);
 
 void PathPointConversion(const common_msgs::msg::PathPoint& msg,
                          PathPoint* const proto);

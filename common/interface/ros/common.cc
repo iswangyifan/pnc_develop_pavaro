@@ -73,11 +73,25 @@ void Vector3DConversion(const common_msgs::msg::Vector3D& msg,
   proto->set_z(msg.z);
 }
 
+void Vector3DConversion(const Point3D& proto,
+                        common_msgs::msg::Vector3D* const msg) {
+  msg->x = proto.x();
+  msg->y = proto.y();
+  msg->z = proto.z();
+}
+
 void Point3DConversion(const common_msgs::msg::Point3D& msg,
                        Point3D* const proto) {
   proto->set_x(msg.x);
   proto->set_y(msg.y);
   proto->set_z(msg.z);
+}
+
+void Point3DConversion(const Point3D& proto,
+                       common_msgs::msg::Point3D* const msg) {
+  msg->x = proto.x();
+  msg->y = proto.y();
+  msg->z = proto.z();
 }
 
 void PathPointConversion(const common_msgs::msg::PathPoint& msg,

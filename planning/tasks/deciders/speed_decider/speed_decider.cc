@@ -3,10 +3,10 @@
  *****************************************************************************/
 #include "planning/tasks/deciders/speed_decider/speed_decider.h"
 
+#include "common/math/path_matcher.h"
 #include "common/math/polynomial_x_order.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "object_decision.pb.h"
 #include "planning/common/frame/frame.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/speed/st_point.h"
@@ -125,13 +125,14 @@ bool SpeedDecider::MakeObjectsDecision(
     switch (location) {
       case SpeedDecider::STLocation::BELOW: {
         ObjectDecisionType follow_decision;
-        follow_decision.mutable_follow();
+        *follow_decision.mutable_follow() =
+            GenerateObjectFollowDecision(st_boundary);
         mutable_obstacle->set_longitudinal_decision(follow_decision);
         break;
-      }
-      case SpeedDecider::STLocation::ABOVE: {
+      } case SpeedDecider::STLocation::ABOVE: {
         ObjectDecisionType overtake_decision;
-        overtake_decision.mutable_overtake();
+        *overtake_decision.mutable_overtake() =
+            GenerateObjectOvertakeDecision(st_boundary);
         mutable_obstacle->set_longitudinal_decision(overtake_decision);
         break;
       }
@@ -143,6 +144,40 @@ bool SpeedDecider::MakeObjectsDecision(
     //        << " boundary_type is: " << st_boundary.boundary_type();
   }
   return true;
+}
+
+ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
+    const STBoundary& st_boundary) const {
+  ObjectFollow follow_decision;
+  double thw = 2.5, safe_distance = 3.0;
+  double left_btm_s = st_boundary.bottom_left_point().s();
+  double delta_s =
+      left_btm_s -
+      (reference_line_info_->planning_start_point().v() * thw + safe_distance);
+  const auto& path_data = reference_line_info_->path_data();
+  auto match_point =
+      pnc::PathMatcher::MatchToPath(path_data.planned_path(), delta_s);
+  follow_decision.mutable_fence_point()->set_x(match_point.x());
+  follow_decision.mutable_fence_point()->set_y(match_point.y());
+  follow_decision.set_fence_heading(match_point.theta());
+  return follow_decision;
+}
+
+ObjectOvertake SpeedDecider::GenerateObjectOvertakeDecision(
+    const STBoundary& st_boundary) const {
+  ObjectOvertake overtake_decision;
+  double thw = 2.5, safe_distance = 3.0;
+  double left_up_s = st_boundary.upper_left_point().s();
+  double delta_s =
+      left_up_s +
+      (reference_line_info_->planning_start_point().v() * thw + safe_distance);
+  const auto& path_data = reference_line_info_->path_data();
+  auto match_point =
+      pnc::PathMatcher::MatchToPath(path_data.planned_path(), delta_s);
+  overtake_decision.mutable_fence_point()->set_x(match_point.x());
+  overtake_decision.mutable_fence_point()->set_y(match_point.y());
+  overtake_decision.set_fence_heading(match_point.theta());
+  return overtake_decision;
 }
 
 SpeedDecider::STLocation SpeedDecider::GetSTLocation(
