@@ -204,17 +204,18 @@ void DebugTool::PredictionObstaclesCallback(
   }
   marker_array.markers.clear();
 
-   // traj
+  // traj
   for (auto const& pre_obstacle : msg->prediction_obstacle) {
     const auto& obstacle = pre_obstacle.perception_obstacle;  // use lifetime
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
     marker.ns = "object_trajectory";
-    if (marker_array.markers.empty()) {
-      marker.id = 0;
-    } else {
-      marker.id = marker_array.markers.back().id + 1;
-    }
+    // if (marker_array.markers.empty()) {
+    //   marker.id = 0;
+    // } else {
+    //   marker.id = marker_array.markers.back().id + 1;
+    // }
+    marker.id = obstacle.id;
     marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.scale.x = 0.7;
@@ -241,7 +242,9 @@ void DebugTool::PredictionObstaclesCallback(
   }
 
   // publish marker_array
-  pred_traj_marker_pub_->publish(marker_array);
+  if (!(msg->prediction_obstacle.empty())) {
+    pred_traj_marker_pub_->publish(marker_array);
+  }
 }
 
 void DebugTool::EmObstaclesCallback(
@@ -262,11 +265,12 @@ void DebugTool::EmObstaclesCallback(
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
     marker.ns = "object_model";
-    if (marker_array.markers.empty()) {
-      marker.id = 0;
-    } else {
-      marker.id = marker_array.markers.back().id + 1;
-    }
+    // if (marker_array.markers.empty()) {
+    //   marker.id = 0;
+    // } else {
+    //   marker.id = marker_array.markers.back().id + 1;
+    // }
+    marker.id = obstacle.id;
     marker.type = visualization_msgs::msg::Marker::CUBE;
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.pose.position.x = obstacle.position.x;
@@ -296,12 +300,12 @@ void DebugTool::EmObstaclesCallback(
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
     marker.ns = "object_info";
-    if (marker_array.markers.empty()) {
-      marker.id = 0;
-    } else {
-      marker.id = marker_array.markers.back().id + 1;
-    }
-
+    // if (marker_array.markers.empty()) {
+    //   marker.id = 0;
+    // } else {
+    //   marker.id = marker_array.markers.back().id + 1;
+    // }
+    marker.id = obstacle.id;
     marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.scale.z = 0.6;
@@ -333,7 +337,9 @@ void DebugTool::EmObstaclesCallback(
     marker_array.markers.push_back(std::move(marker));
   }
 
-  em_object_marker_pub_->publish(marker_array);
+  if (!(msg->em_obstacle.empty())) {
+    em_object_marker_pub_->publish(marker_array);
+  }
 }
 
 void DebugTool::PlanningTrajCallback(
