@@ -589,6 +589,8 @@ void DebugTool::MarkerTimerCallback() {
   ego_marker_pub_->publish(marker_array);
   // publish overlay text
   PublishOverlayText();
+  // publish routing info
+  PublishRouting();
 }
 
 void DebugTool::PublishOverlayText() {
@@ -756,6 +758,48 @@ void DebugTool::PublishOverlayText() {
   chassis_ov_msg.width = 200;
   chassis_ov_msg.height = 40;
   chassis_overlay_pub_->publish(chassis_ov_msg);
+}
+
+void DebugTool::RoutingCallback(const routing_msgs::msg::RoutingInfo msg) {
+  std::get<0>(routing_info_) = msg.mercator_x;
+  std::get<1>(routing_info_) = msg.mercator_y;
+  std::get<2>(routing_info_) = msg.direction;
+}
+
+void DebugTool::PublishRouting() {
+  if (!localization_) return;
+  visualization_msgs::msg::Marker text_marker;
+  text_marker.header.frame_id = "vehicle";
+  text_marker.action = visualization_msgs::msg::Marker::ADD;
+  auto x_offset = std::get<0>(routing_info_) - localization_->local_localize_result.position.x;
+  auto y_offset = std::get<1>(routing_info_) - localization_->local_localize_result.position.y;
+  auto cos = std::cos(localization_->local_localize_result.euler_ypr.x);
+  auto sin = std::sin(localization_->local_localize_result.euler_ypr.x);
+  text_marker.pose.position.x = x_offset * cos + y_offset * sin;
+  text_marker.pose.position.y = y_offset * cos - x_offset * sin;
+  text_marker.pose.orientation.w = 1.0;
+  text_marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+  text_marker.scale.z = 3.0;
+  text_marker.color.b = 0.0;
+  text_marker.color.g = 140.0 / 255.0;
+  text_marker.color.r = 1.0;
+  text_marker.color.a = 1.0;
+  
+  std::ostringstream str;
+  switch (std::get<2>(routing_info_)) {
+    case 1:
+      str << "L";
+      break;
+    case 2:
+      str << "R";
+      break;
+    default:
+      str << "S";
+      break;
+  }
+  text_marker.text = str.str();
+
+  routing_marker_pub_->publish(text_marker);
 }
 
 }  // namespace simulator

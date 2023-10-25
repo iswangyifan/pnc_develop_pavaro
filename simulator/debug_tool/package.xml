@@ -23,6 +23,7 @@
   <build_depend>perception_em_msgs</build_depend>
   <build_depend>common_msgs</build_depend>
   <build_depend>chassis_msgs</build_depend>
+  <build_depend>routing_msgs</build_depend>
 
   <depend>logutility</depend>
 
@@ -40,6 +41,7 @@
   <exec_depend>perception_em_msgs</exec_depend>
   <exec_depend>common_msgs</exec_depend>
   <exec_depend>chassis_msgs</exec_depend>
+  <exec_depend>routing_msgs</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

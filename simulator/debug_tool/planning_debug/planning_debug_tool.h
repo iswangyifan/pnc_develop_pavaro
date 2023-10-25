@@ -33,6 +33,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "routing_msgs/msg/routing_info.hpp"
 
 namespace plt = matplotlibcpp;
 
@@ -88,6 +89,12 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::PredictionObstaclesCallback, this,
                       std::placeholders::_1));
 
+    routing_sub_ =
+        this->create_subscription<routing_msgs::msg::RoutingInfo>(
+            "/map/routing", 1,
+            std::bind(&DebugTool::RoutingCallback, this,
+                      std::placeholders::_1));
+
     ego_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model", 1);
@@ -111,6 +118,11 @@ class DebugTool : public rclcpp::Node {
     pred_traj_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/prediction/viz/traj", 1);
+
+    routing_marker_pub_ =
+        this->create_publisher<visualization_msgs::msg::Marker>(
+            "/debug_tool/viz/routing",
+            rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
 
     clock_pub_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
 
@@ -159,6 +171,8 @@ class DebugTool : public rclcpp::Node {
   void PredictionObstaclesCallback(
       const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg);
 
+  void RoutingCallback(const routing_msgs::msg::RoutingInfo msg);
+
   std::string ToColorKeyWord(const float r, const float g, const float b);
   std::string ToLineTypeKeyWord(const uint val);
   void PublishOverlayText();
@@ -166,6 +180,7 @@ class DebugTool : public rclcpp::Node {
   void GenerateChart();
   void PublishClock();
   void PublishTF();
+  void PublishRouting();
 
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
@@ -185,9 +200,13 @@ class DebugTool : public rclcpp::Node {
       em_obstacles_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
       prediction_obstacles_sub_;
+  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr
+      routing_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_,
       em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr
+      routing_marker_pub_;
   rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
       planning_overlay_pub_,
       chassis_overlay_pub_;
@@ -222,6 +241,8 @@ class DebugTool : public rclcpp::Node {
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
+
+  std::tuple<double, double, int> routing_info_;
 };
 
 inline std::string ToObsTypeString(int val) {
