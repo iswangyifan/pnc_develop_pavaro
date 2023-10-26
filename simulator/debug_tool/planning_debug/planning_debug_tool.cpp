@@ -120,23 +120,30 @@ void DebugTool::EmlanesCallback(
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
   marker_array.markers.push_back(clear_marker);
   for (const auto& lane_mark : msg->lane_mark) {
-    // 得到每条车道线的方程和起止点
-    int id = lane_mark.position;
-    float c0 = lane_mark.curve_vehicle_coord.c0;
-    float c1 = lane_mark.curve_vehicle_coord.c1;
-    float c2 = lane_mark.curve_vehicle_coord.c2;
-    float c3 = lane_mark.curve_vehicle_coord.c3;
-    float s_start = lane_mark.curve_vehicle_coord.start;
-    float s_end = lane_mark.curve_vehicle_coord.end;
-
-    // 在起止点区间内采样，得到离散点
     std::vector<deepway::pnc::Vec2d> points;
-    float s_diff = 0.5;
-    int16_t n_pnt = (s_end > s_start) ? (int16_t(s_end - s_start) / s_diff) : 0;
-    for (int16_t i = 0; i < n_pnt; i++) {
-      double x = s_start + float(i) * s_diff;
-      double y = c0 + c1 * x + c2 * x * x + c3 * x * x * x;
-      points.emplace_back(x, y);
+
+    if (lane_mark.pts_vehicle_coord.empty()) {
+      // 得到每条车道线的方程和起止点
+      float c0 = lane_mark.curve_vehicle_coord.c0;
+      float c1 = lane_mark.curve_vehicle_coord.c1;
+      float c2 = lane_mark.curve_vehicle_coord.c2;
+      float c3 = lane_mark.curve_vehicle_coord.c3;
+      float s_start = lane_mark.curve_vehicle_coord.start;
+      float s_end = lane_mark.curve_vehicle_coord.end;
+
+      // 在起止点区间内采样，得到离散点
+      float s_diff = 0.5;
+      int16_t n_pnt =
+          (s_end > s_start) ? (int16_t(s_end - s_start) / s_diff) : 0;
+      for (int16_t i = 0; i < n_pnt; i++) {
+        double x = s_start + float(i) * s_diff;
+        double y = c0 + c1 * x + c2 * x * x + c3 * x * x * x;
+        points.emplace_back(x, y);
+      }
+    } else {
+      for (const auto& it : lane_mark.pts_vehicle_coord) {
+        points.emplace_back(it.x, it.y);
+      }
     }
 
     int new_id = 0;
@@ -148,12 +155,13 @@ void DebugTool::EmlanesCallback(
 
     if (lane_mark.type == 1) {
       // sigle dash line
-      SingleDashLine sdl(4, 6);
+      SingleDashLine sdl(3, 3);
       sdl.set_frame_id("vehicle");
       // sdl.set_lifetime_in_seconds(0.2);
       sdl.set_scale(0.15, 0.15, 0.15);
       sdl.set_points(points);
-      if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
+      if (lane_mark.position == lane_mark.EGO_LEFT ||
+          lane_mark.position == lane_mark.EGO_RIGHT) {
         sdl.set_rgba(1.0, 1.0, 0.0, 0.5);
         sdl.set_ns("ego_lane");
       } else {
@@ -171,7 +179,8 @@ void DebugTool::EmlanesCallback(
       // ssl.set_lifetime_in_seconds(0.2);
       ssl.set_scale(0.15, 0.15, 0.15);
       ssl.set_points(points);
-      if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
+      if (lane_mark.position == lane_mark.EGO_LEFT ||
+          lane_mark.position == lane_mark.EGO_RIGHT) {
         ssl.set_rgba(1.0, 1.0, 0.0, 0.5);
         ssl.set_ns("ego_lane");
       } else {
