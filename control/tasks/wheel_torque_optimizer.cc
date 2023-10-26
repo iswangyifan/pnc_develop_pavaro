@@ -251,6 +251,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   } else {
     cmd->set_decelerate_isvalid(false);
     cmd->set_wheel_torque_isvalid(false);
+    wheel_torque_cmd = 0.0;
   }
 
   cmd->set_decelerate(brake_acceleration_cmd);
