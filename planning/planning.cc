@@ -353,7 +353,7 @@ void Planning::FillPlanningPb(const bool replan,
         internal_->planning_status().lane_change_status());
   }
   
-  Fill_vehicle_signal(ptr_trajectory_pb);
+  FillVehicleSignal(ptr_trajectory_pb);
 
   if (internal_->planning_status().has_parking_space()) {
     ptr_trajectory_pb->mutable_parking_space()->CopyFrom(
@@ -384,7 +384,7 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   header->set_frame_id("vehicle");
 }
 
-void Planning::Fill_vehicle_signal(ADCTrajectory* const ptr_trajectory_pb) {
+void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   // turn signal
   auto turn_signal =
       internal_->planning_status().lane_change_status().turn_signal();
@@ -434,7 +434,7 @@ void Planning::Fill_vehicle_signal(ADCTrajectory* const ptr_trajectory_pb) {
     is_temporary_stop_request_flag = false;
     temporary_stop_request_start_time = now;
   }
-  if ((now - temporary_stop_request_start_time) >= 10.0) {
+  if ((now - temporary_stop_request_start_time) >= FLAGS_temparory_stop_time_for_epb_threshold) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(true);
   } else {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(false);
