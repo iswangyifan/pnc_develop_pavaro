@@ -317,7 +317,7 @@ bool TruckStateProvider::ConstructFromChassis(const ChassisInfo& chassis_info) {
     return false;
   }
 
-  if (std::fabs(mutable_tractor_state->linear_velocity()) < kMathEpsilon) {
+  if (std::fabs(mutable_tractor_state->linear_velocity()) < 0.5) {
     mutable_tractor_state->set_kappa(0.0);
   } else {
     mutable_tractor_state->set_kappa(
