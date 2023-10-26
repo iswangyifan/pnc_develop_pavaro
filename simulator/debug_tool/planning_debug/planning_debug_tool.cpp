@@ -116,6 +116,9 @@ void DebugTool::TrailerDetectionCallback(
 void DebugTool::EmlanesCallback(
     const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
   visualization_msgs::msg::MarkerArray marker_array;
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  marker_array.markers.push_back(clear_marker);
   for (const auto& lane_mark : msg->lane_mark) {
     // 得到每条车道线的方程和起止点
     int id = lane_mark.position;
@@ -147,7 +150,7 @@ void DebugTool::EmlanesCallback(
       // sigle dash line
       SingleDashLine sdl(4, 6);
       sdl.set_frame_id("vehicle");
-      sdl.set_lifetime_in_seconds(0.2);
+      // sdl.set_lifetime_in_seconds(0.2);
       sdl.set_scale(0.15, 0.15, 0.15);
       sdl.set_points(points);
       if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
@@ -165,7 +168,7 @@ void DebugTool::EmlanesCallback(
       // single solid line
       SingleSolidLine ssl;
       ssl.set_frame_id("vehicle");
-      ssl.set_lifetime_in_seconds(0.2);
+      // ssl.set_lifetime_in_seconds(0.2);
       ssl.set_scale(0.15, 0.15, 0.15);
       ssl.set_points(points);
       if (id == lane_mark.EGO_LEFT || id == lane_mark.EGO_RIGHT) {
