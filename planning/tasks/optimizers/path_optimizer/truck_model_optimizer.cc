@@ -252,9 +252,10 @@ bool TruckModelOptimizer::InitLocalVirables(
   boundary_end_s_ = boundary_start_s_ + boundary->Length();
 
   planning_start_point_ = start_point;
-  planning_end_s_ = boundary_end_s_ - 
-      truck_config_.tractor_config().wheel_base() -
-      truck_config_.tractor_config().front_overhang_length();
+  // planning_end_s_ = boundary_end_s_ - 
+  //     truck_config_.tractor_config().wheel_base() -
+  //     truck_config_.tractor_config().front_overhang_length();
+  planning_end_s_ = boundary_end_s_;
   cost_ = std::numeric_limits<double>::infinity();
   status_ = false;
   boundary_label_ = boundary->label();

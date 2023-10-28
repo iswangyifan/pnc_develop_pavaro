@@ -149,7 +149,7 @@ bool SpeedDecider::MakeObjectsDecision(
 ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
     const STBoundary& st_boundary) const {
   ObjectFollow follow_decision;
-  double thw = 2.5, safe_distance = 3.0;
+  double thw = FLAGS_longitudinal_follow_time_gap, safe_distance = FLAGS_longitudinal_safe_distance;
   double left_btm_s = st_boundary.bottom_left_point().s();
   double delta_s =
       left_btm_s -
@@ -166,7 +166,7 @@ ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
 ObjectOvertake SpeedDecider::GenerateObjectOvertakeDecision(
     const STBoundary& st_boundary) const {
   ObjectOvertake overtake_decision;
-  double thw = 2.5, safe_distance = 3.0;
+  double thw = FLAGS_longitudinal_follow_time_gap, safe_distance = FLAGS_longitudinal_safe_distance;
   double left_up_s = st_boundary.upper_left_point().s();
   double delta_s =
       left_up_s +
