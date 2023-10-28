@@ -47,6 +47,7 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   PathDecision* path_decision = reference_line_info_->path_decision();
   path_decision->EraseStBoundaries();
   
+  ADEBUG << "path data total length: " << path_data_.TotalLength();
   double init_s = path_data_.frenet_points().front().s();
   double min_stop_obs_s = std::numeric_limits<double>::max();
   std::string nearest_stop_obs_id;
@@ -73,6 +74,11 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
       const auto& stop_point = decision.stop().stop_point();
       const auto& match_point = pnc::PathMatcher::MatchToPath(
             path_data_.planned_path(), stop_point.x(), stop_point.y());
+      ADEBUG << "stop_point x: " << stop_point.x() 
+             << ", stop_point y: " << stop_point.y() 
+             << ", match_point s: " << match_point.s()
+             << ", path init_point x: " << path_data_.reference_points().front().x()
+             << ", path init_point x: " << path_data_.reference_points().front().y();
       double stop_s = std::fmin(match_point.s(), path_data_.TotalLength());
       
       if (stop_s < min_stop_obs_s) {
@@ -93,6 +99,7 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     for(const auto& obs_id : stop_obstacle_ids) {
       if (!nearest_stop_obs_id.empty() && obs_id == nearest_stop_obs_id) {
         Obstacle* stop_obs_ptr = path_decision->Find(obs_id);
+        ADEBUG << "min stop obstacle s: " << min_stop_obs_s;
         GenerateStopStBoundary(min_stop_obs_s, stop_obs_ptr);
       } 
     }
@@ -130,6 +137,7 @@ void StBoundaryMapper::GenerateStopStBoundary(
   std::vector<STPoint> lower_st_points;
   lower_s = lower_s - truck_config_.tractor_config().wheel_base() -
             truck_config_.tractor_config().front_overhang_length();
+ 
   lower_s = std::max(0.0, lower_s);
 
   double upper_s = lower_s + obstacle_ptr->bounding_box().length();
