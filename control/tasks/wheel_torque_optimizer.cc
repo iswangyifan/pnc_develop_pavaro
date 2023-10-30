@@ -132,8 +132,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "[WheelTorqueOptimizer] path_remain_: " << path_remain_;
   if (path_remain_ < 5.0 && pnc::TruckStateProvider::speed() <= 3.5) {
     acceleration_cmd = std::max(acceleration_cmd, acceleration_cmd_kinematic_);
+    if (path_remain_ < 3.0 && preview_acceleration_reference_ < 0.05) {
+      acceleration_cmd = std::min(acceleration_cmd, -0.6);
+    }
+    if (path_remain_ < 2.0 && preview_acceleration_reference_ < 0.03) {
+      acceleration_cmd = std::min(acceleration_cmd, -0.4);
+    }
     if (path_remain_ < 1.0 && preview_acceleration_reference_ < 0.01) {
-      acceleration_cmd = std::min(acceleration_cmd, -1.0);
+      acceleration_cmd = std::min(acceleration_cmd, -0.2);
     }
     // if the vehicle pass stop point, take more brake
     if (path_remain_ < -1.0) {
@@ -142,7 +148,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
   if (path_remain_ <= 2.0 && pnc::TruckStateProvider::speed() <= 0.01 &&
       preview_acceleration_reference_ < 0.01) {
-    acceleration_cmd = -1.0;
+    acceleration_cmd = -0.5;
   }
 
   // 5. acceleration rate limit
