@@ -43,6 +43,7 @@ find_package(perception_em_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)
 find_package(logutility REQUIRED)
+find_package(tf2 REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -164,6 +165,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                           chassis_msgs
                           control_msgs
                           localization_msgs
+                          tf2
                           perception_em_msgs
                           planning_msgs
                           routing_msgs)
