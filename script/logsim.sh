@@ -25,6 +25,8 @@ bag_dir=""
 
 start_offset=0.00001
 
+loop=""
+
 prediction_cmd=false
 control_cmd=false
 planning_cmd=false
@@ -91,6 +93,11 @@ while [ $# -gt 0 ]; do
       echo "play start_offset is ${2}"
       shift 2;
     ;;
+    -l)
+      echo "play bag in loop"
+      loop="-l"
+      shift 1;
+    ;;
     *)
       echo "unknown option: $1"
       exit
@@ -142,7 +149,7 @@ fi
 
 ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
 
-ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed --start-offset $start_offset
+ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed --start-offset $start_offset $loop
 
 pkill -f rviz2
 pkill -f planning_debug

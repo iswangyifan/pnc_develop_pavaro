@@ -16,6 +16,7 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "pnc_map/data_pool.h"
 #include "std_msgs/msg/color_rgba.hpp"
+#include "tf2/LinearMath/Quaternion.h"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   DeclareParameter();
@@ -159,7 +160,8 @@ void PlanningNode::InitLocalView() {
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
   local_view_.routing = std::make_shared<deepway::pnc::Routing>();
   local_view_.HNP_status = std::make_shared<deepway::pnc::HNPStatus>();
-  local_view_.lane_change_by_paddle = std::make_shared<deepway::planning::Lane_Change_By_Paddle>();
+  local_view_.lane_change_by_paddle =
+      std::make_shared<deepway::planning::Lane_Change_By_Paddle>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -306,9 +308,10 @@ void PlanningNode::panel_cmd_callback(
   } else if (msg.header.frame_id == "lane_change") {
     // TODO(liuzhenhuan):temp function
     std::unique_lock<std::shared_mutex> lock_hnp_status(
-      deepway::planning::LocalView::lane_change_by_panel_mutex);
+        deepway::planning::LocalView::lane_change_by_panel_mutex);
     local_view_.lane_change_by_paddle->lane_change_trigger = true;
-    local_view_.lane_change_by_paddle->lane_change_command_from_panel = msg.pose.position.x;
+    local_view_.lane_change_by_paddle->lane_change_command_from_panel =
+        msg.pose.position.x;
   }
 }
 
@@ -339,6 +342,9 @@ void PlanningNode::PublishDebugMarker(
     const planning_msgs::msg::Planning& traj) {
   auto pnc_loc = deepway::pnc::TruckStateProvider::localize_pose();
   visualization_msgs::msg::MarkerArray debug_marker;
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  debug_marker.markers.push_back(clear_marker);
   //(1)traj marker
   visualization_msgs::msg::Marker traj_marker;
   traj_marker.header.frame_id = "vehicle";
@@ -443,10 +449,84 @@ void PlanningNode::PublishDebugMarker(
     }
     if (!parking_marker.points.empty()) {
       parking_marker.points.emplace_back(parking_marker.points.front());
-    } 
+    }
 
     debug_marker.markers.push_back(parking_marker);
   }
+
+  //(4)virtual wall
+  for (const auto& obs_decision : traj.obstalce_decision) {
+    // virtual wall
+    visualization_msgs::msg::Marker wall_marker;
+    wall_marker.header.frame_id = "vehicle";
+    wall_marker.ns = "virtual_wall";
+    if (debug_marker.markers.empty()) {
+      wall_marker.id = 0;
+    } else {
+      wall_marker.id = debug_marker.markers.back().id + 1;
+    }
+    wall_marker.type = visualization_msgs::msg::Marker::CUBE;
+    wall_marker.action = visualization_msgs::msg::Marker::ADD;
+    wall_marker.pose.position.x = obs_decision.fence_point.x;
+    wall_marker.pose.position.y = obs_decision.fence_point.y;
+    wall_marker.pose.position.z = obs_decision.fence_point.z;
+    tf2::Quaternion temp_qua;
+    temp_qua.setRPY(0.0, 0.0, obs_decision.fence_heading);
+    wall_marker.pose.orientation.x = temp_qua.x();
+    wall_marker.pose.orientation.y = temp_qua.y();
+    wall_marker.pose.orientation.z = temp_qua.z();
+    wall_marker.pose.orientation.w = temp_qua.w();
+    wall_marker.scale.x = 0.2;
+    wall_marker.scale.y = 6;
+    wall_marker.scale.z = 4;
+    wall_marker.color.a = 0.4;
+    wall_marker.color.r = 1.0;
+    wall_marker.color.g = 0.0;
+    wall_marker.color.b = 0.0;
+    debug_marker.markers.push_back(wall_marker);
+
+    // info
+    visualization_msgs::msg::Marker info_text;
+    info_text.header.frame_id = "vehicle";
+    info_text.ns = "virtual_wall_info";
+    if (debug_marker.markers.empty()) {
+      info_text.id = 0;
+    } else {
+      info_text.id = debug_marker.markers.back().id + 1;
+    }
+    info_text.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+    info_text.action = visualization_msgs::msg::Marker::ADD;
+    info_text.scale.x = 0.1;
+    info_text.scale.y = 1;
+    info_text.scale.z = 1;
+    info_text.color.r = 1.0;
+    info_text.color.g = 1.0;
+    info_text.color.b = 1.0;
+    info_text.color.a = 0.4;
+    info_text.pose.position.x = obs_decision.fence_point.x;
+    info_text.pose.position.y = obs_decision.fence_point.y;
+    info_text.pose.position.z = obs_decision.fence_point.z + 2.2;
+    std::string decision_info = "";
+    if (obs_decision.decision_type == 0) {
+      decision_info = "IGNORE";
+    } else if (obs_decision.decision_type == 1) {
+      decision_info = "STOP";
+    } else if (obs_decision.decision_type == 2) {
+      decision_info = "FOLLOW";
+    } else if (obs_decision.decision_type == 3) {
+      decision_info = "YIELD";
+    } else if (obs_decision.decision_type == 4) {
+      decision_info = "OVERTAKE";
+    } else if (obs_decision.decision_type == 0) {
+      decision_info = "NUDGE";
+    } else {
+      decision_info = "UNKNOWN";
+    }
+    info_text.text = decision_info;
+
+    debug_marker.markers.push_back(info_text);
+  }
+
   pub_debug_marker_->publish(debug_marker);
   deepway::pnc_map::DataPool::Instance()->clear();
 }
@@ -462,12 +542,12 @@ int PlanningNode::Run() {
   pub_planning_->publish(planning_msg);
   PublishDebugMarker(planning_msg);
 
-  //TODO(liuzhenhuan):Temp lane_change_trigger function
-  if(lane_change_by_paddle_flag_) {
+  // TODO(liuzhenhuan):Temp lane_change_trigger function
+  if (lane_change_by_paddle_flag_) {
     local_view_.lane_change_by_paddle->lane_change_trigger = false;
     lane_change_by_paddle_flag_ = false;
   }
-  if(local_view_.lane_change_by_paddle->lane_change_trigger) {
+  if (local_view_.lane_change_by_paddle->lane_change_trigger) {
     lane_change_by_paddle_flag_ = true;
   }
 

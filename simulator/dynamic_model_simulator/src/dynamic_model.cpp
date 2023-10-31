@@ -461,7 +461,7 @@ void DynamicModelNode::PublishLoc() {
   gps.lon = loc.global_localize_result.global_level.longitude;
   gps.lat = loc.global_localize_result.global_level.latitude;
   deepway::map::MapEngineAdapter::get_instance().update_current_position(gps);
-  deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
+  // deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
   uint32_t lane_id;
   deepway::map::MapEngineAdapter::get_instance().get_lane_id_by_gps(gps,
                                                                     &lane_id);
