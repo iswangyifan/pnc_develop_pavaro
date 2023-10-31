@@ -145,7 +145,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
   t_samples[0] = speed_decider_config_.min_sample_time();
   for (const auto& t : t_samples) {
     double end_s = st_boundary.bottom_left_point().s() -
-                   speed_decider_config_.lon_stop_distance_buffer();
+                   FLAGS_longitudinal_safe_distance;
     const auto& s_poly = std::make_shared<PolynomialXOrder>();
     s_poly->set_label("Stop");
     CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_s,
@@ -642,7 +642,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
         piecewise_motions_ptr) {
   double d_comfort = FLAGS_comfortable_longitudinal_acceleration_lower_bound;
   double stop_s =
-      stop_point_s_ - speed_decider_config_.lon_stop_distance_buffer();
+      stop_point_s_ - FLAGS_longitudinal_safe_distance;
   double comfort_stop_dist =
       -init_s_[1] * init_s_[1] / (2 * d_comfort - kDoubleEpsilon);
   if (comfort_stop_dist > stop_s || (init_s_[1] < 1.0 && stop_s < 10)) {

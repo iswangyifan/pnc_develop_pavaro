@@ -19,9 +19,9 @@ namespace deepway {
 namespace planning {
 constexpr double kMathEpsilon = 1e-5;
 
-constexpr double kStopBuffer = 5.0;
-constexpr double kYieldBuffer = 5.0;
-constexpr double kFollowBuffer = 5.0;
+constexpr double kStopBuffer = 10.0;
+constexpr double kYieldBuffer = 10.0;
+constexpr double kFollowBuffer = 10.0;
 constexpr double kOverTakeBuffer = 10.0;
 
 SpeedOptimizer::SpeedOptimizer(
