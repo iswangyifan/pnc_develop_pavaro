@@ -61,8 +61,8 @@ default_task_config: {
       l: 12.0
       theta: 100.0
       beta: 0.0
-      kappa: 5000000.0
-      dkappa: 20000000.0
+      kappa: 500000.0
+      dkappa: 10000000.0
       target_l_slack: 0.0
       target_theta_slack: 0.0
       max_target_l_slack_: 0.0
@@ -162,7 +162,7 @@ default_task_config: {
   speed_optimizer_config {
     enabled: true
     default_weights {
-      dds: 20.0
+      dds: 100.0
       ddds: 3000.0
       a_c: 500.0
       s_ref: 5.0

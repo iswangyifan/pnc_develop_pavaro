@@ -455,10 +455,10 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
   matrix_first_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
   matrix_first_u_lower_ << osqp_workspace->solution->x[state_num_] -
                                4.0 * 0.02 * 0.5,
-      osqp_workspace->solution->x[state_num_ + 1] - 0.2 * 0.02;
+      osqp_workspace->solution->x[state_num_ + 1] - 0.14 * 0.02;
   matrix_first_u_upper_ << osqp_workspace->solution->x[state_num_] +
-                               4.0 * 0.02 * 0.5,
-      osqp_workspace->solution->x[state_num_ + 1] + 0.2 * 0.02;
+                               2.0 * 0.02 * 0.5,
+      osqp_workspace->solution->x[state_num_ + 1] + 0.14 * 0.02;
 
   for (size_t i = 0; i < control_num_; ++i) {
     control_cmd->emplace_back(osqp_workspace->solution->x[i + state_num_]);
