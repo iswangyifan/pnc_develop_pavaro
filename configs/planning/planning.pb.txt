@@ -59,7 +59,7 @@ default_task_config: {
     lane_change_weights {
       area: 1.5
       l: 10.0
-      theta: 100.0
+      theta: 500.0
       beta: 0.0
       kappa: 100000.0
       dkappa: 10000000.0

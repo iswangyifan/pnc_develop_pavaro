@@ -24,7 +24,7 @@ ego_speed_dis_thr_factor2: 8
 static_obstacle_dis_thr_factor: 1.2
 min_dis_thr: 60
 max_dis_thr: 120
-enable_lane_change: true
+enable_lane_change: false
 enable_lane_change_ego_speed: true
 enable_lane_change_non_right_road: true
 enable_lane_change_static_obstacle: true

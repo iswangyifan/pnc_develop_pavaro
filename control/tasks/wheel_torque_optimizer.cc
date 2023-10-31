@@ -136,10 +136,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       acceleration_cmd = std::min(acceleration_cmd, -0.6);
     }
     if (path_remain_ < 2.0 && preview_acceleration_reference_ < 0.03) {
-      acceleration_cmd = std::min(acceleration_cmd, -0.4);
+      acceleration_cmd = std::min(acceleration_cmd, -1.0);
     }
     if (path_remain_ < 1.0 && preview_acceleration_reference_ < 0.01) {
-      acceleration_cmd = std::min(acceleration_cmd, -0.2);
+      acceleration_cmd = std::min(acceleration_cmd, -1.5);
     }
     // if the vehicle pass stop point, take more brake
     if (path_remain_ < -1.0) {
