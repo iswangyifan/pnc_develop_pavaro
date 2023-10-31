@@ -11,19 +11,19 @@
 
 #include "logutility/deepway_log_common_api.hpp"
 
-// #define ADEBUG DEEPWAY_DEBUG << "[DEBUG] "
-// #define AINFO DEEPWAY_INFO
-// #define AWARN DEEPWAY_WARN
-// #define AERROR DEEPWAY_ERROR
-// #define AFATAL DEEPWAY_FATAL
+#define ADEBUG DEEPWAY_DEBUG << "[DEBUG] "
+#define AINFO DEEPWAY_INFO
+#define AWARN DEEPWAY_WARN
+#define AERROR DEEPWAY_ERROR
+#define AFATAL DEEPWAY_FATAL
 
 
 // glog
-#define ADEBUG VLOG(4) << "[DEBUG] "
-#define AINFO LOG(INFO)
-#define AWARN LOG(WARNING)
-#define AERROR LOG(ERROR)
-#define AFATAL LOG(FATAL)
+// #define ADEBUG VLOG(4) << "[DEBUG] "
+// #define AINFO LOG(INFO)
+// #define AWARN LOG(WARNING)
+// #define AERROR LOG(ERROR)
+// #define AFATAL LOG(FATAL)
 
 // LOG_IF
 #define ACHECK(cond) CHECK(cond)
