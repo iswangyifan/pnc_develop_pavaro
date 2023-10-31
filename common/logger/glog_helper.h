@@ -22,23 +22,23 @@ namespace pnc {
 class GlogHelper {
  public:
   explicit GlogHelper(const char* program) {
-    int ret = 0;
-    ret = access((std::string(FLAGS_log_dir)).c_str(), R_OK | W_OK);
-    if (ret != 0) {
-      std::string str_mkdir =
-          "mkdir " + static_cast<std::string>(FLAGS_log_dir);
-      system(str_mkdir.c_str());
-    }
+    // int ret = 0;
+    // ret = access((std::string(FLAGS_log_dir)).c_str(), R_OK | W_OK);
+    // if (ret != 0) {
+    //   std::string str_mkdir =
+    //       "mkdir " + static_cast<std::string>(FLAGS_log_dir);
+    //   system(str_mkdir.c_str());
+    // }
 
-    FLAGS_logbufsecs = 0;
-    // // set by config
-    // // FLAGS_stderrthreshold = google::ERROR;
-    // // This parameter defines the maximum size to 
-    // // which a log file can grow before Service Manager rotates to a new log file.
-    FLAGS_max_log_size = 100;
-    FLAGS_stop_logging_if_full_disk = true;
-    google::InitGoogleLogging(program);
-    google::InstallFailureSignalHandler();
+    // FLAGS_logbufsecs = 0;
+    // // // set by config
+    // // // FLAGS_stderrthreshold = google::ERROR;
+    // // // This parameter defines the maximum size to 
+    // // // which a log file can grow before Service Manager rotates to a new log file.
+    // FLAGS_max_log_size = 100;
+    // FLAGS_stop_logging_if_full_disk = true;
+    // google::InitGoogleLogging(program);
+    // google::InstallFailureSignalHandler();
     // google::InstallFailureWriter(&SignalHandle);
   }
   ~GlogHelper() { google::ShutdownGoogleLogging(); }
