@@ -45,7 +45,7 @@ stage_config: {
 
       find_matched_point_by_position: false
 
-      vehicle_jerk_limit: 2.0
+      vehicle_jerk_limit: 4.0
       enable_gain_scheduler: true
       heading_gain_scheduler: {
         scheduler {

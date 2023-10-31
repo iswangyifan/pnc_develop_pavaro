@@ -331,7 +331,7 @@ void ControlNode::Run() {
   control_command_.mutable_debug()->set_record_time(data_recorder_time_);
 
   const double control_cycle_time = start_time - pre_data_recorder_time_;
-  ADEBUG << "[ControlNode]  control_cycle_time: " << control_cycle_time * 1000.0
+  AERROR << "[ControlNode]  control_cycle_time: " << control_cycle_time * 1000.0
          << " ms.";
   pre_data_recorder_time_ = start_time;
 
