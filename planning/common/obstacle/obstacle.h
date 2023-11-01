@@ -83,6 +83,9 @@ class Obstacle {
   const ObjectDecisionType& longitudinal_decision() const {
     return longitudinal_decision_;
   }
+  ObjectDecisionType* mutable_longitudinal_decision() {
+    return &longitudinal_decision_;
+  }
   const ObjectDecisionType& lateral_decision() const {
     return lateral_decision_;
   }

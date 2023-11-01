@@ -21,6 +21,8 @@ message ObjectStop {
   optional double distance_m = 1;
   optional pnc.Point3D stop_point = 2;
   optional double stop_heading = 3;
+  optional pnc.Point3D fence_point = 4;
+  optional double fence_heading = 5;
 }
 
 message ObjectFollow {
