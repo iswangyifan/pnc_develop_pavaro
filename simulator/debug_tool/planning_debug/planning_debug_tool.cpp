@@ -212,7 +212,6 @@ void DebugTool::PredictionObstaclesCallback(
 
   // traj
   for (auto const& pre_obstacle : msg->prediction_obstacle) {
-    // const auto& obstacle = pre_obstacle.perception_obstacle;  // use lifetime
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
     marker.ns = "object_trajectory";
@@ -221,7 +220,6 @@ void DebugTool::PredictionObstaclesCallback(
     } else {
       marker.id = marker_array.markers.back().id + 1;
     }
-    // marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
     marker.type = visualization_msgs::msg::Marker::SPHERE_LIST;
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.scale.x = 0.7;
@@ -240,6 +238,18 @@ void DebugTool::PredictionObstaclesCallback(
         point.y = traj_point.path_point.y;
         marker.points.emplace_back(std::move(point));
       }
+
+      if (marker.points.size() >= 2) {
+        double dis =
+            std::hypot(marker.points.front().x - marker.points.back().x,
+                       marker.points.front().y - marker.points.back().y);
+        if (dis < 0.5) {
+          marker.type = visualization_msgs::msg::Marker::SPHERE_LIST;
+        } else {
+          marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+        }
+      }
+
       marker_array.markers.push_back(marker);
     }
   }
@@ -321,9 +331,7 @@ void DebugTool::PredictionObstaclesCallback(
   }
 
   // publish marker_array
-  if (!(msg->prediction_obstacle.empty())) {
-    pred_traj_marker_pub_->publish(marker_array);
-  }
+  pred_traj_marker_pub_->publish(marker_array);
 }
 
 void DebugTool::EmObstaclesCallback(
@@ -405,9 +413,7 @@ void DebugTool::EmObstaclesCallback(
     marker_array.markers.push_back(std::move(marker));
   }
 
-  if (!(msg->em_obstacle.empty())) {
-    em_object_marker_pub_->publish(marker_array);
-  }
+  em_object_marker_pub_->publish(marker_array);
 }
 
 void DebugTool::PlanningTrajCallback(
