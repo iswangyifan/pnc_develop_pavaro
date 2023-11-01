@@ -146,6 +146,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
   for (const auto& t : t_samples) {
     double end_s = st_boundary.bottom_left_point().s() -
                    FLAGS_longitudinal_safe_distance;
+    end_s = std::fmax(end_s, 0.0);
     const auto& s_poly = std::make_shared<PolynomialXOrder>();
     s_poly->set_label("Stop");
     CalculateQuinticPolyCurve(init_s_[0], init_s_[1], init_s_[2], end_s,
@@ -381,7 +382,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
     // double min_v_constraint = MinVelocityInKinematicConstraints(t, init_s_[1], init_s_[2]);
 
     // double speed_upper_bound = std::fmax(limit_speed, min_v_constraint) * 1.1;
-    if (traj_s < s_lower_bound_ || traj_v < speed_lower_bound_) {
+    if (!has_stop_point_ &&(traj_s < s_lower_bound_ || traj_v < speed_lower_bound_)) {
       // ADEBUG << "traj_s or  traj_v is out of the range,"
       //        << " t: " << t << "s, traj_s: " << traj_s << "m, traj_v: " <<
       //        traj_v;
@@ -825,8 +826,9 @@ void Trajectory1dGenerator::CalculateQuarticPolyCurve(
   double ra = (start_v - end_v + rc * dt + 0.5 * end_a * dt) / (2 * t1_3);
   result->Init({re, rd, rc, rb, ra});
   result->set_start_state({start_s, start_v, start_a});
+  double end_s = result->Eval(0, dt);
   result->set_end_state(
-      std::pair<std::array<double, 3>, double>({0.0, end_v, end_a}, dt));
+      std::pair<std::array<double, 3>, double>({end_s, end_v, end_a}, dt));
 };
 
 }  // namespace planning
