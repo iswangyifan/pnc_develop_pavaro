@@ -62,4 +62,8 @@ message ADCTrajectory {
   optional pnc.PathPoint localize_pose = 21;
 
   optional ParkingSpace parking_space = 22;
+
+  optional bool pull_over_hold_req = 23 [default = false];
+
+  optional bool hnp_exit_req = 24 [default = false];
 }
