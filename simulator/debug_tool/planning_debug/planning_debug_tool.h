@@ -243,6 +243,8 @@ class DebugTool : public rclcpp::Node {
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   std::tuple<double, double, int> routing_info_;
+
+  bool received_em_obs_ = false;
 };
 
 inline std::string ToObsTypeString(int val) {
