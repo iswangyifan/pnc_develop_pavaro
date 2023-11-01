@@ -480,9 +480,38 @@ void PlanningNode::PublishDebugMarker(
     wall_marker.scale.y = 6;
     wall_marker.scale.z = 4;
     wall_marker.color.a = 0.4;
-    wall_marker.color.r = 1.0;
-    wall_marker.color.g = 0.0;
-    wall_marker.color.b = 0.0;
+    if (obs_decision.decision_type == 0) {
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 1) {
+      // STOP
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 2) {
+      // FOLLOW
+      wall_marker.color.r = 0.0;
+      wall_marker.color.g = 1.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 3) {
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 4) {
+      // OVERTAKE
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 1.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 0) {
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    } else {
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    }
     debug_marker.markers.push_back(wall_marker);
 
     // info
