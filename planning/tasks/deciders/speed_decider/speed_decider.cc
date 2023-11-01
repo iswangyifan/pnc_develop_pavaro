@@ -118,6 +118,9 @@ bool SpeedDecider::MakeObjectsDecision(
       continue;
     }
     if (st_boundary.boundary_type() == STBoundary::BoundaryType::STOP) {
+      ObjectDecisionType* stop_decision =
+          mutable_obstacle->mutable_longitudinal_decision();
+      UpdateObjectStopDecision(st_boundary, stop_decision);
       continue;
     }
     const SpeedDecider::STLocation& location =
@@ -155,12 +158,35 @@ ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
       left_btm_s -
       (reference_line_info_->planning_start_point().v() * thw + safe_distance);
   const auto& path_data = reference_line_info_->path_data();
+  const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+  double delta_s_from_ego_head = delta_s + 
+      truck_config.tractor_config().wheel_base() + 
+      truck_config.tractor_config().front_overhang_length();
   auto match_point =
-      pnc::PathMatcher::MatchToPath(path_data.planned_path(), delta_s);
+      pnc::PathMatcher::MatchToPath(path_data.planned_path(), delta_s_from_ego_head);
   follow_decision.mutable_fence_point()->set_x(match_point.x());
   follow_decision.mutable_fence_point()->set_y(match_point.y());
   follow_decision.set_fence_heading(match_point.theta());
   return follow_decision;
+}
+
+void SpeedDecider::UpdateObjectStopDecision(
+    const STBoundary& st_boundary, 
+    ObjectDecisionType* stop_decision) const {
+  double left_btm_s = st_boundary.bottom_left_point().s();
+  const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+  double delta_s_from_ego_head = 
+      left_btm_s - 
+      FLAGS_longitudinal_safe_distance + 
+      truck_config.tractor_config().wheel_base() + 
+      truck_config.tractor_config().front_overhang_length();
+  const auto& path_data = reference_line_info_->path_data();
+  auto match_point =
+      pnc::PathMatcher::MatchToPath(
+        path_data.planned_path(), delta_s_from_ego_head);
+  stop_decision->mutable_stop()->mutable_fence_point()->set_x(match_point.x());
+  stop_decision->mutable_stop()->mutable_fence_point()->set_y(match_point.y());
+  stop_decision->mutable_stop()->set_fence_heading(match_point.theta());
 }
 
 ObjectOvertake SpeedDecider::GenerateObjectOvertakeDecision(

@@ -44,6 +44,9 @@ class SpeedDecider : public Task {
 
   ObjectFollow GenerateObjectFollowDecision(const STBoundary& st_boundary) const;
 
+  void UpdateObjectStopDecision(
+      const STBoundary& st_boundary, ObjectDecisionType* stop_decision) const;
+
   ObjectOvertake GenerateObjectOvertakeDecision(const STBoundary& st_boundary) const;
 
   void DrawDebugInfo();

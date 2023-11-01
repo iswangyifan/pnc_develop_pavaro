@@ -107,14 +107,14 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     } else if (obstacle.decision().has_stop()) {
       obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::STOP;
-      if (obstacle.decision().stop().has_stop_point() && 
-          obstacle.decision().stop().has_stop_heading()) {
+      if (obstacle.decision().stop().has_fence_point() && 
+          obstacle.decision().stop().has_fence_heading()) {
         obstacle_decision_temp.fence_point.x = 
-            obstacle.decision().stop().stop_point().x();
+            obstacle.decision().stop().fence_point().x();
         obstacle_decision_temp.fence_point.y = 
-            obstacle.decision().stop().stop_point().y();
+            obstacle.decision().stop().fence_point().y();
         obstacle_decision_temp.fence_heading = 
-            obstacle.decision().stop().stop_heading();
+            obstacle.decision().stop().fence_heading();
       }
     } else if (obstacle.decision().has_follow()) {
       obstacle_decision_temp.decision_type =
