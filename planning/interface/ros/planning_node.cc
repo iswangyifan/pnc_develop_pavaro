@@ -503,7 +503,7 @@ void PlanningNode::PublishDebugMarker(
       wall_marker.color.r = 1.0;
       wall_marker.color.g = 1.0;
       wall_marker.color.b = 0.0;
-    } else if (obs_decision.decision_type == 0) {
+    } else if (obs_decision.decision_type == 5) {
       wall_marker.color.r = 1.0;
       wall_marker.color.g = 0.0;
       wall_marker.color.b = 0.0;
@@ -546,7 +546,7 @@ void PlanningNode::PublishDebugMarker(
       decision_info = "YIELD";
     } else if (obs_decision.decision_type == 4) {
       decision_info = "OVERTAKE";
-    } else if (obs_decision.decision_type == 0) {
+    } else if (obs_decision.decision_type == 5) {
       decision_info = "NUDGE";
     } else {
       decision_info = "UNKNOWN";
