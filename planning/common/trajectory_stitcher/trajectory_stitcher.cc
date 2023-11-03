@@ -105,7 +105,8 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
 
   std::vector<pnc::TrajectoryPoint> stitching_trajectory(
       prev_trajectory->begin() +
-          std::max(0, static_cast<int>(matched_index - FLAGS_trajectory_stitching_preserved_length)),
+          std::max(0, std::min(static_cast<int>(matched_index - FLAGS_trajectory_stitching_preserved_length),
+                               static_cast<int>(forward_time_index - FLAGS_max_stitcher_trajectory_size))),
       prev_trajectory->begin() + forward_time_index + 1);
   ADEBUG << "stitching_trajectory size: " << stitching_trajectory.size();
 
