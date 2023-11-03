@@ -21,8 +21,6 @@ class ReferenceLineProvider {
   ReferenceLineProvider() = default;
   ~ReferenceLineProvider() = default;
 
-  // void UpdateTruckState(const pnc::TruckState& truck_state);
-
   bool Start() { return false; }
 
   void Stop() {}

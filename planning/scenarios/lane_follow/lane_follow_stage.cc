@@ -33,10 +33,6 @@ Stage::Status LaneFollowStage::Process(Frame* frame) {
   const double now_time = frame->planning_start_time();
   for (auto& reference_line_info : reference_line_infos) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
-    // bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
-    // if (!lane_break_decider_status) {
-    //   return Stage::Status::ERROR;
-    // }
     if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
         !status) {
       ADEBUG << "update status lane_change to lane_follow";

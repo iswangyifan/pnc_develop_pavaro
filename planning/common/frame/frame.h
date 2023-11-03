@@ -23,18 +23,18 @@ namespace planning {
 class Frame {
  public:
   Frame() = default;
-  // ~Frame() = default;
+
   ~Frame() {
     if (stitching_trajectory_ != nullptr) {
-      stitching_trajectory_ = nullptr;}
+      stitching_trajectory_ = nullptr;
     }
+  }
 
   bool Init(const double current_timestamp,
-            std::vector<pnc::TrajectoryPoint>* const
-            stitching_trajectory,
             const pnc::TruckState& truck_state,
             const std::list<pnc_map::ReferenceLine>& reference_lines,
-            const LocalView& local_view);
+            const LocalView& local_view,
+            std::vector<pnc::TrajectoryPoint>* const stitching_trajectory);
 
   std::list<std::shared_ptr<ReferenceLineInfo>>
   GetPrioritizedReferenceLineInfos() {
@@ -71,7 +71,7 @@ class Frame {
   }
 
   std::vector<pnc::TrajectoryPoint>* const 
-    mutable_stitching_trajectory() {
+  mutable_stitching_trajectory() {
     return stitching_trajectory_;
   }
 
@@ -102,6 +102,7 @@ class Frame {
   void DestinationConvert();
   void CalculationReferenceLineInfo();
   void BuildRoadChangeInfo();
+  
  private:
   double planning_start_time_;
   LocalView local_view_;

@@ -24,10 +24,10 @@ using ReferenceLine = pnc_map::ReferenceLine;
 std::string Frame::last_ego_lane_id_;
 
 bool Frame::Init(const double current_timestamp,
-                 std::vector<pnc::TrajectoryPoint>* const stitching_trajectory,
                  const pnc::TruckState& truck_state,
                  const std::list<ReferenceLine>& reference_lines,
-                 const LocalView& local_view) {
+                 const LocalView& local_view,
+                 std::vector<pnc::TrajectoryPoint>* const stitching_trajectory) {
   const double time_1 = pnc::Time::NowInSeconds();
   planning_start_time_ = current_timestamp;
   planning_start_point_ = stitching_trajectory->back();
@@ -250,7 +250,7 @@ const Obstacle* Frame::CreateStopObstacle(
   const auto& reference_line = reference_line_info->reference_line();
   const double box_center_s = obstacle_s + FLAGS_virtual_stop_wall_length / 2.0;
   auto box_center = reference_line.GetReferencePoint(box_center_s);
-  double heading = reference_line.GetReferencePoint(obstacle_s).theta();
+  double heading = box_center.theta();
   static constexpr double kStopWallWidth = 4.0;
   pnc::Box2d stop_wall_box{box_center, heading, FLAGS_virtual_stop_wall_length,
                            kStopWallWidth};

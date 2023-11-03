@@ -161,7 +161,7 @@ void PlanningNode::InitLocalView() {
   local_view_.routing = std::make_shared<deepway::pnc::Routing>();
   local_view_.HNP_status = std::make_shared<deepway::pnc::HNPStatus>();
   local_view_.lane_change_by_paddle =
-      std::make_shared<deepway::planning::Lane_Change_By_Paddle>();
+      std::make_shared<deepway::planning::LaneChangeByPaddle>();
 }
 
 void PlanningNode::DeclareParameter() {
