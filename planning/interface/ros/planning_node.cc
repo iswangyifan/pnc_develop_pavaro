@@ -421,7 +421,6 @@ void PlanningNode::PublishDebugMarker(
   }
   //(3) parking space polygon marker
   if (traj.parking_space.id >= 0) {
-    AERROR << "Parking space polygon marker";
     visualization_msgs::msg::Marker parking_marker;
     parking_marker.header.frame_id = "vehicle";
     parking_marker.ns = "parking_space";
@@ -444,7 +443,6 @@ void PlanningNode::PublishDebugMarker(
       geometry_msgs::msg::Point point;
       point.x = traj.parking_space.polygon[i].x;
       point.y = traj.parking_space.polygon[i].y;
-      AERROR << "point " << point.x << " " << point.y;
       parking_marker.points.emplace_back(std::move(point));
     }
     if (!parking_marker.points.empty()) {
