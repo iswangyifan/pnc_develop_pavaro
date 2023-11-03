@@ -55,7 +55,6 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
       best_reference_line_info_->path_decision()->obstacles().Items();
   // 2. stop obs flag
   bool has_stop_obs = false;
-  constexpr double kMinDistance = 10; // kMinDistance is TBD
   for (auto obstacle_ptr : obstacles) {
     if (obstacle_ptr->st_boundary().IsEmpty()) {
       continue;
@@ -63,7 +62,7 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     double delta_s = obstacle_ptr->st_boundary().min_s();
     ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s;
     if (obstacle_ptr->longitudinal_decision().has_stop() && 
-        delta_s < kMinDistance) {
+        delta_s < FLAGS_longitudinal_safe_distance + 5.0) {
       has_stop_obs = true;
       break;
     }
