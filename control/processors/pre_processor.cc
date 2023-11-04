@@ -13,7 +13,7 @@ namespace control {
 
 bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
-  ADEBUG << "[PreProcessor] PreProcessorConfig: "
+  ADEBUG << "PreProcessorConfig: "
          << control_conf.ShortDebugString();
   return true;
 }
@@ -36,25 +36,25 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   if (local_view->trajectory->trajectory_point().empty()) {
     injector_->set_estop(true);
     injector_->set_estop_reason("planning has no trajectory point.");
-    AERROR << "[PreProcessor] planning has no trajectory point, planning "
+    AERROR << "planning has no trajectory point, planning "
               "header time :"
            << local_view->trajectory->header().timestamp_sec();
     return;
   }
 
   // for planning fall back
-  if (local_view->trajectory->trajectory_type() !=
-      planning::ADCTrajectory::NORMAL) {
-    injector_->set_estop(true);
-    injector_->set_estop_reason("Planning message fallback");
-    AERROR << "[PreProcessor] Planning message fallback.";
-    return;
-  }
+  // if (local_view->trajectory->trajectory_type() !=
+  //     planning::ADCTrajectory::NORMAL) {
+  //   injector_->set_estop(true);
+  //   injector_->set_estop_reason("Planning message fallback");
+  //   AERROR << "[PreProcessor] Planning message fallback.";
+  //   return;
+  // }
 
   if (!CheckTimestamp(local_view)) {
     injector_->set_estop(true);
     injector_->set_estop_reason("Input message time out");
-    AERROR << "[PreProcessor] Input message time out.";
+    AERROR << "Input message time out.";
     return;
   }
 
@@ -66,7 +66,7 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   if (!status) {
     injector_->set_estop(true);
     injector_->set_estop_reason("update truck state failed.");
-    AERROR << "[PreProcessor] TruckStateProvider::Update failed";
+    AERROR << "TruckStateProvider::Update failed";
   }
   pnc::LocalizePose localize_pose_origin;
   if (planning_sequence_num_ !=
@@ -105,7 +105,7 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
 
 bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
   if (!control_conf_.enable_input_timestamp_check()) {
-    ADEBUG << "[PreProcessor] Skip input timestamp check by config settings";
+    ADEBUG << "Skip input timestamp check by config settings";
     return true;
   }
 
@@ -116,9 +116,9 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
 
   if (localization_diff > (control_conf_.max_localization_miss_num() *
                            control_conf_.localization_period())) {
-    AERROR << "[PreProcessor] Localization msg lost for "
+    AERROR << "Localization msg lost for "
            << std::setprecision(6) << localization_diff << " s";
-    AERROR << "[PreProcessor] --------------- Emergency stop  because of Localization msg lost -------------!!!";
+    AERROR << " --------------- Emergency stop  because of Localization msg lost -------------!!!";
     return false;
   }
 
@@ -128,7 +128,7 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
 
   if (chassis_info_diff >
       (control_conf_.max_chassis_miss_num() * control_conf_.chassis_period())) {
-    AERROR << "[PreProcessor] Chassis msg lost for " << std::setprecision(6)
+    AERROR << "Chassis msg lost for " << std::setprecision(6)
            << chassis_info_diff << " s";
     // return false;
   }
@@ -138,9 +138,9 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
 
   if (trajectory_diff > (control_conf_.max_planning_miss_num() *
                          control_conf_.trajectory_period())) {
-    AERROR << "[PreProcessor] Trajectory msg lost for " << std::setprecision(6)
+    AERROR << "Trajectory msg lost for " << std::setprecision(6)
            << trajectory_diff << " s";
-    AERROR << "[PreProcessor] --------------- Emergency stop  because of trajectory msg lost -------------!!!";
+    AERROR << "--------------- Emergency stop  because of trajectory msg lost -------------!!!";
     
     return false;
   }

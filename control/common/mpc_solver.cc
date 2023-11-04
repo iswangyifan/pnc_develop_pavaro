@@ -110,7 +110,7 @@ void MpcSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
 
     CalculateGradient();
     work_data_->q = gradient_.data();
-    ADEBUG << "[MpcSolver] Kernel and Gradient time = "
+    ADEBUG << "Kernel and Gradient time = "
            << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
     // calculate Ac
     std::vector<c_float> A_data;
@@ -123,7 +123,7 @@ void MpcSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
         csc_matrix(constraint_num_, total_param_num_, A_data.size(),
                    CopyData(A_data), CopyData(A_indices), CopyData(A_indptr));
 
-    ADEBUG << "[MpcSolver] CalculateMatrixAc time = "
+    ADEBUG << "CalculateMatrixAc time = "
            << pnc::Time::NowInMilliSeconds() - start_time11 << " ms. ";
 
     std::vector<c_float> lower_bounds;
@@ -134,7 +134,7 @@ void MpcSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
     work_data_->u = CopyData(upper_bounds);
   }
 
-  ADEBUG << "[MpcSolver] FormulateMpcProblem time = "
+  ADEBUG << "FormulateMpcProblem time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 }
 
@@ -402,7 +402,7 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
 
   OSQPWorkspace *osqp_workspace = nullptr;
   osqp_workspace = osqp_setup(work_data_, settings_);
-  ADEBUG << "[MpcSolver] osqp_setup time = "
+  ADEBUG << "osqp_setup time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
   // warm start
@@ -416,10 +416,10 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
 
   osqp_solve(osqp_workspace);
 
-  ADEBUG << "[MpcSolver] status:" << osqp_workspace->info->status;
-  ADEBUG << "[MpcSolver] number of iterations taken:"
+  ADEBUG << "status:" << osqp_workspace->info->status;
+  ADEBUG << "number of iterations taken:"
          << osqp_workspace->info->iter;
-  ADEBUG << "[MpcSolver] total time (seconds): "
+  ADEBUG << "total time (seconds): "
          << osqp_workspace->info->run_time;
 
   solve_status_ = osqp_workspace->info->status_val;
@@ -428,18 +428,18 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
   bool succeed =
       (solve_status_ == 1 || solve_status_ == 2 || solve_status_ == -2);
   if (solve_status_ == -2) {
-    AERROR << "[MpcSolver] mpc optimization time out.";
+    AERROR << "mpc optimization time out.";
   }
 
   if (!succeed) {
-    AERROR << "[MpcSolver] failed optimization status:\t"
+    AERROR << "failed optimization status:\t"
            << osqp_workspace->info->status;
     predicted_state->resize(state_num_);
     control_cmd->resize(control_num_);
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   } else if (osqp_workspace->solution == nullptr) {
-    AERROR << "[MpcSolver] The solution from OSQP is nullptr";
+    AERROR << "The solution from OSQP is nullptr";
     predicted_state->resize(state_num_);
     control_cmd->resize(control_num_);
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);

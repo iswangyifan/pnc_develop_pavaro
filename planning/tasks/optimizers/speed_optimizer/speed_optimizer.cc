@@ -215,8 +215,10 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
   std::vector<double> opt_dds;
   if (!piecewise_jerk_speed_optimizer.Optimize(&opt_s, &opt_ds, &opt_dds)) {
     AERROR << "Optimize of PiecewiseJerkSpeedOptimizer ERROR";
-    speed_data->clear();
-    return false;
+    AERROR << "Use lattice result";
+    // speed_data->clear();
+    // return false;
+    return true;
   }
 
   speed_data->clear();

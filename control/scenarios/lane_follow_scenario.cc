@@ -11,18 +11,18 @@ namespace control {
 bool LaneFollowScenario::Process(const LocalView& local_view,
                                  ControlCommand* cmd) {
   if (current_task_ == nullptr) {
-    AERROR << "[LaneFollowScenario] Current task is a null pointer.";
+    AERROR << "Current task is a null pointer.";
     return false;
   }
 
   for (auto* task : task_list_) {
     const auto start_time = pnc::Time::NowInMilliSeconds();
     auto ret = task->Execute(local_view, cmd);
-    ADEBUG << "[LaneFollowScenario] current task: " << task->name();
-    ADEBUG << "[LaneFollowScenario] Execute cost time: "
+    ADEBUG << "current task: " << task->name();
+    ADEBUG << "Execute cost time: "
            << pnc::Time::NowInMilliSeconds() - start_time << " ms.";
     if (!ret) {
-      AERROR << "[LaneFollowScenario] Failed to run task: " << task->name();
+      AERROR << "Failed to run task: " << task->name();
       return false;
       break;
     }

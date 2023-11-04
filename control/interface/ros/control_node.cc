@@ -49,10 +49,10 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
   static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
       new deepway::pnc::GlogHelper{"Control"}};
 
-  ADEBUG << "[ControlNode] " << name << " Node Created!";
+  ADEBUG << name << " Node Created!";
 
   // add time for logger
-  ADEBUG << std::fixed << "[ControlNode] logger start time: "
+  ADEBUG << std::fixed << "logger start time: "
          << deepway::pnc::Time::NowInDateWithSec(
                 deepway::pnc::Time::NowInSeconds());
 
@@ -61,8 +61,7 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
 
 void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
-  ADEBUG << "[ControlNode] Trajectory message received, num: "
-         << msg->header.sequence_num;
+  ADEBUG << "Trajectory message received, num: " << msg->header.sequence_num;
   // ADEBUG << "[ControlNode] Trajectory message received, sent time: "
   //        << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
@@ -71,8 +70,8 @@ void ControlNode::GetTrajectory(
   // ADEBUG << "[ControlNode] GetTrajectory thread: "
   //        << std::this_thread::get_id();
   // ADEBUG << "[ControlNode] total path length: " << msg->total_path_length;
-  ADEBUG << "[ControlNode] path time: " << msg->total_path_time;
-  ADEBUG << "[ControlNode] is replan: " << msg->is_replan
+  ADEBUG << "path time: " << msg->total_path_time;
+  ADEBUG << "is replan: " << msg->is_replan
          << ", trajectory type: " << (int)(msg->trajectory_type);
 
   // convert msg to trajectory of local view
@@ -85,8 +84,8 @@ void ControlNode::GetTrajectory(
 
 void ControlNode::GetLocalization(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
-  ADEBUG << "[ControlNode] Localization message received, sent time: "
-         << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
+  ADEBUG << "Localization message received, sent time: " << std::fixed
+         << std::setprecision(10) << msg->header.timestamp_sec;
   // ADEBUG << "[ControlNode]  receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
@@ -303,7 +302,7 @@ bool ControlNode::Init() {
       "/control/predicted_trajectory_topic", 1);
 
   if (!control_.Init(proto_config_file_path_)) {
-    AERROR << "[ControlNode] Init() Failed!";
+    AERROR << "Init() Failed!";
     return false;
   }
 
@@ -325,14 +324,13 @@ void ControlNode::Run() {
   }
 
   data_recorder_time_ = start_time - control_node_start_time_;
-  ADEBUG << "[ControlNode] now_time: " << data_recorder_time_ << " s.";
-  ADEBUG << "[ControlNode] now_time real : " << std::fixed
-         << std::setprecision(10) << start_time << " s.";
+  ADEBUG << "now_time: " << data_recorder_time_ << " s.";
+  ADEBUG << "now_time real : " << std::fixed << std::setprecision(10)
+         << start_time << " s.";
   control_command_.mutable_debug()->set_record_time(data_recorder_time_);
 
   const double control_cycle_time = start_time - pre_data_recorder_time_;
-  AERROR << "[ControlNode]  control_cycle_time: " << control_cycle_time * 1000.0
-         << " ms.";
+  AERROR << "control_cycle_time: " << control_cycle_time * 1000.0 << " ms.";
   pre_data_recorder_time_ = start_time;
 
   control_.Proc(local_view_, &control_command_);
@@ -344,7 +342,7 @@ void ControlNode::Run() {
   const double visualization_debug_time =
       deepway::pnc::Time::NowInMilliSeconds();
   // ControlVisualization(&control_command_);
-  ADEBUG << "[ControlNode] visualization_debug_time:"
+  ADEBUG << "visualization_debug_time:"
          << deepway::pnc::Time::NowInMilliSeconds() - visualization_debug_time
          << " ms.";
 
@@ -365,26 +363,30 @@ void ControlNode::Run() {
       trajectory_ptr_->vehicle_body_control().epb_request());
   // collision_risk
 
+  // if (control_command_.vehicle_body_control().temporary_stop_request()) {
+  //   control_command_.set_decelerate(0.0);
+  // }
+
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command_, &msg);
   control_writer_->publish(std::move(msg));
-  ADEBUG << "[ControlNode] ControlCommand has sent, wheel_torque :"
+  ADEBUG << "ControlCommand has sent, wheel_torque :"
          << control_command_.wheel_torque()
          << ", steering: " << control_command_.steering()
          << "dec: " << control_command_.decelerate();
 
   const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
   ControlTrajectoriesVisualization(control_command_);
-  ADEBUG << "[ControlNode] show_trajectory_time:"
+  ADEBUG << "show_trajectory_time:"
          << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
          << " ms.";
 
   const double delta_time =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
   if (delta_time > 20.0) {
-    AERROR << "[ControlNode] ControlNode time out :" << delta_time << " ms.";
+    AERROR << "ControlNode time out :" << delta_time << " ms.";
   } else {
-    ADEBUG << "[ControlNode] ControlNode time:" << delta_time << " ms.";
+    ADEBUG << "ControlNode time:" << delta_time << " ms.";
   }
   control_command_.mutable_debug()->set_cost_time(delta_time);  // pre frame
 }
@@ -540,7 +542,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     const deepway::control::ControlCommand &control_command) {
   if (control_command.debug().mpc_debug().predicted_trajectory().empty() ||
       control_command.debug().mpc_debug().resample_trajectory().empty()) {
-    AERROR << "[ControlNode] ControlTrajectoriesVisualization Failed! ";
+    AERROR << "ControlTrajectoriesVisualization Failed! ";
     return;
   }
   // 1. predicted trajectory

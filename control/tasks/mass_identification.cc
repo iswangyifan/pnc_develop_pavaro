@@ -18,8 +18,8 @@ MassIdentification::~MassIdentification() {}
 
 bool MassIdentification::Init(const pnc::TaskConfig &config) {
   config_ = config.mass_identification_config();
-  ADEBUG << "[MassIdentification] config: " << config.ShortDebugString();
-  ADEBUG << "[MassIdentification] MassIdentificationConfig: "
+  ADEBUG << "config: " << config.ShortDebugString();
+  ADEBUG << "MassIdentificationConfig: "
          << config_.ShortDebugString();
 
   // ADEBUG << "[MassIdentification] load vehicle config.";
@@ -44,7 +44,7 @@ bool MassIdentification::Init(const pnc::TaskConfig &config) {
   }
   resistance_force_interpolation_.reset(new pnc::Interpolation2D);
   if (!resistance_force_interpolation_->Init(xyz1)) {
-    AERROR << "[WheelTorqueOptimizer] Fail to load resistance force table";
+    AERROR << "Fail to load resistance force table";
     return false;
   }
   digital_filter_acceleration_x_.Init(FLAGS_control_period, 3.0);
@@ -64,7 +64,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
                                  ControlCommand *const cmd) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
   if (!config_.enable_mass_identification_task()) {
-    ADEBUG << "[MassIdentification] skip mass identification task by config.";
+    ADEBUG << "skip mass identification task by config.";
     injector_->set_vehicle_mass(12446.0);
     return true;
   }
