@@ -39,5 +39,5 @@ pre_processor_config {
 }
 
 post_processor_config {
-  soft_estop_brake: -0.5
+  soft_estop_brake: -1.0
 }

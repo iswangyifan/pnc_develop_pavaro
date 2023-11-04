@@ -242,7 +242,7 @@ stage_config: {
     task_type: WHEEL_TORQUE_OPTIMIZER
     wheel_torque_optimizer_config: {
       max_path_length_when_stopped: 0.5
-      standstill_acceleration: -2.0
+      standstill_acceleration: -1.0
       wheel_torque_rate_limit: 10000
       wheel_torque_max_limit: 20000
       wheel_torque_min_limit: -5000

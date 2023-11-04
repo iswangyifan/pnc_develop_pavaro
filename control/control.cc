@@ -29,7 +29,7 @@ bool Control::Init(const std::string proto_config_file_path) {
   if (control_conf_.has_truck_state_config()) {
     pnc::TruckStateProvider::Init(control_conf_.truck_state_config());
   } else {
-    AERROR << "[Control] Loss Truck State Config.";
+    AERROR << "Loss Truck State Config.";
     return false;
   }
   // ADEBUG << "[Control] before TaskFactory::Init.";
@@ -39,23 +39,23 @@ bool Control::Init(const std::string proto_config_file_path) {
 
   // scenario manager init
   if (!scenario_manager_.Init(control_conf_, injector_)) {
-    AERROR << "[Control] ScenarioManager::Init Failed. ";
+    AERROR << "ScenarioManager::Init Failed. ";
     return false;
   }
   // ADEBUG << "[Control] before pre_processor_.Init.";
 
   // pre and post processor init
   if (!pre_processor_.Init(control_conf_.pre_processor_config(), injector_)) {
-    AERROR << "[Control] PreProcessor::Init Failed. ";
+    AERROR << "PreProcessor::Init Failed. ";
     return false;
   }
 
   if (!post_processor_.Init(control_conf_.post_processor_config(), injector_)) {
-    AERROR << "[Control] PostProcessor::Init Failed. ";
+    AERROR << "PostProcessor::Init Failed. ";
     return false;
   }
 
-  ADEBUG << "[Control] Control::Init success. ";
+  ADEBUG << "Control::Init success. ";
   return true;
 }
 
@@ -65,7 +65,7 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
   if (!injector_->estop()) {
     auto status = VehicleMotionControl(local_view, cmd);
     if (!status) {
-      AERROR << "[Control] VehicleMotionControl Failed !";
+      AERROR << "VehicleMotionControl Failed !";
       injector_->set_estop(true);
       injector_->set_estop_reason("Tasks Calculated Failed!");
     }
@@ -80,11 +80,11 @@ bool Control::VehicleMotionControl(const LocalView &local_view,
                                    ControlCommand *const cmd) {
   scenario_manager_.Update(local_view);
   scenario_ = scenario_manager_.scenario();
-  ADEBUG << "[Control] current scenario name:" << scenario_->name();
+  ADEBUG << "current scenario name:" << scenario_->name();
   auto result = scenario_->Process(local_view, cmd);
 
   if (!result) {
-    AERROR << "[Control] scenario_->Process Failed !";
+    AERROR << "scenario_->Process Failed !";
     return false;
   }
 

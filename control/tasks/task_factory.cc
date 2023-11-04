@@ -47,7 +47,7 @@ bool TaskFactory::Init(const ControlConfig& config,
         default_task_config;
   }
   RegisterTasks(injector);
-  ADEBUG << "[TaskFactory] TaskFactory::Init Success";
+  ADEBUG << "TaskFactory::Init Success";
   return true;
 }
 
@@ -56,7 +56,7 @@ std::shared_ptr<Task> TaskFactory::CreateTask(
     const std::shared_ptr<DependencyInjector>& injector) {
   auto task_iter = task_map_.find(config.task_type());
   if (task_iter == task_map_.end()) {
-    AERROR << "[TaskFactory] TASK has not been Registered!";
+    AERROR << "TASK has not been Registered!";
     return nullptr;
   }
   auto default_task_config_iter =
@@ -70,10 +70,10 @@ std::shared_ptr<Task> TaskFactory::CreateTask(
   task_ptr->Reset();
 
   if (!task_ptr->Init(task_config)) {
-    AERROR << "[TaskFactory] task_ptr->Init(task_config) Failed !";
+    AERROR << "task_ptr->Init(task_config) Failed !";
     return nullptr;
   }
-  ADEBUG << "[TaskFactory] CreateTask success !";
+  ADEBUG << "CreateTask success !";
   return task_ptr;
 }
 

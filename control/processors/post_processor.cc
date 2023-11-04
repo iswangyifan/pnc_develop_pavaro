@@ -37,7 +37,7 @@ bool PostProcessor::Proc(ControlCommand *control_command) {
     first_frame_ = false;
   }
   if (injector_->estop()) {
-    AERROR << "[PostProcessor] estop control command !";
+    AERROR << "estop control command !";
     // set emergency stop command
     control_command->set_wheel_torque(0.0);
     if (!first_frame_) {
@@ -60,7 +60,7 @@ bool PostProcessor::Proc(ControlCommand *control_command) {
   control_command->mutable_header()->set_timestamp_sec(curent_time);
   control_command->mutable_header()->set_module_name("control");
   control_command->mutable_header()->set_sequence_num(++control_count_);
-  ADEBUG << "[PostProcessor] control_count:" << control_count_;
+  ADEBUG << "control_count:" << control_count_;
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);

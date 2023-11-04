@@ -21,7 +21,7 @@ tractor_config {
   max_deceleration: 6.0
   max_torque: 1600.0
   max_steer_angle: 800.0
-  max_steer_angle_rate: 100.0
+  max_steer_angle_rate: 200.0
   steer_ratio: 24.85
   max_abs_speed_when_stopped: 0.2
   brake_deadzone: 0.01
