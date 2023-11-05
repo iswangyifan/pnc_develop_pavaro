@@ -27,9 +27,11 @@ bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
                  const std::list<ReferenceLine>& reference_lines,
                  const LocalView& local_view,
+                 const bool is_replan,
                  std::vector<pnc::TrajectoryPoint>* const stitching_trajectory) {
   const double time_1 = pnc::Time::NowInSeconds();
   planning_start_time_ = current_timestamp;
+  is_replan_ = is_replan;
   planning_start_point_ = stitching_trajectory->back();
   stitching_trajectory_ = stitching_trajectory;
   truck_state_ = truck_state;
@@ -282,6 +284,8 @@ const std::vector<const Obstacle*> Frame::obstacles() const {
 }
 
 const double Frame::planning_start_time() const { return planning_start_time_; }
+
+const bool Frame::is_replan() const { return is_replan_; }
 
 const std::string& Frame::ego_lane_id() const { return ego_lane_id_; }
 

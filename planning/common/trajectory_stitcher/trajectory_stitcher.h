@@ -23,6 +23,7 @@ class TrajectoryStitcher {
       const double current_timestamp,
       const double planning_cycle_time, 
       const PublishableTrajectory* prev_trajectory,
+      bool* const replan,
       std::string* const replan_reason);
 
   static void TransformLastPublishedTrajectory(

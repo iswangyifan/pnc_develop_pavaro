@@ -65,6 +65,10 @@ class TruckModelOptimizer {
 
   void SetTarget(const double x, const double y, const double theta);
 
+  void set_is_replan(const bool is_replan) {
+    is_replan_ = is_replan;
+  }
+
  private:
   bool InitLocalVirables(
       const pnc::PathPoint& start_point,
@@ -128,6 +132,7 @@ class TruckModelOptimizer {
       const CornerType& type, const double kappa);
 
  private:
+  bool is_replan_ = false;
   bool status_ = false;
   std::string boundary_label_;
   double cost_ = std::numeric_limits<double>::infinity();
