@@ -92,13 +92,14 @@ bool Planning::Process(const LocalView& local_view,
 
   const double planning_cycle_time =
       1.0 / static_cast<double>(FLAGS_planning_loop_rate);
-
+  
+  bool is_replan = false;
   std::string replan_reason = "";
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, local_view_.HNP_status.get(),
           start_timestamp, planning_cycle_time,
-          internal_->mutable_publishable_trajectory(), &replan_reason);
+          internal_->mutable_publishable_trajectory(), &is_replan, &replan_reason);
 
   pnc::TrajectoryPoint& planning_start_point = stitching_trajectory.back();
   std::list<ReferenceLine> reference_lines;
@@ -111,11 +112,11 @@ bool Planning::Process(const LocalView& local_view,
   }
 
   frame_->Init(start_timestamp, truck_state,
-               reference_lines, local_view_, &stitching_trajectory);
+               reference_lines, local_view_, is_replan, &stitching_trajectory);
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {
-    FillPlanningPb(stitching_trajectory.size() == 1, replan_reason, ptr_trajectory_pb);
+    FillPlanningPb(is_replan, replan_reason, ptr_trajectory_pb);
     internal_->mutable_last_planning_status()->CopyFrom(
         internal_->planning_status());
     internal_->set_fallback_counter(0);

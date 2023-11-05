@@ -34,6 +34,7 @@ class Frame {
             const pnc::TruckState& truck_state,
             const std::list<pnc_map::ReferenceLine>& reference_lines,
             const LocalView& local_view,
+            const bool is_replan,
             std::vector<pnc::TrajectoryPoint>* const stitching_trajectory);
 
   std::list<std::shared_ptr<ReferenceLineInfo>>
@@ -80,6 +81,7 @@ class Frame {
   const std::vector<const Obstacle*> obstacles() const;
 
   const double planning_start_time() const;
+  const bool is_replan() const;
   const std::string& ego_lane_id() const;
   const std::string& recommended_lane_id() const;
 
@@ -105,6 +107,7 @@ class Frame {
   
  private:
   double planning_start_time_;
+  bool is_replan_;
   LocalView local_view_;
   pnc::TrajectoryPoint planning_start_point_;
   pnc::TruckState truck_state_;

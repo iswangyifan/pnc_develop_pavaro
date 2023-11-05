@@ -19,14 +19,17 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const double current_timestamp,
     const double planning_cycle_time, 
     const PublishableTrajectory* prev_trajectory,
+    bool* const replan,
     std::string* const replan_reason) {
   if (!FLAGS_enable_trajectory_stitcher) {
     AINFO << "stitch is disabled by gflags.";
+    *replan = true;
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
 
   if (!prev_trajectory || prev_trajectory->empty()) {
     AINFO << "replan for nor previous trajectory.";
+    *replan = true;
     *replan_reason = "no_previous_trajectory";
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
@@ -36,6 +39,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
        hnp_status->status() == pnc::HNPStatus::HNP_READY ||
        hnp_status->status() == pnc::HNPStatus::HNP_FAILURE)) {
     AINFO << "replan for HNP Status is not in Control status.";
+    *replan = true;
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
   // if (truck_state.driving_mode() != pnc::DrivingMode::COMPLETE_AUTO_DRIVE) {
@@ -55,6 +59,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   if (time_matched_index == 0 &&
       veh_relative_time < prev_trajectory->StartPoint().relative_time()) {
     AINFO << "current time smaller than the previous trajectory's first time";
+    *replan = true;
     *replan_reason = "current_time_smaller";
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
@@ -63,6 +68,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
       static_cast<uint32_t>(time_matched_index));
   if (!time_matched_point.has_path_point()) {
     AINFO << "replan for previous trajectory missed path point.";
+    *replan = true;
     *replan_reason = "previous_path_point_missed";
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
@@ -82,12 +88,14 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   
   if (std::fabs(lat_diff) > FLAGS_replan_lateral_distance_threshold) {
     AINFO << "replan for lat_diff";
+    *replan = true;
     *replan_reason = "lat_diff";
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
 
   if (std::fabs(lon_diff) > FLAGS_replan_longitudinal_distance_threshold) {
     AINFO << "replan for lon_diff";
+    *replan = true;
     *replan_reason = "lon_diff";
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
@@ -96,6 +104,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   size_t forward_time_index;
   if (!prev_trajectory->QueryLowerBoundPoint(forward_rel_time, &forward_time_index)) {
     *replan_reason = "query_lower_bound_point";
+    *replan = true;
     return ComputeReinitStitchingTrajectory(planning_cycle_time, truck_state);
   }
   ADEBUG << "Position matched index:\t" << position_matched_index;
@@ -114,6 +123,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   for (auto& tp : stitching_trajectory) {
     if (!tp.has_path_point()) {
       AWARN << "replan for previous trajectory missed path point";
+      *replan = true;
       *replan_reason = "previous_path_point_missed";
       return ComputeReinitStitchingTrajectory(planning_cycle_time,
                                               truck_state);
@@ -122,6 +132,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
                          current_timestamp);
     tp.mutable_path_point()->set_s(tp.path_point().s() - zero_s);
   }
+  *replan = false;
   return stitching_trajectory;
 }
 

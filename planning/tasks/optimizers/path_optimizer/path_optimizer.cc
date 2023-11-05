@@ -90,6 +90,7 @@ bool PathOptimizer::OptimizeMultiThread() {
   std::vector<std::future<bool>> results;
   for (int i = 0; i < 2; ++i) {
     auto& optimizer = truck_model_optimizers_[i];
+    optimizer.set_is_replan(frame_->is_replan());
     optimizer.set_weights(optimizer_weights);
     optimizer.SetSpeedInfo(init_speed, cruise_speed);
 
@@ -156,6 +157,7 @@ bool PathOptimizer::OptimizeSequence() {
   double init_speed = reference_line_info_->planning_start_point().v();
   double cruise_speed = reference_line_info_->cruise_speed();
   truck_model_optimizer_.SetSpeedInfo(init_speed, cruise_speed);
+  truck_model_optimizer_.set_is_replan(frame_->is_replan());
   
   const auto& reference_line = reference_line_info_->reference_line();
 
