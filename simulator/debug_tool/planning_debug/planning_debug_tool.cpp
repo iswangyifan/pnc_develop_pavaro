@@ -432,12 +432,14 @@ void DebugTool::GenerateChart() {
         plt::close();
         figure_has_opened = false;
       }
-      std::this_thread::yield();
+      // std::this_thread::yield();
+      usleep(1000);
       continue;
     }
 
     if (!planning_traj_) {
-      std::this_thread::yield();
+      // std::this_thread::yield();
+      usleep(1000);
       continue;
     }
 
@@ -779,7 +781,8 @@ void DebugTool::PublishOverlayText() {
       planning_ss << "TURN_RIGHT";
     }
     planning_ss << "\n";
-    planning_ss << "target_speed: " << planning_traj_->target_speed;
+    planning_ss << "target_speed: " << planning_traj_->target_speed << " ("
+                << planning_traj_->target_speed * 3.6 << " km/h)";
     planning_ss << "\n";
     planning_ss << "error_code: " << planning_traj_->error_code;
     planning_ss << "\n";
