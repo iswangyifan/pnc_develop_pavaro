@@ -849,11 +849,11 @@ void DebugTool::PublishRouting() {
   text_marker.header.frame_id = "vehicle";
   text_marker.action = visualization_msgs::msg::Marker::ADD;
   auto x_offset = std::get<0>(routing_info_) -
-                  localization_->local_localize_result.position.x;
+                  localization_->global_localize_result.global_level.mercator_x;
   auto y_offset = std::get<1>(routing_info_) -
-                  localization_->local_localize_result.position.y;
-  auto cos = std::cos(localization_->local_localize_result.euler_ypr.x);
-  auto sin = std::sin(localization_->local_localize_result.euler_ypr.x);
+                  localization_->global_localize_result.global_level.mercator_y;
+  auto cos = std::cos(localization_->global_localize_result.global_level.yaw + M_PI_2);
+  auto sin = std::sin(localization_->global_localize_result.global_level.yaw + M_PI_2);
   text_marker.pose.position.x = x_offset * cos + y_offset * sin;
   text_marker.pose.position.y = y_offset * cos - x_offset * sin;
   text_marker.pose.orientation.w = 1.0;
