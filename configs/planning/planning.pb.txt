@@ -46,8 +46,8 @@ default_task_config: {
     enable_multi_thread: true
     defalut_weights {
       area: 1.5
-      l: 150.0
-      theta: 10.0
+      l: 10.0
+      theta: 0.5
       beta: 0.0
       kappa: 1000.0
       dkappa: 10000.0
@@ -58,11 +58,11 @@ default_task_config: {
     }
     lane_change_weights {
       area: 1.5
-      l: 150.0
-      theta: 10.0
+      l: 10.0
+      theta: 0.5
       beta: 0.0
-      kappa: 1000.0
-      dkappa: 10000.0
+      kappa: 100000.0
+      dkappa: 220000000.0
       target_l_slack: 0.0
       target_theta_slack: 0.0
       max_target_l_slack_: 0.0

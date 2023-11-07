@@ -16,6 +16,7 @@
 #include "planning/common/path/path_data.h"
 #include "task_config.pb.h"
 #include "truck_config.pb.h"
+#include "planning_status.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -67,6 +68,10 @@ class TruckModelOptimizer {
 
   void set_is_replan(const bool is_replan) {
     is_replan_ = is_replan;
+  }
+
+  void set_lane_change_status(const LaneChangeStatus& lane_change_status) {
+    lane_change_status_ = lane_change_status;
   }
 
  private:
@@ -133,6 +138,7 @@ class TruckModelOptimizer {
 
  private:
   bool is_replan_ = false;
+  LaneChangeStatus lane_change_status_;
   bool status_ = false;
   std::string boundary_label_;
   double cost_ = std::numeric_limits<double>::infinity();
