@@ -93,6 +93,7 @@ bool PathOptimizer::OptimizeMultiThread() {
     optimizer.set_is_replan(frame_->is_replan());
     optimizer.set_weights(optimizer_weights);
     optimizer.SetSpeedInfo(init_speed, cruise_speed);
+    optimizer.set_lane_change_status(lane_change_status);
 
     if (internal_->planning_status().has_path_point_to_pass_through()) {
       auto& target = internal_->planning_status().path_point_to_pass_through();
@@ -158,6 +159,7 @@ bool PathOptimizer::OptimizeSequence() {
   double cruise_speed = reference_line_info_->cruise_speed();
   truck_model_optimizer_.SetSpeedInfo(init_speed, cruise_speed);
   truck_model_optimizer_.set_is_replan(frame_->is_replan());
+  truck_model_optimizer_.set_lane_change_status(lane_change_status);
   
   const auto& reference_line = reference_line_info_->reference_line();
 

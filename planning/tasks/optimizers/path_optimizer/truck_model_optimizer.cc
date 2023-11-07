@@ -224,12 +224,18 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
 
   double init_kappa = start_point.kappa();
   if (is_replan_ && init_speed_ < 1.0 / 3.6) {
+    l = std::fabs(l) < 0.1 ? 0.0 : l;
+    tractor_theta_error = std::fabs(tractor_theta_error) < 2.0 / 180.0 * M_PI ? 0.0 : tractor_theta_error;
     init_kappa = reference_point.kappa();
   }
 
-  if (is_replan_) {
-    l = std::fabs(l) < 0.1 ? 0.0 : l;
-    tractor_theta_error = std::fabs(tractor_theta_error) < 2.0 / 180.0 * M_PI ? 0.0 : tractor_theta_error;
+  if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) {
+    if (std::fabs(l) < 0.1 && 
+        std::fabs(tractor_theta_error) < 1.0 / 180.0 * M_PI) {
+      l = 0.0;
+      tractor_theta_error = 0.0;
+      init_kappa = reference_point.kappa();
+    }
   }
 
   if (TruckStateProvider::is_trailer_jointed()) {
@@ -507,9 +513,28 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   // cost function
   const double speed = (cruise_speed_ + init_speed_) / 2.0;
   tractor_Q_(0, 0) = weights_.l();
-  tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-  tractor_Q_(2, 2) = weights_.kappa();
-  tractor_R_(0, 0) = weights_.dkappa();
+  if (speed > 75.0 / 3.6) {
+    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed * speed, 5.0) * 2.0;
+    tractor_Q_(2, 2) = weights_.kappa() * speed;
+    tractor_R_(0, 0) = weights_.dkappa() * speed * 2.0;
+  } else if (speed > 55.0 / 3.6) {
+    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed * speed, 5.0);
+    tractor_Q_(2, 2) = weights_.kappa() * speed;
+    tractor_R_(0, 0) = weights_.dkappa() * speed;
+  } else if (speed > 45 / 3.6) {
+    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+    tractor_Q_(2, 2) = weights_.kappa() * speed;
+    tractor_R_(0, 0) = weights_.dkappa() * speed / 2.0;
+  } else if (speed > 35 / 3.6) {
+    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+    tractor_Q_(2, 2) = weights_.kappa() * speed;
+    tractor_R_(0, 0) = weights_.dkappa() * speed / 4.0;
+  } else {
+    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+    tractor_Q_(2, 2) = weights_.kappa() * speed;
+    tractor_R_(0, 0) = weights_.dkappa() * speed / 10.0;
+  }
+  
   tractor_q_[0] = -weights_.l() * target_l_;
   // tractor_q_[1] = -weights_.theta() * std::fmax(speed * speed, 5.0) * target_theta_error_;
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
