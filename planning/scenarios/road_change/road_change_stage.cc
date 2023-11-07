@@ -27,24 +27,35 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
   Stage::Process(frame);
   internal_->mutable_planning_status()->clear_path_point_to_pass_through();
   auto lane_ids = frame->LanesToChangePoint();
-  auto target_lane_id = frame->ego_lane_id();
-  auto ego_iter =
-      std::find(lane_ids.begin(), lane_ids.end(), frame->ego_lane_id());
-  if (ego_iter != lane_ids.end() && ego_iter != lane_ids.end() - 1) {
-    target_lane_id = *std::next(ego_iter);
-  }
-  const double lane_segment = FLAGS_road_change_near_distance_threshold;
-  int lanes_to_target = std::distance(ego_iter, lane_ids.end() - 1);
   auto change_point_dist = frame->DistToChangePoint();
-  bool near = lanes_to_target > 0 &&
-              change_point_dist <= lane_segment * lanes_to_target;
+  auto target_lane_id = frame->ego_lane_id();
+  auto lanes_to_target = 0;
+  auto near = false;
+  if (lane_ids.empty() || frame->ego_lane_id() == lane_ids.back()) {
+    ADEBUG << "RoadChange : empty or back, clear lane_ids";
+    frame->ClearLanesToChangePoint();
+  } else {
+    auto ego_iter =
+        std::find(lane_ids.begin(), lane_ids.end(), frame->ego_lane_id());
+    if (ego_iter != lane_ids.end()) {
+      target_lane_id = *std::next(ego_iter);
+    } else {
+      ADEBUG << "RoadChange : end, clear lane_ids";
+      frame->ClearLanesToChangePoint();
+    }
+    lanes_to_target = std::distance(ego_iter, lane_ids.end() - 1);
+    near = lanes_to_target > 0 &&
+           change_point_dist <=
+               FLAGS_road_change_near_distance_threshold * lanes_to_target;
+  }
   if(!lane_decider_ptr_->Process(target_lane_id, near, frame)) {
     return Stage::Status::ERROR;
   }
   auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   if (near) {
     auto current_lane_remain =
-        change_point_dist - lane_segment * (lanes_to_target - 1);
+        change_point_dist -
+        FLAGS_road_change_near_distance_threshold * (lanes_to_target - 1);
     if (current_lane_remain < 0) {
       AERROR << "RoadChange: missing: lanes_to_target: " << lanes_to_target
              << " current_lane_remain: " << current_lane_remain;
@@ -59,7 +70,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
         self_ref_line_info->reference_line().XYToSL(truck_xy, &truck_sl)
             ? truck_sl.s() : 25;
 
-    const double stop_margin = 10.0;
+    const double stop_margin = 20.0;
     const std::string stop_id =
         "830000" + self_ref_line_info->reference_line().id();
     auto stop_s = std::max(0.0, truck_s + current_lane_remain - stop_margin);

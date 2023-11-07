@@ -331,7 +331,8 @@ void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
     deepway::pnc::Point2DConversion(
         change_point, local_view_.routing->mutable_change_point());
   }
-  local_view_.routing->set_direction(static_cast<uint32_t>(msg.direction));
+  local_view_.routing->set_direction(
+      static_cast<deepway::pnc::Routing::DirectionType>(msg.direction));
   local_view_.routing->mutable_header()->set_timestamp_sec(
       deepway::pnc::Time::NowInSeconds());
   ADEBUG << "Receive routing message: "

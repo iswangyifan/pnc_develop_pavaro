@@ -392,26 +392,32 @@ void Frame::BuildRoadChangeInfo() {
   change_point_xy_.set_y(local_view_.routing->change_point().y());
   change_direction_ = local_view_.routing->direction();
 
+  if ((change_direction_ == pnc::Routing::FORWARD ||
+       change_direction_ == pnc::Routing::NA) &&
+      lane_ids_.size() > 1) {  // todo: better to use lane_change_status
+    return;
+  }
+
   // todo by tony: analyze lane path from hdmap
   lane_ids_.clear();
   if (cur_reference_line_info_) {
     lane_ids_.emplace_back(cur_reference_line_info_->reference_line().id());
   }
   switch (change_direction_) {
-    case 1:
+    case pnc::Routing::LEFT:
       if (left_reference_line_info_) {
         lane_ids_.emplace_back(
             left_reference_line_info_->reference_line().id());
       }
       break;
-    case 2:
+    case pnc::Routing::RIGHT:
       if (right_reference_line_info_) {
         lane_ids_.emplace_back(
             right_reference_line_info_->reference_line().id());
       }
       break;
-    case 0:
-    case 3:
+    case pnc::Routing::FORWARD:
+    case pnc::Routing::NA:
     default:
       break;
   }

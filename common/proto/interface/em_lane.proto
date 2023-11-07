@@ -12,6 +12,10 @@ enum LaneOrder {
   SECOND_LANE = 2;
   THIRD_LANE = 3;
   FORTH_LANE = 4;
+  FIFTH_LANE = 5;
+  SIXTH_LANE = 6;
+  SEVENTH_LANE = 7;
+  EIGHTH_LANE = 8;
 }
 
 // 三次曲线 
