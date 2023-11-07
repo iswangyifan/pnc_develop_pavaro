@@ -574,6 +574,10 @@ void MpcOptimizer::UpdateQRMatrix(MpcDebug* const debug) {
     // add set function later...
     // mpc_solver.set_
   }
+  if (pnc::TruckStateProvider::speed() > 70 / 3.6) {
+    matrix_q_(1, 1) = 250;
+    matrix_qf_(1, 1) = 2500;
+  }
 
   std::vector<double> temp;
 
