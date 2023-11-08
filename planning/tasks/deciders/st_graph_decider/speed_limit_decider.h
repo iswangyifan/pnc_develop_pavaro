@@ -25,6 +25,8 @@ class SpeedLimitDecider {
   SpeedLimitDecider(const SpeedLimitDecider& speed_limit_decider);
   double MaxKappaInSlidingWindow(
       const std::vector<pnc::PathPoint>& planned_path, const int i);
+  double MeanKappaInSlidingWindow(
+      const std::vector<pnc::PathPoint>& planned_path, const int i);
 
  private:
   const StGraphDeciderConfig& st_graph_config_;
@@ -32,6 +34,7 @@ class SpeedLimitDecider {
   Frame* frame_;
   std::deque<int> index_q_;
   int sliding_window_size_;
+  double mean_filter_sum_ = 0.0;
 };
 
 } // namespace planning    

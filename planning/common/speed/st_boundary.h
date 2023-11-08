@@ -56,6 +56,8 @@ class STBoundary : public pnc::Polygon2d {
   void set_id(const std::string& id) { id_ = id; };
 
   void set_boundary_type(const BoundaryType& type) { boundary_type_ = type; };
+  void set_accurate_stop(bool is_accurate_stop);
+  const bool is_accurate_stop() const;
 
   double min_s() const { return min_s_; };
   double min_t() const { return min_t_; };
@@ -110,6 +112,8 @@ class STBoundary : public pnc::Polygon2d {
   STPoint bottom_right_point_;
   STPoint upper_left_point_;
   STPoint upper_right_point_;
+
+  bool is_accurate_stop_ = false;
   
 
 };

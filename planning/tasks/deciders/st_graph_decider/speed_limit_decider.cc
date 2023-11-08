@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "common/math/vec2d.h"
+#include "common/filter/mean_filter.h"
 #include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
@@ -26,12 +27,15 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   const auto& frenet_points = 
       reference_line_info_->path_data().frenet_points();
   const pnc::TruckConfig& truck_config = pnc::TruckConfigProvider::GetConfig();
-  index_q_.clear();
+
   if (st_graph_config_.enable_preview_speed_limit()) {
     int num = planned_path.back().s() /
               st_graph_config_.preveiw_speed_limit_delta_s();
     num = std::max(num, 1);
     sliding_window_size_ = planned_path.size() / num;
+    ADEBUG << "sliding window size: " << sliding_window_size_;
+    index_q_.clear();
+    mean_filter_sum_ = 0.0;
   }
   for (size_t i = 0; i < frenet_points.size(); ++i) {
     double frenet_point_s = frenet_points.at(i).s();
@@ -43,6 +47,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     double cal_kappa = planned_path.at(i).kappa();
     if (st_graph_config_.enable_preview_speed_limit()) {
      cal_kappa = MaxKappaInSlidingWindow(planned_path, i);
+    //  cal_kappa = MeanKappaInSlidingWindow(planned_path, i);
     }
     if (std::fabs(cal_kappa) > st_graph_config_.minimal_kappa()) {
         speed_limit_from_centripetal_acc =
@@ -142,6 +147,27 @@ double SpeedLimitDecider::MaxKappaInSlidingWindow(
     index_q_.push_front(i + k - 1);
   }
   return planned_path[index_q_.front()].kappa();
+}
+
+double SpeedLimitDecider::MeanKappaInSlidingWindow(
+    const std::vector<pnc::PathPoint>& planned_path, const int i) {
+  int k = sliding_window_size_;
+  if (i == 0) {
+    for (int j = 0; j < k; ++j) {
+      mean_filter_sum_ += std::fabs(planned_path[j].kappa());
+    }
+    return mean_filter_sum_ / k;
+  }
+  if (i > planned_path.size() - k) {
+    mean_filter_sum_ -= std::fabs(planned_path[i - 1].kappa());
+
+    return mean_filter_sum_ / (planned_path.size() - i);
+  }
+  mean_filter_sum_ += std::fabs(planned_path[i + k - 1].kappa());
+  mean_filter_sum_ -= std::fabs(planned_path[i- 1].kappa());
+  return mean_filter_sum_ / k;
+  
+
 }
 
 } // namespace planning

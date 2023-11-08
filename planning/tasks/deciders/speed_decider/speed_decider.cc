@@ -26,8 +26,8 @@ SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
   }
 }
 
-void SpeedDecider::Init(const pnc::TaskConfig& config) { 
-  config_ = config; 
+void SpeedDecider::Init(const pnc::TaskConfig& config) {
+  config_ = config;
   speed_decider_config_ = config.speed_decider_config();
 }
 
@@ -36,8 +36,9 @@ void SpeedDecider::Reset() {
   frame_ = nullptr;
 }
 
-bool SpeedDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-                           Frame* const frame) {
+bool SpeedDecider::Process(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    Frame* const frame) {
   if (reference_line_info == nullptr || frame == nullptr) {
     AERROR << "The pointer to reference line info is nullptr";
     return false;
@@ -74,7 +75,8 @@ bool SpeedDecider::GenerateLonPolynomial(
   double cruising_speed = reference_line_info_->cruise_speed();
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
 
-  const auto& lane_change_status = internal_->planning_status().lane_change_status();
+  const auto& lane_change_status =
+      internal_->planning_status().lane_change_status();
   Trajectory1dGenerator trajectory1d_generator(
       cruising_speed, speed_decider_config_, truck_config, init_s,
       reference_line_info_->path_data(), st_graph_data, lane_change_status);
@@ -96,7 +98,7 @@ bool SpeedDecider::GenerateLonPolynomial(
   ADEBUG << "final polynomial end state: s = "
          << final_poly_ptr->end_state().first[0]
          << "m ,v= " << final_poly_ptr->end_state().first[1]
-         << "m/s ,t = " << final_poly_ptr->end_state().second 
+         << "m/s ,t = " << final_poly_ptr->end_state().second
          << "s, label= " << final_poly_ptr->label();
   return true;
 }
@@ -132,7 +134,8 @@ bool SpeedDecider::MakeObjectsDecision(
             GenerateObjectFollowDecision(st_boundary);
         mutable_obstacle->set_longitudinal_decision(follow_decision);
         break;
-      } case SpeedDecider::STLocation::ABOVE: {
+      }
+      case SpeedDecider::STLocation::ABOVE: {
         ObjectDecisionType overtake_decision;
         *overtake_decision.mutable_overtake() =
             GenerateObjectOvertakeDecision(st_boundary);
@@ -152,18 +155,19 @@ bool SpeedDecider::MakeObjectsDecision(
 ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
     const STBoundary& st_boundary) const {
   ObjectFollow follow_decision;
-  double thw = FLAGS_longitudinal_follow_time_gap, safe_distance = FLAGS_longitudinal_safe_distance;
+  double thw = FLAGS_longitudinal_follow_time_gap,
+         safe_distance = FLAGS_longitudinal_safe_distance;
   double left_btm_s = st_boundary.bottom_left_point().s();
   double delta_s =
       left_btm_s -
       (reference_line_info_->planning_start_point().v() * thw + safe_distance);
   const auto& path_data = reference_line_info_->path_data();
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
-  double delta_s_from_ego_head = delta_s + 
-      truck_config.tractor_config().wheel_base() + 
+  double delta_s_from_ego_head =
+      delta_s + truck_config.tractor_config().wheel_base() +
       truck_config.tractor_config().front_overhang_length();
-  auto match_point =
-      pnc::PathMatcher::MatchToPath(path_data.planned_path(), delta_s_from_ego_head);
+  auto match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
+                                                   delta_s_from_ego_head);
   follow_decision.mutable_fence_point()->set_x(match_point.x());
   follow_decision.mutable_fence_point()->set_y(match_point.y());
   follow_decision.set_fence_heading(match_point.theta());
@@ -171,19 +175,16 @@ ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
 }
 
 void SpeedDecider::UpdateObjectStopDecision(
-    const STBoundary& st_boundary, 
-    ObjectDecisionType* stop_decision) const {
+    const STBoundary& st_boundary, ObjectDecisionType* stop_decision) const {
   double left_btm_s = st_boundary.bottom_left_point().s();
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
-  double delta_s_from_ego_head = 
-      left_btm_s - 
-      FLAGS_longitudinal_safe_distance + 
-      truck_config.tractor_config().wheel_base() + 
+  double delta_s_from_ego_head =
+      left_btm_s - FLAGS_longitudinal_safe_distance +
+      truck_config.tractor_config().wheel_base() +
       truck_config.tractor_config().front_overhang_length();
   const auto& path_data = reference_line_info_->path_data();
-  auto match_point =
-      pnc::PathMatcher::MatchToPath(
-        path_data.planned_path(), delta_s_from_ego_head);
+  auto match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
+                                                   delta_s_from_ego_head);
   stop_decision->mutable_stop()->mutable_fence_point()->set_x(match_point.x());
   stop_decision->mutable_stop()->mutable_fence_point()->set_y(match_point.y());
   stop_decision->mutable_stop()->set_fence_heading(match_point.theta());
@@ -192,7 +193,8 @@ void SpeedDecider::UpdateObjectStopDecision(
 ObjectOvertake SpeedDecider::GenerateObjectOvertakeDecision(
     const STBoundary& st_boundary) const {
   ObjectOvertake overtake_decision;
-  double thw = FLAGS_longitudinal_follow_time_gap, safe_distance = FLAGS_longitudinal_safe_distance;
+  double thw = FLAGS_longitudinal_follow_time_gap,
+         safe_distance = FLAGS_longitudinal_safe_distance;
   double left_up_s = st_boundary.upper_left_point().s();
   double delta_s =
       left_up_s +
@@ -236,22 +238,51 @@ bool SpeedDecider::UpdateSpeedData(
   double s = 0.0, v = 0.0, a = 0.0, da = 0.0;
   double end_sample_time = final_poly_ptr->end_state().second;
   double t_step = speed_decider_config_.dense_time_resolution();
-  for (double t = t_step;
-       t <= FLAGS_trajectory_time_length;
-       t += t_step) {
-    if (t <= end_sample_time ) {
-      s = std::max(0.0, final_poly_ptr->Eval(0, t));
-      v = std::max(0.0, final_poly_ptr->Eval(1, t));
-      a = final_poly_ptr->Eval(2, t);
-      da = final_poly_ptr->Eval(3, t);
-    } else {
-      s += v * t_step;
-      a = 0;
-      da = 0; 
-    }
 
+  // backward: modify reverse conditions
+  int sample_num = (int)(end_sample_time / t_step);
+  std::vector<double> ref_s(sample_num + 1);
+  std::vector<double> ref_ds(sample_num + 1);
+  std::vector<double> ref_dds(sample_num + 1);
+  ref_s[sample_num] = std::max(0.0, final_poly_ptr->Eval(0, sample_num * t_step));
+  ref_ds[sample_num] = std::max(0.0, final_poly_ptr->Eval(1, sample_num * t_step));
+  ref_s[0] = 0.0;
+  ref_ds[0] = planning_start_point.v();
+  ref_dds[0] = planning_start_point.a();
+
+  for (int i = sample_num - 1; i > 0; --i) {
+    s = std::max(0.0, final_poly_ptr->Eval(0, i * t_step));
+    v = std::max(0.0, final_poly_ptr->Eval(1, i * t_step));
+    if (s > ref_s[i + 1]) {
+      s = ref_s[i + 1];
+      v = 0.0;
+    }
+    ref_s[i] = s;
+    ref_ds[i] = v;
+  }
+  // forwark: modify speed more than cruising speed
+  for (int i = 1; i < sample_num + 1; ++i) {
+    if (ref_ds[i] > reference_line_info_->cruise_speed()) {
+      ref_ds[i] = reference_line_info_->cruise_speed();
+    }
+    ref_s[i] = ref_s[i - 1] + ref_ds[i] * t_step;
+    ref_dds[i] = (ref_ds[i] - ref_ds[i - 1]) / t_step;
+    // da = 2.0 * (ref_ds[i] - ref_ds[i - 1] - ref_dds[i - 1] * t_step) /
+    //      (t_step * t_step);
+    da = (ref_dds[i] - ref_dds[i - 1]) / t_step;
+    speed_data->AppendSpeedPoint(t_step * i, ref_s[i], ref_ds[i], ref_dds[i],
+                                 da);
+  }
+  s = ref_s.back();
+  for (double t = t_step * (sample_num + 1); t <= FLAGS_trajectory_time_length;
+       t += t_step) {
+    s += ref_ds.back() * t_step;
+    v = ref_ds.back();
+    a = 0;
+    da = 0;
     speed_data->AppendSpeedPoint(t, s, v, a, da);
   }
+
   if (speed_data->size() < 2) {
     return false;
   }
@@ -270,7 +301,8 @@ void SpeedDecider::DrawDebugInfo() {
   const auto& st_graph_data = reference_line_info_->st_graph_data();
 
   chart_1->mutable_options()->mutable_y()->set_min(-5);
-  chart_1->mutable_options()->mutable_y()->set_max(st_graph_data.path_length()*1.1);
+  chart_1->mutable_options()->mutable_y()->set_max(st_graph_data.path_length() *
+                                                   1.1);
   chart_1->mutable_options()->mutable_y()->set_label_string("s(m)");
   const auto& st_boundaries = st_graph_data.st_boundaries();
 
@@ -298,7 +330,7 @@ void SpeedDecider::DrawDebugInfo() {
     point2d->set_x(speed_point.t());
     point2d->set_y(speed_point.s());
   }
-  
+
   pnc::Line* planed_path_length = chart_1->add_line();
   planed_path_length->set_label("path_length");
   (*planed_path_length->mutable_properties())["color"] = "g";
