@@ -414,6 +414,11 @@ void STBoundary::SetCharacteristicLength(const double characteristic_length) {
   characteristic_length_ = characteristic_length;
 }
 
+void STBoundary::set_accurate_stop(const bool is_accurate_stop) {
+  is_accurate_stop_ = is_accurate_stop;
+}
+const bool STBoundary::is_accurate_stop() const { return is_accurate_stop_; }
+
 std::string STBoundary::DebugString() const {
   std::stringstream ss;
   if (IsEmpty()) {

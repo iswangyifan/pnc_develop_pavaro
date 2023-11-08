@@ -73,7 +73,7 @@ class Trajectory1dGenerator {
                                       const double t_min_density,
                                       std::vector<STPoint>* const st_points);
 
-  void CalculateLongitudinalBoundary();
+  void CalculateLongitudinalConstraints();
   double CalculateTrajectoryCost(
       const std::vector<std::pair<double, double>>& ref_s_dot,
       const std::shared_ptr<pnc::PolynomialXOrder>& s_poly_ptr);
@@ -124,6 +124,7 @@ class Trajectory1dGenerator {
   double cruising_speed_;
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
+  double stop_distance_ = 0.0;
   FeasibleRegion feasible_region_;
   // weight
   double weight_guide_velocity_;

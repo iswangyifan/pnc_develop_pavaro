@@ -78,8 +78,9 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
              << ", stop_point y: " << stop_point.y() 
              << ", match_point s: " << match_point.s()
              << ", path init_point x: " << path_data_.reference_points().front().x()
-             << ", path init_point x: " << path_data_.reference_points().front().y();
-      double stop_s = std::fmin(match_point.s(), path_data_.TotalLength());
+             << ", path init_point y: " << path_data_.reference_points().front().y();
+      // double stop_s = std::fmin(match_point.s(), path_data_.TotalLength());
+      double stop_s = match_point.s();
       
       if (stop_s < min_stop_obs_s) {
         min_stop_obs_s = stop_s;
@@ -141,7 +142,7 @@ void StBoundaryMapper::GenerateStopStBoundary(
   lower_s = std::max(0.0, lower_s);
 
   double upper_s = lower_s + obstacle_ptr->bounding_box().length();
-  upper_s = std::fmax(upper_s, path_data_.TotalLength());
+  // upper_s = std::fmax(upper_s, path_data_.TotalLength());
 
   lower_st_points.emplace_back(lower_s, 0.0);
   lower_st_points.emplace_back(lower_s, FLAGS_trajectory_time_length);
@@ -152,6 +153,7 @@ void StBoundaryMapper::GenerateStopStBoundary(
       lower_st_points, upper_st_points);
   st_boundary.set_id(obstacle_ptr->id());
   st_boundary.set_boundary_type(STBoundary::BoundaryType::STOP);
+  st_boundary.set_accurate_stop(obstacle_ptr->is_virtual());
   obstacle_ptr->set_st_boundary(st_boundary);
   ADEBUG << "Generate Stop StBoundary" << ", id: " << obstacle_ptr->id();
 }
@@ -163,9 +165,30 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   double init_s = planned_path.front().s();
   double end_s = planned_path.back().s();
   double distance = 0.0;
-  if (obstacle.is_static() || !obstacle.HasTrajectory()) {
-    ADEBUG << "obs: " << obstacle.id() << " is static obs";
+  //preprocess
+  double init_s_frenet_point = path_data_.frenet_points().front().s();
+  // ADEBUG << "path data init s in frenet points is: " <<
+  // init_s_frenet_point;
+  double end_s_frenet_point = path_data_.frenet_points().back().s();
+  // ADEBUG << "path data end s in frenet points is: " << end_s_frenet_point;
+  auto obs_position = obstacle.perception_obstacle().position();
 
+  pnc::SLPoint obs_sl_point;
+  reference_line_info_->reference_line().XYToSL(
+      {obs_position.x(), obs_position.y()}, &obs_sl_point);
+  
+  if ((obs_sl_point.s() < init_s_frenet_point && std::fabs(obs_sl_point.l()) < 1.5) ||
+      obs_sl_point.s() > end_s_frenet_point) {
+    ADEBUG << "obstacle trajectory point is out of range";
+    return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+  }
+
+  if (obstacle.is_static() || !obstacle.HasTrajectory()) {
+    ADEBUG << "obs: " << obstacle.id() << " is static obs or does not has trajectory";
+    if (obs_sl_point.s() < init_s_frenet_point ) {
+      ADEBUG << "obstacle trajectory point is out of range";
+      return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+    }
     const pnc::Box2d& obs_box = obstacle.bounding_box();
     for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
       pnc::PathPoint path_point;
@@ -179,7 +202,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         double lower_s = pt_s;
         lower_s = std::fmax(0.0, lower_s);
         double upper_s = pt_s + obs_box.length();
-        upper_s = std::fmin(upper_s, path_data_.TotalLength());
+        // upper_s = std::fmin(upper_s, path_data_.TotalLength());
 
         lower_st_points->emplace_back(lower_s, 0.0);
         lower_st_points->emplace_back(lower_s, FLAGS_trajectory_time_length);
@@ -190,32 +213,13 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       distance = std::fmax(distance, kMinSampleDistance);
     }
   } else {
-    double init_s_frenet_point = path_data_.frenet_points().front().s();
-    // ADEBUG << "path data init s in frenet points is: " <<
-    // init_s_frenet_point;
-    double end_s_frenet_point = path_data_.frenet_points().back().s();
-    // ADEBUG << "path data end s in frenet points is: " << end_s_frenet_point;
     pnc::Trajectory obs_trajectory = obstacle.trajectory();
-    // ADEBUG << "obs_trajectory_point s in reference line is: "
-    //        <<obs_trajectory_point.path_point().s();
-    pnc::SLPoint obs_trj_sl_point;
-    reference_line_info_->reference_line().XYToSL(
-        {obs_trajectory.trajectory_point(0).path_point().x(),
-         obs_trajectory.trajectory_point(0).path_point().y()},
-        &obs_trj_sl_point);
-    if (obs_trj_sl_point.s() < init_s_frenet_point ||
-        obs_trj_sl_point.s() > end_s_frenet_point) {
-      ADEBUG << "obstacle trajectory point is out of range";
-      return (lower_st_points->size() > 1 && upper_st_points->size() > 1);;
-    }
-
     for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
       const auto& obs_trajectory_point = obs_trajectory.trajectory_point(i);
       double traj_point_time = obs_trajectory_point.relative_time();
       if (traj_point_time < -1.0) {
         continue;
       }
-
       double obs_traj_x = obs_trajectory_point.path_point().x();
       double obs_traj_y = obs_trajectory_point.path_point().y();
       auto match_point = pnc::PathMatcher::MatchToPath(

@@ -41,7 +41,7 @@ bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
   const auto& st_boundaries = st_graph_data_.st_boundaries();
-  ADEBUG << "init state of plannint start point"
+  ADEBUG << "init state of planning start point"
          << ", s: " << init_s_[0] << " ,v: " << init_s_[1]
          << ", a: " << init_s_[2];
   if (!GenerateSpeedProfilesForCruising(lon_trajectory_bundle_ptr)) {
@@ -134,6 +134,8 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
     const STBoundary& st_boundary,
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
+  stop_distance_ = st_boundary.is_accurate_stop() ? 1 : FLAGS_longitudinal_safe_distance;
+  ADEBUG << "stop distance is: " << stop_distance_;
   size_t init_size = lon_trajectory_bundle_ptr->size();
   static constexpr size_t num_of_t_sample = 9;
   std::array<double, num_of_t_sample> t_samples;
@@ -145,7 +147,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
   t_samples[0] = speed_decider_config_.min_sample_time();
   for (const auto& t : t_samples) {
     double end_s = st_boundary.bottom_left_point().s() -
-                   FLAGS_longitudinal_safe_distance;
+                   stop_distance_;
     end_s = std::fmax(end_s, 0.0);
     const auto& s_poly = std::make_shared<PolynomialXOrder>();
     s_poly->set_label("Stop");
@@ -291,7 +293,7 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
     set_weights(speed_decider_config_.has_obs_weights());
   }
   const auto& ref_s_dot = ComputeGuideVelocity();
-  CalculateLongitudinalBoundary();
+  CalculateLongitudinalConstraints();
   std::vector<std::pair<double, std::shared_ptr<PolynomialXOrder>>>
       cost_sample_poly_vec;
   for (const auto& lon_trajectory : lon_trajectory_bundle) {
@@ -326,7 +328,7 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
   return false;
 }
 
-void Trajectory1dGenerator::CalculateLongitudinalBoundary() {
+void Trajectory1dGenerator::CalculateLongitudinalConstraints() {
   constexpr static double kBoundayScaleFactor = 1.1;
   acceleration_lower_bound_ =
       std::fmin(FLAGS_longitudinal_acceleration_lower_bound, init_s_[2]) *
@@ -643,7 +645,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
         piecewise_motions_ptr) {
   double d_comfort = FLAGS_comfortable_longitudinal_acceleration_lower_bound;
   double stop_s =
-      stop_point_s_ - FLAGS_longitudinal_safe_distance;
+      stop_point_s_ - stop_distance_;
   double comfort_stop_dist =
       -init_s_[1] * init_s_[1] / (2 * d_comfort - kDoubleEpsilon);
   if (comfort_stop_dist > stop_s || (init_s_[1] < 1.0 && stop_s < 10)) {
