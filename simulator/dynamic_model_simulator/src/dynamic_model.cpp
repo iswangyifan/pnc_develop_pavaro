@@ -222,11 +222,15 @@ void DynamicModelNode::ResetLocalizationCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
   AINFO << "Receive reset loc command !";
   Reset();
-  // change vehicle to local
   double vx = msg->pose.pose.position.x;
   double vy = msg->pose.pose.position.y;
   double vh = tf2::getYaw(msg->pose.pose.orientation);
-  pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &vx, &vy, &vh);
+
+  // change vehicle to local
+  if (msg->header.frame_id == "vehicle") {
+    pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &vx, &vy, &vh);
+  }
+
   x_1_ = vx;
   y_1_ = vy;
   theta_1_ = vh;
@@ -303,6 +307,7 @@ void DynamicModelNode::TimerCallback50Hz() {
   chassis_msgs::msg::GearBoxInfo gear_box_info;
   gear_box_info.header.sequence_num = seq_num;
   gear_box_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  gear_box_info.gearbox_actual = chassis_msgs::msg::GearBoxInfo::GEAR_D;
   chassis_gearboxinfo_pub_->publish(std::move(gear_box_info));
   // throttle_info
   chassis_msgs::msg::ThrottleInfo throttle_info;

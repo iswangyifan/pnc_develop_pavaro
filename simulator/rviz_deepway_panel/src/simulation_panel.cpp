@@ -387,11 +387,11 @@ void SimulationPanel::PoseGrabberCallback(
 
 void SimulationPanel::ResetLocalizationCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
-  AINFO << "Receive reset loc command !";
-  text_init_x_->setText(std::to_string(msg->pose.pose.position.x).c_str());
-  text_init_y_->setText(std::to_string(msg->pose.pose.position.y).c_str());
-  text_init_heading_->setText(
-      std::to_string(tf2::getYaw(msg->pose.pose.orientation)).c_str());
+  // AINFO << "Receive reset loc command !";
+  // text_init_x_->setText(std::to_string(msg->pose.pose.position.x).c_str());
+  // text_init_y_->setText(std::to_string(msg->pose.pose.position.y).c_str());
+  // text_init_heading_->setText(
+  //     std::to_string(tf2::getYaw(msg->pose.pose.orientation)).c_str());
 }
 
 }  // namespace simulator
