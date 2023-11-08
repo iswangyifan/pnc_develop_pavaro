@@ -2,7 +2,7 @@
 
 is_trailer="is_trailer:=false"
 
-control_mode="control_mode:=k" # p(perfect_control), k(kinematics_control) or t(torque_control)
+control_mode="control_mode:=t" # p(perfect_control), k(kinematics_control) or t(torque_control)
 
 if [[ $# -gt 0 ]] 
  then
