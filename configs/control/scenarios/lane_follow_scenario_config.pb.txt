@@ -47,6 +47,28 @@ stage_config: {
 
       vehicle_jerk_limit: 4.0
       enable_gain_scheduler: true
+      lat_err_gain_scheduler: {
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 11
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
       heading_gain_scheduler: {
         scheduler {
           speed: 2.5

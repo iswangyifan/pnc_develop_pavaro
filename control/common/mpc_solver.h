@@ -39,13 +39,18 @@ class MpcSolver {
                        const Eigen::VectorXd& matrix_dot_u_lower,
                        const Eigen::VectorXd& matrix_dot_u_upper);
 
+  void SetQRUpdated(const Eigen::MatrixXd& matrix_q_updated,
+                    const Eigen::MatrixXd& matrix_q_f_updated,
+                    const Eigen::MatrixXd& matrix_r_updated);
+
   bool Solve(std::vector<double>* const predicted_state,
              std::vector<double>* const control_cmd);  // cost too much cpu
 
   void SetWarmStart(const std::vector<double>& start_x,
                     const std::vector<double>& start_u);
   const size_t IterationNumber() { return iteration_number_; };
-  const size_t SolveStatus() { return solve_status_; };
+  const int SolveStatus() { return solve_status_; };
+  void ResetFirstControlBound();
 
  private:
   void CalculateKernel(std::vector<c_float>* P_data,
@@ -112,7 +117,7 @@ class MpcSolver {
   Eigen::VectorXd matrix_first_u_lower_;
   Eigen::VectorXd matrix_first_u_upper_;
 
-  size_t solve_status_ = -3;
+  int solve_status_ = -3;
   size_t iteration_number_ = 0;
 };
 

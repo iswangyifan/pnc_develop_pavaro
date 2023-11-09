@@ -71,9 +71,12 @@ class MpcOptimizer : public Task {
 
   // gain matrix
   Eigen::MatrixXd matrix_r_;
+  Eigen::MatrixXd matrix_r_updated_;
   Eigen::MatrixXd matrix_rd_;
   Eigen::MatrixXd matrix_q_;
+  Eigen::MatrixXd matrix_q_updated_;
   Eigen::MatrixXd matrix_qf_;
+  Eigen::MatrixXd matrix_qf_updated_;
 
   // state and control bound
   Eigen::VectorXd lower_control_bound_;
@@ -95,6 +98,7 @@ class MpcOptimizer : public Task {
 
   MpcSolver mpc_solver_;
 
+  std::unique_ptr<pnc::Interpolation1DLinear> lat_err_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_interpolation_table_;
 

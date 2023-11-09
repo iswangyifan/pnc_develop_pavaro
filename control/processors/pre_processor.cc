@@ -13,8 +13,7 @@ namespace control {
 
 bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
-  ADEBUG << "PreProcessorConfig: "
-         << control_conf.ShortDebugString();
+  // ADEBUG << "PreProcessorConfig: " << control_conf.ShortDebugString();
   return true;
 }
 
@@ -26,12 +25,22 @@ bool PreProcessor::Init(const PreProcessorConfig& control_conf,
 
 void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
+
   // init estop and estop reason
   injector_->set_estop(false);
   injector_->estop_reason().clear();
 
+  // if hnp is not control, skip control tasks algorithm. disable this algorithms
+  // if (local_view->hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+  //   injector_->set_estop(true);
+  //   injector_->set_estop_reason("hnp work status is not control.");
+  //   AERROR << "hnp work status is not control !";
+  // }
+
+  // add override algorithms
+
   auto debug = cmd->mutable_debug()->mutable_pre_debug();
-  debug->Clear();
+  // debug->Clear();
 
   if (local_view->trajectory->trajectory_point().empty()) {
     injector_->set_estop(true);
@@ -116,9 +125,10 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
 
   if (localization_diff > (control_conf_.max_localization_miss_num() *
                            control_conf_.localization_period())) {
-    AERROR << "Localization msg lost for "
-           << std::setprecision(6) << localization_diff << " s";
-    AERROR << " --------------- Emergency stop  because of Localization msg lost -------------!!!";
+    AERROR << "Localization msg lost for " << std::setprecision(6)
+           << localization_diff << " s";
+    AERROR << " --------------- Emergency stop  because of Localization msg "
+              "lost -------------!!!";
     return false;
   }
 
@@ -140,8 +150,9 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
                          control_conf_.trajectory_period())) {
     AERROR << "Trajectory msg lost for " << std::setprecision(6)
            << trajectory_diff << " s";
-    AERROR << "--------------- Emergency stop  because of trajectory msg lost -------------!!!";
-    
+    AERROR << "--------------- Emergency stop  because of trajectory msg lost "
+              "-------------!!!";
+
     return false;
   }
 

@@ -225,6 +225,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //   wheel_torque_cmd = 0.0;
   // }
 
+  // if vehicle not in gear D, set wheel torque to zero.
+  if (local_view.chassis_info->gear_info().gearbox_actual() !=
+      pnc::GearPosition::GEAR_D) {
+    wheel_torque_cmd = 0.0;
+  }
+
   // 10. wheel torque rate limit，扭矩限制和车重有关
   wheel_torque_cmd =
       pnc::Clamp(wheel_torque_cmd,
@@ -232,7 +238,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                      config_.wheel_torque_rate_limit() * FLAGS_control_period,
                  previous_wheel_torque_cmd_ +
                      config_.wheel_torque_rate_limit() * FLAGS_control_period);
-  previous_wheel_torque_cmd_ = wheel_torque_cmd;  // ??
+
   ADEBUG << "torque_cmd after rate limit: " << wheel_torque_cmd;
 
   // 11. wheel torque filter
@@ -253,17 +259,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 13. set control command for real vehicle
   // use_ebs_brake = 1; // this meaning ?
 
-  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL) {
-    cmd->set_decelerate_isvalid(true);
-    cmd->set_wheel_torque_isvalid(true);
-  } else {
-    cmd->set_decelerate_isvalid(false);
-    cmd->set_wheel_torque_isvalid(false);
-    wheel_torque_cmd = 0.0;
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+    wheel_torque_cmd =
+        local_view.chassis_info->throttle_info().motor_torque_actual();
   }
 
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);
+
+  previous_wheel_torque_cmd_ = wheel_torque_cmd;
 
   ADEBUG << "wheel_torque_cmd: " << cmd->wheel_torque();
   ADEBUG << "brake_acceleration_cmd: " << cmd->decelerate();
@@ -299,7 +303,8 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
 
   if (full_stop_) {
     *acceleration_cmd = config_.standstill_acceleration();
-    AERROR << "stop position reached, acc: " << config_.standstill_acceleration();
+    AERROR << "stop position reached, acc: "
+           << config_.standstill_acceleration();
     debug->set_is_full_stop(true);
 
     if (((std::fabs(preview_acceleration_reference_) >

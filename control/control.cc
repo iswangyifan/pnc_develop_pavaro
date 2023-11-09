@@ -71,7 +71,7 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
     }
   }
 
-  post_processor_.Proc(cmd);
+  post_processor_.Proc(local_view, cmd);
 
   return true;
 }
