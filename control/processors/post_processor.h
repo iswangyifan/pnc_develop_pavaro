@@ -11,8 +11,8 @@
 #include "control.pb.h"
 #include "control/common/control_gflags.h"
 #include "control/common/dependency_injector.h"
+#include "control/common/local_view.h"
 #include "control_config.pb.h"
-
 
 namespace deepway {
 namespace control {
@@ -22,7 +22,9 @@ class PostProcessor {
   bool Init(const PostProcessorConfig& control_conf);
   bool Init(const PostProcessorConfig& control_conf,
             const std::shared_ptr<DependencyInjector>& injector);
-  bool Proc(ControlCommand* control_command);
+  bool Proc(const LocalView& local_view, ControlCommand* control_command);
+
+  void ControlVisualization(ControlCommand* const control_command);
 
  private:
   PostProcessorConfig control_conf_;
@@ -33,7 +35,6 @@ class PostProcessor {
   bool first_frame_ = true;
 
   int32_t control_count_ = 0;
-  
 };
 
 }  // namespace control

@@ -32,6 +32,8 @@ message MpcOptimizerConfig {
   optional bool enable_gain_scheduler = 22;
   optional MpcSolverConfig solver_config = 23;
   optional bool find_matched_point_by_position = 24;
+  optional GainScheduler lat_err_gain_scheduler = 25;
+
 }
 
 message WheelTorqueOptimizerConfig {

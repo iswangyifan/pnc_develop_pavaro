@@ -27,7 +27,8 @@ bool PostProcessor::Init(const PostProcessorConfig &control_conf,
   return Init(control_conf);
 }
 
-bool PostProcessor::Proc(ControlCommand *control_command) {
+bool PostProcessor::Proc(const LocalView &local_view,
+                         ControlCommand *control_command) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
   auto debug = control_command->mutable_debug()->mutable_post_debug();
@@ -45,7 +46,7 @@ bool PostProcessor::Proc(ControlCommand *control_command) {
     } else {
       control_command->set_steering(
           pnc::TruckStateProvider::steering_angle() *
-          truck_param_.tractor_config().steer_ratio() * 180 / M_PI); //
+          truck_param_.tractor_config().steer_ratio() * 180 / M_PI);  //
     }
 
     control_command->set_decelerate(control_conf_.soft_estop_brake());
@@ -56,16 +57,195 @@ bool PostProcessor::Proc(ControlCommand *control_command) {
   pre_steering_target_ = control_command->steering();
   const double curent_time = pnc::Time::NowInSeconds();
 
-
   control_command->mutable_header()->set_timestamp_sec(curent_time);
   control_command->mutable_header()->set_module_name("control");
   control_command->mutable_header()->set_sequence_num(++control_count_);
-  ADEBUG << "control_count:" << control_count_;
 
+  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL) {
+    control_command->set_decelerate_isvalid(true);
+    control_command->set_wheel_torque_isvalid(true);
+    control_command->set_steering_isvalid(true);
+
+  } else {
+    control_command->set_decelerate_isvalid(false);
+    control_command->set_wheel_torque_isvalid(false);
+    control_command->set_steering_isvalid(false);
+  }
+
+  // directly transmission signal from planning module
+  control_command->mutable_vehicle_body_control()->set_turn_signal(
+      local_view.trajectory->vehicle_body_control().turn_signal());
+  control_command->mutable_vehicle_body_control()->set_beam_lamp(
+      local_view.trajectory->vehicle_body_control().beam_lamp());
+  control_command->mutable_vehicle_body_control()->set_wiper(
+      local_view.trajectory->vehicle_body_control().wiper());
+  control_command->mutable_vehicle_body_control()->set_horn(
+      local_view.trajectory->vehicle_body_control().horn());
+  control_command->mutable_vehicle_body_control()->set_emergency_light(
+      local_view.trajectory->vehicle_body_control().emergency_light());
+  control_command->mutable_vehicle_body_control()->set_temporary_stop_request(
+      local_view.trajectory->vehicle_body_control().temporary_stop_request());
+  control_command->mutable_vehicle_body_control()->set_epb_request(
+      local_view.trajectory->vehicle_body_control().epb_request());
+
+  // visualization_debug
+  // const double visualization_debug_time = pnc::Time::NowInMilliSeconds();
+  // ControlVisualization(&control_command_);
+  // ADEBUG << "visualization_debug_time:"
+  //        << pnc::Time::NowInMilliSeconds() - visualization_debug_time << " ms.";
+
+  ADEBUG << "control_count:" << control_count_;
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
 
   return true;
+}
+
+void PostProcessor::ControlVisualization(
+    ControlCommand *const control_command) {
+  auto resample_trajectory =
+      control_command->debug().mpc_debug().resample_trajectory();
+  auto predicted_trajectory =
+      control_command->debug().mpc_debug().predicted_trajectory();
+  if (predicted_trajectory.size() < 1) {
+    return;
+  }
+
+  control_command->mutable_visualization_debug()->Clear();
+  // x and y position
+  pnc::Chart *chart_x_y =
+      control_command->mutable_visualization_debug()->add_charts();
+  chart_x_y->set_title("x_y_resample_vs_predicted");
+  chart_x_y->mutable_options()->mutable_x()->set_min(-1.0);
+  chart_x_y->mutable_options()->mutable_x()->set_max(11.0);
+  chart_x_y->mutable_options()->mutable_x()->set_label_string("x(m)");
+  chart_x_y->mutable_options()->mutable_y()->set_min(-2.0);
+  chart_x_y->mutable_options()->mutable_y()->set_max(2.0);
+  chart_x_y->mutable_options()->mutable_y()->set_label_string("y(m)");
+
+  pnc::Line *line_resample = chart_x_y->add_line();
+  line_resample->set_label("resample");
+  (*line_resample->mutable_properties())["color"] = "k";
+  for (const auto &pt : resample_trajectory) {
+    pnc::Point2D *point2d = line_resample->add_point();
+    point2d->set_x(pt.path_point().x());
+    point2d->set_y(pt.path_point().y());
+  }
+  pnc::Line *line_predicted = chart_x_y->add_line();
+  line_predicted->set_label("predicted");
+  (*line_predicted->mutable_properties())["color"] = "r";
+  for (const auto &pt : predicted_trajectory) {
+    pnc::Point2D *point2d = line_predicted->add_point();
+    point2d->set_x(pt.path_point().x());
+    point2d->set_y(pt.path_point().y());
+  }
+
+  // theta
+  pnc::Chart *chart_theta =
+      control_command->mutable_visualization_debug()->add_charts();
+  chart_theta->set_title("theta_resample_vs_predicted");
+  chart_theta->mutable_options()->mutable_x()->set_min(0);
+  chart_theta->mutable_options()->mutable_x()->set_max(0.5);
+  chart_theta->mutable_options()->mutable_x()->set_label_string("t(s)");
+  chart_theta->mutable_options()->mutable_y()->set_label_string("heading(rad)");
+  chart_theta->mutable_options()->mutable_y()->set_min(-1.0);
+  chart_theta->mutable_options()->mutable_y()->set_max(1.0);
+
+  pnc::Line *line_resample_theta = chart_theta->add_line();
+  line_resample_theta->set_label("resample");
+  (*line_resample_theta->mutable_properties())["color"] = "k";
+  pnc::Line *line_predicted_theta = chart_theta->add_line();
+  line_predicted_theta->set_label("predicted");
+  (*line_predicted_theta->mutable_properties())["color"] = "r";
+
+  for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+    pnc::Point2D *point2d = line_resample_theta->add_point();
+    point2d->set_x(predicted_trajectory[i].relative_time());
+    point2d->set_y(resample_trajectory[i].path_point().theta());
+
+    pnc::Point2D *point = line_predicted_theta->add_point();
+    point->set_x(predicted_trajectory[i].relative_time());
+    point->set_y(predicted_trajectory[i].path_point().theta());
+  }
+
+  // speed
+  pnc::Chart *chart_speed =
+      control_command->mutable_visualization_debug()->add_charts();
+  chart_speed->set_title("speed_resample_vs_predicted");
+  chart_speed->mutable_options()->mutable_x()->set_min(0);
+  chart_speed->mutable_options()->mutable_x()->set_max(0.5);
+  chart_speed->mutable_options()->mutable_x()->set_label_string("t(s)");
+  chart_speed->mutable_options()->mutable_y()->set_label_string("speed(m/s)");
+  const double max_speed =
+      resample_trajectory[0].v() >
+              resample_trajectory[resample_trajectory.size() - 1].v()
+          ? resample_trajectory[0].v()
+          : resample_trajectory[resample_trajectory.size() - 1].v();
+  const double min_speed =
+      resample_trajectory[0].v() <
+              resample_trajectory[resample_trajectory.size() - 1].v()
+          ? resample_trajectory[0].v()
+          : resample_trajectory[resample_trajectory.size() - 1].v();
+  chart_speed->mutable_options()->mutable_y()->set_min(min_speed - 2.0);
+  chart_speed->mutable_options()->mutable_y()->set_max(max_speed + 2.0);
+
+  pnc::Line *line_resample_speed = chart_speed->add_line();
+  line_resample_speed->set_label("resample");
+  (*line_resample_speed->mutable_properties())["color"] = "k";
+
+  pnc::Line *line_predicted_speed = chart_speed->add_line();
+  line_predicted_speed->set_label("predicted");
+  (*line_predicted_speed->mutable_properties())["color"] = "r";
+
+  for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+    pnc::Point2D *point2d = line_resample_speed->add_point();
+    point2d->set_x(predicted_trajectory[i].relative_time());
+    point2d->set_y(resample_trajectory[i].v());
+
+    pnc::Point2D *point = line_predicted_speed->add_point();
+    point->set_x(predicted_trajectory[i].relative_time());
+    point->set_y(predicted_trajectory[i].v());
+  }
+
+  // acceleration
+  pnc::Chart *chart_acceleration =
+      control_command->mutable_visualization_debug()->add_charts();
+  chart_acceleration->set_title("acceleration_resample_vs_predicted");
+  chart_acceleration->mutable_options()->mutable_x()->set_min(0);
+  chart_acceleration->mutable_options()->mutable_x()->set_max(0.5);
+  chart_acceleration->mutable_options()->mutable_x()->set_label_string("t(s)");
+  chart_acceleration->mutable_options()->mutable_y()->set_label_string(
+      "acceleration(m/s2)");
+  const double max_acc =
+      resample_trajectory[1].a() >
+              resample_trajectory[resample_trajectory.size() - 1].a()
+          ? resample_trajectory[1].a()
+          : resample_trajectory[resample_trajectory.size() - 1].a();
+  const double min_acc =
+      resample_trajectory[1].a() <
+              resample_trajectory[resample_trajectory.size() - 1].a()
+          ? resample_trajectory[1].a()
+          : resample_trajectory[resample_trajectory.size() - 1].a();
+  chart_acceleration->mutable_options()->mutable_y()->set_min(min_acc - 0.5);
+  chart_acceleration->mutable_options()->mutable_y()->set_max(max_acc + 0.5);
+
+  pnc::Line *line_resample_acc = chart_acceleration->add_line();
+  line_resample_acc->set_label("resample");
+  (*line_resample_acc->mutable_properties())["color"] = "k";
+
+  pnc::Line *line_predicted_acc = chart_acceleration->add_line();
+  line_predicted_acc->set_label("predicted");
+  (*line_predicted_acc->mutable_properties())["color"] = "r";
+
+  for (size_t i = 1; i < predicted_trajectory.size(); i++) {
+    pnc::Point2D *point2d = line_resample_acc->add_point();
+    point2d->set_x(predicted_trajectory[i].relative_time());
+    point2d->set_y(resample_trajectory[i].a());
+
+    pnc::Point2D *point = line_predicted_acc->add_point();
+    point->set_x(predicted_trajectory[i].relative_time());
+    point->set_y(predicted_trajectory[i].a());
+  }
 }
 
 }  // namespace control

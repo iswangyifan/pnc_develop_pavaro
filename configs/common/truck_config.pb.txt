@@ -11,13 +11,23 @@ tractor_config {
   rear_axle_to_center: 3.016
   front_overhang_length: 1.296
   wheel_base: 5.175
-  back_overhang_length: 1.443
+  back_overhang_length: 2.447
   length: 8.918
   width:2.5
+
+  # default config is 2501(6*4), blew config is for 1081(4*2)
+  # front_edge_to_center: 3.959
+  # back_edge_to_center: 3.959
+  # left_edge_to_center: 1.3785
+  # right_edge_to_center: 1.3785
+  # wheel_base: 5.00
+  # length: 7.918
+  # width:2.757
+
   height: 3.35
   chassis_height: 0.4
   min_turn_radius: 9.7
-  max_acceleration: 4.0
+  max_acceleration: 2.0
   max_deceleration: 6.0
   max_torque: 1600.0
   max_steer_angle: 800.0

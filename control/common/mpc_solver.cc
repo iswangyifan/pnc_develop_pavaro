@@ -402,8 +402,8 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
 
   OSQPWorkspace *osqp_workspace = nullptr;
   osqp_workspace = osqp_setup(work_data_, settings_);
-  ADEBUG << "osqp_setup time = "
-         << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
+  ADEBUG << "osqp_setup time = " << pnc::Time::NowInMilliSeconds() - start_time
+         << " ms. ";
 
   // warm start
   c_float *start_x = nullptr;
@@ -417,10 +417,8 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
   osqp_solve(osqp_workspace);
 
   ADEBUG << "status:" << osqp_workspace->info->status;
-  ADEBUG << "number of iterations taken:"
-         << osqp_workspace->info->iter;
-  ADEBUG << "total time (seconds): "
-         << osqp_workspace->info->run_time;
+  ADEBUG << "number of iterations taken:" << osqp_workspace->info->iter;
+  ADEBUG << "total time (seconds): " << osqp_workspace->info->run_time;
 
   solve_status_ = osqp_workspace->info->status_val;
   iteration_number_ = osqp_workspace->info->iter;
@@ -432,16 +430,19 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
   }
 
   if (!succeed) {
-    AERROR << "failed optimization status:\t"
-           << osqp_workspace->info->status;
+    AERROR << "failed optimization status:\t" << osqp_workspace->info->status;
     predicted_state->resize(state_num_);
     control_cmd->resize(control_num_);
+    matrix_first_u_lower_ = matrix_u_lower_;
+    matrix_first_u_upper_ = matrix_u_upper_;
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   } else if (osqp_workspace->solution == nullptr) {
     AERROR << "The solution from OSQP is nullptr";
     predicted_state->resize(state_num_);
     control_cmd->resize(control_num_);
+    matrix_first_u_lower_ = matrix_u_lower_;
+    matrix_first_u_upper_ = matrix_u_upper_;
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   }
@@ -474,6 +475,23 @@ void MpcSolver::SetWarmStart(const std::vector<double> &start_x,
                              const std::vector<double> &start_u) {
   start_x_ = start_x;
   start_x_.insert(start_x_.end(), start_u.begin(), start_u.end());
+}
+
+void MpcSolver::SetQRUpdated(const Eigen::MatrixXd &matrix_q_updated,
+                             const Eigen::MatrixXd &matrix_q_f_updated,
+                             const Eigen::MatrixXd &matrix_r_updated) {
+  matrix_q_ = matrix_q_updated;
+  matrix_q_f_ = matrix_q_f_updated;
+  matrix_r_ = matrix_r_updated;
+
+  ADEBUG << "matrix_q_: " << matrix_q_;
+  // ADEBUG << "[MpcSolver] matrix_q_f_: " << matrix_q_f_;
+  ADEBUG << "matrix_r_: " << matrix_r_;
+}
+
+void MpcSolver::ResetFirstControlBound() {
+  matrix_first_u_lower_ = matrix_u_lower_;
+  matrix_first_u_upper_ = matrix_u_upper_;
 }
 
 void MpcSolver::OsqpCleanUpData(OSQPWorkspace *osqp_workspace, OSQPData *data,

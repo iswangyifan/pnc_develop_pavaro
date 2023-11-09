@@ -58,11 +58,9 @@ class ControlNode : public rclcpp::Node {
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
 
   void ControlTrajectoriesVisualization(
-      const deepway::control::ControlCommand& control_command_);
+      const deepway::control::ControlCommand& control_command);
 
   void CreateReaders();
-  void ControlVisualization(
-      deepway::control::ControlCommand* const control_command);
 
  private:
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
@@ -93,7 +91,7 @@ class ControlNode : public rclcpp::Node {
 
   deepway::control::Control control_;
   deepway::control::LocalView local_view_;
-  deepway::control::ControlCommand control_command_;
+  //   deepway::control::ControlCommand control_command_;
 
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;
