@@ -88,15 +88,15 @@ bool ReferenceLineProvider::CreateReferenceLines(
     reference_line.set_id(std::to_string(lane_id));
     auto left_lane =
         std::find_if(em_lanes->lane_info().begin(), em_lanes->lane_info().end(),
-                     [&](const pnc::LaneInfo& lane_info) {
-                       return lane_info.lane_order() == lane_info.lane_order() + 1;
+                     [&](const pnc::LaneInfo& temp_lane_info) {
+                       return temp_lane_info.lane_order() == lane_info.lane_order() + 1;
                      });
     bool has_left_lane = left_lane != em_lanes->lane_info().end();
 
     auto right_lane =
         std::find_if(em_lanes->lane_info().begin(), em_lanes->lane_info().end(),
-                     [&](const pnc::LaneInfo& lane_info) {
-                       return lane_info.lane_order() == lane_info.lane_order() - 1;
+                     [&](const pnc::LaneInfo& temp_lane_info) {
+                       return temp_lane_info.lane_order() == lane_info.lane_order() - 1;
                      });
     bool has_right_lane = right_lane != em_lanes->lane_info().end();
 
