@@ -117,43 +117,40 @@ bool ReferenceLineProvider::CreateReferenceLines(
     //TODO(mpt): get from map egine
     reference_line.set_is_recommended_lane(false);  // will be deleted !!!
 
-    auto accu_s = 0.0;
-    auto last_unit_max_speed_limit = lane_info.max_speed_limit();
     if (lane_info.hdmap_lane_data_size()) {
-      for (auto const& hdmap_unit : lane_info.hdmap_lane_data()) {
+      for (auto i = 0; i < lane_info.hdmap_lane_data_size(); ++i) {
         auto const& left_pts =
-            hdmap_unit.left_linemarking().pts_vehicle_coord();
+            lane_info.hdmap_lane_data()[i].left_linemarking().pts_vehicle_coord();
         auto const& right_pts =
-            hdmap_unit.right_linemarking().pts_vehicle_coord();
-        if (left_pts.size() < 2 || right_pts.size() < 2) {
+            lane_info.hdmap_lane_data()[i].right_linemarking().pts_vehicle_coord();
+        auto speed_limit = lane_info.hdmap_lane_data()[i].max_speed_limit();
+        if (left_pts.size() != 2 || right_pts.size() != 2) {
+          AERROR << "hdmap unit pts size error! " << i << " " << left_pts.size()
+                 << ", " << right_pts.size();
           continue;
         }
-        auto left_unit_s = 0.0;
-        for (auto i = 0; i < left_pts.size() - 1; ++i) {
-          left_unit_s += std::hypot(left_pts[i + 1].x() - left_pts[i].x(),
-                                    left_pts[i + 1].y() - left_pts[i].y());
+        auto unit_start_x = 0.5 * (left_pts[0].x() + right_pts[0].x());
+        auto unit_start_y = 0.5 * (left_pts[0].y() + right_pts[0].y());
+        auto unit_start_s =
+            reference_line.GetReferencePoint(unit_start_x, unit_start_y).s();
+        auto unit_end_x = 0.5 * (left_pts[1].x() + right_pts[1].x());
+        auto unit_end_y = 0.5 * (left_pts[1].y() + right_pts[1].y());
+        auto unit_end_s =
+            reference_line.GetReferencePoint(unit_end_x, unit_end_y).s();
+        if (i == 0) {
+          unit_start_s = 0.0;
         }
-        auto right_unit_s = 0.0;
-        for (auto i = 0; i < right_pts.size() - 1; ++i) {
-          right_unit_s += std::hypot(right_pts[i + 1].x() - right_pts[i].x(),
-                                     right_pts[i + 1].y() - right_pts[i].y());
-        }
-        auto unit_s = 0.5 * (left_unit_s + right_unit_s);
-        if (accu_s + unit_s > reference_line.length()) {
-          reference_line.AddSpeedLimit(accu_s, reference_line.length(),
-                                       hdmap_unit.max_speed_limit() / 3.6);
-          accu_s = reference_line.length();
+        if (unit_end_s >= reference_line.length()) {
+          reference_line.AddSpeedLimit(unit_start_s, reference_line.length(),
+                                       speed_limit / 3.6);
           break;
         }
-        reference_line.AddSpeedLimit(accu_s, accu_s + unit_s,
-                                     hdmap_unit.max_speed_limit() / 3.6);
-        accu_s += unit_s;
-        last_unit_max_speed_limit = hdmap_unit.max_speed_limit();
+        reference_line.AddSpeedLimit(unit_start_s, unit_end_s,
+                                     speed_limit / 3.6);
       }
-    }
-    if (accu_s < reference_line.length()) {
-      reference_line.AddSpeedLimit(accu_s, reference_line.length(),
-                                   last_unit_max_speed_limit / 3.6);
+    } else {
+      reference_line.AddSpeedLimit(0.0, reference_line.length(),
+                                   lane_info.max_speed_limit() / 3.6);
     }
     reference_lines->emplace_back(reference_line);
   }
