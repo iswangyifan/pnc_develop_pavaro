@@ -9,6 +9,8 @@ namespace pnc_map {
 
 // parameters for lane process
 DEFINE_double(max_navigation_length, 260, "limit the navigation length");
+DEFINE_double(car_front_length, 200, "center line distance select in front of car");
+DEFINE_double(car_back_length, 50, "center line distance select behind of car");
 DEFINE_bool(use_side_lane, true, "is use side lane");
 DEFINE_bool(use_side_lane_in_lane_change, true, 
             "is use side lane in dealing with lane change ref line");

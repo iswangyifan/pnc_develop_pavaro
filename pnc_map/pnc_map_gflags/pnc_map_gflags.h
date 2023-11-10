@@ -12,6 +12,8 @@ namespace pnc_map {
 
 // parameters for lane process
 DECLARE_double(max_navigation_length);
+DECLARE_double(car_front_length);
+DECLARE_double(car_back_length);
 DECLARE_bool(use_side_lane);
 DECLARE_bool(use_side_lane_in_lane_change);
 DECLARE_bool(prioritize_line_pts);
