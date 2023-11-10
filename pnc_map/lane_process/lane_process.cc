@@ -81,8 +81,33 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
   // generate original points
   std::vector<pnc::Point3D> origin_pts;
   if (FLAGS_prioritize_line_pts && !lane_info.pts_center().empty()) {
-    origin_pts = std::vector<pnc::Point3D>(lane_info.pts_center().begin(),
-                                           lane_info.pts_center().end());
+    auto temp_pts = std::vector<pnc::Point3D>(lane_info.pts_center().begin(),
+                                              lane_info.pts_center().end());
+    auto accu_s = 0.0;
+    for (auto i = 0; i < temp_pts.size(); ++i) {
+      if (i > 0) {
+        accu_s += std::hypot(temp_pts[i].x() - temp_pts[i - 1].x(),
+                             temp_pts[i].y() - temp_pts[i - 1].y());
+      }
+      temp_pts[i].set_z(accu_s);
+    }
+    std::vector<pnc::Point3D>::iterator self_iter, begin_iter, end_iter;
+    self_iter = std::min_element(
+        temp_pts.begin(), temp_pts.end(),
+        [](const pnc::Point3D& a, const pnc::Point3D& b) {
+          return a.x() * a.x() + a.y() * a.y() < b.x() * b.x() + b.y() * b.y();
+        });
+    for (begin_iter = self_iter; begin_iter != temp_pts.begin(); --begin_iter) {
+      if (self_iter->z() - begin_iter->z() > FLAGS_car_back_length) {
+        break;
+      }
+    }
+    for (end_iter = self_iter; end_iter != temp_pts.end(); ++end_iter) {
+      if (end_iter->z() - self_iter->z() > FLAGS_car_front_length) {
+        break;
+      }
+    }
+    origin_pts = std::vector<pnc::Point3D>(begin_iter, end_iter);
   } else {
     if (!lane_info.has_curve_center()) {
       AERROR << "LaneProcess : curve param is missing!";

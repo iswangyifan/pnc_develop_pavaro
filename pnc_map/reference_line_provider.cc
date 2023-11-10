@@ -106,8 +106,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
     auto road_width = get_road_width(lane_info.lane_order());
     reference_line.set_left_road_width(road_width.first);
     reference_line.set_right_road_width(road_width.second);
-    reference_line.set_min_speed_limit(lane_info.min_speed_limit());
-    reference_line.set_max_speed_limit(lane_info.max_speed_limit());
+    reference_line.set_min_speed_limit(lane_info.min_speed_limit() / 3.6);
+    reference_line.set_max_speed_limit(lane_info.max_speed_limit() / 3.6);
     reference_line.set_left_lane_marking_type(left_lane_mark.type());
     reference_line.set_right_lane_marking_type(right_lane_mark.type());
     reference_line.set_restricted_lane_type(lane_info.restricted_lane_type());
@@ -117,37 +117,43 @@ bool ReferenceLineProvider::CreateReferenceLines(
     //TODO(mpt): get from map egine
     reference_line.set_is_recommended_lane(false);  // will be deleted !!!
 
-    if (lane_info.hdmap_lane_data_size() > 0) {
+    auto accu_s = 0.0;
+    auto last_unit_max_speed_limit = lane_info.max_speed_limit();
+    if (lane_info.hdmap_lane_data_size()) {
       for (auto const& hdmap_unit : lane_info.hdmap_lane_data()) {
-        if (hdmap_unit.left_linemarking().pts_vehicle_coord().empty() ||
-            hdmap_unit.right_linemarking().pts_vehicle_coord().empty()) {
+        auto const& left_pts =
+            hdmap_unit.left_linemarking().pts_vehicle_coord();
+        auto const& right_pts =
+            hdmap_unit.right_linemarking().pts_vehicle_coord();
+        if (left_pts.size() < 2 || right_pts.size() < 2) {
           continue;
         }
-        
-        auto left_start_s = std::hypot(
-            hdmap_unit.left_linemarking().pts_vehicle_coord().begin()->x(),
-            hdmap_unit.left_linemarking().pts_vehicle_coord().begin()->y());
-        auto left_end_s = std::hypot(
-            (hdmap_unit.left_linemarking().pts_vehicle_coord().end() - 1)->x(),
-            (hdmap_unit.left_linemarking().pts_vehicle_coord().end() - 1)->y());
-        auto right_start_s = std::hypot(
-            hdmap_unit.right_linemarking().pts_vehicle_coord().begin()->x(),
-            hdmap_unit.right_linemarking().pts_vehicle_coord().begin()->y());
-        auto right_end_s = std::hypot(
-            (hdmap_unit.right_linemarking().pts_vehicle_coord().end() - 1)->x(),
-            (hdmap_unit.right_linemarking().pts_vehicle_coord().end() - 1)->y());
-
-        if (left_start_s > reference_line.length() || left_end_s < 0 ||
-            right_start_s > reference_line.length() || right_end_s < 0) {
-          continue;
+        auto left_unit_s = 0.0;
+        for (auto i = 0; i < left_pts.size() - 1; ++i) {
+          left_unit_s += std::hypot(left_pts[i + 1].x() - left_pts[i].x(),
+                                    left_pts[i + 1].y() - left_pts[i].y());
         }
-        
-        reference_line.AddSpeedLimit(std::min(left_start_s, right_start_s),
-                                     std::max(left_end_s, right_end_s),
-                                     hdmap_unit.max_speed_limit());
+        auto right_unit_s = 0.0;
+        for (auto i = 0; i < right_pts.size() - 1; ++i) {
+          right_unit_s += std::hypot(right_pts[i + 1].x() - right_pts[i].x(),
+                                     right_pts[i + 1].y() - right_pts[i].y());
+        }
+        auto unit_s = 0.5 * (left_unit_s + right_unit_s);
+        if (accu_s + unit_s > reference_line.length()) {
+          reference_line.AddSpeedLimit(accu_s, reference_line.length(),
+                                       hdmap_unit.max_speed_limit() / 3.6);
+          accu_s = reference_line.length();
+          break;
+        }
+        reference_line.AddSpeedLimit(accu_s, accu_s + unit_s,
+                                     hdmap_unit.max_speed_limit() / 3.6);
+        accu_s += unit_s;
+        last_unit_max_speed_limit = hdmap_unit.max_speed_limit();
       }
-    } else {
-      reference_line.AddSpeedLimit(0.0, reference_line.length(), lane_info.max_speed_limit());
+    }
+    if (accu_s < reference_line.length()) {
+      reference_line.AddSpeedLimit(accu_s, reference_line.length(),
+                                   last_unit_max_speed_limit / 3.6);
     }
     reference_lines->emplace_back(reference_line);
   }
