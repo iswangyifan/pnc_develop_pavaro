@@ -118,6 +118,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     reference_line.set_is_recommended_lane(false);  // will be deleted !!!
 
     if (lane_info.hdmap_lane_data_size()) {
+      auto vaild_cnt = 0;
       for (auto i = 0; i < lane_info.hdmap_lane_data_size(); ++i) {
         auto const& left_pts =
             lane_info.hdmap_lane_data()[i].left_linemarking().pts_vehicle_coord();
@@ -125,8 +126,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
             lane_info.hdmap_lane_data()[i].right_linemarking().pts_vehicle_coord();
         auto speed_limit = lane_info.hdmap_lane_data()[i].max_speed_limit();
         if (left_pts.size() != 2 || right_pts.size() != 2) {
-          AERROR << "hdmap unit pts size error! " << i << " " << left_pts.size()
-                 << ", " << right_pts.size();
           continue;
         }
         auto unit_start_x = 0.5 * (left_pts[0].x() + right_pts[0].x());
@@ -137,7 +136,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
         auto unit_end_y = 0.5 * (left_pts[1].y() + right_pts[1].y());
         auto unit_end_s =
             reference_line.GetReferencePoint(unit_end_x, unit_end_y).s();
-        if (i == 0) {
+        if (vaild_cnt++ == 0) {
           unit_start_s = 0.0;
         }
         if (unit_end_s >= reference_line.length()) {
