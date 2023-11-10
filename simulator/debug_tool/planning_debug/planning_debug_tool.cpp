@@ -818,6 +818,7 @@ void DebugTool::PublishOverlayText() {
         << "heading:  " << localization_->local_localize_result.euler_ypr.x
         << "\n"
         << "v:  " << localization_->local_localize_result.velocity_in_vehicle.x
+        << " (" << localization_->local_localize_result.velocity_in_vehicle.x * 3.6 << "km/h)"
         << "\n"
         << "a: "
         << localization_->local_localize_result.linear_acceleration_in_vehicle.x
