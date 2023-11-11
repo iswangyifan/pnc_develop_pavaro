@@ -62,7 +62,9 @@ void PerceptionNode::UpdateObject() {
 
   double delta_t = (now_time - sim_time_).seconds();
 
-  for (const auto &obj : objects_) {
+  // for (const auto &obj : objects_) {
+  for (auto it = objects_.begin(); it != objects_.end();) {
+    const auto& obj = *it;
     obj.second->remaining_time =
         obj.second->life_time - (now_time - obj.second->start_time).seconds();
 
@@ -176,7 +178,8 @@ void PerceptionNode::UpdateObject() {
       obj.second->nearest_lane_id = current_lane_id;
 
       if (!lane_ptr) {
-        AERROR << "object heading is error";
+        AERROR << "object heading is error, it will be remove";
+        it = objects_.erase(it);
         continue;
       }
 
@@ -262,6 +265,8 @@ void PerceptionNode::UpdateObject() {
     // else if(){
     //   //TODO
     // }
+
+    ++it;
   }
 
   // update sim_time
