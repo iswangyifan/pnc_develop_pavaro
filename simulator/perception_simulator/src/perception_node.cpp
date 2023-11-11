@@ -164,6 +164,8 @@ void PerceptionNode::UpdateObject() {
       deepway::imap::GpsCoord gps;
       ProjectionTool::convert_utm2lonlat(obj.second->x, obj.second->y, gps.lon,
                                          gps.lat, 50, false);
+      gps.heading = obj.second->heading - M_PI_2;
+
       // (2)compute lanes
       uint32_t current_lane_id;
       deepway::map::MapEngineAdapter::get_instance().get_lane_id_by_gps(
@@ -172,6 +174,11 @@ void PerceptionNode::UpdateObject() {
           deepway::map::MapEngineAdapter::get_instance().get_lane_by_lane_id(
               current_lane_id);
       obj.second->nearest_lane_id = current_lane_id;
+
+      if (!lane_ptr) {
+        AERROR << "object heading is error";
+        continue;
+      }
 
       if (!(obj.second->line_segs)) {
         // (3)compute points
