@@ -80,10 +80,13 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       AERROR << "RoadChange : BuildStopDecision error!";
     }
 
+    double speed_from_reference_line = FLAGS_road_change_cruise_speed;
+    self_ref_line_info->reference_line().GetSpeedLimitFromS(
+        stop_s, &speed_from_reference_line);
     auto speed = std::min(
         // FLAGS_road_change_cruise_speed,
         5.55,
-        self_ref_line_info->reference_line().GetSpeedLimitFromS(stop_s));
+        speed_from_reference_line);
     self_ref_line_info->set_cruise_speed(speed);
 
     if (reference_line_infos.size() > 1) {
@@ -98,9 +101,10 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       through->set_theta(through_point.theta());
       ADEBUG << "RoadChange : set through point! " << through->ShortDebugString();
 
-      speed = std::min(
-          FLAGS_road_change_cruise_speed,
-          target_ref_line_info->reference_line().GetSpeedLimitFromS(through_s));
+      target_ref_line_info->reference_line().GetSpeedLimitFromS(
+          through_s, &speed_from_reference_line);
+      speed =
+          std::min(FLAGS_road_change_cruise_speed, speed_from_reference_line);
       target_ref_line_info->set_cruise_speed(speed);
     }
   }

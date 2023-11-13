@@ -157,7 +157,9 @@ bool ReferenceLine::GetRestrictedLaneType(
 
 pnc::PathPoint ReferenceLine::GetReferencePoint(
     const double s) const {
-  CHECK_GE(num_of_points_, 0U);
+  if (path_points_.empty()) {
+    return pnc::PathPoint();
+  }
 
   if (num_of_points_ < 2) {
     return path_points_.front();
@@ -179,7 +181,9 @@ pnc::PathPoint ReferenceLine::GetReferencePoint(
 
 pnc::PathPoint ReferenceLine::GetReferencePoint(
     const double x, const double y) const {
-  CHECK_GE(num_of_points_, 0U);
+  if (path_points_.empty()) {
+    return pnc::PathPoint();
+  }
 
   if (num_of_points_ < 2) {
     return path_points_.front();
@@ -225,8 +229,6 @@ pnc::FrenetFramePoint ReferenceLine::GetFrenetPoint(
 std::pair<std::array<double, 3>, std::array<double, 3>>
 ReferenceLine::ToFrenetFrame(
     const pnc::TrajectoryPoint& trajectory_point) const{
-  ACHECK(!path_points_.empty());
-
   pnc::SLPoint sl_point;
   XYToSL(trajectory_point.path_point(), &sl_point);
 
@@ -333,23 +335,27 @@ bool ReferenceLine::GetSLBoundary(
   return true;
 }
 
-double ReferenceLine::GetSpeedLimitFromS(const double s) const{
-  ACHECK(!speed_limit_.empty());
+bool ReferenceLine::GetSpeedLimitFromS(const double s, double* speed) const{
+  if (speed_limit_.empty()) {
+    return false;
+  }
+
   for(const auto& speed_limit : speed_limit_){
     if(s >= speed_limit.start_s && s <= speed_limit.end_s){
-      return speed_limit.speed_limit;
+      *speed = speed_limit.speed_limit;
     }
   }
   //TODO:
   if(s < speed_limit_.front().start_s){
-    return speed_limit_.front().speed_limit;
+    *speed = speed_limit_.front().speed_limit;
   }
   if(s > speed_limit_.back().end_s){
-    return speed_limit_.back().speed_limit;
+    *speed = speed_limit_.back().speed_limit;
   }
   constexpr double kDefaultLimit = 80.0 / 3.6;
   AWARN << "Using Default speed limit: " << kDefaultLimit << " m/s.";
-  return kDefaultLimit;
+  *speed = kDefaultLimit;
+  return true;
 }
 
 void ReferenceLine::AddSpeedLimit(double start_s, double end_s,

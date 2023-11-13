@@ -594,10 +594,9 @@ bool LaneProcess::ComputePathPointsProfile(
     std::vector<double>* const kappa,
     std::vector<double>* const dkappa,
     std::vector<double>* const ddkappa) {
-  ACHECK(headings);
-  ACHECK(accu_s);
-  ACHECK(kappa);
-  ACHECK(dkappa);
+  if (!headings || !accu_s || !kappa || !dkappa || !ddkappa) {
+    return false;
+  }
   headings->clear();
   accu_s->clear();
   kappa->clear();
