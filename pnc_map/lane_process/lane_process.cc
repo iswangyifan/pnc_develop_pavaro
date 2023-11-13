@@ -942,7 +942,7 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
       output->emplace_back(
           std::make_pair(spline_sx.Evaluate(s), spline_sy.Evaluate(s)));
     }
-    return true;
+    return !output->empty();
   }
 
   if (!reference_line) {
@@ -984,10 +984,15 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
       break;
     }
   }
-  std::vector<pnc::PathPoint> path_points(path.mutable_path_point()->begin(),
-                                          path.mutable_path_point()->end());
-  reference_line->set_path_points(std::move(path_points));
-  return true;
+  if (path.path_point().size()) {
+    std::vector<pnc::PathPoint> path_points(path.mutable_path_point()->begin(),
+                                            path.mutable_path_point()->end());
+    reference_line->set_path_points(std::move(path_points));
+    return true;
+  }
+
+  AERROR << "CubicSpline empty path points";
+  return false;
 }
 
 bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
@@ -1028,7 +1033,7 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
     for (double x = input.front().x(); x < input.back().x(); x += line_step) {
       output->emplace_back(std::make_pair(x, evaluate(x)));
     }
-    return true;
+    return !output->empty();
   }
 
   if (!reference_line) {
@@ -1050,10 +1055,15 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
       break;
     }
   }
-  std::vector<pnc::PathPoint> path_points(path.mutable_path_point()->begin(),
-                                          path.mutable_path_point()->end());
-  reference_line->set_path_points(std::move(path_points));
-  return true;
+  if (path.path_point().size()) {
+    std::vector<pnc::PathPoint> path_points(path.mutable_path_point()->begin(),
+                                            path.mutable_path_point()->end());
+    reference_line->set_path_points(std::move(path_points));
+    return true;
+  }
+
+  AERROR << "PolynomialAndCheck empty path points";
+  return false;
 }
 
 void LaneProcess::PathTransform(const pnc::LocalizePose& from,
