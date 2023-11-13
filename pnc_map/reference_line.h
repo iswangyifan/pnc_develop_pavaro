@@ -70,7 +70,7 @@ class ReferenceLine {
 
   bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const;
 
-  double GetSpeedLimitFromS(const double s) const;
+  bool GetSpeedLimitFromS(const double s, double* speed) const;
 
   void AddSpeedLimit(double start_s, double end_s, double speed_limit);
   

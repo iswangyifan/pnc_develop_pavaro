@@ -40,8 +40,12 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   for (size_t i = 0; i < frenet_points.size(); ++i) {
     double frenet_point_s = frenet_points.at(i).s();
     // speed limit from map
-    double speed_limit_from_reference_line = 
-          reference_line.GetSpeedLimitFromS(frenet_point_s);
+    double speed_limit_from_reference_line;
+    if (!reference_line.GetSpeedLimitFromS(frenet_point_s,
+                                           &speed_limit_from_reference_line)) {
+      AERROR << "Error in get frenet points speed limit";
+      return false;
+    }
       // speed limit from centripetal acc
     double speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
     double cal_kappa = planned_path.at(i).kappa();
