@@ -355,16 +355,16 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       ADEBUG << "lane_change_sucess_judge_dis = "
              << lane_change_sucess_judge_dis;
       if (std::fabs(last_front_bumper_sl_.l()) < lane_change_sucess_judge_dis) {
-        if (!CheckLaneByDirection(frame) &&
-            lane_change_stay_counter < stay_threshold) {
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
-                       frame->ego_lane_id());
-          pre_desision_direction_ = LaneChangeDirection::FORWARD;
-          change_direction_ = LaneChangeDirection::FORWARD;
-          ignore_prepare = false;
-          ADEBUG << "update status lane_change to lane_follow, lane change "
-                    "failure, lane condition is not content";
-        }
+        // if (!CheckLaneByDirection(frame) &&
+        //     lane_change_stay_counter < stay_threshold) {
+        //   UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+        //                frame->ego_lane_id());
+        //   pre_desision_direction_ = LaneChangeDirection::FORWARD;
+        //   change_direction_ = LaneChangeDirection::FORWARD;
+        //   ignore_prepare = false;
+        //   ADEBUG << "update status lane_change to lane_follow, lane change "
+        //             "failure, lane condition is not content";
+        // }
         if (!CheckSpaceByDirection(frame) &&
             lane_change_stay_counter < stay_threshold) {
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
