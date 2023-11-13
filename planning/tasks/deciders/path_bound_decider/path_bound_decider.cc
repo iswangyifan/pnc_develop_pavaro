@@ -101,9 +101,10 @@ void maxSlidingWindow(const std::vector<double>& origin_nums,
 
 void PrintBound(const std::string& bound_name, const PathBound& bound) {
   int count = 0;
-  ADEBUG << "printing " << bound_name << " ... ";
+  // ADEBUG << "printing " << bound_name << " ... ";
   for (const auto p : bound) {
-    ADEBUG << count++ << ", " 
+    ADEBUG << bound_name << " , "
+           << count++ << ", " 
            << std::get<0>(p) << ", " 
            << std::get<1>(p) << ", " 
            << std::get<2>(p);
@@ -157,6 +158,7 @@ bool PathBoundDecider::Process(
   PathBound lane_bound;
   PathBound obstacles_bound;
   PathBound fallback_bound;
+  PathBound fallback_obstacle_bound;
   
   if (internal_->planning_status().emergency_pull_over_status()
           .plan_pull_over_path()) {
@@ -181,6 +183,7 @@ bool PathBoundDecider::Process(
              << std::get<2>(fallback_bound[0]) - adc_width_ / 2.0;
       return false;
     }
+
     /*-----------------------------regular bound----------------------------*/
     AINFO << "Calculating emergence pull over bound!!";
     if (!InitLaneBoundByFallbackBound(fallback_bound, &lane_bound)) {
@@ -241,7 +244,7 @@ bool PathBoundDecider::Process(
       AERROR << "Failed to initialize fallback bound.";
       return false;
     }
-
+    
     bool res = GenerateRegularFallBackBound(
         *reference_line_info, shift_distance, adc_bound, &fallback_bound);
     if (!res) {
@@ -256,6 +259,13 @@ bool PathBoundDecider::Process(
              << std::get<2>(fallback_bound[0]) - adc_width_ / 2.0;
       return false;
     }
+    // PrintBound("fall back lane ", fallback_bound);
+    if (!InitObstacleBoundByLaneBound(*reference_line_info, fallback_bound,
+                                      &fallback_obstacle_bound)) {
+      AERROR << "Failed to initialize obstacle bound.";
+      return false;
+    }
+    // PrintBound("fall back obstacle ", fallback_obstacle_bound);
     /*-----------------------------regular bound----------------------------*/
     ADEBUG << "Calculating regular bound.";
     if (!InitLaneBoundByFallbackBound(fallback_bound, &lane_bound)) {
@@ -280,17 +290,22 @@ bool PathBoundDecider::Process(
 
   // put the bound into the reference_line_info
   std::vector<std::pair<double, double>> fallback_bound_pair;
+  std::vector<std::pair<double, double>> fallback_obstacle_bound_pair;
   PathBoundary fallback_boundary;
   for (size_t i = 0; i < fallback_bound.size(); ++i) {
     fallback_bound_pair.emplace_back(std::get<1>(fallback_bound[i]),
                                      std::get<2>(fallback_bound[i]));
   }
+  for (size_t i = 0; i < fallback_obstacle_bound.size(); ++i) {
+    fallback_obstacle_bound_pair.emplace_back(std::get<1>(fallback_obstacle_bound[i]),
+                                     std::get<2>(fallback_obstacle_bound[i]));
+  }
   fallback_boundary.set_start_s(std::get<0>(fallback_bound[0]));
   fallback_boundary.set_delta_s(
       config_.path_bound_decider_config().s_resolution());
   fallback_boundary.set_lane_boundary(fallback_bound_pair);
-  fallback_boundary.set_obstacle_boundary(fallback_bound_pair);
-  fallback_boundary.set_path_boundary(fallback_bound_pair);
+  fallback_boundary.set_obstacle_boundary(fallback_obstacle_bound_pair);
+  fallback_boundary.set_path_boundary(fallback_obstacle_bound_pair);
   fallback_boundary.set_blocking_obstacle_id(blocking_obstacle_id);
   fallback_boundary.set_label("fallback");
 
@@ -956,6 +971,35 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
                                   std::get<1>(bound) - right_buffer,
                                   std::get<2>(bound) + left_buffer);
   }
+  // PrintBound("fall back obstacle1 ", *obstacles_bound);
+
+  double adc_length_for_extend_bound =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() + 
+      pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
+  if (reference_line_info.truck_state().trailer_state_valid()) {
+    adc_length_for_extend_bound = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
+        pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
+  }
+  
+  const auto& task_config = config_.path_bound_decider_config();
+  int path_blocked_idx = -1;
+  for (size_t i = 0; i < obstacles_bound->size(); ++i) {
+    double width_limited_by_kappa = GetWidthAccordingKappa(
+        adc_length_for_extend_bound, adc_width_, filted_kappas_.at(i),
+        task_config.adc_bound_buffer() * 2); //task_config.adc_bound_buffer() : 0.3
+    // ADEBUG << "width_limited_by_kappa " << width_limited_by_kappa;
+    if (!UpdatePathBoundWithKappa(i, std::get<2>(obstacles_bound->at(i)), 
+                                  std::get<1>(obstacles_bound->at(i)),
+                                  width_limited_by_kappa, obstacles_bound)) {
+      AERROR << "UpdatePathBoundWithKappa failed. Blocked at " << i;
+      path_blocked_idx = static_cast<int>(i);
+    }
+  }
+  // PrintBound("fall back obstacle2 ", *obstacles_bound);
+  
+  // TrimPathBounds(path_blocked_idx, path_bound);
+  TrimPathBounds(path_blocked_idx, obstacles_bound);
+  ADEBUG << "Trim path_bound size = " << obstacles_bound->size();
   if (obstacles_bound->empty()) {
     AERROR << "Empty obstalce boundary in InitObstacleBoundByLaneBound.";
     return false;
@@ -1236,11 +1280,13 @@ bool PathBoundDecider::CheckBlocking(
   double adc_length_base =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
   double adc_length =
-      pnc::TruckConfigProvider::GetConfig().trailer_config().length();
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() + 
+      pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
   if (reference_line_info.truck_state().trailer_state_valid()) {
     adc_length_base =
-        pnc::TruckConfigProvider::GetConfig().trailer_config().length();
-    adc_length = adc_length_;
+        pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base();
+    adc_length = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
+        pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
   }
   ADEBUG << "adc_length_base " << adc_length_base << " adc_length "
          << adc_length << " adc_width_ " << adc_width_;
@@ -1848,13 +1894,14 @@ bool PathBoundDecider::UpdatePathBoundWithKappa(
   double new_l_min = std::fmax(std::get<1>((*lane_bound)[idx]), right_bound);
   // Update the left bound (l_max):
   double new_l_max = std::fmin(std::get<2>((*lane_bound)[idx]), left_bound);
-
+  // ADEBUG << "new_l_min " << new_l_min << " new_l_max " << new_l_max;
   if (new_l_max - new_l_min < width_limited_by_kappa) {
     if (left_lane_bound_soft_ && right_lane_bound_soft_) {
-      // ADEBUG << " externd bound to both sides." << width_limited_by_kappa;
+      // ADEBUG << " externd bound to both sides." << width_limited_by_kappa << " " << new_l_max << " " << new_l_min;
       double d_l = new_l_max - new_l_min;
       new_l_max += (width_limited_by_kappa - d_l) * 0.5;
       new_l_min -= (width_limited_by_kappa - d_l) * 0.5;
+      // ADEBUG << "dl " << d_l << " " << new_l_max << " " << new_l_min;
 
     } else if (left_lane_bound_soft_) {
       // ADEBUG << " externd bound to left sides." << width_limited_by_kappa;
@@ -1870,7 +1917,7 @@ bool PathBoundDecider::UpdatePathBoundWithKappa(
   // Otherwise, update lane bound and center_line; then return true.
   std::get<1>((*lane_bound)[idx]) = new_l_min;
   std::get<2>((*lane_bound)[idx]) = new_l_max;
-  // ADEBUG << "idx " << idx << " nee_l_min " << new_l_min << " new_l_max "
+  // ADEBUG << "idx " << idx << " new_l_min " << new_l_min << " new_l_max "
   //       << new_l_max << "  width_limited_by_kapa " << width_limited_by_kappa;
   return true;
 }
