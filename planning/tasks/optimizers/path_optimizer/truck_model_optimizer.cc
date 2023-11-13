@@ -12,6 +12,7 @@
 #include "common/logger/logger.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "common/logger/logger.h"
+#include "common/math/path_matcher.h"
 
 namespace deepway {
 namespace planning {
@@ -166,8 +167,10 @@ void TruckModelOptimizer::CalculateReferencePoints(
   index_delta_s_map_.clear();
 
   const PathPoint& start_reference_pt = 
-    reference_line.GetReferencePoint(
-        planning_start_point_.x(), planning_start_point_.y());
+      pnc::PathMatcher::MatchToPath(reference_line.reference_points(), 
+                                    planning_start_point_.x(), 
+                                    planning_start_point_.y());
+
   const PathPoint& end_reference_pt = 
     reference_line.GetReferencePoint(planning_end_s_);
 
