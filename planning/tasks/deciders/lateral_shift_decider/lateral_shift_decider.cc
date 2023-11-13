@@ -25,6 +25,11 @@ void LateralShiftDecider::Reset() {}
 
 bool LateralShiftDecider::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                                   Frame* const frame) {
+  if (!config_.lateral_shift_decider_config().enabled()) {
+    ADEBUG << "Lateral Shift is Disabled.";
+    return true;
+  }
+
   if (frame == nullptr) {
     ADEBUG << " frame is null";
     return false;
