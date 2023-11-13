@@ -73,7 +73,8 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     const double stop_margin = 20.0;
     const std::string stop_id =
         "830000" + self_ref_line_info->reference_line().id();
-    auto stop_s = std::max(0.0, truck_s + current_lane_remain - stop_margin);
+    double through_s = truck_s + current_lane_remain;
+    double stop_s = std::max(0.0, through_s - stop_margin);
     // TODO(tony): stop_s = 0 trajectory fallback will not stop
     if (-1 == planning::util::BuildStopDecision(stop_id, stop_s, 0.0, frame,
                                                 self_ref_line_info)) {
@@ -89,9 +90,8 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
         speed_from_reference_line);
     self_ref_line_info->set_cruise_speed(speed);
 
-    if (reference_line_infos.size() > 1) {
+    if (reference_line_infos.size() > 1 && through_s > 0) {
       auto target_ref_line_info = reference_line_infos.front();
-      auto through_s = stop_s + stop_margin;
       const auto& through_point =
           target_ref_line_info->reference_line().GetReferencePoint(through_s);
       auto through = internal_->mutable_planning_status()
