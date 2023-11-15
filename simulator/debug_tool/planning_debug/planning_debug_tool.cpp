@@ -191,6 +191,52 @@ void DebugTool::EmlanesCallback(
     }
   }
 
+    // lane_center_lines
+  for (const auto& lane_info : msg->lane_info) {
+    std::vector<deepway::pnc::Vec2d> points;
+
+    if (lane_info.pts_center.empty()) {
+      // 得到每条车道线的方程和起止点
+      float c0 = lane_info.curve_center.c0;
+      float c1 = lane_info.curve_center.c1;
+      float c2 = lane_info.curve_center.c2;
+      float c3 = lane_info.curve_center.c3;
+      float s_start = lane_info.curve_center.start;
+      float s_end = lane_info.curve_center.end;
+
+      // 在起止点区间内采样，得到离散点
+      float s_diff = 0.5;
+      int16_t n_pnt =
+          (s_end > s_start) ? (int16_t(s_end - s_start) / s_diff) : 0;
+      for (int16_t i = 0; i < n_pnt; i++) {
+        double x = s_start + float(i) * s_diff;
+        double y = c0 + c1 * x + c2 * x * x + c3 * x * x * x;
+        points.emplace_back(x, y);
+      }
+    } else {
+      for (const auto& it : lane_info.pts_center) {
+        points.emplace_back(it.x, it.y);
+      }
+    }
+
+    int new_id = 0;
+    if (marker_array.markers.empty()) {
+      new_id = 0;
+    } else {
+      new_id = marker_array.markers.back().id + 1;
+    }
+
+    // single solid line
+    SingleSolidLine ssl;
+    ssl.set_frame_id("vehicle");
+    // ssl.set_lifetime_in_seconds(0.2);
+    ssl.set_scale(0.15, 0.15, 0.15);
+    ssl.set_points(points);
+    ssl.set_rgba(1.0, 0.0, 0.0, 0.2);
+    ssl.set_ns("center_line");
+    marker_array.markers.push_back(ssl.GetMarker(new_id));
+  }
+
   em_lanes_marker_pub_->publish(marker_array);
 }
 

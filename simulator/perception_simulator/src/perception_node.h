@@ -55,7 +55,7 @@ class PerceptionNode : public rclcpp::Node {
     // init map engine
     if (use_map_engine_) {
       AINFO << "use_map_engine !";
-      std::string dbpath = map_data_path_ + "/../map/map.db";
+      std::string dbpath = map_data_path_ + "/../map/" + map_name_ + ".db";
       std::string map_engine_type = "dw";  // dw kd tx
       deepway::map::MapEngineAdapter::get_instance().load_map(dbpath,
                                                               map_engine_type);
@@ -106,6 +106,7 @@ class PerceptionNode : public rclcpp::Node {
   // map
   bool use_map_engine_ = true;
   std::string map_data_path_;
+  std::string map_name_;
   //   std::shared_ptr<deepway::map::LocalizationAroundMap> around_map_;
 };
 

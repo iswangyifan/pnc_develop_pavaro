@@ -36,7 +36,7 @@ class DynamicModelNode : public rclcpp::Node {
     InitParam();
 
     // init map engine
-    std::string dbpath = map_data_path_ + "/../map/map.db";
+    std::string dbpath = map_data_path_ + "/../map/" + map_name_ + ".db";
     std::string map_engine_type = "dw";  // dw kd tx
     deepway::map::MapEngineAdapter::get_instance().load_map(dbpath,
                                                             map_engine_type);
@@ -241,6 +241,7 @@ class DynamicModelNode : public rclcpp::Node {
 
   // map
   std::string map_data_path_;
+  std::string map_name_;
 };
 
 }  // namespace simulator

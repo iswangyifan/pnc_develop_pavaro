@@ -37,6 +37,8 @@ void PerceptionNode::InitParam() {
   // map
   this->declare_parameter("map_data_path", "");
   map_data_path_ = this->get_parameter("map_data_path").as_string();
+  this->declare_parameter("map_name", "");
+  map_name_ = this->get_parameter("map_name").as_string();
   this->declare_parameter<bool>("use_map_engine", true);
   this->get_parameter("use_map_engine", use_map_engine_);
 }
@@ -64,7 +66,7 @@ void PerceptionNode::UpdateObject() {
 
   // for (const auto &obj : objects_) {
   for (auto it = objects_.begin(); it != objects_.end();) {
-    const auto& obj = *it;
+    const auto &obj = *it;
     obj.second->remaining_time =
         obj.second->life_time - (now_time - obj.second->start_time).seconds();
 
