@@ -9,6 +9,7 @@
   <arg name="use_sim_time" default="false"/>
   <arg name="is_trailer" default="false"/>
   <arg name="use_map_engine" default="true"/>
+  <arg name="map_name" default="map"/>
 
   <!-- <arg name="x" default="79.8727"/>
   <arg name="y" default="-34.3851"/>
@@ -27,6 +28,7 @@
     <param name="use_sim_time" value="$(var use_sim_time)"/>
     <param name="is_trailer" value="$(var is_trailer)"/>
     <param name="map_data_path" value="$(find-pkg-share map_package)"/>
+    <param name="map_name" value="$(var map_name)"/>
 
     <param name="default_start_x" value="$(var x)"/>
     <param name="default_start_y" value="$(var y)"/>

@@ -77,6 +77,8 @@ void DynamicModelNode::InitParam() {
   // map
   this->declare_parameter("map_data_path", "");
   map_data_path_ = this->get_parameter("map_data_path").as_string();
+  this->declare_parameter("map_name", "map");
+  map_name_ = this->get_parameter("map_name").as_string();
 
   // default start loc
   this->declare_parameter<double>("default_start_x", 79.8727);
