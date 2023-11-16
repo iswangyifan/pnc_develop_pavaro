@@ -191,7 +191,7 @@ void DebugTool::EmlanesCallback(
     }
   }
 
-    // lane_center_lines
+  // lane_center_lines
   for (const auto& lane_info : msg->lane_info) {
     std::vector<deepway::pnc::Vec2d> points;
 
@@ -246,6 +246,24 @@ void DebugTool::VehicleBodyCallback(
     vehicle_body_ = std::make_unique<chassis_msgs::msg::VehicleBodyInfo>(*msg);
   } else {
     *vehicle_body_ = *msg;
+  }
+}
+
+void DebugTool::SteerInfoCallback(
+    const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
+  if (!steer_info_) {
+    steer_info_ = std::make_unique<chassis_msgs::msg::SteerInfo>(*msg);
+  } else {
+    *steer_info_ = *msg;
+  }
+}
+
+void DebugTool::ThrottleInfoCallback(
+    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
+  if (!throttle_info_) {
+    throttle_info_ = std::make_unique<chassis_msgs::msg::ThrottleInfo>(*msg);
+  } else {
+    *throttle_info_ = *msg;
   }
 }
 
@@ -828,7 +846,7 @@ void DebugTool::PublishOverlayText() {
     }
     planning_ss << "\n";
     planning_ss << "target_speed: " << planning_traj_->target_speed << " ("
-                << planning_traj_->target_speed * 3.6 << " km/h)";
+                << planning_traj_->target_speed * 3.6 << "km/h)";
     planning_ss << "\n";
     planning_ss << "error_code: " << planning_traj_->error_code;
     planning_ss << "\n";
@@ -864,7 +882,9 @@ void DebugTool::PublishOverlayText() {
         << "heading:  " << localization_->local_localize_result.euler_ypr.x
         << "\n"
         << "v:  " << localization_->local_localize_result.velocity_in_vehicle.x
-        << " (" << localization_->local_localize_result.velocity_in_vehicle.x * 3.6 << "km/h)"
+        << " ("
+        << localization_->local_localize_result.velocity_in_vehicle.x * 3.6
+        << "km/h)"
         << "\n"
         << "a: "
         << localization_->local_localize_result.linear_acceleration_in_vehicle.x
@@ -874,6 +894,16 @@ void DebugTool::PublishOverlayText() {
     chassis_ss << "hnp_work_status: " << int(vehicle_body_->hnp_work_status)
                << "\n";
   }
+  if (steer_info_) {
+    chassis_ss << "steer_override: "
+               << (steer_info_->steer_override ? "True" : "False") << "\n";
+  }
+  if (throttle_info_) {
+    chassis_ss << "throttle_override: "
+               << (throttle_info_->throttle_override ? "True" : "False")
+               << "\n";
+  }
+
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;
   chassis_ov_msg.fg_color.r = 0.96f;
@@ -899,8 +929,10 @@ void DebugTool::PublishRouting() {
                   localization_->global_localize_result.global_level.mercator_x;
   auto y_offset = std::get<1>(routing_info_) -
                   localization_->global_localize_result.global_level.mercator_y;
-  auto cos = std::cos(localization_->global_localize_result.global_level.yaw + M_PI_2);
-  auto sin = std::sin(localization_->global_localize_result.global_level.yaw + M_PI_2);
+  auto cos =
+      std::cos(localization_->global_localize_result.global_level.yaw + M_PI_2);
+  auto sin =
+      std::sin(localization_->global_localize_result.global_level.yaw + M_PI_2);
   text_marker.pose.position.x = x_offset * cos + y_offset * sin;
   text_marker.pose.position.y = y_offset * cos - x_offset * sin;
   text_marker.pose.orientation.w = 1.0;
