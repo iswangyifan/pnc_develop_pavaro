@@ -9,6 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "chassis_msgs/msg/steer_info.hpp"
+#include "chassis_msgs/msg/throttle_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
@@ -26,6 +28,7 @@
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rosgraph_msgs/msg/clock.hpp"
+#include "routing_msgs/msg/routing_info.hpp"
 #include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
 #include "simulator/debug_tool/matplotlibcpp.h"
 #include "tf2/LinearMath/Quaternion.h"
@@ -33,7 +36,6 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
-#include "routing_msgs/msg/routing_info.hpp"
 
 namespace plt = matplotlibcpp;
 
@@ -77,6 +79,16 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::VehicleBodyCallback, this,
                       std::placeholders::_1));
 
+    steer_info_sub_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
+        "/data_interface/chassis/steer", 1,
+        std::bind(&DebugTool::SteerInfoCallback, this, std::placeholders::_1));
+
+    throttle_info_sub_ =
+        this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
+            "/data_interface/chassis/throttle", 1,
+            std::bind(&DebugTool::ThrottleInfoCallback, this,
+                      std::placeholders::_1));
+
     em_obstacles_sub_ =
         this->create_subscription<perception_em_msgs::msg::EmObstacles>(
             "/perception/em/obstacles", 1,
@@ -89,11 +101,9 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::PredictionObstaclesCallback, this,
                       std::placeholders::_1));
 
-    routing_sub_ =
-        this->create_subscription<routing_msgs::msg::RoutingInfo>(
-            "/map/routing", 1,
-            std::bind(&DebugTool::RoutingCallback, this,
-                      std::placeholders::_1));
+    routing_sub_ = this->create_subscription<routing_msgs::msg::RoutingInfo>(
+        "/map/routing", 1,
+        std::bind(&DebugTool::RoutingCallback, this, std::placeholders::_1));
 
     ego_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -165,6 +175,11 @@ class DebugTool : public rclcpp::Node {
   void VehicleBodyCallback(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
 
+  void SteerInfoCallback(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
+
+  void ThrottleInfoCallback(
+      const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
+
   void EmObstaclesCallback(
       const perception_em_msgs::msg::EmObstacles::SharedPtr msg);
 
@@ -196,12 +211,14 @@ class DebugTool : public rclcpp::Node {
       em_lanes_sub_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       vehicle_body_sub_;
+  rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_info_sub_;
+  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
+      throttle_info_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::EmObstacles>::SharedPtr
       em_obstacles_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
       prediction_obstacles_sub_;
-  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr
-      routing_sub_;
+  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_,
       em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_;
@@ -240,6 +257,8 @@ class DebugTool : public rclcpp::Node {
   double trailer_wheel_base_;
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
+  std::unique_ptr<chassis_msgs::msg::SteerInfo> steer_info_ = nullptr;
+  std::unique_ptr<chassis_msgs::msg::ThrottleInfo> throttle_info_ = nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   std::tuple<double, double, int> routing_info_;

@@ -108,7 +108,7 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
         s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
-      } else if (lon_decision.has_overtake()) {
+      } else if (lon_decision.has_overtake() && s_lower > 0.1) {
         s_lower_bound = std::fmax(s_lower_bound + kOverTakeBuffer, s_lower);
       } else if (lon_decision.has_yield()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - kYieldBuffer);
