@@ -16,6 +16,7 @@
 #include "common/util/coordinate.h"
 #include "common/util/truck_helper.h"
 #include "common/truck_state/truck_state_provider.h"
+#include "common/math/path_matcher.h"
 
 namespace deepway {
 namespace planning {
@@ -151,7 +152,7 @@ bool PathBoundDecider::Process(
          << "shift distance to right " << std::get<1>(shift_distance) << " m.";
 
   // Calculate adc bound by adc bounding box and lateral speed.
-  auto adc_bound = ADCBoundWithBuffer(*reference_line_info);
+  auto adc_bound = ADCBoundWithBuffer(*frame, *reference_line_info);
   ADEBUG << "curr_left_bound_adc = " << std::get<0>(adc_bound)
          << ", curr_right_bound_adc = " << std::get<1>(adc_bound);
 
@@ -721,7 +722,25 @@ void PathBoundDecider::InitPathBoundDecider(
   adc_frenet_l_ = adc_sl_info.second.at(0);
   adc_frenet_sd_ = adc_sl_info.first.at(1);
   adc_frenet_ld_ = adc_sl_info.second.at(1) * adc_frenet_sd_;
+  
+
+  const double start_x = planning_start_point.path_point().x();
+  const double start_y = planning_start_point.path_point().y();
+  const pnc::PathPoint matched_reference_pt = 
+      pnc::PathMatcher::MatchToPath(reference_line.reference_points(), 
+                                    start_x, start_y);
+  double l = std::hypot(start_x - matched_reference_pt.x(), 
+                        start_y - matched_reference_pt.y());
+  const double dx = start_x - matched_reference_pt.x();
+  const double dy = start_y - matched_reference_pt.y();
+  const double cross = dy * std::cos(matched_reference_pt.theta()) - 
+                       dx * std::sin(matched_reference_pt.theta());
+  l = (cross > 0.0 ? 1.0 : -1.0) * l;
+
+  adc_frenet_s_ = matched_reference_pt.s();
   trailer_start_s_ = adc_frenet_s_;
+  adc_frenet_l_ = l;
+
   ADEBUG << " adc_frenet_s_ = " << adc_frenet_s_
          << " adc_frenet_l_ = " << adc_frenet_l_
          << " adc_frenet_sd_ = " << adc_frenet_sd_
@@ -755,7 +774,12 @@ void PathBoundDecider::InitPathBoundDecider(
                                               FLAGS_trajectory_time_length));
   s_resolution_ = task_config.s_resolution();
   ADEBUG << "s range (" << s_range_start_ << "," << s_range_end_ << ")";
-  ADEBUG << "s resolution is" << s_resolution_;
+  // ADEBUG << "s resolution is" << s_resolution_;
+  ADEBUG << "reference_line.length() " << reference_line.length();
+  // ADEBUG << "std::fmax " << task_config.s_horizon() << " " 
+  //                        << reference_line.max_speed_limit() << " " 
+  //                        << FLAGS_trajectory_time_length << " " <<
+  //  std::fmax(task_config.s_horizon(), reference_line.max_speed_limit() * FLAGS_trajectory_time_length);
 
 }
 
@@ -1855,20 +1879,40 @@ bool PathBoundDecider::GetBoundaryFromRoad(
 }
 
 std::pair<double, double> 
-PathBoundDecider::ADCBoundWithBuffer(
+PathBoundDecider::ADCBoundWithBuffer(const Frame& frame,
     const ReferenceLineInfo& reference_line_info) const {
   double adc_bound_left = 0.0;
   double adc_bound_right = 0.0;
 
-  adc_bound_left = reference_line_info.tractor_sl_boundary().end_l();
-  adc_bound_right = reference_line_info.tractor_sl_boundary().start_l();
-  if (reference_line_info.trailer_sl_boundary_vailed()) {
-    adc_bound_left = std::fmax(
-        adc_bound_left, reference_line_info.trailer_sl_boundary().end_l());
-    adc_bound_right = std::fmin(
-        adc_bound_right, reference_line_info.trailer_sl_boundary().start_l());
+  // adc_bound_left = reference_line_info.tractor_sl_boundary().end_l();
+  // adc_bound_right = reference_line_info.tractor_sl_boundary().start_l();
+  // if (reference_line_info.trailer_sl_boundary_vailed()) {
+  //   adc_bound_left = std::fmax(
+  //       adc_bound_left, reference_line_info.trailer_sl_boundary().end_l());
+  //   adc_bound_right = std::fmin(
+  //       adc_bound_right, reference_line_info.trailer_sl_boundary().start_l());
+  // }
+  SLBoundary tractor_bound;
+  pnc::Box2d tractor_box = pnc::TruckHelper::TractorBox(frame.planning_start_point().path_point());
+  if (!reference_line_info.reference_line().GetSLBoundary(tractor_box, tractor_bound)) {
+    AERROR << "Failed to get tractor bound.";
+    return std::make_pair(adc_bound_left, adc_bound_right);
   }
+  adc_bound_left = tractor_bound.end_l();
+  adc_bound_right = tractor_bound.start_l();
   ADEBUG << "adc box bound " << adc_bound_left << " " << adc_bound_right;
+
+  if (reference_line_info.trailer_sl_boundary_vailed()) {
+    SLBoundary trailer_bound;
+    pnc::Box2d trailer_box = pnc::TruckHelper::TrailerBox(frame.planning_start_point().path_point());
+
+    if (!reference_line_info.reference_line().GetSLBoundary(trailer_box, trailer_bound)) {
+      AERROR << "Failed to get trailerc bound.";
+      return std::make_pair(adc_bound_left, adc_bound_right);
+    }
+    adc_bound_left = std::fmax(adc_bound_left, trailer_bound.end_l());
+    adc_bound_right = std::fmin(adc_bound_right, trailer_bound.start_l());
+  }
 
   const auto& task_config = config_.path_bound_decider_config();
   double adc_speed_buffer = (adc_frenet_ld_ > 0 ? 1.0 : -1.0) * adc_frenet_ld_ *
