@@ -190,7 +190,7 @@ class PathBoundDecider : public Task {
   std::pair<double, double> UpdateShiftDistance(
       const pnc_map::ReferenceLine& reference_line);
 
-  std::pair<double, double> ADCBoundWithBuffer(
+  std::pair<double, double> ADCBoundWithBuffer(const Frame& frame,
       const ReferenceLineInfo& reference_line_info) const;
   bool GenerateEmergencyPullOverPolygon() const;
  private:
