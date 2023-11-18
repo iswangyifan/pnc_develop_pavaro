@@ -80,9 +80,12 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
                                     ReferenceLine* const reference_line) {
   // generate original points
   std::vector<pnc::Point3D> origin_pts;
-  if (FLAGS_prioritize_line_pts && !lane_info.pts_center().empty()) {
+  if (FLAGS_prioritize_line_pts && lane_info.pts_center().size() >= 3) {
     auto temp_pts = std::vector<pnc::Point3D>(lane_info.pts_center().begin(),
                                               lane_info.pts_center().end());
+    if (FLAGS_enable_reference_line_pose_correction) {
+      PathTransform(em_loc_, pnc_loc_, &temp_pts);
+    }
     auto accu_s = 0.0;
     for (auto i = 0; i < temp_pts.size(); ++i) {
       if (i > 0) {
@@ -92,11 +95,17 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
       temp_pts[i].set_z(accu_s);
     }
     std::vector<pnc::Point3D>::iterator self_iter, begin_iter, end_iter;
-    self_iter = std::min_element(
-        temp_pts.begin(), temp_pts.end(),
-        [](const pnc::Point3D& a, const pnc::Point3D& b) {
-          return a.x() * a.x() + a.y() * a.y() < b.x() * b.x() + b.y() * b.y();
-        });
+    self_iter = temp_pts.begin();
+    double min_dis = std::numeric_limits<double>::infinity();
+    for (auto iter = temp_pts.begin() + 1; iter != temp_pts.end() - 2; ++iter) {
+      double theta = std::atan(((iter + 1)->y() - (iter - 1)->y()) /
+                               ((iter + 1)->x() - (iter - 1)->x() + 1e-10));
+      double dis = iter->x() * iter->x() + iter->y() * iter->y();
+      if (std::fabs(theta) < M_PI / 3.0 && dis < min_dis) {
+        min_dis = dis;
+        self_iter = iter;
+      }
+    }
     for (begin_iter = self_iter; begin_iter != temp_pts.begin(); --begin_iter) {
       if (self_iter->z() - begin_iter->z() > FLAGS_car_back_length) {
         break;
@@ -115,23 +124,25 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
     }
 
     const auto& curve = lane_info.curve_center();
-    for (double x = curve.start(); x <= curve.end(); x += 0.5) {
+    double start_x =
+        std::max(static_cast<double>(curve.start()), -FLAGS_car_back_length);
+    double end_x =
+        std::min(static_cast<double>(curve.end()), FLAGS_car_front_length);
+    for (double x = start_x; x <= end_x; x += 0.5) {
       pnc::Point3D pt{};
       pt.set_x(x);
       pt.set_y(EvaluateCubicPolynomial(curve.c0(), curve.c1(), curve.c2(),
                                        curve.c3(), x));
       origin_pts.emplace_back(std::move(pt));
     }
+    if (FLAGS_enable_reference_line_pose_correction) {
+      PathTransform(em_loc_, pnc_loc_, &origin_pts);
+    }
   }
 
   if (origin_pts.empty()) {
     AERROR << "LaneProcess : origin points is empty!";
     return false;
-  }
-
-  // coordinates transformation
-  if (FLAGS_enable_reference_line_pose_correction) {
-    PathTransform(em_loc_, pnc_loc_, &origin_pts);
   }
 
   // get tracking infomation from last seq
