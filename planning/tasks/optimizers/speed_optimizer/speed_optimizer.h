@@ -19,7 +19,7 @@ class SpeedOptimizer : public Task {
   bool Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                Frame* const frame) override;
   std::string DebugString() const;
-  void DrawDebugInfo();
+  void DrawDebugInfo(bool res);
 
  private:
   double MinVelocity(double t, double init_v, double init_a);
