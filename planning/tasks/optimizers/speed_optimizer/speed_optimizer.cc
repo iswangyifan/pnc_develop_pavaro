@@ -33,8 +33,9 @@ void SpeedOptimizer::Init(const pnc::TaskConfig& config) { config_ = config; }
 
 void SpeedOptimizer::Reset() {}
 
-bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-                             Frame* const frame) {
+bool SpeedOptimizer::Process(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    Frame* const frame) {
   Task::Process(reference_line_info, frame);
 
   if (!config_.speed_optimizer_config().enabled()) {
@@ -59,12 +60,12 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
 
   const StGraphData& st_graph_data = reference_line_info->st_graph_data();
   std::array<double, 3> init_s = {0.0, st_graph_data.init_point().v(),
-                                        st_graph_data.init_point().a()};
-  if(init_s[1] < 0.0){
+                                  st_graph_data.init_point().a()};
+  if (init_s[1] < 0.0) {
     ADEBUG << "error: init_v < 0.0";
     init_s[1] = 0.0;
   }
-  if(init_s[1] + 0.01 * init_s[2] < 0.0){
+  if (init_s[1] + 0.01 * init_s[2] < 0.0) {
     ADEBUG << "error: init_a too small ! < 0.0";
     init_s[2] = 0.0;
   }
@@ -214,21 +215,20 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
   std::vector<double> opt_ds;
   std::vector<double> opt_dds;
   if (!piecewise_jerk_speed_optimizer.Optimize(&opt_s, &opt_ds, &opt_dds)) {
+    DrawDebugInfo(false);
     AERROR << "Optimize of PiecewiseJerkSpeedOptimizer ERROR";
-    AERROR << "Use lattice result";
-    // speed_data->clear();
-    // return false;
-    return true;
+    // AERROR << "Use lattice result";
+    speed_data->clear();
+    return false;
+    // return true;
   }
 
   speed_data->clear();
   speed_data->AppendSpeedPoint(0.0, opt_s[0], opt_ds[0], opt_dds[0], 0.0);
   for (int i = 1; i < num_of_knots; i++) {
     if (opt_ds[i] <= 0.0) {
-      for (int j = i; j < num_of_knots; j++) {
-        speed_data->AppendSpeedPoint(delta_t * j, opt_s[i - 1], 0.0, 0.0, 0.0);
-      }
-      break;
+      speed_data->AppendSpeedPoint(delta_t * i, opt_s[i - 1], 0.0, 0.0, 0.0);
+      continue;
     }
     speed_data->AppendSpeedPoint(delta_t * i, opt_s[i], opt_ds[i], opt_dds[i],
                                  (opt_dds[i] - opt_dds[i - 1]) / delta_t);
@@ -258,7 +258,7 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
   }
 #endif
 
-  DrawDebugInfo();
+  DrawDebugInfo(true);
   return true;
 }
 
@@ -271,7 +271,8 @@ bool SpeedOptimizer::Process(std::shared_ptr<ReferenceLineInfo> const reference_
 //                   (-FLAGS_longitudinal_jerk_lower_bound);
 //   if (temp_t >= t) {
 //     double v =
-//         init_v + init_a * t + 0.5 * FLAGS_longitudinal_jerk_lower_bound * t * t;
+//         init_v + init_a * t + 0.5 * FLAGS_longitudinal_jerk_lower_bound * t *
+//         t;
 //     return v >= 0 ? v : 0.0;
 //   }
 
@@ -341,20 +342,22 @@ std::string SpeedOptimizer::DebugString() const {
   return ss.str();
 }
 
-void SpeedOptimizer::DrawDebugInfo() {
+void SpeedOptimizer::DrawDebugInfo(bool res) {
   pnc::Debug* debug_info = internal_->mutable_debug_info();
   int size = debug_info->charts_size();
   for (int i = 0; i < size; i++) {
     auto iter = debug_info->mutable_charts(i);
     if (iter->title() == "s-t") {
-      auto line_ptr = iter->add_line();
-      line_ptr->set_label("QP");
-      (*line_ptr->mutable_properties())["color"] = "r";
-      // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
-      for (const auto& speed_point : reference_line_info_->speed_data()) {
-        pnc::Point2D* point2d = line_ptr->add_point();
-        point2d->set_x(speed_point.t());
-        point2d->set_y(speed_point.s());
+      if (res) {
+        auto line_ptr = iter->add_line();
+        line_ptr->set_label("QP");
+        (*line_ptr->mutable_properties())["color"] = "r";
+        // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
+        for (const auto& speed_point : reference_line_info_->speed_data()) {
+          pnc::Point2D* point2d = line_ptr->add_point();
+          point2d->set_x(speed_point.t());
+          point2d->set_y(speed_point.s());
+        }
       }
 
       if (reference_line_info_->st_graph_data().st_boundaries().size() > 0) {
@@ -380,14 +383,16 @@ void SpeedOptimizer::DrawDebugInfo() {
         }
       }
     } else if (iter->title() == "v-t") {
-      auto line_ptr = iter->add_line();
-      line_ptr->set_label("QP");
-      (*line_ptr->mutable_properties())["color"] = "r";
-      // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
-      for (const auto& speed_point : reference_line_info_->speed_data()) {
-        pnc::Point2D* point2d = line_ptr->add_point();
-        point2d->set_x(speed_point.t());
-        point2d->set_y(speed_point.v());
+      if (res) {
+        auto line_ptr = iter->add_line();
+        line_ptr->set_label("QP");
+        (*line_ptr->mutable_properties())["color"] = "r";
+        // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
+        for (const auto& speed_point : reference_line_info_->speed_data()) {
+          pnc::Point2D* point2d = line_ptr->add_point();
+          point2d->set_x(speed_point.t());
+          point2d->set_y(speed_point.v());
+        }
       }
       // speed bound
       auto speed_line_ptr = iter->add_line();
@@ -401,16 +406,17 @@ void SpeedOptimizer::DrawDebugInfo() {
       }
 
     } else if (iter->title() == "a-t") {
-      auto line_ptr = iter->add_line();
-      line_ptr->set_label("QP");
-      (*line_ptr->mutable_properties())["color"] = "r";
-      // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
-      for (const auto& speed_point : reference_line_info_->speed_data()) {
-        pnc::Point2D* point2d = line_ptr->add_point();
-        point2d->set_x(speed_point.t());
-        point2d->set_y(speed_point.a());
+      if (res) {
+        auto line_ptr = iter->add_line();
+        line_ptr->set_label("QP");
+        (*line_ptr->mutable_properties())["color"] = "r";
+        // (*line_ptr->mutable_properties())["linestyle"] = "dashed";
+        for (const auto& speed_point : reference_line_info_->speed_data()) {
+          pnc::Point2D* point2d = line_ptr->add_point();
+          point2d->set_x(speed_point.t());
+          point2d->set_y(speed_point.a());
+        }
       }
-
       // // acc upper bound
       // auto acc_upper_line_ptr = iter->add_line();
       // acc_upper_line_ptr->set_label("acc_ub");
@@ -436,23 +442,25 @@ void SpeedOptimizer::DrawDebugInfo() {
   }
 
   // draw jerk
-  pnc::Chart* jerk_chart = debug_info->add_charts();
-  jerk_chart->set_title("jerk-t");
-  jerk_chart->mutable_options()->mutable_x()->set_min(0);
-  jerk_chart->mutable_options()->mutable_x()->set_max(9);
-  jerk_chart->mutable_options()->mutable_x()->set_label_string("t(s)");
-  jerk_chart->mutable_options()->mutable_y()->set_min(
-      FLAGS_longitudinal_jerk_lower_bound * 1.1);
-  jerk_chart->mutable_options()->mutable_y()->set_max(
-      FLAGS_longitudinal_jerk_upper_bound * 1.1);
-  jerk_chart->mutable_options()->mutable_y()->set_label_string("jerk(m/s^3)");
-  auto qp_jerk_line = jerk_chart->add_line();
-  qp_jerk_line->set_label("QP");
-  (*qp_jerk_line->mutable_properties())["color"] = "r";
-  for (const auto& speed_point : reference_line_info_->speed_data()) {
-    pnc::Point2D* point2d = qp_jerk_line->add_point();
-    point2d->set_x(speed_point.t());
-    point2d->set_y(speed_point.da());
+  if (res) {
+    pnc::Chart* jerk_chart = debug_info->add_charts();
+    jerk_chart->set_title("jerk-t");
+    jerk_chart->mutable_options()->mutable_x()->set_min(0);
+    jerk_chart->mutable_options()->mutable_x()->set_max(9);
+    jerk_chart->mutable_options()->mutable_x()->set_label_string("t(s)");
+    jerk_chart->mutable_options()->mutable_y()->set_min(
+        FLAGS_longitudinal_jerk_lower_bound * 1.1);
+    jerk_chart->mutable_options()->mutable_y()->set_max(
+        FLAGS_longitudinal_jerk_upper_bound * 1.1);
+    jerk_chart->mutable_options()->mutable_y()->set_label_string("jerk(m/s^3)");
+    auto qp_jerk_line = jerk_chart->add_line();
+    qp_jerk_line->set_label("QP");
+    (*qp_jerk_line->mutable_properties())["color"] = "r";
+    for (const auto& speed_point : reference_line_info_->speed_data()) {
+      pnc::Point2D* point2d = qp_jerk_line->add_point();
+      point2d->set_x(speed_point.t());
+      point2d->set_y(speed_point.da());
+    }
   }
 }
 
