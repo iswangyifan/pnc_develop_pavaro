@@ -4,7 +4,9 @@
  *****************************************************************************/
 #include "simulator/debug_tool/planning_debug/planning_debug_tool.h"
 
+#include "simulator/common/color_bar.h"
 #include "simulator/common/line_marker/line_marker.h"
+#include "std_msgs/msg/color_rgba.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -487,6 +489,58 @@ void DebugTool::PlanningTrajCallback(
   } else {
     *planning_traj_ = *msg;
   }
+  // publish planning traj debug info
+  PublishPlanningDebugInfo();
+  // publish planning
+  PublishPlanningOverlayText();
+}
+
+void DebugTool::OriginPlanningTrajCallback(
+    const planning_msgs::msg::Planning::SharedPtr msg) {
+  visualization_msgs::msg::MarkerArray debug_marker;
+
+  //(1)clear marker
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  debug_marker.markers.push_back(clear_marker);
+
+  //(2)traj marker
+  visualization_msgs::msg::Marker traj_marker;
+  traj_marker.header.frame_id = "vehicle";
+  traj_marker.ns = "traj";
+  if (debug_marker.markers.empty()) {
+    traj_marker.id = 0;
+  } else {
+    traj_marker.id = debug_marker.markers.back().id + 1;
+  }
+  traj_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+  traj_marker.action = visualization_msgs::msg::Marker::ADD;
+  traj_marker.scale.x = 1.0;
+  traj_marker.scale.y = 1.0;
+  traj_marker.color.r = 1.0;
+  traj_marker.color.g = 0.0;
+  traj_marker.color.b = 0.0;
+  traj_marker.color.a = 1.0;
+  for (int i = 0; i < msg->trajectory_point.size(); i++) {
+    geometry_msgs::msg::Point point;
+    point.x = msg->trajectory_point[i].path_point.x;
+    point.y = msg->trajectory_point[i].path_point.y;
+    traj_marker.points.emplace_back(std::move(point));
+    std_msgs::msg::ColorRGBA color;
+    static const double max_v_threshold = 28.0;
+    static const double min_v_threshold = 0.0;
+    double val = std::max(std::min(msg->trajectory_point[i].v, max_v_threshold),
+                          min_v_threshold);
+    double rate =
+        1.0 - (val - min_v_threshold) / (max_v_threshold - min_v_threshold);
+    deepway::pnc::ColorBar::Instance()->GetRGBRate(rate, &(color.r), &(color.g),
+                                                   &(color.b));
+    color.a = 0.5;
+    traj_marker.colors.push_back(std::move(color));
+  }
+  debug_marker.markers.push_back(traj_marker);
+
+  origin_planning_debug_marker_pub_->publish(debug_marker);
 }
 
 void DebugTool::GenerateChart() {
@@ -728,12 +782,198 @@ void DebugTool::MarkerTimerCallback() {
   // marker_array.markers.push_back(hinge_marker);
   ego_marker_pub_->publish(marker_array);
   // publish overlay text
-  PublishOverlayText();
+  PublishChassisOverlayText();
   // publish routing info
   PublishRouting();
 }
 
-void DebugTool::PublishOverlayText() {
+void DebugTool::PublishPlanningDebugInfo() {
+  if (!planning_traj_) {
+    return;
+  }
+  visualization_msgs::msg::MarkerArray debug_marker;
+
+  //(1)clear marker
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  debug_marker.markers.push_back(clear_marker);
+
+  //(2)traj marker
+  visualization_msgs::msg::Marker traj_marker;
+  traj_marker.header.frame_id = "vehicle";
+  traj_marker.ns = "traj";
+  if (debug_marker.markers.empty()) {
+    traj_marker.id = 0;
+  } else {
+    traj_marker.id = debug_marker.markers.back().id + 1;
+  }
+  traj_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+  traj_marker.action = visualization_msgs::msg::Marker::ADD;
+  traj_marker.scale.x = 1.5;
+  traj_marker.scale.y = 1.5;
+  traj_marker.color.r = 1.0;
+  traj_marker.color.g = 0.0;
+  traj_marker.color.b = 0.0;
+  traj_marker.color.a = 1.0;
+  for (int i = 0; i < planning_traj_->trajectory_point.size(); i++) {
+    geometry_msgs::msg::Point point;
+    point.x = planning_traj_->trajectory_point[i].path_point.x;
+    point.y = planning_traj_->trajectory_point[i].path_point.y;
+    traj_marker.points.emplace_back(std::move(point));
+    std_msgs::msg::ColorRGBA color;
+    static const double max_v_threshold = 28.0;
+    static const double min_v_threshold = 0.0;
+    double val = std::max(
+        std::min(planning_traj_->trajectory_point[i].v, max_v_threshold),
+        min_v_threshold);
+    double rate =
+        1.0 - (val - min_v_threshold) / (max_v_threshold - min_v_threshold);
+    deepway::pnc::ColorBar::Instance()->GetRGBRate(rate, &(color.r), &(color.g),
+                                                   &(color.b));
+    color.a = 0.5;
+    traj_marker.colors.push_back(std::move(color));
+  }
+  debug_marker.markers.push_back(traj_marker);
+
+  //(3)parking space polygon marker
+  if (planning_traj_->parking_space.id >= 0) {
+    visualization_msgs::msg::Marker parking_marker;
+    parking_marker.header.frame_id = "vehicle";
+    parking_marker.ns = "parking_space";
+    if (debug_marker.markers.empty()) {
+      parking_marker.id = 0;
+    } else {
+      parking_marker.id = debug_marker.markers.back().id + 1;
+    }
+    parking_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    parking_marker.action = visualization_msgs::msg::Marker::ADD;
+    parking_marker.scale.x = 0.3;
+    parking_marker.scale.y = 0.3;
+    parking_marker.scale.z = 0.3;
+    parking_marker.color.b = 0.3;
+    parking_marker.color.g = 1.0;
+    parking_marker.color.r = 0.3;
+    parking_marker.color.a = 0.5;
+
+    for (int i = 0; i < planning_traj_->parking_space.polygon.size(); i++) {
+      geometry_msgs::msg::Point point;
+      point.x = planning_traj_->parking_space.polygon[i].x;
+      point.y = planning_traj_->parking_space.polygon[i].y;
+      parking_marker.points.emplace_back(std::move(point));
+    }
+    if (!parking_marker.points.empty()) {
+      parking_marker.points.emplace_back(parking_marker.points.front());
+    }
+
+    debug_marker.markers.push_back(parking_marker);
+  }
+
+  //(4)virtual wall
+  for (const auto& obs_decision : planning_traj_->obstalce_decision) {
+    // virtual wall
+    visualization_msgs::msg::Marker wall_marker;
+    wall_marker.header.frame_id = "vehicle";
+    wall_marker.ns = "virtual_wall";
+    if (debug_marker.markers.empty()) {
+      wall_marker.id = 0;
+    } else {
+      wall_marker.id = debug_marker.markers.back().id + 1;
+    }
+    wall_marker.type = visualization_msgs::msg::Marker::CUBE;
+    wall_marker.action = visualization_msgs::msg::Marker::ADD;
+    wall_marker.pose.position.x = obs_decision.fence_point.x;
+    wall_marker.pose.position.y = obs_decision.fence_point.y;
+    wall_marker.pose.position.z = obs_decision.fence_point.z;
+    tf2::Quaternion temp_qua;
+    temp_qua.setRPY(0.0, 0.0, obs_decision.fence_heading);
+    wall_marker.pose.orientation.x = temp_qua.x();
+    wall_marker.pose.orientation.y = temp_qua.y();
+    wall_marker.pose.orientation.z = temp_qua.z();
+    wall_marker.pose.orientation.w = temp_qua.w();
+    wall_marker.scale.x = 0.2;
+    wall_marker.scale.y = 6;
+    wall_marker.scale.z = 4;
+    wall_marker.color.a = 0.4;
+    if (obs_decision.decision_type == 0) {
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 1) {
+      // STOP
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 2) {
+      // FOLLOW
+      wall_marker.color.r = 0.0;
+      wall_marker.color.g = 1.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 3) {
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 4) {
+      // OVERTAKE
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 1.0;
+      wall_marker.color.b = 0.0;
+    } else if (obs_decision.decision_type == 5) {
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    } else {
+      wall_marker.color.r = 1.0;
+      wall_marker.color.g = 0.0;
+      wall_marker.color.b = 0.0;
+    }
+    debug_marker.markers.push_back(wall_marker);
+
+    // info
+    visualization_msgs::msg::Marker info_text;
+    info_text.header.frame_id = "vehicle";
+    info_text.ns = "virtual_wall_info";
+    if (debug_marker.markers.empty()) {
+      info_text.id = 0;
+    } else {
+      info_text.id = debug_marker.markers.back().id + 1;
+    }
+    info_text.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+    info_text.action = visualization_msgs::msg::Marker::ADD;
+    info_text.scale.x = 0.1;
+    info_text.scale.y = 1;
+    info_text.scale.z = 1;
+    info_text.color.r = 1.0;
+    info_text.color.g = 1.0;
+    info_text.color.b = 1.0;
+    info_text.color.a = 0.4;
+    info_text.pose.position.x = obs_decision.fence_point.x;
+    info_text.pose.position.y = obs_decision.fence_point.y;
+    info_text.pose.position.z = obs_decision.fence_point.z + 2.2;
+    std::string decision_info = "";
+    if (obs_decision.decision_type == 0) {
+      decision_info = "IGNORE";
+    } else if (obs_decision.decision_type == 1) {
+      decision_info = "STOP";
+    } else if (obs_decision.decision_type == 2) {
+      decision_info = "FOLLOW";
+    } else if (obs_decision.decision_type == 3) {
+      decision_info = "YIELD";
+    } else if (obs_decision.decision_type == 4) {
+      decision_info = "OVERTAKE";
+    } else if (obs_decision.decision_type == 5) {
+      decision_info = "NUDGE";
+    } else {
+      decision_info = "UNKNOWN";
+    }
+    info_text.text = decision_info;
+
+    debug_marker.markers.push_back(info_text);
+  }
+
+  planning_debug_marker_pub_->publish(debug_marker);
+}
+
+void DebugTool::PublishPlanningOverlayText() {
   // planning overlay
   rviz_2d_overlay_msgs::msg::OverlayText planning_ov_msg;
   std::stringstream planning_ss;
@@ -859,7 +1099,9 @@ void DebugTool::PublishOverlayText() {
   planning_ov_msg.width = 200;
   planning_ov_msg.height = 40;
   planning_overlay_pub_->publish(planning_ov_msg);
+}
 
+void DebugTool::PublishChassisOverlayText() {
   // chassis overlay
   rviz_2d_overlay_msgs::msg::OverlayText chassis_ov_msg;
   std::stringstream chassis_ss;

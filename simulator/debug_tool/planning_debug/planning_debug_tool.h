@@ -57,6 +57,12 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::PlanningTrajCallback, this,
                       std::placeholders::_1));
 
+    origin_planning_traj_sub_ =
+        this->create_subscription<planning_msgs::msg::Planning>(
+            "/origin/pnc/planning", 10,
+            std::bind(&DebugTool::OriginPlanningTrajCallback, this,
+                      std::placeholders::_1));
+
     localization_sub_ =
         this->create_subscription<localization_msgs::msg::LocalizeOutput>(
             "/localization/output", 1,
@@ -108,6 +114,14 @@ class DebugTool : public rclcpp::Node {
     ego_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model", 1);
+
+    planning_debug_marker_pub_ =
+        this->create_publisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/planning_debug", 1);
+
+    origin_planning_debug_marker_pub_ =
+        this->create_publisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/origin_planning_debug", 1);
 
     em_lanes_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -164,6 +178,9 @@ class DebugTool : public rclcpp::Node {
 
   void PlanningTrajCallback(const planning_msgs::msg::Planning::SharedPtr msg);
 
+  void OriginPlanningTrajCallback(
+      const planning_msgs::msg::Planning::SharedPtr msg);
+
   void LocalizationCallback(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
 
@@ -190,7 +207,9 @@ class DebugTool : public rclcpp::Node {
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
   std::string ToLineTypeKeyWord(const uint val);
-  void PublishOverlayText();
+  void PublishPlanningDebugInfo();
+  void PublishPlanningOverlayText();
+  void PublishChassisOverlayText();
   void MarkerTimerCallback();
   void GenerateChart();
   void PublishClock();
@@ -202,7 +221,8 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       open_debug_sub_;
   rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
-      planning_traj_sub_;
+      planning_traj_sub_,
+      origin_planning_traj_sub_;
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       localization_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
@@ -221,6 +241,7 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_,
+      planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
       em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_;
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr
       routing_marker_pub_;

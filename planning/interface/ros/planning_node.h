@@ -25,7 +25,6 @@
 #include "routing_msgs/msg/routing_info.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
-#include "common/util/color_bar.h"
 
 class PlanningNode : public rclcpp::Node {
  public:

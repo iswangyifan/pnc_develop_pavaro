@@ -17,7 +17,9 @@ debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model
                   /debug_tool/chassis_overlay:=/origin/debug_tool/chassis_overlay
                   /debug_tool/planning_overlay:=/origin/debug_tool/planning_overlay
                   /debug_tool/perception/viz/object:=/origin/debug_tool/perception/viz/object
-                  /debug_tool/prediction/viz/traj:=/origin/debug_tool/prediction/viz/traj"
+                  /debug_tool/prediction/viz/traj:=/origin/debug_tool/prediction/viz/traj
+                  /debug_tool/viz/planning_debug:=/origin/debug_tool/viz/planning_debug
+                  /debug_tool/viz/routing:=/origin/debug_tool/viz/routing"
                  
 remap=$debug_tool_remap
         
