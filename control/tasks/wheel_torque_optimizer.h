@@ -68,6 +68,8 @@ class WheelTorqueOptimizer : public Task {
   double pre_current_control_time_ = 0.0;
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 
+  double previous_brake_acceleration_cmd_ = 0.0;
+
 };
 
 }  // namespace control

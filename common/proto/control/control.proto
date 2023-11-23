@@ -104,6 +104,8 @@ message LongitudinalDebug {
   optional double vehicle_mass = 3;
   optional deepway.pnc.TrajectoryPoint preview_point = 4;
   optional double cost_time = 5;
+  optional double test_1 = 6; // filted pitch angle
+  optional double test_2 = 7; // force_grade_resistance
 }
 
 message LateralDebug {

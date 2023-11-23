@@ -43,6 +43,7 @@ class MpcOptimizer : public Task {
   void CalculatePredictedTrajectory(
       const std::vector<double>* const predicted_state,
       MpcDebug* const debug);
+  void CalculateHeadingBiasByKappa();
 
  private:
   MpcOptimizerConfig config_;
@@ -73,6 +74,7 @@ class MpcOptimizer : public Task {
   Eigen::MatrixXd matrix_r_;
   Eigen::MatrixXd matrix_r_updated_;
   Eigen::MatrixXd matrix_rd_;
+  Eigen::MatrixXd matrix_rd_updated_;
   Eigen::MatrixXd matrix_q_;
   Eigen::MatrixXd matrix_q_updated_;
   Eigen::MatrixXd matrix_qf_;
@@ -101,6 +103,9 @@ class MpcOptimizer : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> lat_err_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> lon_err_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> v_err_interpolation_table_;
 
   // for mpc calculate error
   std::vector<double> pre_predicted_state_;
@@ -115,6 +120,9 @@ class MpcOptimizer : public Task {
   double cost_of_control_steer_ = 0.0;
   double cost_of_control_rate_acc_ = 0.0;
   double cost_of_control_rate_phi_ = 0.0;
+
+  double heading_bias_ = 0.0;
+  double path_remain_ = 50.0;
 
 };
 

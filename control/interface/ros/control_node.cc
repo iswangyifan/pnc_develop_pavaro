@@ -298,7 +298,7 @@ bool ControlNode::Init() {
   control_writer_ = this->create_publisher<control_msgs::msg::Control>(
       control_topic, control_topic_queue_length);
   marker_writer_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
-      "/control/predicted_trajectory_topic", 1);
+      "/pnc/control/predicted_trajectory_topic", 1);
 
   if (!control_.Init(proto_config_file_path_)) {
     AERROR << "Init() Failed!";

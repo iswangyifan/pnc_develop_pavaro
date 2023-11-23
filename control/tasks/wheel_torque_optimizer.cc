@@ -25,8 +25,7 @@ WheelTorqueOptimizer::~WheelTorqueOptimizer() {}
 
 bool WheelTorqueOptimizer::Init(const pnc::TaskConfig &config) {
   config_ = config.wheel_torque_optimizer_config();
-  // ADEBUG << "WheelTorqueOptimizerConfig: "
-  //        << config_.ShortDebugString();
+  ADEBUG << "WheelTorqueOptimizerConfig: " << config_.ShortDebugString();
 
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
 
@@ -119,7 +118,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       truck_param_.tractor_config().max_acceleration());
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
 
-  // 4. vehicle stop logic
+  // // 4. vehicle stop logic
   acceleration_cmd_kinematic_ =
       -std::abs(injector_->s_dot_matched() * injector_->s_dot_matched() /
                 (2 * std::max(path_remain_, 0.1)));
@@ -127,14 +126,19 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       pnc::Clamp(acceleration_cmd_kinematic_, -4.0, 0.0);
   ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_;
   ADEBUG << "path_remain_: " << path_remain_;
-  if (path_remain_ < 5.0) {
+  if (path_remain_ < config_.phase_one_path_threshold()) {
     // acceleration_cmd = std::min(acceleration_cmd,
     // acceleration_cmd_kinematic_);
     // acceleration_cmd += -0.5;
     ADEBUG << "enter path remain, acc: " << acceleration_cmd;
-
-    if (path_remain_ < 3.0) {
-      acceleration_cmd = std::min(acceleration_cmd, -1.0);
+    if (acceleration_cmd > -0.01)
+    {
+      acceleration_cmd = -0.2;
+    }
+    
+    if (path_remain_ < config_.phase_two_path_threshold()) {
+      acceleration_cmd =
+          std::min(config_.phase_two_decelerate(), acceleration_cmd);
       ADEBUG << "path_remain_ < 3.0 acc: " << acceleration_cmd;
     }
     // if (path_remain_ < 2.0 && preview_acceleration_reference_ < 0.03) {
@@ -151,10 +155,35 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
     }
   }
-  if (path_remain_ <= 2.0 && pnc::TruckStateProvider::speed() <= 0.01 &&
+  if (path_remain_ <= config_.phase_three_path_threshold() &&
+      pnc::TruckStateProvider::speed() <= 0.01 &&
       preview_acceleration_reference_ < 0.01) {
-    acceleration_cmd = -0.5;
+    acceleration_cmd = config_.phase_three_decelerate();
   }
+
+  // pre vehicle stop logic
+  // acceleration_cmd_kinematic_ =
+  //     -std::abs(injector_->s_dot_matched() * injector_->s_dot_matched() /
+  //               (2 * std::max(path_remain_, 0.1)));
+  // acceleration_cmd_kinematic_ =
+  //     pnc::Clamp(acceleration_cmd_kinematic_, -2.0, 0.0);
+  // ADEBUG << "[WheelTorqueOptimizer] path_remain_: " << path_remain_;
+  // cmd->set_vehicle_mass(acceleration_cmd_kinematic_); // for sim debug
+  // if (path_remain_ < 5.0 && pnc::TruckStateProvider::speed() <= 3.5) {
+  //   acceleration_cmd = std::max(acceleration_cmd,
+  //   acceleration_cmd_kinematic_); if (path_remain_ < 1.0 &&
+  //   preview_acceleration_reference_ < 0.01) {
+  //     acceleration_cmd = std::min(acceleration_cmd, -1.0);
+  //   }
+  //   // if the vehicle pass stop point, take more brake
+  //   if (path_remain_ < -1.0) {
+  //     acceleration_cmd = std::min(acceleration_cmd, -2.0);
+  //   }
+  // }
+  // if (path_remain_ <= 2.0 && pnc::TruckStateProvider::speed() <= 0.01 &&
+  //     preview_acceleration_reference_ < 0.01) {
+  //   acceleration_cmd = -1.0;
+  // }
 
   // 5. acceleration rate limit
   acceleration_cmd =
@@ -184,6 +213,17 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //     vehicle_acceleration_count_ = 0;
   //     ++vehicle_deceleration_count_;
   // }
+
+  if (config_.enable_slope_compensation()) {
+    double vehicle_pitch_angle = 0.0;
+    vehicle_pitch_angle =
+        pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
+    if (config_.enable_pitch_angle_filter()) {
+      vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
+    }
+    acceleration_cmd += (-0.5 * GRA_ACC * vehicle_pitch_angle);
+    ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
+  }
 
   if (wheel_torque_cmd >= 500.0) {
     ++vehicle_acceleration_count_;
@@ -224,6 +264,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // {
   //   wheel_torque_cmd = 0.0;
   // }
+
+  // add control decelerate rate limit
+  brake_acceleration_cmd = pnc::Clamp(
+      brake_acceleration_cmd,
+      previous_brake_acceleration_cmd_ -
+          config_.brake_acceleration_rate_limit() * FLAGS_control_period,
+      previous_brake_acceleration_cmd_ +
+          config_.brake_acceleration_rate_limit() * FLAGS_control_period);
 
   // if vehicle not in gear D, set wheel torque to zero.
   if (local_view.chassis_info->gear_info().gearbox_actual() !=
@@ -267,6 +315,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);
 
+  previous_brake_acceleration_cmd_ = brake_acceleration_cmd;
   previous_wheel_torque_cmd_ = wheel_torque_cmd;
 
   ADEBUG << "wheel_torque_cmd: " << cmd->wheel_torque();
@@ -375,22 +424,31 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   ADEBUG << "force_air_resistance: " << force_air_resistance;
 
   // slope calculation
-  double vehicle_pitch_angle = 0.0;
-  if (config_.enable_pitch_angle_filter()) {
+  double force_grade_resistance = 0.0;
+  if (config_.enable_slope_compensation()) {
+    double vehicle_pitch_angle = 0.0;
     vehicle_pitch_angle =
-        pitch_angle_filter_.Filter(pnc::TruckStateProvider::pitch());
-  } else {
-    vehicle_pitch_angle = pnc::TruckStateProvider::pitch();
+        pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
+    if (config_.enable_pitch_angle_filter()) {
+      vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
+    }
+
+    debug->set_test_1(vehicle_pitch_angle);
+    // down hill, pitch angle is positive; uphill, pitch angle is negative
+    force_grade_resistance =
+        -0.5 * vehicle_mass * GRA_ACC * std::sin(vehicle_pitch_angle);
+    if (std::isnan(force_grade_resistance)) {
+      force_grade_resistance = 0;
+      AERROR << "vehicle_pitch_angle: " << vehicle_pitch_angle
+             << "is not a number.";
+    }
+
+    debug->set_test_2(force_grade_resistance);
+    ADEBUG << "vehicle_pitch_angle: " << vehicle_pitch_angle;
+    ADEBUG << "force_grade_resistance: " << force_grade_resistance;
   }
 
-  double force_grade_resistance = 0.0;
-  // common this because of vehicle_pitch_angle is not correct
-  // force_grade_resistance =
-  //     vehicle_mass * GRA_ACC * std::sin(vehicle_pitch_angle);
-  ADEBUG << "vehicle_pitch_angle: " << vehicle_pitch_angle;
-  ADEBUG << "force_grade_resistance: " << force_grade_resistance;
-
-  double force_resistance = 0;
+  double force_resistance = 0.0;
   if (use_resistance_force_calib) {
     force_resistance = resistance_force_interpolation_->Interpolate(
         std::make_pair(pnc::TruckStateProvider::speed() * 3.6, vehicle_mass));

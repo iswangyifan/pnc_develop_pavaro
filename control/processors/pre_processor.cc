@@ -51,14 +51,16 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     return;
   }
 
-  // for planning fall back
-  // if (local_view->trajectory->trajectory_type() !=
-  //     planning::ADCTrajectory::NORMAL) {
-  //   injector_->set_estop(true);
-  //   injector_->set_estop_reason("Planning message fallback");
-  //   AERROR << "[PreProcessor] Planning message fallback.";
-  //   return;
-  // }
+  // for planning fallback in none control mode
+  if ((local_view->hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) &&
+      (local_view->trajectory->trajectory_type() !=
+       planning::ADCTrajectory::NORMAL)) {
+    injector_->set_estop(true);
+    injector_->set_estop_reason(
+        "Planning message fallback in none control mode");
+    AERROR << "Planning message fallback in none control mode.";
+    return;
+  }
 
   if (!CheckTimestamp(local_view)) {
     injector_->set_estop(true);
