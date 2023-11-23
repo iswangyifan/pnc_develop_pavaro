@@ -8,8 +8,11 @@ void ProjectionTool::convert_lonlat2utm(const double longitude, const double lat
     double lon = longitude;
 
     double kD2R = Math_PI / 180.0;
-    double ZoneNumber = std::floor((lon - 1.5) / 3.0) + 1;
-    double L0 = ZoneNumber * 3.0;
+    // double ZoneNumber = std::floor((lon - 1.5) / 3.0) + 1;
+    // double L0 = ZoneNumber * 3.0;
+
+    double ZoneNumber = std::floor(lon / 6.0) + 31;
+    double L0 = -183.0 + (ZoneNumber * 6.0);
 
     double a = 6378137.0;
     double F = 298.257223563;

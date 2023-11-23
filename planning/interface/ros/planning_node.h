@@ -63,6 +63,8 @@ class PlanningNode : public rclcpp::Node {
 
   void PublishDebugMarker(const planning_msgs::msg::Planning& traj);
 
+  void GetDestinationFromConfigs();
+
  private:
   // Subscription
   rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr

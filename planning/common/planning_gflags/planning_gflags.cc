@@ -11,6 +11,11 @@ namespace planning {
 
 DEFINE_double(planning_loop_rate, 10, "planning module loop rate, hz");
 
+// destination config
+DEFINE_bool(enable_destination_configs, true, "enable destination configs");
+DEFINE_double(destination_x, 0.0, "destination x");
+DEFINE_double(destination_y, 0.0, "destination y");
+
 // scenario config file
 DEFINE_string(scenario_lane_follow_config_file, 
     "configs/planning/scenarios/lane_follow_scenario_config.pb.txt", 

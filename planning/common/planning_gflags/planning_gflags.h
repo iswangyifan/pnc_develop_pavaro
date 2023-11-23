@@ -11,6 +11,11 @@ namespace deepway {
 namespace planning {
 DECLARE_double(planning_loop_rate);
 
+// destination config
+DECLARE_bool(enable_destination_configs);
+DECLARE_double(destination_x);
+DECLARE_double(destination_y);
+
 // scenario config file
 DECLARE_string(scenario_lane_follow_config_file);
 DECLARE_string(scenario_emergency_pull_over_config_file);
