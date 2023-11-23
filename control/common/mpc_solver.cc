@@ -86,6 +86,8 @@ void MpcSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
                        const Eigen::VectorXd &matrix_initial_x,
                        const std::vector<Eigen::VectorXd> &matrix_x_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
+  ADEBUG << "matrix_first_u_lower_: " << matrix_first_u_lower_;
+  ADEBUG << "matrix_first_u_upper_: " << matrix_first_u_upper_;
 
   matrix_x_ref_ = std::move(matrix_x_ref);
 
@@ -479,14 +481,18 @@ void MpcSolver::SetWarmStart(const std::vector<double> &start_x,
 
 void MpcSolver::SetQRUpdated(const Eigen::MatrixXd &matrix_q_updated,
                              const Eigen::MatrixXd &matrix_q_f_updated,
-                             const Eigen::MatrixXd &matrix_r_updated) {
+                             const Eigen::MatrixXd &matrix_r_updated,
+                             const Eigen::MatrixXd &matrix_r_d_updated) {
   matrix_q_ = matrix_q_updated;
   matrix_q_f_ = matrix_q_f_updated;
   matrix_r_ = matrix_r_updated;
+  matrix_r_d_ = matrix_r_d_updated;
 
   ADEBUG << "matrix_q_: " << matrix_q_;
   // ADEBUG << "[MpcSolver] matrix_q_f_: " << matrix_q_f_;
   ADEBUG << "matrix_r_: " << matrix_r_;
+  ADEBUG << "matrix_q_f_: " << matrix_q_f_;
+  ADEBUG << "matrix_r_d_: " << matrix_r_d_;
 }
 
 void MpcSolver::ResetFirstControlBound() {

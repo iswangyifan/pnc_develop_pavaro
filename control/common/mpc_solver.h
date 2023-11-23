@@ -41,7 +41,8 @@ class MpcSolver {
 
   void SetQRUpdated(const Eigen::MatrixXd& matrix_q_updated,
                     const Eigen::MatrixXd& matrix_q_f_updated,
-                    const Eigen::MatrixXd& matrix_r_updated);
+                    const Eigen::MatrixXd& matrix_r_updated,
+                    const Eigen::MatrixXd& matrix_r_d_updated);
 
   bool Solve(std::vector<double>* const predicted_state,
              std::vector<double>* const control_cmd);  // cost too much cpu

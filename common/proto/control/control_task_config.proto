@@ -33,7 +33,12 @@ message MpcOptimizerConfig {
   optional MpcSolverConfig solver_config = 23;
   optional bool find_matched_point_by_position = 24;
   optional GainScheduler lat_err_gain_scheduler = 25;
-
+  optional GainScheduler lon_err_gain_scheduler = 26;
+  optional GainScheduler steer_rate_weight_gain_scheduler = 27;
+  optional GainScheduler v_err_gain_scheduler = 28;
+  optional bool enable_endpoint_lat_compensation = 29;
+  optional double endpoint_lat_speed_threshold = 30;
+  optional double enable_endpoint_lat_path_threshold = 31;
 }
 
 message WheelTorqueOptimizerConfig {
@@ -68,6 +73,15 @@ message WheelTorqueOptimizerConfig {
   optional bool enable_wheel_torque_filter = 27;
   optional bool enable_pitch_angle_filter = 28;
   optional ResistanceForceCalibrationTable resistance_force_table = 29; 
+
+  optional double phase_one_path_threshold = 30;
+  optional double phase_two_path_threshold = 31;
+  optional double phase_three_path_threshold = 32;
+  optional double phase_one_decelerate = 33;
+  optional double phase_two_decelerate = 34;
+  optional double phase_three_decelerate = 35;
+  optional bool enable_slope_compensation = 36;
+  optional double brake_acceleration_rate_limit = 37;
 }
 
 message SteerAngleOptimizerConfig {
