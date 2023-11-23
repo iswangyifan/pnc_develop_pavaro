@@ -229,26 +229,48 @@ bool TruckStateProvider::ConstructFromLocalization(
   mutable_tractor_state->set_center_y(
       tractor_y() + rear_axle_to_center * std::sin(tractor_heading()));
 
-  if (localization.has_linear_velocity()) {
-    if (std::fabs(localization.linear_velocity().x() < 0.1)) {
-      mutable_tractor_state->set_linear_velocity(0.0);
+  // if (localization.has_linear_velocity()) {
+  //   if (std::fabs(localization.linear_velocity().x() < 0.1)) {
+  //     mutable_tractor_state->set_linear_velocity(0.0);
+  //   } else {
+  //     mutable_tractor_state->set_linear_velocity(localization.linear_velocity().x());
+  //   }
+  // } else {
+  //   AERROR << "Invalid localization input. localization linear_velocity is empty.";
+  //   // return false;
+  //   if (!chassis_info.has_vehicle_speed_info()) {
+  //     AERROR << "Invalid chassis input. chassis vehicle_speed_info is empty.";
+  //     return false;
+  //   }
+  //   const auto& vehicle_speed_info = chassis_info.vehicle_speed_info();
+  //   if (vehicle_speed_info.has_speed()) {
+  //     mutable_tractor_state->set_linear_velocity(vehicle_speed_info.speed());
+  //   } else {
+  //     AERROR << "Invalid vehicle_speed_info input. vehicle_speed_info speed_ms is empty.";
+  //     return false;
+  //   }
+  // }
+
+  if (chassis_info.has_vehicle_speed_info() && 
+      chassis_info.vehicle_speed_info().has_acceleration()) {
+    if (std::fabs(chassis_info.vehicle_speed_info().acceleration()) >= 0.01) { 
+      mutable_tractor_state->set_linear_acceleration(
+          chassis_info.vehicle_speed_info().acceleration());
     } else {
-      mutable_tractor_state->set_linear_velocity(localization.linear_velocity().x());
+      mutable_tractor_state->set_linear_acceleration(0.0);
+    }
+  } else if (localization.has_linear_acceleration()) {
+    AWARN << "Invalid vehicle_speed_info input. Or vehicle_speed_info acceleration is empty. "
+          << "Using localization input.";
+    if (std::fabs(localization.linear_acceleration().x()) >= 0.05) {
+      mutable_tractor_state->set_linear_acceleration(localization.linear_acceleration().x());
+    } else {
+      mutable_tractor_state->set_linear_acceleration(0.0);
     }
   } else {
-    AERROR << "Invalid localization input. localization linear_velocity is empty.";
-    // return false;
-    if (!chassis_info.has_vehicle_speed_info()) {
-      AERROR << "Invalid chassis input. chassis vehicle_speed_info is empty.";
-      return false;
-    }
-    const auto& vehicle_speed_info = chassis_info.vehicle_speed_info();
-    if (vehicle_speed_info.has_speed()) {
-      mutable_tractor_state->set_linear_velocity(vehicle_speed_info.speed());
-    } else {
-      AERROR << "Invalid vehicle_speed_info input. vehicle_speed_info speed_ms is empty.";
-      return false;
-    }
+    AERROR << "Invalid vehicle_speed_info input. Or vehicle_speed_info acceleration is empty.";
+    AERROR << "Invalid localization input. localization linear_acceleration is empty.";
+    return false;
   }
 
   if (localization.has_linear_acceleration()) {
