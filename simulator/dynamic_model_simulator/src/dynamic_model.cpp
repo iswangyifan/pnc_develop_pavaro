@@ -87,6 +87,7 @@ void DynamicModelNode::InitParam() {
   this->get_parameter("default_start_y", default_start_y_);
   this->declare_parameter<double>("default_start_heading", -0.0152659);
   this->get_parameter("default_start_heading", default_start_heading_);
+  default_start_heading_ += M_PI_2;
 }
 
 void DynamicModelNode::Reset() {
@@ -467,6 +468,7 @@ void DynamicModelNode::PublishLoc() {
   deepway::imap::GpsCoord gps;
   gps.lon = loc.global_localize_result.global_level.longitude;
   gps.lat = loc.global_localize_result.global_level.latitude;
+  gps.heading = loc.global_localize_result.global_level.yaw;
   deepway::map::MapEngineAdapter::get_instance().update_current_position(gps);
   // deepway::map::MapEngineAdapter::get_instance().update_local_map(gps);
   uint32_t lane_id;

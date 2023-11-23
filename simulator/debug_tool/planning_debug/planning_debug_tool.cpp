@@ -1115,13 +1115,18 @@ void DebugTool::PublishChassisOverlayText() {
              << "\n";
   if (localization_) {
     chassis_ss
+        << "loc_time: "
+        << pnc::Time::NowInDateWithSec(localization_->header.timestamp_sec)
+        << "\n"
+        << "lane_id: "
+        << localization_->global_localize_result.lane_level.lane_id << "\n"
         << "lon:  "
         << localization_->global_localize_result.global_level.longitude << "\n"
         << "lat:  "
         << localization_->global_localize_result.global_level.latitude << "\n"
-        << "x:  " << localization_->local_localize_result.position.x << "\n"
-        << "y:  " << localization_->local_localize_result.position.y << "\n"
-        << "heading:  " << localization_->local_localize_result.euler_ypr.x
+        << "lx:  " << localization_->local_localize_result.position.x << "\n"
+        << "ly:  " << localization_->local_localize_result.position.y << "\n"
+        << "lheading:  " << localization_->local_localize_result.euler_ypr.x
         << "\n"
         << "v:  " << localization_->local_localize_result.velocity_in_vehicle.x
         << " ("
