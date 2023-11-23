@@ -11,7 +11,7 @@
 
 #include "logutility/deepway_log_common_api.hpp"
 
-#define ADEBUG DEEPWAY_DEBUG << "[DEBUG] "
+#define ADEBUG DEEPWAY_DEBUG
 #define AINFO DEEPWAY_INFO
 #define AWARN DEEPWAY_WARN
 #define AERROR DEEPWAY_ERROR
