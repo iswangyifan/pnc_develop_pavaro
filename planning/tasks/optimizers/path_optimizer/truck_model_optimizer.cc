@@ -166,11 +166,10 @@ void TruckModelOptimizer::CalculateReferencePoints(
   reference_points_.clear();
   index_delta_s_map_.clear();
 
-  const PathPoint& start_reference_pt = 
+  const PathPoint start_reference_pt = 
       pnc::PathMatcher::MatchToPath(reference_line.reference_points(), 
                                     planning_start_point_.x(), 
                                     planning_start_point_.y());
-
   const PathPoint& end_reference_pt = 
     reference_line.GetReferencePoint(planning_end_s_);
 
@@ -328,7 +327,8 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   }
 
   // cost function
-  const double speed = (cruise_speed_ + init_speed_) / 2.0;
+  // const double speed = (cruise_speed_ + init_speed_) / 2.0;
+  const double speed = pnc::TruckStateProvider::speed();
   truck_Q_(0, 0) = weights_.l();
   truck_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
   truck_Q_(2, 2) = weights_.beta();
@@ -514,7 +514,8 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   }
 
   // cost function
-  const double speed = (cruise_speed_ + init_speed_) / 2.0;
+  // const double speed = (cruise_speed_ + init_speed_) / 2.0;
+  const double speed = std::fmax(1.0, pnc::TruckStateProvider::speed());
   tractor_Q_(0, 0) = weights_.l();
   if (speed > 75.0 / 3.6) {
     tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed * speed, 5.0) * 2.0;
@@ -527,16 +528,55 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   } else if (speed > 45 / 3.6) {
     tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
     tractor_Q_(2, 2) = weights_.kappa() * speed;
-    tractor_R_(0, 0) = weights_.dkappa() * speed / 2.0;
+    tractor_R_(0, 0) = weights_.dkappa() * speed / 1.5;  // 1.0 50km/h速度变道，师傅评价非常舒适，考虑比赛限制，要稍微快一点
   } else if (speed > 35 / 3.6) {
     tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
     tractor_Q_(2, 2) = weights_.kappa() * speed;
-    tractor_R_(0, 0) = weights_.dkappa() * speed / 4.0;
+    tractor_R_(0, 0) = weights_.dkappa() * speed / 5.0;  // 8.0稍微晃
   } else {
     tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
     tractor_Q_(2, 2) = weights_.kappa() * speed;
-    tractor_R_(0, 0) = weights_.dkappa() * speed / 10.0;
+    tractor_R_(0, 0) = weights_.dkappa() * speed;
+    if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+      if (speed > 25 / 3.6) {
+        tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+        tractor_Q_(2, 2) = weights_.kappa() * speed;
+        tractor_R_(0, 0) = weights_.dkappa() * speed / 17.0;
+      } else if (speed > 15 / 3.6) {
+        tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+        tractor_Q_(2, 2) = weights_.kappa() * speed;
+        tractor_R_(0, 0) = weights_.dkappa() * speed / 20.0;  // 35 比这个晃一点
+      } else if (speed > 5 / 3.6 ) {
+        tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+        tractor_Q_(2, 2) = weights_.kappa() * speed;
+        tractor_R_(0, 0) = weights_.dkappa() * speed / 90.0;  // 100 晃动会更小点
+      } else {
+        tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+        tractor_Q_(2, 2) = weights_.kappa() * speed;
+        tractor_R_(0, 0) = weights_.dkappa() * speed / 150.0;
+      }
+    }
   }
+  
+  // else if (speed > 25 / 3.6)  {
+  //   tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+  //   tractor_Q_(2, 2) = weights_.kappa() * speed;
+  //   tractor_R_(0, 0) = weights_.dkappa() * speed / 17.0;
+  // } else if (speed > 15 / 3.6 &&
+  //            lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+  //   tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+  //   tractor_Q_(2, 2) = weights_.kappa() * speed;
+  //   tractor_R_(0, 0) = weights_.dkappa() * speed / 30.0;  // 35 比这个晃一点
+  // } else if (speed > 5 / 3.6 &&
+  //            lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+  //   tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+  //   tractor_Q_(2, 2) = weights_.kappa() * speed;
+  //   tractor_R_(0, 0) = weights_.dkappa() * speed / 120.0;  // 100 晃动会更小点
+  // } else if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+  //   tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+  //   tractor_Q_(2, 2) = weights_.kappa() * speed;
+  //   tractor_R_(0, 0) = weights_.dkappa() * speed / 150.0;
+  // }
   
   tractor_q_[0] = -weights_.l() * target_l_;
   // tractor_q_[1] = -weights_.theta() * std::fmax(speed * speed, 5.0) * target_theta_error_;
