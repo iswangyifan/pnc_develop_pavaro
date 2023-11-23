@@ -387,10 +387,20 @@ void PlanningNode::PublishDebugMarker(
   deepway::pnc_map::DataPool::Instance()->clear();
 }
 
+void PlanningNode::GetDestinationFromConfigs() {
+  if (deepway::planning::FLAGS_enable_destination_configs) {
+    common_msgs::msg::Point2D destination;
+    destination.x = deepway::planning::FLAGS_destination_x;
+    destination.y = deepway::planning::FLAGS_destination_y;
+    deepway::pnc::Point2DConversion(destination,
+                                    local_view_.routing->mutable_destination());
+    local_view_.routing->set_valid(true);
+  }
+}
+
 int PlanningNode::Run() {
-  ADEBUG
-      << "==================================================================="
-         "=============";
+  ADEBUG << "======================================================";
+  GetDestinationFromConfigs();
   deepway::planning::ADCTrajectory trajectory_pb;
   planning_.Process(local_view_, &trajectory_pb);
   planning_msgs::msg::Planning planning_msg;

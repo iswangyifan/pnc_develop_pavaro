@@ -9,31 +9,30 @@
 #define SCALE_FACTOR 0.9996
 
 class ProjectionTool{
-public:
-    ProjectionTool() {
-        //do nothing
-    }
+ public:
+  ProjectionTool() {
+    //do nothing
+  }
 
-    ~ProjectionTool(){
-        //do nothing
-    }
+  ~ProjectionTool(){
+    //do nothing
+  }
    
 
-    static void convert_lonlat2utm(const double longitude, const double latitude, double &UTME, double &UTMN);
+  static void convert_lonlat2utm(const double longitude, const double latitude, double &UTME, double &UTMN);
 
-    static void convert_utm2lonlat(double UTME, double UTMN, double &longitude, double &latitude, int zone = 50, bool southhemi = false);
+  static void convert_utm2lonlat(double UTME, double UTMN, double &longitude, double &latitude, int zone = 50, bool southhemi = false);
    
-private:
-    
-    static double getFootpointLatitude(double y){
+ private:
+  static double getFootpointLatitude(double y){
 
-        /* Precalculate n (Eq. 10.18) */
-        double n = (MAJOR_RADIUS - MINOR_RADIUS) / (MAJOR_RADIUS + MINOR_RADIUS);
+  /* Precalculate n (Eq. 10.18) */
+  double n = (MAJOR_RADIUS - MINOR_RADIUS) / (MAJOR_RADIUS + MINOR_RADIUS);
 
-        /* Precalculate alpha_ (Eq. 10.22) */
-        /* (Same as alpha in Eq. 10.17) */
-        double alpha_ = ((MAJOR_RADIUS + MINOR_RADIUS) / 2.0)
-                * (1 + (std::pow (n, 2.0) / 4) + (std::pow (n, 4.0) / 64));
+  /* Precalculate alpha_ (Eq. 10.22) */
+  /* (Same as alpha in Eq. 10.17) */
+  double alpha_ = ((MAJOR_RADIUS + MINOR_RADIUS) / 2.0)
+      * (1 + (std::pow (n, 2.0) / 4) + (std::pow (n, 4.0) / 64));
 
         /* Precalculate y_ (Eq. 10.23) */
         double y_ = y / alpha_;
