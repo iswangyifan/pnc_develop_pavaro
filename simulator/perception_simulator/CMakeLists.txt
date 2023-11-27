@@ -85,5 +85,3 @@ install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
         DESTINATION share/${PROJECT_NAME}/configs/)
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/pnc_map
-        DESTINATION share/${PROJECT_NAME}/configs/)
