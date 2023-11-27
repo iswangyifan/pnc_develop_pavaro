@@ -328,9 +328,7 @@ const bool Frame::NearDestination() const {
   ADEBUG << "destination_sl.l() = " << destination_sl.l();
   ADEBUG << "reference_line().length()"
          << cur_reference_line_info_->reference_line().length();
-  if (distance < 200 && destination_sl.l() < 10 &&
-      destination_sl.s() <
-          cur_reference_line_info_->reference_line().length()) {
+  if (distance < 200 && destination_sl.l() < 10) {
     ADEBUG << "near destination";
     return true;
   } else {

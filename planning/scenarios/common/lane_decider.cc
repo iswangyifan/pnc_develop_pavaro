@@ -71,7 +71,6 @@ bool LaneDecider::Process(Frame* const frame) {
     if (!IsOnNonRightRoad(frame)) {
       non_right_lane_time_ = pnc::Time::NowInSeconds();
     }
-    lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
     if (IsNeedChangeLane(frame) && CheckLaneByDirection(frame) &&
         (CheckSpaceByDirection(frame) || SelectSpaceByDirection(frame))) {
       if (now - lane_change_status->timestamp() >
@@ -87,10 +86,6 @@ bool LaneDecider::Process(Frame* const frame) {
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     ADEBUG << "lane prepare status";
-    lane_change_status->set_prepare_acceleration(0.0);
-    lane_change_status->set_prepare_speed(
-        cur_reference_line_info_->cruise_speed());
-    lane_change_status->set_prepare_time(0.0);
     if (IsNeedChangeLane(frame)) {
       if (CheckLaneByDirection(frame)) {
         if (CheckSpaceByDirection(frame)) {
@@ -840,7 +835,7 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     }
 
     // back obs is not far(middle far), check speed is satisfied
-    if (closest_obs_dist_back < th_min_dist_back) {
+    if (closest_obs_dist_back < th_max_dist_back) {
       double min_safe_speed_ratio = 1.0 - config_.near_safe_speed_diff_ratio();
       double max_safe_speed_ratio = 1.0 + config_.far_safe_speed_diff_ratio();
       double v_obj_back_judge = 0;
@@ -937,7 +932,7 @@ bool LaneDecider::IsNeedChangeLane(Frame* const frame) {
       }
     }
   }
-  pre_desision_direction_ = direction;
+  pre_desision_direction_ = LaneChangeDirection::FORWARD;
   return false;
 }
 bool LaneDecider::CheckLaneTypeSatisfied(
@@ -1053,7 +1048,7 @@ void LaneDecider::JudgeTrafficEfficiency(const double front_obstacle_v,
             front_obstacle_v * config_.traffic_efficiency_ratio()) {
           left_ok = true;
         } else {
-          ADEBUG << "changelane to left is not allowed by left_front obstacle";
+          ADEBUG << "lanechange to left is not allowed by left_front obstacle";
           left_ok = false;
         }
       } else {
@@ -1090,7 +1085,7 @@ void LaneDecider::JudgeTrafficEfficiency(const double front_obstacle_v,
           right_ok = true;
         } else {
           ADEBUG
-              << "changelane to right is not allowed by right_front obstacle";
+              << "lanechange to right is not allowed by right_front obstacle";
           right_ok = false;
         }
       } else {
@@ -1164,7 +1159,8 @@ bool LaneDecider::CheckLaneChangeEnd(Frame* frame) {
 
 bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
   change_direction_ = LaneChangeDirection::FORWARD;
-  std::array<double, 3> feasible_state{0.0, truck_state_[1], 0.0};
+  //v of feasible_state initials with crusing speed
+  std::array<double, 3> feasible_state{0.0, cur_reference_line_info_->cruise_speed(), 0.0};
   LaneChangeStatus* lane_change_status =
       internal_->mutable_planning_status()->mutable_lane_change_status();
   lane_change_status->set_prepare_acceleration((feasible_state).at(0));
@@ -1174,38 +1170,34 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
     return false;
   }
 
-  if (/* current_lane_front_obs_index_ >= 0 */ true) {
-    if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
-      if (lane_change_speed_decider_ptr_->Process(
-              cur_reference_line_info_->cruise_speed(), left_lane_obstacles_,
-              ego_lane_front_closest_obs_, truck_state_, &feasible_state)) {
-        lane_change_status->set_prepare_acceleration((feasible_state).at(0));
-        lane_change_status->set_prepare_speed((feasible_state).at(1));
-        lane_change_status->set_prepare_time((feasible_state).at(2));
-        ADEBUG << "select left space is available";
-        return true;
-      } else {
-        ADEBUG << "select left space is not available";
-        return false;
-      }
-    } else if (pre_desision_direction_ == LaneChangeDirection::RIGHT) {
-      if (lane_change_speed_decider_ptr_->Process(
-              cur_reference_line_info_->cruise_speed(), right_lane_obstacles_,
-              ego_lane_front_closest_obs_, truck_state_, &feasible_state)) {
-        lane_change_status->set_prepare_acceleration((feasible_state).at(0));
-        lane_change_status->set_prepare_speed((feasible_state).at(1));
-        lane_change_status->set_prepare_time((feasible_state).at(2));
-        ADEBUG << "select right space is available";
-        return true;
-      } else {
-        ADEBUG << "select right space is not available";
-        return false;
-      }
-    } else {
+  if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
+    if (lane_change_speed_decider_ptr_->Process(
+            cur_reference_line_info_->cruise_speed(), left_lane_obstacles_,
+            ego_lane_front_closest_obs_, truck_state_, &feasible_state)) {
+      lane_change_status->set_prepare_acceleration((feasible_state).at(0));
+      lane_change_status->set_prepare_speed((feasible_state).at(1));
+      lane_change_status->set_prepare_time((feasible_state).at(2));
+      ADEBUG << "select left space is available";
       return true;
+    } else {
+      ADEBUG << "select left space is not available";
+      return false;
+    }
+  } else if (pre_desision_direction_ == LaneChangeDirection::RIGHT) {
+    if (lane_change_speed_decider_ptr_->Process(
+            cur_reference_line_info_->cruise_speed(), right_lane_obstacles_,
+            ego_lane_front_closest_obs_, truck_state_, &feasible_state)) {
+      lane_change_status->set_prepare_acceleration((feasible_state).at(0));
+      lane_change_status->set_prepare_speed((feasible_state).at(1));
+      lane_change_status->set_prepare_time((feasible_state).at(2));
+      ADEBUG << "select right space is available";
+      return true;
+    } else {
+      ADEBUG << "select right space is not available";
+      return false;
     }
   } else {
-    return false;
+    return true;
   }
 }
 
@@ -1366,6 +1358,14 @@ void LaneDecider::UpdateStatus(const LaneChangeStatus::Status& status_code,
                                const std::string& path_id) {
   LaneChangeStatus* lane_change_status =
       internal_->mutable_planning_status()->mutable_lane_change_status();
+  
+  //prepare_speed is set when stutus from lane_follow to lane_change_prepare
+  if(lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW && status_code == LaneChangeStatus::LANE_CHANGE_PREPARE) {
+    lane_change_status->set_prepare_acceleration(0);
+    lane_change_status->set_prepare_speed(cur_reference_line_info_->cruise_speed());
+    lane_change_status->set_prepare_time(0);
+  }
+
   lane_change_status->set_timestamp(timestamp);
   lane_change_status->set_path_id(path_id);
   lane_change_status->set_status(status_code);

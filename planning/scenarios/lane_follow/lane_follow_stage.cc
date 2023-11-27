@@ -62,6 +62,7 @@ void LaneFollowStage::UpdateStatus(
   lane_change_status->set_timestamp(timestamp);
   lane_change_status->set_path_id(path_id);
   lane_change_status->set_status(status_code);
+  lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
 }
 
 } // namespace planning
