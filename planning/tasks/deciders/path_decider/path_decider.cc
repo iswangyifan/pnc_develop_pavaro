@@ -95,7 +95,7 @@ bool PathDecider::MakeStaticObstacleDecision(
     ADEBUG << "obstacle id is: " << obstacle->id() << ", "
            << (obstacle->is_static() ? "is static." : "is not static.");
     const std::string& obstacle_id = obstacle->id();
-    if (!obstacle->is_static() || obstacle->is_virtual()) {
+    if (blocking_obstacle_id.empty() && (!obstacle->is_static() || obstacle->is_virtual())) {
       continue;
     }
     // - skip decision making for obstacles with IGNORE/STOP decisions already.
