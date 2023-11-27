@@ -11,6 +11,7 @@
 #include "planning/common/reference_line_info/reference_line_info.h"
 #include "planning/common/speed/st_boundary.h"
 #include "truck_config.pb.h"
+#include "planning/common/planning_internal/planning_internal.h"
 
 namespace deepway {
 namespace planning {
@@ -19,7 +20,8 @@ class StBoundaryMapper {
   StBoundaryMapper(
       const StGraphDeciderConfig& st_graph_decider_config,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info, 
-      Frame* const frame); 
+      Frame* const frame,
+      const std::shared_ptr<PlanningInternal>& internal); 
 
   ~StBoundaryMapper() = default;
 
@@ -51,6 +53,8 @@ class StBoundaryMapper {
   pnc::Box2d GenerateTrailerBox(
     const pnc::PathPoint& path_point, const double l_buffer);
 
+  bool IgnoreBackObstacleInCurrentLane(const Obstacle* const obstacle_ptr);
+
  private:
   StBoundaryMapper() = default;
   StBoundaryMapper(const StBoundaryMapper& st_boundary_mapper);
@@ -59,6 +63,7 @@ class StBoundaryMapper {
   Frame* frame_;
   PathData path_data_;
   pnc::TruckConfig truck_config_;
+  std::shared_ptr<PlanningInternal> internal_;
 
 };
 } // namespace planning

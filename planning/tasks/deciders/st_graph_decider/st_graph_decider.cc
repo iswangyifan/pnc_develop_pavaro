@@ -60,7 +60,7 @@ bool StGraphDecider::Process(
   std::vector<std::string> obstacles_id_set;
 
   StBoundaryMapper boundary_mapper(
-      st_graph_decider_config_, reference_line_info, frame);
+      st_graph_decider_config_, reference_line_info, frame, internal_);
   if (!boundary_mapper.MapObstaclesToSTBoundaries()) {
     AERROR << "Map obstacles to st boundaries failed";
     return false;

@@ -97,6 +97,8 @@ default_task_config: {
     enable_nudge_slow_down: true
     enable_preview_speed_limit: true
     preveiw_speed_limit_delta_s: 50
+    ignore_back_obstacle: true
+    ignore_back_obstacle_distance: 50
   }
 }
 

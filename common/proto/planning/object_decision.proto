@@ -23,6 +23,7 @@ message ObjectStop {
   optional double stop_heading = 3;
   optional pnc.Point3D fence_point = 4;
   optional double fence_heading = 5;
+  optional ObstacleStopType obstacle_stop_type = 6;
 }
 
 message ObjectFollow {
@@ -59,3 +60,10 @@ message ObjectDecision {
   optional int32 obstacle_id = 2;
   optional ObjectDecisionType decision = 3;
 }
+
+enum ObstacleStopType {
+  // planning
+  BLOCK = 0;
+  DESTINATION = 1;
+  OTHER = 2;
+};

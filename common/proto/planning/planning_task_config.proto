@@ -67,6 +67,8 @@ message StGraphDeciderConfig {
   optional bool enable_nudge_slow_down = 10 [default = true];
   optional bool enable_preview_speed_limit = 11 [default = false];
   optional int32 preveiw_speed_limit_delta_s = 12 [default = 10];
+  optional bool ignore_back_obstacle = 13 [default = true];
+  optional double ignore_back_obstacle_distance = 14 [default = 50.0];
 }
 
 message SpeedDeciderConfig {
