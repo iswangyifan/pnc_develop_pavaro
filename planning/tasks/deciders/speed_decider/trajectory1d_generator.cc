@@ -35,7 +35,9 @@ Trajectory1dGenerator::Trajectory1dGenerator(
       st_graph_data_(st_graph_data),
       lane_change_status_(lane_change_status),
       cruising_speed_(cruising_speed),
-      feasible_region_(init_s) {}
+      feasible_region_(init_s) {
+        stop_distance_ = FLAGS_longitudinal_safe_distance;
+      }
 
 bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
@@ -44,18 +46,37 @@ bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
   ADEBUG << "init state of planning start point"
          << ", s: " << init_s_[0] << " ,v: " << init_s_[1]
          << ", a: " << init_s_[2];
-  if (!GenerateSpeedProfilesForCruising(lon_trajectory_bundle_ptr)) {
-    AERROR << "Failed to generate Cruising speed profiles.";
-    return false;
-  }
   if (!st_boundaries.empty()) {
     for (const auto* st_boundary_ptr : st_boundaries) {
       if (st_boundary_ptr->IsEmpty()) {
         continue;
       }
       if (st_boundary_ptr->boundary_type() != BoundaryType::UNKNOWN) {
-        GenerateSpeedProfilesWithDecision(*st_boundary_ptr,
-                                          lon_trajectory_bundle_ptr);
+        if (st_boundary_ptr->boundary_type() == BoundaryType::STOP) {
+          has_stop_point_ = true;
+          stop_point_s_ = st_boundary_ptr->bottom_left_point().s();
+          stop_distance_ = st_boundary_ptr->longitudinal_distance_buffer();
+          if (stop_point_s_ <= stop_distance_) {
+            lon_trajectory_bundle_ptr->clear();
+            GenerateSpeedProfilesForStopping(*st_boundary_ptr,
+                                             lon_trajectory_bundle_ptr);
+            return true;
+          } else {
+            GenerateSpeedProfilesForStopping(*st_boundary_ptr,
+                                           lon_trajectory_bundle_ptr);
+          }
+
+          
+        } else if (st_boundary_ptr->boundary_type() == BoundaryType::FOLLOW) {
+          GenerateSpeedProfilesForFollow(*st_boundary_ptr,
+                                         lon_trajectory_bundle_ptr);
+        } else if (st_boundary_ptr->boundary_type() == BoundaryType::OVERTAKE) {
+          GenerateSpeedProfilesForOvertake(*st_boundary_ptr,
+                                           lon_trajectory_bundle_ptr);
+        } else {
+          ADEBUG << "error boundary type ";
+        }
+
       } else {
         GenerateSpeedProfilesForFollow(*st_boundary_ptr,
                                        lon_trajectory_bundle_ptr);
@@ -63,6 +84,10 @@ bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
                                          lon_trajectory_bundle_ptr);
       }
     }
+  }
+  if (!GenerateSpeedProfilesForCruising(lon_trajectory_bundle_ptr)) {
+    AERROR << "Failed to generate Cruising speed profiles.";
+    return false;
   }
   return true;
 }
@@ -87,8 +112,10 @@ void Trajectory1dGenerator::GenerateSpeedProfilesWithDecision(
 bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
+  double target_speed = cruising_speed_;
+  double init_speed = init_s_[1];
   size_t init_size = lon_trajectory_bundle_ptr->size();
-  if (cruising_speed_ < -1e-3) {
+  if (target_speed < -1e-3) {
     return false;
   }
   std::vector<double> t_samples;
@@ -104,8 +131,8 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
     end_sample_states.emplace_back(
         std::pair<State, double>({0.0, init_s_[1], 0.0}, t));
     end_sample_states.emplace_back(
-        std::pair<State, double>({0.0, cruising_speed_, 0.0}, t));
-    double v_upper = std::fmin(feasible_region_.VUpper(t), cruising_speed_);
+        std::pair<State, double>({0.0, target_speed, 0.0}, t));
+    double v_upper = std::fmin(feasible_region_.VUpper(t), target_speed);
     double v_lower = std::fmax(0.0, feasible_region_.VLower(t));
     static constexpr size_t num_of_v_sample = 4;
     double v_step = (v_upper - v_lower) / static_cast<double>(num_of_v_sample);
@@ -134,7 +161,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
     const STBoundary& st_boundary,
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
-  stop_distance_ = st_boundary.is_accurate_stop() ? 1 : FLAGS_longitudinal_safe_distance;
+  // stop_distance_ = st_boundary.is_accurate_stop() ? 0.0 : FLAGS_longitudinal_safe_distance;
   ADEBUG << "stop distance is: " << stop_distance_;
   size_t init_size = lon_trajectory_bundle_ptr->size();
   static constexpr size_t num_of_t_sample = 9;
@@ -440,7 +467,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
 
     // calculate collision cost and follow cost
     double thw = FLAGS_longitudinal_follow_time_gap;
-    double safe_distance = FLAGS_longitudinal_safe_distance;
+    // double safe_distance = FLAGS_longitudinal_safe_distance;
     for (const auto* st_boundary_ptr : st_graph_data_.st_boundaries()) {
       double obs_s_lower = st_graph_data_.path_length();
       double obs_s_upper = 0.0;
@@ -450,8 +477,10 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       double obs_up_left_s = st_boundary_ptr->upper_left_point().s();
       double traj_s_min_t = s_poly_ptr->Eval(0, obs_btm_left_t);
       
-      double desired_dist = traj_v * thw + safe_distance;
+      double desired_dist = traj_v * thw + stop_distance_;
       double follow_dist = 200, collision_dist = 0.0, obs_spd = 30;
+      double error_desired_dist = 0.0;
+      double error_spd = 0.0;
       
       if (st_boundary_ptr->GetBoundarySRange(t, obs_s_lower, obs_s_upper)) {
         double ds_lower = 0.0, ds_upper = 0.0;
@@ -460,12 +489,23 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
         if (traj_s_min_t < obs_btm_left_s && traj_s < obs_s_lower) {
           follow_dist = obs_s_lower - traj_s;
           collision_dist = follow_dist;
+          error_desired_dist = std::fabs(follow_dist - desired_dist);
+          error_spd = std::fabs(std::fmin(obs_spd, limit_speed) - traj_v);
         } else if (traj_s_min_t > obs_up_left_s && traj_s > obs_s_upper) {
           follow_dist = traj_s - obs_s_upper;
           collision_dist = follow_dist;
+          
+          desired_dist = obs_spd * thw + stop_distance_;
+          error_desired_dist = follow_dist > desired_dist ? 0.0 : desired_dist - follow_dist;
+          if (obs_spd < traj_v) {
+            error_spd = std::fabs(limit_speed - traj_v);
+          } else {
+            error_spd = std::fabs(std::fmin(obs_spd, limit_speed) - traj_v);
+          }
+          
         }
-        double error_desired_dist = std::fabs(follow_dist - desired_dist);
-        double error_spd = std::fabs(std::fmin(obs_spd, limit_speed) - traj_v);
+        // double error_desired_dist = std::fabs(follow_dist - desired_dist);
+        // double error_spd = std::fabs(std::fmin(obs_spd, limit_speed) - traj_v);
         double collosion_dist_cost =
             std::exp(-collision_dist * collision_dist / (2.0 * sigma * sigma));
         collision_dist_cost_sqr_sum +=

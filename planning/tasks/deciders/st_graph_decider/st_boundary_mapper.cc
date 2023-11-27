@@ -25,10 +25,12 @@ namespace planning {
 StBoundaryMapper::StBoundaryMapper(
     const StGraphDeciderConfig& st_graph_decider_config,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info, 
-    Frame* const frame)
+    Frame* const frame,
+    const std::shared_ptr<PlanningInternal>& internal)
     : st_graph_config_(st_graph_decider_config),
       reference_line_info_(reference_line_info), 
-      frame_(frame) {
+      frame_(frame),
+      internal_(internal) {
   path_data_ = reference_line_info_->path_data();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
 }
@@ -62,6 +64,11 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     ADEBUG << "obstacle id: " << obstacle_ptr->id() 
            << " , prediction trajectory size is: " 
            << obstacle_ptr->trajectory().trajectory_point_size();
+    // if (st_graph_config_.ignore_back_obstacle() &&
+    //     IgnoreBackObstacleInCurrentLane(obstacle_ptr)) {
+    //   continue;
+    // }
+
     if (!obstacle_ptr->HasLongitudinalDecision()) {
       ComputeSTBoundary(obstacle_ptr);
       continue;
@@ -78,7 +85,9 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
              << ", stop_point y: " << stop_point.y() 
              << ", match_point s: " << match_point.s()
              << ", path init_point x: " << path_data_.reference_points().front().x()
-             << ", path init_point y: " << path_data_.reference_points().front().y();
+             << ", path init_point y: " << path_data_.reference_points().front().y()
+             << ", obs_x: " << obstacle_ptr->perception_obstacle().position().x()
+             << ", obs_y: " <<  obstacle_ptr->perception_obstacle().position().y();
       // double stop_s = std::fmin(match_point.s(), path_data_.TotalLength());
       double stop_s = match_point.s();
       
@@ -121,6 +130,7 @@ void StBoundaryMapper::ComputeSTBoundary(Obstacle* const obstacle_ptr) {
       lower_st_points, upper_st_points);
   ADEBUG << "st_boundary is empty: " << st_boundary.IsEmpty();
   st_boundary.set_id(obstacle_ptr->id());
+  st_boundary.set_longitudinal_distance_buffer(FLAGS_longitudinal_safe_distance);
   obstacle_ptr->set_st_boundary(st_boundary);
   return;
 }
@@ -153,7 +163,18 @@ void StBoundaryMapper::GenerateStopStBoundary(
       lower_st_points, upper_st_points);
   st_boundary.set_id(obstacle_ptr->id());
   st_boundary.set_boundary_type(STBoundary::BoundaryType::STOP);
-  st_boundary.set_accurate_stop(obstacle_ptr->is_virtual());
+  const ObjectDecisionType& decision = obstacle_ptr->longitudinal_decision();
+  bool is_accurate_stop = decision.stop().obstacle_stop_type() == ObstacleStopType::DESTINATION ? true : false;
+  st_boundary.set_accurate_stop(is_accurate_stop);
+  double stop_dist_buffer = 0.0;
+  if (is_accurate_stop) {
+    stop_dist_buffer = 0.0;
+  } else if (obstacle_ptr->is_virtual()) {
+    stop_dist_buffer = 5.0;
+  } else {
+    stop_dist_buffer = FLAGS_longitudinal_safe_distance;
+  }
+  st_boundary.set_longitudinal_distance_buffer(stop_dist_buffer);
   obstacle_ptr->set_st_boundary(st_boundary);
   ADEBUG << "Generate Stop StBoundary" << ", id: " << obstacle_ptr->id();
 }
@@ -177,7 +198,12 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   reference_line_info_->reference_line().XYToSL(
       {obs_position.x(), obs_position.y()}, &obs_sl_point);
   
-  if ((obs_sl_point.s() < init_s_frenet_point && std::fabs(obs_sl_point.l()) < 1.5) ||
+  // if ((obs_sl_point.s() < init_s_frenet_point && std::fabs(obs_sl_point.l()) < 1.5) ||
+  //     obs_sl_point.s() > end_s_frenet_point) {
+  //   ADEBUG << "obstacle trajectory point is out of range";
+  //   return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+  // }
+  if (IgnoreBackObstacleInCurrentLane(&obstacle) ||
       obs_sl_point.s() > end_s_frenet_point) {
     ADEBUG << "obstacle trajectory point is out of range";
     return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
@@ -373,6 +399,39 @@ pnc::Box2d StBoundaryMapper::GenerateTrailerBox(
   return pnc::Box2d(center_x, center_y, path_point.theta_sub(),
                     truck_config_.trailer_config().length(), 
                     truck_config_.trailer_config().width() + l_buffer);
+}
+
+bool StBoundaryMapper::IgnoreBackObstacleInCurrentLane(
+    const Obstacle* const obstacle_ptr) {
+  const auto& lane_change_status = internal_->planning_status().lane_change_status();
+  if (lane_change_status.status() != LaneChangeStatus::LANE_FOLLOW) {
+    ADEBUG << "NOT IN LaneFollow, Not Ignore back obstacle in current lane!";
+    return false;
+  }
+
+  if (!reference_line_info_->reference_line().IsOnLane(obstacle_ptr->sl_boundary())) {
+    if (obstacle_ptr->sl_boundary().end_s() < -st_graph_config_.ignore_back_obstacle_distance()) {
+      ADEBUG << "Far away from reference line. Ignore back obstacle in current lane!";
+      return true;
+    }
+    ADEBUG << "NOT IN Current Lane, Not Ignore back obstacle in current lane!";
+    return false;
+  }
+  
+  double tractor_front2center = truck_config_.tractor_config().front_overhang_length() + 
+      truck_config_.tractor_config().wheel_base();
+  pnc::Vec2d truck_xy(tractor_front2center, 0.0);
+  pnc::SLPoint truck_sl;
+  if (!reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl)) {
+    return false;
+  }
+  double ego_end_s = std::fmax(truck_sl.s(), reference_line_info_->tractor_sl_boundary().end_s());
+
+  double obs_start_s = obstacle_ptr->sl_boundary().start_s();
+  if (ego_end_s > obs_start_s) {
+    return true;
+  }
+  return false;
 }
 
 } // namespace planning

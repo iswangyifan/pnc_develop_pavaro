@@ -176,14 +176,15 @@ ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
 
 void SpeedDecider::UpdateObjectStopDecision(
     const STBoundary& st_boundary, ObjectDecisionType* stop_decision) const {
-  double left_btm_s = st_boundary.bottom_left_point().s();
-  const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
-  double delta_s_from_ego_head =
-      left_btm_s - FLAGS_longitudinal_safe_distance +
-      truck_config.tractor_config().wheel_base() +
-      truck_config.tractor_config().front_overhang_length();
+  double stop_distance_ = st_boundary.longitudinal_distance_buffer();
   const auto& path_data = reference_line_info_->path_data();
-  auto match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
+  const auto& stop_point = stop_decision->stop().stop_point();
+  const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
+            path_data.planned_path(), stop_point.x(), stop_point.y());
+
+  double delta_s_from_ego_head = match_stop_point.s() - stop_distance_;
+
+  const auto match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
                                                    delta_s_from_ego_head);
   stop_decision->mutable_stop()->mutable_fence_point()->set_x(match_point.x());
   stop_decision->mutable_stop()->mutable_fence_point()->set_y(match_point.y());
@@ -249,7 +250,7 @@ bool SpeedDecider::UpdateSpeedData(
   ref_s[0] = 0.0;
   ref_ds[0] = planning_start_point.v();
   ref_dds[0] = planning_start_point.a();
-
+  // modify: 
   for (int i = sample_num - 1; i > 0; --i) {
     s = std::max(0.0, final_poly_ptr->Eval(0, i * t_step));
     v = std::max(0.0, final_poly_ptr->Eval(1, i * t_step));

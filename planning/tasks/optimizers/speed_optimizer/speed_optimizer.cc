@@ -106,7 +106,12 @@ bool SpeedOptimizer::Process(
       }
 
       if (lon_decision.has_stop()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
+        if (lon_decision.stop().obstacle_stop_type() ==
+            ObstacleStopType::DESTINATION) {
+          s_upper_bound = std::fmin(s_upper_bound, s_upper);
+        } else {
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
+        }
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
       } else if (lon_decision.has_overtake() && s_lower > 0.1) {
@@ -116,7 +121,7 @@ bool SpeedOptimizer::Process(
       }
 
       if (s_lower_bound > s_upper_bound) {
-        AERROR << "s_lower_bound larger than s_upper_bound on STGraph";
+        // AERROR << "s_lower_bound larger than s_upper_bound on STGraph";
         // speed_data->clear();
         // return false;
         s_upper_bound = s_lower_bound;
@@ -215,9 +220,9 @@ bool SpeedOptimizer::Process(
   std::vector<double> opt_ds;
   std::vector<double> opt_dds;
   if (!piecewise_jerk_speed_optimizer.Optimize(&opt_s, &opt_ds, &opt_dds)) {
-    DrawDebugInfo(false);
-    AERROR << "Optimize of PiecewiseJerkSpeedOptimizer ERROR";
+    // AERROR << "Optimize of PiecewiseJerkSpeedOptimizer ERROR";
     // AERROR << "Use lattice result";
+    DrawDebugInfo(false);
     speed_data->clear();
     return false;
     // return true;
@@ -232,6 +237,10 @@ bool SpeedOptimizer::Process(
     }
     speed_data->AppendSpeedPoint(delta_t * i, opt_s[i], opt_ds[i], opt_dds[i],
                                  (opt_dds[i] - opt_dds[i - 1]) / delta_t);
+  }
+  // keep the first jerk = the second
+  if (speed_data->size() >= 2) {
+    speed_data->front().set_da((*speed_data)[1].da());
   }
 
   // ADEBUG << speed_data->DebugString();
@@ -394,6 +403,7 @@ void SpeedOptimizer::DrawDebugInfo(bool res) {
           point2d->set_y(speed_point.v());
         }
       }
+
       // speed bound
       auto speed_line_ptr = iter->add_line();
       speed_line_ptr->set_label("speed_bound");
@@ -417,6 +427,7 @@ void SpeedOptimizer::DrawDebugInfo(bool res) {
           point2d->set_y(speed_point.a());
         }
       }
+
       // // acc upper bound
       // auto acc_upper_line_ptr = iter->add_line();
       // acc_upper_line_ptr->set_label("acc_ub");

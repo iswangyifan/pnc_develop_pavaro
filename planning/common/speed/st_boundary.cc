@@ -419,6 +419,15 @@ void STBoundary::set_accurate_stop(const bool is_accurate_stop) {
 }
 const bool STBoundary::is_accurate_stop() const { return is_accurate_stop_; }
 
+void STBoundary::set_longitudinal_distance_buffer(
+    const double longitudinal_distance_buffer) {
+  longitudinal_distance_buffer_ = longitudinal_distance_buffer;
+}
+
+const double STBoundary::longitudinal_distance_buffer() const {
+  return longitudinal_distance_buffer_;
+}
+
 std::string STBoundary::DebugString() const {
   std::stringstream ss;
   if (IsEmpty()) {

@@ -33,7 +33,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
               st_graph_config_.preveiw_speed_limit_delta_s();
     num = std::max(num, 1);
     sliding_window_size_ = planned_path.size() / num;
-    ADEBUG << "sliding window size: " << sliding_window_size_;
+    // ADEBUG << "sliding window size: " << sliding_window_size_;
     index_q_.clear();
     mean_filter_sum_ = 0.0;
   }
@@ -46,7 +46,8 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
       AERROR << "Error in get frenet points speed limit";
       return false;
     }
-      // speed limit from centripetal acc
+
+    // speed limit from centripetal acc
     double speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
     double cal_kappa = planned_path.at(i).kappa();
     if (st_graph_config_.enable_preview_speed_limit()) {
@@ -57,12 +58,15 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
         speed_limit_from_centripetal_acc =
             std::sqrt(st_graph_config_.max_centric_acceleration_limit() /
                       std::fabs(cal_kappa));
+        speed_limit_from_centripetal_acc =
+            std::max(10.0 / 3.6, speed_limit_from_centripetal_acc);
     }
     // ADEBUG <<"std::fabs(planned_path.at(" << i << ").kappa() is: " <<std::fabs(planned_path.at(i).kappa());
     // ADEBUG << "cal_kappa: " << cal_kappa;
     // ADEBUG << "speed_limit_from_centripetal_acc: " << speed_limit_from_centripetal_acc;
-
+    
     //speed limit from nudge
+
     double speed_limit_from_nudge = std::numeric_limits<double>::max();
     auto path_decision = reference_line_info_->path_decision();
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
@@ -105,7 +109,6 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
       break;
     }      
     double current_speed_limit = 0.0;
-    // speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
     if (st_graph_config_.enable_nudge_slow_down()) {
       current_speed_limit = 
           std::fmax(st_graph_config_.lowest_speed(), 
