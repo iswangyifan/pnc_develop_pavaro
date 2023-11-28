@@ -438,6 +438,12 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   if (break_decider_signal == LaneBreakDeciderStatus::BREAK) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_temporary_stop_request(
         true);
+  } else if (break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()
+        ->set_temporary_stop_request(false);
+    ptr_trajectory_pb->mutable_vehicle_body_control()
+        ->set_emergency_light(true);
+    ADEBUG << "Lane break status is in final point break."; 
   } else {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_temporary_stop_request(
         false);
@@ -452,7 +458,9 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     is_temporary_stop_request_flag = false;
     temporary_stop_request_start_time = now;
   }
-  if ((now - temporary_stop_request_start_time) >= FLAGS_temparory_stop_time_for_epb_threshold) {
+  if ((now - temporary_stop_request_start_time) >= 
+    FLAGS_temparory_stop_time_for_epb_threshold ||
+    break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(true);
   } else {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(false);

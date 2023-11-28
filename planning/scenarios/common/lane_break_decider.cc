@@ -55,34 +55,53 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
       best_reference_line_info_->path_decision()->obstacles().Items();
   // 2. stop obs flag
   bool has_stop_obs = false;
+  bool has_final_stop_point = false;
+  double lon_dis_buffer = 0.0;
   for (auto obstacle_ptr : obstacles) {
     if (obstacle_ptr->st_boundary().IsEmpty()) {
       continue;
     }
     double delta_s = obstacle_ptr->st_boundary().min_s();
-    ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s;
-    if (obstacle_ptr->longitudinal_decision().has_stop() && 
-        delta_s < FLAGS_longitudinal_safe_distance + 5.0) {
-      has_stop_obs = true;
-      break;
+    // ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s << ","
+    //        << "longitudinal_distance_buffer is : " 
+    //        << obstacle_ptr->st_boundary().longitudinal_distance_buffer();
+    lon_dis_buffer = obstacle_ptr
+        ->st_boundary().longitudinal_distance_buffer() + 5.0;
+    if (obstacle_ptr->longitudinal_decision().has_stop() &&
+      delta_s <= lon_dis_buffer) {
+      if (obstacle_ptr->st_boundary().is_accurate_stop()) {
+        has_final_stop_point = true;
+      } else {
+        has_stop_obs = true;
+      }
     }
   }
   // time counting
   if (has_stop_obs && ego_is_stop) {
     ego_start_counter_ = 0;
     ego_stop_counter_ ++;
+    ego_final_point_stop_counter_ = 0;
+  } else if (has_final_stop_point && ego_is_stop){
+    ego_start_counter_ = 0;
+    ego_stop_counter_ = 0;
+    ego_final_point_stop_counter_ ++;
   } else {
     ego_start_counter_++;
     ego_stop_counter_ = 0;
+    ego_final_point_stop_counter_ = 0;
   }
   ego_start_counter_ = pnc::Clamp(ego_start_counter_, 0, 10);
   ego_stop_counter_ = pnc::Clamp(ego_stop_counter_, 0, 10);
+  ego_final_point_stop_counter_ = 
+      pnc::Clamp(ego_final_point_stop_counter_, 0, 10);
   // update lane break decider status
   auto* status =
       internal_->mutable_planning_status()->mutable_lane_break_decider_status();
   if (status->status() == LaneBreakDeciderStatus::FOLLOW) {
     if (ego_stop_counter_ >= 5) {
       UpdateStatus(LaneBreakDeciderStatus::BREAK);
+    } else if (ego_final_point_stop_counter_ >= 5) {
+      UpdateStatus(LaneBreakDeciderStatus::FINALPOINTBREAK);
     }
   } else {
     if (ego_start_counter_ >= 3) {
@@ -90,12 +109,14 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     }
   }
   ADEBUG << "[LaneBreakDecider] status is :" 
-         << static_cast<int>(status->status()) << ","
+         << status->status() << ","
          << "truck speed is : " << pnc::TruckStateProvider::speed() << ","
          << "ego_is_stop : " << ego_is_stop << ","
          << "has_stop_obs : " << has_stop_obs << ","
+         << "has_final_stop_point : " << has_final_stop_point << ","
          << "ego_start_counter_ " << ego_start_counter_ << ","
-         << "ego_stop_counter_ " << ego_stop_counter_;
+         << "ego_stop_counter_ " << ego_stop_counter_<< ","
+         << "ego_final_point_stop_counter_ " << ego_final_point_stop_counter_;
   return true;
 }
 
@@ -107,7 +128,8 @@ bool LaneBreakDecider::UpdateDriveReferenceLineInfoSpeedData(
       frame->mutable_stitching_trajectory();
   auto* status =
       internal_->mutable_planning_status()->mutable_lane_break_decider_status();
-  if (status->status() == LaneBreakDeciderStatus::BREAK) {
+  if (status->status() == LaneBreakDeciderStatus::BREAK || 
+      status->status() == LaneBreakDeciderStatus::FINALPOINTBREAK) {
     // reset planning trajectory
     // std::for_each(planning_trajectory->begin(), planning_trajectory->end(), 
     //               [](pnc::TrajectoryPoint &point){
