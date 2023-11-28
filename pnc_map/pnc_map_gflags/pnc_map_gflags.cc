@@ -11,6 +11,11 @@ namespace pnc_map {
 DEFINE_double(max_navigation_length, 260, "limit the navigation length");
 DEFINE_double(car_front_length, 200, "center line distance select in front of car");
 DEFINE_double(car_back_length, 50, "center line distance select behind of car");
+DEFINE_double(reference_line_resolution, 0.5, "resolution distance of reference line");
+DEFINE_double(polynomial_fitting_close_dist, 0.1, "distance between fitting and origin points in polynomial fitting checking");
+DEFINE_double(polynomial_fitting_close_ratio, 0.95, "success ratio in polynomial fitting checking");
+DEFINE_double(spline_fitting_segment_dist, 10.0, "segment distance in spline fitting");
+DEFINE_double(spline_fitting_smooth, 0.001, "smooth parameter in spline fitting (lower -> smoother)");
 DEFINE_bool(use_side_lane, true, "is use side lane");
 DEFINE_bool(use_side_lane_in_lane_change, true, 
             "is use side lane in dealing with lane change ref line");
