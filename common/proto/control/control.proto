@@ -83,6 +83,8 @@ message MpcDebug {
   optional double cost_of_state_y = 23;
   optional double cost_of_state_v = 24;
   optional double cost_of_state_phi = 25;
+  optional double mpc_s_error = 26;
+  optional double mpc_l_error = 27;
 }
 
 message PostDebug {
