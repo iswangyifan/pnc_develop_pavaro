@@ -1,5 +1,12 @@
 #!/bin/bash
 
+core_dir=/opt/cache
+[ ! -d ${core_dir} ] && mkdir -p ${core_dir}
+ulimit -c unlimited
+sudo sysctl -w kernel.core_pattern=${core_dir}/core.%e.%p
+echo "If coredump happens, core file will writing to \
+			"${core_dir}", file name start with 'core.'"
+
 is_trailer="is_trailer:=false"
 
 control_mode="control_mode:=t" # p(perfect_control), k(kinematics_control) or t(torque_control)
