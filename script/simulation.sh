@@ -23,7 +23,7 @@ use_map_engine="true"
 map_name="map"  #"map_wuhan"
 
 if [ $use_map_engine == "false" ];then
-  default_loc="x:=79.8727 y:=-34.3851 heading:=-0.0152659"
+  default_loc="x:=79.8727 y:=-34.3851 heading:=-1.5852659"
 else
 #   default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
   default_loc="x:=524011.82155045331455767 y:=4302676.5500524677336216 heading:=-0.194098066" # 外环起点
