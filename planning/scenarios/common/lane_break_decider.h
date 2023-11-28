@@ -40,6 +40,7 @@ class LaneBreakDecider {
   // time counting
   int ego_start_counter_ = 0; 
   int ego_stop_counter_ = 0;
+  int ego_final_point_stop_counter_ = 0;
   std::shared_ptr<ReferenceLineInfo> best_reference_line_info_ = nullptr;
 };
 

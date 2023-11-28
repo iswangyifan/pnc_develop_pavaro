@@ -77,6 +77,7 @@ message LaneBreakDeciderStatus {
   enum Status {
     FOLLOW = 1;
     BREAK = 2;
+    FINALPOINTBREAK = 3;
   }
   
   optional Status status = 1;
