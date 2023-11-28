@@ -49,12 +49,15 @@ class PathDecider : public Task {
 
   int BuildStopDecision(
       const std::string& stop_wall_id, const double stop_line_s,
-      const double stop_distance, Frame* const frame,
+      const double stop_distance, 
+      const ObstacleStopType& obstacle_stop_type,
+      Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
  private:
  std::shared_ptr<PlanningInternal> internal_;
   pnc::TruckConfig truck_config_;
+  bool is_near_destination_;
   static constexpr char const* PATH_END_VO_ID_PREFIX = "8000000";
   static constexpr char const* DESTINATION_VO_ID_PREFIX = "8100000";
   static constexpr char const* REFERENCELINE_END_VO_ID_PREFIX =

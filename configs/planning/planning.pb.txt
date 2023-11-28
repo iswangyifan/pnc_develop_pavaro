@@ -79,7 +79,7 @@ default_task_config: {
     static_obstacle_buffer: 0.3
     stop_distance: 0.0
     short_path_length_threshold: 20
-    min_reference_line_remain_length: 20
+    min_reference_line_remain_length: 80
     virtual_obstacle_stop_distance: 0.0
   }
 }
