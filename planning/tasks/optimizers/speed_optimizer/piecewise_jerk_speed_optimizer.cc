@@ -35,10 +35,9 @@ PiecewiseJerkSpeedOptimizer::PiecewiseJerkSpeedOptimizer(
       num_of_knots - 1, std::make_pair(-kMaxVariableRange, kMaxVariableRange));
 }
 
-bool PiecewiseJerkSpeedOptimizer::Optimize(
-    std::vector<double>* s,
-    std::vector<double>* ds,
-    std::vector<double>* dds) {
+bool PiecewiseJerkSpeedOptimizer::Optimize(std::vector<double>* s,
+                                           std::vector<double>* ds,
+                                           std::vector<double>* dds) {
   if (!pnc::QPSolver::Optimize()) {
     return false;
   }
@@ -67,8 +66,8 @@ void PiecewiseJerkSpeedOptimizer::set_ds_bounds(
   ds_bounds_ = ds_bounds;
 }
 
-void PiecewiseJerkSpeedOptimizer::set_dds_bounds(
-  const double dds_lower_bound, const double dds_upper_bound) {
+void PiecewiseJerkSpeedOptimizer::set_dds_bounds(const double dds_lower_bound,
+                                                 const double dds_upper_bound) {
   for (auto& it : dds_bounds_) {
     it.first = dds_lower_bound;
     it.second = dds_upper_bound;
@@ -99,11 +98,10 @@ void PiecewiseJerkSpeedOptimizer::set_ddds_slack_bounds(
   }
 }
 
-bool PiecewiseJerkSpeedOptimizer::set_s_ref(
-    const std::vector<double>& s_ref) {
+bool PiecewiseJerkSpeedOptimizer::set_s_ref(const std::vector<double>& s_ref) {
   if (s_ref.size() != num_of_knots_) {
-    AERROR << "size of reference s is " << s_ref.size()
-           << ", not equal to " << num_of_knots_;
+    AERROR << "size of reference s is " << s_ref.size() << ", not equal to "
+           << num_of_knots_;
     return false;
   }
   s_ref_ = s_ref;
@@ -113,8 +111,8 @@ bool PiecewiseJerkSpeedOptimizer::set_s_ref(
 bool PiecewiseJerkSpeedOptimizer::set_ds_ref(
     const std::vector<double>& ds_ref) {
   if (ds_ref.size() != num_of_knots_) {
-    AERROR << "size of reference ds is " << ds_ref.size()
-           << ", not equal to " << num_of_knots_;
+    AERROR << "size of reference ds is " << ds_ref.size() << ", not equal to "
+           << num_of_knots_;
     return false;
   }
   ds_ref_ = ds_ref;
@@ -144,11 +142,8 @@ void PiecewiseJerkSpeedOptimizer::set_weight(
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
-    std::vector<c_float>* P_data,
-    std::vector<c_int>* P_indices,
-    std::vector<c_int>* P_indptr,
-    std::vector<c_float>* q) {
-
+    std::vector<c_float>* P_data, std::vector<c_int>* P_indices,
+    std::vector<c_int>* P_indptr, std::vector<c_float>* q) {
   const int n = static_cast<int>(num_of_knots_);
   const int num_of_variables = 5 * n - 1;
   const int num_of_nonzeros = 5 * n - 1 + (n - 1);
@@ -234,12 +229,9 @@ void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
-    std::vector<c_float>* A_data,
-    std::vector<c_int>* A_indices,
-    std::vector<c_int>* A_indptr,
-    std::vector<c_float>* lower_bounds,
+    std::vector<c_float>* A_data, std::vector<c_int>* A_indices,
+    std::vector<c_int>* A_indptr, std::vector<c_float>* lower_bounds,
     std::vector<c_float>* upper_bounds) {
-
   const int num_of_variables =
       5 * num_of_knots_ - 1;  // s s' s'' dds_slack ddds_slack
   const int num_of_constraints = num_of_variables + 3 * (num_of_knots_ - 1) + 3;
@@ -250,14 +242,22 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
       num_of_variables);
   int constraint_index = 0;
 
-  CalculateAffineInequalityConstraint(
-      lower_bounds, upper_bounds, &variables, &constraint_index);
+  CalculateAffineInequalityConstraint(lower_bounds, upper_bounds, &variables,
+                                      &constraint_index);
 
-  CalculateAffineEquationConstraint(
-      lower_bounds, upper_bounds, &variables, &constraint_index);
+  CalculateAffineEquationConstraint(lower_bounds, upper_bounds, &variables,
+                                    &constraint_index);
 
-  CalculateAffineStartConstraint(
-    lower_bounds, upper_bounds, &variables, &constraint_index);
+  CalculateAffineStartConstraint(lower_bounds, upper_bounds, &variables,
+                                 &constraint_index);
+
+  // if stop traj, add end_state constraint
+  if (!ds_ref_.empty() && std::fabs(ds_ref_.back()) < 0.1) {
+    ADEBUG << "add end state constraint for stop traj, s: " << s_ref_.back()
+           << " ds: " << ds_ref_.back();
+    CalculateAffineEndConstraint(lower_bounds, upper_bounds, &variables,
+                                 &constraint_index);
+  }
 
   int ind_p = 0;
   for (int i = 0; i < num_of_variables; ++i) {
@@ -286,7 +286,7 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineInequalityConstraint(
       upper_bounds->at(*constraint_index) =
           s_bounds_[i].second * scale_factor_[0];
     } else if (i < 2 * n) {
-      // s' 
+      // s'
       (*variables)[i].emplace_back(*constraint_index, 1.0);
       lower_bounds->at(*constraint_index) =
           ds_bounds_[i - n].first * scale_factor_[1];
@@ -395,6 +395,29 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineStartConstraint(
   (*variables)[2 * n].emplace_back(*constraint_index, 1.0);
   lower_bounds->at(*constraint_index) = s_init_[2] * scale_factor_[2];
   upper_bounds->at(*constraint_index) = s_init_[2] * scale_factor_[2];
+  (*constraint_index)++;
+}
+
+void PiecewiseJerkSpeedOptimizer::CalculateAffineEndConstraint(
+    std::vector<c_float>* const lower_bounds,
+    std::vector<c_float>* const upper_bounds,
+    std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
+    int* const constraint_index) {
+  const int n = num_of_knots_;
+  // end_state
+  (*variables)[n - 1].emplace_back(*constraint_index, 1.0);
+  lower_bounds->push_back(s_ref_.back() * scale_factor_[0]);
+  upper_bounds->push_back(s_ref_.back() * scale_factor_[0]);
+  (*constraint_index)++;
+
+  (*variables)[2 * n - 1].emplace_back(*constraint_index, 1.0);
+  lower_bounds->push_back(0);
+  upper_bounds->push_back(0);
+  (*constraint_index)++;
+
+  (*variables)[3 * n - 1].emplace_back(*constraint_index, 1.0);
+  lower_bounds->push_back(0);
+  upper_bounds->push_back(0);
   (*constraint_index)++;
 }
 

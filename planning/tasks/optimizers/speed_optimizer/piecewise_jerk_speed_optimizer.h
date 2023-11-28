@@ -53,18 +53,16 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   }
 
  protected:
-  void CalculateKernelAndOffset(
-      std::vector<c_float>* P_data,
-      std::vector<c_int>* P_indices,
-      std::vector<c_int>* P_indptr,
-      std::vector<c_float>* q) override;
+  void CalculateKernelAndOffset(std::vector<c_float>* P_data,
+                                std::vector<c_int>* P_indices,
+                                std::vector<c_int>* P_indptr,
+                                std::vector<c_float>* q) override;
 
-  void CalculateAffineConstraint(
-      std::vector<c_float>* A_data,
-      std::vector<c_int>* A_indices,
-      std::vector<c_int>* A_indptr,
-      std::vector<c_float>* lower_bounds,
-      std::vector<c_float>* upper_bounds) override;
+  void CalculateAffineConstraint(std::vector<c_float>* A_data,
+                                 std::vector<c_int>* A_indices,
+                                 std::vector<c_int>* A_indptr,
+                                 std::vector<c_float>* lower_bounds,
+                                 std::vector<c_float>* upper_bounds) override;
 
   void SetWarmStartX() override;
 
@@ -87,6 +85,12 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
       std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
       int* const constraint_index);
 
+  void CalculateAffineEndConstraint(
+      std::vector<c_float>* const lower_bounds,
+      std::vector<c_float>* const upper_bounds,
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
+      int* const constraint_index);
+
  private:
   int num_of_knots_;
   double delta_t_;
@@ -101,7 +105,7 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   double weight_dds_slack_;
   double weight_ddds_slack_;
 
-  std::vector<double> warm_start_val_;  // 6*n-1   
+  std::vector<double> warm_start_val_;  // 6*n-1
 
   // ref
   std::vector<double> s_ref_;      // n
