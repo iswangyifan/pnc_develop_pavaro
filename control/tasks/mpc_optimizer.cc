@@ -243,6 +243,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   injector_->set_s_matched(s_matched);
   injector_->set_s_dot_matched(s_dot_matched);
 
+  debug->set_mpc_s_error(s_matched - matched_point_.path_point().s());
+  ADEBUG << "MPC s error = " << s_matched - matched_point_.path_point().s() << " m. ";
+  debug->set_mpc_l_error(d_matched);
+  ADEBUG << "MPC l error = " << d_matched << " m. ";
+
   //---------------
   if (config_.enable_endpoint_lat_compensation()) {
     const int stop_index = trajectory_analyzer_.trajectory_points().size() - 1;

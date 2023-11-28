@@ -199,6 +199,12 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_debug.cost_of_state_phi =
       proto.debug().mpc_debug().cost_of_state_phi();
 
+  msg->debug.mpc_debug.test_1 =
+      proto.debug().mpc_debug().mpc_s_error();
+  msg->debug.mpc_debug.test_2 =
+      proto.debug().mpc_debug().mpc_l_error();
+
+
   msg->debug.longitudinal_debug.is_full_stop =
       proto.debug().longitudinal_debug().is_full_stop();
   msg->debug.longitudinal_debug.path_remain =
