@@ -14,6 +14,11 @@ namespace pnc_map {
 DECLARE_double(max_navigation_length);
 DECLARE_double(car_front_length);
 DECLARE_double(car_back_length);
+DECLARE_double(reference_line_resolution);
+DECLARE_double(polynomial_fitting_close_dist);
+DECLARE_double(polynomial_fitting_close_ratio);
+DECLARE_double(spline_fitting_segment_dist);
+DECLARE_double(spline_fitting_smooth);
 DECLARE_bool(use_side_lane);
 DECLARE_bool(use_side_lane_in_lane_change);
 DECLARE_bool(prioritize_line_pts);

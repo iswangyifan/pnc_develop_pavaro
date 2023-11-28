@@ -215,10 +215,10 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
   }
 
   // check if polynomial fitting can be used
-  static constexpr double line_step = 0.5;
-  static constexpr double close_dist = 0.2;
-  static constexpr double close_radio = 0.9;
-  if (PolynomialAndCheck(fit_data, line_step, close_dist, close_radio, nullptr,
+  double line_step = FLAGS_reference_line_resolution;
+  double close_dist = FLAGS_polynomial_fitting_close_dist;
+  double close_ratio = FLAGS_polynomial_fitting_close_ratio;
+  if (PolynomialAndCheck(fit_data, line_step, close_dist, close_ratio, nullptr,
                          reference_line)) {
     TrackingUnit unit(lane_info.lane_id(), seq_, pnc_loc_);
     unit.set_fit_input(std::move(fit_data));
@@ -227,8 +227,8 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
   }
 
   // cubic spline fitting
-  static constexpr double seg_dist = 5.0;
-  static constexpr double smooth = 0.01;
+  double seg_dist = FLAGS_spline_fitting_segment_dist;
+  double smooth = FLAGS_spline_fitting_smooth;
   if (CubicSpline(fit_data, seg_dist, line_step, smooth, nullptr,
                   reference_line)) {
     TrackingUnit unit(lane_info.lane_id(), seq_, pnc_loc_);
@@ -284,7 +284,7 @@ bool LaneProcess::ConvertLaneMarkerToPath(
   double accumulated_s = 0;
   std::vector<float> lane_to_lane_width;
 
-  for (float x = lane_start; x < lane_end; x += 0.5) {
+  for (float x = lane_start; x < lane_end; x += FLAGS_reference_line_resolution) {
     auto* point = path.add_path_point();
     if (!AddPathPoint(ref_curve, x, &accumulated_s, &path, point)) {
       break;
@@ -323,8 +323,8 @@ bool LaneProcess::ConvertLaneMarkerPtsToPath(
     const pnc::LaneMark& right_lanemark,
     ReferenceLine* const refenrence_line) {
   // param
-  static constexpr double segment_dist = 5.0;
-  static constexpr double line_step = 0.5;
+  double segment_dist = FLAGS_spline_fitting_segment_dist;
+  double line_step = FLAGS_reference_line_resolution;
   static constexpr double tracking_dist = 100.0;
 
   // generate left/right line
@@ -868,9 +868,9 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
   }
 
   // check if polynomial fitting can be used
-  static constexpr double close_dist = 0.2;
-  static constexpr double close_radio = 0.9;
-  if (PolynomialAndCheck(fit_data, line_step, close_dist, close_radio, &result)) {
+  double close_dist = FLAGS_polynomial_fitting_close_dist;
+  double close_ratio = FLAGS_polynomial_fitting_close_ratio;
+  if (PolynomialAndCheck(fit_data, line_step, close_dist, close_ratio, &result)) {
     TrackingUnit unit(lanemark.id(), seq_, em_loc_);
     unit.set_fit_input(std::move(fit_data));
     unit.set_fit_output(result);
@@ -879,7 +879,7 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
   }
 
   // cubic spline fitting
-  static constexpr double smooth = 0.1;
+  double smooth = FLAGS_spline_fitting_smooth;
   if (CubicSpline(fit_data, seg_dist, line_step, smooth, &result)) {
     TrackingUnit unit(lanemark.id(), seq_, em_loc_);
     unit.set_fit_input(std::move(fit_data));
@@ -899,9 +899,24 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
                               ReferenceLine* const reference_line) {
   std::vector<pnc::Point3D> fit_data;
   size_t last_idx = 0;
+  double s = 0.0;
   for (auto i = 0; i < input.size(); ++i) {
-    if (i == 0 || input[i].z() - fit_data.back().z() >= seg_dist) {
+    if (i == 0) {
       fit_data.emplace_back(input[i]);
+      fit_data.back().set_z(s);
+      last_idx = i;
+    } else if (input[i].z() - fit_data.back().z() >= seg_dist) {
+      s += seg_dist;
+      pnc::Point3D p0 = input[i - 1];
+      pnc::Point3D p1 = input[i];
+      double s0 = p0.z();
+      double s1 = p1.z();
+      double r = (s - s0) / (s1 - s0);
+
+      fit_data.emplace_back();
+      fit_data.back().set_x((1 - r) * p0.x() + r * p1.x());
+      fit_data.back().set_y((1 - r) * p0.y() + r * p1.y());
+      fit_data.back().set_z(s);
       last_idx = i;
     }
   }
@@ -919,20 +934,20 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
     sdata(i) = fit_data[i].z();
   }
 
-  // auto start_x = input.front().x();
-  // auto start_y = input.front().y();
-  // auto start_theta = std::atan2(input[1].y() - start_y, input[1].x() - start_x);
+  // auto start_x = input[1].x();
+  // auto start_y = input[1].y();
+  // auto start_theta = std::atan2(input[2].y() - input[1].y(), input[2].x() - input[1].x());
   // auto start_curvature = pnc::CurveMath::ComputeCurvature(
-  //     pnc::Vec2d(start_x, start_y), pnc::Vec2d(input[1].x(), input[1].y()),
+  //     pnc::Vec2d(input[0].x(), input[0].y()), pnc::Vec2d(input[1].x(), input[1].y()),
   //     pnc::Vec2d(input[2].x(), input[2].y()));
   // auto end_x = input[last_idx].x();
   // auto end_y = input[last_idx].y();
-  // auto end_theta = std::atan2(end_y - input[last_idx - 1].y(),
-  //                             end_x - input[last_idx - 1].x());
+  // auto end_theta = std::atan2(input[last_idx + 1].y() - input[last_idx].y(),
+  //                             input[last_idx + 1].x() - input[last_idx].x());
   // auto end_curvature = pnc::CurveMath::ComputeCurvature(
-  //     pnc::Vec2d(input[last_idx - 2].x(), input[last_idx - 2].y()),
   //     pnc::Vec2d(input[last_idx - 1].x(), input[last_idx - 1].y()),
-  //     pnc::Vec2d(end_x, end_y));
+  //     pnc::Vec2d(input[last_idx].x(), input[last_idx].y()),
+  //     pnc::Vec2d(input[last_idx + 1].x(), input[last_idx + 1].y()));
   // Eigen::VectorXd x_constraints(6), y_constraints(6);
   // x_constraints << start_x, std::cos(start_theta),
   //     -std::sin(start_theta) * start_curvature, end_x, std::cos(end_theta),
@@ -1008,7 +1023,7 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
 bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
                                      const double line_step,
                                      const double close_dist,
-                                     const double close_radio,
+                                     const double close_ratio,
                                      std::vector<pose2d_t>* const output,
                                      ReferenceLine* const reference_line) {
   Eigen::Matrix<float, 4, 1> coeff;
@@ -1035,7 +1050,7 @@ bool LaneProcess::PolynomialAndCheck(const std::vector<pnc::Point3D>& input,
                     });
 
   if (FLAGS_prioritize_line_pts &&
-      static_cast<double>(close_pts_size) / xy_points.size() < close_radio) {
+      static_cast<double>(close_pts_size) / xy_points.size() < close_ratio) {
     return false;
   }
 
