@@ -169,6 +169,39 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                           perception_em_msgs
                           planning_msgs
                           routing_msgs)
+
+
+# add_executable(speed_optimizer_debug_node
+#                 tasks/optimizers/speed_optimizer/speed_optimizer_debug_test.cc
+#                 ${PLANNING_FILES})
+
+# target_link_libraries(speed_optimizer_debug_node 
+#                         gflags
+#                         Eigen3::Eigen
+#                         ${Boost_LIBRARIES}
+#                         osqp::osqp
+#                         glog::glog
+#                         ${Protobuf_LIBRARIES}
+#                         hpipm
+#                         blasfeo
+#                         absl::strings
+#                         ${logutility_LIBRARIES}
+#                         )
+
+# ament_target_dependencies(speed_optimizer_debug_node
+#                         rclcpp 
+#                         geometry_msgs 
+#                         visualization_msgs 
+#                         common_msgs
+#                         chart_msgs
+#                         chassis_msgs
+#                         control_msgs
+#                         localization_msgs
+#                         tf2
+#                         perception_em_msgs
+#                         planning_msgs
+#                         routing_msgs)
+
 ament_package()
  
 # find_package(GTest REQUIRED)
