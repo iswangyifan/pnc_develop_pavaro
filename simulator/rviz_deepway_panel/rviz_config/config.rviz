@@ -39,9 +39,11 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: Sim Prediction Traj
+      Name: Prediction
       Namespaces:
-        {}
+        object_info: true
+        object_model: true
+        object_trajectory: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -51,9 +53,10 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: Sim Perception Obj
+      Name: Perception
       Namespaces:
-        {}
+        object_info: true
+        object_model: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -78,7 +81,11 @@ Visualization Manager:
       Enabled: true
       Name: Planning Refline
       Namespaces:
+        parking_space: true
         refline: true
+        traj: true
+        virtual_wall: true
+        virtual_wall_info: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -175,6 +182,8 @@ Visualization Manager:
       Namespaces:
         parking_space: true
         traj: true
+        virtual_wall: true
+        virtual_wall_info: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
