@@ -23,8 +23,7 @@ class LaneDecider {
               std::shared_ptr<PlanningInternal>& internal);
   ~LaneDecider() = default;
   bool Process(Frame* const frame);
-  bool Process(const std::string& target_lane_id,
-               bool& ignore_prepare,
+  bool Process(const std::string& target_lane_id, bool& ignore_prepare,
                Frame* const frame);
 
  private:
@@ -69,6 +68,7 @@ class LaneDecider {
   bool IsChangLaneforLeftRoad(Frame* const frame) const;
   bool SetPrioritizedReferenceLineInfos(const LaneChangeDirection& direction,
                                         Frame* const frame);
+  void DirectionDebugLog(const LaneChangeDirection& direction) const;
   bool load_default_config_ = false;
   LaneDeciderConfig config_;
   std::shared_ptr<PlanningInternal> internal_;
@@ -77,8 +77,10 @@ class LaneDecider {
 
   LaneChangeDirection change_direction_ = LaneChangeDirection::FORWARD;
   LaneChangeDirection pre_desision_direction_ = LaneChangeDirection::FORWARD;
-  LaneChangeDirection change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
-  LaneChangeDirection last_change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+  LaneChangeDirection change_direction_by_paddle_ =
+      LaneChangeDirection::FORWARD;
+  LaneChangeDirection last_change_direction_by_paddle_ =
+      LaneChangeDirection::FORWARD;
   bool change_direction_enable_ = false;
   bool last_change_direction_enable_ = false;
 
@@ -112,7 +114,6 @@ class LaneDecider {
   std::shared_ptr<ReferenceLineInfo> left_reference_line_info_;
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_;
   std::unique_ptr<LaneChangeSpeedDecider> lane_change_speed_decider_ptr_;
-
 };
 
 }  // namespace planning
