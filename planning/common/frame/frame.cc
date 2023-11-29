@@ -314,20 +314,11 @@ const bool Frame::NearDestination() const {
   if (!status) {
     return false;
   }
-  ADEBUG << "local_view_.routing->destination().x() = "
-         << local_view_.routing->destination().x();
-  ADEBUG << "local_view_.routing->destination().y() = "
-         << local_view_.routing->destination().y();
-  ADEBUG << "local_destination_x = " << destination_xy.x();
-  ADEBUG << "local_destination_y = " << destination_xy.y();
+
   double distance =
       std::hypot(destination_xy.x() - truck_state_.tractor_state().x(),
                  destination_xy.y() - truck_state_.tractor_state().y());
-  ADEBUG << "distance = " << distance;
-  ADEBUG << "destination_sl.s() = " << destination_sl.s();
-  ADEBUG << "destination_sl.l() = " << destination_sl.l();
-  ADEBUG << "reference_line().length()"
-         << cur_reference_line_info_->reference_line().length();
+  
   if (distance < 200 && destination_sl.l() < 10) {
     ADEBUG << "near destination";
     return true;
