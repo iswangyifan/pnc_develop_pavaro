@@ -4,7 +4,7 @@
 #include <fstream>
 #include <memory>
 #include <vector>
-
+#include <unistd.h>
 #include "chart_msgs/msg/debug.hpp"
 #include "piecewise_jerk_speed_optimizer.h"
 #include "planning_task_config.pb.h"
@@ -12,11 +12,31 @@
 
 class SpeedOptimizerDebug : public rclcpp::Node {
  public:
-  SpeedOptimizerDebug() : Node("speed_optimizer_debug") {
+  SpeedOptimizerDebug() : Node("speed_optimizer_debug") {}
+
+  bool LoadData() {
+    if (param_data_dir_ == "param_xxx.csv") {
+      RCLCPP_INFO(rclcpp::get_logger("rclcpp"),
+                  "has not load data dir param !!");
+      return false;
+    }
+
+    if (data_dir_ == param_data_dir_) {
+      return true;
+    } else {
+      data_dir_ = param_data_dir_;
+      RCLCPP_INFO(rclcpp::get_logger("rclcpp"), "being load data !!!");
+    }
+
+    // clear
+    ref_s_.clear();
+    ref_ds_.clear();
+    ref_dds_.clear();
+    ref_kappa_.clear();
+    s_bounds_.clear();
+    ds_bounds_.clear();
     // GetData
-    std::string dir = getenv("HOME");
-    dir += "/speed_optimizer_log/ref_speed_data.csv";
-    std::ifstream csv_data(dir.c_str(), std::ios::in);
+    std::ifstream csv_data(data_dir_.c_str(), std::ios::in);
     std::vector<std::string> words;
     std::string line;
 
@@ -66,9 +86,12 @@ class SpeedOptimizerDebug : public rclcpp::Node {
       ds_bounds_.emplace_back(v_lb, v_ub);
     }
 
+    piecewise_jerk_speed_optimizer_ = nullptr;
     piecewise_jerk_speed_optimizer_ =
         std::make_shared<deepway::planning::PiecewiseJerkSpeedOptimizer>(
             num_of_knots_, delta_t_, s_init_);
+
+    return true;
   }
 
   void GetParam() {
@@ -82,6 +105,7 @@ class SpeedOptimizerDebug : public rclcpp::Node {
       this->declare_parameter<double>("ds_ref_weight", 1);
       this->declare_parameter<double>("dds_slack_weight", 1000);
       this->declare_parameter<double>("ddds_slack_weight", 1000);
+      this->declare_parameter<std::string>("data_dir", "param_xxx.csv");
     }
 
     this->get_parameter("dds_weight", dds_weight_);
@@ -91,6 +115,13 @@ class SpeedOptimizerDebug : public rclcpp::Node {
     this->get_parameter("ds_ref_weight", ds_ref_weight_);
     this->get_parameter("dds_slack_weight", dds_slack_weight_);
     this->get_parameter("ddds_slack_weight", ddds_slack_weight_);
+    this->get_parameter("data_dir", param_data_dir_);
+
+    // if exist ?
+    if (access(param_data_dir_.c_str(), F_OK) != 0) {
+      RCLCPP_INFO(rclcpp::get_logger("rclcpp"), (param_data_dir_ + " data_dir error !!").c_str());
+      param_data_dir_ = "param_xxx.csv";
+    }
   }
 
   void SetStartCondition() {
@@ -359,6 +390,7 @@ class SpeedOptimizerDebug : public rclcpp::Node {
   std::string DebugString() {
     std::stringstream ss;
     ss << std::fixed << "\n"
+       << "data_dir: " << param_data_dir_ << "\n"
        << "dds_weight: " << dds_weight_ << "\n"
        << "ddds_weight: " << ddds_weight_ << "\n"
        << "s_c_weight: " << a_c_weight_ << "\n"
@@ -380,15 +412,18 @@ class SpeedOptimizerDebug : public rclcpp::Node {
   void TimerCallback1Hz() {
     //(1)get param
     GetParam();
-    //(2)set start condition
-    SetStartCondition();
-    //(3)optimize
-    Optimize();
-    //(4)publish chart display
-    PublishChartDisplay();
-    //(5)debug string
-    auto str = DebugString();
-    RCLCPP_INFO(rclcpp::get_logger("rclcpp"), str.c_str());
+    //(2)load data
+    if (LoadData()) {
+      //(2)set start condition
+      SetStartCondition();
+      //(3)optimize
+      Optimize();
+      //(4)publish chart display
+      PublishChartDisplay();
+      //(5)debug string
+      auto str = DebugString();
+      RCLCPP_INFO(rclcpp::get_logger("rclcpp"), str.c_str());
+    }
   }
 
  private:
@@ -429,6 +464,9 @@ class SpeedOptimizerDebug : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr timer_1Hz_ = rclcpp::create_timer(
       this, this->get_clock(), std::chrono::milliseconds(1000),
       std::bind(&SpeedOptimizerDebug::TimerCallback1Hz, this));
+
+  std::string data_dir_ = "xxx.csv";
+  std::string param_data_dir_ = "param_xxx.csv";
 };
 
 int main(int argc, char *argv[]) {

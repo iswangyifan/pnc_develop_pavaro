@@ -17,8 +17,9 @@ namespace planning {
 class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
  public:
   virtual void SetUp() {
-    std::string dir = getenv("HOME");
-    dir += "/speed_optimizer_log/ref_speed_data.csv";
+    // std::string dir = getenv("HOME");
+    // dir += "/speed_optimizer_log/ref_speed_data.csv";
+    std::string dir = "/opt/cache/planning/_speed_opt_failed_data.csv"
     std::ifstream csv_data(dir.c_str(), std::ios::in);
     std::vector<std::string> words;
     std::string line;
