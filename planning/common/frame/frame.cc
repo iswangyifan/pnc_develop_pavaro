@@ -390,6 +390,13 @@ const double Frame::DistToChangePoint() const {
     return std::numeric_limits<double>::max();
   }
 
+  static double negative_distance = 1.0;
+  static pnc::Vec2d last_change_point_xy {};
+  if (!equal(last_change_point_xy.x(), change_point_xy_.x()) ||
+      !equal(last_change_point_xy.y(), change_point_xy_.y())) {
+    negative_distance = 1.0;
+  }
+  last_change_point_xy = change_point_xy_;
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
   double local_x = change_point_xy_.x();
   double local_y = change_point_xy_.y();
@@ -398,8 +405,9 @@ const double Frame::DistToChangePoint() const {
       local_view_.localization->gloal_localize().y(),
       local_view_.localization->gloal_localize().theta(), &local_x, &local_y);
 
-  auto distance = std::hypot(local_x - truck_state_.tractor_state().x(),
-                             local_y - truck_state_.tractor_state().y());
+  double distance = negative_distance *
+                    std::hypot(local_x - truck_state_.tractor_state().x(),
+                               local_y - truck_state_.tractor_state().y());
   if (!cur_reference_line_info_) {
     return distance;
   }
@@ -416,6 +424,9 @@ const double Frame::DistToChangePoint() const {
   if (distance < 200 && point_sl.l() < 3.0 &&
       point_sl.s() < cur_reference_line_info_->reference_line().length()) {
     auto s_diff = point_sl.s() - truck_sl.s();
+    if (s_diff < 0.0) {
+      negative_distance = -1.0;
+    }
     ADEBUG << "extremely close to change point " << s_diff;
     return s_diff;
   }
