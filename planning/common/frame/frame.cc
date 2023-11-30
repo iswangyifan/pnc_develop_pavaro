@@ -159,8 +159,10 @@ bool Frame::BuildReferenceLineInfo(
       ego_lane_id_ = reference_line_info->reference_line().id();
     }
   }
-  ADEBUG << "cost time for BuildReferenceLineInfo is: "
-         << (pnc::Time::NowInSeconds() - time_1) * 1e3 << " ms";
+  // ADEBUG << "cost time for BuildReferenceLineInfo is: "
+  //        << (pnc::Time::NowInSeconds() - time_1) * 1e3 << " ms";
+  refline_info_build_time_ = (pnc::Time::NowInSeconds() - time_1) * 1e3;
+
   return !ego_lane_id_.empty();
 }
 

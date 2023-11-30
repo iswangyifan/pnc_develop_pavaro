@@ -213,6 +213,8 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   if (proto.has_latency_stats()) {
     msg_ptr->latency_stats.total_time_ms =
         proto.latency_stats().total_time_ms();
+    msg_ptr->latency_stats.refline_info_build =
+        proto.latency_stats().refline_info_build();
     for (const auto& task_stats : proto.latency_stats().task_stats()) {
       if (task_stats.name() == "pnc_map") {
         msg_ptr->latency_stats.pnc_map = task_stats.time_ms();
@@ -462,6 +464,8 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
 
   proto->mutable_latency_stats()->set_total_time_ms(
       msg_ptr->latency_stats.total_time_ms);
+  proto->mutable_latency_stats()->set_refline_info_build(
+      msg_ptr->latency_stats.refline_info_build);
   // if (proto.has_debug()) {
   //   DebugConversion(proto.debug(), &(msg_ptr->debug));
   // }

@@ -10,4 +10,5 @@ message TaskStats {
 message LatencyStats {
   optional double total_time_ms = 1;
   repeated TaskStats task_stats = 2;
+  optional double refline_info_build = 3;
 }
