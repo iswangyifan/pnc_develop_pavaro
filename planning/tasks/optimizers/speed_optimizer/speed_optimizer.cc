@@ -223,6 +223,26 @@ bool SpeedOptimizer::Process(
     AERROR << "Optimize of PiecewiseJerkSpeedOptimizer ERROR";
     DrawDebugInfo(false);
     speed_data->clear();
+
+#if 1
+    std::fstream speed_opt_input;
+    CreateLogFile(speed_opt_input, "speed_opt_filed_data");
+    speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
+                    << piecewise_jerk_speed_optimizer.IterNum() << std::endl;
+    speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
+                    << "," << init_s[2] << std::endl;
+    speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
+                    << std::endl;
+    for (int i = 0; i < num_of_knots; i++) {
+      speed_opt_input << s_ref[i] << "," << ds_ref[i] << ","
+                      << warm_start_val[2 * num_of_knots + i] << ","
+                      << kappa_ref[i] << "," << s_bounds[i].first << ","
+                      << s_bounds[i].second << "," << ds_bounds_[i].first << ","
+                      << ds_bounds_[i].second << std::endl;
+    }
+    speed_opt_input.close();
+#endif
+
     return false;
   }
 
@@ -247,7 +267,7 @@ bool SpeedOptimizer::Process(
 #if 0
   if (piecewise_jerk_speed_optimizer.IterNum() > 1500) {
     std::fstream speed_opt_input;
-    CreateLogFile(speed_opt_input, "ref_speed_data");
+    CreateLogFile(speed_opt_input, "speed_opt_filed_data");
     speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
                     << piecewise_jerk_speed_optimizer.IterNum() << std::endl;
     speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
@@ -479,18 +499,19 @@ void SpeedOptimizer::CreateLogFile(std::fstream& log_file, std::string name) {
   std::tm time_tm;
   localtime_r(&raw_time, &time_tm);
 
-  std::string dir = getenv("HOME");
-  dir += "/speed_optimizer_log";
+  // std::string dir = getenv("HOME");
+  std::string dir = "/opt/cache/planning";
+  // dir += "/speed_optimizer_log";
 
   if (access(dir.c_str(), 0) == -1) {
     std::string command = "mkdir -p " + dir;
     system(command.c_str());
   }
 
-  // char time_str[80];
-  // strftime(time_str, 80, "%F-%H%M%S_", &time_tm);
-  // dir = dir + "/" + time_str + name + ".csv";
-  dir = dir + "/" + name + ".csv";
+  char time_str[80];
+  strftime(time_str, 80, "%F-%H%M%S_", &time_tm);
+  dir = dir + "/" + time_str + name + ".csv";
+  // dir = dir + "/" + name + ".csv";
 
   log_file.close();
   log_file.open(dir.c_str(), std::ios_base::out);
