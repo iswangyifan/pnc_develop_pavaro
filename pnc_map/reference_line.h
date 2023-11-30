@@ -73,7 +73,11 @@ class ReferenceLine {
   bool GetSpeedLimitFromS(const double s, double* speed) const;
 
   void AddSpeedLimit(double start_s, double end_s, double speed_limit);
-  
+
+  void AddLaneMarkingType(double start_s,
+                          pnc::LaneMarkingType const& left_lane_marking_type,
+                          pnc::LaneMarkingType const& right_lane_marking_type);
+
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
   template <class XYPoint> 

@@ -409,6 +409,14 @@ void ReferenceLine::AddSpeedLimit(double start_s, double end_s,
             });
 }
 
+void ReferenceLine::AddLaneMarkingType(
+    double start_s,
+    pnc::LaneMarkingType const& left_lane_marking_type,
+    pnc::LaneMarkingType const& right_lane_marking_type) {
+  lane_marking_type_section_.emplace_back(std::make_pair(
+      start_s, std::make_pair(left_lane_marking_type, right_lane_marking_type)));
+}
+
 bool ReferenceLine::IsOnLane(const pnc::Vec2d& xy) const {
   pnc::SLPoint sl_point;
   if (!XYToSL(xy, &sl_point)) {
