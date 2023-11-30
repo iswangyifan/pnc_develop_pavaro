@@ -178,64 +178,34 @@ const std::shared_ptr<ReferenceLineInfo> Frame::FindDriveReferenceLineInfo() {
 }
 
 void Frame::CalculationReferenceLineInfo() {
-  using ReferenceLineInfoPair =
-      std::pair<std::shared_ptr<ReferenceLineInfo>, double>;
   const double time_1 = pnc::Time::NowInSeconds();
 
-  std::vector<ReferenceLineInfoPair> left_reference_line_info_group;
-  std::vector<ReferenceLineInfoPair> right_reference_line_info_group;
-  for (auto& reference_line_info : reference_line_infos_) {
-    if (reference_line_info->reference_line().id() == ego_lane_id_ &&
-        ego_lane_id_ != "") {
-      cur_reference_line_info_ = reference_line_info;
-      continue;
-    }
-
-    pnc::Vec2d truck_xy(planning_start_point_.path_point().x(),
-                        planning_start_point_.path_point().y());
-    pnc::SLPoint truck_sl;
-    if (!reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl)) {
-      continue;
-    } else {
-      if (truck_sl.l() < 0.0) {
-        left_reference_line_info_group.push_back(
-            std::make_pair(reference_line_info, truck_sl.l()));
-      } else if (truck_sl.l() > 0.0) {
-        right_reference_line_info_group.push_back(
-            std::make_pair(reference_line_info, truck_sl.l()));
-      }
-    }
-  }
-
-  if (cur_reference_line_info_ == nullptr) {
-    last_ego_lane_id_.clear();
-  } else {
+  std::string left_id, right_id;
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator ego_iter =
+      std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
+                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                     return ref->reference_line().id() == ego_lane_id_;
+                   });
+  if (ego_iter != reference_line_infos_.end()) {
+    cur_reference_line_info_ = *ego_iter;
+    left_id = cur_reference_line_info_->reference_line().left_lane_id();
+    right_id = cur_reference_line_info_->reference_line().right_lane_id();
     last_ego_lane_id_ = ego_lane_id_;
+  } else {
+    last_ego_lane_id_.clear();
   }
 
-  std::sort(left_reference_line_info_group.begin(),
-            left_reference_line_info_group.end(),
-            [](const ReferenceLineInfoPair& left,
-               const ReferenceLineInfoPair& right) {
-              return left.second > right.second;
-            });
-  if (!left_reference_line_info_group.empty()) {
-    left_reference_line_info_ = left_reference_line_info_group[0].first;
-  } else {
-    left_reference_line_info_ = nullptr;
+  left_reference_line_info_ = nullptr;
+  right_reference_line_info_ = nullptr;
+  for (auto const& reference_line_info : reference_line_infos_) {
+    if (reference_line_info->reference_line().id() == left_id) {
+      left_reference_line_info_ = reference_line_info;
+    }
+    if (reference_line_info->reference_line().id() == right_id) {
+      right_reference_line_info_ = reference_line_info;
+    }
   }
 
-  std::sort(right_reference_line_info_group.begin(),
-            right_reference_line_info_group.end(),
-            [](const ReferenceLineInfoPair& left,
-               const ReferenceLineInfoPair& right) {
-              return left.second < right.second;
-            });
-  if (!right_reference_line_info_group.empty()) {
-    right_reference_line_info_ = right_reference_line_info_group[0].first;
-  } else {
-    right_reference_line_info_ = nullptr;
-  }
   const double time_2 = pnc::Time::NowInSeconds();
   ADEBUG << "cost time for CalculationReferenceLineInfo is: "
          << (time_2 - time_1) * 1e3 << " ms";

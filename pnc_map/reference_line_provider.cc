@@ -31,19 +31,19 @@ bool ReferenceLineProvider::CreateReferenceLines(
   };
 
   auto get_road_width = [&](int lane_order) {
-    double lift_road_width = 0.0;
+    double left_road_width = 0.0;
     double right_road_width = 0.0;
     for (const auto& lane_info : em_lanes->lane_info()) {
       if (lane_order > lane_info.lane_order()) { // right
         right_road_width += lane_info.width();
       } else if (lane_order < lane_info.lane_order()) { // left
-        lift_road_width += lane_info.width();
+        left_road_width += lane_info.width();
       } else { // current
-        lift_road_width += 0.5 * lane_info.width();
+        left_road_width += 0.5 * lane_info.width();
         right_road_width += 0.5 * lane_info.width();
       }
     }
-    std::pair<double, double> res = std::make_pair(lift_road_width, right_road_width);
+    std::pair<double, double> res = std::make_pair(left_road_width, right_road_width);
     return res;
   };
 
@@ -125,6 +125,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
         auto const& right_pts =
             lane_info.hdmap_lane_data()[i].right_linemarking().pts_vehicle_coord();
         auto speed_limit = lane_info.hdmap_lane_data()[i].max_speed_limit();
+        pnc::LaneMarkingType left_lane_marking_type =
+            lane_info.hdmap_lane_data()[i].left_linemarking().line_type();
+        pnc::LaneMarkingType right_lane_marking_type =
+            lane_info.hdmap_lane_data()[i].right_linemarking().line_type();
         if (left_pts.size() != 2 || right_pts.size() != 2) {
           continue;
         }
@@ -139,6 +143,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
         if (vaild_cnt++ == 0) {
           unit_start_s = 0.0;
         }
+        reference_line.AddLaneMarkingType(unit_start_s, left_lane_marking_type,
+                                          right_lane_marking_type);
         if (unit_end_s >= reference_line.length()) {
           reference_line.AddSpeedLimit(unit_start_s, reference_line.length(),
                                        speed_limit / 3.6);
