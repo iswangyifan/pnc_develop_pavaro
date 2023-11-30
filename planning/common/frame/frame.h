@@ -95,6 +95,10 @@ class Frame {
   pnc::TurnSignal LaneChangeByPanel() const;
   bool LaneChangeByPanelTriggerStatus() const;
 
+  double GetReflineInfoBuildTime() {
+    return refline_info_build_time_;
+  }
+
  private:
   void Reset();
   bool BuildReferenceLineInfo(
@@ -127,6 +131,8 @@ class Frame {
   static inline pnc::Vec2d change_point_xy_ = {};
   static inline pnc::Routing::DirectionType change_direction_ = {};
   static inline std::vector<std::string> lane_ids_ = {};
+
+  double refline_info_build_time_ = 0.0;
 };
 
 }  // namespace planning

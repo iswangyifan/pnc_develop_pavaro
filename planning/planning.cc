@@ -350,6 +350,7 @@ void Planning::FillPlanningPb(const bool replan,
   const double total_time_ms =
       (pnc::Time::NowInSeconds() - start_time) * 1000.0;
   ptr_trajectory_pb->mutable_latency_stats()->set_total_time_ms(total_time_ms);
+  ptr_trajectory_pb->mutable_latency_stats()->set_refline_info_build(frame_->GetReflineInfoBuildTime());
 
   auto* pnc_map_task =
       ptr_trajectory_pb->mutable_latency_stats()->add_task_stats();
