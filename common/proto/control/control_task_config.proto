@@ -92,6 +92,8 @@ message SteerAngleOptimizerConfig {
   optional double real_steer_limit = 6;
   optional bool enable_leadlag_controller = 7;
   optional bool enable_steer_angle_filter = 8;
+  optional GainScheduler steer_rate_gain_scheduler = 9;
+
 }
 
 message MassIdentificationConfig {

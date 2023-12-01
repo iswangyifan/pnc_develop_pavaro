@@ -62,6 +62,19 @@ bool SteerAngleOptimizer::LoadSteerLimitTable() {
               "scheduler.";
     return false;
   }
+
+  const auto& steer_rate_scheduler = config_.steer_rate_gain_scheduler();
+  pnc::Interpolation1DLinear::DataType xy1;
+  for (const auto& scheduler : steer_rate_scheduler.scheduler()) {
+    xy1.push_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  steer_rate_limit_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_rate_limit_table_->Init(xy1)) {
+    AERROR << "steer_angle_rate_limit_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
   return true;
 }
 
@@ -83,7 +96,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
 
   // 2. limit steer angle by current vehicle speed
-  double steer_limited_by_speed =
+  const double steer_limited_by_speed =
       max_steer_degree_ *
       steer_angle_limit_table_->Interpolate(pnc::TruckStateProvider::speed());
   steer_angle = pnc::Clamp(steer_angle, -1 * steer_limited_by_speed,
@@ -126,9 +139,13 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
 
   // 5.  steering wheel rate limit
+  const double steer_rate_limited_by_speed =
+      max_steer_rate_ * steer_rate_limit_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
   steer_angle = pnc::Clamp(
-      steer_angle, pre_steering_angle_ - max_steer_rate_ * FLAGS_control_period,
-      pre_steering_angle_ + max_steer_rate_ * FLAGS_control_period);
+      steer_angle,
+      pre_steering_angle_ - steer_rate_limited_by_speed * FLAGS_control_period,
+      pre_steering_angle_ + steer_rate_limited_by_speed * FLAGS_control_period);
   ADEBUG << "steer_angle after rate limit: " << steer_angle;
 
   // 5.5 clamp the steer angle based on chassis real steer angle
@@ -146,7 +163,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     steer_angle = real_steer_angel_limit;
   }
-  
+
   // 7. final steer command
   double steering_angle_command =
       steer_angle * steer_ratio_ * 180 / M_PI;  // deg

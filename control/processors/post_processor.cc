@@ -89,10 +89,10 @@ bool PostProcessor::Proc(const LocalView &local_view,
       local_view.trajectory->vehicle_body_control().epb_request());
 
   // visualization_debug
-  // const double visualization_debug_time = pnc::Time::NowInMilliSeconds();
-  // ControlVisualization(&control_command_);
-  // ADEBUG << "visualization_debug_time:"
-  //        << pnc::Time::NowInMilliSeconds() - visualization_debug_time << " ms.";
+  const double visualization_debug_time = pnc::Time::NowInMilliSeconds();
+  ControlVisualization(control_command);
+  ADEBUG << "visualization_debug_time:"
+         << pnc::Time::NowInMilliSeconds() - visualization_debug_time << " ms.";
 
   ADEBUG << "control_count:" << control_count_;
   const double task_end_time = pnc::Time::NowInMilliSeconds();
@@ -117,10 +117,10 @@ void PostProcessor::ControlVisualization(
       control_command->mutable_visualization_debug()->add_charts();
   chart_x_y->set_title("x_y_resample_vs_predicted");
   chart_x_y->mutable_options()->mutable_x()->set_min(-1.0);
-  chart_x_y->mutable_options()->mutable_x()->set_max(11.0);
+  chart_x_y->mutable_options()->mutable_x()->set_max(15.0);
   chart_x_y->mutable_options()->mutable_x()->set_label_string("x(m)");
-  chart_x_y->mutable_options()->mutable_y()->set_min(-2.0);
-  chart_x_y->mutable_options()->mutable_y()->set_max(2.0);
+  chart_x_y->mutable_options()->mutable_y()->set_min(-1.0);
+  chart_x_y->mutable_options()->mutable_y()->set_max(1.0);
   chart_x_y->mutable_options()->mutable_y()->set_label_string("y(m)");
 
   pnc::Line *line_resample = chart_x_y->add_line();
@@ -144,8 +144,8 @@ void PostProcessor::ControlVisualization(
   pnc::Chart *chart_theta =
       control_command->mutable_visualization_debug()->add_charts();
   chart_theta->set_title("theta_resample_vs_predicted");
-  chart_theta->mutable_options()->mutable_x()->set_min(0);
-  chart_theta->mutable_options()->mutable_x()->set_max(0.5);
+  chart_theta->mutable_options()->mutable_x()->set_min(-0.3);
+  chart_theta->mutable_options()->mutable_x()->set_max(2.1);
   chart_theta->mutable_options()->mutable_x()->set_label_string("t(s)");
   chart_theta->mutable_options()->mutable_y()->set_label_string("heading(rad)");
   chart_theta->mutable_options()->mutable_y()->set_min(-1.0);
@@ -172,8 +172,8 @@ void PostProcessor::ControlVisualization(
   pnc::Chart *chart_speed =
       control_command->mutable_visualization_debug()->add_charts();
   chart_speed->set_title("speed_resample_vs_predicted");
-  chart_speed->mutable_options()->mutable_x()->set_min(0);
-  chart_speed->mutable_options()->mutable_x()->set_max(0.5);
+  chart_speed->mutable_options()->mutable_x()->set_min(-0.3);
+  chart_speed->mutable_options()->mutable_x()->set_max(2.1);
   chart_speed->mutable_options()->mutable_x()->set_label_string("t(s)");
   chart_speed->mutable_options()->mutable_y()->set_label_string("speed(m/s)");
   const double max_speed =
@@ -211,8 +211,8 @@ void PostProcessor::ControlVisualization(
   pnc::Chart *chart_acceleration =
       control_command->mutable_visualization_debug()->add_charts();
   chart_acceleration->set_title("acceleration_resample_vs_predicted");
-  chart_acceleration->mutable_options()->mutable_x()->set_min(0);
-  chart_acceleration->mutable_options()->mutable_x()->set_max(0.5);
+  chart_acceleration->mutable_options()->mutable_x()->set_min(-0.3);
+  chart_acceleration->mutable_options()->mutable_x()->set_max(2.1);
   chart_acceleration->mutable_options()->mutable_x()->set_label_string("t(s)");
   chart_acceleration->mutable_options()->mutable_y()->set_label_string(
       "acceleration(m/s2)");
@@ -247,6 +247,35 @@ void PostProcessor::ControlVisualization(
     point->set_y(predicted_trajectory[i].a());
   }
 }
+
+//steer
+  // pnc::Chart *chart_steer =
+  //     control_command->mutable_visualization_debug()->add_charts();
+  // chart_steer->set_title("steer_resample_vs_predicted");
+  // chart_steer->mutable_options()->mutable_x()->set_min(0);
+  // chart_steer->mutable_options()->mutable_x()->set_max(2.1);
+  // chart_steer->mutable_options()->mutable_x()->set_label_string("t(s)");
+  // chart_steer->mutable_options()->mutable_y()->set_label_string("steer(rad)");
+  // chart_steer->mutable_options()->mutable_y()->set_min(-1.0);
+  // chart_steer->mutable_options()->mutable_y()->set_max(1.0);
+
+  // pnc::Line *line_resample_steer = chart_steer->add_line();
+  // line_resample_steer->set_label("resample");
+  // (*line_resample_steer->mutable_properties())["color"] = "k";
+  // pnc::Line *line_predicted_steer = chart_steer->add_line();
+  // line_predicted_steer->set_label("predicted");
+  // (*line_predicted_steer->mutable_properties())["color"] = "r";
+
+  // for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+  //   pnc::Point2D *point2d = line_resample_steer->add_point();
+  //   point2d->set_x(predicted_trajectory[i].relative_time());
+  //   point2d->set_y(resample_trajectory[i].path_point().theta());
+
+  //   pnc::Point2D *point = line_predicted_steer->add_point();
+  //   point->set_x(predicted_trajectory[i].relative_time());
+  //   point->set_y(predicted_trajectory[i].path_point().theta());
+  // }
+
 
 }  // namespace control
 }  // namespace deepway
