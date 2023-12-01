@@ -107,16 +107,8 @@ bool ReferenceLine::GetLaneMarkingType(
       return true;
     }
 
-    double lower_s = (it_lower -1)->first;
-    double upper_s = it_lower->first;
-
-    if (2.0 * s < lower_s + upper_s) {
-      left = (it_lower -1)->second.first;
-      right = (it_lower -1)->second.second;
-    } else {
-      left = it_lower->second.first;
-      right = it_lower->second.second;
-    }
+    left = (it_lower - 1)->second.first;
+    right = (it_lower - 1)->second.second;
     return true;
   }
 }
@@ -143,14 +135,7 @@ bool ReferenceLine::GetRestrictedLaneType(
       return true;
     }
 
-    double lower_s = (it_lower -1)->first;
-    double upper_s = it_lower->first;
-
-    if (2.0 * s < lower_s + upper_s) {
-      type = (it_lower -1)->second;
-    } else {
-      type = it_lower->second;
-    }
+    type = (it_lower -1)->second;
     return true;
   }
 }
@@ -415,6 +400,13 @@ void ReferenceLine::AddLaneMarkingType(
     pnc::LaneMarkingType const& right_lane_marking_type) {
   lane_marking_type_section_.emplace_back(std::make_pair(
       start_s, std::make_pair(left_lane_marking_type, right_lane_marking_type)));
+}
+
+void ReferenceLine::AddRestrictedLaneType(
+    double start_s,
+    pnc::RestrictedLaneType const& restricted_lane_type) {
+  restricted_lane_type_section_.emplace_back(
+      std::make_pair(start_s, restricted_lane_type));
 }
 
 bool ReferenceLine::IsOnLane(const pnc::Vec2d& xy) const {
