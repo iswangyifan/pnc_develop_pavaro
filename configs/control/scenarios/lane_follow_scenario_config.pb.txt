@@ -45,7 +45,7 @@ stage_config: {
 
       find_matched_point_by_position: false
 
-      enable_endpoint_lat_compensation: true
+      enable_endpoint_lat_compensation: false
       endpoint_lat_speed_threshold: 3.33
       enable_endpoint_lat_path_threshold: 11.0
 
@@ -54,7 +54,7 @@ stage_config: {
       lat_err_gain_scheduler: {
         scheduler {
           speed: 1.5
-          ratio: 0.01
+          ratio: 2.0
         }
         scheduler {
           speed: 2.5
@@ -110,11 +110,11 @@ stage_config: {
       v_err_gain_scheduler: {
         scheduler {
           speed: 0.1
-          ratio: 1.0
+          ratio: 25
         }
         scheduler {
           speed: 1.5
-          ratio: 1.0
+          ratio: 25
         }
         scheduler {
           speed: 2.5
@@ -172,11 +172,11 @@ stage_config: {
       {
         scheduler {
           speed: 0.1
-          ratio: 100.0
+          ratio: 0.5
         }
         scheduler {
           speed: 1.5
-          ratio: 50.0
+          ratio: 0.5
         }
         scheduler {
           speed: 2.5
@@ -207,11 +207,11 @@ stage_config: {
       {
         scheduler {
           speed: 0.1
-          ratio: 100.0
+          ratio: 0.5
         }
         scheduler {
           speed: 1.5
-          ratio: 100.0
+          ratio: 0.5
         }
         scheduler {
           speed: 2.5
@@ -383,7 +383,7 @@ stage_config: {
     task_type: WHEEL_TORQUE_OPTIMIZER
     wheel_torque_optimizer_config: {
       max_path_length_when_stopped: 0.5
-      standstill_acceleration: -0.5
+      standstill_acceleration: -0.4
       wheel_torque_rate_limit: 10000
       wheel_torque_max_limit: 20000
       wheel_torque_min_limit: -5000
@@ -411,9 +411,9 @@ stage_config: {
       phase_one_path_threshold: 7.0
       phase_two_path_threshold: 3.0
       phase_three_path_threshold: 2.0
-      phase_one_decelerate: -0.5
-      phase_two_decelerate: -0.5
-      phase_three_decelerate: -0.5
+      phase_one_decelerate: -0.4
+      phase_two_decelerate: -0.4
+      phase_three_decelerate: -0.4
       brake_acceleration_rate_limit: 4.0;
       enable_slope_compensation: false
       resistance_force_table {
@@ -550,7 +550,7 @@ stage_config: {
     task_type: STEER_ANGLE_OPTIMIZER
     steer_angle_optimizer_config: {
       angle_filter_cutoff_freq: 20
-      steer_angle_not_move_threshold: -0.01
+      steer_angle_not_move_threshold: 0.01
       real_steer_limit: 0.017
       leadlag_config: {
         intermediate_state_saturation_level: 3000
@@ -558,6 +558,28 @@ stage_config: {
         beta: 1.0
         tau: 0.0
       }
+      steer_rate_gain_scheduler: {
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 0.4
+        }
+        scheduler {
+          speed: 20
+          ratio: 0.35
+        }
+        scheduler {
+          speed: 25
+          ratio: 0.35
+        }
+      }      
       steer_gain_scheduler: {
         scheduler {
           speed: 2.5

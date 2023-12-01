@@ -488,11 +488,11 @@ void MpcSolver::SetQRUpdated(const Eigen::MatrixXd &matrix_q_updated,
   matrix_r_ = matrix_r_updated;
   matrix_r_d_ = matrix_r_d_updated;
 
-  ADEBUG << "matrix_q_: " << matrix_q_;
+  // ADEBUG << "matrix_q_: " << matrix_q_;
   // ADEBUG << "[MpcSolver] matrix_q_f_: " << matrix_q_f_;
-  ADEBUG << "matrix_r_: " << matrix_r_;
-  ADEBUG << "matrix_q_f_: " << matrix_q_f_;
-  ADEBUG << "matrix_r_d_: " << matrix_r_d_;
+  // ADEBUG << "matrix_r_: " << matrix_r_;
+  // ADEBUG << "matrix_q_f_: " << matrix_q_f_;
+  // ADEBUG << "matrix_r_d_: " << matrix_r_d_;
 }
 
 void MpcSolver::ResetFirstControlBound() {

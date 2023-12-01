@@ -329,7 +329,13 @@ void ControlNode::Run() {
   control_command.mutable_debug()->set_record_time(data_recorder_time_);
 
   const double control_cycle_time = start_time - pre_data_recorder_time_;
-  AERROR << "control_cycle_time: " << control_cycle_time * 1000.0 << " ms.";
+  if (control_cycle_time > 0.02) {
+    AERROR << "control_cycle time out: " << control_cycle_time * 1000.0
+           << " ms.";
+  } else {
+    ADEBUG << "control_cycle_time: " << control_cycle_time * 1000.0 << " ms.";
+  }
+
   pre_data_recorder_time_ = start_time;
 
   control_.Proc(local_view_, &control_command);
@@ -345,14 +351,11 @@ void ControlNode::Run() {
          << ", steering: " << control_command.steering()
          << ", decelerate: " << control_command.decelerate();
 
-  if (local_view_.hnp_status->status() ==
-      deepway::pnc::HNPStatus::HNP_CONTROL) {
-    const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
-    ControlTrajectoriesVisualization(control_command);
-    ADEBUG << "show_trajectory_time:"
-           << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
-           << " ms.";
-  }
+  const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
+  ControlTrajectoriesVisualization(control_command);
+  ADEBUG << "show_trajectory_time:"
+         << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
+         << " ms.";
 
   const double delta_time =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
@@ -366,6 +369,17 @@ void ControlNode::Run() {
 
 void ControlNode::ControlTrajectoriesVisualization(
     const deepway::control::ControlCommand &control_command) {
+  // clear old marker
+  visualization_msgs::msg::MarkerArray temp_marker_array;
+  visualization_msgs::msg::Marker delete_marker;
+  delete_marker.action = 3;
+  temp_marker_array.markers.push_back(delete_marker);
+  marker_writer_->publish(temp_marker_array);
+
+  if (local_view_.hnp_status->status() !=
+      deepway::pnc::HNPStatus::HNP_CONTROL) {
+    return;
+  }
   if (control_command.debug().mpc_debug().predicted_trajectory().empty() ||
       control_command.debug().mpc_debug().resample_trajectory().empty()) {
     AERROR << "ControlTrajectoriesVisualization Failed! ";
@@ -410,7 +424,7 @@ void ControlNode::ControlTrajectoriesVisualization(
 
   resample_marker.header.frame_id = "vehicle";
   resample_marker.ns = "resample_trajectory";
-  resample_marker.type = visualization_msgs::msg::Marker::ARROW;
+  resample_marker.type = visualization_msgs::msg::Marker::SPHERE;
   resample_marker.action = visualization_msgs::msg::Marker::ADD;
 
   resample_marker.scale.x = 0.2;
@@ -422,49 +436,31 @@ void ControlNode::ControlTrajectoriesVisualization(
   resample_marker.color.b = 0.0f;
   resample_marker.color.a = 1.0;
 
+  resample_marker.pose.orientation.x = 0.0;
+  resample_marker.pose.orientation.y = 0.0;
+  resample_marker.pose.orientation.z = 0.0;
+  resample_marker.pose.orientation.w = 1.0;
+
   for (size_t i = 0;
-       i < control_command.debug().mpc_debug().resample_trajectory().size() - 1;
+       i < control_command.debug().mpc_debug().resample_trajectory().size();
        ++i) {
     auto point = control_command.debug().mpc_debug().resample_trajectory()[i];
-    auto next_point =
-        control_command.debug().mpc_debug().resample_trajectory()[i + 1];
 
     resample_marker.id = i;
-    resample_marker.pose.position.x = point.path_point().x();
-    resample_marker.pose.position.y = point.path_point().y();
+    resample_marker.pose.position.x = control_command.debug()
+                                          .mpc_debug()
+                                          .resample_trajectory()[i]
+                                          .path_point()
+                                          .x();
+    resample_marker.pose.position.y = control_command.debug()
+                                          .mpc_debug()
+                                          .resample_trajectory()[i]
+                                          .path_point()
+                                          .y();
     resample_marker.pose.position.z = 0;
-
-    geometry_msgs::msg::Point start_point;
-    start_point.x = point.path_point().x();
-    start_point.y = point.path_point().y();
-    start_point.z = 0.0;
-    resample_marker.points.push_back(start_point);
-    geometry_msgs::msg::Point end_point;
-    end_point.x = next_point.path_point().x();
-    end_point.y = next_point.path_point().y();
-    end_point.z = 0.0;
-    resample_marker.points.push_back(end_point);
-
-    tf2::Quaternion quaternion;
-    const double yaw =
-        std::atan2((next_point.path_point().y() - point.path_point().y()),
-                   (next_point.path_point().x() - point.path_point().x()));
-    quaternion.setRPY(0.0, 0.0, yaw);
-
-    resample_marker.pose.orientation.x = quaternion.x();
-    resample_marker.pose.orientation.y = quaternion.y();
-    resample_marker.pose.orientation.z = quaternion.z();
-    resample_marker.pose.orientation.w = quaternion.w();
 
     marker_array_.markers.push_back(resample_marker);
   }
-
-  // clear old marker
-  visualization_msgs::msg::MarkerArray temp_marker_array;
-  visualization_msgs::msg::Marker delete_marker;
-  delete_marker.action = 3;
-  temp_marker_array.markers.push_back(delete_marker);
-  marker_writer_->publish(temp_marker_array);
 
   marker_writer_->publish(marker_array_);
   marker_array_.markers.clear();

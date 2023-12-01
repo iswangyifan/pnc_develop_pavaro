@@ -41,6 +41,7 @@ class SteerAngleOptimizer : public Task {
 
   pnc::FirstOrderLowPassFilter steer_angle_filter_;
   std::unique_ptr<pnc::Interpolation1DLinear>  steer_angle_limit_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear>  steer_rate_limit_table_;
   
   LeadlagController leadlag_controller_;
 
