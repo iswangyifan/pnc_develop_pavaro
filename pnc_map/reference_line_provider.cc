@@ -124,14 +124,16 @@ bool ReferenceLineProvider::CreateReferenceLines(
             lane_info.hdmap_lane_data()[i].left_linemarking().pts_vehicle_coord();
         auto const& right_pts =
             lane_info.hdmap_lane_data()[i].right_linemarking().pts_vehicle_coord();
-        auto speed_limit = lane_info.hdmap_lane_data()[i].max_speed_limit();
+        if (left_pts.size() != 2 || right_pts.size() != 2) {
+          continue;
+        }
+        double speed_limit = lane_info.hdmap_lane_data()[i].max_speed_limit();
+        pnc::RestrictedLaneType restricted_lane_type =
+            lane_info.hdmap_lane_data()[i].restricted_lane_type();
         pnc::LaneMarkingType left_lane_marking_type =
             lane_info.hdmap_lane_data()[i].left_linemarking().line_type();
         pnc::LaneMarkingType right_lane_marking_type =
             lane_info.hdmap_lane_data()[i].right_linemarking().line_type();
-        if (left_pts.size() != 2 || right_pts.size() != 2) {
-          continue;
-        }
         auto unit_start_x = 0.5 * (left_pts[0].x() + right_pts[0].x());
         auto unit_start_y = 0.5 * (left_pts[0].y() + right_pts[0].y());
         auto unit_start_s =
@@ -145,6 +147,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
         }
         reference_line.AddLaneMarkingType(unit_start_s, left_lane_marking_type,
                                           right_lane_marking_type);
+        reference_line.AddRestrictedLaneType(unit_start_s,
+                                             restricted_lane_type);
         if (unit_end_s >= reference_line.length()) {
           reference_line.AddSpeedLimit(unit_start_s, reference_line.length(),
                                        speed_limit / 3.6);

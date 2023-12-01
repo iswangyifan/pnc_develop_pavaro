@@ -78,6 +78,10 @@ class ReferenceLine {
                           pnc::LaneMarkingType const& left_lane_marking_type,
                           pnc::LaneMarkingType const& right_lane_marking_type);
 
+  void AddRestrictedLaneType(
+      double start_s,
+      pnc::RestrictedLaneType const& restricted_lane_type);
+
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
   template <class XYPoint> 
