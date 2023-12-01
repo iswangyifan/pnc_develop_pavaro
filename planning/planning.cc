@@ -483,7 +483,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
-    internal_->Clear();
+    // internal_->Clear();
+    FillVehicleSignal(ptr_trajectory_pb);
     AERROR << "Generate fallback trajectory, last trajectory is empty, estop.";
     return;
   }
@@ -497,7 +498,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
-    internal_->Clear();
+    // internal_->Clear();
+    FillVehicleSignal(ptr_trajectory_pb);
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";
     return;
   }
