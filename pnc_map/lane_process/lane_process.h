@@ -13,6 +13,7 @@
 #include "truck_state.pb.h"
 #include "pnc_map/reference_line.h"
 #include "common/truck_state/truck_state_provider.h"
+#include "planning/scenarios/scenario.h"
 
 namespace deepway {
 namespace pnc_map {
@@ -54,6 +55,10 @@ class LaneProcess {
   bool CenterLineProcess(
     const pnc::LaneInfo& lane_info,
     ReferenceLine* const reference_line);
+
+  void SetScenarioType(const pnc::ScenarioType& scenario_type) {
+    scenario_type_ = scenario_type;
+  }
 
  private:
   bool ConvertLaneMarkerToPath(
@@ -159,6 +164,8 @@ class LaneProcess {
   pnc::LocalizePose em_loc_;
   pnc::LocalizePose pnc_loc_;
   std::list<TrackingUnit> tracking_units_;
+  pnc::ScenarioType scenario_type_;
+  double smooth_;
 };
 
 }  // namespace pnc_map

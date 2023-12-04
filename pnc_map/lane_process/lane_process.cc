@@ -41,6 +41,9 @@ bool LaneProcess::Process(
     const pnc::LaneInfo& lane_info,
     ReferenceLine* const refenrence_line) {
   // ADEBUG << "LaneProcess : start!";
+  smooth_ = scenario_type_ == pnc::ScenarioType::ROAD_CHANGE
+                ? FLAGS_road_change_spline_fitting_smooth
+                : FLAGS_spline_fitting_smooth;
 
   if (FLAGS_use_center_line) {
     return CenterLineProcess(lane_info, refenrence_line);
@@ -228,8 +231,7 @@ bool LaneProcess::CenterLineProcess(const pnc::LaneInfo& lane_info,
 
   // cubic spline fitting
   double seg_dist = FLAGS_spline_fitting_segment_dist;
-  double smooth = FLAGS_spline_fitting_smooth;
-  if (CubicSpline(fit_data, seg_dist, line_step, smooth, nullptr,
+  if (CubicSpline(fit_data, seg_dist, line_step, smooth_, nullptr,
                   reference_line)) {
     TrackingUnit unit(lane_info.lane_id(), seq_, pnc_loc_);
     unit.set_fit_input(std::move(fit_data));
@@ -879,8 +881,7 @@ std::vector<pose2d_t> LaneProcess::FitLaneMark(const pnc::LaneMark& lanemark,
   }
 
   // cubic spline fitting
-  double smooth = FLAGS_spline_fitting_smooth;
-  if (CubicSpline(fit_data, seg_dist, line_step, smooth, &result)) {
+  if (CubicSpline(fit_data, seg_dist, line_step, smooth_, &result)) {
     TrackingUnit unit(lanemark.id(), seq_, em_loc_);
     unit.set_fit_input(std::move(fit_data));
     unit.set_fit_output(result);
