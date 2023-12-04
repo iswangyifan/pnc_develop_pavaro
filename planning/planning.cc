@@ -103,6 +103,8 @@ bool Planning::Process(const LocalView& local_view,
 
   pnc::TrajectoryPoint& planning_start_point = stitching_trajectory.back();
   std::list<ReferenceLine> reference_lines;
+  reference_line_provider_ptr_->SetScenarioType(
+      internal_->planning_status().scenario_status().scenario_type());
   status = reference_line_provider_ptr_->CreateReferenceLines(
       local_view_.em_lanes, localize_pose, &reference_lines);
   if (!status) {
