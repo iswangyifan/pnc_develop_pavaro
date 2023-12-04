@@ -91,6 +91,12 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
       std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
       int* const constraint_index);
 
+  void CalculateAffineEndConstraint_Acc(
+      std::vector<c_float>* const lower_bounds,
+      std::vector<c_float>* const upper_bounds,
+      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
+      int* const constraint_index);
+
  private:
   int num_of_knots_;
   double delta_t_;

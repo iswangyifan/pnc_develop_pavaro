@@ -257,6 +257,9 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
            << " ds: " << ds_ref_.back();
     CalculateAffineEndConstraint(lower_bounds, upper_bounds, &variables,
                                  &constraint_index);
+  }else{
+    CalculateAffineEndConstraint_Acc(lower_bounds, upper_bounds, &variables,
+                                 &constraint_index);
   }
 
   int ind_p = 0;
@@ -415,6 +418,19 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineEndConstraint(
   upper_bounds->push_back(0);
   (*constraint_index)++;
 
+  (*variables)[3 * n - 1].emplace_back(*constraint_index, 1.0);
+  lower_bounds->push_back(0);
+  upper_bounds->push_back(0);
+  (*constraint_index)++;
+}
+
+void PiecewiseJerkSpeedOptimizer::CalculateAffineEndConstraint_Acc(
+    std::vector<c_float>* const lower_bounds,
+    std::vector<c_float>* const upper_bounds,
+    std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
+    int* const constraint_index) {
+  const int n = num_of_knots_;
+  // end acc 
   (*variables)[3 * n - 1].emplace_back(*constraint_index, 1.0);
   lower_bounds->push_back(0);
   upper_bounds->push_back(0);
