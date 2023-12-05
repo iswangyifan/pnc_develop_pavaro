@@ -19,9 +19,9 @@ namespace deepway {
 namespace planning {
 constexpr double kMathEpsilon = 1e-5;
 
-constexpr double kStopBuffer = 1.0;
+constexpr double kStopBuffer = 10.0;
 constexpr double kYieldBuffer = 1.0;
-constexpr double kFollowBuffer = 1.0;
+constexpr double kFollowBuffer = 10.0;
 constexpr double kOverTakeBuffer = 1.0;
 
 SpeedOptimizer::SpeedOptimizer(
@@ -72,6 +72,14 @@ bool SpeedOptimizer::Process(
   ADEBUG << "init state: " << init_s[0] << ", " << init_s[1] << ", "
          << init_s[2];
 
+  auto kine_limit = KinematicLimit(init_s[0], init_s[1], init_s[2], 0.0, 20.0,
+                                   FLAGS_longitudinal_acceleration_lower_bound,
+                                   FLAGS_longitudinal_acceleration_upper_bound,
+                                   FLAGS_longitudinal_jerk_lower_bound,
+                                   FLAGS_longitudinal_jerk_upper_bound);
+
+  lower_kine_state_ = kine_limit.GetLowerLimit();
+
   constexpr double delta_t = 0.1;
   const double total_time = FLAGS_trajectory_time_length;  // 8.0
   const int num_of_knots = static_cast<int>(total_time / delta_t) + 1;
@@ -93,6 +101,16 @@ bool SpeedOptimizer::Process(
     const double t = i * delta_t;
     double s_lower_bound = 0.0;
     double s_upper_bound = max_s;
+
+    // calculate kine_lower_s
+    double kine_lower_s = 0.0;
+    if (i < 0) {
+      kine_lower_s = lower_kine_state_.front().s;
+    } else if (i >= lower_kine_state_.size()) {
+      kine_lower_s = lower_kine_state_.back().s;
+    } else {
+      kine_lower_s = lower_kine_state_[i].s;
+    }
 
     PathDecision* path_decision = reference_line_info_->path_decision();
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
@@ -121,6 +139,12 @@ bool SpeedOptimizer::Process(
         s_lower_bound = std::fmax(s_lower_bound + kOverTakeBuffer, s_lower);
       } else if (lon_decision.has_yield()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - kYieldBuffer);
+      }
+
+      if (kine_lower_s + 0.7 <= s_upper - 0.1) {
+        if (s_upper_bound < kine_lower_s + 0.7) {
+          s_upper_bound = kine_lower_s + 0.7;
+        }
       }
 
       if (s_lower_bound > s_upper_bound) {
@@ -412,6 +436,17 @@ void SpeedOptimizer::DrawDebugInfo(bool res) {
           point2d->set_y(s_bounds_[j].first);
         }
       }
+
+      // lower_kine_s_bound
+      auto kine_s_lower_line_ptr = iter->add_line();
+      kine_s_lower_line_ptr->set_label("kine_s_lb");
+      (*kine_s_lower_line_ptr->mutable_properties())["color"] = "b";
+      (*kine_s_lower_line_ptr->mutable_properties())["linestyle"] = "dashed";
+      for (int j = 0; j < lower_kine_state_.size() - 1; j++) {
+        pnc::Point2D* point2d = kine_s_lower_line_ptr->add_point();
+        point2d->set_x(j * 0.1);
+        point2d->set_y(lower_kine_state_[j].s);
+      }
     } else if (iter->title() == "v-t") {
       if (res) {
         auto line_ptr = iter->add_line();
@@ -434,6 +469,17 @@ void SpeedOptimizer::DrawDebugInfo(bool res) {
         pnc::Point2D* point2d = speed_line_ptr->add_point();
         point2d->set_x(j * 0.1);
         point2d->set_y(ds_bounds_[j].second);
+      }
+
+      // lower_kine_s_bound
+      auto kine_s_lower_line_ptr = iter->add_line();
+      kine_s_lower_line_ptr->set_label("kine_v_lb");
+      (*kine_s_lower_line_ptr->mutable_properties())["color"] = "b";
+      (*kine_s_lower_line_ptr->mutable_properties())["linestyle"] = "dashed";
+      for (int j = 0; j < lower_kine_state_.size() - 1; j++) {
+        pnc::Point2D* point2d = kine_s_lower_line_ptr->add_point();
+        point2d->set_x(j * 0.1);
+        point2d->set_y(lower_kine_state_[j].v);
       }
 
     } else if (iter->title() == "a-t") {
