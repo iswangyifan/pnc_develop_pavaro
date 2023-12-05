@@ -349,15 +349,15 @@ void Frame::BuildRoadChangeInfo() {
   //   return;
   // }
 
+  if ((local_view_.routing->direction() == pnc::Routing::FORWARD ||
+       local_view_.routing->direction() == pnc::Routing::NA) &&
+      lane_ids_.size() > 1) {
+    return;
+  }
+
   change_point_xy_.set_x(local_view_.routing->change_point().x());
   change_point_xy_.set_y(local_view_.routing->change_point().y());
   change_direction_ = local_view_.routing->direction();
-
-  if ((change_direction_ == pnc::Routing::FORWARD ||
-       change_direction_ == pnc::Routing::NA) &&
-      lane_ids_.size() > 1) {  // todo: better to use lane_change_status
-    return;
-  }
 
   // todo by tony: analyze lane path from hdmap
   lane_ids_.clear();
