@@ -231,7 +231,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
     AERROR << "RoadChange Stage: Reference lines error";
     return false;
   }
-  if (LaneDeciderInit(frame)) {
+  if (!LaneDeciderInit(frame)) {
     AERROR << "Lane_Decider inits with failure";
     return false;
   }
