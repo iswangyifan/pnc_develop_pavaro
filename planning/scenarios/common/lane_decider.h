@@ -6,6 +6,7 @@
 #define PLANNING_SCENARIOS_COMMON_LANE_DECIDER_H_
 
 #include "common/time/time.h"
+#include "common/math/interpolation_1d_linear.h"
 #include "lane_change_speed_decider.h"
 #include "lane_decider_config.pb.h"
 #include "planning/common/frame/frame.h"
@@ -27,7 +28,7 @@ class LaneDecider {
                Frame* const frame);
 
  private:
-  void LaneDeciderInit(Frame* const frame);
+  bool LaneDeciderInit(Frame* const frame);
   void UpdateStatus(const LaneChangeStatus::Status& status_code,
                     const double timestamp, const std::string& path_id);
   void GetNearObstaclesInfo(Frame* const frame);
@@ -68,6 +69,8 @@ class LaneDecider {
   bool IsChangLaneforLeftRoad(Frame* const frame) const;
   bool SetPrioritizedReferenceLineInfos(const LaneChangeDirection& direction,
                                         Frame* const frame);
+  bool LoadLaneChangeDisJudgeScheduler();
+  double GetLaneChangeDistanceBySpeed(double ego_speed, double obs_speed) const;
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
   bool load_default_config_ = false;
   LaneDeciderConfig config_;
@@ -114,6 +117,8 @@ class LaneDecider {
   std::shared_ptr<ReferenceLineInfo> left_reference_line_info_;
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_;
   std::unique_ptr<LaneChangeSpeedDecider> lane_change_speed_decider_ptr_;
+  std::unique_ptr<pnc::Interpolation1DLinear> ego_speed_dis_thr_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> relative_speed_dis_thr_interpolation_table_;
 };
 
 }  // namespace planning

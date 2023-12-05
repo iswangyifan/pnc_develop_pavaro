@@ -41,12 +41,18 @@ bool LaneDecider::Process(Frame* const frame) {
   auto reference_line_infos = frame->GetReferenceLineInfos();
   ADEBUG << "reference_line_infos.size() = " << reference_line_infos.size();
   auto cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+
   if (reference_line_infos.empty() || !cur_refrence_line_info) {
     AERROR
         << "Reference_infos empty or cur_reference_line_info is not existed.";
     return false;
   }
-  LaneDeciderInit(frame);
+
+  if (!LaneDeciderInit(frame)) {
+    AERROR << "Lane_Decider inits with failure";
+    return false;
+  }
+
   double now = pnc::Time::NowInSeconds();
   static bool is_first_run = true;
   if (is_first_run) {
@@ -230,7 +236,10 @@ bool LaneDecider::Process(const std::string& target_lane_id,
     AERROR << "RoadChange Stage: Reference lines error";
     return false;
   }
-  LaneDeciderInit(frame);
+  if (LaneDeciderInit(frame)) {
+    AERROR << "Lane_Decider inits with failure";
+    return false;
+  }
   double now = pnc::Time::NowInSeconds();
   static bool is_first_run = true;
   if (is_first_run) {
@@ -598,25 +607,20 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
   if (current_lane_front_obs_index_ >= 0) {
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
 
-    double current_speed = cur_reference_line_info_->truck_state()
+    double ego_speed = cur_reference_line_info_->truck_state()
                                .tractor_state()
                                .linear_velocity();
-    double distance_thr = 10;
-    distance_thr = current_speed * current_speed *
-                   config_.static_obstacle_dis_thr_factor();
-    ADEBUG << "static obstacle lane change distance  = " << distance_thr;
-    if (distance_thr < config_.min_dis_thr()) {
-      distance_thr = config_.min_dis_thr();
-    } else if (distance_thr > config_.max_dis_thr()) {
-      distance_thr = config_.max_dis_thr();
-    }
-    ADEBUG << "static obstacle lane change distance with limit = " << distance_thr;
-    if (obst_ptr) {
+    if (obst_ptr && obst_ptr->is_static()) {
       ADEBUG << "static obstacle speed = " << obst_ptr->speed();
-      if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
-          (current_lane_closest_obs_dist_front_ < distance_thr)) {
+      double distance_thr = GetLaneChangeDistanceBySpeed(
+          ego_speed, obst_ptr->speed());
+          ADEBUG << "static obstacle lane change distance: " << distance_thr;
+          // if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
+          //     (current_lane_closest_obs_dist_front_ < distance_thr)) {
+          if (current_lane_closest_obs_dist_front_ < distance_thr) {
         counter++;
-      } else {
+      }
+      else {
         counter = 0;
       }
       if (counter > config_.obs_speed_counter_thr()) {
@@ -628,7 +632,8 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
             if (obst_left_ptr) {
               if (obst_left_ptr->speed() >
                   config_.static_obstacle_speed_threshold()) {
-                ADEBUG << "left front obstacle speed = " << obst_left_ptr->speed();
+                ADEBUG << "left front obstacle speed = "
+                       << obst_left_ptr->speed();
                 *direction = LaneChangeDirection::LEFT;
                 return true;
               }
@@ -642,7 +647,8 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
             auto* obst_right_ptr =
                 frame->obstacles()[right_lane_front_obs_index_];
             if (obst_right_ptr) {
-              ADEBUG << "right front obstacle speed = " << obst_right_ptr->speed();
+              ADEBUG << "right front obstacle speed = "
+                     << obst_right_ptr->speed();
               if (obst_right_ptr->speed() >
                   config_.static_obstacle_speed_threshold()) {
                 *direction = LaneChangeDirection::RIGHT;
@@ -660,12 +666,11 @@ bool LaneDecider::CheckAheadObsIsStatic(Frame* const frame,
         return false;
       }
     } else {
-      AWARN << "front static obstacle is not existed";
+      ADEBUG << "front obstacle is not static";
       counter = 0;
       return false;
     }
   } else {
-    ADEBUG << "front static obstacle is not existed";
     counter = 0;
     return false;
   }
@@ -677,11 +682,11 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(Frame* const frame,
   static uint64_t counter = 0;
   double obstacle_v = 0;
   if (current_lane_front_obs_index_ >= 0) {
-    double current_speed = cur_reference_line_info_->truck_state()
+    double ego_speed = cur_reference_line_info_->truck_state()
                                .tractor_state()
                                .linear_velocity();
     const double target_cruise_speed = cur_reference_line_info_->cruise_speed();
-    double judge_speed = std::fmax(current_speed, target_cruise_speed);
+    double judge_speed = std::fmax(ego_speed, target_cruise_speed);
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
     if (obst_ptr) {
       if (obst_ptr->is_static()) {
@@ -692,26 +697,12 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(Frame* const frame,
       }
       obstacle_v = obst_ptr->speed();
       ADEBUG << "front obstacle speed : = " << obstacle_v
-             << "crusing speed: = " << target_cruise_speed
-             << "ego speed: = " << current_speed;
-      ADEBUG << "current_speed = " << current_speed;
-      double distance_thr = 30;
-      if (current_speed > obstacle_v) {
-        distance_thr = (current_speed - obstacle_v) *
-                           (current_speed - obstacle_v) *
-                           config_.relative_speed_dis_thr_factor() +
-                       current_speed * config_.ego_speed_dis_thr_factor1();
-      } else {
-        distance_thr = current_speed * config_.ego_speed_dis_thr_factor2();
-      }
-      ADEBUG << "low speed obstacle lane change distance = " << distance_thr;
-      if (distance_thr < config_.min_dis_thr()) {
-        distance_thr = config_.min_dis_thr();
-      } else if (distance_thr > config_.max_dis_thr()) {
-        distance_thr = config_.max_dis_thr();
-      }
-      ADEBUG << "low speed obstacle lane change distance with limit = "
-             << distance_thr;
+             << " crusing speed: = " << target_cruise_speed
+             << " ego speed: = " << ego_speed;
+      ADEBUG << " ego_speed = " << ego_speed;
+      double distance_thr =
+          GetLaneChangeDistanceBySpeed(ego_speed, obst_ptr->speed());
+      ADEBUG << "dynamic obstacle lane change distance: " << distance_thr;
       if ((obst_ptr->speed() * config_.obs_speed_ratio() < judge_speed) &&
           (current_lane_closest_obs_dist_front_ < distance_thr)) {
         counter++;
@@ -754,19 +745,19 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
          << closest_obs_dist_back;
 
   if (closest_obs_front_index >= 0) {
-    double current_speed =
+    double ego_speed =
         frame.truck_state().tractor_state().linear_velocity();
     const Obstacle* front_obstacle_ptr =
         frame.obstacles()[closest_obs_front_index];
     if (!front_obstacle_ptr) {
       return false;
     }
-    ADEBUG << "ego speed: " << current_speed;
+    ADEBUG << "ego speed: " << ego_speed;
     double th_max_dist_front =
-        current_speed * config_.max_safe_distance_front_time() +
+        ego_speed * config_.max_safe_distance_front_time() +
         config_.min_obst_dist_front() + dist_buffer;
     double th_min_dist_front =
-        current_speed * config_.min_safe_distance_front_time() +
+        ego_speed * config_.min_safe_distance_front_time() +
         config_.min_obst_dist_front() + dist_buffer;
     ADEBUG << "farest front distance for space judge = " << th_max_dist_front;
     ADEBUG << "nearest front distance for space judge = " << th_min_dist_front;
@@ -780,12 +771,12 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
       double min_safe_speed_ratio = 1.0 - config_.far_safe_speed_diff_ratio();
       double max_safe_speed_ratio = 1.0 + config_.near_safe_speed_diff_ratio();
       double v_obj_front_judge = 0;
-      if (current_speed > 0) {
-        v_obj_front_judge = (current_speed * max_safe_speed_ratio -
-                             current_speed * min_safe_speed_ratio) /
+      if (ego_speed > 0) {
+        v_obj_front_judge = (ego_speed * max_safe_speed_ratio -
+                             ego_speed * min_safe_speed_ratio) /
                                 (th_max_dist_front - th_min_dist_front) *
                                 (th_max_dist_front - closest_obs_dist_front) +
-                            current_speed * min_safe_speed_ratio;
+                            ego_speed * min_safe_speed_ratio;
       }
       ADEBUG << "front obstacle speed judge threshold after space is content = "
              << v_obj_front_judge;
@@ -805,18 +796,18 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
       return false;
     }
 
-    double current_speed =
+    double ego_speed =
         frame.truck_state().tractor_state().linear_velocity();
     double th_max_dist_back =
         back_obstacle_ptr->is_static()
             ? config_.back_static_obstacle_safe_dis()
-            : (current_speed * config_.max_safe_distance_back_time() +
+            : (ego_speed * config_.max_safe_distance_back_time() +
                config_.min_obst_dist_back()) +
                   dist_buffer;
     double th_min_dist_back =
         back_obstacle_ptr->is_static()
             ? config_.back_static_obstacle_safe_dis()
-            : current_speed * config_.min_safe_distance_back_time() +
+            : ego_speed * config_.min_safe_distance_back_time() +
                   config_.min_obst_dist_back() + dist_buffer;
     ADEBUG << "farest back distance for space judge = " << th_max_dist_back;
     ADEBUG << "nearest back distance for space judge = " << th_min_dist_back;
@@ -830,15 +821,15 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
       double min_safe_speed_ratio = 1.0 - config_.near_safe_speed_diff_ratio();
       double max_safe_speed_ratio = 1.0 + config_.far_safe_speed_diff_ratio();
       double v_obj_back_judge = 0;
-      if (current_speed > 0) {
+      if (ego_speed > 0) {
         v_obj_back_judge =
             back_obstacle_ptr->is_static()
                 ? 0
-                : (current_speed * min_safe_speed_ratio -
-                   current_speed * max_safe_speed_ratio) /
+                : (ego_speed * min_safe_speed_ratio -
+                   ego_speed * max_safe_speed_ratio) /
                           (th_max_dist_back - th_min_dist_back) *
                           (th_max_dist_back - closest_obs_dist_back) +
-                      current_speed * max_safe_speed_ratio;
+                      ego_speed * max_safe_speed_ratio;
       }
       ADEBUG << "back obstacle speed judge threshold after space is content = "
              << v_obj_back_judge;
@@ -1046,7 +1037,6 @@ void LaneDecider::JudgeTrafficEfficiency(const double front_obstacle_v,
         left_ok = false;
       }
     } else {
-      AWARN << "left front obstacle is not existed";
       left_ok = true;
     }
   } else {
@@ -1370,7 +1360,11 @@ void LaneDecider::UpdateStatus(const LaneChangeStatus::Status& status_code,
   }
 }
 
-void LaneDecider::LaneDeciderInit(Frame* const frame) {
+bool LaneDecider::LaneDeciderInit(Frame* const frame) {
+  if (!LoadLaneChangeDisJudgeScheduler()) {
+    return false;
+  }
+  // GetLaneChangeDistanceBySpeed(7.4,5);
   cur_reference_line_info_ = frame->GetCurrentReferenceLineInfo();
   left_reference_line_info_ = frame->GetLeftReferenceLineInfo();
   right_reference_line_info_ = frame->GetRightReferenceLineInfo();
@@ -1397,6 +1391,7 @@ void LaneDecider::LaneDeciderInit(Frame* const frame) {
     left_lane_width_ = 3.75 / 2.0;
     right_lane_width_ = 3.75 / 2.0;
     AERROR << "Failed to get lane width ";
+    return false;
   }
 
   pnc::TurnSignal turn_signal = frame->LaneChangeByPanel();
@@ -1414,6 +1409,66 @@ void LaneDecider::LaneDeciderInit(Frame* const frame) {
     }
   }
   GetNearObstaclesInfo(frame);
+
+  return true;
+}
+
+bool LaneDecider::LoadLaneChangeDisJudgeScheduler() {
+  pnc::Interpolation1DLinear::DataType xy1, xy2;
+
+  for (const auto& scheduler :
+       config_.ego_speed_lane_change_dis_scheduler().scheduler()) {
+    xy1.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler :
+       config_.relative_speed_lane_change_dis_scheduler().scheduler()) {
+    xy2.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  ego_speed_dis_thr_interpolation_table_.reset(
+      new pnc::Interpolation1DLinear);
+  if (!ego_speed_dis_thr_interpolation_table_->Init(xy1)) {
+    AERROR << "ego_speed_dis_thr_interpolation_table Fail to load ";
+    return false;
+  }
+
+  relative_speed_dis_thr_interpolation_table_.reset(
+      new pnc::Interpolation1DLinear);
+  if (!relative_speed_dis_thr_interpolation_table_->Init(xy2)) {
+    AERROR << "relative_speed_dis_thr_interpolation_table Fail to load ";
+    return false;
+  }
+
+  return true;
+}
+
+double LaneDecider::GetLaneChangeDistanceBySpeed(double ego_speed,
+                                                 double obs_speed) const {
+  double distance_thr = 20.0;
+  double speed_diff = ego_speed - obs_speed;
+  if (ego_speed > obs_speed) {
+    if(speed_diff < 2.0) {
+      speed_diff = 2.0;
+    }
+    distance_thr =
+        (speed_diff) * relative_speed_dis_thr_interpolation_table_->Interpolate(speed_diff) +
+        ego_speed * ego_speed_dis_thr_interpolation_table_->Interpolate(ego_speed);
+  ADEBUG << "relative_speed_factor: " << relative_speed_dis_thr_interpolation_table_->Interpolate(speed_diff); 
+  ADEBUG << "relative_speed_factor_dis_thr: " << (speed_diff)*relative_speed_dis_thr_interpolation_table_->Interpolate(speed_diff);        
+  ADEBUG << "ego_speed_dis_thr_factor: " << ego_speed_dis_thr_interpolation_table_->Interpolate(ego_speed);
+  ADEBUG << "ego_speed_dis_thr: " << ego_speed * ego_speed_dis_thr_interpolation_table_->Interpolate(ego_speed);
+  } else {
+    distance_thr = ego_speed * ego_speed_dis_thr_interpolation_table_->Interpolate(ego_speed);
+  }
+  ADEBUG << "lane change distance = " << distance_thr;
+  if (distance_thr < config_.min_dis_thr()) {
+    distance_thr = config_.min_dis_thr();
+  } else if (distance_thr > config_.max_dis_thr()) {
+    distance_thr = config_.max_dis_thr();
+  }
+  ADEBUG << "lane change distance with limit = " << distance_thr;
+  return distance_thr;
 }
 
 void LaneDecider::DirectionDebugLog(

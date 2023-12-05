@@ -1,0 +1,12 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+message LaneChangeScheduler {
+  repeated LaneChangeSchedulerInfo scheduler = 1;
+}
+
+message LaneChangeSchedulerInfo {
+  optional double speed = 1;
+  optional double ratio = 2;
+}
