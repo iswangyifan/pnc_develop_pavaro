@@ -53,32 +53,22 @@ bool LaneDecider::Process(Frame* const frame) {
     return false;
   }
 
-  double now = pnc::Time::NowInSeconds();
-  static bool is_first_run = true;
-  if (is_first_run) {
-    if (!lane_change_status->has_status()) {
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
-    }
-    is_first_run = false;
-  }
-
+  SystemStatusTreatment(frame);
+  
   if (change_direction_enable_ &&
       lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
     pre_desision_direction_ = change_direction_by_paddle_;
     change_direction_ = change_direction_by_paddle_;
-    UpdateStatus(LaneChangeStatus::LANE_CHANGE, now, frame->ego_lane_id());
+    UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_, frame->ego_lane_id());
   }
 
   if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
     ADEBUG << "lane follow status";
-    if (!IsOnNonRightRoad(frame)) {
-      non_right_lane_time_ = pnc::Time::NowInSeconds();
-    }
     if (IsNeedChangeLane(frame) && CheckLaneByDirection(frame) &&
         (CheckSpaceByDirection(frame) || SelectSpaceByDirection(frame))) {
-      if (now - lane_change_status->timestamp() >
+      if (current_time_ - lane_change_status->timestamp() >
           config_.lane_follow_keep_time()) {
-        UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, now,
+        UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
                      frame->ego_lane_id());
         ADEBUG << "update status lane_follow to lane_change_prepare";
       } else {
@@ -92,12 +82,12 @@ bool LaneDecider::Process(Frame* const frame) {
     if (IsNeedChangeLane(frame)) {
       if (CheckLaneByDirection(frame)) {
         if (CheckSpaceByDirection(frame)) {
-          if (now - lane_change_status->timestamp() >
+          if (current_time_ - lane_change_status->timestamp() >
               config_.lane_change_prepare_keep_time()) {
             ADEBUG << "update status lane_change_prepare to lane_change";
             change_direction_ = pre_desision_direction_;
             no_need_change_counter_ = 0;
-            UpdateStatus(LaneChangeStatus::LANE_CHANGE, now,
+            UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
                          frame->ego_lane_id());
           } else {
             ADEBUG << "lane_prepare waits for prepare_keep_time to lane_change";
@@ -105,11 +95,11 @@ bool LaneDecider::Process(Frame* const frame) {
         } else {
           static int select_space_failure_counter = 0;
           if (SelectSpaceByDirection(frame)) {
-            if (now - lane_change_status->timestamp() >
+            if (current_time_ - lane_change_status->timestamp() >
                 config_.lane_change_max_prepare_keep_time()) {
               no_need_change_counter_ = 0;
               select_space_failure_counter = 0;
-              UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+              UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                            frame->ego_lane_id());
               pre_desision_direction_ = LaneChangeDirection::FORWARD;
               AERROR << "select space process is timeout, update status "
@@ -121,7 +111,7 @@ bool LaneDecider::Process(Frame* const frame) {
           if (select_space_failure_counter >
               config_.select_space_failure_counter()) {
             select_space_failure_counter = 0;
-            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                          frame->ego_lane_id());
             pre_desision_direction_ = LaneChangeDirection::FORWARD;
             AERROR << "select space process can't select available space in "
@@ -133,12 +123,12 @@ bool LaneDecider::Process(Frame* const frame) {
         AERROR << "lane condition is not allowed, update status "
                   "lane_change_prepare to "
                   "lane_follow";
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
       }
     } else {
       AERROR << "lane change need is not exsited in prerapre, update status "
                 "lane_change_prepare to lane_follow";
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
     }
   } else if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
     ADEBUG << "lane change status, derection is : ";
@@ -156,7 +146,7 @@ bool LaneDecider::Process(Frame* const frame) {
            << lane_change_sucess_judge_dis;
     if (std::fabs(last_front_bumper_sl_.l()) < lane_change_sucess_judge_dis) {
       if (last_change_direction_enable_ && !change_direction_enable_) {
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
         change_direction_ = LaneChangeDirection::FORWARD;
         change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
@@ -167,7 +157,7 @@ bool LaneDecider::Process(Frame* const frame) {
       if (!last_change_direction_enable_ && !change_direction_enable_) {
         if (IsNeedChangeLane(frame)) {
           if (!CheckLaneByDirection(frame)) {
-            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                          frame->ego_lane_id());
             pre_desision_direction_ = LaneChangeDirection::FORWARD;
             change_direction_ = LaneChangeDirection::FORWARD;
@@ -175,7 +165,7 @@ bool LaneDecider::Process(Frame* const frame) {
                       "failure, lane condition is not content";
           }
           if (!CheckSpaceByDirection(frame)) {
-            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                          frame->ego_lane_id());
             pre_desision_direction_ = LaneChangeDirection::FORWARD;
             change_direction_ = LaneChangeDirection::FORWARD;
@@ -183,7 +173,7 @@ bool LaneDecider::Process(Frame* const frame) {
                       "failure, space is not content";
           }
         } else {
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
@@ -198,7 +188,7 @@ bool LaneDecider::Process(Frame* const frame) {
              "machine still in lane_change";
       if (cur_refrence_line_info->reference_line().id() !=
           lane_change_status->path_id()) {
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
         change_direction_ = LaneChangeDirection::FORWARD;
         change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
@@ -208,10 +198,7 @@ bool LaneDecider::Process(Frame* const frame) {
       }
     }
   }
-  last_left_lane_width_ = left_lane_width_;
-  last_right_lane_width_ = right_lane_width_;
-  last_front_bumper_sl_.set_l(front_bumper_sl_.l());
-  last_change_direction_enable_ = change_direction_enable_;
+ 
   bool set_prioritized_reference_status = false;
   if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
     set_prioritized_reference_status =
@@ -223,6 +210,14 @@ bool LaneDecider::Process(Frame* const frame) {
   if (!set_prioritized_reference_status) {
     return false;
   }
+
+  //status storage
+  last_left_lane_width_ = left_lane_width_;
+  last_right_lane_width_ = right_lane_width_;
+  last_front_bumper_sl_.set_l(front_bumper_sl_.l());
+  last_change_direction_enable_ = change_direction_enable_;
+  last_hnp_work_status_ = hnp_work_status_;
+
   return true;
 }
 
@@ -240,14 +235,8 @@ bool LaneDecider::Process(const std::string& target_lane_id,
     AERROR << "Lane_Decider inits with failure";
     return false;
   }
-  double now = pnc::Time::NowInSeconds();
-  static bool is_first_run = true;
-  if (is_first_run) {
-    if (!lane_change_status->has_status()) {
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
-    }
-    is_first_run = false;
-  }
+ 
+  SystemStatusTreatment(frame);
 
   static int lane_change_stay_counter = 0;
   const int stay_threshold = std::numeric_limits<int>::max();
@@ -265,13 +254,13 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       if (target_lane_id == frame->ego_lane_id()) {
         ADEBUG << "RoadChange Stage: target lane equal with ego, keep forward";
         ignore_prepare = false;
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
       } else if (target_lane_id != left_lane_id &&
                  target_lane_id != right_lane_id) {
         ADEBUG << "RoadChange Stage: target lane " << target_lane_id
                << " not reachable, keep forward";
         ignore_prepare = false;
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
       } else {
         pre_desision_direction_ = target_lane_id == left_lane_id
                                       ? LaneChangeDirection::LEFT
@@ -280,21 +269,21 @@ bool LaneDecider::Process(const std::string& target_lane_id,
           if (CheckSpaceByDirection(frame)) {
             ADEBUG << "RoadChange Stage: update status to lane_change";
             change_direction_ = pre_desision_direction_;
-            UpdateStatus(LaneChangeStatus::LANE_CHANGE, now,
+            UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
                          frame->ego_lane_id());
           } else if (!ignore_prepare && SelectSpaceByDirection(frame)) {
             ADEBUG << "RoadChange Stage: update status to lane_change_prepare";
-            UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, now,
+            UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
                          frame->ego_lane_id());
           } else {
             ADEBUG << "RoadChange Stage: space not satisfied, keep forward";
-            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                          frame->ego_lane_id());
           }
         } else {
           ADEBUG << "RoadChange Stage: lane not satisfied, keep forward";
           ignore_prepare = false;
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
         }
       }
@@ -303,22 +292,22 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       lane_change_stay_counter = 0;
       if (CheckLaneByDirection(frame)) {
         if (CheckSpaceByDirection(frame)) {
-          if (ignore_prepare || now - lane_change_status->timestamp() >
+          if (ignore_prepare || current_time_ - lane_change_status->timestamp() >
                                     config_.lane_change_prepare_keep_time()) {
             ADEBUG << "update status lane_change_prepare to lane_change";
             change_direction_ = pre_desision_direction_;
             no_need_change_counter_ = 0;
-            UpdateStatus(LaneChangeStatus::LANE_CHANGE, now,
+            UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
                          frame->ego_lane_id());
           }
         } else {
           static int select_space_failure_counter = 0;
           if (SelectSpaceByDirection(frame)) {
-            if (now - lane_change_status->timestamp() >
+            if (current_time_ - lane_change_status->timestamp() >
                 config_.lane_change_max_prepare_keep_time()) {
               no_need_change_counter_ = 0;
               select_space_failure_counter = 0;
-              UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+              UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                            frame->ego_lane_id());
               pre_desision_direction_ = LaneChangeDirection::FORWARD;
               ADEBUG << "select space process is timeout, update status "
@@ -330,7 +319,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
           if (select_space_failure_counter >
               config_.select_space_failure_counter()) {
             select_space_failure_counter = 0;
-            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                          frame->ego_lane_id());
             pre_desision_direction_ = LaneChangeDirection::FORWARD;
             ADEBUG << "select space process can't select available space in "
@@ -343,7 +332,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
         ignore_prepare = false;
         ADEBUG << "lane is not allowed, update status lane_change_prepare to "
                   "lane_follow";
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
       }
       break;
     case LaneChangeStatus::LANE_CHANGE: {
@@ -359,7 +348,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
       if (std::fabs(last_front_bumper_sl_.l()) < lane_change_sucess_judge_dis) {
         // if (!CheckLaneByDirection(frame) &&
         //     lane_change_stay_counter < stay_threshold) {
-        //   UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+        //   UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
         //                frame->ego_lane_id());
         //   pre_desision_direction_ = LaneChangeDirection::FORWARD;
         //   change_direction_ = LaneChangeDirection::FORWARD;
@@ -369,7 +358,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
         // }
         if (!CheckSpaceByDirection(frame) &&
             lane_change_stay_counter < stay_threshold) {
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
@@ -380,7 +369,7 @@ bool LaneDecider::Process(const std::string& target_lane_id,
         ADEBUG << "lane_change sucess, not check lane and space "
                   ", but lane_change state still in lane_change";
         if (frame->ego_lane_id() == target_lane_id) {
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now,
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
@@ -1235,7 +1224,6 @@ bool LaneDecider::CheckLaneByDirection(Frame* const frame) {
 bool LaneDecider::SetPrioritizedReferenceLineInfos(
     const LaneChangeDirection& direction, Frame* const frame) {
   std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
-  double now = pnc::Time::NowInSeconds();
   if (direction == LaneChangeDirection::FORWARD) {
     ADEBUG << "forward, there is no lane change request";
     reference_line_infos_priority.push_back(cur_reference_line_info_);
@@ -1245,7 +1233,7 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
       reference_line_infos_priority.push_back(left_reference_line_info_);
     } else {
       AWARN << "Left lane is not existed, so it can't become target lane";
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
     }
     reference_line_infos_priority.push_back(cur_reference_line_info_);
   } else if (direction == LaneChangeDirection::RIGHT) {
@@ -1254,7 +1242,7 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
       reference_line_infos_priority.push_back(right_reference_line_info_);
     } else {
       AWARN << "Right lane is not existed, so it can't become target lane";
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now, frame->ego_lane_id());
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
     }
     reference_line_infos_priority.push_back(cur_reference_line_info_);
   }
@@ -1270,9 +1258,8 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
 
 bool LaneDecider::CheckLongTimeOnNonRightRoad(Frame* const frame,
                                               LaneChangeDirection* direction) {
-  double now = pnc::Time::NowInSeconds();
   if (IsOnNonRightRoad(frame) && right_reference_line_info_ &&
-      (now - non_right_lane_time_) > config_.non_right_lane_running_time()) {
+      (current_time_ - non_right_lane_time_) > config_.non_right_lane_running_time()) {
     *direction = LaneChangeDirection::RIGHT;
     ADEBUG << "Truck is on non-right road for a long time, need change to "
               "right lane";
@@ -1364,7 +1351,8 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   if (!LoadLaneChangeDisJudgeScheduler()) {
     return false;
   }
-  // GetLaneChangeDistanceBySpeed(7.4,5);
+  current_time_ = pnc::Time::NowInSeconds();
+
   cur_reference_line_info_ = frame->GetCurrentReferenceLineInfo();
   left_reference_line_info_ = frame->GetLeftReferenceLineInfo();
   right_reference_line_info_ = frame->GetRightReferenceLineInfo();
@@ -1394,6 +1382,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
     return false;
   }
 
+  //pad signal for lane_change
   pnc::TurnSignal turn_signal = frame->LaneChangeByPanel();
   bool trigger = frame->LaneChangeByPanelTriggerStatus();
   if (trigger) {
@@ -1408,6 +1397,9 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
       change_direction_enable_ = false;
     }
   }
+
+  //system state
+  hnp_work_status_ = frame->GetHNPStatus();
   GetNearObstaclesInfo(frame);
 
   return true;
@@ -1471,6 +1463,25 @@ double LaneDecider::GetLaneChangeDistanceBySpeed(double ego_speed,
   return distance_thr;
 }
 
+void LaneDecider::SystemStatusTreatment(Frame* const frame) {
+  static bool is_hnp_work_status_first_run = true;
+  if(last_hnp_work_status_ == pnc::HNPStatus::HNP_CONTROL && hnp_work_status_ != pnc::HNPStatus::HNP_CONTROL) {
+    is_hnp_work_status_first_run = true;
+  }
+
+  if(hnp_work_status_ == pnc::HNPStatus::HNP_CONTROL) {
+    if(is_hnp_work_status_first_run) {
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
+      is_hnp_work_status_first_run = false;
+    }
+    if (!IsOnNonRightRoad(frame)) {
+      non_right_lane_time_ = pnc::Time::NowInSeconds();
+    }
+  } else {
+    UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
+    non_right_lane_time_ = pnc::Time::NowInSeconds();
+  }
+}
 void LaneDecider::DirectionDebugLog(
     const LaneChangeDirection& direction) const {
   switch (direction) {

@@ -98,6 +98,11 @@ class Frame {
   double GetReflineInfoBuildTime() {
     return refline_info_build_time_;
   }
+  pnc::HNPStatus::Status GetHNPStatus() {
+    return local_view_.HNP_status->status();
+  }
+
+  void SystemStatusTreatment(Frame* const frame);
 
  private:
   void Reset();
