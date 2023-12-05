@@ -129,9 +129,6 @@ bool SpeedOptimizer::Process(
           s_upper_bound = std::fmin(s_upper_bound, s_upper);
         } else {
           s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
-          if(s_upper_bound - s_lower_bound > 12.0){
-            s_upper_bound -= 9.0;
-          }
         }
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
