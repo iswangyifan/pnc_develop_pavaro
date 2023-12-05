@@ -6,7 +6,7 @@
 #define PLANNING_TASKS_OPTIMIZERS_SPEED_OPTIMIER_SPEED_OPTIMIZER_H_
 
 #include "planning/tasks/task.h"
-
+#include "planning/tasks/optimizers/speed_optimizer/kinematic_limit.h"
 namespace deepway {
 namespace planning {
 
@@ -28,6 +28,8 @@ class SpeedOptimizer : public Task {
  private:
   std::vector<std::pair<double, double>> ds_bounds_;
   std::vector<std::pair<double, double>> s_bounds_;
+
+  std::vector<KinematicState> lower_kine_state_;
 };
 
 }  // namespace planning

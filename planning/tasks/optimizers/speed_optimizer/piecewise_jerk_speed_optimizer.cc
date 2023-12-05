@@ -252,15 +252,15 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
                                  &constraint_index);
 
   // if stop traj, add end_state constraint
-  if (!ds_ref_.empty() && std::fabs(ds_ref_.back()) < 0.1) {
-    ADEBUG << "add end state constraint for stop traj, s: " << s_ref_.back()
-           << " ds: " << ds_ref_.back();
-    CalculateAffineEndConstraint(lower_bounds, upper_bounds, &variables,
-                                 &constraint_index);
-  }else{
+  // if (!ds_ref_.empty() && std::fabs(ds_ref_.back()) < 0.1) {
+  //   ADEBUG << "add end state constraint for stop traj, s: " << s_ref_.back()
+  //          << " ds: " << ds_ref_.back();
+  //   CalculateAffineEndConstraint(lower_bounds, upper_bounds, &variables,
+  //                                &constraint_index);
+  // }else{
     CalculateAffineEndConstraint_Acc(lower_bounds, upper_bounds, &variables,
                                  &constraint_index);
-  }
+  // }
 
   int ind_p = 0;
   for (int i = 0; i < num_of_variables; ++i) {
