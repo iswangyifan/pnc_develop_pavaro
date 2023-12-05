@@ -47,6 +47,11 @@ class DynamicModelNode : public rclcpp::Node {
     Reset();
     ResetTrailerPose();
 
+    auto GenerateCallbackGroup = [this]() {
+    return this->create_callback_group(
+        rclcpp::CallbackGroupType::MutuallyExclusive);
+    };
+
     // pub
     loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
         "/localization/output", 1);
@@ -84,17 +89,20 @@ class DynamicModelNode : public rclcpp::Node {
             "/perception/em/trailer_angle", 1);
 
     // timer
+    static auto timer_callback_group_100hz = GenerateCallbackGroup();
     timer_100Hz_ = rclcpp::create_timer(
         this, this->get_clock(), std::chrono::milliseconds(10),
-        std::bind(&DynamicModelNode::TimerCallback100Hz, this));
+        std::bind(&DynamicModelNode::TimerCallback100Hz, this),timer_callback_group_100hz);
 
+    static auto timer_callback_group_50hz = GenerateCallbackGroup();
     timer_50Hz_ = rclcpp::create_timer(
         this, this->get_clock(), std::chrono::milliseconds(20),
-        std::bind(&DynamicModelNode::TimerCallback50Hz, this));
+        std::bind(&DynamicModelNode::TimerCallback50Hz, this),timer_callback_group_50hz);
 
+    static auto timer_callback_group_10hz = GenerateCallbackGroup();
     timer_10Hz_ = rclcpp::create_timer(
         this, this->get_clock(), std::chrono::milliseconds(100),
-        std::bind(&DynamicModelNode::TimerCallback10Hz, this));
+        std::bind(&DynamicModelNode::TimerCallback10Hz, this),timer_callback_group_10hz);
 
     // sub
     reset_localization_sub_ = this->create_subscription<

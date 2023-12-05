@@ -7,7 +7,13 @@
 
 int main(int argc, char *argv[]) {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<deepway::simulator::DynamicModelNode>());
+  // rclcpp::spin(std::make_shared<deepway::simulator::DynamicModelNode>());
+
+  rclcpp::executors::MultiThreadedExecutor executor;
+  auto dynamic_model_node = std::make_shared<deepway::simulator::DynamicModelNode>();
+  executor.add_node(dynamic_model_node);
+  executor.spin();
+
   rclcpp::shutdown();
   return 0;
 }
