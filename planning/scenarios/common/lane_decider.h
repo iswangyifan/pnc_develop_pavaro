@@ -71,11 +71,13 @@ class LaneDecider {
                                         Frame* const frame);
   bool LoadLaneChangeDisJudgeScheduler();
   double GetLaneChangeDistanceBySpeed(double ego_speed, double obs_speed) const;
+  void SystemStatusTreatment(Frame* const frame);
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
   bool load_default_config_ = false;
   LaneDeciderConfig config_;
   std::shared_ptr<PlanningInternal> internal_;
   pnc::TruckConfig truck_config_;
+  double current_time_ = pnc::Time::NowInSeconds();
   double non_right_lane_time_ = pnc::Time::NowInSeconds();
 
   LaneChangeDirection change_direction_ = LaneChangeDirection::FORWARD;
@@ -119,6 +121,8 @@ class LaneDecider {
   std::unique_ptr<LaneChangeSpeedDecider> lane_change_speed_decider_ptr_;
   std::unique_ptr<pnc::Interpolation1DLinear> ego_speed_dis_thr_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> relative_speed_dis_thr_interpolation_table_;
+  pnc::HNPStatus::Status hnp_work_status_;
+  pnc::HNPStatus::Status last_hnp_work_status_;
 };
 
 }  // namespace planning
