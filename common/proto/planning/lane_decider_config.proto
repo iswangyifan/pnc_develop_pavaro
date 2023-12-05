@@ -2,6 +2,8 @@ syntax = "proto2";
 
 package deepway.planning;
 
+import "lane_change_scheduler_config.proto";
+
 message LaneDeciderConfig {
   optional double test = 1;
   optional double max_safe_distance_front_time = 2;
@@ -54,4 +56,7 @@ message LaneDeciderConfig {
   optional bool enable_lane_change_speed_decider = 49;
   optional double space_hysteresis_buffer = 50;
   optional double lane_change_sucess_judge_buffer = 51;
+  optional LaneChangeScheduler static_obstacle_lane_change_dis_schedule = 52;
+  optional LaneChangeScheduler ego_speed_lane_change_dis_scheduler = 53;
+  optional LaneChangeScheduler relative_speed_lane_change_dis_scheduler = 54;
 }
