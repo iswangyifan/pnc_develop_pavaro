@@ -19,10 +19,10 @@ namespace deepway {
 namespace planning {
 constexpr double kMathEpsilon = 1e-5;
 
-constexpr double kStopBuffer = 10.0;
-constexpr double kYieldBuffer = 1.0;
-constexpr double kFollowBuffer = 10.0;
-constexpr double kOverTakeBuffer = 1.0;
+// constexpr double kStopBuffer = 10.0;
+// constexpr double kYieldBuffer = 1.0;
+// constexpr double kFollowBuffer = 10.0;
+// constexpr double kOverTakeBuffer = 1.0;
 
 SpeedOptimizer::SpeedOptimizer(
     const pnc::TaskConfig& config,
@@ -116,26 +116,21 @@ bool SpeedOptimizer::Process(
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+      const double lon_buffer = st_boundary.longitudinal_distance_buffer();
 
       double s_lower = 0.0;
       double s_upper = 0.0;
       if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper, lon_decision)) {
         continue;
       }
-
       if (lon_decision.has_stop()) {
-        if (lon_decision.stop().obstacle_stop_type() ==
-            ObstacleStopType::DESTINATION) {
-          s_upper_bound = std::fmin(s_upper_bound, s_upper);
-        } else {
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - kStopBuffer);
-        }
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
       } else if (lon_decision.has_follow()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - kFollowBuffer);
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
       } else if (lon_decision.has_overtake() && s_lower > 0.1) {
-        s_lower_bound = std::fmax(s_lower_bound + kOverTakeBuffer, s_lower);
+        s_lower_bound = std::fmax(s_lower_bound + lon_buffer, s_lower);
       } else if (lon_decision.has_yield()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - kYieldBuffer);
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
       }
 
       if (kine_lower_s + 0.7 <= s_upper - 0.1) {
