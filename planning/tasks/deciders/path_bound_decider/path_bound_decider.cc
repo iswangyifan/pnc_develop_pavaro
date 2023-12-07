@@ -66,8 +66,8 @@ bool IsWithinPathDeciderScopeObstacle(const Obstacle& obstacle) {
     return false;
   }
   // Obstacle should not be moving obstacle.
-  // if (obstacle.speed() > FLAGS_static_obstacle_speed_threshold) {
-  if (!obstacle.is_static()) {
+  if (obstacle.speed() > FLAGS_static_obstacle_speed_threshold) {
+  // if (!obstacle.is_static()) {
     ADEBUG << "obstacle(" << obstacle.id() << ") is not static, and speed is "
            << obstacle.speed();
     return false;
