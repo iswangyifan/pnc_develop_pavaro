@@ -1662,10 +1662,10 @@ bool PathBoundDecider::ExtendBound(
       |<---------------->|
   */
 
-  ExtendLaneBound(single_left_obstalce_sections, true, *obstacles_bound,
-                  lane_bound);
-  ExtendLaneBound(single_right_obstalce_sections, false, *obstacles_bound,
-                  lane_bound);
+  // ExtendLaneBound(single_left_obstalce_sections, true, *obstacles_bound,
+  //                 lane_bound);
+  // ExtendLaneBound(single_right_obstalce_sections, false, *obstacles_bound,
+  //                 lane_bound);
 
   return true;
 }
@@ -2213,7 +2213,7 @@ void PathBoundDecider::DrawDebugInfo(const PathBoundary& path_bound,
     s += ds;
   }
 
-  for (int i = -3.5; i < 3.5; i += 3.5) {
+  for (int i = -3; i <= 3; i += 3) {
     auto center_line = chart_bound->add_line();
     (*center_line->mutable_properties())["color"] = "r";
     pnc::Point2D* start_p = center_line->add_point();
