@@ -91,6 +91,7 @@ class Frame {
   const pnc::Vec2d& destination() const;
   const double DistToChangePoint() const;
   const std::vector<std::string>& LanesToChangePoint() const;
+  const pnc::Routing::DirectionType& DirectionToChangePoint() const;
   void ClearLanesToChangePoint() { lane_ids_.clear(); };
   pnc::TurnSignal LaneChangeByPanel() const;
   bool LaneChangeByPanelTriggerStatus() const;

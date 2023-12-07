@@ -48,6 +48,33 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
            change_point_dist <=
                FLAGS_road_change_near_distance_threshold * lanes_to_target;
   }
+  // check direction (due to emlane id jump)
+  if (target_lane_id != frame->ego_lane_id()) {
+    bool lane_id_jump = false;
+    switch (frame->DirectionToChangePoint()) {
+      case pnc::Routing::LEFT:
+        if (!frame->GetLeftReferenceLineInfo() ||
+            frame->GetLeftReferenceLineInfo()->reference_line().id() !=
+                target_lane_id) {
+          lane_id_jump = true;
+        }
+        break;
+      case pnc::Routing::RIGHT:
+        if (!frame->GetRightReferenceLineInfo() ||
+            frame->GetRightReferenceLineInfo()->reference_line().id() !=
+                target_lane_id) {
+          lane_id_jump = true;
+        }
+        break;
+      default:
+        break;
+    }
+    if (lane_id_jump) {
+      frame->ClearLanesToChangePoint();
+      target_lane_id = frame->ego_lane_id();
+      AERROR << "RoadChange : target lane mismatch environment, clear lane_ids";
+    }
+  }
   if(!lane_decider_ptr_->Process(target_lane_id, near, frame)) {
     return Stage::Status::ERROR;
   }

@@ -438,6 +438,10 @@ const std::vector<std::string>& Frame::LanesToChangePoint() const {
   return lane_ids_;
 }
 
+const pnc::Routing::DirectionType& Frame::DirectionToChangePoint() const {
+  return change_direction_;
+}
+
 void Frame::Reset() {
   ego_lane_id_.clear();
   recommended_lane_id_.clear();
