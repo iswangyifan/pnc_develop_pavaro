@@ -126,7 +126,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       pnc::Clamp(acceleration_cmd_kinematic_, -4.0, 0.0);
   ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_;
   ADEBUG << "path_remain_: " << path_remain_;
-  if (path_remain_ < config_.phase_one_path_threshold()) {
+
+  if (pnc::TruckStateProvider::speed() > 0.1 && path_remain_ < config_.phase_one_path_threshold())
+  {
     // acceleration_cmd = std::min(acceleration_cmd,
     // acceleration_cmd_kinematic_);
     // acceleration_cmd += -0.5;
@@ -135,6 +137,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     {
       acceleration_cmd = -0.2;
     }
+  }
     
     if (path_remain_ < config_.phase_two_path_threshold()) {
       acceleration_cmd =
@@ -154,7 +157,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       acceleration_cmd = std::min(acceleration_cmd, -1.0);
       ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
     }
-  }
+  
+
   if (path_remain_ <= config_.phase_three_path_threshold() &&
       pnc::TruckStateProvider::speed() <= 0.01 &&
       preview_acceleration_reference_ < 0.01) {

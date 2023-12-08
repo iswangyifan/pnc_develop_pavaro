@@ -72,11 +72,11 @@ DEFINE_double(
 DEFINE_double(speed_lower_bound, -0.1, "The lowest speed allowed.");
 DEFINE_double(speed_upper_bound, 40.0, "The highest speed allowed.");
 
-DEFINE_double(longitudinal_acceleration_lower_bound, -3.0,
+DEFINE_double(longitudinal_acceleration_lower_bound, -6.0,
               "The lowest longitudinal acceleration allowed.");
 DEFINE_double(longitudinal_acceleration_upper_bound, 3.0,
               "The highest longitudinal acceleration allowed.");
-DEFINE_double(comfortable_longitudinal_acceleration_lower_bound, -2.0,
+DEFINE_double(comfortable_longitudinal_acceleration_lower_bound, -3.0,
               "The comfortable longitudinal acceleration.");
 DEFINE_double(comfortable_longitudinal_acceleration_upper_bound, 1.5,
               "The comfortable longitudinal acceleration.");

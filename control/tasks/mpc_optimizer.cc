@@ -206,10 +206,17 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     double current_control_time = pnc::Time::NowInSeconds();
     // ADEBUG << " matched point time: = " << std::fixed
     //        << std::setprecision(10) << current_control_time << " s. ";
-
+    if (pnc::TruckStateProvider::speed() > 1.8)
+    {
     matched_point_ =
         std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
             current_control_time));
+    } else
+    {
+    matched_point_ =
+        std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+    }
+    
 
     debug->mutable_matched_point()->CopyFrom(matched_point_);
     ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
@@ -276,8 +283,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   std::vector<double> mpc_sample_time;
   double preview_time = 0.0;
   for (int i = 0; i <= prediction_horizon_; ++i) {
-    if (real_vehicle_speed < 0.5) {
-      preview_time = 0.0;
+    if (real_vehicle_speed > 10.0) {
+      preview_time = 0.3;
     } else {
       preview_time = 0.0;
     }
@@ -314,6 +321,10 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   UpdateQRMatrix(debug);
 
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+    mpc_solver_.ResetFirstControlBound();
+  }
+
+  if (local_view.trajectory->is_replan()) {
     mpc_solver_.ResetFirstControlBound();
   }
 

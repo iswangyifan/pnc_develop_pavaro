@@ -327,10 +327,8 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   }
 
   // cost function
-  // const double speed = (cruise_speed_ + init_speed_) / 2.0;
-  const double speed = pnc::TruckStateProvider::speed();
   truck_Q_(0, 0) = weights_.l();
-  truck_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
+  truck_Q_(1, 1) = weights_.theta();
   truck_Q_(2, 2) = weights_.beta();
   truck_Q_(3, 3) = weights_.kappa();
   truck_R_(0, 0) = weights_.dkappa();
@@ -353,10 +351,10 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
     Zl_(1, 1) = weights_.target_theta_slack();
     Zu_(0, 0) = weights_.target_l_slack();
     Zu_(1, 1) = weights_.target_theta_slack();
-    lls_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack_(),
-                                  weights_.max_target_theta_slack_()).finished();
-    lus_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack_(),
-                                  weights_.max_target_theta_slack_()).finished();
+    lls_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack(),
+                                  weights_.max_target_theta_slack()).finished();
+    lus_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack(),
+                                  weights_.max_target_theta_slack()).finished();
   } else {
     target_index_ = std::numeric_limits<int>::max();
   }
@@ -514,72 +512,12 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   }
 
   // cost function
-  // const double speed = (cruise_speed_ + init_speed_) / 2.0;
-  const double speed = std::fmax(1.0, pnc::TruckStateProvider::speed());
   tractor_Q_(0, 0) = weights_.l();
-  if (speed > 75.0 / 3.6) {
-    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed * speed, 5.0) * 2.0;
-    tractor_Q_(2, 2) = weights_.kappa() * speed;
-    tractor_R_(0, 0) = weights_.dkappa() * speed * 2.0;
-  } else if (speed > 55.0 / 3.6) {
-    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed * speed, 5.0);
-    tractor_Q_(2, 2) = weights_.kappa() * speed;
-    tractor_R_(0, 0) = weights_.dkappa() * speed;
-  } else if (speed > 45 / 3.6) {
-    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-    tractor_Q_(2, 2) = weights_.kappa() * speed;
-    tractor_R_(0, 0) = weights_.dkappa() * speed / 1.5;  // 1.0 50km/h速度变道，师傅评价非常舒适，考虑比赛限制，要稍微快一点
-  } else if (speed > 35 / 3.6) {
-    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-    tractor_Q_(2, 2) = weights_.kappa() * speed;
-    tractor_R_(0, 0) = weights_.dkappa() * speed / 5.0;  // 8.0稍微晃
-  } else {
-    tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-    tractor_Q_(2, 2) = weights_.kappa() * speed;
-    tractor_R_(0, 0) = weights_.dkappa() * speed;
-    if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
-      if (speed > 25 / 3.6) {
-        tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-        tractor_Q_(2, 2) = weights_.kappa() * speed;
-        tractor_R_(0, 0) = weights_.dkappa() * speed / 17.0;
-      } else if (speed > 15 / 3.6) {
-        tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-        tractor_Q_(2, 2) = weights_.kappa() * speed;
-        tractor_R_(0, 0) = weights_.dkappa() * speed / 20.0;  // 35 比这个晃一点
-      } else if (speed > 5 / 3.6 ) {
-        tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-        tractor_Q_(2, 2) = weights_.kappa() * speed;
-        tractor_R_(0, 0) = weights_.dkappa() * speed / 90.0;  // 100 晃动会更小点
-      } else {
-        tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-        tractor_Q_(2, 2) = weights_.kappa() * speed;
-        tractor_R_(0, 0) = weights_.dkappa() * speed / 150.0;
-      }
-    }
-  }
-  
-  // else if (speed > 25 / 3.6)  {
-  //   tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-  //   tractor_Q_(2, 2) = weights_.kappa() * speed;
-  //   tractor_R_(0, 0) = weights_.dkappa() * speed / 17.0;
-  // } else if (speed > 15 / 3.6 &&
-  //            lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
-  //   tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-  //   tractor_Q_(2, 2) = weights_.kappa() * speed;
-  //   tractor_R_(0, 0) = weights_.dkappa() * speed / 30.0;  // 35 比这个晃一点
-  // } else if (speed > 5 / 3.6 &&
-  //            lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
-  //   tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-  //   tractor_Q_(2, 2) = weights_.kappa() * speed;
-  //   tractor_R_(0, 0) = weights_.dkappa() * speed / 120.0;  // 100 晃动会更小点
-  // } else if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
-  //   tractor_Q_(1, 1) = weights_.theta() * std::fmax(speed * speed, 5.0);
-  //   tractor_Q_(2, 2) = weights_.kappa() * speed;
-  //   tractor_R_(0, 0) = weights_.dkappa() * speed / 150.0;
-  // }
-  
+  tractor_Q_(1, 1) = weights_.theta();
+  tractor_Q_(2, 2) = weights_.kappa();
+  tractor_R_(0, 0) = weights_.dkappa();
   tractor_q_[0] = -weights_.l() * target_l_;
-  // tractor_q_[1] = -weights_.theta() * std::fmax(speed * speed, 5.0) * target_theta_error_;
+  // tractor_q_[1] = -weights_.theta() * target_theta_error_;
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     tractor_ocp_qps_[i].Q = tractor_Q_;
     tractor_ocp_qps_[i].R = tractor_R_;
@@ -598,10 +536,10 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     Zl_(1, 1) = weights_.target_theta_slack();
     Zu_(0, 0) = weights_.target_l_slack();
     Zu_(1, 1) = weights_.target_theta_slack();
-    lls_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack_(),
-                                  weights_.max_target_theta_slack_()).finished();
-    lus_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack_(),
-                                  weights_.max_target_theta_slack_()).finished();
+    lls_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack(),
+                                  weights_.max_target_theta_slack()).finished();
+    lus_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack(),
+                                  weights_.max_target_theta_slack()).finished();
   } else {
     target_index_ = std::numeric_limits<int>::max();
   }
@@ -613,13 +551,36 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   for (int i = 1; i < num_of_knots_ && i < target_index_; ++i) {
     std::pair<double, double> bound = 
         CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
+    double l_lb = bound.first;
+    double l_ub = bound.second;
+    Zl_opl_(0, 0) = weights_.target_l_slack();
+    Zu_opl_(0, 0) = weights_.target_l_slack();
+    if (init_state_(0) > 0.0) {
+      l_lb = -0.01;
+      lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+      lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+    } else {
+      l_ub = 0.01;
+      lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+      lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+    }
+    
+    tractor_ocp_qps_[i].Zl = Zl_opl_;
+    tractor_ocp_qps_[i].Zu = Zu_opl_;
+    tractor_ocp_qps_[i].zl = zl_opl_; 
+    tractor_ocp_qps_[i].zu = zu_opl_;
+    tractor_ocp_qps_[i].idxs = {0};
+    tractor_ocp_qps_[i].lls = lls_opl_;
+    tractor_ocp_qps_[i].lus = lus_opl_;
+
+    
     tractor_ocp_qps_[i].idxbx = {0, 1, 2};
     tractor_ocp_qps_[i].lbx = 
-        (Eigen::VectorXd(3) << bound.first, 
+        (Eigen::VectorXd(3) << l_lb, 
                                -FLAGS_tractor_heading_error_bound,
                                -kappa_limit_).finished();
     tractor_ocp_qps_[i].ubx = 
-        (Eigen::VectorXd(3) << bound.second, 
+        (Eigen::VectorXd(3) << l_ub, 
                                FLAGS_tractor_heading_error_bound,
                                kappa_limit_).finished();
   }

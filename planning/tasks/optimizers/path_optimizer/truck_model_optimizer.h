@@ -230,6 +230,14 @@ class TruckModelOptimizer {
   Eigen::VectorXd zu_ = Eigen::VectorXd::Zero(2);
   Eigen::VectorXd lls_ = Eigen::VectorXd::Zero(2);
   Eigen::VectorXd lus_ = Eigen::VectorXd::Zero(2);
+
+  // slack matrxi
+  Eigen::MatrixXd Zl_opl_ = Eigen::MatrixXd::Zero(1, 1);
+  Eigen::MatrixXd Zu_opl_= Eigen::MatrixXd::Zero(1, 1);
+  Eigen::VectorXd zl_opl_ = Eigen::VectorXd::Zero(1);
+  Eigen::VectorXd zu_opl_ = Eigen::VectorXd::Zero(1);
+  Eigen::VectorXd lls_opl_ = Eigen::VectorXd::Zero(1);
+  Eigen::VectorXd lus_opl_ = Eigen::VectorXd::Zero(1);
 };
 
 } // namespace planning

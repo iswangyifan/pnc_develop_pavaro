@@ -30,6 +30,11 @@ class PathOptimizer : public Task {
   void LogPlannedPath();
   void CreateLogFile(std::fstream& log_file, std::string name);
   void LogInfoToFile();
+  bool LookupOptimizerWights(const double speed, PathOptimizerWeights* const weights);
+  PathOptimizerWeights InterpolateWeights(
+      const PathOptimizerWeightsScheduler& ws_0,
+      const PathOptimizerWeightsScheduler& ws_1, 
+      const double v);
 
  private:
   TruckModelOptimizer truck_model_optimizer_;

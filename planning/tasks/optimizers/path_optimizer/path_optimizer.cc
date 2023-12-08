@@ -10,6 +10,8 @@
 
 #include "common/logger/logger.h"
 #include "common/util/truck_helper.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "common/math/linear_interpolation.h"
 
 namespace deepway {
 namespace planning {
@@ -69,13 +71,14 @@ bool PathOptimizer::OptimizeMultiThread() {
       reference_line_info_->planning_start_point().path_point();
 
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
-
-  PathOptimizerWeights optimizer_weights = config_.path_optimizer_config().defalut_weights();
-  if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
-    ADEBUG << "IN LaneChange!";
-    optimizer_weights = config_.path_optimizer_config().lane_change_weights();
-  }
   
+  const double current_speed = std::fmax(1.0, pnc::TruckStateProvider::speed());
+  PathOptimizerWeights optimizer_weights;
+  if (!LookupOptimizerWights(current_speed, &optimizer_weights)) {
+    AERROR << "Can not get path optimizer weights.";
+    return false;
+  }
+
   double init_speed = reference_line_info_->planning_start_point().v();
   double cruise_speed = reference_line_info_->cruise_speed();
   
@@ -128,10 +131,12 @@ bool PathOptimizer::OptimizeMultiThread() {
     if (use_regular && optimizer.boundary_label() == "regular") {
       ADEBUG << "Use regular bound.";
       optimizer.GetOptimizePath(path_data);
+      path_data->set_label(optimizer.boundary_label());
       break;
     } else if (!use_regular && optimizer.boundary_label() == "fallback") {
       ADEBUG << "Use fallback bound.";
       optimizer.GetOptimizePath(path_data);
+      path_data->set_label(optimizer.boundary_label());
       break;
     } 
   }
@@ -147,13 +152,13 @@ bool PathOptimizer::OptimizeSequence() {
       reference_line_info_->planning_start_point().path_point();
 
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
-  if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
-    ADEBUG << "IN LaneChange!";
-    truck_model_optimizer_.set_weights(config_.path_optimizer_config().lane_change_weights());
-  } else {
-    ADEBUG << "IN LaneFollow!";
-    truck_model_optimizer_.set_weights(config_.path_optimizer_config().defalut_weights());
+  const double current_speed = std::fmax(1.0, pnc::TruckStateProvider::speed());
+  PathOptimizerWeights optimizer_weights;
+  if (!LookupOptimizerWights(current_speed, &optimizer_weights)) {
+    AERROR << "Can not get path optimizer weights.";
+    return false;
   }
+  truck_model_optimizer_.set_weights(optimizer_weights);
   
   double init_speed = reference_line_info_->planning_start_point().v();
   double cruise_speed = reference_line_info_->cruise_speed();
@@ -186,6 +191,7 @@ bool PathOptimizer::OptimizeSequence() {
 
     auto* path_data = reference_line_info_->mutable_path_data();
     status = truck_model_optimizer_.GetOptimizePath(path_data);
+    path_data->set_label(truck_model_optimizer_.boundary_label());
     
     if (status && path_boundary.label() == "regular") {
       break;
@@ -205,6 +211,66 @@ bool PathOptimizer::OptimizeSequence() {
   return true;
 }
 
+bool PathOptimizer::LookupOptimizerWights(
+    const double speed, PathOptimizerWeights* const weights) {
+  const auto& lane_change_status = internal_->planning_status().lane_change_status();
+
+  auto weights_scheduler = 
+      config_.path_optimizer_config().defalut_weights();
+  if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
+    AINFO << "IN LaneChange!";
+    weights_scheduler = config_.path_optimizer_config().lane_change_weights();
+  }
+
+  if (weights_scheduler.empty()) {
+    AERROR << "Path Optimizer weight scheduler is empty.";
+    return false;
+  }
+
+  auto func = [](const PathOptimizerWeightsScheduler& weights, const double v) {
+    return weights.speed() < v;
+  };
+
+  auto it_lower = std::lower_bound(weights_scheduler.begin(), weights_scheduler.end(), speed, func);
+  if (it_lower == weights_scheduler.begin()) {
+    *weights = it_lower->weights();
+  } else if (it_lower == weights_scheduler.end()) {
+    *weights = (it_lower - 1)->weights();
+  } else {
+    *weights = InterpolateWeights(*(it_lower - 1), *it_lower, speed);
+  }
+  return true;
+}
+
+PathOptimizerWeights PathOptimizer::InterpolateWeights(
+    const PathOptimizerWeightsScheduler& ws_0,
+    const PathOptimizerWeightsScheduler& ws_1,
+    const double v) {
+  double v0 = ws_0.speed();
+  double v1 = ws_1.speed();
+  double r = (v - v0) / (v1 - v0);
+
+  const auto& weights_0 = ws_0.weights();
+  const auto& weights_1 = ws_1.weights();
+
+  PathOptimizerWeights weights;
+  weights.set_area(pnc::lerp(weights_0.area(), weights_1.area(), r));
+  weights.set_l(pnc::lerp(weights_0.l(), weights_1.l(), r));
+  weights.set_theta(pnc::lerp(weights_0.theta(), weights_1.theta(), r));
+  weights.set_beta(pnc::lerp(weights_0.beta(), weights_1.beta(), r));
+  weights.set_kappa(pnc::lerp(weights_0.kappa(), weights_1.kappa(), r));
+  weights.set_dkappa(pnc::lerp(weights_0.dkappa(), weights_1.dkappa(), r));
+  weights.set_target_l_slack(pnc::lerp(weights_0.target_l_slack(), 
+                                       weights_1.target_l_slack(), r));
+  weights.set_target_theta_slack(pnc::lerp(weights_0.target_theta_slack(), 
+                                           weights_1.target_theta_slack(), r));
+  weights.set_max_target_l_slack(pnc::lerp(weights_0.max_target_l_slack(),
+                                           weights_1.max_target_l_slack(), r));
+  weights.set_max_target_theta_slack(pnc::lerp(weights_0.max_target_theta_slack(), 
+                                               weights_1.max_target_theta_slack(), r));
+  return weights;
+}
+
 void PathOptimizer::DrawSLDebugInfo() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();
 
@@ -215,8 +281,17 @@ void PathOptimizer::DrawSLDebugInfo() {
   const auto& planned_sl_path = path_data.frenet_points();
   const auto& planned_path = path_data.planned_path();
 
-  const auto& path_boundarys = reference_line_info_->path_boundary();
-  const auto path_boundary = path_boundarys.front();
+  PathBoundary path_boundary;
+  for (const auto& boundary : reference_line_info_->path_boundary()) {
+    if (boundary.label() == path_data.label()) {
+      path_boundary = boundary;
+      break;
+    }
+  }
+  if (!path_boundary.Vailed()) {
+    return;
+  }
+
   double start_s = path_boundary.start_s();
   double delta_s = path_boundary.delta_s();
 
@@ -383,8 +458,17 @@ void PathOptimizer::DrawCartesianDebugInfo() {
   const auto& path_data = reference_line_info_->path_data();
   const auto& planned_path = path_data.planned_path();
 
-  const auto& path_boundarys = reference_line_info_->path_boundary();
-  const auto path_boundary = path_boundarys.front();
+  PathBoundary path_boundary;
+  for (const auto& boundary : reference_line_info_->path_boundary()) {
+    if (boundary.label() == path_data.label()) {
+      path_boundary = boundary;
+      break;
+    }
+  }
+  if (!path_boundary.Vailed()) {
+    return;
+  }
+
   double start_s = path_boundary.start_s();
   double delta_s = path_boundary.delta_s();
 
@@ -485,9 +569,13 @@ void PathOptimizer::DrawCartesianDebugInfo() {
   // add turck
   double last_s = -100.0;
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
-  double tractor_length = truck_config.tractor_config().length() + 0.5;
+  double truck_length = truck_config.tractor_config().length() + 0.5;
+  if (pnc::TruckStateProvider::is_trailer_jointed()) {
+    truck_length = truck_config.tractor_config().length() + 
+                     truck_config.trailer_config().length() + 0.5;
+  }
   for (const auto& pt : planned_path) {
-    if (std::fabs(pt.s() - last_s) > tractor_length) {
+    if (std::fabs(pt.s() - last_s) > truck_length) {
       pnc::Polygon* tractor = chart_x_y->add_polygon();
       pnc::Box2d box = pnc::TruckHelper::TractorBox(pt);
       for (const auto& corner : box.corners()) {
@@ -495,10 +583,18 @@ void PathOptimizer::DrawCartesianDebugInfo() {
         point2d->set_x(corner.x());
         point2d->set_y(corner.y());
       }
+      if (pnc::TruckStateProvider::is_trailer_jointed()) {
+        pnc::Polygon* trailer = chart_x_y->add_polygon();
+        pnc::Box2d box = pnc::TruckHelper::TrailerBox(pt);
+        for (const auto& corner : box.corners()) {
+          pnc::Point2D* point2d = trailer->add_point();
+          point2d->set_x(corner.x());
+          point2d->set_y(corner.y());
+        }
+      }
       last_s = pt.s();
     }
   }
-  
 }
 
 void PathOptimizer::LogPlannedPath() {
