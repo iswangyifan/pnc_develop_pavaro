@@ -45,6 +45,14 @@ class PathData {
   bool GetPathPointByS(const double s, pnc::PathPoint* const pt) const;
 
   std::string DebugString() const;
+
+  std::string label() const {
+    return label_;
+  }
+
+  void set_label(const std::string& label) {
+    label_ = label;
+  }
   
  private:
   bool FrenetPathToCartesianPath();
@@ -63,6 +71,7 @@ class PathData {
   std::vector<pnc::PathPoint> reference_points_;
   std::vector<pnc::PathPoint> planned_path_;
   std::vector<pnc::FrenetFramePoint> frenet_points_;
+  std::string label_ = "regular";
 };
 
 } // namespace planning

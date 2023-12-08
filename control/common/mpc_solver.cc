@@ -357,12 +357,12 @@ void MpcSolver::CalculateConstraintVectors(
     upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
         matrix_u_upper_;
     // add first control value limit
-    if (i == 0) {
-      lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
-          matrix_first_u_lower_;
-      upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
-          matrix_first_u_upper_;
-    }
+    // if (i == 0) {
+    //   lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
+    //       matrix_first_u_lower_;
+    //   upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
+    //       matrix_first_u_upper_;
+    // }
   }
 
   // control dot u constraints

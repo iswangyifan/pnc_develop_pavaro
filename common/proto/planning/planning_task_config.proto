@@ -41,8 +41,8 @@ message PathBoundDeciderConfig {
 message PathOptimizerConfig {
   optional bool enabled = 1;
   optional bool enable_multi_thread = 2;
-  optional PathOptimizerWeights defalut_weights = 3;
-  optional PathOptimizerWeights lane_change_weights = 4;
+  repeated PathOptimizerWeightsScheduler defalut_weights = 3;
+  repeated PathOptimizerWeightsScheduler lane_change_weights = 4;
 }
 
 message PathDeciderConfig {
@@ -107,8 +107,13 @@ message PathOptimizerWeights {
   optional double target_l_slack = 7 [default = 10000.0];
   optional double target_theta_slack = 8 [default = 10000.0];
 
-  optional double max_target_l_slack_ = 9 [default = 0.2];
-  optional double max_target_theta_slack_ = 10 [default = 0.17];
+  optional double max_target_l_slack = 9 [default = 0.2];
+  optional double max_target_theta_slack = 10 [default = 0.17];
+}
+
+message PathOptimizerWeightsScheduler {
+  optional double speed = 1 [default = 1.0];
+  optional PathOptimizerWeights weights = 2;
 }
 
 message SpeedDeciderWeights {

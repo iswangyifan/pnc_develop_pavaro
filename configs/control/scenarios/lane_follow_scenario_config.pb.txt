@@ -65,22 +65,30 @@ stage_config: {
           ratio: 2.0
         }
         scheduler {
+          speed: 8.33
+          ratio: 2.0
+        }
+        scheduler {
           speed: 15
           ratio: 1.0
         }
         scheduler {
           speed: 20
-          ratio: 1.0
+          ratio: 2.0
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 2.0
         }
       }
       lon_err_gain_scheduler: {
         scheduler {
+          speed: 1.5
+          ratio: 3.0
+        }
+        scheduler {
           speed: 2.5
-          ratio: 1.0
+          ratio: 3.0
         }
         scheduler {
           speed: 5.6
@@ -96,53 +104,53 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 1.0
+          ratio: 2.0
         }
         scheduler {
           speed: 20
-          ratio: 1.0
+          ratio: 2.0
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 2.0
         }
       }
       v_err_gain_scheduler: {
         scheduler {
           speed: 0.1
-          ratio: 25
+          ratio: 10
         }
         scheduler {
           speed: 1.5
-          ratio: 25
+          ratio: 10
         }
         scheduler {
           speed: 2.5
-          ratio: 25
+          ratio: 5.0
         }
         scheduler {
           speed: 5.6
-          ratio: 1.0
+          ratio: 5.0
         }
         scheduler {
           speed: 10
-          ratio: 1.0
+          ratio: 5.0
         }
         scheduler {
           speed: 12.5
-          ratio: 0.5
+          ratio: 5.0
         }
         scheduler {
           speed: 15
-          ratio: 1.0
+          ratio: 5.0
         }
         scheduler {
           speed: 20
-          ratio: 1.0
+          ratio: 5.0
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 5.0
         }
       }
       heading_gain_scheduler: {

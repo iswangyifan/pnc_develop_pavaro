@@ -337,7 +337,7 @@ bool ReferenceLine::GetSpeedLimitFromS(const double s, double* speed) const{
   if(s > speed_limit_.back().end_s){
     *speed = speed_limit_.back().speed_limit;
   }
-  constexpr double kDefaultLimit = 80.0 / 3.6;
+  constexpr double kDefaultLimit = 90.0 / 3.6;
   // AWARN << "Using Default speed limit: " << kDefaultLimit << " m/s.";
   *speed = kDefaultLimit;
   return true;

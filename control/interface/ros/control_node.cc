@@ -359,7 +359,7 @@ void ControlNode::Run() {
 
   const double delta_time =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
-  if (delta_time > 20.0) {
+  if (delta_time > 25.0) {
     AERROR << "ControlNode time out :" << delta_time << " ms.";
   } else {
     ADEBUG << "ControlNode time:" << delta_time << " ms.";
