@@ -35,7 +35,7 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   const auto& path_point = planning_start_point_.path_point();
   Box2d tractor_box = pnc::TruckHelper::TractorBox(path_point);
   
-  if (!reference_line_.GetSLBoundary(tractor_box, tractor_sl_boundary_)) {
+  if (!reference_line_.GetSLBoundary(tractor_box, &tractor_sl_boundary_)) {
     AERROR << "Failed to get Tractor boundary from box: " << tractor_box.DebugString();
     return false;
   }
@@ -57,7 +57,7 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
 
   if (truck_state_.trailer_state_valid() && path_point.has_theta_sub()) {
     Box2d trailer_box = pnc::TruckHelper::TrailerBox(path_point);
-    if (!reference_line_.GetSLBoundary(trailer_box, trailer_sl_boundary_)) {
+    if (!reference_line_.GetSLBoundary(trailer_box, &trailer_sl_boundary_)) {
       AERROR << "Failed to get Trailer boundary from box: " << trailer_box.DebugString();
       trailer_sl_boundary_vailed_ = false;
       return false;
@@ -91,7 +91,7 @@ Obstacle* ReferenceLineInfo::AddObstacle(const Obstacle* obstacle) {
 
   SLBoundary perception_sl;
   if (!reference_line_.GetSLBoundary(obstacle->bounding_box(),
-                                     perception_sl)) {
+                                     &perception_sl)) {
     AERROR << "Failed to get sl boundary for obstacle: " << obstacle->id();
     return mutable_obstacle;
   }

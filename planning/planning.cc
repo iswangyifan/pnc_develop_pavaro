@@ -100,8 +100,9 @@ bool Planning::Process(const LocalView& local_view,
           truck_state, local_view_.HNP_status.get(),
           start_timestamp, planning_cycle_time,
           internal_->mutable_publishable_trajectory(), &is_replan, &replan_reason);
-
-  pnc::TrajectoryPoint& planning_start_point = stitching_trajectory.back();
+  
+  //TODO(mpt): reference line and scenario are irrelevant
+  // reference line and route are relevant
   std::list<ReferenceLine> reference_lines;
   reference_line_provider_ptr_->SetScenarioType(
       internal_->planning_status().scenario_status().scenario_type());

@@ -233,7 +233,7 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
 
     double mid_s = (obj_sl_boundary.start_s() + obj_sl_boundary.end_s()) / 2.0;
     if (!reference_line_info.reference_line().GetLaneWidth(
-            mid_s, lane_width_left, lane_width_right)) {
+            mid_s, &lane_width_left, &lane_width_right)) {
       AERROR << "Failed to get lane width at s (" << mid_s << ")";
       lane_width_left = decider_config.default_lane_width() / 2.0;
       lane_width_right = decider_config.default_lane_width() / 2.0;
@@ -431,7 +431,7 @@ bool LateralShiftDecider::IsOutOfLane(const ReferenceLineInfo& reference_line_in
   double curr_lane_right_width = 0.0;
 
   reference_line_info.reference_line().GetLaneWidth(
-      adc_frenet_s_, curr_lane_left_width, curr_lane_right_width);
+      adc_frenet_s_, &curr_lane_left_width, &curr_lane_right_width);
   if (adc_bound_left > curr_lane_left_width || adc_bound_right < - curr_lane_right_width) {
     return true;
   }

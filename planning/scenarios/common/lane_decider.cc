@@ -912,7 +912,7 @@ bool LaneDecider::CheckLaneTypeSatisfied(
   if (left_reference_line_info_ && direction == LaneChangeDirection::LEFT) {
     pnc::RestrictedLaneType type;
     left_reference_line_info_->reference_line().GetRestrictedLaneType(
-        truck_sl_.s(), type);
+        truck_sl_.s(), &type);
     if (!left_reference_line_info_->reference_line().is_death_lane() &&
         !left_reference_line_info_->reference_line().is_emergency_lane() &&
         type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE) {
@@ -926,7 +926,7 @@ bool LaneDecider::CheckLaneTypeSatisfied(
   if (right_reference_line_info_ && direction == LaneChangeDirection::RIGHT) {
     pnc::RestrictedLaneType type;
     right_reference_line_info_->reference_line().GetRestrictedLaneType(
-        truck_sl_.s(), type);
+        truck_sl_.s(), &type);
     if (!right_reference_line_info_->reference_line().is_death_lane() &&
         !right_reference_line_info_->reference_line().is_emergency_lane() &&
         type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE) {
@@ -944,8 +944,8 @@ bool LaneDecider::CheckLaneMarkSatisfied(
   const pnc_map::ReferenceLine cur_reference_line =
       cur_reference_line_info_->reference_line();
   pnc::LaneMarkingType left_lane_marker, right_lane_marker;
-  cur_reference_line.GetLaneMarkingType(truck_sl_.s(), left_lane_marker,
-                                        right_lane_marker);
+  cur_reference_line.GetLaneMarkingType(truck_sl_.s(), &left_lane_marker,
+                                        &right_lane_marker);
 
   if (direction == LaneChangeDirection::LEFT) {
     if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
@@ -1375,7 +1375,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
                                                     &front_bumper_sl_);
 
   if (!cur_reference_line_info_->reference_line().GetLaneWidth(
-          front_bumper_sl_.s(), left_lane_width_, right_lane_width_)) {
+          front_bumper_sl_.s(), &left_lane_width_, &right_lane_width_)) {
     left_lane_width_ = 3.75 / 2.0;
     right_lane_width_ = 3.75 / 2.0;
     AERROR << "Failed to get lane width ";

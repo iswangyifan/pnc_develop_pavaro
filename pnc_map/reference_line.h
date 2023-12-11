@@ -40,16 +40,16 @@ class ReferenceLine {
 
   const std::vector<pnc::PathPoint>& reference_points() const;
   
-  bool GetLaneWidth(const double s, double& left, double& right) const;
-  bool GetRoadWidth(const double s, double& left, double& right) const;
+  bool GetLaneWidth(const double s, double* const left, double* const right) const;
+  bool GetRoadWidth(const double s, double* const left, double* const right) const;
 
   const double max_speed_limit() const;
   const double min_speed_limit() const;
 
   bool GetLaneMarkingType(
-      const double s, pnc::LaneMarkingType& left,  pnc::LaneMarkingType& right) const;
+      const double s, pnc::LaneMarkingType* const left,  pnc::LaneMarkingType* const right) const;
 
-  bool GetRestrictedLaneType(const double s, pnc::RestrictedLaneType& type) const;
+  bool GetRestrictedLaneType(const double s, pnc::RestrictedLaneType* const type) const;
 
   pnc::PathPoint GetReferencePoint(const double s) const;
   pnc::PathPoint GetReferencePoint(const double x, const double y) const;
@@ -68,19 +68,19 @@ class ReferenceLine {
   std::pair<std::array<double, 3>, std::array<double, 3>> 
   ToFrenetFrame(const pnc::TrajectoryPoint& trajectory_point) const;
 
-  bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const;
+  bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary* const sl_boundary) const;
 
-  bool GetSpeedLimitFromS(const double s, double* speed) const;
+  bool GetSpeedLimitFromS(const double s, double* const speed) const;
 
   void AddSpeedLimit(double start_s, double end_s, double speed_limit);
 
-  void AddLaneMarkingType(double start_s,
-                          pnc::LaneMarkingType const& left_lane_marking_type,
-                          pnc::LaneMarkingType const& right_lane_marking_type);
+  void AddLaneMarkingType(const double start_s,
+                          const pnc::LaneMarkingType& left_lane_marking_type,
+                          const pnc::LaneMarkingType& right_lane_marking_type);
 
   void AddRestrictedLaneType(
-      double start_s,
-      pnc::RestrictedLaneType const& restricted_lane_type);
+      const double start_s,
+      const pnc::RestrictedLaneType& restricted_lane_type);
 
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
@@ -139,7 +139,7 @@ class ReferenceLine {
  private:
   void LookUpWidthByS(
       const std::vector<WidthSection>& width_section, const double s,
-      double& left, double& right) const;
+      double* const left, double* const right) const;
 
  private:
   std::string id_;
