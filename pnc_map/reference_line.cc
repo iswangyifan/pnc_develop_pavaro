@@ -62,10 +62,10 @@ const pnc::LaneOrder ReferenceLine::lane_order() const {
 }
   
 bool ReferenceLine::GetLaneWidth(
-    const double s, double& left, double& right) const{
+    const double s, double* const left, double* const right) const{
   if (lane_width_section_.empty()) {
-    left = lane_width_ / 2.0;
-    right = lane_width_ / 2.0;
+    *left = lane_width_ / 2.0;
+    *right = lane_width_ / 2.0;
     return true;
   }
   LookUpWidthByS(lane_width_section_, s, left, right);
@@ -73,10 +73,10 @@ bool ReferenceLine::GetLaneWidth(
 }
 
 bool ReferenceLine::GetRoadWidth(
-    const double s, double& left, double& right) const{
+    const double s, double* const left, double* const right) const{
   if (road_width_section_.empty()) {
-    left = left_road_width_;
-    right = right_road_width_;
+    *left = left_road_width_;
+    *right = right_road_width_;
     return true;
   }
   LookUpWidthByS(road_width_section_, s, left, right);
@@ -84,10 +84,10 @@ bool ReferenceLine::GetRoadWidth(
 }
 
 bool ReferenceLine::GetLaneMarkingType(
-    const double s, pnc::LaneMarkingType& left,  pnc::LaneMarkingType& right) const {
+    const double s, pnc::LaneMarkingType* const left,  pnc::LaneMarkingType* const right) const {
   if (lane_marking_type_section_.empty()) {
-    left = left_lane_marking_type_;
-    right = right_lane_marking_type_;
+    *left = left_lane_marking_type_;
+    *right = right_lane_marking_type_;
     return true;
   } else {
     auto func = [](const LaneMarkingTypeSection& mc, const double s) {
@@ -96,27 +96,27 @@ bool ReferenceLine::GetLaneMarkingType(
     auto it_lower = std::lower_bound(
         lane_marking_type_section_.begin(), lane_marking_type_section_.end(), s, func);
     if (it_lower == lane_marking_type_section_.begin()) {
-      left = lane_marking_type_section_.front().second.first;
-      right = lane_marking_type_section_.front().second.second;
+      *left = lane_marking_type_section_.front().second.first;
+      *right = lane_marking_type_section_.front().second.second;
       return true;
     }
     
     if (it_lower == lane_marking_type_section_.end()) {
-      left = lane_marking_type_section_.back().second.first;
-      right = lane_marking_type_section_.back().second.second;
+      *left = lane_marking_type_section_.back().second.first;
+      *right = lane_marking_type_section_.back().second.second;
       return true;
     }
 
-    left = (it_lower - 1)->second.first;
-    right = (it_lower - 1)->second.second;
+    *left = (it_lower - 1)->second.first;
+    *right = (it_lower - 1)->second.second;
     return true;
   }
 }
 
 bool ReferenceLine::GetRestrictedLaneType(
-    const double s, pnc::RestrictedLaneType& type) const {
+    const double s, pnc::RestrictedLaneType* const type) const {
   if (restricted_lane_type_section_.empty()) {
-    type = restricted_lane_type_;
+    *type = restricted_lane_type_;
     return true;
   } else {
     auto func = [](const RestrictedLaneTypeSection& ac, const double s) {
@@ -126,16 +126,16 @@ bool ReferenceLine::GetRestrictedLaneType(
         restricted_lane_type_section_.begin(), 
         restricted_lane_type_section_.end(), s, func);
     if (it_lower == restricted_lane_type_section_.begin()) {
-      type = restricted_lane_type_section_.front().second;
+      *type = restricted_lane_type_section_.front().second;
       return true;
     }
 
     if (it_lower == restricted_lane_type_section_.end()) {
-      type = restricted_lane_type_section_.back().second;
+      *type = restricted_lane_type_section_.back().second;
       return true;
     }
 
-    type = (it_lower -1)->second;
+    *type = (it_lower -1)->second;
     return true;
   }
 }
@@ -257,7 +257,7 @@ bool ReferenceLine::SLToXY(const pnc::SLPoint& sl_point,
 }
 
 bool ReferenceLine::GetSLBoundary(
-    const pnc::Box2d& box, planning::SLBoundary& sl_boundary) const {
+    const pnc::Box2d& box, planning::SLBoundary* const sl_boundary) const {
   
   double start_s(std::numeric_limits<double>::max());
   double end_s(std::numeric_limits<double>::lowest());
@@ -298,29 +298,29 @@ bool ReferenceLine::GetSLBoundary(
     pnc::Vec2d v1(sl_point_mid.s() - sl_corners[index0].s(),
                   sl_point_mid.l() - sl_corners[index0].l());
 
-    *sl_boundary.add_boundary_point() = sl_corners[index0];
+    *sl_boundary->add_boundary_point() = sl_corners[index0];
 
     // sl_point is outside of polygon; add to the vertex list
     if (v0.CrossProd(v1) < 0.0) {
-      *sl_boundary.add_boundary_point() = sl_point_mid;
+      *sl_boundary->add_boundary_point() = sl_point_mid;
     }
   }
 
-  for (const auto& sl_point : sl_boundary.boundary_point()) {
+  for (const auto& sl_point : sl_boundary->boundary_point()) {
     start_s = std::fmin(start_s, sl_point.s());
     end_s = std::fmax(end_s, sl_point.s());
     start_l = std::fmin(start_l, sl_point.l());
     end_l = std::fmax(end_l, sl_point.l());
   }
 
-  sl_boundary.set_start_s(start_s);
-  sl_boundary.set_end_s(end_s);
-  sl_boundary.set_start_l(start_l);
-  sl_boundary.set_end_l(end_l);
+  sl_boundary->set_start_s(start_s);
+  sl_boundary->set_end_s(end_s);
+  sl_boundary->set_start_l(start_l);
+  sl_boundary->set_end_l(end_l);
   return true;
 }
 
-bool ReferenceLine::GetSpeedLimitFromS(const double s, double* speed) const{
+bool ReferenceLine::GetSpeedLimitFromS(const double s, double* const speed) const{
   if (speed_limit_.empty()) {
     return false;
   }
@@ -395,16 +395,16 @@ void ReferenceLine::AddSpeedLimit(double start_s, double end_s,
 }
 
 void ReferenceLine::AddLaneMarkingType(
-    double start_s,
-    pnc::LaneMarkingType const& left_lane_marking_type,
-    pnc::LaneMarkingType const& right_lane_marking_type) {
+    const double start_s,
+    const pnc::LaneMarkingType& left_lane_marking_type,
+    const pnc::LaneMarkingType& right_lane_marking_type) {
   lane_marking_type_section_.emplace_back(std::make_pair(
       start_s, std::make_pair(left_lane_marking_type, right_lane_marking_type)));
 }
 
 void ReferenceLine::AddRestrictedLaneType(
-    double start_s,
-    pnc::RestrictedLaneType const& restricted_lane_type) {
+    const double start_s,
+    const pnc::RestrictedLaneType& restricted_lane_type) {
   restricted_lane_type_section_.emplace_back(
       std::make_pair(start_s, restricted_lane_type));
 }
@@ -425,7 +425,7 @@ bool ReferenceLine::IsOnLane(const pnc::SLPoint& sl_point) const {
   double left_width = 0.0;
   double right_width = 0.0;
 
-  if (!GetLaneWidth(sl_point.s(), left_width, right_width)) {
+  if (!GetLaneWidth(sl_point.s(), &left_width, &right_width)) {
     return false;
   }
 
@@ -439,7 +439,7 @@ bool ReferenceLine::IsOnLane(const planning::SLBoundary& sl_boundary) const {
   double middle_s = (sl_boundary.start_s() + sl_boundary.end_s()) / 2.0;
   double left_width = 0.0;
   double right_width = 0.0;
-  GetLaneWidth(middle_s, left_width, right_width);
+  GetLaneWidth(middle_s, &left_width, &right_width);
   return sl_boundary.start_l() <= left_width &&
          sl_boundary.end_l() >= -right_width;
 }
@@ -460,7 +460,7 @@ bool ReferenceLine::IsOnRoad(const pnc::SLPoint& sl_point) const {
   double left_width = 0.0;
   double right_width = 0.0;
 
-  if (!GetRoadWidth(sl_point.s(), left_width, right_width)) {
+  if (!GetRoadWidth(sl_point.s(), &left_width, &right_width)) {
     return false;
   }
 
@@ -474,26 +474,26 @@ bool ReferenceLine::IsOnRoad(const planning::SLBoundary& sl_boundary) const {
   double middle_s = (sl_boundary.start_s() + sl_boundary.end_s()) / 2.0;
   double left_width = 0.0;
   double right_width = 0.0;
-  GetRoadWidth(middle_s, left_width, right_width);
+  GetRoadWidth(middle_s, &left_width, &right_width);
   return sl_boundary.start_l() <= left_width &&
          sl_boundary.end_l() >= -right_width;
 }
 
 void ReferenceLine::LookUpWidthByS(
     const std::vector<WidthSection>& width_section, const double s,
-    double& left, double& right) const {
+    double* const left, double* const right) const {
   auto func = [](const WidthSection& ws, const double s) {
     return ws.first < s;
   };
   auto it_lower = std::lower_bound(width_section.begin(), width_section.end(), s, func);
   if (it_lower == width_section.begin()) {
-    left = width_section.front().second.first;
-    right = width_section.front().second.second;
+    *left = width_section.front().second.first;
+    *right = width_section.front().second.second;
     return;
   }
   if (it_lower == width_section.end()) {
-    left = width_section.back().second.first;
-    right = width_section.back().second.second;
+    *left = width_section.back().second.first;
+    *right = width_section.back().second.second;
     return;
   }
 
@@ -502,8 +502,8 @@ void ReferenceLine::LookUpWidthByS(
   std::pair<double, double> lower_pair = (it_lower - 1)->second;
   std::pair<double, double> upper_pair = it_lower->second;
 
-  left = pnc::lerp(lower_s, lower_pair.first, upper_s, upper_pair.first, s);
-  right = pnc::lerp(lower_s, lower_pair.second, upper_s, upper_pair.second, s);
+  *left = pnc::lerp(lower_s, lower_pair.first, upper_s, upper_pair.first, s);
+  *right = pnc::lerp(lower_s, lower_pair.second, upper_s, upper_pair.second, s);
 }
 
 void ReferenceLine::set_id(const std::string& id) {

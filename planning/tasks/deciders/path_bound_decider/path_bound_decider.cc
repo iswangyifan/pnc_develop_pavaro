@@ -547,7 +547,7 @@ bool PathBoundDecider::SearchPullOverPosition(
       double curr_road_left_width = 0;
       double curr_road_right_width = 0;
       reference_line_info.reference_line().GetRoadWidth(
-          curr_s, curr_road_left_width, curr_road_right_width);
+          curr_s, &curr_road_left_width, &curr_road_right_width);
       // ADEBUG << "s[" << curr_s << "] curr_road_left_width["
       //        << curr_road_left_width << "] curr_road_right_width["
       //        << curr_road_right_width << "]";
@@ -967,9 +967,9 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
   double curr_s = std::get<0>(lane_bound.at(0));
 
   if (reference_line_info.reference_line().GetRoadWidth(
-          curr_s, curr_road_left_width, curr_road_right_width) &&
+          curr_s, &curr_road_left_width, &curr_road_right_width) &&
       reference_line_info.reference_line().GetLaneWidth(
-          curr_s, curr_lane_left_width, curr_lane_right_width)) {
+          curr_s, &curr_lane_left_width, &curr_lane_right_width)) {
     is_left_lane_boundary =
         std::fabs(curr_road_left_width - curr_lane_left_width) >
         kBufferBetweenRoadAndLane;
@@ -1050,8 +1050,8 @@ void PathBoundDecider::UpdatePullOverBoundaryByLaneAndADC(
     const double curr_s = std::get<0>((*path_bound)[i]);
     double curr_lane_left_width = 0.0;
     double curr_lane_right_width = 0.0;
-    if (reference_line.GetLaneWidth(curr_s, curr_lane_left_width,
-                                    curr_lane_right_width)) {
+    if (reference_line.GetLaneWidth(curr_s, &curr_lane_left_width,
+                                    &curr_lane_right_width)) {
       std::get<2>((*path_bound)[i]) = std::fmax(std::get<0>(adc_bound), curr_lane_left_width);
     }
   }
@@ -1778,8 +1778,8 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
   for (size_t i = 0; i < path_bound->size(); ++i) {
     double curr_s = std::get<0>((*path_bound)[i]);
     // 1. Get the current lane width at current point.
-    if (!reference_line.GetLaneWidth(curr_s, curr_lane_left_width,
-                                     curr_lane_right_width)) {
+    if (!reference_line.GetLaneWidth(curr_s, &curr_lane_left_width,
+                                     &curr_lane_right_width)) {
       AERROR << "Failed to get lane width at s = " << curr_s;
       curr_lane_left_width = past_lane_left_width;
       curr_lane_right_width = past_lane_right_width;
@@ -1849,7 +1849,7 @@ bool PathBoundDecider::GetBoundaryFromRoad(
     double curr_s = std::get<0>((*path_bound)[i]);
     // 1. Get the current road width at current point.
     if(!reference_line.GetRoadWidth(
-        curr_s, curr_road_left_width, curr_road_right_width)) {
+        curr_s, &curr_road_left_width, &curr_road_right_width)) {
       AERROR << "Failed to get road width at s = " << curr_s;
       curr_road_left_width = past_road_left_width;
       curr_road_right_width = past_road_right_width;
@@ -1895,7 +1895,7 @@ PathBoundDecider::ADCBoundWithBuffer(const Frame& frame,
   // }
   SLBoundary tractor_bound;
   pnc::Box2d tractor_box = pnc::TruckHelper::TractorBox(frame.planning_start_point().path_point());
-  if (!reference_line_info.reference_line().GetSLBoundary(tractor_box, tractor_bound)) {
+  if (!reference_line_info.reference_line().GetSLBoundary(tractor_box, &tractor_bound)) {
     AERROR << "Failed to get tractor bound.";
     return std::make_pair(adc_bound_left, adc_bound_right);
   }
@@ -1907,7 +1907,7 @@ PathBoundDecider::ADCBoundWithBuffer(const Frame& frame,
     SLBoundary trailer_bound;
     pnc::Box2d trailer_box = pnc::TruckHelper::TrailerBox(frame.planning_start_point().path_point());
 
-    if (!reference_line_info.reference_line().GetSLBoundary(trailer_box, trailer_bound)) {
+    if (!reference_line_info.reference_line().GetSLBoundary(trailer_box, &trailer_bound)) {
       AERROR << "Failed to get trailerc bound.";
       return std::make_pair(adc_bound_left, adc_bound_right);
     }

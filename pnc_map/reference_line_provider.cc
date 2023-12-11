@@ -17,6 +17,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     const std::shared_ptr<pnc::EmLanes>& em_lanes,
     const pnc::LocalizePose& pnc_loc,
     std::list<ReferenceLine>* reference_lines) {
+  
   auto get_lane_mark = [&](int id, pnc::LaneMark* const lane_mark) {
     bool found = false;
     for (const auto& tmp_lane_mark : em_lanes->lane_mark()) {
@@ -26,7 +27,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
         break;
       }
     }
-
     return found;
   };
 
@@ -118,8 +118,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     reference_line.set_is_recommended_lane(false);  // will be deleted !!!
 
     if (lane_info.hdmap_lane_data_size()) {
-      auto vaild_cnt = 0;
-      for (auto i = 0; i < lane_info.hdmap_lane_data_size(); ++i) {
+      for (int i = 0; i < lane_info.hdmap_lane_data_size(); ++i) {
         auto const& left_pts =
             lane_info.hdmap_lane_data()[i].left_linemarking().pts_vehicle_coord();
         auto const& right_pts =
@@ -134,28 +133,21 @@ bool ReferenceLineProvider::CreateReferenceLines(
             lane_info.hdmap_lane_data()[i].left_linemarking().line_type();
         pnc::LaneMarkingType right_lane_marking_type =
             lane_info.hdmap_lane_data()[i].right_linemarking().line_type();
-        auto unit_start_x = 0.5 * (left_pts[0].x() + right_pts[0].x());
-        auto unit_start_y = 0.5 * (left_pts[0].y() + right_pts[0].y());
-        auto unit_start_s =
-            reference_line.GetReferencePoint(unit_start_x, unit_start_y).s();
-        auto unit_end_x = 0.5 * (left_pts[1].x() + right_pts[1].x());
-        auto unit_end_y = 0.5 * (left_pts[1].y() + right_pts[1].y());
-        auto unit_end_s =
-            reference_line.GetReferencePoint(unit_end_x, unit_end_y).s();
-        if (vaild_cnt++ == 0) {
-          unit_start_s = 0.0;
-        }
-        reference_line.AddLaneMarkingType(unit_start_s, left_lane_marking_type,
-                                          right_lane_marking_type);
-        reference_line.AddRestrictedLaneType(unit_start_s,
-                                             restricted_lane_type);
+
+        double unit_start_x = 0.5 * (left_pts[0].x() + right_pts[0].x());
+        double unit_start_y = 0.5 * (left_pts[0].y() + right_pts[0].y());
+        double unit_start_s = reference_line.GetReferencePoint(unit_start_x, unit_start_y).s();
+        double unit_end_x = 0.5 * (left_pts[1].x() + right_pts[1].x());
+        double unit_end_y = 0.5 * (left_pts[1].y() + right_pts[1].y());
+        double unit_end_s = reference_line.GetReferencePoint(unit_end_x, unit_end_y).s();
+        reference_line.AddLaneMarkingType(unit_start_s, left_lane_marking_type, right_lane_marking_type);
+        reference_line.AddRestrictedLaneType(unit_start_s, restricted_lane_type);
         if (unit_end_s >= reference_line.length()) {
           reference_line.AddSpeedLimit(unit_start_s, reference_line.length(),
                                        speed_limit / 3.6);
           break;
         }
-        reference_line.AddSpeedLimit(unit_start_s, unit_end_s,
-                                     speed_limit / 3.6);
+        reference_line.AddSpeedLimit(unit_start_s, unit_end_s, speed_limit / 3.6);
       }
     } else {
       reference_line.AddSpeedLimit(0.0, reference_line.length(),

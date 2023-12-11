@@ -6,7 +6,6 @@
 #define PNC_MAP_REFERENCE_LINE_PROVIDER_H_
 
 #include <list>
-#include <queue>
 #include <eigen3/Eigen/Core>
 #include <eigen3/Eigen/QR>
 
@@ -38,9 +37,7 @@ class ReferenceLineProvider {
   }
 
  private:
-  pnc::TruckState truck_state_;
   std::list<ReferenceLine> reference_lines_;
-  std::queue<std::list<ReferenceLine>> reference_lines_history_;
   LaneProcess lane_process_;
   double time_delay_ms_;
 };
