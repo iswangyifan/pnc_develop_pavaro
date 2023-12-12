@@ -28,7 +28,7 @@ struct TrackingUnit {
   std::vector<pose2d_t> fit_output;
 
   TrackingUnit(int id, uint64_t seq, pnc::LocalizePose loc)
-      : id(id), seq(seq), loc(loc){};
+      : id(id), seq(seq), loc(loc) {};
   void set_fit_input(const std::vector<pnc::Point3D>& input) {
     fit_input = input;
   };
@@ -42,9 +42,9 @@ class LaneProcess {
   LaneProcess() = default;
   ~LaneProcess() = default;
 
-  void UpdateTrackingUnits(const uint64_t seq,
-                           const pnc::LocalizePose& em_loc,
-                           const pnc::LocalizePose& pnc_loc);
+  void EraseOldTrackingUnits(const uint64_t seq,
+                             const pnc::LocalizePose& em_loc,
+                             const pnc::LocalizePose& pnc_loc);
 
   bool Process(
     const pnc::LaneMark& left_lanemark,
@@ -56,24 +56,24 @@ class LaneProcess {
     const pnc::LaneInfo& lane_info,
     ReferenceLine* const reference_line);
 
-  void SetScenarioType(const pnc::ScenarioType& scenario_type) {
+  void set_scenario_type(const pnc::ScenarioType& scenario_type) {
     scenario_type_ = scenario_type;
   }
 
  private:
   bool ConvertLaneMarkerToPath(
-      const pnc::LaneMark& nearest_left_lane,
-      const pnc::LaneMark& nearest_right_lane,
+      const pnc::LaneMark& left_lanemark,
+      const pnc::LaneMark& right_lanemark,
       ReferenceLine* const reference_line);
 
   bool ConvertLaneMarkerPtsToPath(
-      const pnc::LaneMark& nearest_left_lane,
-      const pnc::LaneMark& nearest_right_lane,
+      const pnc::LaneMark& left_lanemark,
+      const pnc::LaneMark& right_lanemark,
       ReferenceLine* const reference_line);
 
   bool ConvertSideLaneMarkerToPath(
-      const pnc::LaneMark& nearest_left_lane,
-      const pnc::LaneMark& nearest_right_lane,
+      const pnc::LaneMark& left_lanemark,
+      const pnc::LaneMark& right_lanemark,
       const pnc::LaneInfo& lane_info,
       ReferenceLine* const reference_line);
 
@@ -109,7 +109,7 @@ class LaneProcess {
                                 std::vector<double>* const dkappa,
                                 std::vector<double>* const ddkappa);
 
-  void NormalizePoints(std::vector<pose2d_t>* xy_points) {
+  void NormalizePoints(std::vector<pose2d_t>* const xy_points) {
     zero_x_ = xy_points->front().first;
     zero_y_ = xy_points->front().second;
     std::for_each(xy_points->begin(), xy_points->end(),
