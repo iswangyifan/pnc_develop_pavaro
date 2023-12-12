@@ -32,8 +32,8 @@ class ReferenceLineProvider {
     return time_delay_ms_;
   }
 
-  void SetScenarioType(const pnc::ScenarioType& scenario_type) {
-    lane_process_.SetScenarioType(scenario_type);
+  void set_scenario_type(const pnc::ScenarioType& scenario_type) {
+    lane_process_.set_scenario_type(scenario_type);
   }
 
  private:

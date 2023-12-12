@@ -2,8 +2,9 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "common/logger/logger.h"
 #include "common/math/smoothness/fem_pos_deviation_osqp_interface.h"
+
+#include "common/logger/logger.h"
 #include <limits>
 
 namespace deepway {

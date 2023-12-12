@@ -60,7 +60,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
   em_loc.x = em_lanes->em_pose().x();
   em_loc.y = em_lanes->em_pose().y();
   em_loc.heading = em_lanes->em_pose().theta();
-  lane_process_.UpdateTrackingUnits(seq++, em_loc, pnc_loc);
+  lane_process_.EraseOldTrackingUnits(seq++, em_loc, pnc_loc);
   
   for (const auto& lane_info : em_lanes->lane_info()) {
     ReferenceLine reference_line{};

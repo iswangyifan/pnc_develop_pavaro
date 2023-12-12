@@ -104,7 +104,7 @@ bool Planning::Process(const LocalView& local_view,
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant
   std::list<ReferenceLine> reference_lines;
-  reference_line_provider_ptr_->SetScenarioType(
+  reference_line_provider_ptr_->set_scenario_type(
       internal_->planning_status().scenario_status().scenario_type());
   status = reference_line_provider_ptr_->CreateReferenceLines(
       local_view_.em_lanes, localize_pose, &reference_lines);
