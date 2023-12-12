@@ -13,10 +13,10 @@ namespace pnc {
 class CubicSplineSmoother {
  public:
   CubicSplineSmoother();
-  void init(
+  void Init(
       const Eigen::VectorXd& x,
       const Eigen::VectorXd& y,
-      double smooth,
+      const double smooth,
       const Eigen::VectorXd& constraints = Eigen::VectorXd(),
       const Eigen::VectorXd& weight = Eigen::VectorXd());
   
@@ -24,15 +24,15 @@ class CubicSplineSmoother {
     return coef_;
   }
 
-  Eigen::Vector3d Evaluate(double x, size_t piece_index);
-  double Evaluate(double x);
-  size_t CalPieceIndex(double x);
+  Eigen::Vector3d Evaluate(const double x, const size_t piece_index);
+  double Evaluate(const double x);
+  size_t CalPieceIndex(const double x);
 
  private:
-  void cal_nodes_constraints(Eigen::MatrixXd& R, Eigen::MatrixXd& Q, 
-                             Eigen::VectorXd& beta, Eigen::MatrixXd& H);
-  size_t FindInterpSecIndex(Eigen::VectorXd& array, size_t idx_begin, 
-                            size_t idx_end, double x);
+  void CalNodesConstraints(Eigen::MatrixXd* const R, Eigen::MatrixXd* const Q, 
+                           Eigen::VectorXd* const beta, Eigen::MatrixXd* const H);
+  size_t FindInterpSecIndex(const Eigen::VectorXd& array, const size_t idx_begin, 
+                            const size_t idx_end, const double x);
 
   // polynomials' coefficients
   // i-th section polynomial: coef_(i, 0) * (x - x_i)^3 + coef_(i, 1) * (x - x_i)^2
