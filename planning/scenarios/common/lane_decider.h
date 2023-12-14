@@ -15,64 +15,101 @@
 
 namespace deepway {
 namespace planning {
-enum class LaneChangeDirection { FORWARD = 0, LEFT = 1, RIGHT = 2 };
 
 class LaneDecider {
+
+  enum class LaneChangeDirection { FORWARD = 0, LEFT = 1, RIGHT = 2 };
+
  public:
   LaneDecider(std::shared_ptr<PlanningInternal>& internal);
   LaneDecider(const LaneDeciderConfig& config,
               std::shared_ptr<PlanningInternal>& internal);
   ~LaneDecider() = default;
+
   bool Process(Frame* const frame);
-  bool Process(const std::string& target_lane_id, bool& ignore_prepare,
-               Frame* const frame);
+
+  bool Process(
+      const std::string& target_lane_id, bool* const ignore_prepare,
+      Frame* const frame);
 
  private:
   bool LaneDeciderInit(Frame* const frame);
+
   void UpdateStatus(const LaneChangeStatus::Status& status_code,
                     const double timestamp, const std::string& path_id);
+
   void GetNearObstaclesInfo(Frame* const frame);
-  bool UpdateDecisionObsIndex(const int index, const pnc::SLPoint& ego_sl_point,
-                              const pnc::SLPoint& obstacle_sl_point,
-                              const double ego_start_s, const double ego_end_s,
-                              const SLBoundary& obstacle_slboundary,
-                              float* const closest_obs_dist_front,
-                              float* const closest_obs_dist_back,
-                              int* const closest_obs_front_index,
-                              int* const closest_obs_back_index);
+
+  bool UpdateDecisionObsIndex(
+      const int index, const pnc::SLPoint& ego_sl_point,
+      const pnc::SLPoint& obstacle_sl_point,
+      const double ego_start_s, const double ego_end_s,
+      const SLBoundary& obstacle_slboundary,
+      float* const closest_obs_dist_front,
+      float* const closest_obs_dist_back,
+      int* const closest_obs_front_index,
+      int* const closest_obs_back_index);
+
   bool IsNeedChangeLane(Frame* const frame);
-  bool PreLaneChangeDesision(Frame* const frame,
-                             LaneChangeDirection* direction);
-  bool CheckAheadObsIsStatic(Frame* const frame,
-                             LaneChangeDirection* direction);
+
+  bool PreLaneChangeDesision(
+      Frame* const frame, LaneChangeDirection* const direction);
+
+  bool CheckAheadObsIsStatic(
+      Frame* const frame, LaneChangeDirection* const direction);
+
   bool CheckLaneTypeSatisfied(const LaneChangeDirection& direction) const;
+
   bool CheckLaneMarkSatisfied(const LaneChangeDirection& direction) const;
+
   bool CheckEgoSpeedSatisfied() const;
-  bool CheckAheadObsSpeedIsLow(Frame* const frame,
-                               LaneChangeDirection* direction);
-  void JudgeTrafficEfficiency(const double front_obstacle_v, Frame* const frame,
-                              LaneChangeDirection* direction);
+
+  bool CheckAheadObsSpeedIsLow(
+      Frame* const frame, LaneChangeDirection* const direction);
+
+  void JudgeTrafficEfficiency(
+      const double front_obstacle_v, Frame* const frame,
+      LaneChangeDirection* const direction);
+
   bool CheckLaneBend(const Frame& frame) const;
-  bool CheckNearLaneFrontAndBackSpace(const Frame& frame,
-                                      const int closest_obs_front_index,
-                                      const int closest_obs_back_index,
-                                      const double closest_obs_dist_front,
-                                      const double closest_obs_dist_back);
+
+  bool CheckNearLaneFrontAndBackSpace(
+      const Frame& frame,
+      const int closest_obs_front_index,
+      const int closest_obs_back_index,
+      const double closest_obs_dist_front,
+      const double closest_obs_dist_back);
+
   bool CheckSpaceByDirection(Frame* const frame);
+
   bool CheckLaneByDirection(Frame* const frame);
+
   bool SelectSpaceByDirection(Frame* const frame);
-  bool CheckLaneChangeEnd(Frame* frame);
-  bool CheckLongTimeOnNonRightRoad(Frame* const frame,
-                                   LaneChangeDirection* direction);
+
+  bool CheckLaneChangeEnd(Frame* const frame);
+
+  bool CheckLongTimeOnNonRightRoad(
+      Frame* const frame, LaneChangeDirection* const direction);
+
   bool LaneChangeJudge(Frame* const frame);
+
   bool IsOnNonRightRoad(Frame* const frame) const;
+
   bool IsChangLaneforLeftRoad(Frame* const frame) const;
-  bool SetPrioritizedReferenceLineInfos(const LaneChangeDirection& direction,
-                                        Frame* const frame);
+
+  bool SetPrioritizedReferenceLineInfos(
+      const LaneChangeDirection& direction, Frame* const frame);
+
   bool LoadLaneChangeDisJudgeScheduler();
-  double GetLaneChangeDistanceBySpeed(double ego_speed, double obs_speed) const;
+
+  double GetLaneChangeDistanceBySpeed(
+      const double ego_speed, const double obs_speed) const;
+
   void SystemStatusTreatment(Frame* const frame);
+
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
+
+ private: 
   bool load_default_config_ = false;
   LaneDeciderConfig config_;
   std::shared_ptr<PlanningInternal> internal_;

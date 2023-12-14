@@ -962,10 +962,10 @@ bool LaneProcess::CubicSpline(const std::vector<pnc::Point3D>& input,
   //     std::cos(end_theta) * end_curvature;
 
   pnc::CubicSplineSmoother spline_sx, spline_sy;
-  // spline_sx.init(sdata, xdata, smooth, x_constraints);
-  // spline_sy.init(sdata, ydata, smooth, y_constraints);
-  spline_sx.init(sdata, xdata, smooth);
-  spline_sy.init(sdata, ydata, smooth);
+  // spline_sx.Init(sdata, xdata, smooth, x_constraints);
+  // spline_sy.Init(sdata, ydata, smooth, y_constraints);
+  spline_sx.Init(sdata, xdata, smooth);
+  spline_sy.Init(sdata, ydata, smooth);
 
   if (output) {
     for (double s = 0.0; s <= fit_data.back().z(); s += line_step) {

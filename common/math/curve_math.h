@@ -15,7 +15,7 @@ namespace deepway {
 namespace pnc {
 
 class CurveMath {
-static constexpr int max_poly_order = 3;
+static constexpr int kMaxPolyOrder = 3;
  public:
   CurveMath() = delete;
   // x(t) y(t)
@@ -56,13 +56,13 @@ static constexpr int max_poly_order = 3;
 
   // Use discerete point calculate curvature
   static double ComputeCurvature(
-      const Vec2d p1, const Vec2d p2, const Vec2d p3);
+      const Vec2d& p1, const Vec2d& p2, const Vec2d& p3);
 
   // fit polynomial function with QR decomposition (using Eigen 3)
   static bool PolyFit(const std::vector<Eigen::Matrix<float, 2, 1>>& pos_vec,
-                      const int& order,
-                      Eigen::Matrix<float, max_poly_order + 1, 1>* coeff,
-                      const bool& is_x_axis = true);
+                      const int order,
+                      Eigen::Matrix<float, kMaxPolyOrder + 1, 1>* coeff,
+                      const bool is_x_axis = true);
 
   // @brief: ransac fitting to estimate the coefficients of linear system
   static bool RansacFitting(
@@ -75,7 +75,7 @@ static constexpr int max_poly_order = 3;
 
  private:
   static double ComputeCurvatureDirection(
-      const Vec2d p1, const Vec2d p2, const Vec2d p3);
+      const Vec2d& p1, const Vec2d& p2, const Vec2d& p3);
 };
 
 }  // namespace pnc
