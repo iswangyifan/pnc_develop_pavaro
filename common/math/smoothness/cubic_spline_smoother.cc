@@ -11,60 +11,58 @@ CubicSplineSmoother::CubicSplineSmoother() {
   smooth_ = 0.;
 }
 
-void CubicSplineSmoother::cal_nodes_constraints(
-    Eigen::MatrixXd& R,
-    Eigen::MatrixXd& Q,
-    Eigen::VectorXd& beta,
-    Eigen::MatrixXd& H) {
+void CubicSplineSmoother::CalNodesConstraints(
+    Eigen::MatrixXd* const R, Eigen::MatrixXd* const Q, 
+    Eigen::VectorXd* const beta, Eigen::MatrixXd* const H) {
   size_t n = x_.size() - 1;
   size_t dim_constraints = constraints_.size();
   Eigen::VectorXd dx = x_.bottomRows(n) - x_.topRows(n);
   Eigen::VectorXd reciprocal_dx = dx.cwiseInverse();
-  R = Eigen::MatrixXd::Zero(n - 1 + dim_constraints, n + 1);
+  *R = Eigen::MatrixXd::Zero(n - 1 + dim_constraints, n + 1);
   
   for (size_t i = 0; i != n - 1; ++i) {
-    R(i, i) = dx(i) / 6.0;
-    R(i, i + 1) = (dx(i) + dx(i + 1)) / 3.0;
-    R(i, i + 2) = dx(i + 1) / 6.0;
+    (*R)(i, i) = dx(i) / 6.0;
+    (*R)(i, i + 1) = (dx(i) + dx(i + 1)) / 3.0;
+    (*R)(i, i + 2) = dx(i + 1) / 6.0;
   }
 
-  Q = Eigen::MatrixXd::Zero(n - 1 + dim_constraints, n + 1);
+  *Q = Eigen::MatrixXd::Zero(n - 1 + dim_constraints, n + 1);
   for (size_t i = 0; i != n - 1; ++i) {
-    Q(i, i) = reciprocal_dx(i);
-    Q(i, i + 1) = -reciprocal_dx(i) - reciprocal_dx(i + 1);
-    Q(i, i + 2) = reciprocal_dx(i + 1);
+    (*Q)(i, i) = reciprocal_dx(i);
+    (*Q)(i, i + 1) = -reciprocal_dx(i) - reciprocal_dx(i + 1);
+    (*Q)(i, i + 2) = reciprocal_dx(i + 1);
   }
 
-  beta = Eigen::VectorXd::Zero(R.rows());
+  *beta = Eigen::VectorXd::Zero(R->rows());
 
   // process terminal constraints
   size_t cur_row = n - 1;
   for (size_t i = 0; i < dim_constraints; ++i) {
-    beta(cur_row) = constraints_[i];
+    (*beta)(cur_row) = constraints_[i];
     switch (i) {
       case 0:
-        Q(cur_row, 0) = -1.0;
+        (*Q)(cur_row, 0) = -1.0;
         break;
       case 1:
-        R(cur_row, 0) = -dx(0) / 3.0;
-        R(cur_row, 1) = -dx(0) / 6.0;
-        Q(cur_row, 0) = reciprocal_dx(0);
-        Q(cur_row, 1) = -reciprocal_dx(0);
+        (*R)(cur_row, 0) = -dx(0) / 3.0;
+        (*R)(cur_row, 1) = -dx(0) / 6.0;
+        (*Q)(cur_row, 0) = reciprocal_dx(0);
+        (*Q)(cur_row, 1) = -reciprocal_dx(0);
         break;
       case 2:
-        R(cur_row, 0) = 1.0;
+        (*R)(cur_row, 0) = 1.0;
         break;
       case 3:
-        Q(cur_row, n) = -1.0;
+        (*Q)(cur_row, n) = -1.0;
         break;
       case 4:
-        R(cur_row, n - 1) = dx(n - 1) / 6.0;
-        R(cur_row, n) = dx(n - 1) / 3.0;
-        Q(cur_row, n - 1) = reciprocal_dx(n - 1);
-        Q(cur_row, n) = -reciprocal_dx(n - 1);
+        (*R)(cur_row, n - 1) = dx(n - 1) / 6.0;
+        (*R)(cur_row, n) = dx(n - 1) / 3.0;
+        (*Q)(cur_row, n - 1) = reciprocal_dx(n - 1);
+        (*Q)(cur_row, n) = -reciprocal_dx(n - 1);
         break;
       case 5:
-        R(cur_row, n) = 1.0;
+        (*R)(cur_row, n) = 1.0;
         break;
       default:
         break;
@@ -72,23 +70,23 @@ void CubicSplineSmoother::cal_nodes_constraints(
     ++cur_row;
   }
 
-  H = Eigen::MatrixXd::Zero(n + 1, n + 1);
+  *H = Eigen::MatrixXd::Zero(n + 1, n + 1);
   for (size_t i = 0; i != n; ++i) {
-    H(i, i + 1) = dx(i) / 6.0;
-    H(i + 1, i) = dx(i) / 6.0;
+    (*H)(i, i + 1) = dx(i) / 6.0;
+    (*H)(i + 1, i) = dx(i) / 6.0;
     double a_ii = dx(i);
     if (i > 0) {
       a_ii += dx(i - 1);
     }
-    H(i, i) = a_ii / 3.0;
+    (*H)(i, i) = a_ii / 3.0;
   }
-  H(n, n) = dx(n - 1) / 3.0;
+  (*H)(n, n) = dx(n - 1) / 3.0;
 }
 
-void CubicSplineSmoother::init(
+void CubicSplineSmoother::Init(
     const Eigen::VectorXd& x,
     const Eigen::VectorXd& y,
-    double smooth,
+    const double smooth,
     const Eigen::VectorXd& constraints,
     const Eigen::VectorXd& weight) {
     
@@ -107,7 +105,7 @@ void CubicSplineSmoother::init(
   Eigen::VectorXd reciprocal_dx = dx.cwiseInverse();
   Eigen::MatrixXd R, Q, H;
   Eigen::VectorXd beta;
-  cal_nodes_constraints(R, Q, beta, H);
+  CalNodesConstraints(&R, &Q, &beta, &H);
 
   size_t dim_lmd = R.rows();
   Eigen::MatrixXd A = Eigen::MatrixXd::Zero(2 * n + 2 + dim_lmd, 2 * n + 2 + dim_lmd);
@@ -142,12 +140,13 @@ void CubicSplineSmoother::init(
   coef_.col(0) = (d2_vec.bottomRows(n) - d2_vec.topRows(n)).cwiseProduct(reciprocal_dx) / 6.0;
 }
 
-size_t CubicSplineSmoother::CalPieceIndex(double x) {
+size_t CubicSplineSmoother::CalPieceIndex(const double x) {
   return FindInterpSecIndex(x_, 0, x_.size(), x);
 }
 
 size_t CubicSplineSmoother::FindInterpSecIndex(
-    Eigen::VectorXd& array, size_t idx_begin, size_t idx_end, double x) {
+    const Eigen::VectorXd& array, const size_t idx_begin, 
+    const size_t idx_end, const double x) {
   size_t idx = 0;
   size_t N = idx_end - idx_begin;
   if (N <= 2 || x < array[idx_begin]) {
@@ -165,7 +164,7 @@ size_t CubicSplineSmoother::FindInterpSecIndex(
   return idx;
 }
 
-Eigen::Vector3d CubicSplineSmoother::Evaluate(double x, size_t piece_idx) {
+Eigen::Vector3d CubicSplineSmoother::Evaluate(const double x, const size_t piece_idx) {
   double x_loc = x - x_(piece_idx);
   Eigen::VectorXd coef = coef_.row(piece_idx);
   double y = coef(0);
@@ -178,9 +177,9 @@ Eigen::Vector3d CubicSplineSmoother::Evaluate(double x, size_t piece_idx) {
   return val_dif1_dif2;
 }
 
-double CubicSplineSmoother::Evaluate(double x) {
-  auto piece_idx = CalPieceIndex(x);
-  auto y_dy_d2y = Evaluate(x, piece_idx);
+double CubicSplineSmoother::Evaluate(const double x) {
+  size_t piece_idx = CalPieceIndex(x);
+  Eigen::Vector3d y_dy_d2y = Evaluate(x, piece_idx);
   return y_dy_d2y(0);
 }
 

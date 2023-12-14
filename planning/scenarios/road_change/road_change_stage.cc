@@ -75,12 +75,14 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       AERROR << "RoadChange : target lane mismatch environment, clear lane_ids";
     }
   }
-  if(!lane_decider_ptr_->Process(target_lane_id, near, frame)) {
+
+  if (!lane_decider_ptr_->Process(target_lane_id, &near, frame)) {
     return Stage::Status::ERROR;
   }
+  
   auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   if (near) {
-    auto current_lane_remain =
+    double current_lane_remain =
         change_point_dist -
         FLAGS_road_change_near_distance_threshold * (lanes_to_target - 1);
     if (current_lane_remain < 0) {
@@ -111,7 +113,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     double speed_from_reference_line = FLAGS_road_change_cruise_speed;
     self_ref_line_info->reference_line().GetSpeedLimitFromS(
         stop_s, &speed_from_reference_line);
-    auto speed = std::min(
+    double speed = std::min(
         // FLAGS_road_change_cruise_speed,
         5.55,
         speed_from_reference_line);
@@ -215,20 +217,20 @@ DiscretizedTrajectory RoadChangeStage::GenerateStopTrajectory(
   }
   
   auto traj_point = start_point;
-  auto cos = std::cos(start_point.path_point().theta());
-  auto sin = std::sin(start_point.path_point().theta());
-  for (auto cur_rel_time = kDenseTimeReso; cur_rel_time < kTotalTimeSec;) {
-    auto diff_time =
+  double cos_theta = std::cos(start_point.path_point().theta());
+  double sin_theta = std::sin(start_point.path_point().theta());
+  for (double cur_rel_time = kDenseTimeReso; cur_rel_time < kTotalTimeSec;) {
+    double diff_time =
         cur_rel_time < kDenseTimeSec ? kDenseTimeReso : kSparseTimeReso;
     if (traj_point.v() > 0.0) {
-      auto target_v = std::max(0.0, traj_point.v() + kAcc * diff_time);
-      auto delta_s = 0.5 * (traj_point.v() + target_v) * diff_time;
+      double target_v = std::max(0.0, traj_point.v() + kAcc * diff_time);
+      double delta_s = 0.5 * (traj_point.v() + target_v) * diff_time;
       traj_point.set_a((target_v - traj_point.v()) / diff_time);
       traj_point.set_v(target_v);
       auto* pt = traj_point.mutable_path_point();
       pt->set_s(pt->s() + delta_s);
-      pt->set_x(pt->x() + delta_s * cos);
-      pt->set_y(pt->y() + delta_s * sin);
+      pt->set_x(pt->x() + delta_s * cos_theta);
+      pt->set_y(pt->y() + delta_s * sin_theta);
     } else {
       traj_point.set_v(0.0);
       traj_point.set_a(0.0);

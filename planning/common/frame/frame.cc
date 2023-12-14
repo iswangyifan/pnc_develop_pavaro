@@ -291,7 +291,14 @@ const bool Frame::NearDestination() const {
       std::hypot(destination_xy.x() - truck_state_.tractor_state().x(),
                  destination_xy.y() - truck_state_.tractor_state().y());
   
-  if (distance < 200 && destination_sl.l() < 10) {
+  double left_road_width = 2.0;
+  double right_road_width = 2.0;
+  cur_reference_line_info_->reference_line().GetRoadWidth(
+      destination_sl.s(), &left_road_width, &right_road_width);
+
+  if (distance < 200 && 
+      destination_sl.l() < left_road_width && 
+      destination_sl.l() > -right_road_width) {
     ADEBUG << "near destination";
     return true;
   } else {
@@ -335,19 +342,6 @@ bool Frame::LaneChangeByPanelTriggerStatus() const {
 const pnc::Vec2d& Frame::destination() const { return destination_xy_; }
 
 void Frame::BuildRoadChangeInfo() {
-  if (!local_view_.routing->mutable_header()->has_timestamp_sec() ||
-      pnc::Time::NowInSeconds() -
-              local_view_.routing->mutable_header()->timestamp_sec() >
-          1.0) {
-    return;
-  }
-
-  // auto equal = [](double x, double y) { return std::abs(x - y) < 1e-6; };
-  // if (equal(local_view_.routing->change_point().x(), change_point_xy_.x()) &&
-  //     equal(local_view_.routing->change_point().y(), change_point_xy_.y()) &&
-  //     local_view_.routing->direction() == change_direction_) {
-  //   return;
-  // }
 
   if ((local_view_.routing->direction() == pnc::Routing::FORWARD ||
        local_view_.routing->direction() == pnc::Routing::NA) &&
@@ -359,7 +353,7 @@ void Frame::BuildRoadChangeInfo() {
   change_point_xy_.set_y(local_view_.routing->change_point().y());
   change_direction_ = local_view_.routing->direction();
 
-  // todo by tony: analyze lane path from hdmap
+  //TODO(mpt): What is its purpose?
   lane_ids_.clear();
   if (cur_reference_line_info_) {
     lane_ids_.emplace_back(cur_reference_line_info_->reference_line().id());
@@ -385,13 +379,16 @@ void Frame::BuildRoadChangeInfo() {
 }
 
 const double Frame::DistToChangePoint() const {
-  auto equal = [](double x, double y) { return std::abs(x - y) < 1e-6; };
+  auto equal = [](const double x, const double y) { 
+    return std::fabs(x - y) < 1e-6; 
+  };
+
   if (equal(0, change_point_xy_.x()) && equal(0, change_point_xy_.y())) {
     return std::numeric_limits<double>::max();
   }
 
   static double negative_distance = 1.0;
-  static pnc::Vec2d last_change_point_xy {};
+  static pnc::Vec2d last_change_point_xy;
   if (!equal(last_change_point_xy.x(), change_point_xy_.x()) ||
       !equal(last_change_point_xy.y(), change_point_xy_.y())) {
     negative_distance = 1.0;
@@ -405,9 +402,7 @@ const double Frame::DistToChangePoint() const {
       local_view_.localization->gloal_localize().y(),
       local_view_.localization->gloal_localize().theta(), &local_x, &local_y);
 
-  double distance = negative_distance *
-                    std::hypot(local_x - truck_state_.tractor_state().x(),
-                               local_y - truck_state_.tractor_state().y());
+  double distance = negative_distance * std::hypot(local_x, local_y);
   if (!cur_reference_line_info_) {
     return distance;
   }
@@ -423,7 +418,7 @@ const double Frame::DistToChangePoint() const {
 
   if (distance < 200 && point_sl.l() < 3.0 &&
       point_sl.s() < cur_reference_line_info_->reference_line().length()) {
-    auto s_diff = point_sl.s() - truck_sl.s();
+    double s_diff = point_sl.s() - truck_sl.s();
     if (s_diff < 0.0) {
       negative_distance = -1.0;
     }

@@ -52,7 +52,7 @@ double CurveMath::ComputeCurvatureDerivative(
 
 // https://mathworld.wolfram.com/SSSTheorem.html
 double CurveMath::ComputeCurvature(
-    const Vec2d p1, const Vec2d p2, const Vec2d p3) {
+    const Vec2d& p1, const Vec2d& p2, const Vec2d& p3) {
   double curvature = 0;
   double a, b, c, s, K;
   a = p1.DistanceTo(p2);
@@ -69,7 +69,7 @@ double CurveMath::ComputeCurvature(
 }
 
 double CurveMath::ComputeCurvatureDirection(
-    const Vec2d p1, const Vec2d p2, const Vec2d p3) {
+    const Vec2d& p1, const Vec2d& p2, const Vec2d& p3) {
   Vec2d vec12 = p2 - p1;
   vec12.SelfRotate(M_PI_2);
   Vec2d vec23 = p3 - p2;
@@ -83,16 +83,16 @@ double CurveMath::ComputeCurvatureDirection(
 
 bool CurveMath::PolyFit(
     const std::vector<Eigen::Matrix<float, 2, 1>>& pos_vec,
-    const int& order,
-    Eigen::Matrix<float, max_poly_order + 1, 1>* coeff,
-    const bool& is_x_axis) {
+    const int order,
+    Eigen::Matrix<float, kMaxPolyOrder + 1, 1>* coeff,
+    const bool is_x_axis) {
   if (coeff == nullptr) {
     AERROR << "The coefficient pointer is NULL.";
     return false;
   }
 
-  if (order > max_poly_order) {
-    AERROR << "The order of polynomial must be smaller than " << max_poly_order;
+  if (order > kMaxPolyOrder) {
+    AERROR << "The order of polynomial must be smaller than " << kMaxPolyOrder;
     return false;
   }
 
@@ -117,9 +117,12 @@ bool CurveMath::PolyFit(
 
   // solve linear least squares
   result = A.householderQr().solve(y);
-  assert(result.size() == order + 1);
+  if (result.size() != order + 1) {
+    AERROR << "size of coeffs is not equal to order!";
+    return false;
+  }
 
-  for (int j = 0; j <= max_poly_order; ++j) {
+  for (int j = 0; j <= kMaxPolyOrder; ++j) {
     (*coeff)(j) = (j <= order) ? result(j) : static_cast<float>(0);
   }
 
@@ -208,8 +211,9 @@ bool CurveMath::RansacFitting(
       break;
   }
 
-  if (static_cast<float>(max_inliers) / n < good_lane_ratio)
+  if (static_cast<float>(max_inliers) / n < good_lane_ratio) {
     return false;
+  }
 
   // std::vector<Eigen::Matrix<float, 2, 1>> tmp = *pos_vec;
   // pos_vec.clear();

@@ -150,10 +150,10 @@ bool Planning::CheckInput() {
     return false;
   }
 
-  // if (!local_view_.prediction_obstacles->has_header()) {
-  //   AERROR << "Input prediction_obstacles is not ready!";
-  //   return false;
-  // }
+  if (!local_view_.prediction_obstacles->has_header()) {
+    AERROR << "Input prediction_obstacles is not ready!";
+    return false;
+  }
 
   const double now = pnc::Time::NowInSeconds();
 
@@ -242,17 +242,25 @@ bool Planning::CheckInput() {
     return false;
   }
 
+  if (!FLAGS_ignore_trailer_message_delay &&
+      (now - local_view_.trailer_detection->header().timestamp_sec() >
+         FLAGS_trailer_msg_delay_threshold)) {
+    AERROR << "Input trailer_detection is delay! delay time: "
+           << now - local_view_.trailer_detection->header().timestamp_sec();
+    return false;
+  }
+
   if (!FLAGS_ignore_routing_message_delay &&
       !local_view_.routing->has_header()) {
     AERROR << "Input routing is not ready!";
     return false;
   }
-
-  if (!FLAGS_ignore_trailer_message_delay &&
-      (now - local_view_.trailer_detection->header().timestamp_sec() >
-       FLAGS_trailer_msg_delay_threshold)) {
-    AERROR << "Input trailer_detection is delay! delay time: "
-           << now - local_view_.trailer_detection->header().timestamp_sec();
+  
+  if (!FLAGS_ignore_routing_message_delay && 
+      (now - local_view_.routing->header().timestamp_sec() > 
+          FLAGS_routing_msg_delay_threshold)) {
+    AERROR << "Input routing is delay! delay time: "
+           << now - local_view_.routing->header().timestamp_sec();
     return false;
   }
 
