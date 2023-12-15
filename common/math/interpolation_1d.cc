@@ -40,7 +40,7 @@ bool Interpolation1D::Init(const DataType &xy) {
   return true;
 }
 
-double Interpolation1D::Interpolate(double x) const {
+double Interpolation1D::Interpolate(const double x) const {
   if (x < x_min_) {
     return y_start_;
   }
@@ -51,7 +51,7 @@ double Interpolation1D::Interpolate(double x) const {
   return (*spline_)(ScaledValue(x))(0);
 }
 
-double Interpolation1D::ScaledValue(double x) const {
+double Interpolation1D::ScaledValue(const double x) const {
   if (std::fabs(x_max_ - x_min_) < kDoubleEpsilon) {
     return x_min_;
   }
@@ -59,7 +59,7 @@ double Interpolation1D::ScaledValue(double x) const {
 }
 
 Eigen::RowVectorXd Interpolation1D::ScaledValues(
-    Eigen::VectorXd const &x_vec) const {
+    const Eigen::VectorXd& x_vec) const {
   return x_vec.unaryExpr([this](double x) { return ScaledValue(x); })
       .transpose();
 }
