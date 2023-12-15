@@ -43,8 +43,8 @@ bool LaneProcess::Process(
     const pnc::LaneInfo& lane_info,
     ReferenceLine* const refenrence_line) {
   // ADEBUG << "LaneProcess : start!";
-  smooth_ = scenario_type_ == pnc::ScenarioType::ROAD_CHANGE
-                ? FLAGS_road_change_spline_fitting_smooth
+  smooth_ = scenario_type_ == pnc::ScenarioType::RAMP
+                ? FLAGS_ramp_spline_fitting_smooth
                 : FLAGS_spline_fitting_smooth;
 
   if (FLAGS_use_center_line) {

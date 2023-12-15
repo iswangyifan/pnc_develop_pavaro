@@ -5,7 +5,7 @@
 #include "planning/scenarios/scenario_manager.h"
 
 #include "planning/scenarios/lane_follow/lane_follow_scenario.h"
-#include "planning/scenarios/road_change/road_change_scenario.h"
+#include "planning/scenarios/ramp/ramp_scenario.h"
 #include "planning/scenarios/emergency_stop/emergency_stop_scenario.h"
 #include "planning/scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
@@ -46,12 +46,12 @@ void ScenarioManager::ScenarioDispatch(const Frame& frame) {
   //   transit_to_emergency_pull_over = true;
   // }
 
-  if (current_scenario_->scenario_type() != pnc::ScenarioType::ROAD_CHANGE &&
-      frame.DistToChangePoint() < FLAGS_road_change_in_distance_threshold) {
-    scenario_type = pnc::ScenarioType::ROAD_CHANGE;
+  if (current_scenario_->scenario_type() != pnc::ScenarioType::RAMP &&
+      frame.DistToChangePoint() < FLAGS_ramp_in_distance_threshold) {
+    scenario_type = pnc::ScenarioType::RAMP;
   }
-  if (current_scenario_->scenario_type() == pnc::ScenarioType::ROAD_CHANGE &&
-      frame.DistToChangePoint() > FLAGS_road_change_out_distance_threshold) {
+  if (current_scenario_->scenario_type() == pnc::ScenarioType::RAMP &&
+      frame.DistToChangePoint() > FLAGS_ramp_out_distance_threshold) {
     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
   }
 
@@ -80,9 +80,9 @@ bool ScenarioManager::RegisterScenarios() {
     AERROR << "Register Scenario LANE_FOLLOW ERROR.";
     return false;
   }
-  if (!Scenario::LoadConfig(FLAGS_scenario_road_change_config_file, 
-                            &scenario_config_map_[pnc::ScenarioType::ROAD_CHANGE])) {
-    AERROR << "Register Scenario ROAD_CHANGE ERROR.";
+  if (!Scenario::LoadConfig(FLAGS_scenario_ramp_config_file, 
+                            &scenario_config_map_[pnc::ScenarioType::RAMP])) {
+    AERROR << "Register Scenario RAMP ERROR.";
     return false;
   }
   if (!Scenario::LoadConfig(
@@ -107,8 +107,8 @@ std::unique_ptr<Scenario> ScenarioManager::CreateScenario(
     case pnc::ScenarioType::LANE_FOLLOW:
       ptr.reset(new LaneFollowScenario(scenario_config_map_[scenario_type], internal_));
       break;
-    case pnc::ScenarioType::ROAD_CHANGE:
-      ptr.reset(new RoadChangeScenario(scenario_config_map_[scenario_type], internal_));
+    case pnc::ScenarioType::RAMP:
+      ptr.reset(new RampScenario(scenario_config_map_[scenario_type], internal_));
       break;
     case pnc::ScenarioType::EMERGENCY_STOP:
       ptr.reset(new EmergencyStopScenario(scenario_config_map_[scenario_type],

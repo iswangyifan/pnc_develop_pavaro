@@ -14,10 +14,10 @@
 namespace deepway {
 namespace planning {
 
-class RoadChangeStage : public Stage {
+class RampStage : public Stage {
  public:
-  RoadChangeStage(const pnc::StageConfig& config,
-                  std::shared_ptr<PlanningInternal>& internal);
+  RampStage(const pnc::StageConfig& config,
+            std::shared_ptr<PlanningInternal>& internal);
   
   Status Process(Frame* frame) override;
 

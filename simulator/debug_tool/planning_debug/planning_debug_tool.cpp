@@ -1010,8 +1010,8 @@ void DebugTool::PublishPlanningOverlayText() {
         planning_msgs::msg::Planning::LANE_FOLLOW) {
       planning_ss << "LANE_FOLLOW";
     } else if (planning_traj_->scenario_type ==
-               planning_msgs::msg::Planning::ROAD_CHANGE) {
-      planning_ss << "ROAD_CHANGE";
+               planning_msgs::msg::Planning::RAMP) {
+      planning_ss << "RAMP";
     } else if (planning_traj_->scenario_type ==
                planning_msgs::msg::Planning::EMERGENCY_PULL_OVER) {
       planning_ss << "EMERGENCY_PULL_OVER";
@@ -1027,8 +1027,8 @@ void DebugTool::PublishPlanningOverlayText() {
                planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
       planning_ss << "LANE_FOLLOW_DEFAULT_STAGE";
     } else if (planning_traj_->stage_type ==
-               planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE) {
-      planning_ss << "ROAD_CHANGE_DEFAULT_STAGE";
+               planning_msgs::msg::Planning::RAMP_DEFAULT_STAGE) {
+      planning_ss << "RAMP_DEFAULT_STAGE";
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_LANE_CHANGE) {
       planning_ss << "EMERGENCY_PULL_OVER_LANE_CHANGE";
