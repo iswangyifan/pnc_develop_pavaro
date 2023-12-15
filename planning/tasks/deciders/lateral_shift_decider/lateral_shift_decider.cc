@@ -99,13 +99,13 @@ bool LateralShiftDecider::Process(
 
   ADEBUG << "shift direction is " << candidate_type << ", shift distance is "
          << candidate_shift_distance;
-  ADEBUG << " Before ShiftArbitration shift direction is "
+  ADEBUG << "Before ShiftArbitration shift direction is "
          << internal_->planning_status().lateral_shift_status().type()
          << ", shift distance is "
          << internal_->planning_status().lateral_shift_status().distance_m();
   // 7.Update status
   ShiftArbitration(candidate_type, candidate_shift_distance);
-  AINFO << " After ShiftArbitration shift direction is "
+  AINFO << "After ShiftArbitration shift direction is "
         << internal_->planning_status().lateral_shift_status().type()
         << ", shift distance is "
         << internal_->planning_status().lateral_shift_status().distance_m();
@@ -224,12 +224,12 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
        reference_line_info.path_decision().obstacles().Items()) {
     const auto& obj_sl_boundary = obstacle->sl_boundary();
     if (obj_sl_boundary.end_s() < adc_frenet_s_) {
-      ADEBUG << " Back obstacle (id:" << obstacle->id()
+      ADEBUG << "Back obstacle (id:" << obstacle->id()
              << ", end_s:" << obj_sl_boundary.end_s() << ") is far from adc.";
       continue;
     } else if (obj_sl_boundary.start_s() >
                adc_frenet_s_ + decider_config.forward_check_distance()) {  // 150
-      ADEBUG << " Front obstacle (id:" << obstacle->id()
+      ADEBUG << "Front obstacle (id:" << obstacle->id()
              << ", start_s:" << obj_sl_boundary.start_s()
              << ") is far from adc.";
       continue;
@@ -249,7 +249,7 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
                  lane_width_left + decider_config.lat_safe_buff() ||
                obj_sl_boundary.end_l() <
                  -lane_width_right - decider_config.lat_safe_buff()) {  // 0.5
-      ADEBUG << " Lateral obstacle (id:" << obstacle->id()
+      ADEBUG << "Lateral obstacle (id:" << obstacle->id()
              << ", l:" << obj_sl_boundary.start_l() << "~"
              << obj_sl_boundary.end_l() << ") is far from adc.";
       continue;
@@ -257,7 +257,7 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
                 obj_sl_boundary.start_l() < lane_width_left) ||
                (obj_sl_boundary.end_l() > -lane_width_right &&
                 obj_sl_boundary.end_l() < lane_width_left)) {
-      ADEBUG << " Lateral obstacle (id:" << obstacle->id()
+      ADEBUG << "Lateral obstacle (id:" << obstacle->id()
              << ", l:" << obj_sl_boundary.start_l() << "~"
              << obj_sl_boundary.end_l() << ") is in current lane.";
       continue;
@@ -287,7 +287,7 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
   *right_distance_to_boundary = std::get<0>(*right_candidate_obstacles.begin());
   left_target_id_ = std::get<1>(*left_candidate_obstacles.begin());
   right_target_id_ = std::get<1>(*right_candidate_obstacles.begin());
-  ADEBUG << " Left target id is " << left_target_id_
+  ADEBUG << "Left target id is " << left_target_id_
          << ", distance to left boundary is " << *left_distance_to_boundary;
   ADEBUG << " Right target id is " << right_target_id_
          << ", distance to right boundary is " << *right_distance_to_boundary;
