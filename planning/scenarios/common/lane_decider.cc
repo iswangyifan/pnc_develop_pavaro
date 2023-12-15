@@ -217,7 +217,8 @@ bool LaneDecider::Process(Frame* const frame) {
 
 bool LaneDecider::Process(
     const std::string& target_lane_id,
-    bool* const ignore_prepare, Frame* const frame) {
+    Frame* const frame,
+    bool* const ignore_prepare) {
   auto* lane_change_status =
       internal_->mutable_planning_status()->mutable_lane_change_status();
   auto reference_line_infos = frame->GetReferenceLineInfos();
@@ -474,12 +475,12 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
           &current_lane_back_obs_index_);
     }
 
-    if (left_reference_line_info_ && obstacle_in_left_ref &&
+    if (left_reference_line_info_ && obstacle_in_left_ref && obstacle_in_cur_ref &&
         left_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_left)) {
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
-          obstacle_sl_boundary_left, &left_lane_closest_obs_dist_front_,
+          obstacle_sl_boundary_cur, &left_lane_closest_obs_dist_front_,
           &left_lane_closest_obs_dist_back_, &left_lane_front_obs_index_,
           &left_lane_back_obs_index_);
       std::array<double, 3> state = {obstacle_sl.s(),
@@ -490,12 +491,12 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
       left_lane_obstacles_.push_back(obs_state);
     }
 
-    if (right_reference_line_info_ && obstacle_in_right_ref &&
+    if (right_reference_line_info_ && obstacle_in_right_ref && obstacle_in_cur_ref &&
         right_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_right)) {
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
-          obstacle_sl_boundary_right, &right_lane_closest_obs_dist_front_,
+          obstacle_sl_boundary_cur, &right_lane_closest_obs_dist_front_,
           &right_lane_closest_obs_dist_back_, &right_lane_front_obs_index_,
           &right_lane_back_obs_index_);
       std::array<double, 3> state = {obstacle_sl.s(),
@@ -1359,9 +1360,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   truck_state_ = {truck_sl_.s(), frame->planning_start_point().v(),
                   frame->planning_start_point().a()};
 
-  double front_bumper_x =
-      truck_config_.tractor_config().front_edge_to_center() +
-      truck_config_.tractor_config().back_edge_to_center() -
+  double front_bumper_x = truck_config_.tractor_config().length() -
       truck_config_.tractor_config().back_overhang_length();
 
   pnc::Vec2d truck_front_bumper_xy{
@@ -1374,8 +1373,8 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
           front_bumper_sl_.s(), &left_lane_width_, &right_lane_width_)) {
     left_lane_width_ = 3.75 / 2.0;
     right_lane_width_ = 3.75 / 2.0;
-    AERROR << "Failed to get lane width ";
-    return false;
+    AWARN << "Failed to get lane width, using default lane width 3.75.";
+    // return false;
   }
 
   //pad signal for lane_change
@@ -1402,7 +1401,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
 }
 
 bool LaneDecider::LoadLaneChangeDisJudgeScheduler() {
-  pnc::Interpolation1DLinear::DataType xy1, xy2;
+  pnc::Interpolation1D::DataType xy1, xy2;
 
   for (const auto& scheduler :
        config_.ego_speed_lane_change_dis_scheduler().scheduler()) {
@@ -1414,15 +1413,13 @@ bool LaneDecider::LoadLaneChangeDisJudgeScheduler() {
     xy2.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
 
-  ego_speed_dis_thr_interpolation_table_.reset(
-      new pnc::Interpolation1DLinear);
+  ego_speed_dis_thr_interpolation_table_.reset(new pnc::Interpolation1D);
   if (!ego_speed_dis_thr_interpolation_table_->Init(xy1)) {
     AERROR << "ego_speed_dis_thr_interpolation_table Fail to load ";
     return false;
   }
 
-  relative_speed_dis_thr_interpolation_table_.reset(
-      new pnc::Interpolation1DLinear);
+  relative_speed_dis_thr_interpolation_table_.reset(new pnc::Interpolation1D);
   if (!relative_speed_dis_thr_interpolation_table_->Init(xy2)) {
     AERROR << "relative_speed_dis_thr_interpolation_table Fail to load ";
     return false;

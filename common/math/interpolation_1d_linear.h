@@ -25,12 +25,12 @@ class Interpolation1DLinear {
 
   bool Init(const DataType& xy);
 
-  double Interpolate(double x) const;
+  double Interpolate(const double x) const;
 
  private:
 
-  double ScaledValue(double x) const;
-  Eigen::RowVectorXd ScaledValues(Eigen::VectorXd const& x_vec) const;
+  double ScaledValue(const double x) const;
+  Eigen::RowVectorXd ScaledValues(const Eigen::VectorXd& x_vec) const;
 
   double x_min_ = 0.0;
   double x_max_ = 0.0;
