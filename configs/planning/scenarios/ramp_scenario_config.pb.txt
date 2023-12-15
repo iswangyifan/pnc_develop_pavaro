@@ -1,7 +1,7 @@
-scenario_type: ROAD_CHANGE
-stage_type: ROAD_CHANGE_DEFAULT_STAGE
+scenario_type: RAMP
+stage_type: RAMP_DEFAULT_STAGE
 stage_config: {
-  stage_type: ROAD_CHANGE_DEFAULT_STAGE
+  stage_type: RAMP_DEFAULT_STAGE
   enabled: true
   task_type: LATERAL_SHIFT_DECIDER
   task_type: PATH_BOUND_DECIDER

@@ -29,7 +29,7 @@ message ScenarioConfig {
 enum ScenarioType {
   // planning
   LANE_FOLLOW = 0;
-  ROAD_CHANGE = 1;
+  RAMP = 1;
 
   EMERGENCY_PULL_OVER = 2;
   EMERGENCY_STOP = 3;

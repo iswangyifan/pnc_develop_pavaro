@@ -224,7 +224,7 @@ bool LaneDecider::Process(
   auto reference_line_infos = frame->GetReferenceLineInfos();
   auto cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
   if (reference_line_infos.empty() || !cur_refrence_line_info) {
-    AERROR << "RoadChange Stage: Reference lines error";
+    AERROR << "Ramp Stage: Reference lines error";
     return false;
   }
   if (!LaneDeciderInit(frame)) {
@@ -248,12 +248,12 @@ bool LaneDecider::Process(
     case LaneChangeStatus::LANE_FOLLOW:
       lane_change_stay_counter = 0;
       if (target_lane_id == frame->ego_lane_id()) {
-        ADEBUG << "RoadChange Stage: target lane equal with ego, keep forward";
+        ADEBUG << "Ramp Stage: target lane equal with ego, keep forward";
         *ignore_prepare = false;
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
       } else if (target_lane_id != left_lane_id &&
                  target_lane_id != right_lane_id) {
-        ADEBUG << "RoadChange Stage: target lane " << target_lane_id
+        ADEBUG << "Ramp Stage: target lane " << target_lane_id
                << " not reachable, keep forward";
         *ignore_prepare = false;
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
@@ -263,21 +263,21 @@ bool LaneDecider::Process(
                                       : LaneChangeDirection::RIGHT;
         if (CheckLaneByDirection(frame)) {
           if (CheckSpaceByDirection(frame)) {
-            ADEBUG << "RoadChange Stage: update status to lane_change";
+            ADEBUG << "Ramp Stage: update status to lane_change";
             change_direction_ = pre_desision_direction_;
             UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
                          frame->ego_lane_id());
           } else if (!*ignore_prepare && SelectSpaceByDirection(frame)) {
-            ADEBUG << "RoadChange Stage: update status to lane_change_prepare";
+            ADEBUG << "Ramp Stage: update status to lane_change_prepare";
             UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
                          frame->ego_lane_id());
           } else {
-            ADEBUG << "RoadChange Stage: space not satisfied, keep forward";
+            ADEBUG << "Ramp Stage: space not satisfied, keep forward";
             UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                          frame->ego_lane_id());
           }
         } else {
-          ADEBUG << "RoadChange Stage: lane not satisfied, keep forward";
+          ADEBUG << "Ramp Stage: lane not satisfied, keep forward";
           *ignore_prepare = false;
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
@@ -369,21 +369,21 @@ bool LaneDecider::Process(
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
           *ignore_prepare = false;
-          ADEBUG << "RoadChange Stage: lane change sucess";
+          ADEBUG << "Ramp Stage: lane change sucess";
         }
       }
       break;
     }
     default:
       lane_change_stay_counter = 0;
-      ADEBUG << "RoadChange Stage: lane_change_status->status() error ";
+      ADEBUG << "Ramp Stage: lane_change_status->status() error ";
       break;
   }
 
   last_left_lane_width_ = left_lane_width_;
   last_right_lane_width_ = right_lane_width_;
   last_front_bumper_sl_.set_l(front_bumper_sl_.l());
-  ADEBUG << "RoadChange Stage: ";
+  ADEBUG << "Ramp Stage: ";
   ADEBUG << "pre_desision_direction_ = ";
   DirectionDebugLog(pre_desision_direction_);
   ADEBUG << "change_direction_ = ";

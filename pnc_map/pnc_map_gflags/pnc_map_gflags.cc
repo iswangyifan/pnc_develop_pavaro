@@ -20,8 +20,8 @@ DEFINE_double(spline_fitting_segment_dist, 10.0,
               "segment distance in spline fitting");
 DEFINE_double(spline_fitting_smooth, 0.001, 
               "smooth parameter in spline fitting (lower -> smoother)");
-DEFINE_double(road_change_spline_fitting_smooth, 0.01, 
-              "smooth parameter in spline fitting (ROAD CHANGE)");
+DEFINE_double(ramp_spline_fitting_smooth, 0.01, 
+              "smooth parameter in spline fitting (Ramp)");
 DEFINE_bool(use_side_lane, true, "is use side lane");
 DEFINE_bool(use_side_lane_in_lane_change, true, 
             "is use side lane in dealing with lane change ref line");

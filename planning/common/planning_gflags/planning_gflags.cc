@@ -20,16 +20,16 @@ DEFINE_double(destination_y, 0.0, "destination y");
 DEFINE_string(scenario_lane_follow_config_file, 
     "configs/planning/scenarios/lane_follow_scenario_config.pb.txt", 
     "lane follow scenario config file.");
-DEFINE_string(scenario_road_change_config_file, 
-    "configs/planning/scenarios/road_change_scenario_config.pb.txt", 
-    "road change scenario config file.");
+DEFINE_string(scenario_ramp_config_file, 
+    "configs/planning/scenarios/ramp_scenario_config.pb.txt", 
+    "ramp scenario config file.");
 
 // scenario condition
-DEFINE_double(road_change_in_distance_threshold, 2000.0, 
+DEFINE_double(ramp_in_distance_threshold, 2000.0, 
     "Distance when change into RoadChange scenario.");
-DEFINE_double(road_change_out_distance_threshold, 2500.0, 
+DEFINE_double(ramp_out_distance_threshold, 2500.0, 
     "Distance when out from RoadChange scenario.");
-DEFINE_double(road_change_near_distance_threshold, 500.0, 
+DEFINE_double(ramp_near_distance_threshold, 500.0, 
     "Distance when judge extremely close to change point in RoadChange scenario.");
 DEFINE_string(scenario_emergency_pull_over_config_file,
               "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
@@ -57,7 +57,7 @@ DEFINE_double(speed_lon_decision_horizon, 200.0,
               "Longitudinal horizon for speed decision making (meter)");
 
 DEFINE_double(default_cruise_speed, 5.0, "default cruise speed");
-DEFINE_double(road_change_cruise_speed, 11.1, "road change cruise speed");
+DEFINE_double(ramp_cruise_speed, 11.1, "ramp cruise speed");
 DEFINE_double(trajectory_time_length, 8.0, "Trajectory time length");
 DEFINE_double(
     trajectory_time_min_interval, 0.02,

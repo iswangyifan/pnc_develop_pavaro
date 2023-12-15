@@ -4,7 +4,7 @@
 
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/util/util.h"
-#include "planning/scenarios/road_change/road_change_stage.h"
+#include "planning/scenarios/ramp/ramp_stage.h"
 
 #include "common/time/time.h"
 #include "common/logger/logger.h"
@@ -12,7 +12,7 @@
 namespace deepway {
 namespace planning {
 
-RoadChangeStage::RoadChangeStage(
+RampStage::RampStage(
     const pnc::StageConfig& config,
     std::shared_ptr<PlanningInternal>& internal)
     : Stage(config, internal) {
@@ -23,7 +23,7 @@ RoadChangeStage::RoadChangeStage(
   }
 }
 
-Stage::Status RoadChangeStage::Process(Frame* frame) {
+Stage::Status RampStage::Process(Frame* frame) {
   Stage::Process(frame);
   internal_->mutable_planning_status()->clear_path_point_to_pass_through();
   auto lane_ids = frame->LanesToChangePoint();
@@ -32,7 +32,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
   auto lanes_to_target = 0;
   auto near = false;
   if (lane_ids.empty() || frame->ego_lane_id() == lane_ids.back()) {
-    ADEBUG << "RoadChange : empty or back, clear lane_ids";
+    ADEBUG << "Ramp : empty or back, clear lane_ids";
     frame->ClearLanesToChangePoint();
   } else {
     auto ego_iter =
@@ -40,13 +40,13 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     if (ego_iter != lane_ids.end()) {
       target_lane_id = *std::next(ego_iter);
     } else {
-      ADEBUG << "RoadChange : end, clear lane_ids";
+      ADEBUG << "Ramp : end, clear lane_ids";
       frame->ClearLanesToChangePoint();
     }
     lanes_to_target = std::distance(ego_iter, lane_ids.end() - 1);
     near = lanes_to_target > 0 &&
            change_point_dist <=
-               FLAGS_road_change_near_distance_threshold * lanes_to_target;
+               FLAGS_ramp_near_distance_threshold * lanes_to_target;
   }
   // check direction (due to emlane id jump)
   if (target_lane_id != frame->ego_lane_id()) {
@@ -72,7 +72,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     if (lane_id_jump) {
       frame->ClearLanesToChangePoint();
       target_lane_id = frame->ego_lane_id();
-      AERROR << "RoadChange : target lane mismatch environment, clear lane_ids";
+      AERROR << "Ramp : target lane mismatch environment, clear lane_ids";
     }
   }
 
@@ -84,9 +84,9 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
   if (near) {
     double current_lane_remain =
         change_point_dist -
-        FLAGS_road_change_near_distance_threshold * (lanes_to_target - 1);
+        FLAGS_ramp_near_distance_threshold * (lanes_to_target - 1);
     if (current_lane_remain < 0) {
-      AERROR << "RoadChange: missing: lanes_to_target: " << lanes_to_target
+      AERROR << "Ramp: missing: lanes_to_target: " << lanes_to_target
              << " current_lane_remain: " << current_lane_remain;
       // TODO(tony): what action should we do here?
     }
@@ -107,14 +107,14 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     // TODO(tony): stop_s = 0 trajectory fallback will not stop
     if (-1 == planning::util::BuildStopDecision(stop_id, stop_s, 0.0, frame,
                                                 self_ref_line_info)) {
-      AERROR << "RoadChange : BuildStopDecision error!";
+      AERROR << "Ramp : BuildStopDecision error!";
     }
 
-    double speed_from_reference_line = FLAGS_road_change_cruise_speed;
+    double speed_from_reference_line = FLAGS_ramp_cruise_speed;
     self_ref_line_info->reference_line().GetSpeedLimitFromS(
         stop_s, &speed_from_reference_line);
     double speed = std::min(
-        // FLAGS_road_change_cruise_speed,
+        // FLAGS_ramp_cruise_speed,
         5.55,
         speed_from_reference_line);
     self_ref_line_info->set_cruise_speed(speed);
@@ -128,12 +128,12 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       through->set_x(through_point.x());
       through->set_y(through_point.y());
       through->set_theta(through_point.theta());
-      ADEBUG << "RoadChange : set through point! " << through->ShortDebugString();
+      ADEBUG << "Ramp : set through point! " << through->ShortDebugString();
 
       target_ref_line_info->reference_line().GetSpeedLimitFromS(
           through_s, &speed_from_reference_line);
       speed =
-          std::min(FLAGS_road_change_cruise_speed, speed_from_reference_line);
+          std::min(FLAGS_ramp_cruise_speed, speed_from_reference_line);
       target_ref_line_info->set_cruise_speed(speed);
     }
   }
@@ -142,7 +142,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
     if (internal_->planning_status().lane_change_status().status() ==
             LaneChangeStatus::LANE_CHANGE && !status) {
-      ADEBUG << "RoadChange : update status lane_change to lane_follow";
+      ADEBUG << "Ramp : update status lane_change to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
                    reference_line_info->path_id());
       continue;
@@ -153,7 +153,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
                    reference_line_info->path_id());
       if (near) {
-        AINFO << "RoadChange : publish stop trajectory";
+        AINFO << "Ramp : publish stop trajectory";
         auto special_ref = reference_line_infos.front();
         special_ref->set_trajectory(GenerateStopTrajectory(frame));
         special_ref->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
@@ -167,7 +167,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
   return Stage::Status::ERROR;
 }
 
-void RoadChangeStage::UpdateStatus(
+void RampStage::UpdateStatus(
     const LaneChangeStatus::Status status_code,
     const double timestamp,
     const std::string& path_id) {
@@ -178,7 +178,7 @@ void RoadChangeStage::UpdateStatus(
   lane_change_status->set_status(status_code);
 }
 
-DiscretizedTrajectory RoadChangeStage::GenerateStopTrajectory(
+DiscretizedTrajectory RampStage::GenerateStopTrajectory(
     Frame* frame) const {
   auto* stitching_trajectory = frame->mutable_stitching_trajectory();
   bool empty_stitching_trajectory = stitching_trajectory->empty();
@@ -190,7 +190,7 @@ DiscretizedTrajectory RoadChangeStage::GenerateStopTrajectory(
   const double kTotalTimeSec = FLAGS_trajectory_time_length;
   const double kAcc = FLAGS_longitudinal_acceleration_lower_bound;
   if (kAcc > 0.0) {
-    AERROR << "RoadChange : kAcc error: " << kAcc;
+    AERROR << "Ramp : kAcc error: " << kAcc;
   }
 
   pnc::TrajectoryPoint start_point;

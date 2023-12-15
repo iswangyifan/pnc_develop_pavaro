@@ -45,8 +45,8 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
 
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
-  } else if (proto.scenario_status().scenario_type() == ScenarioType::ROAD_CHANGE) {
-    msg_ptr->scenario_type = planning_msgs::msg::Planning::ROAD_CHANGE;
+  } else if (proto.scenario_status().scenario_type() == ScenarioType::RAMP) {
+    msg_ptr->scenario_type = planning_msgs::msg::Planning::RAMP;
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::EMERGENCY_STOP) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_STOP;
@@ -91,9 +91,9 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY;
   } else if (proto.scenario_status().stage_type() ==
-             StageType::ROAD_CHANGE_DEFAULT_STAGE) {
+             StageType::RAMP_DEFAULT_STAGE) {
     msg_ptr->stage_type =
-        planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE;
+        planning_msgs::msg::Planning::RAMP_DEFAULT_STAGE;
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
@@ -351,9 +351,9 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::Planning::EMERGENCY_PULL_OVER) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::EMERGENCY_PULL_OVER);
-  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::ROAD_CHANGE) {
+  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::RAMP) {
     proto->mutable_scenario_status()->set_scenario_type(
-        ScenarioType::ROAD_CHANGE);
+        ScenarioType::RAMP);
   }
 
   if (msg_ptr->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
@@ -363,9 +363,9 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
     proto->mutable_scenario_status()->set_stage_type(
         StageType::LANE_FOLLOW_DEFAULT_STAGE);
   } else if (msg_ptr->stage_type ==
-             planning_msgs::msg::Planning::ROAD_CHANGE_DEFAULT_STAGE) {
+             planning_msgs::msg::Planning::RAMP_DEFAULT_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
-        StageType::ROAD_CHANGE_DEFAULT_STAGE);
+        StageType::RAMP_DEFAULT_STAGE);
   } else if (msg_ptr->stage_type ==
              planning_msgs::msg::Planning::EMERGENCY_STOP_RECENTER) {
     proto->mutable_scenario_status()->set_stage_type(

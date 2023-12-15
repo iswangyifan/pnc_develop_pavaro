@@ -9,10 +9,10 @@
 namespace deepway {
 namespace planning {
 
-class RoadChangeScenario : public Scenario {
+class RampScenario : public Scenario {
  public:
-  RoadChangeScenario(const pnc::ScenarioConfig& config,
-                     std::shared_ptr<PlanningInternal>& internal)
+  RampScenario(const pnc::ScenarioConfig& config,
+              std::shared_ptr<PlanningInternal>& internal)
       : Scenario(config, internal) {}
   
   std::unique_ptr<Stage> CreateStage(
