@@ -6,7 +6,7 @@
 #define PLANNING_SCENARIOS_COMMON_LANE_DECIDER_H_
 
 #include "common/time/time.h"
-#include "common/math/interpolation_1d_linear.h"
+#include "common/math/interpolation_1d.h"
 #include "lane_change_speed_decider.h"
 #include "lane_decider_config.pb.h"
 #include "planning/common/frame/frame.h"
@@ -29,8 +29,9 @@ class LaneDecider {
   bool Process(Frame* const frame);
 
   bool Process(
-      const std::string& target_lane_id, bool* const ignore_prepare,
-      Frame* const frame);
+      const std::string& target_lane_id,
+      Frame* const frame,
+      bool* const ignore_prepare);
 
  private:
   bool LaneDeciderInit(Frame* const frame);
@@ -156,8 +157,8 @@ class LaneDecider {
   std::shared_ptr<ReferenceLineInfo> left_reference_line_info_;
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_;
   std::unique_ptr<LaneChangeSpeedDecider> lane_change_speed_decider_ptr_;
-  std::unique_ptr<pnc::Interpolation1DLinear> ego_speed_dis_thr_interpolation_table_;
-  std::unique_ptr<pnc::Interpolation1DLinear> relative_speed_dis_thr_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1D> ego_speed_dis_thr_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1D> relative_speed_dis_thr_interpolation_table_;
   pnc::HNPStatus::Status hnp_work_status_;
   pnc::HNPStatus::Status last_hnp_work_status_;
 };

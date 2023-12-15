@@ -76,7 +76,7 @@ Stage::Status RoadChangeStage::Process(Frame* frame) {
     }
   }
 
-  if (!lane_decider_ptr_->Process(target_lane_id, &near, frame)) {
+  if (!lane_decider_ptr_->Process(target_lane_id, frame, &near)) {
     return Stage::Status::ERROR;
   }
   
