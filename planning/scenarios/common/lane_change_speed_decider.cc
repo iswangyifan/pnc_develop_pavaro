@@ -20,14 +20,15 @@ using StateSample = std::array<double, 3>; // (a, v, time)
 LaneChangeSpeedDecider::LaneChangeSpeedDecider(
     const LaneDeciderConfig& lane_decider_config)
     : lane_decider_config_(lane_decider_config) {
-    truck_config_ = pnc::TruckConfigProvider::GetConfig();
+  truck_config_ = pnc::TruckConfigProvider::GetConfig();
 }
 
 bool LaneChangeSpeedDecider::Process(
     const double cruising_speed,
     const std::vector<ObsState>& target_lane_obs_vec,
     const ObsState& ego_lane_front_closest_obs,
-    const State& init_state, StateSample* const feasible_state) {
+    const State& init_state, 
+    StateSample* const feasible_state) {
   if (target_lane_obs_vec.empty()) {
     return true;
   }
@@ -74,10 +75,9 @@ bool LaneChangeSpeedDecider::Process(
     PredictEgoStateConstantAcc(init_state, sample_i, &ego_final_state);
 
     if (CheckTargetLaneSpace(ego_final_state, target_obs_final_state_vec) &&
-         CheckEgoLaneFrontSpace(ego_final_state, front_obs_final_state)) {
+        CheckEgoLaneFrontSpace(ego_final_state, front_obs_final_state)) {
       /* Calulate state cost */
-      double sample_cost =
-          CalSampleCost(init_state, ego_final_state, sample_i[2]);
+      double sample_cost = CalSampleCost(init_state, ego_final_state, sample_i[2]);
       // feasible_samples.emplace_back(sample_i, sample_cost);
       if (sample_cost < min_cost) {
         min_cost = sample_cost;
@@ -111,14 +111,14 @@ void LaneChangeSpeedDecider::CalStateSamples(
   double acc_sample_range = lane_decider_config_.prepare_accel_upper() -
                             lane_decider_config_.prepare_accel_lower();
   double acc_sample_step = lane_decider_config_.prepare_accel_step();
-  auto acc_sample_length =
+  unsigned int acc_sample_length =
       static_cast<unsigned int>(acc_sample_range / acc_sample_step);
   std::vector<double> acc_sample_states;
   for (unsigned int i = 0; i <= acc_sample_length; i++) {
     double acc_sample_state =
         lane_decider_config_.prepare_accel_lower() + i * acc_sample_step;
     if (acc_sample_state <= lane_decider_config_.prepare_accel_upper() &&
-        std::abs(acc_sample_state) > 1e-6) {
+        std::fabs(acc_sample_state) > 1e-6) {
       acc_sample_states.emplace_back(acc_sample_state);
       // ADEBUG << "acc_sample: " << acc_sample_state;
     }
@@ -131,7 +131,7 @@ void LaneChangeSpeedDecider::CalStateSamples(
       lane_decider_config_.ego_speed_limit_lane_change());
   double v_sample_range = v_sample_upper - v_sample_lower;
   double v_sample_step = lane_decider_config_.prepare_speed_step();
-  auto v_sample_length =
+  unsigned int v_sample_length =
       static_cast<unsigned int>(v_sample_range / v_sample_step);
   std::vector<double> v_sample_states;
   for (unsigned int i = 0; i <= v_sample_length; i++) {
@@ -145,7 +145,7 @@ void LaneChangeSpeedDecider::CalStateSamples(
   double t_sample_range = lane_decider_config_.adjust_time_upper() -
                           lane_decider_config_.adjust_time_lower();
   double t_sample_step = lane_decider_config_.adjust_time_step();
-  auto t_sample_length =
+  unsigned int t_sample_length =
       static_cast<unsigned int>(t_sample_range / t_sample_step);
   std::vector<double> t_sample_states;
   for (unsigned int i = 0; i <= t_sample_length; i++) {
@@ -164,7 +164,7 @@ void LaneChangeSpeedDecider::CalStateSamples(
         continue;
       }
       for (auto adjust_time : t_sample_states) {
-        if (std::abs((v_target - init_state[1]) / acc_target) > adjust_time) {
+        if (std::fabs((v_target - init_state[1]) / acc_target) > adjust_time) {
           continue;
         }
         StateSample state_target;
@@ -180,6 +180,7 @@ void LaneChangeSpeedDecider::CalStateSamples(
   }
 }
 
+//TODO(Dr.Wei): IDM model?
 void LaneChangeSpeedDecider::PredictObsStateConstantV(
     const State& init_state, const double& pred_time,
     State* const final_state) {
@@ -200,7 +201,7 @@ void LaneChangeSpeedDecider::PredictEgoStateConstantAcc(
   double s_init = init_state[0];
   double v_init = init_state[1];
   // calculate actual time spent achieving target speed
-  if (a_target == 0.0) {
+  if (std::fabs(a_target) < 1.0e-6) {
     (*final_state)[0] = s_init + v_init * adjust_time;
     (*final_state)[1] = v_init;
     (*final_state)[2] = 0.0;
@@ -230,6 +231,7 @@ void LaneChangeSpeedDecider::PredictEgoStateConstantAcc(
   }
 }
 
+//TODO(Dr.Wei): Don't need to consider the intermediate process?
 bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
     const State& ego_final_state,
     const std::vector<ObsState>& obs_final_state_vec) {
@@ -250,18 +252,17 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
   // calculate ego truck front/back edge s
   double ego_front_edge_s =
       ego_final_state[0] +
-      truck_config_.tractor_config().front_edge_to_center() +
-      truck_config_.tractor_config().rear_axle_to_center();
+      truck_config_.tractor_config().length() -
+      truck_config_.tractor_config().back_overhang_length();
   double ego_back_edge_s = 0.0;
   // judge whether trailer jointed
   if (pnc::TruckStateProvider::is_trailer_jointed()) {
     ego_back_edge_s = ego_final_state[0] -
                       (truck_config_.trailer_config().back_edge_to_center() +
-                       truck_config_.trailer_config().front_axle_to_center());
+                       truck_config_.trailer_config().back_overhang_length());
   } else {
     ego_back_edge_s = ego_final_state[0] -
-                      (truck_config_.tractor_config().back_edge_to_center() -
-                       truck_config_.tractor_config().rear_axle_to_center());
+                      truck_config_.tractor_config().back_overhang_length();
   }
 
   // traverse target lane obstacles state
@@ -323,8 +324,8 @@ bool LaneChangeSpeedDecider::CheckEgoLaneFrontSpace(
   double real_dist_with_front_obs =
       front_obs_final_state.first[0] - front_obs_final_state.second * 0.5 -
       (ego_final_state[0] +
-       truck_config_.tractor_config().front_edge_to_center() +
-       truck_config_.tractor_config().rear_axle_to_center());
+       truck_config_.tractor_config().length() -
+       truck_config_.tractor_config().back_overhang_length());
   double t1 = lane_decider_config_.front_obst_delta_v_coef();
   double t2 = lane_decider_config_.front_obst_v_coef();
   double safe_dist =
@@ -332,19 +333,21 @@ bool LaneChangeSpeedDecider::CheckEgoLaneFrontSpace(
       ego_final_state[1] * t2 + lane_decider_config_.min_obst_dist_front();
   double max_safe_dist_with_front_obs =
       std::max(safe_dist, lane_decider_config_.min_obst_dist_front());
-  if (real_dist_with_front_obs < max_safe_dist_with_front_obs) return false;
+  if (real_dist_with_front_obs < max_safe_dist_with_front_obs) {
+    return false;
+  }
   return true;
 }
 
 double LaneChangeSpeedDecider::CalSampleCost(const State& init_state,
                                              const State& ego_final_state,
-                                             const double& pred_time) {
+                                             const double pred_time) {
   double omega_acc = lane_decider_config_.weight_accel();
   double omega_v = lane_decider_config_.weight_speed();
   double omega_t = lane_decider_config_.weight_time();
 
-  double total_cost = omega_acc * std::abs(ego_final_state[2]) +
-                      omega_v * std::abs(ego_final_state[1] - init_state[1]) +
+  double total_cost = omega_acc * std::fabs(ego_final_state[2]) +
+                      omega_v * std::fabs(ego_final_state[1] - init_state[1]) +
                       omega_t * pred_time;
   return total_cost;
 }
