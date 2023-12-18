@@ -4,6 +4,7 @@
 
 #ifndef PLANNING_TASKS_DECIDERS_PATH_BOUND_DECIDER_PATH_BOUND_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_PATH_BOUND_DECIDER_PATH_BOUND_DECIDER_H_
+
 #include <string>
 
 #include "planning/common/path/path_boundary.h"
@@ -11,25 +12,31 @@
 
 namespace deepway {
 namespace planning {
-struct ObstacleBoundSection {
-  size_t start_idx;
-  size_t end_idx;
-  std::string obstacle_id;
-  ObstacleBoundSection() = default;
-  ObstacleBoundSection(const size_t input_start_idx, const size_t input_end_idx,
-                       const std::string& input_id) {
-    start_idx = input_start_idx;
-    end_idx = input_end_idx;
-    obstacle_id = input_id;
-  }
-  ObstacleBoundSection(const ObstacleBoundSection& other) {
-    start_idx = other.start_idx;
-    end_idx = other.end_idx;
-    obstacle_id = other.obstacle_id;
-  }
-};
 
 class PathBoundDecider : public Task {
+ public:
+  struct ObstacleBoundSection {
+    size_t start_idx;
+    size_t end_idx;
+    std::string obstacle_id;
+
+    ObstacleBoundSection() = default;
+
+    ObstacleBoundSection(
+        const size_t input_start_idx, const size_t input_end_idx,
+        const std::string& input_id) {
+      start_idx = input_start_idx;
+      end_idx = input_end_idx;
+      obstacle_id = input_id;
+    }
+
+    ObstacleBoundSection(const ObstacleBoundSection& other) {
+      start_idx = other.start_idx;
+      end_idx = other.end_idx;
+      obstacle_id = other.obstacle_id;
+    }
+  };
+
  public:
   PathBoundDecider(const pnc::TaskConfig& config,
                    const std::shared_ptr<PlanningInternal>& internal);
@@ -126,16 +133,23 @@ class PathBoundDecider : public Task {
   SortObstaclesForSweepLine(
       const IndexedList<std::string, Obstacle>& indexed_obstacles);
 
-  double GetWidthAccordingtoKappa(const double kappa,
-                                  const double margin) const;
-  void SampleKappas(const pnc_map::ReferenceLine& reference_line,
-                    const double s_range_start, const double s_range_end,
-                    const double s_resolution,
-                    std::vector<double>* const sample_kappas) const;
-  void FiltKappas(const std::vector<double>& origin_kappas,
-                  std::vector<double>* const filted_kappas) const;
-  double GetWidthAccordingKappa(const double length, const double width,
-                                const double kappa, const double margin) const;
+  double GetWidthAccordingtoKappa(
+      const double kappa, const double margin) const;
+
+  void SampleKappas(
+      const pnc_map::ReferenceLine& reference_line,
+      const double s_range_start, 
+      const double s_range_end,
+      const double s_resolution,
+      std::vector<double>* const sample_kappas) const;
+
+  void FiltKappas(
+      const std::vector<double>& origin_kappas,
+      std::vector<double>* const filted_kappas) const;
+
+  double GetWidthAccordingKappa(
+      const double length, const double width,
+      const double kappa, const double margin) const;
 
   bool ExtendBound(
       const std::vector<ObstacleBoundSection>& left_obstacle_bound_sections,
@@ -161,8 +175,10 @@ class PathBoundDecider : public Task {
       bool* const is_bound_clear) const;
 
   void FiltTrajectoryKappas(
-      const pnc_map::ReferenceLine& reference_line, const double s_range_start,
-      const double s_range_end, const double s_resolution,
+      const pnc_map::ReferenceLine& reference_line, 
+      const double s_range_start,
+      const double s_range_end, 
+      const double s_resolution,
       std::vector<double>* const filted_kappas);
 
   int IsPointWithinPathBound(
@@ -175,8 +191,9 @@ class PathBoundDecider : public Task {
       std::vector<std::tuple<double, double, double>>* const path_bound,
       std::vector<std::tuple<double, double, double>>* const lane_bound) const;
 
-  void FindEmergencyPullOverS(const ReferenceLineInfo& reference_line_info,
-                              double* pull_over_s) const;
+  void FindEmergencyPullOverS(
+      const ReferenceLineInfo& reference_line_info,
+      double* pull_over_s) const;
 
   bool SearchPullOverPosition(
       const Frame& frame, const ReferenceLineInfo& reference_line_info,
@@ -192,7 +209,9 @@ class PathBoundDecider : public Task {
 
   std::pair<double, double> ADCBoundWithBuffer(const Frame& frame,
       const ReferenceLineInfo& reference_line_info) const;
+
   bool GenerateEmergencyPullOverPolygon() const;
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
