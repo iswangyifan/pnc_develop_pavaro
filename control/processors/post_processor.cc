@@ -51,7 +51,7 @@ bool PostProcessor::Proc(const LocalView &local_view,
 
     control_command->set_decelerate(control_conf_.soft_estop_brake());
     control_command->set_gear(pnc::GearPosition::GEAR_D);
-
+    control_command->set_steering_rate(495.0);
     control_command->set_acceleration(control_conf_.soft_estop_brake());
   }
   pre_steering_target_ = control_command->steering();

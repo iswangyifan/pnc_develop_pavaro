@@ -32,6 +32,7 @@ class MpcOptimizer : public Task {
   void loadTruckParameter();
   bool LoadInitialQRState();
   bool LoadMpcGainScheduler();
+  bool LoadPreviewTimeGainScheduler();
 
   bool ComputeControlCommand(const LocalView& local_view,
                              ControlCommand* const cmd);
@@ -41,8 +42,7 @@ class MpcOptimizer : public Task {
   void UpdateQRMatrix(MpcDebug* const debug);
   void UpdateControlBound();
   void CalculatePredictedTrajectory(
-      const std::vector<double>* const predicted_state,
-      MpcDebug* const debug);
+      const std::vector<double>* const predicted_state, MpcDebug* const debug);
   void CalculateHeadingBiasByKappa();
 
  private:
@@ -52,7 +52,6 @@ class MpcOptimizer : public Task {
   double steer_ratio_ = 0.0;
   double steer_single_direction_max_degree_ = 0.0;  // maximum turn of steer
   double max_steer_degree_ = 0.0;  // maximum turn of vehicle wheel
-
 
   const int state_size_ = 4;
   const int control_size_ = 2;
@@ -85,8 +84,8 @@ class MpcOptimizer : public Task {
   Eigen::VectorXd upper_control_bound_;
   Eigen::VectorXd lower_control_rate_bound_;
   Eigen::VectorXd upper_control_rate_bound_;
-//   std::vector<Eigen::VectorXd> lower_state_bound_vec_;
-//   std::vector<Eigen::VectorXd> upper_state_bound_vec_;
+  //   std::vector<Eigen::VectorXd> lower_state_bound_vec_;
+  //   std::vector<Eigen::VectorXd> upper_state_bound_vec_;
 
   // state matrix [4,1]
   Eigen::VectorXd matrix_state_;
@@ -107,6 +106,8 @@ class MpcOptimizer : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> v_err_interpolation_table_;
 
+  std::unique_ptr<pnc::Interpolation1DLinear> preview_time_table_;
+
   // for mpc calculate error
   std::vector<double> pre_predicted_state_;
   std::vector<double> pre_control_cmd_;
@@ -123,7 +124,6 @@ class MpcOptimizer : public Task {
 
   double heading_bias_ = 0.0;
   double path_remain_ = 50.0;
-
 };
 
 }  // namespace control
