@@ -44,6 +44,7 @@ stage_config: {
       delta_phi: 1.57
 
       find_matched_point_by_position: false
+      matched_point_switch_speed_threshold: 1.8
 
       enable_endpoint_lat_compensation: false
       endpoint_lat_speed_threshold: 3.33
@@ -244,6 +245,42 @@ stage_config: {
         scheduler {
           speed: 25
           ratio: 1.0
+        }
+      }
+
+      preview_time_gain_scheduler: 
+      {
+        scheduler {
+          speed: 5.55
+          ratio: 0.0
+        }
+        scheduler {
+          speed: 8.33
+          ratio: 0.0
+        }
+        scheduler {
+          speed: 11.11
+          ratio: 0.3
+        }
+        scheduler {
+          speed: 13.88
+          ratio: 0.3
+        }
+        scheduler {
+          speed: 16.66
+          ratio: 0.3
+        }
+        scheduler {
+          speed: 19.44
+          ratio: 0.3
+        }
+        scheduler {
+          speed: 22.22
+          ratio: 0.4
+        }
+        scheduler {
+          speed: 25
+          ratio: 0.4
         }
       }
 

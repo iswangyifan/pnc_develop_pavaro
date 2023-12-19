@@ -39,6 +39,8 @@ message MpcOptimizerConfig {
   optional bool enable_endpoint_lat_compensation = 29;
   optional double endpoint_lat_speed_threshold = 30;
   optional double enable_endpoint_lat_path_threshold = 31;
+  optional double matched_point_switch_speed_threshold = 32;
+  optional GainScheduler preview_time_gain_scheduler = 33;
 }
 
 message WheelTorqueOptimizerConfig {

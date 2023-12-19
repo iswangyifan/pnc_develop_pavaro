@@ -42,6 +42,10 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   matrix_b_vec_.resize(prediction_horizon_ + 1, matrix_bd_);
   matrix_c_vec_.resize(prediction_horizon_ + 1, matrix_cd_);
 
+  if (!LoadPreviewTimeGainScheduler()) {
+    return false;
+  }
+
   if (!LoadInitialQRState()) {
     return false;
   }
@@ -206,17 +210,15 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     double current_control_time = pnc::Time::NowInSeconds();
     // ADEBUG << " matched point time: = " << std::fixed
     //        << std::setprecision(10) << current_control_time << " s. ";
-    if (pnc::TruckStateProvider::speed() > 1.8)
-    {
-    matched_point_ =
-        std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
-            current_control_time));
-    } else
-    {
-    matched_point_ =
-        std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+    if (pnc::TruckStateProvider::speed() >
+        config_.matched_point_switch_speed_threshold()) {
+      matched_point_ =
+          std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
+              current_control_time));
+    } else {
+      matched_point_ =
+          std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
     }
-    
 
     debug->mutable_matched_point()->CopyFrom(matched_point_);
     ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
@@ -281,13 +283,13 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   // resample trajectory with mpc sampling time
   std::vector<double> mpc_sample_time;
+
+  // set preview time by vehicle speed
   double preview_time = 0.0;
+  preview_time =
+      preview_time_table_->Interpolate(pnc::TruckStateProvider::speed());
+
   for (int i = 0; i <= prediction_horizon_; ++i) {
-    if (real_vehicle_speed > 10.0) {
-      preview_time = 0.3;
-    } else {
-      preview_time = 0.0;
-    }
     mpc_sample_time.emplace_back(mpc_init_start_time + i * mpc_ts_ +
                                  preview_time);
   }
@@ -796,6 +798,24 @@ void MpcOptimizer::CalculatePredictedTrajectory(
 
   debug->mutable_predicted_trajectory()->CopyFrom(
       {predicted_trajectory_.begin(), predicted_trajectory_.end()});
+}
+
+bool MpcOptimizer::LoadPreviewTimeGainScheduler() {
+  const auto& preview_time_gain_scheduler =
+      config_.preview_time_gain_scheduler();
+
+  pnc::Interpolation1DLinear::DataType xy1;
+  for (const auto& scheduler : preview_time_gain_scheduler.scheduler()) {
+    xy1.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  preview_time_table_.reset(new pnc::Interpolation1DLinear);
+  if (!preview_time_table_->Init(xy1)) {
+    AERROR << "preview_time_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  return true;
 }
 
 void MpcOptimizer::Reset() {}
