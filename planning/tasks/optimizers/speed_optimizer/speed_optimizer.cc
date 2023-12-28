@@ -124,7 +124,7 @@ bool SpeedOptimizer::Process(
         continue;
       }
       if (lon_decision.has_stop()) {
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
       } else if (lon_decision.has_overtake() && s_lower > 0.1) {
@@ -240,8 +240,6 @@ bool SpeedOptimizer::Process(
   std::vector<double> opt_dds;
   if (!piecewise_jerk_speed_optimizer.Optimize(&opt_s, &opt_ds, &opt_dds)) {
     AERROR << "Optimize of PiecewiseJerkSpeedOptimizer ERROR";
-    DrawDebugInfo(false);
-    speed_data->clear();
 
 #if 1
     std::fstream speed_opt_input;
@@ -262,7 +260,9 @@ bool SpeedOptimizer::Process(
     speed_opt_input.close();
 #endif
 
-    return false;
+    ADEBUG << "if speed optimizer failed, use speed decider data...";
+    DrawDebugInfo(true);
+    return true;
   }
 
   speed_data->clear();
