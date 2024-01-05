@@ -13,10 +13,11 @@
 // #include "common/gflags/global_gflags.h"
 // #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
-#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
-#include "simulator/debug_tool/matplotlibcpp.h"
-#include "rclcpp/rclcpp.hpp"
 #include "control_msgs/msg/control.hpp"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
+#include "simulator/debug_tool/matplotlibcpp.h"
 
 namespace plt = matplotlibcpp;
 
@@ -31,11 +32,9 @@ class DebugTool : public rclcpp::Node {
         "/rviz_deepway_panel/command", 10,
         std::bind(&DebugTool::OpenDebugCallback, this, std::placeholders::_1));
 
-    debug_info_sub_ =
-        this->create_subscription<control_msgs::msg::Control>(
-            "/pnc/control", 10,
-            std::bind(&DebugTool::DebugInfoCallback, this,
-                      std::placeholders::_1));
+    debug_info_sub_ = this->create_subscription<control_msgs::msg::Control>(
+        "/pnc/control", 10,
+        std::bind(&DebugTool::DebugInfoCallback, this, std::placeholders::_1));
     // // load yaml param
     // this->declare_parameter<std::string>("gflag_config_file_path", "");
     // this->declare_parameter<std::string>("log_dir", "");
@@ -51,6 +50,10 @@ class DebugTool : public rclcpp::Node {
     // static std::shared_ptr<pnc::GlogHelper> gh_ptr{
     //     new pnc::GlogHelper{"debug_tool"}};
 
+    control_overlay_pub_ =
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/viz/control_overlay", 1);
+
     AINFO << "debug_tool Node Created!";
   }
   ~DebugTool() = default;
@@ -59,21 +62,25 @@ class DebugTool : public rclcpp::Node {
   void OpenDebugCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
-  void DebugInfoCallback(
-      const control_msgs::msg::Control::SharedPtr msg);
+  void DebugInfoCallback(const control_msgs::msg::Control::SharedPtr msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
   std::string ToLineTypeKeyWord(const uint val);
+  void PublishControlDebugInfo();
+  void PublishControlOverlayText();
 
  private:
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       open_debug_sub_;
-  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr
-      debug_info_sub_;
+  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr debug_info_sub_;
+  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+      control_overlay_pub_;
   bool flag = false;
   int row_num = 0;
   int col_num = 0;
   bool open_debug = false;
+
+  std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
 };
 
 }  // namespace simulator
