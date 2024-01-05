@@ -322,23 +322,28 @@ bool ReferenceLine::GetSLBoundary(
 
 bool ReferenceLine::GetSpeedLimitFromS(const double s, double* const speed) const{
   if (speed_limit_.empty()) {
-    return false;
+    *speed = max_speed_limit_;
+    AWARN << "There is no section speed limit, use the maximum speed limit of the lane";
+    return true;
   }
 
-  for(const auto& speed_limit : speed_limit_){
-    if(s >= speed_limit.start_s && s <= speed_limit.end_s){
+  for (const auto& speed_limit : speed_limit_) {
+    if (s >= speed_limit.start_s && s <= speed_limit.end_s) {
       *speed = speed_limit.speed_limit;
+      return true;
     }
   }
   //TODO:
-  if(s < speed_limit_.front().start_s){
+  if (s < speed_limit_.front().start_s) {
     *speed = speed_limit_.front().speed_limit;
+    return true;
   }
-  if(s > speed_limit_.back().end_s){
+  if (s > speed_limit_.back().end_s) {
     *speed = speed_limit_.back().speed_limit;
+    return true;
   }
   constexpr double kDefaultLimit = 90.0 / 3.6;
-  // AWARN << "Using Default speed limit: " << kDefaultLimit << " m/s.";
+  AWARN << "Using Default speed limit: " << kDefaultLimit << " m/s.";
   *speed = kDefaultLimit;
   return true;
 }
