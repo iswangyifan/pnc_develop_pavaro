@@ -39,6 +39,10 @@ else
 #   default_loc="x:=523592.1409770185709931 y:=4303320.42097348812967539 heading:=-0.035866516" # 隧道起点（环岛附近）
   # default_loc="x:=224761.0440 y:=3369621.3291  heading:=-1.22738534177"  # 武汉测试场
 #   default_loc="x:=223899.058 y:=3369191.945 heading:=3.0145850404775"  # 武汉外场
+#   default_loc="x:=521917.58004594146 y:=4302890.513278802 heading:=0.6322"  # zhongsheng_road_south_right_first_lane
+#   default_loc="x:=521959.9788526079 y:=4302827.901065848 heading:=0.6960498193834321"  # zhongsheng_road_south_right_second_lane
+#   default_loc="x:=519740.30785024 y:=4305951.742162 heading:=-2.622218"  # zhongsheng_road_north_right_first_lane
+#   default_loc="x:=519746.28680591733 y:=4305947.937103186 heading:=-2.583683904175592"  # zhongsheng_road_north_right_seond_lane
 fi
 
 if [[ $# -gt 0 ]] 
