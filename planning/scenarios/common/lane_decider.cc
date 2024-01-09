@@ -674,7 +674,16 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
                                .tractor_state()
                                .linear_velocity();
     const double target_cruise_speed = cur_reference_line_info_->cruise_speed();
-    double judge_speed = std::fmax(ego_speed, target_cruise_speed);
+    double speed_limit_from_ref_line = 120.0 / 3.6;
+    if (FLAGS_enable_map_speed_limit &&
+        !cur_reference_line_info_->reference_line().GetSpeedLimitFromS(
+            truck_sl_.s(), &speed_limit_from_ref_line)) {
+      AERROR << "Error in get frenet points speed limit";
+      return false;
+    }
+    double judge_speed = std::fmax(
+        ego_speed,
+        std::fmin(target_cruise_speed, speed_limit_from_ref_line));
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
     if (obst_ptr) {
       if (obst_ptr->is_static()) {
@@ -684,10 +693,10 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
         return false;
       }
       obstacle_v = obst_ptr->speed();
-      ADEBUG << "front obstacle speed : = " << obstacle_v
-             << " crusing speed: = " << target_cruise_speed
-             << " ego speed: = " << ego_speed;
-      ADEBUG << " ego_speed = " << ego_speed;
+      ADEBUG << "front obstacle speed: " << obstacle_v
+             << " crusing speed: " << target_cruise_speed
+             << " speed_limit_from_ref_line: " << speed_limit_from_ref_line
+             << " ego speed: " << ego_speed;
       double distance_thr =
           GetLaneChangeDistanceBySpeed(ego_speed, obst_ptr->speed());
       ADEBUG << "dynamic obstacle lane change distance: " << distance_thr;
