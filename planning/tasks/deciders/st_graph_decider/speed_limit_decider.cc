@@ -9,6 +9,7 @@
 #include "common/math/vec2d.h"
 #include "common/filter/mean_filter.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -40,11 +41,13 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   for (size_t i = 0; i < frenet_points.size(); ++i) {
     double frenet_point_s = frenet_points.at(i).s();
     // speed limit from map
-    double speed_limit_from_reference_line;
-    if (!reference_line.GetSpeedLimitFromS(frenet_point_s,
+    double speed_limit_from_reference_line = 120.0 / 3.6;
+    if (FLAGS_enable_map_speed_limit) {
+      if (!reference_line.GetSpeedLimitFromS(frenet_point_s,
                                            &speed_limit_from_reference_line)) {
-      AERROR << "Error in get frenet points speed limit";
-      return false;
+        AERROR << "Error in get frenet points speed limit";
+        return false;
+      }
     }
 
     // speed limit from centripetal acc
