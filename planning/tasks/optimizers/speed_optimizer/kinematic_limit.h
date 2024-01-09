@@ -18,11 +18,16 @@ struct KinematicState {
   double t, s, v, a, j;
 };
 
+//TODO(mpt): This calculation will result in a larger range
 class KinematicLimit {
  public:
   KinematicLimit() = default;
-  KinematicLimit(double s0, double v0, double a0, double j0, double vmax,
-                 double amin, double amax, double jmin, double jmax)
+  KinematicLimit(
+      const double s0, const double v0, const double a0, 
+      const double j0, const double vmax,
+      const double amin, const double amax, 
+      const double jmin, const double jmax,
+      const double delta_t, const double total_t)
       : s_0_(s0),
         v_0_(v0),
         a_0_(a0),
@@ -31,7 +36,16 @@ class KinematicLimit {
         a_min_(amin),
         a_max_(amax),
         j_min_(jmin),
-        j_max_(jmax) {
+        j_max_(jmax),
+        t_step_(delta_t),
+        t_max_(total_t) {
+    constexpr double kMathEpsilon = 1e-5;
+    if (t_step_ < kMathEpsilon) {
+      t_step_ = 0.1;
+    }
+    if (t_max_ <= t_step_ + kMathEpsilon) {
+      t_max_ = 8.0;
+    }
     upper_states_.emplace_back(0.0, s_0_, v_0_, a_0_, j_0_);
     lower_states_.emplace_back(0.0, s_0_, v_0_, a_0_, j_0_);
     for (double t = t_step_; t <= t_max_; t += t_step_) {
