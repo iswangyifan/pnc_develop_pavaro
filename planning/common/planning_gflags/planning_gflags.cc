@@ -10,6 +10,7 @@ namespace deepway {
 namespace planning {
 
 DEFINE_double(planning_loop_rate, 10, "planning module loop rate, hz");
+DEFINE_bool(enable_map_speed_limit, true, "enable map speed limit");
 
 // destination config
 DEFINE_bool(enable_destination_configs, true, "enable destination configs");

@@ -10,6 +10,7 @@
 namespace deepway {
 namespace planning {
 DECLARE_double(planning_loop_rate);
+DECLARE_bool(enable_map_speed_limit);
 
 // destination config
 DECLARE_bool(enable_destination_configs);
