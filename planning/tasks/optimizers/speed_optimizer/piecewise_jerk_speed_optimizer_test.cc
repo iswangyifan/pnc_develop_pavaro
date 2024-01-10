@@ -11,6 +11,8 @@
 #include "common/logger/logger.h"
 #include "gtest/gtest.h"
 #include "planning_task_config.pb.h"
+#include "planning_config.pb.h"
+#include "common/file/file.h"
 
 namespace deepway {
 namespace planning {
@@ -19,7 +21,7 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
   virtual void SetUp() {
     // std::string dir = getenv("HOME");
     // dir += "/speed_optimizer_log/ref_speed_data.csv";
-    std::string dir = "/opt/cache/planning/_speed_opt_failed_data.csv"
+    std::string dir = "/deepway/2024-01-09-184013_speed_opt_filed_data.csv";
     std::ifstream csv_data(dir.c_str(), std::ios::in);
     std::vector<std::string> words;
     std::string line;
@@ -76,17 +78,40 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
     SetStartCondition();
   }
 
+  void LoadConfig() {
+    std::string planning_config_file =
+        "/deepway/integration/install/pnc_configs_package/share/pnc_configs_package/planning/planning.pb.txt";
+    std::string gflag_config_file_path =
+        "/deepway/integration/install/pnc_configs_package/share/pnc_configs_package/planning/planning.conf";
+    if (!pnc::File::GetGflagConfig(gflag_config_file_path)) {
+      AERROR << "load planning gflag failed";
+      return;
+    }
+    if (!pnc::File::GetProtoConfig(planning_config_file, &config_)) {
+      AERROR << "load proto config failed";
+      return;
+    }
+    for (const auto& default_task_config : config_.default_task_config()) {
+      if (default_task_config.task_type() == pnc::TaskType::SPEED_OPTIMIZER) {
+        task_config_ = default_task_config;
+        break;
+      }
+    }
+  }
+
   void SetStartCondition() {
     // weight
-    SpeedOptimizerWeights config;
-    config.set_dds(1.0);
-    config.set_ddds(400.0);
-    config.set_a_c(1000.0);
-    config.set_s_ref(5.0);
-    config.set_ds_ref(1.0);
-    config.set_dds_slack(100.0);
-    config.set_ddds_slack(1000.0);
-    piecewise_jerk_speed_optimizer_->set_weight(config);
+    // SpeedOptimizerWeights config;
+    // config.set_dds(1.0);
+    // config.set_ddds(400.0);
+    // config.set_a_c(1000.0);
+    // config.set_s_ref(5.0);
+    // config.set_ds_ref(1.0);
+    // config.set_dds_slack(100.0);
+    // config.set_ddds_slack(1000.0);
+    const auto& weight_config =
+      task_config_.speed_optimizer_config().default_weights();
+    piecewise_jerk_speed_optimizer_->set_weight(weight_config);
 
     // s_bounds
     piecewise_jerk_speed_optimizer_->set_s_bounds(s_bounds_);
@@ -125,6 +150,10 @@ class PiecewiseJerkSpeedOptimizerTest : public ::testing::Test {
   std::vector<double> ref_s_, ref_ds_, ref_dds_, ref_kappa_;
   std::vector<std::pair<double, double>> s_bounds_, ds_bounds_;
   std::shared_ptr<PiecewiseJerkSpeedOptimizer> piecewise_jerk_speed_optimizer_;
+
+  protected:
+  PlanningConfig config_;
+  pnc::TaskConfig task_config_;
 };
 
 TEST_F(PiecewiseJerkSpeedOptimizerTest, Optimize) {
