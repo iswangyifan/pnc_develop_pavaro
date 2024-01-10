@@ -387,6 +387,9 @@ std::string SpeedOptimizer::DebugString() const {
 }
 
 void SpeedOptimizer::DrawDebugInfo(const bool res) {
+  if (!internal_) {
+    return;
+  }
   pnc::Debug* debug_info = internal_->mutable_debug_info();
   int size = debug_info->charts_size();
   for (int i = 0; i < size; i++) {

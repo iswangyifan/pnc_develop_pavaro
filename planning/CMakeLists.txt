@@ -215,9 +215,9 @@ ament_package()
 #               #  tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
 #               #  tasks/deciders/path_decider/path_decider_test/path_decider_test.cc 
 #         #       tasks/deciders/st_graph_decider/speed_limit_decider_test.cc
-#         #        tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
-#               #  tasks/optimizers/speed_optimizer/speed_optimizer_test.cc
-#                tasks/optimizers/path_optimizer/path_optimizer_file_test.cc
+#                tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
+#         #        tasks/optimizers/speed_optimizer/speed_optimizer_test.cc
+#         #        tasks/optimizers/path_optimizer/path_optimizer_file_test.cc
 #                 # ../common/thread_pool/thread_pool_test.cc
 #                ${PLANNING_FILES})
 # target_link_libraries(planning_test 
@@ -233,7 +233,7 @@ ament_package()
 #                       hpipm
 #                       blasfeo
 #                       absl::strings
-                #       ${logutility_LIBRARIES})
+#                       ${logutility_LIBRARIES})
 # ament_target_dependencies(planning_test rclcpp geometry_msgs 
 #                           visualization_msgs
 #                           planning_msgs
@@ -243,4 +243,5 @@ ament_package()
 #                           common_msgs
 #                           chassis_msgs
 #                           chart_msgs
-#                           routing_msgs) 
+#                           routing_msgs
+#                           tf2) 
