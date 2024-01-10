@@ -5,7 +5,6 @@
 #include "planning/tasks/optimizers/speed_optimizer/speed_optimizer.h"
 
 #include <google/protobuf/text_format.h>
-
 #include <ctime>
 #include <fstream>
 
@@ -62,30 +61,30 @@ bool SpeedOptimizer::Process(
   std::array<double, 3> init_s = {0.0, st_graph_data.init_point().v(),
                                   st_graph_data.init_point().a()};
   if (init_s[1] < 0.0) {
-    ADEBUG << "error: init_v < 0.0";
+    AWARN << "error: init_v < 0.0";
     init_s[1] = 0.0;
   }
   if (init_s[1] + 0.01 * init_s[2] < 0.0) {
-    ADEBUG << "error: init_a too small ! < 0.0";
+    AWARN << "error: init_a too small ! < 0.0";
     init_s[2] = 0.0;
   }
   ADEBUG << "init state: " << init_s[0] << ", " << init_s[1] << ", "
          << init_s[2];
 
-  auto kine_limit = KinematicLimit(init_s[0], init_s[1], init_s[2], 0.0, 20.0,
+  constexpr double kDeltaT = 0.1;
+  const double total_time = FLAGS_trajectory_time_length;  // 8.0
+  const int num_of_knots = static_cast<int>(total_time / kDeltaT) + 1;
+
+  auto kine_limit = KinematicLimit(init_s[0], init_s[1], init_s[2], 0.0, 25.0,
                                    FLAGS_longitudinal_acceleration_lower_bound,
                                    FLAGS_longitudinal_acceleration_upper_bound,
                                    FLAGS_longitudinal_jerk_lower_bound,
-                                   FLAGS_longitudinal_jerk_upper_bound);
-
+                                   FLAGS_longitudinal_jerk_upper_bound,
+                                   kDeltaT, total_time);
   lower_kine_state_ = kine_limit.GetLowerLimit();
 
-  constexpr double delta_t = 0.1;
-  const double total_time = FLAGS_trajectory_time_length;  // 8.0
-  const int num_of_knots = static_cast<int>(total_time / delta_t) + 1;
-
   PiecewiseJerkSpeedOptimizer piecewise_jerk_speed_optimizer(num_of_knots,
-                                                             delta_t, init_s);
+                                                             kDeltaT, init_s);
   // weight
   const auto& weight_config =
       config_.speed_optimizer_config().default_weights();
@@ -93,26 +92,24 @@ bool SpeedOptimizer::Process(
 
   // s bounds
   std::vector<std::pair<double, double>> s_bounds;
-  double max_s = init_s[1] * FLAGS_trajectory_time_length +
+  double max_s = init_s[1] * total_time +
                  0.5 * FLAGS_longitudinal_acceleration_upper_bound *
-                     FLAGS_trajectory_time_length *
-                     FLAGS_trajectory_time_length;
-  for (int i = 0; i < num_of_knots; i++) {
-    const double t = i * delta_t;
+                     total_time * total_time;
+  PathDecision* path_decision = reference_line_info_->path_decision();
+
+  for (int i = 0; i < num_of_knots; ++i) {
+    const double t = i * kDeltaT;
     double s_lower_bound = 0.0;
     double s_upper_bound = max_s;
 
     // calculate kine_lower_s
     double kine_lower_s = 0.0;
-    if (i < 0) {
-      kine_lower_s = lower_kine_state_.front().s;
-    } else if (i >= lower_kine_state_.size()) {
+    if (i >= lower_kine_state_.size()) {
       kine_lower_s = lower_kine_state_.back().s;
     } else {
       kine_lower_s = lower_kine_state_[i].s;
     }
 
-    PathDecision* path_decision = reference_line_info_->path_decision();
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
@@ -186,7 +183,7 @@ bool SpeedOptimizer::Process(
   std::vector<double> warm_start_val(5 * num_of_knots - 1, 0.0);
 
   for (int i = 0; i < num_of_knots; i++) {
-    const double t = i * delta_t;
+    const double t = i * kDeltaT;
 
     pnc::SpeedPoint speed_point;
     if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
@@ -269,11 +266,11 @@ bool SpeedOptimizer::Process(
   speed_data->AppendSpeedPoint(0.0, opt_s[0], opt_ds[0], opt_dds[0], 0.0);
   for (int i = 1; i < num_of_knots; i++) {
     if (opt_ds[i] <= 0.0) {
-      speed_data->AppendSpeedPoint(delta_t * i, opt_s[i - 1], 0.0, 0.0, 0.0);
+      speed_data->AppendSpeedPoint(kDeltaT * i, opt_s[i - 1], 0.0, 0.0, 0.0);
       continue;
     }
-    speed_data->AppendSpeedPoint(delta_t * i, opt_s[i], opt_ds[i], opt_dds[i],
-                                 (opt_dds[i] - opt_dds[i - 1]) / delta_t);
+    speed_data->AppendSpeedPoint(kDeltaT * i, opt_s[i], opt_ds[i], opt_dds[i],
+                                 (opt_dds[i] - opt_dds[i - 1]) / kDeltaT);
   }
   // keep the first jerk = the second
   if (speed_data->size() >= 2) {
@@ -328,7 +325,8 @@ bool SpeedOptimizer::Process(
 //   return v >= 0 ? v : 0.0;
 // }
 
-double SpeedOptimizer::MinVelocity(double t, double init_v, double init_a) {
+double SpeedOptimizer::MinVelocity(
+    const double t, const double init_v, const double init_a) {
   if (init_a <= FLAGS_comfortable_longitudinal_acceleration_lower_bound) {
     double v =
         init_v + FLAGS_comfortable_longitudinal_acceleration_lower_bound * t;
@@ -388,7 +386,7 @@ std::string SpeedOptimizer::DebugString() const {
   return ss.str();
 }
 
-void SpeedOptimizer::DrawDebugInfo(bool res) {
+void SpeedOptimizer::DrawDebugInfo(const bool res) {
   pnc::Debug* debug_info = internal_->mutable_debug_info();
   int size = debug_info->charts_size();
   for (int i = 0; i < size; i++) {
@@ -534,7 +532,8 @@ void SpeedOptimizer::DrawDebugInfo(bool res) {
   }
 }
 
-void SpeedOptimizer::CreateLogFile(std::fstream& log_file, std::string name) {
+void SpeedOptimizer::CreateLogFile(
+    std::fstream& log_file, const std::string& name) {
   time_t raw_time;
   std::time(&raw_time);
   std::tm time_tm;
