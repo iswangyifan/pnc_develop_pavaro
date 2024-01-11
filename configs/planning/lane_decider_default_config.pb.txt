@@ -48,27 +48,27 @@ lane_change_sucess_judge_buffer: 0.8
 ego_speed_lane_change_dis_scheduler: {
 	scheduler {
 		speed: 5
-		ratio: 3.3
+		ratio: 4.5
 	}
 	scheduler {
 		speed: 10
-		ratio: 3
+		ratio: 4.0
 	}
 	scheduler {
 		speed: 15
-		ratio: 3
+		ratio: 4.0
 	}
 	scheduler {
 		speed: 20
-		ratio: 2.8
+		ratio: 3.5
 	}
   scheduler {
 		speed: 25
-		ratio: 2.5
+		ratio: 3.5
 	}
   scheduler {
 		speed: 30
-		ratio: 2.5
+		ratio: 3.5
 	}
 }
 
@@ -87,7 +87,7 @@ relative_speed_lane_change_dis_scheduler: {
 	}
 	scheduler {
 		speed: 15
-		ratio: 5.5
+		ratio: 6.0
 	}
 	scheduler {
 		speed: 20
