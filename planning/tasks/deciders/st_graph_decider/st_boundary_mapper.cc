@@ -62,6 +62,10 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
       continue;
     }
     ADEBUG << "obstacle id: " << obstacle_ptr->id() 
+           << " , x: " << obstacle_ptr->perception_obstacle().position().x()
+           << " , y: " << obstacle_ptr->perception_obstacle().position().y()
+           << " , v: " << obstacle_ptr->speed()
+           << " , a: " << obstacle_ptr->acceleration()
            << " , prediction trajectory size is: " 
            << obstacle_ptr->trajectory().trajectory_point_size();
     // if (st_graph_config_.ignore_back_obstacle() &&
@@ -75,7 +79,6 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     }
     const ObjectDecisionType& decision = obstacle_ptr->longitudinal_decision();
     if (decision.has_stop()) {
-
       // find closest stop decision obstacle
       stop_obstacle_ids.push_back(obstacle_ptr->id());
       const auto& stop_point = decision.stop().stop_point();
@@ -198,16 +201,16 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   reference_line_info_->reference_line().XYToSL(
       {obs_position.x(), obs_position.y()}, &obs_sl_point);
   
-  // if ((obs_sl_point.s() < init_s_frenet_point && std::fabs(obs_sl_point.l()) < 1.5) ||
-  //     obs_sl_point.s() > end_s_frenet_point) {
-  //   ADEBUG << "obstacle trajectory point is out of range";
-  //   return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
-  // }
-  if (IgnoreBackObstacleInCurrentLane(&obstacle) ||
+  if (obs_sl_point.s() < init_s_frenet_point ||
       obs_sl_point.s() > end_s_frenet_point) {
     ADEBUG << "obstacle trajectory point is out of range";
     return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
   }
+  // if (IgnoreBackObstacleInCurrentLane(&obstacle) ||
+  //     obs_sl_point.s() > end_s_frenet_point) {
+  //   ADEBUG << "obstacle trajectory point is out of range";
+  //   return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+  // }
 
   if (obstacle.is_static() || !obstacle.HasTrajectory()) {
     ADEBUG << "obs: " << obstacle.id() << " is static obs or does not has trajectory";

@@ -7,6 +7,7 @@
 
 #include "planning/tasks/task.h"
 #include "planning/tasks/optimizers/speed_optimizer/kinematic_limit.h"
+
 namespace deepway {
 namespace planning {
 
@@ -19,11 +20,11 @@ class SpeedOptimizer : public Task {
   bool Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                Frame* const frame) override;
   std::string DebugString() const;
-  void DrawDebugInfo(bool res);
+  void DrawDebugInfo(const bool res);
 
  private:
-  double MinVelocity(double t, double init_v, double init_a);
-  void CreateLogFile(std::fstream &log_file,std::string name);
+  double MinVelocity(const double t, const double init_v, const double init_a);
+  void CreateLogFile(std::fstream& log_file, const std::string& name);
 
  private:
   std::vector<std::pair<double, double>> ds_bounds_;
