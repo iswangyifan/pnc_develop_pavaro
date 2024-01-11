@@ -236,30 +236,32 @@ bool SpeedOptimizer::Process(
   std::vector<double> opt_ds;
   std::vector<double> opt_dds;
   if (!piecewise_jerk_speed_optimizer.Optimize(&opt_s, &opt_ds, &opt_dds)) {
-    AERROR << "Optimize of PiecewiseJerkSpeedOptimizer ERROR";
-
-#if 1
-    std::fstream speed_opt_input;
-    CreateLogFile(speed_opt_input, "speed_opt_filed_data");
-    speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
-                    << piecewise_jerk_speed_optimizer.IterNum() << std::endl;
-    speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
-                    << "," << init_s[2] << std::endl;
-    speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
-                    << std::endl;
-    for (int i = 0; i < num_of_knots; i++) {
-      speed_opt_input << s_ref[i] << "," << ds_ref[i] << ","
-                      << warm_start_val[2 * num_of_knots + i] << ","
-                      << kappa_ref[i] << "," << s_bounds[i].first << ","
-                      << s_bounds[i].second << "," << ds_bounds_[i].first << ","
-                      << ds_bounds_[i].second << std::endl;
+    AERROR << "Optimize of PiecewiseJerkSpeedOptimizer Failed.";
+    if (config_.speed_optimizer_config().enbale_log_csv_when_failed()) {
+      std::fstream speed_opt_input;
+      CreateLogFile(speed_opt_input, "speed_opt_filed_data");
+      speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
+                      << piecewise_jerk_speed_optimizer.IterNum() << std::endl;
+      speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
+                      << "," << init_s[2] << std::endl;
+      speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
+                      << std::endl;
+      for (int i = 0; i < num_of_knots; i++) {
+        speed_opt_input << s_ref[i] << "," << ds_ref[i] << ","
+                        << warm_start_val[2 * num_of_knots + i] << ","
+                        << kappa_ref[i] << "," << s_bounds[i].first << ","
+                        << s_bounds[i].second << "," << ds_bounds_[i].first << ","
+                        << ds_bounds_[i].second << std::endl;
+      }
+      speed_opt_input.close();
     }
-    speed_opt_input.close();
-#endif
-
-    ADEBUG << "if speed optimizer failed, use speed decider data...";
     DrawDebugInfo(true);
-    return true;
+    if (config_.speed_optimizer_config().enable_use_heuristic_speed_profile_when_failed()) {
+      AWARN << "Speed optimizer failed, use speed decider data...";
+      return true;
+    } else {
+      return false;
+    }
   }
 
   speed_data->clear();
@@ -280,8 +282,9 @@ bool SpeedOptimizer::Process(
   // ADEBUG << speed_data->DebugString();
   reference_line_info->AddCost(
       std::fabs(piecewise_jerk_speed_optimizer.ObjectiveValue()));
-#if 0
-  if (piecewise_jerk_speed_optimizer.IterNum() > 1500) {
+
+  if (piecewise_jerk_speed_optimizer.IterNum() > 1500 &&
+      config_.speed_optimizer_config().enable_log_csv_when_solver_max_iter()) {
     std::fstream speed_opt_input;
     CreateLogFile(speed_opt_input, "speed_opt_filed_data");
     speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
@@ -299,31 +302,10 @@ bool SpeedOptimizer::Process(
     }
     speed_opt_input.close();
   }
-#endif
 
   DrawDebugInfo(true);
   return true;
 }
-
-// double SpeedOptimizer::MinVelocity(double t, double init_v, double init_a) {
-//   if (init_a <= FLAGS_longitudinal_acceleration_lower_bound) {
-//     double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * t;
-//     return v >= 0 ? v : 0.0;
-//   }
-//   double temp_t = (init_a - FLAGS_longitudinal_acceleration_lower_bound) /
-//                   (-FLAGS_longitudinal_jerk_lower_bound);
-//   if (temp_t >= t) {
-//     double v =
-//         init_v + init_a * t + 0.5 * FLAGS_longitudinal_jerk_lower_bound * t *
-//         t;
-//     return v >= 0 ? v : 0.0;
-//   }
-
-//   double v = init_v + init_a * temp_t +
-//              0.5 * FLAGS_longitudinal_jerk_lower_bound * temp_t * temp_t;
-//   v = v + FLAGS_longitudinal_acceleration_lower_bound * (t - temp_t);
-//   return v >= 0 ? v : 0.0;
-// }
 
 double SpeedOptimizer::MinVelocity(
     const double t, const double init_v, const double init_a) {
