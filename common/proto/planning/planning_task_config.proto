@@ -95,6 +95,9 @@ message SpeedDeciderConfig {
 message SpeedOptimizerConfig {
   optional bool enabled = 1;
   optional SpeedOptimizerWeights default_weights = 2;
+  optional bool enable_use_heuristic_speed_profile_when_failed = 3 [default = false];
+  optional bool enbale_log_csv_when_failed = 4 [default = false];
+  optional bool enable_log_csv_when_solver_max_iter = 5 [default = false];
 }
 
 message PathOptimizerWeights {

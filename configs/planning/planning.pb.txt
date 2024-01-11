@@ -308,6 +308,9 @@ default_task_config: {
       dds_slack: 10000.0
       ddds_slack: 100000.0
     }
+    enable_use_heuristic_speed_profile_when_failed: true
+    enbale_log_csv_when_failed: true
+    enable_log_csv_when_solver_max_iter: false
   }
 }
 
