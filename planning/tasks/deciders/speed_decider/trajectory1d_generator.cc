@@ -392,7 +392,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   double follow_spd_cost_abs_sum = 0.0;
   double follow_cost_weight_sum = 0.0;
 
-  for (size_t i = 0; i < ref_s_dot.size(); ++i) {
+  for (size_t i = 1; i < ref_s_dot.size(); ++i) {
     double t = ref_s_dot[i].first;
     // calculate s, v, a, jerk
     if (t <= end_sample_t) {
@@ -411,16 +411,16 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
     // double min_v_constraint = MinVelocityInKinematicConstraints(t, init_s_[1], init_s_[2]);
 
     // double speed_upper_bound = std::fmax(limit_speed, min_v_constraint) * 1.1;
-    if (!has_stop_point_ &&(traj_s < s_lower_bound_ || traj_v < speed_lower_bound_)) {
+    if (s_poly_ptr->label() != "Stop" &&(traj_s < s_lower_bound_ || traj_v < speed_lower_bound_)) {
       // ADEBUG << "traj_s or  traj_v is out of the range,"
       //        << " t: " << t << "s, traj_s: " << traj_s << "m, traj_v: " <<
       //        traj_v;
       return -1.0;
     }
     // calculate acc_cost
-    if (traj_a < acceleration_lower_bound_ ||
-        traj_a > acceleration_upper_bound_) {
-      // ADEBUG << "acceleration is out of the range,"
+    if (s_poly_ptr->label() != "Stop" && (traj_a < acceleration_lower_bound_ ||
+        traj_a > acceleration_upper_bound_)) {
+      // ADEBUG << "acc is out of the range,"
       //        << " t: " << t << "s, acc: " << traj_a;
       return -1.0;
     }
@@ -440,9 +440,11 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
     }
 
     // calculate jerk_cost
-    if (traj_jerk < jerk_lower_bound_ || traj_jerk > jerk_upper_bound_) {
+    if (s_poly_ptr->label() != "Stop" &&
+        (traj_jerk < jerk_lower_bound_ || traj_jerk > jerk_upper_bound_)) {
       // ADEBUG << "jerk is out of the range,"
       //        << " t: " << t << "s, jerk: " << traj_jerk;
+
       return -1.0;
     }
     double traj_jerk_cost =

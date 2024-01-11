@@ -256,7 +256,7 @@ bool SpeedDecider::UpdateSpeedData(
     v = std::max(0.0, final_poly_ptr->Eval(1, i * t_step));
     if (s > ref_s[i + 1]) {
       s = ref_s[i + 1];
-      v = 0.0;
+      // v = 0.0;
     }
     ref_s[i] = s;
     ref_ds[i] = v;
@@ -267,7 +267,8 @@ bool SpeedDecider::UpdateSpeedData(
       ref_ds[i] = reference_line_info_->cruise_speed();
     }
     ref_s[i] = ref_s[i - 1] + ref_ds[i] * t_step;
-    ref_dds[i] = (ref_ds[i] - ref_ds[i - 1]) / t_step;
+    // ref_dds[i] = (ref_ds[i] - ref_ds[i - 1]) / t_step;
+    ref_dds[i] = final_poly_ptr->Eval(2, i * t_step);
     // da = 2.0 * (ref_ds[i] - ref_ds[i - 1] - ref_dds[i - 1] * t_step) /
     //      (t_step * t_step);
     da = (ref_dds[i] - ref_dds[i - 1]) / t_step;

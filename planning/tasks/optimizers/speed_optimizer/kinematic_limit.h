@@ -18,16 +18,14 @@ struct KinematicState {
   double t, s, v, a, j;
 };
 
-//TODO(mpt): This calculation will result in a larger range
+// TODO(mpt): This calculation will result in a larger range
 class KinematicLimit {
  public:
   KinematicLimit() = default;
-  KinematicLimit(
-      const double s0, const double v0, const double a0, 
-      const double j0, const double vmax,
-      const double amin, const double amax, 
-      const double jmin, const double jmax,
-      const double delta_t, const double total_t)
+  KinematicLimit(const double s0, const double v0, const double a0,
+                 const double j0, const double vmax, const double amin,
+                 const double amax, const double jmin, const double jmax,
+                 const double delta_t, const double total_t)
       : s_0_(s0),
         v_0_(v0),
         a_0_(a0),
@@ -50,50 +48,48 @@ class KinematicLimit {
     lower_states_.emplace_back(0.0, s_0_, v_0_, a_0_, j_0_);
     for (double t = t_step_; t <= t_max_; t += t_step_) {
       // upper_state
-      double s = upper_states_.back().s;
-      double v = upper_states_.back().v;
-      double a = upper_states_.back().a;
+      double last_s = upper_states_.back().s;
+      double last_v = upper_states_.back().v;
+      double last_a = upper_states_.back().a;
       double j = j_max_;
-
-      if (a + j_max_ * t_step_ >= a_max_) {
+      double a = last_a + j * t_step_;
+      if (a >= a_max_) {
         a = a_max_;
-        j = 0.0;
-      } else {
-        a = a + j_max_ * t_step_;
+        j = 0;
       }
-
-      if (v + a * t_step_ >= v_max_) {
+      double v = last_v + last_a * t_step_ + 1 / 2 * j * t_step_ * t_step_;
+      if (v >= v_max_) {
         v = v_max_;
         a = 0.0;
-      } else {
-        v = v + a * t_step_;
+        j = 0.0;
       }
 
-      s = s + v * t_step_;
+      double s = last_s + last_v * t_step_ +
+                 1 / 2 * last_a * t_step_ * t_step_ +
+                 1 / 6 * j * t_step_ * t_step_ * t_step_;
 
       upper_states_.emplace_back(t, s, v, a, j);
 
       // lower_state
-      s = lower_states_.back().s;
-      v = lower_states_.back().v;
-      a = lower_states_.back().a;
+      // upper_state
+      last_s = lower_states_.back().s;
+      last_v = lower_states_.back().v;
+      last_a = lower_states_.back().a;
       j = j_min_;
-
-      if (a + j_min_ * t_step_ <= a_min_) {
+      a = last_a + j * t_step_;
+      if (a <= a_min_) {
         a = a_min_;
-        j = 0.0;
-      } else {
-        a = a + j_min_ * t_step_;
+        j = 0;
       }
-
-      if (v + a * t_step_ <= 0.0) {
-        v = 0.0;
+      v = last_v + last_a * t_step_ + 1 / 2 * j * t_step_ * t_step_;
+      if (v <= v_min_) {
+        v = v_min_;
         a = 0.0;
-      } else {
-        v = v + a * t_step_;
+        j = 0.0;
       }
 
-      s = s + v * t_step_;
+      s = last_s + last_v * t_step_ + 1 / 2 * last_a * t_step_ * t_step_ +
+          1 / 6 * j * t_step_ * t_step_ * t_step_;
 
       lower_states_.emplace_back(t, s, v, a, j);
     }
@@ -126,7 +122,7 @@ class KinematicLimit {
   double t_step_ = 0.1;
 
   double v_min_ = 0.0;
-  double v_max_ = 20.0;
+  double v_max_ = 30.0;
 
   double a_min_ = -4.0;
   double a_max_ = 4.0;

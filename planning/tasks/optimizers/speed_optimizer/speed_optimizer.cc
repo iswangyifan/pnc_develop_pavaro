@@ -75,7 +75,7 @@ bool SpeedOptimizer::Process(
   const double total_time = FLAGS_trajectory_time_length;  // 8.0
   const int num_of_knots = static_cast<int>(total_time / kDeltaT) + 1;
 
-  auto kine_limit = KinematicLimit(init_s[0], init_s[1], init_s[2], 0.0, 25.0,
+  auto kine_limit = KinematicLimit(init_s[0], init_s[1], init_s[2], 0.0, 33.0,
                                    FLAGS_longitudinal_acceleration_lower_bound,
                                    FLAGS_longitudinal_acceleration_upper_bound,
                                    FLAGS_longitudinal_jerk_lower_bound,
@@ -130,10 +130,10 @@ bool SpeedOptimizer::Process(
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
       }
 
-      if (kine_lower_s + 0.7 <= s_upper - 0.1) {
-        if (s_upper_bound < kine_lower_s + 0.7) {
-          s_upper_bound = kine_lower_s + 0.7;
-        }
+      if (kine_lower_s >= s_upper_bound) {
+          // ADEBUG << "using kinematic lower s as s_upper";
+          s_upper_bound = kine_lower_s + 0.5;
+        
       }
 
       if (s_lower_bound > s_upper_bound) {
