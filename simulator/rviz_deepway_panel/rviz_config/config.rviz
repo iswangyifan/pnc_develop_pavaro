@@ -211,7 +211,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
-        Value: /debug_tool/viz/control_overlay
+        Value: /debug_tool/control_overlay
       Value: true
       font: Noto Mono
       height: 300

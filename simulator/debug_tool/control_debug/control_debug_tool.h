@@ -52,7 +52,7 @@ class DebugTool : public rclcpp::Node {
 
     control_overlay_pub_ =
         this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/viz/control_overlay", 1);
+            "/debug_tool/control_overlay", 1);
 
     AINFO << "debug_tool Node Created!";
   }
