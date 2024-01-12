@@ -18,7 +18,7 @@ obs_speed_ratio: 1.1
 traffic_efficiency_ratio: 1.05
 ego_speed_limit_lane_change: 25 
 min_dis_thr: 20
-max_dis_thr: 120
+max_dis_thr: 140
 enable_lane_change: false
 enable_lane_change_ego_speed: true
 enable_lane_change_non_right_road: true
@@ -48,57 +48,57 @@ lane_change_sucess_judge_buffer: 0.8
 ego_speed_lane_change_dis_scheduler: {
 	scheduler {
 		speed: 5
-		ratio: 3.3
+		ratio: 4.5
 	}
 	scheduler {
 		speed: 10
-		ratio: 3
+		ratio: 4.0
 	}
 	scheduler {
 		speed: 15
-		ratio: 3
+		ratio: 4.0
 	}
 	scheduler {
 		speed: 20
-		ratio: 2.8
+		ratio: 3.5
 	}
   scheduler {
 		speed: 25
-		ratio: 2.5
+		ratio: 3.5
 	}
   scheduler {
 		speed: 30
-		ratio: 2.5
+		ratio: 3.5
 	}
 }
 
 relative_speed_lane_change_dis_scheduler: {
 	scheduler {
 		speed: 2
-		ratio: 7
+		ratio: 8
 	}
 	scheduler {
 		speed: 5
-		ratio: 5.5
+		ratio: 7.5
 	}
 	scheduler {
 		speed: 10
-		ratio: 4.5
+		ratio: 7.0
 	}
 	scheduler {
 		speed: 15
-		ratio: 3.8
+		ratio: 6.0
 	}
 	scheduler {
 		speed: 20
-		ratio: 3.3
+		ratio: 4.5
 	}
   scheduler {
 		speed: 25
-		ratio: 3
+		ratio: 4.0
 	}
   scheduler {
 		speed: 30
-		ratio: 2.5
+		ratio: 3.5
 	}
 }
