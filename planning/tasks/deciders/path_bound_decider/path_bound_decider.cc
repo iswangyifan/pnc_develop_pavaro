@@ -842,7 +842,8 @@ void PathBoundDecider::SampleKappas(
   for (double curr_s = s_range_start; curr_s < s_range_end;
        curr_s += s_resolution) {
     while (reference_line.reference_points().at(i).s() <
-             curr_s - pnc::kMathEpsilon) {
+             curr_s - pnc::kMathEpsilon &&
+           i < reference_line.reference_points().size() - 1) {
       ++i;
     }
     if (i == 0) {
