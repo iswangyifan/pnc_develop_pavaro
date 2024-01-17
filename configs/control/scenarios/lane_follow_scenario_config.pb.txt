@@ -22,7 +22,7 @@ stage_config: {
         polish:true
         enable_print_log: false
         prediction_horizon: 20
-        control_horizon: 10
+        control_horizon: 20
         enable_warm_start: true
       }
       weight_x: 1
@@ -260,7 +260,7 @@ stage_config: {
         }
         scheduler {
           speed: 11.11
-          ratio: 0.3
+          ratio: 0.0
         }
         scheduler {
           speed: 13.88
