@@ -127,43 +127,48 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_;
   ADEBUG << "path_remain_: " << path_remain_;
 
-  if (pnc::TruckStateProvider::speed() > 0.1 && path_remain_ < config_.phase_one_path_threshold())
-  {
+  if (pnc::TruckStateProvider::speed() > 0.1 &&
+      path_remain_ < config_.phase_one_path_threshold()) {
     // acceleration_cmd = std::min(acceleration_cmd,
     // acceleration_cmd_kinematic_);
     // acceleration_cmd += -0.5;
     ADEBUG << "enter path remain, acc: " << acceleration_cmd;
-    if (acceleration_cmd > -0.01)
-    {
+    if (acceleration_cmd > -0.01) {
       acceleration_cmd = -0.2;
     }
   }
-    
-    if (path_remain_ < config_.phase_two_path_threshold()) {
-      acceleration_cmd =
-          std::min(config_.phase_two_decelerate(), acceleration_cmd);
-      ADEBUG << "path_remain_ < 3.0 acc: " << acceleration_cmd;
-    }
-    // if (path_remain_ < 2.0 && preview_acceleration_reference_ < 0.03) {
-    //   acceleration_cmd = std::min(acceleration_cmd, -0.6);
-    //   ADEBUG << "path_remain_ < 2.0 acc: " << acceleration_cmd;
-    // }
-    // if (path_remain_ < 1.0 && preview_acceleration_reference_ < 0.01) {
-    //   acceleration_cmd = std::min(acceleration_cmd, -0.2);
-    //   ADEBUG << "path_remain_ < 1.0 acc: " << acceleration_cmd;
-    // }
-    // if the vehicle pass stop point, take more brake
-    if (path_remain_ < -1.0) {
-      acceleration_cmd = std::min(acceleration_cmd, -1.0);
-      ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
-    }
-  
 
-  if (path_remain_ <= config_.phase_three_path_threshold() &&
-      pnc::TruckStateProvider::speed() <= 0.01 &&
-      preview_acceleration_reference_ < 0.01) {
-    acceleration_cmd = config_.phase_three_decelerate();
+  if (path_remain_ < config_.phase_two_path_threshold()) {
+    acceleration_cmd =
+        std::min(config_.phase_two_decelerate(), acceleration_cmd);
+    ADEBUG << "path_remain_ < 3.0 acc: " << acceleration_cmd;
   }
+  // if (path_remain_ < 2.0 && preview_acceleration_reference_ < 0.03) {
+  //   acceleration_cmd = std::min(acceleration_cmd, -0.6);
+  //   ADEBUG << "path_remain_ < 2.0 acc: " << acceleration_cmd;
+  // }
+  // if (path_remain_ < 1.0 && preview_acceleration_reference_ < 0.01) {
+  //   acceleration_cmd = std::min(acceleration_cmd, -0.2);
+  //   ADEBUG << "path_remain_ < 1.0 acc: " << acceleration_cmd;
+  // }
+  // if the vehicle pass stop point, take more brake
+  if (path_remain_ < config_.phase_three_path_threshold()) {
+    if (first_path_remain_negative) {
+      first_path_remain_negative = false;
+      acceleration_cmd_over_path_ = acceleration_cmd;
+    }
+    acceleration_cmd =
+        std::min(acceleration_cmd_over_path_, config_.phase_three_decelerate());
+    ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
+  }
+
+  // if (path_remain_ <= config_.phase_three_path_threshold() &&
+  //     pnc::TruckStateProvider::speed() <= 0.01 &&
+  //     preview_acceleration_reference_ < 0.01) {
+  //   acceleration_cmd = config_.phase_three_decelerate();
+  //   ADEBUG << "path_remain_ qqqqq: " << acceleration_cmd;
+
+  // }
 
   // pre vehicle stop logic
   // acceleration_cmd_kinematic_ =
@@ -198,6 +203,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                      config_.vehicle_jerk_limit() * FLAGS_control_period);
   previous_acceleration_cmd_ = acceleration_cmd;
   ADEBUG << "cmd after rate limit: " << acceleration_cmd;
+  ADEBUG << "previous_acceleration_cmd_: " << previous_acceleration_cmd_;
 
   if (config_.enable_acceleration_filter()) {
     acceleration_cmd = acceleration_filter_.Filter(acceleration_cmd);

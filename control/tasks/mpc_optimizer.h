@@ -124,6 +124,8 @@ class MpcOptimizer : public Task {
 
   double heading_bias_ = 0.0;
   double path_remain_ = 50.0;
+
+  double reference_acceleration_sum_ = 0;
 };
 
 }  // namespace control

@@ -86,8 +86,8 @@ void MpcSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
                        const Eigen::VectorXd &matrix_initial_x,
                        const std::vector<Eigen::VectorXd> &matrix_x_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
-  ADEBUG << "matrix_first_u_lower_: " << matrix_first_u_lower_;
-  ADEBUG << "matrix_first_u_upper_: " << matrix_first_u_upper_;
+  // ADEBUG << "matrix_first_u_lower_: " << matrix_first_u_lower_;
+  // ADEBUG << "matrix_first_u_upper_: " << matrix_first_u_upper_;
 
   matrix_x_ref_ = std::move(matrix_x_ref);
 
