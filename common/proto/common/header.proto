@@ -24,7 +24,7 @@ message Header {
   optional uint64 radar_timestamp = 6;
 
   // data version
-  optional uint32 version = 7;
+  optional string version = 7;
 
   // The frame id of message
   optional string frame_id = 8;

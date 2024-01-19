@@ -5,6 +5,11 @@
 #include <string>
 
 #include "common/interface/ros/conversion.h"
+#include "common/logger/logger.h"
+
+#ifndef VERSION
+#define VERSION "UNKNOWN"
+#endif
 
 namespace deepway {
 namespace pnc {
@@ -41,9 +46,10 @@ void HeaderConversion(const Header& proto,
   if (proto.has_radar_timestamp()) {
     msg->radar_timestamp = proto.radar_timestamp();
   }
-  if (proto.has_version()) {
-    msg->version = proto.version();
-  }
+  // if (proto.has_version()) {
+    std::string version(VERSION);
+    msg->version = version;
+  // }
   if (proto.has_frame_id()) {
     msg->frame_id = proto.frame_id();
   }
