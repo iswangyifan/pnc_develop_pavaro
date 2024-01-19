@@ -5,6 +5,7 @@
 #include "planning/planning.h"
 
 #include <iostream>
+#include <queue>
 
 #include "common/file/file.h"
 #include "common/logger/logger.h"
@@ -14,6 +15,7 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/trajectory/publishable_trajectory.h"
 #include "planning/tasks/task_factory.h"
+#include "pnc_map/data_pool.h"
 
 namespace deepway {
 namespace planning {
@@ -113,6 +115,8 @@ bool Planning::Process(const LocalView& local_view,
     GenerateFallbackTrajectory(ptr_trajectory_pb);
     return false;
   }
+  // debug
+  // DrawEmLanes();
 
   frame_->Init(start_timestamp, truck_state,
                reference_lines, local_view_, is_replan, &stitching_trajectory);
@@ -560,6 +564,30 @@ void Planning::TransformLastPublishedTrajectory(
 
   TrajectoryStitcher::TransformLastPublishedTrajectory(
       x_diff_veh, y_diff_veh, heading_diff, prev_trajectory);
+}
+
+void Planning::DrawEmLanes() {
+  pnc::Debug* debug_info = internal_->mutable_debug_info();
+
+  std::queue<std::vector<std::vector<pnc::Point2D>>> 
+      multi_frame_lanes = pnc_map::DataPool::Instance()->multi_frame_lanes();
+
+  // add s-l chart
+  pnc::Chart* chart = debug_info->add_charts();
+  chart->set_title("em-lanes");
+
+  while (!multi_frame_lanes.empty()) {
+    std::vector<std::vector<pnc::Point2D>> center_lines = multi_frame_lanes.front();
+    multi_frame_lanes.pop();
+    for (const auto& center_line : center_lines) {
+      pnc::Line* line = chart->add_line();
+      for (const auto& pt : center_line) {
+        pnc::Point2D* point2d = line->add_point();
+        point2d->set_x(pt.x());
+        point2d->set_y(pt.y());
+      }
+    }
+  }
 }
 
 }  // namespace planning
