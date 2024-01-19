@@ -103,6 +103,10 @@ DECLARE_double(fallback_counter_threshold);
 DECLARE_double(longitudinal_safe_distance);
 DECLARE_double(longitudinal_follow_time_gap);
 DECLARE_double(temparory_stop_time_for_epb_threshold);
+
+// debug
+DECLARE_uint64(max_em_lanes_frames);
+
 } // namespace planning
 } // namesapce deepway
 
