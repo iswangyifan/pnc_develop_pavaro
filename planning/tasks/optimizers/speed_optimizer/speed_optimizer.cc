@@ -255,7 +255,7 @@ bool SpeedOptimizer::Process(
       }
       speed_opt_input.close();
     }
-    DrawDebugInfo(true);
+    // DrawDebugInfo(true);
     if (config_.speed_optimizer_config().enable_use_heuristic_speed_profile_when_failed()) {
       AWARN << "Speed optimizer failed, use speed decider data...";
       return true;
@@ -303,7 +303,7 @@ bool SpeedOptimizer::Process(
     speed_opt_input.close();
   }
 
-  DrawDebugInfo(true);
+  // DrawDebugInfo(true);
   return true;
 }
 

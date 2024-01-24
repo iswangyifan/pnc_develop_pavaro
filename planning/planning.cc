@@ -116,7 +116,7 @@ bool Planning::Process(const LocalView& local_view,
     return false;
   }
   // debug
-  // DrawEmLanes();
+  DrawEmLanes();
 
   frame_->Init(start_timestamp, truck_state,
                reference_lines, local_view_, is_replan, &stitching_trajectory);
@@ -574,20 +574,48 @@ void Planning::DrawEmLanes() {
 
   // add s-l chart
   pnc::Chart* chart = debug_info->add_charts();
-  chart->set_title("em-lanes");
-
+  double x_min = std::numeric_limits<double>::infinity();
+  double x_max = std::numeric_limits<double>::lowest();
+  double y_min = std::numeric_limits<double>::infinity();
+  double y_max = std::numeric_limits<double>::lowest();
+  
+  int frame_num = multi_frame_lanes.size();
+  int frame = 1;
   while (!multi_frame_lanes.empty()) {
     std::vector<std::vector<pnc::Point2D>> center_lines = multi_frame_lanes.front();
     multi_frame_lanes.pop();
     for (const auto& center_line : center_lines) {
       pnc::Line* line = chart->add_line();
+      line->set_label(std::to_string(frame));
+      if (frame == 1) {
+        (*line->mutable_properties())["color"] = "r";
+      } else if (frame == frame_num) {
+        (*line->mutable_properties())["color"] = "b";
+      } else if (frame == 2) {
+        (*line->mutable_properties())["color"] = "g";
+      }
+      
       for (const auto& pt : center_line) {
         pnc::Point2D* point2d = line->add_point();
         point2d->set_x(pt.x());
         point2d->set_y(pt.y());
+        x_min = std::fmin(x_min, pt.x());
+        x_max = std::fmax(x_max, pt.x());
+        y_min = std::fmin(y_min, pt.y());
+        y_max = std::fmax(y_max, pt.y());
       }
     }
+    ++frame;
   }
+
+  chart->set_title("em-lanes");
+  chart->mutable_options()->mutable_x()->set_min(x_min);
+  chart->mutable_options()->mutable_x()->set_max(x_max);
+  chart->mutable_options()->mutable_x()->set_label_string("x(m)");
+
+  chart->mutable_options()->mutable_y()->set_min(y_min);
+  chart->mutable_options()->mutable_y()->set_max(y_max);
+  chart->mutable_options()->mutable_y()->set_label_string("y(m)");
 }
 
 }  // namespace planning

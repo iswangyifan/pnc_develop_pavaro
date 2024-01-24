@@ -141,8 +141,8 @@ bool PathOptimizer::OptimizeMultiThread() {
     } 
   }
 
-  DrawSLDebugInfo();
-  DrawCartesianDebugInfo();
+  // DrawSLDebugInfo();
+  // DrawCartesianDebugInfo();
   // LogPlannedPath();
   return true;
 }
@@ -205,8 +205,8 @@ bool PathOptimizer::OptimizeSequence() {
   }
   
   reference_line_info_->AddCost(std::fabs(truck_model_optimizer_.cost()));
-  DrawSLDebugInfo();
-  DrawCartesianDebugInfo();
+  // DrawSLDebugInfo();
+  // DrawCartesianDebugInfo();
   // LogPlannedPath();
   return true;
 }
