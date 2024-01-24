@@ -232,7 +232,7 @@ bool PathBoundDecider::Process(
       internal_->mutable_planning_status()->clear_parking_space();   
     }
     // Draw ego box, pull over position, reference line
-    DrawPullOverInfo(reference_line_info->reference_line());
+    // DrawPullOverInfo(reference_line_info->reference_line());
   } else {
     if (internal_->planning_status()
             .emergency_pull_over_status()
@@ -316,7 +316,7 @@ bool PathBoundDecider::Process(
   fallback_boundary.set_label("fallback");
 
   path_boundary->push_back(fallback_boundary);
-  DrawDebugInfo(fallback_boundary, "fallback_boundary");
+  // DrawDebugInfo(fallback_boundary, "fallback_boundary");
 
   std::vector<std::pair<double, double>> lane_bound_pair;
   std::vector<std::pair<double, double>> obstacles_bound_pair;
@@ -347,7 +347,7 @@ bool PathBoundDecider::Process(
   path_boundary->push_back(regular_boundary);
 
   //-------------show boundary in chart------------------------
-  DrawDebugInfo(regular_boundary, "regular_boundary");
+  // DrawDebugInfo(regular_boundary, "regular_boundary");
   return true;
 }
 
