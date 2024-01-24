@@ -303,7 +303,7 @@ bool SpeedOptimizer::Process(
     speed_opt_input.close();
   }
 
-  // DrawDebugInfo(true);
+  DrawDebugInfo(true);
   return true;
 }
 

@@ -61,7 +61,7 @@ bool SpeedDecider::Process(
     AERROR << "Update Speed Data failed";
     return false;
   }
-  // DrawDebugInfo();
+  DrawDebugInfo();
   return true;
 }
 

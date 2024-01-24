@@ -116,7 +116,7 @@ bool Planning::Process(const LocalView& local_view,
     return false;
   }
   // debug
-  DrawEmLanes();
+  // DrawEmLanes();
 
   frame_->Init(start_timestamp, truck_state,
                reference_lines, local_view_, is_replan, &stitching_trajectory);
