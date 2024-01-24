@@ -245,7 +245,7 @@ class Parser(object):
             
             
 def main():
-    if (argc != 2):
+    if (len(sys.argv) != 2):
         print('Usage: #ros2bag-convert xxx.db3')
         quit()
     file_url = argvs[1]
