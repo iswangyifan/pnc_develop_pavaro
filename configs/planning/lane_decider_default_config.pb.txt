@@ -11,11 +11,11 @@ curv_radius_thr: 20
 lane_follow_keep_time: 10
 lane_change_prepare_keep_time: 1
 lane_change_l_thr: 0.5
-non_right_lane_running_time: 10
+non_right_lane_running_time: 20
 static_obstacle_speed_threshold: 1.8
-obs_speed_counter_thr: 5
-obs_speed_ratio: 1.1
-traffic_efficiency_ratio: 1.05
+static_obs_speed_counter_thr: 5
+obs_speed_ratio: 0.9
+traffic_efficiency_ratio: 1.1
 ego_speed_limit_lane_change: 25 
 min_dis_thr: 20
 max_dis_thr: 140
@@ -44,6 +44,14 @@ select_space_failure_counter: 5
 enable_lane_change_speed_decider: true
 space_hysteresis_buffer: 1.0
 lane_change_sucess_judge_buffer: 0.8
+front_low_speed_obst_dis_thr: 300.0
+front_low_speed_ratio_level_one: 0.9
+front_low_speed_ratio_level_two: 0.8
+front_low_speed_ratio_level_three: 0.5
+front_low_speed_level_one_counter_thr: 100
+front_low_speed_level_two_counter_thr: 50
+front_low_speed_level_three_counter_thr: 20
+front_static_obst_dis_thr: 150.0
 
 ego_speed_lane_change_dis_scheduler: {
 	scheduler {

@@ -601,9 +601,10 @@ bool LaneDecider::CheckAheadObsIsStatic(
                                .linear_velocity();
     if (obst_ptr && obst_ptr->is_static()) {
       ADEBUG << "static obstacle speed = " << obst_ptr->speed();
-      double distance_thr = GetLaneChangeDistanceBySpeed(
-          ego_speed, obst_ptr->speed());
-          ADEBUG << "static obstacle lane change distance: " << distance_thr;
+      // double distance_thr = GetLaneChangeDistanceBySpeed(
+      //     ego_speed, obst_ptr->speed());
+      double distance_thr = config_.front_static_obst_dis_thr();
+      ADEBUG << "static obstacle lane change distance: " << distance_thr;
       // if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
       //     (current_lane_closest_obs_dist_front_ < distance_thr)) {
       if (current_lane_closest_obs_dist_front_ < distance_thr) {
@@ -611,8 +612,8 @@ bool LaneDecider::CheckAheadObsIsStatic(
       } else {
         counter = 0;
       }
-      if (counter > config_.obs_speed_counter_thr()) {
-        counter = config_.obs_speed_counter_thr();
+      if (counter > config_.static_obs_speed_counter_thr()) {
+        counter = config_.static_obs_speed_counter_thr();
         if (IsChangLaneforLeftRoad(frame) && left_reference_line_info_) {
           if (left_lane_front_obs_index_ >= 0) {
             auto* obst_left_ptr =
@@ -669,50 +670,55 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
     Frame* const frame, LaneChangeDirection* const direction) {
   static uint64_t counter = 0;
   double obstacle_v = 0;
+  double ego_speed =
+      cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
+  const double target_cruise_speed = cur_reference_line_info_->cruise_speed();
+  double speed_limit_from_ref_line = 120.0 / 3.6;
+  if (FLAGS_enable_map_speed_limit &&
+      !cur_reference_line_info_->reference_line().GetSpeedLimitFromS(
+          truck_sl_.s(), &speed_limit_from_ref_line)) {
+    AERROR << "Error in get frenet points speed limit";
+    return false;
+  }
+  double judge_speed = std::fmax(
+      ego_speed, std::fmin(target_cruise_speed, speed_limit_from_ref_line));
+
   if (current_lane_front_obs_index_ >= 0) {
-    double ego_speed = cur_reference_line_info_->truck_state()
-                               .tractor_state()
-                               .linear_velocity();
-    const double target_cruise_speed = cur_reference_line_info_->cruise_speed();
-    double speed_limit_from_ref_line = 120.0 / 3.6;
-    if (FLAGS_enable_map_speed_limit &&
-        !cur_reference_line_info_->reference_line().GetSpeedLimitFromS(
-            truck_sl_.s(), &speed_limit_from_ref_line)) {
-      AERROR << "Error in get frenet points speed limit";
-      return false;
-    }
-    double judge_speed = std::fmax(
-        ego_speed,
-        std::fmin(target_cruise_speed, speed_limit_from_ref_line));
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
     if (obst_ptr) {
       if (obst_ptr->is_static()) {
-        return false;
-      }
-      if (obst_ptr->is_static()) {
+        counter = 0;
         return false;
       }
       obstacle_v = obst_ptr->speed();
       ADEBUG << "front obstacle speed: " << obstacle_v
+             << " judge_speed: " << judge_speed
              << " crusing speed: " << target_cruise_speed
              << " speed_limit_from_ref_line: " << speed_limit_from_ref_line
              << " ego speed: " << ego_speed;
-      double distance_thr =
-          GetLaneChangeDistanceBySpeed(ego_speed, obst_ptr->speed());
+      // double distance_thr =
+      //     GetLaneChangeDistanceBySpeed(ego_speed, obst_ptr->speed());
+      double distance_thr = config_.front_low_speed_obst_dis_thr();
       ADEBUG << "dynamic obstacle lane change distance: " << distance_thr;
-      if ((obst_ptr->speed() * config_.obs_speed_ratio() < judge_speed) &&
+      if ((obst_ptr->speed() < judge_speed * config_.obs_speed_ratio()) &&
           (current_lane_closest_obs_dist_front_ < distance_thr)) {
         counter++;
+      } else {
+        counter = 0;
       }
     } else {
-      AWARN << "front obstacle is not existed";
+      counter = 0;
+      AERROR << "cannot find front obstacle";
     }
   } else {
     counter = 0;
+    AWARN << "front obstacle is not existed";
+    return false;
   }
   ADEBUG << "low speed obstacle judge counter = " << counter;
-  if (counter >= config_.obs_speed_counter_thr()) {
-    counter = config_.obs_speed_counter_thr();
+  if ((obstacle_v < judge_speed * config_.front_low_speed_ratio_level_three() && counter > config_.front_low_speed_level_three_counter_thr()) ||
+      (obstacle_v < judge_speed * config_.front_low_speed_ratio_level_two() && counter > config_.front_low_speed_level_two_counter_thr()) ||
+      (obstacle_v < judge_speed * config_.front_low_speed_ratio_level_one() && counter > config_.front_low_speed_level_one_counter_thr())) {
     JudgeTrafficEfficiency(obstacle_v, frame, direction);
     if (LaneChangeDirection::FORWARD != *direction) {
       return true;
@@ -1018,11 +1024,12 @@ void LaneDecider::JudgeTrafficEfficiency(
           left_ok = false;
         }
       } else {
-        ADEBUG << "left front obstacle is not existed";
+        AERROR << "cannot find left front obstacle";
         left_ok = false;
       }
     } else {
       left_ok = true;
+      AWARN << "left low speed obstacle is not existed";
     }
   } else {
     left_ok = false;
@@ -1051,7 +1058,7 @@ void LaneDecider::JudgeTrafficEfficiency(
           right_ok = false;
         }
       } else {
-        ADEBUG << "right front obstacle is not existed";
+        AERROR << "cannot find right front obstacle";
         right_ok = false;
       }
     } else {
@@ -1070,6 +1077,37 @@ void LaneDecider::JudgeTrafficEfficiency(
   } else {
     *direction = LaneChangeDirection::FORWARD;
   }
+}
+
+bool LaneDecider::JudgeRightLaneEfficiency(const double ego_speed,
+                                           Frame* const frame) {
+  bool right_ok = false;
+  if (right_reference_line_info_) {
+    if (right_lane_front_obs_index_ >= 0) {
+      const Obstacle* right_obst_ptr =
+          frame->obstacles()[right_lane_front_obs_index_];
+      if (right_obst_ptr) {
+        if (right_obst_ptr->speed() >=
+            ego_speed * config_.traffic_efficiency_ratio()) {
+          right_ok = true;
+        } else {
+          ADEBUG << "lane change to right is not needed by right_front "
+                    "obstacle, low efficient";
+          right_ok = false;
+        }
+      } else {
+        AERROR << "cannot find right front obstacle";
+        right_ok = false;
+      }
+    } else {
+      right_ok = true;
+      AWARN << "right low speed obstacle is not existed";
+    }
+  } else {
+    right_ok = false;
+  }
+  ADEBUG << "final right efficiency is = " << right_ok;
+  return right_ok;
 }
 
 bool LaneDecider::CheckLaneBend(const Frame& frame) const {
@@ -1254,8 +1292,14 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
 
 bool LaneDecider::CheckLongTimeOnNonRightRoad(
     Frame* const frame, LaneChangeDirection* const direction) {
+  double ego_speed =
+      cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
+  ADEBUG << "non_right_lane_time_: " << non_right_lane_time_ 
+         << ", current_time_: " << current_time_;
   if (IsOnNonRightRoad(frame) && right_reference_line_info_ &&
-      (current_time_ - non_right_lane_time_) > config_.non_right_lane_running_time()) {
+      (current_time_ - non_right_lane_time_) >
+          config_.non_right_lane_running_time() &&
+      JudgeRightLaneEfficiency(ego_speed, frame)) {
     *direction = LaneChangeDirection::RIGHT;
     ADEBUG << "Truck is on non-right road for a long time, need change to "
               "right lane";

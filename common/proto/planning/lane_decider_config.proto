@@ -29,7 +29,7 @@ message LaneDeciderConfig {
   optional double ego_speed_dis_thr_factor2 = 22; 
   optional double min_dis_thr = 23; 
   optional double max_dis_thr = 24; 
-  optional int32 obs_speed_counter_thr = 25;
+  optional int32 static_obs_speed_counter_thr = 25;
   optional bool enable_lane_change_ego_speed = 26;
   optional bool enable_lane_change_non_right_road = 27;
   optional bool enable_lane_change_static_obstacle = 28;
@@ -59,4 +59,13 @@ message LaneDeciderConfig {
   optional LaneChangeScheduler static_obstacle_lane_change_dis_schedule = 52;
   optional LaneChangeScheduler ego_speed_lane_change_dis_scheduler = 53;
   optional LaneChangeScheduler relative_speed_lane_change_dis_scheduler = 54;
+  optional double front_low_speed_obst_dis_thr = 55;
+  optional double front_low_speed_ratio_level_one = 56;
+  optional double front_low_speed_ratio_level_two = 57;
+  optional double front_low_speed_ratio_level_three = 58;
+  optional int32 front_low_speed_level_one_counter_thr = 59;
+  optional int32 front_low_speed_level_two_counter_thr = 60;
+  optional int32 front_low_speed_level_three_counter_thr = 61;
+  optional double front_static_obst_dis_thr = 62;
+
 }
