@@ -72,6 +72,8 @@ class LaneDecider {
       const double front_obstacle_v, Frame* const frame,
       LaneChangeDirection* const direction);
 
+  bool JudgeRightLaneEfficiency(const double ego_speed, Frame* const frame);
+
   bool CheckLaneBend(const Frame& frame) const;
 
   bool CheckNearLaneFrontAndBackSpace(
