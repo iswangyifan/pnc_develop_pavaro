@@ -74,10 +74,14 @@ bool SpeedOptimizer::Process(
   constexpr double kDeltaT = 0.1;
   const double total_time = FLAGS_trajectory_time_length;  // 8.0
   const int num_of_knots = static_cast<int>(total_time / kDeltaT) + 1;
+  const double longitudinal_acc_lower_bound =
+      std::fmin(FLAGS_longitudinal_acceleration_lower_bound, init_s[2]);
+  const double longitudinal_acc_upper_bound =
+      std::fmax(FLAGS_longitudinal_acceleration_upper_bound, init_s[2]);
 
   auto kine_limit = KinematicLimit(init_s[0], init_s[1], init_s[2], 0.0, 33.0,
-                                   FLAGS_longitudinal_acceleration_lower_bound,
-                                   FLAGS_longitudinal_acceleration_upper_bound,
+                                   longitudinal_acc_lower_bound,
+                                   longitudinal_acc_upper_bound,
                                    FLAGS_longitudinal_jerk_lower_bound,
                                    FLAGS_longitudinal_jerk_upper_bound,
                                    kDeltaT, total_time);
@@ -93,7 +97,7 @@ bool SpeedOptimizer::Process(
   // s bounds
   std::vector<std::pair<double, double>> s_bounds;
   double max_s = init_s[1] * total_time +
-                 0.5 * FLAGS_longitudinal_acceleration_upper_bound *
+                 0.5 * longitudinal_acc_upper_bound *
                      total_time * total_time;
   PathDecision* path_decision = reference_line_info_->path_decision();
 
@@ -114,7 +118,7 @@ bool SpeedOptimizer::Process(
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
       const double lon_buffer = st_boundary.longitudinal_distance_buffer();
-
+      
       double s_lower = 0.0;
       double s_upper = 0.0;
       if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper, lon_decision)) {
@@ -160,10 +164,10 @@ bool SpeedOptimizer::Process(
 
   // slack_bounds
   const double dds_slack_lower_bound =
-      FLAGS_longitudinal_acceleration_lower_bound -
+      longitudinal_acc_lower_bound -
       FLAGS_comfortable_longitudinal_acceleration_lower_bound;
   const double dds_slack_upper_bound =
-      FLAGS_longitudinal_acceleration_upper_bound -
+      longitudinal_acc_upper_bound -
       FLAGS_comfortable_longitudinal_acceleration_upper_bound;
   const double ddds_slack_lower_bound =
       FLAGS_longitudinal_jerk_lower_bound -
