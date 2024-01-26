@@ -41,6 +41,7 @@ message MpcOptimizerConfig {
   optional double enable_endpoint_lat_path_threshold = 31;
   optional double matched_point_switch_speed_threshold = 32;
   optional GainScheduler preview_time_gain_scheduler = 33;
+  optional bool enable_mpc_optimizer_task = 34;
 }
 
 message WheelTorqueOptimizerConfig {
@@ -58,7 +59,7 @@ message WheelTorqueOptimizerConfig {
   optional double pitch_angle_filter_threshold = 11;
   optional double rolling_coefficient = 12 [default = 0.015];
   optional double aero_coefficient = 13 [default = 0.8];
-  optional double frontal_area = 14 [default = 8.5]; 
+  optional double frontal_area = 14 [default = 8.5];
   optional double air_density = 15 [default = 1.2258];
   optional double max_abs_speed_when_stopped = 16 [default = 0.2];
   optional double stop_acceleration = 17 [default = -4];
@@ -74,7 +75,7 @@ message WheelTorqueOptimizerConfig {
   optional bool enable_acceleration_filter = 26;
   optional bool enable_wheel_torque_filter = 27;
   optional bool enable_pitch_angle_filter = 28;
-  optional ResistanceForceCalibrationTable resistance_force_table = 29; 
+  optional ResistanceForceCalibrationTable resistance_force_table = 29;
 
   optional double phase_one_path_threshold = 30;
   optional double phase_two_path_threshold = 31;
@@ -95,7 +96,10 @@ message SteerAngleOptimizerConfig {
   optional bool enable_leadlag_controller = 7;
   optional bool enable_steer_angle_filter = 8;
   optional GainScheduler steer_rate_gain_scheduler = 9;
+}
 
+message MpcSlOptimizerConfig {
+  optional bool enable_mpc_sl_optimizer_task = 1;
 }
 
 message MassIdentificationConfig {
@@ -109,7 +113,7 @@ message ResistanceForceCalibrationTable {
   repeated ResistanceForceCalibrationInfo scheduler = 1;
 }
 
-message  ResistanceForceCalibrationInfo {
+message ResistanceForceCalibrationInfo {
   optional double speed_kph = 1;
   optional double mass_kg = 2;
   optional double force_n = 3;

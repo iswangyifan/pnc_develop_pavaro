@@ -16,6 +16,9 @@ default_task_config: {
 default_task_config: {  
   task_type: STEER_ANGLE_OPTIMIZER
 }
+default_task_config: {  
+  task_type: MPC_SL_OPTIMIZER
+}
 
 truck_state_config {
   mean_filter_window: 10

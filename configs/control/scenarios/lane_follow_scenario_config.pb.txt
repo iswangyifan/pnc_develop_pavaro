@@ -5,14 +5,15 @@ stage_config: {
   stage_type: CONTROL_DEFAULT_STAGE
   enabled: true
   task_type: MPC_OPTIMIZER
+  task_type: MPC_SL_OPTIMIZER
   task_type: MASS_IDENTIFICATION
-  
   task_type: WHEEL_TORQUE_OPTIMIZER
   task_type: STEER_ANGLE_OPTIMIZER
 
   task_config: {
     task_type: MPC_OPTIMIZER
     mpc_optimizer_config: {
+      enable_mpc_optimizer_task: true
       solver_config: {
         mpc_ts: 0.1
         eps_abs: 0.001     
@@ -651,5 +652,12 @@ stage_config: {
       enable_steer_angle_filter: false
 
     }
+  }
+
+  task_config: {
+  task_type: MPC_SL_OPTIMIZER
+  mpc_sl_optimizer_config: {
+    enable_mpc_sl_optimizer_task: true
+  }
   }
 }
