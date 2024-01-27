@@ -1,12 +1,12 @@
-max_safe_distance_front_time: 3
+max_safe_distance_front_time: 4.0
 min_safe_distance_front_time: 0.5
-max_safe_distance_back_time: 3
+max_safe_distance_back_time: 4.0
 min_safe_distance_back_time: 0.5
 min_obst_dist_front: 5.0
 min_obst_dist_back: 5.0
 back_static_obstacle_safe_dis: 5
-near_safe_speed_diff_ratio: 0.0
-far_safe_speed_diff_ratio: 0.3
+near_safe_speed_diff_ratio: 0.1
+far_safe_speed_diff_ratio: 0.5
 curv_radius_thr: 20
 lane_follow_keep_time: 10
 lane_change_prepare_keep_time: 1
@@ -19,7 +19,7 @@ traffic_efficiency_ratio: 1.1
 ego_speed_limit_lane_change: 25 
 min_dis_thr: 20
 max_dis_thr: 140
-enable_lane_change: false
+enable_lane_change: true
 enable_lane_change_ego_speed: true
 enable_lane_change_non_right_road: true
 enable_lane_change_static_obstacle: true

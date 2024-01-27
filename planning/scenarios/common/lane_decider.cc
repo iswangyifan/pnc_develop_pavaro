@@ -157,31 +157,31 @@ bool LaneDecider::Process(Frame* const frame) {
         ADEBUG << "update status lane_change to lane_follow, lane change conceled by paddle";
       }
       if (!last_change_direction_enable_ && !change_direction_enable_) {
-        if (IsNeedChangeLane(frame)) {
-          if (!CheckLaneByDirection(frame)) {
-            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                         frame->ego_lane_id());
-            pre_desision_direction_ = LaneChangeDirection::FORWARD;
-            change_direction_ = LaneChangeDirection::FORWARD;
-            ADEBUG << "update status lane_change to lane_follow, lane change "
-                      "failure, lane condition is not content";
-          }
-          if (!CheckSpaceByDirection(frame)) {
-            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                         frame->ego_lane_id());
-            pre_desision_direction_ = LaneChangeDirection::FORWARD;
-            change_direction_ = LaneChangeDirection::FORWARD;
-            ADEBUG << "update status lane_change to lane_follow, lane change "
-                      "failure, space is not content";
-          }
-        } else {
+        // if (IsNeedChangeLane(frame)) {
+        if (!CheckLaneByDirection(frame)) {
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
           ADEBUG << "update status lane_change to lane_follow, lane change "
-                    "need is not exsited in lane_change";
+                    "failure, lane condition is not content";
         }
+        if (!CheckSpaceByDirection(frame)) {
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                       frame->ego_lane_id());
+          pre_desision_direction_ = LaneChangeDirection::FORWARD;
+          change_direction_ = LaneChangeDirection::FORWARD;
+          ADEBUG << "update status lane_change to lane_follow, lane change "
+                    "failure, space is not content";
+        }
+        // } else {
+        //   UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+        //                frame->ego_lane_id());
+        //   pre_desision_direction_ = LaneChangeDirection::FORWARD;
+        //   change_direction_ = LaneChangeDirection::FORWARD;
+        //   ADEBUG << "update status lane_change to lane_follow, lane change "
+        //             "need is not exsited in lane_change";
+        // }
       }
     } else {
       ADEBUG << "lane_change sucess, do not check lane and space, but lane_change "
@@ -716,9 +716,12 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
     return false;
   }
   ADEBUG << "low speed obstacle judge counter = " << counter;
-  if ((obstacle_v < judge_speed * config_.front_low_speed_ratio_level_three() && counter > config_.front_low_speed_level_three_counter_thr()) ||
-      (obstacle_v < judge_speed * config_.front_low_speed_ratio_level_two() && counter > config_.front_low_speed_level_two_counter_thr()) ||
-      (obstacle_v < judge_speed * config_.front_low_speed_ratio_level_one() && counter > config_.front_low_speed_level_one_counter_thr())) {
+  if ((obstacle_v < judge_speed * config_.front_low_speed_ratio_level_three() &&
+       counter > config_.front_low_speed_level_three_counter_thr()) ||
+      (obstacle_v < judge_speed * config_.front_low_speed_ratio_level_two() &&
+       counter > config_.front_low_speed_level_two_counter_thr()) ||
+      (obstacle_v < judge_speed * config_.front_low_speed_ratio_level_one() &&
+       counter > config_.front_low_speed_level_one_counter_thr())) {
     JudgeTrafficEfficiency(obstacle_v, frame, direction);
     if (LaneChangeDirection::FORWARD != *direction) {
       return true;
