@@ -245,9 +245,19 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   double s_dot_matched = 0.0;
   double d_matched = 0.0;
   double d_dot_matched = 0.0;
-  trajectory_analyzer_.ToTrajectoryFrame(
-      0, 0, 0, real_vehicle_speed, matched_point_.path_point(), &s_matched,
-      &s_dot_matched, &d_matched, &d_dot_matched);
+  // calcuale path remain by position matched point
+  if (pnc::TruckStateProvider::speed() <=
+      config_.matched_point_switch_speed_threshold()) {
+    trajectory_analyzer_.ToTrajectoryFrame(
+        0, 0, 0, real_vehicle_speed, matched_point_.path_point(), &s_matched,
+        &s_dot_matched, &d_matched, &d_dot_matched);
+  } else {
+    auto matched_position_point =
+        std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+    trajectory_analyzer_.ToTrajectoryFrame(
+        0, 0, 0, real_vehicle_speed, matched_position_point.path_point(),
+        &s_matched, &s_dot_matched, &d_matched, &d_dot_matched);
+  }
 
   injector_->set_s_matched(s_matched);
   injector_->set_s_dot_matched(s_dot_matched);
@@ -403,11 +413,10 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "raw acceleration : " << acc_raw;
   ADEBUG << "raw steering : " << steer_angle_raw;
 
-  // for (size_t i = 0; i < control_cmd.size(); i+=2) {
-  //   ADEBUG << "acceleration i: " << i
-  //          << ",cmd: " << control_cmd[i]
-  //          << ", steering: " << control_cmd[i + 1];
-  // }
+  for (size_t i = 0; i < control_cmd.size(); i += 2) {
+    ADEBUG << "acceleration i: " << i << ",cmd: " << control_cmd[i]
+           << ", steering: " << control_cmd[i + 1];
+  }
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
@@ -561,10 +570,13 @@ void MpcOptimizer::UpdateMatrixStateBound(
   // matrix_a_vec_.clear();
   // matrix_b_vec_.clear();
   // matrix_c_vec_.clear();
+  reference_acceleration_sum_ = 0;
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double v = std::max(2.0, resample_trajectory[i].v());
     const double phi = resample_trajectory[i].path_point().theta();
     const double kappa = resample_trajectory[i].path_point().kappa();
+
+    reference_acceleration_sum_ += resample_trajectory[i].a();
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double delta = std::atan(wheel_base_ * kappa);
@@ -633,6 +645,19 @@ void MpcOptimizer::UpdateQRMatrix(MpcDebug* const debug) {
     matrix_rd_updated_(1, 1) =
         matrix_rd_(1, 1) * steer_rate_interpolation_table_->Interpolate(
                                pnc::TruckStateProvider::speed());
+    const double reference_acceleration_average =
+        reference_acceleration_sum_ / (prediction_horizon_ + 1);
+    ADEBUG << "reference_acceleration_average: "
+           << reference_acceleration_average;
+
+    if (std::fabs(reference_acceleration_average) > 2.0) {
+      matrix_r_updated_(0, 0) =
+          matrix_r_(0, 0) / std::fabs(reference_acceleration_average);
+      matrix_rd_updated_(0, 0) =
+          matrix_rd_(0, 0) / std::fabs(reference_acceleration_average);
+      ADEBUG << "matrix_r_updated_(0, 0): " << matrix_r_updated_(0, 0);
+      ADEBUG << "matrix_rd_updated_(0, 0): " << matrix_rd_updated_(0, 0);
+    }
 
     if (config_.enable_endpoint_lat_compensation())
       if (path_remain_ < config_.enable_endpoint_lat_path_threshold() &&
