@@ -44,7 +44,7 @@ stage_config: {
       delta_phi: 1.57
 
       find_matched_point_by_position: false
-      matched_point_switch_speed_threshold: 1.8
+      matched_point_switch_speed_threshold: 2.0
 
       enable_endpoint_lat_compensation: false
       endpoint_lat_speed_threshold: 3.33
@@ -105,15 +105,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 2.0
+          ratio: 1.0
         }
         scheduler {
           speed: 20
-          ratio: 2.0
+          ratio: 1.0
         }
         scheduler {
           speed: 25
-          ratio: 2.0
+          ratio: 1.0
         }
       }
       v_err_gain_scheduler: {
@@ -260,27 +260,27 @@ stage_config: {
         }
         scheduler {
           speed: 11.11
-          ratio: 0.3
+          ratio: 0.0
         }
         scheduler {
           speed: 13.88
-          ratio: 0.3
+          ratio: 0.0
         }
         scheduler {
           speed: 16.66
-          ratio: 0.3
+          ratio: 0.0
         }
         scheduler {
           speed: 19.44
-          ratio: 0.3
+          ratio: 0.0
         }
         scheduler {
           speed: 22.22
-          ratio: 0.4
+          ratio: 0.0
         }
         scheduler {
           speed: 25
-          ratio: 0.4
+          ratio: 0.0
         }
       }
 
@@ -445,7 +445,7 @@ stage_config: {
       stop_acceleration: -4
       max_abs_acceleration_when_stopped: 0.01
       max_path_when_prepared_for_stop: 0.5
-      vehicle_jerk_limit: 4.0
+      vehicle_jerk_limit: 5.0
       quit_full_stop_threshold: 10
       enter_full_stop_threshold: 10
       preview_window: 5
@@ -455,11 +455,11 @@ stage_config: {
       enable_pitch_angle_filter: true
       phase_one_path_threshold: 7.0
       phase_two_path_threshold: 3.0
-      phase_three_path_threshold: 2.0
+      phase_three_path_threshold: 1.0
       phase_one_decelerate: -0.4
       phase_two_decelerate: -0.4
-      phase_three_decelerate: -0.4
-      brake_acceleration_rate_limit: 4.0;
+      phase_three_decelerate: -2.0
+      brake_acceleration_rate_limit: 8.0;
       enable_slope_compensation: false
       resistance_force_table {
         scheduler{

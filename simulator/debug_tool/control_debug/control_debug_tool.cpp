@@ -24,11 +24,28 @@ void DebugTool::OpenDebugCallback(
   }
 }
 
-void DebugTool::DebugInfoCallback(const control_msgs::msg::Control::SharedPtr msg) {
+void DebugTool::DebugInfoCallback(
+    const control_msgs::msg::Control::SharedPtr msg) {
+  if (!control_command_) {
+    control_command_ = std::make_unique<control_msgs::msg::Control>(*msg);
+  } else {
+    *control_command_ = *msg;
+  }
+
+  PublishControlDebugInfo();
+  //
+  PublishControlOverlayText();
+}
+
+void DebugTool::PublishControlDebugInfo() {
   if (!open_debug) {
     return;
   }
-  const auto& charts = msg->visualization_debug.charts;
+  if (!control_command_) {
+    return;
+  }
+
+  const auto& charts = control_command_->visualization_debug.charts;
   int size = charts.size();
   if (size == 0) {
     return;
@@ -55,7 +72,7 @@ void DebugTool::DebugInfoCallback(const control_msgs::msg::Control::SharedPtr ms
     }
   }
   if (!flag) {
-    plt::figure_size("Control Debug Charts",400 * col_num, 400 * row_num);
+    plt::figure_size("Control Debug Charts", 400 * col_num, 400 * row_num);
     flag = true;
   }
   plt::clf();
@@ -137,6 +154,31 @@ std::string DebugTool::ToLineTypeKeyWord(const uint val) {
     return "dotted";
   }
   return "solid";
+}
+
+void DebugTool::PublishControlOverlayText() {
+  rviz_2d_overlay_msgs::msg::OverlayText control_overlay_msg;
+  std::stringstream control_ss;
+  control_ss << std::fixed;
+  if (control_command_) {
+    control_ss << "wheel_torque: " << control_command_->wheel_torque << "\n";
+    control_ss << "decelerate: " << control_command_->decelerate << "\n";
+    control_ss << "steering: " << control_command_->steering << "\n";
+    control_ss << "lon err: " << control_command_->debug.mpc_debug.test_1
+               << "\n";
+    control_ss << "lateral err: " << control_command_->debug.mpc_debug.test_2
+               << "\n";
+    control_ss << "record_time: " << control_command_->debug.record_time
+               << "\n";
+  }
+  control_overlay_msg.text = control_ss.str();
+  control_overlay_msg.fg_color.a = 1.0;
+  control_overlay_msg.fg_color.r = 0.96f;
+  control_overlay_msg.fg_color.g = 0.22f;
+  control_overlay_msg.fg_color.b = 0.06f;
+  control_overlay_msg.width = 200;
+  control_overlay_msg.height = 20;
+  control_overlay_pub_->publish(control_overlay_msg);
 }
 
 }  // namespace simulator

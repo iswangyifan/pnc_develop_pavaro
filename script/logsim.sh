@@ -16,6 +16,7 @@ debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model
                   /debug_tool/viz/em_lanes:=/origin/debug_tool/viz/em_lanes
                   /debug_tool/chassis_overlay:=/origin/debug_tool/chassis_overlay
                   /debug_tool/planning_overlay:=/origin/debug_tool/planning_overlay
+                  /debug_tool/control_overlay:=/origin/debug_tool/control_overlay
                   /debug_tool/perception/viz/object:=/origin/debug_tool/perception/viz/object
                   /debug_tool/prediction/viz/traj:=/origin/debug_tool/prediction/viz/traj
                   /debug_tool/viz/planning_debug:=/origin/debug_tool/viz/planning_debug
@@ -124,7 +125,7 @@ while read line
 do      
   if [[ ${line:0:5} == "name:" ]]
     then
-      if [[ ${line:0:12} != "name: /clock" ]]
+      if [[ ${line:0:12} != "name: /clock" && ${line:0:29} != "name: /data_interface/sensor/" && ${line:0:27} != "name: /perception/em/inner/" ]]
         then
           bag_topics="$bag_topics ${line#*:}"
       fi
@@ -149,7 +150,7 @@ if [ $planning_cmd == true ]
     terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml use_sim_time:=true" &
 fi
 
-ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=k publish_clock:=false &
+ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=t publish_clock:=false &
 
 ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed --start-offset $start_offset $loop
 

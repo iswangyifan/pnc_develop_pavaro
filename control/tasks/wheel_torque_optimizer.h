@@ -5,9 +5,9 @@
 #ifndef CONTROL_TASKS_WHEEL_TORQUE_OPTIMIZER_H_
 #define CONTROL_TASKS_WHEEL_TORQUE_OPTIMIZER_H_
 
-#include "common/math/interpolation_2d.h"
-#include "common/filter/second_order_lowpass_filter.h"
 #include "common/filter/first_order_lowpass_filter.h"
+#include "common/filter/second_order_lowpass_filter.h"
+#include "common/math/interpolation_2d.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control/common/trajectory_analyzer.h"
@@ -65,11 +65,13 @@ class WheelTorqueOptimizer : public Task {
   int vehicle_acceleration_count_ = 0;
   int vehicle_deceleration_count_ = 0;
 
+  bool first_path_remain_negative = true;
+  double acceleration_cmd_over_path_ = -1.0;
+
   double pre_current_control_time_ = 0.0;
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 
   double previous_brake_acceleration_cmd_ = 0.0;
-
 };
 
 }  // namespace control

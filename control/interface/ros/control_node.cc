@@ -52,9 +52,9 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
   ADEBUG << name << " Node Created!";
 
   // add time for logger
-  ADEBUG << std::fixed << "logger start time: "
-         << deepway::pnc::Time::NowInDateWithSec(
-                deepway::pnc::Time::NowInSeconds());
+  // ADEBUG << std::fixed << "logger start time: "
+  //        << deepway::pnc::Time::NowInDateWithSec(
+  //               deepway::pnc::Time::NowInSeconds());
 
   Init();
 }
@@ -323,13 +323,13 @@ void ControlNode::Run() {
 
   data_recorder_time_ = start_time - control_node_start_time_;
   ADEBUG << "now_time: " << data_recorder_time_ << " s.";
-  ADEBUG << "now_time real : " << std::fixed << std::setprecision(10)
-         << start_time << " s.";
+  ADEBUG << "now_time real : "
+         << deepway::pnc::Time::NowInDateWithSec(start_time) << " s.";
   deepway::control::ControlCommand control_command;
   control_command.mutable_debug()->set_record_time(data_recorder_time_);
 
   const double control_cycle_time = start_time - pre_data_recorder_time_;
-  if (control_cycle_time > 0.02) {
+  if (control_cycle_time > 0.025) {
     AERROR << "control_cycle time out: " << control_cycle_time * 1000.0
            << " ms.";
   } else {
