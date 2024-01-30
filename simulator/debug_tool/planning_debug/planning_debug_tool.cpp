@@ -378,9 +378,9 @@ void DebugTool::PredictionObstaclesCallback(
 
     std::stringstream ss;
     ss << std::fixed;
-    if (msg->header.version == 99999) {
-      ss << "t:" << obstacle.tracking_time << " ";
-    }
+    // if (msg->header.version == 99999) {
+    //   ss << "t:" << obstacle.tracking_time << " ";
+    // }
     ss << "id:" << obstacle.id << "\n"
        << "type:" << ToObsTypeString(obstacle.type)
        << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"
@@ -460,9 +460,9 @@ void DebugTool::EmObstaclesCallback(
 
     std::stringstream ss;
     ss << std::fixed;
-    if (msg->header.version == 99999) {
-      ss << "t:" << obstacle.tracking_time << " ";
-    }
+    // if (msg->header.version == 99999) {
+    //   ss << "t:" << obstacle.tracking_time << " ";
+    // }
     ss << "id:" << obstacle.id << "\n";
     //  << "type:" << ToObsTypeString(obstacle.type)
     //  << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"
