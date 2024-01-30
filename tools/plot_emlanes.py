@@ -31,11 +31,22 @@ class Extractor(object):
             header = msg['header']
             timestamp = header['timestamp_sec']
             lane_info = msg['lane_info']
+            if len(lane_info) == 0:
+                continue
+            
+            is_continue = False
+            
             lanes = []
             for em_lane in lane_info:
                 id = em_lane['lane_id']
                 center_line = []
+                
                 pts_center = em_lane['pts_center']
+                
+                if len(pts_center) == 0:
+                    is_continue = True
+                    break
+                
                 for pt in pts_center:
                     x = pt['x']
                     y = pt['y']
@@ -45,9 +56,13 @@ class Extractor(object):
                 lane = Lane(id, center_line)
                 lanes.append(lane)
                 
+            if is_continue:
+                continue
+                
             x = msg['localize_state']['x']
             y = msg['localize_state']['y']
             theta = msg['localize_state']['theta']
+            # print(x, y, theta)
             localize = Localize(x, y, theta)
                 
             em_lanes = Emlanes(timestamp, lanes, localize)
@@ -209,6 +224,7 @@ class Parser(object):
                 min_y = sys.float_info.max
                 max_y = sys.float_info.min
                 for pt in lane.center_line():
+                    [x, y] = [pt.x(), pt.y()]
                     [x, y] = self.__transform_local(localize, pt)
                     xs.append(x)
                     ys.append(y)
@@ -236,12 +252,135 @@ class Parser(object):
     
     def __lines(self, index):
         lines = []
-        start_index = max(0, index - plot_frame_num)
+        start_index = max(0, index - plot_frame_num + 1)
+        loc = self.__orign_em_lanes[index].localize()
         for i in range(start_index, index + 1):
             for line in self.__multi_frame_lines[i]:
+                # lines.append(self.__transform_line_to_vechicle(loc, line))
                 lines.append(line)
+        
+        lines = self.__roate(lines)
                 
         return lines
+    
+    def __roate(self, lines):
+        angle = 0
+        num = len(lines)
+        for line in lines:
+            angle = angle + self.__angle(line)
+        angle = angle / num
+        
+        new_lines = []
+        for line in lines:
+            new_xs = []
+            new_ys = []
+            min_x = sys.float_info.max
+            max_x = sys.float_info.min
+            min_y = sys.float_info.max
+            max_y = sys.float_info.min
+            
+            num_of_pts = len(line.xs())
+            # print(num_of_pts)
+            i = 0
+            while i < num_of_pts:
+                dx = line.xs()[i]
+                dy = line.ys()[i]
+                new_x = dx * math.cos(angle) + dy * math.sin(angle)
+                new_y = dy * math.cos(angle) - dx * math.sin(angle)
+                new_xs.append(new_x)
+                new_ys.append(new_y)
+                
+                min_x = min(min_x, new_x)
+                max_x = max(max_x, new_x)
+                min_y = min(min_y, new_y)
+                max_y = max(max_y, new_y)
+                    
+                i = i + 1
+            new_line = Line(new_xs, new_ys, min_x, max_x, min_y, max_y)
+            new_lines.append(new_line)
+        return new_lines
+        
+            
+    def __angle(self, line):
+        x1 = line.xs()[0]
+        y1 = line.ys()[0]
+        
+        x2 = line.xs()[-1]
+        y2 = line.ys()[-1]
+        
+        angle = math.atan2(y2 - y1, x2 - x1)
+        return angle
+    
+    def __transform_line_to_vechicle(self, loc, line):
+        x = loc.x()
+        y = loc.y()
+        theta = loc.theta()
+        new_xs = []
+        new_ys = []
+        min_x = sys.float_info.max
+        max_x = sys.float_info.min
+        min_y = sys.float_info.max
+        max_y = sys.float_info.min
+                
+        num_of_pts = len(line.xs())
+        i = 0
+        while i < num_of_pts:
+            dx = line.xs()[i] - x
+            dy = line.ys()[i] - y
+            new_x = dx * math.cos(theta) + dy * math.sin(theta)
+            new_y = dy * math.cos(theta) - dx * math.sin(theta)
+            new_xs.append(new_x)
+            new_ys.append(new_y)
+                
+            min_x = min(min_x, new_x)
+            max_x = max(max_x, new_x)
+            min_y = min(min_y, new_y)
+            max_y = max(max_y, new_y)
+                    
+            i = i + 1
+        # print(min_x, max_x, min_y, max_y)
+        new_line = Line(new_xs, new_ys, min_x, max_x, min_y, max_y)
+        return new_line
+    
+    def __transform_vehicle(self, loc, multi_frame_lines):
+        new_multi_frame_lines = []
+        x = loc.x()
+        y = loc.y()
+        theta = loc.theta()
+        for lines in multi_frame_lines:
+            new_lines = []
+            for line in lines:
+                new_xs = []
+                new_ys = []
+                min_x = sys.float_info.max
+                max_x = sys.float_info.min
+                min_y = sys.float_info.max
+                max_y = sys.float_info.min
+                
+                num_of_pts = len(line.xs())
+                i = 0
+                while i < num_of_pts:
+                    dx = line.xs()[i] - x
+                    dy = line.ys()[i] - y
+                    new_x = dx * math.cos(theta) + dy * math.sin(theta)
+                    new_y = dy * math.cos(theta) - dx * math.sin(theta)
+                    new_xs.append(new_x)
+                    new_ys.append(new_y)
+                
+                    min_x = min(min_x, new_x)
+                    max_x = max(max_x, new_x)
+                    min_y = min(min_y, new_y)
+                    max_y = max(max_y, new_y)
+                    
+                    i = i + 1
+                # print(min_x, max_x, min_y, max_y)
+                new_line = Line(new_xs, new_ys, min_x, max_x, min_y, max_y)
+                new_lines.append(new_line)
+                
+        new_multi_frame_lines.append(new_lines)
+            
+        return new_multi_frame_lines
+            
             
             
 def main():
