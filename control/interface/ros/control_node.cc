@@ -305,8 +305,9 @@ bool ControlNode::Init() {
     return false;
   }
 
+  int cycle_time = static_cast<int>(deepway::control::FLAGS_control_period * 1000.0);
   control_timer_ = rclcpp::create_timer(this, this->get_clock(),
-                                        std::chrono::milliseconds(20),
+                                        std::chrono::milliseconds(cycle_time),
                                         std::bind(&ControlNode::Run, this));
 
   return true;
