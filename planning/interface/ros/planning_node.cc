@@ -139,9 +139,10 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
           debug_marker_topic, 10);
 
   // Create Timer
+  int cycle_time = static_cast<int>(1.0 / deepway::planning::FLAGS_planning_loop_rate * 1000.0);
   static auto timer_callback_group = GenerateCallbackGroup();
   timer_ = rclcpp::create_timer(
-      this, this->get_clock(), std::chrono::milliseconds(100),
+      this, this->get_clock(), std::chrono::milliseconds(cycle_time),
       std::bind(&PlanningNode::Run, this), timer_callback_group);
 
   InitLocalView();
