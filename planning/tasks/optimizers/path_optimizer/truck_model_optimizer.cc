@@ -330,7 +330,7 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   truck_Q_(0, 0) = weights_.l();
   truck_Q_(1, 1) = weights_.theta();
   truck_Q_(2, 2) = weights_.beta();
-  truck_Q_(3, 3) = weights_.kappa();
+  // truck_Q_(3, 3) = weights_.kappa();
   truck_R_(0, 0) = weights_.dkappa();
   truck_q_[0] = -weights_.l() * target_l_;
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
@@ -339,10 +339,10 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
     truck_ocp_qps_[i].S = truck_S_;
     // truck_ocp_qps_[i].q = truck_q_;
     truck_ocp_qps_[i].r = truck_r_;
-    truck_q_[3] = -weights_.kappa() * reference_points_[i].kappa();
+    // truck_q_[3] = -weights_.kappa() * reference_points_[i].kappa();
     truck_ocp_qps_[i].q = truck_q_;
   }
-  truck_q_[3] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
+  // truck_q_[3] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
   truck_ocp_qps_[num_of_knots_ - 1].Q = truck_Q_;
   truck_ocp_qps_[num_of_knots_ - 1].q = truck_q_;
 
@@ -514,7 +514,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   // cost function
   tractor_Q_(0, 0) = weights_.l();
   tractor_Q_(1, 1) = weights_.theta();
-  tractor_Q_(2, 2) = weights_.kappa();
+  // tractor_Q_(2, 2) = weights_.kappa();
   tractor_R_(0, 0) = weights_.dkappa();
   tractor_q_[0] = -weights_.l() * target_l_;
   // tractor_q_[1] = -weights_.theta() * target_theta_error_;
@@ -524,10 +524,12 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     tractor_ocp_qps_[i].S = tractor_S_;
     // tractor_ocp_qps_[i].q = tractor_q_;
     tractor_ocp_qps_[i].r = tractor_r_;
-    tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
+    // Note: do not set this cost, which will make part of path deviate from the reference 
+    // tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
     tractor_ocp_qps_[i].q = tractor_q_;
   }
-  tractor_q_[2] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
+  // Note: do not set this cost, which will make part of path deviate from the reference 
+  // tractor_q_[2] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
   tractor_ocp_qps_[num_of_knots_ - 1].Q = tractor_Q_;
   tractor_ocp_qps_[num_of_knots_ - 1].q = tractor_q_;
 
