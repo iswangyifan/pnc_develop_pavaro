@@ -3,7 +3,7 @@
   <arg name="use_sim_time" default="false"/>
 
   <!-- start a control_node in the control namespace -->
-  <node pkg="control_package" exec="control_node" name="control" ros_args="--log-level debug --log-level rcl:=error --log-level rclcpp:=error --log-level rmw_fastrtps_cpp:=error">
+  <node pkg="control_package" exec="control_node" name="control" ros_args="--log-level debug --log-level rcl:=error --log-level rclcpp:=info --log-level rmw_fastrtps_cpp:=error">
     <param name="gflag_config_file_path" value="$(find-pkg-share pnc_configs_package)/control/control.conf"/>
     <param name="proto_config_file_path" value="$(find-pkg-share pnc_configs_package)/control/control.pb.txt"/>
     <param name="scenario_lane_follow_config_file" value="$(find-pkg-share pnc_configs_package)/control/scenarios/lane_follow_scenario_config.pb.txt"/>

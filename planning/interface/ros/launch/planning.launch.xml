@@ -3,7 +3,7 @@
   <arg name="use_sim_time" default="false"/>
 
   <!-- start a planning_node in the planning namespace -->
-  <node pkg="planning_package" exec="planning_node" name="planning" ros_args="--log-level debug --log-level rcl:=error --log-level rclcpp:=error --log-level rmw_fastrtps_cpp:=error">
+  <node pkg="planning_package" exec="planning_node" name="planning" ros_args="--log-level debug --log-level rcl:=error --log-level rclcpp:=info --log-level rmw_fastrtps_cpp:=error">
     <param name="gflag_config_file_path" value="$(find-pkg-share pnc_configs_package)/planning/planning.conf"/>
     <param name="proto_config_file_path" value="$(find-pkg-share pnc_configs_package)/planning/planning.pb.txt"/>
     <param name="scenario_lane_follow_config_file" value="$(find-pkg-share pnc_configs_package)/planning/scenarios/lane_follow_scenario_config.pb.txt"/>
