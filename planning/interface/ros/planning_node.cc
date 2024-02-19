@@ -24,8 +24,8 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   // Second Init glog!
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
   ResetFilePath();
-  static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
-      new deepway::pnc::GlogHelper{"planning"}};
+  // static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
+  //     new deepway::pnc::GlogHelper{"planning"}};
   AINFO << name << " Node Created!";
 
   auto GenerateCallbackGroup = [this]() {

@@ -46,8 +46,8 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
   ResetFilePath();
 
-  static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
-      new deepway::pnc::GlogHelper{"Control"}};
+  // static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
+  //     new deepway::pnc::GlogHelper{"Control"}};
 
   ADEBUG << name << " Node Created!";
 
