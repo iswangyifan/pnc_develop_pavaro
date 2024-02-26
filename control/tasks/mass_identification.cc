@@ -19,17 +19,14 @@ MassIdentification::~MassIdentification() {}
 bool MassIdentification::Init(const pnc::TaskConfig &config) {
   config_ = config.mass_identification_config();
   ADEBUG << "config: " << config.ShortDebugString();
-  ADEBUG << "MassIdentificationConfig: "
-         << config_.ShortDebugString();
+  ADEBUG << "MassIdentificationConfig: " << config_.ShortDebugString();
 
   // ADEBUG << "[MassIdentification] load vehicle config.";
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
-  // tractor_mass_min_limit_ = truck_param_.tractor_config()
-  //                               .tractor_mass_min_limit();  // tractor min
-  //                               mass
-  // tractor_mass_max_limit_ = truck_param_.tractor_config()
-  //                               .tractor_mass_max_limit();  // tractor max
-  //                               mass
+  tractor_mass_min_limit_ = truck_param_.tractor_config()
+                                .tractor_mass_min_limit();  // tractor min mass
+  tractor_mass_max_limit_ = truck_param_.tractor_config()
+                                .tractor_mass_max_limit();  // tractor max mass
   tractor_trailer_mass_min_limit_ =
       truck_param_.trailer_config()
           .tractor_trailer_mass_min_limit();  // tractor + empty trailer
@@ -64,8 +61,26 @@ bool MassIdentification::Execute(const LocalView &local_view,
                                  ControlCommand *const cmd) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
   if (!config_.enable_mass_identification_task()) {
-    ADEBUG << "skip mass identification task by config.";
-    injector_->set_vehicle_mass(12446.0);
+    injector_->set_vehicle_mass(
+        (tractor_mass_min_limit_ + tractor_mass_max_limit_) /
+        2.0);  // default mass, only tractor, 11446kg
+
+    if (config_.is_empty_trailer()) {
+      injector_->set_vehicle_mass(
+          config_.vehicle_empty_trailer_mass());  // empty trailer 11446 + 6500
+    }
+    if (config_.is_half_trailer()) {
+      injector_->set_vehicle_mass(
+          config_.vehicle_half_trailer_mass());  // half trailer 11446 + 22360
+    }
+    if (config_.is_full_trailer()) {
+      injector_->set_vehicle_mass(
+          config_.vehicle_full_trailer_mass());  // full trailer, 11446 + 38220
+    }
+
+    ADEBUG << "skip mass identification task by config, vehicle mass: "
+           << injector_->vehicle_mass() << " kg. ";
+
     return true;
   }
 

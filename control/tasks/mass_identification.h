@@ -33,6 +33,8 @@ class MassIdentification : public Task {
   MassIdentificationConfig config_;
   pnc::TruckConfig truck_param_;
 
+  double tractor_mass_min_limit_ = 0.0;
+  double tractor_mass_max_limit_ = 0.0;
   double tractor_trailer_mass_min_limit_ = 0.0;  // tractor + empty trailer
   double tractor_trailer_mass_max_limit_ = 0.0;  // tractor +  full trailer
 
