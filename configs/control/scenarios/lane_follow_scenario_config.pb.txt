@@ -294,6 +294,12 @@ stage_config: {
       enable_mass_identification_task: false
       mass_filter_window_size: 30
       enable_mass_filter: false
+      is_empty_trailer: false
+      is_half_trailer: false
+      is_full_trailer: false
+      vehicle_empty_trailer_mass: 17946
+      vehicle_half_trailer_mass: 33806
+      vehicle_full_trailer_mass: 49666
       resistance_force_table {
         scheduler{
           speed_kph : 10
