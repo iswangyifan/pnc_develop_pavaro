@@ -51,6 +51,7 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   void set_warm_start_val(const std::vector<double>& warm_start_val) {
     warm_start_val_ = warm_start_val;
   }
+  void SetEndConstraints(bool has_end_constraint, double end_s, double end_v);
 
  protected:
   void CalculateKernelAndOffset(std::vector<c_float>* P_data,
@@ -65,6 +66,7 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
                                  std::vector<c_float>* upper_bounds) override;
 
   void SetWarmStartX() override;
+
 
  private:
   void CalculateAffineInequalityConstraint(
@@ -96,6 +98,8 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
       std::vector<c_float>* const upper_bounds,
       std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
       int* const constraint_index);
+  
+
 
  private:
   int num_of_knots_;
@@ -125,6 +129,9 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   std::vector<std::pair<double, double>> ddds_bounds_;        // n-1
   std::vector<std::pair<double, double>> slack_dds_bounds_;   // n
   std::vector<std::pair<double, double>> slack_ddds_bounds_;  // n-1
+  double end_s_;
+  double end_v_;
+  bool has_end_constraint_ = false;
 };
 
 }  // namespace planning
