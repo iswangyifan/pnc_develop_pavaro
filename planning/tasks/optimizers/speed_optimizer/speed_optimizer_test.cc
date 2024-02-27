@@ -127,6 +127,7 @@ class SpeedOptimizerTest : public ::testing::Test {
  protected:
   PlanningConfig config_;
   pnc::TaskConfig task_config_;
+  ReferenceLineInfo ref_line_info_;
 };
 
 TEST_F(SpeedOptimizerTest, Optimize) {

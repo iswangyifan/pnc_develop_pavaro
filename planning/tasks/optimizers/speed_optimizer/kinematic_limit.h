@@ -16,9 +16,12 @@ struct KinematicState {
   KinematicState(double _t, double _s, double _v, double _a, double _j)
       : t(_t), s(_s), v(_v), a(_a), j(_j) {}
   double t, s, v, a, j;
+  void DebugString() const {
+    ADEBUG << "t: " << t << ", s: " << s << ", v: " << v << ", a: " << a
+           << ", j: " << j;
+  }
 };
 
-// TODO(mpt): This calculation will result in a larger range
 class KinematicLimit {
  public:
   KinematicLimit() = default;
@@ -95,7 +98,7 @@ class KinematicLimit {
     }
   }
 
-  const std::pair<KinematicState, KinematicState>& GetLimit(double t) {
+  const std::pair<KinematicState, KinematicState> GetLimit(double t) const {
     int size = t / t_step_;
     if (size < 0) {
       size = 0;
@@ -107,13 +110,21 @@ class KinematicLimit {
     return std::make_pair(lower_states_[size], upper_states_[size]);
   }
 
-  const KinematicState& GetLowerLimit(double t) { return GetLimit(t).first; }
+  const KinematicState GetLowerLimit(double t) const {
+    return GetLimit(t).first;
+  }
 
-  const KinematicState& GetUpperLimit(double t) { return GetLimit(t).second; }
+  const KinematicState GetUpperLimit(double t) const {
+    return GetLimit(t).second;
+  }
 
-  const std::vector<KinematicState>& GetLowerLimit() { return lower_states_; }
+  const std::vector<KinematicState> GetLowerLimit() const {
+    return lower_states_;
+  }
 
-  const std::vector<KinematicState>& GetUpperLimit() { return upper_states_; }
+  const std::vector<KinematicState> GetUpperLimit() const {
+    return upper_states_;
+  }
 
   ~KinematicLimit() = default;
 

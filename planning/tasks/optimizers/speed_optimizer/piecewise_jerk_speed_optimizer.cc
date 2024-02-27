@@ -141,6 +141,14 @@ void PiecewiseJerkSpeedOptimizer::set_weight(
   weight_ddds_slack_ = config.ddds_slack();
 }
 
+void PiecewiseJerkSpeedOptimizer::SetEndConstraints(bool has_end_constraint,
+                                                    double end_s,
+                                                    double end_v) {
+  has_end_constraint_ = has_end_constraint;
+  end_s_ = end_s;
+  end_v_ = end_v;
+}
+
 void PiecewiseJerkSpeedOptimizer::CalculateKernelAndOffset(
     std::vector<c_float>* P_data, std::vector<c_int>* P_indices,
     std::vector<c_int>* P_indptr, std::vector<c_float>* q) {
@@ -252,14 +260,13 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineConstraint(
                                  &constraint_index);
 
   // if stop traj, add end_state constraint
-  // if (!ds_ref_.empty() && std::fabs(ds_ref_.back()) < 0.1) {
-  //   ADEBUG << "add end state constraint for stop traj, s: " << s_ref_.back()
-  //          << " ds: " << ds_ref_.back();
-  //   CalculateAffineEndConstraint(lower_bounds, upper_bounds, &variables,
-  //                                &constraint_index);
-  // }else{
-    CalculateAffineEndConstraint_Acc(lower_bounds, upper_bounds, &variables,
+  if (has_end_constraint_) {
+    CalculateAffineEndConstraint(lower_bounds, upper_bounds, &variables,
                                  &constraint_index);
+  }
+  // } else {
+  //   CalculateAffineEndConstraint_Acc(lower_bounds, upper_bounds, &variables,
+  //                                    &constraint_index);
   // }
 
   int ind_p = 0;
@@ -409,19 +416,19 @@ void PiecewiseJerkSpeedOptimizer::CalculateAffineEndConstraint(
   const int n = num_of_knots_;
   // end_state
   (*variables)[n - 1].emplace_back(*constraint_index, 1.0);
-  lower_bounds->push_back(s_ref_.back() * scale_factor_[0]);
-  upper_bounds->push_back(s_ref_.back() * scale_factor_[0]);
+  lower_bounds->push_back(end_s_ * scale_factor_[0]);
+  upper_bounds->push_back(end_s_ * scale_factor_[0]);
   (*constraint_index)++;
 
   (*variables)[2 * n - 1].emplace_back(*constraint_index, 1.0);
-  lower_bounds->push_back(0);
-  upper_bounds->push_back(0);
+  lower_bounds->push_back(end_v_);
+  upper_bounds->push_back(end_v_);
   (*constraint_index)++;
 
-  (*variables)[3 * n - 1].emplace_back(*constraint_index, 1.0);
-  lower_bounds->push_back(0);
-  upper_bounds->push_back(0);
-  (*constraint_index)++;
+  // (*variables)[3 * n - 1].emplace_back(*constraint_index, 1.0);
+  // lower_bounds->push_back(0);
+  // upper_bounds->push_back(0);
+  // (*constraint_index)++;
 }
 
 void PiecewiseJerkSpeedOptimizer::CalculateAffineEndConstraint_Acc(

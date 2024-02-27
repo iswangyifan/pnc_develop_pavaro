@@ -5,8 +5,11 @@
 #ifndef PLANNING_TASKS_OPTIMIZERS_SPEED_OPTIMIER_SPEED_OPTIMIZER_H_
 #define PLANNING_TASKS_OPTIMIZERS_SPEED_OPTIMIER_SPEED_OPTIMIZER_H_
 
-#include "planning/tasks/task.h"
+#include "common/math/interpolation_2d.h"
 #include "planning/tasks/optimizers/speed_optimizer/kinematic_limit.h"
+#include "planning/tasks/task.h"
+#include "planning_task_config.pb.h"
+#include "planning/common/obstacle/obstacle.h"
 
 namespace deepway {
 namespace planning {
@@ -24,13 +27,31 @@ class SpeedOptimizer : public Task {
 
  private:
   double MinVelocity(const double t, const double init_v, const double init_a);
+  bool OptimizationWeightsSchedulerInit();
+  SpeedOptimizerWeights LookupOptimizerWights();
+  bool FindTargetObstacle();
+
+
   void CreateLogFile(std::fstream& log_file, const std::string& name);
+  bool AddEndConstraints(double* const end_s, double* const end_v);
 
  private:
+
   std::vector<std::pair<double, double>> ds_bounds_;
   std::vector<std::pair<double, double>> s_bounds_;
 
   std::vector<KinematicState> lower_kine_state_;
+  std::vector<KinematicState> upper_kine_state_;
+
+  pnc::Interpolation2D s_ref_weights_scheduler_;
+  pnc::Interpolation2D ds_ref_weights_scheduler_;
+  pnc::Interpolation2D dds_weights_scheduler_;
+  pnc::Interpolation2D ddds_weights_scheduler_;
+  Obstacle* target_obstacle_ = nullptr;
+  bool has_stop_obstacle_ = false;
+  Obstacle* stop_obstacle_ = nullptr;
+  KinematicLimit kine_limit_;
+
 };
 
 }  // namespace planning
