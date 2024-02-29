@@ -229,9 +229,9 @@ class DynamicModelNode : public rclcpp::Node {
   std::unique_ptr<planning_msgs::msg::Planning> planning_traj_;
 
   // torque control param
-  double R = 0;            // 轮胎半径
-  double M = 0;            // 车重
-  double g = 0.98;         // 重力加速度
+  double R = 0.525;            // 轮胎半径
+  double M = 11446.0;            // 车重
+  double g = 9.8;         // 重力加速度
   double f = 0.015;        // 滚阻
   double Ca = 0.8;         // 风阻系数
   double A = 8.5;          // 迎风面积
@@ -241,6 +241,8 @@ class DynamicModelNode : public rclcpp::Node {
   double default_start_x_ = 79.8727;
   double default_start_y_ = -34.3851;
   double default_start_heading_ = -0.0152659;
+
+  double real_vehicle_torque_ = 0.0;
 
   // map
   std::string map_data_path_;

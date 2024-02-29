@@ -18,10 +18,8 @@ MassIdentification::~MassIdentification() {}
 
 bool MassIdentification::Init(const pnc::TaskConfig &config) {
   config_ = config.mass_identification_config();
-  ADEBUG << "config: " << config.ShortDebugString();
   ADEBUG << "MassIdentificationConfig: " << config_.ShortDebugString();
 
-  // ADEBUG << "[MassIdentification] load vehicle config.";
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   tractor_mass_min_limit_ = truck_param_.tractor_config()
                                 .tractor_mass_min_limit();  // tractor min mass
@@ -53,59 +51,72 @@ bool MassIdentification::Init(const pnc::TaskConfig &config) {
   acceleration_x_mean_filter_ = pnc::MeanFilter(filter_window_size);
   whole_force_mean_filter_ = pnc::MeanFilter(filter_window_size);
 
-  // ADEBUG << "[MassIdentification] Init success";
   return true;
 }
 
 bool MassIdentification::Execute(const LocalView &local_view,
                                  ControlCommand *const cmd) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
-  if (!config_.enable_mass_identification_task()) {
+
+  injector_->set_vehicle_mass(
+      (tractor_mass_min_limit_ + tractor_mass_max_limit_) /
+      2.0);  // default mass, only tractor, 11446kg
+
+  if (config_.is_empty_trailer()) {
     injector_->set_vehicle_mass(
-        (tractor_mass_min_limit_ + tractor_mass_max_limit_) /
-        2.0);  // default mass, only tractor, 11446kg
-
-    if (config_.is_empty_trailer()) {
-      injector_->set_vehicle_mass(
-          config_.vehicle_empty_trailer_mass());  // empty trailer 11446 + 6500
-    }
-    if (config_.is_half_trailer()) {
-      injector_->set_vehicle_mass(
-          config_.vehicle_half_trailer_mass());  // half trailer 11446 + 22360
-    }
-    if (config_.is_full_trailer()) {
-      injector_->set_vehicle_mass(
-          config_.vehicle_full_trailer_mass());  // full trailer, 11446 + 38220
-    }
-
-    ADEBUG << "skip mass identification task by config, vehicle mass: "
-           << injector_->vehicle_mass() << " kg. ";
-
-    return true;
+        config_.vehicle_empty_trailer_mass());  // empty trailer 11446 + 6500
+  }
+  if (config_.is_half_trailer()) {
+    injector_->set_vehicle_mass(
+        config_.vehicle_half_trailer_mass());  // half trailer 11446 + 22360
+  }
+  if (config_.is_full_trailer()) {
+    injector_->set_vehicle_mass(
+        config_.vehicle_full_trailer_mass());  // full trailer, 11446 + 38220
   }
 
+  if (!config_.enable_mass_identification_task()) {
+    ADEBUG << "skip mass identification task by config, vehicle mass: "
+           << injector_->vehicle_mass() << " kg. ";
+    cmd->set_vehicle_mass(injector_->vehicle_mass());
+    return true;
+  } else {
+    ADEBUG << "vehicle mass raw: " << injector_->vehicle_mass() << " kg. ";
+  }
+
+  // algorithm begins after 100 control loop
   run_count_++;
-  if (run_count_ >= 100) {  // 系统刚启动时，信息不准确，先不进行计算
+  if (run_count_ >= 100) {
     run_count_ = 100;
   }
   ++run_5Hz_count_;
+  ++run_1Hz_count_;
 
   auto *debug = cmd->mutable_debug()->mutable_mass_identification_debug();
   debug->Clear();
   double timestamp_now = pnc::Time::NowInMilliSeconds();
   time_diff_s_ =
       std::max(std::min((timestamp_now - timestamp_last_) / (1e3), 1.0), 0.001);
+  ADEBUG << "time_diff_s_ : " << time_diff_s_;
+
   timestamp_last_ = timestamp_now;
   if (run_count_ >= 100) {
-    EstimateWeight(local_view, debug);
+    if (!EstimateVehicleMass(local_view, debug)) {
+      AERROR << "estimate vehicle mass failed. ";
+      cmd->set_vehicle_mass(injector_->vehicle_mass());
+      return false;
+    }
   }
+
   if (run_5Hz_count_ >= 10) {
     run_5Hz_count_ = 0;
-  }  // 5Hz
+  }
+  if (run_1Hz_count_ >= 50) {
+    run_1Hz_count_ = 0;
+  }
 
   // injector_->set_vehicle_mass(weight_mean_divide_);
-  injector_->set_vehicle_mass(11000);
-  // ADEBUG << "[MassIdentification] vehicle_mass: " << vehicle_mass;
+  cmd->set_vehicle_mass(injector_->vehicle_mass());
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
@@ -114,12 +125,13 @@ bool MassIdentification::Execute(const LocalView &local_view,
 
 void MassIdentification::Reset() {}
 
-void MassIdentification::EstimateWeight(const LocalView &local_view,
-                                        MassIdentificationDebug *debug) {
-  // MLOG(CONTROL, INFO) << "start estimate weight:";
+bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
+                                             MassIdentificationDebug *debug) {
+  ADEBUG << "enter EstimateVehicleMass. ";
   double v_ego = pnc::TruckStateProvider::speed();
   double steer_angle_deg =
-      local_view.chassis_info->steer_info().steer_angle_actual();
+      local_view.chassis_info->steer_info().steer_angle_actual() * 180 /
+      M_PI;
   double wheel_torque =
       local_view.chassis_info->throttle_info().motor_torque_actual();
   double pitch_angle = pnc::TruckStateProvider::pitch();
@@ -134,14 +146,16 @@ void MassIdentification::EstimateWeight(const LocalView &local_view,
   double whole_force_filter = digital_filter_whole_force_.Filter(whole_force);
 
   double accleration_x = (v_ego_filter - v_ego_last_) / time_diff_s_;
+  // double accleration_x = local_view.chassis_info->vehicle_speed_info()
+  //                            .acceleration();  // for simulation
   double accleration_x_filter =
       digital_filter_acceleration_x_.Filter(accleration_x);
   double accleration_x_mean_filter =
       acceleration_x_mean_filter_.Update(accleration_x);
   double whole_force_mean_filter =
       whole_force_mean_filter_.Update(whole_force_filter);
+
   // 最开始的几帧不进行计算，因为车速不对
-  // double vehicle_weight_kg_new = 0;
   uint16_t data_size = 500;
 
   if (v_ego < 0.1) {
@@ -149,34 +163,58 @@ void MassIdentification::EstimateWeight(const LocalView &local_view,
   } else {
     stop_count_ = 0;
   }
-  if (stop_count_ * FLAGS_control_period >= 300.0) {
+
+  if (stop_count_ * FLAGS_control_period >= 240.0) {
     stop_count_reset_ = data_size_reset_;
     stop_count_ = 15001;  // 300s/0.02+1
   }
 
   double deque_size = 0;
+
+  // ??
+  if (run_1Hz_count_ == 50) {
+    if (std::fabs(accleration_x_mean_filter) < 0.3 && v_ego > 2.0 &&
+        std::fabs(steer_angle_deg) < 100 && std::fabs(pitch_angle) < 0.0262) {
+      sum_pitch_ += pitch_angle * v_ego * FLAGS_control_period * 50;
+      sum_pitch_s_ += v_ego * FLAGS_control_period * 50;
+      mean_pitch_angle_ = sum_pitch_ / sum_pitch_s_;
+    }
+  }
+
   if (whole_force_mean_filter > 2000.0 && whole_force_filter > 2000.0 &&
       accleration_x_mean_filter > 0.2 && v_ego < 20.0 && v_ego > 1.0 &&
-      std::abs(steer_angle_deg) < 90.0 && accleration_x_filter > 0.1 &&
-      abs(pitch_angle) < 0.0262) {
-    if (deque_x_.size() < 50) {  // fast estimate
+      std::fabs(steer_angle_deg) < 90.0 && accleration_x_filter > 0.1 &&
+      std::fabs(pitch_angle - mean_pitch_angle_) < 0.0262) {
+    ADEBUG << "vehicle mass estimator core logic:";
+
+    // calculate vehicle mass fast
+    if (deque_x_.size() < 50) {
       sum_x_fast_ += accleration_x_filter;
       sum_y_fast_ += whole_force_filter;
       weight_mean_divide_fast_ = sum_y_fast_ / sum_x_fast_;
+      weight_mean_divide_fast_raw_ = weight_mean_divide_fast_;
+      ADEBUG << "weight_mean_divide_fast_raw_ : "
+             << weight_mean_divide_fast_raw_;
       weight_mean_divide_fast_ = std::max(
           std::min(weight_mean_divide_fast_, tractor_trailer_mass_max_limit_),
-          tractor_trailer_mass_min_limit_);
+          tractor_mass_min_limit_);
+      ADEBUG << "weight_mean_divide_fast final : " << weight_mean_divide_fast_;
     }
+
+    // calculate vehicle mass by rate of 5Hz
     if (run_5Hz_count_ == 10) {
-      bool status = CalWeightSlowRate(
-          data_size, accleration_x_filter,
-          whole_force_filter);  // 当停车时间比较长时，清空一部分存储的内容
+      if (!EstimateVehicleMassSlowly(data_size, accleration_x_filter,
+                                     whole_force_filter)) {
+        AERROR << "estimate vehicle mass slowly failed. ";
+        return false;
+      }
     }
   }
 
   v_ego_last_ = v_ego_filter;
 
   // debug info
+  debug->set_test(weight_mean_divide_);
   debug->set_resistance_force_n(resistance_force_N);
   debug->set_whole_force(whole_force);
   debug->set_v_ego_filter(v_ego_filter);
@@ -185,20 +223,20 @@ void MassIdentification::EstimateWeight(const LocalView &local_view,
   debug->set_accleration_x_mean_filter(accleration_x_mean_filter);
   debug->set_whole_force_mean_filter(whole_force_mean_filter);
   debug->set_deque_size(deque_x_.size());
-  debug->set_weight_mean_divide(weight_mean_divide_);
+  debug->set_weight_mean_divide_fast(weight_mean_divide_fast_raw_);
+  debug->set_weight_mean_divide(weight_mean_divide_raw_);
   debug->set_stop_count_reset(stop_count_reset_);
   debug->set_stop_count(stop_count_);
-  debug->set_weight_mean_divide_fast(weight_mean_divide_fast_);
   debug->set_accleration_x_by_v_filter(accleration_x_filter);
-  // return true;
+  return true;
 }
 
-bool MassIdentification::CalWeightSlowRate(uint16_t data_size, double x,
-                                           double y) {
+bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
+                                                   double y) {
   if (deque_x_.size() >= data_size && x < (0.7 * sum_x_ / deque_x_.size())) {
     return false;
   }
-  if (abs(weight_mean_divide_ - y / x) / weight_mean_divide_ > 0.5 &&
+  if (std::fabs(weight_mean_divide_ - y / x) / weight_mean_divide_ > 0.5 &&
       deque_x_.size() > 50) {
     x *= 0.2;  // 减少异常数据的影响
     y *= 0.2;
@@ -213,6 +251,7 @@ bool MassIdentification::CalWeightSlowRate(uint16_t data_size, double x,
   } else {
     stop_count_reset_ = 0;
   }
+
   while (deque_x_.size() > data_size) {
     double removed_x = deque_x_.front();
     double removed_y = deque_y_.front();
@@ -223,14 +262,20 @@ bool MassIdentification::CalWeightSlowRate(uint16_t data_size, double x,
   }
   if (deque_x_.size() >= 50) {
     weight_mean_divide_ = sum_y_ / sum_x_;
+    weight_mean_divide_raw_ = weight_mean_divide_;  // for debug
+    ADEBUG << "weight_mean_divide_raw_:" << weight_mean_divide_raw_;
     weight_mean_divide_ =
         std::max(std::min(weight_mean_divide_, tractor_trailer_mass_max_limit_),
-                 tractor_trailer_mass_min_limit_);
+                 tractor_mass_min_limit_);
+    ADEBUG << "weight_mean_divide_:" << weight_mean_divide_;
+
   } else {
     weight_mean_divide_ = weight_mean_divide_fast_;
   }
   // 发现计算的车重总是比实际的要稍微大一点，可能是由于轮胎的滑移导致的，所以乘一定的缩放系数
   weight_mean_divide_ *= 0.96;
+  ADEBUG << "weight_mean_divide final:" << weight_mean_divide_;
+
   return true;
 }
 

@@ -358,9 +358,11 @@ void MpcSolver::CalculateConstraintVectors(
         matrix_u_upper_;
     // add first control value limit
     // if (i == 0) {
-    //   lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
+    //   lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
+    //   1) =
     //       matrix_first_u_lower_;
-    //   upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
+    //   upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
+    //   1) =
     //       matrix_first_u_upper_;
     // }
   }
@@ -418,9 +420,9 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
 
   osqp_solve(osqp_workspace);
 
-  ADEBUG << "status:" << osqp_workspace->info->status;
-  ADEBUG << "number of iterations taken:" << osqp_workspace->info->iter;
-  ADEBUG << "total time (seconds): " << osqp_workspace->info->run_time;
+  ADEBUG << "status:" << osqp_workspace->info->status
+         << ", number of iterations taken:" << osqp_workspace->info->iter
+         << ", total time (seconds): " << osqp_workspace->info->run_time;
 
   solve_status_ = osqp_workspace->info->status_val;
   iteration_number_ = osqp_workspace->info->iter;
