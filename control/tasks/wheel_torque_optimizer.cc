@@ -124,8 +124,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                 (2 * std::max(path_remain_, 0.1)));
   acceleration_cmd_kinematic_ =
       pnc::Clamp(acceleration_cmd_kinematic_, -4.0, 0.0);
-  ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_;
-  ADEBUG << "path_remain_: " << path_remain_;
+  ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_
+         << ", path_remain_: " << path_remain_;
 
   if (pnc::TruckStateProvider::speed() > 0.1 &&
       path_remain_ < config_.phase_one_path_threshold()) {
@@ -202,8 +202,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                  previous_acceleration_cmd_ +
                      config_.vehicle_jerk_limit() * FLAGS_control_period);
   previous_acceleration_cmd_ = acceleration_cmd;
-  ADEBUG << "cmd after rate limit: " << acceleration_cmd;
-  ADEBUG << "previous_acceleration_cmd_: " << previous_acceleration_cmd_;
+  ADEBUG << "cmd after rate limit: " << acceleration_cmd
+         << ", previous_acceleration_cmd_: " << previous_acceleration_cmd_;
 
   if (config_.enable_acceleration_filter()) {
     acceleration_cmd = acceleration_filter_.Filter(acceleration_cmd);
@@ -328,8 +328,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   previous_brake_acceleration_cmd_ = brake_acceleration_cmd;
   previous_wheel_torque_cmd_ = wheel_torque_cmd;
 
-  ADEBUG << "wheel_torque_cmd: " << cmd->wheel_torque();
-  ADEBUG << "brake_acceleration_cmd: " << cmd->decelerate();
+  ADEBUG << "wheel_torque_cmd: " << cmd->wheel_torque()
+         << ", brake_acceleration_cmd: " << cmd->decelerate();
 
   // accelerate_for_sim for simulation
   cmd->set_speed(pnc::TruckStateProvider::speed());
@@ -362,7 +362,7 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
 
   if (full_stop_) {
     *acceleration_cmd = config_.standstill_acceleration();
-    AERROR << "stop position reached, acc: "
+    ADEBUG << "stop position reached, acc: "
            << config_.standstill_acceleration();
     debug->set_is_full_stop(true);
 
@@ -402,7 +402,7 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
   const int stop_index = trajectory_message_->trajectory_point_size() - 1;
 
   if (std::fabs(trajectory_message_->trajectory_point(stop_index).v()) < 0.1) {
-    AERROR << "the point as parking point.";
+    ADEBUG << "the point as parking point.";
   } else {
     ADEBUG << "the point by speed condition.";
   }
@@ -419,19 +419,20 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
 double WheelTorqueOptimizer::InverseLongitudinalModel(
     LongitudinalDebug *const debug, const double &acceleration_cmd) {
   bool use_resistance_force_calib = false;
-  // vehicle mass need changed by time
+
   const double vehicle_mass = injector_->vehicle_mass();  // 11446 22360 kg
-  // ADEBUG << "vehicle_mass: " << vehicle_mass;
   debug->set_vehicle_mass(vehicle_mass);
+
   double force_rolling_resistance =
       vehicle_mass * GRA_ACC * config_.rolling_coefficient();
-  ADEBUG << "force_rolling_resistance: " << force_rolling_resistance;
 
   double force_air_resistance = 0.5 * config_.aero_coefficient() *
                                 config_.frontal_area() * config_.air_density() *
                                 pnc::TruckStateProvider::speed() *
                                 pnc::TruckStateProvider::speed();
-  ADEBUG << "force_air_resistance: " << force_air_resistance;
+  ADEBUG << "force_rolling_resistance: " << force_rolling_resistance
+         << ", force_air_resistance: " << force_air_resistance
+         << "vehicle_mass: " << vehicle_mass;
 
   // slope calculation
   double force_grade_resistance = 0.0;
@@ -454,8 +455,8 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
     }
 
     debug->set_test_2(force_grade_resistance);
-    ADEBUG << "vehicle_pitch_angle: " << vehicle_pitch_angle;
-    ADEBUG << "force_grade_resistance: " << force_grade_resistance;
+    ADEBUG << "vehicle_pitch_angle: " << vehicle_pitch_angle
+           << ", force_grade_resistance: " << force_grade_resistance;
   }
 
   double force_resistance = 0.0;

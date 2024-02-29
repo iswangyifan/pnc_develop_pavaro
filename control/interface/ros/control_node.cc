@@ -61,7 +61,10 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
 
 void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
-  ADEBUG << "Trajectory message received, num: " << msg->header.sequence_num;
+  ADEBUG << "Trajectory message received, num: " << msg->header.sequence_num
+         << ", path total time: " << msg->total_path_time << " s, "
+         << ", is replan: " << msg->is_replan
+         << ", trajectory type: " << (int)(msg->trajectory_type);
   // ADEBUG << "Trajectory message received, sent time: "
   //        << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
   // ADEBUG << " receive time : " << std::fixed
@@ -70,9 +73,6 @@ void ControlNode::GetTrajectory(
   // ADEBUG << "GetTrajectory thread: "
   //        << std::this_thread::get_id();
   // ADEBUG << "total path length: " << msg->total_path_length;
-  ADEBUG << "path time: " << msg->total_path_time;
-  ADEBUG << "is replan: " << msg->is_replan
-         << ", trajectory type: " << (int)(msg->trajectory_type);
 
   // convert msg to trajectory of local view
   deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
@@ -97,7 +97,7 @@ void ControlNode::GetLocalization(
   // ADEBUG << "localization x: " << localization_->position().x()
   //        << ", y: " << localization_->position().y()
   //        << ", heading: " << localization_->eular_angles().x();
-  ADEBUG << "localization speed: " << localization_->linear_velocity().x();
+  // ADEBUG << "localization speed: " << localization_->linear_velocity().x();
   // ADEBUG << "GetLocalization thread: "
   //        << std::this_thread::get_id();
 }
@@ -160,7 +160,7 @@ void ControlNode::GetVehicleSpeedInfo(
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   VehicleSpeedInfoConversion(msg, chassis_info_->mutable_vehicle_speed_info());
-  ADEBUG << "chassis vehicle speed: " << msg->speed;
+  // ADEBUG << "chassis vehicle speed: " << msg->speed;
 
   // ADEBUG << "GetVehicleSpeedInfo thread: "
   //        << std::this_thread::get_id();
@@ -305,7 +305,8 @@ bool ControlNode::Init() {
     return false;
   }
 
-  int cycle_time = static_cast<int>(deepway::control::FLAGS_control_period * 1000.0);
+  int cycle_time =
+      static_cast<int>(deepway::control::FLAGS_control_period * 1000.0);
   control_timer_ = rclcpp::create_timer(this, this->get_clock(),
                                         std::chrono::milliseconds(cycle_time),
                                         std::bind(&ControlNode::Run, this));
@@ -323,8 +324,8 @@ void ControlNode::Run() {
   }
 
   data_recorder_time_ = start_time - control_node_start_time_;
-  ADEBUG << "now_time: " << data_recorder_time_ << " s.";
-  ADEBUG << "now_time real : "
+  ADEBUG << "now_time relative: " << data_recorder_time_ << " s"
+         << ", now_time absolute : "
          << deepway::pnc::Time::NowInDateWithSec(start_time) << " s.";
   deepway::control::ControlCommand control_command;
   control_command.mutable_debug()->set_record_time(data_recorder_time_);
@@ -383,7 +384,7 @@ void ControlNode::ControlTrajectoriesVisualization(
   }
   if (control_command.debug().mpc_debug().predicted_trajectory().empty() ||
       control_command.debug().mpc_debug().resample_trajectory().empty()) {
-    AERROR << "ControlTrajectoriesVisualization Failed! ";
+    ADEBUG << "ControlTrajectoriesVisualization Failed! ";
     return;
   }
   // 1. predicted trajectory

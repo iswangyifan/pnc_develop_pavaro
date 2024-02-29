@@ -199,11 +199,8 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_debug.cost_of_state_phi =
       proto.debug().mpc_debug().cost_of_state_phi();
 
-  msg->debug.mpc_debug.test_1 =
-      proto.debug().mpc_debug().mpc_s_error();
-  msg->debug.mpc_debug.test_2 =
-      proto.debug().mpc_debug().mpc_l_error();
-
+  msg->debug.mpc_debug.test_1 = proto.debug().mpc_debug().mpc_s_error();
+  msg->debug.mpc_debug.test_2 = proto.debug().mpc_debug().mpc_l_error();
 
   msg->debug.longitudinal_debug.is_full_stop =
       proto.debug().longitudinal_debug().is_full_stop();
@@ -232,9 +229,19 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.post_debug.cost_time = proto.debug().post_debug().cost_time();
 
   msg->debug.mass_identification_debug.test =
-      proto.debug().mass_identification_debug().test();
+      proto.debug().mass_identification_debug().test(); 
   msg->debug.mass_identification_debug.cost_time =
       proto.debug().mass_identification_debug().cost_time();
+  msg->debug.mass_identification_debug.test_1 =
+      proto.debug().mass_identification_debug().weight_mean_divide_fast();
+  msg->debug.mass_identification_debug.test_2 =
+      proto.debug().mass_identification_debug().weight_mean_divide();
+  msg->debug.mass_identification_debug.test_3 =
+      proto.debug().mass_identification_debug().deque_size();
+  msg->debug.mass_identification_debug.test_4 =
+      proto.debug().mass_identification_debug().whole_force_mean_filter();
+  msg->debug.mass_identification_debug.test_5 =
+      proto.debug().mass_identification_debug().accleration_x_mean_filter();
 
   // error code
   switch (proto.error_code()) {

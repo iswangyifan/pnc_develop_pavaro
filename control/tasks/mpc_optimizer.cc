@@ -253,10 +253,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   injector_->set_s_dot_matched(s_dot_matched);
 
   debug->set_mpc_s_error(s_matched - matched_point_.path_point().s());
-  ADEBUG << "MPC s error = " << s_matched - matched_point_.path_point().s()
-         << " m. ";
   debug->set_mpc_l_error(d_matched);
-  ADEBUG << "MPC l error = " << d_matched << " m. ";
+  ADEBUG << "MPC s error = " << s_matched - matched_point_.path_point().s()
+         << " m; " << "MPC l error = " << d_matched << " m. ";
 
   // under some conditions, set enable_log_points_ to true
   if ((std::fabs(s_matched) > 2.0) || (std::fabs(d_matched) > 0.1)) {
@@ -410,8 +409,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   injector_->set_steering(steer_angle_raw);
   injector_->set_jerk(jerk_raw);
   injector_->set_steer_angle_rate(steer_angle_rate_raw);
-  ADEBUG << "raw acceleration : " << acc_raw;
-  ADEBUG << "raw steering : " << steer_angle_raw;
+  ADEBUG << "raw acceleration : " << acc_raw
+         << ", raw steering : " << steer_angle_raw;
 
   // under some conditions, log control command
   if (enable_log_points_) {
@@ -479,24 +478,24 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_cost_of_state_phi(cost_of_state_phi_ * 100.0);
   debug->set_state_cost_precept(state_cost_precept);
 
-  ADEBUG << "cost_of_state_x_ = " << cost_of_state_x_ * 100.0 << " %%.";
-  ADEBUG << "cost_of_state_y_ = " << cost_of_state_y_ * 100.0 << " %%.";
-  ADEBUG << "cost_of_state_v_ = " << cost_of_state_v_ * 100.0 << " %%.";
-  ADEBUG << "cost_of_state_phi_ = " << cost_of_state_phi_ * 100.0 << " %%.";
-  ADEBUG << "state_cost_precept = " << state_cost_precept << " %%.";
+  ADEBUG << "cost_of_state_x_ = " << cost_of_state_x_ * 100.0 << " %%"
+         << ", cost_of_state_y_ = " << cost_of_state_y_ * 100.0 << " %%"
+         << ", cost_of_state_v_ = " << cost_of_state_v_ * 100.0 << " %%"
+         << ", cost_of_state_phi_ = " << cost_of_state_phi_ * 100.0 << " %%"
+         << ", state_cost_precept = " << state_cost_precept << " %%.";
 
   cost_of_control_acc_ /= total_cost;
   cost_of_control_steer_ /= total_cost;
   double control_cost_precept =
       (cost_of_control_acc_ + cost_of_control_steer_) * 100.0;
-  ADEBUG << "control_cost_precept = " << control_cost_precept << " %%.";
   debug->set_control_cost_precept(control_cost_precept);
 
   cost_of_control_rate_acc_ /= total_cost;
   cost_of_control_rate_phi_ /= total_cost;
   double control_rate_cost_precept =
       (cost_of_control_rate_acc_ + cost_of_control_rate_phi_) * 100.0;
-  ADEBUG << "control_rate_cost_precept = " << control_rate_cost_precept
+  ADEBUG << "control_cost_precept = " << control_cost_precept << " %%"
+         << ", control_rate_cost_precept = " << control_rate_cost_precept
          << " %%.";
   debug->set_control_rate_cost_precept(control_rate_cost_precept);
 
