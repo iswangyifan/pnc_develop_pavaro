@@ -20,6 +20,7 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
   config_ = config.steer_angle_optimizer_config();
   // ADEBUG << "[SteerAngleOptimizer] SteerAngleOptimizerConfig: "
   //        << config_.ShortDebugString();
+  enable_steering_offset_ = config_.enable_steering_offset();
 
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   steer_ratio_ = truck_param_.tractor_config().steer_ratio();
@@ -45,6 +46,16 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
 
   // init leadlag controller, // TODO: config change with vehicle mass
   leadlag_controller_.Init(config_.leadlag_config(), FLAGS_control_period);
+
+  if (enable_steering_offset_) {
+    const double wheel_base = 5.00;
+    const double num = 1000;
+    const double vel_thres = 5.56;
+    const double steer_thres = 0.02;  // steering wheel angle 28 deg
+    const double limit = 0.01;        // steering wheel angle 14 deg
+    steering_offset_estimator_ = std::make_shared<SteeringOffsetEstimator>(
+        wheel_base, num, vel_thres, steer_thres, limit);
+  }
 
   // ADEBUG << "[SteerAngleOptimizer] Init success";
   return true;
@@ -88,6 +99,18 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   double steer_angle = injector_->steering();
   ADEBUG << "raw steer_angle: " << steer_angle;
 
+  double real_steering_angle =
+      local_view.chassis_info->steer_info().steer_angle_actual();
+  if (enable_steering_offset_) {
+    // real_steering_angle =
+    //     local_view.chassis_info->steer_info().steer_angle_actual() -
+    //     steering_offset_estimator_->SteeringOffset() * steer_ratio_;
+    debug->set_real_steer_wheel_angle_after_offset(
+        local_view.chassis_info->steer_info().steer_angle_actual() -
+        steering_offset_estimator_->SteeringOffset() *
+            steer_ratio_);  // real angle after offset
+  }
+
   // 1. leadlag controller for actuator compensation
   if (config_.enable_leadlag_controller()) {
     steer_angle =
@@ -116,8 +139,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
     first_frame_ = false;
   }
   double real_steer_angel_limit =
-      local_view.chassis_info->steer_info().steer_angle_actual() /
-      steer_ratio_;  // wheel angle, rad
+      real_steering_angle / steer_ratio_;  // wheel angle, rad
   ADEBUG << "real steer wheel angle: " << real_steer_angel_limit << " rad.";
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
   ADEBUG << "vehicle speed: " << pnc::TruckStateProvider::speed();
@@ -138,10 +160,27 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
     ADEBUG << "steer_angle in standstill: " << steer_angle;
   }
 
+  // 4.5 steering offset compensation
+  if (enable_steering_offset_) {
+    steering_offset_estimator_->UpdateSteeringOffset(
+        local_view.localization,
+        local_view.chassis_info->steer_info().steer_angle_actual() /
+            steer_ratio_);
+    ADEBUG << "steering offset of steering wheel: "
+           << steering_offset_estimator_->SteeringOffset() * 180 / M_PI *
+                  steer_ratio_
+           << " deg.";
+    // steer_angle += steering_offset_estimator_->SteeringOffset();
+    debug->set_steering_offset(
+        steering_offset_estimator_->SteeringOffset());  // steering offset
+    debug->set_steer_angle_after_offset(
+        steer_angle + steering_offset_estimator_->SteeringOffset());  //
+  }
+
   // 5.  steering wheel rate limit
   const double steer_rate_limited_by_speed =
-      max_steer_rate_ * steer_rate_limit_table_->Interpolate(
-                            pnc::TruckStateProvider::speed());
+      max_steer_rate_ *
+      steer_rate_limit_table_->Interpolate(pnc::TruckStateProvider::speed());
   steer_angle = pnc::Clamp(
       steer_angle,
       pre_steering_angle_ - steer_rate_limited_by_speed * FLAGS_control_period,

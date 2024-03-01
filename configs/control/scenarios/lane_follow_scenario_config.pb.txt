@@ -603,6 +603,7 @@ stage_config: {
       angle_filter_cutoff_freq: 20
       steer_angle_not_move_threshold: 0.01
       real_steer_limit: 0.017
+      enable_steering_offset: false
       leadlag_config: {
         intermediate_state_saturation_level: 3000
         alpha: 1.0
