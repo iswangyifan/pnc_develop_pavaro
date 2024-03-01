@@ -210,7 +210,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
   pre_steering_angle_ = steer_angle;
 
-  ADEBUG << "steer_angle command before offset: " << cmd->steering() << " deg.";
+  ADEBUG << "steer_angle command before offset: " << steering_angle_command << " deg.";
   steering_angle_command += config_.angle_filter_cutoff_freq(); // used temporarily for vehicle steer wheel offset, remove later
 
   cmd->set_steering(steering_angle_command);
