@@ -210,12 +210,18 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().longitudinal_debug().vehicle_mass();
   msg->debug.longitudinal_debug.cost_time =
       proto.debug().longitudinal_debug().cost_time();
-
+  // later debug
   msg->debug.lateral_debug.real_steer_wheel_angle =
       proto.debug().lateral_debug().real_steer_wheel_angle();
   msg->debug.lateral_debug.cost_time =
       proto.debug().lateral_debug().cost_time();
-
+  msg->debug.lateral_debug.test_1 =
+      proto.debug().lateral_debug().steering_offset();
+  msg->debug.lateral_debug.test_2 =
+      proto.debug().lateral_debug().steer_angle_after_offset();
+  msg->debug.lateral_debug.test_3 =
+      proto.debug().lateral_debug().real_steer_wheel_angle_after_offset();
+  // pre debug
   msg->debug.pre_debug.localization_x =
       proto.debug().pre_debug().localization_x();
   msg->debug.pre_debug.localization_y =
@@ -224,12 +230,12 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().pre_debug().localization_heading();
   msg->debug.pre_debug.cost_time = proto.debug().pre_debug().cost_time();
   msg->debug.pre_debug.test_1 = proto.debug().pre_debug().control_cycle_time();
-
+  // post debug
   msg->debug.post_debug.test = proto.debug().post_debug().test();
   msg->debug.post_debug.cost_time = proto.debug().post_debug().cost_time();
-
+  // mass debug
   msg->debug.mass_identification_debug.test =
-      proto.debug().mass_identification_debug().test(); 
+      proto.debug().mass_identification_debug().test();
   msg->debug.mass_identification_debug.cost_time =
       proto.debug().mass_identification_debug().cost_time();
   msg->debug.mass_identification_debug.test_1 =

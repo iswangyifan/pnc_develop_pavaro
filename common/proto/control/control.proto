@@ -112,7 +112,10 @@ message LongitudinalDebug {
 
 message LateralDebug {
   optional double real_steer_wheel_angle = 1;
-  optional double cost_time = 5;
+  optional double cost_time = 2;
+  optional double steering_offset = 3;
+  optional double steer_angle_after_offset = 4;
+  optional double real_steer_wheel_angle_after_offset = 5;
 }
 
 message MassIdentificationDebug {
