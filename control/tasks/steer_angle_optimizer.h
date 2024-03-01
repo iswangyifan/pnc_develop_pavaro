@@ -15,6 +15,8 @@
 #include "common/filter/first_order_lowpass_filter.h"
 #include "control/common/leadlag_controller.h"
 
+#include "control/common/steering_offset_estimator.h"
+
 namespace deepway {
 namespace control {
 class SteerAngleOptimizer : public Task {
@@ -51,7 +53,8 @@ class SteerAngleOptimizer : public Task {
 
   double previous_sim_steering_ = 0.0;
 
-
+  bool enable_steering_offset_ = false;
+  std::shared_ptr<SteeringOffsetEstimator> steering_offset_estimator_ = nullptr;
 
 
 };
