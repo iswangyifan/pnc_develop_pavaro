@@ -179,8 +179,13 @@ bool MpcOptimizer::LoadMpcGainScheduler() {
 
 bool MpcOptimizer::Execute(const LocalView& local_view,
                            ControlCommand* const cmd) {
-  auto status = ComputeControlCommand(local_view, cmd);
-  return status;
+  if (config_.enable_mpc_optimizer_task()) {
+    auto status = ComputeControlCommand(local_view, cmd);
+    return status;
+  } else {
+    ADEBUG << "skip mass mpc optimizer task by config. ";
+    return true;
+  }
 }
 
 bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
@@ -255,7 +260,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_mpc_s_error(s_matched - matched_point_.path_point().s());
   debug->set_mpc_l_error(d_matched);
   ADEBUG << "MPC s error = " << s_matched - matched_point_.path_point().s()
-         << " m; " << "MPC l error = " << d_matched << " m. ";
+         << " m; "
+         << "MPC l error = " << d_matched << " m. ";
 
   // under some conditions, set enable_log_points_ to true
   if ((std::fabs(s_matched) > 2.0) || (std::fabs(d_matched) > 0.1)) {

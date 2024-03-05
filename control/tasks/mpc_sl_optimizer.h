@@ -16,27 +16,13 @@ namespace control {
 class MpcSlOptimizer : public Task {
  public:
   MpcSlOptimizer(const pnc::TaskConfig& config,
-                 const std::shared_ptr<DependencyInjector>& injector)
-      : Task(config, injector){};
-  ~MpcSlOptimizer(){};
+                 const std::shared_ptr<DependencyInjector>& injector);
+  ~MpcSlOptimizer();
 
-  bool Execute(const LocalView& local_view,
-               ControlCommand* const cmd) override {
-    if (!config_.enable_mpc_sl_optimizer_task()) {
-      ADEBUG << "skip mpc sl optimizer by config.";
-      return true;
-    } else {
-      ADEBUG << "aaaaaaaaaaaaaaaaaaaaaaa;;;;;; ";
-      return true;
-    }
-  };
+  bool Execute(const LocalView& local_view, ControlCommand* const cmd) override;
 
-  bool Init(const pnc::TaskConfig& config) override {
-    ADEBUG << "MpcSlOptimizerConfig: " << config.ShortDebugString();
-    config_ = config.mpc_sl_optimizer_config();
-    return true;
-  };
-  void Reset() override{};
+  bool Init(const pnc::TaskConfig& config) override;
+  void Reset() override;
 
  private:
   MpcSlOptimizerConfig config_;
