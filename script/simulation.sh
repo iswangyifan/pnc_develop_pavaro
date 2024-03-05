@@ -33,7 +33,7 @@ if [ $use_map_engine == "false" ];then
   default_loc="x:=79.8727 y:=-34.3851 heading:=-1.5852659"
 else
 #   default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
-  default_loc="x:=524011.82155045331455767 y:=4302676.5500524677336216 heading:=-0.194098066" # 外环起点
+#   default_loc="x:=524011.82155045331455767 y:=4302676.5500524677336216 heading:=-0.194098066" # 外环起点
 #   default_loc="x:=523175.08021148707484826 y:=4303202.90602174960076809 heading:=-2.525107452" # 动态广场起点
 #   default_loc="x:=523449.40894955198746175 y:=4303710.24387155659496784 heading:=-2.37211189" # 隧道起点
 #   default_loc="x:=523592.1409770185709931 y:=4303320.42097348812967539 heading:=-0.035866516" # 隧道起点（环岛附近）
@@ -43,6 +43,10 @@ else
 #   default_loc="x:=521959.9788526079 y:=4302827.901065848 heading:=0.6960498193834321"  # zhongsheng_road_south_right_second_lane
 #   default_loc="x:=519740.30785024 y:=4305951.742162 heading:=-2.622218"  # zhongsheng_road_north_right_first_lane
 #   default_loc="x:=519746.28680591733 y:=4305947.937103186 heading:=-2.583683904175592"  # zhongsheng_road_north_right_seond_lane
+
+  default_loc="x:=570304.27 y:=4318074.08 heading:=-3.08" # European Road 
+
+
 fi
 
 if [[ $# -gt 0 ]] 

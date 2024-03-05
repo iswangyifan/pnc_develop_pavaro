@@ -294,7 +294,7 @@ stage_config: {
       enable_mass_identification_task: true
       mass_filter_window_size: 30
       enable_mass_filter: false
-      is_empty_trailer: false
+      is_empty_trailer: true
       is_half_trailer: false
       is_full_trailer: false
       vehicle_empty_trailer_mass: 17946
@@ -603,7 +603,7 @@ stage_config: {
       angle_filter_cutoff_freq: -10.0
       steer_angle_not_move_threshold: 0.01
       real_steer_limit: 0.017
-      enable_steering_offset: false
+      enable_steering_offset: true
       leadlag_config: {
         intermediate_state_saturation_level: 3000
         alpha: 1.0

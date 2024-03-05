@@ -8,6 +8,7 @@
 #include <iostream>
 #include <numeric>
 
+#include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 
 namespace deepway {
@@ -26,12 +27,16 @@ SteeringOffsetEstimator::SteeringOffsetEstimator(double wheelbase,
       steering_offset_storage_(average_num, 0.0) {}
 
 void SteeringOffsetEstimator::UpdateSteeringOffset(
-    const std::shared_ptr<pnc::Localization> localization, const double steering) {
+    const std::shared_ptr<pnc::Localization> localization,
+    const double steering) {
   const bool update_offset =
       (std::fabs(pnc::TruckStateProvider::speed()) > update_vel_threshold_ &&
        std::fabs(steering) < update_steer_threshold_);
 
-  if (!update_offset) return;
+  if (!update_offset) {
+    ADEBUG << "steer offset estimator in prepare... ";
+    return;
+  }
   const double yaw_rate = localization->angular_velocity().z();
   const auto steer_angvel =
       std::atan2(yaw_rate * wheelbase_, pnc::TruckStateProvider::speed());
@@ -47,6 +52,9 @@ void SteeringOffsetEstimator::UpdateSteeringOffset(
 }
 
 double SteeringOffsetEstimator::SteeringOffset() const {
+  if (std::fabs(steering_offset_) > offset_limit_) {
+    AERROR << "steer offset larger than tolerance, need re-calibration. ";
+  }
   return pnc::Clamp(steering_offset_, -offset_limit_, offset_limit_);
 }
 
