@@ -232,7 +232,7 @@ bool PathBoundDecider::Process(
       internal_->mutable_planning_status()->clear_parking_space();   
     }
     // Draw ego box, pull over position, reference line
-    DrawPullOverInfo(reference_line_info->reference_line());
+    // DrawPullOverInfo(reference_line_info->reference_line());
   } else {
     if (internal_->planning_status()
             .emergency_pull_over_status()
@@ -842,7 +842,8 @@ void PathBoundDecider::SampleKappas(
   for (double curr_s = s_range_start; curr_s < s_range_end;
        curr_s += s_resolution) {
     while (reference_line.reference_points().at(i).s() <
-             curr_s - pnc::kMathEpsilon) {
+             curr_s - pnc::kMathEpsilon &&
+           i < reference_line.reference_points().size() - 1) {
       ++i;
     }
     if (i == 0) {

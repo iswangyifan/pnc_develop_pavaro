@@ -1,25 +1,25 @@
-max_safe_distance_front_time: 3
+max_safe_distance_front_time: 4.0
 min_safe_distance_front_time: 0.5
-max_safe_distance_back_time: 3
+max_safe_distance_back_time: 4.0
 min_safe_distance_back_time: 0.5
 min_obst_dist_front: 5.0
 min_obst_dist_back: 5.0
 back_static_obstacle_safe_dis: 5
-near_safe_speed_diff_ratio: 0.0
-far_safe_speed_diff_ratio: 0.3
+near_safe_speed_diff_ratio: 0.1
+far_safe_speed_diff_ratio: 0.5
 curv_radius_thr: 20
 lane_follow_keep_time: 10
 lane_change_prepare_keep_time: 1
 lane_change_l_thr: 0.5
-non_right_lane_running_time: 10
+non_right_lane_running_time: 20
 static_obstacle_speed_threshold: 1.8
-obs_speed_counter_thr: 5
-obs_speed_ratio: 1.1
-traffic_efficiency_ratio: 1.05
+static_obs_speed_counter_thr: 5
+obs_speed_ratio: 0.9
+traffic_efficiency_ratio: 1.1
 ego_speed_limit_lane_change: 25 
 min_dis_thr: 20
-max_dis_thr: 120
-enable_lane_change: false
+max_dis_thr: 140
+enable_lane_change: true
 enable_lane_change_ego_speed: true
 enable_lane_change_non_right_road: true
 enable_lane_change_static_obstacle: true
@@ -44,61 +44,69 @@ select_space_failure_counter: 5
 enable_lane_change_speed_decider: true
 space_hysteresis_buffer: 1.0
 lane_change_sucess_judge_buffer: 0.8
+front_low_speed_obst_dis_thr: 300.0
+front_low_speed_ratio_level_one: 0.9
+front_low_speed_ratio_level_two: 0.8
+front_low_speed_ratio_level_three: 0.5
+front_low_speed_level_one_counter_thr: 100
+front_low_speed_level_two_counter_thr: 50
+front_low_speed_level_three_counter_thr: 20
+front_static_obst_dis_thr: 150.0
 
 ego_speed_lane_change_dis_scheduler: {
 	scheduler {
 		speed: 5
-		ratio: 3.3
+		ratio: 4.5
 	}
 	scheduler {
 		speed: 10
-		ratio: 3
+		ratio: 4.0
 	}
 	scheduler {
 		speed: 15
-		ratio: 3
+		ratio: 4.0
 	}
 	scheduler {
 		speed: 20
-		ratio: 2.8
+		ratio: 3.5
 	}
   scheduler {
 		speed: 25
-		ratio: 2.5
+		ratio: 3.5
 	}
   scheduler {
 		speed: 30
-		ratio: 2.5
+		ratio: 3.5
 	}
 }
 
 relative_speed_lane_change_dis_scheduler: {
 	scheduler {
 		speed: 2
-		ratio: 7
+		ratio: 8
 	}
 	scheduler {
 		speed: 5
-		ratio: 5.5
+		ratio: 7.5
 	}
 	scheduler {
 		speed: 10
-		ratio: 4.5
+		ratio: 7.0
 	}
 	scheduler {
 		speed: 15
-		ratio: 3.8
+		ratio: 6.0
 	}
 	scheduler {
 		speed: 20
-		ratio: 3.3
+		ratio: 4.5
 	}
   scheduler {
 		speed: 25
-		ratio: 3
+		ratio: 4.0
 	}
   scheduler {
 		speed: 30
-		ratio: 2.5
+		ratio: 3.5
 	}
 }

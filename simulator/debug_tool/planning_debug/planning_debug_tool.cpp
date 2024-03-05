@@ -376,17 +376,21 @@ void DebugTool::PredictionObstaclesCallback(
     marker.pose.position.y = obstacle.position.y;
     marker.pose.position.z = 0.0;
 
+    auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
+    const double obstacle_speed =
+        std::hypot(obstacle.velocity.x, obstacle.velocity.y) *
+        sign(obstacle.velocity.x);
+
     std::stringstream ss;
     ss << std::fixed;
-    if (msg->header.version == 99999) {
-      ss << "t:" << obstacle.tracking_time << " ";
-    }
+    // if (msg->header.version == 99999) {
+    //   ss << "t:" << obstacle.tracking_time << " ";
+    // }
     ss << "id:" << obstacle.id << "\n"
        << "type:" << ToObsTypeString(obstacle.type)
        << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"
        << "x:" << obstacle.position.x << " y:" << obstacle.position.y << "\n"
-       << "heading:" << obstacle.theta
-       << " v:" << std::hypot(obstacle.velocity.x, obstacle.velocity.y) << "\n"
+       << "heading:" << obstacle.theta << " v:" << obstacle_speed << "\n"
        << "length:" << obstacle.length << " width:" << obstacle.width << "\n";
     marker.text = ss.str();
 
@@ -460,9 +464,9 @@ void DebugTool::EmObstaclesCallback(
 
     std::stringstream ss;
     ss << std::fixed;
-    if (msg->header.version == 99999) {
-      ss << "t:" << obstacle.tracking_time << " ";
-    }
+    // if (msg->header.version == 99999) {
+    //   ss << "t:" << obstacle.tracking_time << " ";
+    // }
     ss << "id:" << obstacle.id << "\n";
     //  << "type:" << ToObsTypeString(obstacle.type)
     //  << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"

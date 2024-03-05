@@ -106,15 +106,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 2.0
+          ratio: 1.0
         }
         scheduler {
           speed: 20
-          ratio: 2.0
+          ratio: 1.0
         }
         scheduler {
           speed: 25
-          ratio: 2.0
+          ratio: 1.0
         }
       }
       v_err_gain_scheduler: {
@@ -292,9 +292,15 @@ stage_config: {
   task_config: {
     task_type: MASS_IDENTIFICATION
     mass_identification_config: {
-      enable_mass_identification_task: false
+      enable_mass_identification_task: true
       mass_filter_window_size: 30
       enable_mass_filter: false
+      is_empty_trailer: true
+      is_half_trailer: false
+      is_full_trailer: false
+      vehicle_empty_trailer_mass: 17946
+      vehicle_half_trailer_mass: 33806
+      vehicle_full_trailer_mass: 49666
       resistance_force_table {
         scheduler{
           speed_kph : 10
@@ -446,7 +452,7 @@ stage_config: {
       stop_acceleration: -4
       max_abs_acceleration_when_stopped: 0.01
       max_path_when_prepared_for_stop: 0.5
-      vehicle_jerk_limit: 10.0
+      vehicle_jerk_limit: 5.0
       quit_full_stop_threshold: 10
       enter_full_stop_threshold: 10
       preview_window: 5
@@ -456,7 +462,7 @@ stage_config: {
       enable_pitch_angle_filter: true
       phase_one_path_threshold: 7.0
       phase_two_path_threshold: 3.0
-      phase_three_path_threshold: 0.5
+      phase_three_path_threshold: 1.0
       phase_one_decelerate: -0.4
       phase_two_decelerate: -0.4
       phase_three_decelerate: -2.0
@@ -595,9 +601,10 @@ stage_config: {
   task_config: {
     task_type: STEER_ANGLE_OPTIMIZER
     steer_angle_optimizer_config: {
-      angle_filter_cutoff_freq: 20
+      angle_filter_cutoff_freq: -10.0
       steer_angle_not_move_threshold: 0.01
       real_steer_limit: 0.017
+      enable_steering_offset: true
       leadlag_config: {
         intermediate_state_saturation_level: 3000
         alpha: 1.0

@@ -10,6 +10,7 @@ namespace deepway {
 namespace planning {
 
 DEFINE_double(planning_loop_rate, 10, "planning module loop rate, hz");
+DEFINE_bool(enable_map_speed_limit, true, "enable map speed limit");
 
 // destination config
 DEFINE_bool(enable_destination_configs, true, "enable destination configs");
@@ -147,6 +148,9 @@ DEFINE_double(longitudinal_safe_distance, 5,
 DEFINE_double(longitudinal_follow_time_gap, 2.5,
               "longitudinal time gap between vehicles in follow, unit: s.");
 DEFINE_double(temparory_stop_time_for_epb_threshold, 120, "temparory stop time threshold time for epb");
+
+// debug
+DEFINE_uint64(max_em_lanes_frames, 5, "plot max em lanes frames.");
 
 }  // namespace planning
 } // namesapce deepway

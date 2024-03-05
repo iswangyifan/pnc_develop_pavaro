@@ -126,6 +126,7 @@ class MpcOptimizer : public Task {
   double path_remain_ = 50.0;
 
   double reference_acceleration_sum_ = 0;
+  double enable_log_points_ = false;
 };
 
 }  // namespace control

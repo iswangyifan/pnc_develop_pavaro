@@ -5,21 +5,20 @@
 #ifndef CONTROL_TASKS_MASS_IDENTIFICATION_H_
 #define CONTROL_TASKS_MASS_IDENTIFICATION_H_
 
-#include "common/math/interpolation_2d.h"
 #include "common/filter/mean_filter.h"
+#include "common/filter/second_order_lowpass_filter.h"
+#include "common/math/interpolation_2d.h"
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control/tasks/task.h"
-#include "common/filter/second_order_lowpass_filter.h"
 
 namespace deepway {
 namespace control {
 class MassIdentification : public Task {
  public:
-  MassIdentification(
-      const pnc::TaskConfig& config,
-      const std::shared_ptr<DependencyInjector>& injector);
+  MassIdentification(const pnc::TaskConfig& config,
+                     const std::shared_ptr<DependencyInjector>& injector);
   ~MassIdentification();
   bool Execute(const LocalView& local_view, ControlCommand* const cmd) override;
 
@@ -27,12 +26,15 @@ class MassIdentification : public Task {
   void Reset() override;
 
  private:
-  void EstimateWeight(const LocalView& local_view, MassIdentificationDebug *debug);  // 估算车重
-  bool CalWeightSlowRate(uint16_t data_size, double x, double y);
+  bool EstimateVehicleMass(const LocalView& local_view,
+                           MassIdentificationDebug* debug);
+  bool EstimateVehicleMassSlowly(uint16_t data_size, double x, double y);
 
   MassIdentificationConfig config_;
   pnc::TruckConfig truck_param_;
 
+  double tractor_mass_min_limit_ = 0.0;
+  double tractor_mass_max_limit_ = 0.0;
   double tractor_trailer_mass_min_limit_ = 0.0;  // tractor + empty trailer
   double tractor_trailer_mass_max_limit_ = 0.0;  // tractor +  full trailer
 
@@ -40,8 +42,11 @@ class MassIdentification : public Task {
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 
   // weight estimate
-  double weight_mean_divide_ = 19000;
-  double weight_mean_divide_fast_ = 19000;
+  double weight_mean_divide_ = 17280.0;
+  double weight_mean_divide_raw_ = 0.0;
+  double weight_mean_divide_fast_ = 17280.0;
+  double weight_mean_divide_fast_raw_ = 0.0;
+
   pnc::SecondOrderLowPassFilter digital_filter_v_mps_;
   pnc::SecondOrderLowPassFilter digital_filter_acceleration_x_;
   pnc::SecondOrderLowPassFilter digital_filter_whole_force_;
@@ -64,7 +69,12 @@ class MassIdentification : public Task {
   uint64_t stop_count_ = 0;
   uint16_t data_size_reset_ = 50;
 
-  uint32_t run_5Hz_count_ = 0;   // T=10*0.02=0.2s
+  double mean_pitch_angle_ = 0.0;   // rad
+  double sum_pitch_s_ = 5000.0;  // m
+  double sum_pitch_ = mean_pitch_angle_ * sum_pitch_s_;
+
+  uint32_t run_5Hz_count_ = 0;  // T=10*0.02=0.2s
+  uint32_t run_1Hz_count_ = 0;  // T=50*0.02=1.0s
 };
 
 }  // namespace control

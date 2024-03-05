@@ -96,10 +96,12 @@ message SteerAngleOptimizerConfig {
   optional bool enable_leadlag_controller = 7;
   optional bool enable_steer_angle_filter = 8;
   optional GainScheduler steer_rate_gain_scheduler = 9;
+  optional bool enable_steering_offset = 10;
 }
 
 message MpcSlOptimizerConfig {
   optional bool enable_mpc_sl_optimizer_task = 1;
+  
 }
 
 message MassIdentificationConfig {
@@ -107,6 +109,12 @@ message MassIdentificationConfig {
   optional bool enable_mass_filter = 2;
   optional int32 mass_filter_window_size = 3;
   optional ResistanceForceCalibrationTable resistance_force_table = 4;
+  optional bool is_empty_trailer = 5;
+  optional bool is_half_trailer = 6;
+  optional bool is_full_trailer = 7;
+  optional double vehicle_empty_trailer_mass = 8;
+  optional double vehicle_half_trailer_mass = 9;
+  optional double vehicle_full_trailer_mass = 10;
 }
 
 message ResistanceForceCalibrationTable {

@@ -266,13 +266,13 @@ default_task_config: {
       follow_spd : 0.0  
     }
     has_obs_weights {
-      guide_velocity: 15.0
+      guide_velocity: 5.0
       accelerate: 15.0
       jerk: 10.0
       collision_dist: 140.0
-      follow_dist: 7.0
+      follow_dist: 8.0
       centripetal_acc: 20.0    
-      follow_spd : 35.0  
+      follow_spd : 36.0  
     }
     has_stop_decision_weights {
       guide_velocity: 3.0
@@ -308,6 +308,60 @@ default_task_config: {
       dds_slack: 10000.0
       ddds_slack: 100000.0
     }
+    enable_use_heuristic_speed_profile_when_failed: true
+    enbale_log_csv_when_failed: true
+    enable_log_csv_when_solver_max_iter: false
+    weights_scheduler{
+      scheduler {
+        delta_v: -20
+        delta_s: -30
+        weights {
+          dds: 4000.0
+          ddds: 50000.0
+          a_c: 500.0
+          s_ref: 100.0
+          ds_ref: 3000.0
+          dds_slack: 10000.0
+          ddds_slack: 1000000.0
+        }
+      }
+      scheduler {
+        delta_v: 0
+        delta_s: 0
+        weights {
+          dds: 4000.0
+          ddds: 50000.0
+          a_c: 500.0
+          s_ref: 100.0
+          ds_ref: 2000.0
+          dds_slack: 10000.0
+          ddds_slack: 1000000.0
+        }
+      }
+      scheduler {
+        delta_v: 20
+        delta_s: 30
+        weights {
+          dds: 4000.0
+          ddds: 50000.0
+          a_c: 500.0
+          s_ref: 100.0
+          ds_ref: 2000.0
+          dds_slack: 10000.0
+          ddds_slack: 1000000.0
+        }
+      }
+    }
+    stop_weights {
+      dds: 800.0
+      ddds: 10000.0
+      a_c: 500.0
+      s_ref: 120.0
+      ds_ref: 2500.0
+      dds_slack: 2000.0
+      ddds_slack: 20000.0
+    }
+    
   }
 }
 

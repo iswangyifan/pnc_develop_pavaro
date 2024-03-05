@@ -95,6 +95,11 @@ message SpeedDeciderConfig {
 message SpeedOptimizerConfig {
   optional bool enabled = 1;
   optional SpeedOptimizerWeights default_weights = 2;
+  optional bool enable_use_heuristic_speed_profile_when_failed = 3 [default = false];
+  optional bool enbale_log_csv_when_failed = 4 [default = false];
+  optional bool enable_log_csv_when_solver_max_iter = 5 [default = false];
+  optional SpeedOptimizerWeightsSchedule weights_scheduler = 6;
+  optional SpeedOptimizerWeights stop_weights = 7;
 }
 
 message PathOptimizerWeights {
@@ -137,3 +142,14 @@ message SpeedOptimizerWeights {
   optional double dds_slack = 6 [default = 1.0];
   optional double ddds_slack = 7 [default = 1.0];
 }
+
+message SpeedOptimizerWeightsSchedule {
+  repeated SpeedOptimizerWeightsSchedulerInfo scheduler = 1;
+}
+
+message SpeedOptimizerWeightsSchedulerInfo {
+  optional double delta_v = 1;
+  optional double delta_s = 2; 
+  optional SpeedOptimizerWeights weights = 3;
+}
+

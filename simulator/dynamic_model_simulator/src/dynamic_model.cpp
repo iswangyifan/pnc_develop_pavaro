@@ -316,6 +316,8 @@ void DynamicModelNode::TimerCallback50Hz() {
   chassis_msgs::msg::ThrottleInfo throttle_info;
   throttle_info.header.sequence_num = seq_num;
   throttle_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  throttle_info.motor_torque_actual = real_vehicle_torque_;
+
   chassis_throttleinfo_pub_->publish(std::move(throttle_info));
   // wheel_speed_info
   chassis_msgs::msg::WheelSpeedInfo wheel_speed_info;
@@ -377,6 +379,7 @@ void DynamicModelNode::PlanningTrajCallback(
 }
 
 double DynamicModelNode::CalAccFromTorque(double torque) {
+  // ADEBUG << "vehicle mass: " << M;
   double val_1 = torque / R;
   double val_2 = Ca * P_rou * A * v_x1_ * v_x1_ / 2.0;
   double val_3 = M * g * std::sin(theta_slope);
@@ -388,6 +391,8 @@ double DynamicModelNode::CalAccFromTorque(double torque) {
 void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
   const auto& now = pnc::Time::NowInSeconds();
+  real_vehicle_torque_ = msg->wheel_torque;
+  M = msg->vehicle_mass;
   if (control_mode_ == ControlMode::TORQUE) {
     if (msg->wheel_torque > 0) {
       acc_cmd_ = CalAccFromTorque(msg->wheel_torque);

@@ -52,6 +52,8 @@ class Planning {
       const pnc::LocalizePose& current_localize_pose,
       PublishableTrajectory* const prev_trajectory);
 
+  void DrawEmLanes();
+
  private:
   uint64_t sequence_num_ = 0;
   PlanningConfig config_;

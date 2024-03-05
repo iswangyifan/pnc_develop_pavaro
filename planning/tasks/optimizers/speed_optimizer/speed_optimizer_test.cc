@@ -27,9 +27,9 @@ class SpeedOptimizerTest : public ::testing::Test {
 
   void LoadConfig() {
     std::string planning_config_file =
-        "/deepway/src/pnc/configs/planning/planning.pb.txt";
+        "/deepway/integration/install/pnc_configs_package/share/pnc_configs_package/planning/planning.pb.txt";
     std::string gflag_config_file_path =
-        "/deepway/src/pnc/configs/planning/planning.conf";
+        "/deepway/integration/install/pnc_configs_package/share/pnc_configs_package/planning/planning.conf";
     if (!pnc::File::GetGflagConfig(gflag_config_file_path)) {
       AERROR << "load planning gflag failed";
       return;
@@ -125,17 +125,18 @@ class SpeedOptimizerTest : public ::testing::Test {
   }
 
  protected:
-  ReferenceLineInfo ref_line_info_;
   PlanningConfig config_;
   pnc::TaskConfig task_config_;
+  ReferenceLineInfo ref_line_info_;
 };
 
 TEST_F(SpeedOptimizerTest, Optimize) {
-  Frame frame_;
+  Frame frame;
+  auto ref_line_info = std::make_shared<ReferenceLineInfo>(ref_line_info_);
   std::shared_ptr<PlanningInternal> internal_ = nullptr;
 
   SpeedOptimizer speed_optimizer(task_config_, internal_);
-  bool res = speed_optimizer.Process(&ref_line_info_, &frame_);
+  bool res = speed_optimizer.Process(ref_line_info, &frame);
   EXPECT_TRUE(res);
 }
 
