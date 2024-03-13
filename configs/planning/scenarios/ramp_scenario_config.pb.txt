@@ -31,28 +31,34 @@ stage_config: {
       enabled: true
       enable_multi_thread: true
       defalut_weights {
-        area: 1.5
-        l: 10.0
-        theta: 10.0
-        beta: 0.0
-        kappa: 100000.0
-        dkappa: 10000000.0
-        target_l_slack: 1000.0
-        target_theta_slack: 100.0
-        max_target_l_slack_: 0
-        max_target_theta_slack_: 0
+        speed: 2.0
+        weights {
+          area: 1.5
+          l: 10.0
+          theta: 10.0
+          beta: 0.0
+          kappa: 100000.0
+          dkappa: 10000000.0
+          target_l_slack: 1000.0
+          target_theta_slack: 100.0
+          max_target_l_slack: 0
+          max_target_theta_slack: 0
+        }
       }
       lane_change_weights {
-        area: 1.5
-        l: 10.0
-        theta: 100.0
-        beta: 0.0
-        kappa: 100000.0
-        dkappa: 10000000.0
-        target_l_slack: 1000.0
-        target_theta_slack: 100.0
-        max_target_l_slack_: 0
-        max_target_theta_slack_: 0
+        speed: 2.0
+        weights {
+          area: 1.5
+          l: 10.0
+          theta: 100.0
+          beta: 0.0
+          kappa: 100000.0
+          dkappa: 10000000.0
+          target_l_slack: 1000.0
+          target_theta_slack: 100.0
+          max_target_l_slack: 0
+          max_target_theta_slack: 0
+        }
       }
     }
   }

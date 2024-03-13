@@ -16,7 +16,8 @@ TruckConfig TruckConfigProvider::truck_config_;
 
 void TruckConfigProvider::Init() {
   bool status = File::GetProtoConfig<TruckConfig>(FLAGS_truck_config_file, &truck_config_);
-  // AINFO << truck_config_.ShortDebugString();
+  AINFO << "Truck Config file: " << FLAGS_truck_config_file;
+  AINFO << truck_config_.DebugString();
   if (status) {
     is_init_ = true;
   } else {

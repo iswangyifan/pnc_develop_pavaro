@@ -17,6 +17,8 @@ LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal)
     : internal_(internal) {
   pnc::File::GetProtoConfig<LaneDeciderConfig>(
       FLAGS_lane_decider_default_config_file, &config_);
+  AINFO << "Default Lane Decider Config: ";
+  AINFO << config_.DebugString();
   load_default_config_ = true;
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
   lane_change_speed_decider_ptr_.reset(new LaneChangeSpeedDecider(config_));
@@ -34,6 +36,8 @@ LaneDecider::LaneDecider(const LaneDeciderConfig& config,
     load_default_config_ = true;
   }
   config_.MergeFrom(config);
+  AINFO << "Switch Scenario, Lane Decider Config: ";
+  AINFO << config_.DebugString();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
   lane_change_speed_decider_ptr_.reset(new LaneChangeSpeedDecider(config_));
   if (!LoadLaneChangeDisJudgeScheduler()) {
