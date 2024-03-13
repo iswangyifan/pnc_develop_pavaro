@@ -29,6 +29,8 @@ using ReferenceLineProvider = pnc_map::ReferenceLineProvider;
 bool Planning::Init(const std::string& proto_config_file_path) {
   Init();
   pnc::File::GetProtoConfig<PlanningConfig>(proto_config_file_path, &config_);
+  AINFO << "planning config: ";
+  AINFO << config_.DebugString();
   TaskFactory::Init(config_, internal_);
   if (config_.has_truck_state_config()) {
     pnc::TruckStateProvider::Init(config_.truck_state_config());

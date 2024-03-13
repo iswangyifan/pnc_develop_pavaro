@@ -10,10 +10,11 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <iostream>
+#include <string>
 
 #include "gflags/gflags.h"
-
-#include <iostream>
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace pnc {
@@ -55,6 +56,20 @@ bool File::GetProtoFromBinaryFile(
     return false;
   }
   return true;
+}
+
+void File::LogGflagConfig(const std::string& file_name) {
+  std::ifstream file(file_name);
+  std::string line;
+  AINFO << file_name;
+  if (file.is_open()) {
+    while (std::getline(file, line)) {
+      AINFO << line;
+    }
+    file.close();
+  } else {
+    AWARN << "Unable to open " << file_name;
+  }
 }
 
 } // namespace pnc

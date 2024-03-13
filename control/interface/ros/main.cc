@@ -50,6 +50,7 @@ int main(int argc, char const *argv[]) {
     std::cout << desc << std::endl;
     exit(1);
   }
+  AINFO << "Control Node Version: " << VERSION;
 
   rclcpp::spin(std::make_shared<ControlNode>("control"));
 

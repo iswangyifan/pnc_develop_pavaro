@@ -23,6 +23,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   LoadYamlConfig();
   // Second Init glog!
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
+  deepway::pnc::File::LogGflagConfig(gflag_config_file_path_);
   ResetFilePath();
   // static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
   //     new deepway::pnc::GlogHelper{"planning"}};

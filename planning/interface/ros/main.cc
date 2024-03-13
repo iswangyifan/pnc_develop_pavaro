@@ -8,6 +8,7 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "planning/interface/ros/planning_node.h"
+#include "common/logger/logger.h"
 
 #ifndef VERSION
 #define VERSION "UNKNOWN"
@@ -48,6 +49,8 @@ int main(int argc, char** argv) {
     std::cout << desc << std::endl;
     exit(1);
   }
+
+  AINFO << "Planning Node Version: " << VERSION;
   
   rclcpp::executors::MultiThreadedExecutor executor;
   auto planning_node = std::make_shared<PlanningNode>("planning");

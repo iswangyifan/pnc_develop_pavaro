@@ -44,6 +44,7 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
   LoadYamlConfig();
 
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
+  deepway::pnc::File::LogGflagConfig(gflag_config_file_path_);
   ResetFilePath();
 
   // static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
