@@ -5,9 +5,11 @@
 #ifndef CONTROL_TASKS_MPC_SL_OPTIMIZER_H_
 #define CONTROL_TASKS_MPC_SL_OPTIMIZER_H_
 
+#include "Eigen/Core"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control/common/dependency_injector.h"
+#include "control/common/mpc_sl_solver.h"
 #include "control/common/trajectory_analyzer.h"
 #include "control/tasks/task.h"
 
@@ -25,7 +27,71 @@ class MpcSlOptimizer : public Task {
   void Reset() override;
 
  private:
+  bool ComputeControlCommand(const LocalView& local_view,
+                             ControlCommand* const cmd);
+  void loadTruckParameter();
+  bool LoadInitialQRState();
+  void InitControlBound();
+  Eigen::VectorXd GetInitialState();
+  void UpdateMatrixStateBound(
+      const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
+
+  void CalculatePredictedTrajectory(
+      const std::vector<double>* const predicted_state, MpcSlDebug* const debug);
+
+ private:
   MpcSlOptimizerConfig config_;
+  pnc::TruckConfig truck_param_;
+  double wheel_base_ = 0.0;
+  double steer_ratio_ = 0.0;
+  double steer_single_direction_max_degree_ = 0.0;  // maximum turn of steer
+  double max_steer_degree_ = 0.0;  // maximum turn of vehicle wheel
+
+  TrajectoryAnalyzer trajectory_analyzer_;
+
+  pnc::TrajectoryPoint matched_point_;
+
+  const int state_size_ = 4;
+  const int control_size_ = 2;
+  Eigen::VectorXd matrix_state_;
+
+  double mpc_ts_ = 0.0;
+  int prediction_horizon_ = 0;
+  int control_horizon_ = 0;
+
+  std::vector<pnc::TrajectoryPoint> resample_trajectory_;
+  std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
+
+  Eigen::MatrixXd matrix_ad_;
+  std::vector<Eigen::MatrixXd> matrix_a_vec_;
+  Eigen::MatrixXd matrix_bd_;
+  std::vector<Eigen::MatrixXd> matrix_b_vec_;
+
+  Eigen::VectorXd matrix_wd_;
+  std::vector<Eigen::VectorXd> matrix_wd_vec_;
+
+  // QR matrix
+  Eigen::MatrixXd matrix_r_;
+  Eigen::MatrixXd matrix_r_updated_;
+  Eigen::MatrixXd matrix_rd_;
+  Eigen::MatrixXd matrix_rd_updated_;
+  Eigen::MatrixXd matrix_q_;
+  Eigen::MatrixXd matrix_q_updated_;
+  Eigen::MatrixXd matrix_qf_;
+  Eigen::MatrixXd matrix_qf_updated_;
+
+  // state and control bound
+  Eigen::VectorXd lower_control_bound_;
+  Eigen::VectorXd upper_control_bound_;
+  Eigen::VectorXd lower_control_rate_bound_;
+  Eigen::VectorXd upper_control_rate_bound_;
+
+  MpcSlSolver mpc_solver_;
+
+  // for mpc calculate error
+  std::vector<double> pre_predicted_state_;
+  std::vector<double> pre_control_cmd_;
+  int mpc_failure_count_ = 0;
 };
 
 }  // namespace control

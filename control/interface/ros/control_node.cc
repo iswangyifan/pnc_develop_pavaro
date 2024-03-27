@@ -298,7 +298,7 @@ bool ControlNode::Init() {
   control_writer_ = this->create_publisher<control_msgs::msg::Control>(
       control_topic, control_topic_queue_length);
   marker_writer_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
-      "/pnc/control/predicted_trajectory_topic", 1);
+      "/pnc/control/predicted_trajectory_topic", 10);
 
   if (!control_.Init(proto_config_file_path_)) {
     AERROR << "Init() Failed!";
@@ -382,8 +382,8 @@ void ControlNode::ControlTrajectoriesVisualization(
       deepway::pnc::HNPStatus::HNP_CONTROL) {
     return;
   }
-  if (control_command.debug().mpc_debug().predicted_trajectory().empty() ||
-      control_command.debug().mpc_debug().resample_trajectory().empty()) {
+  if (control_command.debug().mpc_sl_debug().predicted_trajectory().empty() ||
+      control_command.debug().mpc_sl_debug().resample_trajectory().empty()) {
     ADEBUG << "ControlTrajectoriesVisualization Failed! ";
     return;
   }
@@ -409,9 +409,10 @@ void ControlNode::ControlTrajectoriesVisualization(
   predicted_marker.pose.orientation.w = 1.0;
 
   for (size_t i = 0;
-       i < control_command.debug().mpc_debug().predicted_trajectory().size();
+       i < control_command.debug().mpc_sl_debug().predicted_trajectory().size();
        ++i) {
-    auto point = control_command.debug().mpc_debug().predicted_trajectory()[i];
+    auto point =
+    control_command.debug().mpc_sl_debug().predicted_trajectory()[i];
 
     predicted_marker.id = i;
     predicted_marker.pose.position.x = point.path_point().x();
@@ -419,6 +420,11 @@ void ControlNode::ControlTrajectoriesVisualization(
     predicted_marker.pose.position.z = 0;
 
     marker_array_.markers.push_back(predicted_marker);
+  }
+
+  if (control_command.debug().mpc_sl_debug().resample_trajectory().empty()) {
+    ADEBUG << "ControlTrajectoriesVisualization Failed! ";
+    return;
   }
 
   // 2. resample trajectory
@@ -444,18 +450,18 @@ void ControlNode::ControlTrajectoriesVisualization(
   resample_marker.pose.orientation.w = 1.0;
 
   for (size_t i = 0;
-       i < control_command.debug().mpc_debug().resample_trajectory().size();
+       i < control_command.debug().mpc_sl_debug().resample_trajectory().size();
        ++i) {
-    auto point = control_command.debug().mpc_debug().resample_trajectory()[i];
+    auto point = control_command.debug().mpc_sl_debug().resample_trajectory()[i];
 
     resample_marker.id = i;
     resample_marker.pose.position.x = control_command.debug()
-                                          .mpc_debug()
+                                          .mpc_sl_debug()
                                           .resample_trajectory()[i]
                                           .path_point()
                                           .x();
     resample_marker.pose.position.y = control_command.debug()
-                                          .mpc_debug()
+                                          .mpc_sl_debug()
                                           .resample_trajectory()[i]
                                           .path_point()
                                           .y();

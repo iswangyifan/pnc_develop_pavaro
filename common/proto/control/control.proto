@@ -40,8 +40,6 @@ message ControlCommand {
   optional bool wheel_torque_isvalid = 16;
   optional bool decelerate_isvalid = 17;
   optional bool steering_isvalid = 18;
-
-  
 }
 
 message Debug {
@@ -51,6 +49,7 @@ message Debug {
   optional LongitudinalDebug longitudinal_debug = 4;
   optional LateralDebug lateral_debug = 5;
   optional MassIdentificationDebug mass_identification_debug = 6;
+  optional MpcSlDebug mpc_sl_debug = 7;
 
   optional double record_time = 13;
   optional double cost_time = 15;
@@ -106,8 +105,8 @@ message LongitudinalDebug {
   optional double vehicle_mass = 3;
   optional deepway.pnc.TrajectoryPoint preview_point = 4;
   optional double cost_time = 5;
-  optional double test_1 = 6; // filted pitch angle
-  optional double test_2 = 7; // force_grade_resistance
+  optional double test_1 = 6;  // filted pitch angle
+  optional double test_2 = 7;  // force_grade_resistance
 }
 
 message LateralDebug {
@@ -134,4 +133,39 @@ message MassIdentificationDebug {
   optional uint32 stop_count = 13;
   optional double weight_mean_divide_fast = 14;
   optional double accleration_x_by_v_filter = 15;
+}
+
+message MpcSlDebug {
+  optional double cost_time = 2;
+  repeated deepway.pnc.TrajectoryPoint resample_trajectory = 5;
+  repeated deepway.pnc.TrajectoryPoint predicted_trajectory = 1;
+
+
+  optional deepway.pnc.TrajectoryPoint matched_point = 6;
+  optional double mpc_s_error = 26;
+  optional double mpc_l_error = 27;
+
+  optional double station_reference = 30;
+  optional double station_feedback = 31;
+  optional double speed_reference = 32;
+  optional double speed_feedback = 33;
+  optional double speed_error = 34;
+
+  optional double acceleration_reference = 35;
+  optional double acceleration_feedback = 36;
+  optional double acceleration_error = 37;
+
+  optional double ref_heading = 38;
+  optional double heading_error = 39;
+
+
+  optional double calculated_cost_time = 7;  //[ms]
+  optional double acceleration = 8;
+  optional double steering = 9;
+  optional double jerk = 10;
+  optional double steer_angle_rate = 11;
+
+  optional double iteration_number = 16;
+  optional double solve_status = 17;
+
 }

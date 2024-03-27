@@ -101,7 +101,27 @@ message SteerAngleOptimizerConfig {
 
 message MpcSlOptimizerConfig {
   optional bool enable_mpc_sl_optimizer_task = 1;
-  
+  optional MpcSolverConfig solver_config = 2;
+
+  optional double weight_lat_error = 3;
+  optional double weight_heading_error = 4;
+  optional double weight_lon_error = 5;
+  optional double weight_speed_error = 6;
+  optional double weight_lat_f = 7;
+  optional double weight_heading_f = 8;
+  optional double weight_lon_f = 9;
+  optional double weight_speed_f = 10;
+
+  optional double weight_a = 11;
+  optional double weight_steer = 12;
+  optional double weight_jerk = 13;
+  optional double weight_steer_rate = 14;
+
+  optional double delta_lat = 15;
+  optional double delta_heading = 16;
+  optional double delta_lon = 17;
+  optional double delta_speed = 18;
+  optional double vehicle_jerk_limit = 21;
 }
 
 message MassIdentificationConfig {

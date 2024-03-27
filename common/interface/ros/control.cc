@@ -249,6 +249,39 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mass_identification_debug.test_5 =
       proto.debug().mass_identification_debug().accleration_x_mean_filter();
 
+  // mpc sl debug
+  TrajectoryPointConversion(proto.debug().mpc_sl_debug().matched_point(),
+                            &(msg->debug.mpc_sl_debug.matched_point));
+
+  for (const auto trajectory :
+       proto.debug().mpc_sl_debug().resample_trajectory()) {
+    common_msgs::msg::TrajectoryPoint point;
+    TrajectoryPointConversion(trajectory, &point);
+    msg->debug.mpc_sl_debug.resample_trajectory.emplace_back(point);
+  }
+
+    for (const auto trajectory :
+       proto.debug().mpc_sl_debug().predicted_trajectory()) {
+    common_msgs::msg::TrajectoryPoint point;
+    TrajectoryPointConversion(trajectory, &point);
+    msg->debug.mpc_sl_debug.predicted_trajectory.emplace_back(point);
+  }
+
+
+  msg->debug.mpc_sl_debug.mpc_s_error =
+      proto.debug().mpc_sl_debug().mpc_s_error();
+  msg->debug.mpc_sl_debug.mpc_l_error =
+      proto.debug().mpc_sl_debug().mpc_l_error();
+  msg->debug.mpc_sl_debug.speed_error =
+      proto.debug().mpc_sl_debug().speed_error();
+  msg->debug.mpc_sl_debug.heading_error =
+      proto.debug().mpc_sl_debug().heading_error();
+  msg->debug.mpc_sl_debug.cost_time = proto.debug().mpc_sl_debug().cost_time();
+
+  msg->debug.mpc_sl_debug.acceleration =
+      proto.debug().mpc_sl_debug().acceleration();
+  msg->debug.mpc_sl_debug.steering = proto.debug().mpc_sl_debug().steering();
+
   // error code
   switch (proto.error_code()) {
     case ErrorCode::CONTROL_ERROR:

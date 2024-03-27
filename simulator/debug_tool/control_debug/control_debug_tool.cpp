@@ -164,10 +164,20 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "wheel_torque: " << control_command_->wheel_torque << "\n";
     control_ss << "decelerate: " << control_command_->decelerate << "\n";
     control_ss << "steering: " << control_command_->steering << "\n";
-    control_ss << "lon err: " << control_command_->debug.mpc_debug.test_1
-               << "\n";
-    control_ss << "lateral err: " << control_command_->debug.mpc_debug.test_2
-               << "\n";
+    // control_ss << "lon err: " << control_command_->debug.mpc_debug.test_1
+    //            << "\n";
+    // control_ss << "lateral err: " << control_command_->debug.mpc_debug.test_2
+    //            << "\n";
+
+    control_ss << "lon err: "
+               << control_command_->debug.mpc_sl_debug.mpc_s_error << "\n";
+    control_ss << "lateral err: "
+               << control_command_->debug.mpc_sl_debug.mpc_l_error << "\n";
+    control_ss << "speed err: "
+               << control_command_->debug.mpc_sl_debug.speed_error << "\n";
+    control_ss << "heading err: "
+               << control_command_->debug.mpc_sl_debug.heading_error << "\n";
+
     control_ss << "record_time: " << control_command_->debug.record_time
                << "\n";
   }
