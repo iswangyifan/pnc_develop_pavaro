@@ -5,6 +5,8 @@
 
 #include "control/tasks/mpc_sl_optimizer.h"
 
+#include <iostream>
+
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 #include "control/common/control_gflags.h"
@@ -112,9 +114,6 @@ void MpcSlOptimizer::InitControlBound() {
   upper_control_bound_ << max_steer_degree_,
       truck_param_.tractor_config().max_acceleration();
 
-  // ADEBUG << "lower_control_bound_: " << lower_control_bound_;
-  // ADEBUG << "upper_control_bound_: " << upper_control_bound_;
-
   // control rate bound
   lower_control_rate_bound_ = Eigen::VectorXd::Zero(control_size_);
   lower_control_rate_bound_
@@ -126,10 +125,6 @@ void MpcSlOptimizer::InitControlBound() {
       << truck_param_.tractor_config().max_steer_angle_rate() / steer_ratio_ /
              180.0 * M_PI,
       config_.vehicle_jerk_limit();
-  // ADEBUG << "lower_control_rate_bound_: "
-  //        << lower_control_rate_bound_;
-  // ADEBUG << "upper_control_rate_bound_ : "
-  //        << upper_control_rate_bound_;
 }
 
 bool MpcSlOptimizer::Execute(const LocalView& local_view,
@@ -139,6 +134,10 @@ bool MpcSlOptimizer::Execute(const LocalView& local_view,
     return true;
   } else {
     auto status = ComputeControlCommand(local_view, cmd);
+    std::cout << "---------------------------------"
+                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa------------------------"
+                 "-------"
+              << std::endl;
     return status;
   }
 }
@@ -484,16 +483,17 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
         resample_trajectory_[i].relative_time());
 
     if (i == 0) {
-      predicted_trajectory_[i].set_a((predicted_trajectory_[i].v() - predicted_trajectory_[i + 1].v()) / mpc_ts_);
+      predicted_trajectory_[i].set_a(
+          (predicted_trajectory_[i].v() - predicted_trajectory_[i + 1].v()) /
+          mpc_ts_);
     } else {
       predicted_trajectory_[i].set_a(
           (predicted_trajectory_[i].v() - previous_speed) / mpc_ts_);
     }
     previous_speed = predicted_trajectory_[i].v();
 
-
-      ADEBUG << "i: " << i << ",predicted_state:"
-             << predicted_trajectory_[i].ShortDebugString();
+    ADEBUG << "i: " << i << ",predicted_state:"
+           << predicted_trajectory_[i].ShortDebugString();
   }
 
   debug->mutable_predicted_trajectory()->CopyFrom(

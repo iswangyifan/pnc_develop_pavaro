@@ -678,17 +678,17 @@ stage_config: {
           enable_warm_start: false
         }
       weight_lon_error: 500
-      weight_lat_error: 8000
+      weight_lat_error: 800
       weight_speed_error: 20
-      weight_heading_error: 2000
+      weight_heading_error: 20000
       weight_lon_f: 500
-      weight_lat_f: 8000
+      weight_lat_f: 80000
       weight_speed_f: 20
-      weight_heading_f: 2000
-      weight_a: 10
-      weight_steer: 80
-      weight_jerk: 800
-      weight_steer_rate: 800
+      weight_heading_f: 2000000
+      weight_a: 0
+      weight_steer: 0
+      weight_jerk: 0
+      weight_steer_rate: 0
       delta_lon:200.0
       delta_lat: 10.0
       delta_speed: 50.0

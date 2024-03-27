@@ -50,7 +50,6 @@ class MpcSlSolver {
                     const std::vector<double>& start_u);
   const size_t IterationNumber() { return iteration_number_; };
   const int SolveStatus() { return solve_status_; };
-  void ResetFirstControlBound();
 
  private:
   void CalculateKernel(std::vector<c_float>* P_data,
@@ -102,8 +101,6 @@ class MpcSlSolver {
   size_t constraint_num_;   // number of constrains
 
   Eigen::VectorXd gradient_;
-  // Eigen::VectorXd lowerBound_;
-  // Eigen::VectorXd upperBound_;
 
   // warm start
   std::vector<c_float> start_x_;
@@ -111,8 +108,6 @@ class MpcSlSolver {
   OSQPSettings* settings_;
   OSQPData* work_data_;
 
-  Eigen::VectorXd matrix_first_u_lower_;
-  Eigen::VectorXd matrix_first_u_upper_;
 
   int solve_status_ = -3;
   size_t iteration_number_ = 0;
