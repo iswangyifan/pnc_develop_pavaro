@@ -11,6 +11,7 @@
     <param name="scenario_emergency_pull_over_config_file" value="$(find-pkg-share pnc_configs_package)/planning/scenarios/emergency_pull_over_config.pb.txt"/>
     <param name="scenario_emergency_stop_config_file" value="$(find-pkg-share pnc_configs_package)/planning/scenarios/emergency_stop_config.pb.txt"/>
     <param name="lane_decider_default_config_file" value="$(find-pkg-share pnc_configs_package)/planning/lane_decider_default_config.pb.txt"/>
+    <param name="pnc_map_config_file" value="$(find-pkg-share pnc_configs_package)/planning/pnc_map_config.pb.txt"/>
     <param name="truck_config_file" value="$(find-pkg-share pnc_configs_package)/common/truck_config.pb.txt"/>
     <param name="log_dir" value="/deepway/log"/>
     <param name="use_sim_time" value="$(var use_sim_time)"/>

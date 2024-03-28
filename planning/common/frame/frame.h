@@ -32,7 +32,7 @@ class Frame {
 
   bool Init(const double current_timestamp,
             const pnc::TruckState& truck_state,
-            const std::list<pnc_map::ReferenceLine>& reference_lines,
+            const std::list<ReferenceLine>& reference_lines,
             const LocalView& local_view,
             const bool is_replan,
             std::vector<pnc::TrajectoryPoint>* const stitching_trajectory);
@@ -108,7 +108,7 @@ class Frame {
  private:
   void Reset();
   bool BuildReferenceLineInfo(
-      const std::list<pnc_map::ReferenceLine>& reference_lines);
+      const std::list<ReferenceLine>& reference_lines);
   bool InitFrameData();
   void AlignPredictionTime();
   void AddObstacle(const Obstacle& obstacle);

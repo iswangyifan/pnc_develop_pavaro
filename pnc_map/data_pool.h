@@ -15,15 +15,15 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
-namespace pnc_map {
+namespace planning {
 class DataPool {
  public:
   void set_reference_lines(
-      const std::list<deepway::pnc_map::ReferenceLine>& ref_lines) {
+      const std::list<ReferenceLine>& ref_lines) {
     reference_lines_ = ref_lines;
   }
 
-  std::list<deepway::pnc_map::ReferenceLine>& reference_lines() {
+  std::list<ReferenceLine>& reference_lines() {
     return reference_lines_;
   }
 
@@ -55,7 +55,7 @@ class DataPool {
   }
 
  private:
-  std::list<deepway::pnc_map::ReferenceLine> reference_lines_;
+  std::list<ReferenceLine> reference_lines_;
   std::queue<std::vector<std::vector<pnc::Point2D>>> multi_frame_lanes_;
 
  private:
@@ -63,7 +63,7 @@ class DataPool {
   DECLARE_SINGLETON(DataPool)
 };
 
-} // namespace pnc_map
+} // namespace planning
 } // namespace deepway
 
 #endif // PNC_MAP_DATA_POOL_H_

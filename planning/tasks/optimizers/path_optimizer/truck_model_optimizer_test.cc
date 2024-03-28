@@ -29,8 +29,8 @@ class TruckModelOptimizerTest : public ::testing::Test {
   }
 
   // generare three streight reference line, y = x
-  pnc_map::ReferenceLine GenerateReferenceLine() {
-    pnc_map::ReferenceLine ref_line;
+  ReferenceLine GenerateReferenceLine() {
+    ReferenceLine ref_line;
     std::vector<pnc::PathPoint> points;
 
     for (int i = 0; i < 500; ++i) {
@@ -126,7 +126,7 @@ class TruckModelOptimizerTest : public ::testing::Test {
  protected:
   PlanningConfig config_;
   PathOptimizerWeights weights_;
-  pnc_map::ReferenceLine reference_line_;
+  ReferenceLine reference_line_;
   pnc::TrajectoryPoint planning_start_point_;
   PathBoundary path_boundary_;
 

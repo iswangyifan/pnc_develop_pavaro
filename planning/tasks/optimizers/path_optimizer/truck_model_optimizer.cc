@@ -22,7 +22,6 @@ using deepway::pnc::TruckConfigProvider;
 using deepway::pnc::TruckStateProvider;
 using deepway::pnc::PathPoint;
 using deepway::pnc::TrajectoryPoint;
-using deepway::pnc_map::ReferenceLine;
 using deepway::pnc::kMathEpsilon;
 using deepway::pnc::FrenetFramePoint;
 
@@ -62,7 +61,7 @@ void TruckModelOptimizer::SetTarget(
 }
 
 void TruckModelOptimizer::CalculateTargetInfo(
-    const pnc_map::ReferenceLine& reference_line) {
+    const ReferenceLine& reference_line) {
   pnc::SLPoint target_pt_sl;
   reference_line.XYToSL(pnc::Vec2d(target_x_, target_y_), &target_pt_sl);
   double target_s = target_pt_sl.s();

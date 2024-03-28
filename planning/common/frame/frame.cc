@@ -18,9 +18,6 @@
 namespace deepway {
 namespace planning {
 
-namespace {
-using ReferenceLine = pnc_map::ReferenceLine;
-}  // namespace
 std::string Frame::last_ego_lane_id_;
 
 bool Frame::Init(const double current_timestamp,

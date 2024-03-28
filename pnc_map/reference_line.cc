@@ -14,7 +14,7 @@
 #include "common/math/cartesian_frenet_conversion.h"
 
 namespace deepway {
-namespace pnc_map {
+namespace planning {
 
 const std::string ReferenceLine::id() const {
   return id_;
@@ -593,5 +593,5 @@ void ReferenceLine::set_is_recommended_lane(const bool value) {
   is_recommended_lane_ = value;
 }
 
-} // namespace pnc_map
+} // namespace planning
 } // namespace deepway

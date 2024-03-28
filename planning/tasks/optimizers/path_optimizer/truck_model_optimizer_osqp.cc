@@ -21,7 +21,6 @@ using deepway::pnc::TruckConfigProvider;
 using deepway::pnc::TruckStateProvider;
 using deepway::pnc::PathPoint;
 using deepway::pnc::TrajectoryPoint;
-using deepway::pnc_map::ReferenceLine;
 using deepway::pnc::kMathEpsilon;
 
 
