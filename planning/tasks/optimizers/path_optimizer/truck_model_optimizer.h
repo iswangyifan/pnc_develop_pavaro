@@ -46,7 +46,7 @@ class TruckModelOptimizer {
   void SetSpeedInfo(const double init_speed, const double target_speed);
 
   bool OptimizePath(
-      const pnc_map::ReferenceLine& reference_line,
+      const ReferenceLine& reference_line,
       const pnc::PathPoint& start_point,
       const PathBoundary* const boundary);
 
@@ -81,13 +81,13 @@ class TruckModelOptimizer {
 
   void RsetTargetInfo();
 
-  void CalculateTargetInfo(const pnc_map::ReferenceLine& reference_line);
+  void CalculateTargetInfo(const ReferenceLine& reference_line);
 
   void CalculateStartPointConstraint(
       const pnc::PathPoint& start_point);
 
   void CalculateReferencePoints(
-      const pnc_map::ReferenceLine& reference_line);
+      const ReferenceLine& reference_line);
 
   bool Check();
   

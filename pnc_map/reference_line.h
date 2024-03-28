@@ -2,8 +2,8 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef PLANNING_COMMON_REFERENCE_LINE_REFERENCE_LINE_H_
-#define PLANNING_COMMON_REFERENCE_LINE_REFERENCE_LINE_H_
+#ifndef PNC_MAP_REFERENCE_LINE_H_
+#define PNC_MAP_REFERENCE_LINE_H_
 
 #include <vector>
 #include <string>
@@ -15,7 +15,7 @@
 #include "em_lane.pb.h"
 
 namespace deepway {
-namespace pnc_map {
+namespace planning {
 
 namespace {
   using WidthSection = std::pair<double, std::pair<double, double>>;
@@ -187,8 +187,8 @@ class ReferenceLine {
   std::vector<SpeedLimit> speed_limit_;
 };
 
-} // namespace pnc_map
+} // namespace planning
 } // namespace deepway
 
 
-#endif // PLANNING_COMMON_REFERENCE_LINE_REFERENCE_LINE_H_
+#endif // PNC_MAP_REFERENCE_LINE_H_

@@ -22,8 +22,6 @@ namespace planning {
 
 namespace {
 using TrajectoryPoint = pnc::TrajectoryPoint;
-using ReferenceLine = pnc_map::ReferenceLine;
-using ReferenceLineProvider = pnc_map::ReferenceLineProvider;
 }  // namespace
 
 bool Planning::Init(const std::string& proto_config_file_path) {
@@ -108,10 +106,8 @@ bool Planning::Process(const LocalView& local_view,
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant
   std::list<ReferenceLine> reference_lines;
-  reference_line_provider_ptr_->set_scenario_type(
-      internal_->planning_status().scenario_status().scenario_type());
   status = reference_line_provider_ptr_->CreateReferenceLines(
-      local_view_.em_lanes, localize_pose, &reference_lines);
+      local_view_.em_lanes, &reference_lines);
   if (!status) {
     AERROR << "Create Reference Lines Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
@@ -572,7 +568,7 @@ void Planning::DrawEmLanes() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();
 
   std::queue<std::vector<std::vector<pnc::Point2D>>> 
-      multi_frame_lanes = pnc_map::DataPool::Instance()->multi_frame_lanes();
+      multi_frame_lanes = DataPool::Instance()->multi_frame_lanes();
 
   // add s-l chart
   pnc::Chart* chart = debug_info->add_charts();

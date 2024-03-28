@@ -53,7 +53,7 @@ class PathBoundDecider : public Task {
                           path_boundaries) const;
   
   bool InitPathBound(
-      const pnc_map::ReferenceLine& reference_line,
+      const ReferenceLine& reference_line,
       std::vector<std::tuple<double, double, double>>* const path_bound);
 
   bool InitLaneBoundByFallbackBound(
@@ -137,7 +137,7 @@ class PathBoundDecider : public Task {
       const double kappa, const double margin) const;
 
   void SampleKappas(
-      const pnc_map::ReferenceLine& reference_line,
+      const ReferenceLine& reference_line,
       const double s_range_start, 
       const double s_range_end,
       const double s_resolution,
@@ -175,7 +175,7 @@ class PathBoundDecider : public Task {
       bool* const is_bound_clear) const;
 
   void FiltTrajectoryKappas(
-      const pnc_map::ReferenceLine& reference_line, 
+      const ReferenceLine& reference_line, 
       const double s_range_start,
       const double s_range_end, 
       const double s_resolution,
@@ -202,10 +202,10 @@ class PathBoundDecider : public Task {
 
   void DrawDebugInfo(const PathBoundary& path_bound, const std::string& title);
 
-  void DrawPullOverInfo(const pnc_map::ReferenceLine& reference_line);
+  void DrawPullOverInfo(const ReferenceLine& reference_line);
 
   std::pair<double, double> UpdateShiftDistance(
-      const pnc_map::ReferenceLine& reference_line);
+      const ReferenceLine& reference_line);
 
   std::pair<double, double> ADCBoundWithBuffer(const Frame& frame,
       const ReferenceLineInfo& reference_line_info) const;

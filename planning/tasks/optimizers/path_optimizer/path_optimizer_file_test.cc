@@ -150,7 +150,7 @@ class PathOptimizerFileTest : public ::testing::Test {
   pnc::TaskConfig task_config_;
   TruckModelOptimizer truck_model_optimizer_;
   // TruckModelOptimizerOSQP truck_model_optimizer_;
-  pnc_map::ReferenceLine reference_line_;
+  ReferenceLine reference_line_;
   std::vector<std::pair<double, double>> lane_boundary_;
   std::vector<std::pair<double, double>> obstacle_boundary_;
   std::vector<std::pair<double, double>> path_boundary_;

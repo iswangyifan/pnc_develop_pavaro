@@ -393,7 +393,7 @@ void LateralShiftDecider::SelectShiftDirection(
 
 bool LateralShiftDecider::UpdateADCState(
     const ReferenceLineInfo& reference_line_info, const Frame& frame) {
-  const pnc_map::ReferenceLine& reference_line =
+  const ReferenceLine& reference_line =
       reference_line_info.reference_line();
   const pnc::TrajectoryPoint& planning_start_point =
       frame.planning_start_point();

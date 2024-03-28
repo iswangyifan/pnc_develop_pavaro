@@ -788,7 +788,7 @@ void PathBoundDecider::InitPathBoundDecider(
 }
 
 void PathBoundDecider::FiltTrajectoryKappas(
-    const pnc_map::ReferenceLine& reference_line, 
+    const ReferenceLine& reference_line, 
     const double s_range_start,
     const double s_range_end, 
     const double s_resolution,
@@ -819,7 +819,7 @@ void PathBoundDecider::FiltTrajectoryKappas(
 }
 
 void PathBoundDecider::SampleKappas(
-    const pnc_map::ReferenceLine& reference_line, 
+    const ReferenceLine& reference_line, 
     const double s_range_start,
     const double s_range_end, 
     const double s_resolution,
@@ -880,7 +880,7 @@ void PathBoundDecider::FiltKappas(
 }
 
 bool PathBoundDecider::InitPathBound(
-    const pnc_map::ReferenceLine& reference_line, PathBound* const path_bound) {
+    const ReferenceLine& reference_line, PathBound* const path_bound) {
   // Sanity checks.
   if (path_bound == nullptr) {
     AERROR << "Path Bound is nullptr.";
@@ -1723,7 +1723,7 @@ void PathBoundDecider::ExtendLaneBound(
 };
 
 std::pair<double, double> PathBoundDecider::UpdateShiftDistance(
-    const pnc_map::ReferenceLine& reference_line) {
+    const ReferenceLine& reference_line) {
   double shift_distance_to_left = 0.0;
   double shift_distance_to_right = 0.0;
   const auto& lateral_shift_status =
@@ -2113,7 +2113,7 @@ double PathBoundDecider::GetWidthAccordingKappa(const double length,
 }
 
 void PathBoundDecider::DrawPullOverInfo(
-    const pnc_map::ReferenceLine& reference_line) {
+    const ReferenceLine& reference_line) {
   constexpr double x_min = -50.0;
   constexpr double x_max = 50.0;
   constexpr double y_min = -25.0;

@@ -1,0 +1,17 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+message PncMapConfig {
+  optional double look_backward_distance = 1 [default = 50];
+  optional double look_forward_time_sec =2 [default = 8.0];
+  optional double look_forward_short_distance = 3 [default = 180.0];
+  optional double look_forward_long_distance = 4 [default = 250.0];
+  
+  optional bool enable_pose_correction = 5 [default = true];
+  optional bool enable_smooth = 6 [default = true];
+
+  optional double spline_length = 7 [default = 10.0];
+  optional double weight_position = 8 [default = 0.01];
+  optional double resolution = 9 [default = 0.5];
+}

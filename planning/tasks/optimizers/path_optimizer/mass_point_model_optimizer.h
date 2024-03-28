@@ -38,7 +38,7 @@ class MassPointModelOptimizer : public pnc::QPSolver {
   void SetSpeedInfo(const double init_speed, const double target_speed);
 
   bool OptimizePath(
-      const pnc_map::ReferenceLine& reference_line,
+      const ReferenceLine& reference_line,
       const pnc::PathPoint& start_point,
       const PathBoundary* const boundary);
 
@@ -73,7 +73,7 @@ class MassPointModelOptimizer : public pnc::QPSolver {
       const pnc::PathPoint& start_point);
 
   void CalculateReferencePoints(
-      const pnc_map::ReferenceLine& reference_line);
+      const ReferenceLine& reference_line);
 
   void CalculateTruckStateSpace(
       const double kappa, const double delta_s,

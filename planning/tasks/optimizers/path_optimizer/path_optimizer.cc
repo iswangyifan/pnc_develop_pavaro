@@ -19,7 +19,6 @@ namespace planning {
 namespace {
 using deepway::pnc::PathPoint;
 using deepway::pnc::TrajectoryPoint;
-using deepway::pnc_map::ReferenceLine;
 } // namespace
 
 PathOptimizer::PathOptimizer(

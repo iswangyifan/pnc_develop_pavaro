@@ -962,7 +962,7 @@ bool LaneDecider::CheckLaneTypeSatisfied(
 
 bool LaneDecider::CheckLaneMarkSatisfied(
     const LaneChangeDirection& direction) const {
-  const pnc_map::ReferenceLine cur_reference_line =
+  const ReferenceLine cur_reference_line =
       cur_reference_line_info_->reference_line();
   pnc::LaneMarkingType left_lane_marker, right_lane_marker;
   cur_reference_line.GetLaneMarkingType(

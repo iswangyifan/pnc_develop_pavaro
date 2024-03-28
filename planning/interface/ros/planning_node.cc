@@ -14,6 +14,7 @@
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
+#include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 #include "pnc_map/data_pool.h"
 #include "tf2/LinearMath/Quaternion.h"
 
@@ -177,6 +178,7 @@ void PlanningNode::DeclareParameter() {
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
+  this->declare_parameter<std::string>("pnc_map_config_file", "");
 }
 
 void PlanningNode::LoadYamlConfig() {
@@ -194,6 +196,8 @@ void PlanningNode::LoadYamlConfig() {
                       lane_decider_default_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
   this->get_parameter("log_dir", log_dir_);
+  this->get_parameter<std::string>("pnc_map_config_file", 
+      deepway::planning::FLAGS_pnc_map_config_file);
 }
 
 void PlanningNode::ResetFilePath() {
@@ -210,6 +214,8 @@ void PlanningNode::ResetFilePath() {
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+  this->get_parameter<std::string>("pnc_map_config_file", 
+      deepway::planning::FLAGS_pnc_map_config_file);
 }
 
 void PlanningNode::prediction_callback(
@@ -349,7 +355,7 @@ void PlanningNode::PublishDebugMarker(
   debug_marker.markers.push_back(clear_marker);
 
   //(2)refline marker
-  auto reflines = deepway::pnc_map::DataPool::Instance()->reference_lines();
+  auto reflines = deepway::planning::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
     ref_marker.header.frame_id = "vehicle";
@@ -386,7 +392,7 @@ void PlanningNode::PublishDebugMarker(
 
 
   pub_debug_marker_->publish(debug_marker);
-  deepway::pnc_map::DataPool::Instance()->clear();
+  deepway::planning::DataPool::Instance()->clear();
 }
 
 void PlanningNode::GetDestinationFromConfigs() {
