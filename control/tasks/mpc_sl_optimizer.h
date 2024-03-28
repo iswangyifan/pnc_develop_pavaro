@@ -62,11 +62,14 @@ class MpcSlOptimizer : public Task {
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
 
+  Eigen::MatrixXd matrix_a_;
   Eigen::MatrixXd matrix_ad_;
   std::vector<Eigen::MatrixXd> matrix_a_vec_;
+  Eigen::MatrixXd matrix_b_;
   Eigen::MatrixXd matrix_bd_;
   std::vector<Eigen::MatrixXd> matrix_b_vec_;
 
+  Eigen::VectorXd matrix_w_;
   Eigen::VectorXd matrix_wd_;
   std::vector<Eigen::VectorXd> matrix_wd_vec_;
 

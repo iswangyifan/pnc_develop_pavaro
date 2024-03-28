@@ -33,9 +33,12 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
   control_horizon_ = config_.solver_config().control_horizon();
 
   // init vehicle model matrix
-  matrix_ad_ = Eigen::MatrixXd::Zero(state_size_, state_size_);
-  matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
-  matrix_wd_ = Eigen::VectorXd::Zero(state_size_);
+  matrix_a_ = Eigen::MatrixXd::Zero(state_size_, state_size_);
+  matrix_b_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
+  matrix_w_ = Eigen::VectorXd::Zero(state_size_);
+  matrix_ad_ = matrix_a_;
+  matrix_bd_ = matrix_b_;
+  matrix_wd_ = matrix_w_;
   // init value
   matrix_state_ = Eigen::VectorXd::Zero(state_size_);
 
@@ -125,6 +128,11 @@ void MpcSlOptimizer::InitControlBound() {
       << truck_param_.tractor_config().max_steer_angle_rate() / steer_ratio_ /
              180.0 * M_PI,
       config_.vehicle_jerk_limit();
+
+  ADEBUG << "lower_control_bound_: " << lower_control_bound_;
+  ADEBUG << "upper_control_bound_: " << upper_control_bound_;
+  ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_;
+  ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_;
 }
 
 bool MpcSlOptimizer::Execute(const LocalView& local_view,
@@ -134,10 +142,6 @@ bool MpcSlOptimizer::Execute(const LocalView& local_view,
     return true;
   } else {
     auto status = ComputeControlCommand(local_view, cmd);
-    std::cout << "---------------------------------"
-                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa------------------------"
-                 "-------"
-              << std::endl;
     return status;
   }
 }
@@ -232,9 +236,10 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   // init state
   matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = debug->heading_error();
-  // matrix_state_(2, 0) = real_steering_angle;
   matrix_state_(2, 0) = debug->mpc_s_error();
   matrix_state_(3, 0) = debug->speed_error();
+
+  ADEBUG << "matrix_state_: " << matrix_state_;
 
   // apply time delay compensation to the initial state
 
@@ -413,10 +418,8 @@ Eigen::VectorXd MpcSlOptimizer::GetInitialState() {
 
 void MpcSlOptimizer::UpdateMatrixStateBound(
     const std::vector<pnc::TrajectoryPoint>& resample_trajectory) {
-  const double m_steer_tau = 0.02;
 
   // update matrix, A B C. based on reference point
-
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity =
         std::max(2.0, resample_trajectory[i].v());  // need double confirm
@@ -430,30 +433,43 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
       delta_r = max_steer_degree_ * static_cast<double>(sign(delta_r));
     }
 
-    double cos_delta_r_squared_inv = 1 / (cos(delta_r) * cos(delta_r));
+    double cos_delta_r_squared_inv =
+        1 / (std::cos(delta_r) * std::cos(delta_r));
 
-    matrix_ad_(0, 1) = velocity;
-    matrix_ad_(2, 3) = 1.0;
+    matrix_a_(0, 1) = velocity;
+    matrix_a_(2, 3) = 1.0;
 
-    matrix_bd_(1, 0) = velocity / wheel_base_ * cos_delta_r_squared_inv;
-    matrix_bd_(3, 1) = -1.0;
+    matrix_b_(1, 0) = velocity / wheel_base_ * cos_delta_r_squared_inv;
+    matrix_b_(3, 1) = -1.0;
 
-    matrix_wd_(1) =
+    matrix_w_(1) =
         -1 * velocity / wheel_base_ * delta_r * cos_delta_r_squared_inv;
+
+    ADEBUG << "matrix_a_: " << matrix_a_;
+    ADEBUG << "matrix_b_: " << matrix_b_;
+    ADEBUG << "matrix_w_: " << matrix_w_;
 
     // bilinear discretion for ZOH system
 
     Eigen::MatrixXd I = Eigen::MatrixXd::Identity(state_size_, state_size_);
     const Eigen::MatrixXd i_dt2a_inv =
-        (I - mpc_ts_ * 0.5 * matrix_ad_).inverse();
-    matrix_ad_ = i_dt2a_inv * (I + mpc_ts_ * 0.5 * matrix_ad_);
-    matrix_bd_ = i_dt2a_inv * matrix_bd_ * mpc_ts_;
-    matrix_wd_ = i_dt2a_inv * matrix_wd_ * mpc_ts_;
+        (I - mpc_ts_ * 0.5 * matrix_a_).inverse();
+    matrix_ad_ = i_dt2a_inv * (I + mpc_ts_ * 0.5 * matrix_a_);
+    matrix_bd_ = i_dt2a_inv * matrix_b_ * mpc_ts_;
+    matrix_wd_ = i_dt2a_inv * matrix_w_ * mpc_ts_;
+
+    ADEBUG << "matrix_ad_: " << matrix_ad_;
+    ADEBUG << "matrix_bd_: " << matrix_bd_;
+    ADEBUG << "matrix_wd_: " << matrix_wd_;
 
     matrix_a_vec_[i] = matrix_ad_;
     matrix_b_vec_[i] = matrix_bd_;
     matrix_wd_vec_[i] = matrix_wd_;
   }
+
+  ADEBUG << "matrix_a_vec_: " << matrix_a_vec_.size();
+  ADEBUG << "matrix_b_vec_: " << matrix_b_vec_.size();
+  ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
 }
 
 void MpcSlOptimizer::CalculatePredictedTrajectory(

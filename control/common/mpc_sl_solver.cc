@@ -183,6 +183,7 @@ void MpcSlSolver::CalculateKernel(std::vector<c_float> *P_data,
   }
   CHECK_EQ(value_index, total_param_num_);
 
+  // for debug
   for (size_t i = 0; i < Kernel_columns.size(); i++) {
     for (size_t j = 0; j < Kernel_columns[i].size(); j++) {
       ADEBUG << "first: " << Kernel_columns[i].at(j).first
@@ -301,12 +302,13 @@ void MpcSlSolver::CalculateMatrixAc(
 
   CHECK_EQ(value_index, total_param_num_);
 
-  for (size_t i = 0; i < Ac_columns.size(); i++) {
-    for (size_t j = 0; j < Ac_columns[i].size(); j++) {
-      ADEBUG << "first: " << Ac_columns[i].at(j).first
-             << " ,second: " << Ac_columns[i].at(j).second;
-    }
-  }
+  // for debug
+  // for (size_t i = 0; i < Ac_columns.size(); i++) {
+  //   for (size_t j = 0; j < Ac_columns[i].size(); j++) {
+  //     ADEBUG << "first: " << Ac_columns[i].at(j).first
+  //            << " ,second: " << Ac_columns[i].at(j).second;
+  //   }
+  // }
 
   int ind_p = 0;
   for (size_t i = 0; i < total_param_num_; ++i) {
@@ -361,15 +363,15 @@ void MpcSlSolver::CalculateConstraintVectors(
   for (size_t i = 0; i < state_num_; i++) {
     lower_bounds->emplace_back(lowerEquality[i]);
     upper_bounds->emplace_back(lowerEquality[i]);
-    // ADEBUG << "i: " << i << ",low: " << lowerEquality[i]
-    //        << ", upper: " << lowerEquality[i];
+    ADEBUG << "i: " << i << ",low: " << lowerEquality[i]
+           << ", upper: " << lowerEquality[i];
   }
   for (size_t i = 0;
        i < total_param_num_ + control_dim_ * (control_horizon_ - 1); i++) {
     lower_bounds->emplace_back(lowerInequality[i]);
     upper_bounds->emplace_back(upperInequality[i]);
-    // ADEBUG << "i: " << i << ",low: " << lowerInequality[i]
-    //        << ", upper: " << upperInequality[i];
+    ADEBUG << "i: " << i << ",low: " << lowerInequality[i]
+           << ", upper: " << upperInequality[i];
   }
 }
 
@@ -423,12 +425,12 @@ bool MpcSlSolver::Solve(std::vector<double> *const predicted_state,
   // take predicted vehicle state and control command
   for (size_t i = 0; i < state_num_; ++i) {
     predicted_state->emplace_back(osqp_workspace->solution->x[i]);
-    ADEBUG << "STATE i: " << i << ", value: " << osqp_workspace->solution->x[i];
+    // ADEBUG << "STATE i: " << i << ", value: " << osqp_workspace->solution->x[i];
   }
   for (size_t i = 0; i < control_num_; ++i) {
     control_cmd->emplace_back(osqp_workspace->solution->x[i + state_num_]);
-    ADEBUG << "CONTROL i: " << i
-           << ", value: " << osqp_workspace->solution->x[i + state_num_];
+    // ADEBUG << "CONTROL i: " << i
+    //        << ", value: " << osqp_workspace->solution->x[i + state_num_];
   }
 
   // Cleanup

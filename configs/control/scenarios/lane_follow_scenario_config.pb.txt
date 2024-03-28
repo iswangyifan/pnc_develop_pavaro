@@ -674,15 +674,15 @@ stage_config: {
           polish:true
           enable_print_log: true
           prediction_horizon: 20
-          control_horizon: 20
+          control_horizon: 10
           enable_warm_start: false
         }
       weight_lon_error: 500
-      weight_lat_error: 800
+      weight_lat_error: 80000
       weight_speed_error: 20
       weight_heading_error: 20000
       weight_lon_f: 500
-      weight_lat_f: 80000
+      weight_lat_f: 8000000
       weight_speed_f: 20
       weight_heading_f: 2000000
       weight_a: 0
