@@ -14,4 +14,14 @@ message PncMapConfig {
   optional double spline_length = 7 [default = 10.0];
   optional double weight_position = 8 [default = 0.01];
   optional double resolution = 9 [default = 0.5];
+
+  optional TopologyCognitionConfig topology_cognition_config = 10;
+}
+
+message TopologyCognitionConfig {
+  optional double x_step = 1 [default = 10.0];
+  optional double min_overlap_distance = 2 [default = 1.0];
+  optional double max_overlap_distance = 3 [default = 2.0];
+  // unit: degree
+  optional double overlap_heading = 4 [default = 30.0];
 }

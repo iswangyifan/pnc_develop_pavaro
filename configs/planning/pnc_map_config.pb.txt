@@ -9,3 +9,10 @@ enable_smooth: true
 spline_length: 10.0
 weight_position: 0.01
 resolution: 0.5
+
+topology_cognition_config: {
+  x_step: 10.0
+  min_overlap_distance: 1.0
+  max_overlap_distance: 2.0
+  overlap_heading: 30.0
+}

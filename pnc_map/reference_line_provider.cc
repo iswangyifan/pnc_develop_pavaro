@@ -24,12 +24,13 @@ bool ReferenceLineProvider::Start() {
       FLAGS_pnc_map_config_file, &config_);
   AINFO << "pnc map config: ";
   AINFO << config_.DebugString();
+  topology_cognition_.Init(config_.topology_cognition_config());
   return true;
 }
 
 bool ReferenceLineProvider::CreateReferenceLines(
     const std::shared_ptr<pnc::EmLanes>& em_lanes,
-    std::list<ReferenceLine>* reference_lines) {
+    std::list<ReferenceLine>* const reference_lines) {
 
   double start = pnc::Time::NowInSeconds();
   if (!reference_lines) {
@@ -86,6 +87,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     reference_lines->emplace_back(reference_line);
   }
+
+  topology_cognition_.Process(*reference_lines);
 
   time_delay_ms_ = (pnc::Time::NowInSeconds() - start) * 1000.0;
   ADEBUG << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";

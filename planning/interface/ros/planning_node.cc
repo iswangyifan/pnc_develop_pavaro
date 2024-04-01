@@ -17,6 +17,7 @@
 #include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 #include "pnc_map/data_pool.h"
 #include "tf2/LinearMath/Quaternion.h"
+#include "pnc_map/topology_cognition/road_topology_helper.h"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   DeclareParameter();
@@ -388,11 +389,54 @@ void PlanningNode::PublishDebugMarker(
       ref_marker.points.emplace_back(std::move(point));
     }
     debug_marker.markers.push_back(ref_marker);
+    CalculateOverlapPoints(*iter, &debug_marker);
   }
-
 
   pub_debug_marker_->publish(debug_marker);
   deepway::planning::DataPool::Instance()->clear();
+}
+
+void PlanningNode::CalculateOverlapPoints(
+    const deepway::planning::ReferenceLine& reference_line,
+    visualization_msgs::msg::MarkerArray* const marker_array) {
+  if (!marker_array) {
+    return;
+  }
+  std::string id = reference_line.id();
+  std::vector<double> overlaps = 
+      deepway::planning::RoadTopologyHelper::Instance()->OverlapInfoRange(id);
+  
+  if (overlaps.empty()) {
+    return;
+  }
+
+  visualization_msgs::msg::Marker marker;
+  marker.header.frame_id = "vehicle";
+  //marker.header.stamp = this->get_clock()->now();
+  marker.ns = "refline";
+  if (marker_array->markers.empty()) {
+    marker.id = 0;
+  } else {
+    marker.id = marker_array->markers.back().id + 1;
+  }
+  marker.type = visualization_msgs::msg::Marker::POINTS;
+  marker.action = visualization_msgs::msg::Marker::ADD;
+  marker.scale.x = 1.0;
+  marker.scale.y = 1.0;
+  marker.scale.z = 0.1;
+  marker.color.r = 0.8;
+  marker.color.g = 1.0;
+  marker.color.b = 0.0;
+  marker.color.a = 0.8;
+  
+  for (const auto s : overlaps) {
+    deepway::pnc::PathPoint point = reference_line.GetReferencePoint(s);
+    geometry_msgs::msg::Point pt;
+    pt.x = point.x();
+    pt.y = point.y();
+    marker.points.emplace_back(std::move(pt));
+  }
+  marker_array->markers.push_back(marker);
 }
 
 void PlanningNode::GetDestinationFromConfigs() {

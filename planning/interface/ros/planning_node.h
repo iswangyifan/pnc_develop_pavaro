@@ -65,6 +65,10 @@ class PlanningNode : public rclcpp::Node {
 
   void GetDestinationFromConfigs();
 
+  void CalculateOverlapPoints(
+      const deepway::planning::ReferenceLine& reference_line,
+      visualization_msgs::msg::MarkerArray* const marker_array);
+
  private:
   // Subscription
   rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr

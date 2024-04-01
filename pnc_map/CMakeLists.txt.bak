@@ -42,8 +42,9 @@ include_directories(${Boost_INCLUDE_DIRS})
 
 # find_package(GTest REQUIRED)
 # add_executable(pnc_map_test 
-#                reference_line_test.cc
-#                reference_line.cc
+#             #    reference_line_test.cc
+#             #    reference_line.cc
+#             road_topology_helper_test.cc
 #                ${PNC_COMMON_FILES})
 # target_link_libraries(pnc_map_test 
 #                       gflags
