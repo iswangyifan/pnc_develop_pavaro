@@ -17,15 +17,14 @@
 namespace deepway {
 namespace planning {
 
-namespace {
-  using WidthSection = std::pair<double, std::pair<double, double>>;
-  using LaneMarkingTypeSection = std::pair<double, 
-      std::pair<pnc::LaneMarkingType, pnc::LaneMarkingType>>;
-  using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
-}
-
 class ReferenceLine {
+
+using WidthSection = std::pair<double, std::pair<double, double>>;
+using LaneMarkingTypeSection = std::pair<double, 
+    std::pair<pnc::LaneMarkingType, pnc::LaneMarkingType>>;
+using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
  public:
+
   ReferenceLine() = default;
   ~ReferenceLine() = default;
 

@@ -14,6 +14,7 @@
 #include "pnc_map/reference_line.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/smoothness/cubic_spline_smoother.h"
+#include "pnc_map/topology_cognition/topology_cognition.h"
 
 namespace deepway {
 namespace planning {
@@ -38,7 +39,7 @@ class ReferenceLineProvider {
 
   bool CreateReferenceLines(
       const std::shared_ptr<pnc::EmLanes>& em_lanes,
-      std::list<ReferenceLine>* reference_lines);
+      std::list<ReferenceLine>* const reference_lines);
 
   double time_delay_ms() {
     return time_delay_ms_;
@@ -109,6 +110,8 @@ class ReferenceLineProvider {
   LocalizePose em_localize_;
   LaneMark left_lane_mark_; 
   LaneMark right_lane_mark_;
+
+  TopologyCognition topology_cognition_;
 };
 
 }  // namespace planning

@@ -215,10 +215,11 @@ ament_package()
 #               #  tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
 #               #  tasks/deciders/path_decider/path_decider_test/path_decider_test.cc 
 #         #       tasks/deciders/st_graph_decider/speed_limit_decider_test.cc
-#                tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
+#         #        tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
 #         #        tasks/optimizers/speed_optimizer/speed_optimizer_test.cc
 #         #        tasks/optimizers/path_optimizer/path_optimizer_file_test.cc
 #                 # ../common/thread_pool/thread_pool_test.cc
+#                 ../pnc_map/topology_cognition/road_topology_helper_test.cc
 #                ${PLANNING_FILES})
 # target_link_libraries(planning_test 
 #                       gflags

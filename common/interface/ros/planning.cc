@@ -430,7 +430,7 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::LaneChangeStatus::LANE_CHANGE_PREPARE) {
     proto->mutable_lane_change_status()->set_status(
         planning::LaneChangeStatus::LANE_CHANGE_PREPARE);
-  } else if (msg_ptr->lane_change_status.status =
+  } else if (msg_ptr->lane_change_status.status ==
                  planning_msgs::msg::LaneChangeStatus::LANE_CHANGE) {
     proto->mutable_lane_change_status()->set_status(
         planning::LaneChangeStatus::LANE_CHANGE);
