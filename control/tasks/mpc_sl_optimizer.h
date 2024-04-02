@@ -37,7 +37,8 @@ class MpcSlOptimizer : public Task {
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
 
   void CalculatePredictedTrajectory(
-      const std::vector<double>* const predicted_state, MpcSlDebug* const debug);
+      const std::vector<double>* const predicted_state,
+      MpcSlDebug* const debug);
 
  private:
   MpcSlOptimizerConfig config_;
@@ -73,6 +74,8 @@ class MpcSlOptimizer : public Task {
   Eigen::VectorXd matrix_wd_;
   std::vector<Eigen::VectorXd> matrix_wd_vec_;
 
+  std::vector<Eigen::VectorXd> reference_state_vec_;
+
   // QR matrix
   Eigen::MatrixXd matrix_r_;
   Eigen::MatrixXd matrix_r_updated_;
@@ -95,6 +98,21 @@ class MpcSlOptimizer : public Task {
   std::vector<double> pre_predicted_state_;
   std::vector<double> pre_control_cmd_;
   int mpc_failure_count_ = 0;
+
+  double matched_theta_ = 0.0;
+  size_t index_ = 0;
+  size_t added_point_ = 0;
+  size_t sub_point_ = 0;
+
+  double cost_of_state_lon_ = 0.0;
+  double cost_of_state_lat_ = 0.0;
+  double cost_of_state_speed_ = 0.0;
+  double cost_of_state_heading_ = 0.0;
+  double cost_of_control_acc_ = 0.0;
+  double cost_of_control_steer_ = 0.0;
+  double cost_of_control_rate_acc_ = 0.0;
+  double cost_of_control_rate_phi_ = 0.0;
+
 };
 
 }  // namespace control

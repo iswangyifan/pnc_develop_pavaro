@@ -152,13 +152,13 @@ void TrajectoryAnalyzer::ToTrajectoryFrame(const double x, const double y,
   *ptr_s_dot = v * cos_delta_theta / one_minus_kappa_r_d;
 }
 
-pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByAbsoluteTime(
-    const double t) {
+std::pair<int, pnc::TrajectoryPoint>
+TrajectoryAnalyzer::QueryNearestPointByAbsoluteTime(const double t) {
   return QueryNearestPointByRelativeTime(t - header_time_);
 }
 
-pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
-    const double t) {
+std::pair<int, pnc::TrajectoryPoint>
+TrajectoryAnalyzer::QueryNearestPointByRelativeTime(const double t) {
   auto func_comp = [](const pnc::TrajectoryPoint &point,
                       const double relative_time) {
     return point.relative_time() < relative_time;
@@ -167,16 +167,16 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
   auto it_low = std::lower_bound(trajectory_points_.begin(),
                                  trajectory_points_.end(), t, func_comp);
 
-  index_start_ = it_low - trajectory_points_.begin();
+  size_t index = it_low - trajectory_points_.begin();
   if (it_low == trajectory_points_.begin()) {
-    return trajectory_points_.front();
+    return {0, trajectory_points_.front()};
   }
 
   if (it_low == trajectory_points_.end()) {
-    return trajectory_points_.back();
+    return {trajectory_points_.size() - 1, trajectory_points_.back()};
   }
 
-  return pnc::Interpolate(*(it_low - 1), *it_low, t);
+  return {index, pnc::Interpolate(*(it_low - 1), *it_low, t)};
 }
 
 const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()

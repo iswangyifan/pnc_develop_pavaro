@@ -20,8 +20,10 @@ class TrajectoryAnalyzer {
   void Update(const planning::ADCTrajectory* planning_published_trajectory);
   ~TrajectoryAnalyzer() = default;
 
-  pnc::TrajectoryPoint QueryNearestPointByAbsoluteTime(const double t);
-  pnc::TrajectoryPoint QueryNearestPointByRelativeTime(const double t);
+  std::pair<int, pnc::TrajectoryPoint> QueryNearestPointByAbsoluteTime(
+      const double t);
+  std::pair<int, pnc::TrajectoryPoint> QueryNearestPointByRelativeTime(
+      const double t);
 
   pnc::TrajectoryPoint QueryMatchedTrajectoryPoint(const double x,
                                                    const double y);

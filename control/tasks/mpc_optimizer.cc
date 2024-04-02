@@ -201,6 +201,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     AERROR << "planning is empty!";
     return false;
   }
+  //
+  
+  return false; // for temp
 
   const double find_matched_point_time = pnc::Time::NowInMilliSeconds();
   if (config_.find_matched_point_by_position()) {
@@ -215,15 +218,15 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     double current_control_time = pnc::Time::NowInSeconds();
     // ADEBUG << " matched point time: = " << std::fixed
     //        << std::setprecision(10) << current_control_time << " s. ";
-    if (pnc::TruckStateProvider::speed() >
-        config_.matched_point_switch_speed_threshold()) {
-      matched_point_ =
-          std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
-              current_control_time));
-    } else {
-      matched_point_ =
-          std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
-    }
+    // if (pnc::TruckStateProvider::speed() >
+    //     config_.matched_point_switch_speed_threshold()) {
+    //   matched_point_ =
+    //       std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
+    //           current_control_time));
+    // } else {
+    //   matched_point_ =
+    //       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+    // }
 
     debug->mutable_matched_point()->CopyFrom(matched_point_);
     ADEBUG << "matched_point: " << matched_point_.ShortDebugString();

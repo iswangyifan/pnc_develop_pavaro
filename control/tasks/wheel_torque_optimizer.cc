@@ -92,10 +92,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //        << std::setprecision(10) << current_control_time << " s. ";
   double preview_control_time =
       current_control_time + config_.preview_window() * FLAGS_control_period;
-
   preview_point_ =
-      std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
-          preview_control_time));
+      trajectory_analyzer_.QueryNearestPointByAbsoluteTime(preview_control_time)
+          .second;
   ADEBUG << "preview_point_: " << preview_point_.ShortDebugString();
   debug->mutable_preview_point()->CopyFrom(preview_point_);
   // pre_current_control_time_ = current_control_time;

@@ -26,12 +26,14 @@ class MpcSlSolver {
   void Update(const std::vector<Eigen::MatrixXd>& matrix_a,
               const std::vector<Eigen::MatrixXd>& matrix_b,
               const std::vector<Eigen::VectorXd>& matrix_w,
-              const Eigen::VectorXd& matrix_initial_x);
+              const Eigen::VectorXd& matrix_initial_x,
+              const std::vector<Eigen::VectorXd>& matrix_x_ref);
 
   void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
             const Eigen::MatrixXd& matrix_q_f, const Eigen::MatrixXd& matrix_r,
             const Eigen::MatrixXd& matrix_rd, const double delta_lat,
-            const double delta_heading, const double delta_lon, const double delta_speed);
+            const double delta_heading, const double delta_lon,
+            const double delta_speed);
 
   void SetControlBound(const Eigen::VectorXd& matrix_u_lower,
                        const Eigen::VectorXd& matrix_u_upper,
@@ -55,6 +57,7 @@ class MpcSlSolver {
   void CalculateKernel(std::vector<c_float>* P_data,
                        std::vector<c_int>* P_indices,
                        std::vector<c_int>* P_indptr);
+  void CalculateGradient();
   void CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
                          const std::vector<Eigen::MatrixXd>& matrix_b,
                          std::vector<c_float>* A_data,
@@ -87,6 +90,8 @@ class MpcSlSolver {
   Eigen::VectorXd matrix_dot_u_lower_;
   Eigen::VectorXd matrix_dot_u_upper_;
 
+  std::vector<Eigen::VectorXd> matrix_x_ref_;
+
   Eigen::VectorXd delta_state_;
 
   MpcSolverConfig config_;
@@ -107,7 +112,6 @@ class MpcSlSolver {
 
   OSQPSettings* settings_;
   OSQPData* work_data_;
-
 
   int solve_status_ = -3;
   size_t iteration_number_ = 0;

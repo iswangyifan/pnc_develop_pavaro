@@ -79,8 +79,23 @@ void MpcSlSolver::SetControlBound(const Eigen::VectorXd &matrix_u_lower,
 void MpcSlSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
                          const std::vector<Eigen::MatrixXd> &matrix_b,
                          const std::vector<Eigen::VectorXd> &matrix_w,
-                         const Eigen::VectorXd &matrix_initial_x) {
+                         const Eigen::VectorXd &matrix_initial_x,
+                         const std::vector<Eigen::VectorXd> &matrix_x_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
+
+  //  for debug
+  // for (size_t i = 0; i < matrix_a.size(); i++) {
+  //   ADEBUG << "i:" << i << ", matrix_a_vec :" << matrix_a[i];
+  //   ADEBUG << "i:" << i << ", matrix_b_vec :" << matrix_b[i];
+  //   ADEBUG << "i:" << i << ", matrix_w_vec :" << matrix_w[i];
+  // }
+
+  matrix_x_ref_ = std::move(matrix_x_ref);
+
+  ADEBUG << "[MpcSolver] matrix_initial_x: " << matrix_initial_x;
+  for (auto point : matrix_x_ref_) {
+    ADEBUG << "reference_state_vec_: " << point;
+  }
 
   // formulate problem
   work_data_ = reinterpret_cast<OSQPData *>(c_malloc(sizeof(OSQPData)));
@@ -96,8 +111,7 @@ void MpcSlSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
         csc_matrix(total_param_num_, total_param_num_, P_data.size(),
                    CopyData(P_data), CopyData(P_indices), CopyData(P_indptr));
 
-    gradient_ = Eigen::VectorXd::Zero(total_param_num_);
-
+    CalculateGradient();
     work_data_->q = gradient_.data();
     ADEBUG << "Kernel and Gradient time = "
            << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
@@ -184,12 +198,12 @@ void MpcSlSolver::CalculateKernel(std::vector<c_float> *P_data,
   CHECK_EQ(value_index, total_param_num_);
 
   // for debug
-  for (size_t i = 0; i < Kernel_columns.size(); i++) {
-    for (size_t j = 0; j < Kernel_columns[i].size(); j++) {
-      ADEBUG << "first: " << Kernel_columns[i].at(j).first
-             << " ,second: " << Kernel_columns[i].at(j).second;
-    }
-  }
+  // for (size_t i = 0; i < Kernel_columns.size(); i++) {
+  //   for (size_t j = 0; j < Kernel_columns[i].size(); j++) {
+  //     ADEBUG << "first: " << Kernel_columns[i].at(j).first
+  //            << " ,second: " << Kernel_columns[i].at(j).second;
+  //   }
+  // }
 
   int ind_p = 0;
   for (size_t i = 0; i < total_param_num_; ++i) {
@@ -201,6 +215,21 @@ void MpcSlSolver::CalculateKernel(std::vector<c_float> *P_data,
     }
   }
   P_indptr->emplace_back(ind_p);
+}
+
+// matrix f'*x, reference is none zero
+void MpcSlSolver::CalculateGradient() {
+  gradient_ = Eigen::VectorXd::Zero(total_param_num_, 1);
+
+  for (size_t i = 0; i < prediction_horizon_ + 1; i++) {
+    if (i == prediction_horizon_) {
+      gradient_.block(i * state_dim_, 0, state_dim_, 1) =
+          -1.0 * matrix_q_f_ * matrix_x_ref_[i];
+    } else {
+      gradient_.block(i * state_dim_, 0, state_dim_, 1) =
+          -1.0 * matrix_q_ * matrix_x_ref_[i];
+    }
+  }
 }
 
 void MpcSlSolver::CalculateMatrixAc(
@@ -300,15 +329,7 @@ void MpcSlSolver::CalculateMatrixAc(
     }
   }
 
-  CHECK_EQ(value_index, total_param_num_);
-
-  // for debug
-  // for (size_t i = 0; i < Ac_columns.size(); i++) {
-  //   for (size_t j = 0; j < Ac_columns[i].size(); j++) {
-  //     ADEBUG << "first: " << Ac_columns[i].at(j).first
-  //            << " ,second: " << Ac_columns[i].at(j).second;
-  //   }
-  // }
+  // CHECK_EQ(value_index, total_param_num_);
 
   int ind_p = 0;
   for (size_t i = 0; i < total_param_num_; ++i) {
@@ -333,8 +354,10 @@ void MpcSlSolver::CalculateConstraintVectors(
 
   // state constraints
   for (size_t i = 0; i < prediction_horizon_ + 1; i++) {
-    lowerInequality.block(state_dim_ * i, 0, state_dim_, 1) = -delta_state_;
-    upperInequality.block(state_dim_ * i, 0, state_dim_, 1) = delta_state_;
+    lowerInequality.block(state_dim_ * i, 0, state_dim_, 1) =
+        matrix_x_ref_[i] - delta_state_;
+    upperInequality.block(state_dim_ * i, 0, state_dim_, 1) =
+        matrix_x_ref_[i] + delta_state_;
   }
 
   // control u constraints
@@ -363,15 +386,15 @@ void MpcSlSolver::CalculateConstraintVectors(
   for (size_t i = 0; i < state_num_; i++) {
     lower_bounds->emplace_back(lowerEquality[i]);
     upper_bounds->emplace_back(lowerEquality[i]);
-    ADEBUG << "i: " << i << ",low: " << lowerEquality[i]
-           << ", upper: " << lowerEquality[i];
+    // ADEBUG << "i:" << i << ",lowerEquality: " << lowerEquality[i]
+    //        << ", lowerEquality: " << lowerEquality[i];
   }
   for (size_t i = 0;
        i < total_param_num_ + control_dim_ * (control_horizon_ - 1); i++) {
     lower_bounds->emplace_back(lowerInequality[i]);
     upper_bounds->emplace_back(upperInequality[i]);
-    ADEBUG << "i: " << i << ",low: " << lowerInequality[i]
-           << ", upper: " << upperInequality[i];
+    // ADEBUG << "i:" << i << ",lowerInequality: " << lowerInequality[i]
+    //        << ", upperInequality: " << upperInequality[i];
   }
 }
 
@@ -425,7 +448,7 @@ bool MpcSlSolver::Solve(std::vector<double> *const predicted_state,
   // take predicted vehicle state and control command
   for (size_t i = 0; i < state_num_; ++i) {
     predicted_state->emplace_back(osqp_workspace->solution->x[i]);
-    // ADEBUG << "STATE i: " << i << ", value: " << osqp_workspace->solution->x[i];
+    ADEBUG << "STATE i: " << i << ", value: " << osqp_workspace->solution->x[i];
   }
   for (size_t i = 0; i < control_num_; ++i) {
     control_cmd->emplace_back(osqp_workspace->solution->x[i + state_num_]);
