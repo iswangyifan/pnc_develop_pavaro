@@ -62,11 +62,17 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
       continue;
     }
     double delta_s = obstacle_ptr->st_boundary().min_s();
-    // ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s << ","
-    //        << "longitudinal_distance_buffer is : " 
-    //        << obstacle_ptr->st_boundary().longitudinal_distance_buffer();
+    ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s << ","
+           << "longitudinal_distance_buffer is : " 
+           << obstacle_ptr->st_boundary().longitudinal_distance_buffer();
+    const double debounce_buffer =
+        internal_->mutable_planning_status()
+                    ->mutable_lane_break_decider_status()
+                    ->status() == LaneBreakDeciderStatus::FOLLOW
+            ? 5.0
+            : 10.0;
     lon_dis_buffer = obstacle_ptr
-        ->st_boundary().longitudinal_distance_buffer() + 5.0;
+        ->st_boundary().longitudinal_distance_buffer() + debounce_buffer;
     if (obstacle_ptr->longitudinal_decision().has_stop() &&
       delta_s <= lon_dis_buffer) {
       if (obstacle_ptr->st_boundary().is_accurate_stop()) {

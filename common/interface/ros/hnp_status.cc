@@ -11,12 +11,20 @@ namespace pnc {
 void HNPStatusConversion(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
     HNPStatus* const proto_ptr) {
-  if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_REJECT) {
+  if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_OFF) {
+    proto_ptr->set_status(HNPStatus::HNP_OFF);
+  } else if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_REJECT) {
     proto_ptr->set_status(HNPStatus::HNP_REJECT);
   } else if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_READY) {
     proto_ptr->set_status(HNPStatus::HNP_READY);
   } else if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL) {
     proto_ptr->set_status(HNPStatus::HNP_CONTROL);
+  } else if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_MRM_1) {
+    proto_ptr->set_status(HNPStatus::HNP_MRM_1);
+  } else if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_MRM_2) {
+    proto_ptr->set_status(HNPStatus::HNP_MRM_2);
+  } else if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_MRM_3) {
+    proto_ptr->set_status(HNPStatus::HNP_MRM_3);
   } else if (msg_ptr->hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_FAILURE) {
     proto_ptr->set_status(HNPStatus::HNP_FAILURE);
   }

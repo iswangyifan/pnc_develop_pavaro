@@ -61,7 +61,7 @@ bool PostProcessor::Proc(const LocalView &local_view,
   control_command->mutable_header()->set_module_name("control");
   control_command->mutable_header()->set_sequence_num(++control_count_);
 
-  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL) {
+  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL || local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
     control_command->set_decelerate_isvalid(true);
     control_command->set_wheel_torque_isvalid(true);
     control_command->set_steering_isvalid(true);

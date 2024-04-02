@@ -255,7 +255,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_mpc_s_error(s_matched - matched_point_.path_point().s());
   debug->set_mpc_l_error(d_matched);
   ADEBUG << "MPC s error = " << s_matched - matched_point_.path_point().s()
-         << " m; " << "MPC l error = " << d_matched << " m. ";
+         << " m; "
+         << "MPC l error = " << d_matched << " m. ";
 
   // under some conditions, set enable_log_points_ to true
   if ((std::fabs(s_matched) > 2.0) || (std::fabs(d_matched) > 0.1)) {
@@ -272,6 +273,15 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
         s_matched;
     ADEBUG << "path_remain_for_endpoint: " << path_remain_;
   }
+
+  if (pnc::TruckStateProvider::speed() <= 2.0) {
+    mpc_ts_ = 0.4;
+    matrix_bd_(2, 0) = mpc_ts_;
+  } else {
+    mpc_ts_ = 0.2;
+    matrix_bd_(2, 0) = mpc_ts_;
+  }
+  ADEBUG << " mpc_ts_:" << mpc_ts_;
 
   // set mpc initial time
   const double mpc_init_start_time = matched_point_.relative_time();

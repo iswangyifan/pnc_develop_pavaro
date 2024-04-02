@@ -20,6 +20,7 @@
   <depend>perception_em_msgs</depend>
   <depend>planning_msgs</depend>
   <depend>routing_msgs</depend>
+  <depend>perception_nn_msgs</depend>
   <depend>pnc_proto_package</depend>
   <depend>logutility</depend>
 

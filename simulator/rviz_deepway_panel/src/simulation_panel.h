@@ -93,6 +93,7 @@ class SimulationPanel : public rviz_common::Panel {
   void ClickLeftLaneChangeButton();
   void ClickRightLaneChangeButton();
   void ClickCancelLaneChangeButton();
+  void ClickPullOverButton();
 
  private:
   void PoseGrabberCallback(
@@ -130,6 +131,7 @@ class SimulationPanel : public rviz_common::Panel {
   QPushButton *left_lane_change_but_;
   QPushButton *right_lane_change_but_;
   QPushButton *cancel_lane_change_but_;
+  QPushButton *pull_over_but_;
 
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr

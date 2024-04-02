@@ -1111,6 +1111,13 @@ void DebugTool::PublishPlanningOverlayText() {
       planning_ss << "TURN_RIGHT";
     }
     planning_ss << "\n";
+    planning_ss << "emergency_light: ";
+    if (planning_traj_->emergency_light == true) {
+      planning_ss << "TRUE";
+    } else {
+      planning_ss << "FALSE";
+    }
+    planning_ss << "\n";
     planning_ss << "target_speed: " << planning_traj_->target_speed << " ("
                 << planning_traj_->target_speed * 3.6 << "km/h)";
     planning_ss << "\n";

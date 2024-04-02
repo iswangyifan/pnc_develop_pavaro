@@ -131,6 +131,12 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
       std::bind(&PlanningNode::routing_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
+  std::string traffic_light_topic = "/perception/nn/vod";
+  sub_traffic_light_ = this->create_subscription<perception_nn_msgs::msg::Objects>(
+    traffic_light_topic, 10, 
+    std::bind(&PlanningNode::traffic_light_callback, this, std::placeholders::_1),
+      GenerateSubOpt());
+
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
   pub_planning_ =
@@ -165,6 +171,7 @@ void PlanningNode::InitLocalView() {
   local_view_.HNP_status = std::make_shared<deepway::pnc::HNPStatus>();
   local_view_.lane_change_by_paddle =
       std::make_shared<deepway::planning::LaneChangeByPaddle>();
+  local_view_.traffic_light = std::make_shared<deepway::pnc::TrafficLight>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -345,6 +352,30 @@ void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
       deepway::pnc::Time::NowInSeconds());
   ADEBUG << "Receive routing message: "
          << local_view_.routing->ShortDebugString();
+}
+
+void PlanningNode::traffic_light_callback(
+    const perception_nn_msgs::msg::Objects::SharedPtr msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::traffic_light_mutex);
+  auto* position = local_view_.traffic_light->mutable_position();
+  local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::GREEN);
+  local_view_.traffic_light->set_valid(false);
+  if (msg->objects.size() == 1) {
+    local_view_.traffic_light->set_valid(true);
+    position->set_x(msg->objects[0].box3d.center[0]);
+    position->set_y(msg->objects[0].box3d.center[1]);
+    position->set_z(msg->objects[0].box3d.center[2]);
+    if (msg->objects[0].type.type ==
+        perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN) {
+      local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::RED);
+    } else if (msg->objects[0].type.type ==
+               perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_MOVABLE) {
+      local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::GREEN);
+    }
+  }
+  ADEBUG << "Receive traffic light message: "
+         << local_view_.traffic_light->ShortDebugString();
 }
 
 void PlanningNode::PublishDebugMarker(

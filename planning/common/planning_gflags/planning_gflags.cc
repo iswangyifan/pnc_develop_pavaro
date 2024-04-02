@@ -148,6 +148,8 @@ DEFINE_double(longitudinal_safe_distance, 5,
 DEFINE_double(longitudinal_follow_time_gap, 2.5,
               "longitudinal time gap between vehicles in follow, unit: s.");
 DEFINE_double(temparory_stop_time_for_epb_threshold, 120, "temparory stop time threshold time for epb");
+DEFINE_double(temparory_stop_time_for_emergency_light_threshold, 20, "temparory stop time threshold time for emergency light");
+DEFINE_bool(enable_emergency_light_for_temparory_stop, false, "enable emergency light for temparory stop");
 
 // debug
 DEFINE_uint64(max_em_lanes_frames, 5, "plot max em lanes frames.");

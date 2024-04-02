@@ -474,15 +474,19 @@ bool SpeedOptimizer::AddEndConstraints(double* const end_s, double* const end_v)
   if ((*end_s) < kine_state_pair.first.s ||
       (*end_s) > kine_state_pair.second.s) {
     ADEBUG << "The end_s does not satisfy the kinematic constraints";
-    return false;
+    (*end_s) = std::fmax(kine_state_pair.first.s, std::fmin(kine_state_pair.second.s, (*end_s)));
+    // return false;
   }
   if ((*end_v) < kine_state_pair.first.v) {
     ADEBUG << "The end_v does not satisfy the kinematic constraints";
-    return false;
+    (*end_v) = std::fmax(kine_state_pair.first.v, std::fmin(kine_state_pair.second.v, (*end_v)));
+    // return false;
   }
   if ((*end_s) < s_bounds_.back().first || (*end_s) > s_bounds_.back().second) {
     ADEBUG << "The end_s does not satisfy the boundary constraints";
-    return false;
+    (*end_s) = std::fmax(s_bounds_.back().first,
+                         std::fmin(s_bounds_.back().second, (*end_s)));
+    // return false;
   }  
   return true;
 }

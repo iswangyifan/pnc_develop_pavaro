@@ -36,8 +36,8 @@ Trajectory1dGenerator::Trajectory1dGenerator(
       lane_change_status_(lane_change_status),
       cruising_speed_(cruising_speed),
       feasible_region_(init_s) {
-        stop_distance_ = FLAGS_longitudinal_safe_distance;
-      }
+  stop_distance_ = FLAGS_longitudinal_safe_distance;
+}
 
 bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const

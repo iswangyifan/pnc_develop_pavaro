@@ -159,6 +159,12 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
           SLOT(ClickRightLaneChangeButton()));
   lane_change_hl->addWidget(right_lane_change_but_);
 
+  pull_over_but_ = new QPushButton();
+  pull_over_but_->setText("PullOver");
+  connect(pull_over_but_, SIGNAL(clicked()), this,
+          SLOT(ClickPullOverButton()));
+  lane_change_hl->addWidget(pull_over_but_);
+
   lane_change_group_->setLayout(lane_change_hl);
   grid->addWidget(lane_change_group_, 6, 0, 1, 3);
 
@@ -323,6 +329,14 @@ void SimulationPanel::ClickCancelLaneChangeButton() {
   geometry_msgs::msg::PoseStamped des_point;
   des_point.header.frame_id = "lane_change";
   des_point.pose.position.x = 0;
+  planning_cmd_pub_->publish(des_point);
+}
+
+void SimulationPanel::ClickPullOverButton() {
+  // publish start command
+  geometry_msgs::msg::PoseStamped des_point;
+  des_point.header.frame_id = "lane_change";
+  des_point.pose.position.x = 2.0;
   planning_cmd_pub_->publish(des_point);
 }
 

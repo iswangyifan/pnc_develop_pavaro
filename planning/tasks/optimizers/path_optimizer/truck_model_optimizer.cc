@@ -230,7 +230,8 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
     init_kappa = reference_point.kappa();
   }
 
-  if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) {
+  if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE &&
+      !has_target_) {
     if (std::fabs(l) < 0.1 && 
         std::fabs(tractor_theta_error) < 1.0 / 180.0 * M_PI) {
       l = 0.0;
