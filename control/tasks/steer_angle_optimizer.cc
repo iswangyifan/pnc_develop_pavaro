@@ -199,7 +199,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   double steering_angle_rate =
       (steer_angle - pre_steering_angle_) / FLAGS_control_period;  // rad/s
 
-  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL && local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
     steer_angle = real_steer_angel_limit;
   }
 

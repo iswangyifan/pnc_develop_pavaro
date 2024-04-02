@@ -99,40 +99,6 @@ stage_config: {
   }
   task_config: {
     task_type: PATH_OPTIMIZER
-    path_optimizer_config {
-      enabled: true
-      enable_multi_thread: true
-      defalut_weights {
-        speed: 2.78
-        weights {
-          area: 1.5
-          l: 10.0
-          theta: 10.0
-          beta: 0.0
-          kappa: 100000.0
-          dkappa: 10000000.0
-          target_l_slack: 1000.0
-          target_theta_slack: 100.0
-          max_target_l_slack: 0
-          max_target_theta_slack: 0
-        }
-      }
-      lane_change_weights {
-        speed: 2.78
-        weights {
-          area: 1.5
-          l: 10.0
-          theta: 100.0
-          beta: 0.0
-          kappa: 100000.0
-          dkappa: 10000000.0
-          target_l_slack: 1000.0
-          target_theta_slack: 100.0
-          max_target_l_slack: 0
-          max_target_theta_slack: 0
-        }
-      }
-    }
   }
   task_config: {
     task_type: PATH_DECIDER

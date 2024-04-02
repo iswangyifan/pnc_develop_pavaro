@@ -55,6 +55,12 @@ class LaneDecider {
 
   bool PreLaneChangeDesision(
       Frame* const frame, LaneChangeDirection* const direction);
+      
+  bool CheckCurReferencelineShort(LaneChangeDirection* direction);
+
+  bool CheckCurrentLaneDeath(Frame* const frame, LaneChangeDirection* direction);
+
+  bool CheckCurrentLaneEmergency(Frame* const frame, LaneChangeDirection* direction);
 
   bool CheckAheadObsIsStatic(
       Frame* const frame, LaneChangeDirection* const direction);

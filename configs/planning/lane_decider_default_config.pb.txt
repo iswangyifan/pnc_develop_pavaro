@@ -21,9 +21,12 @@ min_dis_thr: 20
 max_dis_thr: 140
 enable_lane_change: true
 enable_lane_change_ego_speed: true
+enable_lane_change_reference_line_short: true
 enable_lane_change_non_right_road: true
 enable_lane_change_static_obstacle: true
 enable_lane_change_low_speed_obstacle: true
+enable_lane_change_away_death_lane: true
+enable_lane_change_away_emergency_lane: true
 prepare_speed_lower_factor: 0.8
 prepare_speed_upper_factor: 1.3
 prepare_speed_step: 1.0
@@ -52,6 +55,7 @@ front_low_speed_level_one_counter_thr: 100
 front_low_speed_level_two_counter_thr: 50
 front_low_speed_level_three_counter_thr: 20
 front_static_obst_dis_thr: 150.0
+reference_line_short_for_lane_change_thr: 120.0
 
 ego_speed_lane_change_dis_scheduler: {
 	scheduler {

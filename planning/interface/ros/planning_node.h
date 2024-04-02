@@ -25,6 +25,7 @@
 #include "routing_msgs/msg/routing_info.hpp"
 #include "planning_msgs/msg/planning.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "perception_nn_msgs/msg/objects.hpp"
 
 class PlanningNode : public rclcpp::Node {
  public:
@@ -61,6 +62,8 @@ class PlanningNode : public rclcpp::Node {
 
   void routing_callback(const routing_msgs::msg::RoutingInfo msg);
 
+  void traffic_light_callback(const perception_nn_msgs::msg::Objects::SharedPtr msg);
+
   void PublishDebugMarker(const planning_msgs::msg::Planning& traj);
 
   void GetDestinationFromConfigs();
@@ -93,8 +96,11 @@ class PlanningNode : public rclcpp::Node {
       sub_panel_cmd_;
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr
       sub_routing_;
-      
-  // Publisher
+
+  rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
+      sub_traffic_light_;
+
+    // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       pub_debug_marker_;

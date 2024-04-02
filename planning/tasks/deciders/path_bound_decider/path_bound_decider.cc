@@ -229,7 +229,8 @@ bool PathBoundDecider::Process(
       internal_->mutable_planning_status()
           ->mutable_emergency_pull_over_status()
           ->clear_position();
-      internal_->mutable_planning_status()->clear_parking_space();   
+      internal_->mutable_planning_status()->clear_parking_space();  
+      internal_->mutable_planning_status()->mutable_parking_space()->set_id(-1); 
     }
     // Draw ego box, pull over position, reference line
     // DrawPullOverInfo(reference_line_info->reference_line());
@@ -243,6 +244,8 @@ bool PathBoundDecider::Process(
       internal_->mutable_planning_status()
           ->mutable_emergency_pull_over_status()
           ->clear_position();
+      internal_->mutable_planning_status()->clear_parking_space();
+      internal_->mutable_planning_status()->mutable_parking_space()->set_id(-1);
     }
     /*-----------------------------fallback bound-----------------------------*/
     // Initialize the path boundaries to be an indefinitely large area.
@@ -510,14 +513,16 @@ bool PathBoundDecider::SearchPullOverPosition(
     ADEBUG << "path bound size is " << path_bound.size();
     return false;
   }
-  constexpr double kPulloverLonSearchCoeff = 1.5;
-  constexpr double kPulloverLatSearchCoeff = 1.5;
+  const double lon_search_coeff =
+      config_.path_bound_decider_config().pull_over_lon_search_coeff();
+  const double lat_search_coeff =
+      config_.path_bound_decider_config().pull_over_lat_search_coeff();
 
   // Search for a feasible location for pull-over.
   const double pull_over_space_length =
-      kPulloverLonSearchCoeff * adc_length_ +
+      lon_search_coeff * adc_length_ +
       config_.path_bound_decider_config().pull_over_obstacle_buffer();
-  const double pull_over_space_width = kPulloverLatSearchCoeff * adc_width_;
+  const double pull_over_space_width = lat_search_coeff * adc_width_;
   ADEBUG << "pull_over_space_length is " << pull_over_space_length
          << ", pull_over_space_width is " << pull_over_space_width;
   // 2. Find a window that is close to road-edge.
@@ -591,12 +596,12 @@ bool PathBoundDecider::SearchPullOverPosition(
       }
 
       // const double back_clear_to_total_length_ratio =
-      //     (0.5 * (kPulloverLonSearchCoeff - 1.0) * adc_length_ +
+      //     (0.5 * (lon_search_coeff - 1.0) * adc_length_ +
       //      back_edge_to_base +
       //      config_.path_bound_decider_config().pull_over_obstacle_buffer()) /
-      //     adc_length_ / kPulloverLonSearchCoeff;
+      //     adc_length_ / lon_search_coeff;
       const double back_clear_to_total_length_ratio =
-          1 - (0.5 * (kPulloverLonSearchCoeff - 1.0) * adc_length_ +
+          1 - (0.5 * (lon_search_coeff - 1.0) * adc_length_ +
                truck_config.tractor_config().front_overhang_length() +
                truck_config.tractor_config().wheel_base()) /
                   pull_over_space_length;
@@ -652,8 +657,8 @@ bool PathBoundDecider::SearchPullOverPosition(
 
       double length_front = pull_over_space_length * (1 - back_clear_to_total_length_ratio);
       double length_back = back_clear_to_total_length_ratio * pull_over_space_length;
-      double width_left = kPulloverLatSearchCoeff * adc_width_ / 2.0;
-      double width_right = kPulloverLatSearchCoeff * adc_width_ / 2.0;
+      double width_left = lat_search_coeff * adc_width_ / 2.0;
+      double width_right = lat_search_coeff * adc_width_ / 2.0;
 
       pull_over_status->set_length_front(length_front);
       pull_over_status->set_length_back(length_back);
@@ -703,10 +708,11 @@ int PathBoundDecider::IsPointWithinPathBound(
   ADEBUG << "std::get<2>(path_bound[idx_before]) " << std::get<2>(path_bound[idx_before]);
   ADEBUG << "std::get<1>(path_bound[idx_after]) " << std::get<1>(path_bound[idx_after]);
   ADEBUG << "std::get<2>(path_bound[idx_after]) " << std::get<2>(path_bound[idx_after]);
-  if (std::get<1>(path_bound[idx_before]) <= point_right_l &&
-      std::get<2>(path_bound[idx_before]) >= point_left_l &&
-      std::get<1>(path_bound[idx_after]) <= point_right_l &&
-      std::get<2>(path_bound[idx_after]) >= point_left_l) {
+  const double lat_buffer = 0.5;
+  if (std::get<1>(path_bound[idx_before]) <= point_right_l + lat_buffer &&
+      std::get<2>(path_bound[idx_before]) >= point_left_l - lat_buffer &&
+      std::get<1>(path_bound[idx_after]) <= point_right_l + lat_buffer &&
+      std::get<2>(path_bound[idx_after]) >= point_left_l - lat_buffer) {
     return idx_after;
   }
   ADEBUG << "Laterally outside the boundary.";

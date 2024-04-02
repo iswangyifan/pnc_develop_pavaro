@@ -103,8 +103,8 @@ bool MassIdentification::Execute(const LocalView &local_view,
   if (run_count_ >= 100) {
     if (!EstimateVehicleMass(local_view, debug)) {
       AERROR << "estimate vehicle mass failed. ";
-      cmd->set_vehicle_mass(injector_->vehicle_mass());
-      return false;
+    } else {
+      // injector_->set_vehicle_mass(weight_mean_divide_);
     }
   }
 
@@ -115,9 +115,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
     run_1Hz_count_ = 0;
   }
 
-  // injector_->set_vehicle_mass(weight_mean_divide_);
   cmd->set_vehicle_mass(injector_->vehicle_mass());
-
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
   return true;
@@ -130,8 +128,7 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
   ADEBUG << "enter EstimateVehicleMass. ";
   double v_ego = pnc::TruckStateProvider::speed();
   double steer_angle_deg =
-      local_view.chassis_info->steer_info().steer_angle_actual() * 180 /
-      M_PI;
+      local_view.chassis_info->steer_info().steer_angle_actual() * 180 / M_PI;
   double wheel_torque =
       local_view.chassis_info->throttle_info().motor_torque_actual();
   double pitch_angle = pnc::TruckStateProvider::pitch();
@@ -233,6 +230,8 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
 
 bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
                                                    double y) {
+  ADEBUG << "deque_x_.size(): " << deque_x_.size() << ",data_size: " << data_size << ",x: " << x << 
+  ",sum_x_: " << sum_x_ << ",sum_x_ / deque_x_.size(): " << sum_x_ / deque_x_.size();
   if (deque_x_.size() >= data_size && x < (0.7 * sum_x_ / deque_x_.size())) {
     return false;
   }
@@ -240,6 +239,7 @@ bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
       deque_x_.size() > 50) {
     x *= 0.2;  // 减少异常数据的影响
     y *= 0.2;
+    ADEBUG << "aaaa ";
   }
   deque_x_.push_back(x);
   deque_y_.push_back(y);

@@ -299,7 +299,7 @@ bool ControlNode::Init() {
   control_writer_ = this->create_publisher<control_msgs::msg::Control>(
       control_topic, control_topic_queue_length);
   marker_writer_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
-      "/pnc/control/predicted_trajectory_topic", 1);
+      "/pnc/control/predicted_trajectory_topic", 10);
 
   if (!control_.Init(proto_config_file_path_)) {
     AERROR << "Init() Failed!";
@@ -380,7 +380,7 @@ void ControlNode::ControlTrajectoriesVisualization(
   marker_writer_->publish(temp_marker_array);
 
   if (local_view_.hnp_status->status() !=
-      deepway::pnc::HNPStatus::HNP_CONTROL) {
+      deepway::pnc::HNPStatus::HNP_CONTROL && local_view_.hnp_status->status() != deepway::pnc::HNPStatus::HNP_MRM_1) {
     return;
   }
   if (control_command.debug().mpc_debug().predicted_trajectory().empty() ||

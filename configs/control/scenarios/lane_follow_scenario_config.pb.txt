@@ -44,7 +44,7 @@ stage_config: {
       delta_phi: 1.57
 
       find_matched_point_by_position: false
-      matched_point_switch_speed_threshold: 2.0
+      matched_point_switch_speed_threshold: -1.0
 
       enable_endpoint_lat_compensation: false
       endpoint_lat_speed_threshold: 3.33
@@ -294,12 +294,12 @@ stage_config: {
       enable_mass_identification_task: true
       mass_filter_window_size: 30
       enable_mass_filter: false
-      is_empty_trailer: false
+      is_empty_trailer: true
       is_half_trailer: false
       is_full_trailer: false
       vehicle_empty_trailer_mass: 17946
       vehicle_half_trailer_mass: 33806
-      vehicle_full_trailer_mass: 49666
+      vehicle_full_trailer_mass: 43000
       resistance_force_table {
         scheduler{
           speed_kph : 10
@@ -603,7 +603,7 @@ stage_config: {
       angle_filter_cutoff_freq: -10.0
       steer_angle_not_move_threshold: 0.01
       real_steer_limit: 0.017
-      enable_steering_offset: false
+      enable_steering_offset: true
       leadlag_config: {
         intermediate_state_saturation_level: 3000
         alpha: 1.0
