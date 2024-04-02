@@ -565,6 +565,7 @@ void DebugTool::GenerateChart() {
     const auto& charts = planning_traj.debug.charts;
     int size = charts.size();
     if (size == 0) {
+      usleep(1000);
       continue;
     } else {
       if (size <= 4) {
