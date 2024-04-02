@@ -23,7 +23,7 @@ MpcSlOptimizer::~MpcSlOptimizer() {}
 
 bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
   config_ = config.mpc_sl_optimizer_config();
-  ADEBUG << "MpcSlOptimizerConfig: " << config_.ShortDebugString();
+  // ADEBUG << "MpcSlOptimizerConfig: " << config_.ShortDebugString();
 
   loadTruckParameter();
 
@@ -34,7 +34,9 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
 
   // init vehicle model matrix
   matrix_a_ = Eigen::MatrixXd::Zero(state_size_, state_size_);
+  matrix_a_(2, 3) = 1.0;
   matrix_b_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
+  matrix_b_(3, 1) = 1.0;
   matrix_w_ = Eigen::VectorXd::Zero(state_size_);
   matrix_ad_ = matrix_a_;
   matrix_bd_ = matrix_b_;
@@ -58,7 +60,6 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
                    matrix_rd_, config_.delta_lat(), config_.delta_heading(),
                    config_.delta_lon(), config_.delta_speed());
 
-  ADEBUG << "set boundary parameters";
   InitControlBound();  // bound may change by time
 
   mpc_solver_.SetControlBound(lower_control_bound_, upper_control_bound_,
@@ -159,92 +160,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
     return false;
   }
 
-  const double find_matched_point_time = pnc::Time::NowInSeconds();
-  ADEBUG << " matched point time: = " << std::fixed << std::setprecision(10)
-         << find_matched_point_time << " s. ";
-  auto result = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
-      find_matched_point_time);
-
-  index_ = result.first;
-  matched_point_ = result.second;
-
-  debug->mutable_matched_point()->CopyFrom(matched_point_);
-  ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
-  ADEBUG << "index: " << index_;
-
-  double s_matched = 0.0;
-  double s_dot_matched = 0.0;
-  double d_matched = 0.0;
-  double d_dot_matched = 0.0;
-
-  auto matched_position_point =
-      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
-  ADEBUG << "matched_position_point: "
-         << matched_position_point.ShortDebugString();
-
-  trajectory_analyzer_.ToTrajectoryFrame(
-      0, 0, 0, pnc::TruckStateProvider::speed(),
-      matched_position_point.path_point(), &s_matched, &s_dot_matched,
-      &d_matched, &d_dot_matched);
-
-  injector_->set_s_matched(s_matched);
-  injector_->set_s_dot_matched(s_dot_matched);
-
-  const double linear_v = pnc::TruckStateProvider::speed();
-  const double linear_a = pnc::TruckStateProvider::acceleration();
-  double heading_error =
-      pnc::NormalizeAngle(0.0 - matched_position_point.path_point().theta());
-  double lon_speed = linear_v * std::cos(heading_error);
-  double lon_acceleration = linear_a * std::cos(heading_error);
-  double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
-                                             linear_v * std::sin(heading_error);
-
-  debug->set_station_reference(matched_point_.path_point().s());
-  debug->set_station_feedback(s_matched);
-  double station_error = matched_point_.path_point().s() - s_matched;
-  debug->set_mpc_s_error(station_error);
-
-  debug->set_speed_reference(matched_point_.v());
-  debug->set_speed_feedback(lon_speed);
-  debug->set_speed_error(matched_point_.v() - s_dot_matched);
-
-  debug->set_acceleration_reference(matched_point_.a());
-  debug->set_acceleration_feedback(lon_acceleration);
-  debug->set_acceleration_error(matched_point_.a() -
-                                lon_acceleration / one_minus_kappa_lat_error);
-
-  const double dx = 0.0 - matched_position_point.path_point().x();
-  const double dy = 0.0 - matched_position_point.path_point().y();
-
-  matched_theta_ = matched_position_point.path_point().theta();
-  const double cos_matched_theta =
-      std::cos(matched_position_point.path_point().theta());
-  const double sin_matched_theta =
-      std::sin(matched_position_point.path_point().theta());
-
-  const double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
-  debug->set_mpc_l_error(lateral_error);
-
-  debug->set_ref_heading(matched_position_point.path_point().theta());
-  const double delta_theta =
-      pnc::NormalizeAngle(0.0 - matched_position_point.path_point().theta());
-  debug->set_heading_error(delta_theta);
-
-  ADEBUG << "MPC s error = " << station_error << " m; "
-         << "MPC l error = " << lateral_error << " m. "
-         << "MPC speed error = " << debug->speed_error() << " m. ";
-
-  double real_steering_angle =
-      local_view.chassis_info->steer_info().steer_angle_actual() * M_PI / 180 /
-      steer_ratio_;
-
   // init state
-  matrix_state_(0, 0) = debug->mpc_l_error();
-  matrix_state_(1, 0) = debug->heading_error();
-  matrix_state_(2, 0) = debug->station_reference();
-  matrix_state_(3, 0) = debug->speed_reference();
-
-  ADEBUG << "init matrix_state_: " << matrix_state_;
+  InitialMatrixState(debug);
 
   // apply time delay compensation to the initial state
 
@@ -252,7 +169,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   const double input_delay = 0.00;
   // set mpc initial time
   const double mpc_init_start_time =
-      matched_position_point.relative_time() + input_delay;
+      matched_position_point_.relative_time() + input_delay;
   double ref_start_time = matched_point_.relative_time() + input_delay;
 
   ADEBUG << "mpc_init_start_time: " << mpc_init_start_time;
@@ -268,14 +185,12 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "added_point_: " << added_point_;
   ADEBUG << "sub_point_: " << sub_point_;
 
-  // check trajectory length
-  const double mpc_init_end_time =
-      mpc_init_start_time + prediction_horizon_ * mpc_ts_;
+  size_t max_point_threshold = 20;
+  added_point_ = std::min(added_point_, max_point_threshold);
+  sub_point_ = std::min(sub_point_, max_point_threshold);
 
-  if (mpc_init_end_time >
-      trajectory_analyzer_.trajectory_points().back().relative_time()) {
-    ADEBUG << "MPC Path is too short for prediction";
-    // return false;
+  if (added_point_ > 10) {
+    AERROR << "longitudinal error may be too large !";
   }
 
   // resample trajectory with mpc sampling time
@@ -286,13 +201,13 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
                                  sub_point_ * mpc_ts_);
   }
 
-  for (size_t i = 0; i < mpc_sample_time.size(); i++) {
-    ADEBUG << "mpc_sample_time: " << mpc_sample_time[i];
-  }
+  // for (size_t i = 0; i < mpc_sample_time.size(); i++) {
+  //   ADEBUG << "mpc_sample_time: " << mpc_sample_time[i];
+  // }
 
-  ADEBUG << "before resample time = "
-         << pnc::Time::NowInMilliSeconds() - find_matched_point_time * 1000
-         << " ms. ";
+  // ADEBUG << "before resample time = "
+  //        << pnc::Time::NowInMilliSeconds() - find_matched_point_time * 1000
+  //        << " ms. ";
 
   const double find_resample_trajectory_time = pnc::Time::NowInMilliSeconds();
   resample_trajectory_.clear();
@@ -316,13 +231,6 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   // update Q R
   // UpdateQRMatrix(debug);
-
-  // solver
-
-  double steer_angle_raw = 0.0;
-  double steer_angle_rate_raw = 0.0;
-  double acc_raw = 0.0;
-  double jerk_raw = 0.0;
 
   // raw predicted state vec
   std::vector<double> predicted_state;
@@ -379,10 +287,11 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_calculated_cost_time(end_time - start_time);
   ADEBUG << "MPC calculating time = " << end_time - start_time << " ms. ";
 
-  steer_angle_raw = control_cmd[0];
-  acc_raw = control_cmd[1];
-  jerk_raw = (control_cmd[3] - control_cmd[1]) / mpc_ts_;
-  steer_angle_rate_raw = (control_cmd[1] - control_cmd[0]) / mpc_ts_;
+  const double steer_angle_raw = control_cmd[0];
+  const double acc_raw = control_cmd[1];
+  const double jerk_raw = (control_cmd[3] - control_cmd[1]) / mpc_ts_;
+  const double steer_angle_rate_raw =
+      (control_cmd[1] - control_cmd[0]) / mpc_ts_;
 
   // mpc calculation result
   injector_->set_acceleration(acc_raw);
@@ -468,28 +377,96 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   return true;
 }
 
-Eigen::VectorXd MpcSlOptimizer::GetInitialState() {
-  Eigen::VectorXd x0 = Eigen::VectorXd::Zero(state_size_);
+void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
+  const double find_matched_point_time = pnc::Time::NowInSeconds();
+  // ADEBUG << " matched point time: = " << std::fixed << std::setprecision(10)
+  //        << find_matched_point_time << " s. ";
+  auto result = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
+      find_matched_point_time);
+  index_ = result.first;
+  matched_point_ = result.second;
 
-  // lat error
+  debug->mutable_matched_point()->CopyFrom(matched_point_);
+  ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
+  // ADEBUG << "index: " << index_;
 
-  // lon error
+  double s_matched = 0.0;
+  double s_dot_matched = 0.0;
+  double d_matched = 0.0;
+  double d_dot_matched = 0.0;
 
-  // const auto& lat_err = data.lateral_err;
-  // const auto& steer =
-  //     m_use_steer_prediction ? data.predicted_steer : data.steer;
-  // const auto& yaw_err = data.yaw_err;
+  matched_position_point_ =
+      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+  ADEBUG << "matched_position_point_: "
+         << matched_position_point_.ShortDebugString();
 
-  // const auto vehicle_model = m_vehicle_model_ptr->modelName();
+  trajectory_analyzer_.ToTrajectoryFrame(
+      0, 0, 0, pnc::TruckStateProvider::speed(),
+      matched_position_point_.path_point(), &s_matched, &s_dot_matched,
+      &d_matched, &d_dot_matched);
 
-  // x0 << lat_err, yaw_err, steer, lon_error, speed_error;
+  injector_->set_s_matched(s_matched);
+  injector_->set_s_dot_matched(s_dot_matched);
 
-  return x0;
+  const double linear_v = pnc::TruckStateProvider::speed();
+  const double linear_a = pnc::TruckStateProvider::acceleration();
+  double heading_error =
+      pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
+  double lon_speed = linear_v * std::cos(heading_error);
+  double lon_acceleration = linear_a * std::cos(heading_error);
+  double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
+                                             linear_v * std::sin(heading_error);
+
+  debug->set_station_reference(matched_point_.path_point().s());
+  debug->set_station_feedback(s_matched);
+  double station_error = matched_point_.path_point().s() - s_matched;
+  debug->set_mpc_s_error(station_error);
+
+  debug->set_speed_reference(matched_point_.v());
+  debug->set_speed_feedback(lon_speed);
+  debug->set_speed_error(matched_point_.v() - s_dot_matched);
+
+  debug->set_acceleration_reference(matched_point_.a());
+  debug->set_acceleration_feedback(lon_acceleration);
+  debug->set_acceleration_error(matched_point_.a() -
+                                lon_acceleration / one_minus_kappa_lat_error);
+
+  const double dx = 0.0 - matched_position_point_.path_point().x();
+  const double dy = 0.0 - matched_position_point_.path_point().y();
+
+  matched_theta_ = matched_position_point_.path_point().theta();
+  const double cos_matched_theta =
+      std::cos(matched_position_point_.path_point().theta());
+  const double sin_matched_theta =
+      std::sin(matched_position_point_.path_point().theta());
+
+  const double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
+  debug->set_mpc_l_error(lateral_error);
+
+  debug->set_ref_heading(matched_position_point_.path_point().theta());
+  const double delta_theta =
+      pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
+  debug->set_heading_error(delta_theta);
+
+  ADEBUG << "MPC s error = " << station_error << " m; "
+         << "MPC l error = " << lateral_error << " m. "
+         << "MPC speed error = " << debug->speed_error() << " m. ";
+}
+
+void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
+  ComputeLongitudinalLateralErrors(debug);
+
+  matrix_state_(0, 0) = debug->mpc_l_error();
+  matrix_state_(1, 0) = debug->heading_error();
+  matrix_state_(2, 0) = debug->station_reference();
+  matrix_state_(3, 0) = debug->speed_reference();
+
+  ADEBUG << "init matrix_state_: " << matrix_state_;
 }
 
 void MpcSlOptimizer::UpdateMatrixStateBound(
     const std::vector<pnc::TrajectoryPoint>& resample_trajectory) {
-  // set reference value-----------------
+  // set reference value
   Eigen::VectorXd reference_state = Eigen::VectorXd::Zero(state_size_);
   reference_state_vec_.resize(prediction_horizon_ + 1, reference_state);
 
@@ -513,11 +490,12 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
    * dx3/dt = x4
    * dx4/dt = acc
    *
-   * Linearized model around reference point (v = v_r, th = th_r, steer = steer_r) 
-   * dx/dt = [0, vr, 0, 0] * x + [0,                   0] * u + [0                           ] 
-   *         [0,  0, 0, 0]       [vr/W/cos(steer_r)^2, 0]       [-vr*steer_r/W/cos(steer_r)^2]
-   *         [0,  0, 0, 1]       [0,                   0]       [0                           ]
-   *         [0,  0, 0, 0]       [0,                   1]       [0                           ]
+   * Linearized model around reference point (v = v_r, th = th_r, steer =
+   * steer_r) dx/dt = [0, vr, 0, 0] * x + [0,                   0] * u + [0 ]
+   *         [0,  0, 0, 0]       [vr/W/cos(steer_r)^2, 0]
+   * [-vr*steer_r/W/cos(steer_r)^2] [0,  0, 0, 1]       [0,                   0]
+   * [0                           ] [0,  0, 0, 0]       [0,                   1]
+   * [0                           ]
    */
 
   // update matrix, A B C. based on reference point
@@ -535,18 +513,15 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
       delta_r = max_steer_degree_ * static_cast<double>(sign(delta_r));
     }
 
-    double cos_delta_r_squared_inv =
+    const double cos_delta_r_squared_inv =
         1 / (std::cos(delta_r) * std::cos(delta_r));
 
     matrix_a_(0, 1) = velocity;
-    matrix_a_(2, 3) = 1.0;
-
     matrix_b_(1, 0) = velocity / wheel_base_ * cos_delta_r_squared_inv;
-    matrix_b_(3, 1) = 1.0;
-
     matrix_w_(1) =
         -1 * velocity / wheel_base_ * delta_r * cos_delta_r_squared_inv;
 
+    // for debug
     // ADEBUG << "matrix_a_: " << matrix_a_;
     // ADEBUG << "matrix_b_: " << matrix_b_;
     // ADEBUG << "matrix_w_: " << matrix_w_;
@@ -554,17 +529,18 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     // bilinear discretion for ZOH system
 
     Eigen::MatrixXd I = Eigen::MatrixXd::Identity(state_size_, state_size_);
-    const Eigen::MatrixXd i_dt2a_inv =
-        (I - mpc_ts_ * 0.5 * matrix_a_).inverse();
-    matrix_ad_ = i_dt2a_inv * (I + mpc_ts_ * 0.5 * matrix_a_);
+    // const Eigen::MatrixXd i_dt2a_inv =
+    //     (I - mpc_ts_ * 0.5 * matrix_a_).inverse();
+    // matrix_ad_ = i_dt2a_inv * (I + mpc_ts_ * 0.5 * matrix_a_);
     // matrix_bd_ = i_dt2a_inv * matrix_b_ * mpc_ts_;
     // matrix_wd_ = i_dt2a_inv * matrix_w_ * mpc_ts_;
+    matrix_ad_ = I + mpc_ts_ * matrix_a_;
     matrix_bd_ = matrix_b_ * mpc_ts_;
     matrix_wd_ = matrix_w_ * mpc_ts_;
     // for debug
-    ADEBUG << "matrix_ad_: " << matrix_ad_;
-    ADEBUG << "matrix_bd_: " << matrix_bd_;
-    ADEBUG << "matrix_wd_: " << matrix_wd_;
+    // ADEBUG << "matrix_ad_: " << matrix_ad_;
+    // ADEBUG << "matrix_bd_: " << matrix_bd_;
+    // ADEBUG << "matrix_wd_: " << matrix_wd_;
 
     matrix_a_vec_[i] = matrix_ad_;
     matrix_b_vec_[i] = matrix_bd_;
@@ -582,26 +558,24 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
                                       .path_point()
                                       .theta());  // heading error
 
-    // algorithm blew not right !!!!
     size_t resample_station_index = 0;
     if (sub_point_ <= 0) {
       resample_station_index = i + added_point_;
 
     } else {
       resample_station_index = i;
-      ADEBUG << "sub_point_: " << sub_point_;
+      // ADEBUG << "sub_point_: " << sub_point_;
     }
 
     if (resample_station_index < 0) {
       resample_station_index = 0;
     }
-
     if (resample_station_index >= resample_trajectory.size()) {
       resample_station_index = resample_trajectory.size() - 1;
     }
-    ADEBUG << "resample_station_index: " << resample_station_index;
-    ADEBUG << "resample_trajectory.size() - 1: "
-           << resample_trajectory.size() - 1;
+    // ADEBUG << "resample_station_index: " << resample_station_index;
+    // ADEBUG << "resample_trajectory.size() - 1: "
+    //        << resample_trajectory.size() - 1;
 
     reference_state(2) = resample_trajectory[resample_station_index]
                              .path_point()
@@ -618,31 +592,30 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
 }
 
-// blew function nedd double confirm
+// blew function need double confirm
 void MpcSlOptimizer::CalculatePredictedTrajectory(
     const std::vector<double>* const predicted_state, MpcSlDebug* const debug) {
   double relative_time_debug = matched_point_.relative_time();
   double previous_speed = 0.0;
 
   for (int i = 0; i <= prediction_horizon_; i++) {
-    predicted_trajectory_[i].mutable_path_point()->set_x(
-        resample_trajectory_[i].path_point().x() -
-        std::sin(resample_trajectory_[i].path_point().theta()) *
-            predicted_state->at(i * 4 + 0));
-
-    predicted_trajectory_[i].mutable_path_point()->set_y(
-        resample_trajectory_[i].path_point().y() -
-        std::cos(resample_trajectory_[i].path_point().theta()) *
-            predicted_state->at(i * 4 + 0));
-
     predicted_trajectory_[i].mutable_path_point()->set_theta(
-        predicted_state->at(i * 4 + 1));
-
+        -1 * predicted_state->at(i * 4 + 1));
     ADEBUG << "s:" << predicted_state->at(i * 4 + 2);
     predicted_trajectory_[i].set_v(predicted_state->at(i * 4 + 3));
 
+    predicted_trajectory_[i].mutable_path_point()->set_x(
+        matrix_state_(0) +
+        predicted_trajectory_[i].v() *
+            std::cos(predicted_trajectory_[i].path_point().theta()));
+
+    predicted_trajectory_[i].mutable_path_point()->set_y(
+        matrix_state_(1) +
+        predicted_trajectory_[i].v() *
+            std::sin(predicted_trajectory_[i].path_point().theta()));
+
     predicted_trajectory_[i].set_relative_time(
-        resample_trajectory_[i].relative_time());
+        resample_trajectory_[i + sub_point_].relative_time());
 
     if (i == 0) {
       predicted_trajectory_[i].set_a(

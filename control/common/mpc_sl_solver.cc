@@ -38,10 +38,10 @@ void MpcSlSolver::Init(const MpcSolverConfig &config,
   delta_state_ = Eigen::VectorXd::Zero(state_dim_);
   delta_state_ << delta_lat, delta_heading, delta_lon, delta_speed;
 
-  ADEBUG << "matrix_q_: " << matrix_q_;
-  ADEBUG << "matrix_q_f_: " << matrix_q_f_;
-  ADEBUG << "matrix_r_: " << matrix_r_;
-  ADEBUG << "matrix_r_d_: " << matrix_r_d_;
+  // ADEBUG << "matrix_q_: " << matrix_q_;
+  // ADEBUG << "matrix_q_f_: " << matrix_q_f_;
+  // ADEBUG << "matrix_r_: " << matrix_r_;
+  // ADEBUG << "matrix_r_d_: " << matrix_r_d_;
 
   state_num_ = state_dim_ * (prediction_horizon_ + 1);
   control_num_ = control_dim_ * control_horizon_;
@@ -56,8 +56,6 @@ void MpcSlSolver::Init(const MpcSolverConfig &config,
     settings_->polish = config_.polish();
     settings_->scaled_termination = true;
     settings_->verbose = config_.enable_print_log();
-    ADEBUG << "enable_print_log: " << config_.enable_print_log();
-
     settings_->max_iter = config_.max_iteration();
     settings_->eps_abs = config_.eps_abs();
     settings_->warm_start = config_.enable_warm_start();
@@ -83,7 +81,6 @@ void MpcSlSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
                          const std::vector<Eigen::VectorXd> &matrix_x_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
 
-  //  for debug
   // for (size_t i = 0; i < matrix_a.size(); i++) {
   //   ADEBUG << "i:" << i << ", matrix_a_vec :" << matrix_a[i];
   //   ADEBUG << "i:" << i << ", matrix_b_vec :" << matrix_b[i];
@@ -91,8 +88,7 @@ void MpcSlSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
   // }
 
   matrix_x_ref_ = std::move(matrix_x_ref);
-
-  ADEBUG << "[MpcSolver] matrix_initial_x: " << matrix_initial_x;
+  // ADEBUG << "[MpcSolver] matrix_initial_x: " << matrix_initial_x;
   for (auto point : matrix_x_ref_) {
     ADEBUG << "reference_state_vec_: " << point;
   }
@@ -260,19 +256,13 @@ void MpcSlSolver::CalculateMatrixAc(
     for (size_t j = 0; j < state_dim_; ++j) {
       Ac_columns[i * state_dim_ + j].emplace_back(
           i * state_dim_ + j + state_dim_, matrix_a[i, i](j, j));
-      if (j == 2) {
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ - 2, matrix_a[i, i](j - 2, j));
+      if (j == 1) {
         Ac_columns[i * state_dim_ + j].emplace_back(
             i * state_dim_ + j + state_dim_ - 1, matrix_a[i, i](j - 1, j));
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ + 1, matrix_a[i, i](j + 1, j));
       }
       if (j == 3) {
         Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ - 3, matrix_a[i, i](j - 3, j));
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ - 2, matrix_a[i, i](j - 2, j));
+            i * state_dim_ + j + state_dim_ - 1, matrix_a[i, i](j - 1, j));
       }
     }
 
@@ -280,13 +270,23 @@ void MpcSlSolver::CalculateMatrixAc(
     if (i < control_horizon_) {
       for (size_t j = 0; j < control_dim_; j++) {
         // matrix B Top
+        if (j == 0) {
+          Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
+              i * state_dim_ + j + state_dim_ + 1, matrix_b[i, i](j + 1, j));
+        }
+
         Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
             i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
         ++value_index;
       }
     } else {
       // matrix B Bottom
+
       for (size_t j = 0; j < control_dim_; j++) {
+        if (j == 0) {
+          Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
+              i * state_dim_ + j + state_dim_ + 1, matrix_b[i, i](j + 1, j));
+        }
         Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
             i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
       }

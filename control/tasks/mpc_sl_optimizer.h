@@ -32,7 +32,8 @@ class MpcSlOptimizer : public Task {
   void loadTruckParameter();
   bool LoadInitialQRState();
   void InitControlBound();
-  Eigen::VectorXd GetInitialState();
+  void InitialMatrixState(MpcSlDebug* const debug);
+  void ComputeLongitudinalLateralErrors(MpcSlDebug* const debug);
   void UpdateMatrixStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
 
@@ -51,6 +52,7 @@ class MpcSlOptimizer : public Task {
   TrajectoryAnalyzer trajectory_analyzer_;
 
   pnc::TrajectoryPoint matched_point_;
+  pnc::TrajectoryPoint matched_position_point_;
 
   const int state_size_ = 4;
   const int control_size_ = 2;
