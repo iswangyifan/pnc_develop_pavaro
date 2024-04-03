@@ -38,21 +38,11 @@ void MpcSolver::Init(const MpcSolverConfig &config,
   delta_state_ = Eigen::VectorXd::Zero(state_dim_);
   delta_state_ << delta_x, delta_y, delta_v, delta_phi;
 
-  // ADEBUG << "[MpcSolver] matrix_q_: " << matrix_q_;
-  // ADEBUG << "[MpcSolver] matrix_q_f_: " << matrix_q_f_;
-  // ADEBUG << "[MpcSolver] matrix_r_: " << matrix_r_;
-  // ADEBUG << "[MpcSolver] matrix_r_d_: " << matrix_r_d_;
-
   state_num_ = state_dim_ * (prediction_horizon_ + 1);
   control_num_ = control_dim_ * control_horizon_;
   total_param_num_ = state_num_ + control_num_;
-  // ADEBUG << "[MpcSolver] total_param_num: " << total_param_num_;
 
   constraint_num_ = 2 * total_param_num_ - control_dim_;
-  // ADEBUG << "[MpcSolver] constraint_num: " << constraint_num_;
-
-  matrix_first_u_lower_ = Eigen::VectorXd::Zero(control_dim_);
-  matrix_first_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
 
   // settings
   settings_ = reinterpret_cast<OSQPSettings *>(c_malloc(sizeof(OSQPSettings)));
@@ -86,15 +76,8 @@ void MpcSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
                        const Eigen::VectorXd &matrix_initial_x,
                        const std::vector<Eigen::VectorXd> &matrix_x_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
-  // ADEBUG << "matrix_first_u_lower_: " << matrix_first_u_lower_;
-  // ADEBUG << "matrix_first_u_upper_: " << matrix_first_u_upper_;
 
   matrix_x_ref_ = std::move(matrix_x_ref);
-
-  // ADEBUG << "[MpcSolver] matrix_initial_x: " << matrix_initial_x;
-  // for (auto point : matrix_x_ref_) {
-  //   ADEBUG << "reference_state_vec_: " << point;
-  // }
 
   // formulate problem
   work_data_ = reinterpret_cast<OSQPData *>(c_malloc(sizeof(OSQPData)));
@@ -356,15 +339,6 @@ void MpcSolver::CalculateConstraintVectors(
         matrix_u_lower_;
     upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
         matrix_u_upper_;
-    // add first control value limit
-    // if (i == 0) {
-    //   lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
-    //   1) =
-    //       matrix_first_u_lower_;
-    //   upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
-    //   1) =
-    //       matrix_first_u_upper_;
-    // }
   }
 
   // control dot u constraints
@@ -381,13 +355,6 @@ void MpcSolver::CalculateConstraintVectors(
   for (size_t i = 1; i < prediction_horizon_ + 1; i++) {
     lowerEquality.block(state_dim_ * i, 0, state_dim_, 1) = -1 * matrix_c[i];
   }
-  // Eigen::VectorXd upperEquality = lowerEquality;
-  // 3. Merge inequality and equality vectors
-  // *lower_bounds = Eigen::VectorXd(constraint_num_);
-  // *lower_bounds << lowerEquality, lowerInequality;
-
-  // *upper_bounds = Eigen::VectorXd(constraint_num_);
-  // *upper_bounds << upperEquality, upperInequality;
 
   for (size_t i = 0; i < state_num_; i++) {
     lower_bounds->emplace_back(lowerEquality[i]);
@@ -437,16 +404,12 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
     AERROR << "failed optimization status:\t" << osqp_workspace->info->status;
     predicted_state->resize(state_num_);
     control_cmd->resize(control_num_);
-    matrix_first_u_lower_ = matrix_u_lower_;
-    matrix_first_u_upper_ = matrix_u_upper_;
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   } else if (osqp_workspace->solution == nullptr) {
     AERROR << "The solution from OSQP is nullptr";
     predicted_state->resize(state_num_);
     control_cmd->resize(control_num_);
-    matrix_first_u_lower_ = matrix_u_lower_;
-    matrix_first_u_upper_ = matrix_u_upper_;
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   }
@@ -455,15 +418,6 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
   for (size_t i = 0; i < state_num_; ++i) {
     predicted_state->emplace_back(osqp_workspace->solution->x[i]);
   }
-  // may cause solver failed ?
-  matrix_first_u_lower_ = Eigen::VectorXd::Zero(control_dim_);
-  matrix_first_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
-  matrix_first_u_lower_ << osqp_workspace->solution->x[state_num_] -
-                               4.0 * 0.02 * 0.5,
-      osqp_workspace->solution->x[state_num_ + 1] - 0.14 * 0.02;
-  matrix_first_u_upper_ << osqp_workspace->solution->x[state_num_] +
-                               2.0 * 0.02 * 0.5,
-      osqp_workspace->solution->x[state_num_ + 1] + 0.14 * 0.02;
 
   for (size_t i = 0; i < control_num_; ++i) {
     control_cmd->emplace_back(osqp_workspace->solution->x[i + state_num_]);
@@ -495,11 +449,6 @@ void MpcSolver::SetQRUpdated(const Eigen::MatrixXd &matrix_q_updated,
   // ADEBUG << "matrix_r_: " << matrix_r_;
   // ADEBUG << "matrix_q_f_: " << matrix_q_f_;
   // ADEBUG << "matrix_r_d_: " << matrix_r_d_;
-}
-
-void MpcSolver::ResetFirstControlBound() {
-  matrix_first_u_lower_ = matrix_u_lower_;
-  matrix_first_u_upper_ = matrix_u_upper_;
 }
 
 void MpcSolver::OsqpCleanUpData(OSQPWorkspace *osqp_workspace, OSQPData *data,

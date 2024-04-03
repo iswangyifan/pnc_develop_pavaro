@@ -130,9 +130,10 @@ void ControlConversion(const control::ControlCommand& proto,
   }
 
   // debug info
-  msg->debug.cost_time = proto.debug().cost_time();
-  msg->debug.record_time = proto.debug().record_time();
-
+  msg->debug.relative_record_time = proto.debug().relative_record_time();
+  msg->debug.control_cycle_time = proto.debug().control_cycle_time();
+  msg->debug.control_node_cost_time = proto.debug().control_node_cost_time();
+  // mcp debug
   for (const auto trajectory :
        proto.debug().mpc_debug().resample_trajectory()) {
     common_msgs::msg::TrajectoryPoint point;
@@ -153,33 +154,11 @@ void ControlConversion(const control::ControlCommand& proto,
   TrajectoryPointConversion(proto.debug().longitudinal_debug().preview_point(),
                             &(msg->debug.longitudinal_debug.preview_point));
 
-  for (const auto state : proto.debug().mpc_debug().matrix_q_updated()) {
-    msg->debug.mpc_debug.matrix_q_updated.emplace_back(state);
-  }
-
-  for (const auto state : proto.debug().mpc_debug().matrix_r_updated()) {
-    msg->debug.mpc_debug.matrix_r_updated.emplace_back(state);
-  }
-
-  for (const auto state : proto.debug().mpc_debug().matrix_state()) {
-    msg->debug.mpc_debug.matrix_state.emplace_back(state);
-  }
-
-  msg->debug.mpc_debug.calculated_cost_time =
-      proto.debug().mpc_debug().calculated_cost_time();
+  msg->debug.mpc_debug.mpc_cost_time =
+      proto.debug().mpc_debug().mpc_cost_time();
   msg->debug.mpc_debug.acceleration = proto.debug().mpc_debug().acceleration();
   msg->debug.mpc_debug.steering = proto.debug().mpc_debug().steering();
   msg->debug.mpc_debug.jerk = proto.debug().mpc_debug().jerk();
-  msg->debug.mpc_debug.steer_angle_rate =
-      proto.debug().mpc_debug().steer_angle_rate();
-  msg->debug.mpc_debug.mpc_x_error_average =
-      proto.debug().mpc_debug().mpc_x_error_average();
-  msg->debug.mpc_debug.mpc_y_error_average =
-      proto.debug().mpc_debug().mpc_y_error_average();
-  msg->debug.mpc_debug.mpc_v_error_average =
-      proto.debug().mpc_debug().mpc_v_error_average();
-  msg->debug.mpc_debug.mpc_phi_error_average =
-      proto.debug().mpc_debug().mpc_phi_error_average();
   msg->debug.mpc_debug.iteration_number =
       proto.debug().mpc_debug().iteration_number();
   msg->debug.mpc_debug.solve_status = proto.debug().mpc_debug().solve_status();
@@ -199,9 +178,9 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_debug.cost_of_state_phi =
       proto.debug().mpc_debug().cost_of_state_phi();
 
-  msg->debug.mpc_debug.test_1 = proto.debug().mpc_debug().mpc_s_error();
-  msg->debug.mpc_debug.test_2 = proto.debug().mpc_debug().mpc_l_error();
-
+  msg->debug.mpc_debug.mpc_s_error = proto.debug().mpc_debug().mpc_s_error();
+  msg->debug.mpc_debug.mpc_l_error = proto.debug().mpc_debug().mpc_l_error();
+  // longitudinal debug
   msg->debug.longitudinal_debug.is_full_stop =
       proto.debug().longitudinal_debug().is_full_stop();
   msg->debug.longitudinal_debug.path_remain =
@@ -210,16 +189,20 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().longitudinal_debug().vehicle_mass();
   msg->debug.longitudinal_debug.cost_time =
       proto.debug().longitudinal_debug().cost_time();
-  // later debug
+  msg->debug.longitudinal_debug.vehicle_pitch_angle =
+      proto.debug().longitudinal_debug().vehicle_pitch_angle();
+  msg->debug.longitudinal_debug.force_grade_resistance =
+      proto.debug().longitudinal_debug().force_grade_resistance();
+  // lateral debug
   msg->debug.lateral_debug.real_steer_wheel_angle =
       proto.debug().lateral_debug().real_steer_wheel_angle();
   msg->debug.lateral_debug.cost_time =
       proto.debug().lateral_debug().cost_time();
-  msg->debug.lateral_debug.test_1 =
+  msg->debug.lateral_debug.steering_offset =
       proto.debug().lateral_debug().steering_offset();
-  msg->debug.lateral_debug.test_2 =
+  msg->debug.lateral_debug.steer_angle_after_offset =
       proto.debug().lateral_debug().steer_angle_after_offset();
-  msg->debug.lateral_debug.test_3 =
+  msg->debug.lateral_debug.real_steer_wheel_angle_after_offset =
       proto.debug().lateral_debug().real_steer_wheel_angle_after_offset();
   // pre debug
   msg->debug.pre_debug.localization_x =
@@ -229,25 +212,24 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.pre_debug.localization_heading =
       proto.debug().pre_debug().localization_heading();
   msg->debug.pre_debug.cost_time = proto.debug().pre_debug().cost_time();
-  msg->debug.pre_debug.test_1 = proto.debug().pre_debug().control_cycle_time();
   // post debug
-  msg->debug.post_debug.test = proto.debug().post_debug().test();
+  msg->debug.post_debug.is_estop = proto.debug().post_debug().is_estop();
   msg->debug.post_debug.cost_time = proto.debug().post_debug().cost_time();
   // mass debug
-  msg->debug.mass_identification_debug.test =
-      proto.debug().mass_identification_debug().test();
+  msg->debug.mass_identification_debug.weight_mean_divide_raw =
+      proto.debug().mass_identification_debug().weight_mean_divide_raw();
   msg->debug.mass_identification_debug.cost_time =
       proto.debug().mass_identification_debug().cost_time();
-  msg->debug.mass_identification_debug.test_1 =
+  msg->debug.mass_identification_debug.weight_mean_divide_fast =
       proto.debug().mass_identification_debug().weight_mean_divide_fast();
-  msg->debug.mass_identification_debug.test_2 =
+  msg->debug.mass_identification_debug.weight_mean_divide =
       proto.debug().mass_identification_debug().weight_mean_divide();
-  msg->debug.mass_identification_debug.test_3 =
+  msg->debug.mass_identification_debug.deque_size =
       proto.debug().mass_identification_debug().deque_size();
-  msg->debug.mass_identification_debug.test_4 =
+  msg->debug.mass_identification_debug.whole_force_mean_filter =
       proto.debug().mass_identification_debug().whole_force_mean_filter();
-  msg->debug.mass_identification_debug.test_5 =
-      proto.debug().mass_identification_debug().accleration_x_mean_filter();
+  msg->debug.mass_identification_debug.acceleration_x_mean_filter =
+      proto.debug().mass_identification_debug().acceleration_x_mean_filter();
 
   // mpc sl debug
   TrajectoryPointConversion(proto.debug().mpc_sl_debug().matched_point(),
@@ -260,13 +242,12 @@ void ControlConversion(const control::ControlCommand& proto,
     msg->debug.mpc_sl_debug.resample_trajectory.emplace_back(point);
   }
 
-    for (const auto trajectory :
+  for (const auto trajectory :
        proto.debug().mpc_sl_debug().predicted_trajectory()) {
     common_msgs::msg::TrajectoryPoint point;
     TrajectoryPointConversion(trajectory, &point);
     msg->debug.mpc_sl_debug.predicted_trajectory.emplace_back(point);
   }
-
 
   msg->debug.mpc_sl_debug.mpc_s_error =
       proto.debug().mpc_sl_debug().mpc_s_error();
@@ -281,6 +262,23 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_sl_debug.acceleration =
       proto.debug().mpc_sl_debug().acceleration();
   msg->debug.mpc_sl_debug.steering = proto.debug().mpc_sl_debug().steering();
+
+  msg->debug.mpc_sl_debug.lateral_error_average =
+      proto.debug().mpc_sl_debug().lateral_error_average();
+  msg->debug.mpc_sl_debug.heading_error_average =
+      proto.debug().mpc_sl_debug().heading_error_average();
+  msg->debug.mpc_sl_debug.station_error_average =
+      proto.debug().mpc_sl_debug().station_error_average();
+  msg->debug.mpc_sl_debug.speed_error_average =
+      proto.debug().mpc_sl_debug().speed_error_average();
+
+  msg->debug.mpc_sl_debug.slmpc_cost_time =
+      proto.debug().mpc_sl_debug().slmpc_cost_time();
+  msg->debug.mpc_sl_debug.cost_time = proto.debug().mpc_sl_debug().cost_time();
+  msg->debug.mpc_sl_debug.iteration_number =
+      proto.debug().mpc_sl_debug().iteration_number();
+  msg->debug.mpc_sl_debug.solve_status =
+      proto.debug().mpc_sl_debug().solve_status();
 
   // error code
   switch (proto.error_code()) {

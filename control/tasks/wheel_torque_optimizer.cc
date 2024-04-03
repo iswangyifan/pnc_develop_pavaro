@@ -443,7 +443,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
       vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
     }
 
-    debug->set_test_1(vehicle_pitch_angle);
+    debug->set_vehicle_pitch_angle(vehicle_pitch_angle);
     // down hill, pitch angle is positive; uphill, pitch angle is negative
     force_grade_resistance =
         -0.5 * vehicle_mass * GRA_ACC * std::sin(vehicle_pitch_angle);
@@ -453,7 +453,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
              << "is not a number.";
     }
 
-    debug->set_test_2(force_grade_resistance);
+    debug->set_force_grade_resistance(force_grade_resistance);
     ADEBUG << "vehicle_pitch_angle: " << vehicle_pitch_angle
            << ", force_grade_resistance: " << force_grade_resistance;
   }

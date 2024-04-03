@@ -284,7 +284,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   }
 
   auto end_time = pnc::Time::NowInMilliSeconds();
-  debug->set_calculated_cost_time(end_time - start_time);
+  debug->set_slmpc_cost_time(end_time - start_time);
   ADEBUG << "MPC calculating time = " << end_time - start_time << " ms. ";
 
   const double steer_angle_raw = control_cmd[0];
@@ -297,7 +297,6 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   injector_->set_acceleration(acc_raw);
   injector_->set_steering(steer_angle_raw);
   injector_->set_jerk(jerk_raw);
-  injector_->set_steer_angle_rate(steer_angle_rate_raw);
   ADEBUG << "raw acceleration : " << acc_raw
          << ", raw steering : " << steer_angle_raw;
 
@@ -309,7 +308,6 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
   debug->set_jerk(jerk_raw);
-  debug->set_steer_angle_rate(steer_angle_rate_raw);
 
   // calculate predicted trajectory and state cost
   cost_of_state_lon_ = 0.0;
@@ -604,6 +602,11 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
   double relative_time_debug = matched_point_.relative_time();
   double previous_speed = 0.0;
 
+  double lateral_error_average = 0.0;
+  double heading_error_average = 0.0;
+  double station_error_average = 0.0;
+  double speed_error_average = 0.0;
+
   for (int i = 0; i <= prediction_horizon_; i++) {
     predicted_trajectory_[i].mutable_path_point()->set_theta(
         -1 * predicted_state->at(i * 4 + 1));
@@ -624,7 +627,8 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
         matched_point_.path_point().x() + predicted_sum_x_);  // double confirm
 
     predicted_trajectory_[i].mutable_path_point()->set_y(
-        matched_position_point_.path_point().y() + predicted_sum_y_); // double confirm
+        matched_position_point_.path_point().y() +
+        predicted_sum_y_);  // double confirm
 
     predicted_trajectory_[i].set_relative_time(
         resample_trajectory_[i + sub_point_].relative_time());
@@ -641,6 +645,16 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
 
     ADEBUG << "i: " << i << ",predicted_state:"
            << predicted_trajectory_[i].ShortDebugString();
+
+    // compare reference and predicted
+    lateral_error_average +=
+        std::fabs(reference_state_vec_[i](0) - predicted_state->at(i * 4 + 0));
+    heading_error_average +=
+        std::fabs(reference_state_vec_[i](1) - predicted_state->at(i * 4 + 1));
+    station_error_average +=
+        std::fabs(reference_state_vec_[i](2) - predicted_state->at(i * 4 + 2));
+    speed_error_average +=
+        std::fabs(reference_state_vec_[i](3) - predicted_state->at(i * 4 + 3));
 
     // calculate state cost
     if (i != predicted_state->size() - 1) {
@@ -679,6 +693,21 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
           (reference_state_vec_[i](3) - predicted_trajectory_[i].v());
     }
   }
+
+  lateral_error_average /= (prediction_horizon_ + 1);
+  heading_error_average /= (prediction_horizon_ + 1);
+  station_error_average /= (prediction_horizon_ + 1);
+  speed_error_average /= (prediction_horizon_ + 1);
+
+  ADEBUG << "optimization lateral_error:" << lateral_error_average
+         << ", heading_error:" << heading_error_average
+         << ", station_error:" << station_error_average
+         << ", speed_error: " << speed_error_average;
+
+  debug->set_lateral_error_average(lateral_error_average);
+  debug->set_heading_error_average(heading_error_average);
+  debug->set_station_error_average(station_error_average);
+  debug->set_speed_error_average(speed_error_average);
 
   debug->mutable_predicted_trajectory()->CopyFrom(
       {predicted_trajectory_.begin(), predicted_trajectory_.end()});

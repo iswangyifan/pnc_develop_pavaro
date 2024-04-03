@@ -45,11 +45,6 @@ class DependencyInjector {
   void set_jerk(const double jerk) { jerk_ = jerk; }
   const double jerk() { return jerk_; }
 
-  void set_steer_angle_rate(const double steer_angle_rate) {
-    steer_angle_rate_ = steer_angle_rate;
-  }
-  const double steer_angle_rate() { return steer_angle_rate_; }
-
   void set_matched_point_index(const int32_t matched_point_index) {
     matched_point_index_ = matched_point_index;
   }
@@ -68,7 +63,6 @@ class DependencyInjector {
   // raw steering from mpc solver
   double steering_;
   double jerk_;
-  double steer_angle_rate_;
 
   int32_t matched_point_index_;
 };

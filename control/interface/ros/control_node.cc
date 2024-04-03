@@ -329,22 +329,21 @@ void ControlNode::Run() {
          << ", now_time absolute : "
          << deepway::pnc::Time::NowInDateWithSec(start_time) << " s.";
   deepway::control::ControlCommand control_command;
-  control_command.mutable_debug()->set_record_time(data_recorder_time_);
+  control_command.mutable_debug()->set_relative_record_time(
+      data_recorder_time_);
 
   const double control_cycle_time = start_time - pre_data_recorder_time_;
   if (control_cycle_time > 0.025) {
     AERROR << "control_cycle time out: " << control_cycle_time * 1000.0
            << " ms.";
-  } else {
-    ADEBUG << "control_cycle_time: " << control_cycle_time * 1000.0 << " ms.";
   }
 
   pre_data_recorder_time_ = start_time;
 
   control_.Proc(local_view_, &control_command);
 
-  control_command.mutable_debug()->mutable_pre_debug()->set_control_cycle_time(
-      control_cycle_time * 1000.0);
+  control_command.mutable_debug()->set_control_cycle_time(control_cycle_time *
+                                                          1000.0);
 
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command, &msg);
@@ -354,20 +353,24 @@ void ControlNode::Run() {
          << ", steering: " << control_command.steering()
          << ", decelerate: " << control_command.decelerate();
 
-  const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
-  ControlTrajectoriesVisualization(control_command);
-  ADEBUG << "show_trajectory_time:"
-         << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
-         << " ms.";
+  // sent predicted trajectories
+  if (local_view_.hnp_status->status() ==
+          deepway::pnc::HNPStatus::HNP_CONTROL ||
+      local_view_.hnp_status->status() == deepway::pnc::HNPStatus::HNP_MRM_1) {
+    const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
+    ControlTrajectoriesVisualization(control_command);
+    ADEBUG << "show_trajectory_time:"
+           << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
+           << " ms.";
+  }
 
   const double delta_time =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
-  if (delta_time > 25.0) {
+  if (delta_time > 15.0) {
     AERROR << "ControlNode time out :" << delta_time << " ms.";
-  } else {
-    ADEBUG << "ControlNode time:" << delta_time << " ms.";
   }
-  control_command.mutable_debug()->set_cost_time(delta_time);  // pre frame
+  control_command.mutable_debug()->set_control_node_cost_time(
+      delta_time);  // pre frame
 }
 
 void ControlNode::ControlTrajectoriesVisualization(
@@ -379,98 +382,180 @@ void ControlNode::ControlTrajectoriesVisualization(
   temp_marker_array.markers.push_back(delete_marker);
   marker_writer_->publish(temp_marker_array);
 
-  if (local_view_.hnp_status->status() !=
-      deepway::pnc::HNPStatus::HNP_CONTROL && local_view_.hnp_status->status() != deepway::pnc::HNPStatus::HNP_MRM_1) {
+  if (!control_command.debug().mpc_debug().resample_trajectory().empty()) {
+    ADEBUG << "show mpc task trajectory";
+    visualization_msgs::msg::Marker predicted_marker;
+    predicted_marker.header.frame_id = "vehicle";
+    predicted_marker.ns = "predicted_trajectory";
+    predicted_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    predicted_marker.action = visualization_msgs::msg::Marker::ADD;
+
+    predicted_marker.scale.x = 0.1;
+    predicted_marker.scale.y = 0.1;
+    predicted_marker.scale.z = 0.1;
+
+    predicted_marker.color.r = 0.0f;
+    predicted_marker.color.g = 0.0f;
+    predicted_marker.color.b = 1.0f;
+    predicted_marker.color.a = 1.0;
+
+    predicted_marker.pose.orientation.x = 0.0;
+    predicted_marker.pose.orientation.y = 0.0;
+    predicted_marker.pose.orientation.z = 0.0;
+    predicted_marker.pose.orientation.w = 1.0;
+
+    for (size_t i = 0;
+         i < control_command.debug().mpc_debug().predicted_trajectory().size();
+         ++i) {
+      predicted_marker.id = i;
+      predicted_marker.pose.position.x = control_command.debug()
+                                             .mpc_debug()
+                                             .predicted_trajectory()[i]
+                                             .path_point()
+                                             .x();
+      predicted_marker.pose.position.y = control_command.debug()
+                                             .mpc_debug()
+                                             .predicted_trajectory()[i]
+                                             .path_point()
+                                             .y();
+      predicted_marker.pose.position.z = 0;
+
+      marker_array_.markers.push_back(predicted_marker);
+    }
+
+    visualization_msgs::msg::Marker resample_marker;
+
+    resample_marker.header.frame_id = "vehicle";
+    resample_marker.ns = "resample_trajectory";
+    resample_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    resample_marker.action = visualization_msgs::msg::Marker::ADD;
+
+    resample_marker.scale.x = 0.2;
+    resample_marker.scale.y = 0.1;
+    resample_marker.scale.z = 0.1;
+
+    resample_marker.color.r = 1.0f;
+    resample_marker.color.g = 0.0f;
+    resample_marker.color.b = 0.0f;
+    resample_marker.color.a = 1.0;
+
+    resample_marker.pose.orientation.x = 0.0;
+    resample_marker.pose.orientation.y = 0.0;
+    resample_marker.pose.orientation.z = 0.0;
+    resample_marker.pose.orientation.w = 1.0;
+
+    for (size_t i = 0;
+         i < control_command.debug().mpc_debug().resample_trajectory().size();
+         ++i) {
+      resample_marker.id = i;
+      resample_marker.pose.position.x = control_command.debug()
+                                            .mpc_debug()
+                                            .resample_trajectory()[i]
+                                            .path_point()
+                                            .x();
+      resample_marker.pose.position.y = control_command.debug()
+                                            .mpc_debug()
+                                            .resample_trajectory()[i]
+                                            .path_point()
+                                            .y();
+      resample_marker.pose.position.z = 0;
+
+      marker_array_.markers.push_back(resample_marker);
+    }
+
+    marker_writer_->publish(marker_array_);
+    marker_array_.markers.clear();
     return;
   }
-  if (control_command.debug().mpc_sl_debug().predicted_trajectory().empty() ||
-      control_command.debug().mpc_sl_debug().resample_trajectory().empty()) {
-    ADEBUG << "ControlTrajectoriesVisualization Failed! ";
+
+  if (!control_command.debug().mpc_sl_debug().resample_trajectory().empty()) {
+    ADEBUG << "show mpc sl task trajectory";
+    visualization_msgs::msg::Marker predicted_marker;
+    predicted_marker.header.frame_id = "vehicle";
+    predicted_marker.ns = "predicted_trajectory";
+    predicted_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    predicted_marker.action = visualization_msgs::msg::Marker::ADD;
+
+    predicted_marker.scale.x = 0.1;
+    predicted_marker.scale.y = 0.1;
+    predicted_marker.scale.z = 0.1;
+
+    predicted_marker.color.r = 0.0f;
+    predicted_marker.color.g = 0.0f;
+    predicted_marker.color.b = 1.0f;
+    predicted_marker.color.a = 1.0;
+
+    predicted_marker.pose.orientation.x = 0.0;
+    predicted_marker.pose.orientation.y = 0.0;
+    predicted_marker.pose.orientation.z = 0.0;
+    predicted_marker.pose.orientation.w = 1.0;
+
+    for (size_t i = 0;
+         i <
+         control_command.debug().mpc_sl_debug().predicted_trajectory().size();
+         ++i) {
+      predicted_marker.id = i;
+      predicted_marker.pose.position.x = control_command.debug()
+                                             .mpc_sl_debug()
+                                             .predicted_trajectory()[i]
+                                             .path_point()
+                                             .x();
+      predicted_marker.pose.position.y = control_command.debug()
+                                             .mpc_sl_debug()
+                                             .predicted_trajectory()[i]
+                                             .path_point()
+                                             .y();
+      predicted_marker.pose.position.z = 0;
+
+      marker_array_.markers.push_back(predicted_marker);
+    }
+
+    // resample trajectory
+    visualization_msgs::msg::Marker resample_marker;
+
+    resample_marker.header.frame_id = "vehicle";
+    resample_marker.ns = "resample_trajectory";
+    resample_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    resample_marker.action = visualization_msgs::msg::Marker::ADD;
+
+    resample_marker.scale.x = 0.2;
+    resample_marker.scale.y = 0.1;
+    resample_marker.scale.z = 0.1;
+
+    resample_marker.color.r = 1.0f;
+    resample_marker.color.g = 0.0f;
+    resample_marker.color.b = 0.0f;
+    resample_marker.color.a = 1.0;
+
+    resample_marker.pose.orientation.x = 0.0;
+    resample_marker.pose.orientation.y = 0.0;
+    resample_marker.pose.orientation.z = 0.0;
+    resample_marker.pose.orientation.w = 1.0;
+
+    for (size_t i = 0;
+         i <
+         control_command.debug().mpc_sl_debug().resample_trajectory().size();
+         ++i) {
+      resample_marker.id = i;
+      resample_marker.pose.position.x = control_command.debug()
+                                            .mpc_sl_debug()
+                                            .resample_trajectory()[i]
+                                            .path_point()
+                                            .x();
+      resample_marker.pose.position.y = control_command.debug()
+                                            .mpc_sl_debug()
+                                            .resample_trajectory()[i]
+                                            .path_point()
+                                            .y();
+      resample_marker.pose.position.z = 0;
+
+      marker_array_.markers.push_back(resample_marker);
+    }
+
+    marker_writer_->publish(marker_array_);
+    marker_array_.markers.clear();
     return;
   }
-  // 1. predicted trajectory
-  visualization_msgs::msg::Marker predicted_marker;
-  predicted_marker.header.frame_id = "vehicle";
-  predicted_marker.ns = "predicted_trajectory";
-  predicted_marker.type = visualization_msgs::msg::Marker::SPHERE;
-  predicted_marker.action = visualization_msgs::msg::Marker::ADD;
 
-  predicted_marker.scale.x = 0.1;
-  predicted_marker.scale.y = 0.1;
-  predicted_marker.scale.z = 0.1;
-
-  predicted_marker.color.r = 0.0f;
-  predicted_marker.color.g = 0.0f;
-  predicted_marker.color.b = 1.0f;
-  predicted_marker.color.a = 1.0;
-
-  predicted_marker.pose.orientation.x = 0.0;
-  predicted_marker.pose.orientation.y = 0.0;
-  predicted_marker.pose.orientation.z = 0.0;
-  predicted_marker.pose.orientation.w = 1.0;
-
-  for (size_t i = 0;
-       i < control_command.debug().mpc_sl_debug().predicted_trajectory().size();
-       ++i) {
-    auto point =
-    control_command.debug().mpc_sl_debug().predicted_trajectory()[i];
-
-    predicted_marker.id = i;
-    predicted_marker.pose.position.x = point.path_point().x();
-    predicted_marker.pose.position.y = point.path_point().y();
-    predicted_marker.pose.position.z = 0;
-
-    marker_array_.markers.push_back(predicted_marker);
-  }
-
-  if (control_command.debug().mpc_sl_debug().resample_trajectory().empty()) {
-    ADEBUG << "ControlTrajectoriesVisualization Failed! ";
-    return;
-  }
-
-  // 2. resample trajectory
-  visualization_msgs::msg::Marker resample_marker;
-
-  resample_marker.header.frame_id = "vehicle";
-  resample_marker.ns = "resample_trajectory";
-  resample_marker.type = visualization_msgs::msg::Marker::SPHERE;
-  resample_marker.action = visualization_msgs::msg::Marker::ADD;
-
-  resample_marker.scale.x = 0.2;
-  resample_marker.scale.y = 0.1;
-  resample_marker.scale.z = 0.1;
-
-  resample_marker.color.r = 1.0f;
-  resample_marker.color.g = 0.0f;
-  resample_marker.color.b = 0.0f;
-  resample_marker.color.a = 1.0;
-
-  resample_marker.pose.orientation.x = 0.0;
-  resample_marker.pose.orientation.y = 0.0;
-  resample_marker.pose.orientation.z = 0.0;
-  resample_marker.pose.orientation.w = 1.0;
-
-  for (size_t i = 0;
-       i < control_command.debug().mpc_sl_debug().resample_trajectory().size();
-       ++i) {
-    auto point = control_command.debug().mpc_sl_debug().resample_trajectory()[i];
-
-    resample_marker.id = i;
-    resample_marker.pose.position.x = control_command.debug()
-                                          .mpc_sl_debug()
-                                          .resample_trajectory()[i]
-                                          .path_point()
-                                          .x();
-    resample_marker.pose.position.y = control_command.debug()
-                                          .mpc_sl_debug()
-                                          .resample_trajectory()[i]
-                                          .path_point()
-                                          .y();
-    resample_marker.pose.position.z = 0;
-
-    marker_array_.markers.push_back(resample_marker);
-  }
-
-  marker_writer_->publish(marker_array_);
-  marker_array_.markers.clear();
+  ADEBUG << "no trajectories can be showed! ";
 }
