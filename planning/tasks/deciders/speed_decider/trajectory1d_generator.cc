@@ -36,8 +36,8 @@ Trajectory1dGenerator::Trajectory1dGenerator(
       lane_change_status_(lane_change_status),
       cruising_speed_(cruising_speed),
       feasible_region_(init_s) {
-        stop_distance_ = FLAGS_longitudinal_safe_distance;
-      }
+  stop_distance_ = FLAGS_longitudinal_safe_distance;
+}
 
 bool Trajectory1dGenerator::GenerateLonTrajectoryBundle(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
@@ -479,7 +479,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       double obs_up_left_s = st_boundary_ptr->upper_left_point().s();
       double traj_s_min_t = s_poly_ptr->Eval(0, obs_btm_left_t);
       double desired_dist = 0.0;
-      // double desired_dist = traj_v * thw + stop_distance_;
+      desired_dist = traj_v * thw + stop_distance_;
       double follow_dist = 300, collision_dist = 0.0, obs_spd = 30;
       double error_desired_dist = 0.0;
       double error_spd = 0.0;
@@ -492,8 +492,8 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
           follow_dist = (traj_s < obs_s_lower) ? (obs_s_lower - traj_s) : 300;
 
           collision_dist = follow_dist;
-          desired_dist =
-              obs_spd * thw + st_boundary_ptr->longitudinal_distance_buffer();
+          // desired_dist =
+          //     obs_spd * thw + st_boundary_ptr->longitudinal_distance_buffer();
           error_desired_dist = std::fabs(follow_dist - desired_dist);
           error_spd = std::fabs(std::fmin(obs_spd, limit_speed) - traj_v);
         } else if (traj_s_min_t > obs_up_left_s && traj_s > obs_s_upper) {

@@ -34,9 +34,13 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
   if (!lane_decider_status) {
     return Stage::Status::ERROR;
   }
+  const double target_slow_down_speed =
+      scenario_config_->emergency_pull_over_config().target_slow_down_speed();
+
   auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   const double now_time = frame->planning_start_time();
   for (auto& reference_line_info : reference_line_infos) {
+    reference_line_info->set_cruise_speed(target_slow_down_speed);
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
 
     if (!status) {

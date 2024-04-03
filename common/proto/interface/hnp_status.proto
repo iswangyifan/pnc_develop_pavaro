@@ -4,10 +4,14 @@ package deepway.pnc;
 
 message HNPStatus {
   enum Status {
-    HNP_REJECT = 0;
-    HNP_READY = 1;
-    HNP_CONTROL = 2;
-    HNP_FAILURE = 10;
+    HNP_OFF = 0;
+    HNP_REJECT = 1;
+    HNP_READY = 2;
+    HNP_CONTROL = 3;
+    HNP_MRM_1 = 4;
+    HNP_MRM_2 = 5;
+    HNP_MRM_3 = 6;
+    HNP_FAILURE = 7;
   };
 
   optional Status status = 1;

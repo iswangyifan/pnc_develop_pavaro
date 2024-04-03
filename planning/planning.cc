@@ -22,13 +22,13 @@ namespace planning {
 
 namespace {
 using TrajectoryPoint = pnc::TrajectoryPoint;
-using ReferenceLine = pnc_map::ReferenceLine;
-using ReferenceLineProvider = pnc_map::ReferenceLineProvider;
 }  // namespace
 
 bool Planning::Init(const std::string& proto_config_file_path) {
   Init();
   pnc::File::GetProtoConfig<PlanningConfig>(proto_config_file_path, &config_);
+  AINFO << "planning config: ";
+  AINFO << config_.DebugString();
   TaskFactory::Init(config_, internal_);
   if (config_.has_truck_state_config()) {
     pnc::TruckStateProvider::Init(config_.truck_state_config());
@@ -106,10 +106,8 @@ bool Planning::Process(const LocalView& local_view,
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant
   std::list<ReferenceLine> reference_lines;
-  reference_line_provider_ptr_->set_scenario_type(
-      internal_->planning_status().scenario_status().scenario_type());
   status = reference_line_provider_ptr_->CreateReferenceLines(
-      local_view_.em_lanes, localize_pose, &reference_lines);
+      local_view_.em_lanes, &reference_lines);
   if (!status) {
     AERROR << "Create Reference Lines Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
@@ -422,7 +420,30 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   // turn signal
   auto turn_signal =
       internal_->planning_status().lane_change_status().turn_signal();
+
+  auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
+  if (best_reference_line_info && turn_signal == pnc::TurnSignal::TURN_NONE) {
+    pnc::RestrictedLaneType type;
+    if (best_reference_line_info->reference_line().GetRestrictedLaneType(0.0, &type)) {
+      if (type == 0) {
+        turn_signal = pnc::TurnSignal::TURN_NONE;
+      } else if (type == 2) {
+        turn_signal = pnc::TurnSignal::TURN_LEFT;
+      } else if (type == 4) {
+        turn_signal = pnc::TurnSignal::TURN_RIGHT;
+      } else {
+        turn_signal = pnc::TurnSignal::TURN_NONE;
+      }
+    }
+  }
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(turn_signal);
+  pnc::StageType stage_type =
+      internal_->planning_status().scenario_status().stage_type();
+  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
+      stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(
+        pnc::TurnSignal::TURN_RIGHT);
+  }
 
   // beam_lamp
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_beam_lamp(
@@ -436,9 +457,10 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(false);
 
   // emergency signal
+  ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(false);
   pnc::ScenarioType scenario_status =
       internal_->planning_status().scenario_status().scenario_type();
-  if (scenario_status == pnc::ScenarioType::EMERGENCY_PULL_OVER ||
+  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
       scenario_status == pnc::ScenarioType::EMERGENCY_STOP) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
   } else {
@@ -457,8 +479,6 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   } else if (break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
     ptr_trajectory_pb->mutable_vehicle_body_control()
         ->set_temporary_stop_request(false);
-    ptr_trajectory_pb->mutable_vehicle_body_control()
-        ->set_emergency_light(true);
     ADEBUG << "Lane break status is in final point break."; 
   } else {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_temporary_stop_request(
@@ -474,6 +494,65 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     is_temporary_stop_request_flag = false;
     temporary_stop_request_start_time = now;
   }
+
+  if (break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+        true);
+  }
+  if ((FLAGS_enable_emergency_light_for_temparory_stop &&
+       (now - temporary_stop_request_start_time) >=
+           FLAGS_temparory_stop_time_for_emergency_light_threshold)) {
+    auto cur_reference_line_info = frame_->GetCurrentReferenceLineInfo();
+    auto left_reference_line_info = frame_->GetLeftReferenceLineInfo();
+    auto right_reference_line_info = frame_->GetRightReferenceLineInfo();
+    bool cur_lane_blocking = cur_reference_line_info &&
+                             cur_reference_line_info->GetBlockingObstacle();
+    bool left_lane_has_obst = false;
+    bool right_lane_has_obst = false;
+
+    if (left_reference_line_info) {
+      double ego_end_s =
+          left_reference_line_info->tractor_sl_boundary().end_s();
+      auto left_obsts =
+          left_reference_line_info->path_decision()->obstacles().Items();
+      for (auto obstacle_ptr : left_obsts) {
+        double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
+        if (delta_s > 0.0 && delta_s < 30.0 &&
+            left_reference_line_info->reference_line().IsOnLane(
+                obstacle_ptr->sl_boundary(), 0.5)) {
+          left_lane_has_obst = true;
+          break;
+        }
+      }
+    }
+    if (right_reference_line_info) {
+      double ego_end_s =
+          right_reference_line_info->tractor_sl_boundary().end_s();
+      auto right_obsts =
+          right_reference_line_info->path_decision()->obstacles().Items();
+      for (auto obstacle_ptr : right_obsts) {
+        double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
+        if (delta_s > 0.0 && delta_s < 30.0 &&
+            right_reference_line_info->reference_line().IsOnLane(
+                obstacle_ptr->sl_boundary(), 0.5)) {
+          right_lane_has_obst = true;
+          break;
+        }
+      }
+    }
+
+    if ((cur_lane_blocking && !left_reference_line_info &&
+         !right_reference_line_info) ||
+        (cur_lane_blocking && left_lane_has_obst &&
+         !right_reference_line_info) ||
+        (cur_lane_blocking && right_lane_has_obst &&
+         !left_reference_line_info) ||
+        (cur_lane_blocking && right_lane_has_obst && left_lane_has_obst)) {
+      ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+          true);
+    }
+  }
+
   if ((now - temporary_stop_request_start_time) >= 
     FLAGS_temparory_stop_time_for_epb_threshold ||
     break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
@@ -570,7 +649,7 @@ void Planning::DrawEmLanes() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();
 
   std::queue<std::vector<std::vector<pnc::Point2D>>> 
-      multi_frame_lanes = pnc_map::DataPool::Instance()->multi_frame_lanes();
+      multi_frame_lanes = DataPool::Instance()->multi_frame_lanes();
 
   // add s-l chart
   pnc::Chart* chart = debug_info->add_charts();

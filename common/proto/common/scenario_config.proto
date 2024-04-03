@@ -15,6 +15,7 @@ message ScenarioConfig {
     planning.LaneFollowScenarioConfig lane_follow_scenario_config = 2;
     planning.EmergencyPullOverScenarioConfig emergency_pull_over_config = 3;
     planning.EmergencyStopScenarioConfig emergency_stop_config = 4;
+    planning.RampScenarioConfig ramp_scenario_config = 5;
 
     // control
     control.LaneFollowScenarioConfig control_lane_follow_config = 10;

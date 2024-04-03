@@ -14,8 +14,10 @@
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
+#include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 #include "pnc_map/data_pool.h"
 #include "tf2/LinearMath/Quaternion.h"
+#include "pnc_map/topology_cognition/road_topology_helper.h"
 
 PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   DeclareParameter();
@@ -23,6 +25,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   LoadYamlConfig();
   // Second Init glog!
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
+  deepway::pnc::File::LogGflagConfig(gflag_config_file_path_);
   ResetFilePath();
   // static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
   //     new deepway::pnc::GlogHelper{"planning"}};
@@ -128,6 +131,12 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
       std::bind(&PlanningNode::routing_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
+  std::string traffic_light_topic = "/perception/nn/vod";
+  sub_traffic_light_ = this->create_subscription<perception_nn_msgs::msg::Objects>(
+    traffic_light_topic, 10, 
+    std::bind(&PlanningNode::traffic_light_callback, this, std::placeholders::_1),
+      GenerateSubOpt());
+
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
   pub_planning_ =
@@ -162,6 +171,7 @@ void PlanningNode::InitLocalView() {
   local_view_.HNP_status = std::make_shared<deepway::pnc::HNPStatus>();
   local_view_.lane_change_by_paddle =
       std::make_shared<deepway::planning::LaneChangeByPaddle>();
+  local_view_.traffic_light = std::make_shared<deepway::pnc::TrafficLight>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -176,6 +186,7 @@ void PlanningNode::DeclareParameter() {
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
+  this->declare_parameter<std::string>("pnc_map_config_file", "");
 }
 
 void PlanningNode::LoadYamlConfig() {
@@ -193,6 +204,8 @@ void PlanningNode::LoadYamlConfig() {
                       lane_decider_default_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
   this->get_parameter("log_dir", log_dir_);
+  this->get_parameter<std::string>("pnc_map_config_file", 
+      deepway::planning::FLAGS_pnc_map_config_file);
 }
 
 void PlanningNode::ResetFilePath() {
@@ -209,6 +222,8 @@ void PlanningNode::ResetFilePath() {
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+  this->get_parameter<std::string>("pnc_map_config_file", 
+      deepway::planning::FLAGS_pnc_map_config_file);
 }
 
 void PlanningNode::prediction_callback(
@@ -339,6 +354,30 @@ void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
          << local_view_.routing->ShortDebugString();
 }
 
+void PlanningNode::traffic_light_callback(
+    const perception_nn_msgs::msg::Objects::SharedPtr msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::traffic_light_mutex);
+  auto* position = local_view_.traffic_light->mutable_position();
+  local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::GREEN);
+  local_view_.traffic_light->set_valid(false);
+  if (msg->objects.size() == 1) {
+    local_view_.traffic_light->set_valid(true);
+    position->set_x(msg->objects[0].box3d.center[0]);
+    position->set_y(msg->objects[0].box3d.center[1]);
+    position->set_z(msg->objects[0].box3d.center[2]);
+    if (msg->objects[0].type.type ==
+        perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN) {
+      local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::RED);
+    } else if (msg->objects[0].type.type ==
+               perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_MOVABLE) {
+      local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::GREEN);
+    }
+  }
+  ADEBUG << "Receive traffic light message: "
+         << local_view_.traffic_light->ShortDebugString();
+}
+
 void PlanningNode::PublishDebugMarker(
     const planning_msgs::msg::Planning& traj) {
   auto pnc_loc = deepway::pnc::TruckStateProvider::localize_pose();
@@ -348,7 +387,7 @@ void PlanningNode::PublishDebugMarker(
   debug_marker.markers.push_back(clear_marker);
 
   //(2)refline marker
-  auto reflines = deepway::pnc_map::DataPool::Instance()->reference_lines();
+  auto reflines = deepway::planning::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
     ref_marker.header.frame_id = "vehicle";
@@ -381,11 +420,54 @@ void PlanningNode::PublishDebugMarker(
       ref_marker.points.emplace_back(std::move(point));
     }
     debug_marker.markers.push_back(ref_marker);
+    CalculateOverlapPoints(*iter, &debug_marker);
   }
 
-
   pub_debug_marker_->publish(debug_marker);
-  deepway::pnc_map::DataPool::Instance()->clear();
+  deepway::planning::DataPool::Instance()->clear();
+}
+
+void PlanningNode::CalculateOverlapPoints(
+    const deepway::planning::ReferenceLine& reference_line,
+    visualization_msgs::msg::MarkerArray* const marker_array) {
+  if (!marker_array) {
+    return;
+  }
+  std::string id = reference_line.id();
+  std::vector<double> overlaps = 
+      deepway::planning::RoadTopologyHelper::Instance()->OverlapInfoRange(id);
+  
+  if (overlaps.empty()) {
+    return;
+  }
+
+  visualization_msgs::msg::Marker marker;
+  marker.header.frame_id = "vehicle";
+  //marker.header.stamp = this->get_clock()->now();
+  marker.ns = "refline";
+  if (marker_array->markers.empty()) {
+    marker.id = 0;
+  } else {
+    marker.id = marker_array->markers.back().id + 1;
+  }
+  marker.type = visualization_msgs::msg::Marker::POINTS;
+  marker.action = visualization_msgs::msg::Marker::ADD;
+  marker.scale.x = 1.0;
+  marker.scale.y = 1.0;
+  marker.scale.z = 0.1;
+  marker.color.r = 0.8;
+  marker.color.g = 1.0;
+  marker.color.b = 0.0;
+  marker.color.a = 0.8;
+  
+  for (const auto s : overlaps) {
+    deepway::pnc::PathPoint point = reference_line.GetReferencePoint(s);
+    geometry_msgs::msg::Point pt;
+    pt.x = point.x();
+    pt.y = point.y();
+    marker.points.emplace_back(std::move(pt));
+  }
+  marker_array->markers.push_back(marker);
 }
 
 void PlanningNode::GetDestinationFromConfigs() {

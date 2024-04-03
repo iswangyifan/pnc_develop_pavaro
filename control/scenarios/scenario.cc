@@ -56,8 +56,8 @@ Scenario::Scenario(const pnc::ScenarioConfig& config,
 bool Scenario::LoadConfig(const std::string& config_file,
                           pnc::ScenarioConfig* config) {
   pnc::File::GetProtoConfig<pnc::ScenarioConfig>(config_file, config);
-  // ADEBUG << config_file;
-  // ADEBUG << config->ShortDebugString();
+  ADEBUG << config_file;
+  ADEBUG << config->DebugString();
   return true;
 }
 

@@ -11,7 +11,7 @@
 #include "sl_boundary.pb.h"
 
 namespace deepway {
-namespace pnc_map {
+namespace planning {
 
 class ReferenceLineTest : public ::testing::Test {
  public:
@@ -139,5 +139,5 @@ TEST_F(ReferenceLineTest, IsOnRoad) {
   EXPECT_FALSE(res);
 }
 
-}  // namespace pnc_map
+}  // namespace planning
 }  // namespace deepway

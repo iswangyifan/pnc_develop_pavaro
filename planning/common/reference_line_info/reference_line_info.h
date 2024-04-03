@@ -34,7 +34,7 @@ class ReferenceLineInfo {
 
   ReferenceLineInfo(const pnc::TruckState& truck_state,
                     const pnc::TrajectoryPoint& planning_start_point,
-                    const pnc_map::ReferenceLine& reference_line);
+                    const ReferenceLine& reference_line);
 
   bool Init(const std::vector<const Obstacle*>& obstacles);
   bool AddObstacles(const std::vector<const Obstacle*>& obstacles);
@@ -43,7 +43,7 @@ class ReferenceLineInfo {
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
 
-  const pnc_map::ReferenceLine& reference_line() const;
+  const ReferenceLine& reference_line() const;
 
   const PathData& path_data() const;
   PathData* mutable_path_data();
@@ -132,7 +132,7 @@ class ReferenceLineInfo {
   
   pnc::TruckState truck_state_;
   pnc::TrajectoryPoint planning_start_point_;
-  pnc_map::ReferenceLine reference_line_;
+  ReferenceLine reference_line_;
   SLBoundary adc_sl_boundary_;
   
   bool trailer_sl_boundary_vailed_ = false;

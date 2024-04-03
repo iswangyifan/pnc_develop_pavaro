@@ -43,10 +43,10 @@ class PathDeciderTest : public ::testing::Test {
   } 
 
   // generare three streight reference line, y = x
-  std::list<pnc_map::ReferenceLine> GenerateReferenceLines() {
-    std::list<pnc_map::ReferenceLine> ref_lines;
+  std::list<ReferenceLine> GenerateReferenceLines() {
+    std::list<ReferenceLine> ref_lines;
     for (int k = 0; k < 3; ++k) {
-      pnc_map::ReferenceLine ref_line;
+      ReferenceLine ref_line;
       std::vector<pnc::PathPoint> points;
       double x = 0.0;
       double y = 0.0;

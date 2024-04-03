@@ -44,6 +44,7 @@ find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)
 find_package(logutility REQUIRED)
 find_package(tf2 REQUIRED)
+find_package(perception_nn_msgs REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -167,6 +168,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                           localization_msgs
                           tf2
                           perception_em_msgs
+                          perception_nn_msgs
                           planning_msgs
                           routing_msgs)
 
@@ -215,10 +217,11 @@ ament_package()
 #               #  tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
 #               #  tasks/deciders/path_decider/path_decider_test/path_decider_test.cc 
 #         #       tasks/deciders/st_graph_decider/speed_limit_decider_test.cc
-#                tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
+#         #        tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
 #         #        tasks/optimizers/speed_optimizer/speed_optimizer_test.cc
 #         #        tasks/optimizers/path_optimizer/path_optimizer_file_test.cc
 #                 # ../common/thread_pool/thread_pool_test.cc
+#                 ../pnc_map/topology_cognition/road_topology_helper_test.cc
 #                ${PLANNING_FILES})
 # target_link_libraries(planning_test 
 #                       gflags

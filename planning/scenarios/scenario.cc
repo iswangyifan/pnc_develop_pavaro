@@ -25,8 +25,14 @@ bool Scenario::Init() {
 }
 
 bool Scenario::LoadConfig(const std::string& config_file, pnc::ScenarioConfig* config) {
-  pnc::File::GetProtoConfig<pnc::ScenarioConfig>(config_file, config);
-  return true;
+  if (pnc::File::GetProtoConfig<pnc::ScenarioConfig>(config_file, config)) {
+    AINFO << config_file;
+    AINFO << config->DebugString();
+    return true;
+  } else {
+    AERROR << config_file << " LOAD FAILED!";
+    return false;
+  }
 }
 
 Scenario::Status Scenario::Process(Frame* frame) {

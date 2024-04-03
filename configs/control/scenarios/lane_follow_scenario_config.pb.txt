@@ -45,7 +45,7 @@ stage_config: {
       delta_phi: 1.57
 
       find_matched_point_by_position: false
-      matched_point_switch_speed_threshold: 2.0
+      matched_point_switch_speed_threshold: -1.0
 
       enable_endpoint_lat_compensation: false
       endpoint_lat_speed_threshold: 3.33
@@ -300,7 +300,7 @@ stage_config: {
       is_full_trailer: false
       vehicle_empty_trailer_mass: 17946
       vehicle_half_trailer_mass: 33806
-      vehicle_full_trailer_mass: 49666
+      vehicle_full_trailer_mass: 43000
       resistance_force_table {
         scheduler{
           speed_kph : 10

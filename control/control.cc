@@ -25,6 +25,7 @@ bool Control::Init(const std::string proto_config_file_path) {
 
   // load control config and gflags
   pnc::File::GetProtoConfig(proto_config_file_path, &control_conf_);
+  AINFO << control_conf_.DebugString();
 
   if (control_conf_.has_truck_state_config()) {
     pnc::TruckStateProvider::Init(control_conf_.truck_state_config());

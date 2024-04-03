@@ -103,6 +103,8 @@ DECLARE_double(fallback_counter_threshold);
 DECLARE_double(longitudinal_safe_distance);
 DECLARE_double(longitudinal_follow_time_gap);
 DECLARE_double(temparory_stop_time_for_epb_threshold);
+DECLARE_double(temparory_stop_time_for_emergency_light_threshold);
+DECLARE_bool(enable_emergency_light_for_temparory_stop);
 
 // debug
 DECLARE_uint64(max_em_lanes_frames);

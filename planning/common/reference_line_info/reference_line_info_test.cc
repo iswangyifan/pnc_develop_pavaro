@@ -82,7 +82,7 @@ class ReferenceLineInfoTest : public ::testing::Test {
     bool status = pnc::TruckStateProvider::Update(
         *(local_view_.localization), *(local_view_.chassis), 0.0, true);
     pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
-    std::list<pnc_map::ReferenceLine> reference_lines = GenerateReferenceLines();
+    std::list<ReferenceLine> reference_lines = GenerateReferenceLines();
     pnc::TrajectoryPoint planning_start_point = PlanningStartPoint();
     reference_line_info_ = ReferenceLineInfo(truck_state, 
         planning_start_point, reference_lines.front());
@@ -91,10 +91,10 @@ class ReferenceLineInfoTest : public ::testing::Test {
 
 
 
-  std::list<pnc_map::ReferenceLine> GenerateReferenceLines() {
-    std::list<pnc_map::ReferenceLine> ref_lines;
+  std::list<ReferenceLine> GenerateReferenceLines() {
+    std::list<ReferenceLine> ref_lines;
     for (int k = 0; k < 3; ++k) {
-      pnc_map::ReferenceLine ref_line;
+      ReferenceLine ref_line;
       std::vector<pnc::PathPoint> points;
       double x = 0.0;
       double y = 0.0;

@@ -565,6 +565,7 @@ void DebugTool::GenerateChart() {
     const auto& charts = planning_traj.debug.charts;
     int size = charts.size();
     if (size == 0) {
+      usleep(1000);
       continue;
     } else {
       if (size <= 4) {
@@ -1109,6 +1110,13 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->turn_signal ==
                common_msgs::msg::VehicleSignal::TURN_RIGHT) {
       planning_ss << "TURN_RIGHT";
+    }
+    planning_ss << "\n";
+    planning_ss << "emergency_light: ";
+    if (planning_traj_->emergency_light == true) {
+      planning_ss << "TRUE";
+    } else {
+      planning_ss << "FALSE";
     }
     planning_ss << "\n";
     planning_ss << "target_speed: " << planning_traj_->target_speed << " ("

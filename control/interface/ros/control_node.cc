@@ -44,6 +44,7 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
   LoadYamlConfig();
 
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
+  deepway::pnc::File::LogGflagConfig(gflag_config_file_path_);
   ResetFilePath();
 
   // static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
@@ -379,7 +380,7 @@ void ControlNode::ControlTrajectoriesVisualization(
   marker_writer_->publish(temp_marker_array);
 
   if (local_view_.hnp_status->status() !=
-      deepway::pnc::HNPStatus::HNP_CONTROL) {
+      deepway::pnc::HNPStatus::HNP_CONTROL && local_view_.hnp_status->status() != deepway::pnc::HNPStatus::HNP_MRM_1) {
     return;
   }
   if (control_command.debug().mpc_sl_debug().predicted_trajectory().empty() ||

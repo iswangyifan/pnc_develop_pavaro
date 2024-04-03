@@ -134,7 +134,7 @@ Visualization Manager:
         Value: /debug_tool/planning_overlay
       Value: true
       font: Noto Mono
-      height: 300
+      height: 350
       hor_alignment: left
       hor_dist: 600
       line width: 4

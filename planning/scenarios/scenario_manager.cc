@@ -37,14 +37,30 @@ void ScenarioManager::Observe(const Frame& frame) {
 void ScenarioManager::ScenarioDispatch(const Frame& frame) {
   // default: LANE_FOLLOW
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
-
-  // TODO(wsy): select MRM scenario from system function state machine
-  // // test
+ 
+  // enter emergency pull over by rviz panel
   // static bool transit_to_emergency_pull_over = false;
-  // if (pnc::TruckStateProvider::speed() > 5 || transit_to_emergency_pull_over) {
+  // if ((frame.PulloverSignalByPanel() &&
+  //      frame.LaneChangeByPanelTriggerStatus()) ||
+  //     transit_to_emergency_pull_over) {
   //   scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
   //   transit_to_emergency_pull_over = true;
   // }
+  // if (transit_to_emergency_pull_over && !frame.PulloverSignalByPanel()) {
+  //   scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  //   transit_to_emergency_pull_over = false;
+  // }
+
+  if ((current_scenario_->scenario_type() !=
+           pnc::ScenarioType::EMERGENCY_PULL_OVER &&
+       frame.GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1)) {
+    scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+  }
+  if (current_scenario_->scenario_type() ==
+          pnc::ScenarioType::EMERGENCY_PULL_OVER &&
+      frame.GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1) {
+    scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  }
 
   if (current_scenario_->scenario_type() != pnc::ScenarioType::RAMP &&
       frame.DistToChangePoint() < FLAGS_ramp_in_distance_threshold) {

@@ -29,6 +29,8 @@ class File {
 
   static bool GetGflagConfig(const std::string& file_name);
 
+  static void LogGflagConfig(const std::string& file_name);
+
  private:
   static bool GetProtoASCIIFromFile(const std::string& file_name,
                                     google::protobuf::Message* message);

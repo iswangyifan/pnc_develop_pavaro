@@ -61,7 +61,7 @@ class Planning {
   ScenarioManager scenario_manager_;
   std::unique_ptr<Frame> frame_;
   std::shared_ptr<PlanningInternal> internal_;
-  std::unique_ptr<pnc_map::ReferenceLineProvider> reference_line_provider_ptr_;
+  std::unique_ptr<ReferenceLineProvider> reference_line_provider_ptr_;
   pnc::LocalizePose last_localize_pose_;
 };
 

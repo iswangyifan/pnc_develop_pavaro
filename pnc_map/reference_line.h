@@ -2,8 +2,8 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef PLANNING_COMMON_REFERENCE_LINE_REFERENCE_LINE_H_
-#define PLANNING_COMMON_REFERENCE_LINE_REFERENCE_LINE_H_
+#ifndef PNC_MAP_REFERENCE_LINE_H_
+#define PNC_MAP_REFERENCE_LINE_H_
 
 #include <vector>
 #include <string>
@@ -15,17 +15,16 @@
 #include "em_lane.pb.h"
 
 namespace deepway {
-namespace pnc_map {
-
-namespace {
-  using WidthSection = std::pair<double, std::pair<double, double>>;
-  using LaneMarkingTypeSection = std::pair<double, 
-      std::pair<pnc::LaneMarkingType, pnc::LaneMarkingType>>;
-  using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
-}
+namespace planning {
 
 class ReferenceLine {
+
+using WidthSection = std::pair<double, std::pair<double, double>>;
+using LaneMarkingTypeSection = std::pair<double, 
+    std::pair<pnc::LaneMarkingType, pnc::LaneMarkingType>>;
+using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
  public:
+
   ReferenceLine() = default;
   ~ReferenceLine() = default;
 
@@ -92,6 +91,9 @@ class ReferenceLine {
   bool IsOnLane(const pnc::SLPoint& sl_point) const;
 
   bool IsOnLane(const planning::SLBoundary& sl_boundary) const;
+
+  bool IsOnLane(const planning::SLBoundary& sl_boundary,
+                const double& lat_buffer) const;
 
   bool IsOnRoad(const pnc::Vec2d& xy) const;
   
@@ -187,8 +189,8 @@ class ReferenceLine {
   std::vector<SpeedLimit> speed_limit_;
 };
 
-} // namespace pnc_map
+} // namespace planning
 } // namespace deepway
 
 
-#endif // PLANNING_COMMON_REFERENCE_LINE_REFERENCE_LINE_H_
+#endif // PNC_MAP_REFERENCE_LINE_H_

@@ -16,7 +16,6 @@ namespace deepway {
 namespace planning {
 
 namespace {
-  using ReferenceLine = pnc_map::ReferenceLine;
   using pnc::Box2d;
   using pnc::TruckConfigProvider;
 
@@ -26,7 +25,7 @@ namespace {
 
 ReferenceLineInfo::ReferenceLineInfo(const pnc::TruckState& truck_state,
                                      const pnc::TrajectoryPoint& planning_start_point,
-                                     const pnc_map::ReferenceLine& reference_line)
+                                     const ReferenceLine& reference_line)
     : truck_state_(truck_state),
       planning_start_point_(planning_start_point),
       reference_line_(reference_line) {}

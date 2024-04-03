@@ -15,6 +15,7 @@
 #include "routing.pb.h"
 #include "trailer_detection.pb.h"
 #include "hnp_status.pb.h"
+#include "traffic_light.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -38,6 +39,7 @@ struct LocalView {
   static inline std::shared_mutex routing_mutex = {};
   static inline std::shared_mutex hnp_status_mutex = {};
   static inline std::shared_mutex lane_change_by_panel_mutex = {};
+  static inline std::shared_mutex traffic_light_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -47,6 +49,7 @@ struct LocalView {
   std::shared_ptr<pnc::Routing> routing;
   std::shared_ptr<pnc::HNPStatus> HNP_status;
   std::shared_ptr<LaneChangeByPaddle> lane_change_by_paddle;
+  std::shared_ptr<pnc::TrafficLight> traffic_light;
   
 
   LocalView& operator=(const LocalView& local_view) {
@@ -123,6 +126,15 @@ struct LocalView {
         *(this->lane_change_by_paddle) = *(local_view.lane_change_by_paddle);
       } else {
         this->lane_change_by_paddle = std::make_shared<LaneChangeByPaddle>(*(local_view.lane_change_by_paddle));
+      }
+    }
+    if (local_view.traffic_light) {
+      std::shared_lock<std::shared_mutex> lock(traffic_light_mutex);
+      if (this->traffic_light) {
+        *(this->traffic_light) = *(local_view.traffic_light);
+      } else {
+        this->traffic_light =
+            std::make_shared<pnc::TrafficLight>(*(local_view.traffic_light));
       }
     }
     return *this;

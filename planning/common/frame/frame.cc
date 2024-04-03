@@ -18,9 +18,6 @@
 namespace deepway {
 namespace planning {
 
-namespace {
-using ReferenceLine = pnc_map::ReferenceLine;
-}  // namespace
 std::string Frame::last_ego_lane_id_;
 
 bool Frame::Init(const double current_timestamp,
@@ -45,6 +42,7 @@ bool Frame::Init(const double current_timestamp,
     return false;
   }
   CalculationReferenceLineInfo();
+  TrafficLightDecider();
   BuildRoadChangeInfo();
   const double time_2 = pnc::Time::NowInSeconds();
   ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
@@ -206,7 +204,13 @@ void Frame::CalculationReferenceLineInfo() {
     if (reference_line_info->reference_line().id() == right_id) {
       right_reference_line_info_ = reference_line_info;
     }
+    if (reference_line_info->reference_line().lane_order() ==
+            pnc::LaneOrder::FIRST_LANE &&
+        reference_line_info->reference_line().is_emergency_lane()) {
+      has_emergency_lane_ = true;
+    }
   }
+  ADEBUG << "has_emergency_lane_: " << has_emergency_lane_;
 
   const double time_2 = pnc::Time::NowInSeconds();
   ADEBUG << "cost time for CalculationReferenceLineInfo is: "
@@ -263,6 +267,10 @@ const std::string& Frame::ego_lane_id() const { return ego_lane_id_; }
 
 const std::string& Frame::recommended_lane_id() const {
   return recommended_lane_id_;
+}
+
+const bool Frame::HasEmergencyLane() const {
+  return has_emergency_lane_;
 }
 
 const pnc::TruckState& Frame::truck_state() const { return truck_state_; }
@@ -325,7 +333,7 @@ pnc::TurnSignal Frame::LaneChangeByPanel() const{
     return pnc::TurnSignal::TURN_LEFT;
   } else if(local_view_.lane_change_by_paddle->lane_change_command_from_panel == 1) {
     return pnc::TurnSignal::TURN_RIGHT;
-  } else {
+  } else if(local_view_.lane_change_by_paddle->lane_change_command_from_panel == 0) {
     return pnc::TurnSignal::TURN_NONE;
   }
 }
@@ -337,6 +345,11 @@ bool Frame::LaneChangeByPanelTriggerStatus() const {
   } else {
     return false;
   }
+}
+
+bool Frame::PulloverSignalByPanel() const {
+  return local_view_.lane_change_by_paddle->lane_change_command_from_panel ==
+         2.0;
 }
 
 const pnc::Vec2d& Frame::destination() const { return destination_xy_; }
@@ -435,6 +448,60 @@ const std::vector<std::string>& Frame::LanesToChangePoint() const {
 
 const pnc::Routing::DirectionType& Frame::DirectionToChangePoint() const {
   return change_direction_;
+}
+
+void Frame::TrafficLightDecider() {
+  const double stop_distance = 0.0;
+  if (!cur_reference_line_info_) {
+    return;
+  }
+  ADEBUG << "traffic_light, valid: " << local_view_.traffic_light->valid()
+         << ", color: " << local_view_.traffic_light->color()
+         << ", x: " << local_view_.traffic_light->position().x()
+         << ", y: " << local_view_.traffic_light->position().y();
+  if (!local_view_.traffic_light->valid()) {
+    return;
+  }
+  if (local_view_.traffic_light->color() == pnc::TrafficLight::RED) {
+    const auto& reference_line = cur_reference_line_info_->reference_line();
+    const pnc::Vec2d light_position(local_view_.traffic_light->position().x(),
+                                    local_view_.traffic_light->position().y());
+    pnc::SLPoint light_sl;
+    reference_line.XYToSL(light_position, &light_sl);
+    const double stop_line_s = std::fmax(0.0, light_sl.s());
+    if (stop_line_s < 0 || stop_line_s > reference_line.length()) {
+      AERROR << "stop_line_s[" << stop_line_s << "] is not on reference line";
+      return;
+    }
+
+    ADEBUG << "Create stop wall for red traffic light, stop_line_s: "
+           << stop_line_s;
+    const std::string stop_wall_id = "8500000" + reference_line.id();
+    const auto* obstacle =
+        CreateStopObstacle(cur_reference_line_info_, stop_wall_id, stop_line_s);
+    if (!obstacle) {
+      AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
+      return;
+    }
+    const Obstacle* stop_wall = cur_reference_line_info_->AddObstacle(obstacle);
+    if (!stop_wall) {
+      AERROR << "Failed to add obstacle[" << stop_wall_id << "]";
+      return;
+    }
+    const double stop_s = stop_line_s - stop_distance;
+    // AINFO << "stop_s = " << stop_s;
+    const auto& stop_point = reference_line.GetReferencePoint(stop_s);
+
+    ObjectDecisionType stop;
+    auto* stop_decision = stop.mutable_stop();
+    stop_decision->set_distance_m(-stop_distance);
+    stop_decision->set_stop_heading(stop_point.theta());
+    stop_decision->mutable_stop_point()->set_x(stop_point.x());
+    stop_decision->mutable_stop_point()->set_y(stop_point.y());
+    stop_decision->mutable_stop_point()->set_z(0.0);
+    auto* path_decision = cur_reference_line_info_->path_decision();
+    path_decision->SetLongitudinalDecision(stop_wall->id(), stop);
+  }
 }
 
 void Frame::Reset() {

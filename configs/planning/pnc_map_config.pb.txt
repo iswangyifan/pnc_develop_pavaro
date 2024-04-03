@@ -1,0 +1,18 @@
+look_backward_distance: 50
+look_forward_time_sec: 8.0
+look_forward_short_distance: 180.0
+look_forward_long_distance: 250.0
+  
+enable_pose_correction: true
+enable_smooth: true
+
+spline_length: 10.0
+weight_position: 0.01
+resolution: 0.5
+
+topology_cognition_config: {
+  x_step: 10.0
+  min_overlap_distance: 1.0
+  max_overlap_distance: 2.0
+  overlap_heading: 30.0
+}
