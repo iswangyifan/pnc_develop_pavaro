@@ -115,6 +115,8 @@ class MpcSlOptimizer : public Task {
   double cost_of_control_rate_acc_ = 0.0;
   double cost_of_control_rate_phi_ = 0.0;
 
+  double predicted_sum_x_ = 0.0;
+  double predicted_sum_y_ = 0.0;
 };
 
 }  // namespace control

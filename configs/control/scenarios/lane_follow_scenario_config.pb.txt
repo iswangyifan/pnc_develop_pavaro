@@ -675,20 +675,20 @@ stage_config: {
           enable_print_log: true
           prediction_horizon: 20
           control_horizon: 10
-          enable_warm_start: false
+          enable_warm_start: true
         }
       weight_lon_error: 10
       weight_lat_error: 80
-      weight_speed_error: 20
+      weight_speed_error: 50
       weight_heading_error: 200
       weight_lon_f: 100
-      weight_lat_f: 800
-      weight_speed_f: 200
+      weight_lat_f: 4000
+      weight_speed_f: 2500
       weight_heading_f: 80000
       weight_a: 10
       weight_steer: 800
       weight_jerk: 800
-      weight_steer_rate: 800000
+      weight_steer_rate: 8000
       delta_lon:200.0
       delta_lat: 10.0
       delta_speed: 50.0

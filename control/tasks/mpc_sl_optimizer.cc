@@ -546,17 +546,23 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     matrix_b_vec_[i] = matrix_bd_;
     matrix_wd_vec_[i] = matrix_wd_;
 
-    const double dx =
-        0.0 - resample_trajectory[i + sub_point_].path_point().x();
-    const double dy =
-        0.0 - resample_trajectory[i + sub_point_].path_point().y();
+    // const double dx =
+    //     0.0 - resample_trajectory[i + sub_point_].path_point().x();
+    // const double dy =
+    //     0.0 - resample_trajectory[i + sub_point_].path_point().y();
 
-    reference_state(0) = std::cos(matched_theta_) * dy -
-                         std::sin(matched_theta_) * dx;  // lateral error
-    reference_state(1) =
-        pnc::NormalizeAngle(0.0 - resample_trajectory[i + sub_point_]
-                                      .path_point()
-                                      .theta());  // heading error
+    // reference_state(0) =
+    //     std::cos(resample_trajectory[i + sub_point_].path_point().theta()) *
+    //         dy -
+    //     std::sin(resample_trajectory[i + sub_point_].path_point().theta()) *
+    //         dx;  // lateral error
+    // reference_state(1) =
+    //     pnc::NormalizeAngle(0.0 - resample_trajectory[i + sub_point_]
+    //                                   .path_point()
+    //                                   .theta());  // heading error
+
+    reference_state(0) = 0.0;
+    reference_state(1) = 0.0;
 
     size_t resample_station_index = 0;
     if (sub_point_ <= 0) {
@@ -601,18 +607,24 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
   for (int i = 0; i <= prediction_horizon_; i++) {
     predicted_trajectory_[i].mutable_path_point()->set_theta(
         -1 * predicted_state->at(i * 4 + 1));
-    ADEBUG << "s:" << predicted_state->at(i * 4 + 2);
+    // ADEBUG << "s:" << predicted_state->at(i * 4 + 2);
     predicted_trajectory_[i].set_v(predicted_state->at(i * 4 + 3));
-
+    if (i == 0) {
+      predicted_sum_x_ = 0.0;
+      predicted_sum_y_ = 0.0;
+    } else {
+      predicted_sum_x_ +=
+          predicted_trajectory_[i].v() *
+          std::cos(predicted_trajectory_[i].path_point().theta()) * mpc_ts_;
+      predicted_sum_y_ +=
+          predicted_trajectory_[i].v() *
+          std::sin(predicted_trajectory_[i].path_point().theta()) * mpc_ts_;
+    }
     predicted_trajectory_[i].mutable_path_point()->set_x(
-        matrix_state_(0) +
-        predicted_trajectory_[i].v() *
-            std::cos(predicted_trajectory_[i].path_point().theta()));
+        matched_point_.path_point().x() + predicted_sum_x_);  // double confirm
 
     predicted_trajectory_[i].mutable_path_point()->set_y(
-        matrix_state_(1) +
-        predicted_trajectory_[i].v() *
-            std::sin(predicted_trajectory_[i].path_point().theta()));
+        matched_position_point_.path_point().y() + predicted_sum_y_); // double confirm
 
     predicted_trajectory_[i].set_relative_time(
         resample_trajectory_[i + sub_point_].relative_time());

@@ -19,7 +19,7 @@ traffic_efficiency_ratio: 1.1
 ego_speed_limit_lane_change: 25 
 min_dis_thr: 20
 max_dis_thr: 140
-enable_lane_change: false
+enable_lane_change: true
 enable_lane_change_ego_speed: true
 enable_lane_change_non_right_road: true
 enable_lane_change_static_obstacle: true
