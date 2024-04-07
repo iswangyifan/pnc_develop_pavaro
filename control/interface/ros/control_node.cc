@@ -76,7 +76,35 @@ void ControlNode::GetTrajectory(
   // ADEBUG << "total path length: " << msg->total_path_length;
 
   // convert msg to trajectory of local view
-  deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
+  if (!deepway::control::FLAGS_enable_control_test) {
+    deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
+  } else {
+    ADEBUG << "control test mode ...";
+    trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateStraightTrajectoryAcc();
+
+    // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
+
+    // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
+
+    // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
+    // trajectory_generator_.GenerateSineWaveTrajectoryAccHighSpeed();
+
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
+
+    // trajectory_generator_
+    //     .GenerateTrajectoryByFiveOrderSplines();  // may be time out
+    ADEBUG << "trajectory_generator_.Trajectory(): "
+          << trajectory_generator_.Trajectory().trajectory_point().empty();
+    local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
+        trajectory_generator_.Trajectory());
+    ADEBUG << "local_view_.trajectory empty: "
+          << local_view_.trajectory->trajectory_point().empty();
+  }
   // for (int i = 0; i < trajectory_ptr_->trajectory_point().size(); ++i) {
   //   ADEBUG << "trajectory point i: " << i << ", "
   //          << trajectory_ptr_->trajectory_point()[i].ShortDebugString();
@@ -315,6 +343,7 @@ bool ControlNode::Init() {
 
 void ControlNode::Run() {
   const double start_time = deepway::pnc::Time::NowInSeconds();
+  ADEBUG << "1111111: " << local_view_.trajectory->trajectory_point().empty();
 
   if (fist_time_cal_) {
     control_node_start_time_ = start_time;

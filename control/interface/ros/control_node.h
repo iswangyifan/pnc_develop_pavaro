@@ -10,6 +10,8 @@
 
 #include "control/control.h"
 #include "rclcpp/rclcpp.hpp"
+#include "control/interface/ros/trajectory_generator.h"
+
 // ros msgs
 #include "chassis_msgs/msg/brake_info.hpp"
 #include "chassis_msgs/msg/gear_box_info.hpp"
@@ -112,6 +114,9 @@ class ControlNode : public rclcpp::Node {
   double control_node_start_time_ = 0.0;
   double pre_data_recorder_time_ = 0.0;
   double control_node_cost_time_ = 0.0;
+
+  // for control test
+  deepway::control::TrajectoryGenerator trajectory_generator_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_
