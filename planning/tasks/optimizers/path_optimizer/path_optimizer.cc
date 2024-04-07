@@ -96,6 +96,7 @@ bool PathOptimizer::OptimizeMultiThread() {
     optimizer.set_weights(optimizer_weights);
     optimizer.SetSpeedInfo(init_speed, cruise_speed);
     optimizer.set_lane_change_status(lane_change_status);
+    optimizer.set_internal(internal_);
 
     if (internal_->planning_status().has_path_point_to_pass_through()) {
       auto& target = internal_->planning_status().path_point_to_pass_through();
@@ -140,7 +141,7 @@ bool PathOptimizer::OptimizeMultiThread() {
     } 
   }
 
-  DrawSLDebugInfo();
+  // DrawSLDebugInfo();
   DrawCartesianDebugInfo();
   // LogPlannedPath();
   return true;
@@ -204,7 +205,7 @@ bool PathOptimizer::OptimizeSequence() {
   }
   
   reference_line_info_->AddCost(std::fabs(truck_model_optimizer_.cost()));
-  DrawSLDebugInfo();
+  // DrawSLDebugInfo();
   DrawCartesianDebugInfo();
   // LogPlannedPath();
   return true;

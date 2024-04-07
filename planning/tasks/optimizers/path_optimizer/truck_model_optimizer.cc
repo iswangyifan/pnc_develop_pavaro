@@ -209,6 +209,7 @@ void TruckModelOptimizer::CalculateReferencePoints(
   reference_points_.push_back(end_reference_pt);
   num_of_knots_ = reference_points_.size();
   ADEBUG << "num of knots: " << num_of_knots_;
+  // DrawSLDebugInfo(origin_reference_points);
 }
 
 void TruckModelOptimizer::CalculateStartPointConstraint(
@@ -230,15 +231,15 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
     init_kappa = reference_point.kappa();
   }
 
-  if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE &&
-      !has_target_) {
-    if (std::fabs(l) < 0.1 && 
-        std::fabs(tractor_theta_error) < 1.0 / 180.0 * M_PI) {
-      l = 0.0;
-      tractor_theta_error = 0.0;
-      init_kappa = reference_point.kappa();
-    }
-  }
+  // if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE &&
+  //     !has_target_) {
+  //   if (std::fabs(l) < 0.1 && 
+  //       std::fabs(tractor_theta_error) < 1.0 / 180.0 * M_PI) {
+  //     l = 0.0;
+  //     tractor_theta_error = 0.0;
+  //     init_kappa = reference_point.kappa();
+  //   }
+  // }
 
   if (TruckStateProvider::is_trailer_jointed()) {
     double trailer_theta_error =
@@ -252,8 +253,8 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
                                          tractor_theta_error,
                                          init_kappa).finished();
   }
-  ADEBUG << "Start Point: " << start_point.ShortDebugString();
-  ADEBUG << "First Reference point: " << reference_point.ShortDebugString();
+  ADEBUG << "Start Point: " << start_point.DebugString();
+  ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
 }
 
@@ -420,7 +421,7 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   const double roh_trailer = truck_config_.trailer_config().wheel_base() +
       truck_config_.trailer_config().back_overhang_length();
   
-  constexpr double kTrailerBuffer = 0.5;
+  constexpr double kTrailerBuffer = 0.0;
   if (path_boundary_->is_path_boundary_clear()) { 
     for (int i = 1; i < num_of_knots_; ++i) {
       // tractor tire position constraints, in lane and no collision
@@ -950,7 +951,7 @@ void TruckModelOptimizer::GetTractorCornerParams(
     case CornerType::REAR_CORNER:
       *l = -rear_oh;
       *w = 0.0;
-      *d = std::hypot(*l, *w); 
+      *d = -std::hypot(*l, *w); 
       break;
     default:
       break;
@@ -980,12 +981,12 @@ void TruckModelOptimizer::GetTrailerCornerParams(
     case CornerType::REAR_AXLE:
       *l = -wheel_base;
       *w = 0.0;
-      *d = std::hypot(*l, *w);
+      *d = -std::hypot(*l, *w);
       break;
     case CornerType::REAR_CORNER:
       *l = -wheel_base - rear_oh;
       *w = 0.0;
-      *d = std::hypot(*l, *w);
+      *d = -std::hypot(*l, *w);
       break;
     default:
       break;
@@ -1007,6 +1008,51 @@ void TruckModelOptimizer::SetWarmStartValue() {
       solution_[i].u = Eigen::VectorXd::Zero(1);
     }
   }
+}
+
+void TruckModelOptimizer::DrawSLDebugInfo(
+    const std::vector<pnc::PathPoint>& path_points) {
+  pnc::Debug* debug_info = internal_->mutable_debug_info();
+
+  // add s-l chart
+  pnc::Chart* chart_s_kappa = debug_info->add_charts();
+  chart_s_kappa->set_title("s-kappa");
+
+  double kappa_min = 100.0;
+  double kappa_max = -100.0;
+
+  pnc::Line* line_orign = chart_s_kappa->add_line();
+  line_orign->set_label("Orign kappa");
+  (*line_orign->mutable_properties())["color"] = "k";
+  for (const auto& pt : path_points) {
+    pnc::Point2D* point2d = line_orign->add_point();
+    point2d->set_x(pt.s());
+    point2d->set_y(pt.kappa());
+
+    kappa_min = std::fmin(kappa_min, pt.kappa());
+    kappa_max = std::fmax(kappa_max, pt.kappa());
+  }
+
+  pnc::Line* line_orign_sample = chart_s_kappa->add_line();
+  line_orign_sample->set_label("Orign Sample kappa");
+  (*line_orign_sample->mutable_properties())["color"] = "r";
+  for (const auto& pt : reference_points_) {
+    pnc::Point2D* point2d = line_orign_sample->add_point();
+    point2d->set_x(pt.s());
+    point2d->set_y(pt.kappa());
+
+    kappa_min = std::fmin(kappa_min, pt.kappa());
+    kappa_max = std::fmax(kappa_max, pt.kappa());
+  }
+
+  chart_s_kappa->mutable_options()->mutable_x()->set_min(0);
+  chart_s_kappa->mutable_options()->mutable_x()->set_max(150);
+  chart_s_kappa->mutable_options()->mutable_x()->set_label_string("s(m)");
+
+  chart_s_kappa->mutable_options()->mutable_y()->set_min(kappa_min);
+  chart_s_kappa->mutable_options()->mutable_y()->set_max(kappa_max);
+  chart_s_kappa->mutable_options()->mutable_y()->set_label_string("kappa(1/m)");
+
 }
 
 } // namespace planning
