@@ -99,11 +99,11 @@ void ControlNode::GetTrajectory(
     // trajectory_generator_
     //     .GenerateTrajectoryByFiveOrderSplines();  // may be time out
     ADEBUG << "trajectory_generator_.Trajectory(): "
-          << trajectory_generator_.Trajectory().trajectory_point().empty();
+           << trajectory_generator_.Trajectory().trajectory_point().empty();
     local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
         trajectory_generator_.Trajectory());
     ADEBUG << "local_view_.trajectory empty: "
-          << local_view_.trajectory->trajectory_point().empty();
+           << local_view_.trajectory->trajectory_point().empty();
   }
   // for (int i = 0; i < trajectory_ptr_->trajectory_point().size(); ++i) {
   //   ADEBUG << "trajectory point i: " << i << ", "
@@ -385,6 +385,9 @@ void ControlNode::Run() {
       local_view_.hnp_status->status() == deepway::pnc::HNPStatus::HNP_MRM_1) {
     const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
     ControlTrajectoriesVisualization(control_command);
+    if (deepway::control::FLAGS_enable_control_test) {
+      PlanningTrajectoriesVisualization(local_view_);
+    }
     ADEBUG << "show_trajectory_time:"
            << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
            << " ms.";
@@ -398,7 +401,7 @@ void ControlNode::Run() {
 }
 
 void ControlNode::ControlTrajectoriesVisualization(
-    const deepway::control::ControlCommand &control_command) {
+    const deepway::control::ControlCommand& control_command) {
   // clear old marker
   visualization_msgs::msg::MarkerArray temp_marker_array;
   visualization_msgs::msg::Marker delete_marker;
@@ -582,4 +585,46 @@ void ControlNode::ControlTrajectoriesVisualization(
   }
 
   ADEBUG << "no trajectories can be showed! ";
+}
+
+void ControlNode::PlanningTrajectoriesVisualization(
+    const deepway::control::LocalView& local_view) {
+  visualization_msgs::msg::Marker planning_marker;
+
+  if (local_view.trajectory->trajectory_point().empty()) {
+    return;
+  }
+
+  planning_marker.header.frame_id = "vehicle";
+  planning_marker.ns = "planning_trajectory";
+  planning_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+  planning_marker.action = visualization_msgs::msg::Marker::ADD;
+  planning_marker.id = 0;
+
+  planning_marker.scale.x = 0.05;
+  planning_marker.scale.y = 0.05;
+  planning_marker.scale.z = 0.05;
+
+  planning_marker.color.r = 0.0f;
+  planning_marker.color.g = 0.0f;
+  planning_marker.color.b = 1.0f;
+  planning_marker.color.a = 1.0;
+
+  const int32_t index = control_.Injector()->matched_point_index();
+  const int32_t start_index = (index - 100) < 0 ? 0 : (index - 100);
+  const int32_t end_index =
+      (index + 100) < local_view.trajectory->trajectory_point().size() - 1
+          ? (index + 100)
+          : local_view.trajectory->trajectory_point().size() - 1;
+
+  for (size_t i = start_index; i < end_index; ++i) {
+    geometry_msgs::msg::Point start_point;
+    start_point.x =
+        local_view.trajectory->trajectory_point()[i].path_point().x();
+    start_point.y =
+        local_view.trajectory->trajectory_point()[i].path_point().y();
+    planning_marker.points.push_back(start_point);
+  }
+
+  marker_array_.markers.push_back(planning_marker);
 }

@@ -486,6 +486,9 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   ADEBUG << "matched_position_point_: "
          << matched_position_point_.ShortDebugString();
 
+  size_t index = trajectory_analyzer_.IndexStart();
+  injector_->set_matched_point_index(index);
+
   trajectory_analyzer_.ToTrajectoryFrame(
       0, 0, 0, pnc::TruckStateProvider::speed(),
       matched_position_point_.path_point(), &s_matched, &s_dot_matched,
