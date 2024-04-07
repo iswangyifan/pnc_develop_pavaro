@@ -777,11 +777,12 @@ void PathBoundDecider::InitPathBoundDecider(
 
   const auto& task_config = config_.path_bound_decider_config();
   s_range_start_ = trailer_start_s_;
+  double max_speed_limit = FLAGS_enable_map_speed_limit ? 
+      reference_line.max_speed_limit() : 90.0 /3.6;
   s_range_end_ =
       std::fmin(reference_line.length(),
                 adc_frenet_s_ + std::fmax(task_config.s_horizon(),
-                                          reference_line.max_speed_limit() *
-                                              FLAGS_trajectory_time_length));
+                                          max_speed_limit * FLAGS_trajectory_time_length));
   s_resolution_ = task_config.s_resolution();
   ADEBUG << "s range of cal path bound: (" << s_range_start_ << "," << s_range_end_ << ")";
   // ADEBUG << "s resolution is" << s_resolution_;
@@ -948,7 +949,7 @@ bool PathBoundDecider::GenerateRegularFallBackBound(
     return false;
   }
   ADEBUG << "Completed generating fallback bound. Fallback bound size is "
-        << fallback_bound->size();
+         << fallback_bound->size();
   return true;
 }
 
@@ -1974,10 +1975,10 @@ bool PathBoundDecider::UpdatePathBoundWithKappa(
 
     } else if (left_lane_bound_soft_) {
       // ADEBUG << " externd bound to left sides." << width_limited_by_kappa;
-      new_l_max += width_limited_by_kappa - (new_l_max - new_l_min);
+      new_l_max += (width_limited_by_kappa - (new_l_max - new_l_min));
     } else if (right_lane_bound_soft_) {
       // ADEBUG << " externd bound to right sides." << width_limited_by_kappa;
-      new_l_min -= width_limited_by_kappa - (new_l_max - new_l_min);
+      new_l_min -= (width_limited_by_kappa - (new_l_max - new_l_min));
     } else {
       ADEBUG << "Block index is " << idx;
       return false;
@@ -2102,10 +2103,9 @@ bool PathBoundDecider::GeneratePathBoundary(
 }
 
 /* post process*/
-double PathBoundDecider::GetWidthAccordingKappa(const double length,
-                                                const double width,
-                                                const double kappa,
-                                                const double margin) const {
+double PathBoundDecider::GetWidthAccordingKappa(
+    const double length, const double width,
+    const double kappa, const double margin) const {
   double width_limit = width + margin;
   if (std::fabs(kappa) < 1e-6) {
     return width_limit;

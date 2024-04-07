@@ -9,6 +9,7 @@
 #include <vector>
 #include <unordered_map>
 #include <limits>
+#include <memory>
 
 #include "common/third_party/hpipm_cpp/hpipm_cpp.h"
 #include "pnc_map/reference_line.h"
@@ -17,6 +18,7 @@
 #include "task_config.pb.h"
 #include "truck_config.pb.h"
 #include "planning_status.pb.h"
+#include "planning/common/planning_internal/planning_internal.h"
 
 namespace deepway {
 namespace planning {
@@ -74,7 +76,12 @@ class TruckModelOptimizer {
     lane_change_status_ = lane_change_status;
   }
 
+  void set_internal(const std::shared_ptr<PlanningInternal>& internal) {
+    internal_ = internal;
+  }
+
  private:
+  void DrawSLDebugInfo(const std::vector<pnc::PathPoint>& path_points);
   bool InitLocalVirables(
       const pnc::PathPoint& start_point,
       const PathBoundary* const boundary);
@@ -137,6 +144,7 @@ class TruckModelOptimizer {
       const CornerType& type, const double kappa);
 
  private:
+  std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
   LaneChangeStatus lane_change_status_;
   bool status_ = false;
