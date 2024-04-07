@@ -6,6 +6,7 @@
 #define CONTROL_TASKS_MPC_SL_OPTIMIZER_H_
 
 #include "Eigen/Core"
+#include "common/math/interpolation_1d_linear.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control/common/dependency_injector.h"
@@ -31,11 +32,13 @@ class MpcSlOptimizer : public Task {
                              ControlCommand* const cmd);
   void loadTruckParameter();
   bool LoadInitialQRState();
+  bool LoadMpcGainScheduler();
   void InitControlBound();
   void InitialMatrixState(MpcSlDebug* const debug);
   void ComputeLongitudinalLateralErrors(MpcSlDebug* const debug);
   void UpdateMatrixStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
+  void UpdateQRMatrix(MpcSlDebug* const debug);
 
   void CalculatePredictedTrajectory(
       const std::vector<double>* const predicted_state,
@@ -61,6 +64,13 @@ class MpcSlOptimizer : public Task {
   double mpc_ts_ = 0.0;
   int prediction_horizon_ = 0;
   int control_horizon_ = 0;
+
+  std::unique_ptr<pnc::Interpolation1DLinear> lat_err_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> station_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> speed_interpolation_table_;
 
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
@@ -101,8 +111,6 @@ class MpcSlOptimizer : public Task {
   std::vector<double> pre_control_cmd_;
   int mpc_failure_count_ = 0;
 
-  double matched_theta_ = 0.0;
-  size_t index_ = 0;
   size_t added_point_ = 0;
   size_t sub_point_ = 0;
 

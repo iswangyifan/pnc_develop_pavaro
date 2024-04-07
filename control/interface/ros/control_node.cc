@@ -119,11 +119,9 @@ void ControlNode::GetBrakeInfo(
 
 void ControlNode::GetGearBoxInfo(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-  // ADEBUG << "GearBoxInfo message received, num: "
-  //        << msg->header.sequence_num;
-  // ADEBUG << " receive time : " << std::fixed
-  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-  //        << " s.";
+  ADEBUG << "GearBoxInfo message received, num: " << msg->header.sequence_num
+         << ", receive time : " << std::fixed << std::setprecision(10)
+         << deepway::pnc::Time::NowInSeconds() << " s.";
   GearBoxInfoConversion(msg, chassis_info_->mutable_gear_info());
   // ADEBUG << "GetGearBoxInfo thread: "
   //        << std::this_thread::get_id();
@@ -331,19 +329,18 @@ void ControlNode::Run() {
   deepway::control::ControlCommand control_command;
   control_command.mutable_debug()->set_relative_record_time(
       data_recorder_time_);
-
   const double control_cycle_time = start_time - pre_data_recorder_time_;
   if (control_cycle_time > 0.025) {
     AERROR << "control_cycle time out: " << control_cycle_time * 1000.0
            << " ms.";
   }
-
+  control_command.mutable_debug()->set_control_cycle_time(control_cycle_time *
+                                                          1000.0);
+  control_command.mutable_debug()->set_control_node_cost_time(
+      control_node_cost_time_);
   pre_data_recorder_time_ = start_time;
 
   control_.Proc(local_view_, &control_command);
-
-  control_command.mutable_debug()->set_control_cycle_time(control_cycle_time *
-                                                          1000.0);
 
   control_msgs::msg::Control msg;
   deepway::pnc::ControlConversion(control_command, &msg);
@@ -364,13 +361,11 @@ void ControlNode::Run() {
            << " ms.";
   }
 
-  const double delta_time =
+  control_node_cost_time_ =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
-  if (delta_time > 15.0) {
-    AERROR << "ControlNode time out :" << delta_time << " ms.";
+  if (control_node_cost_time_ > 15.0) {
+    AERROR << "ControlNode time out :" << control_node_cost_time_ << " ms.";
   }
-  control_command.mutable_debug()->set_control_node_cost_time(
-      delta_time);  // pre frame
 }
 
 void ControlNode::ControlTrajectoriesVisualization(

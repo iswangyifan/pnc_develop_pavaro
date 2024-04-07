@@ -672,28 +672,223 @@ stage_config: {
           max_iteration: 500
           time_limit: 1
           polish:true
-          enable_print_log: true
+          enable_print_log: false
           prediction_horizon: 20
           control_horizon: 10
           enable_warm_start: true
         }
       weight_lon_error: 10
       weight_lat_error: 80
-      weight_speed_error: 50
+      weight_speed_error: 80
       weight_heading_error: 200
-      weight_lon_f: 100
+      weight_lon_f: 500
       weight_lat_f: 4000
-      weight_speed_f: 2500
-      weight_heading_f: 80000
-      weight_a: 10
+      weight_speed_f: 8000
+      weight_heading_f: 10000
+      weight_a: 50
       weight_steer: 800
-      weight_jerk: 800
-      weight_steer_rate: 8000
+      weight_jerk: 8000
+      weight_steer_rate: 80000
       delta_lon:200.0
       delta_lat: 10.0
       delta_speed: 50.0
       delta_heading: 1.57
       vehicle_jerk_limit: 4.0
+       lat_err_gain_scheduler: {
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 8.33
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
+      station_gain_scheduler: {
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 12.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
+      speed_gain_scheduler: {
+        scheduler {
+          speed: 0.1
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 5.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 12.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
+      heading_gain_scheduler: {
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
+
+      steer_weight_gain_scheduler: 
+      {
+        scheduler {
+          speed: 0.1
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
+      steer_rate_weight_gain_scheduler: 
+      {
+        scheduler {
+          speed: 0.1
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
     }
   }
 }

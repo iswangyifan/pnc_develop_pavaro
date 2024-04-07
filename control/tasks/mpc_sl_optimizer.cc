@@ -55,6 +55,10 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
     return false;
   }
 
+  if (!LoadMpcGainScheduler()) {
+    return false;
+  }
+
   // mpc solver init, config may change by time
   mpc_solver_.Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
                    matrix_rd_, config_.delta_lat(), config_.delta_heading(),
@@ -105,6 +109,77 @@ bool MpcSlOptimizer::LoadInitialQRState() {
   matrix_rd_(1, 1) = config_.weight_jerk();
   matrix_r_updated_ = matrix_r_;
   matrix_rd_updated_ = matrix_rd_;
+
+  return true;
+}
+
+bool MpcSlOptimizer::LoadMpcGainScheduler() {
+  const auto& lat_err_scheduler = config_.lat_err_gain_scheduler();
+  const auto& heading_scheduler = config_.heading_gain_scheduler();
+  const auto& station_scheduler = config_.station_gain_scheduler();
+  const auto& speed_scheduler = config_.speed_gain_scheduler();
+
+  const auto& steering_scheduler = config_.steer_weight_gain_scheduler();
+  const auto& steering_rate_scheduler =
+      config_.steer_rate_weight_gain_scheduler();
+  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6;
+
+  for (const auto& scheduler : lat_err_scheduler.scheduler()) {
+    xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : heading_scheduler.scheduler()) {
+    xy1.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : station_scheduler.scheduler()) {
+    xy4.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : speed_scheduler.scheduler()) {
+    xy6.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : steering_scheduler.scheduler()) {
+    xy2.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : steering_rate_scheduler.scheduler()) {
+    xy5.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!lat_err_interpolation_table_->Init(xy3)) {
+    AERROR << "lat_err_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  heading_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!heading_interpolation_table_->Init(xy1)) {
+    AERROR << "heading_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  steer_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_interpolation_table_->Init(xy2)) {
+    AERROR << "steer_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  station_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!station_interpolation_table_->Init(xy4)) {
+    AERROR << "lon_err_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  steer_rate_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_rate_interpolation_table_->Init(xy5)) {
+    AERROR << "steer_rate_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  speed_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!speed_interpolation_table_->Init(xy6)) {
+    AERROR << "v_err_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
 
   return true;
 }
@@ -172,8 +247,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
       matched_position_point_.relative_time() + input_delay;
   double ref_start_time = matched_point_.relative_time() + input_delay;
 
-  ADEBUG << "mpc_init_start_time: " << mpc_init_start_time;
-  ADEBUG << "ref_start_time: " << ref_start_time;
+  ADEBUG << "matched_position_point_start_time: " << mpc_init_start_time
+         << " ms, matched_point_start_time: " << ref_start_time << " ms.";
 
   if (mpc_init_start_time < ref_start_time) {
     added_point_ = std::ceil((ref_start_time - mpc_init_start_time) / mpc_ts_);
@@ -182,8 +257,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
     added_point_ = std::ceil((mpc_init_start_time - ref_start_time) / mpc_ts_);
     sub_point_ = added_point_;
   }
-  ADEBUG << "added_point_: " << added_point_;
-  ADEBUG << "sub_point_: " << sub_point_;
+  ADEBUG << "added_point_: " << added_point_ << " , sub_point_: " << sub_point_;
 
   size_t max_point_threshold = 20;
   added_point_ = std::min(added_point_, max_point_threshold);
@@ -205,9 +279,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   //   ADEBUG << "mpc_sample_time: " << mpc_sample_time[i];
   // }
 
-  // ADEBUG << "before resample time = "
-  //        << pnc::Time::NowInMilliSeconds() - find_matched_point_time * 1000
-  //        << " ms. ";
+  ADEBUG << "before resample time = "
+         << pnc::Time::NowInMilliSeconds() - task_start_time << " ms. ";
 
   const double find_resample_trajectory_time = pnc::Time::NowInMilliSeconds();
   resample_trajectory_.clear();
@@ -227,31 +300,28 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
     ADEBUG << "resample_point: " << point.ShortDebugString();
   }
 
+  //  CalculateHeadingBiasByKappa();
+
   UpdateMatrixStateBound(resample_trajectory_);
 
   // update Q R
-  // UpdateQRMatrix(debug);
+  UpdateQRMatrix(debug);
 
-  // raw predicted state vec
   std::vector<double> predicted_state;
-  // raw control command vec
   std::vector<double> control_cmd;
 
   ADEBUG << "before mpc solver time = "
          << pnc::Time::NowInMilliSeconds() - find_resample_trajectory_time
          << " ms. ";
-
   auto start_time = pnc::Time::NowInMilliSeconds();
 
   mpc_solver_.Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
                      matrix_state_, reference_state_vec_);
-
   if (config_.solver_config().enable_warm_start()) {
     if (mpc_failure_count_ == 0) {
       mpc_solver_.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
     }
   }
-
   ADEBUG << "MPC construction time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
@@ -356,6 +426,11 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   double state_cost_precept = (cost_of_state_lon_ + cost_of_state_lat_ +
                                cost_of_state_speed_ + cost_of_state_heading_) *
                               100.0;
+  debug->set_cost_of_lateral(cost_of_state_lat_ * 100.0);
+  debug->set_cost_of_heading(cost_of_state_heading_ * 100.0);
+  debug->set_cost_of_station(cost_of_state_lon_ * 100.0);
+  debug->set_cost_of_speed(cost_of_state_speed_ * 100.0);
+  debug->set_state_cost_precept(state_cost_precept);
 
   ADEBUG << "cost_of_state_lon_ = " << cost_of_state_lon_ * 100.0 << " %%"
          << ", cost_of_state_lat_ = " << cost_of_state_lat_ * 100.0 << " %%"
@@ -363,6 +438,21 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
          << ", cost_of_state_heading_ = " << cost_of_state_heading_ * 100.0
          << " %%"
          << ", state_cost_precept = " << state_cost_precept << " %%.";
+
+  cost_of_control_acc_ /= total_cost;
+  cost_of_control_steer_ /= total_cost;
+  double control_cost_precept =
+      (cost_of_control_acc_ + cost_of_control_steer_) * 100.0;
+  debug->set_control_cost_precept(control_cost_precept);
+
+  cost_of_control_rate_acc_ /= total_cost;
+  cost_of_control_rate_phi_ /= total_cost;
+  double control_rate_cost_precept =
+      (cost_of_control_rate_acc_ + cost_of_control_rate_phi_) * 100.0;
+  ADEBUG << "control_cost_precept = " << control_cost_precept << " %%"
+         << ", control_rate_cost_precept = " << control_rate_cost_precept
+         << " %%.";
+  debug->set_control_rate_cost_precept(control_rate_cost_precept);
 
   pre_predicted_state_ = std::move(predicted_state);
   pre_control_cmd_ = std::move(control_cmd);
@@ -381,12 +471,10 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   //        << find_matched_point_time << " s. ";
   auto result = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
       find_matched_point_time);
-  index_ = result.first;
   matched_point_ = result.second;
 
   debug->mutable_matched_point()->CopyFrom(matched_point_);
   ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
-  // ADEBUG << "index: " << index_;
 
   double s_matched = 0.0;
   double s_dot_matched = 0.0;
@@ -415,24 +503,15 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
                                              linear_v * std::sin(heading_error);
 
-  debug->set_station_reference(matched_point_.path_point().s());
-  debug->set_station_feedback(s_matched);
-  double station_error = matched_point_.path_point().s() - s_matched;
-  debug->set_mpc_s_error(station_error);
-
-  debug->set_speed_reference(matched_point_.v());
-  debug->set_speed_feedback(lon_speed);
+  debug->set_mpc_s_error(matched_point_.path_point().s() - s_matched);
   debug->set_speed_error(matched_point_.v() - s_dot_matched);
 
-  debug->set_acceleration_reference(matched_point_.a());
   debug->set_acceleration_feedback(lon_acceleration);
   debug->set_acceleration_error(matched_point_.a() -
                                 lon_acceleration / one_minus_kappa_lat_error);
 
   const double dx = 0.0 - matched_position_point_.path_point().x();
   const double dy = 0.0 - matched_position_point_.path_point().y();
-
-  matched_theta_ = matched_position_point_.path_point().theta();
   const double cos_matched_theta =
       std::cos(matched_position_point_.path_point().theta());
   const double sin_matched_theta =
@@ -441,12 +520,7 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   const double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
   debug->set_mpc_l_error(lateral_error);
 
-  debug->set_ref_heading(matched_position_point_.path_point().theta());
-  const double delta_theta =
-      pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
-  debug->set_heading_error(delta_theta);
-
-  ADEBUG << "MPC s error = " << station_error << " m; "
+  ADEBUG << "MPC s error = " << debug->mpc_s_error() << " m; "
          << "MPC l error = " << lateral_error << " m. "
          << "MPC speed error = " << debug->speed_error() << " m. ";
 }
@@ -454,12 +528,16 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
 void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
   ComputeLongitudinalLateralErrors(debug);
 
-  matrix_state_(0, 0) = debug->mpc_l_error();
-  matrix_state_(1, 0) = debug->heading_error();
-  matrix_state_(2, 0) = debug->station_reference();
-  matrix_state_(3, 0) = debug->speed_reference();
+  const double delta_theta =
+      pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
 
-  ADEBUG << "init matrix_state_: " << matrix_state_;
+  matrix_state_(0, 0) = debug->mpc_l_error();
+  matrix_state_(1, 0) = delta_theta;
+  matrix_state_(2, 0) = matched_point_.path_point().s();
+  matrix_state_(3, 0) = matched_point_.v();
+
+  debug->set_heading_error(delta_theta);
+  // ADEBUG << "init matrix_state_: " << matrix_state_;
 }
 
 void MpcSlOptimizer::UpdateMatrixStateBound(
@@ -594,6 +672,43 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   // ADEBUG << "matrix_a_vec_: " << matrix_a_vec_.size();
   // ADEBUG << "matrix_b_vec_: " << matrix_b_vec_.size();
   // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
+}
+
+void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
+  matrix_q_updated_(0, 0) =
+      matrix_q_(0, 0) * lat_err_interpolation_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
+  matrix_qf_updated_(0, 0) =
+      matrix_qf_(0, 0) * lat_err_interpolation_table_->Interpolate(
+                             pnc::TruckStateProvider::speed());
+  matrix_q_updated_(1, 1) =
+      matrix_q_(1, 1) * heading_interpolation_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
+  matrix_qf_updated_(1, 1) =
+      matrix_qf_(1, 1) * heading_interpolation_table_->Interpolate(
+                             pnc::TruckStateProvider::speed());
+  matrix_q_updated_(2, 2) =
+      matrix_q_(2, 2) * station_interpolation_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
+  matrix_qf_updated_(2, 2) =
+      matrix_qf_(2, 2) * station_interpolation_table_->Interpolate(
+                             pnc::TruckStateProvider::speed());
+  matrix_q_updated_(3, 3) =
+      matrix_q_(3, 3) *
+      speed_interpolation_table_->Interpolate(pnc::TruckStateProvider::speed());
+  matrix_qf_updated_(3, 3) =
+      matrix_qf_(3, 3) *
+      speed_interpolation_table_->Interpolate(pnc::TruckStateProvider::speed());
+
+  matrix_r_updated_(0, 0) =
+      matrix_r_(0, 0) *
+      steer_interpolation_table_->Interpolate(pnc::TruckStateProvider::speed());
+  matrix_rd_updated_(0, 0) =
+      matrix_rd_(0, 0) * steer_rate_interpolation_table_->Interpolate(
+                             pnc::TruckStateProvider::speed());
+
+  mpc_solver_.SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
+                           matrix_r_updated_, matrix_rd_updated_);
 }
 
 // blew function need double confirm

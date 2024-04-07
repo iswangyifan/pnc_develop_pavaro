@@ -280,6 +280,21 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_sl_debug.solve_status =
       proto.debug().mpc_sl_debug().solve_status();
 
+  msg->debug.mpc_sl_debug.state_cost_precept =
+      proto.debug().mpc_sl_debug().state_cost_precept();
+  msg->debug.mpc_sl_debug.control_cost_precept =
+      proto.debug().mpc_sl_debug().control_cost_precept();
+  msg->debug.mpc_sl_debug.control_rate_cost_precept =
+      proto.debug().mpc_sl_debug().control_rate_cost_precept();
+  msg->debug.mpc_sl_debug.cost_of_lateral =
+      proto.debug().mpc_sl_debug().cost_of_lateral();
+  msg->debug.mpc_sl_debug.cost_of_heading =
+      proto.debug().mpc_sl_debug().cost_of_heading();
+  msg->debug.mpc_sl_debug.cost_of_station =
+      proto.debug().mpc_sl_debug().cost_of_station();
+  msg->debug.mpc_sl_debug.cost_of_speed =
+      proto.debug().mpc_sl_debug().cost_of_speed();
+
   // error code
   switch (proto.error_code()) {
     case ErrorCode::CONTROL_ERROR:

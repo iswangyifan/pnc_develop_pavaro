@@ -122,6 +122,17 @@ message MpcSlOptimizerConfig {
   optional double delta_lon = 17;
   optional double delta_speed = 18;
   optional double vehicle_jerk_limit = 21;
+
+  optional GainScheduler lat_err_gain_scheduler = 22;
+  optional GainScheduler heading_gain_scheduler = 23;
+  optional GainScheduler station_gain_scheduler = 24;
+  optional GainScheduler speed_gain_scheduler = 25;
+
+  optional GainScheduler steer_weight_gain_scheduler = 26;
+  optional GainScheduler steer_rate_weight_gain_scheduler = 27;
+
+  optional double steering_input_delay = 28;
+  optional double steering_tau = 29;
 }
 
 message MassIdentificationConfig {

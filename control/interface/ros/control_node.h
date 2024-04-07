@@ -111,6 +111,7 @@ class ControlNode : public rclcpp::Node {
   double data_recorder_time_ = 0.0;
   double control_node_start_time_ = 0.0;
   double pre_data_recorder_time_ = 0.0;
+  double control_node_cost_time_ = 0.0;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

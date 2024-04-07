@@ -2,8 +2,8 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef MPC_LATERAL_CONTROLLER__STEERING_OFFSET__STEERING_OFFSET_HPP_
-#define MPC_LATERAL_CONTROLLER__STEERING_OFFSET__STEERING_OFFSET_HPP_
+#ifndef CONTROL_COMMON_STEERING_OFFSET_ESTIMATOR_H_
+#define CONTROL_COMMON_STEERING_OFFSET_ESTIMATOR_H_
 
 #include <cmath>
 #include <deque>
@@ -42,4 +42,4 @@ class SteeringOffsetEstimator {
 }  // namespace control
 }  // namespace deepway
 
-#endif  // MPC_LATERAL_CONTROLLER__STEERING_OFFSET__STEERING_OFFSET_HPP_
+#endif  // CONTROL_COMMON_STEERING_OFFSET_ESTIMATOR_H_

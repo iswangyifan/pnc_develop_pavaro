@@ -137,18 +137,10 @@ message MpcSlDebug {
   optional deepway.pnc.TrajectoryPoint matched_point = 4;
   optional double mpc_s_error = 5;
   optional double mpc_l_error = 6;
-
-  optional double station_reference = 7;
-  optional double station_feedback = 8;
-  optional double speed_reference = 9;
-  optional double speed_feedback = 10;
   optional double speed_error = 11;
 
-  optional double acceleration_reference = 12;
   optional double acceleration_feedback = 13;
   optional double acceleration_error = 14;
-
-  optional double ref_heading = 15;
   optional double heading_error = 16;
 
   optional double slmpc_cost_time = 17;  //[ms]
@@ -163,4 +155,12 @@ message MpcSlDebug {
   optional double heading_error_average = 25;
   optional double station_error_average = 26;
   optional double speed_error_average = 27;
+
+  optional double state_cost_precept = 28;
+  optional double control_cost_precept = 29;
+  optional double control_rate_cost_precept = 30;
+  optional double cost_of_lateral = 31;
+  optional double cost_of_heading = 32;
+  optional double cost_of_station = 33;
+  optional double cost_of_speed = 34;
 }
