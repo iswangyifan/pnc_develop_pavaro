@@ -162,6 +162,7 @@ void DebugTool::PublishControlOverlayText() {
   control_ss << std::fixed;
   if (control_command_) {
     control_ss << "wheel_torque: " << control_command_->wheel_torque << "\n";
+    control_ss << "accelerate: " << control_command_->acceleration << "\n";
     control_ss << "decelerate: " << control_command_->decelerate << "\n";
     control_ss << "steering: " << control_command_->steering << "\n";
 

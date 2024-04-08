@@ -80,12 +80,17 @@ void ControlNode::GetTrajectory(
     deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
   } else {
     ADEBUG << "control test mode ...";
+    // 1. straight line, const speed
     trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
-    // trajectory_generator_.GenerateStraightTrajectoryAcc();
 
+    // 2. circular line, need set init wheel_angle in dynamic_model
+    // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
+
+    // 3. generate trajectory by hybrid a star
     // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
 
-    // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateStraightTrajectoryAcc();
+
     // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
 
     // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
@@ -98,12 +103,8 @@ void ControlNode::GetTrajectory(
 
     // trajectory_generator_
     //     .GenerateTrajectoryByFiveOrderSplines();  // may be time out
-    ADEBUG << "trajectory_generator_.Trajectory(): "
-           << trajectory_generator_.Trajectory().trajectory_point().empty();
     local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
         trajectory_generator_.Trajectory());
-    ADEBUG << "local_view_.trajectory empty: "
-           << local_view_.trajectory->trajectory_point().empty();
   }
   // for (int i = 0; i < trajectory_ptr_->trajectory_point().size(); ++i) {
   //   ADEBUG << "trajectory point i: " << i << ", "
@@ -343,7 +344,6 @@ bool ControlNode::Init() {
 
 void ControlNode::Run() {
   const double start_time = deepway::pnc::Time::NowInSeconds();
-  ADEBUG << "1111111: " << local_view_.trajectory->trajectory_point().empty();
 
   if (fist_time_cal_) {
     control_node_start_time_ = start_time;

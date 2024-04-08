@@ -248,14 +248,17 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   double ref_start_time = matched_point_.relative_time() + input_delay;
 
   ADEBUG << "matched_position_point_start_time: " << mpc_init_start_time
-         << " ms, matched_point_start_time: " << ref_start_time << " ms.";
+         << " ms, matched_point_start_time: " << ref_start_time << " s.";
 
-  if (mpc_init_start_time < ref_start_time) {
+  if (mpc_init_start_time < ref_start_time - 0.02) {
     added_point_ = std::ceil((ref_start_time - mpc_init_start_time) / mpc_ts_);
     sub_point_ = 0;
-  } else {
+  } else if (mpc_init_start_time > ref_start_time + 0.02) {
     added_point_ = std::ceil((mpc_init_start_time - ref_start_time) / mpc_ts_);
     sub_point_ = added_point_;
+  } else {
+    sub_point_ = 0.0;
+    added_point_ = 0.0;
   }
   ADEBUG << "added_point_: " << added_point_ << " , sub_point_: " << sub_point_;
 
@@ -536,11 +539,11 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
 
   matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = delta_theta;
-  matrix_state_(2, 0) = matched_point_.path_point().s();
-  matrix_state_(3, 0) = matched_point_.v();
+  matrix_state_(2, 0) = injector_->s_matched();
+  matrix_state_(3, 0) = injector_->s_dot_matched();
 
   debug->set_heading_error(delta_theta);
-  // ADEBUG << "init matrix_state_: " << matrix_state_;
+  ADEBUG << "init matrix_state_: " << matrix_state_;
 }
 
 void MpcSlOptimizer::UpdateMatrixStateBound(

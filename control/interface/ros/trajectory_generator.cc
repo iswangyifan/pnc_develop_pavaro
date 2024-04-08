@@ -31,10 +31,10 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
   double is_forward[rows] = {0};
 
   // std::string planning_path =
-  //     "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
+  //     "/deepway/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
   //     "low_speed_straight_line_planning.txt";
   std::string planning_path =
-      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/"
+      "/deepway/asw/swcs/algorithm/pnc/control/tasks/"
       "mpc_optimizer_test_data/"
       "high_speed_straight_planning.txt";
 
@@ -72,10 +72,10 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
     point.mutable_path_point()->set_kappa(kappa[i]);
     point.mutable_path_point()->set_s(s[i]);
 
-    if (i < 50 || i > 200) {
-      ADEBUG << "[TrajectoryGenerator] created_trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 200) {
+    //   ADEBUG << "[TrajectoryGenerator] created_trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -83,16 +83,19 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
       {cal_trajectory.begin(), cal_trajectory.end()});
   trajectory_.mutable_header()->set_timestamp_sec(
       deepway::pnc::Time::NowInSeconds());
+  trajectory_.mutable_localize_pose()->set_x(0.0);
+  trajectory_.mutable_localize_pose()->set_y(0.0);
+  trajectory_.mutable_localize_pose()->set_theta(0.0);
 }
 
 // straight line, const speed
 void TrajectoryGenerator::GenerateStraightTrajectoryConstSpeed() {
-  const double vehicle_speed = 20.0;
+  const double vehicle_speed = 20;
 
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < 300; i++) {
+  for (size_t i = 0; i < 600; i++) {
     point.set_relative_time(i * 0.1);
 
     point.set_v(vehicle_speed);
@@ -104,10 +107,10 @@ void TrajectoryGenerator::GenerateStraightTrajectoryConstSpeed() {
     point.mutable_path_point()->set_kappa(0.00001);
     point.mutable_path_point()->set_s(point.path_point().x());
 
-    if (i < 50 || i > 250) {
-      ADEBUG << "[GenerateStraightTrajectoryConstSpeed]  trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 250) {
+    //   ADEBUG << "[GenerateStraightTrajectoryConstSpeed]  trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -182,7 +185,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
 
 // vehicle init position, 50.0 0, 1.57; const speed = vehicle_speed
 void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
-  const double vehicle_speed = 20.0;
+  const double vehicle_speed = 10.0;
   const double circular_radius = 50.0;
 
   deepway::pnc::TrajectoryPoint point;
@@ -203,11 +206,12 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
 
     point.set_relative_time(point.path_point().s() / vehicle_speed);
 
-    if (i < 50 || i > 250) {
-      ADEBUG
-          << "[GenerateCircularMotionTrajectoryConstSpeed]  trajectory_point: "
-          << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 250) {
+    //   ADEBUG
+    //       << "[GenerateCircularMotionTrajectoryConstSpeed]  trajectory_point:
+    //       "
+    //       << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -216,6 +220,9 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
       {cal_trajectory.begin(), cal_trajectory.end()});
   trajectory_.mutable_header()->set_timestamp_sec(
       deepway::pnc::Time::NowInSeconds());
+  trajectory_.mutable_localize_pose()->set_x(0.0);
+  trajectory_.mutable_localize_pose()->set_y(0.0);
+  trajectory_.mutable_localize_pose()->set_theta(0.0);
 }
 
 // vehicle init position, 50.0 0, 1.57

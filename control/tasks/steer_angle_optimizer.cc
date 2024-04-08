@@ -199,7 +199,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   double steering_angle_rate =
       (steer_angle - pre_steering_angle_) / FLAGS_control_period;  // rad/s
 
-  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL && local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
+      local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
     steer_angle = real_steer_angel_limit;
   }
 
@@ -210,10 +211,17 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
   pre_steering_angle_ = steer_angle;
 
-  ADEBUG << "steer_angle command before offset: " << steering_angle_command << " deg.";
-  steering_angle_command += config_.angle_filter_cutoff_freq(); // used temporarily for vehicle steer wheel offset, remove later
+  ADEBUG << "steer_angle command before offset: " << steering_angle_command
+         << " deg.";
+  steering_angle_command +=
+      config_.angle_filter_cutoff_freq();  // used temporarily for vehicle steer
+                                           // wheel offset, remove later
 
   cmd->set_steering(steering_angle_command);
+  // for simulation
+  if (FLAGS_enable_control_test) {
+    cmd->set_steering(injector_->steering() * steer_ratio_ * 180 / M_PI);
+  }
   cmd->set_steering_rate(495.0);
 
   ADEBUG << "steer_angle command: " << cmd->steering() << " deg.";
