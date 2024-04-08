@@ -5,6 +5,7 @@
 #include "planning/tasks/optimizers/speed_optimizer/speed_optimizer.h"
 
 #include <google/protobuf/text_format.h>
+
 #include <ctime>
 #include <fstream>
 #include <limits>
@@ -14,7 +15,8 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/common/speed/speed_data.h"
 #include "planning/common/speed/st_graph_data.h"
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
+#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
+#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
 
 namespace deepway {
 namespace planning {
@@ -30,8 +32,8 @@ SpeedOptimizer::SpeedOptimizer(
     const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {}
 
-void SpeedOptimizer::Init(const pnc::TaskConfig& config) { 
-  config_ = config; 
+void SpeedOptimizer::Init(const pnc::TaskConfig& config) {
+  config_ = config;
   has_stop_obstacle_ = false;
   return;
 }
@@ -85,20 +87,23 @@ bool SpeedOptimizer::Process(
   const double longitudinal_acc_upper_bound =
       std::fmax(FLAGS_longitudinal_acceleration_upper_bound, init_s[2]);
 
-  kine_limit_ = KinematicLimit(init_s[0], init_s[1], init_s[2], 0.0, 33.0,
-                                   longitudinal_acc_lower_bound,
-                                   longitudinal_acc_upper_bound,
-                                   FLAGS_longitudinal_jerk_lower_bound,
-                                   FLAGS_longitudinal_jerk_upper_bound,
-                                   kDeltaT, total_time);
+  kine_limit_ = KinematicLimit(
+      init_s[0], init_s[1], init_s[2], 0.0, 33.0, longitudinal_acc_lower_bound,
+      longitudinal_acc_upper_bound, FLAGS_longitudinal_jerk_lower_bound,
+      FLAGS_longitudinal_jerk_upper_bound, kDeltaT, total_time);
   lower_kine_state_ = kine_limit_.GetLowerLimit();
   upper_kine_state_ = kine_limit_.GetUpperLimit();
-  PiecewiseJerkSpeedOptimizer piecewise_jerk_speed_optimizer(num_of_knots,
-                                                             kDeltaT, init_s);
+  if (config_.speed_optimizer_config().using_optimization_methods()== 2) {
+    piecewise_jerk_speed_optimizer =
+        std::make_shared<PiecewiseJerkPhrAlm>(num_of_knots, kDeltaT, init_s, false);
+  } else {
+    piecewise_jerk_speed_optimizer =
+        std::make_shared<PiecewiseJerkOSQP>(num_of_knots, kDeltaT, init_s);
+  }
+
   // weight
   SpeedOptimizerWeights weights;
-  weights =
-      config_.speed_optimizer_config().default_weights();
+  weights = config_.speed_optimizer_config().default_weights();
   target_obstacle_ = nullptr;
   stop_obstacle_ = nullptr;
   has_stop_obstacle_ = false;
@@ -114,15 +119,13 @@ bool SpeedOptimizer::Process(
     }
   }
   if (has_stop_obstacle_) {
-    weights =
-      config_.speed_optimizer_config().stop_weights();
+    weights = config_.speed_optimizer_config().stop_weights();
   }
-  piecewise_jerk_speed_optimizer.set_weight(weights);
+  piecewise_jerk_speed_optimizer->set_weight(weights);
 
   // s bounds
   double max_s = init_s[1] * total_time +
-                 0.5 * longitudinal_acc_upper_bound *
-                     total_time * total_time;
+                 0.5 * longitudinal_acc_upper_bound * total_time * total_time;
   PathDecision* path_decision = reference_line_info_->path_decision();
   s_bounds_.clear();
   for (int i = 0; i < num_of_knots; ++i) {
@@ -159,9 +162,8 @@ bool SpeedOptimizer::Process(
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
       }
       if (kine_lower_s >= s_upper_bound) {
-          // ADEBUG << "using kinematic lower s as s_upper";
-          s_upper_bound = kine_lower_s + 1.0;
-        
+        // ADEBUG << "using kinematic lower s as s_upper";
+        s_upper_bound = kine_lower_s + 1.0;
       }
       if (s_lower_bound > s_upper_bound) {
         // AERROR << "s_lower_bound larger than s_upper_bound on STGraph";
@@ -173,14 +175,14 @@ bool SpeedOptimizer::Process(
     s_bounds_.emplace_back(s_lower_bound, s_upper_bound);
   }
 
-  piecewise_jerk_speed_optimizer.set_s_bounds(s_bounds_);
+  piecewise_jerk_speed_optimizer->set_s_bounds(s_bounds_);
   // dds bounds
-  piecewise_jerk_speed_optimizer.set_dds_bounds(
+  piecewise_jerk_speed_optimizer->set_dds_bounds(
       FLAGS_comfortable_longitudinal_acceleration_lower_bound,
       FLAGS_comfortable_longitudinal_acceleration_upper_bound);
 
   // ddds_bounds //jerk
-  piecewise_jerk_speed_optimizer.set_ddds_bounds(
+  piecewise_jerk_speed_optimizer->set_ddds_bounds(
       FLAGS_comfortable_longitudinal_jerk_lower_bound,
       FLAGS_comfortable_longitudinal_jerk_upper_bound);
 
@@ -197,9 +199,9 @@ bool SpeedOptimizer::Process(
   const double ddds_slack_upper_bound =
       FLAGS_longitudinal_jerk_upper_bound -
       FLAGS_comfortable_longitudinal_jerk_upper_bound;
-  piecewise_jerk_speed_optimizer.set_dds_slack_bounds(dds_slack_lower_bound,
+  piecewise_jerk_speed_optimizer->set_dds_slack_bounds(dds_slack_lower_bound,
                                                       dds_slack_upper_bound);
-  piecewise_jerk_speed_optimizer.set_ddds_slack_bounds(ddds_slack_lower_bound,
+  piecewise_jerk_speed_optimizer->set_ddds_slack_bounds(ddds_slack_lower_bound,
                                                        ddds_slack_upper_bound);
   
   // s_ref   // ds_ref  // kappa_ref  // warm_start_val
@@ -229,16 +231,16 @@ bool SpeedOptimizer::Process(
     warm_start_val[num_of_knots + i] = speed_point.v();
     warm_start_val[2 * num_of_knots + i] = speed_point.a();
   }
-  if (!piecewise_jerk_speed_optimizer.set_s_ref(s_ref)) {
+  if (!piecewise_jerk_speed_optimizer->set_s_ref(s_ref)) {
     return false;
   }
-  if (!piecewise_jerk_speed_optimizer.set_ds_ref(ds_ref)) {
+  if (!piecewise_jerk_speed_optimizer->set_ds_ref(ds_ref)) {
     return false;
   }
-  if (!piecewise_jerk_speed_optimizer.set_kappa_ref(kappa_ref)) {
+  if (!piecewise_jerk_speed_optimizer->set_kappa_ref(kappa_ref)) {
     return false;
   }
-  piecewise_jerk_speed_optimizer.set_warm_start_val(warm_start_val);
+  piecewise_jerk_speed_optimizer->set_warm_start_val(warm_start_val);
 
   // ds_bounds
   // static std::vector<std::pair<double, double>> ds_bounds;
@@ -253,7 +255,7 @@ bool SpeedOptimizer::Process(
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
     ds_bounds_.emplace_back(0.0, upper_bound);
   }
-  piecewise_jerk_speed_optimizer.set_ds_bounds(ds_bounds_);
+  piecewise_jerk_speed_optimizer->set_ds_bounds(ds_bounds_);
 
   // Add end constraints
   double end_s = 0.0, end_v = 0.0;
@@ -261,11 +263,11 @@ bool SpeedOptimizer::Process(
   if (AddEndConstraints(&end_s, &end_v)) {
     ADEBUG << "Add endpoint constraints, end_s: " << end_s
            << ", end_v: " << end_v;
-    piecewise_jerk_speed_optimizer.SetEndConstraints(true, end_s, end_v);
+    piecewise_jerk_speed_optimizer->set_end_constraints(true, end_s, end_v);
     // s_bounds_.back() = std::make_pair(end_s, end_s);
     // ds_bounds_.back() = std::make_pair(end_v, end_v);
   } else {
-    piecewise_jerk_speed_optimizer.SetEndConstraints(false, end_s, end_v);
+    piecewise_jerk_speed_optimizer->set_end_constraints(false, end_s, end_v);
   }
   // AERROR << st_graph_data.speed_limit().DebugString();
 
@@ -273,13 +275,12 @@ bool SpeedOptimizer::Process(
   std::vector<double> opt_s;
   std::vector<double> opt_ds;
   std::vector<double> opt_dds;
-  if (!piecewise_jerk_speed_optimizer.Optimize(&opt_s, &opt_ds, &opt_dds)) {
+  if (!piecewise_jerk_speed_optimizer->Optimize(&opt_s, &opt_ds, &opt_dds)) {
     AERROR << "Optimize of PiecewiseJerkSpeedOptimizer Failed.";
     if (config_.speed_optimizer_config().enbale_log_csv_when_failed()) {
       std::fstream speed_opt_input;
       CreateLogFile(speed_opt_input, "speed_opt_filed_data");
-      speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
-                      << piecewise_jerk_speed_optimizer.IterNum() << std::endl;
+      speed_opt_input << "num_of_knots,init_s,init_v,init_a" << std::endl;
       speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
                       << "," << init_s[2] << std::endl;
       speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
@@ -288,13 +289,14 @@ bool SpeedOptimizer::Process(
         speed_opt_input << s_ref[i] << "," << ds_ref[i] << ","
                         << warm_start_val[2 * num_of_knots + i] << ","
                         << kappa_ref[i] << "," << s_bounds_[i].first << ","
-                        << s_bounds_[i].second << "," << ds_bounds_[i].first << ","
-                        << ds_bounds_[i].second << std::endl;
+                        << s_bounds_[i].second << "," << ds_bounds_[i].first
+                        << "," << ds_bounds_[i].second << std::endl;
       }
       speed_opt_input.close();
     }
     // DrawDebugInfo(true);
-    if (config_.speed_optimizer_config().enable_use_heuristic_speed_profile_when_failed()) {
+    if (config_.speed_optimizer_config()
+            .enable_use_heuristic_speed_profile_when_failed()) {
       AWARN << "Speed optimizer failed, use speed decider data...";
       return true;
     } else {
@@ -318,27 +320,27 @@ bool SpeedOptimizer::Process(
 
   // ADEBUG << speed_data->DebugString();
   reference_line_info->AddCost(
-      std::fabs(piecewise_jerk_speed_optimizer.ObjectiveValue()));
+      std::fabs(piecewise_jerk_speed_optimizer->objective_value()));
 
-  if (piecewise_jerk_speed_optimizer.IterNum() > 1500 &&
-      config_.speed_optimizer_config().enable_log_csv_when_solver_max_iter()) {
-    std::fstream speed_opt_input;
-    CreateLogFile(speed_opt_input, "speed_opt_filed_data");
-    speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
-                    << piecewise_jerk_speed_optimizer.IterNum() << std::endl;
-    speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
-                    << "," << init_s[2] << std::endl;
-    speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
-                    << std::endl;
-    for (int i = 0; i < num_of_knots; i++) {
-      speed_opt_input << s_ref[i] << "," << ds_ref[i] << ","
-                      << warm_start_val[2 * num_of_knots + i] << ","
-                      << kappa_ref[i] << "," << s_bounds_[i].first << ","
-                      << s_bounds_[i].second << "," << ds_bounds_[i].first << ","
-                      << ds_bounds_[i].second << std::endl;
-    }
-    speed_opt_input.close();
-  }
+  // if (piecewise_jerk_speed_optimizer->IterNum() > 1500 &&
+  //     config_.speed_optimizer_config().enable_log_csv_when_solver_max_iter()) {
+  //   std::fstream speed_opt_input;
+  //   CreateLogFile(speed_opt_input, "speed_opt_filed_data");
+  //   speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
+  //                   << piecewise_jerk_speed_optimizer->IterNum() << std::endl;
+  //   speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
+  //                   << "," << init_s[2] << std::endl;
+  //   speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
+  //                   << std::endl;
+  //   for (int i = 0; i < num_of_knots; i++) {
+  //     speed_opt_input << s_ref[i] << "," << ds_ref[i] << ","
+  //                     << warm_start_val[2 * num_of_knots + i] << ","
+  //                     << kappa_ref[i] << "," << s_bounds_[i].first << ","
+  //                     << s_bounds_[i].second << "," << ds_bounds_[i].first
+  //                     << "," << ds_bounds_[i].second << std::endl;
+  //   }
+  //   speed_opt_input.close();
+  // }
 
   DrawDebugInfo(true);
   return true;
@@ -349,15 +351,16 @@ bool SpeedOptimizer::OptimizationWeightsSchedulerInit() {
   pnc::Interpolation2D::DataType ds_xyz;
   pnc::Interpolation2D::DataType dds_xyz;
   pnc::Interpolation2D::DataType ddds_xyz;
-  for (const auto& scheduler : config_.speed_optimizer_config().weights_scheduler().scheduler()) {
+  for (const auto& scheduler :
+       config_.speed_optimizer_config().weights_scheduler().scheduler()) {
     s_xyz.push_back(std::make_tuple(scheduler.delta_v(), scheduler.delta_s(),
                                     scheduler.weights().s_ref()));
     ds_xyz.push_back(std::make_tuple(scheduler.delta_v(), scheduler.delta_s(),
-                                    scheduler.weights().ds_ref()));
+                                     scheduler.weights().ds_ref()));
     dds_xyz.push_back(std::make_tuple(scheduler.delta_v(), scheduler.delta_s(),
-                                     scheduler.weights().dds()));
+                                      scheduler.weights().dds()));
     ddds_xyz.push_back(std::make_tuple(scheduler.delta_v(), scheduler.delta_s(),
-                                     scheduler.weights().ddds()));
+                                       scheduler.weights().ddds()));
   }
   if (!s_ref_weights_scheduler_.Init(s_xyz)) {
     return false;
@@ -382,14 +385,15 @@ SpeedOptimizerWeights SpeedOptimizer::LookupOptimizerWights() {
   double init_v = reference_line_info_->planning_start_point().v();
   const auto& st_boundary = target_obstacle_->st_boundary();
   double obs_distance = target_obstacle_->longitudinal_decision().has_overtake()
-                       ? st_boundary.upper_left_point().s()
-                       : st_boundary.bottom_left_point().s();
+                            ? st_boundary.upper_left_point().s()
+                            : st_boundary.bottom_left_point().s();
   double desired_distance = init_v * FLAGS_longitudinal_follow_time_gap +
                             FLAGS_longitudinal_safe_distance;
   double delta_s = obs_distance - desired_distance;
-  double delta_v = (
-      std::fmin(target_obstacle_->speed(),
-                reference_line_info_->cruise_speed()) - init_v) * 3.6;
+  double delta_v = (std::fmin(target_obstacle_->speed(),
+                              reference_line_info_->cruise_speed()) -
+                    init_v) *
+                   3.6;
 
   double weights_s_ref =
       s_ref_weights_scheduler_.Interpolate(std::make_pair(delta_v, delta_s));
@@ -451,14 +455,15 @@ bool SpeedOptimizer::FindTargetObstacle() {
   return false;
 }
 
-bool SpeedOptimizer::AddEndConstraints(double* const end_s, double* const end_v) {
+bool SpeedOptimizer::AddEndConstraints(double* const end_s,
+                                       double* const end_v) {
   if (!end_s || !end_v) {
     return false;
   }
   if (!has_stop_obstacle_ || !stop_obstacle_) {
     return false;
   }
-  
+
   const double end_time = FLAGS_trajectory_time_length;
   double stop_distance =
       stop_obstacle_->st_boundary().longitudinal_distance_buffer();
@@ -491,8 +496,8 @@ bool SpeedOptimizer::AddEndConstraints(double* const end_s, double* const end_v)
   return true;
 }
 
-double SpeedOptimizer::MinVelocity(
-    const double t, const double init_v, const double init_a) {
+double SpeedOptimizer::MinVelocity(const double t, const double init_v,
+                                   const double init_a) {
   if (init_a <= FLAGS_comfortable_longitudinal_acceleration_lower_bound) {
     double v =
         init_v + FLAGS_comfortable_longitudinal_acceleration_lower_bound * t;
@@ -715,8 +720,8 @@ void SpeedOptimizer::DrawDebugInfo(const bool res) {
   }
 }
 
-void SpeedOptimizer::CreateLogFile(
-    std::fstream& log_file, const std::string& name) {
+void SpeedOptimizer::CreateLogFile(std::fstream& log_file,
+                                   const std::string& name) {
   time_t raw_time;
   std::time(&raw_time);
   std::tm time_tm;

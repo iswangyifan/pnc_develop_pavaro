@@ -2,8 +2,8 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef PLANNING_TASK_PIECEWISE_JERK_SPEED_OPTIMIZER_H_
-#define PLANNING_TASK_PIECEWISE_JERK_SPEED_OPTIMIZER_H_
+#ifndef PLANNING_TASK_OPTIMIZERS_SPEED_OPTIMIZER_PIECEWISE_JERK_SPEED_OPTIMIZER_H_
+#define PLANNING_TASK_OPTIMIZERS_SPEED_OPTIMIZER_PIECEWISE_JERK_SPEED_OPTIMIZER_H_
 
 #include <array>
 #include <vector>
@@ -14,14 +14,14 @@
 namespace deepway {
 namespace planning {
 
-class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
+class PiecewiseJerkSpeedOptimizer {
  public:
   PiecewiseJerkSpeedOptimizer(const size_t num_of_knots, const double delta_t,
                               const std::array<double, 3>& s_init);
   ~PiecewiseJerkSpeedOptimizer() = default;
 
-  bool Optimize(std::vector<double>* s, std::vector<double>* ds,
-                std::vector<double>* dds);
+  virtual bool Optimize(std::vector<double>* s, std::vector<double>* ds,
+                        std::vector<double>* dds) = 0;
 
   void set_s_bounds(const std::vector<std::pair<double, double>>& s_bounds);
 
@@ -51,61 +51,19 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   void set_warm_start_val(const std::vector<double>& warm_start_val) {
     warm_start_val_ = warm_start_val;
   }
-  void SetEndConstraints(bool has_end_constraint, double end_s, double end_v);
+  void set_end_constraints(bool has_end_constraint, double end_s, double end_v);
+  void set_objective_value(double objectove_value) {
+    objectove_value_ = objectove_value;
+  }
+  const double objective_value() const {
+    return objectove_value_;
+  }
 
  protected:
-  void CalculateKernelAndOffset(std::vector<c_float>* P_data,
-                                std::vector<c_int>* P_indices,
-                                std::vector<c_int>* P_indptr,
-                                std::vector<c_float>* q) override;
-
-  void CalculateAffineConstraint(std::vector<c_float>* A_data,
-                                 std::vector<c_int>* A_indices,
-                                 std::vector<c_int>* A_indptr,
-                                 std::vector<c_float>* lower_bounds,
-                                 std::vector<c_float>* upper_bounds) override;
-
-  void SetWarmStartX() override;
-
-
- private:
-  void CalculateAffineInequalityConstraint(
-      std::vector<c_float>* const lower_bounds,
-      std::vector<c_float>* const upper_bounds,
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
-      int* const constraint_index);
-
-  void CalculateAffineEquationConstraint(
-      std::vector<c_float>* const lower_bounds,
-      std::vector<c_float>* const upper_bounds,
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
-      int* const constraint_index);
-
-  void CalculateAffineStartConstraint(
-      std::vector<c_float>* const lower_bounds,
-      std::vector<c_float>* const upper_bounds,
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
-      int* const constraint_index);
-
-  void CalculateAffineEndConstraint(
-      std::vector<c_float>* const lower_bounds,
-      std::vector<c_float>* const upper_bounds,
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
-      int* const constraint_index);
-
-  void CalculateAffineEndConstraint_Acc(
-      std::vector<c_float>* const lower_bounds,
-      std::vector<c_float>* const upper_bounds,
-      std::vector<std::vector<std::pair<c_int, c_float>>>* const variables,
-      int* const constraint_index);
-  
-
-
- private:
   int num_of_knots_;
   double delta_t_;
   std::array<double, 3> s_init_;
-  std::array<double, 3> scale_factor_ = {{1.0, 5.0, 6.5}};
+  std::array<double, 4> scale_factor_ = {{1.0, 5.0, 6.5, 60.0}};  // s v a jerk
 
   double weight_dds_;
   double weight_ddds_;
@@ -132,9 +90,11 @@ class PiecewiseJerkSpeedOptimizer : public pnc::QPSolver {
   double end_s_;
   double end_v_;
   bool has_end_constraint_ = false;
+  double objectove_value_ = 0.0;
+  
 };
 
 }  // namespace planning
 }  // namespace deepway
 
-#endif
+#endif // PLANNING_TASK_OPTIMIZERS_SPEED_OPTIMIZER_PIECEWISE_JERK_SPEED_OPTIMIZER_H_

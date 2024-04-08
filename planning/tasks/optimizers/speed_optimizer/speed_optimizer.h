@@ -5,11 +5,13 @@
 #ifndef PLANNING_TASKS_OPTIMIZERS_SPEED_OPTIMIER_SPEED_OPTIMIZER_H_
 #define PLANNING_TASKS_OPTIMIZERS_SPEED_OPTIMIER_SPEED_OPTIMIZER_H_
 
+#include <memory>
 #include "common/math/interpolation_2d.h"
 #include "planning/tasks/optimizers/speed_optimizer/kinematic_limit.h"
 #include "planning/tasks/task.h"
 #include "planning_task_config.pb.h"
 #include "planning/common/obstacle/obstacle.h"
+#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
 
 namespace deepway {
 namespace planning {
@@ -51,6 +53,7 @@ class SpeedOptimizer : public Task {
   bool has_stop_obstacle_ = false;
   Obstacle* stop_obstacle_ = nullptr;
   KinematicLimit kine_limit_;
+  std::shared_ptr<PiecewiseJerkSpeedOptimizer> piecewise_jerk_speed_optimizer;
 
 };
 
