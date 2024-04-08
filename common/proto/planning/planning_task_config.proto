@@ -102,6 +102,7 @@ message SpeedOptimizerConfig {
   optional bool enable_log_csv_when_solver_max_iter = 5 [default = false];
   optional SpeedOptimizerWeightsSchedule weights_scheduler = 6;
   optional SpeedOptimizerWeights stop_weights = 7;
+  optional int32 using_optimization_methods = 8 [default = 1]; // 1: piecewise_jerk, 2: PhrAlm
 }
 
 message PathOptimizerWeights {
