@@ -36,6 +36,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "em_lane.pb.h"
 
 namespace plt = matplotlibcpp;
 

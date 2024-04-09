@@ -121,6 +121,15 @@ void DebugTool::EmlanesCallback(
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
   marker_array.markers.push_back(clear_marker);
+
+  std::unordered_set<int> emergency_lane_line_ids;
+  for (const auto& lane : msg->lane_info) {
+    if (lane.lane_type == pnc::LaneType::LAT_EMERGENCY) {
+      emergency_lane_line_ids.insert(lane.leftline_id);
+      emergency_lane_line_ids.insert(lane.rightline_id);
+    }
+  }
+
   for (const auto& lane_mark : msg->lane_mark) {
     std::vector<deepway::pnc::Vec2d> points;
 
@@ -155,7 +164,8 @@ void DebugTool::EmlanesCallback(
       new_id = marker_array.markers.back().id + 1;
     }
 
-    if (lane_mark.type == 1) {
+    if (lane_mark.type == 1 && emergency_lane_line_ids.find(lane_mark.id) ==
+                                   emergency_lane_line_ids.end()) {
       // sigle dash line
       SingleDashLine sdl(3, 3);
       sdl.set_frame_id("vehicle");
@@ -188,6 +198,11 @@ void DebugTool::EmlanesCallback(
       } else {
         ssl.set_rgba(1.0, 1.0, 1.0, 0.5);
         ssl.set_ns("other_lane");
+      }
+      if (emergency_lane_line_ids.find(lane_mark.id) !=
+          emergency_lane_line_ids.end()) {
+        ssl.set_rgba(1.0, 1.0, 1.0, 0.75);
+        ssl.set_ns("emergency_lane");
       }
       marker_array.markers.push_back(ssl.GetMarker(new_id));
     }

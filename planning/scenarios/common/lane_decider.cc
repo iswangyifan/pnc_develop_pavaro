@@ -707,7 +707,11 @@ bool LaneDecider::CheckAheadObsIsStatic(
             *direction = LaneChangeDirection::LEFT;
             return true;
           }
-        } else if (right_reference_line_info_) {
+        } else if (right_reference_line_info_ &&
+                   (!frame->HasEmergencyLane() ||
+                    (frame->HasEmergencyLane() &&
+                     cur_reference_line_info_->reference_line().lane_order() !=
+                         pnc::LaneOrder::SECOND_LANE))) {
           if (right_lane_front_obs_index_ >= 0) {
             auto* obst_right_ptr =
                 frame->obstacles()[right_lane_front_obs_index_];
@@ -1149,7 +1153,11 @@ void LaneDecider::JudgeTrafficEfficiency(
   }
 
   bool right_ok = false;
-  if (right_reference_line_info_) {
+  if (right_reference_line_info_ &&
+      (!frame->HasEmergencyLane() ||
+       (frame->HasEmergencyLane() &&
+        cur_reference_line_info_->reference_line().lane_order() !=
+            pnc::LaneOrder::SECOND_LANE))) {
     if (right_lane_front_obs_index_ >= 0) {
       const Obstacle* right_obst_ptr =
           frame->obstacles()[right_lane_front_obs_index_];
@@ -1175,9 +1183,9 @@ void LaneDecider::JudgeTrafficEfficiency(
   }
   ADEBUG << "final left efficiency is = " << left_ok;
   ADEBUG << "right efficiency is = " << right_ok;
-  if (left_ok && !right_ok && left_reference_line_info_) {
+  if (left_ok) {
     *direction = LaneChangeDirection::LEFT;
-  } else if (!left_ok && right_ok && right_reference_line_info_) {
+  } else if (right_ok) {
     *direction = LaneChangeDirection::RIGHT;
   } else {
     *direction = LaneChangeDirection::FORWARD;
