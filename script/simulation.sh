@@ -7,7 +7,7 @@ sudo sysctl -w kernel.core_pattern=${core_dir}/core.%e.%p
 echo "If coredump happens, core file will writing to \
 			"${core_dir}", file name start with 'core.'"
 
-is_trailer="is_trailer:=true"
+is_trailer="is_trailer:=false"
 
 control_mode="control_mode:=t" # p(perfect_control), k(kinematics_control) or t(torque_control)
 
@@ -35,11 +35,11 @@ else
 # default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
 # default_loc="x:=524011.82155045331455767 y:=4302676.5500524677336216 heading:=-0.194098066" # 外环起点
 # default_loc="x:=568714.4082 y:=4323731.8813 heading:=1.143721" # 9号路起点
-# default_loc="x:=565440.55 y:=4325192.22 heading:=1.149352" # 9号路 应急车道起点
+default_loc="x:=565440.55 y:=4325192.22 heading:=1.149352" # 9号路 应急车道起点
 # default_loc="x:=564089.43 y:=4325757.85 heading:=-1.99" # 9号路 出匝道
 # default_loc="x:=570304.27 y:=4318074.08 heading:=-3.08" # European Road 
 # default_loc="x:=570809.87 y:=4316219.25 heading:=-2.73" # European Road 应急车道前
-default_loc="x:=570895.29 y:=4314759.42 heading:=-3.34" # European Road 南端右转弯
+# default_loc="x:=570895.29 y:=4314759.42 heading:=-3.34" # European Road 南端右转弯
 # default_loc="x:=470803.15541 y:=4399269.8108205 heading:=0.0477871141044" # 通州测试场右一车道起点
 # default_loc="x:=470799.90 y:=4399264.94 heading:=0.0477871141044" # 通州测试场右二车道起点
 # default_loc="x:=470857.75 y:=4399531.39 heading:=-3.056" # 通州测试场直道起点右一车道

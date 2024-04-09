@@ -14,6 +14,7 @@
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+#include "common/math/linear_interpolation.h"
 
 namespace deepway {
 namespace simulator {
@@ -116,11 +117,12 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     return;
   }
 
-  auto temp_time = this->get_clock()->now();
-  auto t = (temp_time - planning_traj_time_).seconds();
-  if (t >= 7.9) {
-    planning_traj_->trajectory_point.clear();
-  }
+  // auto temp_time = this->get_clock()->now();
+  // auto t = (temp_time - planning_traj_time_).seconds();
+  // if (t >= 7.9) {
+  //   planning_traj_->trajectory_point.clear();
+  // }
+  double current_time = this->get_clock()->now().seconds();
   const auto& traj_points = planning_traj_->trajectory_point;
   int size = traj_points.size();
   if (size == 0) {
@@ -128,6 +130,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     // y_1_ = 0.0;
     // theta_1_ = 0.0;
     v_x1_ = 0.0;
+    prev_point_index_ = next_point_index_;
   } else if (size == 1) {
     const auto& point = traj_points.front();
     x_1_ = point.path_point.x;
@@ -137,19 +140,40 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     acc_cmd_ = 0.0;
     a_x1_ = 0.0;
     theta_2_ = point.path_point.theta_sub;
+    prev_point_index_ = next_point_index_;
   } else {
     for (int i = 0; i < size; i++) {
-      if (traj_points[i].relative_time >= t) {
-        x_1_ = traj_points[i].path_point.x;
-        y_1_ = traj_points[i].path_point.y;
-        theta_1_ = traj_points[i].path_point.theta;
-        v_x1_ = traj_points[i].v;
-        acc_cmd_ = traj_points[i].a;
-        a_x1_ = traj_points[i].a;
-        theta_2_ = traj_points[i].path_point.theta_sub;
+      next_point_index_ = i;
+      if (traj_points[i].relative_time + planning_traj_->header.timestamp_sec > 
+           current_time) {
         break;
       }
     }
+
+    prev_point_index_ = std::min(0, next_point_index_ - 1);
+    prev_point_ = traj_points[prev_point_index_];
+    next_point_ = traj_points[next_point_index_];
+
+    if (next_point_index_ == prev_point_index_) {
+      x_1_ = next_point_.path_point.x;
+      y_1_ = next_point_.path_point.y;
+      theta_1_ = next_point_.path_point.theta;
+      v_x1_ = next_point_.v;
+      acc_cmd_ = next_point_.a;
+      a_x1_ = next_point_.a;
+      theta_2_ = next_point_.path_point.theta_sub;
+    } else {
+      double ratio = (current_time - prev_point_.relative_time - planning_traj_->header.timestamp_sec) /
+          (next_point_.relative_time - prev_point_.relative_time);
+      x_1_ = pnc::lerp(prev_point_.path_point.x, next_point_.path_point.x, ratio);
+      y_1_ = pnc::lerp(prev_point_.path_point.y, next_point_.path_point.y, ratio);
+      theta_1_ = pnc::lerp(prev_point_.path_point.theta, next_point_.path_point.theta, ratio);
+      v_x1_ = pnc::lerp(prev_point_.v, next_point_.v, ratio);
+      acc_cmd_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
+      a_x1_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
+      theta_2_ = pnc::lerp(prev_point_.path_point.theta_sub, next_point_.path_point.theta_sub, ratio);
+    }
+
   }
 
   // update trailer
