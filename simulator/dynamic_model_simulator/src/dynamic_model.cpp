@@ -130,6 +130,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     // y_1_ = 0.0;
     // theta_1_ = 0.0;
     v_x1_ = 0.0;
+    kappa_ = 0.0;
     prev_point_index_ = next_point_index_;
   } else if (size == 1) {
     const auto& point = traj_points.front();
@@ -140,6 +141,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
     acc_cmd_ = 0.0;
     a_x1_ = 0.0;
     theta_2_ = point.path_point.theta_sub;
+    kappa_ = point.path_point.kappa;
     prev_point_index_ = next_point_index_;
   } else {
     for (int i = 0; i < size; i++) {
@@ -150,7 +152,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
       }
     }
 
-    prev_point_index_ = std::min(0, next_point_index_ - 1);
+    prev_point_index_ = std::max(0, next_point_index_ - 1);
     prev_point_ = traj_points[prev_point_index_];
     next_point_ = traj_points[next_point_index_];
 
@@ -162,6 +164,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
       acc_cmd_ = next_point_.a;
       a_x1_ = next_point_.a;
       theta_2_ = next_point_.path_point.theta_sub;
+      kappa_ = next_point_.path_point.kappa;
     } else {
       double ratio = (current_time - prev_point_.relative_time - planning_traj_->header.timestamp_sec) /
           (next_point_.relative_time - prev_point_.relative_time);
@@ -172,6 +175,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
       acc_cmd_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
       a_x1_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
       theta_2_ = pnc::lerp(prev_point_.path_point.theta_sub, next_point_.path_point.theta_sub, ratio);
+      kappa_ = pnc::lerp(prev_point_.path_point.kappa, next_point_.path_point.kappa, ratio);
     }
 
   }
@@ -473,8 +477,8 @@ void DynamicModelNode::PublishLoc() {
   loc.local_localize_result.velocity_in_vehicle.z = 0.0;
   loc.local_localize_result.angular_velocity_in_vehicle.x = 0.0;
   loc.local_localize_result.angular_velocity_in_vehicle.y = 0.0;
-  loc.local_localize_result.angular_velocity_in_vehicle.z =
-      v_x1_ * std::tan(delta_) / l_1_;
+  loc.local_localize_result.angular_velocity_in_vehicle.z = v_x1_ * kappa_;
+      // v_x1_ * std::tan(delta_) / l_1_;
   loc.local_localize_result.linear_acceleration_in_vehicle.x = a_x1_;
   loc.local_localize_result.linear_acceleration_in_vehicle.y = 0.0;
   loc.local_localize_result.linear_acceleration_in_vehicle.z = 0.0;
