@@ -187,20 +187,19 @@ const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()
 bool TrajectoryAnalyzer::ResampleTrajectory(
     const std::vector<double> &ref_time,
     std::vector<pnc::TrajectoryPoint> *const ret) {
-  unsigned int i = 1;
+  size_t i = 1;
   for (int j = 0; j < ref_time.size(); ++j) {
-    if (ref_time[j] >
-        trajectory_points_[trajectory_points_.size() - 1].relative_time()) {
-      i = trajectory_points_.size() - 1;
-    } else if (ref_time[j] < trajectory_points_[0].relative_time()) {
-      i = 1;
+    if (ref_time[j] >= trajectory_points_.back().relative_time()) {
+      ret->emplace_back(trajectory_points_[trajectory_points_.size() - 1]);
+    } else if (ref_time[j] <= trajectory_points_.front().relative_time()) {
+      ret->emplace_back(trajectory_points_[0]);
     } else {
       while (ref_time[j] > trajectory_points_[i].relative_time()) {
         ++i;
       }
+      ret->emplace_back(std::move(pnc::Interpolate(
+          trajectory_points_[i - 1], trajectory_points_[i], ref_time[j])));
     }
-    ret->emplace_back(std::move(pnc::Interpolate(
-        trajectory_points_[i - 1], trajectory_points_[i], ref_time[j])));
   }
 
   return true;
