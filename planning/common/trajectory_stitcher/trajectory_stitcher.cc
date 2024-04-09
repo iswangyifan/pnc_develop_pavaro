@@ -9,6 +9,7 @@
 #include "common/logger/logger.h"
 #include "vehicle_signal.pb.h"
 #include "common/math/math_utils.h"
+#include "common/truck_state/truck_model.h"
 
 namespace deepway {
 namespace planning {
@@ -138,7 +139,27 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
 
 std::vector<pnc::TrajectoryPoint> 
 TrajectoryStitcher::ComputeReinitStitchingTrajectory(
-    const double current_timestamp, const pnc::TruckState& truck_state) {
+    const double planning_cycle_time, const pnc::TruckState& truck_state) {
+  pnc::TrajectoryPoint reinit_point;
+  constexpr double kEpsilonV = 0.1;
+  constexpr double kEpsilonA = 0.4;
+
+  // if (std::abs(truck_state.tractor_state().linear_velocity()) < kEpsilonV &&
+  //     std::abs(truck_state.tractor_state().linear_acceleration()) < kEpsilonA) {
+    reinit_point = ComputeTrajectoryPointFromVehicleState(truck_state);
+  // } else {
+  //   pnc::TruckState predicted_truck_state =
+  //       pnc::TruckModel::Predict(planning_cycle_time, truck_state);
+  //   reinit_point =
+  //       ComputeTrajectoryPointFromVehicleState(predicted_truck_state);
+  // }
+
+  return std::vector<pnc::TrajectoryPoint>(1, reinit_point);
+}
+
+pnc::TrajectoryPoint
+TrajectoryStitcher::ComputeTrajectoryPointFromVehicleState(
+    const pnc::TruckState& truck_state) {
   pnc::TrajectoryPoint reinit_point;
   reinit_point.mutable_path_point()->set_s(0.0);
   reinit_point.mutable_path_point()->set_x(truck_state.tractor_state().x());
@@ -154,7 +175,7 @@ TrajectoryStitcher::ComputeReinitStitchingTrajectory(
   } else {
     reinit_point.mutable_path_point()->set_theta_sub(truck_state.tractor_state().heading());
   }
-  return std::vector<pnc::TrajectoryPoint>(1, reinit_point);
+  return reinit_point;
 }
 
 std::pair<double, double> TrajectoryStitcher::ComputePositionProjection(
