@@ -247,6 +247,12 @@ class DynamicModelNode : public rclcpp::Node {
   // map
   std::string map_data_path_;
   std::string map_name_;
+
+  int prev_point_index_ = 0;
+  int next_point_index_ = 0;
+
+  common_msgs::msg::TrajectoryPoint prev_point_;
+  common_msgs::msg::TrajectoryPoint next_point_;
 };
 
 }  // namespace simulator
