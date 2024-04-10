@@ -27,7 +27,8 @@ class MpcSlSolver {
               const std::vector<Eigen::MatrixXd>& matrix_b,
               const std::vector<Eigen::VectorXd>& matrix_w,
               const Eigen::VectorXd& matrix_initial_x,
-              const std::vector<Eigen::VectorXd>& matrix_x_ref);
+              const std::vector<Eigen::VectorXd>& matrix_x_ref,
+              const std::vector<Eigen::VectorXd>& matrix_u_ref);
 
   void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
             const Eigen::MatrixXd& matrix_q_f, const Eigen::MatrixXd& matrix_r,
@@ -46,7 +47,7 @@ class MpcSlSolver {
                     const Eigen::MatrixXd& matrix_r_d_updated);
 
   bool Solve(std::vector<double>* const predicted_state,
-             std::vector<double>* const control_cmd);  // cost too much cpu
+             std::vector<double>* const control_cmd);
 
   void SetWarmStart(const std::vector<double>& start_x,
                     const std::vector<double>& start_u);
@@ -91,6 +92,7 @@ class MpcSlSolver {
   Eigen::VectorXd matrix_dot_u_upper_;
 
   std::vector<Eigen::VectorXd> matrix_x_ref_;
+  std::vector<Eigen::VectorXd> matrix_u_ref_;
 
   Eigen::VectorXd delta_state_;
 

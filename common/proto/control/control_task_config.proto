@@ -132,7 +132,9 @@ message MpcSlOptimizerConfig {
   optional GainScheduler steer_rate_weight_gain_scheduler = 27;
 
   optional double steering_input_delay = 28;
-  optional double steering_tau = 29;
+  optional double aaceleration_input_delay = 29;
+  optional double steering_tau = 30;
+  optional double aaceleration_tau = 31;
 }
 
 message MassIdentificationConfig {

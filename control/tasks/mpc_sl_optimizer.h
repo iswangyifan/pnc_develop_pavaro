@@ -36,6 +36,7 @@ class MpcSlOptimizer : public Task {
   void InitControlBound();
   void InitialMatrixState(MpcSlDebug* const debug);
   void ComputeLongitudinalLateralErrors(MpcSlDebug* const debug);
+  void CalculateHeadingBiasByKappa();
   void UpdateMatrixStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
   void UpdateQRMatrix(MpcSlDebug* const debug);
@@ -87,6 +88,7 @@ class MpcSlOptimizer : public Task {
   std::vector<Eigen::VectorXd> matrix_wd_vec_;
 
   std::vector<Eigen::VectorXd> reference_state_vec_;
+  std::vector<Eigen::VectorXd> reference_control_vec_;
 
   // QR matrix
   Eigen::MatrixXd matrix_r_;
@@ -113,6 +115,8 @@ class MpcSlOptimizer : public Task {
 
   size_t added_point_ = 0;
   size_t sub_point_ = 0;
+
+  double heading_bias_ = 0.0;
 
   double cost_of_state_lon_ = 0.0;
   double cost_of_state_lat_ = 0.0;

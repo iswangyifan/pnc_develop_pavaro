@@ -78,7 +78,8 @@ void MpcSlSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
                          const std::vector<Eigen::MatrixXd> &matrix_b,
                          const std::vector<Eigen::VectorXd> &matrix_w,
                          const Eigen::VectorXd &matrix_initial_x,
-                         const std::vector<Eigen::VectorXd> &matrix_x_ref) {
+                         const std::vector<Eigen::VectorXd> &matrix_x_ref,
+                         const std::vector<Eigen::VectorXd> &matrix_u_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
 
   // for (size_t i = 0; i < matrix_a.size(); i++) {
@@ -88,13 +89,14 @@ void MpcSlSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
   // }
 
   matrix_x_ref_ = std::move(matrix_x_ref);
+  matrix_u_ref_ = std::move(matrix_u_ref);
 
   ADEBUG << "matrix_initial_x: " << matrix_initial_x;
 
   size_t i = matrix_x_ref_.size() - 5 < 0 ? 0 : matrix_x_ref_.size() - 6;
   // for (i; i < matrix_x_ref_.size(); i++) {
   for (i = 0; i < matrix_x_ref_.size(); i++) {
-    ADEBUG << "i: " << i << "reference_state_vec_: " << matrix_x_ref_[i];
+    ADEBUG << "i: " << i << ", reference_state_vec_: " << matrix_x_ref_[i];
   }
 
   // formulate problem
@@ -230,6 +232,12 @@ void MpcSlSolver::CalculateGradient() {
           -1.0 * matrix_q_ * matrix_x_ref_[i];
     }
   }
+
+  // control reference
+  // for (size_t i = 0; i < control_horizon_; i++) {
+  //   gradient_.block(state_num_ + i * control_dim_, 0, control_dim_, 1) =
+  //       -1.0 * matrix_r_ * matrix_u_ref_[i];
+  // }
 }
 
 void MpcSlSolver::CalculateMatrixAc(
@@ -453,7 +461,7 @@ bool MpcSlSolver::Solve(std::vector<double> *const predicted_state,
   for (size_t i = 0; i < state_num_; ++i) {
     predicted_state->emplace_back(osqp_workspace->solution->x[i]);
     // if (i > state_num_ - 20) {
-    if (i > 0) {
+    if (i >= 0) {
       ADEBUG << "STATE i: " << i
              << ", value: " << osqp_workspace->solution->x[i];
     }

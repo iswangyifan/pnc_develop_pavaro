@@ -137,6 +137,8 @@ message MpcSlDebug {
   optional deepway.pnc.TrajectoryPoint matched_point = 4;
   optional double mpc_s_error = 5;
   optional double mpc_l_error = 6;
+  optional double s_matched = 7;
+  optional double s_dot_matched = 8;
   optional double speed_error = 11;
 
   optional double acceleration_feedback = 13;
@@ -163,4 +165,5 @@ message MpcSlDebug {
   optional double cost_of_heading = 32;
   optional double cost_of_station = 33;
   optional double cost_of_speed = 34;
+
 }

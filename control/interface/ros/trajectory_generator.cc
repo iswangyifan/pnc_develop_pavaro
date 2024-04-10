@@ -16,8 +16,8 @@ namespace deepway {
 namespace control {
 // can change between low speed and high speed
 void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
-  // uint32_t rows = 230;
-  uint32_t rows = 387;
+  uint32_t rows = 230;
+  // uint32_t rows = 387;
 
   double x[rows] = {0};
   double y[rows] = {0};
@@ -30,13 +30,13 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
   double relative_time[rows] = {0};
   double is_forward[rows] = {0};
 
-  // std::string planning_path =
-  //     "/deepway/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
-  //     "low_speed_straight_line_planning.txt";
   std::string planning_path =
-      "/deepway/asw/swcs/algorithm/pnc/control/tasks/"
-      "mpc_optimizer_test_data/"
-      "high_speed_straight_planning.txt";
+      "/deepway/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
+      "low_speed_straight_line_planning.txt";
+  // std::string planning_path =
+  //     "/deepway/asw/swcs/algorithm/pnc/control/tasks/"
+  //     "mpc_optimizer_test_data/"
+  //     "high_speed_straight_planning.txt";
 
   std::ifstream cal_table;
   cal_table.open(planning_path, std::ios::in);
@@ -73,7 +73,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
     point.mutable_path_point()->set_s(s[i]);
 
     // if (i < 50 || i > 200) {
-    //   ADEBUG << "[TrajectoryGenerator] created_trajectory_point: "
+    //   ADEBUG << "created_trajectory_point: "
     //          << point.ShortDebugString();
     // }
 
@@ -170,8 +170,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
     point.mutable_path_point()->set_s(point.path_point().x());
 
     if (i < 50 || i > 150) {
-      ADEBUG << "[TrajectoryGenerator] trajectory_point: "
-             << point.ShortDebugString();
+      ADEBUG << "created_trajectory_point: " << point.ShortDebugString();
     }
 
     cal_trajectory.emplace_back(point);
@@ -208,7 +207,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
 
     // if (i < 50 || i > 250) {
     //   ADEBUG
-    //       << "[GenerateCircularMotionTrajectoryConstSpeed]  trajectory_point:
+    //       << "created_trajectory_point:
     //       "
     //       << point.ShortDebugString();
     // }
@@ -241,7 +240,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
   double is_forward[rows] = {0};
 
   std::string planning_path =
-      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/"
+      "/deepway/asw/swcs/algorithm/pnc/control/tasks/"
       "mpc_optimizer_test_data/"
       "low_speed_straight_line_planning.txt";
 
@@ -283,10 +282,10 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
     point.mutable_path_point()->set_kappa(1 / circular_radius);
     point.mutable_path_point()->set_s(s[i]);
 
-    if (i < 50 || i > 200) {
-      ADEBUG << "[TrajectoryGenerator] created_trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 200) {
+    //   ADEBUG << "created_trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
@@ -298,7 +297,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
 
 // vehicle init position, 0.0 0.0, 0.896; const speed = 10
 void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
-  double vehicle_speed = 10.0;
+  double vehicle_speed = 5.0;
   double amplitude = 20.0;
   double omega = 0.125 / 2.0;
 
@@ -373,25 +372,24 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    if (i < 50 || i > (count - 50)) {
-      ADEBUG << "[GenerateSineWaveTrajectoryConstSpeed]  trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > (count - 50)) {
+    ADEBUG << "created_trajectory_point: " << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
 
   if (!s_x_.Init(table_x)) {
-    AERROR << "[TrajectoryGenerator] s_x_.Init failed.";
+    AERROR << "s_x_.Init failed.";
   }
   if (!s_y_.Init(table_y)) {
-    AERROR << "[TrajectoryGenerator] s_y_.Init failed.";
+    AERROR << "s_y_.Init failed.";
   }
   if (!s_theta_.Init(table_theta)) {
-    AERROR << "[TrajectoryGenerator] s_theta_.Init failed.";
+    AERROR << "s_theta_.Init failed.";
   }
   if (!s_kappa_.Init(table_kappa)) {
-    AERROR << "[TrajectoryGenerator] s_kappa_.Init failed.";
+    AERROR << "s_kappa_.Init failed.";
   }
 
   trajectory_.mutable_trajectory_point()->CopyFrom(
@@ -458,76 +456,6 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryAcc() {
 
     if (i < 50 || i > (rows - 50)) {
       ADEBUG << "[GenerateSineWaveTrajectoryAcc] trajectory_point: "
-             << point.ShortDebugString();
-    }
-
-    cal_trajectory.emplace_back(point);
-  }
-  trajectory_.mutable_trajectory_point()->CopyFrom(
-      {cal_trajectory.begin(), cal_trajectory.end()});
-  trajectory_.mutable_header()->set_timestamp_sec(
-      deepway::pnc::Time::NowInSeconds());
-}
-
-// test scenario not reasonable
-void TrajectoryGenerator::GenerateSineWaveTrajectoryAccHighSpeed() {
-  GenerateSineWaveTrajectoryConstSpeed();
-  trajectory_.Clear();
-
-  uint32_t rows = 387;
-  double x[rows] = {0};
-  double y[rows] = {0};
-  double phi[rows] = {0};
-  double s[rows] = {0};
-  double kappa[rows] = {0};
-  double v[rows] = {0};
-  double a[rows] = {0};
-  double steer[rows] = {0};
-  double relative_time[rows] = {0};
-  double is_forward[rows] = {0};
-
-  std::string planning_path =
-      "/deepway/deepway_l4/asw/swcs/algorithm/pnc/control/tasks/"
-      "mpc_optimizer_test_data/"
-      "high_speed_straight_planning.txt";
-
-  std::ifstream cal_table;
-  cal_table.open(planning_path, std::ios::in);
-  int l = 0;
-  if (!cal_table.is_open()) {
-    AERROR << "open file failed.";
-  }
-
-  while (cal_table >> x[l] >> y[l] >> phi[l] >> s[l] >> kappa[l] >> v[l] >>
-         a[l] >> steer[l] >> relative_time[l] >> is_forward[l]) {
-    l++;
-  }
-
-  cal_table.close();
-
-  trajectory_.mutable_estop()->set_is_estop(false);
-  trajectory_.set_total_path_length(s[rows - 1]);
-  trajectory_.set_total_path_time(relative_time[rows - 1]);
-
-  deepway::pnc::TrajectoryPoint point;
-  std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
-
-  for (size_t i = 0; i < rows; i++) {
-    point.set_relative_time(relative_time[i]);
-
-    point.set_v(v[i]);
-    point.set_a(a[i]);
-
-    point.mutable_path_point()->set_s(s[i]);
-
-    point.mutable_path_point()->set_x(s_x_.Interpolate(s[i]));
-    point.mutable_path_point()->set_y(s_y_.Interpolate(s[i]));
-    point.mutable_path_point()->set_theta(
-        pnc::NormalizeAngle(s_theta_.Interpolate(s[i])));
-    point.mutable_path_point()->set_kappa(s_kappa_.Interpolate(s[i]));
-
-    if (i < 50 || i > (rows - 50)) {
-      ADEBUG << "[GenerateSineWaveTrajectoryAccHighSpeed] trajectory_point: "
              << point.ShortDebugString();
     }
 
@@ -608,26 +536,25 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeed() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    if (i < 50 || i > 250) {
-      ADEBUG << "[GenerateDoubleLaneChangeTrajectoryConstSpeed]  "
-                "trajectory_point: "
-             << point.ShortDebugString();
-    }
+    // if (i < 50 || i > 250) {
+    //   ADEBUG << "created_trajectory_point: "
+    //          << point.ShortDebugString();
+    // }
 
     cal_trajectory.emplace_back(point);
   }
 
   if (!s_x_.Init(table_x)) {
-    AERROR << "[TrajectoryGenerator] s_x_.Init failed.";
+    AERROR << "s_x_.Init failed.";
   }
   if (!s_y_.Init(table_y)) {
-    AERROR << "[TrajectoryGenerator] s_y_.Init failed.";
+    AERROR << "s_y_.Init failed.";
   }
   if (!s_theta_.Init(table_theta)) {
-    AERROR << "[TrajectoryGenerator] s_theta_.Init failed.";
+    AERROR << "s_theta_.Init failed.";
   }
   if (!s_kappa_.Init(table_kappa)) {
-    AERROR << "[TrajectoryGenerator] s_kappa_.Init failed.";
+    AERROR << "s_kappa_.Init failed.";
   }
 
   trajectory_.mutable_trajectory_point()->CopyFrom(
@@ -760,9 +687,7 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeedB() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    ADEBUG << "[GenerateDoubleLaneChangeTrajectoryConstSpeedB]  "
-              "trajectory_point: "
-           << point.ShortDebugString();
+    ADEBUG << "created_trajectory_point : " << point.ShortDebugString();
 
     cal_trajectory.emplace_back(point);
   }

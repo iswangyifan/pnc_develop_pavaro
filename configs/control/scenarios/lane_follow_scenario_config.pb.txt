@@ -13,7 +13,7 @@ stage_config: {
   task_config: {
     task_type: MPC_OPTIMIZER
     mpc_optimizer_config: {
-      enable_mpc_optimizer_task: false
+      enable_mpc_optimizer_task: true
       solver_config: {
         mpc_ts: 0.1
         eps_abs: 0.001     
@@ -664,7 +664,7 @@ stage_config: {
   task_config: {
     task_type: MPC_SL_OPTIMIZER
     mpc_sl_optimizer_config: {
-      enable_mpc_sl_optimizer_task: true
+      enable_mpc_sl_optimizer_task: false
       solver_config: {
           mpc_ts: 0.1
           eps_abs: 0.001     
@@ -677,18 +677,18 @@ stage_config: {
           control_horizon: 10
           enable_warm_start: true
         }
-      weight_lon_error: 10
+      weight_lon_error: 1
       weight_lat_error: 80
-      weight_speed_error: 80
+      weight_speed_error: 10
       weight_heading_error: 200
-      weight_lon_f: 500
+      weight_lon_f: 50
       weight_lat_f: 4000
-      weight_speed_f: 8000
+      weight_speed_f: 500
       weight_heading_f: 10000
       weight_a: 50
       weight_steer: 800
-      weight_jerk: 8000
-      weight_steer_rate: 80000
+      weight_jerk: 800
+      weight_steer_rate: 800
       delta_lon:200.0
       delta_lat: 10.0
       delta_speed: 50.0
@@ -735,65 +735,65 @@ stage_config: {
         }
         scheduler {
           speed: 5.6
-          ratio: 1.0
+          ratio: 0.5
         }
         scheduler {
           speed: 10
-          ratio: 1.0
+          ratio: 0.5
         }
         scheduler {
           speed: 12.5
-          ratio: 1.0
+          ratio: 0.5
         }
         scheduler {
           speed: 15
-          ratio: 1.0
+          ratio: 0.5
         }
         scheduler {
           speed: 20
-          ratio: 1.0
+          ratio: 0.5
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 0.5
         }
       }
       speed_gain_scheduler: {
         scheduler {
           speed: 0.1
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 1.5
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 2.5
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 5.6
-          ratio: 5.0
+          ratio: 10.0
         }
         scheduler {
           speed: 10
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 12.5
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 15
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 20
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 10.0
         }
       }
       heading_gain_scheduler: {

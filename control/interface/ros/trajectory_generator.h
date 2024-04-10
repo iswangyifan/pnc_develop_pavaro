@@ -28,7 +28,6 @@ class TrajectoryGenerator {
 
   void GenerateSineWaveTrajectoryConstSpeed();
   void GenerateSineWaveTrajectoryAcc();
-  void GenerateSineWaveTrajectoryAccHighSpeed();
 
   void GenerateDoubleLaneChangeTrajectoryConstSpeed();
   void GenerateDoubleLaneChangeTrajectoryConstSpeedB();
@@ -38,6 +37,10 @@ class TrajectoryGenerator {
   void GenerateTrajectoryByFiveOrderSplines();
 
   const planning::ADCTrajectory Trajectory() { return trajectory_; }
+
+  void SetHeaderTime(const double t) {
+    trajectory_.mutable_header()->set_timestamp_sec(t);
+  }
 
  private:
   bool QuinticPolynomialsPlanner(const double sx, const double sy,

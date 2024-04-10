@@ -253,6 +253,9 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().mpc_sl_debug().mpc_s_error();
   msg->debug.mpc_sl_debug.mpc_l_error =
       proto.debug().mpc_sl_debug().mpc_l_error();
+  msg->debug.mpc_sl_debug.s_matched = proto.debug().mpc_sl_debug().s_matched();
+  msg->debug.mpc_sl_debug.s_dot_matched =
+      proto.debug().mpc_sl_debug().s_dot_matched();
   msg->debug.mpc_sl_debug.speed_error =
       proto.debug().mpc_sl_debug().speed_error();
   msg->debug.mpc_sl_debug.heading_error =

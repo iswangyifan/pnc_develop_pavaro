@@ -303,7 +303,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
     ADEBUG << "resample_point: " << point.ShortDebugString();
   }
 
-  //  CalculateHeadingBiasByKappa();
+  CalculateHeadingBiasByKappa();
 
   UpdateMatrixStateBound(resample_trajectory_);
 
@@ -319,7 +319,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   auto start_time = pnc::Time::NowInMilliSeconds();
 
   mpc_solver_.Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
-                     matrix_state_, reference_state_vec_);
+                     matrix_state_, reference_state_vec_,
+                     reference_control_vec_);
   if (config_.solver_config().enable_warm_start()) {
     if (mpc_failure_count_ == 0) {
       mpc_solver_.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
@@ -499,6 +500,8 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
 
   injector_->set_s_matched(s_matched);
   injector_->set_s_dot_matched(s_dot_matched);
+  debug->set_s_matched(s_matched);
+  debug->set_s_dot_matched(s_dot_matched);
 
   const double linear_v = pnc::TruckStateProvider::speed();
   const double linear_a = pnc::TruckStateProvider::acceleration();
@@ -539,11 +542,43 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
 
   matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = delta_theta;
+  // matrix_state_(1, 0) = delta_theta + heading_bias_;
   matrix_state_(2, 0) = injector_->s_matched();
-  matrix_state_(3, 0) = injector_->s_dot_matched();
+  matrix_state_(3, 0) =
+      injector_->s_dot_matched();  // the difference between s_dot_matched and
+                                   // real vehicle speed
 
   debug->set_heading_error(delta_theta);
   ADEBUG << "init matrix_state_: " << matrix_state_;
+}
+
+void MpcSlOptimizer::CalculateHeadingBiasByKappa() {
+  if (resample_trajectory_.empty()) {
+    heading_bias_ = 0.0;
+    return;
+  }
+  double total_kappa = 0;
+  for (auto& point : resample_trajectory_) {
+    total_kappa += point.path_point().kappa();
+    // ADEBUG << "kappa = " << point.path_point().kappa();
+  }
+  double average_kappa = total_kappa / resample_trajectory_.size();
+  ADEBUG << "resample_trajectory_, total_kappa = " << total_kappa
+         << ", average_kappa = " << average_kappa;
+  const double lower_kappa = 0.005;
+  const double upper_kappa = 0.05;
+  const double max_heading_bias = 0.1;
+  if (pnc::TruckStateProvider::speed() < 22.0 / 3.6 &&
+      std::fabs(average_kappa) > lower_kappa) {
+    auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
+    double ratio =
+        (std::fabs(average_kappa) - lower_kappa) / (upper_kappa - lower_kappa);
+    heading_bias_ =
+        -max_heading_bias * ratio * static_cast<double>(sign(average_kappa));
+  } else {
+    heading_bias_ = 0.0;
+  }
+  ADEBUG << "heading_bias_ = " << heading_bias_;
 }
 
 void MpcSlOptimizer::UpdateMatrixStateBound(
@@ -551,6 +586,9 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   // set reference value
   Eigen::VectorXd reference_state = Eigen::VectorXd::Zero(state_size_);
   reference_state_vec_.resize(prediction_horizon_ + 1, reference_state);
+
+  Eigen::VectorXd control_value = Eigen::VectorXd::Zero(control_size_);
+  reference_control_vec_.resize(prediction_horizon_ + 1, control_value);
 
   /*
    * model Representation
@@ -628,21 +666,6 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     matrix_b_vec_[i] = matrix_bd_;
     matrix_wd_vec_[i] = matrix_wd_;
 
-    // const double dx =
-    //     0.0 - resample_trajectory[i + sub_point_].path_point().x();
-    // const double dy =
-    //     0.0 - resample_trajectory[i + sub_point_].path_point().y();
-
-    // reference_state(0) =
-    //     std::cos(resample_trajectory[i + sub_point_].path_point().theta()) *
-    //         dy -
-    //     std::sin(resample_trajectory[i + sub_point_].path_point().theta()) *
-    //         dx;  // lateral error
-    // reference_state(1) =
-    //     pnc::NormalizeAngle(0.0 - resample_trajectory[i + sub_point_]
-    //                                   .path_point()
-    //                                   .theta());  // heading error
-
     reference_state(0) = 0.0;
     reference_state(1) = 0.0;
 
@@ -671,8 +694,13 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     reference_state(3) =
         resample_trajectory[resample_station_index].v();  // speed
 
+    control_value(0) = delta_r;
+    control_value(1) = resample_trajectory[i + added_point_].a();
+
     reference_state_vec_[i] = reference_state;
+    reference_control_vec_[i] = control_value;
     // ADEBUG << "reference_state: " << reference_state;
+    // ADEBUG << "reference_control: " << control_value;
   }
 
   // ADEBUG << "matrix_a_vec_: " << matrix_a_vec_.size();
@@ -730,9 +758,12 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
 
   for (int i = 0; i <= prediction_horizon_; i++) {
     predicted_trajectory_[i].mutable_path_point()->set_theta(
-        -1 * predicted_state->at(i * 4 + 1));
-    // ADEBUG << "s:" << predicted_state->at(i * 4 + 2);
-    predicted_trajectory_[i].set_v(predicted_state->at(i * 4 + 3));
+        pnc::NormalizeAngle(
+            resample_trajectory_[i + sub_point_].path_point().theta() +
+            1 * predicted_state->at(i * 4 + 1)));
+    predicted_trajectory_[i].mutable_path_point()->set_s(
+        predicted_state->at(i * 4 + 2));
+    predicted_trajectory_[i].set_v(predicted_state->at(i * 4 + 3));  //??
     if (i == 0) {
       predicted_sum_x_ = 0.0;
       predicted_sum_y_ = 0.0;
@@ -773,9 +804,10 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
     heading_error_average +=
         std::fabs(reference_state_vec_[i](1) - predicted_state->at(i * 4 + 1));
     station_error_average +=
-        std::fabs(reference_state_vec_[i](2) - predicted_state->at(i * 4 + 2));
-    speed_error_average +=
-        std::fabs(reference_state_vec_[i](3) - predicted_state->at(i * 4 + 3));
+        std::fabs(resample_trajectory_[i + sub_point_].path_point().s() -
+                  predicted_state->at(i * 4 + 2));
+    speed_error_average += std::fabs(resample_trajectory_[i + sub_point_].v() -
+                                     predicted_state->at(i * 4 + 3));
 
     // calculate state cost
     if (i != predicted_state->size() - 1) {

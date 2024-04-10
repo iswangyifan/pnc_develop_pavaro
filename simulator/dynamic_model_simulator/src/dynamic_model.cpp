@@ -413,6 +413,9 @@ void DynamicModelNode::ControlCmdCallback(
     control_time_ = now - control_cmd_time_stamp_;
   }
   control_cmd_time_stamp_ = now;
+  if (msg->debug.post_debug.is_estop) {
+    return;
+  }
   UpdateDynamicModel();
 }
 

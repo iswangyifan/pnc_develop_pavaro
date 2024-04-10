@@ -79,30 +79,8 @@ void ControlNode::GetTrajectory(
   if (!deepway::control::FLAGS_enable_control_test) {
     deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
   } else {
-    ADEBUG << "control test mode ...";
-    // 1. straight line, const speed
-    trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
-
-    // 2. circular line, need set init wheel_angle in dynamic_model
-    // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
-
-    // 3. generate trajectory by hybrid a star
-    // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
-
-    // trajectory_generator_.GenerateStraightTrajectoryAcc();
-
-    // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
-
-    // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
-    // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
-    // trajectory_generator_.GenerateSineWaveTrajectoryAccHighSpeed();
-
-    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
-    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
-    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
-
-    // trajectory_generator_
-    //     .GenerateTrajectoryByFiveOrderSplines();  // may be time out
+    ADEBUG << "get trajectory from trajectory_generator.";
+    trajectory_generator_.SetHeaderTime(deepway::pnc::Time::NowInSeconds());
     local_view_.trajectory = std::make_shared<deepway::planning::ADCTrajectory>(
         trajectory_generator_.Trajectory());
   }
@@ -331,6 +309,32 @@ bool ControlNode::Init() {
   if (!control_.Init(proto_config_file_path_)) {
     AERROR << "Init() Failed!";
     return false;
+  }
+
+  if (deepway::control::FLAGS_enable_control_test) {
+    ADEBUG << "control test mode ...";
+    // 1. straight line, const speed
+    // trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
+
+    // 2. circular line, need set init wheel_angle in dynamic_model
+    // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
+
+    // 3. generate trajectory by hybrid a star
+    // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
+
+    // trajectory_generator_.GenerateStraightTrajectoryAcc();
+
+    // 4. sine wave
+    // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
+
+    // 5. double lane change
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
+    trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
+
+    // trajectory_generator_.GenerateTrajectoryByFiveOrderSplines();
   }
 
   int cycle_time =
