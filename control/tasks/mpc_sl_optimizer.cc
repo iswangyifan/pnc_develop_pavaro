@@ -496,7 +496,7 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   double d_dot_matched = 0.0;
 
   matched_position_point_ =
-      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(1.0, 0.0));
   debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
   ADEBUG << "matched_position_point_: "
          << matched_position_point_.ShortDebugString();
@@ -566,12 +566,22 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
            << delta_theta;
   }
 
-  matrix_state_(0, 0) = debug->mpc_l_error();
-  matrix_state_(1, 0) = delta_theta;
+  // matrix_state_(0, 0) = debug->mpc_l_error();
+  // matrix_state_(1, 0) = delta_theta;
+  // // matrix_state_(1, 0) = delta_theta - heading_bias_;
+  // matrix_state_(2, 0) = injector_->s_matched();
+  // // the difference between s_dot_matched and real vehicle speed
+  // // matrix_state_(3, 0) = injector_->s_dot_matched();
+  // matrix_state_(3, 0) = pnc::TruckStateProvider::speed();
+  //------------------------------------------
+  matrix_state_(0, 0) = 0;
+  matrix_state_(1, 0) = 0;
   // matrix_state_(1, 0) = delta_theta - heading_bias_;
   matrix_state_(2, 0) = injector_->s_matched();
   // the difference between s_dot_matched and real vehicle speed
   matrix_state_(3, 0) = injector_->s_dot_matched();
+  // matrix_state_(3, 0) = pnc::TruckStateProvider::speed();
+
 
   debug->set_heading_error(delta_theta);
   // ADEBUG << "init matrix_state_: " << matrix_state_;
@@ -646,10 +656,9 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   // update matrix, A B C. based on reference point
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity = std::max(
-        0.01, resample_trajectory[i + sub_point_].v());  // need double confirm
-    const double phi = resample_trajectory[i + sub_point_].path_point().theta();
+        1.0, resample_trajectory[0 + sub_point_].v());  // need double confirm
     const double kappa =
-        resample_trajectory[i + sub_point_].path_point().kappa();
+        resample_trajectory[0 + sub_point_].path_point().kappa();
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double delta_r = std::atan(wheel_base_ * kappa);
@@ -693,8 +702,12 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     matrix_wd_vec_[i] = matrix_wd_;
 
 
-    reference_state(0) = 0.0;
-    reference_state(1) = 0.0;
+    // reference_state(0) = 0.0;
+    // reference_state(1) = 0.0;
+
+   
+    reference_state(0) = resample_trajectory[i + sub_point_].path_point().y();
+    reference_state(1) = resample_trajectory[i + sub_point_].path_point().theta(); 
 
     size_t resample_station_index = 0;
     if (sub_point_ <= 0) {
@@ -822,8 +835,7 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
     predicted_trajectory_[i].mutable_path_point()->set_x(0.0 +
                                                          predicted_sum_x_);
 
-    predicted_trajectory_[i].mutable_path_point()->set_y(0.0 +
-                                                         predicted_sum_y_);
+    predicted_trajectory_[i].mutable_path_point()->set_y(predicted_state->at(i * 4 + 0));
 
     predicted_trajectory_[i].set_relative_time(
         resample_trajectory_[i + sub_point_].relative_time());
@@ -962,8 +974,8 @@ void MpcSlOptimizer::UpdateStateForDelayCompensation() {
     current_time += FLAGS_control_period;
   }
   ADEBUG << "compensated init state: " << current_state;
-  matrix_state_(0, 0) = current_state(0, 0);
-  matrix_state_(0, 1) = current_state(0, 1);
+  // matrix_state_(0, 0) = current_state(0, 0);
+  // matrix_state_(0, 1) = current_state(0, 1);
 }
 
 void MpcSlOptimizer::Reset() {}
