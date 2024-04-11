@@ -40,7 +40,13 @@ bool PostProcessor::Proc(const LocalView &local_view,
   if (injector_->estop()) {
     if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
         local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
-      AERROR << "postprocessor estop control command !";
+      if (std::fabs(pnc::TruckStateProvider::speed()) < 0.5)
+      {
+        AINFO << "postprocessor estop control command !";
+      } else {
+        AERROR << "postprocessor estop control command !";
+      }
+      
     } else {
       ADEBUG << "postprocessor estop control command !";
     }

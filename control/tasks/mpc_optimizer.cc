@@ -347,9 +347,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   UpdateQRMatrix(debug);
 
   double steer_angle_raw = 0.0;
-  double steer_angle_rate_raw = 0.0;
   double acc_raw = 0.0;
-  double jerk_raw = 0.0;
 
   // raw predicted state vec
   std::vector<double> predicted_state;
@@ -408,13 +406,10 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   acc_raw = control_cmd[0];
   steer_angle_raw = control_cmd[1];
-  jerk_raw = (control_cmd[2] - control_cmd[0]) / mpc_ts_;
-  steer_angle_rate_raw = (control_cmd[3] - control_cmd[1]) / mpc_ts_;
 
   // mpc calculation result
   injector_->set_acceleration(acc_raw);
   injector_->set_steering(steer_angle_raw);
-  injector_->set_jerk(jerk_raw);
   ADEBUG << "raw acceleration : " << acc_raw
          << ", raw steering : " << steer_angle_raw;
 
@@ -428,7 +423,6 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
-  debug->set_jerk(jerk_raw);
 
   // calculate predicted trajectory and state cost
   cost_of_state_x_ = 0.0;

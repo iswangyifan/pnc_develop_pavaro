@@ -58,26 +58,25 @@ message Debug {
 
 message MpcDebug {
   repeated deepway.pnc.TrajectoryPoint predicted_trajectory = 1;
-  repeated deepway.pnc.TrajectoryPoint resample_trajectory = 5;
-  optional deepway.pnc.TrajectoryPoint matched_point = 6;
-  optional double mpc_cost_time = 7;  //[ms]
-  optional double acceleration = 8;
-  optional double steering = 9;
-  optional double jerk = 10;
+  repeated deepway.pnc.TrajectoryPoint resample_trajectory = 2;
+  optional deepway.pnc.TrajectoryPoint matched_point = 3;
+  optional double mpc_cost_time = 4;  //[ms]
+  optional double acceleration = 5;
+  optional double steering = 6;
 
-  optional double iteration_number = 16;
-  optional double solve_status = 17;
-  optional double cost_time = 18;
+  optional double iteration_number = 7;
+  optional double solve_status = 8;
+  optional double cost_time = 9;
 
-  optional double state_cost_precept = 19;
-  optional double control_cost_precept = 20;
-  optional double control_rate_cost_precept = 21;
-  optional double cost_of_state_x = 22;
-  optional double cost_of_state_y = 23;
-  optional double cost_of_state_v = 24;
-  optional double cost_of_state_phi = 25;
-  optional double mpc_s_error = 26;
-  optional double mpc_l_error = 27;
+  optional double state_cost_precept = 10;
+  optional double control_cost_precept = 11;
+  optional double control_rate_cost_precept = 12;
+  optional double cost_of_state_x = 13;
+  optional double cost_of_state_y = 14;
+  optional double cost_of_state_v = 15;
+  optional double cost_of_state_phi = 16;
+  optional double mpc_s_error = 17;
+  optional double mpc_l_error = 18;
 }
 
 message PostDebug {
@@ -149,7 +148,6 @@ message MpcSlDebug {
   optional double slmpc_cost_time = 17;  //[ms]
   optional double acceleration = 18;
   optional double steering = 19;
-  optional double jerk = 20;
 
   optional double iteration_number = 22;
   optional double solve_status = 23;

@@ -258,7 +258,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   }
 
   ADEBUG << "matched_position_point_start_time: " << mpc_init_start_time
-         << " ms, matched_point_start_time: " << ref_start_time << " s.";
+         << " s, matched_point_start_time: " << ref_start_time << " s.";
 
   if (mpc_init_start_time < ref_start_time - 0.02) {
     added_point_ = std::ceil((ref_start_time - mpc_init_start_time) / mpc_ts_);
@@ -272,11 +272,11 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   }
   ADEBUG << "added_point_: " << added_point_ << " , sub_point_: " << sub_point_;
 
-  size_t max_point_threshold = 20;
+  size_t max_point_threshold = 40;
   added_point_ = std::min(added_point_, max_point_threshold);
   sub_point_ = std::min(sub_point_, max_point_threshold);
 
-  if (added_point_ > 10) {
+  if (added_point_ > 20) {
     AERROR << "longitudinal error may be too large !";
   }
 
@@ -373,28 +373,25 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   const double steer_angle_raw = control_cmd[0];
   const double acc_raw = control_cmd[1];
-  const double jerk_raw = (control_cmd[3] - control_cmd[1]) / mpc_ts_;
   const double steer_angle_rate_raw =
       (control_cmd[1] - control_cmd[0]) / mpc_ts_;
 
   // mpc calculation result
   injector_->set_acceleration(acc_raw);
   injector_->set_steering(steer_angle_raw);
-  injector_->set_jerk(jerk_raw);
   ADEBUG << "raw acceleration : " << acc_raw
          << ", raw steering : " << steer_angle_raw;
 
-  for (size_t i = 0; i < control_cmd.size(); i += 2) {
-    ADEBUG << "cmd i: " << i << ",steering: " << control_cmd[i]
-           << ", acceleration: " << control_cmd[i + 1];
-  }
+  // for (size_t i = 0; i < control_cmd.size(); i += 2) {
+  //   ADEBUG << "cmd i: " << i << ",steering: " << control_cmd[i]
+  //          << ", acceleration: " << control_cmd[i + 1];
+  // }
 
   control_command_buffer_.push_back(steer_angle_raw);
   control_command_buffer_.pop_front();
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
-  debug->set_jerk(jerk_raw);
 
   // calculate predicted trajectory and state cost
   cost_of_state_lon_ = 0.0;
@@ -516,6 +513,7 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   injector_->set_s_dot_matched(s_dot_matched);
   debug->set_s_matched(s_matched);
   debug->set_s_dot_matched(s_dot_matched);
+  ADEBUG << "s_matched: " << s_matched << ", s_dot_matched: " << s_dot_matched;
 
   const double linear_v = pnc::TruckStateProvider::speed();
   const double linear_a = pnc::TruckStateProvider::acceleration();
@@ -551,8 +549,9 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   debug->set_mpc_l_error(lateral_error);
 
   ADEBUG << "MPC s error = " << debug->mpc_s_error() << " m; "
-         << "MPC l error = " << lateral_error << " m. "
-         << "MPC speed error = " << debug->speed_error() << " m. ";
+         << "MPC l error = " << lateral_error << " m; "
+         << "MPC speed error = " << debug->speed_error() << " m/s; " 
+         << "heading_error = " << -matched_position_point_.path_point().theta() << " rad.";
 }
 
 void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
@@ -575,7 +574,7 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
   matrix_state_(3, 0) = injector_->s_dot_matched();
 
   debug->set_heading_error(delta_theta);
-  ADEBUG << "init matrix_state_: " << matrix_state_;
+  // ADEBUG << "init matrix_state_: " << matrix_state_;
 }
 
 void MpcSlOptimizer::CalculateHeadingBiasByKappa() {
@@ -654,7 +653,7 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double delta_r = std::atan(wheel_base_ * kappa);
-    ADEBUG << "delta_r :" << delta_r;
+    // ADEBUG << "delta_r :" << delta_r;
 
     if (std::fabs(delta_r) >= max_steer_degree_) {
       delta_r = max_steer_degree_ * static_cast<double>(sign(delta_r));
@@ -692,6 +691,7 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     matrix_a_vec_[i] = matrix_ad_;
     matrix_b_vec_[i] = matrix_bd_;
     matrix_wd_vec_[i] = matrix_wd_;
+
 
     reference_state(0) = 0.0;
     reference_state(1) = 0.0;
@@ -830,7 +830,7 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
 
     if (i == 0) {
       predicted_trajectory_[i].set_a(
-          (predicted_trajectory_[i].v() - predicted_trajectory_[i + 1].v()) /
+          (predicted_state->at(7) - predicted_state->at(3)) /
           mpc_ts_);
     } else {
       predicted_trajectory_[i].set_a(
@@ -962,8 +962,8 @@ void MpcSlOptimizer::UpdateStateForDelayCompensation() {
     current_time += FLAGS_control_period;
   }
   ADEBUG << "compensated init state: " << current_state;
-  // matrix_state_(0, 0) = current_state(0, 0);
-  // matrix_state_(0, 1) = current_state(0, 1);
+  matrix_state_(0, 0) = current_state(0, 0);
+  matrix_state_(0, 1) = current_state(0, 1);
 }
 
 void MpcSlOptimizer::Reset() {}

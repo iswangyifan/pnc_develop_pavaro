@@ -16,8 +16,8 @@ namespace deepway {
 namespace control {
 // can change between low speed and high speed
 void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
-  uint32_t rows = 230;
-  // uint32_t rows = 387;
+  // uint32_t rows = 230;
+  uint32_t rows = 387;
 
   double x[rows] = {0};
   double y[rows] = {0};
@@ -30,13 +30,13 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
   double relative_time[rows] = {0};
   double is_forward[rows] = {0};
 
-  std::string planning_path =
-      "/deepway/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
-      "low_speed_straight_line_planning.txt";
   // std::string planning_path =
-  //     "/deepway/asw/swcs/algorithm/pnc/control/tasks/"
-  //     "mpc_optimizer_test_data/"
-  //     "high_speed_straight_planning.txt";
+  //     "/deepway/asw/swcs/algorithm/pnc/control/tasks/mpc_optimizer_test_data/"
+  //     "low_speed_straight_line_planning.txt";
+  std::string planning_path =
+      "/deepway/asw/swcs/algorithm/pnc/control/tasks/"
+      "mpc_optimizer_test_data/"
+      "high_speed_straight_planning.txt";
 
   std::ifstream cal_table;
   cal_table.open(planning_path, std::ios::in);
@@ -298,7 +298,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
 // vehicle init position, 0.0 0.0, 0.896; const speed = 10
 void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
   double vehicle_speed = 10.0;
-  double amplitude = 5.0;
+  double amplitude = 20.0;
   double omega = 0.125 / 2.0;
 
   deepway::pnc::TrajectoryPoint point;

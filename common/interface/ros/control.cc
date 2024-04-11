@@ -158,7 +158,6 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().mpc_debug().mpc_cost_time();
   msg->debug.mpc_debug.acceleration = proto.debug().mpc_debug().acceleration();
   msg->debug.mpc_debug.steering = proto.debug().mpc_debug().steering();
-  msg->debug.mpc_debug.jerk = proto.debug().mpc_debug().jerk();
   msg->debug.mpc_debug.iteration_number =
       proto.debug().mpc_debug().iteration_number();
   msg->debug.mpc_debug.solve_status = proto.debug().mpc_debug().solve_status();

@@ -91,13 +91,13 @@ void MpcSlSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
   matrix_x_ref_ = std::move(matrix_x_ref);
   matrix_u_ref_ = std::move(matrix_u_ref);
 
-  ADEBUG << "matrix_initial_x: " << matrix_initial_x;
+  // ADEBUG << "matrix_initial_x: " << matrix_initial_x;
 
-  size_t i = matrix_x_ref_.size() - 5 < 0 ? 0 : matrix_x_ref_.size() - 6;
-  // for (i; i < matrix_x_ref_.size(); i++) {
-  for (i = 0; i < matrix_x_ref_.size(); i++) {
-    ADEBUG << "i: " << i << ", reference_state_vec_: " << matrix_x_ref_[i];
-  }
+  // size_t i = matrix_x_ref_.size() - 5 < 0 ? 0 : matrix_x_ref_.size() - 6;
+  // // for (i; i < matrix_x_ref_.size(); i++) {
+  // for (i = 0; i < matrix_x_ref_.size(); i++) {
+  //   ADEBUG << "i: " << i << ", reference_state_vec_: " << matrix_x_ref_[i];
+  // }
 
   // formulate problem
   work_data_ = reinterpret_cast<OSQPData *>(c_malloc(sizeof(OSQPData)));
@@ -461,10 +461,10 @@ bool MpcSlSolver::Solve(std::vector<double> *const predicted_state,
   for (size_t i = 0; i < state_num_; ++i) {
     predicted_state->emplace_back(osqp_workspace->solution->x[i]);
     // if (i > state_num_ - 20) {
-    if (i >= 0) {
-      ADEBUG << "STATE i: " << i
-             << ", value: " << osqp_workspace->solution->x[i];
-    }
+    // if (i >= 0) {
+    //   ADEBUG << "STATE i: " << i
+    //          << ", value: " << osqp_workspace->solution->x[i];
+    // }
   }
   for (size_t i = 0; i < control_num_; ++i) {
     control_cmd->emplace_back(osqp_workspace->solution->x[i + state_num_]);

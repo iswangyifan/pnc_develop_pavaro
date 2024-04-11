@@ -38,9 +38,15 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     injector_->set_estop(true);
     injector_->set_estop_reason("planning has no trajectory point.");
     // different condition of trajectory is empty.
-    AWARN << "planning has no trajectory point, planning "
+    if (std::fabs(pnc::TruckStateProvider::speed()) < 0.5) {
+          AINFO << "planning has no trajectory point, planning "
               "header time :"
            << local_view->trajectory->header().timestamp_sec();
+      } else {
+          AWARN << "planning has no trajectory point, planning "
+              "header time :"
+           << local_view->trajectory->header().timestamp_sec();
+    }
     return;
   }
 

@@ -414,13 +414,11 @@ void DynamicModelNode::ControlCmdCallback(
   }
   control_cmd_time_stamp_ = now;
   if (msg->debug.post_debug.is_estop && is_first_control_) {
-    ADEBUG << "AAAA";
     return;
   }
   if (!msg->debug.post_debug.is_estop) {
     is_first_control_ = false;
   }
-  ADEBUG << "BBBB";
 
   UpdateDynamicModel();
 }

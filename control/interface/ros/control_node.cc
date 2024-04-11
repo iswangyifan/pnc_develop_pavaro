@@ -364,7 +364,7 @@ void ControlNode::Run() {
       data_recorder_time_);
   const double control_cycle_time = start_time - pre_data_recorder_time_;
   if (control_cycle_time > 0.025) {
-    AERROR << "control_cycle time out: " << control_cycle_time * 1000.0
+    AWARN << "control_cycle time out: " << control_cycle_time * 1000.0
            << " ms.";
   }
   control_command.mutable_debug()->set_control_cycle_time(control_cycle_time *
@@ -400,7 +400,7 @@ void ControlNode::Run() {
   control_node_cost_time_ =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
   if (control_node_cost_time_ > 15.0) {
-    AERROR << "ControlNode time out :" << control_node_cost_time_ << " ms.";
+    AWARN << "ControlNode time out :" << control_node_cost_time_ << " ms.";
   }
 }
 
@@ -461,7 +461,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     resample_marker.type = visualization_msgs::msg::Marker::SPHERE;
     resample_marker.action = visualization_msgs::msg::Marker::ADD;
 
-    resample_marker.scale.x = 0.2;
+    resample_marker.scale.x = 0.1;
     resample_marker.scale.y = 0.1;
     resample_marker.scale.z = 0.1;
 
@@ -549,7 +549,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     resample_marker.type = visualization_msgs::msg::Marker::SPHERE;
     resample_marker.action = visualization_msgs::msg::Marker::ADD;
 
-    resample_marker.scale.x = 0.2;
+    resample_marker.scale.x = 0.1;
     resample_marker.scale.y = 0.1;
     resample_marker.scale.z = 0.1;
 
