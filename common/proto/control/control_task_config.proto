@@ -115,7 +115,7 @@ message MpcSlOptimizerConfig {
   optional double weight_a = 11;
   optional double weight_steer = 12;
   optional double weight_jerk = 13;
-  optional double weight_steer_rate = 14;
+  optional double weight_steer_rate = 14;                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           
 
   optional double delta_lat = 15;
   optional double delta_heading = 16;
@@ -132,9 +132,13 @@ message MpcSlOptimizerConfig {
   optional GainScheduler steer_rate_weight_gain_scheduler = 27;
 
   optional double steering_input_delay = 28;
-  optional double aaceleration_input_delay = 29;
+  optional double acceleration_input_delay = 29;
   optional double steering_tau = 30;
-  optional double aaceleration_tau = 31;
+  optional double acceleration_tau = 31;
+  optional double admissible_position_error = 32;
+  optional double admissible_yaw_error = 33;
+  optional bool enable_control_reference = 34;
+  optional bool enable_steering_input_delay_compensation = 35;
 }
 
 message MassIdentificationConfig {

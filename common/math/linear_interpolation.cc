@@ -6,7 +6,7 @@
 namespace deepway {
 namespace pnc {
 
-double AngleSlerp(const double a0, const double t0, const double a1, 
+double AngleSlerp(const double a0, const double t0, const double a1,
                   const double t1, const double t) {
   if (std::fabs(t1 - t0) <= kMathEpsilon) {
     ADEBUG << "input time difference is too small";
@@ -44,8 +44,7 @@ double AngleSlerp(const double a0, const double a1, const double t) {
   return NormalizeAngle(a);
 }
 
-SLPoint Interpolate(const SLPoint& p0, 
-                    const SLPoint& p1, const double w) {
+SLPoint Interpolate(const SLPoint& p0, const SLPoint& p1, const double w) {
   if (w < -1e-10) {
     AERROR << "Input ratio " << w << ", is little than 0. Return First Point";
     return p0;
@@ -58,8 +57,8 @@ SLPoint Interpolate(const SLPoint& p0,
   return p;
 }
 
-PathPoint InterpolateByRatio(
-    const PathPoint& p0, const PathPoint& p1, const double r) {
+PathPoint InterpolateByRatio(const PathPoint& p0, const PathPoint& p1,
+                             const double r) {
   PathPoint pt;
   pt.set_x((1 - r) * p0.x() + r * p1.x());
   pt.set_y((1 - r) * p0.y() + r * p1.y());
@@ -72,8 +71,8 @@ PathPoint InterpolateByRatio(
   return pt;
 }
 
-PathPoint Interpolate(const PathPoint& p0, 
-                      const PathPoint& p1, const double s) {
+PathPoint Interpolate(const PathPoint& p0, const PathPoint& p1,
+                      const double s) {
   double s0 = p0.s();
   double s1 = p1.s();
   double r = (s - s0) / (s1 - s0);
@@ -86,11 +85,12 @@ PathPoint Interpolate(const PathPoint& p0,
   pt.set_dkappa((1 - r) * p0.dkappa() + r * p1.dkappa());
   pt.set_ddkappa((1 - r) * p0.ddkappa() + r * p1.ddkappa());
   pt.set_s(s);
-  pt.set_theta_sub(AngleSlerp(p0.theta_sub(), p0.s(), p1.theta_sub(), p1.s(), s));
+  pt.set_theta_sub(
+      AngleSlerp(p0.theta_sub(), p0.s(), p1.theta_sub(), p1.s(), s));
   return pt;
 }
 
-TrajectoryPoint Interpolate(const TrajectoryPoint& p0, 
+TrajectoryPoint Interpolate(const TrajectoryPoint& p0,
                             const TrajectoryPoint& p1, const double t) {
   if (!p0.has_path_point() || !p1.has_path_point()) {
     TrajectoryPoint pt;
@@ -120,10 +120,39 @@ TrajectoryPoint Interpolate(const TrajectoryPoint& p0,
   path_point->set_kappa(lerp(pp0.kappa(), t0, pp1.kappa(), t1, t));
   path_point->set_dkappa(lerp(pp0.dkappa(), t0, pp1.dkappa(), t1, t));
   path_point->set_ddkappa(lerp(pp0.ddkappa(), t0, pp1.ddkappa(), t1, t));
-  path_point->set_theta_sub(AngleSlerp(pp0.theta_sub(), t0, pp1.theta_sub(), t1, t));
+  path_point->set_theta_sub(
+      AngleSlerp(pp0.theta_sub(), t0, pp1.theta_sub(), t1, t));
 
   return tp;
 }
 
-} // namespace pnc
-} // namespace deepway
+std::vector<double> lerp(const std::vector<double>& base_keys,
+                         const std::vector<double>& base_values,
+                         const std::vector<double>& query_keys) {
+  std::vector<double> query_values;
+  size_t key_index = 0;
+  for (const auto query_key : query_keys) {
+    while (base_keys.at(key_index + 1) < query_key) {
+      ++key_index;
+    }
+
+    const double src_val = base_values.at(key_index);
+    const double dst_val = base_values.at(key_index + 1);
+    const double ratio =
+        (query_key - base_keys.at(key_index)) /
+        (base_keys.at(key_index + 1) - base_keys.at(key_index));
+
+    const double interpolated_val = lerp(src_val, dst_val, ratio);
+    query_values.push_back(interpolated_val);
+  }
+
+  return query_values;
+}
+
+double lerp(const std::vector<double>& base_keys,
+            const std::vector<double>& base_values, double query_key) {
+  return lerp(base_keys, base_values, std::vector<double>{query_key}).front();
+}
+
+}  // namespace pnc
+}  // namespace deepway

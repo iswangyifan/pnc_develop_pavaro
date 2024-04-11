@@ -326,12 +326,12 @@ bool ControlNode::Init() {
     // trajectory_generator_.GenerateStraightTrajectoryAcc();
 
     // 4. sine wave
-    // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
+    trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
     // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
 
     // 5. double lane change
     // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
-    trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
+    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
     // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
 
     // trajectory_generator_.GenerateTrajectoryByFiveOrderSplines();

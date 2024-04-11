@@ -44,6 +44,7 @@ class MpcSlOptimizer : public Task {
   void CalculatePredictedTrajectory(
       const std::vector<double>* const predicted_state,
       MpcSlDebug* const debug);
+  void UpdateStateForDelayCompensation();
 
  private:
   MpcSlOptimizerConfig config_;
@@ -129,6 +130,9 @@ class MpcSlOptimizer : public Task {
 
   double predicted_sum_x_ = 0.0;
   double predicted_sum_y_ = 0.0;
+
+  std::deque<double> control_command_buffer_;  // MPC output buffer for delay
+                                               // time compensation.
 };
 
 }  // namespace control

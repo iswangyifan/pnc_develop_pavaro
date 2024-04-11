@@ -234,10 +234,10 @@ void MpcSlSolver::CalculateGradient() {
   }
 
   // control reference
-  // for (size_t i = 0; i < control_horizon_; i++) {
-  //   gradient_.block(state_num_ + i * control_dim_, 0, control_dim_, 1) =
-  //       -1.0 * matrix_r_ * matrix_u_ref_[i];
-  // }
+  for (size_t i = 0; i < control_horizon_; i++) {
+    gradient_.block(state_num_ + i * control_dim_, 0, control_dim_, 1) =
+        -1.0 * matrix_r_ * matrix_u_ref_[i];
+  }
 }
 
 void MpcSlSolver::CalculateMatrixAc(

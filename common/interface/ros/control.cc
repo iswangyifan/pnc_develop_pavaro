@@ -234,6 +234,9 @@ void ControlConversion(const control::ControlCommand& proto,
   // mpc sl debug
   TrajectoryPointConversion(proto.debug().mpc_sl_debug().matched_point(),
                             &(msg->debug.mpc_sl_debug.matched_point));
+  TrajectoryPointConversion(
+      proto.debug().mpc_sl_debug().matched_position_point(),
+      &(msg->debug.mpc_sl_debug.matched_position_point));
 
   for (const auto trajectory :
        proto.debug().mpc_sl_debug().resample_trajectory()) {

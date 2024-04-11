@@ -297,8 +297,8 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
 
 // vehicle init position, 0.0 0.0, 0.896; const speed = 10
 void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
-  double vehicle_speed = 5.0;
-  double amplitude = 20.0;
+  double vehicle_speed = 10.0;
+  double amplitude = 5.0;
   double omega = 0.125 / 2.0;
 
   deepway::pnc::TrajectoryPoint point;

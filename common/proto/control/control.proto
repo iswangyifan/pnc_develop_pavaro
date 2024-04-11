@@ -139,6 +139,7 @@ message MpcSlDebug {
   optional double mpc_l_error = 6;
   optional double s_matched = 7;
   optional double s_dot_matched = 8;
+  optional deepway.pnc.TrajectoryPoint matched_position_point = 9;
   optional double speed_error = 11;
 
   optional double acceleration_feedback = 13;
