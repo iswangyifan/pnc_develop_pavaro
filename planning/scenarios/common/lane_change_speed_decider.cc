@@ -277,9 +277,9 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
         return false;
       } else if (delta_s <= max_safe_dist_back) {
         double min_safe_speed_ratio =
-            1.0 - lane_decider_config_.near_safe_speed_diff_ratio();
+            1.0 - lane_decider_config_.near_safe_speed_diff_ratio_back();
         double max_safe_speed_ratio =
-            1.0 + lane_decider_config_.far_safe_speed_diff_ratio();
+            1.0 + lane_decider_config_.far_safe_speed_diff_ratio_back();
         double safefy_speed_max_back_obs =
             (ego_final_state[1] * min_safe_speed_ratio -
              ego_final_state[1] * max_safe_speed_ratio) /
@@ -300,9 +300,9 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
         return false;
       } else if (delta_s <= max_safe_dist_front) {
         double min_safe_speed_ratio =
-            1.0 - lane_decider_config_.far_safe_speed_diff_ratio();
+            1.0 - lane_decider_config_.far_safe_speed_diff_ratio_front();
         double max_safe_speed_ratio =
-            1.0 + lane_decider_config_.near_safe_speed_diff_ratio();
+            1.0 + lane_decider_config_.near_safe_speed_diff_ratio_front();
         double safefy_speed_min_front_obs =
             (ego_final_state[1] * max_safe_speed_ratio -
              ego_final_state[1] * min_safe_speed_ratio) /
