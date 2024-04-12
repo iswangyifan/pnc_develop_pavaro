@@ -280,9 +280,23 @@ bool SpeedOptimizer::Process(
     if (config_.speed_optimizer_config().enbale_log_csv_when_failed()) {
       std::fstream speed_opt_input;
       CreateLogFile(speed_opt_input, "speed_opt_filed_data");
-      speed_opt_input << "num_of_knots,init_s,init_v,init_a" << std::endl;
+      speed_opt_input << "num_of_knots,init_s,init_v,init_a," << std::endl;
       speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
                       << "," << init_s[2] << std::endl;
+      speed_opt_input
+          << "weight_dds,weight_ddds,"
+             "weight_a_c,weight_s_ref,weight_ds_ref,weight_dds_slack,"
+             "weight_ddds_slack,"
+          << std::endl;
+      speed_opt_input << piecewise_jerk_speed_optimizer->weight_dds() << ","
+                      << piecewise_jerk_speed_optimizer->weight_ddds() << ","
+                      << piecewise_jerk_speed_optimizer->weight_a_c() << ","
+                      << piecewise_jerk_speed_optimizer->weight_s_ref() << ","
+                      << piecewise_jerk_speed_optimizer->weight_ds_ref() << ","
+                      << piecewise_jerk_speed_optimizer->weight_dds_slack()
+                      << ","
+                      << piecewise_jerk_speed_optimizer->weight_ddds_slack()
+                      << std::endl;
       speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
                       << std::endl;
       for (int i = 0; i < num_of_knots; i++) {
@@ -322,14 +336,24 @@ bool SpeedOptimizer::Process(
   reference_line_info->AddCost(
       std::fabs(piecewise_jerk_speed_optimizer->objective_value()));
 
-  // if (piecewise_jerk_speed_optimizer->IterNum() > 1500 &&
-  //     config_.speed_optimizer_config().enable_log_csv_when_solver_max_iter()) {
+  // if (piecewise_jerk_speed_optimizer->time_consumed() > 50) {
   //   std::fstream speed_opt_input;
   //   CreateLogFile(speed_opt_input, "speed_opt_filed_data");
-  //   speed_opt_input << "num_of_knots,init_s,init_v,init_a  iternum = "
-  //                   << piecewise_jerk_speed_optimizer->IterNum() << std::endl;
+  //   speed_opt_input << "num_of_knots,init_s,init_v,init_a, time = "
+  //                   << piecewise_jerk_speed_optimizer->time_consumed() << std::endl;
   //   speed_opt_input << num_of_knots << "," << init_s[0] << "," << init_s[1]
   //                   << "," << init_s[2] << std::endl;
+  //   speed_opt_input << "weight_dds,weight_ddds,"
+  //                      "weight_a_c,weight_s_ref,weight_ds_ref,weight_dds_slack,"
+  //                      "weight_ddds_slack,"
+  //                   << std::endl;
+  //   speed_opt_input << piecewise_jerk_speed_optimizer->weight_dds() << ","
+  //                   << piecewise_jerk_speed_optimizer->weight_ddds() << ","
+  //                   << piecewise_jerk_speed_optimizer->weight_a_c() << ","
+  //                   << piecewise_jerk_speed_optimizer->weight_s_ref() << ","
+  //                   << piecewise_jerk_speed_optimizer->weight_ds_ref() << ","
+  //                   << piecewise_jerk_speed_optimizer->weight_dds_slack() << ","
+  //                   << piecewise_jerk_speed_optimizer->weight_ddds_slack() <<std::endl;
   //   speed_opt_input << "ref_s,ref_v,ref_a,ref_k,s_lb,s_ub,v_lb,v_ub"
   //                   << std::endl;
   //   for (int i = 0; i < num_of_knots; i++) {
@@ -461,6 +485,9 @@ bool SpeedOptimizer::AddEndConstraints(double* const end_s,
     return false;
   }
   if (!has_stop_obstacle_ || !stop_obstacle_) {
+    return false;
+  }
+  if (reference_line_info_->planning_start_point().v() < 0.5) {
     return false;
   }
 

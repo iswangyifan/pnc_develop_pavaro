@@ -107,6 +107,7 @@ file(GLOB PLANNING_FILES
 
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_benchmark[.]+cc") #remove *_benchmark.cc
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main[.]+cc") #remove *_test.cc
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../)
@@ -209,6 +210,7 @@ ament_package()
 # find_package(GTest REQUIRED)
 
 # LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main.cc") 
+# LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_benchmark[.]+cc") #remove *_benchmark.cc
 # add_executable(planning_test 
 #               #  common/speed/speed_data_test.cc 
 #               #  common/speed/st_boundary_test.cc 
@@ -248,3 +250,46 @@ ament_package()
 #                           chart_msgs
 #                           routing_msgs
 #                           tf2) 
+
+
+# find_package(benchmark REQUIRED) 
+
+# LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main.cc")   
+# LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
+# LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc 
+# # LIST(APPEND PLANNING_FILES benchmark::benchmark)                  
+# add_executable(speed_optimizer_benchmark 
+#         #        tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
+#         tasks/optimizers/speed_optimizer/speed_optimizer_benchmark.cc
+
+#                ${PLANNING_FILES})
+
+# target_link_libraries(speed_optimizer_benchmark 
+#                       gflags
+#                       glog::glog
+#                       Eigen3::Eigen
+#                       ${Boost_LIBRARIES}
+#                       osqp::osqp
+#                       ${PROTOBUF_LIBRARIES}
+#                       ${GTEST_MAIN_LIBRARIES}
+#                       hpipm
+#                       blasfeo
+#                       absl::strings
+#                       benchmark::benchmark
+#                       benchmark::benchmark_main
+#                       ${logutility_LIBRARIES})
+
+# ament_target_dependencies(speed_optimizer_benchmark 
+#                         rclcpp 
+#                         geometry_msgs 
+#                         visualization_msgs 
+#                         common_msgs
+#                         chart_msgs
+#                         chassis_msgs
+#                         control_msgs
+#                         localization_msgs
+#                         tf2
+#                         perception_em_msgs
+#                         perception_nn_msgs
+#                         planning_msgs
+#                         routing_msgs) 
