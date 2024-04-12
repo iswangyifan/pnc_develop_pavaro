@@ -59,6 +59,17 @@ class PiecewiseJerkSpeedOptimizer {
     return objectove_value_;
   }
 
+  const double time_consumed() const {
+    return time_consumed_;
+  }
+  inline const double weight_dds() const { return weight_dds_; }
+  inline const double weight_ddds() const { return weight_ddds_; }
+  inline const double weight_a_c() const { return weight_a_c_; }
+  inline const double weight_s_ref() const { return weight_s_ref_; }
+  inline const double weight_ds_ref() const { return weight_ds_ref_; }
+  inline const double weight_dds_slack() const { return weight_dds_slack_; }
+  inline const double weight_ddds_slack() const { return weight_ddds_slack_; }
+
  protected:
   int num_of_knots_;
   double delta_t_;
@@ -91,6 +102,7 @@ class PiecewiseJerkSpeedOptimizer {
   double end_v_;
   bool has_end_constraint_ = false;
   double objectove_value_ = 0.0;
+  double time_consumed_ = 0.0;
   
 };
 

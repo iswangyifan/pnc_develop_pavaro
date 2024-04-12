@@ -76,8 +76,8 @@ bool PiecewiseJerkPhrAlm::Optimize(std::vector<double>* s,
   delete[] u;
   std::free(lbfgs_params_);
   double time_2 = pnc::Time::NowInSeconds();
-  double time = (time_2 - time_1) * 1e3;
-  ADEBUG << "The cost time for PiecewiseJerkPhrAlm Optimize = " << time
+  time_consumed_ = (time_2 - time_1) * 1e3;
+  ADEBUG << "The cost time for PiecewiseJerkPhrAlm Optimize = " << time_consumed_
          << " ms";
   return ret >= 0 ? true : false;
 }
@@ -428,7 +428,7 @@ lbfgs::lbfgs_parameter_t* PiecewiseJerkPhrAlm::updateLbfgsParameter() {
   lbfgs_params->mem_size = 8;
   lbfgs_params->past = 3;
 
-  lbfgs_params->g_epsilon = 1;  // gradient-based convergence test
+  lbfgs_params->g_epsilon = 1e-3;  // gradient-based convergence test
   lbfgs_params->min_step = 1e-16;
   // lbfgs_params->max_step = 1e16;
   lbfgs_params->delta = 1e-4;  // delta-based convergence test 1e-4

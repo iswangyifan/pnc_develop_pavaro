@@ -5,6 +5,7 @@
 #include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
 
 #include "common/logger/logger.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace planning {
@@ -25,9 +26,14 @@ PiecewiseJerkOSQP::PiecewiseJerkOSQP(
 bool PiecewiseJerkOSQP::Optimize(std::vector<double>* s,
                                            std::vector<double>* ds,
                                            std::vector<double>* dds) {
+  double time_1 = pnc::Time::NowInSeconds();
   if (!pnc::QPSolver::Optimize()) {
     return false;
   }
+  double time_2 = pnc::Time::NowInSeconds();
+  time_consumed_ = (time_2 - time_1) * 1e3;
+  ADEBUG << "The cost time for PiecewiseJerkOSQP Optimize = " << time_consumed_
+         << " ms";
   set_objective_value(obj_val_);
   if (s == nullptr || ds == nullptr || dds == nullptr) {
     AERROR << "Input ptr is nullptr.";
