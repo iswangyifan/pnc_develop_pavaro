@@ -855,8 +855,8 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
 
     // front obs dist is not far(middle far), check speed is satisfied
     if (closest_obs_dist_front < th_max_dist_front) {
-      double min_safe_speed_ratio = 1.0 - config_.far_safe_speed_diff_ratio();
-      double max_safe_speed_ratio = 1.0 + config_.near_safe_speed_diff_ratio();
+      double min_safe_speed_ratio = 1.0 - config_.far_safe_speed_diff_ratio_front();
+      double max_safe_speed_ratio = 1.0 + config_.near_safe_speed_diff_ratio_front();
       double v_obj_front_judge = 0;
       if (ego_speed > 0) {
         v_obj_front_judge = (ego_speed * max_safe_speed_ratio -
@@ -904,8 +904,8 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
 
     // back obs is not far(middle far), check speed is satisfied
     if (closest_obs_dist_back < th_max_dist_back) {
-      double min_safe_speed_ratio = 1.0 - config_.near_safe_speed_diff_ratio();
-      double max_safe_speed_ratio = 1.0 + config_.far_safe_speed_diff_ratio();
+      double min_safe_speed_ratio = 1.0 - config_.near_safe_speed_diff_ratio_back();
+      double max_safe_speed_ratio = 1.0 + config_.far_safe_speed_diff_ratio_back();
       double v_obj_back_judge = 0;
       if (ego_speed > 0) {
         v_obj_back_judge =

@@ -71,8 +71,10 @@ stage_config: {
     min_obst_dist_front: 5.0
     min_obst_dist_back: 5.0
     back_static_obstacle_safe_dis: 5
-    near_safe_speed_diff_ratio: 0.0
-    far_safe_speed_diff_ratio: 0.3
+    near_safe_speed_diff_ratio_front: 0.0
+    far_safe_speed_diff_ratio_front: 0.3
+    near_safe_speed_diff_ratio_back: 0.0
+    far_safe_speed_diff_ratio_back: 0.3
     enable_lane_change: true
     enable_lane_change_ego_speed: false
     enable_lane_change_non_right_road: false

@@ -1,4 +1,4 @@
-look_backward_distance: 50
+look_backward_distance: 90
 look_forward_time_sec: 8.0
 look_forward_short_distance: 180.0
 look_forward_long_distance: 250.0
