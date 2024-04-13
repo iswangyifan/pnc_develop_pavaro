@@ -388,10 +388,10 @@ void ControlNode::Run() {
           deepway::pnc::HNPStatus::HNP_CONTROL ||
       local_view_.hnp_status->status() == deepway::pnc::HNPStatus::HNP_MRM_1) {
     const double show_trajectory_time = deepway::pnc::Time::NowInMilliSeconds();
-    ControlTrajectoriesVisualization(control_command);
     if (deepway::control::FLAGS_enable_control_test) {
       PlanningTrajectoriesVisualization(local_view_);
     }
+    ControlTrajectoriesVisualization(control_command);
     ADEBUG << "show_trajectory_time:"
            << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
            << " ms.";
@@ -412,6 +412,72 @@ void ControlNode::ControlTrajectoriesVisualization(
   delete_marker.action = 3;
   temp_marker_array.markers.push_back(delete_marker);
   marker_writer_->publish(temp_marker_array);
+
+
+  // matched position point
+  if (control_command.debug().mpc_sl_debug().has_matched_position_point()) {
+  visualization_msgs::msg::Marker matched_point_marker;
+
+  matched_point_marker.header.frame_id = "vehicle";
+  matched_point_marker.ns = "matched_position_point_marker";
+  matched_point_marker.type = visualization_msgs::msg::Marker::SPHERE;
+  matched_point_marker.action = visualization_msgs::msg::Marker::ADD;
+  matched_point_marker.id = 0;
+
+  matched_point_marker.scale.x = 0.2;
+  matched_point_marker.scale.y = 0.2;
+  matched_point_marker.scale.z = 0.2;
+
+  matched_point_marker.color.r = 0.0f;
+  matched_point_marker.color.g = 1.0f;
+  matched_point_marker.color.b = 0.0f;
+  matched_point_marker.color.a = 1.0;
+
+    geometry_msgs::msg::Point matched_position_point;
+    matched_position_point.x =
+        control_command.debug().mpc_sl_debug().matched_position_point().path_point().x();
+    matched_position_point.y =
+        control_command.debug().mpc_sl_debug().matched_position_point().path_point().y();
+
+    matched_point_marker.points.push_back(matched_position_point);
+    ADEBUG << " matched_position_point.x: " << matched_position_point.x;
+    ADEBUG << " matched_position_point.y: " << matched_position_point.y;
+
+  marker_array_.markers.push_back(matched_point_marker);  
+  }
+
+  if (control_command.debug().mpc_sl_debug().has_matched_point()) {
+  visualization_msgs::msg::Marker matched_marker;
+
+  matched_marker.header.frame_id = "vehicle";
+  matched_marker.ns = "matched_point_marker";
+  matched_marker.type = visualization_msgs::msg::Marker::SPHERE;
+  matched_marker.action = visualization_msgs::msg::Marker::ADD;
+  matched_marker.id = 0;
+
+  matched_marker.scale.x = 0.2;
+  matched_marker.scale.y = 0.2;
+  matched_marker.scale.z = 0.2;
+
+  matched_marker.color.r = 0.0f;
+  matched_marker.color.g = 1.0f;
+  matched_marker.color.b = 1.0f;
+  matched_marker.color.a = 1.0;
+
+    geometry_msgs::msg::Point matched_point;
+    matched_point.x =
+        control_command.debug().mpc_sl_debug().matched_point().path_point().x();
+    matched_point.y =
+        control_command.debug().mpc_sl_debug().matched_point().path_point().y();
+
+    ADEBUG << " matched_point.x: " << matched_point.x;
+    ADEBUG << " matched_point.y: " << matched_point.y;
+
+    matched_marker.points.push_back(matched_point);
+
+  marker_array_.markers.push_back(matched_marker);  
+  }
+  
 
   if (!control_command.debug().mpc_debug().resample_trajectory().empty()) {
     ADEBUG << "show mpc task trajectory";
@@ -605,13 +671,13 @@ void ControlNode::PlanningTrajectoriesVisualization(
   planning_marker.action = visualization_msgs::msg::Marker::ADD;
   planning_marker.id = 0;
 
-  planning_marker.scale.x = 0.05;
-  planning_marker.scale.y = 0.05;
-  planning_marker.scale.z = 0.05;
+  planning_marker.scale.x = 0.1;
+  planning_marker.scale.y = 0.1;
+  planning_marker.scale.z = 0.1;
 
   planning_marker.color.r = 0.0f;
-  planning_marker.color.g = 0.0f;
-  planning_marker.color.b = 1.0f;
+  planning_marker.color.g = 1.0f;
+  planning_marker.color.b = 0.0f;
   planning_marker.color.a = 1.0;
 
   const int32_t index = control_.Injector()->matched_point_index();
@@ -631,4 +697,5 @@ void ControlNode::PlanningTrajectoriesVisualization(
   }
 
   marker_array_.markers.push_back(planning_marker);
+
 }

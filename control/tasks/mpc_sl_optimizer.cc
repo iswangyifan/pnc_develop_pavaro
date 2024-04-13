@@ -571,7 +571,9 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
   // matrix_state_(1, 0) = delta_theta - heading_bias_;
   matrix_state_(2, 0) = injector_->s_matched();
   // the difference between s_dot_matched and real vehicle speed
-  matrix_state_(3, 0) = injector_->s_dot_matched();
+  // matrix_state_(3, 0) = injector_->s_dot_matched();
+  matrix_state_(3, 0) = pnc::TruckStateProvider::speed();
+
 
   debug->set_heading_error(delta_theta);
   // ADEBUG << "init matrix_state_: " << matrix_state_;

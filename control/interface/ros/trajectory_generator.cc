@@ -536,10 +536,10 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeed() {
     pre_s_ = point.path_point().s();
     pre_heading_ = point.path_point().theta();
 
-    // if (i < 50 || i > 250) {
-    //   ADEBUG << "created_trajectory_point: "
-    //          << point.ShortDebugString();
-    // }
+    if (i < 50 || i > 250) {
+      ADEBUG << "created_trajectory_point: "
+             << point.ShortDebugString();
+    }
 
     cal_trajectory.emplace_back(point);
   }

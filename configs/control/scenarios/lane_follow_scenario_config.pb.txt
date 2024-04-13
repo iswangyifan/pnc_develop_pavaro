@@ -666,27 +666,27 @@ stage_config: {
     mpc_sl_optimizer_config: {
       enable_mpc_sl_optimizer_task: true
       solver_config: {
-          mpc_ts: 0.1
+          mpc_ts: 0.04
           eps_abs: 0.001     
           eps_rel: 0.001     
           max_iteration: 500
           time_limit: 1
           polish:true
           enable_print_log: false
-          prediction_horizon: 20
-          control_horizon: 10
+          prediction_horizon: 10
+          control_horizon: 5
           enable_warm_start: true
         }
       weight_lon_error: 1
       weight_lat_error: 80
       weight_speed_error: 10
-      weight_heading_error: 200
-      weight_lon_f: 50
-      weight_lat_f: 4000
-      weight_speed_f: 500
-      weight_heading_f: 10000
+      weight_heading_error: 100
+      weight_lon_f: 30
+      weight_lat_f: 2400
+      weight_speed_f: 300
+      weight_heading_f: 3000
       weight_a: 50
-      weight_steer: 800
+      weight_steer: 4000
       weight_jerk: 1000
       weight_steer_rate: 80000
       delta_lon:200.0
@@ -777,11 +777,11 @@ stage_config: {
         }
         scheduler {
           speed: 2.5
-          ratio: 10.0
+          ratio: 2.0
         }
         scheduler {
           speed: 5.6
-          ratio: 10.0
+          ratio: 2.0
         }
         scheduler {
           speed: 10
