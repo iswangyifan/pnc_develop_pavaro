@@ -33,15 +33,29 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
   prediction_horizon_ = config_.solver_config().prediction_horizon();
   control_horizon_ = config_.solver_config().control_horizon();
 
+  steering_tau_ = config_.steering_tau();
+  acceleration_tau_ = config_.acceleration_tau();
+  if (steering_tau_ < 0.001) {
+    steering_tau_ = 0.001;
+  }
+  if (acceleration_tau_ < 0.001) {
+    acceleration_tau_ = 0.001;
+  }
+
   // init vehicle model matrix
   matrix_a_ = Eigen::MatrixXd::Zero(state_size_, state_size_);
   matrix_a_(2, 3) = 1.0;
+  matrix_a_(4, 4) = -1 / steering_tau_;
+  matrix_a_(5, 5) = -1 / acceleration_tau_;
   matrix_b_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
-  matrix_b_(3, 1) = 1.0;
+  matrix_a_(3, 5) = 1.0;
+  matrix_b_(4, 0) = 1 / steering_tau_;
+  matrix_b_(5, 1) = 1 / acceleration_tau_;
   matrix_w_ = Eigen::VectorXd::Zero(state_size_);
   matrix_ad_ = matrix_a_;
   matrix_bd_ = matrix_b_;
   matrix_wd_ = matrix_w_;
+
   // init value
   matrix_state_ = Eigen::VectorXd::Zero(state_size_);
 
@@ -223,6 +237,9 @@ bool MpcSlOptimizer::Execute(const LocalView& local_view,
     ADEBUG << "skip mpc sl optimizer by config.";
     return true;
   } else {
+    real_steering_angle_ =
+        local_view.chassis_info->steer_info().steer_angle_actual() /
+        steer_ratio_;
     auto status = ComputeControlCommand(local_view, cmd);
     return status;
   }
@@ -550,8 +567,9 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
 
   ADEBUG << "MPC s error = " << debug->mpc_s_error() << " m; "
          << "MPC l error = " << lateral_error << " m; "
-         << "MPC speed error = " << debug->speed_error() << " m/s; " 
-         << "heading_error = " << -matched_position_point_.path_point().theta() << " rad.";
+         << "MPC speed error = " << debug->speed_error() << " m/s; "
+         << "heading_error = " << -matched_position_point_.path_point().theta()
+         << " rad.";
 }
 
 void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
@@ -574,6 +592,10 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
   // matrix_state_(3, 0) = injector_->s_dot_matched();
   matrix_state_(3, 0) = pnc::TruckStateProvider::speed();
 
+  matrix_state_(4, 0) = real_steering_angle_;
+  matrix_state_(5, 0) = pnc::TruckStateProvider::acceleration();
+  ADEBUG << "eal_steering_angle_: " << real_steering_angle_;
+  ADEBUG << "real acceleration_: " << pnc::TruckStateProvider::acceleration();
 
   debug->set_heading_error(delta_theta);
   // ADEBUG << "init matrix_state_: " << matrix_state_;
@@ -617,34 +639,6 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   Eigen::VectorXd control_value = Eigen::VectorXd::Zero(control_size_);
   reference_control_vec_.resize(prediction_horizon_ + 1, control_value);
 
-  /*
-   * model Representation
-   * e      : lateral error
-   * th     : heading angle error
-   * s      : s direction distance
-   * speed  : vehicle speed
-   * steer  : steering angle (input)
-   * vr     : reference_velocity
-   * W      : wheelbase length
-   *
-   *    State & Input
-   * x = [e, th, s, speed]^T
-   * u = [steer, acc]^T
-   *
-   * Nonlinear model
-   * dx1/dt = v * sin(x2)
-   * dx2/dt = v * tan(u) / W
-   * dx3/dt = x4
-   * dx4/dt = acc
-   *
-   * Linearized model around reference point (v = v_r, th = th_r, steer =
-   * steer_r) dx/dt = [0, vr, 0, 0] * x + [0,                   0] * u + [0 ]
-   *         [0,  0, 0, 0]       [vr/W/cos(steer_r)^2, 0]
-   * [-vr*steer_r/W/cos(steer_r)^2] [0,  0, 0, 1]       [0,                   0]
-   * [0                           ] [0,  0, 0, 0]       [0,                   1]
-   * [0                           ]
-   */
-
   // update matrix, A B C. based on reference point
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity = std::max(
@@ -665,7 +659,7 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
         1 / (std::cos(delta_r) * std::cos(delta_r));
 
     matrix_a_(0, 1) = velocity;
-    matrix_b_(1, 0) = velocity / wheel_base_ * cos_delta_r_squared_inv;
+    matrix_a_(1, 4) = velocity / wheel_base_ * cos_delta_r_squared_inv;
     matrix_w_(1) =
         -1 * velocity / wheel_base_ * delta_r * cos_delta_r_squared_inv;
 
@@ -694,7 +688,6 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     matrix_b_vec_[i] = matrix_bd_;
     matrix_wd_vec_[i] = matrix_wd_;
 
-
     reference_state(0) = 0.0;
     reference_state(1) = 0.0;
 
@@ -720,8 +713,10 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     reference_state(2) = resample_trajectory[resample_station_index]
                              .path_point()
                              .s();  // station
-    reference_state(3) =
-        resample_trajectory[resample_station_index].v();  // speed
+    reference_state(3) = resample_trajectory[resample_station_index].v();
+
+    reference_state(4) = delta_r;
+    reference_state(5) = resample_trajectory[resample_station_index].a();
 
     control_value(0) = delta_r;
     control_value(1) = resample_trajectory[resample_station_index].a();
@@ -832,8 +827,7 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
 
     if (i == 0) {
       predicted_trajectory_[i].set_a(
-          (predicted_state->at(7) - predicted_state->at(3)) /
-          mpc_ts_);
+          (predicted_state->at(7) - predicted_state->at(3)) / mpc_ts_);
     } else {
       predicted_trajectory_[i].set_a(
           (predicted_trajectory_[i].v() - previous_speed) / mpc_ts_);

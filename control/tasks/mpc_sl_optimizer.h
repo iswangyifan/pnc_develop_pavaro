@@ -54,12 +54,16 @@ class MpcSlOptimizer : public Task {
   double steer_single_direction_max_degree_ = 0.0;  // maximum turn of steer
   double max_steer_degree_ = 0.0;  // maximum turn of vehicle wheel
 
+  double steering_tau_ = 0.0;
+  double acceleration_tau_ = 0.0;
+
   TrajectoryAnalyzer trajectory_analyzer_;
 
   pnc::TrajectoryPoint matched_point_;
   pnc::TrajectoryPoint matched_position_point_;
 
-  const int state_size_ = 4;
+  // state: e_d, e_theta, s, v, delta, a
+  const int state_size_ = 6;
   const int control_size_ = 2;
   Eigen::VectorXd matrix_state_;
 
@@ -83,6 +87,7 @@ class MpcSlOptimizer : public Task {
   Eigen::MatrixXd matrix_b_;
   Eigen::MatrixXd matrix_bd_;
   std::vector<Eigen::MatrixXd> matrix_b_vec_;
+
 
   Eigen::VectorXd matrix_w_;
   Eigen::VectorXd matrix_wd_;
@@ -132,7 +137,8 @@ class MpcSlOptimizer : public Task {
   double predicted_sum_y_ = 0.0;
 
   std::deque<double> control_command_buffer_;  // MPC output buffer for delay
-                                               // time compensation.
+  // time compensation.
+  double real_steering_angle_ = 0.0;
 };
 
 }  // namespace control

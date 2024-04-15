@@ -96,6 +96,8 @@ class MpcSlSolver {
 
   Eigen::VectorXd delta_state_;
 
+  Eigen::MatrixXd matrix_c_;
+
   MpcSolverConfig config_;
   size_t prediction_horizon_;
   size_t control_horizon_;
