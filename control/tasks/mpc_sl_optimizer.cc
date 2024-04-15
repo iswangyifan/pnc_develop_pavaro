@@ -43,18 +43,15 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
   }
 
   // init vehicle model matrix
-  matrix_a_ = Eigen::MatrixXd::Zero(state_size_, state_size_);
-  matrix_a_(2, 3) = 1.0;
-  matrix_a_(4, 4) = -1 / steering_tau_;
-  matrix_a_(5, 5) = -1 / acceleration_tau_;
-  matrix_b_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
-  matrix_a_(3, 5) = 1.0;
-  matrix_b_(4, 0) = 1 / steering_tau_;
-  matrix_b_(5, 1) = 1 / acceleration_tau_;
-  matrix_w_ = Eigen::VectorXd::Zero(state_size_);
-  matrix_ad_ = matrix_a_;
-  matrix_bd_ = matrix_b_;
-  matrix_wd_ = matrix_w_;
+  matrix_ad_ = Eigen::MatrixXd::Identity(state_size_, state_size_);
+  matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+  matrix_ad_(3, 5) = 1.0 * mpc_ts_;
+  matrix_ad_(4, 4) = 1 - 1  / steering_tau_ * mpc_ts_;
+  matrix_ad_(5, 5) = 1 - 1 / acceleration_tau_ * mpc_ts_;
+  matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
+  matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
+  matrix_bd_(5, 1) = 1 / acceleration_tau_ * mpc_ts_;
+  matrix_wd_ = Eigen::VectorXd::Zero(state_size_);
 
   // init value
   matrix_state_ = Eigen::VectorXd::Zero(state_size_);
@@ -278,31 +275,34 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
          << " s, matched_point_start_time: " << ref_start_time << " s.";
 
   if (mpc_init_start_time < ref_start_time - 0.02) {
-    added_point_ = std::ceil((ref_start_time - mpc_init_start_time) / mpc_ts_);
-    sub_point_ = 0;
+    lon_exceed_point_ =
+        std::ceil((ref_start_time - mpc_init_start_time) / mpc_ts_);
+    lon_lag_point_ = 0;
   } else if (mpc_init_start_time > ref_start_time + 0.02) {
-    added_point_ = std::ceil((mpc_init_start_time - ref_start_time) / mpc_ts_);
-    sub_point_ = added_point_;
+    lon_exceed_point_ =
+        std::ceil((mpc_init_start_time - ref_start_time) / mpc_ts_);
+    lon_lag_point_ = lon_exceed_point_;
   } else {
-    sub_point_ = 0.0;
-    added_point_ = 0.0;
+    lon_lag_point_ = 0.0;
+    lon_exceed_point_ = 0.0;
   }
-  ADEBUG << "added_point_: " << added_point_ << " , sub_point_: " << sub_point_;
+  ADEBUG << "lon_exceed_point_: " << lon_exceed_point_
+         << " , lon_lag_point_: " << lon_lag_point_;
 
   size_t max_point_threshold = 40;
-  added_point_ = std::min(added_point_, max_point_threshold);
-  sub_point_ = std::min(sub_point_, max_point_threshold);
+  lon_exceed_point_ = std::min(lon_exceed_point_, max_point_threshold);
+  lon_lag_point_ = std::min(lon_lag_point_, max_point_threshold);
 
-  if (added_point_ > 20) {
+  if (lon_exceed_point_ > 20) {
     AERROR << "longitudinal error may be too large !";
   }
 
   // resample trajectory with mpc sampling time
   std::vector<double> mpc_sample_time;
 
-  for (int i = 0; i <= prediction_horizon_ + added_point_; ++i) {
+  for (int i = 0; i <= prediction_horizon_ + lon_exceed_point_; ++i) {
     mpc_sample_time.emplace_back(mpc_init_start_time + i * mpc_ts_ -
-                                 sub_point_ * mpc_ts_);
+                                 lon_lag_point_ * mpc_ts_);
   }
 
   // for (size_t i = 0; i < mpc_sample_time.size(); i++) {
@@ -589,8 +589,8 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
   // matrix_state_(1, 0) = delta_theta - heading_bias_;
   matrix_state_(2, 0) = injector_->s_matched();
   // the difference between s_dot_matched and real vehicle speed
-  // matrix_state_(3, 0) = injector_->s_dot_matched();
-  matrix_state_(3, 0) = pnc::TruckStateProvider::speed();
+  matrix_state_(3, 0) = injector_->s_dot_matched();
+  // matrix_state_(3, 0) = pnc::TruckStateProvider::speed();
 
   matrix_state_(4, 0) = real_steering_angle_;
   matrix_state_(5, 0) = pnc::TruckStateProvider::acceleration();
@@ -642,10 +642,12 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   // update matrix, A B C. based on reference point
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity = std::max(
-        0.01, resample_trajectory[i + sub_point_].v());  // need double confirm
-    const double phi = resample_trajectory[i + sub_point_].path_point().theta();
+        0.01,
+        resample_trajectory[i + lon_lag_point_].v());  // need double confirm
+    const double phi =
+        resample_trajectory[i + lon_lag_point_].path_point().theta();
     const double kappa =
-        resample_trajectory[i + sub_point_].path_point().kappa();
+        resample_trajectory[i + lon_lag_point_].path_point().kappa();
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double delta_r = std::atan(wheel_base_ * kappa);
@@ -658,27 +660,12 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     const double cos_delta_r_squared_inv =
         1 / (std::cos(delta_r) * std::cos(delta_r));
 
-    matrix_a_(0, 1) = velocity;
-    matrix_a_(1, 4) = velocity / wheel_base_ * cos_delta_r_squared_inv;
-    matrix_w_(1) =
-        -1 * velocity / wheel_base_ * delta_r * cos_delta_r_squared_inv;
+    matrix_ad_(0, 1) = velocity * mpc_ts_;
+    matrix_ad_(1, 4) =
+        velocity / wheel_base_ * cos_delta_r_squared_inv * mpc_ts_;
+    matrix_wd_(1) = -1 * velocity / wheel_base_ * delta_r *
+                    cos_delta_r_squared_inv * mpc_ts_;
 
-    // for debug
-    // ADEBUG << "matrix_a_: " << matrix_a_;
-    // ADEBUG << "matrix_b_: " << matrix_b_;
-    // ADEBUG << "matrix_w_: " << matrix_w_;
-
-    // bilinear discretion for ZOH system
-
-    Eigen::MatrixXd I = Eigen::MatrixXd::Identity(state_size_, state_size_);
-    // const Eigen::MatrixXd i_dt2a_inv =
-    //     (I - mpc_ts_ * 0.5 * matrix_a_).inverse();
-    // matrix_ad_ = i_dt2a_inv * (I + mpc_ts_ * 0.5 * matrix_a_);
-    // matrix_bd_ = i_dt2a_inv * matrix_b_ * mpc_ts_;
-    // matrix_wd_ = i_dt2a_inv * matrix_w_ * mpc_ts_;
-    matrix_ad_ = I + mpc_ts_ * matrix_a_;
-    matrix_bd_ = matrix_b_ * mpc_ts_;
-    matrix_wd_ = matrix_w_ * mpc_ts_;
     // for debug
     // ADEBUG << "matrix_ad_: " << matrix_ad_;
     // ADEBUG << "matrix_bd_: " << matrix_bd_;
@@ -692,12 +679,12 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     reference_state(1) = 0.0;
 
     size_t resample_station_index = 0;
-    if (sub_point_ <= 0) {
-      resample_station_index = i + added_point_;
+    if (lon_lag_point_ <= 0) {
+      resample_station_index = i + lon_exceed_point_;
 
     } else {
       resample_station_index = i;
-      // ADEBUG << "sub_point_: " << sub_point_;
+      // ADEBUG << "lon_lag_point_: " << lon_lag_point_;
     }
 
     if (resample_station_index < 0) {
@@ -706,13 +693,9 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     if (resample_station_index >= resample_trajectory.size()) {
       resample_station_index = resample_trajectory.size() - 1;
     }
-    // ADEBUG << "resample_station_index: " << resample_station_index;
-    // ADEBUG << "resample_trajectory.size() - 1: "
-    //        << resample_trajectory.size() - 1;
 
-    reference_state(2) = resample_trajectory[resample_station_index]
-                             .path_point()
-                             .s();  // station
+    reference_state(2) =
+        resample_trajectory[resample_station_index].path_point().s();
     reference_state(3) = resample_trajectory[resample_station_index].v();
 
     reference_state(4) = delta_r;
@@ -772,7 +755,6 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
                            matrix_r_updated_, matrix_rd_updated_);
 }
 
-// blew function need double confirm
 void MpcSlOptimizer::CalculatePredictedTrajectory(
     const std::vector<double>* const predicted_state, MpcSlDebug* const debug) {
   double relative_time_debug = matched_point_.relative_time();
@@ -785,8 +767,8 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
 
   for (int i = 0; i <= prediction_horizon_; i++) {
     size_t resample_station_index = 0;
-    if (sub_point_ <= 0) {
-      resample_station_index = i + added_point_;
+    if (lon_lag_point_ <= 0) {
+      resample_station_index = i + lon_exceed_point_;
     } else {
       resample_station_index = i;
     }
@@ -800,11 +782,11 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
 
     predicted_trajectory_[i].mutable_path_point()->set_theta(
         pnc::NormalizeAngle(
-            resample_trajectory_[i + sub_point_].path_point().theta() +
+            resample_trajectory_[i + lon_lag_point_].path_point().theta() +
             1 * predicted_state->at(i * 4 + 1)));
     predicted_trajectory_[i].mutable_path_point()->set_s(
         predicted_state->at(i * 4 + 2));
-    predicted_trajectory_[i].set_v(predicted_state->at(i * 4 + 3));  //??
+    predicted_trajectory_[i].set_v(predicted_state->at(i * 4 + 3));
     if (i == 0) {
       predicted_sum_x_ = 0.0;
       predicted_sum_y_ = 0.0;
@@ -823,7 +805,7 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
                                                          predicted_sum_y_);
 
     predicted_trajectory_[i].set_relative_time(
-        resample_trajectory_[i + sub_point_].relative_time());
+        resample_trajectory_[i + lon_lag_point_].relative_time());
 
     if (i == 0) {
       predicted_trajectory_[i].set_a(
@@ -843,12 +825,10 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
         std::fabs(reference_state_vec_[i](0) - predicted_state->at(i * 4 + 0));
     heading_error_average +=
         std::fabs(reference_state_vec_[i](1) - predicted_state->at(i * 4 + 1));
-    station_error_average += std::fabs(
-        resample_trajectory_[resample_station_index].path_point().s() -
-        predicted_state->at(i * 4 + 2));
+    station_error_average +=
+        std::fabs(reference_state_vec_[i](2) - predicted_state->at(i * 4 + 2));
     speed_error_average +=
-        std::fabs(resample_trajectory_[resample_station_index].v() -
-                  predicted_state->at(i * 4 + 3));
+        std::fabs(reference_state_vec_[i](3) - predicted_state->at(i * 4 + 3));
 
     // calculate state cost
     if (i != predicted_state->size() - 1) {

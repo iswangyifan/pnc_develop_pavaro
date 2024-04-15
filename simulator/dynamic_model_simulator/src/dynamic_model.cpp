@@ -42,6 +42,10 @@ void DynamicModelNode::InitParam() {
     // default perfect
     AINFO << "control_mode: perfect";
   }
+  control_msgs::msg::Control msg;
+  msg.debug.post_debug.is_estop = true;
+  control_command_buffer_ = std::deque<control_msgs::msg::Control::SharedPtr>(
+      10, std::make_shared<control_msgs::msg::Control>(msg));
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -390,17 +394,20 @@ double DynamicModelNode::CalAccFromTorque(double torque) {
 
 void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
+  control_command_buffer_.push_back(msg);
+  control_command_buffer_.pop_front();
+
   const auto& now = pnc::Time::NowInSeconds();
-  real_vehicle_torque_ = msg->wheel_torque;
-  M = msg->vehicle_mass;
+  real_vehicle_torque_ = control_command_buffer_.front()->wheel_torque;
+  M = control_command_buffer_.front()->vehicle_mass;
   if (control_mode_ == ControlMode::TORQUE) {
-    if (msg->wheel_torque > 0) {
+    if (control_command_buffer_.front()->wheel_torque > 0) {
       acc_cmd_ = CalAccFromTorque(msg->wheel_torque);
     } else {
-      acc_cmd_ = msg->decelerate;
+      acc_cmd_ = control_command_buffer_.front()->decelerate;
     }
   } else {
-    acc_cmd_ = msg->acceleration;
+    acc_cmd_ = control_command_buffer_.front()->acceleration;
   }
 
   // if speed == 0,set acc = 0
@@ -408,15 +415,22 @@ void DynamicModelNode::ControlCmdCallback(
     acc_cmd_ = 0.0;
   }
 
-  wheel_angle_ = pnc::ToRadian(msg->steering / steer_ratio_);
+  wheel_angle_ =
+      pnc::ToRadian(control_command_buffer_.front()->steering / steer_ratio_);
   if (control_cmd_time_stamp_ > 0) {
     control_time_ = now - control_cmd_time_stamp_;
   }
   control_cmd_time_stamp_ = now;
-  if (msg->debug.post_debug.is_estop && is_first_control_) {
+
+  if (control_command_buffer_.front()->debug.post_debug.is_estop &&
+      is_first_control_) {
+    ADEBUG << "before wheel_angle_: " << wheel_angle_;
+
     return;
   }
-  if (!msg->debug.post_debug.is_estop) {
+  ADEBUG << "after wheel_angle_: " << wheel_angle_;
+
+  if (!control_command_buffer_.front()->debug.post_debug.is_estop) {
     is_first_control_ = false;
   }
 

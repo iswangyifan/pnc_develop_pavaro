@@ -317,7 +317,7 @@ bool ControlNode::Init() {
     // trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
 
     // 2. circular line, need set init wheel_angle in dynamic_model
-    // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
+    trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
     // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
 
     // 3. generate trajectory by hybrid a star
@@ -326,7 +326,7 @@ bool ControlNode::Init() {
     // trajectory_generator_.GenerateStraightTrajectoryAcc();
 
     // 4. sine wave
-    trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateSineWaveTrajectoryConstSpeed();
     // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
 
     // 5. double lane change

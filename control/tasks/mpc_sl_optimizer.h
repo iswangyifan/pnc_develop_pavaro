@@ -81,15 +81,10 @@ class MpcSlOptimizer : public Task {
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
 
-  Eigen::MatrixXd matrix_a_;
   Eigen::MatrixXd matrix_ad_;
   std::vector<Eigen::MatrixXd> matrix_a_vec_;
-  Eigen::MatrixXd matrix_b_;
   Eigen::MatrixXd matrix_bd_;
   std::vector<Eigen::MatrixXd> matrix_b_vec_;
-
-
-  Eigen::VectorXd matrix_w_;
   Eigen::VectorXd matrix_wd_;
   std::vector<Eigen::VectorXd> matrix_wd_vec_;
 
@@ -119,8 +114,8 @@ class MpcSlOptimizer : public Task {
   std::vector<double> pre_control_cmd_;
   int mpc_failure_count_ = 0;
 
-  size_t added_point_ = 0;
-  size_t sub_point_ = 0;
+  size_t lon_exceed_point_ = 0;
+  size_t lon_lag_point_ = 0;
 
   double heading_bias_ = 0.0;
 
