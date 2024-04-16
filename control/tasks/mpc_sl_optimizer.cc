@@ -594,7 +594,7 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
 
   matrix_state_(4, 0) = real_steering_angle_;
   matrix_state_(5, 0) = pnc::TruckStateProvider::acceleration();
-  ADEBUG << "eal_steering_angle_: " << real_steering_angle_;
+  ADEBUG << "real_steering_angle_: " << real_steering_angle_;
   ADEBUG << "real acceleration_: " << pnc::TruckStateProvider::acceleration();
 
   debug->set_heading_error(delta_theta);
@@ -642,7 +642,7 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   // update matrix, A B C. based on reference point
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity = std::max(
-        0.01,
+        2.0,
         resample_trajectory[i + lon_lag_point_].v());  // need double confirm
     const double phi =
         resample_trajectory[i + lon_lag_point_].path_point().theta();
@@ -783,10 +783,10 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
     predicted_trajectory_[i].mutable_path_point()->set_theta(
         pnc::NormalizeAngle(
             resample_trajectory_[i + lon_lag_point_].path_point().theta() +
-            1 * predicted_state->at(i * 4 + 1)));
+            1 * predicted_state->at(i * state_size_ + 1)));
     predicted_trajectory_[i].mutable_path_point()->set_s(
-        predicted_state->at(i * 4 + 2));
-    predicted_trajectory_[i].set_v(predicted_state->at(i * 4 + 3));
+        predicted_state->at(i * state_size_ + 2));
+    predicted_trajectory_[i].set_v(predicted_state->at(i * state_size_ + 3));
     if (i == 0) {
       predicted_sum_x_ = 0.0;
       predicted_sum_y_ = 0.0;
@@ -822,28 +822,28 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
     // compare reference and predicted
 
     lateral_error_average +=
-        std::fabs(reference_state_vec_[i](0) - predicted_state->at(i * 4 + 0));
+        std::fabs(reference_state_vec_[i](0) - predicted_state->at(i * state_size_ + 0));
     heading_error_average +=
-        std::fabs(reference_state_vec_[i](1) - predicted_state->at(i * 4 + 1));
+        std::fabs(reference_state_vec_[i](1) - predicted_state->at(i * state_size_ + 1));
     station_error_average +=
-        std::fabs(reference_state_vec_[i](2) - predicted_state->at(i * 4 + 2));
+        std::fabs(reference_state_vec_[i](2) - predicted_state->at(i * state_size_ + 2));
     speed_error_average +=
-        std::fabs(reference_state_vec_[i](3) - predicted_state->at(i * 4 + 3));
+        std::fabs(reference_state_vec_[i](3) - predicted_state->at(i * state_size_ + 3));
 
     // calculate state cost
     if (i != predicted_state->size() - 1) {
       cost_of_state_lat_ +=
           matrix_q_updated_(0, 0) *
-          (reference_state_vec_[i](0) - predicted_state->at(i * 4 + 0)) *
-          (reference_state_vec_[i](0) - predicted_state->at(i * 4 + 0));
+          (reference_state_vec_[i](0) - predicted_state->at(i * state_size_ + 0)) *
+          (reference_state_vec_[i](0) - predicted_state->at(i * state_size_ + 0));
       cost_of_state_heading_ +=
           matrix_q_updated_(1, 1) *
-          (reference_state_vec_[i](1) - predicted_state->at(i * 4 + 1)) *
-          (reference_state_vec_[i](1) - predicted_state->at(i * 4 + 1));
+          (reference_state_vec_[i](1) - predicted_state->at(i * state_size_ + 1)) *
+          (reference_state_vec_[i](1) - predicted_state->at(i * state_size_ + 1));
       cost_of_state_lon_ +=
           matrix_q_updated_(2, 2) *
-          (reference_state_vec_[i](2) - predicted_state->at(i * 4 + 2)) *
-          (reference_state_vec_[i](2) - predicted_state->at(i * 4 + 2));
+          (reference_state_vec_[i](2) - predicted_state->at(i * state_size_ + 2)) *
+          (reference_state_vec_[i](2) - predicted_state->at(i * state_size_ + 2));
       cost_of_state_speed_ +=
           matrix_q_updated_(3, 3) *
           (reference_state_vec_[i](3) - predicted_trajectory_[i].v()) *
@@ -851,16 +851,16 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
     } else {
       cost_of_state_lat_ +=
           matrix_qf_updated_(0, 0) *
-          (reference_state_vec_[i](0) - predicted_state->at(i * 4 + 0)) *
-          (reference_state_vec_[i](0) - predicted_state->at(i * 4 + 0));
+          (reference_state_vec_[i](0) - predicted_state->at(i * state_size_ + 0)) *
+          (reference_state_vec_[i](0) - predicted_state->at(i * state_size_ + 0));
       cost_of_state_heading_ +=
           matrix_qf_updated_(1, 1) *
-          (reference_state_vec_[i](1) - predicted_state->at(i * 4 + 1)) *
-          (reference_state_vec_[i](1) - predicted_state->at(i * 4 + 1));
+          (reference_state_vec_[i](1) - predicted_state->at(i * state_size_ + 1)) *
+          (reference_state_vec_[i](1) - predicted_state->at(i * state_size_ + 1));
       cost_of_state_lon_ +=
           matrix_qf_updated_(2, 2) *
-          (reference_state_vec_[i](2) - predicted_state->at(i * 4 + 2)) *
-          (reference_state_vec_[i](2) - predicted_state->at(i * 4 + 2));
+          (reference_state_vec_[i](2) - predicted_state->at(i * state_size_ + 2)) *
+          (reference_state_vec_[i](2) - predicted_state->at(i * state_size_ + 2));
       cost_of_state_speed_ +=
           matrix_qf_updated_(3, 3) *
           (reference_state_vec_[i](3) - predicted_trajectory_[i].v()) *
