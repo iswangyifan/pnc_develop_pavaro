@@ -22,17 +22,17 @@ namespace control {
 class MpcSolver {
  public:
   MpcSolver() = default;
-  ~MpcSolver();
-  void Update(const std::vector<Eigen::MatrixXd>& matrix_a,
+  virtual ~MpcSolver() = default;
+  virtual void Update(const std::vector<Eigen::MatrixXd>& matrix_a,
               const std::vector<Eigen::MatrixXd>& matrix_b,
               const std::vector<Eigen::MatrixXd>& matrix_c,
               const Eigen::VectorXd& matrix_initial_x,
-              const std::vector<Eigen::VectorXd>& matrix_x_ref);
+              const std::vector<Eigen::VectorXd>& matrix_x_ref) = 0;
 
-  void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
+  virtual void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
             const Eigen::MatrixXd& matrix_q_f, const Eigen::MatrixXd& matrix_r,
             const Eigen::MatrixXd& matrix_rd, const double delta_x,
-            const double delta_y, const double delta_v, const double delta_phi);
+            const double delta_y, const double delta_v, const double delta_phi) = 0;
 
   void SetControlBound(const Eigen::VectorXd& matrix_u_lower,
                        const Eigen::VectorXd& matrix_u_upper,
@@ -52,15 +52,15 @@ class MpcSolver {
   const size_t IterationNumber() { return iteration_number_; };
   const int SolveStatus() { return solve_status_; };
 
- private:
+ protected:
   void CalculateKernel(std::vector<c_float>* P_data,
                        std::vector<c_int>* P_indices,
                        std::vector<c_int>* P_indptr);
-  void CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
+  virtual void CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
                          const std::vector<Eigen::MatrixXd>& matrix_b,
                          std::vector<c_float>* A_data,
                          std::vector<c_int>* A_indices,
-                         std::vector<c_int>* A_indptr);
+                         std::vector<c_int>* A_indptr) = 0;
 
   void CalculateGradient();
   void CalculateConstraintVectors(const Eigen::VectorXd& matrix_initial_x,
@@ -78,7 +78,7 @@ class MpcSolver {
     return data;
   }
 
- private:
+ protected:
   Eigen::MatrixXd matrix_q_;
   Eigen::MatrixXd matrix_q_f_;
   Eigen::MatrixXd matrix_r_;

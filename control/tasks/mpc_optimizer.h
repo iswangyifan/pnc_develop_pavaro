@@ -11,6 +11,7 @@
 #include "common/math/interpolation_1d_linear.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "control/common/mpc_solver.h"
+#include "control/common/mpc_xy_solver.h"
 #include "control/common/trajectory_analyzer.h"
 #include "control/tasks/task.h"
 
@@ -97,7 +98,7 @@ class MpcOptimizer : public Task {
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
 
-  MpcSolver mpc_solver_;
+  std::shared_ptr<MpcSolver> mpc_solver_;
 
   std::unique_ptr<pnc::Interpolation1DLinear> lat_err_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;

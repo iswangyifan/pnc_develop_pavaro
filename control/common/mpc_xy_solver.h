@@ -1,0 +1,44 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef CONTROL_COMMON_MPC_XY_SOLVER_H_
+#define CONTROL_COMMON_MPC_XY_SOLVER_H_
+
+#include "control/common/mpc_solver.h"
+
+namespace deepway {
+namespace control {
+
+class MpcXySolver : public MpcSolver {
+ public:
+  MpcXySolver() = default;
+  ~MpcXySolver();
+  void Update(const std::vector<Eigen::MatrixXd>& matrix_a,
+              const std::vector<Eigen::MatrixXd>& matrix_b,
+              const std::vector<Eigen::MatrixXd>& matrix_c,
+              const Eigen::VectorXd& matrix_initial_x,
+              const std::vector<Eigen::VectorXd>& matrix_x_ref) override;
+
+  void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
+            const Eigen::MatrixXd& matrix_q_f, const Eigen::MatrixXd& matrix_r,
+            const Eigen::MatrixXd& matrix_rd, const double delta_x,
+            const double delta_y, const double delta_v, const double delta_phi) override;
+
+ private:
+  void CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
+                         const std::vector<Eigen::MatrixXd>& matrix_b,
+                         std::vector<c_float>* A_data,
+                         std::vector<c_int>* A_indices,
+                         std::vector<c_int>* A_indptr);
+
+
+  private: 
+   double test_;
+
+};
+
+}  // namespace control
+}  // namespace deepway
+
+#endif  // CONTROL_COMMON_MPC_XY_SOLVER_H_
