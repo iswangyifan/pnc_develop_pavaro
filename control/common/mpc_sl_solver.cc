@@ -36,16 +36,12 @@ void MpcSlSolver::Init(const MpcSolverConfig &config,
   control_dim_ = matrix_r.rows();
 
   delta_state_ = Eigen::VectorXd::Zero(state_dim_);
-  delta_state_ << delta_lat, delta_heading, delta_lon, delta_speed, 0.6, 6.0;
+  delta_state_ << delta_lat, delta_heading, delta_lon, delta_speed, 0.6;
 
   state_num_ = state_dim_ * (prediction_horizon_ + 1);
   control_num_ = control_dim_ * control_horizon_;
   total_param_num_ = state_num_ + control_num_;
   constraint_num_ = 2 * total_param_num_ - control_dim_;
-
-  matrix_c_ = Eigen::MatrixXd::Identity(state_dim_, state_dim_);
-  matrix_c_(4, 4) = 0.0;
-  matrix_c_(5, 5) = 0.0;
 
   // settings
   settings_ = reinterpret_cast<OSQPSettings *>(c_malloc(sizeof(OSQPSettings)));
@@ -218,29 +214,6 @@ void MpcSlSolver::CalculateKernel(std::vector<c_float> *P_data,
   P_indptr->emplace_back(ind_p);
 }
 
-// // matrix f'*x, reference is none zero
-// void MpcSlSolver::CalculateGradient() {
-//   gradient_ = Eigen::VectorXd::Zero(
-//       total_param_num_ - 2 * (prediction_horizon_ + 1), 1);
-
-//   for (size_t i = 0; i < prediction_horizon_ + 1; i++) {
-//     if (i == prediction_horizon_) {
-//       gradient_.block(i * state_dim_, 0, state_dim_ - 2, 1) =
-//           -1.0 * matrix_c_ * (matrix_q_f_ * matrix_x_ref_[i]);
-
-//     } else {
-//       gradient_.block(i * state_dim_, 0, state_dim_, 1) =
-//           -1.0 * matrix_c_ * (matrix_q_ * matrix_x_ref_[i]);
-//     }
-//   }
-
-//   // control reference
-//   for (size_t i = 0; i < control_horizon_; i++) {
-//     gradient_.block(state_num_ + i * control_dim_, 0, control_dim_, 1) =
-//         -1.0 * matrix_r_ * matrix_u_ref_[i];
-//   }
-// }
-
 // matrix f'*x, reference is none zero
 void MpcSlSolver::CalculateGradient() {
   gradient_ = Eigen::VectorXd::Zero(total_param_num_, 1);
@@ -302,25 +275,36 @@ void MpcSlSolver::CalculateMatrixAc(
         Ac_columns[i * state_dim_ + j].emplace_back(
             i * state_dim_ + j + state_dim_ - 3, matrix_a[i, i](j - 3, j));
       }
-      if (j == 5) {
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ - 2, matrix_a[i, i](j - 2, j));
-      }
     }
 
     // matrix B
     if (i < control_horizon_) {
       for (size_t j = 0; j < control_dim_; j++) {
         // matrix B Top
+        if (j == 0) {
         Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
             i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 4, j));
+        }
+        
+        if (j == 1) {
+          Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
+            i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
+        }
         ++value_index;
+        
       }
     } else {
       // matrix B Bottom
       for (size_t j = 0; j < control_dim_; j++) {
-        Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
+        if (j ==0) {
+         Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
             i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 4, j));
+        }
+        if (j == 1) {
+              Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
+            i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 2, j));
+        }
+            
       }
     }
   }

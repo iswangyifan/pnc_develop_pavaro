@@ -134,7 +134,6 @@ message MpcSlOptimizerConfig {
   optional double steering_input_delay = 28;
   optional double acceleration_input_delay = 29;
   optional double steering_tau = 30;
-  optional double acceleration_tau = 31;
   optional double admissible_position_error = 32;
   optional double admissible_yaw_error = 33;
   optional bool enable_control_reference = 34;

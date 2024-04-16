@@ -34,23 +34,17 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
   control_horizon_ = config_.solver_config().control_horizon();
 
   steering_tau_ = config_.steering_tau();
-  acceleration_tau_ = config_.acceleration_tau();
   if (steering_tau_ < 0.001) {
     steering_tau_ = 0.001;
-  }
-  if (acceleration_tau_ < 0.001) {
-    acceleration_tau_ = 0.001;
   }
 
   // init vehicle model matrix
   matrix_ad_ = Eigen::MatrixXd::Identity(state_size_, state_size_);
   matrix_ad_(2, 3) = 1.0 * mpc_ts_;
-  matrix_ad_(3, 5) = 1.0 * mpc_ts_;
   matrix_ad_(4, 4) = 1 - 1  / steering_tau_ * mpc_ts_;
-  matrix_ad_(5, 5) = 1 - 1 / acceleration_tau_ * mpc_ts_;
   matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
+  matrix_bd_(3, 1) = 1 * mpc_ts_;
   matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
-  matrix_bd_(5, 1) = 1 / acceleration_tau_ * mpc_ts_;
   matrix_wd_ = Eigen::VectorXd::Zero(state_size_);
 
   // init value
@@ -593,9 +587,7 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
   // matrix_state_(3, 0) = pnc::TruckStateProvider::speed();
 
   matrix_state_(4, 0) = real_steering_angle_;
-  matrix_state_(5, 0) = pnc::TruckStateProvider::acceleration();
   ADEBUG << "real_steering_angle_: " << real_steering_angle_;
-  ADEBUG << "real acceleration_: " << pnc::TruckStateProvider::acceleration();
 
   debug->set_heading_error(delta_theta);
   // ADEBUG << "init matrix_state_: " << matrix_state_;
@@ -699,7 +691,6 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     reference_state(3) = resample_trajectory[resample_station_index].v();
 
     reference_state(4) = delta_r;
-    reference_state(5) = resample_trajectory[resample_station_index].a();
 
     control_value(0) = delta_r;
     control_value(1) = resample_trajectory[resample_station_index].a();

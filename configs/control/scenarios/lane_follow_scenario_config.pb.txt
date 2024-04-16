@@ -666,7 +666,7 @@ stage_config: {
     mpc_sl_optimizer_config: {
       enable_mpc_sl_optimizer_task: true
       solver_config: {
-          mpc_ts: 0.04
+          mpc_ts: 0.1
           eps_abs: 0.001     
           eps_rel: 0.001     
           max_iteration: 500
@@ -685,9 +685,9 @@ stage_config: {
       weight_lat_f: 2400
       weight_speed_f: 300
       weight_heading_f: 3000
-      weight_a: 50
+      weight_a: 500
       weight_steer: 4000
-      weight_jerk: 1000
+      weight_jerk: 5000
       weight_steer_rate: 80000
       delta_lon:200.0
       delta_lat: 10.0
@@ -697,7 +697,6 @@ stage_config: {
       steering_input_delay:0.24
       acceleration_input_delay:0.2
       steering_tau:0.2
-      acceleration_tau:0.2
       admissible_position_error:25
       admissible_yaw_error: 0.5
       enable_control_reference:false

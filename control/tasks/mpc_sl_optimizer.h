@@ -55,7 +55,6 @@ class MpcSlOptimizer : public Task {
   double max_steer_degree_ = 0.0;  // maximum turn of vehicle wheel
 
   double steering_tau_ = 0.0;
-  double acceleration_tau_ = 0.0;
 
   TrajectoryAnalyzer trajectory_analyzer_;
 
@@ -63,7 +62,7 @@ class MpcSlOptimizer : public Task {
   pnc::TrajectoryPoint matched_position_point_;
 
   // state: e_d, e_theta, s, v, delta, a
-  const int state_size_ = 6;
+  const int state_size_ = 5;
   const int control_size_ = 2;
   Eigen::VectorXd matrix_state_;
 
