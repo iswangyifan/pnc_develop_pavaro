@@ -128,6 +128,9 @@ void DebugTool::EmlanesCallback(
       emergency_lane_line_ids.insert(lane.leftline_id);
       emergency_lane_line_ids.insert(lane.rightline_id);
     }
+    if (lane.lane_id == planning_traj_->lane_id) {
+      max_speed_limit_ = lane.max_speed_limit;
+    }
   }
 
   for (const auto& lane_mark : msg->lane_mark) {
@@ -1134,8 +1137,10 @@ void DebugTool::PublishPlanningOverlayText() {
       planning_ss << "FALSE";
     }
     planning_ss << "\n";
-    planning_ss << "target_speed: " << planning_traj_->target_speed << " ("
-                << planning_traj_->target_speed * 3.6 << "km/h)";
+    planning_ss << std::setprecision(2)
+                << "target_speed: " << planning_traj_->target_speed << " ("
+                << std::setprecision(0) << planning_traj_->target_speed * 3.6
+                << "km/h)" << " limit_speed: " << max_speed_limit_;
     planning_ss << "\n";
     planning_ss << "error_code: " << planning_traj_->error_code;
     planning_ss << "\n";

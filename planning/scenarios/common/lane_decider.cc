@@ -631,19 +631,20 @@ bool LaneDecider::CheckCurReferencelineShort(LaneChangeDirection* direction) {
 }
 
 bool LaneDecider::CheckCurrentLaneDeath(Frame* const frame,
-                                    LaneChangeDirection* direction) {
+                                        LaneChangeDirection* direction) {
   if (cur_reference_line_info_->reference_line().is_death_lane()) {
     ADEBUG << "cur_reference_line is death lane";
-    if (IsChangLaneforLeftRoad(frame) && left_reference_line_info_ &&
-        !left_reference_line_info_->reference_line().is_death_lane()) {
+    if (IsChangLaneforLeftRoad(frame) && left_reference_line_info_ /* &&
+        !left_reference_line_info_->reference_line().is_death_lane() */) {
       ADEBUG << "left_reference_line is NOT death lane, change left";
       *direction = LaneChangeDirection::LEFT;
       return true;
-    } else if (right_reference_line_info_ && !right_reference_line_info_->reference_line().is_death_lane()) {
+    } else if (right_reference_line_info_ /* &&
+               !right_reference_line_info_->reference_line().is_death_lane() */) {
       ADEBUG << "right_reference_line is NOT death lane, change right";
       *direction = LaneChangeDirection::RIGHT;
       return true;
-    } 
+    }
   }
   return false;
 }

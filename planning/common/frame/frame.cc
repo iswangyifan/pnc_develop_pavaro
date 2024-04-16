@@ -137,7 +137,7 @@ bool Frame::BuildReferenceLineInfo(
   double min_dis = std::numeric_limits<double>::infinity();
   pnc::Vec2d truck_xy(planning_start_point_.path_point().x(),
                       planning_start_point_.path_point().y());
-
+ double ego_lane_length = 0.0;
   pnc::SLPoint truck_sl;
   for (const auto& reference_line_info : reference_line_infos_) {
     if (!reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl)) {
@@ -149,14 +149,34 @@ bool Frame::BuildReferenceLineInfo(
         last_ego_lane_id_ == reference_line_info->reference_line().id()) {
       min_dis = truck_sl.l();
       ego_lane_id_ = reference_line_info->reference_line().id();
+      ego_lane_length = reference_line_info->reference_line().length();
       break;
     }
 
     if (std::fabs(truck_sl.l()) < min_dis) {
       min_dis = std::fabs(truck_sl.l());
       ego_lane_id_ = reference_line_info->reference_line().id();
+      ego_lane_length = reference_line_info->reference_line().length();
     }
   }
+  
+  // for overlapped lanes, find the longest one
+  auto overlap_lane_ids =
+      RoadTopologyHelper::Instance()->GetOverlapLaneIds(ego_lane_id_);
+  for (auto& overlap_id : overlap_lane_ids) {
+    std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
+        std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
+                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                       return ref->reference_line().id() == overlap_id;
+                     });
+    const double length_thr = 10.0;
+    if (overlap_iter != reference_line_infos_.end() &&
+        (*overlap_iter)->reference_line().length() > ego_lane_length + length_thr) {
+      ego_lane_length = (*overlap_iter)->reference_line().length();
+      ego_lane_id_ = overlap_id;
+    }
+  }
+
   // ADEBUG << "cost time for BuildReferenceLineInfo is: "
   //        << (pnc::Time::NowInSeconds() - time_1) * 1e3 << " ms";
   refline_info_build_time_ = (pnc::Time::NowInSeconds() - time_1) * 1e3;
@@ -177,6 +197,48 @@ const std::shared_ptr<ReferenceLineInfo> Frame::FindDriveReferenceLineInfo() {
   return drive_reference_line_info;
 }
 
+std::string Frame::FindExactAdjacentLaneId(const std::string& lane_id,
+                                           const int lane_order,
+                                           const std::string& direction) {
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator cur_iter =
+      std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
+                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                     return ref->reference_line().id() == lane_id &&
+                            ref->reference_line().lane_order() == lane_order;
+                   });
+  std::string adjacent_id;
+  if (cur_iter != reference_line_infos_.end()) {
+    int adjacent_lane_order = 0;
+    if (direction == "left") {
+      adjacent_lane_order = (*cur_iter)->reference_line().lane_order() + 1;
+    } else if (direction == "right") {
+      adjacent_lane_order = (*cur_iter)->reference_line().lane_order() - 1;
+    }
+    std::list<std::shared_ptr<ReferenceLineInfo>>::iterator adjacent_iter =
+        std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
+                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                       return ref->reference_line().lane_order() ==
+                              adjacent_lane_order;
+                     });
+    if (adjacent_iter != reference_line_infos_.end()) {
+      adjacent_id = (*adjacent_iter)->reference_line().id();
+      ADEBUG << "curr_id: " << lane_id << ", direction: " << direction
+             << ", adjacent_id: " << adjacent_id;
+      if (RoadTopologyHelper::Instance()->IsOverlap(lane_id, adjacent_id) &&
+          RoadTopologyHelper::Instance()->OverlapType(lane_id, adjacent_id) !=
+              OverlapInfo::Type::kSplit) {
+        return FindExactAdjacentLaneId(adjacent_id, adjacent_lane_order, direction);
+      } else {
+        return adjacent_id;
+      }
+    } else {
+      return adjacent_id;
+    }
+  } else {
+    return adjacent_id;
+  }
+}
+
 void Frame::CalculationReferenceLineInfo() {
   const double time_1 = pnc::Time::NowInSeconds();
 
@@ -195,13 +257,24 @@ void Frame::CalculationReferenceLineInfo() {
     last_ego_lane_id_.clear();
   }
 
+  auto left_lane_id = FindExactAdjacentLaneId(
+      cur_reference_line_info_->reference_line().id(),
+      cur_reference_line_info_->reference_line().lane_order(), "left");
+  auto right_lane_id = FindExactAdjacentLaneId(
+      cur_reference_line_info_->reference_line().id(),
+      cur_reference_line_info_->reference_line().lane_order(), "right");
+  ADEBUG << "curr_id: " << cur_reference_line_info_->reference_line().id()
+         << ", left_id: " << left_id << ", real_left_id: " << left_lane_id;
+  ADEBUG << "curr_id: " << cur_reference_line_info_->reference_line().id()
+         << ", right_id: " << right_id << ", real_right_id: " << right_lane_id;
+
   left_reference_line_info_ = nullptr;
   right_reference_line_info_ = nullptr;
   for (auto const& reference_line_info : reference_line_infos_) {
-    if (reference_line_info->reference_line().id() == left_id) {
+    if (reference_line_info->reference_line().id() == left_lane_id) {
       left_reference_line_info_ = reference_line_info;
     }
-    if (reference_line_info->reference_line().id() == right_id) {
+    if (reference_line_info->reference_line().id() == right_lane_id) {
       right_reference_line_info_ = reference_line_info;
     }
     if (reference_line_info->reference_line().lane_order() ==

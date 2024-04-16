@@ -87,6 +87,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     reference_lines->emplace_back(reference_line);
   }
+  ADEBUG << "reference_line size: " << reference_lines->size();
 
   topology_cognition_.Process(*reference_lines);
 
@@ -391,6 +392,8 @@ void ReferenceLineProvider::SetLaneProperties(
   reference_line->set_left_lane_marking_type(left_lane_mark_.type());
   reference_line->set_right_lane_marking_type(right_lane_mark_.type());
 
+  ADEBUG << "reference_line id: " << lane_id << ", order: " << lane_order
+         << ", length: " << reference_line->length();
   // lane property infos
   reference_line->set_lane_order(lane_order);
   reference_line->set_restricted_lane_type(lane_info.restricted_lane_type());

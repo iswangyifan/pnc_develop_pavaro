@@ -16,6 +16,7 @@
 #include "pnc_map/reference_line.h"
 #include "pnc_point.pb.h"
 #include "truck_state.pb.h"
+#include "pnc_map/topology_cognition/road_topology_helper.h"
 
 namespace deepway {
 namespace planning {
@@ -118,7 +119,10 @@ class Frame {
   void CalculationReferenceLineInfo();
   void BuildRoadChangeInfo();
   void TrafficLightDecider();
-  
+  std::string FindExactAdjacentLaneId(const std::string& lane_id,
+                                      const int lane_order,
+                                      const std::string& direction);
+
  private:
   double planning_start_time_;
   bool is_replan_;
