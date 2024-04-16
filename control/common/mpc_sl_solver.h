@@ -39,4 +39,4 @@ class MpcSlSolver : public MpcSolver{
 }  // namespace control
 }  // namespace deepway
 
-#endif  // CONTROL_COMMON_MPC_SOLVER_H_
+#endif  // CONTROL_COMMON_MPC_SL_SOLVER_H_

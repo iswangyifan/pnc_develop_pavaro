@@ -33,12 +33,15 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
   prediction_horizon_ = config_.solver_config().prediction_horizon();
   control_horizon_ = config_.solver_config().control_horizon();
 
+  if (config_.enable_delayed_model()) {
+    ADEBUG << "delayed model is used.";
+  state_size_ = 5;
   steering_tau_ = config_.steering_tau();
   if (steering_tau_ < 0.001) {
     steering_tau_ = 0.001;
   }
 
-  // init vehicle model matrix
+    // init vehicle model matrix
   matrix_ad_ = Eigen::MatrixXd::Identity(state_size_, state_size_);
   matrix_ad_(2, 3) = 1.0 * mpc_ts_;
   matrix_ad_(4, 4) = 1 - 1  / steering_tau_ * mpc_ts_;
@@ -46,6 +49,16 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
   matrix_bd_(3, 1) = 1 * mpc_ts_;
   matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
   matrix_wd_ = Eigen::VectorXd::Zero(state_size_);
+
+  } else {
+    ADEBUG << "no delayed model is used.";
+  state_size_ = 4;
+  matrix_ad_ = Eigen::MatrixXd::Identity(state_size_, state_size_);
+  matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+  matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
+  matrix_bd_(3, 1) = 1.0 * mpc_ts_;
+  matrix_wd_ = Eigen::VectorXd::Zero(state_size_);
+  }
 
   // init value
   matrix_state_ = Eigen::VectorXd::Zero(state_size_);
@@ -70,20 +83,16 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
       std::round(config_.steering_input_delay() / FLAGS_control_period);
   control_command_buffer_ = std::deque<double>(delay_step, 0.0);
 
-  if (true)
-  {
+  if (config_.enable_delayed_model()) {
     mpc_solver_ = std::make_shared<MpcSlSolver>();
-  } else
-  {
-    /* code */
+  } else {
+    mpc_solver_ = std::make_shared<MpcSimpleSolver>();
   }
   
-  
-
   // mpc solver init, config may change by time
   mpc_solver_->Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
                    matrix_rd_, config_.delta_lat(), config_.delta_heading(),
-                   config_.delta_lon(), config_.delta_speed(), 0.6);
+                   config_.delta_lon(), config_.delta_speed(), config_.delta_steer());
 
   InitControlBound();  // bound may change by time
 
@@ -239,9 +248,14 @@ bool MpcSlOptimizer::Execute(const LocalView& local_view,
     ADEBUG << "skip mpc sl optimizer by config.";
     return true;
   } else {
-    real_steering_angle_ =
+
+    if (config_.enable_delayed_model())
+    {
+      real_steering_angle_ =
         local_view.chassis_info->steer_info().steer_angle_actual() /
         steer_ratio_;
+    }
+    
     auto status = ComputeControlCommand(local_view, cmd);
     return status;
   }
@@ -597,9 +611,11 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
   matrix_state_(3, 0) = injector_->s_dot_matched();
   // matrix_state_(3, 0) = pnc::TruckStateProvider::speed();
 
+  if (config_.enable_delayed_model()) {
   matrix_state_(4, 0) = real_steering_angle_;
   ADEBUG << "real_steering_angle_: " << real_steering_angle_;
-
+  }
+  
   debug->set_heading_error(delta_theta);
   // ADEBUG << "init matrix_state_: " << matrix_state_;
 }
@@ -663,9 +679,15 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
     const double cos_delta_r_squared_inv =
         1 / (std::cos(delta_r) * std::cos(delta_r));
 
-    matrix_ad_(0, 1) = velocity * mpc_ts_;
-    matrix_ad_(1, 4) =
+    if(config_.enable_delayed_model()) {
+      matrix_ad_(1, 4) =
         velocity / wheel_base_ * cos_delta_r_squared_inv * mpc_ts_;
+
+    } else {
+      matrix_bd_(1, 0) = velocity / wheel_base_ * cos_delta_r_squared_inv * mpc_ts_;
+    }
+
+    matrix_ad_(0, 1) = velocity * mpc_ts_;
     matrix_wd_(1) = -1 * velocity / wheel_base_ * delta_r *
                     cos_delta_r_squared_inv * mpc_ts_;
 
@@ -701,7 +723,9 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
         resample_trajectory[resample_station_index].path_point().s();
     reference_state(3) = resample_trajectory[resample_station_index].v();
 
+    if(config_.enable_delayed_model()) {
     reference_state(4) = delta_r;
+    }
 
     control_value(0) = delta_r;
     control_value(1) = resample_trajectory[resample_station_index].a();

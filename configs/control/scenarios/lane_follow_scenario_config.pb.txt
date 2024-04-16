@@ -693,6 +693,7 @@ stage_config: {
       delta_lat: 10.0
       delta_speed: 50.0
       delta_heading: 1.57
+      delta_steer:0.6
       vehicle_jerk_limit: 4.0
       steering_input_delay:0.24
       acceleration_input_delay:0.2
@@ -701,6 +702,7 @@ stage_config: {
       admissible_yaw_error: 0.5
       enable_control_reference:false
       enable_steering_input_delay_compensation:false
+      enable_delayed_model:false
        lat_err_gain_scheduler: {
         scheduler {
           speed: 1.5

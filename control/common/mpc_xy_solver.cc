@@ -3,13 +3,9 @@
  *****************************************************************************/
 #include "control/common/mpc_xy_solver.h"
 
-#include "common/time/time.h"
 
 namespace deepway {
 namespace control {
-
-static constexpr double kEpsilon = 1e-6;
-
 
 void MpcXySolver::Init(const MpcSolverConfig &config,
                      const Eigen::MatrixXd &matrix_q,

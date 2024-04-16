@@ -121,6 +121,8 @@ message MpcSlOptimizerConfig {
   optional double delta_heading = 16;
   optional double delta_lon = 17;
   optional double delta_speed = 18;
+  optional double delta_steer = 19;
+  optional bool enable_delayed_model = 20;
   optional double vehicle_jerk_limit = 21;
 
   optional GainScheduler lat_err_gain_scheduler = 22;

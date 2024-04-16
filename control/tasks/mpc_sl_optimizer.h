@@ -11,6 +11,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "control/common/dependency_injector.h"
 #include "control/common/mpc_sl_solver.h"
+#include "control/common/mpc_simple_solver.h"
 #include "control/common/mpc_solver.h"
 #include "control/common/trajectory_analyzer.h"
 #include "control/tasks/task.h"
@@ -63,7 +64,7 @@ class MpcSlOptimizer : public Task {
   pnc::TrajectoryPoint matched_position_point_;
 
   // state: e_d, e_theta, s, v, delta, a
-  const int state_size_ = 5;
+  int state_size_ = 0;
   const int control_size_ = 2;
   Eigen::VectorXd matrix_state_;
 
@@ -135,6 +136,9 @@ class MpcSlOptimizer : public Task {
   std::deque<double> control_command_buffer_;  // MPC output buffer for delay
   // time compensation.
   double real_steering_angle_ = 0.0;
+
+
+
 };
 
 }  // namespace control
