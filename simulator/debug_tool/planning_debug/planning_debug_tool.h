@@ -284,6 +284,8 @@ class DebugTool : public rclcpp::Node {
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   std::tuple<double, double, int> routing_info_;
+
+  double max_speed_limit_ = 120.0;
 };
 
 inline std::string ToObsTypeString(int val) {
