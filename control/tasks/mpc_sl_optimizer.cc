@@ -70,16 +70,27 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
       std::round(config_.steering_input_delay() / FLAGS_control_period);
   control_command_buffer_ = std::deque<double>(delay_step, 0.0);
 
+  if (true)
+  {
+    mpc_solver_ = std::make_shared<MpcSlSolver>();
+  } else
+  {
+    /* code */
+  }
+  
+  
+
   // mpc solver init, config may change by time
-  mpc_solver_.Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
+  mpc_solver_->Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
                    matrix_rd_, config_.delta_lat(), config_.delta_heading(),
-                   config_.delta_lon(), config_.delta_speed());
+                   config_.delta_lon(), config_.delta_speed(), 0.6);
 
   InitControlBound();  // bound may change by time
 
-  mpc_solver_.SetControlBound(lower_control_bound_, upper_control_bound_,
+  mpc_solver_->SetControlBound(lower_control_bound_, upper_control_bound_,
                               lower_control_rate_bound_,
                               upper_control_rate_bound_);
+  
 
   return true;
 }
@@ -339,22 +350,22 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
          << " ms. ";
   auto start_time = pnc::Time::NowInMilliSeconds();
 
-  mpc_solver_.Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
+  mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
                      matrix_state_, reference_state_vec_,
                      reference_control_vec_);
   if (config_.solver_config().enable_warm_start()) {
     if (mpc_failure_count_ == 0) {
-      mpc_solver_.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
+      mpc_solver_->SetWarmStart(pre_predicted_state_, pre_control_cmd_);
     }
   }
   ADEBUG << "MPC construction time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
-  if (!mpc_solver_.Solve(&predicted_state, &control_cmd)) {
+  if (!mpc_solver_->Solve(&predicted_state, &control_cmd)) {
     mpc_failure_count_++;
     AERROR << "MPC solver failed, count: " << mpc_failure_count_;
-    debug->set_solve_status(mpc_solver_.SolveStatus());
-    debug->set_iteration_number(mpc_solver_.IterationNumber());
+    debug->set_solve_status(mpc_solver_->SolveStatus());
+    debug->set_iteration_number(mpc_solver_->IterationNumber());
     // calculate failure at first time
     if (pre_control_cmd_.empty()) {
       AERROR << "MPC solver failed at first time!";
@@ -372,8 +383,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
     }
 
   } else {
-    debug->set_solve_status(mpc_solver_.SolveStatus());
-    debug->set_iteration_number(mpc_solver_.IterationNumber());
+    debug->set_solve_status(mpc_solver_->SolveStatus());
+    debug->set_iteration_number(mpc_solver_->IterationNumber());
     mpc_failure_count_ = 0;
     ADEBUG << "MPC solver success !";
   }
@@ -742,7 +753,7 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
       matrix_rd_(0, 0) * steer_rate_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
 
-  mpc_solver_.SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
+  mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
                            matrix_r_updated_, matrix_rd_updated_);
 }
 

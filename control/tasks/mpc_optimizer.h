@@ -67,8 +67,8 @@ class MpcOptimizer : public Task {
   std::vector<Eigen::MatrixXd> matrix_a_vec_;
   Eigen::MatrixXd matrix_bd_;
   std::vector<Eigen::MatrixXd> matrix_b_vec_;
-  Eigen::MatrixXd matrix_cd_;
-  std::vector<Eigen::MatrixXd> matrix_c_vec_;
+  Eigen::VectorXd matrix_cd_;
+  std::vector<Eigen::VectorXd> matrix_c_vec_;
 
   // gain matrix
   Eigen::MatrixXd matrix_r_;

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Eigen/Eigen"
+#include "common/time/time.h"
 #include "common/logger/logger.h"
 #include "mpc_solver_config.pb.h"
 #include "osqp/osqp.h"
@@ -25,14 +26,16 @@ class MpcSolver {
   virtual ~MpcSolver() = default;
   virtual void Update(const std::vector<Eigen::MatrixXd>& matrix_a,
               const std::vector<Eigen::MatrixXd>& matrix_b,
-              const std::vector<Eigen::MatrixXd>& matrix_c,
+              const std::vector<Eigen::VectorXd>& matrix_w,
               const Eigen::VectorXd& matrix_initial_x,
-              const std::vector<Eigen::VectorXd>& matrix_x_ref) = 0;
+              const std::vector<Eigen::VectorXd>& matrix_x_ref,
+              const std::vector<Eigen::VectorXd>& matrix_u_ref) = 0;
 
   virtual void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
             const Eigen::MatrixXd& matrix_q_f, const Eigen::MatrixXd& matrix_r,
-            const Eigen::MatrixXd& matrix_rd, const double delta_x,
-            const double delta_y, const double delta_v, const double delta_phi) = 0;
+            const Eigen::MatrixXd& matrix_rd, const double delta_lat,
+            const double delta_heading, const double delta_lon, const double ,
+            const double delta_steer) = 0;
 
   void SetControlBound(const Eigen::VectorXd& matrix_u_lower,
                        const Eigen::VectorXd& matrix_u_upper,
@@ -64,7 +67,7 @@ class MpcSolver {
 
   void CalculateGradient();
   void CalculateConstraintVectors(const Eigen::VectorXd& matrix_initial_x,
-                                  const std::vector<Eigen::MatrixXd>& matrix_c,
+                                  const std::vector<Eigen::VectorXd>& matrix_w,
                                   std::vector<c_float>* lower_bounds,
                                   std::vector<c_float>* upper_bounds);
 
@@ -90,6 +93,8 @@ class MpcSolver {
   Eigen::VectorXd matrix_dot_u_upper_;
 
   std::vector<Eigen::VectorXd> matrix_x_ref_;
+  std::vector<Eigen::VectorXd> matrix_u_ref_;
+
 
   Eigen::VectorXd delta_state_;
 

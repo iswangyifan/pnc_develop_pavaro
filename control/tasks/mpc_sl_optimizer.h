@@ -11,6 +11,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "control/common/dependency_injector.h"
 #include "control/common/mpc_sl_solver.h"
+#include "control/common/mpc_solver.h"
 #include "control/common/trajectory_analyzer.h"
 #include "control/tasks/task.h"
 
@@ -106,7 +107,8 @@ class MpcSlOptimizer : public Task {
   Eigen::VectorXd lower_control_rate_bound_;
   Eigen::VectorXd upper_control_rate_bound_;
 
-  MpcSlSolver mpc_solver_;
+  std::shared_ptr<MpcSolver> mpc_solver_;
+
 
   // for mpc calculate error
   std::vector<double> pre_predicted_state_;

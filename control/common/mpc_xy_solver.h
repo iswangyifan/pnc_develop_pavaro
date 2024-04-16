@@ -13,17 +13,19 @@ namespace control {
 class MpcXySolver : public MpcSolver {
  public:
   MpcXySolver() = default;
-  ~MpcXySolver();
+  ~MpcXySolver() = default;
   void Update(const std::vector<Eigen::MatrixXd>& matrix_a,
               const std::vector<Eigen::MatrixXd>& matrix_b,
-              const std::vector<Eigen::MatrixXd>& matrix_c,
+              const std::vector<Eigen::VectorXd>& matrix_w,
               const Eigen::VectorXd& matrix_initial_x,
-              const std::vector<Eigen::VectorXd>& matrix_x_ref) override;
+              const std::vector<Eigen::VectorXd>& matrix_x_ref,
+              const std::vector<Eigen::VectorXd>& matrix_u_ref) override;
 
   void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
             const Eigen::MatrixXd& matrix_q_f, const Eigen::MatrixXd& matrix_r,
-            const Eigen::MatrixXd& matrix_rd, const double delta_x,
-            const double delta_y, const double delta_v, const double delta_phi) override;
+            const Eigen::MatrixXd& matrix_rd, const double delta_lat,
+            const double delta_heading, const double delta_lon, const double delta_speed,
+            const double delta_steer) override;
 
  private:
   void CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,

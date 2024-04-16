@@ -10,20 +10,14 @@ namespace control {
 
 static constexpr double kEpsilon = 1e-6;
 
-MpcXySolver::~MpcXySolver() {
-  if (settings_ != nullptr) {
-    c_free(settings_);
-    settings_ = nullptr;
-  }
-}
 
 void MpcXySolver::Init(const MpcSolverConfig &config,
                      const Eigen::MatrixXd &matrix_q,
                      const Eigen::MatrixXd &matrix_q_f,
                      const Eigen::MatrixXd &matrix_r,
-                     const Eigen::MatrixXd &matrix_rd, const double delta_x,
-                     const double delta_y, const double delta_v,
-                     const double delta_phi) {
+                     const Eigen::MatrixXd &matrix_rd, const double delta_lat,
+                     const double delta_heading, const double delta_lon,
+                     const double delta_speed , const double delta_steer) {
   config_ = std::move(config);
   prediction_horizon_ = config_.prediction_horizon();
   control_horizon_ = config_.control_horizon();
@@ -36,7 +30,7 @@ void MpcXySolver::Init(const MpcSolverConfig &config,
   control_dim_ = matrix_r.rows();
 
   delta_state_ = Eigen::VectorXd::Zero(state_dim_);
-  delta_state_ << delta_x, delta_y, delta_v, delta_phi;
+  delta_state_ << delta_lat, delta_heading, delta_lon, delta_speed;
 
   state_num_ = state_dim_ * (prediction_horizon_ + 1);
   control_num_ = control_dim_ * control_horizon_;
@@ -60,15 +54,16 @@ void MpcXySolver::Init(const MpcSolverConfig &config,
   }
 }
 
-
 void MpcXySolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
                        const std::vector<Eigen::MatrixXd> &matrix_b,
-                       const std::vector<Eigen::MatrixXd> &matrix_c,
+                       const std::vector<Eigen::VectorXd> &matrix_w,
                        const Eigen::VectorXd &matrix_initial_x,
-                       const std::vector<Eigen::VectorXd> &matrix_x_ref) {
+                       const std::vector<Eigen::VectorXd> &matrix_x_ref,
+                       const std::vector<Eigen::VectorXd>& matrix_u_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
 
   matrix_x_ref_ = std::move(matrix_x_ref);
+  matrix_u_ref_ = std::move(matrix_u_ref);
 
   // formulate problem
   work_data_ = reinterpret_cast<OSQPData *>(c_malloc(sizeof(OSQPData)));
@@ -104,7 +99,7 @@ void MpcXySolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
 
     std::vector<c_float> lower_bounds;
     std::vector<c_float> upper_bounds;
-    CalculateConstraintVectors(matrix_initial_x, matrix_c, &lower_bounds,
+    CalculateConstraintVectors(matrix_initial_x, matrix_w, &lower_bounds,
                                &upper_bounds);
     work_data_->l = CopyData(lower_bounds);
     work_data_->u = CopyData(upper_bounds);

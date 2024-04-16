@@ -32,9 +32,9 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   matrix_ad_ = Eigen::MatrixXd::Identity(state_size_, state_size_);
   matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
   matrix_bd_(2, 0) = mpc_ts_;
-  matrix_cd_ = Eigen::MatrixXd::Zero(state_size_, 1);
+  matrix_cd_ = Eigen::VectorXd::Zero(state_size_);
   // init value
-  matrix_state_ = Eigen::VectorXd::Zero(state_size_, 1);
+  matrix_state_ = Eigen::VectorXd::Zero(state_size_);
 
   resample_trajectory_.resize(prediction_horizon_ + 1);
   predicted_trajectory_.resize(prediction_horizon_ + 1);
@@ -56,7 +56,7 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   mpc_solver_ = std::make_shared<MpcXySolver>();
   mpc_solver_->Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
                    matrix_rd_, config_.delta_x(), config_.delta_y(),
-                   config_.delta_speed(), config_.delta_phi());
+                   config_.delta_speed(), config_.delta_phi(), 0.0);
 
   ADEBUG << "set boundary parameters";
   UpdateControlBound();
@@ -360,8 +360,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   auto start_time = pnc::Time::NowInMilliSeconds();
 
+  Eigen::VectorXd control_value = Eigen::VectorXd::Zero(control_size_);
+  std::vector<Eigen::VectorXd> reference_control_vec = std::vector<Eigen::VectorXd>(prediction_horizon_ + 1, control_value);
+
   mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_c_vec_, matrix_state_,
-                     reference_state_vec_);
+                     reference_state_vec_, reference_control_vec);
 
   if (config_.solver_config().enable_warm_start()) {
     if (mpc_failure_count_ == 0) {
@@ -582,10 +585,10 @@ void MpcOptimizer::UpdateMatrixStateBound(
     matrix_bd_(3, 1) =
         mpc_ts_ * v / (wheel_base_ * std::cos(delta) * std::cos(delta));
 
-    matrix_cd_(0, 0) = mpc_ts_ * v * std::sin(phi) * phi;
-    matrix_cd_(1, 0) = -mpc_ts_ * v * std::cos(phi) * phi;
-    matrix_cd_(3, 0) = -mpc_ts_ * v * delta /
-                       (wheel_base_ * std::cos(delta) * std::cos(delta));
+    matrix_cd_(0) = mpc_ts_ * v * std::sin(phi) * phi;
+    matrix_cd_(1) = -mpc_ts_ * v * std::cos(phi) * phi;
+    matrix_cd_(3) = -mpc_ts_ * v * delta /
+                      (wheel_base_ * std::cos(delta) * std::cos(delta));
 
     matrix_a_vec_[i] = matrix_ad_;
     matrix_b_vec_[i] = matrix_bd_;

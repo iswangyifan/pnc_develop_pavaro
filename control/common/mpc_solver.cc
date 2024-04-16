@@ -3,8 +3,6 @@
  *****************************************************************************/
 #include "control/common/mpc_solver.h"
 
-#include "common/time/time.h"
-
 namespace deepway {
 namespace control {
 
@@ -101,12 +99,20 @@ void MpcSolver::CalculateGradient() {
           -1.0 * matrix_q_ * matrix_x_ref_[i];
     }
   }
+
+  // control reference
+  for (size_t i = 0; i < control_horizon_; i++) {
+    gradient_.block(state_num_ + i * control_dim_, 0, control_dim_, 1) =
+        -1.0 * matrix_r_ * matrix_u_ref_[i];
+  }
+
+
 }
 
 
 void MpcSolver::CalculateConstraintVectors(
     const Eigen::VectorXd &matrix_initial_x,
-    const std::vector<Eigen::MatrixXd> &matrix_c,
+    const std::vector<Eigen::VectorXd> &matrix_w,
     std::vector<c_float> *lower_bounds, std::vector<c_float> *upper_bounds) {
   // 1. Calculate the lower and the upper inequality vectors
   Eigen::VectorXd lowerInequality = Eigen::MatrixXd::Zero(
@@ -141,7 +147,7 @@ void MpcSolver::CalculateConstraintVectors(
   Eigen::VectorXd lowerEquality = Eigen::MatrixXd::Zero(state_num_, 1);
   lowerEquality.block(0, 0, state_dim_, 1) = -1 * matrix_initial_x;
   for (size_t i = 1; i < prediction_horizon_ + 1; i++) {
-    lowerEquality.block(state_dim_ * i, 0, state_dim_, 1) = -1 * matrix_c[i];
+    lowerEquality.block(state_dim_ * i, 0, state_dim_, 1) = -1 * matrix_w[i];
   }
 
   for (size_t i = 0; i < state_num_; i++) {
