@@ -16,7 +16,7 @@
 namespace deepway {
 namespace control {
 
-class MpcSimpleSolver : public MpcSolver{
+class MpcSimpleSolver : public MpcSolver {
  public:
   MpcSimpleSolver() = default;
   ~MpcSimpleSolver() = default;

@@ -230,8 +230,9 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
 
 bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
                                                    double y) {
-  ADEBUG << "deque_x_.size(): " << deque_x_.size() << ",data_size: " << data_size << ",x: " << x << 
-  ",sum_x_: " << sum_x_ << ",sum_x_ / deque_x_.size(): " << sum_x_ / deque_x_.size();
+  ADEBUG << "deque_x_.size(): " << deque_x_.size()
+         << ",data_size: " << data_size << ",x: " << x << ",sum_x_: " << sum_x_
+         << ",sum_x_ / deque_x_.size(): " << sum_x_ / deque_x_.size();
   if (deque_x_.size() >= data_size && x < (0.7 * sum_x_ / deque_x_.size())) {
     return false;
   }

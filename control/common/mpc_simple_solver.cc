@@ -7,12 +7,13 @@ namespace deepway {
 namespace control {
 
 void MpcSimpleSolver::Init(const MpcSolverConfig &config,
-                       const Eigen::MatrixXd &matrix_q,
-                       const Eigen::MatrixXd &matrix_q_f,
-                       const Eigen::MatrixXd &matrix_r,
-                       const Eigen::MatrixXd &matrix_rd, const double delta_lat,
-                       const double delta_heading, const double delta_lon,
-                       const double delta_speed, const double delta_steer) {
+                           const Eigen::MatrixXd &matrix_q,
+                           const Eigen::MatrixXd &matrix_q_f,
+                           const Eigen::MatrixXd &matrix_r,
+                           const Eigen::MatrixXd &matrix_rd,
+                           const double delta_lat, const double delta_heading,
+                           const double delta_lon, const double delta_speed,
+                           const double delta_steer) {
   config_ = std::move(config);
   prediction_horizon_ = config_.prediction_horizon();
   control_horizon_ = config_.control_horizon();
@@ -49,11 +50,11 @@ void MpcSimpleSolver::Init(const MpcSolverConfig &config,
 }
 
 void MpcSimpleSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
-                         const std::vector<Eigen::MatrixXd> &matrix_b,
-                         const std::vector<Eigen::VectorXd> &matrix_w,
-                         const Eigen::VectorXd &matrix_initial_x,
-                         const std::vector<Eigen::VectorXd> &matrix_x_ref,
-                         const std::vector<Eigen::VectorXd> &matrix_u_ref) {
+                             const std::vector<Eigen::MatrixXd> &matrix_b,
+                             const std::vector<Eigen::VectorXd> &matrix_w,
+                             const Eigen::VectorXd &matrix_initial_x,
+                             const std::vector<Eigen::VectorXd> &matrix_x_ref,
+                             const std::vector<Eigen::VectorXd> &matrix_u_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
 
   // for (size_t i = 0; i < matrix_a.size(); i++) {
@@ -233,7 +234,6 @@ void MpcSimpleSolver::CalculateMatrixAc(
   }
   A_indptr->emplace_back(ind_p);
 }
-
 
 }  // namespace control
 }  // namespace deepway

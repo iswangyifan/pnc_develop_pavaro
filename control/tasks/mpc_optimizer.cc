@@ -55,15 +55,15 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   }
   mpc_solver_ = std::make_shared<MpcXySolver>();
   mpc_solver_->Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
-                   matrix_rd_, config_.delta_x(), config_.delta_y(),
-                   config_.delta_speed(), config_.delta_phi(), 0.0);
+                    matrix_rd_, config_.delta_x(), config_.delta_y(),
+                    config_.delta_speed(), config_.delta_phi(), 0.0);
 
   ADEBUG << "set boundary parameters";
   UpdateControlBound();
 
   mpc_solver_->SetControlBound(lower_control_bound_, upper_control_bound_,
-                              lower_control_rate_bound_,
-                              upper_control_rate_bound_);
+                               lower_control_rate_bound_,
+                               upper_control_rate_bound_);
 
   return true;
 }
@@ -212,11 +212,11 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   } else {
     // calculated matched point based on time
     double current_control_time = pnc::Time::NowInSeconds();
-    ADEBUG << " matched point time: = " << std::fixed
-           << std::setprecision(10) << current_control_time << " s. ";
+    ADEBUG << " matched point time: = " << std::fixed << std::setprecision(10)
+           << current_control_time << " s. ";
     if (pnc::TruckStateProvider::speed() >
         config_.matched_point_switch_speed_threshold()) {
-      auto result  =
+      auto result =
           std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
               current_control_time));
       matched_point_ = result.second;
@@ -361,10 +361,12 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   auto start_time = pnc::Time::NowInMilliSeconds();
 
   Eigen::VectorXd control_value = Eigen::VectorXd::Zero(control_size_);
-  std::vector<Eigen::VectorXd> reference_control_vec = std::vector<Eigen::VectorXd>(prediction_horizon_ + 1, control_value);
+  std::vector<Eigen::VectorXd> reference_control_vec =
+      std::vector<Eigen::VectorXd>(prediction_horizon_ + 1, control_value);
 
-  mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_c_vec_, matrix_state_,
-                     reference_state_vec_, reference_control_vec);
+  mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_c_vec_,
+                      matrix_state_, reference_state_vec_,
+                      reference_control_vec);
 
   if (config_.solver_config().enable_warm_start()) {
     if (mpc_failure_count_ == 0) {
@@ -588,7 +590,7 @@ void MpcOptimizer::UpdateMatrixStateBound(
     matrix_cd_(0) = mpc_ts_ * v * std::sin(phi) * phi;
     matrix_cd_(1) = -mpc_ts_ * v * std::cos(phi) * phi;
     matrix_cd_(3) = -mpc_ts_ * v * delta /
-                      (wheel_base_ * std::cos(delta) * std::cos(delta));
+                    (wheel_base_ * std::cos(delta) * std::cos(delta));
 
     matrix_a_vec_[i] = matrix_ad_;
     matrix_b_vec_[i] = matrix_bd_;
@@ -664,9 +666,8 @@ void MpcOptimizer::UpdateQRMatrix(MpcDebug* const debug) {
       }
 
     mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
-                             matrix_r_updated_, matrix_rd_updated_);
+                              matrix_r_updated_, matrix_rd_updated_);
   }
-
 }
 
 void MpcOptimizer::UpdateControlBound() {

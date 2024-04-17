@@ -10,8 +10,8 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control/common/dependency_injector.h"
-#include "control/common/mpc_sl_solver.h"
 #include "control/common/mpc_simple_solver.h"
+#include "control/common/mpc_sl_solver.h"
 #include "control/common/mpc_solver.h"
 #include "control/common/trajectory_analyzer.h"
 #include "control/tasks/task.h"
@@ -110,7 +110,6 @@ class MpcSlOptimizer : public Task {
 
   std::shared_ptr<MpcSolver> mpc_solver_;
 
-
   // for mpc calculate error
   std::vector<double> pre_predicted_state_;
   std::vector<double> pre_control_cmd_;
@@ -136,9 +135,6 @@ class MpcSlOptimizer : public Task {
   std::deque<double> control_command_buffer_;  // MPC output buffer for delay
   // time compensation.
   double real_steering_angle_ = 0.0;
-
-
-
 };
 
 }  // namespace control

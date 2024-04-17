@@ -26,7 +26,8 @@ SteeringOffsetEstimator::SteeringOffsetEstimator(double wheelbase,
       steering_offset_storage_(average_num, 0.0) {}
 
 void SteeringOffsetEstimator::UpdateSteeringOffset(
-    const std::shared_ptr<pnc::Localization> localization, const double steering) {
+    const std::shared_ptr<pnc::Localization> localization,
+    const double steering) {
   const bool update_offset =
       (std::fabs(pnc::TruckStateProvider::speed()) > update_vel_threshold_ &&
        std::fabs(steering) < update_steer_threshold_);

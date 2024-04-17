@@ -24,8 +24,8 @@ class MpcXySolver : public MpcSolver {
   void Init(const MpcSolverConfig& config, const Eigen::MatrixXd& matrix_q,
             const Eigen::MatrixXd& matrix_q_f, const Eigen::MatrixXd& matrix_r,
             const Eigen::MatrixXd& matrix_rd, const double delta_lat,
-            const double delta_heading, const double delta_lon, const double delta_speed,
-            const double delta_steer) override;
+            const double delta_heading, const double delta_lon,
+            const double delta_speed, const double delta_steer) override;
 
  private:
   void CalculateMatrixAc(const std::vector<Eigen::MatrixXd>& matrix_a,
@@ -33,11 +33,6 @@ class MpcXySolver : public MpcSolver {
                          std::vector<c_float>* A_data,
                          std::vector<c_int>* A_indices,
                          std::vector<c_int>* A_indptr);
-
-
-  private: 
-   double test_;
-
 };
 
 }  // namespace control

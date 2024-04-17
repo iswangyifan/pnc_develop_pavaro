@@ -365,7 +365,7 @@ void ControlNode::Run() {
   const double control_cycle_time = start_time - pre_data_recorder_time_;
   if (control_cycle_time > 0.025) {
     AWARN << "control_cycle time out: " << control_cycle_time * 1000.0
-           << " ms.";
+          << " ms.";
   }
   control_command.mutable_debug()->set_control_cycle_time(control_cycle_time *
                                                           1000.0);
@@ -413,56 +413,61 @@ void ControlNode::ControlTrajectoriesVisualization(
   temp_marker_array.markers.push_back(delete_marker);
   marker_writer_->publish(temp_marker_array);
 
-
   // matched position point
   if (control_command.debug().mpc_sl_debug().has_matched_position_point()) {
-  visualization_msgs::msg::Marker matched_point_marker;
+    visualization_msgs::msg::Marker matched_point_marker;
 
-  matched_point_marker.header.frame_id = "vehicle";
-  matched_point_marker.ns = "matched_position_point_marker";
-  matched_point_marker.type = visualization_msgs::msg::Marker::SPHERE;
-  matched_point_marker.action = visualization_msgs::msg::Marker::ADD;
-  matched_point_marker.id = 0;
+    matched_point_marker.header.frame_id = "vehicle";
+    matched_point_marker.ns = "matched_position_point_marker";
+    matched_point_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    matched_point_marker.action = visualization_msgs::msg::Marker::ADD;
+    matched_point_marker.id = 0;
 
-  matched_point_marker.scale.x = 0.2;
-  matched_point_marker.scale.y = 0.2;
-  matched_point_marker.scale.z = 0.2;
+    matched_point_marker.scale.x = 0.2;
+    matched_point_marker.scale.y = 0.2;
+    matched_point_marker.scale.z = 0.2;
 
-  matched_point_marker.color.r = 0.0f;
-  matched_point_marker.color.g = 1.0f;
-  matched_point_marker.color.b = 0.0f;
-  matched_point_marker.color.a = 1.0;
+    matched_point_marker.color.r = 0.0f;
+    matched_point_marker.color.g = 1.0f;
+    matched_point_marker.color.b = 0.0f;
+    matched_point_marker.color.a = 1.0;
 
     geometry_msgs::msg::Point matched_position_point;
-    matched_position_point.x =
-        control_command.debug().mpc_sl_debug().matched_position_point().path_point().x();
-    matched_position_point.y =
-        control_command.debug().mpc_sl_debug().matched_position_point().path_point().y();
+    matched_position_point.x = control_command.debug()
+                                   .mpc_sl_debug()
+                                   .matched_position_point()
+                                   .path_point()
+                                   .x();
+    matched_position_point.y = control_command.debug()
+                                   .mpc_sl_debug()
+                                   .matched_position_point()
+                                   .path_point()
+                                   .y();
 
     matched_point_marker.points.push_back(matched_position_point);
     ADEBUG << " matched_position_point.x: " << matched_position_point.x;
     ADEBUG << " matched_position_point.y: " << matched_position_point.y;
 
-  marker_array_.markers.push_back(matched_point_marker);  
+    marker_array_.markers.push_back(matched_point_marker);
   }
 
   if (control_command.debug().mpc_sl_debug().has_matched_point()) {
-  visualization_msgs::msg::Marker matched_marker;
+    visualization_msgs::msg::Marker matched_marker;
 
-  matched_marker.header.frame_id = "vehicle";
-  matched_marker.ns = "matched_point_marker";
-  matched_marker.type = visualization_msgs::msg::Marker::SPHERE;
-  matched_marker.action = visualization_msgs::msg::Marker::ADD;
-  matched_marker.id = 0;
+    matched_marker.header.frame_id = "vehicle";
+    matched_marker.ns = "matched_point_marker";
+    matched_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    matched_marker.action = visualization_msgs::msg::Marker::ADD;
+    matched_marker.id = 0;
 
-  matched_marker.scale.x = 0.2;
-  matched_marker.scale.y = 0.2;
-  matched_marker.scale.z = 0.2;
+    matched_marker.scale.x = 0.2;
+    matched_marker.scale.y = 0.2;
+    matched_marker.scale.z = 0.2;
 
-  matched_marker.color.r = 0.0f;
-  matched_marker.color.g = 1.0f;
-  matched_marker.color.b = 1.0f;
-  matched_marker.color.a = 1.0;
+    matched_marker.color.r = 0.0f;
+    matched_marker.color.g = 1.0f;
+    matched_marker.color.b = 1.0f;
+    matched_marker.color.a = 1.0;
 
     geometry_msgs::msg::Point matched_point;
     matched_point.x =
@@ -475,9 +480,8 @@ void ControlNode::ControlTrajectoriesVisualization(
 
     matched_marker.points.push_back(matched_point);
 
-  marker_array_.markers.push_back(matched_marker);  
+    marker_array_.markers.push_back(matched_marker);
   }
-  
 
   if (!control_command.debug().mpc_debug().resample_trajectory().empty()) {
     ADEBUG << "show mpc task trajectory";
@@ -697,5 +701,4 @@ void ControlNode::PlanningTrajectoriesVisualization(
   }
 
   marker_array_.markers.push_back(planning_marker);
-
 }

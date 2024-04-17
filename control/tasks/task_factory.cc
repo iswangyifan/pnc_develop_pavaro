@@ -40,7 +40,6 @@ void TaskFactory::RegisterTasks(
   task_map_[pnc::TaskType::MPC_SL_OPTIMIZER] = std::make_shared<MpcSlOptimizer>(
       default_task_config_map_[pnc::TaskType::MPC_SL_OPTIMIZER], injector);
 
-
   // other task...
 }
 

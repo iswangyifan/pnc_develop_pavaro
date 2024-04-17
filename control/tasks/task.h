@@ -9,11 +9,11 @@
 #include <string>
 
 #include "common/time/time.h"
-
 #include "control.pb.h"
 #include "control/common/dependency_injector.h"
 #include "control/common/local_view.h"
 #include "task_config.pb.h"
+
 
 namespace deepway {
 namespace control {
@@ -30,7 +30,7 @@ class Task {
 
   const pnc::TaskConfig& Config() const { return config_; }
 
-  const std::string name() const { return name_;}
+  const std::string name() const { return name_; }
 
  protected:
   std::string name_;

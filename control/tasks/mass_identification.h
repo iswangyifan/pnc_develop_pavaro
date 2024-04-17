@@ -69,8 +69,8 @@ class MassIdentification : public Task {
   uint64_t stop_count_ = 0;
   uint16_t data_size_reset_ = 50;
 
-  double mean_pitch_angle_ = 0.0;   // rad
-  double sum_pitch_s_ = 5000.0;  // m
+  double mean_pitch_angle_ = 0.0;  // rad
+  double sum_pitch_s_ = 5000.0;    // m
   double sum_pitch_ = mean_pitch_angle_ * sum_pitch_s_;
 
   uint32_t run_5Hz_count_ = 0;  // T=10*0.02=0.2s

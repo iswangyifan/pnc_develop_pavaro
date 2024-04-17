@@ -6,7 +6,6 @@
 namespace deepway {
 namespace control {
 
-
 void MpcSlSolver::Init(const MpcSolverConfig &config,
                        const Eigen::MatrixXd &matrix_q,
                        const Eigen::MatrixXd &matrix_q_f,
@@ -120,7 +119,6 @@ void MpcSlSolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 }
 
-
 void MpcSlSolver::CalculateMatrixAc(
     const std::vector<Eigen::MatrixXd> &matrix_a,
     const std::vector<Eigen::MatrixXd> &matrix_b, std::vector<c_float> *A_data,
@@ -168,29 +166,27 @@ void MpcSlSolver::CalculateMatrixAc(
       for (size_t j = 0; j < control_dim_; j++) {
         // matrix B Top
         if (j == 0) {
-        Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
-            i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 4, j));
+          Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
+              i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 4, j));
         }
-        
+
         if (j == 1) {
           Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
-            i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
+              i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
         }
         ++value_index;
-        
       }
     } else {
       // matrix B Bottom
       for (size_t j = 0; j < control_dim_; j++) {
-        if (j ==0) {
-         Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 4, j));
+        if (j == 0) {
+          Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
+              i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 4, j));
         }
         if (j == 1) {
-              Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 2, j));
+          Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
+              i * state_dim_ + j + state_dim_ + 4, matrix_b[i, i](j + 2, j));
         }
-            
       }
     }
   }
@@ -244,7 +240,6 @@ void MpcSlSolver::CalculateMatrixAc(
   }
   A_indptr->emplace_back(ind_p);
 }
-
 
 }  // namespace control
 }  // namespace deepway

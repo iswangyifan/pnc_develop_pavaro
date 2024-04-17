@@ -8,7 +8,6 @@ namespace control {
 
 static constexpr double kEpsilon = 1e-6;
 
-
 void MpcSolver::SetControlBound(const Eigen::VectorXd &matrix_u_lower,
                                 const Eigen::VectorXd &matrix_u_upper,
                                 const Eigen::VectorXd &matrix_dot_u_lower,
@@ -18,7 +17,6 @@ void MpcSolver::SetControlBound(const Eigen::VectorXd &matrix_u_lower,
   matrix_dot_u_lower_ = matrix_dot_u_lower;
   matrix_dot_u_upper_ = matrix_dot_u_upper;
 }
-
 
 void MpcSolver::CalculateKernel(std::vector<c_float> *P_data,
                                 std::vector<c_int> *P_indices,
@@ -105,10 +103,7 @@ void MpcSolver::CalculateGradient() {
     gradient_.block(state_num_ + i * control_dim_, 0, control_dim_, 1) =
         -1.0 * matrix_r_ * matrix_u_ref_[i];
   }
-
-
 }
-
 
 void MpcSolver::CalculateConstraintVectors(
     const Eigen::VectorXd &matrix_initial_x,

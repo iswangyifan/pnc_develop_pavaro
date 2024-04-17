@@ -316,7 +316,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 13. set control command for real vehicle
   // use_ebs_brake = 1; // this meaning ?
 
-  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL && local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
+      local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
     wheel_torque_cmd =
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }

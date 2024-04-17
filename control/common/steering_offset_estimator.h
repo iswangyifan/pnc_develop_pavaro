@@ -23,8 +23,9 @@ class SteeringOffsetEstimator {
   ~SteeringOffsetEstimator() = default;
 
   double SteeringOffset() const;
-  void UpdateSteeringOffset(const std::shared_ptr<pnc::Localization> localization,
-                            const double steering);
+  void UpdateSteeringOffset(
+      const std::shared_ptr<pnc::Localization> localization,
+      const double steering);
 
  private:
   // parameters

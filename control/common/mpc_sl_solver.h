@@ -10,7 +10,7 @@
 namespace deepway {
 namespace control {
 
-class MpcSlSolver : public MpcSolver{
+class MpcSlSolver : public MpcSolver {
  public:
   MpcSlSolver() = default;
   ~MpcSlSolver() = default;
@@ -33,7 +33,6 @@ class MpcSlSolver : public MpcSolver{
                          std::vector<c_float>* A_data,
                          std::vector<c_int>* A_indices,
                          std::vector<c_int>* A_indptr);
-
 };
 
 }  // namespace control

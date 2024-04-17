@@ -3,17 +3,16 @@
  *****************************************************************************/
 #include "control/common/mpc_xy_solver.h"
 
-
 namespace deepway {
 namespace control {
 
 void MpcXySolver::Init(const MpcSolverConfig &config,
-                     const Eigen::MatrixXd &matrix_q,
-                     const Eigen::MatrixXd &matrix_q_f,
-                     const Eigen::MatrixXd &matrix_r,
-                     const Eigen::MatrixXd &matrix_rd, const double delta_lat,
-                     const double delta_heading, const double delta_lon,
-                     const double delta_speed , const double delta_steer) {
+                       const Eigen::MatrixXd &matrix_q,
+                       const Eigen::MatrixXd &matrix_q_f,
+                       const Eigen::MatrixXd &matrix_r,
+                       const Eigen::MatrixXd &matrix_rd, const double delta_lat,
+                       const double delta_heading, const double delta_lon,
+                       const double delta_speed, const double delta_steer) {
   config_ = std::move(config);
   prediction_horizon_ = config_.prediction_horizon();
   control_horizon_ = config_.control_horizon();
@@ -51,11 +50,11 @@ void MpcXySolver::Init(const MpcSolverConfig &config,
 }
 
 void MpcXySolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
-                       const std::vector<Eigen::MatrixXd> &matrix_b,
-                       const std::vector<Eigen::VectorXd> &matrix_w,
-                       const Eigen::VectorXd &matrix_initial_x,
-                       const std::vector<Eigen::VectorXd> &matrix_x_ref,
-                       const std::vector<Eigen::VectorXd>& matrix_u_ref) {
+                         const std::vector<Eigen::MatrixXd> &matrix_b,
+                         const std::vector<Eigen::VectorXd> &matrix_w,
+                         const Eigen::VectorXd &matrix_initial_x,
+                         const std::vector<Eigen::VectorXd> &matrix_x_ref,
+                         const std::vector<Eigen::VectorXd> &matrix_u_ref) {
   const double start_time = pnc::Time::NowInMilliSeconds();
 
   matrix_x_ref_ = std::move(matrix_x_ref);
@@ -105,12 +104,10 @@ void MpcXySolver::Update(const std::vector<Eigen::MatrixXd> &matrix_a,
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 }
 
-
-void MpcXySolver::CalculateMatrixAc(const std::vector<Eigen::MatrixXd> &matrix_a,
-                                  const std::vector<Eigen::MatrixXd> &matrix_b,
-                                  std::vector<c_float> *A_data,
-                                  std::vector<c_int> *A_indices,
-                                  std::vector<c_int> *A_indptr) {
+void MpcXySolver::CalculateMatrixAc(
+    const std::vector<Eigen::MatrixXd> &matrix_a,
+    const std::vector<Eigen::MatrixXd> &matrix_b, std::vector<c_float> *A_data,
+    std::vector<c_int> *A_indices, std::vector<c_int> *A_indptr) {
   std::vector<std::vector<std::pair<c_int, c_float>>> Ac_columns;
   Ac_columns.resize(total_param_num_);
 
@@ -217,7 +214,6 @@ void MpcXySolver::CalculateMatrixAc(const std::vector<Eigen::MatrixXd> &matrix_a
   }
   A_indptr->emplace_back(ind_p);
 }
-
 
 }  // namespace control
 }  // namespace deepway
