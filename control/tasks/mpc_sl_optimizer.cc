@@ -24,7 +24,6 @@ MpcSlOptimizer::~MpcSlOptimizer() {}
 
 bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
   config_ = config.mpc_sl_optimizer_config();
-  // ADEBUG << "MpcSlOptimizerConfig: " << config_.ShortDebugString();
 
   loadTruckParameter();
 
@@ -265,6 +264,9 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   trajectory_analyzer_.Update(local_view.trajectory.get());
 
+  // extend terminal points
+  trajectory_analyzer_.ExtendTrajectoryInHeadingDirection();
+
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
 
   if (trajectory_analyzer_.trajectory_points().empty()) {
@@ -274,6 +276,36 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   // init state
   InitialMatrixState(debug);
+
+  //increase ts in low speed
+  if (pnc::TruckStateProvider::speed() <= 2.0) {
+    mpc_ts_ = config_.solver_config().mpc_ts() * 2;
+    if (config_.enable_delayed_model())
+    {
+      matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+      matrix_ad_(4, 4) = 1 - 1 / steering_tau_ * mpc_ts_;
+      matrix_bd_(3, 1) = 1 * mpc_ts_;
+      matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
+    } else {
+      matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+      matrix_bd_(3, 1) = 1.0 * mpc_ts_;
+    }
+    
+  } else {
+    mpc_ts_ = config_.solver_config().mpc_ts();
+    if (config_.enable_delayed_model())
+    {
+      matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+      matrix_ad_(4, 4) = 1 - 1 / steering_tau_ * mpc_ts_;
+      matrix_bd_(3, 1) = 1 * mpc_ts_;
+      matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
+    } else {
+      matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+      matrix_bd_(3, 1) = 1.0 * mpc_ts_;
+    }
+  }
+
+  ADEBUG << " mpc_ts_:" << mpc_ts_;
 
   // resample reference trajectory with mpc sampling time
   double mpc_init_start_time = matched_position_point_.relative_time();
@@ -307,11 +339,11 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
          << " , lon_lag_point_: " << lon_lag_point_;
 
   size_t max_point_threshold = 40;
-  lon_exceed_point_ = std::min(lon_exceed_point_, max_point_threshold);
-  lon_lag_point_ = std::min(lon_lag_point_, max_point_threshold);
+  // lon_exceed_point_ = std::min(lon_exceed_point_, max_point_threshold);
+  // lon_lag_point_ = std::min(lon_lag_point_, max_point_threshold);
 
   if (lon_exceed_point_ > 20) {
-    AERROR << "longitudinal error may be too large !";
+    AWARN << "longitudinal error may be too large !";
   }
 
   // resample trajectory with mpc sampling time
@@ -342,6 +374,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory_.begin(), resample_trajectory_.end()});
+  // debug->mutable_resample_trajectory()->CopyFrom(
+  //     {trajectory_analyzer_.trajectory_points().end() -10, trajectory_analyzer_.trajectory_points().end()});
 
   for (const auto& point : resample_trajectory_) {
     ADEBUG << "resample_point: " << point.ShortDebugString();
@@ -415,11 +449,6 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   injector_->set_steering(steer_angle_raw);
   ADEBUG << "raw acceleration : " << acc_raw
          << ", raw steering : " << steer_angle_raw;
-
-  // for (size_t i = 0; i < control_cmd.size(); i += 2) {
-  //   ADEBUG << "cmd i: " << i << ",steering: " << control_cmd[i]
-  //          << ", acceleration: " << control_cmd[i + 1];
-  // }
 
   control_command_buffer_.push_back(steer_angle_raw);
   control_command_buffer_.pop_front();
@@ -603,7 +632,7 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
 
   matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = delta_theta;
-  // matrix_state_(1, 0) = delta_theta - heading_bias_;
+  // matrix_state_(1, 0) = delta_theta + heading_bias_;
   matrix_state_(2, 0) = injector_->s_matched();
   // the difference between s_dot_matched and real vehicle speed
   matrix_state_(3, 0) = injector_->s_dot_matched();
@@ -634,7 +663,7 @@ void MpcSlOptimizer::CalculateHeadingBiasByKappa() {
   const double lower_kappa = 0.005;
   const double upper_kappa = 0.05;
   const double max_heading_bias = 0.1;
-  if (pnc::TruckStateProvider::speed() < 22.0 / 3.6 &&
+  if (pnc::TruckStateProvider::speed() < 22.0 &&
       std::fabs(average_kappa) > lower_kappa) {
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double ratio =
@@ -660,7 +689,7 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity = std::max(
         2.0,
-        resample_trajectory[i + lon_lag_point_].v());  // need double confirm
+        resample_trajectory[i + lon_lag_point_].v());
     const double phi =
         resample_trajectory[i + lon_lag_point_].path_point().theta();
     const double kappa =

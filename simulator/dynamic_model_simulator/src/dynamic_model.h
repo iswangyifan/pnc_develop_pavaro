@@ -249,7 +249,7 @@ class DynamicModelNode : public rclcpp::Node {
   std::string map_data_path_;
   std::string map_name_;
 
-  std::deque<control_msgs::msg::Control::SharedPtr> control_command_buffer_;  // for delay model
+  std::deque<double> steer_command_buffer_;  // for delay model
   size_t vehicle_not_move_cout_ = 0;
 };
 

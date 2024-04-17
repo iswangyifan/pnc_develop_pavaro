@@ -321,7 +321,7 @@ bool ControlNode::Init() {
     // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
 
     // 3. generate trajectory by hybrid a star
-    trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
+    // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
 
     // trajectory_generator_.GenerateStraightTrajectoryAcc();
 
@@ -330,7 +330,7 @@ bool ControlNode::Init() {
     // trajectory_generator_.GenerateSineWaveTrajectoryAcc();
 
     // 5. double lane change
-    // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
+    trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
     // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
     // trajectory_generator_.GenerateDoubleLaneChangeTrajectoryAcc();
 
@@ -445,9 +445,6 @@ void ControlNode::ControlTrajectoriesVisualization(
                                    .y();
 
     matched_point_marker.points.push_back(matched_position_point);
-    ADEBUG << " matched_position_point.x: " << matched_position_point.x;
-    ADEBUG << " matched_position_point.y: " << matched_position_point.y;
-
     marker_array_.markers.push_back(matched_point_marker);
   }
 
@@ -474,12 +471,8 @@ void ControlNode::ControlTrajectoriesVisualization(
         control_command.debug().mpc_sl_debug().matched_point().path_point().x();
     matched_point.y =
         control_command.debug().mpc_sl_debug().matched_point().path_point().y();
-
-    ADEBUG << " matched_point.x: " << matched_point.x;
-    ADEBUG << " matched_point.y: " << matched_point.y;
-
+    
     matched_marker.points.push_back(matched_point);
-
     marker_array_.markers.push_back(matched_marker);
   }
 

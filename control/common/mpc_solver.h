@@ -68,10 +68,10 @@ class MpcSolver {
                                  std::vector<c_int>* A_indptr) = 0;
 
   void CalculateGradient();
-  void CalculateConstraintVectors(const Eigen::VectorXd& matrix_initial_x,
+  virtual void CalculateConstraintVectors(const Eigen::VectorXd& matrix_initial_x,
                                   const std::vector<Eigen::VectorXd>& matrix_w,
                                   std::vector<c_float>* lower_bounds,
-                                  std::vector<c_float>* upper_bounds);
+                                  std::vector<c_float>* upper_bounds) = 0;
 
   void OsqpCleanUpData(OSQPWorkspace* osqp_workspace, OSQPData* data,
                        c_float* start_x);

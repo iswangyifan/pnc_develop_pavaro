@@ -42,10 +42,8 @@ void DynamicModelNode::InitParam() {
     // default perfect
     AINFO << "control_mode: perfect";
   }
-  control_msgs::msg::Control msg;
-  msg.debug.post_debug.is_estop = true;
-  control_command_buffer_ = std::deque<control_msgs::msg::Control::SharedPtr>(
-      10, std::make_shared<control_msgs::msg::Control>(msg));
+
+  steer_command_buffer_ = std::deque<double>(1, 0.0);
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -298,6 +296,7 @@ void DynamicModelNode::TimerCallback100Hz() {
   steer_info.header.sequence_num = seq_num;
   steer_info.header.timestamp_sec = pnc::Time::NowInSeconds();
   steer_info.steer_angle_actual = wheel_angle_ * steer_ratio_;
+    
   chassis_steerinfo_pub_->publish(std::move(steer_info));
 
   seq_num++;
@@ -394,20 +393,19 @@ double DynamicModelNode::CalAccFromTorque(double torque) {
 
 void DynamicModelNode::ControlCmdCallback(
     const control_msgs::msg::Control::SharedPtr msg) {
-  control_command_buffer_.push_back(msg);
-  control_command_buffer_.pop_front();
+  steer_command_buffer_.push_back(msg->steering);
 
   const auto& now = pnc::Time::NowInSeconds();
-  real_vehicle_torque_ = control_command_buffer_.front()->wheel_torque;
-  M = control_command_buffer_.front()->vehicle_mass;
+  real_vehicle_torque_ = msg->wheel_torque;
+  M = msg->vehicle_mass;
   if (control_mode_ == ControlMode::TORQUE) {
-    if (control_command_buffer_.front()->wheel_torque > 0) {
+    if (msg->wheel_torque > 0) {
       acc_cmd_ = CalAccFromTorque(msg->wheel_torque);
     } else {
-      acc_cmd_ = control_command_buffer_.front()->decelerate;
+      acc_cmd_ = msg->decelerate;
     }
   } else {
-    acc_cmd_ = control_command_buffer_.front()->acceleration;
+    acc_cmd_ = msg->acceleration;
   }
 
   // if speed == 0,set acc = 0
@@ -416,21 +414,22 @@ void DynamicModelNode::ControlCmdCallback(
   }
 
   wheel_angle_ =
-      pnc::ToRadian(control_command_buffer_.front()->steering / steer_ratio_);
+      pnc::ToRadian(steer_command_buffer_.front() / steer_ratio_);
   if (control_cmd_time_stamp_ > 0) {
     control_time_ = now - control_cmd_time_stamp_;
   }
   control_cmd_time_stamp_ = now;
+  steer_command_buffer_.pop_front();
 
-  if (control_command_buffer_.front()->debug.post_debug.is_estop &&
+
+  if (msg->debug.post_debug.is_estop &&
       is_first_control_) {
     ADEBUG << "before wheel_angle_: " << wheel_angle_;
-
     return;
   }
   ADEBUG << "after wheel_angle_: " << wheel_angle_;
 
-  if (!control_command_buffer_.front()->debug.post_debug.is_estop) {
+  if (!msg->debug.post_debug.is_estop) {
     is_first_control_ = false;
   }
 

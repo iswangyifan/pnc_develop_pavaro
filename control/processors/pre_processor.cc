@@ -57,7 +57,7 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     injector_->set_estop(true);
     injector_->set_estop_reason(
         "Planning message fallback in none control mode");
-    AERROR << "Planning message fallback in none control mode.";
+    AINFO << "Planning message fallback in none control mode.";
     return;
   }
 

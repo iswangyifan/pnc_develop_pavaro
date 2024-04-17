@@ -32,7 +32,11 @@ class MpcSlSolver : public MpcSolver {
                          const std::vector<Eigen::MatrixXd>& matrix_b,
                          std::vector<c_float>* A_data,
                          std::vector<c_int>* A_indices,
-                         std::vector<c_int>* A_indptr);
+                         std::vector<c_int>* A_indptr) override;
+  void CalculateConstraintVectors(const Eigen::VectorXd& matrix_initial_x,
+                                  const std::vector<Eigen::VectorXd>& matrix_w,
+                                  std::vector<c_float>* lower_bounds,
+                                  std::vector<c_float>* upper_bounds) override;
 };
 
 }  // namespace control

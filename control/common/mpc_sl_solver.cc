@@ -241,5 +241,56 @@ void MpcSlSolver::CalculateMatrixAc(
   A_indptr->emplace_back(ind_p);
 }
 
+void MpcSlSolver::CalculateConstraintVectors(
+    const Eigen::VectorXd &matrix_initial_x,
+    const std::vector<Eigen::VectorXd> &matrix_w,
+    std::vector<c_float> *lower_bounds, std::vector<c_float> *upper_bounds) {
+  // 1. Calculate the lower and the upper inequality vectors
+  Eigen::VectorXd lowerInequality = Eigen::MatrixXd::Zero(
+      total_param_num_ + control_dim_ * (control_horizon_ - 1), 1);
+  Eigen::VectorXd upperInequality = lowerInequality;
+
+  // state constraints
+  for (size_t i = 0; i < prediction_horizon_ + 1; i++) {
+    lowerInequality.block(state_dim_ * i, 0, state_dim_, 1) =
+        matrix_x_ref_[i] - delta_state_;
+    upperInequality.block(state_dim_ * i, 0, state_dim_, 1) =
+        matrix_x_ref_[i] + delta_state_;
+  }
+
+  // control u constraints
+  for (size_t i = 0; i < control_horizon_; i++) {
+    lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
+        matrix_u_lower_;
+    upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
+        matrix_u_upper_;
+  }
+
+  // control dot u constraints
+  for (size_t i = 0; i < control_horizon_ - 1; i++) {
+    lowerInequality.block(control_dim_ * i + total_param_num_, 0, control_dim_,
+                          1) = matrix_dot_u_lower_ * config_.mpc_ts();
+    upperInequality.block(control_dim_ * i + total_param_num_, 0, control_dim_,
+                          1) = matrix_dot_u_upper_ * config_.mpc_ts();
+  }
+
+  // 2. Calculate the lower and the upper equality vectors
+  Eigen::VectorXd lowerEquality = Eigen::MatrixXd::Zero(state_num_, 1);
+  lowerEquality.block(0, 0, state_dim_, 1) = -1 * matrix_initial_x;
+  for (size_t i = 1; i < prediction_horizon_ + 1; i++) {
+    lowerEquality.block(state_dim_ * i, 0, state_dim_, 1) = -1 * matrix_w[i];
+  }
+
+  for (size_t i = 0; i < state_num_; i++) {
+    lower_bounds->emplace_back(lowerEquality[i]);
+    upper_bounds->emplace_back(lowerEquality[i]);
+  }
+  for (size_t i = 0;
+       i < total_param_num_ + control_dim_ * (control_horizon_ - 1); i++) {
+    lower_bounds->emplace_back(lowerInequality[i]);
+    upper_bounds->emplace_back(upperInequality[i]);
+  }
+}
+
 }  // namespace control
 }  // namespace deepway

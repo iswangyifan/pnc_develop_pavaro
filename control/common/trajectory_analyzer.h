@@ -40,6 +40,8 @@ class TrajectoryAnalyzer {
 
   const size_t IndexStart() { return index_start_; };
 
+  void ExtendTrajectoryInHeadingDirection();
+
  private:
   pnc::TrajectoryPoint FindMinDistancePoint(const pnc::TrajectoryPoint& p0,
                                             const pnc::TrajectoryPoint& p1,

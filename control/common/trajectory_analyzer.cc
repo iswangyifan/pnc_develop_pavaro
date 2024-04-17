@@ -31,6 +31,32 @@ void TrajectoryAnalyzer::Update(
       planning_published_trajectory->trajectory_point().end());
 }
 
+void TrajectoryAnalyzer::ExtendTrajectoryInHeadingDirection() {
+  pnc::TrajectoryPoint back_point =  trajectory_points_.back();
+  double heading = back_point.path_point().theta();
+  double x = back_point.path_point().x();
+  double y = back_point.path_point().y();
+  double relative_time = back_point.relative_time();
+  double speed = back_point.v();
+
+  for (size_t i = 1; i <= 10; i++)
+  {
+    if (speed > 10.0) {
+        back_point.mutable_path_point()->set_x(x + 0.1* i * speed * std::cos(heading));
+        back_point.mutable_path_point()->set_y(y + 0.1* i * speed * std::sin(heading));
+    } else {
+        back_point.mutable_path_point()->set_x(x + i * std::cos(heading));
+        back_point.mutable_path_point()->set_y(y + i * std::sin(heading));
+    }
+    
+    
+   back_point.set_relative_time(relative_time + 0.1 * i);
+   back_point.set_a(0.0);
+   trajectory_points_.emplace_back(back_point);
+  }
+  
+}
+
 pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
     const pnc::TrajectoryPoint &p0, const pnc::TrajectoryPoint &p1,
     const double x, const double y) const {
