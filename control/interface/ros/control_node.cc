@@ -317,11 +317,11 @@ bool ControlNode::Init() {
     // trajectory_generator_.GenerateStraightTrajectoryConstSpeed();
 
     // 2. circular line, need set init wheel_angle in dynamic_model
-    trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
+    // trajectory_generator_.GenerateCircularMotionTrajectoryConstSpeed();
     // trajectory_generator_.GenerateCircularMotionTrajectoryAcc();
 
     // 3. generate trajectory by hybrid a star
-    // trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
+    trajectory_generator_.GenerateStraightTrajectoryByHybridAStar();
 
     // trajectory_generator_.GenerateStraightTrajectoryAcc();
 
@@ -419,7 +419,7 @@ void ControlNode::ControlTrajectoriesVisualization(
 
     matched_point_marker.header.frame_id = "vehicle";
     matched_point_marker.ns = "matched_position_point_marker";
-    matched_point_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    matched_point_marker.type = visualization_msgs::msg::Marker::POINTS;
     matched_point_marker.action = visualization_msgs::msg::Marker::ADD;
     matched_point_marker.id = 0;
 
@@ -456,7 +456,7 @@ void ControlNode::ControlTrajectoriesVisualization(
 
     matched_marker.header.frame_id = "vehicle";
     matched_marker.ns = "matched_point_marker";
-    matched_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    matched_marker.type = visualization_msgs::msg::Marker::POINTS;
     matched_marker.action = visualization_msgs::msg::Marker::ADD;
     matched_marker.id = 0;
 
