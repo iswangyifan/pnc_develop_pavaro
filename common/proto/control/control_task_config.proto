@@ -97,6 +97,11 @@ message SteerAngleOptimizerConfig {
   optional bool enable_steer_angle_filter = 8;
   optional GainScheduler steer_rate_gain_scheduler = 9;
   optional bool enable_steering_offset = 10;
+
+  optional double steering_offset_speed_threshold = 11;
+  optional double steering_offset_steer_threshold = 12;
+  optional int32 steering_offset_buffer_length = 13;
+  optional double steering_offset_max_limit = 14;
 }
 
 message MpcSlOptimizerConfig {
@@ -136,6 +141,7 @@ message MpcSlOptimizerConfig {
   optional double steering_input_delay = 28;
   optional double acceleration_input_delay = 29;
   optional double steering_tau = 30;
+  optional GainScheduler mpc_ts_gain_scheduler = 31;
   optional double admissible_position_error = 32;
   optional double admissible_yaw_error = 33;
   optional bool enable_control_reference = 34;

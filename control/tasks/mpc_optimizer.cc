@@ -71,7 +71,6 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
 void MpcOptimizer::loadTruckParameter() {
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   wheel_base_ = truck_param_.tractor_config().wheel_base();
-  // ADEBUG << "wheel_base: " << wheel_base_;
 
   steer_ratio_ = truck_param_.tractor_config().steer_ratio();
   // 850 to rads

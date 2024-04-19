@@ -18,8 +18,6 @@ SteerAngleOptimizer::~SteerAngleOptimizer() {}
 
 bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
   config_ = config.steer_angle_optimizer_config();
-  // ADEBUG << "[SteerAngleOptimizer] SteerAngleOptimizerConfig: "
-  //        << config_.ShortDebugString();
   enable_steering_offset_ = config_.enable_steering_offset();
 
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
@@ -48,16 +46,16 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
   leadlag_controller_.Init(config_.leadlag_config(), FLAGS_control_period);
 
   if (enable_steering_offset_) {
-    const double wheel_base = 5.00;
-    const double num = 1000;
-    const double vel_thres = 5.56;
-    const double steer_thres = 0.02;  // steering wheel angle 28 deg
-    const double limit = 0.01;        // steering wheel angle 14 deg
+    // buffer length 1000, speed 50 kph,steering wheel angle 28 deg,steering
+    // wheel angle 14 deg
     steering_offset_estimator_ = std::make_shared<SteeringOffsetEstimator>(
-        wheel_base, num, vel_thres, steer_thres, limit);
+        truck_param_.tractor_config().wheel_base(),
+        config_.steering_offset_buffer_length(),
+        config_.steering_offset_speed_threshold(),
+        config_.steering_offset_steer_threshold(),
+        config_.steering_offset_max_limit());
   }
 
-  // ADEBUG << "[SteerAngleOptimizer] Init success";
   return true;
 }
 
@@ -132,8 +130,6 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
     ADEBUG << "steer_angle after filter: " << steer_angle;
   }
 
-  // 3.5 zero position compensation
-
   // 4. if vehicle standstill, steering wheel not permited to turn
   if (first_frame_) {
     first_frame_ = false;
@@ -162,17 +158,21 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
   // 4.5 steering offset compensation
   if (enable_steering_offset_) {
+    // wheel speed info
     steering_offset_estimator_->UpdateSteeringOffset(
         local_view.localization,
         local_view.chassis_info->steer_info().steer_angle_actual() /
             steer_ratio_);
+
     ADEBUG << "steering offset of steering wheel: "
            << steering_offset_estimator_->SteeringOffset() * 180 / M_PI *
                   steer_ratio_
            << " deg.";
+
     // steer_angle += steering_offset_estimator_->SteeringOffset();
-    debug->set_steering_offset(
-        steering_offset_estimator_->SteeringOffset());  // steering offset
+
+    debug->set_steering_offset(steering_offset_estimator_->SteeringOffset() *
+                               180 / M_PI * steer_ratio_);  // steering offset
     debug->set_steer_angle_after_offset(
         steer_angle + steering_offset_estimator_->SteeringOffset());  //
   }

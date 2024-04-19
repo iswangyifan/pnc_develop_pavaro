@@ -17,9 +17,9 @@ namespace control {
 
 class SteeringOffsetEstimator {
  public:
-  SteeringOffsetEstimator(double wheelbase, double average_num,
-                          double vel_thres, double steer_thres,
-                          double offset_limit);
+  SteeringOffsetEstimator(const double wheelbase, const int average_num,
+                          const double vel_thres, const double steer_thres,
+                          const double offset_limit);
   ~SteeringOffsetEstimator() = default;
 
   double SteeringOffset() const;
@@ -29,11 +29,11 @@ class SteeringOffsetEstimator {
 
  private:
   // parameters
-  double wheelbase_ = 3.0;
-  size_t average_num_ = 1000;
-  double update_vel_threshold_ = 8.0;
-  double update_steer_threshold_ = 0.05;
-  double offset_limit_ = 0.02;
+  double wheelbase_ = 5.175;
+  int average_num_ = 1000;
+  double update_vel_threshold_ = 13.88;
+  double update_steer_threshold_ = 0.02;
+  double offset_limit_ = 0.01;
 
   // results
   std::deque<double> steering_offset_storage_;
