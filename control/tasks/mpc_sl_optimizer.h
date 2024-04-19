@@ -78,6 +78,7 @@ class MpcSlOptimizer : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> station_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> speed_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> mpc_ts_interpolation_table_;
 
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
@@ -131,6 +132,8 @@ class MpcSlOptimizer : public Task {
 
   double predicted_sum_x_ = 0.0;
   double predicted_sum_y_ = 0.0;
+  double reference_acceleration_sum_ = 0;
+
 
   std::deque<double> control_command_buffer_;  // MPC output buffer for delay
   // time compensation.

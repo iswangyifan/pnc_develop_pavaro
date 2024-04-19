@@ -77,10 +77,11 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
     return false;
   }
 
-  // init input buffer
-  const size_t delay_step =
-      std::round(config_.steering_input_delay() / FLAGS_control_period);
-  control_command_buffer_ = std::deque<double>(delay_step, 0.0);
+  if (config_.enable_steering_input_delay_compensation()) {
+    const size_t delay_step =
+        std::round(config_.steering_input_delay() / FLAGS_control_period);
+    control_command_buffer_ = std::deque<double>(delay_step, 0.0);
+  }
 
   if (config_.enable_delayed_model()) {
     mpc_solver_ = std::make_shared<MpcSlSolver>();
@@ -148,11 +149,11 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
   const auto& heading_scheduler = config_.heading_gain_scheduler();
   const auto& station_scheduler = config_.station_gain_scheduler();
   const auto& speed_scheduler = config_.speed_gain_scheduler();
-
   const auto& steering_scheduler = config_.steer_weight_gain_scheduler();
   const auto& steering_rate_scheduler =
       config_.steer_rate_weight_gain_scheduler();
-  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6;
+  const auto& mpc_ts_scheduler = config_.mpc_ts_gain_scheduler();
+  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7;
 
   for (const auto& scheduler : lat_err_scheduler.scheduler()) {
     xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
@@ -172,6 +173,10 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
   }
   for (const auto& scheduler : steering_rate_scheduler.scheduler()) {
     xy5.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : mpc_ts_scheduler.scheduler()) {
+    xy7.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
 
   lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
@@ -206,6 +211,12 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
   }
   speed_interpolation_table_.reset(new pnc::Interpolation1DLinear);
   if (!speed_interpolation_table_->Init(xy6)) {
+    AERROR << "v_err_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  mpc_ts_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!mpc_ts_interpolation_table_->Init(xy7)) {
     AERROR << "v_err_interpolation_table Fail to load gain "
               "scheduler.";
     return false;
@@ -277,34 +288,20 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   // init state
   InitialMatrixState(debug);
 
-  //increase ts in low speed
-  if (pnc::TruckStateProvider::speed() <= 2.0) {
-    mpc_ts_ = config_.solver_config().mpc_ts() * 2;
-    if (config_.enable_delayed_model())
-    {
-      matrix_ad_(2, 3) = 1.0 * mpc_ts_;
-      matrix_ad_(4, 4) = 1 - 1 / steering_tau_ * mpc_ts_;
-      matrix_bd_(3, 1) = 1 * mpc_ts_;
-      matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
-    } else {
-      matrix_ad_(2, 3) = 1.0 * mpc_ts_;
-      matrix_bd_(3, 1) = 1.0 * mpc_ts_;
-    }
-    
-  } else {
-    mpc_ts_ = config_.solver_config().mpc_ts();
-    if (config_.enable_delayed_model())
-    {
-      matrix_ad_(2, 3) = 1.0 * mpc_ts_;
-      matrix_ad_(4, 4) = 1 - 1 / steering_tau_ * mpc_ts_;
-      matrix_bd_(3, 1) = 1 * mpc_ts_;
-      matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
-    } else {
-      matrix_ad_(2, 3) = 1.0 * mpc_ts_;
-      matrix_bd_(3, 1) = 1.0 * mpc_ts_;
-    }
-  }
+  // increase ts in low speed
 
+  mpc_ts_ = config_.solver_config().mpc_ts() *
+            mpc_ts_interpolation_table_->Interpolate(
+                pnc::TruckStateProvider::speed());
+  if (config_.enable_delayed_model()) {
+    matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+    matrix_ad_(4, 4) = 1 - 1 / steering_tau_ * mpc_ts_;
+    matrix_bd_(3, 1) = 1 * mpc_ts_;
+    matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
+  } else {
+    matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+    matrix_bd_(3, 1) = 1.0 * mpc_ts_;
+  }
   ADEBUG << " mpc_ts_:" << mpc_ts_;
 
   // resample reference trajectory with mpc sampling time
@@ -374,8 +371,6 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory_.begin(), resample_trajectory_.end()});
-  // debug->mutable_resample_trajectory()->CopyFrom(
-  //     {trajectory_analyzer_.trajectory_points().end() -10, trajectory_analyzer_.trajectory_points().end()});
 
   for (const auto& point : resample_trajectory_) {
     ADEBUG << "resample_point: " << point.ShortDebugString();
@@ -450,8 +445,10 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "raw acceleration : " << acc_raw
          << ", raw steering : " << steer_angle_raw;
 
-  control_command_buffer_.push_back(steer_angle_raw);
-  control_command_buffer_.pop_front();
+  if (config_.enable_steering_input_delay_compensation()) {
+    control_command_buffer_.push_back(steer_angle_raw);
+    control_command_buffer_.pop_front();
+  }
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
@@ -684,16 +681,18 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
 
   Eigen::VectorXd control_value = Eigen::VectorXd::Zero(control_size_);
   reference_control_vec_.resize(prediction_horizon_ + 1, control_value);
+  reference_acceleration_sum_ = 0;
 
   // update matrix, A B C. based on reference point
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
-    const double velocity = std::max(
-        2.0,
-        resample_trajectory[i + lon_lag_point_].v());
+    const double velocity =
+        std::max(2.0, resample_trajectory[i + lon_lag_point_].v());
     const double phi =
         resample_trajectory[i + lon_lag_point_].path_point().theta();
     const double kappa =
         resample_trajectory[i + lon_lag_point_].path_point().kappa();
+
+    reference_acceleration_sum_ += resample_trajectory[i].a();
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double delta_r = std::atan(wheel_base_ * kappa);
@@ -804,6 +803,20 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
   matrix_rd_updated_(0, 0) =
       matrix_rd_(0, 0) * steer_rate_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
+
+  const double reference_acceleration_average =
+      reference_acceleration_sum_ / (prediction_horizon_ + 1);
+  ADEBUG << "reference_acceleration_average: "
+         << reference_acceleration_average;
+
+  if (std::fabs(reference_acceleration_average) > 2.0) {
+    matrix_r_updated_(1, 1) =
+        matrix_r_(1, 1) / std::fabs(reference_acceleration_average);
+    matrix_rd_updated_(1, 1) =
+        matrix_rd_(1, 1) / std::fabs(reference_acceleration_average);
+    ADEBUG << "matrix_r_updated_(1, 1): " << matrix_r_updated_(1, 1);
+    ADEBUG << "matrix_rd_updated_(1, 1): " << matrix_rd_updated_(1, 1);
+  }
 
   mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
                             matrix_r_updated_, matrix_rd_updated_);
@@ -950,51 +963,30 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
 void MpcSlOptimizer::UpdateStateForDelayCompensation() {
   auto current_state = matrix_state_;
   double current_time = matched_position_point_.relative_time();
-  double k, v = 0.0;
-  Eigen::MatrixXd matrix_ad = Eigen::MatrixXd::Zero(state_size_, state_size_);
-  Eigen::MatrixXd matrix_bd = Eigen::MatrixXd::Zero(state_size_, control_size_);
-  Eigen::VectorXd matrix_wd = Eigen::VectorXd::Zero(state_size_);
-  matrix_ad(2, 3) = 1.0;
-  matrix_bd(3, 1) = 1.0;
 
-  std::vector<double> relative_time;
-  std::vector<double> kappa;
-  std::vector<double> speed;
-
-  for (size_t i = 0; i < trajectory_analyzer_.trajectory_points().size(); i++) {
-    relative_time.push_back(
-        trajectory_analyzer_.trajectory_points()[i].relative_time());
-    kappa.push_back(
-        trajectory_analyzer_.trajectory_points()[i].path_point().kappa());
-    speed.push_back(trajectory_analyzer_.trajectory_points()[i].v());
-  }
+  const double velocity = std::max(2.0, matched_position_point_.v());
+  const double delta_r =
+      std::atan(wheel_base_ * matched_position_point_.path_point().kappa());
+  const double cos_delta_r_squared_inv =
+      1 / (std::cos(delta_r) * std::cos(delta_r));
 
   for (size_t i = 0; i < control_command_buffer_.size(); i++) {
-    k = pnc::lerp(relative_time, kappa, current_time);
-    v = pnc::lerp(relative_time, speed, current_time);
+    if (config_.enable_delayed_model()) {
+      matrix_ad_(1, 4) =
+          velocity / wheel_base_ * cos_delta_r_squared_inv * mpc_ts_;
 
-    auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
-    double delta_r = std::atan(wheel_base_ * k);
-
-    if (std::fabs(delta_r) >= max_steer_degree_) {
-      delta_r = max_steer_degree_ * static_cast<double>(sign(delta_r));
+    } else {
+      matrix_bd_(1, 0) =
+          velocity / wheel_base_ * cos_delta_r_squared_inv * mpc_ts_;
     }
 
-    const double cos_delta_r_squared_inv =
-        1 / (std::cos(delta_r) * std::cos(delta_r));
-
-    matrix_ad(0, 1) = v;
-    matrix_bd(1, 0) = v / wheel_base_ * cos_delta_r_squared_inv;
-    matrix_wd(1) = -1 * v / wheel_base_ * delta_r * cos_delta_r_squared_inv;
-
-    Eigen::MatrixXd I = Eigen::MatrixXd::Identity(state_size_, state_size_);
-    matrix_ad = I + mpc_ts_ * matrix_ad;
-    matrix_bd = matrix_bd * mpc_ts_;
-    matrix_wd = matrix_wd * mpc_ts_;
+    matrix_ad_(0, 1) = velocity * mpc_ts_;
+    matrix_wd_(1) = -1 * velocity / wheel_base_ * delta_r *
+                    cos_delta_r_squared_inv * mpc_ts_;
 
     Eigen::VectorXd ud = Eigen::VectorXd::Zero(control_size_);
     ud(0, 0) = control_command_buffer_[i];
-    current_state = matrix_ad * current_state + matrix_bd * ud + matrix_wd;
+    current_state = matrix_ad_ * current_state + matrix_bd_ * ud + matrix_wd_;
     current_time += FLAGS_control_period;
   }
   ADEBUG << "compensated init state: " << current_state;
