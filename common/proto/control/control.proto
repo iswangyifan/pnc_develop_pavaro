@@ -165,4 +165,11 @@ message MpcSlDebug {
   optional double cost_of_station = 33;
   optional double cost_of_speed = 34;
 
+  optional double jerk_reference = 35;
+  optional double lon_jerk = 36;
+  optional double jerk_error = 37;
+  optional double lateral_error_rate = 38;
+  optional double lateral_acceleration = 39;
+  optional double lateral_jerk = 40;
+
 }

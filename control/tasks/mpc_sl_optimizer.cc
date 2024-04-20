@@ -591,6 +591,19 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   debug->set_acceleration_error(matched_point_.a() -
                                 lon_acceleration / one_minus_kappa_lat_error);
 
+  // longitudinal performance analysis
+  double jerk_reference =
+      (matched_point_.a() - previous_acceleration_reference_) /
+      FLAGS_control_period;
+  previous_acceleration_reference_ = matched_point_.a();
+  double lon_jerk =
+      (lon_acceleration - previous_lon_acceleration_) / FLAGS_control_period;
+  previous_lon_acceleration_ = lon_acceleration;
+  double jerk_error = (jerk_reference - lon_jerk / one_minus_kappa_lat_error);
+  debug->set_jerk_reference(jerk_reference);
+  debug->set_lon_jerk(lon_jerk);
+  debug->set_jerk_error(jerk_error);
+
   const double dx = 0.0 - matched_position_point_.path_point().x();
   const double dy = 0.0 - matched_position_point_.path_point().y();
 
@@ -613,6 +626,20 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
          << "MPC speed error = " << debug->speed_error() << " m/s; "
          << "heading_error = " << -matched_position_point_.path_point().theta()
          << " rad.";
+
+  // lateral performance analysis
+  double lateral_error_rate =
+      pnc::TruckStateProvider::speed() *
+      std::sin(-matched_position_point_.path_point().theta());
+  double lateral_acceleration =
+      pnc::TruckStateProvider::acceleration() *
+      std::sin(-matched_position_point_.path_point().theta());
+  double lateral_jerk =
+      (lateral_acceleration - pre_lateral_acceleration_) / FLAGS_control_period;
+  pre_lateral_acceleration_ = lateral_acceleration;
+  debug->set_lateral_error_rate(lateral_error_rate);
+  debug->set_lateral_acceleration(lateral_acceleration);
+  debug->set_lateral_jerk(lateral_jerk);
 }
 
 void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {

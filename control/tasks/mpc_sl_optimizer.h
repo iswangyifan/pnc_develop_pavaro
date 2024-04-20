@@ -138,6 +138,9 @@ class MpcSlOptimizer : public Task {
   std::deque<double> control_command_buffer_;  // MPC output buffer for delay
   // time compensation.
   double real_steering_angle_ = 0.0;
+  double pre_lateral_acceleration_ = 0.0;
+  double previous_acceleration_reference_ = 0.0;
+  double previous_lon_acceleration_ = 0.0;
 };
 
 }  // namespace control

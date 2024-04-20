@@ -262,6 +262,19 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().mpc_sl_debug().speed_error();
   msg->debug.mpc_sl_debug.heading_error =
       proto.debug().mpc_sl_debug().heading_error();
+
+  msg->debug.mpc_sl_debug.jerk_reference =
+      proto.debug().mpc_sl_debug().jerk_reference();
+  msg->debug.mpc_sl_debug.lon_jerk = proto.debug().mpc_sl_debug().lon_jerk();
+  msg->debug.mpc_sl_debug.jerk_error =
+      proto.debug().mpc_sl_debug().jerk_error();
+  msg->debug.mpc_sl_debug.lateral_error_rate =
+      proto.debug().mpc_sl_debug().lateral_error_rate();
+  msg->debug.mpc_sl_debug.lateral_acceleration =
+      proto.debug().mpc_sl_debug().lateral_acceleration();
+  msg->debug.mpc_sl_debug.lateral_jerk =
+      proto.debug().mpc_sl_debug().lateral_jerk();
+
   msg->debug.mpc_sl_debug.cost_time = proto.debug().mpc_sl_debug().cost_time();
 
   msg->debug.mpc_sl_debug.acceleration =
