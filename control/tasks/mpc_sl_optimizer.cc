@@ -289,10 +289,57 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   InitialMatrixState(debug);
 
   // increase ts in low speed
-
   mpc_ts_ = config_.solver_config().mpc_ts() *
             mpc_ts_interpolation_table_->Interpolate(
                 pnc::TruckStateProvider::speed());
+  // decrease ts in larger kappa
+  size_t average_kappa_start_point = injector_->matched_point_index();
+  size_t average_kappa_end_point =
+      injector_->matched_point_index() + 50 >
+              trajectory_analyzer_.trajectory_points().size()
+          ? trajectory_analyzer_.trajectory_points().size()
+          : injector_->matched_point_index() + 50;
+  double average_kappa_short = 0.0;
+  double average_kappa_long = 0.0;
+  if ((average_kappa_end_point - average_kappa_start_point) > 45) {
+    for (size_t i = average_kappa_start_point; i < average_kappa_end_point;
+         i++) {
+      if ((i - average_kappa_start_point) < 10) {
+        average_kappa_short +=
+            trajectory_analyzer_.trajectory_points()[i].path_point().kappa();
+      }
+      average_kappa_long +=
+          trajectory_analyzer_.trajectory_points()[i].path_point().kappa();
+    }
+
+    average_kappa_short = average_kappa_short / 10;
+    average_kappa_long = average_kappa_long /
+                         (average_kappa_end_point - average_kappa_start_point);
+    ADEBUG << "average_kappa_start_point:" << average_kappa_start_point
+           << ", average_kappa_end_point: " << average_kappa_end_point
+           << ", average_kappa_short: " << average_kappa_short
+           << ", average_kappa_long: " << average_kappa_long;
+
+  } else {
+    average_kappa_short = 0.0;
+    average_kappa_long = 0.0;
+  }
+
+  // if (std::fabs(average_kappa_short) >= 0.01) {
+  //   mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
+  //   ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
+  // }
+
+  if (std::fabs(average_kappa_short) >= 0.02) {
+    mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
+    ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
+  }
+
+  // if (std::fabs(average_kappa_long) >= 0.005) {
+  //   mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
+  //   ADEBUG << " average_kappa_long_mpc_ts_:" << mpc_ts_;
+  // }
+
   if (config_.enable_delayed_model()) {
     matrix_ad_(2, 3) = 1.0 * mpc_ts_;
     matrix_ad_(4, 4) = 1 - 1 / steering_tau_ * mpc_ts_;
@@ -844,6 +891,38 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
     ADEBUG << "matrix_r_updated_(1, 1): " << matrix_r_updated_(1, 1);
     ADEBUG << "matrix_rd_updated_(1, 1): " << matrix_rd_updated_(1, 1);
   }
+
+  // size_t average_kappa_start_point = injector_->matched_point_index();
+  // size_t average_kappa_end_point =
+  //     injector_->matched_point_index() + 10 >
+  //             trajectory_analyzer_.trajectory_points().size()
+  //         ? trajectory_analyzer_.trajectory_points().size()
+  //         : injector_->matched_point_index() + 10;
+  // double average_kappa = 0.0;
+  // if ((average_kappa_end_point - average_kappa_start_point) > 5) {
+  //   for (size_t i = average_kappa_start_point; i < average_kappa_end_point;
+  //        i++) {
+  //     average_kappa +=
+  //         trajectory_analyzer_.trajectory_points()[i].path_point().kappa();
+  //   }
+
+  //   average_kappa =
+  //       average_kappa / (average_kappa_end_point -
+  //       average_kappa_start_point);
+  //   ADEBUG << "average_kappa_start_point:" << average_kappa_start_point
+  //          << ", average_kappa11: " << average_kappa;
+  // } else {
+  //   average_kappa = 0.0;
+  // }
+
+  // if (std::fabs(average_kappa) >= 0.01) {
+  //   matrix_r_updated_(0, 0) = matrix_r_(0, 0) / 10;
+  //   matrix_rd_updated_(0, 0) = matrix_rd_(10, 0) / 10;
+  // }
+  // if (std::fabs(average_kappa) >= 0.02) {
+  //   matrix_r_updated_(0, 0) = matrix_r_(0, 0) / 50;
+  //   matrix_rd_updated_(0, 0) = matrix_rd_(10, 0) / 50;
+  // }
 
   mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
                             matrix_r_updated_, matrix_rd_updated_);
