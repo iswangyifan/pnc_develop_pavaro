@@ -184,6 +184,7 @@ class DynamicModelNode : public rclcpp::Node {
   double l_1_;
   double v_x1_;
   double a_x1_;
+  double kappa_;
 
   double x_2_;
   double y_2_;
@@ -229,9 +230,9 @@ class DynamicModelNode : public rclcpp::Node {
   std::unique_ptr<planning_msgs::msg::Planning> planning_traj_;
 
   // torque control param
-  double R = 0.525;        // 轮胎半径
-  double M = 11446.0;      // 车重
-  double g = 9.8;          // 重力加速度
+  double R = 0.525;            // 轮胎半径
+  double M = 11446.0;            // 车重
+  double g = 9.8;         // 重力加速度
   double f = 0.015;        // 滚阻
   double Ca = 0.8;         // 风阻系数
   double A = 8.5;          // 迎风面积
@@ -243,14 +244,16 @@ class DynamicModelNode : public rclcpp::Node {
   double default_start_heading_ = -0.0152659;
 
   double real_vehicle_torque_ = 0.0;
-  bool is_first_control_ = true;
 
   // map
   std::string map_data_path_;
   std::string map_name_;
 
-  std::deque<double> steer_command_buffer_;  // for delay model
-  size_t vehicle_not_move_cout_ = 0;
+  int prev_point_index_ = 0;
+  int next_point_index_ = 0;
+
+  common_msgs::msg::TrajectoryPoint prev_point_;
+  common_msgs::msg::TrajectoryPoint next_point_;
 };
 
 }  // namespace simulator
