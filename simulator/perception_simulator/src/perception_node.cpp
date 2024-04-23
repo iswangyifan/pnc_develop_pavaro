@@ -195,7 +195,7 @@ void PerceptionNode::UpdateObject() {
             // lon_lat to utm
             double utm_x, utm_y;
             ProjectionTool::convert_lonlat2utm(
-                double(it.x) / 1e8, double(it.y) / 1e8, utm_x, utm_y);
+                double(it.x) / 1e7, double(it.y) / 1e7, utm_x, utm_y);
             points.emplace_back(std::move(utm_x), std::move(utm_y));
           }
 
@@ -226,9 +226,11 @@ void PerceptionNode::UpdateObject() {
       double next_s = s + obj.second->v * delta_t;
       double next_x, next_y;
       line_segs.GetXY(next_s, &next_x, &next_y);
-      obj.second->heading = (pnc::Vec2d(next_x, next_y) -
-                             pnc::Vec2d(obj.second->x, obj.second->y))
-                                .Angle();
+      double project_x, project_y;
+      line_segs.GetXY(s, &project_x, &project_y);
+      obj.second->heading =
+          (pnc::Vec2d(next_x, next_y) - pnc::Vec2d(project_x, project_y))
+              .Angle();
       obj.second->x = next_x;
       obj.second->y = next_y;
 
