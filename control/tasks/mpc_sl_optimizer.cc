@@ -896,15 +896,15 @@ void MpcSlOptimizer::PredictedTrajectoryCalculation(
       predicted_sum_x_ = 0.0;
       predicted_sum_y_ = 0.0;
     } else {
+      // predicted_sum_x_ +=
+      //     resample_trajectory_[resample_station_index].v() *
+      //     std::cos(predicted_trajectory_[i].path_point().theta()) *
+      //     mpc_ts_;
+      // predicted_sum_y_ +=
+      //     resample_trajectory_[resample_station_index].v() *
+      //     std::sin(predicted_trajectory_[i].path_point().theta()) *
+      //     mpc_ts_;
       predicted_sum_x_ +=
-          //     resample_trajectory_[resample_station_index].v() *
-          //     std::cos(predicted_trajectory_[i].path_point().theta()) *
-          //     mpc_ts_;
-          // predicted_sum_y_ +=
-          //     resample_trajectory_[resample_station_index].v() *
-          //     std::sin(predicted_trajectory_[i].path_point().theta()) *
-          //     mpc_ts_;
-          predicted_sum_x_ +=
           predicted_state->at(i * state_size_ + 3) *
           std::cos(predicted_trajectory_[i].path_point().theta()) * mpc_ts_;
       predicted_sum_y_ +=
