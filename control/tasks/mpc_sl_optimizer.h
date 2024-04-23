@@ -42,8 +42,12 @@ class MpcSlOptimizer : public Task {
   void UpdateMatrixStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
   void UpdateQRMatrix(MpcSlDebug* const debug);
+  void UpdateMpcTs();
+  void PerformanceAnalysis(const std::vector<double>& predicted_state,
+                           const std::vector<double>& control_cmd,
+                           MpcSlDebug* const debug);
 
-  void CalculatePredictedTrajectory(
+  void PredictedTrajectoryCalculation(
       const std::vector<double>* const predicted_state,
       MpcSlDebug* const debug);
   void UpdateStateForDelayCompensation();
@@ -125,15 +129,10 @@ class MpcSlOptimizer : public Task {
   double cost_of_state_lat_ = 0.0;
   double cost_of_state_speed_ = 0.0;
   double cost_of_state_heading_ = 0.0;
-  double cost_of_control_acc_ = 0.0;
-  double cost_of_control_steer_ = 0.0;
-  double cost_of_control_rate_acc_ = 0.0;
-  double cost_of_control_rate_phi_ = 0.0;
 
   double predicted_sum_x_ = 0.0;
   double predicted_sum_y_ = 0.0;
   double reference_acceleration_sum_ = 0;
-
 
   std::deque<double> control_command_buffer_;  // MPC output buffer for delay
   // time compensation.

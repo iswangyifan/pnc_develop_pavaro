@@ -288,68 +288,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   // init state
   InitialMatrixState(debug);
 
-  // increase ts in low speed
-  mpc_ts_ = config_.solver_config().mpc_ts() *
-            mpc_ts_interpolation_table_->Interpolate(
-                pnc::TruckStateProvider::speed());
-  // decrease ts in larger kappa
-  size_t average_kappa_start_point = injector_->matched_point_index();
-  size_t average_kappa_end_point =
-      injector_->matched_point_index() + 50 >
-              trajectory_analyzer_.trajectory_points().size()
-          ? trajectory_analyzer_.trajectory_points().size()
-          : injector_->matched_point_index() + 50;
-  double average_kappa_short = 0.0;
-  double average_kappa_long = 0.0;
-  if ((average_kappa_end_point - average_kappa_start_point) > 45) {
-    for (size_t i = average_kappa_start_point; i < average_kappa_end_point;
-         i++) {
-      if ((i - average_kappa_start_point) < 10) {
-        average_kappa_short +=
-            trajectory_analyzer_.trajectory_points()[i].path_point().kappa();
-      }
-      average_kappa_long +=
-          trajectory_analyzer_.trajectory_points()[i].path_point().kappa();
-    }
-
-    average_kappa_short = average_kappa_short / 10;
-    average_kappa_long = average_kappa_long /
-                         (average_kappa_end_point - average_kappa_start_point);
-    ADEBUG << "average_kappa_start_point:" << average_kappa_start_point
-           << ", average_kappa_end_point: " << average_kappa_end_point
-           << ", average_kappa_short: " << average_kappa_short
-           << ", average_kappa_long: " << average_kappa_long;
-
-  } else {
-    average_kappa_short = 0.0;
-    average_kappa_long = 0.0;
-  }
-
-  // if (std::fabs(average_kappa_short) >= 0.01) {
-  //   mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
-  //   ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
-  // }
-
-  if (std::fabs(average_kappa_short) >= 0.02) {
-    mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
-    ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
-  }
-
-  // if (std::fabs(average_kappa_long) >= 0.005) {
-  //   mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
-  //   ADEBUG << " average_kappa_long_mpc_ts_:" << mpc_ts_;
-  // }
-
-  if (config_.enable_delayed_model()) {
-    matrix_ad_(2, 3) = 1.0 * mpc_ts_;
-    matrix_ad_(4, 4) = 1 - 1 / steering_tau_ * mpc_ts_;
-    matrix_bd_(3, 1) = 1 * mpc_ts_;
-    matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
-  } else {
-    matrix_ad_(2, 3) = 1.0 * mpc_ts_;
-    matrix_bd_(3, 1) = 1.0 * mpc_ts_;
-  }
-  ADEBUG << " mpc_ts_:" << mpc_ts_;
+  UpdateMpcTs();
 
   // resample reference trajectory with mpc sampling time
   double mpc_init_start_time = matched_position_point_.relative_time();
@@ -383,8 +322,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
          << " , lon_lag_point_: " << lon_lag_point_;
 
   size_t max_point_threshold = 40;
-  // lon_exceed_point_ = std::min(lon_exceed_point_, max_point_threshold);
-  // lon_lag_point_ = std::min(lon_lag_point_, max_point_threshold);
+  lon_exceed_point_ = std::min(lon_exceed_point_, max_point_threshold);
+  lon_lag_point_ = std::min(lon_lag_point_, max_point_threshold);
 
   if (lon_exceed_point_ > 20) {
     AWARN << "longitudinal error may be too large !";
@@ -500,80 +439,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
 
-  // calculate predicted trajectory and state cost
-  cost_of_state_lon_ = 0.0;
-  cost_of_state_lat_ = 0.0;
-  cost_of_state_speed_ = 0.0;
-  cost_of_state_heading_ = 0.0;
-
-  CalculatePredictedTrajectory(&predicted_state, debug);
-
-  // calculate control cost
-  cost_of_control_acc_ = 0.0;
-  cost_of_control_steer_ = 0.0;
-  cost_of_control_rate_acc_ = 0.0;
-  cost_of_control_rate_phi_ = 0.0;
-
-  for (size_t i = 0; i < control_horizon_; i++) {
-    cost_of_control_steer_ += matrix_r_updated_(0, 0) * control_cmd[i * 2 + 0] *
-                              control_cmd[i * 2 + 0];
-    cost_of_control_acc_ += matrix_r_updated_(1, 1) * control_cmd[i * 2 + 1] *
-                            control_cmd[i * 2 + 1];
-
-    if (i < control_horizon_ - 1) {
-      cost_of_control_rate_phi_ +=
-          matrix_rd_updated_(0, 0) *
-          (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]) *
-          (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]);
-      cost_of_control_rate_acc_ +=
-          matrix_rd_updated_(1, 1) *
-          (control_cmd[i * 2 + 3] - control_cmd[i * 2 + 1]) *
-          (control_cmd[i * 2 + 3] - control_cmd[i * 2 + 1]);
-    }
-  }
-
-  double total_cost = cost_of_state_lon_ + cost_of_state_lat_ +
-                      cost_of_state_speed_ + cost_of_state_heading_ +
-                      cost_of_control_acc_ + cost_of_control_steer_ +
-                      cost_of_control_rate_acc_ + cost_of_control_rate_phi_;
-  if (total_cost < 0.001) {
-    total_cost = 0.001;
-  }
-
-  cost_of_state_lon_ /= total_cost;
-  cost_of_state_lat_ /= total_cost;
-  cost_of_state_speed_ /= total_cost;
-  cost_of_state_heading_ /= total_cost;
-  double state_cost_precept = (cost_of_state_lon_ + cost_of_state_lat_ +
-                               cost_of_state_speed_ + cost_of_state_heading_) *
-                              100.0;
-  debug->set_cost_of_lateral(cost_of_state_lat_ * 100.0);
-  debug->set_cost_of_heading(cost_of_state_heading_ * 100.0);
-  debug->set_cost_of_station(cost_of_state_lon_ * 100.0);
-  debug->set_cost_of_speed(cost_of_state_speed_ * 100.0);
-  debug->set_state_cost_precept(state_cost_precept);
-
-  ADEBUG << "cost_of_state_lon_ = " << cost_of_state_lon_ * 100.0 << " %%"
-         << ", cost_of_state_lat_ = " << cost_of_state_lat_ * 100.0 << " %%"
-         << ", cost_of_state_speed_ = " << cost_of_state_speed_ * 100.0 << " %%"
-         << ", cost_of_state_heading_ = " << cost_of_state_heading_ * 100.0
-         << " %%"
-         << ", state_cost_precept = " << state_cost_precept << " %%.";
-
-  cost_of_control_acc_ /= total_cost;
-  cost_of_control_steer_ /= total_cost;
-  double control_cost_precept =
-      (cost_of_control_acc_ + cost_of_control_steer_) * 100.0;
-  debug->set_control_cost_precept(control_cost_precept);
-
-  cost_of_control_rate_acc_ /= total_cost;
-  cost_of_control_rate_phi_ /= total_cost;
-  double control_rate_cost_precept =
-      (cost_of_control_rate_acc_ + cost_of_control_rate_phi_) * 100.0;
-  ADEBUG << "control_cost_precept = " << control_cost_precept << " %%"
-         << ", control_rate_cost_precept = " << control_rate_cost_precept
-         << " %%.";
-  debug->set_control_rate_cost_precept(control_rate_cost_precept);
+  PerformanceAnalysis(predicted_state, control_cmd, debug);
 
   pre_predicted_state_ = std::move(predicted_state);
   pre_control_cmd_ = std::move(control_cmd);
@@ -584,6 +450,71 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_cost_time(task_end_time - task_start_time);
 
   return true;
+}
+
+void MpcSlOptimizer::UpdateMpcTs() {
+  // increase ts in low speed
+  mpc_ts_ = config_.solver_config().mpc_ts() *
+            mpc_ts_interpolation_table_->Interpolate(
+                pnc::TruckStateProvider::speed());
+  // decrease ts in larger kappa, need optimize
+  size_t average_kappa_start_point = injector_->matched_point_index();
+  size_t average_kappa_end_point =
+      injector_->matched_point_index() + 50 >
+              trajectory_analyzer_.trajectory_points().size()
+          ? trajectory_analyzer_.trajectory_points().size()
+          : injector_->matched_point_index() + 50;
+  double average_kappa_short = 0.0;
+  double average_kappa_long = 0.0;
+  if ((average_kappa_end_point - average_kappa_start_point) > 45) {
+    for (size_t i = average_kappa_start_point; i < average_kappa_end_point;
+         i++) {
+      if ((i - average_kappa_start_point) < 10) {
+        average_kappa_short +=
+            trajectory_analyzer_.trajectory_points()[i].path_point().kappa();
+      }
+      average_kappa_long +=
+          trajectory_analyzer_.trajectory_points()[i].path_point().kappa();
+    }
+
+    average_kappa_short = average_kappa_short / 10;
+    average_kappa_long = average_kappa_long /
+                         (average_kappa_end_point - average_kappa_start_point);
+    ADEBUG << "average_kappa_start_point:" << average_kappa_start_point
+           << ", average_kappa_end_point: " << average_kappa_end_point
+           << ", average_kappa_short: " << average_kappa_short
+           << ", average_kappa_long: " << average_kappa_long;
+
+  } else {
+    average_kappa_short = 0.0;
+    average_kappa_long = 0.0;
+  }
+
+  // if (std::fabs(average_kappa_short) >= 0.01) {
+  //   mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
+  //   ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
+  // }
+
+  if (std::fabs(average_kappa_short) >= 0.02) {
+    mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
+    ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
+  }
+
+  // if (std::fabs(average_kappa_long) >= 0.005) {
+  //   mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
+  //   ADEBUG << " average_kappa_long_mpc_ts_:" << mpc_ts_;
+  // }
+
+  if (config_.enable_delayed_model()) {
+    matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+    matrix_ad_(4, 4) = 1 - 1 / steering_tau_ * mpc_ts_;
+    matrix_bd_(3, 1) = 1 * mpc_ts_;
+    matrix_bd_(4, 0) = 1 / steering_tau_ * mpc_ts_;
+  } else {
+    matrix_ad_(2, 3) = 1.0 * mpc_ts_;
+    matrix_bd_(3, 1) = 1.0 * mpc_ts_;
+  }
+  ADEBUG << " mpc_ts_:" << mpc_ts_;
 }
 
 void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
@@ -928,7 +859,8 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
                             matrix_r_updated_, matrix_rd_updated_);
 }
 
-void MpcSlOptimizer::CalculatePredictedTrajectory(
+// need double confirm
+void MpcSlOptimizer::PredictedTrajectoryCalculation(
     const std::vector<double>* const predicted_state, MpcSlDebug* const debug) {
   double relative_time_debug = matched_point_.relative_time();
   double previous_speed = 0.0;
@@ -965,10 +897,18 @@ void MpcSlOptimizer::CalculatePredictedTrajectory(
       predicted_sum_y_ = 0.0;
     } else {
       predicted_sum_x_ +=
-          resample_trajectory_[resample_station_index].v() *
+          //     resample_trajectory_[resample_station_index].v() *
+          //     std::cos(predicted_trajectory_[i].path_point().theta()) *
+          //     mpc_ts_;
+          // predicted_sum_y_ +=
+          //     resample_trajectory_[resample_station_index].v() *
+          //     std::sin(predicted_trajectory_[i].path_point().theta()) *
+          //     mpc_ts_;
+          predicted_sum_x_ +=
+          predicted_state->at(i * state_size_ + 3) *
           std::cos(predicted_trajectory_[i].path_point().theta()) * mpc_ts_;
       predicted_sum_y_ +=
-          resample_trajectory_[resample_station_index].v() *
+          predicted_state->at(i * state_size_ + 3) *
           std::sin(predicted_trajectory_[i].path_point().theta()) * mpc_ts_;
     }
     predicted_trajectory_[i].mutable_path_point()->set_x(0.0 +
@@ -1098,6 +1038,85 @@ void MpcSlOptimizer::UpdateStateForDelayCompensation() {
   ADEBUG << "compensated init state: " << current_state;
   matrix_state_(0, 0) = current_state(0, 0);
   matrix_state_(0, 1) = current_state(0, 1);
+}
+
+void MpcSlOptimizer::PerformanceAnalysis(
+    const std::vector<double>& predicted_state,
+    const std::vector<double>& control_cmd, MpcSlDebug* const debug) {
+  cost_of_state_lon_ = 0.0;
+  cost_of_state_lat_ = 0.0;
+  cost_of_state_speed_ = 0.0;
+  cost_of_state_heading_ = 0.0;
+
+  PredictedTrajectoryCalculation(&predicted_state, debug);
+
+  // calculate control cost
+  double cost_of_control_acc = 0.0;
+  double cost_of_control_steer = 0.0;
+  double cost_of_control_rate_acc = 0.0;
+  double cost_of_control_rate_steer = 0.0;
+
+  for (size_t i = 0; i < control_horizon_; i++) {
+    cost_of_control_steer += matrix_r_updated_(0, 0) * control_cmd[i * 2 + 0] *
+                             control_cmd[i * 2 + 0];
+    cost_of_control_acc += matrix_r_updated_(1, 1) * control_cmd[i * 2 + 1] *
+                           control_cmd[i * 2 + 1];
+
+    if (i < control_horizon_ - 1) {
+      cost_of_control_rate_steer +=
+          matrix_rd_updated_(0, 0) *
+          (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]) *
+          (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]);
+      cost_of_control_rate_acc +=
+          matrix_rd_updated_(1, 1) *
+          (control_cmd[i * 2 + 3] - control_cmd[i * 2 + 1]) *
+          (control_cmd[i * 2 + 3] - control_cmd[i * 2 + 1]);
+    }
+  }
+
+  double total_cost = cost_of_state_lon_ + cost_of_state_lat_ +
+                      cost_of_state_speed_ + cost_of_state_heading_ +
+                      cost_of_control_acc + cost_of_control_steer +
+                      cost_of_control_rate_acc + cost_of_control_rate_steer;
+  if (total_cost < 0.001) {
+    total_cost = 0.001;
+  }
+
+  cost_of_state_lon_ /= total_cost;
+  cost_of_state_lat_ /= total_cost;
+  cost_of_state_speed_ /= total_cost;
+  cost_of_state_heading_ /= total_cost;
+  double state_cost_precept = (cost_of_state_lon_ + cost_of_state_lat_ +
+                               cost_of_state_speed_ + cost_of_state_heading_) *
+                              100.0;
+  debug->set_cost_of_lateral(cost_of_state_lat_ * 100.0);
+  debug->set_cost_of_heading(cost_of_state_heading_ * 100.0);
+  debug->set_cost_of_station(cost_of_state_lon_ * 100.0);
+  debug->set_cost_of_speed(cost_of_state_speed_ * 100.0);
+  debug->set_state_cost_precept(state_cost_precept);
+
+  ADEBUG << "cost_of_state_lon_ = " << cost_of_state_lon_ * 100.0 << " %%"
+         << ", cost_of_state_lat_ = " << cost_of_state_lat_ * 100.0 << " %%"
+         << ", cost_of_state_speed_ = " << cost_of_state_speed_ * 100.0 << " %%"
+         << ", cost_of_state_heading_ = " << cost_of_state_heading_ * 100.0
+         << " %%";
+
+  cost_of_control_acc /= total_cost;
+  cost_of_control_steer /= total_cost;
+  double control_cost_precept =
+      (cost_of_control_acc + cost_of_control_steer) * 100.0;
+  debug->set_control_cost_precept(control_cost_precept);
+
+  cost_of_control_rate_acc /= total_cost;
+  cost_of_control_rate_steer /= total_cost;
+  double control_rate_cost_precept =
+      (cost_of_control_rate_acc + cost_of_control_rate_steer) * 100.0;
+  ADEBUG << "cost_of_control_acc = " << cost_of_control_acc << " %%"
+         << ", cost_of_control_steer = " << cost_of_control_steer << " %%."
+         << "cost_of_control_rate_acc = " << cost_of_control_rate_acc << " %%"
+         << ", cost_of_control_rate_steer = " << cost_of_control_rate_steer
+         << " %%.";
+  debug->set_control_rate_cost_precept(control_rate_cost_precept);
 }
 
 void MpcSlOptimizer::Reset() {}
