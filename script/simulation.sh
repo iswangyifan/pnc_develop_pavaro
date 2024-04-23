@@ -32,21 +32,31 @@ map_name="map"  #"map_wuhan"
 if [ $use_map_engine == "false" ];then
   default_loc="x:=79.8727 y:=-34.3851 heading:=-1.5852659"
 else
-#   default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
-  default_loc="x:=524011.82155045331455767 y:=4302676.5500524677336216 heading:=-0.194098066" # 外环起点
-#   default_loc="x:=523175.08021148707484826 y:=4303202.90602174960076809 heading:=-2.525107452" # 动态广场起点
-#   default_loc="x:=523449.40894955198746175 y:=4303710.24387155659496784 heading:=-2.37211189" # 隧道起点
-#   default_loc="x:=523592.1409770185709931 y:=4303320.42097348812967539 heading:=-0.035866516" # 隧道起点（环岛附近）
-  # default_loc="x:=224761.0440 y:=3369621.3291  heading:=-1.22738534177"  # 武汉测试场
-#   default_loc="x:=223899.058 y:=3369191.945 heading:=3.0145850404775"  # 武汉外场
-#   default_loc="x:=521917.58004594146 y:=4302890.513278802 heading:=0.6322"  # zhongsheng_road_south_right_first_lane
-#   default_loc="x:=521959.9788526079 y:=4302827.901065848 heading:=0.6960498193834321"  # zhongsheng_road_south_right_second_lane
-#   default_loc="x:=519740.30785024 y:=4305951.742162 heading:=-2.622218"  # zhongsheng_road_north_right_first_lane
-#   default_loc="x:=519746.28680591733 y:=4305947.937103186 heading:=-2.583683904175592"  # zhongsheng_road_north_right_seond_lane
-
-#   default_loc="x:=570304.27 y:=4318074.08 heading:=-3.08" # European Road 
-
-
+# default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
+# default_loc="x:=524011.82155045331455767 y:=4302676.5500524677336216 heading:=-0.194098066" # 外环起点
+default_loc="x:=568966.168 y:=4320368.359 heading:=0.22" # 保税区演示路线起点
+# default_loc="x:=568714.4082 y:=4323731.8813 heading:=1.143721" # 9号路起点
+# default_loc="x:=565440.55 y:=4325192.22 heading:=1.149352" # 9号路 应急车道起点
+# default_loc="x:=564089.43 y:=4325757.85 heading:=-1.99" # 9号路 出匝道
+# default_loc="x:=567664.835 y:=4324171.539 heading:=-1.992" # 9号路 西向东最后一段
+# default_loc="x:=570304.27 y:=4318074.08 heading:=-3.08" # European Road 
+# default_loc="x:=570809.87 y:=4316219.25 heading:=-2.73" # European Road 应急车道前
+# default_loc="x:=570895.29 y:=4314759.42 heading:=-3.34" # European Road 南端右转弯
+# default_loc="x:=570023.50 y:=4317435.07 heading:=0.22" # Asia Road
+# default_loc="x:=470803.15541 y:=4399269.8108205 heading:=0.0477871141044" # 通州测试场右一车道起点
+# default_loc="x:=470799.90 y:=4399264.94 heading:=0.0477871141044" # 通州测试场右二车道起点
+# default_loc="x:=470857.75 y:=4399531.39 heading:=-3.056" # 通州测试场直道起点右一车道
+# default_loc="x:=470863.57 y:=4399542.19 heading:=-3.056" # 通州测试场直道起点右三车道
+# default_loc="x:=470866.32 y:=4399553.11 heading:=-3.056" # 通州测试场直道起点右四车道
+# default_loc="x:=523175.08021148707484826 y:=4303202.90602174960076809 heading:=-2.525107452" # 动态广场起点
+# default_loc="x:=523449.40894955198746175 y:=4303710.24387155659496784 heading:=-2.37211189" # 隧道起点
+# default_loc="x:=523592.1409770185709931 y:=4303320.42097348812967539 heading:=-0.035866516" # 隧道起点（环岛附近）
+# default_loc="x:=224761.0440 y:=3369621.3291  heading:=-1.22738534177"  # 武汉测试场
+# default_loc="x:=223899.058 y:=3369191.945 heading:=3.0145850404775"  # 武汉外场
+# default_loc="x:=521917.58004594146 y:=4302890.513278802 heading:=0.6322"  # zhongsheng_road_south_right_first_lane
+# default_loc="x:=521959.9788526079 y:=4302827.901065848 heading:=0.6960498193834321"  # zhongsheng_road_south_right_second_lane
+# default_loc="x:=519740.30785024 y:=4305951.742162 heading:=-2.622218"  # zhongsheng_road_north_right_first_lane
+# default_loc="x:=519746.28680591733 y:=4305947.937103186 heading:=-2.583683904175592"  # zhongsheng_road_north_right_seond_lane
 fi
 
 if [[ $# -gt 0 ]] 
@@ -64,7 +74,7 @@ source /deepway/integration/install/setup.bash
 
 source_cmd="source /deepway/integration/install/setup.bash;"
 
-ros2 bag record -a -x /clock -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
+# ros2 bag record -a -x /clock -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
 
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 
