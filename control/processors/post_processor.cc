@@ -32,13 +32,23 @@ bool PostProcessor::Proc(const LocalView &local_view,
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
   auto debug = control_command->mutable_debug()->mutable_post_debug();
-  debug->Clear();
 
   if (first_frame_) {
     first_frame_ = false;
   }
   if (injector_->estop()) {
-    AERROR << "estop control command !";
+    if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
+        local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
+      if (std::fabs(pnc::TruckStateProvider::speed()) < 0.5) {
+        AINFO << "postprocessor estop control command !";
+      } else {
+        AERROR << "postprocessor estop control command !";
+      }
+
+    } else {
+      ADEBUG << "postprocessor estop control command !";
+    }
+    debug->set_is_estop(true);
     // set emergency stop command
     control_command->set_wheel_torque(0.0);
     if (!first_frame_) {
@@ -61,7 +71,8 @@ bool PostProcessor::Proc(const LocalView &local_view,
   control_command->mutable_header()->set_module_name("control");
   control_command->mutable_header()->set_sequence_num(++control_count_);
 
-  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL || local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
+  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
+      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
     control_command->set_decelerate_isvalid(true);
     control_command->set_wheel_torque_isvalid(true);
     control_command->set_steering_isvalid(true);
@@ -89,12 +100,15 @@ bool PostProcessor::Proc(const LocalView &local_view,
       local_view.trajectory->vehicle_body_control().epb_request());
 
   // visualization_debug
-  const double visualization_debug_time = pnc::Time::NowInMilliSeconds();
-  ControlVisualization(control_command);
-  ADEBUG << "visualization_debug_time:"
-         << pnc::Time::NowInMilliSeconds() - visualization_debug_time << " ms.";
+  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
+      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
+    const double visualization_debug_time = pnc::Time::NowInMilliSeconds();
+    ControlVisualization(control_command);
+    ADEBUG << "visualization_debug_time:"
+           << pnc::Time::NowInMilliSeconds() - visualization_debug_time
+           << " ms.";
+  }
 
-  ADEBUG << "control_count:" << control_count_;
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
 
@@ -248,34 +262,33 @@ void PostProcessor::ControlVisualization(
   }
 }
 
-//steer
-  // pnc::Chart *chart_steer =
-  //     control_command->mutable_visualization_debug()->add_charts();
-  // chart_steer->set_title("steer_resample_vs_predicted");
-  // chart_steer->mutable_options()->mutable_x()->set_min(0);
-  // chart_steer->mutable_options()->mutable_x()->set_max(2.1);
-  // chart_steer->mutable_options()->mutable_x()->set_label_string("t(s)");
-  // chart_steer->mutable_options()->mutable_y()->set_label_string("steer(rad)");
-  // chart_steer->mutable_options()->mutable_y()->set_min(-1.0);
-  // chart_steer->mutable_options()->mutable_y()->set_max(1.0);
+// steer
+// pnc::Chart *chart_steer =
+//     control_command->mutable_visualization_debug()->add_charts();
+// chart_steer->set_title("steer_resample_vs_predicted");
+// chart_steer->mutable_options()->mutable_x()->set_min(0);
+// chart_steer->mutable_options()->mutable_x()->set_max(2.1);
+// chart_steer->mutable_options()->mutable_x()->set_label_string("t(s)");
+// chart_steer->mutable_options()->mutable_y()->set_label_string("steer(rad)");
+// chart_steer->mutable_options()->mutable_y()->set_min(-1.0);
+// chart_steer->mutable_options()->mutable_y()->set_max(1.0);
 
-  // pnc::Line *line_resample_steer = chart_steer->add_line();
-  // line_resample_steer->set_label("resample");
-  // (*line_resample_steer->mutable_properties())["color"] = "k";
-  // pnc::Line *line_predicted_steer = chart_steer->add_line();
-  // line_predicted_steer->set_label("predicted");
-  // (*line_predicted_steer->mutable_properties())["color"] = "r";
+// pnc::Line *line_resample_steer = chart_steer->add_line();
+// line_resample_steer->set_label("resample");
+// (*line_resample_steer->mutable_properties())["color"] = "k";
+// pnc::Line *line_predicted_steer = chart_steer->add_line();
+// line_predicted_steer->set_label("predicted");
+// (*line_predicted_steer->mutable_properties())["color"] = "r";
 
-  // for (size_t i = 0; i < predicted_trajectory.size(); i++) {
-  //   pnc::Point2D *point2d = line_resample_steer->add_point();
-  //   point2d->set_x(predicted_trajectory[i].relative_time());
-  //   point2d->set_y(resample_trajectory[i].path_point().theta());
+// for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+//   pnc::Point2D *point2d = line_resample_steer->add_point();
+//   point2d->set_x(predicted_trajectory[i].relative_time());
+//   point2d->set_y(resample_trajectory[i].path_point().theta());
 
-  //   pnc::Point2D *point = line_predicted_steer->add_point();
-  //   point->set_x(predicted_trajectory[i].relative_time());
-  //   point->set_y(predicted_trajectory[i].path_point().theta());
-  // }
-
+//   pnc::Point2D *point = line_predicted_steer->add_point();
+//   point->set_x(predicted_trajectory[i].relative_time());
+//   point->set_y(predicted_trajectory[i].path_point().theta());
+// }
 
 }  // namespace control
 }  // namespace deepway

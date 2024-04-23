@@ -16,5 +16,7 @@ DEFINE_string(scenario_algin_config_file,
               "/deepway/src/pnc/configs/control/scenarios/algin_config.pb.txt",
               "The algin scenario configuration file");
 
+DEFINE_bool(enable_control_test, false, "enable control module test mode");
+
 }  // namespace control
 }  // namespace deepway

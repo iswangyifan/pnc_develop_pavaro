@@ -41,6 +41,7 @@ message MpcOptimizerConfig {
   optional double enable_endpoint_lat_path_threshold = 31;
   optional double matched_point_switch_speed_threshold = 32;
   optional GainScheduler preview_time_gain_scheduler = 33;
+  optional bool enable_mpc_optimizer_task = 34;
 }
 
 message WheelTorqueOptimizerConfig {
@@ -96,6 +97,55 @@ message SteerAngleOptimizerConfig {
   optional bool enable_steer_angle_filter = 8;
   optional GainScheduler steer_rate_gain_scheduler = 9;
   optional bool enable_steering_offset = 10;
+
+  optional double steering_offset_speed_threshold = 11;
+  optional double steering_offset_steer_threshold = 12;
+  optional int32 steering_offset_buffer_length = 13;
+  optional double steering_offset_max_limit = 14;
+}
+
+message MpcSlOptimizerConfig {
+  optional bool enable_mpc_sl_optimizer_task = 1;
+  optional MpcSolverConfig solver_config = 2;
+
+  optional double weight_lat_error = 3;
+  optional double weight_heading_error = 4;
+  optional double weight_lon_error = 5;
+  optional double weight_speed_error = 6;
+  optional double weight_lat_f = 7;
+  optional double weight_heading_f = 8;
+  optional double weight_lon_f = 9;
+  optional double weight_speed_f = 10;
+
+  optional double weight_a = 11;
+  optional double weight_steer = 12;
+  optional double weight_jerk = 13;
+  optional double weight_steer_rate = 14;                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           
+
+  optional double delta_lat = 15;
+  optional double delta_heading = 16;
+  optional double delta_lon = 17;
+  optional double delta_speed = 18;
+  optional double delta_steer = 19;
+  optional bool enable_delayed_model = 20;
+  optional double vehicle_jerk_limit = 21;
+
+  optional GainScheduler lat_err_gain_scheduler = 22;
+  optional GainScheduler heading_gain_scheduler = 23;
+  optional GainScheduler station_gain_scheduler = 24;
+  optional GainScheduler speed_gain_scheduler = 25;
+
+  optional GainScheduler steer_weight_gain_scheduler = 26;
+  optional GainScheduler steer_rate_weight_gain_scheduler = 27;
+
+  optional double steering_input_delay = 28;
+  optional double acceleration_input_delay = 29;
+  optional double steering_tau = 30;
+  optional GainScheduler mpc_ts_gain_scheduler = 31;
+  optional double admissible_position_error = 32;
+  optional double admissible_yaw_error = 33;
+  optional bool enable_control_reference = 34;
+  optional bool enable_steering_input_delay_compensation = 35;
 }
 
 message MassIdentificationConfig {

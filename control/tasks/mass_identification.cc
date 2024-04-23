@@ -93,7 +93,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
   ++run_1Hz_count_;
 
   auto *debug = cmd->mutable_debug()->mutable_mass_identification_debug();
-  debug->Clear();
+  // debug->Clear();
   double timestamp_now = pnc::Time::NowInMilliSeconds();
   time_diff_s_ =
       std::max(std::min((timestamp_now - timestamp_last_) / (1e3), 1.0), 0.001);
@@ -211,27 +211,28 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
   v_ego_last_ = v_ego_filter;
 
   // debug info
-  debug->set_test(weight_mean_divide_);
+  debug->set_weight_mean_divide(weight_mean_divide_);
   debug->set_resistance_force_n(resistance_force_N);
   debug->set_whole_force(whole_force);
   debug->set_v_ego_filter(v_ego_filter);
   debug->set_whole_force_filter(whole_force_filter);
-  debug->set_accleration_x_by_v(accleration_x);
-  debug->set_accleration_x_mean_filter(accleration_x_mean_filter);
+  debug->set_acceleration_x_by_v(accleration_x);
+  debug->set_acceleration_x_mean_filter(accleration_x_mean_filter);
   debug->set_whole_force_mean_filter(whole_force_mean_filter);
   debug->set_deque_size(deque_x_.size());
   debug->set_weight_mean_divide_fast(weight_mean_divide_fast_raw_);
-  debug->set_weight_mean_divide(weight_mean_divide_raw_);
+  debug->set_weight_mean_divide_raw(weight_mean_divide_raw_);
   debug->set_stop_count_reset(stop_count_reset_);
   debug->set_stop_count(stop_count_);
-  debug->set_accleration_x_by_v_filter(accleration_x_filter);
+  debug->set_acceleration_x_by_v_filter(accleration_x_filter);
   return true;
 }
 
 bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
                                                    double y) {
-  ADEBUG << "deque_x_.size(): " << deque_x_.size() << ",data_size: " << data_size << ",x: " << x << 
-  ",sum_x_: " << sum_x_ << ",sum_x_ / deque_x_.size(): " << sum_x_ / deque_x_.size();
+  ADEBUG << "deque_x_.size(): " << deque_x_.size()
+         << ",data_size: " << data_size << ",x: " << x << ",sum_x_: " << sum_x_
+         << ",sum_x_ / deque_x_.size(): " << sum_x_ / deque_x_.size();
   if (deque_x_.size() >= data_size && x < (0.7 * sum_x_ / deque_x_.size())) {
     return false;
   }

@@ -40,8 +40,6 @@ message ControlCommand {
   optional bool wheel_torque_isvalid = 16;
   optional bool decelerate_isvalid = 17;
   optional bool steering_isvalid = 18;
-
-  
 }
 
 message Debug {
@@ -51,44 +49,38 @@ message Debug {
   optional LongitudinalDebug longitudinal_debug = 4;
   optional LateralDebug lateral_debug = 5;
   optional MassIdentificationDebug mass_identification_debug = 6;
+  optional MpcSlDebug mpc_sl_debug = 7;
 
-  optional double record_time = 13;
-  optional double cost_time = 15;
+  optional double relative_record_time = 13;
+  optional double control_cycle_time = 14;
+  optional double control_node_cost_time = 15;
 }
 
 message MpcDebug {
   repeated deepway.pnc.TrajectoryPoint predicted_trajectory = 1;
-  repeated double matrix_q_updated = 2;
-  repeated double matrix_r_updated = 3;
-  repeated double matrix_state = 4;
-  repeated deepway.pnc.TrajectoryPoint resample_trajectory = 5;
-  optional deepway.pnc.TrajectoryPoint matched_point = 6;
-  optional double calculated_cost_time = 7;  //[ms]
-  optional double acceleration = 8;
-  optional double steering = 9;
-  optional double jerk = 10;
-  optional double steer_angle_rate = 11;
-  optional double mpc_x_error_average = 12;
-  optional double mpc_y_error_average = 13;
-  optional double mpc_v_error_average = 14;
-  optional double mpc_phi_error_average = 15;
-  optional double iteration_number = 16;
-  optional double solve_status = 17;
-  optional double cost_time = 18;
+  repeated deepway.pnc.TrajectoryPoint resample_trajectory = 2;
+  optional deepway.pnc.TrajectoryPoint matched_point = 3;
+  optional double mpc_cost_time = 4;  //[ms]
+  optional double acceleration = 5;
+  optional double steering = 6;
 
-  optional double state_cost_precept = 19;
-  optional double control_cost_precept = 20;
-  optional double control_rate_cost_precept = 21;
-  optional double cost_of_state_x = 22;
-  optional double cost_of_state_y = 23;
-  optional double cost_of_state_v = 24;
-  optional double cost_of_state_phi = 25;
-  optional double mpc_s_error = 26;
-  optional double mpc_l_error = 27;
+  optional double iteration_number = 7;
+  optional double solve_status = 8;
+  optional double cost_time = 9;
+
+  optional double state_cost_precept = 10;
+  optional double control_cost_precept = 11;
+  optional double control_rate_cost_precept = 12;
+  optional double cost_of_state_x = 13;
+  optional double cost_of_state_y = 14;
+  optional double cost_of_state_v = 15;
+  optional double cost_of_state_phi = 16;
+  optional double mpc_s_error = 17;
+  optional double mpc_l_error = 18;
 }
 
 message PostDebug {
-  optional double test = 1;
+  optional double is_estop = 1;
   optional double cost_time = 2;
 }
 
@@ -97,7 +89,7 @@ message PreDebug {
   optional double localization_y = 2;
   optional double localization_heading = 3;
   optional double cost_time = 4;
-  optional double control_cycle_time = 5;
+
 }
 
 message LongitudinalDebug {
@@ -106,8 +98,8 @@ message LongitudinalDebug {
   optional double vehicle_mass = 3;
   optional deepway.pnc.TrajectoryPoint preview_point = 4;
   optional double cost_time = 5;
-  optional double test_1 = 6; // filted pitch angle
-  optional double test_2 = 7; // force_grade_resistance
+  optional double vehicle_pitch_angle = 6;
+  optional double force_grade_resistance = 7;
 }
 
 message LateralDebug {
@@ -119,19 +111,65 @@ message LateralDebug {
 }
 
 message MassIdentificationDebug {
-  optional double test = 1;
+  optional double weight_mean_divide = 1;
   optional double cost_time = 2;
   optional double resistance_force_n = 3;
   optional double whole_force = 4;
   optional double v_ego_filter = 5;
   optional double whole_force_filter = 6;
-  optional double accleration_x_by_v = 7;
-  optional double accleration_x_mean_filter = 8;
+  optional double acceleration_x_by_v = 7;
+  optional double acceleration_x_mean_filter = 8;
   optional double whole_force_mean_filter = 9;
   optional uint32 deque_size = 10;
-  optional double weight_mean_divide = 11;
+  optional double weight_mean_divide_raw = 11;
   optional uint32 stop_count_reset = 12;
   optional uint32 stop_count = 13;
   optional double weight_mean_divide_fast = 14;
-  optional double accleration_x_by_v_filter = 15;
+  optional double acceleration_x_by_v_filter = 15;
+}
+
+message MpcSlDebug {
+  optional double cost_time = 1;
+  repeated deepway.pnc.TrajectoryPoint resample_trajectory = 2;
+  repeated deepway.pnc.TrajectoryPoint predicted_trajectory = 3;
+
+  optional deepway.pnc.TrajectoryPoint matched_point = 4;
+  optional double mpc_s_error = 5;
+  optional double mpc_l_error = 6;
+  optional double s_matched = 7;
+  optional double s_dot_matched = 8;
+  optional deepway.pnc.TrajectoryPoint matched_position_point = 9;
+  optional double speed_error = 11;
+
+  optional double acceleration_feedback = 13;
+  optional double acceleration_error = 14;
+  optional double heading_error = 16;
+
+  optional double slmpc_cost_time = 17;  //[ms]
+  optional double acceleration = 18;
+  optional double steering = 19;
+
+  optional double iteration_number = 22;
+  optional double solve_status = 23;
+
+  optional double lateral_error_average = 24;
+  optional double heading_error_average = 25;
+  optional double station_error_average = 26;
+  optional double speed_error_average = 27;
+
+  optional double state_cost_precept = 28;
+  optional double control_cost_precept = 29;
+  optional double control_rate_cost_precept = 30;
+  optional double cost_of_lateral = 31;
+  optional double cost_of_heading = 32;
+  optional double cost_of_station = 33;
+  optional double cost_of_speed = 34;
+
+  optional double jerk_reference = 35;
+  optional double lon_jerk = 36;
+  optional double jerk_error = 37;
+  optional double lateral_error_rate = 38;
+  optional double lateral_acceleration = 39;
+  optional double lateral_jerk = 40;
+
 }

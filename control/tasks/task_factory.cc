@@ -6,9 +6,9 @@
 
 #include "control/tasks/mass_identification.h"
 #include "control/tasks/mpc_optimizer.h"
+#include "control/tasks/mpc_sl_optimizer.h"
 #include "control/tasks/steer_angle_optimizer.h"
 #include "control/tasks/wheel_torque_optimizer.h"
-
 
 namespace deepway {
 namespace control {
@@ -21,7 +21,7 @@ void TaskFactory::RegisterTasks(
     const std::shared_ptr<DependencyInjector>& injector) {
   task_map_[pnc::TaskType::MPC_OPTIMIZER] = std::make_shared<MpcOptimizer>(
       default_task_config_map_[pnc::TaskType::MPC_OPTIMIZER], injector);
-      
+
   task_map_[pnc::TaskType::MASS_IDENTIFICATION] =
       std::make_shared<MassIdentification>(
           default_task_config_map_[pnc::TaskType::MASS_IDENTIFICATION],
@@ -36,6 +36,9 @@ void TaskFactory::RegisterTasks(
       std::make_shared<SteerAngleOptimizer>(
           default_task_config_map_[pnc::TaskType::STEER_ANGLE_OPTIMIZER],
           injector);
+
+  task_map_[pnc::TaskType::MPC_SL_OPTIMIZER] = std::make_shared<MpcSlOptimizer>(
+      default_task_config_map_[pnc::TaskType::MPC_SL_OPTIMIZER], injector);
 
   // other task...
 }

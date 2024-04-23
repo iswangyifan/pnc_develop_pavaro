@@ -31,6 +31,32 @@ void TrajectoryAnalyzer::Update(
       planning_published_trajectory->trajectory_point().end());
 }
 
+void TrajectoryAnalyzer::ExtendTrajectoryInHeadingDirection() {
+  pnc::TrajectoryPoint back_point =  trajectory_points_.back();
+  double heading = back_point.path_point().theta();
+  double x = back_point.path_point().x();
+  double y = back_point.path_point().y();
+  double relative_time = back_point.relative_time();
+  double speed = back_point.v();
+
+  for (size_t i = 1; i <= 10; i++)
+  {
+    if (speed > 10.0) {
+        back_point.mutable_path_point()->set_x(x + 0.1* i * speed * std::cos(heading));
+        back_point.mutable_path_point()->set_y(y + 0.1* i * speed * std::sin(heading));
+    } else {
+        back_point.mutable_path_point()->set_x(x + i * std::cos(heading));
+        back_point.mutable_path_point()->set_y(y + i * std::sin(heading));
+    }
+    
+    
+   back_point.set_relative_time(relative_time + 0.1 * i);
+   back_point.set_a(0.0);
+   trajectory_points_.emplace_back(back_point);
+  }
+  
+}
+
 pnc::TrajectoryPoint TrajectoryAnalyzer::FindMinDistancePoint(
     const pnc::TrajectoryPoint &p0, const pnc::TrajectoryPoint &p1,
     const double x, const double y) const {
@@ -152,13 +178,13 @@ void TrajectoryAnalyzer::ToTrajectoryFrame(const double x, const double y,
   *ptr_s_dot = v * cos_delta_theta / one_minus_kappa_r_d;
 }
 
-pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByAbsoluteTime(
-    const double t) {
+std::pair<int, pnc::TrajectoryPoint>
+TrajectoryAnalyzer::QueryNearestPointByAbsoluteTime(const double t) {
   return QueryNearestPointByRelativeTime(t - header_time_);
 }
 
-pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
-    const double t) {
+std::pair<int, pnc::TrajectoryPoint>
+TrajectoryAnalyzer::QueryNearestPointByRelativeTime(const double t) {
   auto func_comp = [](const pnc::TrajectoryPoint &point,
                       const double relative_time) {
     return point.relative_time() < relative_time;
@@ -167,16 +193,16 @@ pnc::TrajectoryPoint TrajectoryAnalyzer::QueryNearestPointByRelativeTime(
   auto it_low = std::lower_bound(trajectory_points_.begin(),
                                  trajectory_points_.end(), t, func_comp);
 
-  index_start_ = it_low - trajectory_points_.begin();
+  size_t index = it_low - trajectory_points_.begin();
   if (it_low == trajectory_points_.begin()) {
-    return trajectory_points_.front();
+    return {0, trajectory_points_.front()};
   }
 
   if (it_low == trajectory_points_.end()) {
-    return trajectory_points_.back();
+    return {trajectory_points_.size() - 1, trajectory_points_.back()};
   }
 
-  return pnc::Interpolate(*(it_low - 1), *it_low, t);
+  return {index, pnc::Interpolate(*(it_low - 1), *it_low, t)};
 }
 
 const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()
@@ -187,20 +213,19 @@ const std::vector<pnc::TrajectoryPoint> &TrajectoryAnalyzer::trajectory_points()
 bool TrajectoryAnalyzer::ResampleTrajectory(
     const std::vector<double> &ref_time,
     std::vector<pnc::TrajectoryPoint> *const ret) {
-  unsigned int i = 1;
+  size_t i = 1;
   for (int j = 0; j < ref_time.size(); ++j) {
-    if (ref_time[j] >
-        trajectory_points_[trajectory_points_.size() - 1].relative_time()) {
-      i = trajectory_points_.size() - 1;
-    } else if (ref_time[j] < trajectory_points_[0].relative_time()) {
-      i = 1;
+    if (ref_time[j] >= trajectory_points_.back().relative_time()) {
+      ret->emplace_back(trajectory_points_[trajectory_points_.size() - 1]);
+    } else if (ref_time[j] <= trajectory_points_.front().relative_time()) {
+      ret->emplace_back(trajectory_points_[0]);
     } else {
       while (ref_time[j] > trajectory_points_[i].relative_time()) {
         ++i;
       }
+      ret->emplace_back(std::move(pnc::Interpolate(
+          trajectory_points_[i - 1], trajectory_points_[i], ref_time[j])));
     }
-    ret->emplace_back(std::move(pnc::Interpolate(
-        trajectory_points_[i - 1], trajectory_points_[i], ref_time[j])));
   }
 
   return true;

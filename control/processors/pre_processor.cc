@@ -30,24 +30,23 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   injector_->set_estop(false);
   injector_->estop_reason().clear();
 
-  // if hnp is not control, skip control tasks algorithm. disable this algorithms
-  // if (local_view->hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
-  //   injector_->set_estop(true);
-  //   injector_->set_estop_reason("hnp work status is not control.");
-  //   AERROR << "hnp work status is not control !";
-  // }
-
   // add override algorithms
 
   auto debug = cmd->mutable_debug()->mutable_pre_debug();
-  // debug->Clear();
 
   if (local_view->trajectory->trajectory_point().empty()) {
     injector_->set_estop(true);
     injector_->set_estop_reason("planning has no trajectory point.");
-    AERROR << "planning has no trajectory point, planning "
-              "header time :"
-           << local_view->trajectory->header().timestamp_sec();
+    // different condition of trajectory is empty.
+    if (std::fabs(pnc::TruckStateProvider::speed()) < 0.5) {
+      AINFO << "planning has no trajectory point, planning "
+               "header time :"
+            << local_view->trajectory->header().timestamp_sec();
+    } else {
+      AWARN << "planning has no trajectory point, planning "
+               "header time :"
+            << local_view->trajectory->header().timestamp_sec();
+    }
     return;
   }
 
@@ -58,7 +57,7 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     injector_->set_estop(true);
     injector_->set_estop_reason(
         "Planning message fallback in none control mode");
-    AERROR << "Planning message fallback in none control mode.";
+    AINFO << "Planning message fallback in none control mode.";
     return;
   }
 

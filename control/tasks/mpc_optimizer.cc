@@ -32,9 +32,9 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   matrix_ad_ = Eigen::MatrixXd::Identity(state_size_, state_size_);
   matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
   matrix_bd_(2, 0) = mpc_ts_;
-  matrix_cd_ = Eigen::MatrixXd::Zero(state_size_, 1);
+  matrix_cd_ = Eigen::VectorXd::Zero(state_size_);
   // init value
-  matrix_state_ = Eigen::VectorXd::Zero(state_size_, 1);
+  matrix_state_ = Eigen::VectorXd::Zero(state_size_);
 
   resample_trajectory_.resize(prediction_horizon_ + 1);
   predicted_trajectory_.resize(prediction_horizon_ + 1);
@@ -53,17 +53,17 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   if (!LoadMpcGainScheduler()) {
     return false;
   }
-
-  mpc_solver_.Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
-                   matrix_rd_, config_.delta_x(), config_.delta_y(),
-                   config_.delta_speed(), config_.delta_phi());
+  mpc_solver_ = std::make_shared<MpcXySolver>();
+  mpc_solver_->Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
+                    matrix_rd_, config_.delta_x(), config_.delta_y(),
+                    config_.delta_speed(), config_.delta_phi(), 0.0);
 
   ADEBUG << "set boundary parameters";
   UpdateControlBound();
 
-  mpc_solver_.SetControlBound(lower_control_bound_, upper_control_bound_,
-                              lower_control_rate_bound_,
-                              upper_control_rate_bound_);
+  mpc_solver_->SetControlBound(lower_control_bound_, upper_control_bound_,
+                               lower_control_rate_bound_,
+                               upper_control_rate_bound_);
 
   return true;
 }
@@ -71,7 +71,6 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
 void MpcOptimizer::loadTruckParameter() {
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   wheel_base_ = truck_param_.tractor_config().wheel_base();
-  // ADEBUG << "wheel_base: " << wheel_base_;
 
   steer_ratio_ = truck_param_.tractor_config().steer_ratio();
   // 850 to rads
@@ -179,8 +178,13 @@ bool MpcOptimizer::LoadMpcGainScheduler() {
 
 bool MpcOptimizer::Execute(const LocalView& local_view,
                            ControlCommand* const cmd) {
-  auto status = ComputeControlCommand(local_view, cmd);
-  return status;
+  if (config_.enable_mpc_optimizer_task()) {
+    auto status = ComputeControlCommand(local_view, cmd);
+    return status;
+  } else {
+    ADEBUG << "skip mass mpc optimizer task by config. ";
+    return true;
+  }
 }
 
 bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
@@ -190,7 +194,6 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   trajectory_analyzer_.Update(local_view.trajectory.get());
 
   auto debug = cmd->mutable_debug()->mutable_mpc_debug();
-  // debug->Clear();
 
   if (trajectory_analyzer_.trajectory_points().empty()) {
     AERROR << "planning is empty!";
@@ -208,13 +211,14 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   } else {
     // calculated matched point based on time
     double current_control_time = pnc::Time::NowInSeconds();
-    // ADEBUG << " matched point time: = " << std::fixed
-    //        << std::setprecision(10) << current_control_time << " s. ";
+    ADEBUG << " matched point time: = " << std::fixed << std::setprecision(10)
+           << current_control_time << " s. ";
     if (pnc::TruckStateProvider::speed() >
         config_.matched_point_switch_speed_threshold()) {
-      matched_point_ =
+      auto result =
           std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
               current_control_time));
+      matched_point_ = result.second;
     } else {
       matched_point_ =
           std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
@@ -341,18 +345,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   // update Q R
   UpdateQRMatrix(debug);
 
-  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
-    mpc_solver_.ResetFirstControlBound();
-  }
-
-  if (local_view.trajectory->is_replan()) {
-    mpc_solver_.ResetFirstControlBound();
-  }
-
   double steer_angle_raw = 0.0;
-  double steer_angle_rate_raw = 0.0;
   double acc_raw = 0.0;
-  double jerk_raw = 0.0;
 
   // raw predicted state vec
   std::vector<double> predicted_state;
@@ -365,23 +359,28 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   auto start_time = pnc::Time::NowInMilliSeconds();
 
-  mpc_solver_.Update(matrix_a_vec_, matrix_b_vec_, matrix_c_vec_, matrix_state_,
-                     reference_state_vec_);
+  Eigen::VectorXd control_value = Eigen::VectorXd::Zero(control_size_);
+  std::vector<Eigen::VectorXd> reference_control_vec =
+      std::vector<Eigen::VectorXd>(prediction_horizon_ + 1, control_value);
+
+  mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_c_vec_,
+                      matrix_state_, reference_state_vec_,
+                      reference_control_vec);
 
   if (config_.solver_config().enable_warm_start()) {
     if (mpc_failure_count_ == 0) {
-      mpc_solver_.SetWarmStart(pre_predicted_state_, pre_control_cmd_);
+      mpc_solver_->SetWarmStart(pre_predicted_state_, pre_control_cmd_);
     }
   }
 
   ADEBUG << "MPC construction time = "
          << pnc::Time::NowInMilliSeconds() - start_time << " ms. ";
 
-  if (!mpc_solver_.Solve(&predicted_state, &control_cmd)) {
+  if (!mpc_solver_->Solve(&predicted_state, &control_cmd)) {
     mpc_failure_count_++;
     AERROR << "MPC solver failed, count: " << mpc_failure_count_;
-    debug->set_solve_status(mpc_solver_.SolveStatus());
-    debug->set_iteration_number(mpc_solver_.IterationNumber());
+    debug->set_solve_status(mpc_solver_->SolveStatus());
+    debug->set_iteration_number(mpc_solver_->IterationNumber());
     // calculate failure at first time
     if (pre_control_cmd_.empty()) {
       AERROR << "MPC solver failed at first time!";
@@ -399,26 +398,22 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     }
 
   } else {
-    debug->set_solve_status(mpc_solver_.SolveStatus());
-    debug->set_iteration_number(mpc_solver_.IterationNumber());
+    debug->set_solve_status(mpc_solver_->SolveStatus());
+    debug->set_iteration_number(mpc_solver_->IterationNumber());
     mpc_failure_count_ = 0;
     // ADEBUG << "MPC solver success !";
   }
 
   auto end_time = pnc::Time::NowInMilliSeconds();
-  debug->set_calculated_cost_time(end_time - start_time);
+  debug->set_mpc_cost_time(end_time - start_time);
   ADEBUG << "MPC calculating time = " << end_time - start_time << " ms. ";
 
   acc_raw = control_cmd[0];
   steer_angle_raw = control_cmd[1];
-  jerk_raw = (control_cmd[2] - control_cmd[0]) / mpc_ts_;
-  steer_angle_rate_raw = (control_cmd[3] - control_cmd[1]) / mpc_ts_;
 
   // mpc calculation result
   injector_->set_acceleration(acc_raw);
   injector_->set_steering(steer_angle_raw);
-  injector_->set_jerk(jerk_raw);
-  injector_->set_steer_angle_rate(steer_angle_rate_raw);
   ADEBUG << "raw acceleration : " << acc_raw
          << ", raw steering : " << steer_angle_raw;
 
@@ -432,8 +427,6 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   debug->set_acceleration(acc_raw);
   debug->set_steering(steer_angle_raw);
-  debug->set_jerk(jerk_raw);
-  debug->set_steer_angle_rate(steer_angle_rate_raw);
 
   // calculate predicted trajectory and state cost
   cost_of_state_x_ = 0.0;
@@ -554,14 +547,6 @@ void MpcOptimizer::UpdateStateMatrix(MpcDebug* const debug) {
   matrix_state_(2) = pnc::TruckStateProvider::speed();
   matrix_state_(3) = 0.0 + heading_bias_;
   ADEBUG << "real_speed: " << matrix_state_(2);
-
-  std::vector<double> temp;
-  temp.emplace_back(matrix_state_(0));
-  temp.emplace_back(matrix_state_(1));
-  temp.emplace_back(matrix_state_(2));
-  temp.emplace_back(matrix_state_(3));
-
-  debug->mutable_matrix_state()->CopyFrom({temp.begin(), temp.end()});
 }
 
 void MpcOptimizer::UpdateMatrixStateBound(
@@ -574,14 +559,9 @@ void MpcOptimizer::UpdateMatrixStateBound(
   // state lower and upper bound
   Eigen::VectorXd lower_state_bound = Eigen::VectorXd::Zero(state_size_);
   Eigen::VectorXd upper_state_bound = Eigen::VectorXd::Zero(state_size_);
-  // lower_state_bound_vec_.resize(prediction_horizon_ + 1, lower_state_bound);
-  // upper_state_bound_vec_.resize(prediction_horizon_ + 1, upper_state_bound);
 
   // update matrix, A B C. based on reference point
   int index = 0;
-  // matrix_a_vec_.clear();
-  // matrix_b_vec_.clear();
-  // matrix_c_vec_.clear();
   reference_acceleration_sum_ = 0;
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double v = std::max(2.0, resample_trajectory[i].v());
@@ -606,10 +586,10 @@ void MpcOptimizer::UpdateMatrixStateBound(
     matrix_bd_(3, 1) =
         mpc_ts_ * v / (wheel_base_ * std::cos(delta) * std::cos(delta));
 
-    matrix_cd_(0, 0) = mpc_ts_ * v * std::sin(phi) * phi;
-    matrix_cd_(1, 0) = -mpc_ts_ * v * std::cos(phi) * phi;
-    matrix_cd_(3, 0) = -mpc_ts_ * v * delta /
-                       (wheel_base_ * std::cos(delta) * std::cos(delta));
+    matrix_cd_(0) = mpc_ts_ * v * std::sin(phi) * phi;
+    matrix_cd_(1) = -mpc_ts_ * v * std::cos(phi) * phi;
+    matrix_cd_(3) = -mpc_ts_ * v * delta /
+                    (wheel_base_ * std::cos(delta) * std::cos(delta));
 
     matrix_a_vec_[i] = matrix_ad_;
     matrix_b_vec_[i] = matrix_bd_;
@@ -684,21 +664,9 @@ void MpcOptimizer::UpdateQRMatrix(MpcDebug* const debug) {
         }
       }
 
-    mpc_solver_.SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
-                             matrix_r_updated_, matrix_rd_updated_);
+    mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
+                              matrix_r_updated_, matrix_rd_updated_);
   }
-
-  // std::vector<double> temp;
-  // temp.emplace_back(matrix_q_updated_(0, 0));
-  // temp.emplace_back(matrix_q_updated_(1, 1));
-  // temp.emplace_back(matrix_q_updated_(2, 2));
-  // temp.emplace_back(matrix_q_updated_(3, 3));
-  // debug->mutable_matrix_q_updated()->CopyFrom({temp.begin(), temp.end()});
-
-  // std::vector<double> temp1;
-  // temp1.emplace_back(matrix_r_updated_(0, 0));
-  // temp1.emplace_back(matrix_r_updated_(1, 1));
-  // debug->mutable_matrix_r_updated()->CopyFrom({temp1.begin(), temp1.end()});
 }
 
 void MpcOptimizer::UpdateControlBound() {
@@ -710,9 +678,6 @@ void MpcOptimizer::UpdateControlBound() {
   upper_control_bound_ << truck_param_.tractor_config().max_acceleration(),
       max_steer_degree_;
 
-  // ADEBUG << "lower_control_bound_: " << lower_control_bound_;
-  // ADEBUG << "upper_control_bound_: " << upper_control_bound_;
-
   // control rate bound
   lower_control_rate_bound_ = Eigen::VectorXd::Zero(control_size_);
   lower_control_rate_bound_ << -1.0 * config_.vehicle_jerk_limit(),
@@ -722,20 +687,12 @@ void MpcOptimizer::UpdateControlBound() {
   upper_control_rate_bound_ << config_.vehicle_jerk_limit(),
       truck_param_.tractor_config().max_steer_angle_rate() / steer_ratio_ /
           180.0 * M_PI;
-  // ADEBUG << "lower_control_rate_bound_: "
-  //        << lower_control_rate_bound_;
-  // ADEBUG << "upper_control_rate_bound_ : "
-  //        << upper_control_rate_bound_;
 }
 
 void MpcOptimizer::CalculatePredictedTrajectory(
     const std::vector<double>* const predicted_state, MpcDebug* const debug) {
   double relative_time_debug = matched_point_.relative_time();
   double previous_speed = 0.0;
-  // double mpc_x_error_average = 0.0;
-  // double mpc_y_error_average = 0.0;
-  // double mpc_v_error_average = 0.0;
-  // double mpc_phi_error_average = 0.0;
 
   for (int i = 0; i <= prediction_horizon_; i++) {
     predicted_trajectory_[i].mutable_path_point()->set_x(
@@ -762,17 +719,6 @@ void MpcOptimizer::CalculatePredictedTrajectory(
     }
 
     relative_time_debug += mpc_ts_;
-
-    // compare reference and predicted
-    // mpc_x_error_average += std::fabs(reference_state_vec_[i](0) -
-    //                                  predicted_trajectory_[i].path_point().x());
-    // mpc_y_error_average += std::fabs(reference_state_vec_[i](1) -
-    //                                  predicted_trajectory_[i].path_point().y());
-    // mpc_v_error_average +=
-    //     std::fabs(reference_state_vec_[i](2) - predicted_trajectory_[i].v());
-    // mpc_phi_error_average +=
-    //     std::fabs(reference_state_vec_[i](3) -
-    //               predicted_trajectory_[i].path_point().theta());
 
     // calculate state cost
     if (i != predicted_state->size() - 1) {
@@ -817,22 +763,6 @@ void MpcOptimizer::CalculatePredictedTrajectory(
                              predicted_trajectory_[i].path_point().theta());
     }
   }
-
-  // mpc_x_error_average /= (prediction_horizon_ + 1);
-  // mpc_y_error_average /= (prediction_horizon_ + 1);
-  // mpc_v_error_average /= (prediction_horizon_ + 1);
-  // mpc_phi_error_average /= (prediction_horizon_ + 1);
-
-  // ADEBUG << "mpc_x_error_average: " << mpc_x_error_average;
-  // ADEBUG << "mpc_y_error_average: " << mpc_y_error_average;
-  // ADEBUG << "mpc_v_error_average: " << mpc_v_error_average;
-  // ADEBUG << "mpc_phi_error_average: " <<
-  // mpc_phi_error_average;
-
-  // debug->set_mpc_x_error_average(mpc_x_error_average);
-  // debug->set_mpc_y_error_average(mpc_y_error_average);
-  // debug->set_mpc_v_error_average(mpc_v_error_average);
-  // debug->set_mpc_phi_error_average(mpc_phi_error_average);
 
   debug->mutable_predicted_trajectory()->CopyFrom(
       {predicted_trajectory_.begin(), predicted_trajectory_.end()});

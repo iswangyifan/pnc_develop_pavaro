@@ -92,10 +92,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //        << std::setprecision(10) << current_control_time << " s. ";
   double preview_control_time =
       current_control_time + config_.preview_window() * FLAGS_control_period;
-
   preview_point_ =
-      std::move(trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
-          preview_control_time));
+      trajectory_analyzer_.QueryNearestPointByAbsoluteTime(preview_control_time)
+          .second;
   ADEBUG << "preview_point_: " << preview_point_.ShortDebugString();
   debug->mutable_preview_point()->CopyFrom(preview_point_);
   // pre_current_control_time_ = current_control_time;
@@ -317,7 +316,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 13. set control command for real vehicle
   // use_ebs_brake = 1; // this meaning ?
 
-  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL && local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
+      local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
     wheel_torque_cmd =
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
@@ -444,7 +444,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
       vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
     }
 
-    debug->set_test_1(vehicle_pitch_angle);
+    debug->set_vehicle_pitch_angle(vehicle_pitch_angle);
     // down hill, pitch angle is positive; uphill, pitch angle is negative
     force_grade_resistance =
         -0.5 * vehicle_mass * GRA_ACC * std::sin(vehicle_pitch_angle);
@@ -454,7 +454,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
              << "is not a number.";
     }
 
-    debug->set_test_2(force_grade_resistance);
+    debug->set_force_grade_resistance(force_grade_resistance);
     ADEBUG << "vehicle_pitch_angle: " << vehicle_pitch_angle
            << ", force_grade_resistance: " << force_grade_resistance;
   }

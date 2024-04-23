@@ -42,3 +42,7 @@ ros2 topic echo /data_interface/data_interface/chassis/vehicle_body
 
 rviz2 -d /deepway/caokun.rviz
 ros2 launch hmi_rviz_package hmi_rviz.launch.xml & sleep 0.1;
+
+### control sl mode simulation test
+bash asw/swcs/algorithm/pnc/script/simulation.sh -c
+ros2 topic pub --once  /pnc/planning planning_msgs/msg/Planning  "{}"

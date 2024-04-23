@@ -9,7 +9,9 @@
 #include <string>
 
 #include "control/control.h"
+#include "control/interface/ros/trajectory_generator.h"
 #include "rclcpp/rclcpp.hpp"
+
 // ros msgs
 #include "chassis_msgs/msg/brake_info.hpp"
 #include "chassis_msgs/msg/gear_box_info.hpp"
@@ -59,6 +61,8 @@ class ControlNode : public rclcpp::Node {
 
   void ControlTrajectoriesVisualization(
       const deepway::control::ControlCommand& control_command);
+  void PlanningTrajectoriesVisualization(
+      const deepway::control::LocalView& local_view);
 
   void CreateReaders();
 
@@ -111,6 +115,10 @@ class ControlNode : public rclcpp::Node {
   double data_recorder_time_ = 0.0;
   double control_node_start_time_ = 0.0;
   double pre_data_recorder_time_ = 0.0;
+  double control_node_cost_time_ = 0.0;
+
+  // for control test
+  deepway::control::TrajectoryGenerator trajectory_generator_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

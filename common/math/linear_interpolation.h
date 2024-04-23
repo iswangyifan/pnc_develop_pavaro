@@ -22,7 +22,7 @@ T lerp(const T& x0, const double t0, const T& x1, const double t1,
   }
   const double r = (t - t0) / (t1 - t0);
   const T x = x0 + r * (x1 - x0);
-  return x; 
+  return x;
 }
 
 template <typename T>
@@ -32,28 +32,32 @@ T lerp(const T& x0, const T& x1, const double t) {
     return x0;
   }
   const T x = x0 + t * (x1 - x0);
-  return x; 
+  return x;
 }
 
-double AngleSlerp(const double a0, const double t0, const double a1, 
+double AngleSlerp(const double a0, const double t0, const double a1,
                   const double t1, const double t);
 
-double AngleSlerp(const double a0, const double a1, 
-                  const double t);
+double AngleSlerp(const double a0, const double a1, const double t);
 
-SLPoint Interpolate(const SLPoint& p0, 
-                    const SLPoint& p1, const double w);
+SLPoint Interpolate(const SLPoint& p0, const SLPoint& p1, const double w);
 
-PathPoint InterpolateByRatio(
-    const PathPoint& p0, const PathPoint& p1, const double r);
+PathPoint InterpolateByRatio(const PathPoint& p0, const PathPoint& p1,
+                             const double r);
 
-PathPoint Interpolate(const PathPoint& p0, 
-                      const PathPoint& p1, const double s);
+PathPoint Interpolate(const PathPoint& p0, const PathPoint& p1, const double s);
 
-TrajectoryPoint Interpolate(const TrajectoryPoint& p0, 
+TrajectoryPoint Interpolate(const TrajectoryPoint& p0,
                             const TrajectoryPoint& p1, const double t);
 
-} // namespace pnc
-} // namespace deepway
+std::vector<double> lerp(const std::vector<double>& base_keys,
+                         const std::vector<double>& base_values,
+                         const std::vector<double>& query_keys);
 
-#endif // COMMON_MATH_LINEAR_INTERPOLATION_H_
+double lerp(const std::vector<double>& base_keys,
+            const std::vector<double>& base_values, const double query_key);
+
+}  // namespace pnc
+}  // namespace deepway
+
+#endif  // COMMON_MATH_LINEAR_INTERPOLATION_H_
