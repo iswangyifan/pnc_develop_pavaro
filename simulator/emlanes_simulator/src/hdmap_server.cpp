@@ -339,8 +339,8 @@ void HDMapServerNode::EMLaneTimerCallback() {
     // hdmap_lane_data
     // incoming_lane_ids
     lane_info.restricted_lane_type = 0;  // RESTRICTED_LANE_TYPE_NONE
-    lane_info.leftline_quality = 2;      // HIGH0
-    lane_info.rightline_quality = 2;     // HIGH0
+    // lane_info.leftline_quality = 2;      // HIGH0
+    // lane_info.rightline_quality = 2;     // HIGH0
     lane_info.is_lane_ending = 0;        // false
     lane_info.lane_end_length = 9999;
     lane_info.lane_order = lane_order;

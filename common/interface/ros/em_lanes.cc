@@ -109,10 +109,10 @@ void EmLanesConversion(
     }
     proto_lane_info->set_restricted_lane_type(
         static_cast<RestrictedLaneType>(msg_lane_info.restricted_lane_type));
-    proto_lane_info->set_leftline_quality(
-        static_cast<LaneMarkingQuality>(msg_lane_info.leftline_quality));
-    proto_lane_info->set_rightline_quality(
-        static_cast<LaneMarkingQuality>(msg_lane_info.rightline_quality));
+    // proto_lane_info->set_leftline_quality(
+    //     static_cast<LaneMarkingQuality>(msg_lane_info.leftline_quality));
+    // proto_lane_info->set_rightline_quality(
+    //     static_cast<LaneMarkingQuality>(msg_lane_info.rightline_quality));
     proto_lane_info->set_is_lane_ending(msg_lane_info.is_lane_ending);
     proto_lane_info->set_lane_end_length(msg_lane_info.lane_end_length);
     proto_lane_info->set_lane_order(static_cast<LaneOrder>(msg_lane_info.lane_order));
