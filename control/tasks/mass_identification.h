@@ -5,6 +5,7 @@
 #ifndef CONTROL_TASKS_MASS_IDENTIFICATION_H_
 #define CONTROL_TASKS_MASS_IDENTIFICATION_H_
 
+#include "Eigen/Core"
 #include "common/filter/mean_filter.h"
 #include "common/filter/second_order_lowpass_filter.h"
 #include "common/math/interpolation_2d.h"
@@ -29,7 +30,10 @@ class MassIdentification : public Task {
   bool EstimateVehicleMass(const LocalView& local_view,
                            MassIdentificationDebug* debug);
   bool EstimateVehicleMassSlowly(uint16_t data_size, double x, double y);
+  void EstimateVehicleMassMethodTwo();
+  void EstimateVehicleMassMethodThree();
 
+ private:
   MassIdentificationConfig config_;
   pnc::TruckConfig truck_param_;
 
@@ -75,6 +79,30 @@ class MassIdentification : public Task {
 
   uint32_t run_5Hz_count_ = 0;  // T=10*0.02=0.2s
   uint32_t run_1Hz_count_ = 0;  // T=50*0.02=1.0s
+
+  Eigen::MatrixXd fai_;
+  Eigen::MatrixXd state_;
+  Eigen::MatrixXd y_;
+
+  double accleration_x_mf_ = 0.0;
+  double v_ego_filter_ = 0.0;
+  double whole_force_mf_ = 0.0;
+
+  double previous_acc_;
+  double previous_previous_acc_ = 0.0;
+  double previous_y_ = 0.0;
+  double previous_previous_y_ = 0.0;
+  double previous_speed_ = 0.0;
+  double previous_previous_speed_ = 0.0;
+
+  std::deque<double> air_coff_buffer_;
+  std::deque<double> vehicle_mass_buffer_;
+
+  double accleration_x_three_ = 0.0;
+  double whole_force_filter_three_ = 0.0;
+  double air_and_rolling_resistance_ = 0.0;
+
+  double origin_mass_ = 11000;
 };
 
 }  // namespace control

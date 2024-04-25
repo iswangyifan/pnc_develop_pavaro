@@ -495,10 +495,10 @@ void MpcSlOptimizer::UpdateMpcTs() {
   //   ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
   // }
 
-  if (std::fabs(average_kappa_short) >= 0.02) {
-    mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
-    ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
-  }
+  // if (std::fabs(average_kappa_short) >= 0.02) {
+  //   mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;
+  //   ADEBUG << " average_kappa_short_mpc_ts_11:" << mpc_ts_;
+  // }
 
   // if (std::fabs(average_kappa_long) >= 0.005) {
   //   mpc_ts_ = config_.solver_config().mpc_ts() * 0.3;

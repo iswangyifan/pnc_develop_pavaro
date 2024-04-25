@@ -92,10 +92,10 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
   auto debug = cmd->mutable_debug()->mutable_lateral_debug();
-  debug->Clear();
 
   double steer_angle = injector_->steering();
-  ADEBUG << "raw steer_angle: " << steer_angle;
+  ADEBUG << "raw steer_angle: " << steer_angle * 180 / M_PI * steer_ratio_
+         << " deg";
 
   double real_steering_angle =
       local_view.chassis_info->steer_info().steer_angle_actual();
@@ -136,9 +136,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
   double real_steer_angel_limit =
       real_steering_angle / steer_ratio_;  // wheel angle, rad
-  ADEBUG << "real steer wheel angle: " << real_steer_angel_limit << " rad.";
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
-  ADEBUG << "vehicle speed: " << pnc::TruckStateProvider::speed();
 
   if (std::fabs(pnc::TruckStateProvider::speed()) <
           config_.steer_angle_not_move_threshold() &&
