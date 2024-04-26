@@ -48,6 +48,10 @@
 #include "em_lane.pb.h"
 #include "perception_em_msgs/msg/em_lanes.hpp"
 
+// traffic lights mesage
+#include "traffic_lights.pb.h"
+#include "perception_nn_msgs/msg/objects.hpp"
+
 // chart message
 #include "chart_msgs/msg/axis.hpp"
 #include "chart_msgs/msg/chart.hpp"
@@ -173,6 +177,11 @@ void TrailerDetectionConversion(
 // emlanes message conversion
 void EmLanesConversion(const perception_em_msgs::msg::EmLanes::SharedPtr msg_ptr,
                        EmLanes* proto_ptr);
+
+// traffic lights message conversion
+void TrafficLightsConversion(
+    const perception_nn_msgs::msg::Objects::SharedPtr msg_ptr,
+    TrafficLights* proto_ptr);
 
 // debug and chart message conversion
 void DebugConversion(const Debug& proto, chart_msgs::msg::Debug* const msg);

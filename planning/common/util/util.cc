@@ -3,6 +3,8 @@
  *****************************************************************************/
 
 #include "planning/common/util/util.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
 namespace planning {
@@ -79,6 +81,53 @@ int BuildStopDecision(
   path_decision->SetLongitudinalDecision(stop_wall->id(), stop);
   return 0;
 }
+
+int BuildStopDecision(
+    const Obstacle* obstacle, const double stop_line_s,
+    const double stop_distance,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  const Obstacle* stop_wall = reference_line_info->AddObstacle(obstacle);
+  if (!stop_wall) {
+    AERROR << "Failed to add obstacle";
+    return -1;
+  }
+  const double stop_s = stop_line_s - stop_distance;
+  // AINFO << "stop_s = " << stop_s;
+  const auto& stop_point =
+      reference_line_info->reference_line().GetReferencePoint(stop_s);
+
+  ObjectDecisionType stop;
+  auto* stop_decision = stop.mutable_stop();
+  stop_decision->set_distance_m(-stop_distance);
+  stop_decision->set_stop_heading(stop_point.theta());
+  stop_decision->mutable_stop_point()->set_x(stop_point.x());
+  stop_decision->mutable_stop_point()->set_y(stop_point.y());
+  stop_decision->mutable_stop_point()->set_z(0.0);
+  auto* path_decision = reference_line_info->path_decision();
+  path_decision->SetLongitudinalDecision(stop_wall->id(), stop);
+  return 0;
+}
+
+double GetEgoStopDeceleration(const double front_edge_s,
+                              const double stop_line_s) {
+  double speed = pnc::TruckStateProvider::speed();
+  const double max_stop_speed = pnc::TruckConfigProvider::GetConfig()
+                                    .tractor_config()
+                                    .max_abs_speed_when_stopped();
+  if (speed < max_stop_speed) {
+    return 0.0;
+  }
+
+  double stop_distance = 0.0;
+  if (stop_line_s > front_edge_s) {
+    stop_distance = stop_line_s - front_edge_s;
+  }
+  if (stop_distance < 1e-5) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return (speed * speed) / (2 * stop_distance);
+}
+
 
 }  // namespace util
 }  // namespace planning

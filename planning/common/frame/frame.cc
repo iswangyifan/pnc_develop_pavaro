@@ -13,6 +13,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
 #include "common/util/truck_helper.h"
+#include "planning/common/util/util.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
@@ -309,6 +310,25 @@ const Obstacle* Frame::CreateStopObstacle(
   return CreateStaticVirtualObstacle(obstacle_id, stop_wall_box);
 }
 
+const Obstacle* Frame::CreateStopObstacle(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const std::string& obstacle_id, const double obstacle_s,
+    const double obstacle_length, const double obstacle_width) {
+  if (reference_line_info == nullptr) {
+    AERROR << "reference_line_info nullptr";
+    return nullptr;
+  }
+
+  const auto& reference_line = reference_line_info->reference_line();
+  const double box_center_s = obstacle_s + obstacle_length / 2.0;
+  auto box_center = reference_line.GetReferencePoint(box_center_s);
+  double heading = box_center.theta();
+  pnc::Box2d stop_wall_box{box_center, heading, obstacle_length,
+                           obstacle_width};
+
+  return CreateStaticVirtualObstacle(obstacle_id, stop_wall_box);
+}
+
 const Obstacle* Frame::CreateStaticVirtualObstacle(const std::string& id,
                                                    const pnc::Box2d& box) {
   const auto* object = obstacles_.Find(id);
@@ -524,57 +544,126 @@ const pnc::Routing::DirectionType& Frame::DirectionToChangePoint() const {
 }
 
 void Frame::TrafficLightDecider() {
-  const double stop_distance = 0.0;
   if (!cur_reference_line_info_) {
     return;
   }
-  ADEBUG << "traffic_light, valid: " << local_view_.traffic_light->valid()
-         << ", color: " << local_view_.traffic_light->color()
-         << ", x: " << local_view_.traffic_light->position().x()
-         << ", y: " << local_view_.traffic_light->position().y();
-  if (!local_view_.traffic_light->valid()) {
+  const auto& reference_line = cur_reference_line_info_->reference_line();
+  pnc::Vec2d stop_line_center;
+  if (!GetNearestStopLine(&stop_line_center)) {
     return;
   }
-  if (local_view_.traffic_light->color() == pnc::TrafficLight::RED) {
-    const auto& reference_line = cur_reference_line_info_->reference_line();
-    const pnc::Vec2d light_position(local_view_.traffic_light->position().x(),
-                                    local_view_.traffic_light->position().y());
-    pnc::SLPoint light_sl;
-    reference_line.XYToSL(light_position, &light_sl);
-    const double stop_line_s = std::fmax(0.0, light_sl.s());
-    if (stop_line_s < 0 || stop_line_s > reference_line.length()) {
-      AERROR << "stop_line_s[" << stop_line_s << "] is not on reference line";
-      return;
-    }
-
-    ADEBUG << "Create stop wall for red traffic light, stop_line_s: "
-           << stop_line_s;
-    const std::string stop_wall_id = "8500000" + reference_line.id();
-    const auto* obstacle =
-        CreateStopObstacle(cur_reference_line_info_, stop_wall_id, stop_line_s);
-    if (!obstacle) {
-      AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
-      return;
-    }
-    const Obstacle* stop_wall = cur_reference_line_info_->AddObstacle(obstacle);
-    if (!stop_wall) {
-      AERROR << "Failed to add obstacle[" << stop_wall_id << "]";
-      return;
-    }
-    const double stop_s = stop_line_s - stop_distance;
-    // AINFO << "stop_s = " << stop_s;
-    const auto& stop_point = reference_line.GetReferencePoint(stop_s);
-
-    ObjectDecisionType stop;
-    auto* stop_decision = stop.mutable_stop();
-    stop_decision->set_distance_m(-stop_distance);
-    stop_decision->set_stop_heading(stop_point.theta());
-    stop_decision->mutable_stop_point()->set_x(stop_point.x());
-    stop_decision->mutable_stop_point()->set_y(stop_point.y());
-    stop_decision->mutable_stop_point()->set_z(0.0);
-    auto* path_decision = cur_reference_line_info_->path_decision();
-    path_decision->SetLongitudinalDecision(stop_wall->id(), stop);
+  pnc::SLPoint stop_line_center_sl;
+  if (!reference_line.XYToSL(stop_line_center, &stop_line_center_sl)) {
+    return;
   }
+
+  const double stop_line_s = stop_line_center_sl.s();
+  if (stop_line_s < 0 || stop_line_s > reference_line.length()) {
+    ADEBUG << "stop_line_s[" << stop_line_s << "] is not on reference line";
+    return;
+  }
+
+  double ego_front_edge_s =
+      cur_reference_line_info_->tractor_sl_boundary().end_s();
+  ADEBUG << "ego_front_edge_s: " << ego_front_edge_s
+         << ", stop_line_s: " << stop_line_s;
+  
+  double distance = stop_line_s - ego_front_edge_s;
+  if (distance < 0.0 || distance > 120.0) {
+    ADEBUG << "Stop line's distance not in [0, 120]";
+    return;
+  }
+
+  const double traffic_light_max_stop_deceleration = 4.0;
+  const double stop_deceleration =
+      planning::util::GetEgoStopDeceleration(ego_front_edge_s, stop_line_s);
+
+  double nearest_light_distance = std::numeric_limits<double>::infinity();
+  bool has_valid_nearest_traffic_light = false;
+  pnc::TrafficLight nearest_light;
+  for (const auto& light : local_view_.traffic_lights->traffic_light()) {
+    if (light.position().x() < nearest_light_distance &&
+        light.lane_ids().find(ego_lane_id_) != std::string::npos) {
+      has_valid_nearest_traffic_light = true;
+      nearest_light_distance = light.position().x();
+      nearest_light = light;
+    }
+  }
+
+  if (!has_valid_nearest_traffic_light ||
+       nearest_light.color() == pnc::TrafficLight::GREEN) {
+    ADEBUG << "not has valid traffic light or nearest_light color is GREEN";
+    return;
+  }
+
+  if (stop_deceleration > traffic_light_max_stop_deceleration) {
+    ADEBUG << "Stop_deceleration: " << stop_deceleration
+           << ", too big to achieve. SKIP red light";
+    return;
+  }
+
+  ADEBUG << "Create stop wall for red traffic light, stop_line_s: "
+         << stop_line_s
+         << ", nearest_light_distance: " << nearest_light_distance;
+  const std::string stop_wall_id = "8500000" + reference_line.id();
+  const double stop_wall_length = 0.5;
+  const double stop_wall_width = 12.0;
+  const auto* obstacle =
+      CreateStopObstacle(cur_reference_line_info_, stop_wall_id, stop_line_s,
+                         stop_wall_length, stop_wall_width);
+  if (!obstacle) {
+    AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
+    return;
+  }
+  const double stop_distance = stop_wall_length / 2 - 4.0;
+  planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
+                                    cur_reference_line_info_);
+  if (left_reference_line_info_ != nullptr) {
+    pnc::SLPoint left_stop_line_center_sl;
+    if (!left_reference_line_info_->reference_line().XYToSL(
+            stop_line_center, &left_stop_line_center_sl)) {
+      ADEBUG << "XYToSL in left reference line failed.";
+    } else {
+      planning::util::BuildStopDecision(obstacle, left_stop_line_center_sl.s(),
+                                        stop_distance,
+                                        left_reference_line_info_);
+    }
+  }
+  if (right_reference_line_info_ != nullptr) {
+    pnc::SLPoint right_stop_line_center_sl;
+    if (!right_reference_line_info_->reference_line().XYToSL(
+            stop_line_center, &right_stop_line_center_sl)) {
+      ADEBUG << "XYToSL in right reference line failed.";
+    } else {
+      planning::util::BuildStopDecision(obstacle, right_stop_line_center_sl.s(),
+                                        stop_distance,
+                                        right_reference_line_info_);
+    }
+  }
+}
+
+bool Frame::GetNearestStopLine(pnc::Vec2d* const stop_line_center) {
+  if (!cur_reference_line_info_) {
+    return false;;
+  }
+  const auto& reference_line = cur_reference_line_info_->reference_line();
+  bool has_nearest_stop_line = false;
+  for (const auto& lane_info : local_view_.em_lanes->lane_info()) {
+    if (ego_lane_id_ == std::to_string(lane_info.lane_id())) {
+      if (lane_info.road_mark().roadmark_id() != 0 &&
+          lane_info.road_mark().roadmark_type() == 5) {
+        has_nearest_stop_line = true;
+        stop_line_center->set_x(lane_info.road_mark().mark_center().x());
+        stop_line_center->set_y(lane_info.road_mark().mark_center().y());
+        ADEBUG << "Encounter a traffic light stop line, id: "
+               << lane_info.road_mark().roadmark_id()
+               << ", center: (" << stop_line_center->x() << ", "
+               << stop_line_center->y() << ")";
+      }
+      break;
+    }
+  }
+  return has_nearest_stop_line;
 }
 
 void Frame::Reset() {

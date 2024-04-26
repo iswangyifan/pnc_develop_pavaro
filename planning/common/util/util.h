@@ -17,6 +17,13 @@ int BuildStopDecision(
     const std::string& stop_wall_id, const double stop_line_s,
     const double stop_distance, Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+int BuildStopDecision(
+    const Obstacle* obstacle, const double stop_line_s,
+    const double stop_distance,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+double GetEgoStopDeceleration(const double front_edge_S,
+                              const double stop_line_s);
 
 }  // namespace util
 }  // namespace planning

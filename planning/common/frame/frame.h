@@ -17,6 +17,7 @@
 #include "pnc_point.pb.h"
 #include "truck_state.pb.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
+#include "em_lane.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -56,6 +57,11 @@ class Frame {
   const Obstacle* CreateStopObstacle(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::string& obstacle_id, const double obstacle_s);
+
+  const Obstacle* CreateStopObstacle(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const std::string& obstacle_id, const double obstacle_s,
+      const double obstacle_length, const double obstacle_width);
 
   const Obstacle* CreateStaticVirtualObstacle(const std::string& id,
                                               const pnc::Box2d& box);
@@ -119,6 +125,7 @@ class Frame {
   void CalculationReferenceLineInfo();
   void BuildRoadChangeInfo();
   void TrafficLightDecider();
+  bool GetNearestStopLine(pnc::Vec2d* const stop_line_center);
   std::string FindExactAdjacentLaneId(const std::string& lane_id,
                                       const int lane_order,
                                       const std::string& direction);

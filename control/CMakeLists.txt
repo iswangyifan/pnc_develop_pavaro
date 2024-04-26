@@ -39,6 +39,7 @@ find_package(tf2_ros REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
 find_package(logutility REQUIRED)
+find_package(perception_nn_msgs REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -170,6 +171,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         tf2
                         tf2_ros
                         perception_em_msgs
+                        perception_nn_msgs
                         rosbag2_cpp)
 
 # find_package(GTest REQUIRED)

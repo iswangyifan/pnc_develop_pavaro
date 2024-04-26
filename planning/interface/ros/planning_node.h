@@ -62,7 +62,7 @@ class PlanningNode : public rclcpp::Node {
 
   void routing_callback(const routing_msgs::msg::RoutingInfo msg);
 
-  void traffic_light_callback(const perception_nn_msgs::msg::Objects::SharedPtr msg);
+  void traffic_lights_callback(const perception_nn_msgs::msg::Objects::SharedPtr msg);
 
   void PublishDebugMarker(const planning_msgs::msg::Planning& traj);
 
@@ -98,7 +98,7 @@ class PlanningNode : public rclcpp::Node {
       sub_routing_;
 
   rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
-      sub_traffic_light_;
+      sub_traffic_lights_;
 
     // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;

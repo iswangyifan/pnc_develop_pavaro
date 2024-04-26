@@ -1,0 +1,21 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+import "pnc_point.proto";
+
+message TrafficLight {
+  enum Color {
+    RED = 0 ;
+    GREEN = 1;
+  }
+  optional Point3D position = 1;
+  optional Color color = 2;
+  optional string lane_ids = 3;
+}
+
+message TrafficLights {
+  optional Header header = 1;
+  repeated TrafficLight traffic_light = 2;
+}
