@@ -1,0 +1,33 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "common/interface/ros/conversion.h"
+
+namespace deepway {
+namespace pnc {
+
+void TrafficLightsConversion(
+    const perception_nn_msgs::msg::Objects::SharedPtr msg_ptr, 
+    TrafficLights* proto_ptr) {
+  // header
+  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  for (auto const& msg_object : msg_ptr->objects) {
+    auto* proto_light = proto_ptr->add_traffic_light();
+    proto_light->mutable_position()->set_x(msg_object.box3d.center[0]);
+    proto_light->mutable_position()->set_y(msg_object.box3d.center[1]);
+    proto_light->mutable_position()->set_z(msg_object.box3d.center[2]);
+    if (msg_object.type.type ==
+        perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN) {
+      proto_light->set_color(deepway::pnc::TrafficLight::RED);
+    } else if (msg_object.type.type ==
+               perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_MOVABLE) {
+      proto_light->set_color(deepway::pnc::TrafficLight::GREEN);
+    }
+    proto_light->set_lane_ids(msg_object.box3d.version);
+  }
+  
+}
+
+} // namespace pnc
+} // namespace deepway
