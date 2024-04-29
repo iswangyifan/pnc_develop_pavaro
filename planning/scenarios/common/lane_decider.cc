@@ -76,7 +76,7 @@ bool LaneDecider::Process(Frame* const frame) {
     if (IsNeedChangeLane(frame) && CheckLaneByDirection(frame) &&
         (CheckSpaceByDirection(frame) || SelectSpaceByDirection(frame))) {
       if (current_time_ - lane_change_status->timestamp() >
-          config_.lane_follow_keep_time()) {
+          config_.lane_follow_keep_time() || reckless_lane_change_) {
         UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
                      frame->ego_lane_id());
         ADEBUG << "update status lane_follow to lane_change_prepare";
@@ -138,6 +138,7 @@ bool LaneDecider::Process(Frame* const frame) {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
     }
   } else if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
+    PreDecisionForPullOver(&change_direction_);
     ADEBUG << "lane change status, derection is : ";
     DirectionDebugLog(change_direction_);
     double lane_change_sucess_judge_dis = last_left_lane_width_;
@@ -175,6 +176,7 @@ bool LaneDecider::Process(Frame* const frame) {
                        frame->ego_lane_id());
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
+          reckless_lane_change_ = false;
           ADEBUG << "update status lane_change to lane_follow, lane change "
                     "failure, space is not content";
         }
@@ -197,6 +199,7 @@ bool LaneDecider::Process(Frame* const frame) {
         change_direction_ = LaneChangeDirection::FORWARD;
         change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
         change_direction_enable_ = false;
+        reckless_lane_change_ = false;
         ADEBUG << "update status lane_change to lane_follow, lane change sucess";
       }
     }
@@ -615,6 +618,7 @@ bool LaneDecider::CheckCurReferencelineShort(LaneChangeDirection* direction) {
         .reference_points().back().s() -
              cur_reference_line_info_->tractor_sl_boundary().end_s();
       *direction = LaneChangeDirection::LEFT;
+      reckless_lane_change_ = true;
       return true;
     } else if (right_reference_line_info_ &&
         !right_reference_line_info_->reference_line().reference_points().empty() && 
@@ -624,6 +628,7 @@ bool LaneDecider::CheckCurReferencelineShort(LaneChangeDirection* direction) {
               .reference_points().back().s() -
           right_reference_line_info_->tractor_sl_boundary().end_s();
       *direction = LaneChangeDirection::RIGHT;
+      reckless_lane_change_ = true;
       return true;
     }
   }
@@ -638,11 +643,13 @@ bool LaneDecider::CheckCurrentLaneDeath(Frame* const frame,
         !left_reference_line_info_->reference_line().is_death_lane() */) {
       ADEBUG << "left_reference_line is NOT death lane, change left";
       *direction = LaneChangeDirection::LEFT;
+      reckless_lane_change_ = true;
       return true;
     } else if (right_reference_line_info_ /* &&
                !right_reference_line_info_->reference_line().is_death_lane() */) {
       ADEBUG << "right_reference_line is NOT death lane, change right";
       *direction = LaneChangeDirection::RIGHT;
+      reckless_lane_change_ = true;
       return true;
     }
   }
@@ -659,6 +666,7 @@ bool LaneDecider::CheckCurrentLaneEmergency(Frame* const frame,
         !left_reference_line_info_->reference_line().is_death_lane()) {
       ADEBUG << "has a left_reference_line, change left";
       *direction = LaneChangeDirection::LEFT;
+      reckless_lane_change_ = true;
       return true;
     }
   }
@@ -930,6 +938,22 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
   return true;
 }
 
+bool LaneDecider::PreDecisionForPullOver(LaneChangeDirection* const direction) {
+  const auto& emergency_pull_over_status =
+      internal_->planning_status().emergency_pull_over_status();
+  if (internal_->planning_status().scenario_status().stage_type() == 
+         pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE && 
+      emergency_pull_over_status.lane_change_right() &&
+      cur_reference_line_info_->reference_line().lane_order() !=
+          pnc::LaneOrder::FIRST_LANE && right_reference_line_info_) {
+    *direction = LaneChangeDirection::RIGHT;
+    reckless_lane_change_ = true;
+    ADEBUG << "Emergency pull over, need to change lane";
+    return true;
+  }
+  return false;
+}
+
 bool LaneDecider::PreLaneChangeDesision(
     Frame* const frame, LaneChangeDirection* const direction) {
   if (!config_.enable_lane_change()) {
@@ -940,28 +964,10 @@ bool LaneDecider::PreLaneChangeDesision(
     return false;
   }
 
-  const auto& emergency_pull_over_status =
-      internal_->planning_status().emergency_pull_over_status();
-  if (internal_->planning_status().scenario_status().stage_type() == 
-         pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE && 
-      emergency_pull_over_status.lane_change_right() /*&&
-      cur_reference_line_info_->reference_line().lane_order() !=
-          pnc::LaneOrder::FIRST_LANE && right_reference_line_info_*/) {
-    *direction = LaneChangeDirection::RIGHT;
+  if (PreDecisionForPullOver(direction)) {
     change_direction_ = LaneChangeDirection::RIGHT;
-    ADEBUG << "Emergency pull over, need to change lane";
     return true;
   }
-
-  // const auto& emergency_pull_over_status =
-  //     internal_->planning_status().emergency_pull_over_status();
-  // if (emergency_pull_over_status.lane_change_right() &&
-  //     cur_reference_line_info_->reference_line().lane_order() !=
-  //         pnc::LaneOrder::FIRST_LANE && right_reference_line_info_) {
-  //   *direction = LaneChangeDirection::RIGHT;
-  //   ADEBUG << "Emergency pull over, need to change lane";
-  //   return true;
-  // }
 
   if (config_.enable_lane_change_reference_line_short() &&
       CheckCurReferencelineShort(direction)) {
@@ -1344,20 +1350,11 @@ bool LaneDecider::CheckSpaceByDirection(Frame* const frame) {
 }
 
 bool LaneDecider::CheckLaneByDirection(Frame* const frame) {
-  if (internal_->planning_status().scenario_status().stage_type() == 
-         pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE && 
-      internal_->planning_status()
-          .emergency_pull_over_status()
-          .lane_change_right()) {
-    ADEBUG << "emergency pullover lane change right, skip lane check.";
+  if (reckless_lane_change_) {
+    ADEBUG << "reckless lane change, skip lane check.";
     return true;
   }
-  if (internal_->planning_status().scenario_status().scenario_type() ==
-          pnc::ScenarioType::LANE_FOLLOW &&
-      cur_reference_line_info_->reference_line().is_emergency_lane()) {
-    ADEBUG << "Lane follow scenario in emergency lane, skip lane check";
-    return true;
-  }
+
   if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
     if (CheckLaneMarkSatisfied(pre_desision_direction_) &&
         CheckLaneTypeSatisfied(pre_desision_direction_) &&

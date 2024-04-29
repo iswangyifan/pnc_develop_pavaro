@@ -55,6 +55,8 @@ class LaneDecider {
 
   bool PreLaneChangeDesision(
       Frame* const frame, LaneChangeDirection* const direction);
+
+  bool PreDecisionForPullOver(LaneChangeDirection* const direction);
       
   bool CheckCurReferencelineShort(LaneChangeDirection* direction);
 
@@ -169,6 +171,7 @@ class LaneDecider {
   std::unique_ptr<pnc::Interpolation1D> relative_speed_dis_thr_interpolation_table_;
   pnc::HNPStatus::Status hnp_work_status_;
   pnc::HNPStatus::Status last_hnp_work_status_;
+  bool reckless_lane_change_ = false;
 };
 
 }  // namespace planning
