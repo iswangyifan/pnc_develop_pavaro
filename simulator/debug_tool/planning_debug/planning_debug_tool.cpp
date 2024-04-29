@@ -128,7 +128,7 @@ void DebugTool::EmlanesCallback(
       emergency_lane_line_ids.insert(lane.leftline_id);
       emergency_lane_line_ids.insert(lane.rightline_id);
     }
-    if (lane.lane_id == planning_traj_->lane_id) {
+    if (planning_traj_!= nullptr && lane.lane_id == planning_traj_->lane_id) {
       max_speed_limit_ = lane.max_speed_limit;
     }
   }
