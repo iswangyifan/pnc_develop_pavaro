@@ -12,6 +12,7 @@ void TrafficLightsConversion(
     TrafficLights* proto_ptr) {
   // header
   HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  proto_ptr->mutable_traffic_light()->Clear();
   for (auto const& msg_object : msg_ptr->objects) {
     auto* proto_light = proto_ptr->add_traffic_light();
     proto_light->mutable_position()->set_x(msg_object.box3d.center[0]);

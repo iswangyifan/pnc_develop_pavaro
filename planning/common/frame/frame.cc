@@ -20,6 +20,7 @@ namespace deepway {
 namespace planning {
 
 std::string Frame::last_ego_lane_id_;
+int Frame::traffic_light_red_counter_ = 0;
 
 bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
@@ -138,7 +139,7 @@ bool Frame::BuildReferenceLineInfo(
   double min_dis = std::numeric_limits<double>::infinity();
   pnc::Vec2d truck_xy(planning_start_point_.path_point().x(),
                       planning_start_point_.path_point().y());
- double ego_lane_length = 0.0;
+  double ego_lane_length = 0.0;
   pnc::SLPoint truck_sl;
   for (const auto& reference_line_info : reference_line_infos_) {
     if (!reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl)) {
@@ -582,62 +583,78 @@ void Frame::TrafficLightDecider() {
   bool has_valid_nearest_traffic_light = false;
   pnc::TrafficLight nearest_light;
   for (const auto& light : local_view_.traffic_lights->traffic_light()) {
+    ADEBUG << "traffic light, laneids: " << light.lane_ids()
+           << ", x: " << light.position().x() << ", color: " << light.color();
+    std::string current_lane_id = ego_lane_id_;
+    current_lane_id += ',';
     if (light.position().x() < nearest_light_distance &&
-        light.lane_ids().find(ego_lane_id_) != std::string::npos) {
+        light.lane_ids().find(current_lane_id) != std::string::npos) {
       has_valid_nearest_traffic_light = true;
       nearest_light_distance = light.position().x();
       nearest_light = light;
     }
   }
-
+ 
+  const int max_counter = 15;
+  const int counter_threshold = 5;
   if (!has_valid_nearest_traffic_light ||
-       nearest_light.color() == pnc::TrafficLight::GREEN) {
+      nearest_light.color() == pnc::TrafficLight::GREEN) {
+    traffic_light_red_counter_--;
+    traffic_light_red_counter_ =
+        traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
     ADEBUG << "not has valid traffic light or nearest_light color is GREEN";
-    return;
+  } else {
+    traffic_light_red_counter_++;
+    traffic_light_red_counter_ = traffic_light_red_counter_ > max_counter
+                                     ? max_counter
+                                     : traffic_light_red_counter_;
+    ADEBUG << "has valid traffic light and nearest_light color is RED";
   }
+  ADEBUG << "traffic_light_red_counter_: " << traffic_light_red_counter_;
 
-  if (stop_deceleration > traffic_light_max_stop_deceleration) {
-    ADEBUG << "Stop_deceleration: " << stop_deceleration
-           << ", too big to achieve. SKIP red light";
-    return;
-  }
-
-  ADEBUG << "Create stop wall for red traffic light, stop_line_s: "
-         << stop_line_s
-         << ", nearest_light_distance: " << nearest_light_distance;
-  const std::string stop_wall_id = "8500000" + reference_line.id();
-  const double stop_wall_length = 0.5;
-  const double stop_wall_width = 12.0;
-  const auto* obstacle =
-      CreateStopObstacle(cur_reference_line_info_, stop_wall_id, stop_line_s,
-                         stop_wall_length, stop_wall_width);
-  if (!obstacle) {
-    AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
-    return;
-  }
-  const double stop_distance = stop_wall_length / 2 - 4.0;
-  planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
-                                    cur_reference_line_info_);
-  if (left_reference_line_info_ != nullptr) {
-    pnc::SLPoint left_stop_line_center_sl;
-    if (!left_reference_line_info_->reference_line().XYToSL(
-            stop_line_center, &left_stop_line_center_sl)) {
-      ADEBUG << "XYToSL in left reference line failed.";
-    } else {
-      planning::util::BuildStopDecision(obstacle, left_stop_line_center_sl.s(),
-                                        stop_distance,
-                                        left_reference_line_info_);
+  if (traffic_light_red_counter_ > counter_threshold) {
+    if (stop_deceleration > traffic_light_max_stop_deceleration) {
+      ADEBUG << "Stop_deceleration: " << stop_deceleration
+             << ", too big to achieve. SKIP red light";
+      return;
     }
-  }
-  if (right_reference_line_info_ != nullptr) {
-    pnc::SLPoint right_stop_line_center_sl;
-    if (!right_reference_line_info_->reference_line().XYToSL(
-            stop_line_center, &right_stop_line_center_sl)) {
-      ADEBUG << "XYToSL in right reference line failed.";
-    } else {
-      planning::util::BuildStopDecision(obstacle, right_stop_line_center_sl.s(),
-                                        stop_distance,
-                                        right_reference_line_info_);
+    ADEBUG << "Create stop wall for red traffic light, stop_line_s: "
+           << stop_line_s
+           << ", nearest_light_distance: " << nearest_light_distance;
+    const std::string stop_wall_id = "8500000" + reference_line.id();
+    const double stop_wall_length = 0.5;
+    const double stop_wall_width = 12.0;
+    const auto* obstacle =
+        CreateStopObstacle(cur_reference_line_info_, stop_wall_id, stop_line_s,
+                           stop_wall_length, stop_wall_width);
+    if (!obstacle) {
+      AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
+      return;
+    }
+    const double stop_distance = stop_wall_length / 2 - 4.0;
+    planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
+                                      cur_reference_line_info_);
+    if (left_reference_line_info_ != nullptr) {
+      pnc::SLPoint left_stop_line_center_sl;
+      if (!left_reference_line_info_->reference_line().XYToSL(
+              stop_line_center, &left_stop_line_center_sl)) {
+        ADEBUG << "XYToSL in left reference line failed.";
+      } else {
+        planning::util::BuildStopDecision(
+            obstacle, left_stop_line_center_sl.s(), stop_distance,
+            left_reference_line_info_);
+      }
+    }
+    if (right_reference_line_info_ != nullptr) {
+      pnc::SLPoint right_stop_line_center_sl;
+      if (!right_reference_line_info_->reference_line().XYToSL(
+              stop_line_center, &right_stop_line_center_sl)) {
+        ADEBUG << "XYToSL in right reference line failed.";
+      } else {
+        planning::util::BuildStopDecision(
+            obstacle, right_stop_line_center_sl.s(), stop_distance,
+            right_reference_line_info_);
+      }
     }
   }
 }

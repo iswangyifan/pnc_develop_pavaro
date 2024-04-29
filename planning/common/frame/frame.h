@@ -154,6 +154,7 @@ class Frame {
 
   double refline_info_build_time_ = 0.0;
   bool has_emergency_lane_ = false;
+  static int traffic_light_red_counter_;
 };
 
 }  // namespace planning
