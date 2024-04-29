@@ -131,7 +131,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
       std::bind(&PlanningNode::routing_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
-  std::string traffic_lights_topic = "/perception/nn/tld";
+  std::string traffic_lights_topic = "/perception/nn/tlr";
   sub_traffic_lights_ = this->create_subscription<perception_nn_msgs::msg::Objects>(
     traffic_lights_topic, 10, 
     std::bind(&PlanningNode::traffic_lights_callback, this, std::placeholders::_1),
@@ -359,25 +359,8 @@ void PlanningNode::traffic_lights_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::traffic_lights_mutex);
   deepway::pnc::TrafficLightsConversion(msg, local_view_.traffic_lights.get());
-
-  // auto* position = local_view_.traffic_light->mutable_position();
-  // local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::GREEN);
-  // local_view_.traffic_light->set_valid(false);
-  // if (msg->objects.size() == 1) {
-  //   local_view_.traffic_light->set_valid(true);
-  //   position->set_x(msg->objects[0].box3d.center[0]);
-  //   position->set_y(msg->objects[0].box3d.center[1]);
-  //   position->set_z(msg->objects[0].box3d.center[2]);
-  //   if (msg->objects[0].type.type ==
-  //       perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN) {
-  //     local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::RED);
-  //   } else if (msg->objects[0].type.type ==
-  //              perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_MOVABLE) {
-  //     local_view_.traffic_light->set_color(deepway::pnc::TrafficLight::GREEN);
-  //   }
-  // }
-  // ADEBUG << "Receive traffic light message: "
-  //        << local_view_.traffic_light->ShortDebugString();
+  ADEBUG << "Receive traffic light message: "
+         << local_view_.traffic_lights->ShortDebugString();
 }
 
 void PlanningNode::PublishDebugMarker(
