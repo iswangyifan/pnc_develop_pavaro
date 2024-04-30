@@ -60,6 +60,10 @@ const double ReferenceLine::min_speed_limit() const {
 const pnc::LaneOrder ReferenceLine::lane_order() const {
   return lane_order_;
 }
+
+const pnc::LaneType ReferenceLine::lane_type() const {
+  return lane_type_;
+}
   
 bool ReferenceLine::GetLaneWidth(
     const double s, double* const left, double* const right) const{
@@ -592,6 +596,10 @@ void ReferenceLine::set_restricted_lane_type(
 
 void ReferenceLine::set_lane_order(const pnc::LaneOrder& order) {
   lane_order_ = order;
+}
+
+void ReferenceLine::set_lane_type(const pnc::LaneType& type) {
+  lane_type_ = type;
 }
 
 void ReferenceLine::set_is_emergency_lane(const bool value) {

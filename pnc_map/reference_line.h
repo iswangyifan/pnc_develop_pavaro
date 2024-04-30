@@ -36,6 +36,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   bool is_recommended_lane() const;
   double length() const;
   const pnc::LaneOrder lane_order() const;
+  const pnc::LaneType lane_type() const;
 
   const std::vector<pnc::PathPoint>& reference_points() const;
   
@@ -132,6 +133,8 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
 
   void set_lane_order(const pnc::LaneOrder& order);
 
+  void set_lane_type(const pnc::LaneType& type);
+
   void set_is_emergency_lane(const bool value);
 
   void set_is_death_lane(const bool value);
@@ -167,6 +170,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   pnc::LaneMarkingType right_lane_marking_type_;
   pnc::RestrictedLaneType restricted_lane_type_;
   pnc::LaneOrder lane_order_;
+  pnc::LaneType lane_type_;
 
   bool is_emergency_lane_ = false;
   bool is_death_lane_ = false;

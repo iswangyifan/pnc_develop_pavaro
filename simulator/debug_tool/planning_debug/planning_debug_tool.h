@@ -26,6 +26,7 @@
 #include "perception_em_msgs/msg/prediction_obstacles.hpp"
 #include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "planning_msgs/msg/planning.hpp"
+#include "perception_nn_msgs/msg/objects.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rosgraph_msgs/msg/clock.hpp"
 #include "routing_msgs/msg/routing_info.hpp"
@@ -74,6 +75,12 @@ class DebugTool : public rclcpp::Node {
         this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
             "/perception/em/trailer_angle", 1,
             std::bind(&DebugTool::TrailerDetectionCallback, this,
+                      std::placeholders::_1));
+
+    traffic_lights_sub_ =
+        this->create_subscription<perception_nn_msgs::msg::Objects>(
+            "/perception/nn/tlr", 1,
+            std::bind(&DebugTool::traffic_lights_callback, this,
                       std::placeholders::_1));
 
     em_lanes_sub_ = this->create_subscription<perception_em_msgs::msg::EmLanes>(
@@ -188,6 +195,9 @@ class DebugTool : public rclcpp::Node {
   void TrailerDetectionCallback(
       const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
 
+  void traffic_lights_callback(
+      const perception_nn_msgs::msg::Objects::SharedPtr msg);
+
   void EmlanesCallback(const perception_em_msgs::msg::EmLanes::SharedPtr msg);
 
   void VehicleBodyCallback(
@@ -230,6 +240,8 @@ class DebugTool : public rclcpp::Node {
       trailer_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::EmLanes>::SharedPtr
       em_lanes_sub_;
+  rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
+      traffic_lights_sub_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       vehicle_body_sub_;
   rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_info_sub_;
@@ -243,7 +255,8 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
-      em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_;
+      em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
+      traffic_lights_;
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr
       routing_marker_pub_;
   rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
@@ -286,6 +299,12 @@ class DebugTool : public rclcpp::Node {
   std::tuple<double, double, int> routing_info_;
 
   double max_speed_limit_ = 120.0;
+
+  enum Color {
+    RED = 0,
+    GREEN,
+  };
+  std::unordered_map<std::string, Color> traffic_lights_map_; // <lane_ids, color>
 };
 
 inline std::string ToObsTypeString(int val) {
