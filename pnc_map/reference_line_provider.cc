@@ -396,6 +396,7 @@ void ReferenceLineProvider::SetLaneProperties(
          << ", length: " << reference_line->length();
   // lane property infos
   reference_line->set_lane_order(lane_order);
+  reference_line->set_lane_type(lane_info.lane_type());
   reference_line->set_restricted_lane_type(lane_info.restricted_lane_type());
   reference_line->set_is_emergency_lane(lane_info.lane_type() == pnc::LaneType::LAT_EMERGENCY);
   reference_line->set_is_death_lane(lane_info.is_lane_ending());

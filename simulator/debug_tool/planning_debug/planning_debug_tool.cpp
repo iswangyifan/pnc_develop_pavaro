@@ -115,6 +115,20 @@ void DebugTool::TrailerDetectionCallback(
   trailer_angle_ = msg->theta;  // vehicle
 }
 
+void DebugTool::traffic_lights_callback(
+    const perception_nn_msgs::msg::Objects::SharedPtr msg) {
+  traffic_lights_map_.clear();
+  for (auto const& object : msg->objects) {
+    if (object.type.type ==
+        perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN) {
+      traffic_lights_map_[object.box3d.version] = Color::RED;
+    } else if (object.type.type ==
+               perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_MOVABLE) {
+      traffic_lights_map_[object.box3d.version] = Color::GREEN;
+    }
+  }
+}
+
 void DebugTool::EmlanesCallback(
     const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
   visualization_msgs::msg::MarkerArray marker_array;
@@ -255,6 +269,113 @@ void DebugTool::EmlanesCallback(
     ssl.set_rgba(1.0, 0.0, 0.0, 0.2);
     ssl.set_ns("center_line");
     marker_array.markers.push_back(ssl.GetMarker(new_id));
+
+    // stop line
+    if (lane_info.roadmark_id != 0 && lane_info.roadmark_type == 5) {
+      // marker
+      visualization_msgs::msg::Marker stop_line_marker;
+      stop_line_marker.header.frame_id = "vehicle";
+      stop_line_marker.ns = "stop_line";
+      if (marker_array.markers.empty()) {
+        stop_line_marker.id = 0;
+      } else {
+        stop_line_marker.id = marker_array.markers.back().id + 1;
+      }
+      stop_line_marker.type = visualization_msgs::msg::Marker::CUBE;
+      stop_line_marker.action = visualization_msgs::msg::Marker::ADD;
+      pnc::LineSegments line_seg(points); 
+      double s, l;
+      line_seg.GetProjection({lane_info.mark_center.x, lane_info.mark_center.y},
+                             &s, &l);
+      double previous_x, previous_y;
+      double previous_s = s - 1.0;
+      line_seg.GetXY(previous_s, &previous_x, &previous_y);
+      double project_x, project_y;
+      line_seg.GetXY(s, &project_x, &project_y);
+      double heading = (pnc::Vec2d(project_x, project_y) -
+                        pnc::Vec2d(previous_x, previous_y))
+                           .Angle();
+      tf2::Quaternion temp_qua;
+      temp_qua.setRPY(0.0, 0.0, heading);
+      stop_line_marker.pose.orientation.x = temp_qua.x();
+      stop_line_marker.pose.orientation.y = temp_qua.y();
+      stop_line_marker.pose.orientation.z = temp_qua.z();
+      stop_line_marker.pose.orientation.w = temp_qua.w();
+      stop_line_marker.pose.position.x = project_x;
+      stop_line_marker.pose.position.y = project_y;
+      stop_line_marker.pose.position.z = 0.0;
+      stop_line_marker.scale.x = 0.3;
+      stop_line_marker.scale.y = lane_info.width;
+      stop_line_marker.scale.z = 4;
+      stop_line_marker.color.a = 1.0;
+      stop_line_marker.color.r = 1.0;
+      stop_line_marker.color.g = 1.0;
+      stop_line_marker.color.b = 1.0;
+      marker_array.markers.push_back(stop_line_marker);
+      // info
+      visualization_msgs::msg::Marker info_text;
+      info_text.header.frame_id = "vehicle";
+      info_text.ns = "stop_line_info";
+      if (marker_array.markers.empty()) {
+        info_text.id = 0;
+      } else {
+        info_text.id = marker_array.markers.back().id + 1;
+      }
+      info_text.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+      info_text.action = visualization_msgs::msg::Marker::ADD;
+      info_text.scale.x = 0.1;
+      info_text.scale.y = 1;
+      info_text.scale.z = 1;
+      info_text.color.r = 1.0;
+      info_text.color.g = 1.0;
+      info_text.color.b = 1.0;
+      info_text.color.a = 0.4;
+      info_text.pose.position.x = lane_info.mark_center.x;
+      info_text.pose.position.y = lane_info.mark_center.y;
+      info_text.pose.position.z = 0.0;
+      info_text.text = "STOP_LINE";
+      marker_array.markers.push_back(info_text);
+      // traffic light
+      for (const auto& light : traffic_lights_map_) {
+        std::string current_lane_id = std::to_string(lane_info.lane_id);
+        current_lane_id += ',';
+        if (light.first.find(current_lane_id) != std::string::npos) {
+          visualization_msgs::msg::Marker traffic_light_marker;
+          traffic_light_marker.header.frame_id = "vehicle";
+          traffic_light_marker.ns = "traffic_light";
+          if (marker_array.markers.empty()) {
+            traffic_light_marker.id = 0;
+          } else {
+            traffic_light_marker.id = marker_array.markers.back().id + 1;
+          }
+          traffic_light_marker.type = visualization_msgs::msg::Marker::CYLINDER;
+          traffic_light_marker.action = visualization_msgs::msg::Marker::ADD;
+          traffic_light_marker.scale.x = 2.0;
+          traffic_light_marker.scale.y = 2.0;
+          traffic_light_marker.scale.z = 0.01;
+          traffic_light_marker.color.r = 0.0;
+          traffic_light_marker.color.g = 0.0;
+          traffic_light_marker.color.b = 0.0;
+          traffic_light_marker.color.a = 0.0;
+          if (light.second == Color::RED) {
+            traffic_light_marker.color.r = 1.0;
+            traffic_light_marker.color.g = 0.0;
+            traffic_light_marker.color.b = 0.0;
+            traffic_light_marker.color.a = 0.5;
+          } else if (light.second == Color::GREEN) {
+            traffic_light_marker.color.r = 0.0;
+            traffic_light_marker.color.g = 1.0;
+            traffic_light_marker.color.b = 0.0;
+            traffic_light_marker.color.a = 0.5;            
+          }
+          traffic_light_marker.pose.position.x = project_x;
+          traffic_light_marker.pose.position.y = project_y;
+          traffic_light_marker.pose.position.z = 3.0;
+          marker_array.markers.push_back(traffic_light_marker);
+          break;
+        }
+      }
+    }
   }
 
   // road boundaries
