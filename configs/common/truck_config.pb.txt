@@ -68,3 +68,4 @@ tractor_rear_axle_to_hitch: 0.3
 min_vehicle_speed: 0
 max_vehicle_speed: 105
 wheel_rolling_radius: 0.525
+default_mass: 17.964

@@ -15,6 +15,8 @@ message TruckConfig {
   optional double min_vehicle_speed = 5; // kph
   optional double max_vehicle_speed = 6;  // kph
   optional double wheel_rolling_radius = 7;
+  
+  optional double default_mass = 8; // t
 
 }
 

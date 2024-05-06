@@ -70,8 +70,12 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
       injector_->set_estop(true);
       injector_->set_estop_reason("Tasks Calculated Failed!");
     }
+  } else {
+      scenario_manager_.Update(local_view);
+      scenario_ = scenario_manager_.scenario();
+      auto result = scenario_->Reset();
   }
-
+  
   post_processor_.Proc(local_view, cmd);
 
   return true;

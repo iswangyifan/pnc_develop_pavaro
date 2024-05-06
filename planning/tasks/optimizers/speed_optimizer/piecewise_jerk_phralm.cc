@@ -203,7 +203,7 @@ int PiecewiseJerkPhrAlm::solverPHR(double* u) {
       found = true;
     }
   }
-#if 0
+#if 1
   ADEBUG << "************************************************************";
     ADEBUG << "out loop: " << loop_count - 1 << std::endl
           << "inner loop: " << iteration_count << std::endl
@@ -428,10 +428,10 @@ lbfgs::lbfgs_parameter_t* PiecewiseJerkPhrAlm::updateLbfgsParameter() {
   lbfgs_params->mem_size = 8;
   lbfgs_params->past = 3;
 
-  lbfgs_params->g_epsilon = 1e-3;  // gradient-based convergence test
+  lbfgs_params->g_epsilon = 1e-2;  // gradient-based convergence test
   lbfgs_params->min_step = 1e-16;
   // lbfgs_params->max_step = 1e16;
-  lbfgs_params->delta = 1e-4;  // delta-based convergence test 1e-4
+  lbfgs_params->delta = 1e-3;  // delta-based convergence test 1e-4
 
   lbfgs_params->line_search_type = 0;
   lbfgs_params->max_linesearch = 500;
@@ -445,9 +445,9 @@ void PiecewiseJerkPhrAlm::updatePhrParmeter() {
   phr_beta_ = 100000.0;
   phr_xi_ = 0.1;
   phr_mu_.setZero(num_of_constriants_);
-  phr_e_cons_ = 1e-3;
-  phr_e_prec_ = 1e-3;
-  phr_max_iterations_ = 10;
+  phr_e_cons_ = 1e-2;
+  phr_e_prec_ = 1e-2;
+  phr_max_iterations_ = 50;
   return;
 }
 int PiecewiseJerkPhrAlm::CalculateMuIndex(int knots_index, int var_order) {

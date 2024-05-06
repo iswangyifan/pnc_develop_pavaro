@@ -40,6 +40,7 @@ class Scenario {
 
   const std::string& name() const { return name_; }
 
+  virtual bool Reset();
 
  protected:
   std::string name_;

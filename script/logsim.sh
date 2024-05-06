@@ -1,5 +1,12 @@
 #!/bin/bash
 
+core_dir=/opt/cache
+[ ! -d ${core_dir} ] && mkdir -p ${core_dir}
+ulimit -c unlimited
+sudo sysctl -w kernel.core_pattern=${core_dir}/core.%e.%p
+echo "If coredump happens, core file will writing to \
+			"${core_dir}", file name start with 'core.'"
+
 source /deepway/integration/install/setup.bash
 
 source_cmd="source /deepway/integration/install/setup.bash;"
@@ -10,7 +17,7 @@ planning_remap="/pnc/planning:=/origin/pnc/planning
                 /pnc/debug_marker:=/origin/pnc/debug_marker"
 
 control_remap="/pnc/control:=/origin/pnc/control
-               control/predicted_trajectory_topic:=origin/control/predicted_trajectory_topic"
+               /pnc/control/predicted_trajectory_topic:=origin/pnc/control/predicted_trajectory_topic"
 
 debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model
                   /debug_tool/viz/em_lanes:=/origin/debug_tool/viz/em_lanes

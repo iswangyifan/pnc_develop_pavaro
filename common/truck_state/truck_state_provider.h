@@ -7,15 +7,16 @@
 
 #include <string>
 
+#include "chassis.pb.h"
+#include "common/data_manager/data_manager.h"
 #include "common/design_pattern/singleton.h"
 #include "common/filter/mean_filter.h"
+#include "common/math/interpolation_2d.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "localization.pb.h"
-#include "chassis.pb.h"
+#include "trailer_detection.pb.h"
 #include "truck_state.pb.h"
 #include "vehicle_signal.pb.h"
-#include "trailer_detection.pb.h"
-#include "common/data_manager/data_manager.h"
 
 namespace deepway {
 namespace pnc {
@@ -56,6 +57,7 @@ class TruckStateProvider {
   static const double trailer_x();
   static const double trailer_y();
   static const double trailer_heading();
+  static const double GetMaxAcceleration();
 
  private:
   static bool ConstructFromLocalization(
@@ -65,6 +67,7 @@ class TruckStateProvider {
   static void UpdataTrailerState(const double trailer_heading);
   static bool IsTruckGoStraight();
   static double CalculateTrailerHeadingWithTractor();
+  
 
  private:
   static TruckState truck_state_;
@@ -86,6 +89,7 @@ class TruckStateProvider {
   // localize
   static LocalizePose localize_pose_;
   static LocalizePose last_localize_pose_;
+  static Interpolation2D acceleration_capacity_scheduler_;
 
   DISALLOW_COPY_AND_ASSIGN(TruckStateProvider)
 };

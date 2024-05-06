@@ -48,4 +48,16 @@ message TruckStateConfig {
   optional double process_nosie_covariance = 2;
   optional double measure_covariance = 3;
   optional double go_straight_distance = 4;
+  optional AccelerationCapacityScheduler max_acceleration_capacity_scheduler = 5;
 }
+
+message AccelerationCapacityScheduler {
+  repeated AccelerationCapacitySchedulerInfo scheduler = 1;
+}
+message AccelerationCapacitySchedulerInfo {
+  optional double speed_kph = 1; 
+  optional double weight_t = 2; 
+  optional double max_acceleration = 3;
+}
+
+

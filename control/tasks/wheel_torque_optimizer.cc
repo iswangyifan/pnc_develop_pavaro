@@ -118,9 +118,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
 
   // // 4. vehicle stop logic
+  // acceleration_cmd_kinematic_ =
+  //     -std::abs(injector_->s_dot_matched() * injector_->s_dot_matched() /
+  //               (2 * std::max(path_remain_, 1.0)));
+
   acceleration_cmd_kinematic_ =
-      -std::abs(injector_->s_dot_matched() * injector_->s_dot_matched() /
-                (2 * std::max(path_remain_, 0.1)));
+      -std::abs(pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() /
+                (2 * std::max(path_remain_, 1.0)));
+
   acceleration_cmd_kinematic_ =
       pnc::Clamp(acceleration_cmd_kinematic_, -4.0, 0.0);
   ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_
@@ -128,8 +133,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   if (pnc::TruckStateProvider::speed() > 0.1 &&
       path_remain_ < config_.phase_one_path_threshold()) {
-    // acceleration_cmd = std::min(acceleration_cmd,
-    // acceleration_cmd_kinematic_);
+    acceleration_cmd = std::min(acceleration_cmd,
+    acceleration_cmd_kinematic_);
     // acceleration_cmd += -0.5;
     ADEBUG << "enter path remain, acc: " << acceleration_cmd;
     if (acceleration_cmd > -0.01) {
@@ -152,12 +157,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // }
   // if the vehicle pass stop point, take more brake
   if (path_remain_ < config_.phase_three_path_threshold()) {
-    if (first_path_remain_negative) {
-      first_path_remain_negative = false;
+    if (first_path_remain_negative_) {
+      first_path_remain_negative_ = false;
       acceleration_cmd_over_path_ = acceleration_cmd;
     }
     acceleration_cmd =
-        std::min(acceleration_cmd_over_path_, config_.phase_three_decelerate());
+        std::min(acceleration_cmd, config_.phase_three_decelerate());
     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
   }
 
@@ -481,7 +486,11 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
   // ADEBUG << "gear_position: " << cmd->gear();
 }
 
-void WheelTorqueOptimizer::Reset() { previous_acceleration_cmd_ = 0.0; }
+void WheelTorqueOptimizer::Reset() { 
+  ADEBUG << "previous_acceleration_cmd_: " << previous_acceleration_cmd_;
+  previous_acceleration_cmd_ = 0.0; 
+  acceleration_filter_.Reset();
+  }
 
 }  // namespace control
 
