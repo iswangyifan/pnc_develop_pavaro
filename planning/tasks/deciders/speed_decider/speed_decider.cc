@@ -13,6 +13,10 @@
 #include "planning/tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
 
+namespace {
+static constexpr double kDoubleEpsilon = 1e-6;
+}  // namespace
+
 namespace deepway {
 namespace planning {
 
@@ -129,10 +133,17 @@ bool SpeedDecider::MakeObjectsDecision(
         GetSTLocation(st_boundary, final_poly_ptr);
     switch (location) {
       case SpeedDecider::STLocation::BELOW: {
-        ObjectDecisionType follow_decision;
-        *follow_decision.mutable_follow() =
-            GenerateObjectFollowDecision(st_boundary);
-        mutable_obstacle->set_longitudinal_decision(follow_decision);
+        if (IsFollowTooClose(*mutable_obstacle)) {
+          ObjectDecisionType stop_decision;
+          *stop_decision.mutable_stop() =
+              GenerateObjectStopDecision(st_boundary);
+          mutable_obstacle->set_longitudinal_decision(stop_decision);
+        } else {
+          ObjectDecisionType follow_decision;
+          *follow_decision.mutable_follow() =
+              GenerateObjectFollowDecision(st_boundary);
+          mutable_obstacle->set_longitudinal_decision(follow_decision);
+        }
         break;
       }
       case SpeedDecider::STLocation::ABOVE: {
@@ -172,6 +183,35 @@ ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
   follow_decision.mutable_fence_point()->set_y(match_point.y());
   follow_decision.set_fence_heading(match_point.theta());
   return follow_decision;
+}
+
+ObjectStop SpeedDecider::GenerateObjectStopDecision(
+    const STBoundary& st_boundary) const {
+  ObjectStop stop_decision;   
+  double stop_distance_ = st_boundary.longitudinal_distance_buffer();
+  const auto& path_data = reference_line_info_->path_data();
+  const double stop_ref_s = st_boundary.bottom_left_point().s() - stop_distance_;
+  const auto stop_point =
+      reference_line_info_->reference_line().GetReferencePoint(stop_ref_s);
+  stop_decision.mutable_stop_point()->set_x(stop_point.x());
+  stop_decision.mutable_stop_point()->set_y(stop_point.y());
+  stop_decision.mutable_stop_point()->set_z(0.0);
+  stop_decision.set_stop_heading(stop_point.theta());
+  stop_decision.set_obstacle_stop_type(ObstacleStopType::BLOCK);
+
+
+  const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
+            path_data.planned_path(), stop_point.x(), stop_point.y());
+
+  double delta_s_from_ego_head = match_stop_point.s() - stop_distance_;
+
+  const auto match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
+                                                   delta_s_from_ego_head);
+  stop_decision.mutable_fence_point()->set_x(match_point.x());
+  stop_decision.mutable_fence_point()->set_y(match_point.y());
+  stop_decision.set_fence_heading(match_point.theta());
+  return stop_decision;
+
 }
 
 void SpeedDecider::UpdateObjectStopDecision(
@@ -220,6 +260,40 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   double s_upper = st_boundary.upper_left_point().s();
   double traj_s = final_poly_ptr->Eval(0, t_0);
   return (traj_s > s_upper) ? ABOVE : BELOW;
+}
+
+bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
+  
+  if (obstacle.st_boundary().min_t() > 1.0) {
+    return false;
+  }
+  const double obs_speed = obstacle.speed();
+  const double ego_speed = reference_line_info_->planning_start_point().v();
+  const double delta_v = obs_speed - ego_speed;
+  if (delta_v > 0) {
+    return false;
+  }
+  ADEBUG << "obstacle : " << obstacle.id();
+  const double distance =
+      obstacle.st_boundary().min_s() - obstacle.st_boundary().longitudinal_distance_buffer();
+
+
+  double distance_numerator = std::pow((ego_speed - obs_speed), 2) * 0.5;
+  double distance_denominator = FLAGS_longitudinal_acceleration_lower_bound;
+  ADEBUG << "unsafe distance: " << distance_numerator / distance_denominator;
+
+  if (distance < distance_numerator / distance_denominator) {
+    ADEBUG << "obstacle : " << obstacle.id() << " is follow too close";
+    return true;
+  }
+  const double ttc_safe = -0.25;
+  ADEBUG << "delta_v : " << delta_v << ", delta_s: " << distance
+         << ", ttc: " << delta_v / (distance + kDoubleEpsilon);
+  if (delta_v / (distance + kDoubleEpsilon) <= ttc_safe)  {
+    ADEBUG << "obstacle : " << obstacle.id() << " is follow too close";
+    return true;
+  }
+  return false;
 }
 
 bool SpeedDecider::UpdateSpeedData(

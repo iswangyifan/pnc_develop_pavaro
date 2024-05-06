@@ -21,6 +21,7 @@ class LaneFollowScenario : public Scenario {
   }
 
   bool Process(const LocalView& local_view, ControlCommand* cmd) override;
+  bool Reset() override;
 };
 
 }  // namespace control

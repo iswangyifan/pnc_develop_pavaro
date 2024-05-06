@@ -31,5 +31,21 @@ bool LaneFollowScenario::Process(const LocalView& local_view,
   // ADEBUG << "[LaneFollowScenario] LaneFollowScenario::Process Success.";
   return true;
 }
+
+bool LaneFollowScenario::Reset()
+{
+  if (current_task_ == nullptr) {
+    AERROR << "Current task is a null pointer.";
+    return false;
+  }
+
+  for (auto* task : task_list_) {
+    task->Reset();
+    // ADEBUG << "current task: " << task->name() << "reset. ";
+  }
+  return true;
+}
+
+
 }  // namespace control
 }  // namespace deepway

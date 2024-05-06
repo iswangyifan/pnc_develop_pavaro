@@ -87,5 +87,7 @@ bool Scenario::Process(const LocalView& local_view, ControlCommand* cmd) {
   return true;
 }
 
+bool Scenario::Reset(){return true;}
+
 }  // namespace control
 }  // namespace deepway

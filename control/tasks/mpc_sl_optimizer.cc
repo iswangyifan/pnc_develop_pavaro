@@ -276,7 +276,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   trajectory_analyzer_.Update(local_view.trajectory.get());
 
   // extend terminal points
-  trajectory_analyzer_.ExtendTrajectoryInHeadingDirection();
+  // trajectory_analyzer_.ExtendTrajectoryInHeadingDirection();
 
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
 
@@ -322,8 +322,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
          << " , lon_lag_point_: " << lon_lag_point_;
 
   size_t max_point_threshold = 40;
-  lon_exceed_point_ = std::min(lon_exceed_point_, max_point_threshold);
-  lon_lag_point_ = std::min(lon_lag_point_, max_point_threshold);
+  // lon_exceed_point_ = std::min(lon_exceed_point_, max_point_threshold);
+  // lon_lag_point_ = std::min(lon_lag_point_, max_point_threshold);
 
   if (lon_exceed_point_ > 20) {
     AWARN << "longitudinal error may be too large !";
@@ -823,37 +823,12 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
     ADEBUG << "matrix_rd_updated_(1, 1): " << matrix_rd_updated_(1, 1);
   }
 
-  // size_t average_kappa_start_point = injector_->matched_point_index();
-  // size_t average_kappa_end_point =
-  //     injector_->matched_point_index() + 10 >
-  //             trajectory_analyzer_.trajectory_points().size()
-  //         ? trajectory_analyzer_.trajectory_points().size()
-  //         : injector_->matched_point_index() + 10;
-  // double average_kappa = 0.0;
-  // if ((average_kappa_end_point - average_kappa_start_point) > 5) {
-  //   for (size_t i = average_kappa_start_point; i < average_kappa_end_point;
-  //        i++) {
-  //     average_kappa +=
-  //         trajectory_analyzer_.trajectory_points()[i].path_point().kappa();
-  //   }
-
-  //   average_kappa =
-  //       average_kappa / (average_kappa_end_point -
-  //       average_kappa_start_point);
-  //   ADEBUG << "average_kappa_start_point:" << average_kappa_start_point
-  //          << ", average_kappa11: " << average_kappa;
-  // } else {
-  //   average_kappa = 0.0;
-  // }
-
-  // if (std::fabs(average_kappa) >= 0.01) {
-  //   matrix_r_updated_(0, 0) = matrix_r_(0, 0) / 10;
-  //   matrix_rd_updated_(0, 0) = matrix_rd_(10, 0) / 10;
-  // }
-  // if (std::fabs(average_kappa) >= 0.02) {
-  //   matrix_r_updated_(0, 0) = matrix_r_(0, 0) / 50;
-  //   matrix_rd_updated_(0, 0) = matrix_rd_(10, 0) / 50;
-  // }
+  if (std::fabs(matched_position_point_.path_point().kappa()) >= 0.02) {
+    matrix_r_updated_(0, 0) = matrix_r_(0, 0) / 50;
+    matrix_rd_updated_(0, 0) = matrix_rd_(10, 0) / 50;
+    ADEBUG << "matrix_r_updated_(1, 1): " << matrix_r_updated_(1, 1);
+    ADEBUG << "matrix_rd_updated_(1, 1): " << matrix_rd_updated_(1, 1);
+  }
 
   mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
                             matrix_r_updated_, matrix_rd_updated_);

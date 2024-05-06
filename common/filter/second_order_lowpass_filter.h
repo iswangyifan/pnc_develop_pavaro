@@ -47,6 +47,8 @@ class SecondOrderLowPassFilter{
   double cutoff_freq() const { return cutoff_freq_; }
 
   double dead_zone() const { return dead_zone_; }
+
+  void Reset() {digital_filter_.Reset();};
   
  private:
   // Coefficients with x values

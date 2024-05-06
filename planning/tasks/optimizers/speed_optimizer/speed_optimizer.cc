@@ -10,6 +10,7 @@
 #include <fstream>
 #include <limits>
 
+#include "common/truck_state/truck_state_provider.h"
 #include "planning/common/obstacle/path_decision.h"
 #include "planning/common/path/path_data.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
@@ -82,10 +83,11 @@ bool SpeedOptimizer::Process(
   constexpr double kDeltaT = 0.1;
   const double total_time = FLAGS_trajectory_time_length;  // 8.0
   const int num_of_knots = static_cast<int>(total_time / kDeltaT) + 1;
-  const double longitudinal_acc_lower_bound =
+  double longitudinal_acc_lower_bound =
       std::fmin(FLAGS_longitudinal_acceleration_lower_bound, init_s[2]);
-  const double longitudinal_acc_upper_bound =
-      std::fmax(FLAGS_longitudinal_acceleration_upper_bound, init_s[2]);
+  
+  double longitudinal_acc_upper_bound = pnc::TruckStateProvider::GetMaxAcceleration();
+  longitudinal_acc_upper_bound = std::fmax(longitudinal_acc_upper_bound, init_s[2]);
 
   kine_limit_ = KinematicLimit(
       init_s[0], init_s[1], init_s[2], 0.0, 33.0, longitudinal_acc_lower_bound,
@@ -179,7 +181,7 @@ bool SpeedOptimizer::Process(
   // dds bounds
   piecewise_jerk_speed_optimizer->set_dds_bounds(
       FLAGS_comfortable_longitudinal_acceleration_lower_bound,
-      FLAGS_comfortable_longitudinal_acceleration_upper_bound);
+      std::min(longitudinal_acc_upper_bound, FLAGS_comfortable_longitudinal_acceleration_upper_bound));
 
   // ddds_bounds //jerk
   piecewise_jerk_speed_optimizer->set_ddds_bounds(
@@ -190,9 +192,9 @@ bool SpeedOptimizer::Process(
   const double dds_slack_lower_bound =
       longitudinal_acc_lower_bound -
       FLAGS_comfortable_longitudinal_acceleration_lower_bound;
-  const double dds_slack_upper_bound =
-      longitudinal_acc_upper_bound -
-      FLAGS_comfortable_longitudinal_acceleration_upper_bound;
+  const double dds_slack_upper_bound = std::fmax(
+      0.0, longitudinal_acc_upper_bound -
+               FLAGS_comfortable_longitudinal_acceleration_upper_bound);
   const double ddds_slack_lower_bound =
       FLAGS_longitudinal_jerk_lower_bound -
       FLAGS_comfortable_longitudinal_jerk_lower_bound;

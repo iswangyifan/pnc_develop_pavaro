@@ -7,9 +7,10 @@
 
 #include "common/math/polynomial_x_order.h"
 #include "object_decision.pb.h"
+#include "planning/common/obstacle/obstacle.h"
+#include "planning/common/speed/st_boundary.h"
 #include "planning/tasks/task.h"
 #include "planning_task_config.pb.h"
-#include "planning/common/speed/st_boundary.h"
 
 namespace deepway {
 namespace planning {
@@ -39,6 +40,8 @@ class SpeedDecider : public Task {
   bool GenerateLonPolynomial(
       std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);
 
+  bool IsFollowTooClose(const Obstacle& obstacle);
+
   bool UpdateSpeedData(
       const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr);
 
@@ -48,6 +51,8 @@ class SpeedDecider : public Task {
       const STBoundary& st_boundary, ObjectDecisionType* stop_decision) const;
 
   ObjectOvertake GenerateObjectOvertakeDecision(const STBoundary& st_boundary) const;
+
+  ObjectStop GenerateObjectStopDecision(const STBoundary& st_boundary) const;
 
   void DrawDebugInfo();
 

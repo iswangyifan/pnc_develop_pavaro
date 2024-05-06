@@ -26,6 +26,7 @@ double TruckStateProvider::go_straight_distance_ = 0.0;
 bool TruckStateProvider::is_first_compute_ = true;
 LocalizePose TruckStateProvider::localize_pose_;
 LocalizePose TruckStateProvider::last_localize_pose_;
+Interpolation2D TruckStateProvider::acceleration_capacity_scheduler_;
 
 void TruckStateProvider::Init(const TruckStateConfig& config) {
   // AINFO << config.ShortDebugString();
@@ -34,6 +35,13 @@ void TruckStateProvider::Init(const TruckStateConfig& config) {
   mean_filter_ = MeanFilter(truck_state_config_.mean_filter_window());
   go_straight_distance_ = 0.0;
   is_first_compute_ = true;
+  pnc::Interpolation2D::DataType xyz;
+  for (const auto& scheduler :
+       truck_state_config_.max_acceleration_capacity_scheduler().scheduler()) {
+    xyz.push_back(std::make_tuple(scheduler.speed_kph(), scheduler.weight_t(),
+                                  scheduler.max_acceleration()));
+  }
+  acceleration_capacity_scheduler_.Init(xyz);
 }
 
 void TruckStateProvider::Clear() {
@@ -184,6 +192,23 @@ const double TruckStateProvider::trailer_y() {
 
 const double TruckStateProvider::trailer_heading() {
   return truck_state_.trailer_state().heading();
+}
+
+const double TruckStateProvider::GetMaxAcceleration() {
+  bool use_default_weight = true;
+  double weight_t = 0.0;
+
+  double speed_kph = speed() * 3.6;
+  ADEBUG << "speed: " << speed_kph;
+  if (use_default_weight) {
+    weight_t = truck_config_.default_mass();
+  } else {
+    weight_t = mass();
+  }
+  double max_acceleration_capacity = acceleration_capacity_scheduler_.Interpolate(
+      std::pair<double, double>(speed_kph, weight_t));
+  ADEBUG << "max acceletation capacity : " << max_acceleration_capacity;
+  return max_acceleration_capacity;
 }
 
 bool TruckStateProvider::ConstructFromLocalization(

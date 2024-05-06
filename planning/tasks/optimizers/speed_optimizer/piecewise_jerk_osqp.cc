@@ -24,8 +24,8 @@ PiecewiseJerkOSQP::PiecewiseJerkOSQP(
 }
 
 bool PiecewiseJerkOSQP::Optimize(std::vector<double>* s,
-                                           std::vector<double>* ds,
-                                           std::vector<double>* dds) {
+                                 std::vector<double>* ds,
+                                 std::vector<double>* dds) {
   double time_1 = pnc::Time::NowInSeconds();
   if (!pnc::QPSolver::Optimize()) {
     return false;
