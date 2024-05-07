@@ -144,6 +144,10 @@ bool ReferenceLine::GetRestrictedLaneType(
   }
 }
 
+const std::vector<std::string>& ReferenceLine::GetHdMapLaneIds() const {
+  return hd_map_lane_ids_;
+}
+
 pnc::PathPoint ReferenceLine::GetReferencePoint(
     const double s) const {
   if (path_points_.empty()) {
@@ -416,6 +420,10 @@ void ReferenceLine::AddRestrictedLaneType(
     const pnc::RestrictedLaneType& restricted_lane_type) {
   restricted_lane_type_section_.emplace_back(
       std::make_pair(start_s, restricted_lane_type));
+}
+
+void ReferenceLine::AddHdMapLaneIds(const std::string& lane_id) {
+  hd_map_lane_ids_.emplace_back(lane_id);
 }
 
 bool ReferenceLine::IsOnLane(const pnc::Vec2d& xy) const {

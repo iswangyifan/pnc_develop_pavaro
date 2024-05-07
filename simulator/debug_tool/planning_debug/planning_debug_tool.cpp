@@ -339,7 +339,16 @@ void DebugTool::EmlanesCallback(
       for (const auto& light : traffic_lights_map_) {
         std::string current_lane_id = std::to_string(lane_info.lane_id);
         current_lane_id += ',';
-        if (light.first.find(current_lane_id) != std::string::npos) {
+        bool traffic_ligth_in_lane = false;
+        for (const auto& section : lane_info.hdmap_lane_data) {
+          std::string id = std::to_string(section.lane_id);
+          id += ',';
+          if (light.first.find(id) != std::string::npos) {
+            traffic_ligth_in_lane = true;
+            break;
+          }
+        }
+        if (traffic_ligth_in_lane) {
           visualization_msgs::msg::Marker traffic_light_marker;
           traffic_light_marker.header.frame_id = "vehicle";
           traffic_light_marker.ns = "traffic_light";

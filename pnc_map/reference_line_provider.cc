@@ -413,6 +413,7 @@ void ReferenceLineProvider::ExtractSectionInfo (
     ReferenceLine* const reference_line) {
 
   for (int i = 0; i < sections.size(); ++i) {
+    reference_line->AddHdMapLaneIds(std::to_string(sections[i].lane_id()));
     auto& left_pts = sections[i].left_linemarking().pts_vehicle_coord();
     auto& right_pts = sections[i].right_linemarking().pts_vehicle_coord();
     if (left_pts.size() != 2 || right_pts.size() != 2) {

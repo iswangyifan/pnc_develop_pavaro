@@ -585,16 +585,23 @@ void Frame::TrafficLightDecider() {
   for (const auto& light : local_view_.traffic_lights->traffic_light()) {
     ADEBUG << "traffic light, laneids: " << light.lane_ids()
            << ", x: " << light.position().x() << ", color: " << light.color();
-    std::string current_lane_id = ego_lane_id_;
-    current_lane_id += ',';
+    bool traffic_light_in_lane = false;
+    for (const auto lane_id : reference_line.GetHdMapLaneIds()) {
+      std::string current_id = lane_id;
+      current_id += ',';
+      if (light.lane_ids().find(current_id) != std::string::npos) {
+        traffic_light_in_lane = true;
+        break;
+      }
+    }
     if (light.position().x() < nearest_light_distance &&
-        light.lane_ids().find(current_lane_id) != std::string::npos) {
+        traffic_light_in_lane) {
       has_valid_nearest_traffic_light = true;
       nearest_light_distance = light.position().x();
       nearest_light = light;
     }
   }
- 
+
   const int max_counter = 15;
   const int counter_threshold = 5;
   if (!has_valid_nearest_traffic_light ||
@@ -631,7 +638,8 @@ void Frame::TrafficLightDecider() {
       AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
       return;
     }
-    const double stop_distance = stop_wall_length / 2 - 4.0;
+    const double stop_buffer = 0.0;
+    const double stop_distance = stop_wall_length / 2 + stop_buffer;
     planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
                                       cur_reference_line_info_);
     if (left_reference_line_info_ != nullptr) {
