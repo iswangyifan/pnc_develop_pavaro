@@ -126,9 +126,9 @@ void ControlNode::GetBrakeInfo(
 
 void ControlNode::GetGearBoxInfo(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-  ADEBUG << "GearBoxInfo message received, num: " << msg->header.sequence_num
-         << ", receive time : " << std::fixed << std::setprecision(10)
-         << deepway::pnc::Time::NowInSeconds() << " s.";
+  // ADEBUG << "GearBoxInfo message received, num: " << msg->header.sequence_num
+  //        << ", receive time : " << std::fixed << std::setprecision(10)
+  //        << deepway::pnc::Time::NowInSeconds() << " s.";
   GearBoxInfoConversion(msg, chassis_info_->mutable_gear_info());
   // ADEBUG << "GetGearBoxInfo thread: "
   //        << std::this_thread::get_id();
@@ -395,7 +395,15 @@ void ControlNode::Run() {
     ADEBUG << "show_trajectory_time:"
            << deepway::pnc::Time::NowInMilliSeconds() - show_trajectory_time
            << " ms.";
+  } else {
+    // clear old marker
+    visualization_msgs::msg::MarkerArray temp_marker_array;
+    visualization_msgs::msg::Marker delete_marker;
+    delete_marker.action = 3;
+    temp_marker_array.markers.push_back(delete_marker);
+    marker_writer_->publish(temp_marker_array);
   }
+  
 
   control_node_cost_time_ =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
@@ -471,7 +479,7 @@ void ControlNode::ControlTrajectoriesVisualization(
         control_command.debug().mpc_sl_debug().matched_point().path_point().x();
     matched_point.y =
         control_command.debug().mpc_sl_debug().matched_point().path_point().y();
-    
+
     matched_marker.points.push_back(matched_point);
     marker_array_.markers.push_back(matched_marker);
   }

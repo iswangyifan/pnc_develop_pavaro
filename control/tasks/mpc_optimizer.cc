@@ -182,7 +182,7 @@ bool MpcOptimizer::Execute(const LocalView& local_view,
     auto status = ComputeControlCommand(local_view, cmd);
     return status;
   } else {
-    ADEBUG << "skip mass mpc optimizer task by config. ";
+    // ADEBUG << "skip mass mpc optimizer task by config. ";
     return true;
   }
 }

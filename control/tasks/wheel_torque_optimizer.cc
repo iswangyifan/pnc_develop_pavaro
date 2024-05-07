@@ -95,7 +95,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   preview_point_ =
       trajectory_analyzer_.QueryNearestPointByAbsoluteTime(preview_control_time)
           .second;
-  ADEBUG << "preview_point_: " << preview_point_.ShortDebugString();
+  // ADEBUG << "preview_point_: " << preview_point_.ShortDebugString();
   debug->mutable_preview_point()->CopyFrom(preview_point_);
   // pre_current_control_time_ = current_control_time;
 
@@ -122,9 +122,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //     -std::abs(injector_->s_dot_matched() * injector_->s_dot_matched() /
   //               (2 * std::max(path_remain_, 1.0)));
 
-  acceleration_cmd_kinematic_ =
-      -std::abs(pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() /
-                (2 * std::max(path_remain_, 1.0)));
+  acceleration_cmd_kinematic_ = -std::fabs(pnc::TruckStateProvider::speed() *
+                                          pnc::TruckStateProvider::speed() /
+                                          (2 * std::max(path_remain_, 1.0)));
 
   acceleration_cmd_kinematic_ =
       pnc::Clamp(acceleration_cmd_kinematic_, -4.0, 0.0);
@@ -133,8 +133,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   if (pnc::TruckStateProvider::speed() > 0.1 &&
       path_remain_ < config_.phase_one_path_threshold()) {
-    acceleration_cmd = std::min(acceleration_cmd,
-    acceleration_cmd_kinematic_);
+    acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
     // acceleration_cmd += -0.5;
     ADEBUG << "enter path remain, acc: " << acceleration_cmd;
     if (acceleration_cmd > -0.01) {
@@ -205,9 +204,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                      config_.vehicle_jerk_limit() * FLAGS_control_period,
                  previous_acceleration_cmd_ +
                      config_.vehicle_jerk_limit() * FLAGS_control_period);
-  previous_acceleration_cmd_ = acceleration_cmd;
   ADEBUG << "cmd after rate limit: " << acceleration_cmd
          << ", previous_acceleration_cmd_: " << previous_acceleration_cmd_;
+  previous_acceleration_cmd_ = acceleration_cmd;
 
   if (config_.enable_acceleration_filter()) {
     acceleration_cmd = acceleration_filter_.Filter(acceleration_cmd);
@@ -486,11 +485,13 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
   // ADEBUG << "gear_position: " << cmd->gear();
 }
 
-void WheelTorqueOptimizer::Reset() { 
+void WheelTorqueOptimizer::Reset() {
   ADEBUG << "previous_acceleration_cmd_: " << previous_acceleration_cmd_;
-  previous_acceleration_cmd_ = 0.0; 
+  previous_acceleration_cmd_ = 0.0;
+  previous_brake_acceleration_cmd_ = 0.0;
+  full_stop_ = false;
   acceleration_filter_.Reset();
-  }
+}
 
 }  // namespace control
 
