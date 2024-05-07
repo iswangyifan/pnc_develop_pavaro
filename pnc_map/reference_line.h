@@ -51,6 +51,8 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
 
   bool GetRestrictedLaneType(const double s, pnc::RestrictedLaneType* const type) const;
 
+  const std::vector<std::string>& GetHdMapLaneIds() const;
+
   pnc::PathPoint GetReferencePoint(const double s) const;
   pnc::PathPoint GetReferencePoint(const double x, const double y) const;
 
@@ -81,6 +83,8 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   void AddRestrictedLaneType(
       const double start_s,
       const pnc::RestrictedLaneType& restricted_lane_type);
+
+  void AddHdMapLaneIds(const std::string& lane_id);
 
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
@@ -181,6 +185,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
   std::vector<RestrictedLaneTypeSection> restricted_lane_type_section_;
+  std::vector<std::string> hd_map_lane_ids_;
 
   struct SpeedLimit {
     double start_s = 0.0;
