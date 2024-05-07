@@ -107,7 +107,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
   timestamp_last_ = timestamp_now;
   if (run_count_ >= 100) {
     if (!EstimateVehicleMass(local_view, debug)) {
-      AERROR << "estimate vehicle mass failed. ";
+      AWARN << "estimate vehicle mass failed. ";
     } else {
       // injector_->set_vehicle_mass(weight_mean_divide_);
     }
@@ -205,7 +205,7 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
     if (run_5Hz_count_ == 10) {
       if (!EstimateVehicleMassSlowly(data_size, accleration_x_filter,
                                      whole_force_filter)) {
-        AERROR << "estimate vehicle mass slowly failed. ";
+        AWARN << "estimate vehicle mass slowly failed. ";
         return false;
       }
     }
