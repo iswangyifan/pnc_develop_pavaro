@@ -231,6 +231,12 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
     init_kappa = reference_point.kappa();
   }
 
+  if (std::fabs(l) < 0.5) {
+    l_convergence_rate_ = 1000.0;
+  } else {
+    l_convergence_rate_ = 1.0;
+  }
+
   // if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE &&
   //     !has_target_) {
   //   if (std::fabs(l) < 0.1 && 
@@ -328,7 +334,7 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   }
 
   // cost function
-  truck_Q_(0, 0) = weights_.l();
+  truck_Q_(0, 0) = weights_.l() * l_convergence_rate_;
   truck_Q_(1, 1) = weights_.theta();
   truck_Q_(2, 2) = weights_.beta();
   // truck_Q_(3, 3) = weights_.kappa();
@@ -513,7 +519,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   }
 
   // cost function
-  tractor_Q_(0, 0) = weights_.l();
+  tractor_Q_(0, 0) = weights_.l() * l_convergence_rate_;
   tractor_Q_(1, 1) = weights_.theta();
   // tractor_Q_(2, 2) = weights_.kappa();
   tractor_R_(0, 0) = weights_.dkappa();

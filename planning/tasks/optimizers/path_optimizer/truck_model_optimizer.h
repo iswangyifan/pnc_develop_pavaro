@@ -164,6 +164,8 @@ class TruckModelOptimizer {
   double boundary_end_s_;
   double planning_end_s_;
 
+  double l_convergence_rate_ = 1.0;
+
   // target info
   bool has_target_ = false;
   double target_x_ = 0.0;
