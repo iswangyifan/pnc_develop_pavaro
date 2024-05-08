@@ -359,7 +359,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
       {resample_trajectory_.begin(), resample_trajectory_.end()});
 
   for (const auto& point : resample_trajectory_) {
-    ADEBUG << "resample_point: " << point.ShortDebugString();
+    AINFO << "resample_point: " << point.ShortDebugString();
   }
 
   CalculateHeadingBiasByKappa();
@@ -428,7 +428,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   // mpc calculation result
   injector_->set_acceleration(acc_raw);
   injector_->set_steering(steer_angle_raw);
-  ADEBUG << "raw acceleration : " << acc_raw
+  AINFO << "raw acceleration : " << acc_raw
          << ", raw steering : " << steer_angle_raw;
 
   if (config_.enable_steering_input_delay_compensation()) {
@@ -526,7 +526,7 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   matched_point_ = result.second;
 
   debug->mutable_matched_point()->CopyFrom(matched_point_);
-  ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
+  AINFO << "matched_point: " << matched_point_.ShortDebugString();
 
   double s_matched = 0.0;
   double s_dot_matched = 0.0;
@@ -536,7 +536,7 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   matched_position_point_ =
       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
   debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
-  ADEBUG << "matched_position_point_: "
+  AINFO << "matched_position_point_: "
          << matched_position_point_.ShortDebugString();
 
   size_t index = trajectory_analyzer_.IndexStart();
@@ -823,11 +823,12 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
     ADEBUG << "matrix_rd_updated_(1, 1): " << matrix_rd_updated_(1, 1);
   }
 
-  if (std::fabs(matched_position_point_.path_point().kappa()) >= 0.02) {
-    matrix_r_updated_(0, 0) = matrix_r_(0, 0) / 50;
-    matrix_rd_updated_(0, 0) = matrix_rd_(10, 0) / 50;
-    ADEBUG << "matrix_r_updated_(1, 1): " << matrix_r_updated_(1, 1);
-    ADEBUG << "matrix_rd_updated_(1, 1): " << matrix_rd_updated_(1, 1);
+  if (std::fabs(matched_position_point_.path_point().kappa()) >= 0.01) {
+    matrix_r_updated_(0, 0) /= 5;
+    matrix_rd_updated_(0, 0) /= 5;
+    AINFO << "matrix_r_updated_(0, 0): " << matrix_r_updated_(0, 0);
+    AINFO << "matrix_r_updated_(0, 0): " << matrix_r_updated_(0, 0);
+    AINFO << "matrix_rd_(10, 0): " << matrix_rd_(10, 0);
   }
 
   mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
@@ -904,7 +905,7 @@ void MpcSlOptimizer::PredictedTrajectoryCalculation(
     }
     previous_speed = predicted_trajectory_[i].v();
 
-    ADEBUG << "i: " << i << ",predicted_state:"
+    AINFO << "i: " << i << ",predicted_state:"
            << predicted_trajectory_[i].ShortDebugString();
 
     // compare reference and predicted

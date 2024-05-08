@@ -41,10 +41,12 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     if (std::fabs(pnc::TruckStateProvider::speed()) < 0.5) {
       AINFO << "planning has no trajectory point, planning "
                "header time :"
+            << std::fixed << std::setprecision(10)
             << local_view->trajectory->header().timestamp_sec();
     } else {
       AWARN << "planning has no trajectory point, planning "
                "header time :"
+            << std::fixed << std::setprecision(10)
             << local_view->trajectory->header().timestamp_sec();
     }
     return;
