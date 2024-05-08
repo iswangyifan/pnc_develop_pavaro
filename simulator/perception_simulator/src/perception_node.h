@@ -76,6 +76,8 @@ class PerceptionNode : public rclcpp::Node {
   void ObjectTimerCallback();
   void UpdateObject();
   void PublishObject();
+  double CalculateDesiredAcceleration(const std::shared_ptr<Object>& target_obj,
+                                      const pnc::LineSegments& line_segs);
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void LocCallback(const localization_msgs::msg::LocalizeOutput::SharedPtr msg);

@@ -27,14 +27,14 @@ class PiecewiseJerkPhrAlm : public PiecewiseJerkSpeedOptimizer {
   
  private:
 
-  int solverPHR(double* u);
+  int SolverPHR(double* u);
   static double PHRObjeciveFunction(void* ptr, const double* x, double* grad,
                                     const int n);
 
-  inline void forward(const Eigen::VectorXd& xk, const Eigen::VectorXd& uk,
+  void Forward(const Eigen::VectorXd& xk, const Eigen::VectorXd& uk,
                       Eigen::VectorXd& xk_1);
 
-  inline void backward(const Eigen::VectorXd& xk, const Eigen::VectorXd& uk,
+  void Backward(const Eigen::VectorXd& xk, const Eigen::VectorXd& uk,
                        const Eigen::VectorXd& grad_xk_1,
                        Eigen::VectorXd& grad_xk, Eigen::VectorXd& grad_uk);
 
@@ -48,16 +48,16 @@ class PiecewiseJerkPhrAlm : public PiecewiseJerkSpeedOptimizer {
                              const double upper_bound, double& grad,
                              const int k, const int i);
 
-  void updateDualVarWithBoxConstraint(const double x, const double upper_bound,
+  void UpdateDualVarWithBoxConstraint(const double x, const double upper_bound,
                               const double lower_bound, const int k,
                               const int i);
-  void updateKKTError(const double x, const double lower_bound,
+  void UpdateKKTError(const double x, const double lower_bound,
                       const double upper_bound, const int k, const int i,
                       double& kkt_error);
 
-  lbfgs::lbfgs_parameter_t* updateLbfgsParameter();
+  lbfgs::lbfgs_parameter_t* UpdateLbfgsParameter();
 
-  void updatePhrParmeter();
+  void UpdatePhrParmeter();
   int CalculateMuIndex(int knots_index, int var_order);
   void SetWarmStartX();
 

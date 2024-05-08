@@ -4,8 +4,11 @@
 
 #include "perception_node.h"
 
+#include <limits>
+
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
+#include "common/idm/intelligent_driver_model.h"
 #include "common/math/box2d.h"
 #include "common/math/curve_math.h"
 #include "common/math/line_segments.h"
@@ -19,6 +22,7 @@
 
 namespace deepway {
 namespace simulator {
+using deepway::pnc::IntelligentDriverModel;
 
 void PerceptionNode::InitParam() {
   // load yaml param
@@ -49,6 +53,86 @@ void PerceptionNode::ObjectTimerCallback() {
 
   // publish object
   PublishObject();
+}
+double PerceptionNode::CalculateDesiredAcceleration(
+    const std::shared_ptr<Object> &target_obj,
+    const pnc::LineSegments &line_segs) {
+  // calculate ego vehicle
+
+  // calculate current obj info
+  const int target_lane_id = target_obj->nearest_lane_id;
+  double target_obj_s = 0.0, target_obj_l = 0.0;
+  line_segs.GetProjection({target_obj->x, target_obj->y}, &target_obj_s, &target_obj_l);
+  target_obj_s += target_obj->length / 2.0;
+  double min_front_distance = std::numeric_limits<double>::max();
+  bool find_front_obj = false;
+  std::shared_ptr<Object> close_front_obj;
+  double close_obj_s;
+
+  double desired_accelerate = 0.0;
+  
+  // find front object
+  for (auto it = objects_.begin(); it != objects_.end(); ++it) {
+    auto &tmp_object = *it;
+    if (target_obj->id == tmp_object.second->id) {
+      continue;
+    }
+    if (tmp_object.second->nearest_lane_id < 0) {
+      if (use_map_engine_) {
+        deepway::imap::GpsCoord gps;
+        ProjectionTool::convert_utm2lonlat(tmp_object.second->x,
+                                           tmp_object.second->y, gps.lon,
+                                           gps.lat, 50, false);
+        gps.heading = tmp_object.second->heading - M_PI_2;
+        uint32_t object_lane_id;
+        deepway::map::MapEngineAdapter::get_instance().get_lane_id_by_gps(
+            gps, &object_lane_id);
+        auto lane_ptr =
+            deepway::map::MapEngineAdapter::get_instance().get_lane_by_lane_id(
+                object_lane_id);
+        if (!lane_ptr) {
+          continue;
+        }
+        tmp_object.second->nearest_lane_id = object_lane_id;
+      } else {
+        tmp_object.second->nearest_lane_id = hdmap_interface_->GetNearestLaneId(
+            tmp_object.second->x, tmp_object.second->y,
+            tmp_object.second->heading, tmp_object.second->nearest_lane_id);
+      }
+    }
+    if (target_lane_id != tmp_object.second->nearest_lane_id) {
+      continue;
+    }
+    double tmp_obj_s = 0.0, tmp_obj_l = 0.0;
+    line_segs.GetProjection({tmp_object.second->x, tmp_object.second->y},
+                            &tmp_obj_s, &tmp_obj_l);
+    tmp_obj_s -= (tmp_object.second->length / 2.0); 
+    if (tmp_obj_s - target_obj_s > 100.0 || tmp_obj_s - target_obj_s  < 10.0) {
+      continue;
+    }
+    if (tmp_obj_s > target_obj_s) {
+      find_front_obj = true;
+      if (tmp_obj_s - target_obj_s < min_front_distance) {
+        min_front_distance = tmp_obj_s - target_obj_s;
+        close_front_obj = tmp_object.second;
+        close_obj_s = tmp_obj_s;
+      }
+    }
+  }
+
+  if (!find_front_obj) {
+    return 0.0;
+  }
+  // get desired acceleration
+  IntelligentDriverModel::LongitudinalState long_state(target_obj_s, target_obj->v, close_obj_s, close_front_obj->v);
+  IntelligentDriverModel::Param param;
+  param.kDesiredVelocity = target_obj->start_v;
+  if (!IntelligentDriverModel::GetAccDesiredAcceleration(
+          param, long_state, &desired_accelerate)) {
+    return 0.0;
+  }
+
+  return desired_accelerate;
 }
 
 void PerceptionNode::UpdateObject() {
@@ -118,7 +202,10 @@ void PerceptionNode::UpdateObject() {
       double s, l;
       int index;
       line_segs.GetProjection({obj.second->x, obj.second->y}, &s, &l);
-      double next_s = s + obj.second->v * delta_t;
+      double acc = CalculateDesiredAcceleration(obj.second, line_segs);
+      double next_s =
+          s + obj.second->v * delta_t + acc * delta_t * delta_t / 2.0;
+      double next_v = obj.second->v + acc * delta_t;
       double next_x, next_y;
       line_segs.GetXY(next_s, &next_x, &next_y);
       obj.second->heading = (pnc::Vec2d(next_x, next_y) -
@@ -126,6 +213,7 @@ void PerceptionNode::UpdateObject() {
                                 .Angle();
       obj.second->x = next_x;
       obj.second->y = next_y;
+      obj.second->v = next_v;
 
       // fix static obs direction problem
       if (obj.second->v < 1e-3) {
@@ -140,6 +228,7 @@ void PerceptionNode::UpdateObject() {
       obj.second->trajectory.clear();
       for (double t = 0.0; t <= obj.second->traj_time;
            t += obj.second->traj_time_resolution) {
+        // next_v = obj.second->v + acc * t;
         double step_s = next_s + obj.second->v * t;
         if (step_s > line_segs.Length()) {
           break;
@@ -223,7 +312,9 @@ void PerceptionNode::UpdateObject() {
       double s, l;
       int index;
       line_segs.GetProjection({obj.second->x, obj.second->y}, &s, &l);
-      double next_s = s + obj.second->v * delta_t;
+      double acc = CalculateDesiredAcceleration(obj.second, line_segs);
+      double next_v = obj.second->v  + delta_t * acc;
+      double next_s = s + obj.second->v * delta_t + acc * delta_t * delta_t / 2.0;
       double next_x, next_y;
       line_segs.GetXY(next_s, &next_x, &next_y);
       double project_x, project_y;
@@ -233,6 +324,7 @@ void PerceptionNode::UpdateObject() {
               .Angle();
       obj.second->x = next_x;
       obj.second->y = next_y;
+      obj.second->v = next_v;
 
       // fix static obs direction problem
       if (obj.second->v < 1e-3) {

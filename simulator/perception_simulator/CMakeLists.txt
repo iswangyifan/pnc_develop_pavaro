@@ -46,6 +46,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/time/time.cc
      ${pnc_common_folder}/third_party/collision_lib/gjk.cc
      ${pnc_common_folder}/util/coordinate.cc
+     ${pnc_common_folder}/idm/intelligent_driver_model.cc
 #      ${simulator_common_folder}/scenario_interface/scenario_interface.cc
      ${simulator_common_folder}/transform_wgs84_utm/projection_tool.cc
      ${simulator_common_folder}/hdmap_interface/hdmap_interface.cc

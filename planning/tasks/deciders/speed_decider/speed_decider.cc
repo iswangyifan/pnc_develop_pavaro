@@ -14,7 +14,7 @@
 #include "pnc_point.pb.h"
 
 namespace {
-static constexpr double kDoubleEpsilon = 1e-6;
+constexpr double kDoubleEpsilon = 1e-6;
 }  // namespace
 
 namespace deepway {
