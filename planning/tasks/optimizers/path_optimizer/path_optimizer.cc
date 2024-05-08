@@ -371,7 +371,7 @@ void PathOptimizer::DrawSLDebugInfo() {
   pnc::Chart* chart_theta = debug_info->add_charts();
   chart_theta->set_title("s-theta");
   chart_theta->mutable_options()->mutable_x()->set_min(0);
-  chart_theta->mutable_options()->mutable_x()->set_max(150);
+  chart_theta->mutable_options()->mutable_x()->set_max(reference_points.back().s());
   chart_theta->mutable_options()->mutable_x()->set_label_string("s(m)");
 
   chart_theta->mutable_options()->mutable_y()->set_min(theta_min);
@@ -402,7 +402,7 @@ void PathOptimizer::DrawSLDebugInfo() {
   pnc::Chart* chart_kappa = debug_info->add_charts();
   chart_kappa->set_title("s-kappa");
   chart_kappa->mutable_options()->mutable_x()->set_min(0);
-  chart_kappa->mutable_options()->mutable_x()->set_max(150);
+  chart_kappa->mutable_options()->mutable_x()->set_max(reference_points.back().s());
   chart_kappa->mutable_options()->mutable_x()->set_label_string("s(m)");
 
   chart_kappa->mutable_options()->mutable_y()->set_min(kappa_min);
