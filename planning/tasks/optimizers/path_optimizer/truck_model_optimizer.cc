@@ -231,7 +231,8 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
     init_kappa = reference_point.kappa();
   }
 
-  if (std::fabs(l) < 0.5) {
+  if (std::fabs(l) < 0.5 && 
+      lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
     l_convergence_rate_ = 1000.0;
   } else {
     l_convergence_rate_ = 1.0;
