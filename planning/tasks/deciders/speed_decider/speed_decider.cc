@@ -136,7 +136,7 @@ bool SpeedDecider::MakeObjectsDecision(
         if (IsFollowTooClose(*mutable_obstacle)) {
           ObjectDecisionType stop_decision;
           *stop_decision.mutable_stop() =
-              GenerateObjectStopDecision(st_boundary);
+              GenerateObjectStopDecision(st_boundary, *mutable_obstacle);
           mutable_obstacle->set_longitudinal_decision(stop_decision);
         } else {
           ObjectDecisionType follow_decision;
@@ -186,11 +186,12 @@ ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
 }
 
 ObjectStop SpeedDecider::GenerateObjectStopDecision(
-    const STBoundary& st_boundary) const {
+    const STBoundary& st_boundary, const Obstacle& obstacle) const {
   ObjectStop stop_decision;   
-  double stop_distance_ = st_boundary.longitudinal_distance_buffer();
-  const auto& path_data = reference_line_info_->path_data();
-  const double stop_ref_s = st_boundary.bottom_left_point().s() - stop_distance_;
+  stop_decision.set_distance_m(0.0);
+  const double stop_ref_s = obstacle.sl_boundary().start_s();
+
+
   const auto stop_point =
       reference_line_info_->reference_line().GetReferencePoint(stop_ref_s);
   stop_decision.mutable_stop_point()->set_x(stop_point.x());
@@ -199,7 +200,8 @@ ObjectStop SpeedDecider::GenerateObjectStopDecision(
   stop_decision.set_stop_heading(stop_point.theta());
   stop_decision.set_obstacle_stop_type(ObstacleStopType::BLOCK);
 
-
+  const auto& path_data = reference_line_info_->path_data();
+  double stop_distance_ = st_boundary.longitudinal_distance_buffer();
   const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
             path_data.planned_path(), stop_point.x(), stop_point.y());
 
