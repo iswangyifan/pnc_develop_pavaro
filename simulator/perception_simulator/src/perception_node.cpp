@@ -155,6 +155,7 @@ double PerceptionNode::CalculateDesiredAcceleration(
           param, long_state, &desired_accelerate)) {
     return 0.0;
   }
+  desired_accelerate = std::fmax(desired_accelerate, -param.kHardBrakingDeceleration);
 
   return desired_accelerate;
 }
