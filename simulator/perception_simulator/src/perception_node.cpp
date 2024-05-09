@@ -14,6 +14,7 @@
 #include "common/math/line_segments.h"
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "simulator/common/transform_wgs84_utm/projection_tool.h"
 #include "tf2/LinearMath/Quaternion.h"
@@ -24,18 +25,26 @@ namespace deepway {
 namespace simulator {
 using deepway::pnc::IntelligentDriverModel;
 
+
 void PerceptionNode::InitParam() {
   // load yaml param
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("hdmap_config_file", "");
   this->declare_parameter<bool>("publish_pred_traj", true);
-  std::string gflag_config_file_path;
+  this->declare_parameter<std::string>("truck_config_file", "");
+  std::string gflag_config_file_path, truck_config_file;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("hdmap_config_file", hdmap_config_file_);
   this->get_parameter("publish_pred_traj", publish_pred_traj_);
+  this->get_parameter("truck_config_file", truck_config_file);
+
 
   // init gflag param
   pnc::File::GetGflagConfig(gflag_config_file_path);
+  deepway::pnc::FLAGS_truck_config_file = truck_config_file;
+  auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
+  // tractor_length_ = truck_config.tractor_config().length();
+  tractor_rear_to_back_ = truck_config.tractor_config().back_overhang_length();
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
 
   // map
@@ -57,7 +66,6 @@ void PerceptionNode::ObjectTimerCallback() {
 double PerceptionNode::CalculateDesiredAcceleration(
     const std::shared_ptr<Object> &target_obj,
     const pnc::LineSegments &line_segs) {
-  // calculate ego vehicle
 
   // calculate current obj info
   const int target_lane_id = target_obj->nearest_lane_id;
@@ -66,8 +74,23 @@ double PerceptionNode::CalculateDesiredAcceleration(
   target_obj_s += target_obj->length / 2.0;
   double min_front_distance = std::numeric_limits<double>::max();
   bool find_front_obj = false;
-  std::shared_ptr<Object> close_front_obj;
-  double close_obj_s;
+  double close_obj_s = 0.0, close_obj_v = 0.0;
+
+
+  // calculate ego vehicle
+  
+  double ego_veh_s = 0.0, ego_veh_l = 0.0;
+
+  line_segs.GetProjection({loc_x_, loc_y_}, &ego_veh_s, &ego_veh_l);
+  ego_veh_s -= tractor_rear_to_back_;
+  if ((ego_veh_s > target_obj_s) &&
+      (std::fabs(ego_veh_l - target_obj_l) < 2.0) &&
+      (ego_veh_s - target_obj_s < 100.0)) {
+    find_front_obj = true;
+    min_front_distance = ego_veh_s - target_obj_s;
+    close_obj_s = ego_veh_s;
+    close_obj_v = loc_v_;
+  }
 
   double desired_accelerate = 0.0;
   
@@ -107,15 +130,16 @@ double PerceptionNode::CalculateDesiredAcceleration(
     line_segs.GetProjection({tmp_object.second->x, tmp_object.second->y},
                             &tmp_obj_s, &tmp_obj_l);
     tmp_obj_s -= (tmp_object.second->length / 2.0); 
-    if (tmp_obj_s - target_obj_s > 100.0 || tmp_obj_s - target_obj_s  < 10.0) {
+    if (tmp_obj_s - target_obj_s > 100.0 || tmp_obj_s - target_obj_s  < 5.0) {
       continue;
     }
     if (tmp_obj_s > target_obj_s) {
       find_front_obj = true;
       if (tmp_obj_s - target_obj_s < min_front_distance) {
         min_front_distance = tmp_obj_s - target_obj_s;
-        close_front_obj = tmp_object.second;
+        // close_front_obj = tmp_object.second;
         close_obj_s = tmp_obj_s;
+        close_obj_v = tmp_object.second->v;
       }
     }
   }
@@ -124,7 +148,7 @@ double PerceptionNode::CalculateDesiredAcceleration(
     return 0.0;
   }
   // get desired acceleration
-  IntelligentDriverModel::LongitudinalState long_state(target_obj_s, target_obj->v, close_obj_s, close_front_obj->v);
+  IntelligentDriverModel::LongitudinalState long_state(target_obj_s, target_obj->v, close_obj_s, close_obj_v);
   IntelligentDriverModel::Param param;
   param.kDesiredVelocity = target_obj->start_v;
   if (!IntelligentDriverModel::GetAccDesiredAcceleration(
@@ -179,6 +203,10 @@ void PerceptionNode::UpdateObject() {
             obj.second->x, obj.second->y, obj.second->heading,
             obj.second->nearest_lane_id);
       }
+      // ADEBUG << "object info: id: " << obj.second->id << " , x: " << obj.second->x 
+      //        << " , y: " << obj.second->y << " , vehicle x: " << obj.second->vehicle_x
+      //        << " , vehcle y: " << obj.second->vehicle_y;
+      
 
       auto points = hdmap_interface_->GetHDMap()
                         ->hdmap_lanes_map[obj.second->nearest_lane_id]
@@ -672,6 +700,8 @@ void PerceptionNode::LocCallback(
   loc_x_ = msg->local_localize_result.position.x;
   loc_y_ = msg->local_localize_result.position.y;
   loc_heading_ = msg->local_localize_result.euler_ypr.x;
+  loc_v_ = std::hypot(msg->local_localize_result.velocity_in_vehicle.x,
+                      msg->local_localize_result.velocity_in_vehicle.y);
   if (use_map_engine_) {
     // update map
     deepway::imap::GpsCoord gps;
