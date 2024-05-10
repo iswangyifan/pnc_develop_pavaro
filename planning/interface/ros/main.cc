@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
   AINFO << "Planning Node Version: " << VERSION;
   
   rclcpp::executors::MultiThreadedExecutor executor;
-  auto planning_node = std::make_shared<PlanningNode>("planning");
+  auto planning_node = std::make_shared<PlanningNode>();
   executor.add_node(planning_node);
   executor.spin();
   rclcpp::shutdown();

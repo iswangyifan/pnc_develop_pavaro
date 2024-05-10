@@ -19,7 +19,7 @@
 #include "tf2/LinearMath/Quaternion.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 
-PlanningNode::PlanningNode(const std::string& name) : Node(name) {
+PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning",options) {
   DeclareParameter();
   // First Load Yaml file!
   LoadYamlConfig();
@@ -29,7 +29,7 @@ PlanningNode::PlanningNode(const std::string& name) : Node(name) {
   ResetFilePath();
   // static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
   //     new deepway::pnc::GlogHelper{"planning"}};
-  AINFO << name << " Node Created!";
+  AINFO << "planning Node Created!";
 
   auto GenerateCallbackGroup = [this]() {
     return this->create_callback_group(
@@ -490,3 +490,8 @@ int PlanningNode::Run() {
                 planning_msg.header.timestamp_sec);
   return 0;
 }
+
+
+#include <rclcpp_components/register_node_macro.hpp>
+
+RCLCPP_COMPONENTS_REGISTER_NODE(PlanningNode)

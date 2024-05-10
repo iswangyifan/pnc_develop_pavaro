@@ -13,7 +13,8 @@ if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
   # add_compile_options(-std=c++11 -g -Wall -Wextra -Wpedantic)
   add_compile_options(-std=c++14)
 endif()
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -g -pthread -std=c++14")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -g -pthread -std=c++14")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2  -pthread -std=c++14")
 #set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DENABLE_DEBUG")
 set(CMAKE_BUILD_TYPE "Relese")
 
@@ -45,6 +46,7 @@ find_package(routing_msgs REQUIRED)
 find_package(logutility REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(perception_nn_msgs REQUIRED)
+find_package(rclcpp_components REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -137,7 +139,54 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       absl::strings
                       ${logutility_LIBRARIES}
                       )
+ament_target_dependencies(${PROJECT_NAME_NODE}
+        rclcpp
+        geometry_msgs
+        visualization_msgs
+        common_msgs
+        chart_msgs
+        chassis_msgs
+        control_msgs
+        localization_msgs
+        tf2
+        perception_em_msgs
+        perception_nn_msgs
+        planning_msgs
+        routing_msgs
+        rclcpp_components)
 
+set(PROJECT_NAME_LIB planning_component)
+add_library(${PROJECT_NAME_LIB} SHARED
+        ${PLANNING_FILES})
+
+target_link_libraries(${PROJECT_NAME_LIB} gflags
+        Eigen3::Eigen
+        ${Boost_LIBRARIES}
+        osqp::osqp
+        glog::glog
+        ${Protobuf_LIBRARIES}
+        hpipm
+        blasfeo
+        absl::strings
+        ${logutility_LIBRARIES}
+)
+ament_target_dependencies(${PROJECT_NAME_LIB}
+        rclcpp
+        geometry_msgs
+        visualization_msgs
+        common_msgs
+        chart_msgs
+        chassis_msgs
+        control_msgs
+        localization_msgs
+        tf2
+        perception_em_msgs
+        perception_nn_msgs
+        planning_msgs
+        routing_msgs
+        rclcpp_components)
+
+rclcpp_components_register_nodes(${PROJECT_NAME_LIB} "PlanningNode")
 # install configs
 # set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
 # install(TARGETS ${PROJECT_NAME_NODE} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node)
@@ -149,6 +198,12 @@ install(TARGETS ${PROJECT_NAME_NODE}
         ARCHIVE DESTINATION lib/${PROJECT_NAME}
         LIBRARY DESTINATION lib/${PROJECT_NAME}
         RUNTIME DESTINATION lib/${PROJECT_NAME})
+        
+install(TARGETS ${PROJECT_NAME_LIB}
+        DESTINATION
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION lib)
 
 # Install launch files.
 install(DIRECTORY
@@ -158,52 +213,36 @@ install(DIRECTORY
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
         DESTINATION share/${PROJECT_NAME}/configs/)
 
-ament_target_dependencies(${PROJECT_NAME_NODE} 
-                          rclcpp 
-                          geometry_msgs 
-                          visualization_msgs 
-                          common_msgs
-                          chart_msgs
-                          chassis_msgs
-                          control_msgs
-                          localization_msgs
-                          tf2
-                          perception_em_msgs
-                          perception_nn_msgs
-                          planning_msgs
-                          routing_msgs)
-
-
 # add_executable(speed_optimizer_debug_node
-#                 tasks/optimizers/speed_optimizer/speed_optimizer_debug_test.cc
-#                 ${PLANNING_FILES})
+# tasks/optimizers/speed_optimizer/speed_optimizer_debug_test.cc
+# ${PLANNING_FILES})
 
-# target_link_libraries(speed_optimizer_debug_node 
-#                         gflags
-#                         Eigen3::Eigen
-#                         ${Boost_LIBRARIES}
-#                         osqp::osqp
-#                         glog::glog
-#                         ${Protobuf_LIBRARIES}
-#                         hpipm
-#                         blasfeo
-#                         absl::strings
-#                         ${logutility_LIBRARIES}
-#                         )
+# target_link_libraries(speed_optimizer_debug_node
+# gflags
+# Eigen3::Eigen
+# ${Boost_LIBRARIES}
+# osqp::osqp
+# glog::glog
+# ${Protobuf_LIBRARIES}
+# hpipm
+# blasfeo
+# absl::strings
+# ${logutility_LIBRARIES}
+# )
 
 # ament_target_dependencies(speed_optimizer_debug_node
-#                         rclcpp 
-#                         geometry_msgs 
-#                         visualization_msgs 
-#                         common_msgs
-#                         chart_msgs
-#                         chassis_msgs
-#                         control_msgs
-#                         localization_msgs
-#                         tf2
-#                         perception_em_msgs
-#                         planning_msgs
-#                         routing_msgs)
+# rclcpp
+# geometry_msgs
+# visualization_msgs
+# common_msgs
+# chart_msgs
+# chassis_msgs
+# control_msgs
+# localization_msgs
+# tf2
+# perception_em_msgs
+# planning_msgs
+# routing_msgs)
 
 ament_package()
  

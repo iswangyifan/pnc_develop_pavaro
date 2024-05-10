@@ -1,0 +1,40 @@
+ ros_conf_path:[
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "gflag_config_file_path"
+        param_value: "control/control.conf"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "proto_config_file_path"
+        param_value: "control/control.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_lane_follow_config_file"
+        param_value: "control/scenarios/lane_follow_scenario_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "truck_config_file"
+        param_value: "common/truck_config.pb.txt"
+        
+    }
+]
+param_conf:[
+    {
+        param_name: "log_dir"
+        param_value: "/deepway/log"
+    },
+    {
+        param_name: "use_sim_time"
+        param_value: "false"
+    }
+]

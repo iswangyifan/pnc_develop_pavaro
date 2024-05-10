@@ -39,7 +39,7 @@ void ControlNode::ResetFilePath() {
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
 }
 
-ControlNode::ControlNode(const std::string name) : Node(name) {
+ControlNode::ControlNode(const rclcpp::NodeOptions& options) : Node("control",options) {
   DeclareParameter();
   LoadYamlConfig();
 
@@ -50,7 +50,7 @@ ControlNode::ControlNode(const std::string name) : Node(name) {
   // static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
   //     new deepway::pnc::GlogHelper{"Control"}};
 
-  ADEBUG << name << " Node Created!";
+  ADEBUG << "control Node Created!";
 
   // add time for logger
   // ADEBUG << std::fixed << "logger start time: "
@@ -703,3 +703,8 @@ void ControlNode::PlanningTrajectoriesVisualization(
 
   marker_array_.markers.push_back(planning_marker);
 }
+
+
+#include <rclcpp_components/register_node_macro.hpp>
+
+RCLCPP_COMPONENTS_REGISTER_NODE(ControlNode)
