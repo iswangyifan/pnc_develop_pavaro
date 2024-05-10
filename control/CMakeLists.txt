@@ -13,7 +13,8 @@ if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
   # add_compile_options(-std=c++11 -g -Wall -Wextra -Wpedantic)
   add_compile_options(-std=c++14)
 endif()
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -g -pthread -std=c++14")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -pthread -std=c++14")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -g -pthread -std=c++14")
 #set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DENABLE_DEBUG")
 set(CMAKE_BUILD_TYPE "Release")
 
@@ -40,6 +41,7 @@ find_package(perception_em_msgs REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
 find_package(logutility REQUIRED)
 find_package(perception_nn_msgs REQUIRED)
+find_package(rclcpp_components REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -138,28 +140,6 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Protobuf_LIBRARIES}
                       ${logutility_LIBRARIES}
                       )
-
-# install configs
-# set(CONTROL_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
-# install(TARGETS ${PROJECT_NAME} DESTINATION ${CONTROL_PACKAGE_SAVED_FOLDER}/node/)
-# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION ${CONTROL_PACKAGE_SAVED_FOLDER}/configs)
-
-# install to default directory using colcon
-install(TARGETS ${PROJECT_NAME_NODE}
-        DESTINATION
-        ARCHIVE DESTINATION lib/${PROJECT_NAME}
-        LIBRARY DESTINATION lib/${PROJECT_NAME}
-        RUNTIME DESTINATION lib/${PROJECT_NAME})
-
-# Install launch files.
-install(DIRECTORY
-        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
-        DESTINATION share/${PROJECT_NAME}/)
-
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
-        DESTINATION share/${PROJECT_NAME}/configs/)
-
-
 ament_target_dependencies(${PROJECT_NAME_NODE} 
                         rclcpp 
                         std_msgs 
@@ -172,7 +152,65 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         tf2_ros
                         perception_em_msgs
                         perception_nn_msgs
+                        rclcpp_components
                         rosbag2_cpp)
+
+
+set(PROJECT_NAME_LIB control_component)
+add_library(${PROJECT_NAME_LIB} SHARED  
+               ${CONTROL_FILES})
+
+target_link_libraries(${PROJECT_NAME_LIB} gflags
+                      Eigen3::Eigen
+                      ${Boost_LIBRARIES}
+                      osqp::osqp
+                      glog::glog
+                      ${Protobuf_LIBRARIES}
+                      ${logutility_LIBRARIES}
+                      )
+ament_target_dependencies(${PROJECT_NAME_LIB} 
+                        rclcpp 
+                        std_msgs 
+                        control_msgs
+                        planning_msgs
+                        chassis_msgs
+                        localization_msgs
+                        visualization_msgs
+                        tf2
+                        tf2_ros
+                        perception_em_msgs
+                        perception_nn_msgs
+                        rclcpp_components
+                        rosbag2_cpp)
+rclcpp_components_register_nodes(${PROJECT_NAME_LIB}  "ControlNode")
+# install configs
+# set(CONTROL_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
+# install(TARGETS ${PROJECT_NAME} DESTINATION ${CONTROL_PACKAGE_SAVED_FOLDER}/node/)
+# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION ${CONTROL_PACKAGE_SAVED_FOLDER}/configs)
+
+# install to default directory using colcon
+install(TARGETS ${PROJECT_NAME_NODE}
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})
+
+install(TARGETS ${PROJECT_NAME_LIB}
+        DESTINATION
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION lib)
+
+# Install launch files.
+install(DIRECTORY
+        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
+        DESTINATION share/${PROJECT_NAME}/)
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
+        DESTINATION share/${PROJECT_NAME}/configs/)
+
+
+
 
 # find_package(GTest REQUIRED)
 

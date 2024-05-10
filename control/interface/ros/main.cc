@@ -52,7 +52,7 @@ int main(int argc, char const* argv[]) {
   }
   AINFO << "Control Node Version: " << VERSION;
 
-  rclcpp::spin(std::make_shared<ControlNode>("control"));
+  rclcpp::spin(std::make_shared<ControlNode>());
 
   rclcpp::shutdown();
 

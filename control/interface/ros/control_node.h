@@ -32,7 +32,7 @@
 
 class ControlNode : public rclcpp::Node {
  public:
-  ControlNode(const std::string name);
+  ControlNode(const rclcpp::NodeOptions& options = rclcpp::NodeOptions());
   void DeclareParameter();
   void LoadYamlConfig();
   void ResetFilePath();
