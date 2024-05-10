@@ -80,7 +80,7 @@ class DebugTool : public rclcpp::Node {
     traffic_lights_sub_ =
         this->create_subscription<perception_nn_msgs::msg::Objects>(
             "/perception/nn/tlr", 1,
-            std::bind(&DebugTool::traffic_lights_callback, this,
+            std::bind(&DebugTool::TrafficLightsCallback, this,
                       std::placeholders::_1));
 
     em_lanes_sub_ = this->create_subscription<perception_em_msgs::msg::EmLanes>(
@@ -195,7 +195,7 @@ class DebugTool : public rclcpp::Node {
   void TrailerDetectionCallback(
       const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
 
-  void traffic_lights_callback(
+  void TrafficLightsCallback(
       const perception_nn_msgs::msg::Objects::SharedPtr msg);
 
   void EmlanesCallback(const perception_em_msgs::msg::EmLanes::SharedPtr msg);
