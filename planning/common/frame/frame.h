@@ -124,8 +124,12 @@ class Frame {
   void DestinationConvert();
   void CalculationReferenceLineInfo();
   void BuildRoadChangeInfo();
+
+  void TrafficRuleDecider();
   void TrafficLightDecider();
-  bool GetNearestStopLine(pnc::Vec2d* const stop_line_center);
+  void RightTurnYieldDecider();
+  void GetNearestStopLine();
+
   std::string FindExactAdjacentLaneId(const std::string& lane_id,
                                       const int lane_order,
                                       const std::string& direction);
@@ -155,6 +159,8 @@ class Frame {
   double refline_info_build_time_ = 0.0;
   bool has_emergency_lane_ = false;
   static int traffic_light_red_counter_;
+  std::tuple<bool, int, pnc::Vec2d> nearest_stop_line_; // <is_valid, id, center>
+  static int stopped_stop_line_id_;
 };
 
 }  // namespace planning
