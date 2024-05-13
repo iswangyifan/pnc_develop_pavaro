@@ -120,7 +120,7 @@ message MpcSlOptimizerConfig {
   optional double weight_a = 11;
   optional double weight_steer = 12;
   optional double weight_jerk = 13;
-  optional double weight_steer_rate = 14;                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           
+  optional double weight_steer_rate = 14;
 
   optional double delta_lat = 15;
   optional double delta_heading = 16;
@@ -146,6 +146,14 @@ message MpcSlOptimizerConfig {
   optional double admissible_yaw_error = 33;
   optional bool enable_control_reference = 34;
   optional bool enable_steering_input_delay_compensation = 35;
+
+  optional double reference_acc_threshold = 36;
+  optional double reference_acc_gain = 37;
+  optional double kappa_threshold = 38;
+  optional double kappa_steer_gain = 39;
+  optional double kappa_lateral_gain = 40;
+  optional double decelerate_threshold = 41;
+  optional double decelerate_station_gain = 42;
 }
 
 message MassIdentificationConfig {

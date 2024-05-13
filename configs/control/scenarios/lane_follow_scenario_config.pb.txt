@@ -707,6 +707,14 @@ stage_config: {
       enable_control_reference:false
       enable_steering_input_delay_compensation:false
       enable_delayed_model:false
+      reference_acc_threshold: 2.0
+      reference_acc_gain:1.0
+      kappa_threshold: 0.01
+      kappa_steer_gain: 5.0
+      kappa_lateral_gain: 1.0
+      decelerate_threshold: -1.3
+      decelerate_station_gain: 1.0
+      
        lat_err_gain_scheduler: {
         scheduler {
           speed: 1.5

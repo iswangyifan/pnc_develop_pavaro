@@ -244,6 +244,7 @@ class DynamicModelNode : public rclcpp::Node {
   double default_start_heading_ = -0.0152659;
 
   double real_vehicle_torque_ = 0.0;
+  bool is_first_control_ = true;
 
   // map
   std::string map_data_path_;
