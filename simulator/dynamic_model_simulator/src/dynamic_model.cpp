@@ -7,6 +7,7 @@
 #include <fstream>
 
 #include "common/file/file.h"
+#include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
 #include "common/util/coordinate.h"
 #include "geometry_msgs/msg/transform_stamped.hpp"
@@ -14,7 +15,6 @@
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "common/math/linear_interpolation.h"
 
 namespace deepway {
 namespace simulator {
@@ -146,8 +146,8 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
   } else {
     for (int i = 0; i < size; i++) {
       next_point_index_ = i;
-      if (traj_points[i].relative_time + planning_traj_->header.timestamp_sec > 
-           current_time) {
+      if (traj_points[i].relative_time + planning_traj_->header.timestamp_sec >
+          current_time) {
         break;
       }
     }
@@ -166,18 +166,23 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
       theta_2_ = next_point_.path_point.theta_sub;
       kappa_ = next_point_.path_point.kappa;
     } else {
-      double ratio = (current_time - prev_point_.relative_time - planning_traj_->header.timestamp_sec) /
-          (next_point_.relative_time - prev_point_.relative_time);
-      x_1_ = pnc::lerp(prev_point_.path_point.x, next_point_.path_point.x, ratio);
-      y_1_ = pnc::lerp(prev_point_.path_point.y, next_point_.path_point.y, ratio);
-      theta_1_ = pnc::lerp(prev_point_.path_point.theta, next_point_.path_point.theta, ratio);
+      double ratio = (current_time - prev_point_.relative_time -
+                      planning_traj_->header.timestamp_sec) /
+                     (next_point_.relative_time - prev_point_.relative_time);
+      x_1_ =
+          pnc::lerp(prev_point_.path_point.x, next_point_.path_point.x, ratio);
+      y_1_ =
+          pnc::lerp(prev_point_.path_point.y, next_point_.path_point.y, ratio);
+      theta_1_ = pnc::lerp(prev_point_.path_point.theta,
+                           next_point_.path_point.theta, ratio);
       v_x1_ = pnc::lerp(prev_point_.v, next_point_.v, ratio);
       acc_cmd_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
       a_x1_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
-      theta_2_ = pnc::lerp(prev_point_.path_point.theta_sub, next_point_.path_point.theta_sub, ratio);
-      kappa_ = pnc::lerp(prev_point_.path_point.kappa, next_point_.path_point.kappa, ratio);
+      theta_2_ = pnc::lerp(prev_point_.path_point.theta_sub,
+                           next_point_.path_point.theta_sub, ratio);
+      kappa_ = pnc::lerp(prev_point_.path_point.kappa,
+                         next_point_.path_point.kappa, ratio);
     }
-
   }
 
   // update trailer
@@ -441,6 +446,16 @@ void DynamicModelNode::ControlCmdCallback(
     control_time_ = now - control_cmd_time_stamp_;
   }
   control_cmd_time_stamp_ = now;
+
+  if (msg->debug.post_debug.is_estop && is_first_control_) {
+    ADEBUG << "before wheel_angle_: " << wheel_angle_;
+    return;
+  }
+
+  if (!msg->debug.post_debug.is_estop) {
+    is_first_control_ = false;
+  }
+
   UpdateDynamicModel();
 }
 
@@ -478,7 +493,7 @@ void DynamicModelNode::PublishLoc() {
   loc.local_localize_result.angular_velocity_in_vehicle.x = 0.0;
   loc.local_localize_result.angular_velocity_in_vehicle.y = 0.0;
   loc.local_localize_result.angular_velocity_in_vehicle.z = v_x1_ * kappa_;
-      // v_x1_ * std::tan(delta_) / l_1_;
+  // v_x1_ * std::tan(delta_) / l_1_;
   loc.local_localize_result.linear_acceleration_in_vehicle.x = a_x1_;
   loc.local_localize_result.linear_acceleration_in_vehicle.y = 0.0;
   loc.local_localize_result.linear_acceleration_in_vehicle.z = 0.0;

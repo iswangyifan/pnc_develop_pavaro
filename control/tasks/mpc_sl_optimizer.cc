@@ -429,7 +429,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   injector_->set_acceleration(acc_raw);
   injector_->set_steering(steer_angle_raw);
   AINFO << "raw acceleration : " << acc_raw
-         << ", raw steering : " << steer_angle_raw;
+        << ", raw steering : " << steer_angle_raw;
 
   if (config_.enable_steering_input_delay_compensation()) {
     control_command_buffer_.push_back(steer_angle_raw);
@@ -537,7 +537,7 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
   debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
   AINFO << "matched_position_point_: "
-         << matched_position_point_.ShortDebugString();
+        << matched_position_point_.ShortDebugString();
 
   size_t index = trajectory_analyzer_.IndexStart();
   injector_->set_matched_point_index(index);
@@ -814,21 +814,34 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
   ADEBUG << "reference_acceleration_average: "
          << reference_acceleration_average;
 
-  if (std::fabs(reference_acceleration_average) > 2.0) {
-    matrix_r_updated_(1, 1) =
-        matrix_r_(1, 1) / std::fabs(reference_acceleration_average);
-    matrix_rd_updated_(1, 1) =
-        matrix_rd_(1, 1) / std::fabs(reference_acceleration_average);
+  if (std::fabs(reference_acceleration_average) >
+      config_.reference_acc_threshold()) {
+    matrix_r_updated_(1, 1) = matrix_r_(1, 1) /
+                              std::fabs(reference_acceleration_average) *
+                              config_.reference_acc_gain();
+    matrix_rd_updated_(1, 1) = matrix_rd_(1, 1) /
+                               std::fabs(reference_acceleration_average) *
+                               config_.reference_acc_gain();
     ADEBUG << "matrix_r_updated_(1, 1): " << matrix_r_updated_(1, 1);
     ADEBUG << "matrix_rd_updated_(1, 1): " << matrix_rd_updated_(1, 1);
   }
 
-  if (std::fabs(matched_position_point_.path_point().kappa()) >= 0.01) {
-    matrix_r_updated_(0, 0) /= 5;
-    matrix_rd_updated_(0, 0) /= 5;
+  if (std::fabs(matched_position_point_.path_point().kappa()) >=
+      config_.kappa_threshold()) {
+    matrix_r_updated_(0, 0) /= config_.kappa_steer_gain();
+    matrix_rd_updated_(0, 0) /= config_.kappa_steer_gain();
     AINFO << "matrix_r_updated_(0, 0): " << matrix_r_updated_(0, 0);
-    AINFO << "matrix_r_updated_(0, 0): " << matrix_r_updated_(0, 0);
-    AINFO << "matrix_rd_(10, 0): " << matrix_rd_(10, 0);
+    AINFO << "matrix_r_updated_(0, 0): " << matrix_rd_updated_(0, 0);
+    matrix_q_updated_(0, 0) *= config_.kappa_lateral_gain();
+    matrix_qf_updated_(0, 0) *= config_.kappa_lateral_gain();
+    AINFO << "matrix_q_updated_(0, 0): " << matrix_q_updated_(0, 0);
+  }
+
+  if (matched_position_point_.a() < config_.decelerate_threshold()) {
+    matrix_q_updated_(2, 2) *= config_.decelerate_station_gain();
+    matrix_qf_updated_(2, 2) *= config_.decelerate_station_gain();
+    AINFO << "matrix_q_updated_(2, 2): " << matrix_q_updated_(2, 2);
+    AINFO << "matrix_qf_updated_(2, 2): " << matrix_qf_updated_(2, 2);
   }
 
   mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
@@ -905,8 +918,8 @@ void MpcSlOptimizer::PredictedTrajectoryCalculation(
     }
     previous_speed = predicted_trajectory_[i].v();
 
-    AINFO << "i: " << i << ",predicted_state:"
-           << predicted_trajectory_[i].ShortDebugString();
+    AINFO << "i: " << i
+          << ",predicted_state:" << predicted_trajectory_[i].ShortDebugString();
 
     // compare reference and predicted
 
