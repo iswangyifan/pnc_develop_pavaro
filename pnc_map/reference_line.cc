@@ -41,7 +41,7 @@ bool ReferenceLine::is_emergency_lane() const {
   return is_emergency_lane_;
 }
 
-bool ReferenceLine::is_death_lane() const {
+std::pair<bool, double> ReferenceLine::is_death_lane() const {
   return is_death_lane_;
 }
 
@@ -614,8 +614,10 @@ void ReferenceLine::set_is_emergency_lane(const bool value) {
   is_emergency_lane_ = value;
 }
 
-void ReferenceLine::set_is_death_lane(const bool value) {
-  is_death_lane_ = value;
+void ReferenceLine::set_is_death_lane(const bool value,
+                                      const double end_length) {
+  is_death_lane_.first = value;
+  is_death_lane_.second = end_length;
 }
 
 void ReferenceLine::set_is_recommended_lane(const bool value) {
