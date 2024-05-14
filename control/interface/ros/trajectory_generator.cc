@@ -182,10 +182,10 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
       deepway::pnc::Time::NowInSeconds());
 }
 
-// vehicle init position, 50.0 0, 1.57; const speed = vehicle_speed
+// vehicle init position, 20.0 0, 1.570796; const speed = vehicle_speed
 void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
-  const double vehicle_speed = 10.0;
-  const double circular_radius = 50.0;
+  const double vehicle_speed = 5.55;
+  const double circular_radius = 20.0;
 
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
@@ -205,12 +205,9 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
 
     point.set_relative_time(point.path_point().s() / vehicle_speed);
 
-    // if (i < 50 || i > 250) {
-    //   ADEBUG
-    //       << "created_trajectory_point:
-    //       "
-    //       << point.ShortDebugString();
-    // }
+    if (i < 50) {
+      ADEBUG << "created_trajectory_point: " << point.ShortDebugString();
+    }
 
     cal_trajectory.emplace_back(point);
   }

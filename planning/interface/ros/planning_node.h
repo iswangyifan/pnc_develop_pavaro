@@ -29,7 +29,7 @@
 
 class PlanningNode : public rclcpp::Node {
  public:
-  PlanningNode(const std::string& name);
+  PlanningNode(const rclcpp::NodeOptions& options = rclcpp::NodeOptions());
   ~PlanningNode() = default;
 
  private:

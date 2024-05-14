@@ -10,7 +10,7 @@ far_safe_speed_diff_ratio_front: 0.5
 near_safe_speed_diff_ratio_back: 0.1
 far_safe_speed_diff_ratio_back: 0.8
 curv_radius_thr: 20
-lane_follow_keep_time: 10
+lane_follow_keep_time: 5
 lane_change_prepare_keep_time: 1.0
 lane_change_l_thr: 0.5
 non_right_lane_running_time: 20
@@ -21,7 +21,7 @@ traffic_efficiency_ratio: 1.1
 ego_speed_limit_lane_change: 25 
 min_dis_thr: 20
 max_dis_thr: 140
-enable_lane_change: false
+enable_lane_change: true
 enable_lane_change_ego_speed: true
 enable_lane_change_reference_line_short: true
 enable_lane_change_non_right_road: true
@@ -56,7 +56,7 @@ front_low_speed_ratio_level_three: 0.5
 front_low_speed_level_one_counter_thr: 100
 front_low_speed_level_two_counter_thr: 50
 front_low_speed_level_three_counter_thr: 20
-front_static_obst_dis_thr: 150.0
+front_static_obst_dis_thr: 180.0
 reference_line_short_for_lane_change_thr: 120.0
 
 ego_speed_lane_change_dis_scheduler: {

@@ -115,7 +115,7 @@ void DebugTool::TrailerDetectionCallback(
   trailer_angle_ = msg->theta;  // vehicle
 }
 
-void DebugTool::traffic_lights_callback(
+void DebugTool::TrafficLightsCallback(
     const perception_nn_msgs::msg::Objects::SharedPtr msg) {
   traffic_lights_map_.clear();
   for (auto const& object : msg->objects) {
@@ -388,48 +388,48 @@ void DebugTool::EmlanesCallback(
   }
 
   // road boundaries
-  // if (!msg->left_road_boudary.empty()) {
-  //   std::vector<deepway::pnc::Vec2d> left_boundary_points;
-  //   for (const auto& it : msg->left_road_boudary) {
-  //     left_boundary_points.emplace_back(it.x, it.y);
-  //   }
-  //   int new_id = 0;
-  //   if (marker_array.markers.empty()) {
-  //     new_id = 0;
-  //   } else {
-  //     new_id = marker_array.markers.back().id + 1;
-  //   }
-  //   // single solid line
-  //   SingleSolidLine ssl;
-  //   ssl.set_frame_id("vehicle");
-  //   // ssl.set_lifetime_in_seconds(0.2);
-  //   ssl.set_scale(0.15, 0.15, 0.15);
-  //   ssl.set_points(left_boundary_points);
-  //   ssl.set_rgba(1.0, 0, 0.0, 0.8);
-  //   ssl.set_ns("left_road_boundary");
-  //   marker_array.markers.push_back(ssl.GetMarker(new_id));
-  // }
-  // if (!msg->right_road_boudary.empty()) {
-  //   std::vector<deepway::pnc::Vec2d> right_boundary_points;
-  //   for (const auto& it : msg->right_road_boudary) {
-  //     right_boundary_points.emplace_back(it.x, it.y);
-  //   }
-  //   int new_id = 0;
-  //   if (marker_array.markers.empty()) {
-  //     new_id = 0;
-  //   } else {
-  //     new_id = marker_array.markers.back().id + 1;
-  //   }
-  //   // single solid line
-  //   SingleSolidLine ssl;
-  //   ssl.set_frame_id("vehicle");
-  //   // ssl.set_lifetime_in_seconds(0.2);
-  //   ssl.set_scale(0.15, 0.15, 0.15);
-  //   ssl.set_points(right_boundary_points);
-  //   ssl.set_rgba(0.0, 0.0, 1.0, 0.8);
-  //   ssl.set_ns("right_road_boundary");
-  //   marker_array.markers.push_back(ssl.GetMarker(new_id));
-  // }
+  if (!msg->left_road_boudary.empty()) {
+    std::vector<deepway::pnc::Vec2d> left_boundary_points;
+    for (const auto& it : msg->left_road_boudary) {
+      left_boundary_points.emplace_back(it.x, it.y);
+    }
+    int new_id = 0;
+    if (marker_array.markers.empty()) {
+      new_id = 0;
+    } else {
+      new_id = marker_array.markers.back().id + 1;
+    }
+    // single solid line
+    SingleSolidLine ssl;
+    ssl.set_frame_id("vehicle");
+    // ssl.set_lifetime_in_seconds(0.2);
+    ssl.set_scale(0.15, 0.15, 0.15);
+    ssl.set_points(left_boundary_points);
+    ssl.set_rgba(1.0, 0, 0.0, 0.8);
+    ssl.set_ns("left_road_boundary");
+    marker_array.markers.push_back(ssl.GetMarker(new_id));
+  }
+  if (!msg->right_road_boudary.empty()) {
+    std::vector<deepway::pnc::Vec2d> right_boundary_points;
+    for (const auto& it : msg->right_road_boudary) {
+      right_boundary_points.emplace_back(it.x, it.y);
+    }
+    int new_id = 0;
+    if (marker_array.markers.empty()) {
+      new_id = 0;
+    } else {
+      new_id = marker_array.markers.back().id + 1;
+    }
+    // single solid line
+    SingleSolidLine ssl;
+    ssl.set_frame_id("vehicle");
+    // ssl.set_lifetime_in_seconds(0.2);
+    ssl.set_scale(0.15, 0.15, 0.15);
+    ssl.set_points(right_boundary_points);
+    ssl.set_rgba(0.0, 0.0, 1.0, 0.8);
+    ssl.set_ns("right_road_boundary");
+    marker_array.markers.push_back(ssl.GetMarker(new_id));
+  }
 
   em_lanes_marker_pub_->publish(marker_array);
 }

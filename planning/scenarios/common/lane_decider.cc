@@ -163,14 +163,14 @@ bool LaneDecider::Process(Frame* const frame) {
       }
       if (!last_change_direction_enable_ && !change_direction_enable_) {
         // if (IsNeedChangeLane(frame)) {
-        if (!CheckLaneByDirection(frame)) {
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                       frame->ego_lane_id());
-          pre_desision_direction_ = LaneChangeDirection::FORWARD;
-          change_direction_ = LaneChangeDirection::FORWARD;
-          ADEBUG << "update status lane_change to lane_follow, lane change "
-                    "failure, lane condition is not content";
-        }
+        // if (!CheckLaneByDirection(frame)) {
+        //   UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+        //                frame->ego_lane_id());
+        //   pre_desision_direction_ = LaneChangeDirection::FORWARD;
+        //   change_direction_ = LaneChangeDirection::FORWARD;
+        //   ADEBUG << "update status lane_change to lane_follow, lane change "
+        //             "failure, lane condition is not content";
+        // }
         if (!CheckSpaceByDirection(frame)) {
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
@@ -1042,7 +1042,7 @@ bool LaneDecider::CheckLaneTypeSatisfied(
   if (left_reference_line_info_ && direction == LaneChangeDirection::LEFT) {
     pnc::RestrictedLaneType type;
     left_reference_line_info_->reference_line().GetRestrictedLaneType(
-        truck_sl_.s(), &type);
+        front_bumper_sl_.s(), &type);
     if (!left_reference_line_info_->reference_line().is_death_lane() &&
         !left_reference_line_info_->reference_line().is_emergency_lane() /* &&
         type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE */) {
@@ -1073,27 +1073,43 @@ bool LaneDecider::CheckLaneMarkSatisfied(
     const LaneChangeDirection& direction) const {
   const ReferenceLine cur_reference_line =
       cur_reference_line_info_->reference_line();
-  pnc::LaneMarkingType left_lane_marker, right_lane_marker;
-  cur_reference_line.GetLaneMarkingType(
-      truck_sl_.s(), &left_lane_marker, &right_lane_marker);
-
+  pnc::LaneMarkingType left_lane_marker, right_lane_marker,
+                       preview_left_lane_marker, preview_right_lane_marker;
+  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s(), &left_lane_marker,
+                                        &right_lane_marker);
+  const double preview_time = 2.0;
+  double preview_distance = std::max(cur_reference_line_info_->truck_state()
+                  .tractor_state().linear_velocity() * preview_time, 10.0);
+  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + preview_distance,
+                                        &preview_left_lane_marker,
+                                        &preview_right_lane_marker);
   if (direction == LaneChangeDirection::LEFT) {
-    if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
+    if ((left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
         left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
         left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_LEFT_SOLID_LINE_RIGHT_DASHED_LINE ||
         left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_WHITE_DOUBLE_YELLOW_DASHED_LINE ||
-        left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE) {
+        left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE) && 
+        (preview_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
+        preview_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
+        preview_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_LEFT_SOLID_LINE_RIGHT_DASHED_LINE ||
+        preview_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_WHITE_DOUBLE_YELLOW_DASHED_LINE ||
+        preview_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE)) {
       return true;
     } else {
       ADEBUG << "left lane mark is not content for lane change";
       return false;
     }
   } else if (direction == LaneChangeDirection::RIGHT) {
-    if (right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
+    if ((right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
         right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
         right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_RIGHT_SOLID_LINE_LEFT_DASHED_LINE ||
         right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_WHITE_DOUBLE_YELLOW_DASHED_LINE ||
-        right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE) {
+        right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE) &&
+        (preview_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
+        preview_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
+        preview_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_RIGHT_SOLID_LINE_LEFT_DASHED_LINE ||
+        preview_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_WHITE_DOUBLE_YELLOW_DASHED_LINE ||
+        preview_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE)) {
       return true;
     } else {
       ADEBUG << "right lane mark is not content for lane change";
