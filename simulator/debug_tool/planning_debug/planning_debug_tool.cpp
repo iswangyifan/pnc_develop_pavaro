@@ -1184,7 +1184,8 @@ void DebugTool::PublishPlanningDebugInfo() {
     std::stringstream ss;
     ss << std::fixed;
     ss << decision_info << "_x:" << obs_decision.fence_point.x << "\n"
-       << decision_info << "_y:" << obs_decision.fence_point.y << "\n";
+       << decision_info << "_y:" << obs_decision.fence_point.y << "\n"
+       << "id:" << obs_decision.id << "\n";
     info_text_1.text = ss.str();
     debug_marker.markers.push_back(info_text_1);
   }

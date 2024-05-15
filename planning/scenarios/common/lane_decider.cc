@@ -640,7 +640,7 @@ bool LaneDecider::CheckCurReferencelineShort(LaneChangeDirection* direction) {
 
 bool LaneDecider::CheckCurrentLaneDeath(Frame* const frame,
                                         LaneChangeDirection* direction) {
-  const double death_time_threshold = 10.0;
+  const double death_time_threshold = 11.0;
   double length_threshold =
       death_time_threshold *
       cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
@@ -1532,12 +1532,9 @@ bool LaneDecider::IsChangLaneforLeftRoad(Frame* const frame) const {
                   " to change left";
         return true;
       }
-      if (right_reference_line_info_ != nullptr &&
-          RoadTopologyHelper::Instance()->IsOverlap(
-              cur_reference_line_info_->reference_line().id(),
-              right_reference_line_info_->reference_line().id())) {
-        ADEBUG << "Ego is on right 2nd lane, current lane has overlapp "
-                  "relation with its right lane";
+      if (right_reference_line_info_ == nullptr) {
+        ADEBUG << "Ego is on right 2nd lane, right_reference_line_info_ is "
+                  "nullptr";
         return true;
       }
     } else {
