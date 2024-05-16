@@ -167,7 +167,7 @@ target_link_libraries(${PROJECT_NAME_LIB} gflags
         ${Protobuf_LIBRARIES}
         hpipm
         blasfeo
-        absl::strings
+        # absl::strings
         ${logutility_LIBRARIES}
 )
 ament_target_dependencies(${PROJECT_NAME_LIB}
