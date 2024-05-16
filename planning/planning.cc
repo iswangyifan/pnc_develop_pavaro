@@ -555,6 +555,9 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         }
       }
     }
+    ADEBUG << "cur_lane_has_obst: " << cur_lane_has_obst
+           << ", right_lane_has_obst: " << right_lane_has_obst
+           << ", left_lane_has_obst: " << left_lane_has_obst;
 
     auto& lane_change_status =
         internal_->planning_status().lane_change_status();
@@ -564,8 +567,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
            !right_reference_line_info) ||
           (cur_lane_has_obst && left_lane_has_obst &&
            !right_reference_line_info) ||
-          (cur_lane_has_obst && right_lane_has_obst &&
-           !left_reference_line_info) ||
+          (cur_lane_has_obst && right_lane_has_obst /* &&
+           !left_reference_line_info */) ||
           (cur_lane_has_obst && right_lane_has_obst && left_lane_has_obst)) {
         ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
             true);
@@ -574,11 +577,13 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       bool target_lane_has_obst = false;
       auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
       if (best_reference_line_info) {
-        if (best_reference_line_info->reference_line().id() ==
-            right_reference_line_info->reference_line().id()) {
+        if (right_reference_line_info != nullptr &&
+            best_reference_line_info->reference_line().id() ==
+                right_reference_line_info->reference_line().id()) {
           target_lane_has_obst = right_lane_has_obst;
-        } else if (best_reference_line_info->reference_line().id() ==
-                   left_reference_line_info->reference_line().id()) {
+        } else if (left_reference_line_info != nullptr &&
+                   best_reference_line_info->reference_line().id() ==
+                       left_reference_line_info->reference_line().id()) {
           target_lane_has_obst = left_lane_has_obst;
         }
         ADEBUG << "target_lane_has_obst: " << target_lane_has_obst;
