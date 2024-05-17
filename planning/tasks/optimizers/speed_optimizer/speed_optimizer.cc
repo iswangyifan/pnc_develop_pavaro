@@ -252,6 +252,7 @@ bool SpeedOptimizer::Process(
     if (!st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i], &speed_limit)) {
       return false;
     }
+    speed_limit = std::fmin(speed_limit, reference_line_info_->cruise_speed());
     const double min_speed = MinVelocity(i * 0.1, init_s[1], init_s[2]);
     const double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
@@ -501,6 +502,9 @@ bool SpeedOptimizer::AddEndConstraints(double* const end_s,
   // double init_v = reference_line_info_->planning_start_point().v();
   // double ttc = (*end_s) / init_v;
   if ((*end_s) > 50.0) {
+    return false;
+  }
+  if ((*end_s) > reference_line_info_->cruise_speed() * end_time) {
     return false;
   }
   *end_v = 0.0;
