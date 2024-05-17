@@ -173,12 +173,12 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
           pnc::lerp(prev_point_.path_point.x, next_point_.path_point.x, ratio);
       y_1_ =
           pnc::lerp(prev_point_.path_point.y, next_point_.path_point.y, ratio);
-      theta_1_ = pnc::lerp(prev_point_.path_point.theta,
+      theta_1_ = pnc::AngleSlerp(prev_point_.path_point.theta,
                            next_point_.path_point.theta, ratio);
       v_x1_ = pnc::lerp(prev_point_.v, next_point_.v, ratio);
       acc_cmd_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
       a_x1_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
-      theta_2_ = pnc::lerp(prev_point_.path_point.theta_sub,
+      theta_2_ = pnc::AngleSlerp(prev_point_.path_point.theta_sub,
                            next_point_.path_point.theta_sub, ratio);
       kappa_ = pnc::lerp(prev_point_.path_point.kappa,
                          next_point_.path_point.kappa, ratio);
