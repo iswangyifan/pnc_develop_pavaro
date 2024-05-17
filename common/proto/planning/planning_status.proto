@@ -45,6 +45,7 @@ message LaneChangeStatus {
   optional double prepare_acceleration = 5;
   optional double prepare_speed = 6;
   optional double prepare_time = 7;
+  optional pnc.Point2D change_start_point = 8;
 }
 
 message LateralShiftStatus {
