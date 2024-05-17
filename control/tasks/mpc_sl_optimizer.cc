@@ -153,7 +153,9 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
   const auto& steering_rate_scheduler =
       config_.steer_rate_weight_gain_scheduler();
   const auto& mpc_ts_scheduler = config_.mpc_ts_gain_scheduler();
-  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7;
+  const auto& steer_bound_scheduler = config_.steer_bound_gain_scheduler();
+
+  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8;
 
   for (const auto& scheduler : lat_err_scheduler.scheduler()) {
     xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
@@ -177,6 +179,10 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
 
   for (const auto& scheduler : mpc_ts_scheduler.scheduler()) {
     xy7.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : steer_bound_scheduler.scheduler()) {
+    xy8.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
 
   lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
@@ -217,7 +223,14 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
   }
   mpc_ts_interpolation_table_.reset(new pnc::Interpolation1DLinear);
   if (!mpc_ts_interpolation_table_->Init(xy7)) {
-    AERROR << "v_err_interpolation_table Fail to load gain "
+    AERROR << "mpc_ts_interpolation_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  steer_bound_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_bound_interpolation_table_->Init(xy8)) {
+    AERROR << "steer_bound_interpolation_table_ Fail to load gain "
               "scheduler.";
     return false;
   }
@@ -246,8 +259,6 @@ void MpcSlOptimizer::InitControlBound() {
              180.0 * M_PI,
       config_.vehicle_jerk_limit();
 
-  // ADEBUG << "lower_control_bound_: " << lower_control_bound_;
-  // ADEBUG << "upper_control_bound_: " << upper_control_bound_;
   // ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_;
   // ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_;
 }
@@ -277,6 +288,8 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   // extend terminal points
   // trajectory_analyzer_.ExtendTrajectoryInHeadingDirection();
+
+  UpdateControlBound();
 
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
 
@@ -450,6 +463,23 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_cost_time(task_end_time - task_start_time);
 
   return true;
+}
+
+void MpcSlOptimizer::UpdateControlBound() {
+  // control lower and upper bound, need change by model
+  lower_control_bound_ << -1.0 * max_steer_degree_ *
+                              mpc_ts_interpolation_table_->Interpolate(
+                                  pnc::TruckStateProvider::speed() * 3.6),
+      -1 * truck_param_.tractor_config().max_deceleration();
+  upper_control_bound_ << max_steer_degree_ *
+                              mpc_ts_interpolation_table_->Interpolate(
+                                  pnc::TruckStateProvider::speed() * 3.6),
+      truck_param_.tractor_config().max_acceleration();
+  mpc_solver_->SetControlBound(lower_control_bound_, upper_control_bound_,
+                               lower_control_rate_bound_,
+                               upper_control_rate_bound_);
+  ADEBUG << "lower_control_bound_: " << lower_control_bound_;
+  ADEBUG << "upper_control_bound_: " << upper_control_bound_;
 }
 
 void MpcSlOptimizer::UpdateMpcTs() {
@@ -1108,7 +1138,7 @@ void MpcSlOptimizer::PerformanceAnalysis(
   debug->set_control_rate_cost_precept(control_rate_cost_precept);
 }
 
-void MpcSlOptimizer::Reset() {}
+void MpcSlOptimizer::Reset() { InitControlBound(); }
 
 }  // namespace control
 }  // namespace deepway

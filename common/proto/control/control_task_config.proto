@@ -154,6 +154,7 @@ message MpcSlOptimizerConfig {
   optional double kappa_lateral_gain = 40;
   optional double decelerate_threshold = 41;
   optional double decelerate_station_gain = 42;
+  optional GainScheduler steer_bound_gain_scheduler = 43;
 }
 
 message MassIdentificationConfig {

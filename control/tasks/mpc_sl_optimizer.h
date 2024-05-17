@@ -43,6 +43,7 @@ class MpcSlOptimizer : public Task {
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
   void UpdateQRMatrix(MpcSlDebug* const debug);
   void UpdateMpcTs();
+  void UpdateControlBound();
   void PerformanceAnalysis(const std::vector<double>& predicted_state,
                            const std::vector<double>& control_cmd,
                            MpcSlDebug* const debug);
@@ -83,6 +84,7 @@ class MpcSlOptimizer : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> speed_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> mpc_ts_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_bound_interpolation_table_;
 
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
