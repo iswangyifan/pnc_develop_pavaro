@@ -6,6 +6,7 @@
 
 #include "common/file/file.h"
 #include "common/logger/logger.h"
+#include "common/util/coordinate.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
@@ -195,13 +196,47 @@ bool LaneDecider::Process(Frame* const frame) {
                 "machine still in lane_change";
       if (cur_refrence_line_info->reference_line().id() !=
           lane_change_status->path_id()) {
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
-        pre_desision_direction_ = LaneChangeDirection::FORWARD;
-        change_direction_ = LaneChangeDirection::FORWARD;
-        change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
-        change_direction_enable_ = false;
-        reckless_lane_change_ = false;
-        ADEBUG << "update status lane_change to lane_follow, lane change sucess";
+        if (!lane_change_status->has_change_start_point()) {
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                       frame->ego_lane_id());
+          pre_desision_direction_ = LaneChangeDirection::FORWARD;
+          change_direction_ = LaneChangeDirection::FORWARD;
+          change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+          change_direction_enable_ = false;
+          reckless_lane_change_ = false;
+          ADEBUG << "update status lane_change to lane_follow, lane change "
+                    "success w/o checking lane change start point";
+        } else {
+          double change_start_x = lane_change_status->change_start_point().x();
+          double change_start_y = lane_change_status->change_start_point().y();
+          // transform change start point from local to vehicle coordinate
+          auto localize_pose = pnc::TruckStateProvider::localize_pose();
+          pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
+                                            localize_pose.heading,
+                                            &change_start_x, &change_start_y);
+          pnc::Vec2d start_point(change_start_x, change_start_y);
+          pnc::SLPoint start_point_sl;
+          cur_refrence_line_info->reference_line().XYToSL(start_point,
+                                                          &start_point_sl);
+          ADEBUG << "start_point_xy: x = " << change_start_x
+                 << ", y = " << change_start_y
+                 << ", start_point_sl: s = " << start_point_sl.s()
+                 << ", l = " << start_point_sl.l()
+                 << ", truck_sl_: s = " << truck_sl_.s()
+                 << ", l = " << truck_sl_.l();
+          if (std::abs(start_point_sl.l()) >
+              (left_lane_width_ + right_lane_width_) / 2) {
+            UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                         frame->ego_lane_id());
+            pre_desision_direction_ = LaneChangeDirection::FORWARD;
+            change_direction_ = LaneChangeDirection::FORWARD;
+            change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+            change_direction_enable_ = false;
+            reckless_lane_change_ = false;
+            ADEBUG << "update status lane_change to lane_follow, lane change "
+                      "success with checking lane change start point";
+          }
+        }
       }
     }
   }
@@ -1134,6 +1169,48 @@ bool LaneDecider::CheckLaneMarkSatisfied(
   }
 }
 
+bool LaneDecider::CheckLaneMerge(const LaneChangeDirection& direction) const {
+  const double distance_thres = 100.0;
+  if (left_reference_line_info_ && direction == LaneChangeDirection::LEFT) {
+    auto left_id = left_reference_line_info_->reference_line().id();
+    auto current_id = cur_reference_line_info_->reference_line().id();
+    if (RoadTopologyHelper::Instance()->IsOverlap(left_id, current_id) &&
+        RoadTopologyHelper::Instance()->OverlapType(left_id, current_id) ==
+            OverlapInfo::Type::KMerge) {
+      double dist_forward, dist_backward;
+      RoadTopologyHelper::Instance()->DistanceIntoOverlap(
+          current_id, truck_sl_.s(), &dist_backward, &dist_forward);
+      ADEBUG << "dist_backward: " << dist_backward
+             << ", dist_forward: " << dist_forward;
+      if (dist_forward < distance_thres) {
+        ADEBUG << "current lane will merge to left lane, dist_forward: "
+               << dist_forward;
+        return false;
+      }
+    }
+  }
+
+  if (right_reference_line_info_ && direction == LaneChangeDirection::RIGHT) {
+    auto right_id = right_reference_line_info_->reference_line().id();
+    auto current_id = cur_reference_line_info_->reference_line().id();
+    if (RoadTopologyHelper::Instance()->IsOverlap(right_id, current_id) &&
+        RoadTopologyHelper::Instance()->OverlapType(right_id, current_id) ==
+            OverlapInfo::Type::KMerge) {
+      double dist_forward, dist_backward;
+      RoadTopologyHelper::Instance()->DistanceIntoOverlap(
+          current_id, truck_sl_.s(), &dist_backward, &dist_forward);
+      ADEBUG << "dist_backward: " << dist_backward
+             << ", dist_forward: " << dist_forward;
+      if (dist_forward < distance_thres) {
+        ADEBUG << "current lane will merge to right lane, dist_forward: "
+               << dist_forward;
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool LaneDecider::CheckEgoSpeedSatisfied() const {
   ADEBUG << "ego speed = "
          << cur_reference_line_info_->truck_state()
@@ -1386,7 +1463,7 @@ bool LaneDecider::CheckLaneByDirection(Frame* const frame) {
   if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
     if (CheckLaneMarkSatisfied(pre_desision_direction_) &&
         CheckLaneTypeSatisfied(pre_desision_direction_) &&
-        CheckLaneBend(*frame)) {
+        CheckLaneBend(*frame) && CheckLaneMerge(pre_desision_direction_)) {
       ADEBUG << "left lane conditon is content for lane change";
       return true;
     } else {
@@ -1396,7 +1473,7 @@ bool LaneDecider::CheckLaneByDirection(Frame* const frame) {
   } else if (pre_desision_direction_ == LaneChangeDirection::RIGHT) {
     if (CheckLaneMarkSatisfied(pre_desision_direction_) &&
         CheckLaneTypeSatisfied(pre_desision_direction_) &&
-        CheckLaneBend(*frame)) {
+        CheckLaneBend(*frame) && CheckLaneMerge(pre_desision_direction_)) {
       ADEBUG << "right lane conditon is content for lane change";
       return true;
     } else {
@@ -1565,6 +1642,7 @@ void LaneDecider::UpdateStatus(
 
   if (status_code == LaneChangeStatus::LANE_FOLLOW) {
     lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
+    lane_change_status->clear_change_start_point();
   } else {
     if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
       lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_LEFT);
@@ -1573,6 +1651,19 @@ void LaneDecider::UpdateStatus(
     } else {
       lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
     }
+    const auto& change_start_point =
+        cur_reference_line_info_->reference_line().GetReferencePoint(
+            plannig_start_point_.x(), plannig_start_point_.y());
+    double start_x = change_start_point.x();
+    double start_y = change_start_point.y();
+    ADEBUG << "start_x: " << start_x << ", start_y: " << start_y;
+    // transform change start point from vehicle to localize coordinate
+    auto localize_pose = pnc::TruckStateProvider::localize_pose();
+    pnc::TransformVehicleToLocalCoord(localize_pose.x, localize_pose.y,
+                                      localize_pose.heading, &start_x,
+                                      &start_y);
+    lane_change_status->mutable_change_start_point()->set_x(start_x);
+    lane_change_status->mutable_change_start_point()->set_y(start_y);
   }
 }
 
@@ -1582,12 +1673,15 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   cur_reference_line_info_ = frame->GetCurrentReferenceLineInfo();
   left_reference_line_info_ = frame->GetLeftReferenceLineInfo();
   right_reference_line_info_ = frame->GetRightReferenceLineInfo();
-
+  
   pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
                       frame->planning_start_point().path_point().y()};
   cur_reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl_);
   truck_state_ = {truck_sl_.s(), frame->planning_start_point().v(),
                   frame->planning_start_point().a()};
+
+  plannig_start_point_.set_x(frame->planning_start_point().path_point().x());
+  plannig_start_point_.set_y(frame->planning_start_point().path_point().y());
 
   double front_bumper_x = truck_config_.tractor_config().length() -
       truck_config_.tractor_config().back_overhang_length();

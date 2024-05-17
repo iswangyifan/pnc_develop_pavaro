@@ -71,6 +71,8 @@ class LaneDecider {
 
   bool CheckLaneMarkSatisfied(const LaneChangeDirection& direction) const;
 
+  bool CheckLaneMerge(const LaneChangeDirection& direction) const;
+
   bool CheckEgoSpeedSatisfied() const;
 
   bool CheckAheadObsSpeedIsLow(
@@ -156,6 +158,8 @@ class LaneDecider {
   std::vector<std::pair<std::array<double, 3>, double>> right_lane_obstacles_;
   std::pair<std::array<double, 3>, double> ego_lane_front_closest_obs_;
   std::array<double, 3> truck_state_;
+
+  pnc::Vec2d plannig_start_point_;
   pnc::SLPoint truck_sl_;
   pnc::SLPoint front_bumper_sl_;
   pnc::SLPoint last_front_bumper_sl_;
