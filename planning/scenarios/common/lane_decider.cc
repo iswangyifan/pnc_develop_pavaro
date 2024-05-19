@@ -1570,25 +1570,42 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(
 
 // TODO:reference_line nums will depend on map interface.
 // It will be modified in future;
+// TODO: refactor
 bool LaneDecider::IsOnNonRightRoad(Frame* const frame) const {
-  const auto reference_line_infos = frame->GetReferenceLineInfos();
+  auto reference_line_infos = frame->GetReferenceLineInfos();
   pnc::LaneOrder cur_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator ref_iter =
+      std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                     return ref->reference_line().lane_order() ==
+                            pnc::LaneOrder::FIRST_LANE;
+                   });
   if (!frame->HasEmergencyLane()) {
     ADEBUG << "road NOT has a rightmost emergency lane";
     if ((reference_line_infos).size() <= 3) {
       if (cur_lane_order == pnc::LaneOrder::FIRST_LANE) {
         return false;
+      } else if (cur_lane_order == pnc::LaneOrder::SECOND_LANE &&
+                 (*ref_iter)->reference_line().is_death_lane().first) {
+        ADEBUG << "Truck is on right 2nd lane, lane size <= 3, but right 1st "
+                  "lane is death lane";
+        return false;
       } else {
-        ADEBUG << "Truck is on non-right road,road_size <= 3";
+        ADEBUG << "Truck is on non-right road, lane size <= 3";
         return true;
       }
     } else if ((reference_line_infos).size() >= 4) {
       if (cur_lane_order == pnc::LaneOrder::FIRST_LANE ||
           cur_lane_order == pnc::LaneOrder::SECOND_LANE) {
         return false;
+      } else if (cur_lane_order == pnc::LaneOrder::THIRD_LANE &&
+                 (*ref_iter)->reference_line().is_death_lane().first) {
+        ADEBUG << "Truck is on right 3rd lane, lane size >= 4, but right 1st "
+                  "lane is death lane";
+        return false;
       } else {
-        ADEBUG << "Truck is on non-right road road_size >= 4";
+        ADEBUG << "Truck is on non-right road, lane size >= 4";
         return true;
       }
     }
@@ -1599,7 +1616,7 @@ bool LaneDecider::IsOnNonRightRoad(Frame* const frame) const {
           cur_lane_order == pnc::LaneOrder::SECOND_LANE) {
         return false;
       } else {
-        ADEBUG << "Truck is on non-right road,road_size <= 4";
+        ADEBUG << "Truck is on non-right road, lane size <= 4";
         return true;
       }
     } else if ((reference_line_infos).size() >= 5) {
@@ -1608,7 +1625,7 @@ bool LaneDecider::IsOnNonRightRoad(Frame* const frame) const {
           cur_lane_order == pnc::LaneOrder::THIRD_LANE) {
         return false;
       } else {
-        ADEBUG << "Truck is on non-right road road_size >= 5";
+        ADEBUG << "Truck is on non-right road, lane size >= 5";
         return true;
       }
     }
