@@ -682,7 +682,7 @@ void Frame::TrafficLightDecider() {
       AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
       return;
     }
-    const double stop_buffer = 0.0;
+    const double stop_buffer = -3.0;
     const double stop_distance = stop_wall_length / 2 + stop_buffer;
     planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
                                       cur_reference_line_info_);
@@ -767,7 +767,7 @@ void Frame::RightTurnYieldDecider() {
     AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
     return;
   }
-  const double stop_buffer = 0.0;
+  const double stop_buffer = -3.0;
   const double stop_distance = stop_wall_length / 2 + stop_buffer;
   planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
                                     cur_reference_line_info_);

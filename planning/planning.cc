@@ -507,7 +507,7 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       auto cur_obsts =
           cur_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : cur_obsts) {
-        if (!obstacle_ptr->is_static()) {
+        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual()) {
           continue;
         }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
