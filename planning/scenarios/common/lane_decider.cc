@@ -758,6 +758,32 @@ bool LaneDecider::CheckAheadObsIsStatic(
                 *direction = LaneChangeDirection::LEFT;
                 return true;
               }
+              if (obst_left_ptr->id() == obst_ptr->id()) {
+                pnc::SLPoint obst_sl_cur, obst_sl_left;
+                pnc::Vec2d obst_xy{
+                    obst_ptr->perception_obstacle().position().x(),
+                    obst_ptr->perception_obstacle().position().y()};
+                cur_reference_line_info_->reference_line().XYToSL(obst_xy,
+                                                                  &obst_sl_cur);
+                left_reference_line_info_->reference_line().XYToSL(
+                    obst_xy, &obst_sl_left);
+                if (RoadTopologyHelper::Instance()->IsOverlap(
+                        cur_reference_line_info_->reference_line().id(),
+                        left_reference_line_info_->reference_line().id()) &&
+                    RoadTopologyHelper::Instance()->HasOverlap(
+                        cur_reference_line_info_->reference_line().id(),
+                        obst_sl_cur.s()) &&
+                    RoadTopologyHelper::Instance()->HasOverlap(
+                        left_reference_line_info_->reference_line().id(),
+                        obst_sl_left.s())) {
+                  ADEBUG
+                      << "obst in left lane and obst in cur lane is the same "
+                         "one, and left lane and cur lane are overlapped";
+                  *direction = LaneChangeDirection::LEFT;
+                  reckless_lane_change_ = true;
+                  return true;
+                }
+              }
             }
           } else {
             *direction = LaneChangeDirection::LEFT;
@@ -1171,24 +1197,27 @@ bool LaneDecider::CheckLaneMarkSatisfied(
 
 bool LaneDecider::CheckLaneMerge(const LaneChangeDirection& direction) const {
   const double distance_thres = 100.0;
-  if (left_reference_line_info_ && direction == LaneChangeDirection::LEFT) {
-    auto left_id = left_reference_line_info_->reference_line().id();
-    auto current_id = cur_reference_line_info_->reference_line().id();
-    if (RoadTopologyHelper::Instance()->IsOverlap(left_id, current_id) &&
-        RoadTopologyHelper::Instance()->OverlapType(left_id, current_id) ==
-            OverlapInfo::Type::KMerge) {
-      double dist_forward, dist_backward;
-      RoadTopologyHelper::Instance()->DistanceIntoOverlap(
-          current_id, truck_sl_.s(), &dist_backward, &dist_forward);
-      ADEBUG << "dist_backward: " << dist_backward
-             << ", dist_forward: " << dist_forward;
-      if (dist_forward < distance_thres) {
-        ADEBUG << "current lane will merge to left lane, dist_forward: "
-               << dist_forward;
-        return false;
-      }
-    }
-  }
+  // if (left_reference_line_info_ && direction == LaneChangeDirection::LEFT) {
+  //   auto left_id = left_reference_line_info_->reference_line().id();
+  //   auto current_id = cur_reference_line_info_->reference_line().id();
+  //   if (RoadTopologyHelper::Instance()->IsOverlap(left_id, current_id) &&
+  //       RoadTopologyHelper::Instance()->OverlapType(left_id, current_id) ==
+  //           OverlapInfo::Type::KMerge) {
+  //     double dist_forward, dist_backward;
+  //     RoadTopologyHelper::Instance()->DistanceIntoOverlap(
+  //         current_id, truck_sl_.s(), &dist_backward, &dist_forward);
+  //     ADEBUG << "dist_backward: " << dist_backward
+  //            << ", dist_forward: " << dist_forward;
+  //     if (dist_forward < distance_thres) {
+  //       ADEBUG << "current lane will merge to left lane, dist_forward: "
+  //              << dist_forward;
+  //       return false;
+  //     }
+  //   }
+  // }
+
+  // Only check the right lane to give ego truck a chance to change to the left
+  // left lane
 
   if (right_reference_line_info_ && direction == LaneChangeDirection::RIGHT) {
     auto right_id = right_reference_line_info_->reference_line().id();
@@ -1612,6 +1641,15 @@ bool LaneDecider::IsChangLaneforLeftRoad(Frame* const frame) const {
         ADEBUG << "Ego is on right 2nd lane, right_reference_line_info_ is "
                   "nullptr";
         return true;
+      } else {
+        auto right_lane_id = right_reference_line_info_->reference_line().id();
+        auto ego_lane_id = cur_reference_line_info_->reference_line().id();
+        if (RoadTopologyHelper::Instance()->IsOverlap(right_lane_id,
+                                                      ego_lane_id)) {
+          ADEBUG << "Ego is on right 2nd lane, ego lane is overlapped with "
+                    "right lane";
+          return true;
+        }
       }
     } else {
       ADEBUG << "Ego is not allowed to enter left lane";
