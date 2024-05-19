@@ -758,6 +758,13 @@ bool LaneDecider::CheckAheadObsIsStatic(
                 *direction = LaneChangeDirection::LEFT;
                 return true;
               }
+              if (left_lane_closest_obs_dist_front_ >
+                  current_lane_closest_obs_dist_front_ + 25.0) {
+                ADEBUG << "left front obstacle is in front of current front "
+                          "obstacle";
+                *direction = LaneChangeDirection::LEFT;
+                return true;
+              }
               if (obst_left_ptr->id() == obst_ptr->id()) {
                 pnc::SLPoint obst_sl_cur, obst_sl_left;
                 pnc::Vec2d obst_xy{
@@ -802,6 +809,13 @@ bool LaneDecider::CheckAheadObsIsStatic(
                      << obst_right_ptr->speed();
               if (obst_right_ptr->speed() >
                   config_.static_obstacle_speed_threshold()) {
+                *direction = LaneChangeDirection::RIGHT;
+                return true;
+              }
+              if (right_lane_closest_obs_dist_front_ >
+                  current_lane_closest_obs_dist_front_ + 25.0) {
+                ADEBUG << "right front obstacle is in front of current front "
+                          "obstacle";
                 *direction = LaneChangeDirection::RIGHT;
                 return true;
               }
