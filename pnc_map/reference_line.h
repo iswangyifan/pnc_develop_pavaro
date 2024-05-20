@@ -32,7 +32,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   const std::string left_lane_id() const;
   const std::string right_lane_id() const;
   bool is_emergency_lane() const;
-  bool is_death_lane() const;
+  std::pair<bool, double> is_death_lane() const;
   bool is_recommended_lane() const;
   double length() const;
   const pnc::LaneOrder lane_order() const;
@@ -141,7 +141,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
 
   void set_is_emergency_lane(const bool value);
 
-  void set_is_death_lane(const bool value);
+  void set_is_death_lane(const bool value, const double end_length);
 
   void set_is_recommended_lane(const bool value);
 
@@ -177,7 +177,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   pnc::LaneType lane_type_;
 
   bool is_emergency_lane_ = false;
-  bool is_death_lane_ = false;
+  std::pair<bool, double> is_death_lane_;
   bool is_recommended_lane_ = false;
 
   std::vector<WidthSection> lane_width_section_;

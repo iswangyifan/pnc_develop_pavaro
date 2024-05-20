@@ -134,8 +134,14 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   if (first_frame_) {
     first_frame_ = false;
   }
+  // double real_steer_angel_limit =
+  //     real_steering_angle / steer_ratio_ - config_.angle_filter_cutoff_freq()
+  //     /
+  //                                              steer_ratio_ / 180.0 *
+  //                                              M_PI;  // wheel angle, rad
   double real_steer_angel_limit =
       real_steering_angle / steer_ratio_;  // wheel angle, rad
+
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
 
   if (std::fabs(pnc::TruckStateProvider::speed()) <
@@ -186,9 +192,18 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   ADEBUG << "steer_angle after rate limit: " << steer_angle;
 
   // 5.5 clamp the steer angle based on chassis real steer angle
-  steer_angle = pnc::Clamp(steer_angle,
-                           real_steer_angel_limit - config_.real_steer_limit(),
-                           real_steer_angel_limit + config_.real_steer_limit());
+  if (std::fabs(real_steer_angel_limit - injector_->steering()) < 0.017 * 2) {
+    steer_angle = pnc::Clamp(
+        steer_angle, real_steer_angel_limit - 2 * config_.real_steer_limit(),
+        real_steer_angel_limit + 2 * config_.real_steer_limit());
+        AINFO << "error1 : " << real_steer_angel_limit - injector_->steering();
+  } else {
+    steer_angle = pnc::Clamp(
+        steer_angle, real_steer_angel_limit - config_.real_steer_limit() * 2.0,
+        real_steer_angel_limit + config_.real_steer_limit() * 2.0);
+        AINFO << "error2 : " << real_steer_angel_limit - injector_->steering();
+
+  }
 
   // 6. steering wheel physic limit
   steer_angle = pnc::Clamp(steer_angle, -1 * max_steer_degree_,
@@ -213,7 +228,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
          << " deg.";
   steering_angle_command +=
       config_.angle_filter_cutoff_freq();  // used temporarily for vehicle steer
-                                           // wheel offset, remove later
+  // wheel offset, remove later
 
   cmd->set_steering(steering_angle_command);
   // for simulation

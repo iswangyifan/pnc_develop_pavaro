@@ -42,6 +42,7 @@ file(GLOB PLANNING_FILES
      ${pnc_common_folder}/math/vec2d.cc
      ${pnc_common_folder}/time/time.cc
      ${pnc_common_folder}/util/coordinate.cc
+     ${pnc_common_folder}/math/linear_interpolation.cc
      ${simulator_common_folder}/transform_wgs84_utm/projection_tool.cpp
     )
 

@@ -167,16 +167,30 @@ bool Frame::BuildReferenceLineInfo(
   auto overlap_lane_ids =
       RoadTopologyHelper::Instance()->GetOverlapLaneIds(ego_lane_id_);
   for (auto& overlap_id : overlap_lane_ids) {
+    if (!RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id_, truck_sl.s())) {
+      continue;
+    }
     std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
         std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
                      [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
                        return ref->reference_line().id() == overlap_id;
                      });
     const double length_thr = 10.0;
-    if (overlap_iter != reference_line_infos_.end() &&
-        (*overlap_iter)->reference_line().length() > ego_lane_length + length_thr) {
-      ego_lane_length = (*overlap_iter)->reference_line().length();
-      ego_lane_id_ = overlap_id;
+    if (overlap_iter != reference_line_infos_.end()) {
+      pnc::SLPoint truck_sl_on_overlap_lane;
+      if (!(*overlap_iter)->reference_line()
+                            .XYToSL(truck_xy, &truck_sl_on_overlap_lane)) {
+        continue;
+      }
+      double overlapped_lane_front_length =
+          (*overlap_iter)->reference_line().length() -
+          truck_sl_on_overlap_lane.s();
+      double ego_lane_front_length = ego_lane_length - truck_sl.s();
+      if (overlapped_lane_front_length >
+          ego_lane_front_length + length_thr) {
+        ego_lane_length = (*overlap_iter)->reference_line().length();
+        ego_lane_id_ = overlap_id;
+      }
     }
   }
 
@@ -227,9 +241,32 @@ std::string Frame::FindExactAdjacentLaneId(const std::string& lane_id,
       adjacent_id = (*adjacent_iter)->reference_line().id();
       ADEBUG << "curr_id: " << lane_id << ", direction: " << direction
              << ", adjacent_id: " << adjacent_id;
-      if (RoadTopologyHelper::Instance()->IsOverlap(lane_id, adjacent_id) &&
-          RoadTopologyHelper::Instance()->OverlapType(lane_id, adjacent_id) !=
-              OverlapInfo::Type::kSplit) {
+      if (RoadTopologyHelper::Instance()->IsOverlap(lane_id, adjacent_id)) {
+        pnc::Vec2d truck_xy(planning_start_point_.path_point().x(),
+                            planning_start_point_.path_point().y());
+        pnc::SLPoint truck_sl;
+        if (!(*cur_iter)->reference_line().XYToSL(truck_xy, &truck_sl)) {
+          return adjacent_id;
+        }
+        pnc::SLPoint truck_sl_adjacent;
+        if (!(*adjacent_iter)->reference_line().XYToSL(truck_xy, 
+                                                       &truck_sl_adjacent)) {
+          return adjacent_id;
+        }
+        // ADEBUG << "truck_sl.s(): " << truck_sl.s()
+        //        << ", truck_sl_adjacent.s(): " << truck_sl_adjacent.s();
+        // ADEBUG << "lane_id: " << lane_id << ", HasOverlap: "
+        //        << RoadTopologyHelper::Instance()->HasOverlap(lane_id,
+        //                                                      truck_sl.s())
+        //        << ", adjacent_id: " << adjacent_id << ", HasOverlap: "
+        //        << RoadTopologyHelper::Instance()->HasOverlap(
+        //               adjacent_id, truck_sl_adjacent.s());
+        if (!RoadTopologyHelper::Instance()->HasOverlap(lane_id,
+                                                        truck_sl.s()) ||
+            !RoadTopologyHelper::Instance()->HasOverlap(adjacent_id, 
+                                                       truck_sl_adjacent.s())) {
+          return adjacent_id;
+        }
         return FindExactAdjacentLaneId(adjacent_id, adjacent_lane_order, direction);
       } else {
         return adjacent_id;
@@ -645,7 +682,7 @@ void Frame::TrafficLightDecider() {
       AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
       return;
     }
-    const double stop_buffer = 0.0;
+    const double stop_buffer = -3.0;
     const double stop_distance = stop_wall_length / 2 + stop_buffer;
     planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
                                       cur_reference_line_info_);
@@ -730,7 +767,7 @@ void Frame::RightTurnYieldDecider() {
     AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
     return;
   }
-  const double stop_buffer = 0.0;
+  const double stop_buffer = -3.0;
   const double stop_distance = stop_wall_length / 2 + stop_buffer;
   planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
                                     cur_reference_line_info_);

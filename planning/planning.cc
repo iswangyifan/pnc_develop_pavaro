@@ -497,17 +497,37 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     auto cur_reference_line_info = frame_->GetCurrentReferenceLineInfo();
     auto left_reference_line_info = frame_->GetLeftReferenceLineInfo();
     auto right_reference_line_info = frame_->GetRightReferenceLineInfo();
-    bool cur_lane_blocking = cur_reference_line_info &&
-                             cur_reference_line_info->GetBlockingObstacle();
+    bool cur_lane_has_obst = false;
     bool left_lane_has_obst = false;
     bool right_lane_has_obst = false;
 
+    if (cur_reference_line_info) {
+      double ego_end_s =
+          cur_reference_line_info->tractor_sl_boundary().end_s();
+      auto cur_obsts =
+          cur_reference_line_info->path_decision()->obstacles().Items();
+      for (auto obstacle_ptr : cur_obsts) {
+        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual()) {
+          continue;
+        }
+        double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
+        if (delta_s > 0.0 && delta_s < 30.0 &&
+            cur_reference_line_info->reference_line().IsOnLane(
+                obstacle_ptr->sl_boundary(), 0.5)) {
+          cur_lane_has_obst = true;
+          break;
+        }
+      }
+    }
     if (left_reference_line_info) {
       double ego_end_s =
           left_reference_line_info->tractor_sl_boundary().end_s();
       auto left_obsts =
           left_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : left_obsts) {
+        if (!obstacle_ptr->is_static()) {
+          continue;
+        }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
         if (delta_s > 0.0 && delta_s < 30.0 &&
             left_reference_line_info->reference_line().IsOnLane(
@@ -523,6 +543,9 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       auto right_obsts =
           right_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : right_obsts) {
+        if (!obstacle_ptr->is_static()) {
+          continue;
+        }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
         if (delta_s > 0.0 && delta_s < 30.0 &&
             right_reference_line_info->reference_line().IsOnLane(
@@ -532,16 +555,43 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         }
       }
     }
+    ADEBUG << "cur_lane_has_obst: " << cur_lane_has_obst
+           << ", right_lane_has_obst: " << right_lane_has_obst
+           << ", left_lane_has_obst: " << left_lane_has_obst;
 
-    if ((cur_lane_blocking && !left_reference_line_info &&
-         !right_reference_line_info) ||
-        (cur_lane_blocking && left_lane_has_obst &&
-         !right_reference_line_info) ||
-        (cur_lane_blocking && right_lane_has_obst &&
-         !left_reference_line_info) ||
-        (cur_lane_blocking && right_lane_has_obst && left_lane_has_obst)) {
-      ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
-          true);
+    auto& lane_change_status =
+        internal_->planning_status().lane_change_status();
+    if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE_PREPARE ||
+        lane_change_status.status() == LaneChangeStatus::LANE_FOLLOW) {
+      if ((cur_lane_has_obst && !left_reference_line_info &&
+           !right_reference_line_info) ||
+          (cur_lane_has_obst && left_lane_has_obst &&
+           !right_reference_line_info) ||
+          (cur_lane_has_obst && right_lane_has_obst /* &&
+           !left_reference_line_info */) ||
+          (cur_lane_has_obst && right_lane_has_obst && left_lane_has_obst)) {
+        ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+            true);
+      }
+    } else if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
+      bool target_lane_has_obst = false;
+      auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
+      if (best_reference_line_info) {
+        if (right_reference_line_info != nullptr &&
+            best_reference_line_info->reference_line().id() ==
+                right_reference_line_info->reference_line().id()) {
+          target_lane_has_obst = right_lane_has_obst;
+        } else if (left_reference_line_info != nullptr &&
+                   best_reference_line_info->reference_line().id() ==
+                       left_reference_line_info->reference_line().id()) {
+          target_lane_has_obst = left_lane_has_obst;
+        }
+        ADEBUG << "target_lane_has_obst: " << target_lane_has_obst;
+        if (cur_lane_has_obst && target_lane_has_obst) {
+          ptr_trajectory_pb->mutable_vehicle_body_control()
+              ->set_emergency_light(true);
+        }
+      }
     }
   }
 
