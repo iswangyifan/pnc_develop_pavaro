@@ -295,7 +295,7 @@ stage_config: {
       enable_mass_identification_task: true
       mass_filter_window_size: 30
       enable_mass_filter: false
-      is_empty_trailer: true
+      is_empty_trailer: false
       is_half_trailer: false
       is_full_trailer: false
       vehicle_empty_trailer_mass: 17946
@@ -786,19 +786,19 @@ stage_config: {
         }
         scheduler {
           speed: 1.5
-          ratio: 10.0
+          ratio: 8.0
         }
         scheduler {
           speed: 2.5
-          ratio: 10.0
+          ratio: 8.0
         }
         scheduler {
           speed: 5.6
-          ratio: 10.0
+          ratio: 8.0
         }
         scheduler {
           speed: 10
-          ratio: 10.0
+          ratio: 8.0
         }
         scheduler {
           speed: 12.5
@@ -820,11 +820,11 @@ stage_config: {
       heading_gain_scheduler: {
         scheduler {
           speed: 2.5
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 5.6
-          ratio: 1.0
+          ratio: 10.0
         }
         scheduler {
           speed: 15
