@@ -194,12 +194,15 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // 5.5 clamp the steer angle based on chassis real steer angle
   if (std::fabs(real_steer_angel_limit - injector_->steering()) < 0.017 * 2) {
     steer_angle = pnc::Clamp(
-        steer_angle, real_steer_angel_limit - config_.real_steer_limit(),
-        real_steer_angel_limit + config_.real_steer_limit());
+        steer_angle, real_steer_angel_limit - 2 * config_.real_steer_limit(),
+        real_steer_angel_limit + 2 * config_.real_steer_limit());
+        AINFO << "error1 : " << real_steer_angel_limit - injector_->steering();
   } else {
     steer_angle = pnc::Clamp(
-        steer_angle, real_steer_angel_limit - config_.real_steer_limit() * 4.0,
-        real_steer_angel_limit + config_.real_steer_limit() * 4.0);
+        steer_angle, real_steer_angel_limit - config_.real_steer_limit() * 2.0,
+        real_steer_angel_limit + config_.real_steer_limit() * 2.0);
+        AINFO << "error2 : " << real_steer_angel_limit - injector_->steering();
+
   }
 
   // 6. steering wheel physic limit
