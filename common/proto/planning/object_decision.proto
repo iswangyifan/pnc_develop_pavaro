@@ -15,7 +15,10 @@ message ObjectDecisionType {
   }
 }
 
-message ObjectIgnore {}
+message ObjectIgnore {
+  optional pnc.Point3D fence_point = 1;
+  optional double fence_heading = 2;
+}
 
 message ObjectStop {
   optional double distance_m = 1;
@@ -52,6 +55,8 @@ message ObjectNudge {
     DYNAMIC_RIGHT_NUDGE = 4;
   };
   optional Type type = 1;
+  optional pnc.Point3D fence_point = 2;
+  optional double fence_heading = 3;
 }
 
 message ObjectDecision {

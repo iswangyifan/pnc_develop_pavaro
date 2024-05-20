@@ -104,6 +104,15 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     if (obstacle.decision().has_ignore()) {
       obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::IGNORE;
+      if (obstacle.decision().ignore().has_fence_point() &&
+          obstacle.decision().ignore().has_fence_heading()) {
+        obstacle_decision_temp.fence_point.x =
+            obstacle.decision().ignore().fence_point().x();
+        obstacle_decision_temp.fence_point.y =
+            obstacle.decision().ignore().fence_point().y();
+        obstacle_decision_temp.fence_heading =
+            obstacle.decision().ignore().fence_heading();
+      }
     } else if (obstacle.decision().has_stop()) {
       obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::STOP;
@@ -155,6 +164,15 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     } else if (obstacle.decision().has_nudge()) {
       obstacle_decision_temp.decision_type =
           planning_msgs::msg::ObstacleDecision::NUDGE;
+      if (obstacle.decision().nudge().has_fence_point() &&
+          obstacle.decision().nudge().has_fence_heading()) {
+        obstacle_decision_temp.fence_point.x =
+            obstacle.decision().nudge().fence_point().x();
+        obstacle_decision_temp.fence_point.y =
+            obstacle.decision().nudge().fence_point().y();
+        obstacle_decision_temp.fence_heading =
+            obstacle.decision().nudge().fence_heading();
+      }
     }
     if (obstacle.id().empty()) {
       continue;

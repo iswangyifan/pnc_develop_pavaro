@@ -1088,9 +1088,10 @@ void DebugTool::PublishPlanningDebugInfo() {
     wall_marker.scale.z = 4;
     wall_marker.color.a = 0.4;
     if (obs_decision.decision_type == 0) {
+      // IGNORE
       wall_marker.color.r = 1.0;
       wall_marker.color.g = 0.0;
-      wall_marker.color.b = 0.0;
+      wall_marker.color.b = 1.0;
     } else if (obs_decision.decision_type == 1) {
       // STOP
       wall_marker.color.r = 1.0;
@@ -1102,6 +1103,7 @@ void DebugTool::PublishPlanningDebugInfo() {
       wall_marker.color.g = 1.0;
       wall_marker.color.b = 0.0;
     } else if (obs_decision.decision_type == 3) {
+      // YIELD
       wall_marker.color.r = 1.0;
       wall_marker.color.g = 0.0;
       wall_marker.color.b = 0.0;
@@ -1111,13 +1113,14 @@ void DebugTool::PublishPlanningDebugInfo() {
       wall_marker.color.g = 1.0;
       wall_marker.color.b = 0.0;
     } else if (obs_decision.decision_type == 5) {
-      wall_marker.color.r = 1.0;
-      wall_marker.color.g = 0.0;
-      wall_marker.color.b = 0.0;
+      // NUDGE
+      wall_marker.color.r = 0.0;
+      wall_marker.color.g = 1.0;
+      wall_marker.color.b = 1.0;
     } else {
-      wall_marker.color.r = 1.0;
+      wall_marker.color.r = 0.0;
       wall_marker.color.g = 0.0;
-      wall_marker.color.b = 0.0;
+      wall_marker.color.b = 1.0;
     }
     debug_marker.markers.push_back(wall_marker);
 
@@ -1140,7 +1143,7 @@ void DebugTool::PublishPlanningDebugInfo() {
     info_text.color.b = 1.0;
     info_text.color.a = 0.4;
     info_text.pose.position.x = obs_decision.fence_point.x;
-    info_text.pose.position.y = obs_decision.fence_point.y;
+    info_text.pose.position.y = obs_decision.fence_point.y - 1.8;
     info_text.pose.position.z = obs_decision.fence_point.z;
     std::string decision_info = "";
     if (obs_decision.decision_type == 0) {
@@ -1179,7 +1182,7 @@ void DebugTool::PublishPlanningDebugInfo() {
     info_text_1.color.b = 1.0;
     info_text_1.color.a = 0.4;
     info_text_1.pose.position.x = obs_decision.fence_point.x;
-    info_text_1.pose.position.y = obs_decision.fence_point.y - 0.6;
+    info_text_1.pose.position.y = obs_decision.fence_point.y - 2.4;
     info_text_1.pose.position.z = obs_decision.fence_point.z;
     std::stringstream ss;
     ss << std::fixed;
