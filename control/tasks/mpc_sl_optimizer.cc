@@ -371,9 +371,9 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->mutable_resample_trajectory()->CopyFrom(
       {resample_trajectory_.begin(), resample_trajectory_.end()});
 
-  for (const auto& point : resample_trajectory_) {
-    AINFO << "resample_point: " << point.ShortDebugString();
-  }
+  // for (const auto& point : resample_trajectory_) {
+  //   AINFO << "resample_point: " << point.ShortDebugString();
+  // }
 
   CalculateHeadingBiasByKappa();
 
@@ -948,8 +948,8 @@ void MpcSlOptimizer::PredictedTrajectoryCalculation(
     }
     previous_speed = predicted_trajectory_[i].v();
 
-    AINFO << "i: " << i
-          << ",predicted_state:" << predicted_trajectory_[i].ShortDebugString();
+    // AINFO << "i: " << i
+    //       << ",predicted_state:" << predicted_trajectory_[i].ShortDebugString();
 
     // compare reference and predicted
 
