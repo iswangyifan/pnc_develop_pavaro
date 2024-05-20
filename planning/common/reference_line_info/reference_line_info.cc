@@ -111,7 +111,13 @@ Obstacle* ReferenceLineInfo::AddObstacle(const Obstacle* obstacle) {
 
   if (IsIrrelevantObstacle(*mutable_obstacle)) {
     ObjectDecisionType ignore;
-    ignore.mutable_ignore();
+    ObjectIgnore* object_ignore_ptr = ignore.mutable_ignore();
+    object_ignore_ptr->mutable_fence_point()->set_x(
+        obstacle->perception_obstacle().position().x());
+    object_ignore_ptr->mutable_fence_point()->set_y(
+        obstacle->perception_obstacle().position().y());
+    object_ignore_ptr->set_fence_heading(
+        obstacle->perception_obstacle().heading());
     path_decision_.SetLateralDecision(obstacle->id(), ignore);
     path_decision_.SetLongitudinalDecision(obstacle->id(), ignore);
     ADEBUG << "Irrelevant Obstacle id: " << obstacle->id();

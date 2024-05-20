@@ -130,7 +130,13 @@ bool PathDecider::MakeStaticObstacleDecision(
 
     // IGNORE by default and if obstacle is not in path s at all.
     ObjectDecisionType object_decision;
-    object_decision.mutable_ignore();
+    ObjectIgnore* object_ignore_ptr = object_decision.mutable_ignore();
+    object_ignore_ptr->mutable_fence_point()->set_x(
+        obstacle->perception_obstacle().position().x());
+    object_ignore_ptr->mutable_fence_point()->set_y(
+        obstacle->perception_obstacle().position().y());
+    object_ignore_ptr->set_fence_heading(
+        obstacle->perception_obstacle().heading());
     const auto& sl_boundary = obstacle->sl_boundary();
     ADEBUG << "start_s of obstacle is : " << sl_boundary.start_s();
     ADEBUG << "end_s of obstacle is : " << sl_boundary.end_s();
@@ -154,7 +160,13 @@ bool PathDecider::MakeStaticObstacleDecision(
     if (curr_l - lateral_radius > sl_boundary.end_l() ||
         curr_l + lateral_radius < sl_boundary.start_l()) {
       // IGNORE if laterally too far away.
-      object_decision.mutable_ignore();
+      ObjectIgnore* object_ignore_ptr = object_decision.mutable_ignore();
+      object_ignore_ptr->mutable_fence_point()->set_x(
+          obstacle->perception_obstacle().position().x());
+      object_ignore_ptr->mutable_fence_point()->set_y(
+          obstacle->perception_obstacle().position().y());
+      object_ignore_ptr->set_fence_heading(
+          obstacle->perception_obstacle().heading());
       const auto& sl_boundary = obstacle->sl_boundary();
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
     } else if (sl_boundary.end_l() >= curr_l - min_nudge_l &&
@@ -174,11 +186,23 @@ bool PathDecider::MakeStaticObstacleDecision(
       if (sl_boundary.end_l() < curr_l - min_nudge_l) {
         ADEBUG << "left nurge";
         ObjectNudge* object_nudge_ptr = object_decision.mutable_nudge();
+        object_nudge_ptr->mutable_fence_point()->set_x(
+            obstacle->perception_obstacle().position().x());
+        object_nudge_ptr->mutable_fence_point()->set_y(
+            obstacle->perception_obstacle().position().y());
+        object_nudge_ptr->set_fence_heading(
+            obstacle->perception_obstacle().heading());
         object_nudge_ptr->set_type(ObjectNudge::LEFT_NUDGE);
         path_decision->SetLateralDecision(obstacle->id(), object_decision);
       } else if (sl_boundary.start_l() > curr_l + min_nudge_l) {
         ADEBUG << "right nurge";
         ObjectNudge* object_nudge_ptr = object_decision.mutable_nudge();
+        object_nudge_ptr->mutable_fence_point()->set_x(
+            obstacle->perception_obstacle().position().x());
+        object_nudge_ptr->mutable_fence_point()->set_y(
+            obstacle->perception_obstacle().position().y());
+        object_nudge_ptr->set_fence_heading(
+            obstacle->perception_obstacle().heading());
         object_nudge_ptr->set_type(ObjectNudge::RIGHT_NUDGE);
         path_decision->SetLateralDecision(obstacle->id(), object_decision);
       }
