@@ -119,6 +119,10 @@ void DebugTool::TrafficLightsCallback(
     const perception_nn_msgs::msg::Objects::SharedPtr msg) {
   traffic_lights_map_.clear();
   for (auto const& object : msg->objects) {
+    if (traffic_lights_map_.find(object.box3d.version) !=
+        traffic_lights_map_.end()) {
+      continue;
+    }
     if (object.type.type ==
         perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN) {
       traffic_lights_map_[object.box3d.version] = Color::RED;
