@@ -1902,9 +1902,11 @@ bool PathBoundDecider::GetBoundaryFromRoad(
 std::pair<double, double> 
 PathBoundDecider::ADCBoundWithBuffer(
     const Frame& frame,
-    const ReferenceLineInfo& reference_line_info) const {
+    const ReferenceLineInfo& reference_line_info) {
   double adc_bound_left = 0.0;
   double adc_bound_right = 0.0;
+  double adc_bound_front = 0.0;
+  double adc_bound_back = 0.0;
 
   // adc_bound_left = reference_line_info.tractor_sl_boundary().end_l();
   // adc_bound_right = reference_line_info.tractor_sl_boundary().start_l();
@@ -1919,10 +1921,24 @@ PathBoundDecider::ADCBoundWithBuffer(
       frame.planning_start_point().path_point());
   if (!reference_line_info.reference_line().GetSLBoundary(tractor_box, &tractor_bound)) {
     AERROR << "Failed to get tractor bound.";
-    return std::make_pair(adc_bound_left, adc_bound_right);
+    double width = pnc::TruckConfigProvider::GetConfig()
+                                     .tractor_config()
+                                     .width() / 2.0;
+    adc_bound_left = width;
+    adc_bound_right = -width;
+    adc_bound_front = pnc::TruckConfigProvider::GetConfig()
+                                     .tractor_config().wheel_base() +
+                      pnc::TruckConfigProvider::GetConfig()
+                                     .tractor_config().front_overhang_length();
+    adc_bound_back = -pnc::TruckConfigProvider::GetConfig()
+                                     .tractor_config().back_overhang_length();
+  } else {
+    adc_bound_left = tractor_bound.end_l();
+    adc_bound_right = tractor_bound.start_l();
+    adc_bound_front = tractor_bound.end_s();
+    adc_bound_back = tractor_bound.start_s();
   }
-  adc_bound_left = tractor_bound.end_l();
-  adc_bound_right = tractor_bound.start_l();
+  
   ADEBUG << "adc box bound, left l:  " << adc_bound_left 
          << ", right l: " << adc_bound_right;
 
@@ -1933,10 +1949,11 @@ PathBoundDecider::ADCBoundWithBuffer(
 
     if (!reference_line_info.reference_line().GetSLBoundary(trailer_box, &trailer_bound)) {
       AERROR << "Failed to get trailerc bound.";
-      return std::make_pair(adc_bound_left, adc_bound_right);
-    }
-    adc_bound_left = std::fmax(adc_bound_left, trailer_bound.end_l());
-    adc_bound_right = std::fmin(adc_bound_right, trailer_bound.start_l());
+    } else {
+      adc_bound_left = std::fmax(adc_bound_left, trailer_bound.end_l());
+      adc_bound_right = std::fmin(adc_bound_right, trailer_bound.start_l());
+      adc_bound_back = trailer_bound.start_s();
+    } 
   }
 
   const auto& task_config = config_.path_bound_decider_config();
@@ -1953,7 +1970,8 @@ PathBoundDecider::ADCBoundWithBuffer(
         task_config.adc_bound_buffer();
   ADEBUG << "adc bound with buff, left buff: " << adc_bound_left 
          << ", right buff: " << adc_bound_right;
-
+  adc_s_occ_ = std::make_pair(adc_bound_front, adc_bound_back);
+  adc_l_occ_ = std::make_pair(adc_bound_left, adc_bound_right);
   return std::make_pair(adc_bound_left, adc_bound_right);
 }
 
@@ -2181,8 +2199,13 @@ void PathBoundDecider::DrawPullOverInfo(
 
 void PathBoundDecider::DrawDebugInfo(const PathBoundary& path_bound,
                                      const std::string& title) {
-  constexpr double x_min = -10.0;
-  constexpr double x_max = 250.0;
+
+  if (path_bound.lane_boundary().empty()) {
+    return;
+  }
+
+  double x_min = adc_s_occ_.second - 5.0;
+  double x_max = path_bound.start_s() + path_bound.Length() + 5.0;
   constexpr double y_min = -7.0;
   constexpr double y_max = 7.0;
   pnc::Debug* debug_info = internal_->mutable_debug_info();
@@ -2202,19 +2225,19 @@ void PathBoundDecider::DrawDebugInfo(const PathBoundary& path_bound,
   auto right_front = ego_polygon->add_point();
   auto left_front = ego_polygon->add_point();
 
-  left_back->set_x(0);
-  left_back->set_y(adc_frenet_l_ + adc_width_ / 2);
+  left_back->set_x(adc_s_occ_.second);
+  left_back->set_y(adc_l_occ_.first);
 
-  left_front->set_x(0 + adc_length_);
-  left_front->set_y(adc_frenet_l_ + adc_width_ / 2);
+  left_front->set_x(adc_s_occ_.first);
+  left_front->set_y(adc_l_occ_.first);
 
-  right_back->set_x(0);
-  right_back->set_y(adc_frenet_l_ - adc_width_ / 2);
+  right_back->set_x(adc_s_occ_.second);
+  right_back->set_y(adc_l_occ_.second);
 
-  right_front->set_x(0 + adc_length_);
-  right_front->set_y(adc_frenet_l_ - adc_width_ / 2);
+  right_front->set_x(adc_s_occ_.first);
+  right_front->set_y(adc_l_occ_.second);
 
-  const double s_start = path_bound.start_s() - adc_frenet_s_;
+  const double s_start = path_bound.start_s();
   const double ds = path_bound.delta_s();
   double s = s_start;
 
