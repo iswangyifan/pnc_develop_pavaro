@@ -2222,6 +2222,7 @@ void PathBoundDecider::DrawDebugInfo(const PathBoundary& path_bound,
   auto lane_right_bound_line = chart_bound->add_line();
   lane_left_bound_line->set_label("LaneBound_L");
   (*lane_left_bound_line->mutable_properties())["color"] = "g";
+  (*lane_left_bound_line->mutable_properties())["linestyle"] = "dashed";
 
   lane_right_bound_line->set_label("LaneBound_R");
   (*lane_right_bound_line->mutable_properties())["color"] = "g";
@@ -2238,25 +2239,27 @@ void PathBoundDecider::DrawDebugInfo(const PathBoundary& path_bound,
     s += ds;
   }
 
-  for (int i = -3; i <= 3; i += 3) {
-    auto center_line = chart_bound->add_line();
-    (*center_line->mutable_properties())["color"] = "r";
-    pnc::Point2D* start_p = center_line->add_point();
-    pnc::Point2D* end_p = center_line->add_point();
-    start_p->set_x(x_min);
-    start_p->set_y(i);
-    end_p->set_x(x_max);
-    end_p->set_y(i);
-  }
+  //TODO(mpt): there is error, cancle
+  // for (int i = -3; i <= 3; i += 3) {
+  //   auto center_line = chart_bound->add_line();
+  //   (*center_line->mutable_properties())["color"] = "r";
+  //   pnc::Point2D* start_p = center_line->add_point();
+  //   pnc::Point2D* end_p = center_line->add_point();
+  //   start_p->set_x(x_min);
+  //   start_p->set_y(i);
+  //   end_p->set_x(x_max);
+  //   end_p->set_y(i);
+  // }
 
   s = s_start;
 
   auto obstacle_left_bound_line = chart_bound->add_line();
   auto obstacle_right_bound_line = chart_bound->add_line();
   obstacle_left_bound_line->set_label("ObjBound_L");
-  (*obstacle_left_bound_line->mutable_properties())["color"] = "y";
+  (*obstacle_left_bound_line->mutable_properties())["color"] = "r";
+  (*obstacle_left_bound_line->mutable_properties())["linestyle"] = "dashed";
   obstacle_right_bound_line->set_label("ObjBound_R");
-  (*obstacle_right_bound_line->mutable_properties())["color"] = "y";
+  (*obstacle_right_bound_line->mutable_properties())["color"] = "r";
 
   for (const auto& bound : path_bound.obstacle_boundary()) {
     pnc::Point2D* p_l = obstacle_left_bound_line->add_point();

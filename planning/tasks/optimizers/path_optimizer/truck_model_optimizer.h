@@ -66,7 +66,7 @@ class TruckModelOptimizer {
     return boundary_label_;
   }
 
-  void SetTarget(const double x, const double y, const double theta);
+  void SetPassThroughTarget(const double x, const double y, const double theta);
 
   void set_is_replan(const bool is_replan) {
     is_replan_ = is_replan;
@@ -143,6 +143,8 @@ class TruckModelOptimizer {
   TruckModelOptimizer::Partial CalculateTractorEdgeLaterOffsetCoeffTest(
       const CornerType& type, const double kappa);
 
+  double CalculateLateralConvergenceRate();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
@@ -164,16 +166,17 @@ class TruckModelOptimizer {
   double boundary_end_s_;
   double planning_end_s_;
 
-  double l_convergence_rate_ = 1.0;
-
   // target info
-  bool has_target_ = false;
-  double target_x_ = 0.0;
-  double target_y_ = 0.0;
-  double target_theta_ = 0.0;
-  double target_l_ = 0.0;
-  double target_theta_error_ = 0.0;
-  int target_index_ = std::numeric_limits<int>::max();
+  bool has_pass_through_target_ = false;
+  double pass_through_target_x_ = 0.0;
+  double pass_through_target_y_ = 0.0;
+  double pass_through_target_theta_ = 0.0;
+  double pass_through_target_l_ = 0.0;
+  double pass_through_target_theta_error_ = 0.0;
+  int pass_through_target_index_ = std::numeric_limits<int>::max();
+  // handle multiple scenario, such as LateralShift, PullOver/LaneChange happen together
+  double target_lateral_shift_ = 0.0;
+  std::vector<double> target_l_;
 
   std::unordered_map<int, double> index_delta_s_map_;
   pnc::PathPoint planning_start_point_;

@@ -12,12 +12,16 @@ namespace planning {
 
 class LateralShiftDecider : public Task {
  public:
-  LateralShiftDecider(const pnc::TaskConfig& config,
-                      const std::shared_ptr<PlanningInternal>& internal);
+  LateralShiftDecider(
+      const pnc::TaskConfig& config,
+      const std::shared_ptr<PlanningInternal>& internal);
+
   void Init(const pnc::TaskConfig& config) override;
   void Reset() override;
-  bool Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-               Frame* const frame) override;
+
+  bool Process(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      Frame* const frame) override;
 
  private:
   bool UpdateADCState(
@@ -31,7 +35,7 @@ class LateralShiftDecider : public Task {
       double* left_distance_to_boundary, 
       double* right_distance_to_boundary);
 
-  bool NeedPayAttention(
+  bool IsNeedPayAttention(
       const Obstacle& obstacle,
       const ReferenceLineInfo& reference_line_info) const;
 
@@ -52,7 +56,11 @@ class LateralShiftDecider : public Task {
       const LateralShiftStatus::Type& candidate_type,
       const double candidate_shift_distance);
 
+  std::string LateralShiftDirection(
+      const LateralShiftStatus::Type& candidate_type);
+
  private:
+  LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
   double adc_frenet_l_ = 0.0;
   double adc_speed_ = 0.0;
