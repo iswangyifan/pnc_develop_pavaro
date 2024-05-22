@@ -52,46 +52,86 @@ void TruckModelOptimizer::SetSpeedInfo(
   dkappa_limit_ = 2.0 * dkappa_limit_ / (init_speed_ + cruise_speed_ + kMathEpsilon);
 }
 
-void TruckModelOptimizer::SetTarget(
+void TruckModelOptimizer::SetPassThroughTarget(
     const double x, const double y, const double theta) {
-  has_target_ = true;
-  target_x_ = x;
-  target_y_ = y;
-  target_theta_ = theta;
+  has_pass_through_target_ = true;
+  pass_through_target_x_ = x;
+  pass_through_target_y_ = y;
+  pass_through_target_theta_ = theta;
 }
 
 void TruckModelOptimizer::CalculateTargetInfo(
     const ReferenceLine& reference_line) {
-  pnc::SLPoint target_pt_sl;
-  reference_line.XYToSL(pnc::Vec2d(target_x_, target_y_), &target_pt_sl);
-  double target_s = target_pt_sl.s();
-  target_l_ = target_pt_sl.l();
-  if (std::fabs(target_l_) < 0.01) {
-    target_l_ = 0.0;
+  pass_through_target_l_ = 0.0;
+  pass_through_target_theta_error_ = 0.0;
+  pass_through_target_index_ = std::numeric_limits<int>::max();
+
+  if (has_pass_through_target_) {
+    pnc::SLPoint pass_through_target_pt_sl;
+    reference_line.XYToSL(pnc::Vec2d(pass_through_target_x_, pass_through_target_y_), 
+                          &pass_through_target_pt_sl);
+    double pass_through_target_s = pass_through_target_pt_sl.s();
+    pass_through_target_l_ = pass_through_target_pt_sl.l();
+    if (std::fabs(pass_through_target_l_) < 0.01) {
+      pass_through_target_l_ = 0.0;
+    }
+
+    for(int i = 0; i < num_of_knots_; ++i) {
+      if (pass_through_target_s <= reference_points_[i].s()) {
+        pass_through_target_index_ = i;
+        break;
+      }
+    }
+    pass_through_target_index_ = std::fmax(1, pass_through_target_index_ - 1);
+
+    ADEBUG << "Pass Throught Target x: " << pass_through_target_x_;
+    ADEBUG << "Pass Throught Target y: " << pass_through_target_y_;
+    ADEBUG << "Pass Throught Target s: " << pass_through_target_s;
+    ADEBUG << "Pass Throught Target l: " << pass_through_target_l_;
+    ADEBUG << "Pass Throught Target index: " << pass_through_target_index_;
   }
 
-  for(int i = 0; i < reference_points_.size(); ++i) {
-    if (target_s <= reference_points_[i].s()) {
-      target_index_ = i;
-      break;
+  target_lateral_shift_ = 0.0;
+  if (internal_->planning_status().has_lateral_shift_status()) {
+    if (internal_->planning_status().lateral_shift_status().type() == 
+          LateralShiftStatus::LEFT) {
+      target_lateral_shift_ = 
+          internal_->planning_status().lateral_shift_status().distance_m();
+    } else if (internal_->planning_status().lateral_shift_status().type() == 
+                 LateralShiftStatus::RIGHT) {
+      target_lateral_shift_ = 
+          -internal_->planning_status().lateral_shift_status().distance_m();
+    } else {
+      target_lateral_shift_ = 0.0;
     }
   }
-  target_index_ = std::fmax(1, target_index_ - 1);
-  ADEBUG << "Target x: " << target_x_;
-  ADEBUG << "Target y: " << target_y_;
-  ADEBUG << "Target s: " << target_s;
-  ADEBUG << "Target l: " << target_l_;
-  ADEBUG << "Target index: " << target_index_;
+
+
+  if (std::fabs(target_lateral_shift_) < 0.01) {
+    target_lateral_shift_ = 0.0;
+  }
+
+  ADEBUG << "Lateral Shift Target l: " << target_lateral_shift_;
+  
+  target_l_.resize(num_of_knots_);
+  for (int i = 0; i < num_of_knots_; ++i) {
+    if (i < pass_through_target_index_) {
+      target_l_[i] = target_lateral_shift_;
+    } else {
+      target_l_[i] = pass_through_target_l_;
+    }
+  }
 }
 
 void TruckModelOptimizer::RsetTargetInfo() {
-  has_target_ = false;
-  target_x_ = 0.0;
-  target_y_ = 0.0;
-  target_theta_ = 0.0;
-  target_l_ = 0.0;
-  target_theta_error_ = 0.0;
-  target_index_ = std::numeric_limits<int>::max();
+  has_pass_through_target_ = false;
+  pass_through_target_x_ = 0.0;
+  pass_through_target_y_ = 0.0;
+  pass_through_target_theta_ = 0.0;
+  pass_through_target_l_ = 0.0;
+  pass_through_target_theta_error_ = 0.0;
+  pass_through_target_index_ = std::numeric_limits<int>::max();
+  target_lateral_shift_ = 0.0;
 }
 
 bool TruckModelOptimizer::OptimizePath(
@@ -117,9 +157,7 @@ bool TruckModelOptimizer::OptimizePath(
   CalculateStartPointConstraint(start_point);
 
   // 5. calculate target info
-  if (has_target_) {
-    CalculateTargetInfo(reference_line);
-  }
+  CalculateTargetInfo(reference_line);
 
   // 6. construct optimizal problem and solve
   if (!Optimize()) {
@@ -231,13 +269,6 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
     init_kappa = reference_point.kappa();
   }
 
-  if (std::fabs(l) < 0.5 && 
-      lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
-    l_convergence_rate_ = 1000.0;
-  } else {
-    l_convergence_rate_ = 1.0;
-  }
-
   // if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE &&
   //     !has_target_) {
   //   if (std::fabs(l) < 0.1 && 
@@ -263,6 +294,26 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   ADEBUG << "Start Point: " << start_point.DebugString();
   ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
+}
+
+double TruckModelOptimizer::CalculateLateralConvergenceRate() {
+  double init_l = init_state_(0);
+  double init_theta_error = init_state_(1);
+
+  double l_convergence_rate = 1.0;
+  if (has_pass_through_target_) {
+    if (std::fabs(init_l - pass_through_target_l_) < 0.5 && 
+        std::fabs(init_theta_error) < 10.0 / 180.0 * M_PI) {
+      l_convergence_rate = 1000.0;
+    }
+  } else {
+    double target_l = target_lateral_shift_;
+    if (std::fabs(init_l - target_l) < 0.5 &&
+        lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
+      l_convergence_rate = 1000.0;
+    }
+  }
+  return l_convergence_rate;
 }
 
 bool TruckModelOptimizer::InitLocalVirables(
@@ -334,19 +385,21 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
     truck_ocp_qps_[i].b = truck_dis_;
   }
 
+  double l_convergence_rate = CalculateLateralConvergenceRate();
+
   // cost function
-  truck_Q_(0, 0) = weights_.l() * l_convergence_rate_;
+  truck_Q_(0, 0) = weights_.l() * l_convergence_rate;
   truck_Q_(1, 1) = weights_.theta();
   truck_Q_(2, 2) = weights_.beta();
   // truck_Q_(3, 3) = weights_.kappa();
   truck_R_(0, 0) = weights_.dkappa();
-  truck_q_[0] = -weights_.l() * target_l_;
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     truck_ocp_qps_[i].Q = truck_Q_;
     truck_ocp_qps_[i].R = truck_R_;
     truck_ocp_qps_[i].S = truck_S_;
     // truck_ocp_qps_[i].q = truck_q_;
     truck_ocp_qps_[i].r = truck_r_;
+    truck_q_[0] = -weights_.l() * l_convergence_rate * target_l_[i];
     // truck_q_[3] = -weights_.kappa() * reference_points_[i].kappa();
     truck_ocp_qps_[i].q = truck_q_;
   }
@@ -354,7 +407,7 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   truck_ocp_qps_[num_of_knots_ - 1].Q = truck_Q_;
   truck_ocp_qps_[num_of_knots_ - 1].q = truck_q_;
 
-  if (has_target_) {
+  if (has_pass_through_target_) {
     Zl_(0, 0) = weights_.target_l_slack();
     Zl_(1, 1) = weights_.target_theta_slack();
     Zu_(0, 0) = weights_.target_l_slack();
@@ -364,14 +417,14 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
     lus_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack(),
                                   weights_.max_target_theta_slack()).finished();
   } else {
-    target_index_ = std::numeric_limits<int>::max();
+    pass_through_target_index_ = std::numeric_limits<int>::max();
   }
 
   // box constraints
   truck_ocp_qps_[0].idxbx = {0, 1, 2, 3};
   truck_ocp_qps_[0].lbx = init_state_;
   truck_ocp_qps_[0].ubx = init_state_;
-  for (int i = 1; i < num_of_knots_ && i < target_index_; ++i) {
+  for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
     std::pair<double, double> bound = 
         CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
     truck_ocp_qps_[i].idxbx = {0, 1, 2, 3};
@@ -387,7 +440,7 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
                                kappa_limit_).finished();
   }
 
-  for (int i = target_index_; i < num_of_knots_; ++i) {
+  for (int i = pass_through_target_index_; i < num_of_knots_; ++i) {
     truck_ocp_qps_[i].Zl = Zl_;
     truck_ocp_qps_[i].Zu = Zu_;
     truck_ocp_qps_[i].zl = zl_; 
@@ -398,13 +451,13 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
 
     truck_ocp_qps_[i].idxbx = {0, 1, 2, 3};
     truck_ocp_qps_[i].lbx = 
-        (Eigen::VectorXd(4) << target_l_, 
-                               target_theta_error_,
+        (Eigen::VectorXd(4) << pass_through_target_l_, 
+                               pass_through_target_theta_error_,
                                -FLAGS_trailer_heading_error_bound,
                                -kappa_limit_).finished();
     truck_ocp_qps_[i].ubx = 
-        (Eigen::VectorXd(4) << target_l_, 
-                               target_theta_error_,
+        (Eigen::VectorXd(4) << pass_through_target_l_, 
+                               pass_through_target_theta_error_,
                                FLAGS_trailer_heading_error_bound,
                                kappa_limit_).finished();
   }
@@ -519,12 +572,13 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     tractor_ocp_qps_[i].b = tractor_dis_;
   }
 
+  double l_convergence_rate = CalculateLateralConvergenceRate();
+
   // cost function
-  tractor_Q_(0, 0) = weights_.l() * l_convergence_rate_;
+  tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
   tractor_Q_(1, 1) = weights_.theta();
   // tractor_Q_(2, 2) = weights_.kappa();
   tractor_R_(0, 0) = weights_.dkappa();
-  tractor_q_[0] = -weights_.l() * target_l_;
   // tractor_q_[1] = -weights_.theta() * target_theta_error_;
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     tractor_ocp_qps_[i].Q = tractor_Q_;
@@ -532,7 +586,8 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     tractor_ocp_qps_[i].S = tractor_S_;
     // tractor_ocp_qps_[i].q = tractor_q_;
     tractor_ocp_qps_[i].r = tractor_r_;
-    // Note: do not set this cost, which will make part of path deviate from the reference 
+    // Note: do not set this cost, which will make part of path deviate from the reference
+    tractor_q_[0] = -weights_.l() * l_convergence_rate * target_l_[i];
     // tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
     tractor_ocp_qps_[i].q = tractor_q_;
   }
@@ -541,7 +596,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   tractor_ocp_qps_[num_of_knots_ - 1].Q = tractor_Q_;
   tractor_ocp_qps_[num_of_knots_ - 1].q = tractor_q_;
 
-  if (has_target_) {
+  if (has_pass_through_target_) {
     Zl_(0, 0) = weights_.target_l_slack();
     Zl_(1, 1) = weights_.target_theta_slack();
     Zu_(0, 0) = weights_.target_l_slack();
@@ -551,14 +606,14 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     lus_ = (Eigen::VectorXd(2) << weights_.max_target_l_slack(),
                                   weights_.max_target_theta_slack()).finished();
   } else {
-    target_index_ = std::numeric_limits<int>::max();
+    pass_through_target_index_ = std::numeric_limits<int>::max();
   }
 
   // box constraints
   tractor_ocp_qps_[0].idxbx = {0, 1, 2};
   tractor_ocp_qps_[0].lbx = init_state_;
   tractor_ocp_qps_[0].ubx = init_state_;
-  for (int i = 1; i < num_of_knots_ && i < target_index_; ++i) {
+  for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
     std::pair<double, double> bound = 
         CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
     double l_lb = bound.first;
@@ -595,7 +650,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
                                kappa_limit_).finished();
   }
 
-  for (int i = target_index_; i < num_of_knots_; ++i) {
+  for (int i = pass_through_target_index_; i < num_of_knots_; ++i) {
     tractor_ocp_qps_[i].Zl = Zl_;
     tractor_ocp_qps_[i].Zu = Zu_;
     tractor_ocp_qps_[i].zl = zl_; 
@@ -606,12 +661,12 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
 
     tractor_ocp_qps_[i].idxbx = {0, 1, 2};
     tractor_ocp_qps_[i].lbx = 
-        (Eigen::VectorXd(3) << target_l_, 
-                               target_theta_error_,
+        (Eigen::VectorXd(3) << pass_through_target_l_, 
+                               pass_through_target_theta_error_,
                                -kappa_limit_).finished();
     tractor_ocp_qps_[i].ubx = 
-        (Eigen::VectorXd(3) << target_l_, 
-                               target_theta_error_,
+        (Eigen::VectorXd(3) << pass_through_target_l_, 
+                               pass_through_target_theta_error_,
                                kappa_limit_).finished();
   }
   

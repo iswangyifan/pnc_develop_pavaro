@@ -100,7 +100,7 @@ bool PathOptimizer::OptimizeMultiThread() {
 
     if (internal_->planning_status().has_path_point_to_pass_through()) {
       auto& target = internal_->planning_status().path_point_to_pass_through();
-      optimizer.SetTarget(target.x(), target.y(), target.theta());
+      optimizer.SetPassThroughTarget(target.x(), target.y(), target.theta());
     }
     
     const auto& boundary = path_boundarys[i];
@@ -178,7 +178,7 @@ bool PathOptimizer::OptimizeSequence() {
 
     if (internal_->planning_status().has_path_point_to_pass_through()) {
       auto& target = internal_->planning_status().path_point_to_pass_through();
-      truck_model_optimizer_.SetTarget(target.x(), target.y(), target.theta());
+      truck_model_optimizer_.SetPassThroughTarget(target.x(), target.y(), target.theta());
     }
     
     status = truck_model_optimizer_.OptimizePath(
@@ -294,12 +294,13 @@ void PathOptimizer::DrawSLDebugInfo() {
 
   double start_s = path_boundary.start_s();
   double delta_s = path_boundary.delta_s();
+  double planned_path_length = start_s + path_boundary.Length();
 
   // add s-l chart
   pnc::Chart* chart_s_l = debug_info->add_charts();
   chart_s_l->set_title("s-l");
-  chart_s_l->mutable_options()->mutable_x()->set_min(0);
-  chart_s_l->mutable_options()->mutable_x()->set_max(150);
+  chart_s_l->mutable_options()->mutable_x()->set_min(start_s);
+  chart_s_l->mutable_options()->mutable_x()->set_max(planned_path_length);
   chart_s_l->mutable_options()->mutable_x()->set_label_string("s(m)");
 
   chart_s_l->mutable_options()->mutable_y()->set_min(-6);
@@ -370,8 +371,8 @@ void PathOptimizer::DrawSLDebugInfo() {
   // add s-theta chart
   pnc::Chart* chart_theta = debug_info->add_charts();
   chart_theta->set_title("s-theta");
-  chart_theta->mutable_options()->mutable_x()->set_min(0);
-  chart_theta->mutable_options()->mutable_x()->set_max(reference_points.back().s());
+  chart_theta->mutable_options()->mutable_x()->set_min(start_s);
+  chart_theta->mutable_options()->mutable_x()->set_max(planned_path_length);
   chart_theta->mutable_options()->mutable_x()->set_label_string("s(m)");
 
   chart_theta->mutable_options()->mutable_y()->set_min(theta_min);
@@ -401,8 +402,8 @@ void PathOptimizer::DrawSLDebugInfo() {
   // add s-kappa chart
   pnc::Chart* chart_kappa = debug_info->add_charts();
   chart_kappa->set_title("s-kappa");
-  chart_kappa->mutable_options()->mutable_x()->set_min(0);
-  chart_kappa->mutable_options()->mutable_x()->set_max(reference_points.back().s());
+  chart_kappa->mutable_options()->mutable_x()->set_min(start_s);
+  chart_kappa->mutable_options()->mutable_x()->set_max(planned_path_length);
   chart_kappa->mutable_options()->mutable_x()->set_label_string("s(m)");
 
   chart_kappa->mutable_options()->mutable_y()->set_min(kappa_min);
@@ -471,6 +472,7 @@ void PathOptimizer::DrawCartesianDebugInfo() {
 
   double start_s = path_boundary.start_s();
   double delta_s = path_boundary.delta_s();
+  double planned_path_length = start_s + path_boundary.Length();
 
   double x_min = 200.0;
   double x_max = -200.0;
@@ -499,6 +501,8 @@ void PathOptimizer::DrawCartesianDebugInfo() {
   line_ref->set_label("center line");
   (*line_ref->mutable_properties())["color"] = "r";
   for (const auto& pt : reference_points) {
+    if (pt.s() < start_s - 1e-2) continue;
+    if (pt.s() > planned_path_length + 1e-2) break;
     pnc::Point2D* point2d = line_ref->add_point();
     point2d->set_x(pt.x());
     point2d->set_y(pt.y());
