@@ -212,8 +212,8 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   //   return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
   // }
 
-  if (obstacle.is_static() || !obstacle.HasTrajectory()) {
-    ADEBUG << "obs: " << obstacle.id() << " is static obs or does not has trajectory";
+  if (!obstacle.HasTrajectory()) {
+    ADEBUG << "obs: " << obstacle.id() << " does not has trajectory";
     if (obs_sl_point.s() < init_s_frenet_point ) {
       ADEBUG << "obstacle trajectory point is out of range";
       return (lower_st_points->size() > 1 && upper_st_points->size() > 1);

@@ -236,6 +236,9 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
     const STBoundary& st_boundary,
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
+  if (st_boundary.bottom_left_point().t() < 0.5) {
+    return;
+  }
   size_t init_size = lon_trajectory_bundle_ptr->size();
   std::vector<STPoint> st_points;
   const auto& speed_limit = st_graph_data_.speed_limit();
