@@ -572,6 +572,10 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
           (cur_lane_has_obst && right_lane_has_obst && left_lane_has_obst)) {
         ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
             true);
+        if (std::get<0>(frame_->nearest_stop_line())) {
+          ptr_trajectory_pb->mutable_vehicle_body_control()
+              ->set_emergency_light(false);
+        }
       }
     } else if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
       bool target_lane_has_obst = false;

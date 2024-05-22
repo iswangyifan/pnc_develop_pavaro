@@ -401,8 +401,12 @@ const std::string& Frame::recommended_lane_id() const {
   return recommended_lane_id_;
 }
 
-const bool Frame::HasEmergencyLane() const {
+const bool Frame::has_emergency_lane() const {
   return has_emergency_lane_;
+}
+
+const std::tuple<bool, int, pnc::Vec2d> Frame::nearest_stop_line() const {
+  return nearest_stop_line_;
 }
 
 const pnc::TruckState& Frame::truck_state() const { return truck_state_; }
@@ -583,7 +587,7 @@ const pnc::Routing::DirectionType& Frame::DirectionToChangePoint() const {
 }
 
 void Frame::TrafficRuleDecider() {
-  GetNearestStopLine();
+  CalculateNearestStopLine();
   TrafficLightDecider();
   RightTurnYieldDecider();
 }
@@ -795,7 +799,7 @@ void Frame::RightTurnYieldDecider() {
   }
 }
 
-void Frame::GetNearestStopLine() {
+void Frame::CalculateNearestStopLine() {
   if (!cur_reference_line_info_) {
     return;
   }
