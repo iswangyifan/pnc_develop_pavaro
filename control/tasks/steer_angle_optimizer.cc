@@ -192,15 +192,15 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   ADEBUG << "steer_angle after rate limit: " << steer_angle;
 
   // 5.5 clamp the steer angle based on chassis real steer angle
-  if (std::fabs(real_steer_angel_limit - injector_->steering()) < 0.017 * 2) {
+  if ((std::fabs(real_steer_angel_limit - injector_->steering()) > 0.017 * 2) && std::fabs(cmd->debug().mpc_sl_debug().matched_position_point().path_point().kappa()) > 0.02) {
     steer_angle = pnc::Clamp(
-        steer_angle, real_steer_angel_limit - 2 * config_.real_steer_limit(),
-        real_steer_angel_limit + 2 * config_.real_steer_limit());
+        steer_angle, real_steer_angel_limit - 3 * config_.real_steer_limit(),
+        real_steer_angel_limit + 3 * config_.real_steer_limit());
         AINFO << "error1 : " << real_steer_angel_limit - injector_->steering();
   } else {
     steer_angle = pnc::Clamp(
-        steer_angle, real_steer_angel_limit - config_.real_steer_limit(),
-        real_steer_angel_limit + config_.real_steer_limit());
+        steer_angle, real_steer_angel_limit - config_.real_steer_limit()*1.5,
+        real_steer_angel_limit + config_.real_steer_limit()*1.5);
         AINFO << "error2 : " << real_steer_angel_limit - injector_->steering();
 
   }
