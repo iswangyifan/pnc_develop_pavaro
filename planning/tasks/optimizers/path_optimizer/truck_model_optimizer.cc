@@ -302,13 +302,14 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
 
   double l_convergence_rate = 1.0;
   if (has_pass_through_target_) {
-    if (std::fabs(init_l - pass_through_target_l_) < 0.5 && 
-        std::fabs(init_theta_error) < 10.0 / 180.0 * M_PI) {
+    if (std::fabs(init_l - pass_through_target_l_) < 0.1 && 
+        std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI) {
       l_convergence_rate = 1000.0;
     }
   } else {
     double target_l = target_lateral_shift_;
-    if (std::fabs(init_l - target_l) < 0.5 &&
+    if (std::fabs(init_l - target_l) < 0.1 &&
+        std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
         lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
       l_convergence_rate = 1000.0;
     }
