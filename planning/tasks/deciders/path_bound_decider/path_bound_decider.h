@@ -208,7 +208,7 @@ class PathBoundDecider : public Task {
       const ReferenceLine& reference_line);
 
   std::pair<double, double> ADCBoundWithBuffer(const Frame& frame,
-      const ReferenceLineInfo& reference_line_info) const;
+      const ReferenceLineInfo& reference_line_info);
 
   bool GenerateEmergencyPullOverPolygon() const;
 
@@ -230,6 +230,9 @@ class PathBoundDecider : public Task {
   bool right_lane_bound_soft_ = true;
 
   std::vector<double> filted_kappas_;
+
+  std::pair<double, double> adc_s_occ_;
+  std::pair<double, double> adc_l_occ_;
 };
 
 }  // namespace planning
