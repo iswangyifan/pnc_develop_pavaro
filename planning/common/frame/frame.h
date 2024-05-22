@@ -91,7 +91,8 @@ class Frame {
   const bool is_replan() const;
   const std::string& ego_lane_id() const;
   const std::string& recommended_lane_id() const;
-  const bool HasEmergencyLane() const;
+  const bool has_emergency_lane() const;
+  const std::tuple<bool, int, pnc::Vec2d> nearest_stop_line() const;
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
@@ -128,7 +129,7 @@ class Frame {
   void TrafficRuleDecider();
   void TrafficLightDecider();
   void RightTurnYieldDecider();
-  void GetNearestStopLine();
+  void CalculateNearestStopLine();
 
   std::string FindExactAdjacentLaneId(const std::string& lane_id,
                                       const int lane_order,
