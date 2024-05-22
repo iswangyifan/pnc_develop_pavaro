@@ -1701,6 +1701,11 @@ bool LaneDecider::IsChangLaneforLeftRoad(Frame* const frame) const {
                   "nullptr";
         return true;
       } else {
+        if (right_reference_line_info_->reference_line().is_death_lane().first) {
+          ADEBUG << "Ego is on right 2nd lane, right_reference_line_info_ is "
+                    "death lane";
+          return true;
+        }
         auto right_lane_id = right_reference_line_info_->reference_line().id();
         auto ego_lane_id = cur_reference_line_info_->reference_line().id();
         if (RoadTopologyHelper::Instance()->IsOverlap(right_lane_id,
