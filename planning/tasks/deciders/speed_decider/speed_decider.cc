@@ -266,7 +266,7 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
 
 bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
   
-  if (obstacle.st_boundary().min_t() > 1.0) {
+  if (obstacle.st_boundary().min_t() > 0.5) {
     return false;
   }
   const double obs_speed = obstacle.speed();
@@ -280,14 +280,14 @@ bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
       obstacle.st_boundary().min_s() - obstacle.st_boundary().longitudinal_distance_buffer();
 
 
-  double distance_numerator = std::pow((ego_speed - obs_speed), 2) * 0.5;
-  double distance_denominator = FLAGS_longitudinal_acceleration_lower_bound;
-  ADEBUG << "unsafe distance: " << distance_numerator / distance_denominator;
+  // double distance_numerator = std::pow((ego_speed - obs_speed), 2) * 0.5;
+  // double distance_denominator = FLAGS_longitudinal_acceleration_lower_bound;
+  // ADEBUG << "unsafe distance: " << distance_numerator / distance_denominator;
 
-  if (distance < distance_numerator / distance_denominator) {
-    ADEBUG << "obstacle : " << obstacle.id() << " is follow too close";
-    return true;
-  }
+  // if (distance < distance_numerator / distance_denominator) {
+  //   ADEBUG << "obstacle : " << obstacle.id() << " is follow too close";
+  //   return true;
+  // }
   const double ttc_safe = -0.25;
   ADEBUG << "delta_v : " << delta_v << ", delta_s: " << distance
          << ", ttc: " << delta_v / (distance + kDoubleEpsilon);
