@@ -85,8 +85,18 @@ bool PathDecider::MakeStaticObstacleDecision(
   const double half_width = truck_config_.tractor_config().width() / 2.0;
   const double lateral_radius =
       half_width + config_.path_decider_config().lateral_ignore_buffer();  // 3m
+
+  pnc::Vec2d truck_xy(frame_->truck_state().tractor_state().x(),
+                      frame_->truck_state().tractor_state().y());
+  pnc::SLPoint truck_sl;
+  reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+  const double truck_front_s =
+      truck_sl.s() + truck_config_.tractor_config().wheel_base() +
+      truck_config_.tractor_config().front_overhang_length();
+
   ADEBUG << "half width of truck is : " << half_width;
   ADEBUG << "lateral radius is : " << lateral_radius;
+  ADEBUG << "tractor front overhang's s: " << truck_front_s;
   // Go through every obstacle and make decisions.
   ADEBUG << "obstacles size is : " << path_decision->obstacles().Items().size();
   for (const auto* obstacle : path_decision->obstacles().Items()) {
@@ -148,6 +158,12 @@ bool PathDecider::MakeStaticObstacleDecision(
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
       continue;
     }
+    // 
+    if (sl_boundary.start_s() < truck_front_s) {
+      path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
+      path_decision->SetLateralDecision(obstacle->id(), object_decision);
+      continue;
+    }
 
     const auto frenet_point = GetNearestPoint(frenet_path, sl_boundary);
     const double curr_l = frenet_point.l();
@@ -169,7 +185,8 @@ bool PathDecider::MakeStaticObstacleDecision(
           obstacle->perception_obstacle().heading());
       const auto& sl_boundary = obstacle->sl_boundary();
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
-    } else if (sl_boundary.end_l() >= curr_l - min_nudge_l &&
+    } else if (path_data.label() != "regular" &&
+               sl_boundary.end_l() >= curr_l - min_nudge_l &&
                sl_boundary.start_l() <= curr_l + min_nudge_l) {
       AINFO << "obstacle is too close to truck: stop";
       *object_decision.mutable_stop() = GenerateObjectStopDecision(*obstacle);
