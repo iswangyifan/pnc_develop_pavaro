@@ -490,6 +490,9 @@ bool SpeedOptimizer::AddEndConstraints(double* const end_s,
   if (!has_stop_obstacle_ || !stop_obstacle_) {
     return false;
   }
+  if (!target_obstacle_ || (stop_obstacle_->id() != target_obstacle_->id())) {
+    return false;
+  }
   if (reference_line_info_->planning_start_point().v() < 0.5) {
     return false;
   }
