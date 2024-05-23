@@ -852,7 +852,7 @@ stage_config: {
         }
         scheduler {
           speed: 2.5
-          ratio: 1.0
+          ratio: 2.5
         }
         scheduler {
           speed: 5.6
