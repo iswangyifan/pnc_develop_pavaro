@@ -39,6 +39,7 @@ void TruckModelOptimizerOSQP::Init() {
       truck_config_.tractor_config().wheel_base();
   dkappa_limit_ = std::tan(max_steer_angle_rate) / 
       truck_config_.tractor_config().wheel_base();
+  half_width_ = truck_config_.tractor_config().width() / 2.0;
 }
 
 void TruckModelOptimizerOSQP::set_weights(
@@ -50,6 +51,110 @@ void TruckModelOptimizerOSQP::SetSpeedInfo(
     const double init_speed, const double target_speed) {
   init_speed_ = init_speed;
   cruise_speed_ = target_speed;
+}
+
+void TruckModelOptimizerOSQP::SetPassThroughTarget(
+    const double x, const double y, const double theta) {
+  has_pass_through_target_ = true;
+  pass_through_target_x_ = x;
+  pass_through_target_y_ = y;
+  pass_through_target_theta_ = theta;
+}
+
+void TruckModelOptimizerOSQP::CalculateTargetInfo(
+    const ReferenceLine& reference_line) {
+  pass_through_target_l_ = 0.0;
+  pass_through_target_theta_error_ = 0.0;
+  pass_through_target_index_ = std::numeric_limits<int>::max();
+
+  if (has_pass_through_target_) {
+    pnc::SLPoint pass_through_target_pt_sl;
+    reference_line.XYToSL(pnc::Vec2d(pass_through_target_x_, pass_through_target_y_), 
+                          &pass_through_target_pt_sl);
+    double pass_through_target_s = pass_through_target_pt_sl.s();
+    pass_through_target_l_ = pass_through_target_pt_sl.l();
+    if (std::fabs(pass_through_target_l_) < 0.01) {
+      pass_through_target_l_ = 0.0;
+    }
+
+    for(int i = 0; i < num_of_knots_; ++i) {
+      if (pass_through_target_s <= reference_points_[i].s()) {
+        pass_through_target_index_ = i;
+        break;
+      }
+    }
+    pass_through_target_index_ = std::fmax(1, pass_through_target_index_ - 1);
+
+    ADEBUG << "Pass Throught Target x: " << pass_through_target_x_;
+    ADEBUG << "Pass Throught Target y: " << pass_through_target_y_;
+    ADEBUG << "Pass Throught Target s: " << pass_through_target_s;
+    ADEBUG << "Pass Throught Target l: " << pass_through_target_l_;
+    ADEBUG << "Pass Throught Target index: " << pass_through_target_index_;
+  }
+
+  target_lateral_shift_ = 0.0;
+  if (internal_->planning_status().has_lateral_shift_status()) {
+    if (internal_->planning_status().lateral_shift_status().type() == 
+          LateralShiftStatus::LEFT) {
+      target_lateral_shift_ = 
+          internal_->planning_status().lateral_shift_status().distance_m();
+    } else if (internal_->planning_status().lateral_shift_status().type() == 
+                 LateralShiftStatus::RIGHT) {
+      target_lateral_shift_ = 
+          -internal_->planning_status().lateral_shift_status().distance_m();
+    } else {
+      target_lateral_shift_ = 0.0;
+    }
+  }
+
+
+  if (std::fabs(target_lateral_shift_) < 0.01) {
+    target_lateral_shift_ = 0.0;
+  }
+
+  ADEBUG << "Lateral Shift Target l: " << target_lateral_shift_;
+  
+  target_l_.resize(num_of_knots_);
+  for (int i = 0; i < num_of_knots_; ++i) {
+    if (i < pass_through_target_index_) {
+      target_l_[i] = target_lateral_shift_;
+    } else {
+      target_l_[i] = pass_through_target_l_;
+    }
+  }
+}
+
+void TruckModelOptimizerOSQP::RsetTargetInfo() {
+  has_pass_through_target_ = false;
+  pass_through_target_x_ = 0.0;
+  pass_through_target_y_ = 0.0;
+  pass_through_target_theta_ = 0.0;
+  pass_through_target_l_ = 0.0;
+  pass_through_target_theta_error_ = 0.0;
+  pass_through_target_index_ = std::numeric_limits<int>::max();
+  target_lateral_shift_ = 0.0;
+}
+
+
+double TruckModelOptimizerOSQP::CalculateLateralConvergenceRate() {
+  double init_l = start_point_constraint_.l();
+  double init_theta_error = start_point_constraint_.tractor_heading_error();
+
+  double l_convergence_rate = 1.0;
+  if (has_pass_through_target_) {
+    if (std::fabs(init_l - pass_through_target_l_) < 0.1 && 
+        std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI) {
+      l_convergence_rate = 1000.0;
+    }
+  } else {
+    double target_l = target_lateral_shift_;
+    if (std::fabs(init_l - target_l) < 0.1 &&
+        std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
+        lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
+      l_convergence_rate = 1000.0;
+    }
+  }
+  return l_convergence_rate;
 }
 
 bool TruckModelOptimizerOSQP::OptimizePath(
@@ -69,6 +174,7 @@ bool TruckModelOptimizerOSQP::OptimizePath(
 
   // 4. check
   if (!Check()) {
+    RsetTargetInfo();
     AERROR << "Input of TruckModelOptimizerOSQP ERROR.";
     return false;
   }
@@ -76,11 +182,17 @@ bool TruckModelOptimizerOSQP::OptimizePath(
   // 5. calculate start point constraint
   CalculateStartPointConstraint(start_point);
 
-  // 6. construct optimizal problem and solve
+  // 6. calculate target info
+  CalculateTargetInfo(reference_line);
+
+  // 7. construct optimizal problem and solve
   if (!Optimize()) {
+    RsetTargetInfo();
     AERROR << "Optimize of TruckModelOptimizerOSQP ERROR.";
     return false;
   }
+
+  RsetTargetInfo();
   cost_ = obj_val_;
   status_ = true;
   return true;
@@ -120,18 +232,28 @@ bool TruckModelOptimizerOSQP::GetOptimizePath(
 void TruckModelOptimizerOSQP::CalculateStartPointConstraint(
   const PathPoint& start_point) {
   const PathPoint& reference_point = reference_points_.front();
-  const double l = pnc::Distance(start_point, reference_point);
+  double l = pnc::Distance(start_point, reference_point);
   const double dx = start_point.x() - reference_point.x();
   const double dy = start_point.y() - reference_point.y();
   const double cross = dy * std::cos(reference_point.theta()) - 
                        dx * std::sin(reference_point.theta());
 
-  start_point_constraint_.set_l((cross > 0.0 ? 1.0 : -1.0) * l);
-  start_point_constraint_.set_tractor_heading_error(
-    pnc::NormalizeAngle(start_point.theta() - reference_point.theta()));
+  l = (cross > 0.0 ? 1.0 : -1.0) * l;
+  double tractor_theta_error = 
+      pnc::NormalizeAngle(start_point.theta() - reference_point.theta());
+
+  double init_kappa = start_point.kappa();
+  if (is_replan_ && init_speed_ < 1.0 / 3.6) {
+    l = std::fabs(l) < 0.1 ? 0.0 : l;
+    tractor_theta_error = std::fabs(tractor_theta_error) < 2.0 / 180.0 * M_PI ? 0.0 : tractor_theta_error;
+    init_kappa = reference_point.kappa();
+  }
+
+  start_point_constraint_.set_l(l);
+  start_point_constraint_.set_tractor_heading_error(tractor_theta_error);
   start_point_constraint_.set_trailer_heading_error(
     pnc::NormalizeAngle(start_point.theta_sub() - start_point.theta()));
-  start_point_constraint_.set_kappa(start_point.kappa());
+  start_point_constraint_.set_kappa(init_kappa);
 }
 
 void TruckModelOptimizerOSQP::CalculateKernelAndOffset(
@@ -172,7 +294,7 @@ void TruckModelOptimizerOSQP::CalculateAffineConstraint(
   if (TruckStateProvider::is_trailer_jointed()) {
     num_of_constraints = 12 * num_of_knots_ - 10;
   } else {
-    num_of_constraints = 8 * num_of_knots_ - 7;
+    num_of_constraints = 10 * num_of_knots_ - 6;
   }
   // AINFO << "num_of_constraints = " << num_of_constraints;
   lower_bounds->resize(num_of_constraints);
@@ -202,7 +324,7 @@ void TruckModelOptimizerOSQP::CalculateAffineConstraint(
   AddTrailerEdgeInLaneAndNoConllision(
       &variables, lower_bounds, upper_bounds, &constraint_index);
 
-  // 7.Tractor corner position constraints, no obstalce collision: N - 1
+  // 7.Tractor corner position constraints, no obstalce collision: 3 (N - 1)
   AddTractorEdgeNoConllision(
       &variables, lower_bounds, upper_bounds, &constraint_index);
 
@@ -430,7 +552,7 @@ void TruckModelOptimizerOSQP::GetTractorCornerParams(
     case CornerType::REAR_CORNER:
       *l = -rear_oh;
       *w = 0.0;
-      *d = std::hypot(*l, *w); 
+      *d = -std::hypot(*l, *w); 
       break;
     default:
       break;
@@ -460,12 +582,12 @@ void TruckModelOptimizerOSQP::GetTrailerCornerParams(
     case CornerType::REAR_AXLE:
       *l = -wheel_base;
       *w = 0.0;
-      *d = std::hypot(*l, *w);
+      *d = -std::hypot(*l, *w);
       break;
     case CornerType::REAR_CORNER:
       *l = -wheel_base - rear_oh;
       *w = 0.0;
-      *d = std::hypot(*l, *w);
+      *d = -std::hypot(*l, *w);
       break;
     default:
       break;
@@ -559,8 +681,8 @@ TruckModelOptimizerOSQP::CalculateBoundByS(
   
   // conservative strategy
   std::pair<double, double> bound;
-  bound.first = std::fmax(bounds[front_index].first, bounds[back_index].first);
-  bound.second = std::fmin(bounds[front_index].second, bounds[back_index].second);
+  bound.first = std::fmax(bounds[front_index].first, bounds[back_index].first) + half_width_;
+  bound.second = std::fmin(bounds[front_index].second, bounds[back_index].second) - half_width_;
   return bound;
 }
 
@@ -612,10 +734,11 @@ void TruckModelOptimizerOSQP::CalculateStateCostTerm(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
     int* const value_index,
     std::vector<c_float>* const q) {
+  double l_convergence_rate = CalculateLateralConvergenceRate();
   if (TruckStateProvider::is_trailer_jointed()) {
     for (int i = 0; i < num_of_knots_; ++i) {
       columns->at(3 * i).emplace_back(
-          *value_index, weights_.l() / scale_factor_[0] / scale_factor_[0]);
+          *value_index, weights_.l() * l_convergence_rate / scale_factor_[0] / scale_factor_[0]);
       ++*value_index;
       columns->at(3 * i + 1).emplace_back(
           *value_index, weights_.theta() / scale_factor_[1] / scale_factor_[1]);
@@ -627,11 +750,13 @@ void TruckModelOptimizerOSQP::CalculateStateCostTerm(
   } else {
     for (int i = 0; i < num_of_knots_; ++i) {
       columns->at(2 * i).emplace_back(
-          *value_index, weights_.l() / scale_factor_[0] / scale_factor_[0]);
+          *value_index, weights_.l() * l_convergence_rate / scale_factor_[0] / scale_factor_[0]);
       ++*value_index;
       columns->at(2 * i + 1).emplace_back(
           *value_index, weights_.theta() / scale_factor_[1] / scale_factor_[1]);
       ++*value_index;
+
+      q->at(2 * i) = -weights_.l() * l_convergence_rate / scale_factor_[0] / scale_factor_[0] * target_l_[i];
     }
   }
 }
@@ -846,8 +971,8 @@ void TruckModelOptimizerOSQP::AddUpperAndLowerConstraints(
       variables->at(num_of_state_ * num_of_knots_ + i - 1).emplace_back(*constraint_index, -1.0);
       variables->at(num_of_state_ * num_of_knots_ + i).emplace_back(*constraint_index, 1.);
       double delta_s = index_delta_s_map_.find(i)->second;
-      lower_bounds->at(*constraint_index) = -dkappa_limit_ * delta_s / v  * scale_factor_[3];
-      upper_bounds->at(*constraint_index) = dkappa_limit_ * delta_s / v * scale_factor_[3];
+      lower_bounds->at(*constraint_index) = -dkappa_limit_ * delta_s * 10000/ v  * scale_factor_[3];
+      upper_bounds->at(*constraint_index) = dkappa_limit_ * delta_s * 10000 / v * scale_factor_[3];
       ++*constraint_index;
     }
   }
@@ -928,9 +1053,11 @@ void TruckModelOptimizerOSQP::AddTractorEdgeNoConllision(
     std::vector<c_float>* const lower_bounds, 
     std::vector<c_float>* const upper_bounds,
     int* const constraint_index) {
+
+  const double wheel_base_tractor = truck_config_.tractor_config().wheel_base();
   const double foh_tractor = truck_config_.tractor_config().wheel_base() + 
       truck_config_.tractor_config().front_overhang_length();
-  const double roh_tractor = truck_config_.tractor_config().back_overhang_length();
+  const double roh_tractor = -truck_config_.tractor_config().back_overhang_length();
 
   double s_hat;
   Partial patial;
@@ -951,6 +1078,37 @@ void TruckModelOptimizerOSQP::AddTractorEdgeNoConllision(
     upper_bounds->at(*constraint_index) = 
         (bound.second - patial.constant) * scale_factor_[0] * scale_factor_[1];
     ++*constraint_index;
+    
+    // simple model, front axle of Tractor
+    s_hat = CalculateTractorStationByInIndex(i, wheel_base_tractor);
+    patial = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
+    bound = CalculateBoundByS(path_boundary_->path_boundary(), s_hat);
+
+    variables->at(num_of_state_ * i).emplace_back(
+        *constraint_index, patial.l * scale_factor_[1]);
+    variables->at(num_of_state_ * i + 1).emplace_back(
+        *constraint_index, patial.theta * scale_factor_[0]);
+    lower_bounds->at(*constraint_index) = 
+        (bound.first - patial.constant) * scale_factor_[0] * scale_factor_[1];
+    upper_bounds->at(*constraint_index) = 
+        (bound.second - patial.constant) * scale_factor_[0] * scale_factor_[1];
+    ++*constraint_index;
+
+    // simple model, back corner of Tractor
+    s_hat = CalculateTractorStationByInIndex(i, roh_tractor);
+    patial = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::REAR_CORNER);
+    bound = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat);
+
+    variables->at(num_of_state_ * i).emplace_back(
+        *constraint_index, patial.l * scale_factor_[1]);
+    variables->at(num_of_state_ * i + 1).emplace_back(
+        *constraint_index, patial.theta * scale_factor_[0]);
+    lower_bounds->at(*constraint_index) = 
+        (bound.first - patial.constant) * scale_factor_[0] * scale_factor_[1];
+    upper_bounds->at(*constraint_index) = 
+        (bound.second - patial.constant) * scale_factor_[0] * scale_factor_[1];
+    ++*constraint_index;
+
   }
 }
 

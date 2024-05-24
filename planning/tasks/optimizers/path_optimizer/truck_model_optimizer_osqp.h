@@ -17,6 +17,8 @@
 #include "task_config.pb.h"
 #include "truck_config.pb.h"
 #include "Eigen/Core"
+#include "planning_status.pb.h"
+#include "planning/common/planning_internal/planning_internal.h"
 
 namespace deepway {
 namespace planning {
@@ -72,6 +74,20 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
     return boundary_label_;
   }
 
+  void SetPassThroughTarget(const double x, const double y, const double theta);
+
+  void set_is_replan(const bool is_replan) {
+    is_replan_ = is_replan;
+  }
+
+  void set_lane_change_status(const LaneChangeStatus& lane_change_status) {
+    lane_change_status_ = lane_change_status;
+  }
+
+  void set_internal(const std::shared_ptr<PlanningInternal>& internal) {
+    internal_ = internal;
+  }
+
  protected:
   void CalculateKernelAndOffset(
       std::vector<c_float>* const P_data, 
@@ -90,6 +106,12 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
   void SetWarmStartX() override;
 
  private:
+  void RsetTargetInfo();
+  
+  void CalculateTargetInfo(const ReferenceLine& reference_line);
+
+  double CalculateLateralConvergenceRate();
+  
   bool InitLocalVirables(
       const pnc::PathPoint& start_point,
       const PathBoundary* const boundary);
@@ -194,11 +216,15 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
       int* const constraint_index);
 
  private:
+  std::shared_ptr<PlanningInternal> internal_;
+  bool is_replan_ = false;
+  LaneChangeStatus lane_change_status_;
   bool status_ = false;
   std::string boundary_label_;
   double cost_ = std::numeric_limits<double>::infinity();
   pnc::TruckConfig truck_config_;
   PathOptimizerWeights weights_;
+  double half_width_ = 1.25;
   double init_speed_ = 0.0;
   double cruise_speed_ = 0.0;
 
@@ -212,6 +238,18 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
   double boundary_end_s_;
   double planning_end_s_;
 
+    // target info
+  bool has_pass_through_target_ = false;
+  double pass_through_target_x_ = 0.0;
+  double pass_through_target_y_ = 0.0;
+  double pass_through_target_theta_ = 0.0;
+  double pass_through_target_l_ = 0.0;
+  double pass_through_target_theta_error_ = 0.0;
+  int pass_through_target_index_ = std::numeric_limits<int>::max();
+  // handle multiple scenario, such as LateralShift, PullOver/LaneChange happen together
+  double target_lateral_shift_ = 0.0;
+  std::vector<double> target_l_;
+
   std::unordered_map<int, double> index_delta_s_map_;
   pnc::PathPoint planning_start_point_;
   pnc::FrenetFramePoint start_point_constraint_;
@@ -219,7 +257,7 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
   const PathBoundary* path_boundary_ = nullptr;
   std::vector<EquilibriumPoint> equilibrium_points_;
 
-  std::array<double, 4> scale_factor_ = {{1.0, 100.0, 100.0, 100.0}};
+  std::array<double, 4> scale_factor_ = {{1.0, 1.0, 1.0, 1.0}};
 };
 
 } // namespace planning

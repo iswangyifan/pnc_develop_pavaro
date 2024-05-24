@@ -41,6 +41,9 @@ class PathOptimizer : public Task {
   // MassPointModelOptimizer truck_model_optimizer_;
   std::vector<TruckModelOptimizer> 
       truck_model_optimizers_{TruckModelOptimizer(), TruckModelOptimizer()};
+
+//   std::vector<TruckModelOptimizerOSQP> 
+//       truck_model_optimizers_{TruckModelOptimizerOSQP(), TruckModelOptimizerOSQP()};
 };
 
 } // namespace planning
