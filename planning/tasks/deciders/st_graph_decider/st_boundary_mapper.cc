@@ -33,6 +33,7 @@ StBoundaryMapper::StBoundaryMapper(
       internal_(internal) {
   path_data_ = reference_line_info_->path_data();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
+  st_boundarys_.clear();
 }
 
 bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
@@ -44,6 +45,7 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     AERROR << "Number of path points is too few.";
     return false;
   }
+  st_boundarys_.clear();
   // ADEBUG << path_data_.DebugString();
   // clear obstacle st_boundary
   PathDecision* path_decision = reference_line_info_->path_decision();
@@ -117,6 +119,9 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
       } 
     }
   }
+  if (!st_boundarys_.empty()) {
+    PostProcess();
+  }
   return true;
 }
 
@@ -131,10 +136,11 @@ void StBoundaryMapper::ComputeSTBoundary(Obstacle* const obstacle_ptr) {
 
   STBoundary st_boundary = STBoundary::CreateInstance(
       lower_st_points, upper_st_points);
-  ADEBUG << "st_boundary is empty: " << st_boundary.IsEmpty();
+  // ADEBUG << "st_boundary is empty: " << st_boundary.IsEmpty();
   st_boundary.set_id(obstacle_ptr->id());
   st_boundary.set_longitudinal_distance_buffer(FLAGS_longitudinal_safe_distance);
   obstacle_ptr->set_st_boundary(st_boundary);
+  st_boundarys_.emplace_back(std::make_shared<STBoundary>(st_boundary));
   return;
 }
 
@@ -437,6 +443,56 @@ bool StBoundaryMapper::IgnoreBackObstacleInCurrentLane(
   return false;
 }
 
+void StBoundaryMapper::PostProcess() {
+  // post process
+  ADEBUG << "st_boundary size: " << st_boundarys_.size();
+  auto compare = [](std::shared_ptr<STBoundary> first, std::shared_ptr<STBoundary> second) {
+    return std::fabs(first->bottom_left_point().t() - second->bottom_left_point().t()) > 0.1 ? 
+      first->bottom_left_point().t() < second->bottom_left_point().t() : 
+      first->bottom_left_point().s() < second->bottom_left_point().s();
+  };
+  std::sort(st_boundarys_.begin(), st_boundarys_.end(), compare);
+  // front st_boundary 
+  auto front_boundary = st_boundarys_.front();
+  double start_t = front_boundary->bottom_left_point().t();
+
+  if (start_t > 0.5) {
+    return;
+  }
+  for (int i = 1; i < st_boundarys_.size(); ++i) {
+    // ADEBUG << "i: " << i << "st_boundary: id " << st_boundarys_.at(i)->id()
+    //        << " start_t: " << st_boundarys_.at(i)->bottom_left_point().t()
+    //        << " start_s: " << st_boundarys_.at(i)->bottom_left_point().s()
+    //        << " end_t: " << st_boundarys_.at(i)->bottom_right_point().t()
+    //        << " end_s: " << st_boundarys_.at(i)->bottom_right_point().s();
+
+    if (st_boundarys_[i]->bottom_left_point().s() < front_boundary->bottom_left_point().s() ||
+        st_boundarys_[i]->bottom_right_point().s() < front_boundary->bottom_right_point().s()) {
+      continue;
+    }
+    if (st_boundarys_[i]->bottom_right_point().t() - front_boundary->bottom_right_point().t() < 0.1 &&
+        st_boundarys_[i]->bottom_right_point().s() - front_boundary->bottom_right_point().s() > -1.0) {
+      Obstacle* obstacle_ptr = reference_line_info_->path_decision()->Find(st_boundarys_[i]->id());
+      if (!obstacle_ptr) {
+        ADEBUG << "can not find obstacle: " << st_boundarys_[i]->id();
+      } else {
+        ADEBUG << "erase st_boundary: " << st_boundarys_[i]->id();
+        obstacle_ptr->EraseStBoundary();
+      }
+      continue;
+    }
+    if (st_boundarys_[i]->bottom_right_point().t() - st_boundarys_[i - 1]->bottom_right_point().t() < 0.1 &&
+        st_boundarys_[i]->bottom_right_point().s() - st_boundarys_[i - 1]->bottom_right_point().s() > -1.0) {
+      Obstacle* obstacle_ptr = reference_line_info_->path_decision()->Find(st_boundarys_[i]->id());
+      if (!obstacle_ptr) {
+        ADEBUG << "can not find obstacle: " << st_boundarys_[i]->id();
+      } else {
+        ADEBUG << "erase st_boundary: " << st_boundarys_[i]->id();
+        obstacle_ptr->EraseStBoundary();
+      }
+    }
+  }
+}
 } // namespace planning
 } // namespace deepway
 
