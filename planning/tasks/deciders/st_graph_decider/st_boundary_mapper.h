@@ -55,6 +55,8 @@ class StBoundaryMapper {
 
   bool IgnoreBackObstacleInCurrentLane(const Obstacle* const obstacle_ptr);
 
+  void PostProcess();
+
  private:
   StBoundaryMapper() = default;
   StBoundaryMapper(const StBoundaryMapper& st_boundary_mapper);
@@ -64,6 +66,7 @@ class StBoundaryMapper {
   PathData path_data_;
   pnc::TruckConfig truck_config_;
   std::shared_ptr<PlanningInternal> internal_;
+  std::vector<std::shared_ptr<STBoundary>> st_boundarys_;
 
 };
 } // namespace planning
