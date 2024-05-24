@@ -242,6 +242,12 @@ void ReferenceLineProvider::TrimPathPoints(
     }
   }
 
+  constexpr double kEmlanesError = 10.0;
+  if (ego_iter->s() - back_trimed_iter->s() > 
+          config_.look_backward_distance() + kEmlanesError) {
+    ++back_trimed_iter;
+  }
+
   double forward_distance = pnc::TruckStateProvider::speed() * 
       config_.look_forward_time_sec();
 
