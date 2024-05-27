@@ -217,13 +217,16 @@ const std::shared_ptr<ReferenceLineInfo> Frame::FindDriveReferenceLineInfo() {
 std::string Frame::FindExactAdjacentLaneId(const std::string& lane_id,
                                            const int lane_order,
                                            const std::string& direction) {
+  std::string adjacent_id;
+  if (lane_id == "") {
+    return adjacent_id;
+  }
   std::list<std::shared_ptr<ReferenceLineInfo>>::iterator cur_iter =
       std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
                    [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
                      return ref->reference_line().id() == lane_id &&
                             ref->reference_line().lane_order() == lane_order;
                    });
-  std::string adjacent_id;
   if (cur_iter != reference_line_infos_.end()) {
     int adjacent_lane_order = 0;
     if (direction == "left") {
@@ -303,19 +306,42 @@ void Frame::CalculationReferenceLineInfo() {
   auto right_lane_id = FindExactAdjacentLaneId(
       cur_reference_line_info_->reference_line().id(),
       cur_reference_line_info_->reference_line().lane_order(), "right");
+  pnc::LaneOrder left_lane_order, right_lane_order;
+  for (auto const& reference_line_info : reference_line_infos_) {
+    if (reference_line_info->reference_line().id() == left_lane_id) {
+      left_lane_order = reference_line_info->reference_line().lane_order();
+    }
+    if (reference_line_info->reference_line().id() == right_lane_id) {
+      right_lane_order = reference_line_info->reference_line().lane_order();
+    }
+  }
+  auto left_left_lane_id =
+      FindExactAdjacentLaneId(left_lane_id, left_lane_order, "left");
+  auto right_right_lane_id =
+      FindExactAdjacentLaneId(right_lane_id, right_lane_order, "right");
   ADEBUG << "curr_id: " << cur_reference_line_info_->reference_line().id()
-         << ", left_id: " << left_id << ", real_left_id: " << left_lane_id;
+         << ", left_lane_id: " << left_lane_id
+         << ", left_left_lane_id: " << left_left_lane_id;
   ADEBUG << "curr_id: " << cur_reference_line_info_->reference_line().id()
-         << ", right_id: " << right_id << ", real_right_id: " << right_lane_id;
+         << ", right_lane_id: " << right_lane_id
+         << ", right_right_lane_id: " << right_right_lane_id;
 
   left_reference_line_info_ = nullptr;
   right_reference_line_info_ = nullptr;
+  left_left_reference_line_info_ = nullptr;
+  right_right_reference_line_info_ = nullptr;
   for (auto const& reference_line_info : reference_line_infos_) {
     if (reference_line_info->reference_line().id() == left_lane_id) {
       left_reference_line_info_ = reference_line_info;
     }
     if (reference_line_info->reference_line().id() == right_lane_id) {
       right_reference_line_info_ = reference_line_info;
+    }
+    if (reference_line_info->reference_line().id() == left_left_lane_id) {
+      left_left_reference_line_info_ = reference_line_info;
+    }
+    if (reference_line_info->reference_line().id() == right_right_lane_id) {
+      right_right_reference_line_info_ = reference_line_info;
     }
     if (reference_line_info->reference_line().lane_order() ==
             pnc::LaneOrder::FIRST_LANE &&

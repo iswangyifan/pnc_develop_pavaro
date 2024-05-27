@@ -78,6 +78,14 @@ class Frame {
     return right_reference_line_info_;
   }
 
+  std::shared_ptr<ReferenceLineInfo> GetLefLefttReferenceLineInfo() {
+    return left_left_reference_line_info_;
+  }
+
+  std::shared_ptr<ReferenceLineInfo> GetRightRightReferenceLineInfo() {
+    return right_right_reference_line_info_;
+  }
+
   std::vector<pnc::TrajectoryPoint>* const 
   mutable_stitching_trajectory() {
     return stitching_trajectory_;
@@ -146,6 +154,9 @@ class Frame {
   std::shared_ptr<ReferenceLineInfo> cur_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> left_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> left_left_reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> right_right_reference_line_info_ = nullptr;
+
   std::list<std::shared_ptr<ReferenceLineInfo>>
       prioritized_reference_line_info_ptrs_;
   std::vector<pnc::TrajectoryPoint>* stitching_trajectory_ = nullptr;

@@ -692,7 +692,7 @@ bool LaneDecider::CheckCurrentLaneDeath(Frame* const frame,
       ADEBUG << "enable reckless lane change due to lane dead";
       reckless_lane_change_ = true;
       return true;
-    } else if (IsChangLaneforLeftRoad(frame) && left_reference_line_info_ &&
+    } else if (is_left_lane_allowed_enter_ && left_reference_line_info_ &&
        (!left_reference_line_info_->reference_line().is_death_lane().first ||
         left_reference_line_info_->reference_line().is_death_lane().second > 
         cur_reference_line_info_->reference_line().is_death_lane().second)) {
@@ -712,7 +712,7 @@ bool LaneDecider::CheckCurrentLaneEmergency(Frame* const frame,
           pnc::ScenarioType::LANE_FOLLOW &&
       cur_reference_line_info_->reference_line().is_emergency_lane()) {
     ADEBUG << "cur_reference_line is emergency lane";
-    if (IsChangLaneforLeftRoad(frame) && left_reference_line_info_ &&
+    if (is_left_lane_allowed_enter_ && left_reference_line_info_ &&
         !left_reference_line_info_->reference_line().is_death_lane().first) {
       ADEBUG << "has a left_reference_line, change left";
       *direction = LaneChangeDirection::LEFT;
@@ -754,7 +754,7 @@ bool LaneDecider::CheckAheadObsIsStatic(
       }
       if (counter > config_.static_obs_speed_counter_thr()) {
         counter = config_.static_obs_speed_counter_thr();
-        if (IsChangLaneforLeftRoad(frame) && left_reference_line_info_) {
+        if (is_left_lane_allowed_enter_ && left_reference_line_info_) {
           if (left_lane_front_obs_index_ >= 0) {
             auto* obst_left_ptr =
                 frame->obstacles()[left_lane_front_obs_index_];
@@ -1326,7 +1326,7 @@ void LaneDecider::JudgeTrafficEfficiency(
   }
   ADEBUG << "left efficiency is = " << left_ok;
   if (left_reference_line_info_) {
-    if (!IsChangLaneforLeftRoad(frame)) {
+    if (!is_left_lane_allowed_enter_) {
       left_ok = false;
     }
   } else {
@@ -1595,7 +1595,7 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(
       cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
   ADEBUG << "non_right_lane_time_: " << non_right_lane_time_ 
          << ", current_time_: " << current_time_;
-  if (IsOnNonRightRoad(frame) && right_reference_line_info_ &&
+  if (is_on_non_rightmost_lane_ && right_reference_line_info_ &&
       (current_time_ - non_right_lane_time_) >
           config_.non_right_lane_running_time() &&
       JudgeRightLaneEfficiency(ego_speed, frame)) {
@@ -1608,124 +1608,108 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(
   }
 }
 
-// TODO:reference_line nums will depend on map interface.
-// It will be modified in future;
-// TODO: refactor
-bool LaneDecider::IsOnNonRightRoad(Frame* const frame) const {
-  auto reference_line_infos = frame->GetReferenceLineInfos();
-  pnc::LaneOrder cur_lane_order =
-      cur_reference_line_info_->reference_line().lane_order();
-  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator ref_iter =
-      std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
-                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-                     return ref->reference_line().lane_order() ==
-                            pnc::LaneOrder::FIRST_LANE;
-                   });
-  if (!frame->has_emergency_lane()) {
-    ADEBUG << "road NOT has a rightmost emergency lane";
-    if ((reference_line_infos).size() <= 3) {
-      if (cur_lane_order == pnc::LaneOrder::FIRST_LANE) {
-        return false;
-      } else if (cur_lane_order == pnc::LaneOrder::SECOND_LANE &&
-                 ref_iter != reference_line_infos.end() &&
-                 (*ref_iter)->reference_line().is_death_lane().first) {
-        ADEBUG << "Truck is on right 2nd lane, lane size <= 3, but right 1st "
-                  "lane is death lane";
-        return false;
-      } else {
-        ADEBUG << "Truck is on non-right road, lane size <= 3";
-        return true;
-      }
-    } else if ((reference_line_infos).size() >= 4) {
-      if (cur_lane_order == pnc::LaneOrder::FIRST_LANE ||
-          cur_lane_order == pnc::LaneOrder::SECOND_LANE) {
-        return false;
-      } else if (cur_lane_order == pnc::LaneOrder::THIRD_LANE &&
-                 ref_iter != reference_line_infos.end() &&
-                 (*ref_iter)->reference_line().is_death_lane().first) {
-        ADEBUG << "Truck is on right 3rd lane, lane size >= 4, but right 1st "
-                  "lane is death lane";
-        return false;
-      } else {
-        ADEBUG << "Truck is on non-right road, lane size >= 4";
-        return true;
+void LaneDecider::CheckLaneOrder(Frame* const frame) {
+  int effective_lane_num = (cur_reference_line_info_ ? 1 : 0) +
+                        (left_reference_line_info_ ? 1 : 0) +
+                        (left_left_reference_line_info_ ? 1 : 0) +
+                        (right_reference_line_info_ ? 1 : 0) +
+                        (right_right_reference_line_info_ ? 1 : 0);
+  if (effective_lane_num < 2) {
+    is_on_non_rightmost_lane_ = false;
+    is_left_lane_allowed_enter_ = false;
+    ADEBUG << "effective_lane_num < 2";
+    return;
+  }
+  pnc::LaneOrder ego_lane_order;
+  if (!right_reference_line_info_) {
+    ego_lane_order = pnc::LaneOrder::FIRST_LANE;
+  } else if (!right_right_reference_line_info_) {
+    ego_lane_order = pnc::LaneOrder::SECOND_LANE;
+  } else {
+    ego_lane_order = pnc::LaneOrder::THIRD_LANE;
+  }
+  ADEBUG << "effective_lane_num: " << effective_lane_num
+         << ", ego_lane_order: " << ego_lane_order;
+  if (right_right_reference_line_info_) {
+    if (right_right_reference_line_info_->reference_line().is_death_lane().first ||
+        right_right_reference_line_info_->reference_line().is_emergency_lane()) {
+      ADEBUG << "right right lane is death lane or emergency lane";
+      effective_lane_num--;
+      ego_lane_order =
+          static_cast<pnc::LaneOrder>(static_cast<int>(ego_lane_order) - 1);
+      if (right_reference_line_info_ &&
+          (right_reference_line_info_->reference_line().is_death_lane().first ||
+           right_reference_line_info_->reference_line().is_emergency_lane())) {
+        ADEBUG << "right right lane and rigth lane both are death lane or "
+                  "emergency lane";
+        effective_lane_num--;
+        ego_lane_order =
+            static_cast<pnc::LaneOrder>(static_cast<int>(ego_lane_order) - 1);
       }
     }
   } else {
-    ADEBUG << "road has a rightmost emergency lane";
-    if ((reference_line_infos).size() <= 4) {
-      if (cur_lane_order == pnc::LaneOrder::FIRST_LANE ||
-          cur_lane_order == pnc::LaneOrder::SECOND_LANE) {
-        return false;
-      } else {
-        ADEBUG << "Truck is on non-right road, lane size <= 4";
-        return true;
-      }
-    } else if ((reference_line_infos).size() >= 5) {
-      if (cur_lane_order == pnc::LaneOrder::FIRST_LANE ||
-          cur_lane_order == pnc::LaneOrder::SECOND_LANE ||
-          cur_lane_order == pnc::LaneOrder::THIRD_LANE) {
-        return false;
-      } else {
-        ADEBUG << "Truck is on non-right road, lane size >= 5";
-        return true;
-      }
+    if (right_reference_line_info_ &&
+        (right_reference_line_info_->reference_line().is_death_lane().first ||
+         right_reference_line_info_->reference_line().is_emergency_lane())) {
+      ADEBUG << "right lane is death lane or emergency lane";
+      effective_lane_num--;
+      ego_lane_order =
+          static_cast<pnc::LaneOrder>(static_cast<int>(ego_lane_order) - 1);
     }
   }
+  ADEBUG << "effective_lane_num: " << effective_lane_num
+         << ", ego_lane_order: " << ego_lane_order;
 
-  return false;
-}
-
-// TODO:reference_line nums will depend on map interface.
-// It will be modified in future;
-bool LaneDecider::IsChangLaneforLeftRoad(Frame* const frame) const {
-  const auto reference_line_infos = frame->GetReferenceLineInfos();
-  pnc::LaneOrder cur_lane_order =
-      cur_reference_line_info_->reference_line().lane_order();
-  ADEBUG << "Cur lane order = " << cur_lane_order;
-  if (reference_line_infos.size() <= 1) {
-    ADEBUG << "There is no left lane, lane change is not allowed";
-    return false;
-  } else {
-    if (cur_lane_order == pnc::LaneOrder::FIRST_LANE) {
-      ADEBUG << "Ego is on rightmost road, allow to change left";
-      return true;
-    } else if (cur_lane_order == pnc::LaneOrder::SECOND_LANE) {
-      if (frame->has_emergency_lane()) {
-        ADEBUG << "Ego is on right 2nd lane, rightmost is emergency lane, allow"
-                  " to change left";
-        return true;
-      }
-      if (right_reference_line_info_ == nullptr) {
-        ADEBUG << "Ego is on right 2nd lane, right_reference_line_info_ is "
-                  "nullptr";
-        return true;
-      } else {
-        if (right_reference_line_info_->reference_line().is_death_lane().first) {
-          ADEBUG << "Ego is on right 2nd lane, right_reference_line_info_ is "
-                    "death lane";
-          return true;
-        }
-        auto right_lane_id = right_reference_line_info_->reference_line().id();
-        auto ego_lane_id = cur_reference_line_info_->reference_line().id();
-        if (RoadTopologyHelper::Instance()->IsOverlap(right_lane_id,
-                                                      ego_lane_id)) {
-          ADEBUG << "Ego is on right 2nd lane, ego lane is overlapped with "
-                    "right lane";
-          return true;
-        }
-      }
+  if (effective_lane_num == 2) {
+    if (ego_lane_order == pnc::LaneOrder::FIRST_LANE) {
+      is_on_non_rightmost_lane_ = false;
+      is_left_lane_allowed_enter_ = true;
+      ADEBUG << "TWO lanes, ego on right 1st lane, on_non_rightmost = "
+             << is_on_non_rightmost_lane_ << ", left_lane_allowed = "
+             << is_left_lane_allowed_enter_;
     } else {
-      ADEBUG << "Ego is not on right 1st and 2nd lane";
-      if (right_reference_line_info_ == nullptr) {
-        ADEBUG << "right_reference_line_info_ is nullptr";
-        return true;
-      }
-      ADEBUG << "Ego is not allowed to enter left lane";
-      return false;
+      is_on_non_rightmost_lane_ = true;
+      is_left_lane_allowed_enter_ = false;
+      ADEBUG
+          << "TWO lanes, ego not on right 1st lane, on_non_rightmost = "
+          << is_on_non_rightmost_lane_
+          << ", left_lane_allowed = " << is_left_lane_allowed_enter_;
+    }
+  } else if (effective_lane_num == 3) {
+    if (ego_lane_order == pnc::LaneOrder::FIRST_LANE) {
+      is_on_non_rightmost_lane_ = false;
+      is_left_lane_allowed_enter_ = true;
+      ADEBUG << "THREE lanes, ego on right 1st lane, on_non_rightmost = "
+             << is_on_non_rightmost_lane_ << ", left_lane_allowed = "
+             << is_left_lane_allowed_enter_;
+    } else {
+      is_on_non_rightmost_lane_ = true;
+      is_left_lane_allowed_enter_ = false;
+      ADEBUG << "THREE lanes, ego not on right 1st lane, on_non_rightmost = "
+             << is_on_non_rightmost_lane_ << ", left_lane_allowed = "
+             << is_left_lane_allowed_enter_;      
+    }
+  } else {
+    if (ego_lane_order == pnc::LaneOrder::FIRST_LANE) {
+      is_on_non_rightmost_lane_ = false;
+      is_left_lane_allowed_enter_ = true;
+      ADEBUG << ">= FOUR lanes, ego on right 1st lane, on_non_rightmost = "
+             << is_on_non_rightmost_lane_ << ", left_lane_allowed = "
+             << is_left_lane_allowed_enter_;
+    } else if (ego_lane_order == pnc::LaneOrder::SECOND_LANE) {
+      is_on_non_rightmost_lane_ = false;
+      is_left_lane_allowed_enter_ = true;   // allow enter right 3rd lane to improve passability on city road
+      ADEBUG << ">= FOUR lanes, ego on right 2nd lane, on_non_rightmost = "
+             << is_on_non_rightmost_lane_ << ", left_lane_allowed = "
+             << is_left_lane_allowed_enter_;
+    } else {
+      is_on_non_rightmost_lane_ = true;
+      is_left_lane_allowed_enter_ = false;
+      ADEBUG << ">= FOUR lanes, ego not on right 1st or 2nd lane, "
+              "on_non_rightmost = " << is_on_non_rightmost_lane_ << 
+              ", left_lane_allowed = " << is_left_lane_allowed_enter_;
     }
   }
-  return false;
 }
 
 void LaneDecider::UpdateStatus(
@@ -1777,9 +1761,14 @@ void LaneDecider::UpdateStatus(
 bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   current_time_ = pnc::Time::NowInSeconds();
 
+  is_on_non_rightmost_lane_ = false;
+  is_left_lane_allowed_enter_ = false;
+
   cur_reference_line_info_ = frame->GetCurrentReferenceLineInfo();
   left_reference_line_info_ = frame->GetLeftReferenceLineInfo();
   right_reference_line_info_ = frame->GetRightReferenceLineInfo();
+  left_left_reference_line_info_ = frame->GetLefLefttReferenceLineInfo();
+  right_right_reference_line_info_ = frame->GetRightRightReferenceLineInfo();
   
   pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
                       frame->planning_start_point().path_point().y()};
@@ -1822,6 +1811,9 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
       change_direction_enable_ = false;
     }
   }
+
+  // Check lane status
+  CheckLaneOrder(frame);
 
   //system state
   hnp_work_status_ = frame->GetHNPStatus();
@@ -1904,7 +1896,7 @@ void LaneDecider::SystemStatusTreatment(Frame* const frame) {
       is_hnp_work_status_first_run = false;
       reckless_lane_change_ = false;
     }
-    if (!IsOnNonRightRoad(frame)) {
+    if (!is_on_non_rightmost_lane_) {
       non_right_lane_time_ = pnc::Time::NowInSeconds();
     }
   } else {
