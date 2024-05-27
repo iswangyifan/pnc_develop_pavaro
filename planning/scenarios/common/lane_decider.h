@@ -104,11 +104,7 @@ class LaneDecider {
   bool CheckLongTimeOnNonRightRoad(
       Frame* const frame, LaneChangeDirection* const direction);
 
-  bool LaneChangeJudge(Frame* const frame);
-
-  bool IsOnNonRightRoad(Frame* const frame) const;
-
-  bool IsChangLaneforLeftRoad(Frame* const frame) const;
+  void CheckLaneOrder(Frame* const frame);
 
   bool SetPrioritizedReferenceLineInfos(
       const LaneChangeDirection& direction, Frame* const frame);
@@ -129,6 +125,8 @@ class LaneDecider {
   pnc::TruckConfig truck_config_;
   double current_time_ = pnc::Time::NowInSeconds();
   double non_right_lane_time_ = pnc::Time::NowInSeconds();
+  bool is_on_non_rightmost_lane_ = false;
+  bool is_left_lane_allowed_enter_ = false;
 
   LaneChangeDirection change_direction_ = LaneChangeDirection::FORWARD;
   LaneChangeDirection pre_desision_direction_ = LaneChangeDirection::FORWARD;
@@ -170,6 +168,8 @@ class LaneDecider {
   std::shared_ptr<ReferenceLineInfo> cur_reference_line_info_;
   std::shared_ptr<ReferenceLineInfo> left_reference_line_info_;
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_;
+  std::shared_ptr<ReferenceLineInfo> left_left_reference_line_info_;
+  std::shared_ptr<ReferenceLineInfo> right_right_reference_line_info_;
   std::unique_ptr<LaneChangeSpeedDecider> lane_change_speed_decider_ptr_;
   std::unique_ptr<pnc::Interpolation1D> ego_speed_dis_thr_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1D> relative_speed_dis_thr_interpolation_table_;
