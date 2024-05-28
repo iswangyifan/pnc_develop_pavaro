@@ -728,6 +728,7 @@ bool LaneDecider::CheckCurrentLaneEmergency(Frame* const frame,
 bool LaneDecider::CheckAheadObsIsStatic(
     Frame* const frame, LaneChangeDirection* const direction) {
   static uint64_t counter = 0;
+  constexpr int max_front_obsts_num = 3;
   if (current_lane_front_obs_index_ >= 0) {
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
 
@@ -759,12 +760,34 @@ bool LaneDecider::CheckAheadObsIsStatic(
             auto* obst_left_ptr =
                 frame->obstacles()[left_lane_front_obs_index_];
             if (obst_left_ptr) {
+              ADEBUG << "left front obstacle speed = "
+                     << obst_left_ptr->speed();
               if (obst_left_ptr->speed() >
                   config_.static_obstacle_speed_threshold()) {
-                ADEBUG << "left front obstacle speed = "
-                       << obst_left_ptr->speed();
-                *direction = LaneChangeDirection::LEFT;
-                return true;
+                bool has_left_static_obst = false;
+                int num = 0;
+                for (const auto& obs_i : left_lane_obstacles_) {
+                  std::array<double, 3> state = obs_i.first;
+                  if (state[0] < truck_sl_.s()) {
+                    continue;
+                  }
+                  if (state[1] < config_.static_obstacle_speed_threshold() &&
+                      state[0] < front_bumper_sl_.s() +
+                                     current_lane_closest_obs_dist_front_ +
+                                     leading_distance) {
+                    ADEBUG << "static left front obst exists, speed: "
+                           << state[1] << ", s: " << state[0];
+                    has_left_static_obst = true;
+                    break;
+                  }
+                  if (++num > max_front_obsts_num) {
+                    break;
+                  }
+                }
+                if (!has_left_static_obst) {
+                  *direction = LaneChangeDirection::LEFT;
+                  return true;
+                }
               }
               if (left_lane_closest_obs_dist_front_ >
                   current_lane_closest_obs_dist_front_ + leading_distance) {
@@ -834,8 +857,30 @@ bool LaneDecider::CheckAheadObsIsStatic(
                      << obst_right_ptr->speed();
               if (obst_right_ptr->speed() >
                   config_.static_obstacle_speed_threshold()) {
-                *direction = LaneChangeDirection::RIGHT;
-                return true;
+                bool has_right_static_obst = false;
+                int num = 0;
+                for (const auto& obs_i : right_lane_obstacles_) {
+                  std::array<double, 3> state = obs_i.first;
+                  if (state[0] < truck_sl_.s()) {
+                    continue;
+                  }
+                  if (state[1] < config_.static_obstacle_speed_threshold() &&
+                      state[0] < front_bumper_sl_.s() +
+                                     current_lane_closest_obs_dist_front_ +
+                                     leading_distance) {
+                    ADEBUG << "static right front obst exists, speed: "
+                           << state[1] << ", s: " << state[0];
+                    has_right_static_obst = true;
+                    break;
+                  }
+                  if (++num > max_front_obsts_num) {
+                    break;
+                  }
+                }
+                if (!has_right_static_obst) {
+                  *direction = LaneChangeDirection::RIGHT;
+                  return true;
+                }
               }
               if (right_lane_closest_obs_dist_front_ >
                   current_lane_closest_obs_dist_front_ + leading_distance) {
@@ -1299,18 +1344,49 @@ bool LaneDecider::CheckEgoSpeedSatisfied() const {
 void LaneDecider::JudgeTrafficEfficiency(
     const double front_obstacle_v, Frame* const frame,
     LaneChangeDirection* const direction) {
+  constexpr int max_front_obsts_num = 3;
   bool left_ok = false;
   if (left_reference_line_info_) {
     if (left_lane_front_obs_index_ >= 0) {
       const Obstacle* left_obst_ptr =
           frame->obstacles()[left_lane_front_obs_index_];
-      ADEBUG << "left front obstacle speed " << left_obst_ptr->speed();
       if (left_obst_ptr) {
+        ADEBUG << "left nearest front obstacle speed " << left_obst_ptr->speed();
         if (left_obst_ptr->speed() >=
             front_obstacle_v * config_.traffic_efficiency_ratio()) {
-          left_ok = true;
+          // check the everage speed of left front nearest obsts
+          int num = 0;
+          double left_average_speed = 0;
+          double sum_speed = 0;
+          for (const auto& obs_i : left_lane_obstacles_) {
+            std::array<double, 3> state = obs_i.first;
+            if (state[0] < truck_sl_.s()) {
+              continue;
+            }
+            if (state[1] < front_obstacle_v) {
+              ADEBUG << "set left_average_speed to ZERO due to left obst speed < front_obstacle_v";
+              left_average_speed = 0.0;
+              break;
+            }
+            sum_speed += state[1];
+            left_average_speed = sum_speed / (++num);
+            if (num > max_front_obsts_num) {
+              break;
+            }
+          }
+          ADEBUG << "average speed of left front obstacles is "
+                 << left_average_speed;
+          if (left_average_speed >=
+              front_obstacle_v * config_.traffic_efficiency_ratio()) {
+            left_ok = true;
+          } else {
+            ADEBUG << "lane change to left is not needed by average speed in "
+                     "left lane is low";
+            left_ok = false;
+          }
         } else {
-          ADEBUG << "lane change to left is not needed by left_front obstacle low efficient";
+          ADEBUG << "lane change to left is not needed by nearest left front "
+                    "obst speed is low";
           left_ok = false;
         }
       } else {
@@ -1319,7 +1395,7 @@ void LaneDecider::JudgeTrafficEfficiency(
       }
     } else {
       left_ok = true;
-      AWARN << "left low speed obstacle is not existed";
+      AWARN << "left front obstacle is not existed";
     }
   } else {
     left_ok = false;
@@ -1327,28 +1403,59 @@ void LaneDecider::JudgeTrafficEfficiency(
   ADEBUG << "left efficiency is = " << left_ok;
   if (left_reference_line_info_) {
     if (!is_left_lane_allowed_enter_) {
+      ADEBUG << "left lane is not allowed enter";
       left_ok = false;
     }
   } else {
+    ADEBUG << "left ref line is not exist";
     left_ok = false;
   }
 
   bool right_ok = false;
   if (right_reference_line_info_ &&
-      (!frame->has_emergency_lane() ||
-       (frame->has_emergency_lane() &&
-        cur_reference_line_info_->reference_line().lane_order() !=
-            pnc::LaneOrder::SECOND_LANE))) {
+      (!right_reference_line_info_->reference_line().is_emergency_lane())) {
     if (right_lane_front_obs_index_ >= 0) {
       const Obstacle* right_obst_ptr =
           frame->obstacles()[right_lane_front_obs_index_];
       if (right_obst_ptr) {
+        ADEBUG << "right nearest front obstacle speed "
+               << right_obst_ptr->speed();
         if (right_obst_ptr->speed() >=
             front_obstacle_v * config_.traffic_efficiency_ratio()) {
-          right_ok = true;
+          // check the everage speed of right front nearest obsts
+          int num = 0;
+          double right_average_speed = 0;
+          double sum_speed = 0;
+          for (const auto& obs_i : right_lane_obstacles_) {
+            std::array<double, 3> state = obs_i.first;
+            if (state[0] < truck_sl_.s()) {
+              continue;
+            }
+            if (state[1] < front_obstacle_v) {
+              ADEBUG << "set right_average_speed to ZERO due to right obst "
+                        "speed < front_obstacle_v";
+              right_average_speed = 0.0;
+              break;
+            }
+            sum_speed += state[1];
+            right_average_speed = sum_speed / (++num);
+            if (num > max_front_obsts_num) {
+              break;
+            }
+          }
+          ADEBUG << "average speed of right front obstacles is "
+                 << right_average_speed;
+          if (right_average_speed >=
+              front_obstacle_v * config_.traffic_efficiency_ratio()) {
+            right_ok = true;
+          } else {
+            ADEBUG << "lane change to right is not needed by average speed in "
+                     "right lane is low";
+            right_ok = false;
+          }
         } else {
-          ADEBUG << "lane change to right is not needed by right_front "
-                    "obstacle, low efficient";
+          ADEBUG << "lane change to right is not needed by nearest right front "
+                    "obst speed is low";
           right_ok = false;
         }
       } else {
@@ -1357,7 +1464,7 @@ void LaneDecider::JudgeTrafficEfficiency(
       }
     } else {
       right_ok = true;
-      AWARN << "right low speed obstacle is not existed";
+      AWARN << "right front obstacle is not existed";
     }
   } else {
     right_ok = false;

@@ -649,7 +649,7 @@ void Frame::TrafficLightDecider() {
     return;
   }
 
-  const double traffic_light_max_stop_deceleration = 4.0;
+  const double traffic_light_max_stop_deceleration = 5.0;
   const double stop_deceleration =
       planning::util::GetEgoStopDeceleration(ego_front_edge_s, stop_line_s);
 
