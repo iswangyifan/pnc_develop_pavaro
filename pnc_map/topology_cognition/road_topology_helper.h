@@ -50,6 +50,8 @@ class RoadTopologyHelper {
   bool IsOverlap(
       const std::string& id_1, const std::string& id_2);
 
+  bool HasOverlap(const std::string& id);
+
   bool HasOverlap(const std::string& id, const double s);
 
   std::vector<std::string> GetOverlapLaneIds(

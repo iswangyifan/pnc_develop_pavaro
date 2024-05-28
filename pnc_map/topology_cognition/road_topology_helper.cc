@@ -48,6 +48,14 @@ bool RoadTopologyHelper::IsOverlap(
   return false;
 }
 
+bool RoadTopologyHelper::HasOverlap(const std::string& id) {
+  auto iter = road_topology_.find(id);
+  if (iter != road_topology_.end()) { 
+    return true;
+  }
+  return false;
+}
+
 bool RoadTopologyHelper::HasOverlap(
     const std::string& id, const double s) {
   constexpr double kEpsilon = 1e-2;

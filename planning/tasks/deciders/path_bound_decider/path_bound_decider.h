@@ -15,6 +15,14 @@ namespace planning {
 
 class PathBoundDecider : public Task {
  public:
+  // PathBoundPoint contains: (s, l_min, l_max).
+  using PathBoundPoint = std::tuple<double, double, double>;
+  // PathBound contains a vector of PathBoundPoint.
+  using PathBound = std::vector<PathBoundPoint>;
+  // ObstacleEdge contains: (is_start_s, s, l_min, l_max, obstacle_id).
+  using ObstacleEdge = std::tuple<int, double, double, double, std::string>;
+
+ public:
   struct ObstacleBoundSection {
     size_t start_idx;
     size_t end_idx;
@@ -212,6 +220,11 @@ class PathBoundDecider : public Task {
 
   bool GenerateEmergencyPullOverPolygon() const;
 
+  bool ConvergentADCBound(
+      const std::pair<double, double>& adc_bound,
+      const PathBound& path_bound,
+      std::vector<std::pair<double, double>>* const convergent_abc_bound);
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
@@ -233,6 +246,8 @@ class PathBoundDecider : public Task {
 
   std::pair<double, double> adc_s_occ_;
   std::pair<double, double> adc_l_occ_;
+
+  PathBoundDeciderConfig task_config_;
 };
 
 }  // namespace planning

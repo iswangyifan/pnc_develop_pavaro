@@ -36,7 +36,8 @@ message PathBoundDeciderConfig {
   optional double pull_over_obstacle_buffer = 13;
   optional double pull_over_lon_search_coeff = 14;
   optional double pull_over_lat_search_coeff = 15;
-
+  optional double adc_bound_convergence_start_s = 16 [default = 0.0];
+  optional double adc_bound_convergence_rate = 17 [default = 0.0];
 }
 
 message PathOptimizerConfig {
