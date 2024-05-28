@@ -20,12 +20,19 @@ class Task {
  public:
   Task(const pnc::TaskConfig& config, 
        const std::shared_ptr<PlanningInternal>& internal);
+
   virtual ~Task() = default;
+
   virtual void Init(const pnc::TaskConfig& config) = 0;
+  
   virtual void Reset() = 0;
 
-  virtual bool Process(std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame);
+  virtual bool Process(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info, 
+      Frame* const frame);
+
   virtual bool Process(Frame* frame);
+
   const std::string& name() const {
     return name_;
   }

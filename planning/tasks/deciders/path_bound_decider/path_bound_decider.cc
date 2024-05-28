@@ -17,17 +17,21 @@
 #include "common/util/truck_helper.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/path_matcher.h"
+#include "pnc_map/topology_cognition/road_topology_helper.h"
 
 namespace deepway {
 namespace planning {
 namespace {
-// PathBoundPoint contains: (s, l_min, l_max).
-using PathBoundPoint = std::tuple<double, double, double>;
-// PathBound contains a vector of PathBoundPoint.
-using PathBound = std::vector<PathBoundPoint>;
-// ObstacleEdge contains: (is_start_s, s, l_min, l_max, obstacle_id).
-using ObstacleEdge = std::tuple<int, double, double, double, std::string>;
+// // PathBoundPoint contains: (s, l_min, l_max).
+// using PathBoundPoint = std::tuple<double, double, double>;
+// // PathBound contains a vector of PathBoundPoint.
+// using PathBound = std::vector<PathBoundPoint>;
+// // ObstacleEdge contains: (is_start_s, s, l_min, l_max, obstacle_id).
+// using ObstacleEdge = std::tuple<int, double, double, double, std::string>;
 
+using PathBoundPoint = PathBoundDecider::PathBoundPoint;
+using PathBound = PathBoundDecider::PathBound;
+using ObstacleEdge = PathBoundDecider::ObstacleEdge;
 using ObstacleBoundSection = PathBoundDecider::ObstacleBoundSection;
 }  // namespace
 
@@ -118,10 +122,13 @@ void PrintBound(const std::string& bound_name, const PathBound& bound) {
 PathBoundDecider::PathBoundDecider(
     const pnc::TaskConfig& config,
     const std::shared_ptr<PlanningInternal>& internal)
-    : Task(config, internal) {}
+    : Task(config, internal) {
+  task_config_ = config_.path_bound_decider_config();
+}
 
 void PathBoundDecider::Init(const pnc::TaskConfig& config) { 
   config_ = config; 
+  task_config_ = config_.path_bound_decider_config();
 }
 
 void PathBoundDecider::Reset() {}
@@ -139,6 +146,8 @@ bool PathBoundDecider::Process(
     return false;
   }
 
+  Task::Process(reference_line_info, frame);
+
   auto* path_boundary = reference_line_info->mutable_path_boundary();
   std::string blocking_obstacle_id;
   bool is_bound_clear = true;  // There is no obstacles
@@ -153,8 +162,8 @@ bool PathBoundDecider::Process(
   // Get the lateral shift info.
   std::pair<double, double> shift_distance = 
       UpdateShiftDistance(reference_line_info->reference_line());
-  ADEBUG << "shift distance to left " << std::get<0>(shift_distance) << " m, "
-         << "shift distance to right " << std::get<1>(shift_distance) << " m.";
+  ADEBUG << "Shift distance to Left " << std::get<0>(shift_distance) << " m, "
+         << "Shift distance to Right " << std::get<1>(shift_distance) << " m.";
 
   // Calculate adc bound by adc bounding box and lateral speed.
   std::pair<double, double> adc_bound = 
@@ -751,10 +760,10 @@ void PathBoundDecider::InitPathBoundDecider(
   trailer_start_s_ = adc_frenet_s_;
   adc_frenet_l_ = l;
 
-  ADEBUG << " adc_frenet_s_ = " << adc_frenet_s_
-         << " adc_frenet_l_ = " << adc_frenet_l_
-         << " adc_frenet_sd_ = " << adc_frenet_sd_
-         << " adc_frenet_ld_ = " << adc_frenet_ld_;
+  ADEBUG << "adc_frenet_s_ = " << adc_frenet_s_
+         << ", adc_frenet_l_ = " << adc_frenet_l_
+         << ",  adc_frenet_sd_ = " << adc_frenet_sd_
+         << ", adc_frenet_ld_ = " << adc_frenet_ld_;
 
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
   adc_length_ = truck_config.tractor_config().length();
@@ -775,22 +784,21 @@ void PathBoundDecider::InitPathBoundDecider(
   }
   ADEBUG << "adc_width_ = " << adc_width_ << ", adc_length_ = " << adc_length_;
 
-  const auto& task_config = config_.path_bound_decider_config();
   s_range_start_ = trailer_start_s_;
   double max_speed_limit = FLAGS_enable_map_speed_limit ? 
       reference_line.max_speed_limit() : 90.0 /3.6;
   s_range_end_ =
       std::fmin(reference_line.length(),
-                adc_frenet_s_ + std::fmax(task_config.s_horizon(),
+                adc_frenet_s_ + std::fmax(task_config_.s_horizon(),
                                           max_speed_limit * FLAGS_trajectory_time_length));
-  s_resolution_ = task_config.s_resolution();
-  ADEBUG << "s range of cal path bound: (" << s_range_start_ << "," << s_range_end_ << ")";
+  s_resolution_ = task_config_.s_resolution();
+  ADEBUG << "s range of path bound: (" << s_range_start_ << " ~ " << s_range_end_ << ")";
   // ADEBUG << "s resolution is" << s_resolution_;
   ADEBUG << "reference line length: " << reference_line.length();
-  // ADEBUG << "std::fmax " << task_config.s_horizon() << " " 
+  // ADEBUG << "std::fmax " << task_config_.s_horizon() << " " 
   //                        << reference_line.max_speed_limit() << " " 
   //                        << FLAGS_trajectory_time_length << " " <<
-  //  std::fmax(task_config.s_horizon(), reference_line.max_speed_limit() * FLAGS_trajectory_time_length);
+  //  std::fmax(task_config_.s_horizon(), reference_line.max_speed_limit() * FLAGS_trajectory_time_length);
 
 }
 
@@ -940,7 +948,7 @@ bool PathBoundDecider::GenerateRegularFallBackBound(
   // Decide a rough boundary based on lane info and ADC's position
   if (!GetBoundaryFromLanesAndADC(reference_line_info, shift_distance,
                                   adc_bound, fallback_bound)) {
-    AERROR << "Failed to decide a rough fallback boundary based on "
+    AERROR << "Failed to decide a fallback boundary based on "
               "road information.";
     return false;
   }
@@ -1024,12 +1032,11 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
         pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
   }
   
-  const auto& task_config = config_.path_bound_decider_config();
   int path_blocked_idx = -1;
   for (size_t i = 0; i < obstacles_bound->size(); ++i) {
     double width_limited_by_kappa = GetWidthAccordingKappa(
         adc_length_for_extend_bound, adc_width_, filted_kappas_.at(i),
-        task_config.adc_bound_buffer() * 2); //task_config.adc_bound_buffer() : 0.3
+        task_config_.adc_bound_buffer() * 2); //task_config_.adc_bound_buffer() : 0.3
     // ADEBUG << "width_limited_by_kappa " << width_limited_by_kappa;
     if (!UpdatePathBoundWithKappa(i, std::get<2>(obstacles_bound->at(i)), 
                                   std::get<1>(obstacles_bound->at(i)),
@@ -1739,11 +1746,11 @@ std::pair<double, double> PathBoundDecider::UpdateShiftDistance(
   if (lateral_shift_status.type() == LateralShiftStatus::LEFT) {
     shift_distance_to_left = lateral_shift_status.distance_m();
     right_lane_bound_soft_ = false;
-    ADEBUG << "right path_bound type is hard.";
+    ADEBUG << "Right path_bound type is hard. Because of Shfit Left.";
   } else if (lateral_shift_status.type() == LateralShiftStatus::RIGHT) {
     shift_distance_to_right = lateral_shift_status.distance_m();
     left_lane_bound_soft_ = false;
-    ADEBUG << "left path_bound type is hard.";
+    ADEBUG << "Left path_bound type is hard. Because of Shfit Right.";
   }
 
   // cancle shift if kappa is larger than set value
@@ -1789,11 +1796,16 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
           ? pnc::TruckConfigProvider::GetConfig().trailer_config().length()
           : pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
 
-  const auto task_config = config_.path_bound_decider_config();
-  double past_lane_left_width = task_config.default_lane_width() / 2.0;
-  double past_lane_right_width = task_config.default_lane_width() / 2.0;
+  double past_lane_left_width = task_config_.default_lane_width() / 2.0;
+  double past_lane_right_width = task_config_.default_lane_width() / 2.0;
 
   const auto& reference_line = reference_line_info.reference_line();
+
+  std::vector<std::pair<double, double>> convergent_abc_bound;
+  if (!ConvergentADCBound(adc_bound, *path_bound, &convergent_abc_bound)) {
+    AERROR << "Convergent ADC Bound Error.";
+    return false;
+  }
 
   for (size_t i = 0; i < path_bound->size(); ++i) {
     double curr_s = std::get<0>((*path_bound)[i]);
@@ -1816,14 +1828,14 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
 
     // extend path bounds to include ADC .
     double curr_left_bound =
-        std::fmax(curr_left_bound_lane, std::get<0>(adc_bound));
+        std::fmax(curr_left_bound_lane, std::get<0>(convergent_abc_bound[i]));
     double curr_right_bound =
-        std::fmin(curr_right_bound_lane, std::get<1>(adc_bound));
+        std::fmin(curr_right_bound_lane, std::get<1>(convergent_abc_bound[i]));
 
     // 3. Update the boundary by adc bound.
     double width_limited_by_kappa = GetWidthAccordingKappa(
         adc_length_for_extend_bound, adc_width_, filted_kappas_.at(i),
-        task_config.adc_bound_buffer() * 2);
+        task_config_.adc_bound_buffer() * 2);
     // ADEBUG << "width_limited_by_kappa " << width_limited_by_kappa;
 
     if (!UpdatePathBoundWithKappa(i, curr_left_bound, curr_right_bound,
@@ -1956,18 +1968,17 @@ PathBoundDecider::ADCBoundWithBuffer(
     } 
   }
 
-  const auto& task_config = config_.path_bound_decider_config();
   double adc_speed_buffer = (adc_frenet_ld_ > 0 ? 1.0 : -1.0) * adc_frenet_ld_ *
                               adc_frenet_ld_ /
-                                task_config.max_lateral_acceleration() / 2.0;
-  ADEBUG << "adc_speed_buffer " << adc_speed_buffer;
+                                task_config_.max_lateral_acceleration() / 2.0;
+  ADEBUG << "adc_speed_buffer: " << adc_speed_buffer;
 
   adc_bound_left =
       std::fmax(adc_bound_left, adc_bound_left + adc_speed_buffer) +
-        task_config.adc_bound_buffer();
+        task_config_.adc_bound_buffer();
   adc_bound_right =
       std::fmin(adc_bound_right, adc_bound_right + adc_speed_buffer) -
-        task_config.adc_bound_buffer();
+        task_config_.adc_bound_buffer();
   ADEBUG << "adc bound with buff, left buff: " << adc_bound_left 
          << ", right buff: " << adc_bound_right;
   adc_s_occ_ = std::make_pair(adc_bound_front, adc_bound_back);
@@ -2134,6 +2145,81 @@ double PathBoundDecider::GetWidthAccordingKappa(
                 radius + width / 2.0 + margin;
 
   return width_limit;
+}
+
+bool PathBoundDecider::ConvergentADCBound(
+    const std::pair<double, double>& adc_bound,
+    const PathBound& path_bound,
+    std::vector<std::pair<double, double>>* const convergent_abc_bound) {
+  constexpr double kMathEpsilon = 1e-5;
+
+  if (convergent_abc_bound == nullptr) {
+    AERROR << "Input ptr of convergent_abc_bound if nullptr.";
+    return false;
+  }
+
+  double adc_width = pnc::TruckConfigProvider::GetConfig()
+                                     .tractor_config()
+                                     .width() / 2.0;
+  double adc_width_buffer = task_config_.adc_bound_buffer();
+
+  int bound_size = path_bound.size();
+  double bound_start_s = std::get<0>(path_bound.front());
+  convergent_abc_bound->resize(bound_size);
+
+  std::string lane_id = reference_line_info_->path_id();
+  bool has_overlap_lane = RoadTopologyHelper::Instance()->HasOverlap(lane_id);
+
+  if (internal_->planning_status().lane_change_status().status() != 
+          LaneChangeStatus::LANE_CHANGE) {
+    for (size_t i = 0; i < bound_size; ++i) {
+      double ds = std::get<0>(path_bound[i]) - bound_start_s;
+      if (ds < task_config_.adc_bound_convergence_start_s() + kMathEpsilon) {
+        convergent_abc_bound->at(i) = adc_bound;
+      } else {
+        double ratio = std::exp(-task_config_.adc_bound_convergence_rate() * 
+                                (ds - task_config_.adc_bound_convergence_start_s()));
+        double left_adc_width = (adc_bound.first - adc_width - adc_width_buffer) * ratio 
+            + adc_width + adc_width_buffer;
+        double right_adc_width = (adc_bound.second + adc_width + adc_width_buffer) * ratio 
+            - adc_width - adc_width_buffer;
+        convergent_abc_bound->at(i).first = left_adc_width;
+        convergent_abc_bound->at(i).second = right_adc_width;
+      }
+    }
+  } else {
+    std::string ego_lane_id = frame_->ego_lane_id();
+    bool is_merge = false;
+    if (ego_lane_id != lane_id &&
+        has_overlap_lane) {
+      OverlapInfo::Type overlap_type = 
+          RoadTopologyHelper::Instance()->OverlapType(ego_lane_id, lane_id);
+      is_merge = overlap_type == OverlapInfo::Type::KMerge;
+    }
+
+    if (!has_overlap_lane || !is_merge) {
+      for (size_t i = 0; i < bound_size; ++i) {
+        convergent_abc_bound->at(i) = adc_bound;
+      }
+    } else {
+      for (size_t i = 0; i < bound_size; ++i) {
+        double ds = std::get<0>(path_bound[i]) - bound_start_s;
+        if (ds < task_config_.adc_bound_convergence_start_s() + kMathEpsilon) {
+          convergent_abc_bound->at(i) = adc_bound;
+        } else {
+          double ratio = std::exp(-task_config_.adc_bound_convergence_rate() * 
+                                  (ds - task_config_.adc_bound_convergence_start_s()));
+          double left_adc_width = (adc_bound.first - adc_width - adc_width_buffer) * ratio 
+              + adc_width + adc_width_buffer;
+          double right_adc_width = (adc_bound.second + adc_width + adc_width_buffer) * ratio 
+              - adc_width - adc_width_buffer;
+          convergent_abc_bound->at(i).first = left_adc_width;
+          convergent_abc_bound->at(i).second = right_adc_width;
+        }
+      }
+    }
+  }
+  return true;
 }
 
 void PathBoundDecider::DrawPullOverInfo(
