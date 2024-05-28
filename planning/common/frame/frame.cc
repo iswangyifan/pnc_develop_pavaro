@@ -190,6 +190,40 @@ bool Frame::BuildReferenceLineInfo(
           ego_lane_front_length + length_thr) {
         ego_lane_length = (*overlap_iter)->reference_line().length();
         ego_lane_id_ = overlap_id;
+      } else {
+        // select the lane whose order is closer to last ego lane
+        std::list<std::shared_ptr<ReferenceLineInfo>>::iterator last_iter =
+            std::find_if(
+                reference_line_infos_.begin(), reference_line_infos_.end(),
+                [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                  return ref->reference_line().id() == last_ego_lane_id_;
+                });
+        std::list<std::shared_ptr<ReferenceLineInfo>>::iterator ego_iter =
+            std::find_if(
+                reference_line_infos_.begin(), reference_line_infos_.end(),
+                [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                  return ref->reference_line().id() == ego_lane_id_;
+                });
+        if (last_iter == reference_line_infos_.end() ||
+            ego_iter == reference_line_infos_.end()) {
+          continue;
+        }
+        pnc::LaneOrder last_lane_order =
+            (*last_iter)->reference_line().lane_order();
+        pnc::LaneOrder ego_lane_order =
+            (*ego_iter)->reference_line().lane_order();
+        pnc::LaneOrder overlap_lane_order =
+            (*overlap_iter)->reference_line().lane_order();
+        int order_diff_ego_to_last =
+            std::abs(static_cast<int>(ego_lane_order) -
+                     static_cast<int>(last_lane_order));
+        int order_diff_overlap_to_last =
+            std::abs(static_cast<int>(overlap_lane_order) -
+                     static_cast<int>(last_lane_order));
+        if (order_diff_overlap_to_last < order_diff_ego_to_last) {
+          ego_lane_length = (*overlap_iter)->reference_line().length();
+          ego_lane_id_ = overlap_id;
+        }
       }
     }
   }
