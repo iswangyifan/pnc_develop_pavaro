@@ -7,6 +7,7 @@
 
 #include "planning/common/obstacle/obstacle.h"
 #include "planning/tasks/task.h"
+
 namespace deepway {
 namespace planning {
 

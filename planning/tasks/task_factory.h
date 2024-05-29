@@ -17,7 +17,9 @@ namespace planning {
 
 class TaskFactory {
  public:
-  static bool Init(const PlanningConfig& config, const std::shared_ptr<PlanningInternal>& internal);
+  static bool Init(
+      const PlanningConfig& config, 
+      const std::shared_ptr<PlanningInternal>& internal);
 
   static std::shared_ptr<Task> CreateTask(
       const pnc::TaskConfig& config);

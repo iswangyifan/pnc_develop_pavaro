@@ -113,7 +113,7 @@ class Obstacle {
   void EraseStBoundary() { st_boundary_ = STBoundary(); }
 
  private:
-  std::string id_;
+  std::string id_ = "";
   int32_t perception_id_ = 0;
   bool is_static_ = false;
   bool is_virtual_ = false;

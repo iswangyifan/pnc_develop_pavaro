@@ -1300,6 +1300,19 @@ void DebugTool::PublishPlanningOverlayText() {
     }
     planning_ss << " path_id: " << planning_traj_->lane_change_status.path_id;
     planning_ss << "\n";
+
+    planning_ss << "lane_borrow_status: ";
+    if (planning_traj_->lane_borrow_status.side_pass_direction == planning_msgs::msg::LaneBorrowStatus::NONE) {
+      planning_ss << "NONE";
+    } else  if (planning_traj_->lane_borrow_status.side_pass_direction == planning_msgs::msg::LaneBorrowStatus::LEFT_BORROW) {
+      planning_ss << "LEFT";
+    } else if (planning_traj_->lane_borrow_status.side_pass_direction == planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW) {
+      planning_ss << "RIGHT";
+    }
+    planning_ss << " Nudge Obtacle: ";
+    planning_ss << planning_traj_->lane_borrow_status.front_static_obstacle_id;
+    planning_ss << "\n";
+
     planning_ss << "turn_signal: ";
     if (planning_traj_->turn_signal ==
         common_msgs::msg::VehicleSignal::TURN_NONE) {

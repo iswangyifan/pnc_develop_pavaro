@@ -225,6 +225,14 @@ class PathBoundDecider : public Task {
       const PathBound& path_bound,
       std::vector<std::pair<double, double>>* const convergent_abc_bound);
 
+  bool ExpandLaneBoundWithLaneBorrow(
+      const PathBound& path_bound,
+      std::vector<std::pair<double, double>>* expand_lane_width);
+
+  std::string NudgeObstacleID();
+
+  std::pair<double, double> NudgeObstacleAddtionalBuffer();
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;

@@ -20,6 +20,32 @@ default_task_config: {
 }
 
 default_task_config: {
+  task_type: LANE_BORROW_DECIDER
+  lane_borrow_decider_config {
+    enabled: true
+    lane_borrow_max_speed: 11.5
+    forward_check_time: 6.0
+    forward_check_min_distance: 40.0
+    default_lane_width: 3.75
+    safe_distance_of_pass_obstacle: 0.2
+    pass_obstacle_max_invade_to_nudge: 1.0
+    adjacent_obstacle_threshold: 20.0
+    ego_lane_check_distance_front_nudge_obstacle: 30.0
+    max_safe_distance_back_time: 8.0
+    min_safe_distance_back_time: 0.5
+    min_safe_distance_back_distance: 5.0
+    min_speed_ratio: 0.9
+    max_speed_ratio: 1.8
+    front_check_distance_lane_borrow_direction: 30.0
+    back_check_distance_lane_borrow_direction: 30.0
+    max_lane_borrow_time: 25.0
+    hold_on_nudge_count: 10
+    hold_on_cancle_count: 10
+    hold_on_nudge_obstacle_count: 10
+  }
+}
+
+default_task_config: {
   task_type: PATH_BOUND_DECIDER
   path_bound_decider_config {
     enabled: true
@@ -39,6 +65,10 @@ default_task_config: {
     pull_over_lat_search_coeff: 1.5
     adc_bound_convergence_start_s: 30.0
     adc_bound_convergence_rate: 0.05
+    nudge_front_distance: 30.0
+    nudge_back_distance: 30.0
+    nudge_obstacle_l_buffer_additional: 0.5
+    max_nudge_lane_bound: 2.7
   }
 }
 
@@ -47,7 +77,7 @@ default_task_config: {
   path_optimizer_config {
     enabled: true
     enable_multi_thread: true
-    defalut_weights {
+    default_weights {
       speed: 2.78
       weights {
         l: 10.0
@@ -57,7 +87,7 @@ default_task_config: {
         dkappa: 2780000.0
       }
     }
-    defalut_weights {
+    default_weights {
       speed: 5.56
       weights {
         l: 10.0
@@ -67,7 +97,7 @@ default_task_config: {
         dkappa: 3000000.0
       }
     }
-    defalut_weights {
+    default_weights {
       speed: 8.33
       weights {
         l: 10.0
@@ -77,7 +107,7 @@ default_task_config: {
         dkappa: 8000000.0
       }
     }
-    defalut_weights {
+    default_weights {
       speed: 11.11
       weights {
         l: 10.0
@@ -87,7 +117,7 @@ default_task_config: {
         dkappa: 300000000.0
       }
     }
-    defalut_weights {
+    default_weights {
       speed: 13.89
       weights {
         l: 10.0
@@ -97,7 +127,7 @@ default_task_config: {
         dkappa: 2000000000.0
       }
     }
-    defalut_weights {
+    default_weights {
       speed: 16.67
       weights {
         l: 10.0
@@ -107,7 +137,7 @@ default_task_config: {
         dkappa: 2500000000.0
       }
     }
-    defalut_weights {
+    default_weights {
       speed: 19.44
       weights {
         l: 10.0
@@ -117,7 +147,7 @@ default_task_config: {
         dkappa: 6000000000.0
       }
     }
-    defalut_weights {
+    default_weights {
       speed: 22.22
       weights {
         l: 10.0

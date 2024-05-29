@@ -9,6 +9,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "planning_task_config.pb.h"
+
 namespace deepway {
 namespace planning {
 
@@ -426,7 +427,7 @@ bool LateralShiftDecider::UpdateADCState(
       reference_line_info.reference_line();
   const pnc::TrajectoryPoint& planning_start_point =
       frame.planning_start_point();
-  auto adc_sl_info =
+  pnc::FrenetFramePoint adc_sl_info =
       reference_line.GetFrenetPoint(planning_start_point.path_point());
   adc_frenet_s_ = adc_sl_info.s();
   adc_frenet_l_ = adc_sl_info.l();

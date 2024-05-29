@@ -54,6 +54,10 @@ class Frame {
     return reference_line_infos_;
   }
 
+  const int ReferenceLineInfoSize() const {
+    return reference_line_infos_.size();
+  }
+
   const Obstacle* CreateStopObstacle(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::string& obstacle_id, const double obstacle_s);

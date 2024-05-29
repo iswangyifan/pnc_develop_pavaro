@@ -224,6 +224,26 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   } else {
   }
 
+  if (proto.has_lane_borrow_status()) {
+    if (proto.lane_borrow_status().is_in_lane_borrow_scenario()) {
+      msg_ptr->lane_borrow_status.is_in_lane_borrow_scenario = true;
+    } else {
+      msg_ptr->lane_borrow_status.is_in_lane_borrow_scenario = false;
+    }
+
+    if (proto.lane_borrow_status().side_pass_direction() == planning::LaneBorrowStatus::NONE) {
+      msg_ptr->lane_borrow_status.side_pass_direction = planning_msgs::msg::LaneBorrowStatus::NONE;
+    } else if (proto.lane_borrow_status().side_pass_direction() == planning::LaneBorrowStatus::LEFT_BORROW) {
+      msg_ptr->lane_borrow_status.side_pass_direction = planning_msgs::msg::LaneBorrowStatus::LEFT_BORROW;
+    } else if (proto.lane_borrow_status().side_pass_direction() == planning::LaneBorrowStatus::RIGHT_BORROW) {
+      msg_ptr->lane_borrow_status.side_pass_direction = planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW;
+    }
+    if (proto.lane_borrow_status().front_static_obstacle_id() != "") {
+      msg_ptr->lane_borrow_status.front_static_obstacle_id =
+        std::stoi(proto.lane_borrow_status().front_static_obstacle_id());
+    }
+  }
+
   if (proto.has_debug()) {
     DebugConversion(proto.debug(), &(msg_ptr->debug));
   }

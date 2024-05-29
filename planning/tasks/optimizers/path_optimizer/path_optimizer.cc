@@ -216,7 +216,7 @@ bool PathOptimizer::LookupOptimizerWights(
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
 
   auto weights_scheduler = 
-      config_.path_optimizer_config().defalut_weights();
+      config_.path_optimizer_config().default_weights();
   if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
     AINFO << "IN LaneChange!";
     weights_scheduler = config_.path_optimizer_config().lane_change_weights();
