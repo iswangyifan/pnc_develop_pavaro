@@ -182,9 +182,16 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
 
   // 5.  steering wheel rate limit
-  const double steer_rate_limited_by_speed =
+  double steer_rate_limited_by_speed =
       max_steer_rate_ *
       steer_rate_limit_table_->Interpolate(pnc::TruckStateProvider::speed());
+
+  if ((std::fabs(real_steer_angel_limit - injector_->steering()) > 0.017 * 4) && std::fabs(cmd->debug().mpc_sl_debug().matched_position_point().path_point().kappa()) > 0.02) {
+    steer_rate_limited_by_speed *= 2;
+  } 
+  AINFO << "steer_rate_limited_by_speed: " << steer_rate_limited_by_speed;
+
+
   steer_angle = pnc::Clamp(
       steer_angle,
       pre_steering_angle_ - steer_rate_limited_by_speed * FLAGS_control_period,
