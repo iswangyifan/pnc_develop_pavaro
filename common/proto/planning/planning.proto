@@ -66,4 +66,6 @@ message ADCTrajectory {
   optional bool pull_over_hold_req = 23 [default = false];
 
   optional bool hnp_exit_req = 24 [default = false];
+
+  optional LaneBorrowStatus lane_borrow_status = 25;
 }

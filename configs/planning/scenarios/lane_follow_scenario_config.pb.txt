@@ -4,6 +4,7 @@ stage_config: {
   stage_type: LANE_FOLLOW_DEFAULT_STAGE
   enabled: true
   task_type: LATERAL_SHIFT_DECIDER
+  task_type: LANE_BORROW_DECIDER
   task_type: PATH_BOUND_DECIDER
   task_type: PATH_OPTIMIZER
   task_type: PATH_DECIDER

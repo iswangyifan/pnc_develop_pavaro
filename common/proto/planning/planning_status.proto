@@ -18,6 +18,7 @@ message PlanningStatus {
   optional PathPointToPassThrough path_point_to_pass_through = 6;   // mandatory pass through this point for path plan
   optional ParkingSpace parking_space = 7;
   optional LaneBreakDeciderStatus lane_break_decider_status = 8;
+  optional LaneBorrowStatus lane_borrow_status = 9;
 }
 
 message PathPointToPassThrough {
@@ -82,4 +83,17 @@ message LaneBreakDeciderStatus {
   }
   
   optional Status status = 1;
+}
+
+message LaneBorrowStatus {
+  enum LaneBorrowDirection {
+    NONE = 0;
+    LEFT_BORROW = 1;
+    RIGHT_BORROW = 2;
+  }
+  optional bool is_in_lane_borrow_scenario = 1 [default = false];
+  optional string front_static_obstacle_id = 2 [default = ""];
+  optional LaneBorrowDirection side_pass_direction = 3;
+  optional double lane_borrow_start_time = 4;
+  optional string path_id = 5;
 }

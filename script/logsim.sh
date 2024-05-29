@@ -1,6 +1,6 @@
 #!/bin/bash
 
-core_dir=/opt/cache
+core_dir=/deepway/core
 [ ! -d ${core_dir} ] && mkdir -p ${core_dir}
 ulimit -c unlimited
 sudo sysctl -w kernel.core_pattern=${core_dir}/core.%e.%p

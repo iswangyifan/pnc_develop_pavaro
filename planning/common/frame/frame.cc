@@ -232,6 +232,8 @@ bool Frame::BuildReferenceLineInfo(
   //        << (pnc::Time::NowInSeconds() - time_1) * 1e3 << " ms";
   refline_info_build_time_ = (pnc::Time::NowInSeconds() - time_1) * 1e3;
 
+  ADEBUG << "Ego lane id: " << ego_lane_id_;
+
   return !ego_lane_id_.empty();
 }
 

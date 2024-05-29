@@ -461,8 +461,9 @@ bool ReferenceLine::IsOnLane(const planning::SLBoundary& sl_boundary) const {
          sl_boundary.end_l() >= -right_width;
 }
 
-bool ReferenceLine::IsOnLane(const planning::SLBoundary& sl_boundary,
-              const double& lat_buffer) const {
+bool ReferenceLine::IsOnLane(
+    const planning::SLBoundary& sl_boundary,
+    const double& lat_buffer) const {
   if (sl_boundary.end_s() < 0 || sl_boundary.start_s() > length_) {
     return false;
   }

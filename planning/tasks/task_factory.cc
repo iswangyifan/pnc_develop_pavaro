@@ -5,6 +5,7 @@
 #include "planning/tasks/task_factory.h"
 
 #include "planning/tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
+#include "planning/tasks/deciders/lane_borrow_decider/lane_borrow_decider.h"
 #include "planning/tasks/deciders/path_bound_decider/path_bound_decider.h"
 #include "planning/tasks/optimizers/path_optimizer/path_optimizer.h"
 #include "planning/tasks/deciders/path_decider/path_decider.h"
@@ -61,6 +62,8 @@ std::shared_ptr<Task> TaskFactory::CreateTask(const pnc::TaskType& task_type) {
 void TaskFactory::RegisterTasks(const std::shared_ptr<PlanningInternal>& internal) {
   task_map_[pnc::TaskType::LATERAL_SHIFT_DECIDER] = std::make_shared<LateralShiftDecider>(
       default_task_coinfig_map_[pnc::TaskType::LATERAL_SHIFT_DECIDER], internal);
+  task_map_[pnc::TaskType::LANE_BORROW_DECIDER] = std::make_shared<LaneBorrowDecider>(
+      default_task_coinfig_map_[pnc::TaskType::LANE_BORROW_DECIDER], internal);
   task_map_[pnc::TaskType::PATH_BOUND_DECIDER] = std::make_shared<PathBoundDecider>(
       default_task_coinfig_map_[pnc::TaskType::PATH_BOUND_DECIDER], internal);
   task_map_[pnc::TaskType::PATH_OPTIMIZER] = std::make_shared<PathOptimizer>(

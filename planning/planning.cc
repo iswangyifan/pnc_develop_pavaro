@@ -384,6 +384,11 @@ void Planning::FillPlanningPb(const bool replan,
     ptr_trajectory_pb->mutable_lane_change_status()->CopyFrom(
         internal_->planning_status().lane_change_status());
   }
+
+  if (internal_->planning_status().has_lane_borrow_status()) {
+    ptr_trajectory_pb->mutable_lane_borrow_status()->CopyFrom(
+        internal_->planning_status().lane_borrow_status());
+  }
   
   FillVehicleSignal(ptr_trajectory_pb);
 
