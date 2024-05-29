@@ -680,8 +680,8 @@ void Frame::TrafficLightDecider() {
          << ", stop_line_s: " << stop_line_s;
   
   double distance = stop_line_s - ego_front_edge_s;
-  if (distance < 0.0 || distance > 120.0) {
-    ADEBUG << "Stop line's distance not in [0, 120]";
+  if (distance < -5.0 || distance > 120.0) {
+    ADEBUG << "Stop line's distance not in [-5.0, 120]";
     return;
   }
 
