@@ -203,10 +203,10 @@ bool LaneBorrowDecider::IsNecessaryToBorrowLane(
     return false;
   }
 
-  if (!IsLaneMarkingAllow(static_obstacle, *direction)) {
-    ADEBUG << "Lane marker of Lane Borrow direction if not satisfed.";
-    return false;
-  }
+  // if (!IsLaneMarkingAllow(static_obstacle, *direction)) {
+  //   ADEBUG << "Lane marker of Lane Borrow direction if not satisfed.";
+  //   return false;
+  // }
 
   if (!IsLaneBorrowSafety(static_obstacle, *direction)) {
     ADEBUG << "Lane Borrow is not safy.";
