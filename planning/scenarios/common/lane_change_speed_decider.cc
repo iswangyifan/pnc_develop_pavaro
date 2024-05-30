@@ -92,6 +92,44 @@ bool LaneChangeSpeedDecider::Process(
   //          << ", " << sample.first[1] << ", " << sample.first[2]
   //          << "], cost: " << sample.second;
   // }
+
+  if (!ret) {
+    double ego_front_edge_s =
+        init_state[0] + truck_config_.tractor_config().length() -
+        truck_config_.tractor_config().back_overhang_length();
+    double front_obst_back_edge_s = ego_lane_front_closest_obs.first[0] -
+                                    ego_lane_front_closest_obs.second / 2;
+    double distance_to_front = front_obst_back_edge_s - ego_front_edge_s;
+    if (ego_lane_front_closest_obs.first[1] <
+            lane_decider_config_.static_obstacle_speed_threshold() &&
+        distance_to_front < 80.0) {
+      ADEBUG << "distance to front obst: " << distance_to_front
+             << ", force to decelerate";
+      double target_speed = 2.0;
+      double target_distance = 30.0;
+      double target_acc, target_time;
+      if (distance_to_front > target_distance) {
+        double average_speed = (init_state[1] + target_speed) / 2;
+        target_time = (distance_to_front - target_distance) / average_speed;
+        target_acc = (target_speed - init_state[1]) / target_time;
+        target_acc = std::max(-2.0, std::min(0.0, target_acc));
+      } else {
+        target_speed = 1.0;
+        if (init_state[1] > target_speed) {
+          target_time = 2.0;
+          target_acc = (target_speed - init_state[1]) / target_time;
+        } else {
+          target_time = 0.0;
+          target_acc = 0.0;
+          target_speed = init_state[1];
+        }
+        target_acc = std::max(-2.0, std::min(0.0, target_acc));
+      }
+      *feasible_state = {target_acc, target_speed, target_time};
+      ret = true;
+    }
+  }
+
   if (!ret) {
     ADEBUG << "LaneChangeSpeedDecider: Can't find feasible space!";
   }
