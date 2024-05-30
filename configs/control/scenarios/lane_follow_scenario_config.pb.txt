@@ -618,24 +618,20 @@ stage_config: {
       steer_rate_gain_scheduler: {
         scheduler {
           speed: 2.5
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 4.17
           ratio: 1.0
         }
         scheduler {
-          speed: 10
-          ratio: 1.0
+          speed: 5.56
+          ratio: 0.8
         }
         scheduler {
-          speed: 15
-          ratio: 0.4
-        }
-        scheduler {
-          speed: 20
-          ratio: 0.35
-        }
-        scheduler {
-          speed: 25
-          ratio: 0.35
-        }
+          speed: 8.33
+          ratio: 0.3
+        } 
       }      
       steer_gain_scheduler: {
         scheduler {
@@ -985,6 +981,25 @@ stage_config: {
           ratio: 0.0375
         }      
       }
+      steer_rate_bound_gain_scheduler:
+      {
+        scheduler {
+          speed: 2.5
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 4.17
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.56
+          ratio: 0.8
+        }
+        scheduler {
+          speed: 8.33
+          ratio: 0.3
+        }      
+      }      
     }
   }
 }

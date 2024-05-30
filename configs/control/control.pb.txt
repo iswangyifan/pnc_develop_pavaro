@@ -25,6 +25,108 @@ truck_state_config {
   process_nosie_covariance: 0.2
   measure_covariance: 0.1
   go_straight_distance: 100
+  max_acceleration_capacity_scheduler{
+    scheduler {
+      speed_kph: 30
+      weight_t: 11.4
+      max_acceleration: 1.0
+    }
+    scheduler {
+      speed_kph: 30
+      weight_t: 17.3
+      max_acceleration: 1.0
+    }
+    scheduler {
+      speed_kph: 30
+      weight_t: 33.1
+      max_acceleration: 1.0
+    }
+    scheduler {
+      speed_kph: 30
+      weight_t: 49
+      max_acceleration: 1.0
+    }
+    scheduler {
+      speed_kph: 34
+      weight_t: 11.4
+      max_acceleration: 0.6
+    }
+    scheduler {
+      speed_kph: 34
+      weight_t: 17.3
+      max_acceleration: 0.6
+    }
+    scheduler {
+      speed_kph: 34
+      weight_t: 33.1
+      max_acceleration: 0.6
+    }
+    scheduler {
+      speed_kph: 34
+      weight_t: 49
+      max_acceleration: 0.6
+    }
+    scheduler {
+      speed_kph: 38
+      weight_t: 11.4
+      max_acceleration: 0.6
+    }
+    scheduler {
+      speed_kph: 38
+      weight_t: 17.3
+      max_acceleration: 0.6
+    }
+    scheduler {
+      speed_kph: 38
+      weight_t: 33.1
+      max_acceleration: 0.6
+    }
+    scheduler {
+      speed_kph: 38
+      weight_t: 49
+      max_acceleration: 0.6
+    }
+    scheduler {
+      speed_kph: 42
+      weight_t: 11.4
+      max_acceleration: 1.0
+    }
+    scheduler {
+      speed_kph: 42
+      weight_t: 17.3
+      max_acceleration: 1.0
+    }
+    scheduler {
+      speed_kph: 42
+      weight_t: 33.1
+      max_acceleration: 1.0
+    }
+    scheduler {
+      speed_kph: 42
+      weight_t: 49
+      max_acceleration: 0.74
+    }
+    scheduler {
+      speed_kph: 90
+      weight_t: 11.4
+      max_acceleration: 0.98
+    }
+    scheduler {
+      speed_kph: 90
+      weight_t: 17.3
+      max_acceleration: 0.54
+    }
+    scheduler {
+      speed_kph: 90
+      weight_t: 33.1
+      max_acceleration: 0.23
+    }
+    scheduler {
+      speed_kph: 90
+      weight_t: 49
+      max_acceleration: 0.13
+    }
+  }
 }
 
 
