@@ -712,8 +712,8 @@ stage_config: {
       kappa_threshold: 0.02
       kappa_steer_gain: 20.0
       kappa_lateral_gain: 50.0
-      decelerate_threshold: -1.3
-      decelerate_station_gain: 1.0
+      decelerate_threshold: -1.2
+      decelerate_station_gain: 10.0
       
        lat_err_gain_scheduler: {
         scheduler {
