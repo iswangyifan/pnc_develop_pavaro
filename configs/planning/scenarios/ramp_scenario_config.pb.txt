@@ -30,7 +30,7 @@ stage_config: {
     path_optimizer_config {
       enabled: true
       enable_multi_thread: true
-      defalut_weights {
+      default_weights {
         speed: 2.0
         weights {
           area: 1.5
