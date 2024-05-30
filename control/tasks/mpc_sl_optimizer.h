@@ -60,6 +60,7 @@ class MpcSlOptimizer : public Task {
   double steer_ratio_ = 0.0;
   double steer_single_direction_max_degree_ = 0.0;  // maximum turn of steer
   double max_steer_degree_ = 0.0;  // maximum turn of vehicle wheel
+  double max_steer_rate_ = 0.0;
 
   double steering_tau_ = 0.0;
 
@@ -85,6 +86,7 @@ class MpcSlOptimizer : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> speed_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> mpc_ts_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_bound_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_bound_table_;
 
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;

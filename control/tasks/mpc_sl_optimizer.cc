@@ -114,6 +114,9 @@ void MpcSlOptimizer::loadTruckParameter() {
   steer_single_direction_max_degree_ =
       truck_param_.tractor_config().max_steer_angle() / 180.0 * M_PI;
   max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
+
+  max_steer_rate_ = truck_param_.tractor_config().max_steer_angle_rate() /
+                    steer_ratio_ / 180.0 * M_PI;
   // ADEBUG << "max_steer_degree: " << max_steer_degree_;
 }
 
@@ -154,8 +157,11 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
       config_.steer_rate_weight_gain_scheduler();
   const auto& mpc_ts_scheduler = config_.mpc_ts_gain_scheduler();
   const auto& steer_bound_scheduler = config_.steer_bound_gain_scheduler();
+  const auto& steer_rate_bound_scheduler =
+      config_.steer_rate_bound_gain_scheduler();
 
-  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8;
+  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8,
+      xy9;
 
   for (const auto& scheduler : lat_err_scheduler.scheduler()) {
     xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
@@ -183,6 +189,10 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
 
   for (const auto& scheduler : steer_bound_scheduler.scheduler()) {
     xy8.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : steer_rate_bound_scheduler.scheduler()) {
+    xy9.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
 
   lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
@@ -235,6 +245,13 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
     return false;
   }
 
+  steer_rate_bound_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_rate_bound_table_->Init(xy9)) {
+    AERROR << "steer_rate_bound_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
   return true;
 }
 
@@ -249,15 +266,10 @@ void MpcSlOptimizer::InitControlBound() {
 
   // control rate bound
   lower_control_rate_bound_ = Eigen::VectorXd::Zero(control_size_);
-  lower_control_rate_bound_
-      << -1.0 * truck_param_.tractor_config().max_steer_angle_rate() /
-             steer_ratio_ / 180.0 * M_PI,
+  lower_control_rate_bound_ << -1.0 * max_steer_rate_,
       -1.0 * config_.vehicle_jerk_limit();
   upper_control_rate_bound_ = Eigen::VectorXd::Zero(control_size_);
-  upper_control_rate_bound_
-      << truck_param_.tractor_config().max_steer_angle_rate() / steer_ratio_ /
-             180.0 * M_PI,
-      config_.vehicle_jerk_limit();
+  upper_control_rate_bound_ << max_steer_rate_, config_.vehicle_jerk_limit();
 
   // ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_;
   // ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_;
@@ -468,18 +480,31 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 void MpcSlOptimizer::UpdateControlBound() {
   // control lower and upper bound, need change by model
   lower_control_bound_ << -1.0 * max_steer_degree_ *
-                              mpc_ts_interpolation_table_->Interpolate(
+                              steer_bound_interpolation_table_->Interpolate(
                                   pnc::TruckStateProvider::speed() * 3.6),
       -1 * truck_param_.tractor_config().max_deceleration();
   upper_control_bound_ << max_steer_degree_ *
-                              mpc_ts_interpolation_table_->Interpolate(
+                              steer_bound_interpolation_table_->Interpolate(
                                   pnc::TruckStateProvider::speed() * 3.6),
       truck_param_.tractor_config().max_acceleration();
+
+  // control rate bound
+  lower_control_rate_bound_ << -1.0 * max_steer_rate_ *
+                                   steer_rate_bound_table_->Interpolate(
+                                       pnc::TruckStateProvider::speed()),
+      -1.0 * config_.vehicle_jerk_limit();
+  upper_control_rate_bound_
+      << max_steer_rate_ * steer_rate_bound_table_->Interpolate(
+                               pnc::TruckStateProvider::speed()),
+      config_.vehicle_jerk_limit();
+
   mpc_solver_->SetControlBound(lower_control_bound_, upper_control_bound_,
                                lower_control_rate_bound_,
                                upper_control_rate_bound_);
   ADEBUG << "lower_control_bound_: " << lower_control_bound_;
   ADEBUG << "upper_control_bound_: " << upper_control_bound_;
+  ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_;
+  ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_;
 }
 
 void MpcSlOptimizer::UpdateMpcTs() {
@@ -949,7 +974,8 @@ void MpcSlOptimizer::PredictedTrajectoryCalculation(
     previous_speed = predicted_trajectory_[i].v();
 
     // AINFO << "i: " << i
-    //       << ",predicted_state:" << predicted_trajectory_[i].ShortDebugString();
+    //       << ",predicted_state:" <<
+    //       predicted_trajectory_[i].ShortDebugString();
 
     // compare reference and predicted
 
