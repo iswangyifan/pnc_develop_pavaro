@@ -138,6 +138,7 @@ bool LaneDecider::Process(Frame* const frame) {
       ADEBUG << "lane change need is not exsited in prerapre, update status "
                 "lane_change_prepare to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
+      reckless_lane_change_ = false;
     }
   } else if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
     PreDecisionForPullOver(&change_direction_);
