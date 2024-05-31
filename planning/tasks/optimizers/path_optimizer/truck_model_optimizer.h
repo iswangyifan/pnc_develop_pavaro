@@ -80,6 +80,10 @@ class TruckModelOptimizer {
     internal_ = internal;
   }
 
+  std::vector<std::pair<double, double>> smooth_kappas() const {
+    return smooth_kappas_;
+  } 
+
  private:
   void DrawSLDebugInfo(const std::vector<pnc::PathPoint>& path_points);
   bool InitLocalVirables(
@@ -145,6 +149,17 @@ class TruckModelOptimizer {
 
   double CalculateLateralConvergenceRate();
 
+  bool SmoothKappa(
+      const std::vector<pnc::PathPoint>& path_points,
+      std::vector<std::pair<double, double>>* const smooth_kappas);
+
+  double FindSmoothKappa(
+      const double s, 
+      const std::vector<std::pair<double, double>>& smooth_kappas);
+
+  bool IsInLargeCurveTurn(
+      const std::vector<pnc::PathPoint>& path_points);
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
@@ -177,6 +192,8 @@ class TruckModelOptimizer {
   // handle multiple scenario, such as LateralShift, PullOver/LaneChange happen together
   double target_lateral_shift_ = 0.0;
   std::vector<double> target_l_;
+
+  std::vector<std::pair<double, double>> smooth_kappas_;
 
   std::unordered_map<int, double> index_delta_s_map_;
   pnc::PathPoint planning_start_point_;

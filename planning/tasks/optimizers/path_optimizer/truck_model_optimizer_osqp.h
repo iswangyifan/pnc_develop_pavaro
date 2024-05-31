@@ -88,6 +88,10 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
     internal_ = internal;
   }
 
+  std::vector<std::pair<double, double>> smooth_kappas() const {
+    return smooth_kappas_;
+  } 
+
  protected:
   void CalculateKernelAndOffset(
       std::vector<c_float>* const P_data, 
@@ -215,6 +219,14 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
       std::vector<c_float>* const upper_bounds,
       int* const constraint_index);
 
+  bool SmoothKappa(
+      const std::vector<pnc::PathPoint>& path_points,
+      std::vector<std::pair<double, double>>* const smooth_kappas);
+
+  double FindSmoothKappa(
+      const double s, 
+      const std::vector<std::pair<double, double>>& smooth_kappas);
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
@@ -258,6 +270,8 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
   std::vector<EquilibriumPoint> equilibrium_points_;
 
   std::array<double, 4> scale_factor_ = {{1.0, 1.0, 1.0, 1.0}};
+
+  std::vector<std::pair<double, double>> smooth_kappas_;
 };
 
 } // namespace planning

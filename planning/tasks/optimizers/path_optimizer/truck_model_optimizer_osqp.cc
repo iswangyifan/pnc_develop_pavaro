@@ -12,6 +12,7 @@
 #include "common/logger/logger.h"
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "common/logger/logger.h"
+#include "common/math/linear_interpolation.h"
 
 namespace deepway {
 namespace planning {
@@ -349,6 +350,10 @@ void TruckModelOptimizerOSQP::CalculateReferencePoints(
   reference_points_.clear();
   index_delta_s_map_.clear();
 
+  std::vector<std::pair<double, double>> smooth_kappas;
+  SmoothKappa(reference_line.reference_points(), &smooth_kappas);
+  smooth_kappas_ = smooth_kappas;
+
   const PathPoint& start_reference_pt = 
     reference_line.GetReferencePoint(
         planning_start_point_.x(), planning_start_point_.y());
@@ -356,6 +361,9 @@ void TruckModelOptimizerOSQP::CalculateReferencePoints(
     reference_line.GetReferencePoint(planning_end_s_);
 
   reference_points_.push_back(start_reference_pt);
+  double start_kappa = FindSmoothKappa(start_reference_pt.s(), smooth_kappas);
+  reference_points_.back().set_kappa(start_kappa);
+
   int index = 1;
   const double splice = FLAGS_gradually_discretization_splice;
   if (planning_end_s_ - start_reference_pt.s() > 150.0) {
@@ -378,6 +386,7 @@ void TruckModelOptimizerOSQP::CalculateReferencePoints(
     ++index;
 
     reference_points_.push_back(pt);
+    reference_points_.back().set_kappa(smooth_kappas[i].second);
     // gradually discretization
     if (FLAGS_enable_gradually_discretization && 
         pt.s() > start_reference_pt.s() + splice_index * splice) {
@@ -390,6 +399,9 @@ void TruckModelOptimizerOSQP::CalculateReferencePoints(
   index_delta_s_map_.insert(std::pair<int, double>(index, delta_s));
 
   reference_points_.push_back(end_reference_pt);
+  double end_kappa = FindSmoothKappa(end_reference_pt.s(), smooth_kappas);
+  reference_points_.back().set_kappa(end_kappa);
+
   num_of_knots_ = reference_points_.size();
 
   if (TruckStateProvider::is_trailer_jointed()) {
@@ -1147,6 +1159,81 @@ void TruckModelOptimizerOSQP::AddTrailerEdgeNoConllision(
         (bound.second - patial.constant) * scale_factor_[0] * scale_factor_[1] * scale_factor_[2];
     ++*constraint_index;
   }
+}
+
+bool TruckModelOptimizerOSQP::SmoothKappa(
+    const std::vector<pnc::PathPoint>& path_points,
+    std::vector<std::pair<double, double>>* const smooth_kappas) {
+  if (smooth_kappas == nullptr) {
+    AERROR << "input smooth kappa ptr in null.";
+    return false;
+  }
+
+  auto Signum = [](const double num) {
+    if (num < kMathEpsilon) {
+      return -1;
+    } else if (num > kMathEpsilon) {
+      return 1;
+    } else {
+      return 0;
+    }
+  };
+  
+  int num = path_points.size();
+  smooth_kappas->resize(num);
+
+  constexpr int kWindow = 10;
+  constexpr double kMaxDKappa = 0.01 / 10.0;
+  constexpr double kMaxKappa = 0.03;
+
+  for (int i = 0; i < num; ++i) {
+    double sum = 0;
+    double size = 0;
+    for (int j = std::max(0, i - kWindow); j < std::min(num, i + kWindow + 1); ++j) {
+      sum += path_points[j].kappa();
+      ++size;
+    }
+    smooth_kappas->at(i) = 
+        std::make_pair<double, double>(path_points[i].s(), sum / size);
+    if (i > 0) {
+      double dkappa = (smooth_kappas->at(i).second - smooth_kappas->at(i - 1).second) / 
+                        (smooth_kappas->at(i).first - smooth_kappas->at(i - 1).first);
+      if (std::fabs(dkappa) > kMaxDKappa - kMathEpsilon) {
+        smooth_kappas->at(i).second = 
+            smooth_kappas->at(i - 1).second + Signum(dkappa) * kMaxDKappa * 
+                (smooth_kappas->at(i).first - smooth_kappas->at(i - 1).first);
+      }
+
+      if (std::fabs(smooth_kappas->at(i).second) > kMaxKappa - kMathEpsilon) {
+        smooth_kappas->at(i).second = Signum(smooth_kappas->at(i).second) * kMaxKappa;
+      }
+    }
+  }
+  return true;
+}
+
+double TruckModelOptimizerOSQP::FindSmoothKappa(
+    const double s, 
+    const std::vector<std::pair<double, double>>& smooth_kappas) {
+  auto func = [](const std::pair<double, double>& sk, const double s) {
+    return sk.first < s;
+  };
+
+  auto it_lower = std::lower_bound(smooth_kappas.begin(), smooth_kappas.end(), s, func);
+
+  if (it_lower == smooth_kappas.begin()) {
+    return smooth_kappas.front().second;
+  }
+  if (it_lower == smooth_kappas.end()) {
+    return smooth_kappas.back().second;
+  }
+
+  double lower_s = (it_lower - 1)->first;
+  double upper_s = it_lower->first;
+  double lower_kappa = (it_lower - 1)->second;
+  double upper_kappa = it_lower->second;
+
+  return pnc::lerp(lower_kappa, lower_s, upper_kappa, upper_s, s);
 }
 
 } // namespace planning
