@@ -132,13 +132,15 @@ bool PathOptimizer::OptimizeMultiThread() {
       ADEBUG << "Use regular bound.";
       optimizer.GetOptimizePath(path_data);
       path_data->set_label(optimizer.boundary_label());
+      smooth_kappas_ = optimizer.smooth_kappas();
       break;
     } else if (!use_regular && optimizer.boundary_label() == "fallback") {
       ADEBUG << "Use fallback bound.";
       optimizer.GetOptimizePath(path_data);
       path_data->set_label(optimizer.boundary_label());
+      smooth_kappas_ = optimizer.smooth_kappas();
       break;
-    } 
+    }
   }
 
   DrawSLDebugInfo();
@@ -303,8 +305,8 @@ void PathOptimizer::DrawSLDebugInfo() {
   chart_s_l->mutable_options()->mutable_x()->set_max(planned_path_length);
   chart_s_l->mutable_options()->mutable_x()->set_label_string("s(m)");
 
-  chart_s_l->mutable_options()->mutable_y()->set_min(-6);
-  chart_s_l->mutable_options()->mutable_y()->set_max(6);
+  chart_s_l->mutable_options()->mutable_y()->set_min(-5);
+  chart_s_l->mutable_options()->mutable_y()->set_max(5);
   chart_s_l->mutable_options()->mutable_y()->set_label_string("l(m)");
 
   pnc::Line* line_l = chart_s_l->add_line();
@@ -428,6 +430,15 @@ void PathOptimizer::DrawSLDebugInfo() {
     point2d->set_y(pt.kappa());
   }
 
+  pnc::Line* line_kappa_filter = chart_kappa->add_line();
+  line_kappa_filter->set_label("filter kappa");
+  (*line_kappa_filter->mutable_properties())["color"] = "g";
+  for (const auto& pt : smooth_kappas_) {
+    pnc::Point2D* point2d = line_kappa_filter->add_point();
+    point2d->set_x(pt.first);
+    point2d->set_y(pt.second);
+  }
+
   // pnc::Line* line_kappa_error = chart_kappa->add_line();
   // line_kappa_error->set_label("kappa error");
   // (*line_kappa_error->mutable_properties())["color"] = "r";
@@ -488,12 +499,12 @@ void PathOptimizer::DrawCartesianDebugInfo() {
   // add x-y chart
   pnc::Chart* chart_x_y = debug_info->add_charts();
   chart_x_y->set_title("x-y");
-  chart_x_y->mutable_options()->mutable_x()->set_min(x_min - 10.0);
-  chart_x_y->mutable_options()->mutable_x()->set_max(x_max + 10.0);
+  chart_x_y->mutable_options()->mutable_x()->set_min(x_min - 5.0);
+  chart_x_y->mutable_options()->mutable_x()->set_max(x_max + 5.0);
   chart_x_y->mutable_options()->mutable_x()->set_label_string("x(m)");
 
-  chart_x_y->mutable_options()->mutable_y()->set_min(y_min - 6.0);
-  chart_x_y->mutable_options()->mutable_y()->set_max(y_max + 6.0);
+  chart_x_y->mutable_options()->mutable_y()->set_min(y_min - 3.0);
+  chart_x_y->mutable_options()->mutable_y()->set_max(y_max + 3.0);
   chart_x_y->mutable_options()->mutable_y()->set_label_string("l(m)");
 
   // center line

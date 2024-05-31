@@ -5,6 +5,7 @@
 #include "planning/tasks/optimizers/path_optimizer/truck_model_optimizer.h"
 
 #include <cmath>
+#include <iomanip>
 
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -13,6 +14,7 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "common/logger/logger.h"
 #include "common/math/path_matcher.h"
+#include "common/math/linear_interpolation.h"
 
 namespace deepway {
 namespace planning {
@@ -162,7 +164,8 @@ bool TruckModelOptimizer::OptimizePath(
   // 6. construct optimizal problem and solve
   if (!Optimize()) {
     RsetTargetInfo();
-    AERROR << " Optimize of TruckModelOptimizer ERROR With " << boundary_label_ << " Boundary.";
+    AERROR << " Optimize of TruckModelOptimizer ERROR With "
+           << boundary_label_ << " Boundary.";
     return false;
   }
 
@@ -203,6 +206,10 @@ void TruckModelOptimizer::CalculateReferencePoints(
   reference_points_.clear();
   index_delta_s_map_.clear();
 
+  std::vector<std::pair<double, double>> smooth_kappas;
+  SmoothKappa(reference_line.reference_points(), &smooth_kappas);
+  smooth_kappas_ = smooth_kappas;
+
   const PathPoint start_reference_pt = 
       pnc::PathMatcher::MatchToPath(reference_line.reference_points(), 
                                     planning_start_point_.x(), 
@@ -211,6 +218,9 @@ void TruckModelOptimizer::CalculateReferencePoints(
     reference_line.GetReferencePoint(planning_end_s_);
 
   reference_points_.push_back(start_reference_pt);
+  double start_kappa = FindSmoothKappa(start_reference_pt.s(), smooth_kappas);
+  reference_points_.back().set_kappa(start_kappa);
+
   int index = 1;
   const double splice = FLAGS_gradually_discretization_splice;
   if (planning_end_s_ - start_reference_pt.s() > 150.0) {
@@ -233,6 +243,7 @@ void TruckModelOptimizer::CalculateReferencePoints(
     ++index;
 
     reference_points_.push_back(pt);
+    reference_points_.back().set_kappa(smooth_kappas[i].second);
     // gradually discretization
     if (FLAGS_enable_gradually_discretization && 
         pt.s() > start_reference_pt.s() + splice_index * splice) {
@@ -245,6 +256,9 @@ void TruckModelOptimizer::CalculateReferencePoints(
   index_delta_s_map_.insert(std::pair<int, double>(index, delta_s));
 
   reference_points_.push_back(end_reference_pt);
+  double end_kappa = FindSmoothKappa(end_reference_pt.s(), smooth_kappas);
+  reference_points_.back().set_kappa(end_kappa);
+
   num_of_knots_ = reference_points_.size();
   ADEBUG << "num of knots: " << num_of_knots_;
   // DrawSLDebugInfo(origin_reference_points);
@@ -279,6 +293,16 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   //   }
   // }
 
+  if (is_replan_ && IsInLargeCurveTurn(reference_points_) &&
+      init_speed_ < 15.0 / 3.6) {
+    if (l * tractor_theta_error > kMathEpsilon) {
+      tractor_theta_error = 0.0;
+      init_kappa = 0.0;
+    } else {
+      init_kappa = reference_point.kappa();
+    }
+  }
+
   if (TruckStateProvider::is_trailer_jointed()) {
     double trailer_theta_error =
         pnc::NormalizeAngle(start_point.theta_sub() - start_point.theta());
@@ -310,11 +334,101 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
     double target_l = target_lateral_shift_;
     if (std::fabs(init_l - target_l) < 0.1 &&
         std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
+        init_speed_ < 50.0 / 3.6 &&
         lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
       l_convergence_rate = 1000.0;
     }
   }
   return l_convergence_rate;
+}
+
+bool TruckModelOptimizer::SmoothKappa(
+    const std::vector<pnc::PathPoint>& path_points,
+    std::vector<std::pair<double, double>>* const smooth_kappas) {
+  if (smooth_kappas == nullptr) {
+    AERROR << "input smooth kappa ptr in null.";
+    return false;
+  }
+
+  auto Signum = [](const double num) {
+    if (num < kMathEpsilon) {
+      return -1;
+    } else if (num > kMathEpsilon) {
+      return 1;
+    } else {
+      return 0;
+    }
+  };
+  
+  int num = path_points.size();
+  smooth_kappas->resize(num);
+
+  constexpr int kWindow = 10;
+  constexpr double kMaxDKappa = 0.01 / 10.0;
+  constexpr double kMaxKappa = 0.03;
+
+  for (int i = 0; i < num; ++i) {
+    double sum = 0;
+    double size = 0;
+    for (int j = std::max(0, i - kWindow); j < std::min(num, i + kWindow + 1); ++j) {
+      sum += path_points[j].kappa();
+      ++size;
+    }
+    smooth_kappas->at(i) = 
+        std::make_pair<double, double>(path_points[i].s(), sum / size);
+    if (i > 0) {
+      double dkappa = (smooth_kappas->at(i).second - smooth_kappas->at(i - 1).second) / 
+                        (smooth_kappas->at(i).first - smooth_kappas->at(i - 1).first);
+      if (std::fabs(dkappa) > kMaxDKappa - kMathEpsilon) {
+        smooth_kappas->at(i).second = 
+            smooth_kappas->at(i - 1).second + Signum(dkappa) * kMaxDKappa * 
+                (smooth_kappas->at(i).first - smooth_kappas->at(i - 1).first);
+      }
+
+      if (std::fabs(smooth_kappas->at(i).second) > kMaxKappa - kMathEpsilon) {
+        smooth_kappas->at(i).second = Signum(smooth_kappas->at(i).second) * kMaxKappa;
+      }
+    }
+  }
+  return true;
+}
+
+double TruckModelOptimizer::FindSmoothKappa(
+    const double s, 
+    const std::vector<std::pair<double, double>>& smooth_kappas) {
+  auto func = [](const std::pair<double, double>& sk, const double s) {
+    return sk.first < s;
+  };
+
+  auto it_lower = std::lower_bound(smooth_kappas.begin(), smooth_kappas.end(), s, func);
+
+  if (it_lower == smooth_kappas.begin()) {
+    return smooth_kappas.front().second;
+  }
+  if (it_lower == smooth_kappas.end()) {
+    return smooth_kappas.back().second;
+  }
+
+  double lower_s = (it_lower - 1)->first;
+  double upper_s = it_lower->first;
+  double lower_kappa = (it_lower - 1)->second;
+  double upper_kappa = it_lower->second;
+
+  return pnc::lerp(lower_kappa, lower_s, upper_kappa, upper_s, s);
+}
+
+bool TruckModelOptimizer::IsInLargeCurveTurn(
+    const std::vector<pnc::PathPoint>& path_points) {
+  double sum = 0;
+  double size = 0;
+  for (int i = 0; i < std::min(static_cast<int>(path_points.size()), 5); ++i) {
+    sum += path_points[i].kappa();
+    ++size;
+  }
+  if (size < 1) {
+    return false;
+  }
+  return (sum / size) > 0.02;
 }
 
 bool TruckModelOptimizer::InitLocalVirables(
@@ -862,7 +976,7 @@ TruckModelOptimizer::CalculateTractorEdgeLaterOffsetCoeff(
   GetTractorCornerParams(type, &l, &w, &d);
   
   Partial partial;
-  if (std::fabs(kappa) < kMathEpsilon) {
+  if (std::fabs(kappa) < kMathEpsilon + 5e-2) {
     partial.l = 1.0;
     partial.theta = l;
     partial.beta = 0.0;
@@ -895,7 +1009,7 @@ TruckModelOptimizer::CalculateTrailerEdgeLaterOffsetCoeff(
   GetTrailerCornerParams(type, &l, &w, &d);
   
   Partial partial;
-  if (std::fabs(kappa) < kMathEpsilon) {
+  if (std::fabs(kappa) < kMathEpsilon + 5e-2) {
     partial.l = 1.0;
     partial.theta = l;
     partial.beta = l;
@@ -928,7 +1042,7 @@ TruckModelOptimizer::CalculateTractorEdgeLaterOffsetCoeffTest(
   GetTractorCornerParams(type, &l, &w, &d);
   
   Partial partial;
-  if (std::fabs(kappa) < kMathEpsilon) {
+  if (std::fabs(kappa) < kMathEpsilon + 5e-2) {
     partial.l = 1.0;
     partial.theta = l;
     partial.beta = 0.0;
@@ -961,7 +1075,7 @@ TruckModelOptimizer::CalculateTrailerEdgeLaterOffsetCoeffTest(
   GetTrailerCornerParams(type, &l, &w, &d);
   
   Partial partial;
-  if (std::fabs(kappa) < kMathEpsilon) {
+  if (std::fabs(kappa) < kMathEpsilon + 5e-2) {
     partial.l = 1.0;
     partial.theta = l;
     partial.beta = l;
