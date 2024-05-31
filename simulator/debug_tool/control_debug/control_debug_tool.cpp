@@ -186,6 +186,8 @@ void DebugTool::PublishControlOverlayText() {
 
     control_ss << "record_time: "
                << control_command_->debug.relative_record_time << "\n";
+
+    control_ss << "Version: " << control_command_->header.version << "\n";
   }
   control_overlay_msg.text = control_ss.str();
   control_overlay_msg.fg_color.a = 1.0;

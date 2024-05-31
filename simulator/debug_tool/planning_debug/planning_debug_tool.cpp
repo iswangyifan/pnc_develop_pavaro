@@ -1210,6 +1210,7 @@ void DebugTool::PublishPlanningOverlayText() {
                 << pnc::Time::NowInDateWithSec(
                        planning_traj_->header.timestamp_sec)
                 << "\n";
+
     planning_ss << "scenario_type:  ";
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {
@@ -1225,6 +1226,7 @@ void DebugTool::PublishPlanningOverlayText() {
       planning_ss << "EMERGENCY_STOP";
     }
     planning_ss << "\n";
+
     planning_ss << "stage_type:  ";
     if (planning_traj_->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
       planning_ss << "NO_STAGE";
@@ -1254,6 +1256,7 @@ void DebugTool::PublishPlanningOverlayText() {
       planning_ss << "EMERGENCY_STOP_STANDBY";
     }
     planning_ss << "\n";
+
     planning_ss << "trajectory_type: ";
     if (planning_traj_->trajectory_type ==
         planning_msgs::msg::Planning::NORMAL) {
@@ -1269,15 +1272,16 @@ void DebugTool::PublishPlanningOverlayText() {
       planning_ss << "TRAJECTORY_FALLBACK";
     }
     planning_ss << "\n";
-    planning_ss << "target_lane_id: " << planning_traj_->target_lane_id << "\n"
-                << "lane_id: " << planning_traj_->lane_id << "\n"
+
+    planning_ss << "target_lane_id: " << planning_traj_->target_lane_id << ",   "
+                << "ego lane_id: " << planning_traj_->lane_id << "\n"
                 << "is_replan: "
-                << (planning_traj_->is_replan ? "true" : "false") << "  "
-                << planning_traj_->replan_reason << "\n"
-                << "total_path_length: " << planning_traj_->total_path_length
-                << "\n"
-                << "total_path_time: " << planning_traj_->total_path_time;
-    planning_ss << "\n";
+                << (planning_traj_->is_replan ? "true" : "false") << ",    "
+                << planning_traj_->replan_reason << "\n";
+                // << "total_path_length: " << planning_traj_->total_path_length
+                // << "\n"
+                // << "total_path_time: " << planning_traj_->total_path_time;
+    // planning_ss << "\n";
     planning_ss << "lat_shift id: " << planning_traj_->lateral_shift_obstacle.id
                 << " dir: "
                 << (planning_traj_->lateral_shift_obstacle.direction == 0
@@ -1287,6 +1291,7 @@ void DebugTool::PublishPlanningOverlayText() {
                                : "RIGHT"))
                 << "  dis: " << planning_traj_->lateral_shift_obstacle.distance;
     planning_ss << "\n";
+
     planning_ss << "lane_change status: ";
     if (planning_traj_->lane_change_status.status ==
         planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW) {
@@ -1309,7 +1314,7 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->lane_borrow_status.side_pass_direction == planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW) {
       planning_ss << "RIGHT";
     }
-    planning_ss << " Nudge Obtacle: ";
+    planning_ss << ", Nudge Obtacle: ";
     planning_ss << planning_traj_->lane_borrow_status.front_static_obstacle_id;
     planning_ss << "\n";
 
@@ -1324,7 +1329,7 @@ void DebugTool::PublishPlanningOverlayText() {
                common_msgs::msg::VehicleSignal::TURN_RIGHT) {
       planning_ss << "TURN_RIGHT";
     }
-    planning_ss << "\n";
+    planning_ss << ",    ";
     planning_ss << "emergency_light: ";
     if (planning_traj_->emergency_light == true) {
       planning_ss << "TRUE";
@@ -1337,7 +1342,11 @@ void DebugTool::PublishPlanningOverlayText() {
                 << std::setprecision(0) << planning_traj_->target_speed * 3.6
                 << "km/h)" << " limit_speed: " << max_speed_limit_;
     planning_ss << "\n";
-    planning_ss << "error_code: " << planning_traj_->error_code;
+
+    // planning_ss << "error_code: " << planning_traj_->error_code;
+    // planning_ss << "\n";
+
+    planning_ss << "Version: " << planning_traj_->header.version;
     planning_ss << "\n";
   }
   planning_ov_msg.text = planning_ss.str();
