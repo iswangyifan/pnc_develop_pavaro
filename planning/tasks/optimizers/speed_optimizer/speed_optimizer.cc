@@ -496,6 +496,10 @@ bool SpeedOptimizer::AddEndConstraints(double* const end_s,
   if (reference_line_info_->planning_start_point().v() < 0.5) {
     return false;
   }
+  if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE_PREPARE) {
+    ADEBUG << " does not add end point in lane change prepare ";
+    return false;
+  }
 
   const double end_time = FLAGS_trajectory_time_length;
   double stop_distance =
