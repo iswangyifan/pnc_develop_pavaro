@@ -741,8 +741,8 @@ bool LaneDecider::CheckAheadObsIsStatic(
       ADEBUG << "static obstacle speed = " << obst_ptr->speed();
       // double distance_thr = GetLaneChangeDistanceBySpeed(
       //     ego_speed, obst_ptr->speed());
-      double distance_thr = ego_speed * config_.front_static_obst_dis_thr();
-      distance_thr = std::min(std::max(30.0, distance_thr), 200.0);
+      double distance_thr = ego_speed * config_.front_static_obst_time_thr();
+      distance_thr = std::min(std::max(60.0, distance_thr), 200.0);
       ADEBUG << "static obstacle lane change distance: " << distance_thr;
       const double adjacent_lane_obst_check_thres = 2.0;
       double leading_distance =
@@ -1483,6 +1483,7 @@ void LaneDecider::JudgeTrafficEfficiency(
 
 bool LaneDecider::JudgeRightLaneEfficiency(const double ego_speed,
                                            Frame* const frame) {
+  constexpr int max_front_obsts_num = 3;
   bool right_ok = false;
   if (right_reference_line_info_) {
     if (right_lane_front_obs_index_ >= 0) {
@@ -1491,7 +1492,37 @@ bool LaneDecider::JudgeRightLaneEfficiency(const double ego_speed,
       if (right_obst_ptr) {
         if (right_obst_ptr->speed() >=
             ego_speed * config_.traffic_efficiency_ratio()) {
-          right_ok = true;
+          // check the everage speed of right front nearest obsts
+          int num = 0;
+          double right_average_speed = 0;
+          double sum_speed = 0;
+          for (const auto& obs_i : right_lane_obstacles_) {
+            std::array<double, 3> state = obs_i.first;
+            if (state[0] < truck_sl_.s()) {
+              continue;
+            }
+            if (state[1] < config_.static_obstacle_speed_threshold()) {
+              ADEBUG << "set right_average_speed to ZERO due to right obst "
+                        "speed < static_obstacle_speed_threshold";
+              right_average_speed = 0.0;
+              break;
+            }
+            sum_speed += state[1];
+            right_average_speed = sum_speed / (++num);
+            if (num > max_front_obsts_num) {
+              break;
+            }
+          }
+          ADEBUG << "average speed of right front obstacles is "
+                 << right_average_speed;
+          if (right_average_speed >=
+              ego_speed * config_.traffic_efficiency_ratio()) {
+            right_ok = true;
+          } else {
+            ADEBUG << "lane change to right is not needed by average speed in "
+                     "right lane is low";
+            right_ok = false;
+          }
         } else {
           ADEBUG << "lane change to right is not needed by right_front "
                     "obstacle, low efficient";
@@ -1574,8 +1605,8 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
 
   if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
     if (lane_change_speed_decider_ptr_->Process(
-            cur_reference_line_info_->cruise_speed(), left_lane_obstacles_,
-            ego_lane_front_closest_obs_, truck_state_, &feasible_state)) {
+            frame, left_lane_obstacles_, ego_lane_front_closest_obs_,
+            truck_state_, &feasible_state)) {
       lane_change_status->set_prepare_acceleration((feasible_state).at(0));
       lane_change_status->set_prepare_speed((feasible_state).at(1));
       lane_change_status->set_prepare_time((feasible_state).at(2));
@@ -1587,8 +1618,8 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
     }
   } else if (pre_desision_direction_ == LaneChangeDirection::RIGHT) {
     if (lane_change_speed_decider_ptr_->Process(
-            cur_reference_line_info_->cruise_speed(), right_lane_obstacles_,
-            ego_lane_front_closest_obs_, truck_state_, &feasible_state)) {
+            frame, right_lane_obstacles_, ego_lane_front_closest_obs_,
+            truck_state_, &feasible_state)) {
       lane_change_status->set_prepare_acceleration((feasible_state).at(0));
       lane_change_status->set_prepare_speed((feasible_state).at(1));
       lane_change_status->set_prepare_time((feasible_state).at(2));

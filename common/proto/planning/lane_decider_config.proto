@@ -68,9 +68,10 @@ message LaneDeciderConfig {
   optional int32 front_low_speed_level_one_counter_thr = 61;
   optional int32 front_low_speed_level_two_counter_thr = 62;
   optional int32 front_low_speed_level_three_counter_thr = 63;
-  optional double front_static_obst_dis_thr = 64;
+  optional double front_static_obst_time_thr = 64;
   optional bool enable_lane_change_reference_line_short = 65;
   optional double reference_line_short_for_lane_change_thr = 66;
   optional bool enable_lane_change_away_death_lane = 67;
   optional bool enable_lane_change_away_emergency_lane = 68;
+  optional double min_obst_dist_front_ego_lane = 69;
 }
