@@ -6,6 +6,7 @@
 #define PLANNING_SCENARIOS_COMMON_LANE_CHANGE_SPEED_DECIDER_H_
 
 #include "common/time/time.h"
+#include "planning/common/frame/frame.h"
 #include "lane_decider_config.pb.h"
 #include "truck_config.pb.h"
 
@@ -18,16 +19,16 @@ class LaneChangeSpeedDecider {
   ~LaneChangeSpeedDecider() = default;
 
   bool Process(
-      const double cruising_speed,
+      Frame* const frame,
       const std::vector<std::pair<std::array<double, 3>, double>>& target_lane_obs_vec,
       const std::pair<std::array<double, 3>, double>& ego_lane_front_closest_obs,
       const std::array<double, 3>& init_state,
       std::array<double, 3>* const feasible_state);
 
  private:
-  void CalStateSamples(
-      const std::array<double, 3>& init_state,
-      std::vector<std::array<double, 3>>* const state_samples);
+  void CalStateSamples(Frame* const frame,
+                       const std::array<double, 3>& init_state,
+                       std::vector<std::array<double, 3>>* const state_samples);
 
   void PredictObsStateConstantV(
       const std::array<double, 3>& init_state,

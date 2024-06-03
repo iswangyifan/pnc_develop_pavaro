@@ -24,7 +24,7 @@ LaneChangeSpeedDecider::LaneChangeSpeedDecider(
 }
 
 bool LaneChangeSpeedDecider::Process(
-    const double cruising_speed,
+    Frame* const frame,
     const std::vector<ObsState>& target_lane_obs_vec,
     const ObsState& ego_lane_front_closest_obs,
     const State& init_state, 
@@ -38,7 +38,7 @@ bool LaneChangeSpeedDecider::Process(
   
   /* Calculate state samples */
   std::vector<StateSample> state_samples;
-  CalStateSamples(init_state, &state_samples);
+  CalStateSamples(frame, init_state, &state_samples);
   ADEBUG << "state_samples size : " << state_samples.size();
   // for (auto& sample : state_samples) {
   //   ADEBUG << "state_samples, [a, v, t]: [" << sample[0]
@@ -102,11 +102,11 @@ bool LaneChangeSpeedDecider::Process(
     double distance_to_front = front_obst_back_edge_s - ego_front_edge_s;
     if (ego_lane_front_closest_obs.first[1] <
             lane_decider_config_.static_obstacle_speed_threshold() &&
-        distance_to_front < 80.0) {
+        distance_to_front < 100.0) {
       ADEBUG << "distance to front obst: " << distance_to_front
              << ", force to decelerate";
       double target_speed = 2.0;
-      double target_distance = 30.0;
+      double target_distance = 50.0;
       double target_acc, target_time;
       if (distance_to_front > target_distance) {
         double average_speed = (init_state[1] + target_speed) / 2;
@@ -114,16 +114,19 @@ bool LaneChangeSpeedDecider::Process(
         target_acc = (target_speed - init_state[1]) / target_time;
         target_acc = std::max(-2.0, std::min(0.0, target_acc));
       } else {
-        target_speed = 1.0;
-        if (init_state[1] > target_speed) {
-          target_time = 2.0;
-          target_acc = (target_speed - init_state[1]) / target_time;
-        } else {
-          target_time = 0.0;
-          target_acc = 0.0;
-          target_speed = init_state[1];
-        }
+        target_speed = 0.0;
+        // if (init_state[1] > target_speed) {
+        //   target_time = 2.0;
+        //   target_acc = (target_speed - init_state[1]) / target_time;
+        // } else {
+        //   target_time = 0.0;
+        //   target_acc = 0.0;
+        //   target_speed = init_state[1];
+        // }
+        target_time = 2.0;
+        target_acc = (target_speed - init_state[1]) / target_time;
         target_acc = std::max(-2.0, std::min(0.0, target_acc));
+        target_time = (target_speed - init_state[1]) / target_acc;
       }
       *feasible_state = {target_acc, target_speed, target_time};
       ret = true;
@@ -143,9 +146,9 @@ bool LaneChangeSpeedDecider::Process(
 }
 
 void LaneChangeSpeedDecider::CalStateSamples(
-    const State& init_state, 
+    Frame* const frame, const State& init_state,
     std::vector<StateSample>* const state_samples) {
-    // 1. target acceleration sampling
+  // 1. target acceleration sampling
   double acc_sample_range = lane_decider_config_.prepare_accel_upper() -
                             lane_decider_config_.prepare_accel_lower();
   double acc_sample_step = lane_decider_config_.prepare_accel_step();
@@ -162,11 +165,15 @@ void LaneChangeSpeedDecider::CalStateSamples(
     }
   }
   // 2. target speed sampling
+  double speed_limit = std::min(
+      lane_decider_config_.ego_speed_limit_lane_change(),
+      frame->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit());
+  ADEBUG << "speed limit: " << speed_limit;
   double v_sample_lower =
       init_state[1] * lane_decider_config_.prepare_speed_lower_factor();
   double v_sample_upper = std::min(
       init_state[1] * lane_decider_config_.prepare_speed_upper_factor(),
-      lane_decider_config_.ego_speed_limit_lane_change());
+      speed_limit);
   double v_sample_range = v_sample_upper - v_sample_lower;
   double v_sample_step = lane_decider_config_.prepare_speed_step();
   unsigned int v_sample_length =
@@ -368,9 +375,9 @@ bool LaneChangeSpeedDecider::CheckEgoLaneFrontSpace(
   double t2 = lane_decider_config_.front_obst_v_coef();
   double safe_dist =
       (ego_final_state[1] - front_obs_final_state.first[1]) * t1 +
-      ego_final_state[1] * t2 + lane_decider_config_.min_obst_dist_front();
+      ego_final_state[1] * t2 + lane_decider_config_.min_obst_dist_front_ego_lane();
   double max_safe_dist_with_front_obs =
-      std::max(safe_dist, lane_decider_config_.min_obst_dist_front());
+      std::max(safe_dist, lane_decider_config_.min_obst_dist_front_ego_lane());
   if (real_dist_with_front_obs < max_safe_dist_with_front_obs) {
     return false;
   }
