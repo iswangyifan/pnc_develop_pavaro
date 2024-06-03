@@ -370,6 +370,7 @@ bool SpeedDecider::UpdateSpeedData(
 
 void SpeedDecider::DrawDebugInfo() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();
+  // debug_info->clear_charts();
   pnc::Chart* chart_1 = debug_info->add_charts();
   // draw st_boundaries and speed_data s;
   chart_1->set_title("s-t");
