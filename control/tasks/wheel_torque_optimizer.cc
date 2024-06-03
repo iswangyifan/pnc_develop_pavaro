@@ -123,8 +123,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //               (2 * std::max(path_remain_, 1.0)));
 
   acceleration_cmd_kinematic_ = -std::fabs(pnc::TruckStateProvider::speed() *
-                                          pnc::TruckStateProvider::speed() /
-                                          (2 * std::max(path_remain_, 1.0)));
+                                           pnc::TruckStateProvider::speed() /
+                                           (2 * std::max(path_remain_, 1.0)));
 
   acceleration_cmd_kinematic_ =
       pnc::Clamp(acceleration_cmd_kinematic_, -4.0, 0.0);
@@ -241,7 +241,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   if (wheel_torque_cmd >= 500.0) {
     ++vehicle_acceleration_count_;
     vehicle_deceleration_count_ = 0;
-  } else if (acceleration_cmd <= -0.2) {
+  } else if (acceleration_cmd <= -0.1) {
     vehicle_acceleration_count_ = 0;
     ++vehicle_deceleration_count_;
   }
@@ -262,9 +262,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //     wheel_torque_cmd = 0.0;
   //     brake_acceleration_cmd = pnc::Clamp(acceleration_cmd, -3.5, 0.0);
   // }
-  if (vehicle_deceleration_count_ >= control_command_switch_count) {
+  if (vehicle_deceleration_count_ >= 1) {
     // cmd->set_decelerate(brake_acceleration_cmd);
     // cmd->set_wheel_torque(0);
+
+    brake_acceleration_cmd += -0.3;
+    
     brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
     wheel_torque_cmd = 0;
   } else if (vehicle_acceleration_count_ >= control_command_switch_count) {

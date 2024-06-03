@@ -166,24 +166,22 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "decelerate: " << control_command_->decelerate << "\n";
     control_ss << "steering: " << control_command_->steering << "\n";
 
-    if (std::fabs(control_command_->debug.mpc_debug.mpc_s_error) > 0.01) {
-      control_ss << "lon err: " << control_command_->debug.mpc_debug.mpc_s_error
-                 << "\n";
-      control_ss << "lateral err: " << control_command_->debug.mpc_debug.mpc_l_error
-                 << "\n";
-    }
-
-    if (std::fabs(control_command_->debug.mpc_sl_debug.mpc_s_error) > 0.01) {
-      control_ss << "lon err: "
-                 << control_command_->debug.mpc_sl_debug.mpc_s_error << "\n";
-      control_ss << "lateral err: "
-                 << control_command_->debug.mpc_sl_debug.mpc_l_error << "\n";
-      control_ss << "speed err: "
-                 << control_command_->debug.mpc_sl_debug.speed_error << "\n";
-      control_ss << "heading err: "
-                 << control_command_->debug.mpc_sl_debug.heading_error << "\n";
-    }
-
+    control_ss << "sl lon err: "
+               << control_command_->debug.mpc_sl_debug.mpc_s_error << "\n";
+    control_ss << "lateral err: "
+               << control_command_->debug.mpc_sl_debug.mpc_l_error << "\n";
+    control_ss << "speed err: "
+               << control_command_->debug.mpc_sl_debug.speed_error << "\n";
+    control_ss << "heading err: "
+               << control_command_->debug.mpc_sl_debug.heading_error << "\n";
+    control_ss << "matched kappa: "
+               << control_command_->debug.mpc_sl_debug.matched_position_point
+                      .path_point.kappa
+               << "\n";
+    control_ss << "solver status: " << control_command_->debug.mpc_sl_debug.solve_status
+               << "\n";
+    control_ss << "sequence number: " << control_command_->header.sequence_num
+               << "\n";
     control_ss << "record_time: "
                << control_command_->debug.relative_record_time << "\n";
 
