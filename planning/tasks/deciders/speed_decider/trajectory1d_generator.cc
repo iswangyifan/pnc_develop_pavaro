@@ -312,11 +312,10 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
     AERROR << "lon_trajectory_bundle is empty";
     return false;
   }
-  if (has_stop_point_) {
-    set_weights(speed_decider_config_.has_stop_decision_weights());
-  } else if (lane_change_status_.status() ==
-             LaneChangeStatus::LANE_CHANGE_PREPARE) {
+  if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE_PREPARE) {
     set_weights(speed_decider_config_.lane_change_prepare_weights());
+  } else if (has_stop_point_) {
+    set_weights(speed_decider_config_.has_stop_decision_weights());
   } else if (st_graph_data_.st_boundaries().size() == 0) {
     set_weights(speed_decider_config_.default_weights());
   } else {
@@ -631,9 +630,13 @@ Trajectory1dGenerator::ComputeGuideVelocity() {
     ADEBUG << "ego cruising motion init, v = " << init_s_[1] << " ,a = " << acc;
     motion->Init(0.0, init_s_[1], acc);
     piecewise_motions.emplace_back(0.0, FLAGS_trajectory_time_length, motion);
-  } else if (!has_stop_point_ && lane_change_status_.status() ==
+  } else if (lane_change_status_.status() ==
                                      LaneChangeStatus::LANE_CHANGE_PREPARE) {
     // calculate accelerate motion
+    ADEBUG << "lane change perpare target speed info: "
+           << " acceleration: " << lane_change_status_.prepare_acceleration()
+           << " , speed: " << lane_change_status_.prepare_speed()
+           << " , time: " << lane_change_status_.prepare_time();
     double acc_cmd = lane_change_status_.prepare_acceleration();
     double accelerate_time =
         (lane_change_status_.prepare_speed() - init_s_[1]) /
