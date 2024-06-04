@@ -674,20 +674,23 @@ void Frame::TrafficLightDecider() {
     return;
   }
 
-  double ego_front_edge_s =
-      cur_reference_line_info_->tractor_sl_boundary().end_s();
-  ADEBUG << "ego_front_edge_s: " << ego_front_edge_s
+  const double front_axel_buffer = 1.0;
+  double ego_front_axel_s =
+      cur_reference_line_info_->tractor_sl_boundary().end_s() -
+      pnc::TruckConfigProvider::GetConfig()
+          .tractor_config().front_overhang_length() - front_axel_buffer;
+  ADEBUG << "ego_front_axel_s: " << ego_front_axel_s
          << ", stop_line_s: " << stop_line_s;
   
-  double distance = stop_line_s - ego_front_edge_s;
-  if (distance < -5.0 || distance > 120.0) {
-    ADEBUG << "Stop line's distance not in [-5.0, 120]";
+  double distance = stop_line_s - ego_front_axel_s;
+  if (distance < 0.0 || distance > 120.0) {
+    ADEBUG << "Stop line's distance not in [0.0, 120]";
     return;
   }
 
-  const double traffic_light_max_stop_deceleration = 5.0;
+  const double traffic_light_max_stop_deceleration = 3.0;
   const double stop_deceleration =
-      planning::util::GetEgoStopDeceleration(ego_front_edge_s, stop_line_s);
+      planning::util::GetEgoStopDeceleration(ego_front_axel_s, stop_line_s);
 
   double nearest_light_distance = std::numeric_limits<double>::infinity();
   bool has_valid_nearest_traffic_light = false;
