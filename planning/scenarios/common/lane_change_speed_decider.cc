@@ -102,7 +102,7 @@ bool LaneChangeSpeedDecider::Process(
     double distance_to_front = front_obst_back_edge_s - ego_front_edge_s;
     if (ego_lane_front_closest_obs.first[1] <
             lane_decider_config_.static_obstacle_speed_threshold() &&
-        distance_to_front < 100.0) {
+        distance_to_front < 100.0 && distance_to_front > 10.0) {
       ADEBUG << "distance to front obst: " << distance_to_front
              << ", force to decelerate";
       double target_speed = 2.0;
