@@ -32,7 +32,7 @@ void ControlNode::LoadYamlConfig() {
 }
 
 void ControlNode::ResetFilePath() {
-  deepway::control::FLAGS_scenario_lane_follow_config_file =
+  deepway::control::FLAGS_control_scenario_lane_follow_config_file =
       scenario_lane_follow_config_file_;
   deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;

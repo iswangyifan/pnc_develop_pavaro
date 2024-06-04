@@ -18,7 +18,7 @@ TEST(SteerAngleOptimizerTest, ComputationTimeTest) {
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
 
   pnc::ScenarioConfig scenario_config;
-  pnc::File::GetProtoConfig(FLAGS_scenario_lane_follow_config_file,
+  pnc::File::GetProtoConfig(FLAGS_control_scenario_lane_follow_config_file,
                             &scenario_config);
 
   pnc::TaskConfig config;

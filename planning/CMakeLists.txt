@@ -24,6 +24,7 @@ find_package(gflags REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(osqp REQUIRED)
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_ros REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(absl REQUIRED)
@@ -47,6 +48,7 @@ find_package(logutility REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(perception_nn_msgs REQUIRED)
 find_package(rclcpp_components REQUIRED)
+find_package(pnc_common_package REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -57,8 +59,7 @@ find_package(rclcpp_components REQUIRED)
 #   # uncomment the line when this package is not in a git repo
 #   #set(ament_cmake_cpplint_FOUND TRUE)
 #   ament_lint_auto_find_test_dependencies()
-# endif()
-
+# endif() 
 # ament_package()
 
 execute_process(
@@ -92,16 +93,7 @@ file(GLOB PLANNING_FILES
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*.c
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*.cc
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.c
-     ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.cc
-     ${proto_gen_folder}/*.pb.cc
-     ${pnc_common_folder}/*.c
-     ${pnc_common_folder}/*.cc
-     ${pnc_common_folder}/*/*.c
-     ${pnc_common_folder}/*/*.cc
-     ${pnc_common_folder}/*/*/*.c
-     ${pnc_common_folder}/*/*/*.cc
-     ${pnc_common_folder}/*/*/*/*.cc
-     ${pnc_common_folder}/*/*/*/*/*.cc
+     ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.cc  
      ${pnc_map_folder}/*.c
      ${pnc_map_folder}/*.cc
      ${pnc_map_folder}/*/*.c
@@ -138,6 +130,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       blasfeo
                       absl::strings
                       ${logutility_LIBRARIES}
+                #       ${pnc_common_package_LIBRARIES}
                       )
 ament_target_dependencies(${PROJECT_NAME_NODE}
         rclcpp
@@ -153,6 +146,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
         perception_nn_msgs
         planning_msgs
         routing_msgs
+        pnc_common_package
         rclcpp_components)
 
 set(PROJECT_NAME_LIB planning_component)
@@ -167,8 +161,9 @@ target_link_libraries(${PROJECT_NAME_LIB} gflags
         ${Protobuf_LIBRARIES}
         hpipm
         blasfeo
-        # absl::strings
+        absl::strings
         ${logutility_LIBRARIES}
+        # ${pnc_common_package_LIBRARIES}
 )
 ament_target_dependencies(${PROJECT_NAME_LIB}
         rclcpp
@@ -184,6 +179,7 @@ ament_target_dependencies(${PROJECT_NAME_LIB}
         perception_nn_msgs
         planning_msgs
         routing_msgs
+        pnc_common_package
         rclcpp_components)
 
 rclcpp_components_register_nodes(${PROJECT_NAME_LIB} "PlanningNode")
@@ -191,6 +187,9 @@ rclcpp_components_register_nodes(${PROJECT_NAME_LIB} "PlanningNode")
 # set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
 # install(TARGETS ${PROJECT_NAME_NODE} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node)
 # install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION lib/${PLANNIG_PACKAGE_SAVED_FOLDER}/configs)
+
+
+
 
 # install to default directory using colcon
 install(TARGETS ${PROJECT_NAME_NODE}

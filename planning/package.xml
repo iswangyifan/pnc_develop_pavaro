@@ -8,6 +8,7 @@
   <license>TODO</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_ros</buildtool_depend>
 
   <depend>rclcpp</depend>
   <depend>geometry_msgs</depend>
@@ -20,9 +21,9 @@
   <depend>perception_em_msgs</depend>
   <depend>planning_msgs</depend>
   <depend>routing_msgs</depend>
-  <depend>perception_nn_msgs</depend>
-  <depend>pnc_proto_package</depend>
+  <depend>perception_nn_msgs</depend> 
   <depend>logutility</depend>
+  <depend>pnc_common_package</depend>
   <depend>rclcpp_components</depend>
   <exec_depend>ros2launch</exec_depend>
 
