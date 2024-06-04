@@ -9,7 +9,7 @@
         base_location: "find-pkg-share"
         package: "pnc_configs_package"
         param_name: "proto_config_file_path"
-        param_value: "control/control.pb.txt" 
+        param_value: "planning/planning.pb.txt" 
     },
     {
         base_location: "find-pkg-share"

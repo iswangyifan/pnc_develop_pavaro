@@ -29,9 +29,11 @@ find_package(Boost REQUIRED COMPONENTS
 find_package(osqp REQUIRED)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(ament_cmake_ros REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
+find_package(routing_msgs REQUIRED)
 find_package(chassis_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
@@ -42,7 +44,8 @@ find_package(rosbag2_cpp REQUIRED)
 find_package(logutility REQUIRED)
 find_package(perception_nn_msgs REQUIRED)
 find_package(rclcpp_components REQUIRED)
-
+find_package(pnc_common_package REQUIRED) 
+find_package(absl REQUIRED)
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
 #   # the following line skips the linter which checks for copyrights
@@ -98,14 +101,7 @@ file(GLOB CONTROL_FILES
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*.c
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*.cc
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.c
-     ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.cc
-     ${proto_gen_folder}/*.pb.cc
-     ${pnc_common_folder}/*.c
-     ${pnc_common_folder}/*.cc
-     ${pnc_common_folder}/*/*.c
-     ${pnc_common_folder}/*/*.cc
-     ${pnc_common_folder}/*/*/*.c
-     ${pnc_common_folder}/*/*/*.cc)
+     ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.cc  )
 
 # message("${CONTROL_FILES}")
 
@@ -137,6 +133,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
+                      absl::strings
                       ${Protobuf_LIBRARIES}
                       ${logutility_LIBRARIES}
                       )
@@ -153,6 +150,8 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         perception_em_msgs
                         perception_nn_msgs
                         rclcpp_components
+                        pnc_common_package
+                        routing_msgs
                         rosbag2_cpp)
 
 
@@ -165,6 +164,7 @@ target_link_libraries(${PROJECT_NAME_LIB} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
+                      absl::strings
                       ${Protobuf_LIBRARIES}
                       ${logutility_LIBRARIES}
                       )
@@ -181,6 +181,8 @@ ament_target_dependencies(${PROJECT_NAME_LIB}
                         perception_em_msgs
                         perception_nn_msgs
                         rclcpp_components
+                        pnc_common_package
+                        routing_msgs
                         rosbag2_cpp)
 rclcpp_components_register_nodes(${PROJECT_NAME_LIB}  "ControlNode")
 # install configs
