@@ -76,6 +76,8 @@ class PerceptionNode : public rclcpp::Node {
   void ObjectTimerCallback();
   void UpdateObject();
   void PublishObject();
+  double CalculateDesiredAcceleration(const std::shared_ptr<Object>& target_obj,
+                                      const pnc::LineSegments& line_segs);
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void LocCallback(const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
@@ -98,10 +100,12 @@ class PerceptionNode : public rclcpp::Node {
   double loc_x_ = 0.0;
   double loc_y_ = 0.0;
   double loc_heading_ = 0.0;
+  double loc_v_ = 0.0;
 
   std::shared_ptr<HDMapInterface> hdmap_interface_;
   std::string hdmap_config_file_;
   bool publish_pred_traj_ = true;
+  double tractor_rear_to_back_ = 0.0;
 
   // map
   bool use_map_engine_ = true;

@@ -40,8 +40,8 @@ bool PiecewiseJerkPhrAlm::Optimize(std::vector<double>* s,
                                    std::vector<double>* ds,
                                    std::vector<double>* dds) {
   double time_1 = pnc::Time::NowInSeconds();
-  updatePhrParmeter();
-  lbfgs_params_ = updateLbfgsParameter();
+  UpdatePhrParmeter();
+  lbfgs_params_ = UpdateLbfgsParameter();
   int num_opt_variables = r_ * (num_of_knots_ - 1);
   double* u = new double[num_opt_variables];
   SetWarmStartX();
@@ -53,7 +53,7 @@ bool PiecewiseJerkPhrAlm::Optimize(std::vector<double>* s,
     s_bounds_.back() = std::make_pair<int, int>(end_s_, end_s_);
     ds_bounds_.back() = std::make_pair<int, int>(end_v_, end_v_);
   }
-  int ret = solverPHR(u);
+  int ret = SolverPHR(u);
   if (ret >= 0) {
     s->clear();
     ds->clear();
@@ -82,7 +82,7 @@ bool PiecewiseJerkPhrAlm::Optimize(std::vector<double>* s,
   return ret >= 0 ? true : false;
 }
 
-int PiecewiseJerkPhrAlm::solverPHR(double* u) {
+int PiecewiseJerkPhrAlm::SolverPHR(double* u) {
   Eigen::Map<Eigen::MatrixXd> inputs(u, r_, num_of_knots_ - 1);
   inputs.setZero();
   bool found = false;
@@ -105,7 +105,7 @@ int PiecewiseJerkPhrAlm::solverPHR(double* u) {
     Eigen::VectorXd xk = init_state_, xk_1 = init_state_;
     predictState_[0] = xk;
     for (int i = 0; i < num_of_knots_ - 1; ++i) {
-      forward(xk, inputs.col(i), xk_1);
+      Forward(xk, inputs.col(i), xk_1);
       predictState_[i + 1] = xk_1;
       xk = xk_1;
     }
@@ -113,28 +113,28 @@ int PiecewiseJerkPhrAlm::solverPHR(double* u) {
     kkt_1 = 0.0;
     for (int k = 0; k < num_of_knots_; ++k) {
       // s_bound
-      updateKKTError(predictState_[k](0), s_bounds_[k].first * scale_factor_[0],
+      UpdateKKTError(predictState_[k](0), s_bounds_[k].first * scale_factor_[0],
                      s_bounds_[k].second * scale_factor_[0], k, 0, kkt_1);
       // ds_bound
-      updateKKTError(predictState_[k](1),
+      UpdateKKTError(predictState_[k](1),
                      ds_bounds_[k].first * scale_factor_[1],
                      ds_bounds_[k].second * scale_factor_[1], k, 1, kkt_1);
       // dds_bound
-      updateKKTError(predictState_[k](2),
+      UpdateKKTError(predictState_[k](2),
                      (dds_bounds_[k].first + slack_dds_bounds_[k].first) * scale_factor_[2],
                      (dds_bounds_[k].second + slack_dds_bounds_[k].second)* scale_factor_[2], k, 2, kkt_1);
 
       if (k < num_of_knots_ - 1) {
         // control var bound
-        updateKKTError(inputs.col(k)(0),
+        UpdateKKTError(inputs.col(k)(0),
                        (ddds_bounds_[k].first + slack_ddds_bounds_[k].first) * scale_factor_[3],
                        (ddds_bounds_[k].second + slack_ddds_bounds_[k].second) * scale_factor_[3],
                        k, 3, kkt_1);
-        // updateKKTError(
+        // UpdateKKTError(
         //     inputs.col(k)(1), slack_dds_bounds_[k].first * scale_factor_[2],
         //     slack_dds_bounds_[k].second * scale_factor_[2], k, 4, kkt_1);
 
-        // updateKKTError(
+        // UpdateKKTError(
         //     inputs.col(k)(1), slack_ddds_bounds_[k].first * scale_factor_[3],
         //     slack_ddds_bounds_[k].second * scale_factor_[3], k, 4, kkt_1);
       }
@@ -147,30 +147,30 @@ int PiecewiseJerkPhrAlm::solverPHR(double* u) {
     // dual variable ascent
     for (int k = 0; k < num_of_knots_; ++k) {
       // s_bound
-      updateDualVarWithBoxConstraint(
+      UpdateDualVarWithBoxConstraint(
           predictState_[k](0), s_bounds_[k].first * scale_factor_[0],
           s_bounds_[k].second * scale_factor_[0], k, 0);
       // ds_bound
-      updateDualVarWithBoxConstraint(
+      UpdateDualVarWithBoxConstraint(
           predictState_[k](1), ds_bounds_[k].first * scale_factor_[1],
           ds_bounds_[k].second * scale_factor_[1], k, 1);
       // dds_bound
-      updateDualVarWithBoxConstraint(
+      UpdateDualVarWithBoxConstraint(
           predictState_[k](2), 
           (dds_bounds_[k].first + slack_dds_bounds_[k].first) * scale_factor_[2],
           (dds_bounds_[k].second + slack_dds_bounds_[k].second) * scale_factor_[2], k, 2);
 
       if (k < num_of_knots_ - 1) {
         // ddds bound
-        updateDualVarWithBoxConstraint(
+        UpdateDualVarWithBoxConstraint(
             inputs.col(k)(0), 
             (ddds_bounds_[k].first + slack_ddds_bounds_[k].first)  * scale_factor_[3],
             (ddds_bounds_[k].second + slack_ddds_bounds_[k].second) * scale_factor_[3], 
             k, 3);
-        // updateDualVarWithBoxConstraint(
+        // UpdateDualVarWithBoxConstraint(
         //     inputs.col(k)(1), slack_dds_bounds_[k].first * scale_factor_[2],
         //     slack_dds_bounds_[k].second * scale_factor_[2], k, 4);
-        // updateDualVarWithBoxConstraint(
+        // UpdateDualVarWithBoxConstraint(
         //     inputs.col(k)(1), slack_ddds_bounds_[k].first * scale_factor_[3],
         //     slack_ddds_bounds_[k].second * scale_factor_[3], k, 4);
       }
@@ -231,7 +231,7 @@ double PiecewiseJerkPhrAlm::PHRObjeciveFunction(void* ptr, const double* u,
   state_vars.reserve(obj->num_of_knots_);
   state_vars.emplace_back(xk);
   for (int i = 0; i < obj->num_of_knots_ - 1; ++i) {
-    obj->forward(xk, inputs.col(i), xk_1);
+    obj->Forward(xk, inputs.col(i), xk_1);
     state_vars.emplace_back(xk_1);
     xk = xk_1;
   }
@@ -248,7 +248,7 @@ double PiecewiseJerkPhrAlm::PHRObjeciveFunction(void* ptr, const double* u,
     grad_xk_1 = grad_xk_1 + grad_xk;
 
     // 2. backward
-    obj->backward(state_vars[k], inputs.col(k), grad_xk_1, grad_xk, grad_uk);
+    obj->Backward(state_vars[k], inputs.col(k), grad_xk_1, grad_xk, grad_uk);
     grad_inputs.col(k) = grad_uk;
 
     // 3. update the cost and gradient of control variables in k step
@@ -343,7 +343,7 @@ double PiecewiseJerkPhrAlm::PhrAlmBoxConstriant(const double x,
   }
   return cost;
 }
-void PiecewiseJerkPhrAlm::forward(const Eigen::VectorXd& xk,
+void PiecewiseJerkPhrAlm::Forward(const Eigen::VectorXd& xk,
                                   const Eigen::VectorXd& uk,
                                   Eigen::VectorXd& xk_1) {
   double dt2_ = delta_t_ * delta_t_;
@@ -360,7 +360,7 @@ void PiecewiseJerkPhrAlm::forward(const Eigen::VectorXd& xk,
              uk(0) / scale_factor_[3] * dt3_ / 6 * scale_factor_[0];
 }
 
-void PiecewiseJerkPhrAlm::backward(const Eigen::VectorXd& xk,
+void PiecewiseJerkPhrAlm::Backward(const Eigen::VectorXd& xk,
                                    const Eigen::VectorXd& uk,
                                    const Eigen::VectorXd& grad_xk_1,
                                    Eigen::VectorXd& grad_xk,
@@ -381,7 +381,7 @@ void PiecewiseJerkPhrAlm::backward(const Eigen::VectorXd& xk,
 }
 
 // mu = max[mu + phr*g(x) , 0]
-void PiecewiseJerkPhrAlm::updateDualVarWithBoxConstraint(
+void PiecewiseJerkPhrAlm::UpdateDualVarWithBoxConstraint(
     const double x, const double lower_bound, const double upper_bound,
     const int k, const int i) {
   int index = CalculateMuIndex(k, i);
@@ -395,7 +395,7 @@ void PiecewiseJerkPhrAlm::updateDualVarWithBoxConstraint(
 }
 
 // ||max[g(x), -mu / phr]||_{\infty}
-void PiecewiseJerkPhrAlm::updateKKTError(const double x,
+void PiecewiseJerkPhrAlm::UpdateKKTError(const double x,
                                          const double lower_bound,
                                          const double upper_bound, const int k,
                                          const int i, double& kkt_error) {
@@ -419,7 +419,7 @@ void PiecewiseJerkPhrAlm::SetWarmStartX() {
   }
 }
 
-lbfgs::lbfgs_parameter_t* PiecewiseJerkPhrAlm::updateLbfgsParameter() {
+lbfgs::lbfgs_parameter_t* PiecewiseJerkPhrAlm::UpdateLbfgsParameter() {
   lbfgs::lbfgs_parameter_t* lbfgs_params =
       reinterpret_cast<lbfgs::lbfgs_parameter_t*>(
           malloc(sizeof(lbfgs::lbfgs_parameter_t)));
@@ -439,7 +439,7 @@ lbfgs::lbfgs_parameter_t* PiecewiseJerkPhrAlm::updateLbfgsParameter() {
   return lbfgs_params;
 }
 
-void PiecewiseJerkPhrAlm::updatePhrParmeter() {
+void PiecewiseJerkPhrAlm::UpdatePhrParmeter() {
   phr_rho_ = 1;
   phr_gamma_ = 1;
   phr_beta_ = 100000.0;
