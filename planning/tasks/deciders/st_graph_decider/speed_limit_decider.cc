@@ -62,7 +62,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
             std::sqrt(st_graph_config_.max_centric_acceleration_limit() /
                       std::fabs(cal_kappa));
         speed_limit_from_centripetal_acc =
-            std::max(10.0 / 3.6, speed_limit_from_centripetal_acc);
+            std::max(7.2 / 3.6, speed_limit_from_centripetal_acc);
     }
     // ADEBUG <<"std::fabs(planned_path.at(" << i << ").kappa() is: " <<std::fabs(planned_path.at(i).kappa());
     // ADEBUG << "cal_kappa: " << cal_kappa;
@@ -125,6 +125,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
                              speed_limit_from_reference_line}));
     }
     speed_limit->AppendSpeedLimit(planned_path.at(i).s(), current_speed_limit);
+    // ADEBUG << "final speed limit in " << planned_path.at(i).s() <<" m, is " << current_speed_limit;
   }
   return true;
 }
