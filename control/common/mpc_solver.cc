@@ -142,12 +142,16 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
     AERROR << "failed optimization status:\t" << osqp_workspace->info->status;
     predicted_state->resize(state_num_);
     control_cmd->resize(control_num_);
+    matrix_first_u_lower_ = matrix_u_lower_;
+    matrix_first_u_upper_ = matrix_u_upper_;
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   } else if (osqp_workspace->solution == nullptr) {
     AERROR << "The solution from OSQP is nullptr";
     predicted_state->resize(state_num_);
     control_cmd->resize(control_num_);
+    matrix_first_u_lower_ = matrix_u_lower_;
+    matrix_first_u_upper_ = matrix_u_upper_;
     OsqpCleanUpData(osqp_workspace, work_data_, start_x);
     return false;
   }
@@ -156,6 +160,16 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
   for (size_t i = 0; i < state_num_; ++i) {
     predicted_state->emplace_back(osqp_workspace->solution->x[i]);
   }
+
+  // 11111--------------------
+  matrix_first_u_lower_ = Eigen::VectorXd::Zero(control_dim_);
+  matrix_first_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
+  matrix_first_u_lower_ << osqp_workspace->solution->x[state_num_] - 0.07 * 0.02,
+                           osqp_workspace->solution->x[state_num_ + 1] -
+                               4.0 * 0.02 * 0.5;
+  matrix_first_u_upper_ << osqp_workspace->solution->x[state_num_] + 0.07 * 0.02,
+                           osqp_workspace->solution->x[state_num_ + 1] +
+                               2.0 * 0.02 * 0.5;
 
   for (size_t i = 0; i < control_num_; ++i) {
     control_cmd->emplace_back(osqp_workspace->solution->x[i + state_num_]);
@@ -187,6 +201,11 @@ void MpcSolver::SetQRUpdated(const Eigen::MatrixXd &matrix_q_updated,
   // ADEBUG << "matrix_r_: " << matrix_r_;
   // ADEBUG << "matrix_q_f_: " << matrix_q_f_;
   // ADEBUG << "matrix_r_d_: " << matrix_r_d_;
+}
+
+void MpcSolver::ResetFirstControlBound() {
+  matrix_first_u_lower_ = matrix_u_lower_;
+  matrix_first_u_upper_ = matrix_u_upper_;
 }
 
 void MpcSolver::OsqpCleanUpData(OSQPWorkspace *osqp_workspace, OSQPData *data,
