@@ -160,8 +160,13 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
   const auto& steer_rate_bound_scheduler =
       config_.steer_rate_bound_gain_scheduler();
 
+  const auto& kappa_lateral_gain_scheduler =
+      config_.kappa_lateral_gain_scheduler();
+  const auto& kappa_steer_gain_scheduler =
+      config_.kappa_steer_gain_scheduler();  
+
   pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8,
-      xy9;
+      xy9, xy10, xy11;
 
   for (const auto& scheduler : lat_err_scheduler.scheduler()) {
     xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
@@ -194,6 +199,15 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
   for (const auto& scheduler : steer_rate_bound_scheduler.scheduler()) {
     xy9.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
+
+  for (const auto& scheduler : kappa_lateral_gain_scheduler.scheduler()) {
+    xy10.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : kappa_steer_gain_scheduler.scheduler()) {
+    xy11.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
 
   lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
   if (!lat_err_interpolation_table_->Init(xy3)) {
@@ -251,6 +265,20 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
               "scheduler.";
     return false;
   }
+
+  kappa_lateral_table_.reset(new pnc::Interpolation1DLinear);
+  if (!kappa_lateral_table_->Init(xy10)) {
+    AERROR << "kappa_lateral_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  kappa_steer_table_.reset(new pnc::Interpolation1DLinear);
+  if (!kappa_steer_table_->Init(xy11)) {
+    AERROR << "kappa_steer_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }  
 
   return true;
 }
@@ -593,9 +621,14 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   double d_matched = 0.0;
   double d_dot_matched = 0.0;
 
+  // matched_position_point_ =
+  //     std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+  // debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
+  ADEBUG << "config_.kappa_lateral_gain(): " << config_.kappa_lateral_gain();
   matched_position_point_ =
-      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(config_.kappa_lateral_gain(), 0.0));
   debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
+
   AINFO << "matched_position_point_: "
         << matched_position_point_.ShortDebugString();
 
@@ -886,16 +919,23 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
     ADEBUG << "matrix_rd_updated_(1, 1): " << matrix_rd_updated_(1, 1);
   }
 
-  if (std::fabs(matched_position_point_.path_point().kappa()) >=
-      config_.kappa_threshold()) {
-    matrix_r_updated_(0, 0) /= config_.kappa_steer_gain();
-    matrix_rd_updated_(0, 0) /= config_.kappa_steer_gain();
-    AINFO << "matrix_r_updated_(0, 0): " << matrix_r_updated_(0, 0);
-    AINFO << "matrix_r_updated_(0, 0): " << matrix_rd_updated_(0, 0);
-    matrix_q_updated_(0, 0) *= config_.kappa_lateral_gain();
-    matrix_qf_updated_(0, 0) *= config_.kappa_lateral_gain();
-    AINFO << "matrix_q_updated_(0, 0): " << matrix_q_updated_(0, 0);
-  }
+  // if (std::fabs(matched_position_point_.path_point().kappa()) >=
+  //     config_.kappa_threshold()) {
+  //   matrix_r_updated_(0, 0) /= config_.kappa_steer_gain();
+  //   matrix_rd_updated_(0, 0) /= config_.kappa_steer_gain();
+  //   AINFO << "matrix_r_updated_(0, 0): " << matrix_r_updated_(0, 0);
+  //   AINFO << "matrix_r_updated_(0, 0): " << matrix_rd_updated_(0, 0);
+  //   matrix_q_updated_(0, 0) *= config_.kappa_lateral_gain();
+  //   matrix_qf_updated_(0, 0) *= config_.kappa_lateral_gain();
+  //   AINFO << "matrix_q_updated_(0, 0): " << matrix_q_updated_(0, 0);
+  // }
+
+  matrix_q_updated_(0, 0) = kappa_lateral_table_->Interpolate(matched_position_point_.path_point().kappa());
+  matrix_qf_updated_(0, 0) = kappa_lateral_table_->Interpolate(matched_position_point_.path_point().kappa());
+
+  matrix_r_updated_(0, 0) = kappa_steer_table_->Interpolate(matched_position_point_.path_point().kappa());
+  matrix_rd_updated_(0, 0) = kappa_steer_table_->Interpolate(matched_position_point_.path_point().kappa());
+
 
   if (matched_position_point_.a() < config_.decelerate_threshold()) {
     matrix_q_updated_(2, 2) *= config_.decelerate_station_gain();
@@ -903,6 +943,8 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
     AINFO << "matrix_q_updated_(2, 2): " << matrix_q_updated_(2, 2);
     AINFO << "matrix_qf_updated_(2, 2): " << matrix_qf_updated_(2, 2);
   }
+
+
 
   mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
                             matrix_r_updated_, matrix_rd_updated_);
