@@ -1157,6 +1157,15 @@ bool LaneDecider::PreLaneChangeDesision(
   if (config_.enable_lane_change_ego_speed() && !CheckEgoSpeedSatisfied()) {
     return false;
   }
+  
+  // trick
+  if (!cur_reference_line_info_->reference_line().is_death_lane().first &&
+      cur_reference_line_info_->reference_line().lane_type() ==
+          pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+    ADEBUG << "set reckless_lane_change_ false to avoid change left at right "
+              "turn lane";
+    reckless_lane_change_ = false;
+  }
 
   if (PreDecisionForPullOver(direction)) {
     change_direction_ = LaneChangeDirection::RIGHT;
@@ -1758,6 +1767,35 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
     ADEBUG << "Priority(" << i << ")"
            << "reference_line id = " << ref->reference_line().id();
     i++;
+
+    // trick, limit target cruise speed avoid front near obstacle
+    const double speed_avoid_static_obtacle = 3.0;
+    if (internal_->planning_status().lane_change_status().status() ==
+            LaneChangeStatus::LANE_CHANGE &&
+        current_lane_front_obs_index_ >= 0 &&
+        current_lane_closest_obs_dist_front_ < 20.0) {
+      auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
+      if (obst_ptr && obst_ptr->is_static() &&
+          cur_reference_line_info_->truck_state()
+                  .tractor_state()
+                  .linear_velocity() < speed_avoid_static_obtacle) {
+        ADEBUG << "Avoid near front obstacle, set cuise speed to 2.0";
+        ref->set_cruise_speed(speed_avoid_static_obtacle);
+      }
+    }
+    if (internal_->planning_status().lane_change_status().status() ==
+            LaneChangeStatus::LANE_CHANGE_PREPARE &&
+        current_lane_front_obs_index_ >= 0 &&
+        current_lane_closest_obs_dist_front_ < 20.0 &&
+        current_lane_closest_obs_dist_front_ > 5.0) {
+      auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
+      if (obst_ptr && obst_ptr->is_static()) {
+        ADEBUG << "Avoid near front obstacle, set cuise speed to 0.0";
+        ref->set_cruise_speed(0.1);
+      }
+    }
+
+
   }
   frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
   return true;
