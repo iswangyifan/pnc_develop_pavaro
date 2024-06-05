@@ -56,6 +56,7 @@ class MpcSolver {
                     const std::vector<double>& start_u);
   const size_t IterationNumber() { return iteration_number_; };
   const int SolveStatus() { return solve_status_; };
+  void ResetFirstControlBound();
 
  protected:
   void CalculateKernel(std::vector<c_float>* P_data,
@@ -120,6 +121,10 @@ class MpcSolver {
 
   int solve_status_ = -3;
   size_t iteration_number_ = 0;
+
+  Eigen::VectorXd matrix_first_u_lower_;
+  Eigen::VectorXd matrix_first_u_upper_;
+
 };
 
 }  // namespace control

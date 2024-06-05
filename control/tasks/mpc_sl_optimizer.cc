@@ -445,6 +445,11 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   debug->set_slmpc_cost_time(end_time - start_time);
   ADEBUG << "MPC calculating time = " << end_time - start_time << " ms. ";
 
+
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+    mpc_solver_->ResetFirstControlBound();
+  }
+
   const double steer_angle_raw = control_cmd[0];
   const double acc_raw = control_cmd[1];
   const double steer_angle_rate_raw =

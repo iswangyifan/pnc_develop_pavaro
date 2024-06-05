@@ -626,11 +626,11 @@ stage_config: {
         }
         scheduler {
           speed: 5.56
-          ratio: 0.8
+          ratio: 1.0
         }
         scheduler {
           speed: 8.33
-          ratio: 0.3
+          ratio: 1.0
         } 
       }      
       steer_gain_scheduler: {
@@ -679,15 +679,15 @@ stage_config: {
         }
       weight_lon_error: 1
       weight_lat_error: 80
-      weight_speed_error: 50
+      weight_speed_error: 10
       weight_heading_error: 200
       weight_lon_f: 30
-      weight_lat_f: 2400
-      weight_speed_f: 1000
+      weight_lat_f: 1600
+      weight_speed_f: 100
       weight_heading_f: 6000
-      weight_a: 400
-      weight_steer: 500
-      weight_jerk: 4000
+      weight_a: 40
+      weight_steer: 800
+      weight_jerk: 800
       weight_steer_rate: 80000
       delta_lon:50.0
       delta_lat: 10.0
@@ -705,9 +705,9 @@ stage_config: {
       enable_delayed_model:false
       reference_acc_threshold: 2.0
       reference_acc_gain:1.0
-      kappa_threshold: 0.02
-      kappa_steer_gain: 20.0
-      kappa_lateral_gain: 50.0
+      kappa_threshold: 0.03
+      kappa_steer_gain: 1.0
+      kappa_lateral_gain: 1.0
       decelerate_threshold: -1.2
       decelerate_station_gain: 10.0
       
@@ -718,7 +718,7 @@ stage_config: {
         }
         scheduler {
           speed: 2.5
-          ratio: 5.0
+          ratio: 50.0
         }
         scheduler {
           speed: 5.6
@@ -816,7 +816,7 @@ stage_config: {
       heading_gain_scheduler: {
         scheduler {
           speed: 2.5
-          ratio: 2.0
+          ratio: 10.0
         }
         scheduler {
           speed: 5.6
@@ -840,7 +840,7 @@ stage_config: {
       {
         scheduler {
           speed: 0.1
-          ratio: 1.0
+          ratio: 100.0
         }
         scheduler {
           speed: 1.5
@@ -875,7 +875,7 @@ stage_config: {
       {
         scheduler {
           speed: 0.1
-          ratio: 1.0
+          ratio: 100.0
         }
         scheduler {
           speed: 1.5
@@ -993,11 +993,11 @@ stage_config: {
         }
         scheduler {
           speed: 5.56
-          ratio: 0.8
+          ratio: 1.0
         }
         scheduler {
           speed: 8.33
-          ratio: 0.3
+          ratio: 1.0
         }      
       }      
     }

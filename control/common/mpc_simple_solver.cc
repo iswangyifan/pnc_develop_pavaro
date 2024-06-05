@@ -33,6 +33,11 @@ void MpcSimpleSolver::Init(const MpcSolverConfig &config,
   total_param_num_ = state_num_ + control_num_;
   constraint_num_ = 2 * total_param_num_ - control_dim_;
 
+  matrix_first_u_lower_ = Eigen::VectorXd::Zero(control_dim_);
+  matrix_first_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
+  matrix_u_lower_ = Eigen::VectorXd::Zero(control_dim_);
+  matrix_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
+
   // settings
   settings_ = reinterpret_cast<OSQPSettings *>(c_malloc(sizeof(OSQPSettings)));
   if (settings_ != nullptr) {
@@ -264,6 +269,13 @@ void MpcSimpleSolver::CalculateConstraintVectors(
         matrix_u_lower_;
     upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
         matrix_u_upper_;
+    // add first control value limit
+    if (i == 0) {
+    lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
+    1) = matrix_first_u_lower_;
+    upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
+    1) = matrix_first_u_upper_;
+    }
   }
 
   // control dot u constraints
