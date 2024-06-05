@@ -92,6 +92,10 @@ class TruckModelOptimizerOSQP : public pnc::QPSolver {
     return smooth_kappas_;
   } 
 
+  std::vector<double> target_l() const {
+    return target_l_;
+  }
+
  protected:
   void CalculateKernelAndOffset(
       std::vector<c_float>* const P_data, 

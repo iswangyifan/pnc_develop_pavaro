@@ -133,12 +133,14 @@ bool PathOptimizer::OptimizeMultiThread() {
       optimizer.GetOptimizePath(path_data);
       path_data->set_label(optimizer.boundary_label());
       smooth_kappas_ = optimizer.smooth_kappas();
+      target_l_ = optimizer.target_l();
       break;
     } else if (!use_regular && optimizer.boundary_label() == "fallback") {
       ADEBUG << "Use fallback bound.";
       optimizer.GetOptimizePath(path_data);
       path_data->set_label(optimizer.boundary_label());
       smooth_kappas_ = optimizer.smooth_kappas();
+      target_l_ = optimizer.target_l();
       break;
     }
   }
@@ -194,6 +196,8 @@ bool PathOptimizer::OptimizeSequence() {
     auto* path_data = reference_line_info_->mutable_path_data();
     status = truck_model_optimizer_.GetOptimizePath(path_data);
     path_data->set_label(truck_model_optimizer_.boundary_label());
+    smooth_kappas_ = truck_model_optimizer_.smooth_kappas();
+    target_l_ = truck_model_optimizer_.target_l();
     
     if (status && path_boundary.label() == "regular") {
       break;
@@ -316,6 +320,16 @@ void PathOptimizer::DrawSLDebugInfo() {
     pnc::Point2D* point2d = line_l->add_point();
     point2d->set_x(sl_pt.s());
     point2d->set_y(sl_pt.l());
+  }
+
+  const auto& refs = path_data.reference_points();
+  pnc::Line* target_l = chart_s_l->add_line();
+  target_l->set_label("Target L");
+  (*target_l->mutable_properties())["color"] = "r";
+  for (int i = 0; i < refs.size(); ++i) {
+    pnc::Point2D* point2d = target_l->add_point();
+    point2d->set_x(refs[i].s());
+    point2d->set_y(target_l_[i]);
   }
 
   pnc::Line* line_l_lower_lane = chart_s_l->add_line();

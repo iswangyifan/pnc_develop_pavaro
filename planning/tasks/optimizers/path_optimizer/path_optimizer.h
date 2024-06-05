@@ -45,6 +45,7 @@ class PathOptimizer : public Task {
   // std::vector<TruckModelOptimizerOSQP> 
   //     truck_model_optimizers_{TruckModelOptimizerOSQP(), TruckModelOptimizerOSQP()};
   std::vector<std::pair<double, double>> smooth_kappas_;
+  std::vector<double> target_l_;
 };
 
 } // namespace planning

@@ -84,6 +84,10 @@ class TruckModelOptimizer {
     return smooth_kappas_;
   } 
 
+  std::vector<double> target_l() const {
+    return target_l_;
+  }
+
  private:
   void DrawSLDebugInfo(const std::vector<pnc::PathPoint>& path_points);
   bool InitLocalVirables(
