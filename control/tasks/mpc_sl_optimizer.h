@@ -88,6 +88,10 @@ class MpcSlOptimizer : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> steer_bound_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_bound_table_;
 
+  std::unique_ptr<pnc::Interpolation1DLinear> kappa_lateral_table_;
+    std::unique_ptr<pnc::Interpolation1DLinear> kappa_steer_table_;
+
+
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
 

@@ -41,8 +41,8 @@ tractor_config {
   throttle_deadzone: 0.01
   torque_deadzone: 1.0
   steer_deadzone: 1.0
-  tractor_mass_min_limit: 11246
-  tractor_mass_max_limit: 11646
+  tractor_mass_min_limit: 9246
+  tractor_mass_max_limit: 9646
 }
 
 trailer_config {

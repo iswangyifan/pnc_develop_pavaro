@@ -285,7 +285,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   brake_acceleration_cmd = pnc::Clamp(
       brake_acceleration_cmd,
       previous_brake_acceleration_cmd_ -
-          config_.brake_acceleration_rate_limit() * FLAGS_control_period,
+          config_.brake_acceleration_rate_limit() * 2 * FLAGS_control_period,
       previous_brake_acceleration_cmd_ +
           config_.brake_acceleration_rate_limit() * FLAGS_control_period);
 

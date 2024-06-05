@@ -156,6 +156,8 @@ message MpcSlOptimizerConfig {
   optional double decelerate_station_gain = 42;
   optional GainScheduler steer_bound_gain_scheduler = 43;
   optional GainScheduler steer_rate_bound_gain_scheduler = 44;
+  optional GainScheduler kappa_lateral_gain_scheduler = 45;
+  optional GainScheduler kappa_steer_gain_scheduler = 46;
 }
 
 message MassIdentificationConfig {
