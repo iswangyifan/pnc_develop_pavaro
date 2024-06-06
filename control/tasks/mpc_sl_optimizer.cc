@@ -930,11 +930,11 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
   //   AINFO << "matrix_q_updated_(0, 0): " << matrix_q_updated_(0, 0);
   // }
 
-  matrix_q_updated_(0, 0) = kappa_lateral_table_->Interpolate(matched_position_point_.path_point().kappa());
-  matrix_qf_updated_(0, 0) = kappa_lateral_table_->Interpolate(matched_position_point_.path_point().kappa());
+  matrix_q_updated_(0, 0) *= kappa_lateral_table_->Interpolate(matched_position_point_.path_point().kappa());
+  matrix_qf_updated_(0, 0) *= kappa_lateral_table_->Interpolate(matched_position_point_.path_point().kappa());
 
-  matrix_r_updated_(0, 0) = kappa_steer_table_->Interpolate(matched_position_point_.path_point().kappa());
-  matrix_rd_updated_(0, 0) = kappa_steer_table_->Interpolate(matched_position_point_.path_point().kappa());
+  matrix_r_updated_(0, 0) *= kappa_steer_table_->Interpolate(matched_position_point_.path_point().kappa());
+  matrix_rd_updated_(0, 0) *= kappa_steer_table_->Interpolate(matched_position_point_.path_point().kappa());
 
 
   if (matched_position_point_.a() < config_.decelerate_threshold()) {
