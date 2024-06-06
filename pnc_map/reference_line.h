@@ -46,6 +46,8 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   const double max_speed_limit() const;
   const double min_speed_limit() const;
 
+  double lane_width() const;
+
   bool GetLaneMarkingType(
       const double s, pnc::LaneMarkingType* const left,  pnc::LaneMarkingType* const right) const;
 

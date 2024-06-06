@@ -17,7 +17,8 @@
 namespace deepway {
 namespace planning {
 
-std::unordered_map<pnc::TaskType, pnc::TaskConfig, std::hash<int>> TaskFactory::default_task_coinfig_map_;
+std::unordered_map<pnc::TaskType, pnc::TaskConfig, std::hash<int>> 
+    TaskFactory::default_task_coinfig_map_;
 std::unordered_map<pnc::TaskType, std::shared_ptr<Task>> TaskFactory::task_map_;
 
 bool TaskFactory::Init(
