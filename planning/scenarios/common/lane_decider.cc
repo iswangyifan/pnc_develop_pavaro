@@ -1910,7 +1910,7 @@ void LaneDecider::CheckLaneOrder(Frame* const frame) {
              << is_left_lane_allowed_enter_;
     } else if (ego_lane_order == pnc::LaneOrder::SECOND_LANE) {
       is_on_non_rightmost_lane_ = false;
-      is_left_lane_allowed_enter_ = true;   // allow enter right 3rd lane to improve passability on city road
+      is_left_lane_allowed_enter_ = false;
       ADEBUG << ">= FOUR lanes, ego on right 2nd lane, on_non_rightmost = "
              << is_on_non_rightmost_lane_ << ", left_lane_allowed = "
              << is_left_lane_allowed_enter_;
