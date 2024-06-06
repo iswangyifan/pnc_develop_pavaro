@@ -328,7 +328,8 @@ bool PathBoundDecider::Process(
   fallback_boundary.set_label("fallback");
 
   path_boundary->push_back(fallback_boundary);
-  DrawDebugInfo(fallback_boundary, "fallback_boundary");
+  // no need plot fallback boundary
+  // DrawDebugInfo(fallback_boundary, "fallback_boundary");
 
   std::vector<std::pair<double, double>> lane_bound_pair;
   std::vector<std::pair<double, double>> obstacles_bound_pair;
@@ -2435,8 +2436,9 @@ void PathBoundDecider::DrawPullOverInfo(
 }
 
 
-void PathBoundDecider::DrawDebugInfo(const PathBoundary& path_bound,
-                                     const std::string& title) {
+void PathBoundDecider::DrawDebugInfo(
+    const PathBoundary& path_bound,
+    const std::string& title) {
 
   if (path_bound.lane_boundary().empty()) {
     return;

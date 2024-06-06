@@ -314,7 +314,8 @@ void PathOptimizer::DrawSLDebugInfo() {
   chart_s_l->mutable_options()->mutable_y()->set_label_string("l(m)");
 
   pnc::Line* line_l = chart_s_l->add_line();
-  line_l->set_label("OCP");
+  std::string ocp_label = "OCP_" + path_data.label();
+  line_l->set_label(ocp_label);
   (*line_l->mutable_properties())["color"] = "k";
   for (const auto& sl_pt : planned_sl_path) {
     pnc::Point2D* point2d = line_l->add_point();
