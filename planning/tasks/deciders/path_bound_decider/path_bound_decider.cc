@@ -1284,6 +1284,20 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
     }
   }
 
+  if (!left_section_start_idxs.empty()) {
+    left_obstacle_bound_sections->emplace_back(
+          left_section_start_idxs.rbegin()->first, 
+          obstacles_bound->size() - 1, 
+          left_section_start_idxs.rbegin()->second);
+  }
+
+  if (!right_section_start_idxs.empty()) {
+    right_obstacle_bound_sections->emplace_back(
+          right_section_start_idxs.rbegin()->first, 
+          obstacles_bound->size() - 1, 
+          right_section_start_idxs.rbegin()->second);
+  }
+
   std::sort(left_obstacle_bound_sections->begin(),
             left_obstacle_bound_sections->end(),
             [](const ObstacleBoundSection& s1, const ObstacleBoundSection& s2) {
@@ -1340,9 +1354,10 @@ bool PathBoundDecider::CheckBlocking(
     adc_length = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
         pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
   }
-  ADEBUG << "adc_length_base " << adc_length_base << " adc_length "
-         << adc_length << " adc_width_ " << adc_width_;
-  ADEBUG << "lane bound size " << lane_bound->size() << " , " << obstacles_bound->size();
+  ADEBUG << "adc_length_base: " << adc_length_base << ", adc_length: "
+         << adc_length << ", adc_width: " << adc_width_;
+  ADEBUG << "lane bound size: " << lane_bound->size() 
+         << ", obstacle bound size: " << obstacles_bound->size();
   for (size_t i = 0; i < lane_bound->size(); ++i) {
     double lane_width_limited_by_kappa = GetWidthAccordingKappa(
         adc_length_base, adc_width_, filted_kappas_.at(i), 0.0);
@@ -1352,6 +1367,10 @@ bool PathBoundDecider::CheckBlocking(
             lane_width_limited_by_kappa ||
         std::get<2>(obstacles_bound->at(i)) -
                 std::get<1>(obstacles_bound->at(i)) <
+            obtacle_width_limited_by_kappa ||
+        std::get<2>(lane_bound->at(i)) - std::get<1>(obstacles_bound->at(i)) <
+            obtacle_width_limited_by_kappa ||
+        std::get<2>(obstacles_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
       path_blocked_idx = i;
       ADEBUG << "path_blocked_idx: " << path_blocked_idx
@@ -1359,7 +1378,8 @@ bool PathBoundDecider::CheckBlocking(
              << ", obtacle_width_limited_by_kappa : "
              << obtacle_width_limited_by_kappa << " filted_kappas_.at(i) "
              << filted_kappas_.at(i);
-      ADEBUG << std::get<1>(obstacles_bound->at(i)) << " , " << 
+      ADEBUG << "obstacle bound at blocked idx: "
+             << std::get<1>(obstacles_bound->at(i)) << " ~ " << 
                 std::get<2>(obstacles_bound->at(i));
       break;
     }
@@ -2495,9 +2515,9 @@ void PathBoundDecider::DrawDebugInfo(
     pnc::Point2D* p_r = lane_right_bound_line->add_point();
 
     p_l->set_x(s);
-    p_l->set_y(bound.first);
+    p_l->set_y(bound.second);
     p_r->set_x(s);
-    p_r->set_y(bound.second);
+    p_r->set_y(bound.first);
 
     s += ds;
   }
@@ -2529,9 +2549,9 @@ void PathBoundDecider::DrawDebugInfo(
     pnc::Point2D* p_r = obstacle_right_bound_line->add_point();
 
     p_l->set_x(s);
-    p_l->set_y(bound.first);
+    p_l->set_y(bound.second);
     p_r->set_x(s);
-    p_r->set_y(bound.second);
+    p_r->set_y(bound.first);
 
     s += ds;
   }
