@@ -57,6 +57,10 @@ const double ReferenceLine::min_speed_limit() const {
   return min_speed_limit_;
 }
 
+double ReferenceLine::lane_width() const {
+  return lane_width_;
+}
+
 const pnc::LaneOrder ReferenceLine::lane_order() const {
   return lane_order_;
 }

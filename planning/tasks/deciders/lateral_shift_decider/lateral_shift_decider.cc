@@ -44,6 +44,9 @@ bool LateralShiftDecider::Process(
     ADEBUG << "reference_line_info is null.";
     return false;
   }
+
+  Task::Process(reference_line_info, frame);
+
   // 1. Status checks
   if (!internal_->planning_status().has_lateral_shift_status()) {
     ADEBUG << "First run. There is no lateral_shift_status.";
@@ -391,6 +394,11 @@ double LateralShiftDecider::CalculateShiftDistances(
       std::min(shift_distance,
                task_config_.lateral_shift_distance_max()); 
   shift_distance = std::max(shift_distance, 0.0);
+  
+  const double lane_width = reference_line_info_->reference_line().lane_width() / 2.0;
+  double adc_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
+  shift_distance = std::fmin(shift_distance, lane_width - adc_width - 0.05);
+
   return shift_distance;
 }
 
