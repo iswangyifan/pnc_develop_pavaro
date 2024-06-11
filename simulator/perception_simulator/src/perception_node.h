@@ -25,64 +25,35 @@ namespace simulator {
 
 class PerceptionNode : public rclcpp::Node {
  public:
-  PerceptionNode() : Node("perception_simulator") {
-    loc_sub_ =
-        this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-            "/localization/output", 10,
-            std::bind(&PerceptionNode::LocCallback, this,
-                      std::placeholders::_1));
+  PerceptionNode();
 
-    object_command_sub_ = this->create_subscription<
-        geometry_msgs::msg::PoseWithCovarianceStamped>(
-        "/rviz_deepway_panel/command", 10,
-        std::bind(&PerceptionNode::ObjectCommandCallback, this,
-                  std::placeholders::_1));
-
-    pred_object_pub_ =
-        this->create_publisher<perception_em_msgs::msg::PredictionObstacles>(
-            "/perception/em/prediction", 1);
-
-    em_object_pub_ =
-        this->create_publisher<perception_em_msgs::msg::EmObstacles>(
-            "/perception/em/obstacles", 1);
-
-    object_timer_ = rclcpp::create_timer(
-        this, this->get_clock(), std::chrono::milliseconds(100),
-        std::bind(&PerceptionNode::ObjectTimerCallback, this));
-
-    InitParam();
-
-    // init map engine
-    if (use_map_engine_) {
-      AINFO << "use_map_engine !";
-      std::string dbpath = map_data_path_ + "/../map/" + map_name_ + ".db";
-      std::string map_engine_type = "dw";  // dw kd tx
-      deepway::map::MapEngineAdapter::get_instance().load_map(dbpath,
-                                                              map_engine_type);
-    } else {
-      AINFO << "not use_map_engine !";
-      hdmap_interface_ = HDMapInterface::GetInstance();
-      if (!hdmap_interface_->InitHDMap(hdmap_config_file_.c_str())) {
-        AERROR << "HDMap init failed !";
-      }
-    }
-
-    AINFO << "perception simulator node created!";
-  }
   ~PerceptionNode() = default;
 
  private:
   void InitParam();
+
   void ObjectTimerCallback();
+
   void UpdateObject();
+
   void PublishObject();
-  double CalculateDesiredAcceleration(const std::shared_ptr<Object>& target_obj,
-                                      const pnc::LineSegments& line_segs);
+
+  double CalculateDesiredAcceleration(
+      const std::shared_ptr<Object>& target_obj,
+      const pnc::LineSegments& line_segs);
+
   void ObjectCommandCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
-  void LocCallback(const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+
+  void LocalizeCallback(
+      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+
   perception_em_msgs::msg::PredictionObstacles GeneratePredObs();
+
   perception_em_msgs::msg::EmObstacles GenerateEmObs();
+
+  void IsUseIdmCallback(
+    const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
  private:
   rclcpp::Publisher<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
@@ -92,9 +63,13 @@ class PerceptionNode : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr object_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+      is_use_idm_sub_;
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       loc_sub_;
-  std::unordered_map<int, std::shared_ptr<Object>> objects_;
+  
+  std::unordered_map<int, std::shared_ptr<Object>> object_map_;
+
   int old_obj_size_ = 0;
   builtin_interfaces::msg::Time sim_time_;
   double loc_x_ = 0.0;
@@ -112,6 +87,8 @@ class PerceptionNode : public rclcpp::Node {
   std::string map_data_path_;
   std::string map_name_;
   //   std::shared_ptr<deepway::map::LocalizationAroundMap> around_map_;
+
+  bool is_use_idm_ = false;
 };
 
 }  // namespace simulator

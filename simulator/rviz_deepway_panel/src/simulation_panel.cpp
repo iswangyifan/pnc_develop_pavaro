@@ -179,7 +179,7 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
 
   box_path_label_->addItem("lane");   // 0
   box_path_label_->addItem("line");   // 1
-  box_path_label_->addItem("curve");  // 2
+  // box_path_label_->addItem("curve");  // 2
 
   box_sim_rate_->addItem("1");
   box_sim_rate_->addItem("0");
@@ -187,6 +187,13 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   box_sim_rate_->addItem("0.5");
   box_sim_rate_->addItem("0.1");
   box_sim_rate_->addItem("0.05");
+  
+  // IDM check
+  checkbox_idm_ = new QCheckBox;
+  checkbox_idm_->setText("idm");
+  connect(checkbox_idm_, SIGNAL(clicked()), this,
+          SLOT(ClickCheckIDM()));
+  grid->addWidget(checkbox_idm_, 6, 4);
 }
 
 void SimulationPanel::onInitialize() {
@@ -292,6 +299,17 @@ void SimulationPanel::ClickCheckControlChart() {
   geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
   psd_obj_cmd.header.frame_id = "control_chart";
   if (checkbox_control_chart_->isChecked()) {
+    psd_obj_cmd.pose.covariance[0] = 1;
+  } else {
+    psd_obj_cmd.pose.covariance[0] = -1;
+  }
+  command_pub_->publish(psd_obj_cmd);
+}
+
+void SimulationPanel::ClickCheckIDM() {
+  geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
+  psd_obj_cmd.header.frame_id = "idm";
+  if (checkbox_idm_->isChecked()) {
     psd_obj_cmd.pose.covariance[0] = 1;
   } else {
     psd_obj_cmd.pose.covariance[0] = -1;

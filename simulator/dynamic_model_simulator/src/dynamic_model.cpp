@@ -2,6 +2,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
+
 #include "dynamic_model.h"
 
 #include <fstream>
@@ -18,6 +19,96 @@
 
 namespace deepway {
 namespace simulator {
+
+DynamicModelNode::DynamicModelNode() : Node("dynamic_model_simulator") {
+  InitParam();
+
+  // init map engine
+  std::string dbpath = map_data_path_ + "/../map/" + map_name_ + ".db";
+  std::string map_engine_type = "dw";  // dw kd tx
+
+  ADEBUG << "map_path: " << dbpath;
+
+  deepway::map::MapEngineAdapter::get_instance().load_map(dbpath, map_engine_type);
+
+  Reset();
+  ResetTrailerPose();
+
+  // pub
+  loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
+    "/localization/output", 1);
+
+  chassis_brakeinfo_pub_ =
+    this->create_publisher<chassis_msgs::msg::BrakeInfo>(
+      "/data_interface/chassis/brake", 1);
+
+  chassis_gearboxinfo_pub_ =
+    this->create_publisher<chassis_msgs::msg::GearBoxInfo>(
+      "/data_interface/chassis/gear", 1);
+
+  chassis_throttleinfo_pub_ =
+    this->create_publisher<chassis_msgs::msg::ThrottleInfo>(
+      "/data_interface/chassis/throttle", 1);
+
+  chassis_vehiclespeedinfo_pub_ =
+    this->create_publisher<chassis_msgs::msg::VehicleSpeedInfo>(
+      "/data_interface/chassis/vehicle_speed", 1);
+
+  chassis_wheelspeedinfo_pub_ =
+    this->create_publisher<chassis_msgs::msg::WheelSpeedInfo>(
+      "/data_interface/chassis/wheel_speed", 1);
+
+  chassis_vehiclebodyinfo_pub_ =
+    this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
+      "/data_interface/chassis/vehicle_body", 1);
+
+  chassis_steerinfo_pub_ =
+    this->create_publisher<chassis_msgs::msg::SteerInfo>(
+      "/data_interface/chassis/steer", 1);
+
+  trailer_pose_pub_ =
+    this->create_publisher<perception_em_msgs::msg::TrailerDetection>(
+      "/perception/em/trailer_angle", 1);
+
+  // timer
+  timer_100Hz_ = rclcpp::create_timer(
+    this, this->get_clock(), std::chrono::milliseconds(10),
+    std::bind(&DynamicModelNode::TimerCallback100Hz, this));
+
+  timer_50Hz_ = rclcpp::create_timer(
+    this, this->get_clock(), std::chrono::milliseconds(20),
+    std::bind(&DynamicModelNode::TimerCallback50Hz, this));
+
+  timer_10Hz_ = rclcpp::create_timer(
+    this, this->get_clock(), std::chrono::milliseconds(100),
+    std::bind(&DynamicModelNode::TimerCallback10Hz, this));
+
+  // sub
+  reset_localization_sub_ = this->create_subscription<
+    geometry_msgs::msg::PoseWithCovarianceStamped>(
+    "/initialpose", 10,
+    std::bind(&DynamicModelNode::ResetLocalizationCallback, this,
+              std::placeholders::_1));
+
+  reset_init_state_sub_ = this->create_subscription<
+    geometry_msgs::msg::PoseWithCovarianceStamped>(
+    "/rviz_deepway_panel/command", 10,
+    std::bind(&DynamicModelNode::ResetInitStateCallback, this,
+              std::placeholders::_1));
+
+  planning_traj_sub_ =
+    this->create_subscription<planning_msgs::msg::Planning>(
+        "/pnc/planning", 10,
+        std::bind(&DynamicModelNode::PlanningTrajCallback, this,
+                  std::placeholders::_1));
+
+  control_cmd_sub_ = this->create_subscription<control_msgs::msg::Control>(
+    "/pnc/control", 10,
+    std::bind(&DynamicModelNode::ControlCmdCallback, this,
+        std::placeholders::_1));
+  // // tf
+  // tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+}
 
 void DynamicModelNode::InitParam() {
   // load yaml param
@@ -174,12 +265,12 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
       y_1_ =
           pnc::lerp(prev_point_.path_point.y, next_point_.path_point.y, ratio);
       theta_1_ = pnc::AngleSlerp(prev_point_.path_point.theta,
-                           next_point_.path_point.theta, ratio);
+                                 next_point_.path_point.theta, ratio);
       v_x1_ = pnc::lerp(prev_point_.v, next_point_.v, ratio);
       acc_cmd_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
       a_x1_ = pnc::lerp(prev_point_.a, next_point_.a, ratio);
       theta_2_ = pnc::AngleSlerp(prev_point_.path_point.theta_sub,
-                           next_point_.path_point.theta_sub, ratio);
+                                 next_point_.path_point.theta_sub, ratio);
       kappa_ = pnc::lerp(prev_point_.path_point.kappa,
                          next_point_.path_point.kappa, ratio);
     }

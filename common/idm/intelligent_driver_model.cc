@@ -1,14 +1,23 @@
+/******************************************************************************
+ * Copyright 2024 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
 #include "common/idm/intelligent_driver_model.h"
 
 #include <algorithm>
 #include <cmath>
+
 namespace {
 const double kEpsilon = 1.0e-6;
 }  // namespace
+
 namespace deepway {
 namespace pnc {
+
 bool IntelligentDriverModel::GetIdmDesiredAcceleration(
-    const Param &param, const LongitudinalState &cur_state, double *acc) {
+    const IDMParam& param,
+    const IDMState& cur_state,
+    double* const acc) {
   double s_star =
       param.kMinimumSpacing +
       std::fmax(
@@ -28,8 +37,12 @@ bool IntelligentDriverModel::GetIdmDesiredAcceleration(
           std::pow(s_star / s_alpha, 2));
   return true;
 }
+
 bool IntelligentDriverModel::GetIIdmDesiredAcceleration(
-    const Param &param, const LongitudinalState &cur_state, double *acc) {
+    const IDMParam& param,
+    const IDMState& cur_state,
+    double* const acc) {
+
   double a_free = 0.0;
   if (cur_state.v <= param.kDesiredVelocity) {
     a_free = param.kAcceleration *
@@ -67,7 +80,10 @@ bool IntelligentDriverModel::GetIIdmDesiredAcceleration(
 }
 
 bool IntelligentDriverModel::GetAccDesiredAcceleration(
-    const Param &param, const LongitudinalState &cur_state, double *acc) {
+    const IDMParam& param,
+    const IDMState& cur_state,
+    double* const acc) {
+
   double acc_iidm;
   GetIIdmDesiredAcceleration(param, cur_state, &acc_iidm);
 
@@ -92,5 +108,6 @@ bool IntelligentDriverModel::GetAccDesiredAcceleration(
   }
   return true;
 }
+
 }  // namespace pnc
 }  // namespace deepway

@@ -39,8 +39,6 @@
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "em_lane.pb.h"
 
-namespace plt = matplotlibcpp;
-
 namespace deepway {
 namespace simulator {
 
@@ -177,10 +175,12 @@ class DebugTool : public rclcpp::Node {
 
     AINFO << "debug_tool Node Created!";
   }
+
   ~DebugTool() = default;
 
  private:
   void InitParam();
+  
   void SimCmdCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
@@ -217,14 +217,23 @@ class DebugTool : public rclcpp::Node {
   void RoutingCallback(const routing_msgs::msg::RoutingInfo msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
+
   std::string ToLineTypeKeyWord(const uint val);
+
   void PublishPlanningDebugInfo();
+
   void PublishPlanningOverlayText();
+
   void PublishChassisOverlayText();
+
   void MarkerTimerCallback();
+
   void GenerateChart();
+
   void PublishClock();
+
   void PublishTF();
+
   void PublishRouting();
 
  private:
@@ -262,6 +271,7 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
       planning_overlay_pub_,
       chassis_overlay_pub_;
+      
   bool figure_has_opened = false;
   int row_num = 0;
   int col_num = 0;

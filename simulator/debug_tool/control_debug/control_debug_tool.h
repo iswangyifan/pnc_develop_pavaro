@@ -19,7 +19,6 @@
 #include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
 #include "simulator/debug_tool/matplotlibcpp.h"
 
-namespace plt = matplotlibcpp;
 
 namespace deepway {
 namespace simulator {
@@ -65,8 +64,11 @@ class DebugTool : public rclcpp::Node {
   void DebugInfoCallback(const control_msgs::msg::Control::SharedPtr msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
+
   std::string ToLineTypeKeyWord(const uint val);
+
   void PublishControlDebugInfo();
+
   void PublishControlOverlayText();
 
  private:
@@ -75,6 +77,7 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr debug_info_sub_;
   rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
       control_overlay_pub_;
+      
   bool flag = false;
   int row_num = 0;
   int col_num = 0;

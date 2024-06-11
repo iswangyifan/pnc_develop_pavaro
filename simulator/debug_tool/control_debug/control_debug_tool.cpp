@@ -9,6 +9,8 @@
 namespace deepway {
 namespace simulator {
 
+namespace plt = matplotlibcpp;
+
 void DebugTool::OpenDebugCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg) {
   if (msg->header.frame_id == "control_chart") {
