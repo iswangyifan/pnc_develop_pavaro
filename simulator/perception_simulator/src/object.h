@@ -14,7 +14,7 @@
 namespace deepway {
 namespace simulator {
 
-enum class ObjectClass {
+enum class ObjectType {
   UNKNOW = 0,
   CAR = 1,
   TRUCK = 2,
@@ -23,37 +23,37 @@ enum class ObjectClass {
   STATIC = 5,
 };
 
-static std::string Name(const ObjectClass &type) {
+static std::string Name(const ObjectType& type) {
   switch (type) {
-    case ObjectClass::CAR:
+    case ObjectType::CAR:
       return "CAR";
-    case ObjectClass::TRUCK:
+    case ObjectType::TRUCK:
       return "TRUCK";
-    case ObjectClass::PEOPLE:
+    case ObjectType::PEOPLE:
       return "PEOPLE";
-    case ObjectClass::BICYCLE:
+    case ObjectType::BICYCLE:
       return "BICYCLE";
-    case ObjectClass::STATIC:
+    case ObjectType::STATIC:
       return "STATIC";
     default:
       return "UNKNOW";
   }
 }
 
-enum class ObjectPathClass {
+enum class ObjectPathType {
   UNKNOW = 0,
   LINE = 1,
   CURVE = 2,
   LANE = 3,
 };
 
-static std::string Name(const ObjectPathClass &type) {
+static std::string Name(const ObjectPathType& type) {
   switch (type) {
-    case ObjectPathClass::LINE:
+    case ObjectPathType::LINE:
       return "LINE";
-    case ObjectPathClass::LANE:
+    case ObjectPathType::LANE:
       return "LANE";
-    case ObjectPathClass::CURVE:
+    case ObjectPathType::CURVE:
       return "CURVE";
     default:
       return "UNKNOW";
@@ -62,8 +62,11 @@ static std::string Name(const ObjectPathClass &type) {
 
 struct TrajectoryPoint {
   TrajectoryPoint() {}
-  TrajectoryPoint(double _x, double _y, double _theta, double _v, double _t)
+
+  TrajectoryPoint(
+      double _x, double _y, double _theta, double _v, double _t)
       : x(_x), y(_y), theta(_theta), v(_v), t(_t) {}
+
   double x;
   double y;
   double theta;
@@ -73,34 +76,36 @@ struct TrajectoryPoint {
   double kappa;
 };
 
-struct Object {
+class Object {
+ public:
   Object() = default;
-  Object(const geometry_msgs::msg::PoseWithCovarianceStamped &psd);
+  Object(const geometry_msgs::msg::PoseWithCovarianceStamped& psd);
   // Object(const Object &obj);
   ~Object() = default;
+  
   std::string DebugString();
 
   int id;
-  ObjectClass object_class;
+  ObjectType object_class;
   double start_v;
   builtin_interfaces::msg::Time start_time;
   double life_time;
-  ObjectPathClass object_path_class;
+  ObjectPathType object_path_type;
   double length;
   double width;
   double height;
-  double start_x, start_vehicle_x;
-  double start_y, start_vehicle_y;
-  double start_heading, start_vehicle_heading;
+  double start_vehicle_x;
+  double start_vehicle_y;
+  double start_vehicle_heading;
   double remaining_time;
   double v;
   double traj_time = 8.0;
   double traj_time_resolution = 0.1;
   int nearest_lane_id = -1;
 
-  double x;
-  double y;
-  double heading;
+  double local_x;
+  double local_y;
+  double local_heading;
   std::vector<TrajectoryPoint> trajectory;
 
   double vehicle_x;
@@ -108,7 +113,9 @@ struct Object {
   double vehicle_heading;
   std::vector<TrajectoryPoint> vehicle_trajectory;
 
-  std::shared_ptr<pnc::LineSegments> line_segs=nullptr;
+  std::shared_ptr<pnc::LineSegments> line_segs = nullptr;
+
+  bool is_use_idm = false;
 };
 
 }  // namespace simulator

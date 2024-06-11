@@ -32,114 +32,41 @@ enum class ControlMode { PERFECT = 0, KINEMATICS = 1, TORQUE = 2 };
 
 class DynamicModelNode : public rclcpp::Node {
  public:
-  DynamicModelNode() : Node("dynamic_model_simulator") {
-    InitParam();
+  DynamicModelNode();
 
-    // init map engine
-    std::string dbpath = map_data_path_ + "/../map/" + map_name_ + ".db";
-    std::string map_engine_type = "dw";  // dw kd tx
-
-    ADEBUG << "map_path: " << dbpath;
-
-    deepway::map::MapEngineAdapter::get_instance().load_map(dbpath,
-                                                            map_engine_type);
-
-    Reset();
-    ResetTrailerPose();
-
-    // pub
-    loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
-        "/localization/output", 1);
-
-    chassis_brakeinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::BrakeInfo>(
-            "/data_interface/chassis/brake", 1);
-
-    chassis_gearboxinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::GearBoxInfo>(
-            "/data_interface/chassis/gear", 1);
-
-    chassis_throttleinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::ThrottleInfo>(
-            "/data_interface/chassis/throttle", 1);
-
-    chassis_vehiclespeedinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::VehicleSpeedInfo>(
-            "/data_interface/chassis/vehicle_speed", 1);
-
-    chassis_wheelspeedinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::WheelSpeedInfo>(
-            "/data_interface/chassis/wheel_speed", 1);
-
-    chassis_vehiclebodyinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
-            "/data_interface/chassis/vehicle_body", 1);
-
-    chassis_steerinfo_pub_ =
-        this->create_publisher<chassis_msgs::msg::SteerInfo>(
-            "/data_interface/chassis/steer", 1);
-
-    trailer_pose_pub_ =
-        this->create_publisher<perception_em_msgs::msg::TrailerDetection>(
-            "/perception/em/trailer_angle", 1);
-
-    // timer
-    timer_100Hz_ = rclcpp::create_timer(
-        this, this->get_clock(), std::chrono::milliseconds(10),
-        std::bind(&DynamicModelNode::TimerCallback100Hz, this));
-
-    timer_50Hz_ = rclcpp::create_timer(
-        this, this->get_clock(), std::chrono::milliseconds(20),
-        std::bind(&DynamicModelNode::TimerCallback50Hz, this));
-
-    timer_10Hz_ = rclcpp::create_timer(
-        this, this->get_clock(), std::chrono::milliseconds(100),
-        std::bind(&DynamicModelNode::TimerCallback10Hz, this));
-
-    // sub
-    reset_localization_sub_ = this->create_subscription<
-        geometry_msgs::msg::PoseWithCovarianceStamped>(
-        "/initialpose", 10,
-        std::bind(&DynamicModelNode::ResetLocalizationCallback, this,
-                  std::placeholders::_1));
-
-    reset_init_state_sub_ = this->create_subscription<
-        geometry_msgs::msg::PoseWithCovarianceStamped>(
-        "/rviz_deepway_panel/command", 10,
-        std::bind(&DynamicModelNode::ResetInitStateCallback, this,
-                  std::placeholders::_1));
-
-    planning_traj_sub_ =
-        this->create_subscription<planning_msgs::msg::Planning>(
-            "/pnc/planning", 10,
-            std::bind(&DynamicModelNode::PlanningTrajCallback, this,
-                      std::placeholders::_1));
-
-    control_cmd_sub_ = this->create_subscription<control_msgs::msg::Control>(
-        "/pnc/control", 10,
-        std::bind(&DynamicModelNode::ControlCmdCallback, this,
-                  std::placeholders::_1));
-    // // tf
-    // tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
-  }
   ~DynamicModelNode() = default;
 
  private:
   void InitParam();
+
   void Reset();
+
   void UpdateDynamicModel();
+
   void UpdateDynamicModelWithPerfectControl();
+
   void ResetTrailerPose();
+
   void CalculateTrailerXY();
-  void PlanningTrajCallback(const planning_msgs::msg::Planning::SharedPtr msg);
-  void ControlCmdCallback(const control_msgs::msg::Control::SharedPtr msg);
+
+  void PlanningTrajCallback(
+      const planning_msgs::msg::Planning::SharedPtr msg);
+
+  void ControlCmdCallback(
+      const control_msgs::msg::Control::SharedPtr msg);
+
   void ResetLocalizationCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+
   void ResetInitStateCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+
   void TimerCallback100Hz();
+
   void TimerCallback50Hz();
+
   void TimerCallback10Hz();
+
   double CalAccFromTorque(double torque);
 
   void PublishLoc();
@@ -177,7 +104,8 @@ class DynamicModelNode : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr timer_100Hz_, timer_50Hz_, timer_10Hz_;
 
   //   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
-
+  
+  // tractor
   double x_1_;
   double y_1_;
   double theta_1_;
@@ -186,6 +114,7 @@ class DynamicModelNode : public rclcpp::Node {
   double a_x1_;
   double kappa_;
 
+  // trailer
   double x_2_;
   double y_2_;
   double theta_2_;

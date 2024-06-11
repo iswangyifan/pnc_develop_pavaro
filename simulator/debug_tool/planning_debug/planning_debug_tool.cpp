@@ -2,6 +2,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
+
 #include "simulator/debug_tool/planning_debug/planning_debug_tool.h"
 
 #include "simulator/common/color_bar.h"
@@ -10,6 +11,8 @@
 
 namespace deepway {
 namespace simulator {
+
+namespace plt = matplotlibcpp;
 
 void DebugTool::InitParam() {
   // load yaml param
@@ -1307,11 +1310,14 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss << "\n";
 
     planning_ss << "lane_borrow_status: ";
-    if (planning_traj_->lane_borrow_status.side_pass_direction == planning_msgs::msg::LaneBorrowStatus::NONE) {
+    if (planning_traj_->lane_borrow_status.side_pass_direction 
+          == planning_msgs::msg::LaneBorrowStatus::NONE) {
       planning_ss << "NONE";
-    } else  if (planning_traj_->lane_borrow_status.side_pass_direction == planning_msgs::msg::LaneBorrowStatus::LEFT_BORROW) {
+    } else  if (planning_traj_->lane_borrow_status.side_pass_direction 
+                  == planning_msgs::msg::LaneBorrowStatus::LEFT_BORROW) {
       planning_ss << "LEFT";
-    } else if (planning_traj_->lane_borrow_status.side_pass_direction == planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW) {
+    } else if (planning_traj_->lane_borrow_status.side_pass_direction 
+                 == planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW) {
       planning_ss << "RIGHT";
     }
     planning_ss << ", Nudge Obtacle: ";
@@ -1340,7 +1346,7 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss << std::setprecision(2)
                 << "target_speed: " << planning_traj_->target_speed << " ("
                 << std::setprecision(0) << planning_traj_->target_speed * 3.6
-                << "km/h)" << " limit_speed: " << max_speed_limit_;
+                << "km/h)" << " limit_speed: " << max_speed_limit_ << " km/h";
     planning_ss << "\n";
 
     // planning_ss << "error_code: " << planning_traj_->error_code;
@@ -1349,6 +1355,7 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss << "Version: " << planning_traj_->header.version;
     planning_ss << "\n";
   }
+
   planning_ov_msg.text = planning_ss.str();
   planning_ov_msg.fg_color.a = 1.0;
   planning_ov_msg.fg_color.r = 0.96f;

@@ -1,6 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
+
 #include "dynamic_model.h"
 #include "rclcpp/rclcpp.hpp"
 #include <memory>
