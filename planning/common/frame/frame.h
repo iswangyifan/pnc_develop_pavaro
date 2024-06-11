@@ -9,6 +9,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <deque>
 
 #include "planning/common/local_view.h"
 #include "planning/common/obstacle/obstacle.h"
@@ -177,6 +178,7 @@ class Frame {
   static int traffic_light_red_counter_;
   std::tuple<bool, int, pnc::Vec2d> nearest_stop_line_; // <is_valid, id, center>
   static int stopped_stop_line_id_;
+  static std::deque<bool> light_color_queue_; // true: green, false: other
 };
 
 }  // namespace planning

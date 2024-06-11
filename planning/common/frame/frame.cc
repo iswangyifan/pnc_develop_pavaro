@@ -22,6 +22,7 @@ namespace planning {
 std::string Frame::last_ego_lane_id_;
 int Frame::traffic_light_red_counter_ = 0;
 int Frame::stopped_stop_line_id_ = 0;
+std::deque<bool> Frame::light_color_queue_;
 
 bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
@@ -715,6 +716,44 @@ void Frame::TrafficLightDecider() {
     }
   }
 
+  if (has_valid_nearest_traffic_light &&
+      nearest_light.color() == pnc::TrafficLight::GREEN) {
+    light_color_queue_.push_back(true);
+  } else {
+    light_color_queue_.push_back(false);
+  }
+  if (light_color_queue_.size() > 25) {
+    light_color_queue_.pop_front();
+  }
+  bool is_blinking = false;
+  if (!light_color_queue_.empty()) {
+    int size = light_color_queue_.size();
+    int i, j, k;
+    while (i < size && j < size && k < size) {
+      if (!light_color_queue_[i] && !light_color_queue_[j] &&
+          !light_color_queue_[k]) {
+        i++;
+        j++;
+        k++;
+      } else if (light_color_queue_[i] && light_color_queue_[j] &&
+                 light_color_queue_[k]) {
+        j++;
+        k++;
+      } else if (light_color_queue_[i] && !light_color_queue_[j] &&
+                 !light_color_queue_[k]) {
+        k++;
+      } else if (light_color_queue_[i] && !light_color_queue_[j] &&
+                 light_color_queue_[k]) {
+        break;
+      }
+    }
+    if (j > i && k - j > 2 && k < size) {
+      is_blinking = true;
+    }
+    ADEBUG << "is_blinking: " << (is_blinking ? "true" : "false")
+           << ", i: " << i << ", j: " << j << ", k: " << k;
+  }
+
   const int max_counter = 15;
   const int counter_threshold = 5;
   if (!has_valid_nearest_traffic_light ||
@@ -732,7 +771,7 @@ void Frame::TrafficLightDecider() {
   }
   ADEBUG << "traffic_light_red_counter_: " << traffic_light_red_counter_;
 
-  if (traffic_light_red_counter_ > counter_threshold) {
+  if (traffic_light_red_counter_ > counter_threshold || is_blinking) {
     if (stop_deceleration > traffic_light_max_stop_deceleration) {
       ADEBUG << "Stop_deceleration: " << stop_deceleration
              << ", too big to achieve. SKIP red light";
