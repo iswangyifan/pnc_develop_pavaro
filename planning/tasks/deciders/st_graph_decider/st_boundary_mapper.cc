@@ -70,10 +70,10 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
            << " , a: " << obstacle_ptr->acceleration()
            << " , prediction trajectory size is: " 
            << obstacle_ptr->trajectory().trajectory_point_size();
-    // if (st_graph_config_.ignore_back_obstacle() &&
-    //     IgnoreBackObstacleInCurrentLane(obstacle_ptr)) {
-    //   continue;
-    // }
+    if (st_graph_config_.ignore_back_obstacle() &&
+        IgnoreBackObstacleInCurrentLane(obstacle_ptr)) {
+      continue;
+    }
 
     if (!obstacle_ptr->HasLongitudinalDecision()) {
       ComputeSTBoundary(obstacle_ptr);
@@ -207,10 +207,12 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   reference_line_info_->reference_line().XYToSL(
       {obs_position.x(), obs_position.y()}, &obs_sl_point);
   
-  if (obs_sl_point.s() < init_s_frenet_point ||
-      obs_sl_point.s() > end_s_frenet_point) {
-    ADEBUG << "obstacle trajectory point is out of range";
-    return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+  if (!HasKmergeOrRightTurnLane()) {
+    if (obs_sl_point.s() < init_s_frenet_point ||
+        obs_sl_point.s() > end_s_frenet_point) {
+      ADEBUG << "obstacle trajectory point is out of range";
+      return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+    }
   }
   // if (IgnoreBackObstacleInCurrentLane(&obstacle) ||
   //     obs_sl_point.s() > end_s_frenet_point) {
@@ -492,6 +494,38 @@ void StBoundaryMapper::PostProcess() {
       }
     }
   }
+}
+
+bool StBoundaryMapper::HasKmergeOrRightTurnLane() {
+  auto left_reference_line_info = frame_->GetLeftReferenceLineInfo();
+  auto right_reference_line_info = frame_->GetLeftReferenceLineInfo();
+  std::string ego_lane_id = reference_line_info_->path_id();
+  if (reference_line_info_->reference_line().lane_type() ==
+          pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+      ADEBUG << "In right turn lane.";
+      return true;
+  }
+  if (left_reference_line_info == nullptr && right_reference_line_info == nullptr) {
+      ADEBUG << "Not has left && right lane.";
+      return false;
+  }
+  if (left_reference_line_info != nullptr) {
+    std::string left_lane_id = left_reference_line_info->path_id();
+    if (RoadTopologyHelper::Instance()->OverlapType(ego_lane_id, left_lane_id)
+            == OverlapInfo::Type::KMerge) {
+      ADEBUG << "Ego lane merge left.";
+      return true;
+    }
+  }
+  if (right_reference_line_info != nullptr) {
+    std::string right_lane_id = right_reference_line_info->path_id();
+    if (RoadTopologyHelper::Instance()->OverlapType(ego_lane_id, right_lane_id)
+            == OverlapInfo::Type::KMerge) {
+      ADEBUG << "Ego lane merge right.";
+      return true;
+    }
+  }
+  return false;
 }
 } // namespace planning
 } // namespace deepway

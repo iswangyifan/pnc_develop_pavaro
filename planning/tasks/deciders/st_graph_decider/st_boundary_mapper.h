@@ -57,6 +57,8 @@ class StBoundaryMapper {
 
   void PostProcess();
 
+  bool HasKmergeOrRightTurnLane();
+
  private:
   StBoundaryMapper() = default;
   StBoundaryMapper(const StBoundaryMapper& st_boundary_mapper);
