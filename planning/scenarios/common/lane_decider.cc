@@ -772,7 +772,8 @@ bool LaneDecider::CheckAheadObsIsStatic(
                                .tractor_state()
                                .linear_velocity();
     if (obst_ptr && obst_ptr->is_static() &&
-        obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
+        obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
+        !IsObstacleNearStopLine(frame, obst_ptr)) {
       ADEBUG << "static obstacle speed = " << obst_ptr->speed();
       // double distance_thr = GetLaneChangeDistanceBySpeed(
       //     ego_speed, obst_ptr->speed());
@@ -937,7 +938,7 @@ bool LaneDecider::CheckAheadObsIsStatic(
         return false;
       }
     } else {
-      ADEBUG << "front obstacle is not static";
+      ADEBUG << "front obstacle is not static or near stop line. IGNORE!";
       counter = 0;
       return false;
     }
@@ -970,6 +971,11 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
     if (obst_ptr) {
       if (obst_ptr->is_static() &&
           obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
+        counter = 0;
+        return false;
+      }
+      if (IsObstacleNearStopLine(frame, obst_ptr)) {
+        ADEBUG << "Front moving obstacle is near stop line. IGNORE!";
         counter = 0;
         return false;
       }
@@ -1874,6 +1880,33 @@ void LaneDecider::CheckLaneOrder(Frame* const frame) {
               "on_non_rightmost = " << is_on_non_rightmost_lane_ << 
               ", left_lane_allowed = " << is_left_lane_allowed_enter_;
     }
+  }
+}
+
+bool LaneDecider::IsObstacleNearStopLine(Frame* const frame,
+                                         const Obstacle* obstacle) {
+  if (!std::get<0>(frame->nearest_stop_line())) {
+    return false;
+  }
+  const auto& reference_line = cur_reference_line_info_->reference_line();
+  pnc::SLPoint stop_line_center_sl;
+  if (!reference_line.XYToSL(std::get<2>(frame->nearest_stop_line()),
+                             &stop_line_center_sl)) {
+    return false;
+  }
+
+  pnc::SLPoint obstacle_sl;
+  pnc::Vec2d obstacle_xy{obstacle->perception_obstacle().position().x(),
+                         obstacle->perception_obstacle().position().y()};
+  if (!reference_line.XYToSL(obstacle_xy, &obstacle_sl)) {
+    return false;
+  }
+  double distance = obstacle_sl.s() - stop_line_center_sl.s();
+  if (distance < 10.0 && distance > -30.0) {
+    ADEBUG << "obstacle is near stop line, distance: " << distance;
+    return true;
+  } else {
+    return false;
   }
 }
 

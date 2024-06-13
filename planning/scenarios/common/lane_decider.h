@@ -106,6 +106,8 @@ class LaneDecider {
 
   void CheckLaneOrder(Frame* const frame);
 
+  bool IsObstacleNearStopLine(Frame* const frame, const Obstacle* obstacle);
+
   bool SetPrioritizedReferenceLineInfos(
       const LaneChangeDirection& direction, Frame* const frame);
 
