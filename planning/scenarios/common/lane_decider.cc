@@ -1020,11 +1020,16 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     const Frame& frame, const int closest_obs_front_index,
     const int closest_obs_back_index, const double closest_obs_dist_front,
     const double closest_obs_dist_back) {
+  const double time_headway = config_.space_time_headway();
+  const double min_safe_dist = config_.space_min_safe_dist();
+  double predicted_time = 0.0;
   double dist_buffer = 0.0;
   if (internal_->planning_status().lane_change_status().status() ==
       LaneChangeStatus::LANE_CHANGE) {
+    predicted_time = config_.space_predicted_time_lane_change();
     dist_buffer = -config_.space_hysteresis_buffer();
   } else {
+    predicted_time = config_.space_predicted_time_prepare();
     dist_buffer = config_.space_hysteresis_buffer();
   }
 
@@ -1032,100 +1037,48 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
          << closest_obs_dist_front;
   ADEBUG << "distance between ego and nearest back obstacle: = "
          << closest_obs_dist_back;
-
   if (closest_obs_front_index >= 0) {
-    double ego_speed =
-        frame.truck_state().tractor_state().linear_velocity();
+    double ego_speed = frame.truck_state().tractor_state().linear_velocity();
     const Obstacle* front_obstacle_ptr =
         frame.obstacles()[closest_obs_front_index];
     if (!front_obstacle_ptr) {
       return false;
     }
-    ADEBUG << "ego speed: " << ego_speed;
-    double th_max_dist_front =
-        ego_speed * config_.max_safe_distance_front_time() +
-        config_.min_obst_dist_front() + dist_buffer;
-    double th_min_dist_front =
-        ego_speed * config_.min_safe_distance_front_time() +
-        config_.min_obst_dist_front() + dist_buffer;
-    ADEBUG << "farest front distance for space judge = " << th_max_dist_front;
-    ADEBUG << "nearest front distance for space judge = " << th_min_dist_front;
-    if (closest_obs_dist_front < th_min_dist_front) {
-      AERROR << "Front obstacle is too near, warn.";
+    ADEBUG << "ego speed: " << ego_speed
+           << "front obst speed: " << front_obstacle_ptr->speed();
+    double speed_diff = front_obstacle_ptr->speed() - ego_speed;
+    double distance_threshold = front_obstacle_ptr->speed() * time_headway
+                                 + min_safe_dist - speed_diff * predicted_time;
+    distance_threshold =
+        std::max(distance_threshold, min_safe_dist) + dist_buffer;
+    ADEBUG << "front distance_threshold: " << distance_threshold;
+    if (closest_obs_dist_front < min_safe_dist ||
+        closest_obs_dist_front < distance_threshold) {
+      ADEBUG << "closest_obs_dist_front: " << closest_obs_dist_front
+             << " is smaller than distance_threshold";
       return false;
     }
-
-    // front obs dist is not far(middle far), check speed is satisfied
-    if (closest_obs_dist_front < th_max_dist_front) {
-      double min_safe_speed_ratio = 1.0 - config_.far_safe_speed_diff_ratio_front();
-      double max_safe_speed_ratio = 1.0 + config_.near_safe_speed_diff_ratio_front();
-      double v_obj_front_judge = 0;
-      if (ego_speed > 0) {
-        v_obj_front_judge = (ego_speed * max_safe_speed_ratio -
-                             ego_speed * min_safe_speed_ratio) /
-                                (th_max_dist_front - th_min_dist_front) *
-                                (th_max_dist_front - closest_obs_dist_front) +
-                            ego_speed * min_safe_speed_ratio;
-      }
-      ADEBUG << "front obstacle speed judge threshold after space is content = "
-             << v_obj_front_judge;
-      ADEBUG << "front obstacle speed = " << front_obstacle_ptr->speed();
-      if (front_obstacle_ptr->speed() < v_obj_front_judge) {
-        ADEBUG << "front obstacle speed is too low, lane change is not allowed.";
-        return false;
-      }
-    }
   }
-
   if (closest_obs_back_index >= 0) {
+    double ego_speed = frame.truck_state().tractor_state().linear_velocity();
     const Obstacle* back_obstacle_ptr =
         frame.obstacles()[closest_obs_back_index];
     if (!back_obstacle_ptr) {
       return false;
     }
-
-    double ego_speed =
-        frame.truck_state().tractor_state().linear_velocity();
-    double th_max_dist_back =
-        back_obstacle_ptr->is_static()
-            ? config_.back_static_obstacle_safe_dis()
-            : (ego_speed * config_.max_safe_distance_back_time() +
-               config_.min_obst_dist_back()) +
-                  dist_buffer;
-    double th_min_dist_back =
-        back_obstacle_ptr->is_static()
-            ? config_.back_static_obstacle_safe_dis()
-            : ego_speed * config_.min_safe_distance_back_time() +
-                  config_.min_obst_dist_back() + dist_buffer;
-    ADEBUG << "farest back distance for space judge = " << th_max_dist_back;
-    ADEBUG << "nearest back distance for space judge = " << th_min_dist_back;
-    if (closest_obs_dist_back < th_min_dist_back) {
-      ADEBUG << "Back obstacle is too near, warn.";
+    ADEBUG << "ego speed: " << ego_speed
+           << "back obst speed: " << back_obstacle_ptr->speed();
+    double speed_diff = ego_speed - back_obstacle_ptr->speed();
+    double distance_threshold = ego_speed * time_headway + min_safe_dist -
+                                speed_diff * predicted_time;
+    distance_threshold =
+        std::max(distance_threshold, min_safe_dist) + dist_buffer;
+    ADEBUG << "back distance_threshold: " << distance_threshold;
+    if (closest_obs_dist_back < min_safe_dist ||
+        closest_obs_dist_back < distance_threshold) {
+      ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
+             << " is smaller than distance_threshold";
       return false;
-    }
-
-    // back obs is not far(middle far), check speed is satisfied
-    if (closest_obs_dist_back < th_max_dist_back) {
-      double min_safe_speed_ratio = 1.0 - config_.near_safe_speed_diff_ratio_back();
-      double max_safe_speed_ratio = 1.0 + config_.far_safe_speed_diff_ratio_back();
-      double v_obj_back_judge = 0;
-      if (ego_speed > 0) {
-        v_obj_back_judge =
-            back_obstacle_ptr->is_static()
-                ? 0
-                : (ego_speed * min_safe_speed_ratio -
-                   ego_speed * max_safe_speed_ratio) /
-                          (th_max_dist_back - th_min_dist_back) *
-                          (th_max_dist_back - closest_obs_dist_back) +
-                      ego_speed * max_safe_speed_ratio;
-      }
-      ADEBUG << "back obstacle speed judge threshold after space is content = "
-             << v_obj_back_judge;
-      ADEBUG << "back obstacle speed = " << back_obstacle_ptr->speed();
-      if (back_obstacle_ptr->speed() > v_obj_back_judge) {
-        ADEBUG << "back obstacle speed too fast, lane change is not allowed.";
-        return false;
-      }
     }
   }
   return true;
