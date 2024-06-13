@@ -49,7 +49,7 @@ front_static_obst_time_thr: 15.0
 reference_line_short_for_lane_change_thr: 120.0
 min_obst_dist_front_ego_lane: 20.0
 space_time_headway: 1.0
-space_min_safe_dist: 10.0
+space_min_safe_dist: 5.0
 space_predicted_time_prepare: 5.0
 space_predicted_time_lane_change: 2.0
 
