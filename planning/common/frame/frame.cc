@@ -728,7 +728,7 @@ void Frame::TrafficLightDecider() {
   bool is_blinking = false;
   if (!light_color_queue_.empty()) {
     int size = light_color_queue_.size();
-    int i, j, k;
+    int i = 0, j = 0, k = 0;
     while (i < size && j < size && k < size) {
       if (!light_color_queue_[i] && !light_color_queue_[j] &&
           !light_color_queue_[k]) {

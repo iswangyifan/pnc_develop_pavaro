@@ -31,11 +31,6 @@ default_task_config: {
     pass_obstacle_max_invade_to_nudge: 1.0
     adjacent_obstacle_threshold: 20.0
     ego_lane_check_distance_front_nudge_obstacle: 30.0
-    max_safe_distance_back_time: 8.0
-    min_safe_distance_back_time: 0.5
-    min_safe_distance_back_distance: 5.0
-    min_speed_ratio: 0.9
-    max_speed_ratio: 1.8
     front_check_distance_lane_borrow_direction: 30.0
     back_check_distance_lane_borrow_direction: 30.0
     max_lane_borrow_time: 25.0
@@ -43,6 +38,9 @@ default_task_config: {
     hold_on_cancle_count: 10
     hold_on_nudge_obstacle_count: 10
     check_lane_marker: false
+    space_time_headway: 1.0
+    space_min_safe_dist: 5.0
+    space_predicted_time: 2.0
   }
 }
 

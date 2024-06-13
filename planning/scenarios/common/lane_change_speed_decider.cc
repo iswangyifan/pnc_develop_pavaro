@@ -281,19 +281,11 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
     const State& ego_final_state,
     const std::vector<ObsState>& obs_final_state_vec) {
   // calculate the upper and lower limits of the safety distance
-  double dist_buffer = lane_decider_config_.space_hysteresis_buffer();
-  double max_safe_dist_back =
-      ego_final_state[1] * lane_decider_config_.max_safe_distance_back_time() +
-      lane_decider_config_.min_obst_dist_back() + dist_buffer;
-  double min_safe_dist_back =
-      ego_final_state[1] * lane_decider_config_.min_safe_distance_back_time() +
-      lane_decider_config_.min_obst_dist_back() + dist_buffer;
-  double max_safe_dist_front =
-      ego_final_state[1] * lane_decider_config_.max_safe_distance_front_time() +
-      lane_decider_config_.min_obst_dist_front() + dist_buffer;
-  double min_safe_dist_front =
-      ego_final_state[1] * lane_decider_config_.min_safe_distance_front_time() +
-      lane_decider_config_.min_obst_dist_front() + dist_buffer;
+  const double dist_buffer = lane_decider_config_.space_hysteresis_buffer();
+  const double predicted_time = lane_decider_config_.space_predicted_time_prepare();
+  const double time_headway = lane_decider_config_.space_time_headway();
+  const double min_safe_dist = lane_decider_config_.space_min_safe_dist();
+
   // calculate ego truck front/back edge s
   double ego_front_edge_s =
       ego_final_state[0] +
@@ -318,49 +310,30 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
     // with ego in longitudinal position
     if (obs_state.first[0] < ego_final_state[0]) {
       double delta_s = ego_back_edge_s - obs_front_edge_s;
-      if (delta_s < min_safe_dist_back) {
+      double speed_diff = ego_final_state[1] - obs_state.first[1];
+      double distance_threshold = ego_final_state[1] * time_headway +
+                                  min_safe_dist - speed_diff * predicted_time;
+      distance_threshold =
+          std::max(distance_threshold, min_safe_dist) + dist_buffer;
+      if (delta_s < min_safe_dist || delta_s < distance_threshold) {
         return false;
-      } else if (delta_s <= max_safe_dist_back) {
-        double min_safe_speed_ratio =
-            1.0 - lane_decider_config_.near_safe_speed_diff_ratio_back();
-        double max_safe_speed_ratio =
-            1.0 + lane_decider_config_.far_safe_speed_diff_ratio_back();
-        double safefy_speed_max_back_obs =
-            (ego_final_state[1] * min_safe_speed_ratio -
-             ego_final_state[1] * max_safe_speed_ratio) /
-                (max_safe_dist_back - min_safe_dist_back) *
-                (max_safe_dist_back - delta_s) +
-            ego_final_state[1] * max_safe_speed_ratio;
-        if (obs_state.first[1] > safefy_speed_max_back_obs) {
-          // obs is behind of ego and speed is too fast
-          return false;
-        }
       }
     }
     // target lane obstacle is front of ego or overlap
     // with ego in longitudinal position
     if (obs_state.first[0] > ego_final_state[0]) {
       double delta_s = obs_back_edge_s - ego_front_edge_s;
-      if (delta_s < min_safe_dist_front) {
+      double speed_diff = obs_state.first[1] - ego_final_state[1];
+      double distance_threshold = obs_state.first[1] * time_headway +
+                                   min_safe_dist - speed_diff * predicted_time;
+      distance_threshold =
+          std::max(distance_threshold, min_safe_dist) + dist_buffer;
+      if (delta_s < min_safe_dist || delta_s < distance_threshold) {
         return false;
-      } else if (delta_s <= max_safe_dist_front) {
-        double min_safe_speed_ratio =
-            1.0 - lane_decider_config_.far_safe_speed_diff_ratio_front();
-        double max_safe_speed_ratio =
-            1.0 + lane_decider_config_.near_safe_speed_diff_ratio_front();
-        double safefy_speed_min_front_obs =
-            (ego_final_state[1] * max_safe_speed_ratio -
-             ego_final_state[1] * min_safe_speed_ratio) /
-                (max_safe_dist_front - min_safe_dist_front) *
-                (max_safe_dist_front - delta_s) +
-            ego_final_state[1] * min_safe_speed_ratio;
-        if (obs_state.first[1] < safefy_speed_min_front_obs) {
-          // obs in front of ego and speed is too slow
-          return false;
-        }
       }
     }
   }
+
   return true;
 }
 

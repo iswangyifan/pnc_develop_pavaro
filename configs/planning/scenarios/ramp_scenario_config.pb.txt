@@ -64,17 +64,6 @@ stage_config: {
   }
 
   lane_decider_config: {
-    max_safe_distance_front_time: 3
-    min_safe_distance_front_time: 0.5
-    max_safe_distance_back_time: 3
-    min_safe_distance_back_time: 0.5
-    min_obst_dist_front: 5.0
-    min_obst_dist_back: 5.0
-    back_static_obstacle_safe_dis: 5
-    near_safe_speed_diff_ratio_front: 0.0
-    far_safe_speed_diff_ratio_front: 0.3
-    near_safe_speed_diff_ratio_back: 0.0
-    far_safe_speed_diff_ratio_back: 0.3
     enable_lane_change: true
     enable_lane_change_ego_speed: false
     enable_lane_change_non_right_road: false
