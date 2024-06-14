@@ -12,7 +12,7 @@ default_task_config: {
     check_time_on_opposite_direction: 8.0
     lateral_shift_distance_min: 0.2
     lateral_shift_distance_max: 0.5
-    safe_count: 50
+    safe_count: 20
     hold_on_direction_count: 10
     hold_on_distance_count: 10
     warnning_count: 10
