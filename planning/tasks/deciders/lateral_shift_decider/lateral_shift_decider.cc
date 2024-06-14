@@ -188,7 +188,7 @@ void LateralShiftDecider::ShiftArbitration(
       return;
     }
 
-    if (candidate_shift_distance < lateral_shift_status.distance_m()) {
+    if (candidate_shift_distance > lateral_shift_status.distance_m()) {
       hold_on_direction_count_ = 0;
       ++hold_on_distance_count_;
       ADEBUG << "Shift distance changes from "
