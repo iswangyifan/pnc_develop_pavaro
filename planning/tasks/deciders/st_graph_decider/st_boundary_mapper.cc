@@ -70,10 +70,10 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
            << " , a: " << obstacle_ptr->acceleration()
            << " , prediction trajectory size is: " 
            << obstacle_ptr->trajectory().trajectory_point_size();
-    if (st_graph_config_.ignore_back_obstacle() &&
-        IgnoreBackObstacleInCurrentLane(obstacle_ptr)) {
-      continue;
-    }
+    // if (st_graph_config_.ignore_back_obstacle() &&
+    //     IgnoreBackObstacleInCurrentLane(obstacle_ptr)) {
+    //   continue;
+    // }
 
     if (!obstacle_ptr->HasLongitudinalDecision()) {
       ComputeSTBoundary(obstacle_ptr);
