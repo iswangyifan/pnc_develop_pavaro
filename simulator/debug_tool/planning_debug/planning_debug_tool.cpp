@@ -8,6 +8,7 @@
 #include "simulator/common/color_bar.h"
 #include "simulator/common/line_marker/line_marker.h"
 #include "std_msgs/msg/color_rgba.hpp"
+#include "planning/common/alarm.h"
 
 namespace deepway {
 namespace simulator {
@@ -1349,10 +1350,11 @@ void DebugTool::PublishPlanningOverlayText() {
                 << "km/h)" << " limit_speed: " << max_speed_limit_ << " km/h";
     planning_ss << "\n";
 
-    // planning_ss << "error_code: " << planning_traj_->error_code;
-    // planning_ss << "\n";
-
     planning_ss << "Version: " << planning_traj_->header.version;
+    planning_ss << "\n";
+
+    planning_ss << "error_code: " 
+                << planning::Alarm::Instance()->ErrorTypeString(static_cast<int64_t>(planning_traj_->error_code));
     planning_ss << "\n";
   }
 
@@ -1406,15 +1408,15 @@ void DebugTool::PublishChassisOverlayText() {
     chassis_ss << "hnp_work_status: " << int(vehicle_body_->hnp_work_status)
                << "\n";
   }
-  if (steer_info_) {
-    chassis_ss << "steer_override: "
-               << (steer_info_->steer_override ? "True" : "False") << "\n";
-  }
-  if (throttle_info_) {
-    chassis_ss << "throttle_override: "
-               << (throttle_info_->throttle_override ? "True" : "False")
-               << "\n";
-  }
+  // if (steer_info_) {
+  //   chassis_ss << "steer_override: "
+  //              << (steer_info_->steer_override ? "True" : "False") << "\n";
+  // }
+  // if (throttle_info_) {
+  //   chassis_ss << "throttle_override: "
+  //              << (throttle_info_->throttle_override ? "True" : "False")
+  //              << "\n";
+  // }
 
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;

@@ -16,6 +16,7 @@
 #include "planning/common/trajectory/publishable_trajectory.h"
 #include "planning/tasks/task_factory.h"
 #include "pnc_map/data_pool.h"
+#include "planning/common/alarm.h"
 
 namespace deepway {
 namespace planning {
@@ -56,6 +57,7 @@ Planning::~Planning() {
 
 bool Planning::Process(const LocalView& local_view,
                        ADCTrajectory* const ptr_trajectory_pb) {
+  Alarm::Instance()->clear();
   internal_->clear_debug_info();
   frame_.reset(new Frame());
   if (frame_ == nullptr) {
@@ -132,141 +134,192 @@ bool Planning::Process(const LocalView& local_view,
 }
 
 bool Planning::CheckInput() {
+  bool is_input_ok = true;
+
   if (!local_view_.localization->has_header()) {
     AERROR << "Input localization is not ready!";
-    return false;
+    Alarm::Instance()->AddErrorType(ErrorType::kLocalizationLost);
+    is_input_ok = false;
   }
 
-  if (!local_view_.chassis_info->brake_info().has_header() ||
-      !local_view_.chassis_info->gear_info().has_header() ||
-      !local_view_.chassis_info->steer_info().has_header() ||
-      !local_view_.chassis_info->throttle_info().has_header() ||
-      !local_view_.chassis_info->vehicle_speed_info().has_header() ||
-      !local_view_.chassis_info->vehicle_body_info().has_header()) {
-    AERROR << "Input chassis_info is not ready!";
-    return false;
+  if (!local_view_.chassis_info->brake_info().has_header()) {
+    AERROR << "Input brake_info is not ready!";
+    Alarm::Instance()->AddErrorType(ErrorType::kBrakeInfoLost);
+    is_input_ok = false;
+  } 
+  
+  if (!local_view_.chassis_info->gear_info().has_header()) {
+    AERROR << "Input gear_info is not ready!";
+    Alarm::Instance()->AddErrorType(ErrorType::kGearInfoLost);
+    is_input_ok = false;
+  } 
+  
+  if (!local_view_.chassis_info->steer_info().has_header()) {
+    AERROR << "Input steer_info is not ready!";
+    Alarm::Instance()->AddErrorType(ErrorType::kSteerInfoLost);
+    is_input_ok = false;
+  }
+
+  if (!local_view_.chassis_info->throttle_info().has_header()) {
+    AERROR << "Input throttle_info is not ready!";
+    Alarm::Instance()->AddErrorType(ErrorType::kThrottleInfoLost);
+    is_input_ok = false;
+  }
+  
+  if (!local_view_.chassis_info->vehicle_speed_info().has_header()) {
+    AERROR << "Input vehicle_speed_info is not ready!";
+    Alarm::Instance()->AddErrorType(ErrorType::kVehicleSpeedInfoLost);
+    is_input_ok = false;
+  }
+  
+  if (!local_view_.chassis_info->vehicle_body_info().has_header()) {
+    AERROR << "Input vehicle_body_info is not ready!";
+    Alarm::Instance()->AddErrorType(ErrorType::kVehicleBodyInfoLost);
+    is_input_ok = false;
   }
 
   if (!local_view_.em_lanes->has_header()) {
     AERROR << "Input em_lanes is not ready!";
-    return false;
+    Alarm::Instance()->AddErrorType(ErrorType::kEmLanesLost);
+    is_input_ok = false;
   }
 
   if (!local_view_.prediction_obstacles->has_header()) {
     AERROR << "Input prediction_obstacles is not ready!";
-    return false;
+    Alarm::Instance()->AddErrorType(ErrorType::kPredictionLost);
+    is_input_ok = false;
   }
 
   const double now = pnc::Time::NowInSeconds();
 
-  if (!FLAGS_ignore_localize_message_delay &&
-      (now - local_view_.localization->header().timestamp_sec() >
-       FLAGS_localize_msg_delay_threshold)) {
+  if (now - local_view_.localization->header().timestamp_sec() >
+       FLAGS_localize_msg_delay_threshold) {
     AERROR << "Input localization is delay! delay time: "
-           << now - local_view_.localization->header().timestamp_sec() << " > "
-           << FLAGS_localize_msg_delay_threshold;
-    return false;
-  }
-
-  if (!FLAGS_ignore_chassis_message_delay) {
-    if (now - local_view_.chassis_info->brake_info().header().timestamp_sec() >
-        FLAGS_chassis_msg_delay_threshold) {
-      AERROR << "Input brake_info is delay! delay time: "
-             << now - local_view_.chassis_info->brake_info().header().timestamp_sec();
-      return false;
-    } else if (now - local_view_.chassis_info->gear_info()
-                         .header()
-                         .timestamp_sec() >
-               FLAGS_chassis_msg_delay_threshold) {
-      AERROR << "Input gear_info is delay! delay time: "
-             << now - local_view_.chassis_info->gear_info()
-                         .header()
-                         .timestamp_sec();
-      return false;
-    } else if (now - local_view_.chassis_info->steer_info()
-                         .header()
-                         .timestamp_sec() >
-               FLAGS_chassis_msg_delay_threshold) {
-      AERROR << "Input steer_info is delay! delay time: "
-             << now - local_view_.chassis_info->steer_info()
-                         .header()
-                         .timestamp_sec();
-      return false;
-    } else if (now - local_view_.chassis_info->throttle_info()
-                         .header()
-                         .timestamp_sec() >
-               FLAGS_chassis_msg_delay_threshold) {
-      AERROR << "Input throttle_info is delay! delay time: "
-             << now - local_view_.chassis_info->throttle_info()
-                         .header()
-                         .timestamp_sec();
-      return false;
-    } else if (now - local_view_.chassis_info->vehicle_speed_info()
-                         .header()
-                         .timestamp_sec() >
-               FLAGS_chassis_msg_delay_threshold) {
-      AERROR << "Input vehicle_speed_info is delay! delay time: "
-             << now - local_view_.chassis_info->vehicle_speed_info()
-                         .header()
-                         .timestamp_sec();
-      return false;
-    } else if (now - local_view_.chassis_info->vehicle_body_info()
-                         .header()
-                         .timestamp_sec() >
-               FLAGS_chassis_msg_delay_threshold) {
-      AERROR << "Input vehicle_body_info is delay! delay time: "
-             << now - local_view_.chassis_info->vehicle_body_info()
-                         .header()
-                         .timestamp_sec();
-      return false;
+           << now - local_view_.localization->header().timestamp_sec();
+    Alarm::Instance()->AddErrorType(ErrorType::kLocalizationDelay);
+    if (!FLAGS_ignore_localize_message_delay) {
+      is_input_ok = false;
     }
   }
 
-  if (!FLAGS_ignore_prediction_message_delay &&
-      (now - local_view_.prediction_obstacles->header().timestamp_sec() >
-       FLAGS_prediction_msg_delay_threshold)) {
+  if (now - local_view_.chassis_info->brake_info().header().timestamp_sec() >
+        FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input brake_info is delay! delay time: "
+           << now - local_view_.chassis_info->brake_info().header().timestamp_sec();
+    Alarm::Instance()->AddErrorType(ErrorType::kBrakeInfoDelay);
+    if (!FLAGS_ignore_chassis_message_delay) {
+      is_input_ok = false;
+    }
+  } 
+  
+  if (now - local_view_.chassis_info->gear_info().header().timestamp_sec() >
+        FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input gear_info is delay! delay time: "
+           << now - local_view_.chassis_info->gear_info().header().timestamp_sec();
+    Alarm::Instance()->AddErrorType(ErrorType::kGearInfoDelay);
+    if (!FLAGS_ignore_chassis_message_delay) {
+      is_input_ok = false;
+    }
+  } 
+  
+  if (now - local_view_.chassis_info->steer_info().header().timestamp_sec() >
+        FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input steer_info is delay! delay time: "
+           << now - local_view_.chassis_info->steer_info().header().timestamp_sec();
+    Alarm::Instance()->AddErrorType(ErrorType::kSteerInfoDelay);
+    if (!FLAGS_ignore_chassis_message_delay) {
+      is_input_ok = false;
+    }
+  } 
+  
+  if (now - local_view_.chassis_info->throttle_info().header().timestamp_sec() >
+        FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input throttle_info is delay! delay time: "
+           << now - local_view_.chassis_info->throttle_info().header().timestamp_sec();
+    Alarm::Instance()->AddErrorType(ErrorType::kThrottleInfoDelay);
+    if (!FLAGS_ignore_chassis_message_delay) {
+      is_input_ok = false;
+    } 
+  } 
+  
+  if (now - local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec() >
+        FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input vehicle_speed_info is delay! delay time: "
+           << now - local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec();
+    Alarm::Instance()->AddErrorType(ErrorType::kVehicleSpeedInfoDelay);
+    if (!FLAGS_ignore_chassis_message_delay) {
+      is_input_ok = false;
+    }  
+  } 
+  
+  if (now - local_view_.chassis_info->vehicle_body_info().header() .timestamp_sec() >
+        FLAGS_chassis_msg_delay_threshold) {
+    AERROR << "Input vehicle_body_info is delay! delay time: "
+           << now - local_view_.chassis_info->vehicle_body_info().header().timestamp_sec();
+    Alarm::Instance()->AddErrorType(ErrorType::kVehicleBodyInfoDelay);
+    if (!FLAGS_ignore_chassis_message_delay) {
+      is_input_ok = false;
+    }
+  }
+
+
+  if (now - local_view_.prediction_obstacles->header().timestamp_sec() >
+       FLAGS_prediction_msg_delay_threshold) {
     AERROR << "Input prediction_obstacles is delay! delay time: "
            << now - local_view_.prediction_obstacles->header().timestamp_sec();
-    return false;
+    Alarm::Instance()->AddErrorType(ErrorType::kPredictionDelay);
+    if (!FLAGS_ignore_prediction_message_delay) {
+      is_input_ok = false;
+    }
   }
 
-  if (!FLAGS_ignore_emlanes_message_delay &&
-      (now - local_view_.em_lanes->header().timestamp_sec() >
-       FLAGS_emlanes_msg_delay_threshold)) {
+  if (now - local_view_.em_lanes->header().timestamp_sec() >
+       FLAGS_emlanes_msg_delay_threshold) {
     AERROR << "Input em_lanes is delay! delay time: "
            << now - local_view_.em_lanes->header().timestamp_sec();
-    return false;
+    Alarm::Instance()->AddErrorType(ErrorType::kEmLanesDelay);
+    if (!FLAGS_ignore_emlanes_message_delay) {
+      is_input_ok = false;
+    }
   }
 
-  if (!FLAGS_ignore_trailer_message_delay &&
-      !local_view_.trailer_detection->has_header()) {
+  if (!local_view_.trailer_detection->has_header()) {
     AERROR << "Input trailer_detection is not ready!";
-    return false;
+    // Alarm::Instance()->AddErrorType(ErrorType::kTrailerDetectionLost);
+    if (!FLAGS_ignore_trailer_message_delay) {
+      is_input_ok = false;
+    }
   }
 
-  if (!FLAGS_ignore_trailer_message_delay &&
-      (now - local_view_.trailer_detection->header().timestamp_sec() >
-         FLAGS_trailer_msg_delay_threshold)) {
+  if (now - local_view_.trailer_detection->header().timestamp_sec() >
+         FLAGS_trailer_msg_delay_threshold) {
     AERROR << "Input trailer_detection is delay! delay time: "
            << now - local_view_.trailer_detection->header().timestamp_sec();
-    return false;
+    // Alarm::Instance()->AddErrorType(ErrorType::kTrailerDetectionDelay);
+    if (!FLAGS_ignore_trailer_message_delay) {
+      is_input_ok = false;
+    }
   }
 
-  if (!FLAGS_ignore_routing_message_delay &&
-      !local_view_.routing->has_header()) {
+  if (!local_view_.routing->has_header()) {
     AERROR << "Input routing is not ready!";
-    return false;
+    // Alarm::Instance()->AddErrorType(ErrorType::kRoutingLost);
+    if (!FLAGS_ignore_routing_message_delay) {
+      is_input_ok = false;
+    }
   }
   
-  if (!FLAGS_ignore_routing_message_delay && 
-      (now - local_view_.routing->header().timestamp_sec() > 
-          FLAGS_routing_msg_delay_threshold)) {
+  if (now - local_view_.routing->header().timestamp_sec() > 
+          FLAGS_routing_msg_delay_threshold) {
     AERROR << "Input routing is delay! delay time: "
            << now - local_view_.routing->header().timestamp_sec();
-    return false;
+    // Alarm::Instance()->AddErrorType(ErrorType::kRoutingDelay);
+    if (!FLAGS_ignore_routing_message_delay) {
+      is_input_ok = false;
+    }
   }
 
-  return true;
+  return is_input_ok;
 }
 
 bool Planning::Plan(
@@ -402,6 +455,9 @@ void Planning::FillPlanningPb(const bool replan,
   localize_pose->set_x(last_localize_pose_.x);
   localize_pose->set_y(last_localize_pose_.y);
   localize_pose->set_theta(last_localize_pose_.heading);
+
+  ptr_trajectory_pb->set_error_code(
+    static_cast<uint64_t>(Alarm::Instance()->error_code()));
 }
 
 void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
@@ -630,6 +686,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
+    ptr_trajectory_pb->set_error_code(
+    static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, last trajectory is empty, estop.";
     return;
   }
@@ -645,6 +703,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
+    ptr_trajectory_pb->set_error_code(
+    static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";
     return;
   }
