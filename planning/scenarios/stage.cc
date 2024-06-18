@@ -16,6 +16,7 @@
 #include "planning/common/planning_gflags/planning_gflags.h"
 #include "planning/tasks/task_factory.h"
 #include "stage.h"
+#include "planning/common/alarm.h"
 
 namespace deepway {
 namespace planning {
@@ -64,6 +65,7 @@ bool Stage::ProcessTaskOnReferenceLine(
     RecordDebugInfo(reference_line_info, task_ptr->name(), cost_time);
     if (status == false) {
       AERROR << "Task " << task_ptr->name() << " Process Failed!";
+      Alarm::Instance()->AddTaskError(task_ptr->name());
       reference_line_info->set_drivable(false);
       reference_line_info->set_cost(std::numeric_limits<double>::infinity());
       return false;

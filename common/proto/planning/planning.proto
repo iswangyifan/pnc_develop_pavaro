@@ -49,7 +49,9 @@ message ADCTrajectory {
   // replace turn_signal and emergency_light
   optional pnc.VehicleBodyControl vehicle_body_control = 15;
 
-  optional pnc.ErrorCode error_code = 16;
+  // optional pnc.ErrorCode error_code = 16;
+
+  optional uint64 error_code = 16;
 
   optional pnc.Debug debug = 17;
 

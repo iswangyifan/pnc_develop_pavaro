@@ -188,7 +188,8 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
       static_cast<uint8_t>(proto.lateral_shift_status().type());
   msg_ptr->lateral_shift_obstacle.distance =
       proto.lateral_shift_status().distance_m();
-  msg_ptr->error_code = static_cast<uint16_t>(proto.error_code());
+
+  msg_ptr->error_code = static_cast<uint64_t>(proto.error_code());
 
   msg_ptr->target_speed = proto.target_speed();
 
@@ -446,17 +447,7 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
       break;
   }
 
-  switch (msg_ptr->error_code) {
-    case 6000:
-      proto->set_error_code(ErrorCode::PLANNING_ERROR);
-      break;
-    case 6001:
-      proto->set_error_code(ErrorCode::PLANNING_ERROR_NOT_READY);
-      break;
-    default:
-      proto->set_error_code(ErrorCode::OK);
-      break;
-  }
+  proto->set_error_code(static_cast<uint64_t>(msg_ptr->error_code));
 
   proto->set_target_speed(msg_ptr->target_speed);
 
