@@ -1,7 +1,7 @@
-cmake_minimum_required(VERSION 3.5)
+  cmake_minimum_required(VERSION 3.5)
 
 # set the project name 
-  project(pnc_proto)
+project(pnc_proto)
 set(CMAKE_CXX_STANDARD 11)
 
 if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -12,7 +12,8 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2  -pthread -std=c++11")
 set(CMAKE_BUILD_TYPE "Relese")
 
 # find dependencies
-find_package(ament_cmake REQUIRED)
+find_package(Protobuf REQUIRED)
+# find_package(ament_cmake REQUIRED)
 # copy from FindProtobuf.cmake
 function(PROTOBUF_GENERATE_CPP OUTPUT_DIR SRCS HDRS)
     if(NOT ARGN)
@@ -67,8 +68,7 @@ endfunction()
 # for each directory where a proto file is referenced.
 if(NOT DEFINED PROTOBUF_GENERATE_CPP_APPEND_PATH)
     set(PROTOBUF_GENERATE_CPP_APPEND_PATH TRUE)
-endif()
-
+endif() 
 # place where to generate protobuf sources
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/lib)
@@ -96,12 +96,13 @@ PROTOBUF_GENERATE_CPP(${proto_gen_folder} PROTO_SRCS PROTO_HDRS "${PNC_PROTO_FIL
 
 add_library(pnc_proto SHARED
             ${PROTO_SRCS})
+
  
-# install(TARGETS pnc_proto   EXPORT pnc_proto
-#         DESTINATION
-#         ARCHIVE DESTINATION lib 
-#         LIBRARY DESTINATION lib
-#         RUNTIME DESTINATION lib)
+install(TARGETS pnc_proto EXPORT MyProjectTargets
+         DESTINATION
+         ARCHIVE DESTINATION lib 
+         LIBRARY DESTINATION lib
+         RUNTIME DESTINATION lib)
  
 # ament_export_targets(pnc_proto)
 
