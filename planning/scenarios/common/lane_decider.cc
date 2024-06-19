@@ -871,7 +871,7 @@ bool LaneDecider::CheckAheadObsIsStatic(
                     ADEBUG
                         << "enable reckless lane change due to static obst on "
                            "overlapped lane";
-                    reckless_lane_change_ = true;
+                    // reckless_lane_change_ = true;
                     return true;
                   }
                 }
