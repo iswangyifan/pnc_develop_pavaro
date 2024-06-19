@@ -202,9 +202,9 @@ install(TARGETS ${PROJECT_NAME_LIB}
         RUNTIME DESTINATION lib)
 
 # Install launch files.
-# install(DIRECTORY
-#         ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
-#         DESTINATION share/${PROJECT_NAME}/)
+install(DIRECTORY
+        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
+        DESTINATION share/${PROJECT_NAME}/)
 
 # install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
 #         DESTINATION share/${PROJECT_NAME}/configs/)
