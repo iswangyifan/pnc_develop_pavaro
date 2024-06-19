@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/interface/ros/control_node.h"
+#include "interface/ros/control_node.h"
 
 #include <iomanip>
 
@@ -11,7 +11,7 @@
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
-#include "control/common/control_gflags.h"
+#include "common/control_gflags.h"
 #include "tf2/utils.h"
 
 void ControlNode::DeclareParameter() {

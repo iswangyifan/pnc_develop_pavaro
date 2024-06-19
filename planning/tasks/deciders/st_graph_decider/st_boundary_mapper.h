@@ -5,13 +5,13 @@
 #define PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_ST_BOUNDARY_MAPPER_H_
 
 #include "common/math/box2d.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/obstacle/obstacle.h"
-#include "planning/common/path/path_data.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
-#include "planning/common/speed/st_boundary.h"
+#include "common/frame/frame.h"
+#include "common/obstacle/obstacle.h"
+#include "common/path/path_data.h"
+#include "common/reference_line_info/reference_line_info.h"
+#include "common/speed/st_boundary.h"
 #include "truck_config.pb.h"
-#include "planning/common/planning_internal/planning_internal.h"
+#include "common/planning_internal/planning_internal.h"
 
 namespace deepway {
 namespace planning {

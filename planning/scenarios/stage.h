@@ -10,11 +10,11 @@
 #include <memory>
 #include <string>
 
-#include "planning/tasks/task.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
-#include "planning/common/planning_internal/planning_internal.h"
-#include "planning/common/speed/speed_data.h"
+#include "tasks/task.h"
+#include "common/frame/frame.h"
+#include "common/reference_line_info/reference_line_info.h"
+#include "common/planning_internal/planning_internal.h"
+#include "common/speed/speed_data.h"
 #include "planning.pb.h"
 #include "pnc_point.pb.h"
 #include "scenario_config.pb.h"

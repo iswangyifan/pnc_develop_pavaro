@@ -9,9 +9,9 @@
 #include <string>
 #include <unordered_map>
 
-#include "planning/scenarios/scenario.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/planning_internal/planning_internal.h"
+#include "scenarios/scenario.h"
+#include "common/frame/frame.h"
+#include "common/planning_internal/planning_internal.h"
 #include "scenario_config.pb.h"
 
 

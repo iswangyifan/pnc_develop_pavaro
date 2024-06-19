@@ -1,7 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "planning/tasks/deciders/speed_decider/kinematics_model.h"
+#include "tasks/deciders/speed_decider/kinematics_model.h"
 
 #include <cmath>
 

@@ -8,8 +8,8 @@
 #include <atomic>
 #include <string>
 
-#include "control/control.h"
-#include "control/interface/ros/trajectory_generator.h"
+#include "control.h"
+#include "interface/ros/trajectory_generator.h"
 #include "rclcpp/rclcpp.hpp"
 
 // ros msgs

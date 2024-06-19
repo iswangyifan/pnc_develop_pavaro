@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/deciders/st_graph_decider/st_graph_decider.h"
+#include "tasks/deciders/st_graph_decider/st_graph_decider.h"
 
 #include <limits>
 #include <string>
@@ -12,13 +12,13 @@
 #include "common/math/cartesian_frenet_conversion.h"
 #include "common/time/time.h"
 #include "common/util/truck_helper.h"
-#include "planning/common/obstacle/obstacle.h"
-#include "planning/common/speed/st_boundary.h"
-#include "planning/common/speed/st_graph_data.h"
-#include "planning/common/speed/st_point.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
-#include "planning/tasks/deciders/st_graph_decider/speed_limit_decider.h"
-#include "planning/tasks/deciders/st_graph_decider/st_boundary_mapper.h"
+#include "common/obstacle/obstacle.h"
+#include "common/speed/st_boundary.h"
+#include "common/speed/st_graph_data.h"
+#include "common/speed/st_point.h"
+#include "common/reference_line_info/reference_line_info.h"
+#include "tasks/deciders/st_graph_decider/speed_limit_decider.h"
+#include "tasks/deciders/st_graph_decider/st_boundary_mapper.h"
 
 namespace deepway {
 namespace planning {

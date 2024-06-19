@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/scenario.h"
+#include "scenarios/scenario.h"
 
 #include "common/file/file.h"
 #include "common/logger/logger.h"

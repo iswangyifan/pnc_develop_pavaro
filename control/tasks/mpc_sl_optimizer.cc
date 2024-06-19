@@ -3,14 +3,14 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/tasks/mpc_sl_optimizer.h"
+#include "tasks/mpc_sl_optimizer.h"
 
 #include <iostream>
 
 #include "common/logger/logger.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
-#include "control/common/control_gflags.h"
+#include "common/control_gflags.h"
 
 namespace deepway {
 namespace control {

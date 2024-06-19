@@ -10,18 +10,18 @@
 #include <limits>
 #include <unordered_map>
 
-#include "planning/common/path/path_data.h"
-#include "planning/common/obstacle/path_decision.h"
-#include "planning/common/speed/speed_data.h"
-#include "planning/common/obstacle/obstacle.h"
+#include "common/path/path_data.h"
+#include "common/obstacle/path_decision.h"
+#include "common/speed/speed_data.h"
+#include "common/obstacle/obstacle.h"
 #include "pnc_map/reference_line.h"
-#include "planning/common/path/path_boundary.h"
-#include "planning/common/speed/st_graph_data.h"
+#include "common/path/path_boundary.h"
+#include "common/speed/st_graph_data.h"
 #include "planning.pb.h"
 #include "pnc_point.pb.h"
 #include "sl_boundary.pb.h"
 #include "truck_state.pb.h"
-#include "planning/common/trajectory/discretized_trajectory.h"
+#include "common/trajectory/discretized_trajectory.h"
 #include "latency_stats.pb.h"
 
 namespace deepway {

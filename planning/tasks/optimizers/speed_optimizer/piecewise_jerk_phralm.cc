@@ -2,11 +2,11 @@
    * Copyright 2023 The DeepWay Authors. All Rights Reserved.
    *****************************************************************************/
 
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1.0e-6;

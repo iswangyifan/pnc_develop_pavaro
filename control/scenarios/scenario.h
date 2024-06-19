@@ -9,8 +9,8 @@
 #include <memory>
 #include <string>
 
-#include "control/tasks/task.h"
-#include "control/tasks/task_factory.h"
+#include "tasks/task.h"
+#include "tasks/task_factory.h"
 #include "scenario_config.pb.h"
 #include "task_config.pb.h"
 

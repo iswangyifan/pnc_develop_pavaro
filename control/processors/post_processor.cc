@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/processors/post_processor.h"
+#include "processors/post_processor.h"
 
 #include <iomanip>
 

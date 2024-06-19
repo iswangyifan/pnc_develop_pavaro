@@ -78,10 +78,9 @@ execute_process(
 
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
-set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
-set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
-set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
-set(pnc_map_folder ${CMAKE_CURRENT_LIST_DIR}/../pnc_map)
+# set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
+# set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
+# set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
 
 file(GLOB PLANNING_FILES
      ${CMAKE_CURRENT_LIST_DIR}/*.c
@@ -93,25 +92,17 @@ file(GLOB PLANNING_FILES
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*.c
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*.cc
      ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.c
-     ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.cc  
-     ${pnc_map_folder}/*.c
-     ${pnc_map_folder}/*.cc
-     ${pnc_map_folder}/*/*.c
-     ${pnc_map_folder}/*/*.cc)
+     ${CMAKE_CURRENT_LIST_DIR}/*/*/*/*/*.cc)
 
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_benchmark[.]+cc") #remove *_benchmark.cc
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main[.]+cc") #remove *_test.cc
 
-set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../)
-
-include_directories(
-    ${INCLUDE_DIRECTORIES}
-    ${proto_gen_folder})
-
+include_directories(${CMAKE_CURRENT_LIST_DIR})
 include_directories(${Boost_INCLUDE_DIRS})
-include_directories(${logutility_INCLUDE_DIRS})
+# include_directories(${logutility_INCLUDE_DIRS})
+include_directories(${pnc_common_package_INCLUDE_DIRS})
 
 # add_library(${PROJECT_NAME} SHARED
 #             ${PLANNING_FILES})
@@ -132,6 +123,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${logutility_LIBRARIES}
                 #       ${pnc_common_package_LIBRARIES}
                       )
+
 ament_target_dependencies(${PROJECT_NAME_NODE}
         rclcpp
         geometry_msgs
@@ -205,12 +197,12 @@ install(TARGETS ${PROJECT_NAME_LIB}
         RUNTIME DESTINATION lib)
 
 # Install launch files.
-install(DIRECTORY
-        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
-        DESTINATION share/${PROJECT_NAME}/)
+# install(DIRECTORY
+#         ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
+#         DESTINATION share/${PROJECT_NAME}/)
 
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
-        DESTINATION share/${PROJECT_NAME}/configs/)
+# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
+#         DESTINATION share/${PROJECT_NAME}/configs/)
 
 # add_executable(speed_optimizer_debug_node
 # tasks/optimizers/speed_optimizer/speed_optimizer_debug_test.cc

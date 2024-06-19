@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/interface/ros/quintic_polynomials_planner.h"
+#include "interface/ros/quintic_polynomials_planner.h"
 
 #include <algorithm>
 #include <vector>

@@ -1,11 +1,11 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "planning/tasks/deciders/speed_decider/feasible_region.h"
+#include "tasks/deciders/speed_decider/feasible_region.h"
 
 #include <cmath>
 
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace {
 static constexpr double kDoubleEpsilon = 1e-6;

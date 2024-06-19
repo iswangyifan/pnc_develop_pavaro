@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
+#include "tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
 
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"

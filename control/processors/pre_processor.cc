@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/processors/pre_processor.h"
+#include "processors/pre_processor.h"
 
 #include <iomanip>
 

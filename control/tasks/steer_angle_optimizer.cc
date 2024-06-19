@@ -2,9 +2,9 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/tasks/steer_angle_optimizer.h"
+#include "tasks/steer_angle_optimizer.h"
 
-#include "control/common/control_gflags.h"
+#include "common/control_gflags.h"
 
 namespace deepway {
 namespace control {

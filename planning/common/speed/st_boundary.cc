@@ -2,11 +2,11 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/speed/st_boundary.h"
+#include "common/speed/st_boundary.h"
 
 #include "common/math/math_utils.h"
 #include "common/logger/logger.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 namespace deepway {
 namespace planning {
 STBoundary::STBoundary(

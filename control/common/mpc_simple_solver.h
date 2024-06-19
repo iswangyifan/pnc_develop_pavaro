@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "control/common/mpc_solver.h"
+#include "common/mpc_solver.h"
 
 namespace deepway {
 namespace control {

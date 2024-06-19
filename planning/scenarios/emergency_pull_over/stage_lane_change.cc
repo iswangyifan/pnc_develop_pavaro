@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/emergency_pull_over/stage_lane_change.h"
+#include "scenarios/emergency_pull_over/stage_lane_change.h"
 
 #include "common/time/time.h"
 #include "common/logger/logger.h"

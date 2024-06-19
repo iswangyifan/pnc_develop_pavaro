@@ -10,7 +10,7 @@
 #include <string>
 
 #include "common/math/interpolation_1d.h"
-#include "control/interface/ros/quintic_polynomials_planner.h"
+#include "interface/ros/quintic_polynomials_planner.h"
 #include "planning.pb.h"
 
 namespace deepway {

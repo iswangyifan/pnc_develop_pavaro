@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/common/steering_offset_estimator.h"
+#include "common/steering_offset_estimator.h"
 
 #include <algorithm>
 #include <iostream>

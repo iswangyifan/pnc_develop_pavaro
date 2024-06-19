@@ -13,10 +13,10 @@
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "gtest/gtest.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
-// #include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
+#include "common/planning_gflags/planning_gflags.h"
+// #include "tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
 #include "planning_task_config.pb.h"
 
 namespace deepway {

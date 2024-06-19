@@ -11,8 +11,8 @@
 
 #include "common/math/box2d.h"
 #include "common/math/polygon2d.h"
-#include "planning/common/speed/st_boundary.h"
-#include "planning/common/indexed_list.h"
+#include "common/speed/st_boundary.h"
+#include "common/indexed_list.h"
 #include "pnc_point.pb.h"
 #include "perception_obstacle.pb.h"
 #include "prediction_obstacle.pb.h"

@@ -7,10 +7,10 @@
 #include <Eigen/Core>
 #include <Eigen/Eigen>
 
-#include "common/math/lbfgs_raw.hpp"
-// #include "planning/tasks/optimizers/speed_optimizer/lbfgs.hpp"
+#include "common/math/lbfgs_raw.h"
+// #include "tasks/optimizers/speed_optimizer/lbfgs.h"
 #include "planning_task_config.pb.h"
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
 
 namespace deepway {
 namespace planning {

@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/common/leadlag_controller.h"
+#include "common/leadlag_controller.h"
 
 #include <cmath>
 

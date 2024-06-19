@@ -1,7 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "planning/tasks/deciders/speed_decider/trajectory1d_generator.h"
+#include "tasks/deciders/speed_decider/trajectory1d_generator.h"
 
 #include <cmath>
 #include <utility>
@@ -9,7 +9,7 @@
 #include "common/math/math_utils.h"
 #include "common/math/path_matcher.h"
 #include "common/truck_config/truck_config_provider.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1e-6;

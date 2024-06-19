@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/control.h"
+#include "control.h"
 
 #include "chassis_msgs/msg/brake_info.hpp"
 #include "chassis_msgs/msg/gear_box_info.hpp"
@@ -14,8 +14,8 @@
 #include "common/file/file.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "control/common/control_gflags.h"
-#include "control/tasks/task_factory.h"
+#include "common/control_gflags.h"
+#include "tasks/task_factory.h"
 
 namespace deepway {
 namespace control {

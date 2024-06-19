@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
 
 #include "common/logger/logger.h"
 

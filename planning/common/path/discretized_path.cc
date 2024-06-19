@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/path/discretized_path.h"
+#include "common/path/discretized_path.h"
 
 #include <algorithm>
 

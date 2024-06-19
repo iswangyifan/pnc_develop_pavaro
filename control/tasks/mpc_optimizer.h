@@ -10,10 +10,10 @@
 #include "Eigen/Core"
 #include "common/math/interpolation_1d_linear.h"
 #include "common/truck_config/truck_config_provider.h"
-#include "control/common/mpc_solver.h"
-#include "control/common/mpc_xy_solver.h"
-#include "control/common/trajectory_analyzer.h"
-#include "control/tasks/task.h"
+#include "common/mpc_solver.h"
+#include "common/mpc_xy_solver.h"
+#include "common/trajectory_analyzer.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace control {

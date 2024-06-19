@@ -3,7 +3,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/stage.h"
+#include "scenarios/stage.h"
 
 #include <limits>
 #include <unordered_map>
@@ -12,11 +12,11 @@
 #include "common/math/vec2d.h"
 #include "common/time/time.h"
 #include "common/util/point_factory.h"
-#include "planning/common/constraint_checker/constraint_checker.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
-#include "planning/tasks/task_factory.h"
+#include "common/constraint_checker/constraint_checker.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "tasks/task_factory.h"
 #include "stage.h"
-#include "planning/common/alarm.h"
+#include "common/alarm.h"
 
 namespace deepway {
 namespace planning {

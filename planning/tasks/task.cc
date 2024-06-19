@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/task.h"
+#include "tasks/task.h"
 #include "common/logger/logger.h"
 
 namespace deepway {

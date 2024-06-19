@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/path/path_data.h"
+#include "common/path/path_data.h"
 
 #include <algorithm>
 #include <cmath>

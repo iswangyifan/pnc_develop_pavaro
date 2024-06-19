@@ -10,7 +10,7 @@
 
 #include "common/math/qp_solver/qp_solver.h"
 #include "planning_task_config.pb.h"
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
 
 namespace deepway {
 namespace planning {

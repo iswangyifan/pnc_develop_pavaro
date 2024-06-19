@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
+#include "tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
 
 #include "chassis.pb.h"
 #include "prediction_obstacle.pb.h"

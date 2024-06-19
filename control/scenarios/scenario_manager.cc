@@ -2,10 +2,10 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/scenarios/scenario_manager.h"
+#include "scenarios/scenario_manager.h"
 
-#include "control/common/control_gflags.h"
-#include "control/scenarios/lane_follow_scenario.h"
+#include "common/control_gflags.h"
+#include "scenarios/lane_follow_scenario.h"
 
 namespace deepway {
 namespace control {

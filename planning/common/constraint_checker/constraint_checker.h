@@ -5,7 +5,7 @@
 #ifndef PLANNING_COMMON_CONSTRAINT_CHECKER_CONSTRAINT_CHECKER_H_
 #define PLANNING_COMMON_CONSTRAINT_CHECKER_CONSTRAINT_CHECKER_H_
 
-#include "planning/common/trajectory/discretized_trajectory.h"
+#include "common/trajectory/discretized_trajectory.h"
 
 namespace deepway {
 namespace planning {

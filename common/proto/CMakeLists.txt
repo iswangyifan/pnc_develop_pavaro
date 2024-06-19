@@ -1,4 +1,4 @@
-  cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.5)
 
 # set the project name 
 project(pnc_proto)
@@ -97,12 +97,16 @@ PROTOBUF_GENERATE_CPP(${proto_gen_folder} PROTO_SRCS PROTO_HDRS "${PNC_PROTO_FIL
 add_library(pnc_proto SHARED
             ${PROTO_SRCS})
 
- 
 install(TARGETS pnc_proto EXPORT MyProjectTargets
-         DESTINATION
-         ARCHIVE DESTINATION lib 
-         LIBRARY DESTINATION lib
-         RUNTIME DESTINATION lib)
+        DESTINATION
+        ARCHIVE DESTINATION lib 
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION lib)
+
+file(GLOB pnc_proto_include_files ${proto_gen_folder}/*.pb.h)
+
+install(FILES ${pnc_proto_include_files}
+        DESTINATION include/)
  
 # ament_export_targets(pnc_proto)
 

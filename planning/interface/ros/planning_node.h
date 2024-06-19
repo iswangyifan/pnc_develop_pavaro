@@ -7,8 +7,8 @@
 
 #include <string>
 
-#include "planning/common/local_view.h"
-#include "planning/planning.h"
+#include "common/local_view.h"
+#include "planning.h"
 #include "rclcpp/rclcpp.hpp"
 // ros interface msgs
 #include "chassis_msgs/msg/brake_info.hpp"

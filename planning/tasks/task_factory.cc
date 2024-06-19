@@ -2,16 +2,16 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/task_factory.h"
+#include "tasks/task_factory.h"
 
-#include "planning/tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
-#include "planning/tasks/deciders/lane_borrow_decider/lane_borrow_decider.h"
-#include "planning/tasks/deciders/path_bound_decider/path_bound_decider.h"
-#include "planning/tasks/optimizers/path_optimizer/path_optimizer.h"
-#include "planning/tasks/deciders/path_decider/path_decider.h"
-#include "planning/tasks/deciders/st_graph_decider/st_graph_decider.h"
-#include "planning/tasks/deciders/speed_decider/speed_decider.h"
-#include "planning/tasks/optimizers/speed_optimizer/speed_optimizer.h"
+#include "tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
+#include "tasks/deciders/lane_borrow_decider/lane_borrow_decider.h"
+#include "tasks/deciders/path_bound_decider/path_bound_decider.h"
+#include "tasks/optimizers/path_optimizer/path_optimizer.h"
+#include "tasks/deciders/path_decider/path_decider.h"
+#include "tasks/deciders/st_graph_decider/st_graph_decider.h"
+#include "tasks/deciders/speed_decider/speed_decider.h"
+#include "tasks/optimizers/speed_optimizer/speed_optimizer.h"
 #include "common/logger/logger.h"
 
 namespace deepway {

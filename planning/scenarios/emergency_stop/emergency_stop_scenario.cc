@@ -2,10 +2,10 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/emergency_stop/emergency_stop_scenario.h"
-#include "planning/scenarios/emergency_stop/stage_recenter.h"
-#include "planning/scenarios/emergency_stop/stage_approach.h"
-#include "planning/scenarios/emergency_stop/stage_standby.h"
+#include "scenarios/emergency_stop/emergency_stop_scenario.h"
+#include "scenarios/emergency_stop/stage_recenter.h"
+#include "scenarios/emergency_stop/stage_approach.h"
+#include "scenarios/emergency_stop/stage_standby.h"
 #include "common/logger/logger.h"
 
 namespace deepway {

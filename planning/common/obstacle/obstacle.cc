@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/obstacle/obstacle.h"
+#include "common/obstacle/obstacle.h"
 
 #include "common/logger/logger.h"
 #include "common/math/linear_interpolation.h"

@@ -82,9 +82,9 @@ execute_process(
 
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
-set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
-set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
-set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
+# set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
+# set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
+# set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
 
 # message(STATUS "====================================")
 # message(STATRS ${CMAKE_CURRENT_LIST_DIR})
@@ -109,18 +109,15 @@ LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
 LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+main[.]+cc") #remove *_test.cc
 
-set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../)
-
-include_directories(
-    ${INCLUDE_DIRECTORIES}
-    ${proto_gen_folder})
+include_directories(${CMAKE_CURRENT_LIST_DIR})
+include_directories(${pnc_common_package_INCLUDE_DIRS})
 
 # message("${CMAKE_CURRENT_LIST_DIR} ${proto_gen_folder} ${pnc_common_folder} ${pnc_map_folder}")
 
 # message(STATUS "====================================")
 # message(STATUS ${CMAKE_CURRENT_LIST_DIR})
 include_directories(${Boost_INCLUDE_DIRS})
-include_directories(${logutility_INCLUDE_DIRS})
+# include_directories(${logutility_INCLUDE_DIRS})
 
 # add_library(${PROJECT_NAME} SHARED
 #             ${CONTROL_FILES})
@@ -137,6 +134,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Protobuf_LIBRARIES}
                       ${logutility_LIBRARIES}
                       )
+
 ament_target_dependencies(${PROJECT_NAME_NODE} 
                         rclcpp 
                         std_msgs 
@@ -204,12 +202,12 @@ install(TARGETS ${PROJECT_NAME_LIB}
         RUNTIME DESTINATION lib)
 
 # Install launch files.
-install(DIRECTORY
-        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
-        DESTINATION share/${PROJECT_NAME}/)
+# install(DIRECTORY
+#         ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
+#         DESTINATION share/${PROJECT_NAME}/)
 
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
-        DESTINATION share/${PROJECT_NAME}/configs/)
+# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
+#         DESTINATION share/${PROJECT_NAME}/configs/)
 
 
 

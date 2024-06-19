@@ -9,8 +9,8 @@
 #include "common/math/interpolation_1d.h"
 #include "lane_change_speed_decider.h"
 #include "lane_decider_config.pb.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/planning_internal/planning_internal.h"
+#include "common/frame/frame.h"
+#include "common/planning_internal/planning_internal.h"
 #include "truck_config.pb.h"
 
 namespace deepway {

@@ -2,16 +2,16 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/optimizers/speed_optimizer/speed_optimizer.h"
+#include "tasks/optimizers/speed_optimizer/speed_optimizer.h"
 
 #include <memory>
 
 #include "common/file/file.h"
 #include "common/logger/logger.h"
 #include "gtest/gtest.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/planning_internal/planning_internal.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
+#include "common/frame/frame.h"
+#include "common/planning_internal/planning_internal.h"
+#include "common/reference_line_info/reference_line_info.h"
 #include "planning_config.pb.h"
 #include "pnc_point.pb.h"
 

@@ -1,7 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "planning/tasks/deciders/st_graph_decider/st_graph_decider.h"
+#include "tasks/deciders/st_graph_decider/st_graph_decider.h"
 
 #include <cmath>
 #include <string>
@@ -16,9 +16,9 @@
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/logger/logger.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/local_view.h"
-#include "planning/common/planning_internal/planning_internal.h"
+#include "common/frame/frame.h"
+#include "common/local_view.h"
+#include "common/planning_internal/planning_internal.h"
 
 namespace deepway {
 namespace planning {

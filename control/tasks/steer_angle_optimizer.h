@@ -10,9 +10,9 @@
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "control/common/leadlag_controller.h"
-#include "control/common/steering_offset_estimator.h"
-#include "control/tasks/task.h"
+#include "common/leadlag_controller.h"
+#include "common/steering_offset_estimator.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace control {

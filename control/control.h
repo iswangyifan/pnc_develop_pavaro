@@ -9,12 +9,12 @@
 #include <string>
 
 #include "control.pb.h"
-#include "control/common/dependency_injector.h"
-#include "control/common/local_view.h"
-#include "control/processors/post_processor.h"
-#include "control/processors/pre_processor.h"
-#include "control/scenarios/scenario.h"
-#include "control/scenarios/scenario_manager.h"
+#include "common/dependency_injector.h"
+#include "common/local_view.h"
+#include "processors/post_processor.h"
+#include "processors/pre_processor.h"
+#include "scenarios/scenario.h"
+#include "scenarios/scenario_manager.h"
 #include "control_config.pb.h"
 
 namespace deepway {

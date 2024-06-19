@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/planning.h"
+#include "planning.h"
 
 #include <iostream>
 #include <queue>
@@ -11,12 +11,12 @@
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "planning/common//trajectory_stitcher/trajectory_stitcher.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
-#include "planning/common/trajectory/publishable_trajectory.h"
-#include "planning/tasks/task_factory.h"
+#include "common//trajectory_stitcher/trajectory_stitcher.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "common/trajectory/publishable_trajectory.h"
+#include "tasks/task_factory.h"
 #include "pnc_map/data_pool.h"
-#include "planning/common/alarm.h"
+#include "common/alarm.h"
 
 namespace deepway {
 namespace planning {

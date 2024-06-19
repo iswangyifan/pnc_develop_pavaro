@@ -2,9 +2,9 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/path/path_boundary.h"
-#include "planning/common/path/discretized_path.h"
-#include "planning/common/path/path_data.h"
+#include "common/path/path_boundary.h"
+#include "common/path/discretized_path.h"
+#include "common/path/path_data.h"
 
 #include <cmath>
 

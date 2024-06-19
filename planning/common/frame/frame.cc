@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/frame/frame.h"
+#include "common/frame/frame.h"
 
 #include <cmath>
 #include <limits>
@@ -13,8 +13,8 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
 #include "common/util/truck_helper.h"
-#include "planning/common/util/util.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/util/util.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {

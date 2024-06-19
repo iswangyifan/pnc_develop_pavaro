@@ -2,9 +2,9 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/ramp/ramp_scenario.h"
+#include "scenarios/ramp/ramp_scenario.h"
 
-#include "planning/scenarios/ramp/ramp_stage.h"
+#include "scenarios/ramp/ramp_stage.h"
 #include "common/logger/logger.h"
 
 namespace deepway {

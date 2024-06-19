@@ -5,7 +5,7 @@
 #ifndef PLANNING_TASKS_DECIDERS_LANE_BORROW_DECIDER_LANE_BORROW_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_LANE_BORROW_DECIDER_LANE_BORROW_DECIDER_H_
 
-#include "planning/tasks/task.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace planning {

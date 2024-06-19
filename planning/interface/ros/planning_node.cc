@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/interface/ros/planning_node.h"
+#include "interface/ros/planning_node.h"
 
 #include <chrono>
 #include <iostream>
@@ -13,7 +13,7 @@
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 #include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 #include "pnc_map/data_pool.h"
 #include "tf2/LinearMath/Quaternion.h"

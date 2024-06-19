@@ -2,11 +2,11 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/tasks/wheel_torque_optimizer.h"
+#include "tasks/wheel_torque_optimizer.h"
 
 #include "common/file/file.h"
-#include "control/common/control_gflags.h"
-#include "control/common/local_view.h"
+#include "common/control_gflags.h"
+#include "common/local_view.h"
 #include "gtest/gtest.h"
 
 namespace deepway {

@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/obstacle/path_decision.h"
+#include "common/obstacle/path_decision.h"
 
 #include "common/logger/logger.h"
 

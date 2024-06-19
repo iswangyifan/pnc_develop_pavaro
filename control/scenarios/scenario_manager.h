@@ -8,8 +8,8 @@
 #include <memory>
 #include <unordered_map>
 
-#include "control/common/dependency_injector.h"
-#include "control/scenarios/scenario.h"
+#include "common/dependency_injector.h"
+#include "scenarios/scenario.h"
 #include "control_config.pb.h"
 #include "scenario_config.pb.h"
 
