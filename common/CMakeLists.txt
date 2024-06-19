@@ -90,6 +90,7 @@ target_link_libraries(pnc_common
   ${PROTOBUF_LIBRARIES}
   hpipm
   blasfeo 
+  pnc_proto
   absl::strings)
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
