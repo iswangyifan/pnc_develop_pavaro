@@ -16,7 +16,7 @@ endif()
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2  -pthread -std=c++14")
 #set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DENABLE_DEBUG")
 set(CMAKE_BUILD_TYPE "Relese")
-
+add_subdirectory(proto) 
 find_package(ament_cmake REQUIRED) 
 find_package(rclcpp REQUIRED)
 find_package(Protobuf REQUIRED) 
@@ -39,7 +39,7 @@ find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)  
 find_package(tf2 REQUIRED)
 find_package(perception_nn_msgs REQUIRED) 
-add_subdirectory(proto) 
+
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 
 file(GLOB PNC_COMMON_FILES
@@ -48,7 +48,7 @@ file(GLOB PNC_COMMON_FILES
      */*/*.cc
      */*/*/*.cc
      */*/*/*/*.cc 
-     ${proto_gen_folder}/*.pb.cc
+     #${proto_gen_folder}/*.pb.cc
 )
 
 LIST(FILTER PNC_COMMON_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
@@ -63,6 +63,7 @@ include_directories(${Boost_INCLUDE_DIRS})
 
 add_library(pnc_common SHARED
             ${PNC_COMMON_FILES})
+
 ament_target_dependencies(pnc_common
     logutility
     geometry_msgs
@@ -79,7 +80,8 @@ ament_target_dependencies(pnc_common
     planning_msgs
     routing_msgs
 )
-target_link_libraries(pnc_common gflags
+target_link_libraries(pnc_common
+                    gflags
                     glog::glog
                     Eigen3::Eigen
                     ${Boost_LIBRARIES}
@@ -87,7 +89,7 @@ target_link_libraries(pnc_common gflags
                     ${PROTOBUF_LIBRARIES}
                     hpipm
                     blasfeo 
-                    # pnc_proto
+                    pnc_proto
                     absl::strings)
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
@@ -99,12 +101,12 @@ target_link_libraries(pnc_common gflags
 
 
 # install to default directory using colcon
-install(TARGETS pnc_common EXPORT pnc_common  
+install(TARGETS pnc_common EXPORT MyProjectTargets  
         DESTINATION
         ARCHIVE DESTINATION lib
         LIBRARY DESTINATION lib
         RUNTIME DESTINATION lib)
-ament_export_targets(pnc_common)  
+ament_export_targets(MyProjectTargets)  
 ament_package()
 # find_package(GTest REQUIRED)
 # add_executable(common_test 
