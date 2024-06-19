@@ -6,7 +6,7 @@
 #include <string>
 #include <limits>
 
-#include "planning/common/speed/st_point.h"
+#include "common/speed/st_point.h"
 #include "common/math/polygon2d.h"
 #include "common/math/line_segment2d.h"
 #include "object_decision.pb.h"

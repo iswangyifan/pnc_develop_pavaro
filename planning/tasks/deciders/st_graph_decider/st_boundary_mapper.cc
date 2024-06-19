@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/deciders/st_graph_decider/st_boundary_mapper.h"
+#include "tasks/deciders/st_graph_decider/st_boundary_mapper.h"
 
 #include <vector>
 #include <string>
@@ -12,7 +12,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/math/path_matcher.h"
 #include "pnc_map/reference_line.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1.0e-6;

@@ -5,7 +5,7 @@
 #ifndef PLANNING_COMMON_TRAJECTORY_PUBLISHABLE_TRAJECTORY_H_
 #define PLANNING_COMMON_TRAJECTORY_PUBLISHABLE_TRAJECTORY_H_
 
-#include "planning/common/trajectory/discretized_trajectory.h"
+#include "common/trajectory/discretized_trajectory.h"
 #include "planning.pb.h"
 
 namespace deepway {

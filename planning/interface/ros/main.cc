@@ -7,7 +7,7 @@
 #include <boost/program_options.hpp>
 
 #include "rclcpp/rclcpp.hpp"
-#include "planning/interface/ros/planning_node.h"
+#include "interface/ros/planning_node.h"
 #include "common/logger/logger.h"
 
 #ifndef VERSION

@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/common/trajectory_analyzer.h"
+#include "common/trajectory_analyzer.h"
 
 #include "common/logger/logger.h"
 

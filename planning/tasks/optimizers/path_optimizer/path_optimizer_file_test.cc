@@ -2,8 +2,8 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/optimizers/path_optimizer/path_optimizer.h"
-#include "planning/tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.h"
+#include "tasks/optimizers/path_optimizer/path_optimizer.h"
+#include "tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.h"
 
 #include <fstream>
 

@@ -6,7 +6,7 @@
 #define PLANNING_SCENARIOS_COMMON_LANE_CHANGE_SPEED_DECIDER_H_
 
 #include "common/time/time.h"
-#include "planning/common/frame/frame.h"
+#include "common/frame/frame.h"
 #include "lane_decider_config.pb.h"
 #include "truck_config.pb.h"
 

@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/deciders/speed_decider/trajectory1d_generator.h"
+#include "tasks/deciders/speed_decider/trajectory1d_generator.h"
 
 #include <memory>
 #include <vector>
@@ -15,10 +15,10 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/polynomial_x_order.h"
-#include "planning/common/speed/st_graph_data.h"
-#include "planning/common/speed/st_boundary.h"
+#include "common/speed/st_graph_data.h"
+#include "common/speed/st_boundary.h"
 #include "planning_config.pb.h"
-#include "planning/tasks/deciders/speed_decider/feasible_region.h"
+#include "tasks/deciders/speed_decider/feasible_region.h"
 
 
 namespace deepway {

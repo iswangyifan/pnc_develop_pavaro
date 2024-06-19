@@ -3,7 +3,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/interface/ros/trajectory_generator.h"
+#include "interface/ros/trajectory_generator.h"
 
 #include <fstream>
 

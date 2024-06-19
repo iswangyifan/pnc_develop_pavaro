@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/obstacle/obstacle.h"
+#include "common/obstacle/obstacle.h"
 
 #include <cmath>
 
@@ -11,9 +11,9 @@
 #include "prediction_obstacle.pb.h"
 #include "pad.pb.h"
 #include "planning_config.pb.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/indexed_list.h"
-#include "planning/common/local_view.h"
+#include "common/frame/frame.h"
+#include "common/indexed_list.h"
+#include "common/local_view.h"
 #include "common/file/file.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"

@@ -7,11 +7,11 @@
 
 #include <memory>
 #include "common/math/interpolation_2d.h"
-#include "planning/tasks/optimizers/speed_optimizer/kinematic_limit.h"
-#include "planning/tasks/task.h"
+#include "tasks/optimizers/speed_optimizer/kinematic_limit.h"
+#include "tasks/task.h"
 #include "planning_task_config.pb.h"
-#include "planning/common/obstacle/obstacle.h"
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
+#include "common/obstacle/obstacle.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
 
 namespace deepway {
 namespace planning {

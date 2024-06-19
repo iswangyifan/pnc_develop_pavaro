@@ -7,8 +7,8 @@
 
 #include <vector>
 
-#include "planning/common/speed/st_boundary.h"
-#include "planning/common/speed/speed_limit.h"
+#include "common/speed/st_boundary.h"
+#include "common/speed/speed_limit.h"
 #include "pnc_point.pb.h"
 
 namespace deepway {

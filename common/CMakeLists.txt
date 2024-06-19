@@ -80,17 +80,17 @@ ament_target_dependencies(pnc_common
     planning_msgs
     routing_msgs
 )
+
 target_link_libraries(pnc_common
-                    gflags
-                    glog::glog
-                    Eigen3::Eigen
-                    ${Boost_LIBRARIES}
-                    osqp::osqp
-                    ${PROTOBUF_LIBRARIES}
-                    hpipm
-                    blasfeo 
-                    pnc_proto
-                    absl::strings)
+  gflags
+  glog::glog
+  Eigen3::Eigen
+  ${Boost_LIBRARIES}
+  osqp::osqp
+  ${PROTOBUF_LIBRARIES}
+  hpipm
+  blasfeo 
+  absl::strings)
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
 # install(TARGETS ${PROJECT_NAME} DESTINATION ${lib_file})
@@ -106,7 +106,16 @@ install(TARGETS pnc_common EXPORT MyProjectTargets
         ARCHIVE DESTINATION lib
         LIBRARY DESTINATION lib
         RUNTIME DESTINATION lib)
+
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/ 
+        DESTINATION include/common/
+        FILES_MATCHING PATTERN "*.h"
+        PATTERN "proto" EXCLUDE)
+
 ament_export_targets(MyProjectTargets)  
+
+ament_export_include_directories(include)
+
 ament_package()
 # find_package(GTest REQUIRED)
 # add_executable(common_test 

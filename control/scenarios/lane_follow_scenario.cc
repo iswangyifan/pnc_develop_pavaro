@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/scenarios/lane_follow_scenario.h"
+#include "scenarios/lane_follow_scenario.h"
 
 #include "common/time/time.h"
 

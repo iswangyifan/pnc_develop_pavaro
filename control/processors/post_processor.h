@@ -9,9 +9,9 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control.pb.h"
-#include "control/common/control_gflags.h"
-#include "control/common/dependency_injector.h"
-#include "control/common/local_view.h"
+#include "common/control_gflags.h"
+#include "common/dependency_injector.h"
+#include "common/local_view.h"
 #include "control_config.pb.h"
 
 namespace deepway {

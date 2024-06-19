@@ -2,12 +2,12 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/tasks/mpc_optimizer.h"
+#include "tasks/mpc_optimizer.h"
 
 #include <iomanip>
 
 #include "common/logger/logger.h"
-#include "control/common/control_gflags.h"
+#include "common/control_gflags.h"
 
 namespace deepway {
 namespace control {

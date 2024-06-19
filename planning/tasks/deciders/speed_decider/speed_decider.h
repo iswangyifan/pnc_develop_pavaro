@@ -7,9 +7,9 @@
 
 #include "common/math/polynomial_x_order.h"
 #include "object_decision.pb.h"
-#include "planning/common/obstacle/obstacle.h"
-#include "planning/common/speed/st_boundary.h"
-#include "planning/tasks/task.h"
+#include "common/obstacle/obstacle.h"
+#include "common/speed/st_boundary.h"
+#include "tasks/task.h"
 #include "planning_task_config.pb.h"
 
 namespace deepway {

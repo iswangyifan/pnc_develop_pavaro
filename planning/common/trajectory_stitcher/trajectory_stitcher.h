@@ -7,7 +7,7 @@
 
 #include <vector>
 
-#include "planning/common/trajectory/publishable_trajectory.h"
+#include "common/trajectory/publishable_trajectory.h"
 #include "truck_state.pb.h"
 #include "hnp_status.pb.h"
 

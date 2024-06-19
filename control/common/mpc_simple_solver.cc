@@ -1,7 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "control/common/mpc_simple_solver.h"
+#include "common/mpc_simple_solver.h"
 
 namespace deepway {
 namespace control {

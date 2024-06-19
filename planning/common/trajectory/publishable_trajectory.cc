@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/trajectory/publishable_trajectory.h"
+#include "common/trajectory/publishable_trajectory.h"
 
 #include "common/logger/logger.h"
 

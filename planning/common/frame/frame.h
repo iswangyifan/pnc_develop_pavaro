@@ -11,9 +11,9 @@
 #include <vector>
 #include <deque>
 
-#include "planning/common/local_view.h"
-#include "planning/common/obstacle/obstacle.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
+#include "common/local_view.h"
+#include "common/obstacle/obstacle.h"
+#include "common/reference_line_info/reference_line_info.h"
 #include "pnc_map/reference_line.h"
 #include "pnc_point.pb.h"
 #include "truck_state.pb.h"

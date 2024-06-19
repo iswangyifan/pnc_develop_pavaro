@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/scenarios/scenario.h"
+#include "scenarios/scenario.h"
 
 #include <unordered_map>
 

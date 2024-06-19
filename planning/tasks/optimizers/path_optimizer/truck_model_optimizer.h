@@ -13,12 +13,12 @@
 
 #include "common/third_party/hpipm_cpp/hpipm_cpp.h"
 #include "pnc_map/reference_line.h"
-#include "planning/common/path/path_boundary.h"
-#include "planning/common/path/path_data.h"
+#include "common/path/path_boundary.h"
+#include "common/path/path_data.h"
 #include "task_config.pb.h"
 #include "truck_config.pb.h"
 #include "planning_status.pb.h"
-#include "planning/common/planning_internal/planning_internal.h"
+#include "common/planning_internal/planning_internal.h"
 
 namespace deepway {
 namespace planning {

@@ -2,14 +2,14 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/common/lane_decider.h"
+#include "scenarios/common/lane_decider.h"
 
 #include "common/file/file.h"
 #include "common/logger/logger.h"
 #include "common/util/coordinate.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {

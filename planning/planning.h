@@ -9,11 +9,11 @@
 #include <memory>
 #include <vector>
 
-#include "planning/common/local_view.h"
-#include "planning/scenarios/scenario_manager.h"
-#include "planning/common/frame/frame.h"
+#include "common/local_view.h"
+#include "scenarios/scenario_manager.h"
+#include "common/frame/frame.h"
 #include "pnc_map/reference_line_provider.h"
-#include "planning/common/planning_internal/planning_internal.h"
+#include "common/planning_internal/planning_internal.h"
 #include "planning_config.pb.h"
 #include "common/data_manager/data_manager.h"
 

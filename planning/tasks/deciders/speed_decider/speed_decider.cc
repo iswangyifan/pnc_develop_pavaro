@@ -1,16 +1,16 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "planning/tasks/deciders/speed_decider/speed_decider.h"
+#include "tasks/deciders/speed_decider/speed_decider.h"
 
 #include "common/math/path_matcher.h"
 #include "common/math/polynomial_x_order.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
-#include "planning/common/speed/st_point.h"
-#include "planning/tasks/deciders/speed_decider/trajectory1d_generator.h"
+#include "common/frame/frame.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "common/speed/st_point.h"
+#include "tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
 
 namespace {

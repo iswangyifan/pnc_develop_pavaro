@@ -2,15 +2,15 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/deciders/path_bound_decider/path_bound_decider.h"
+#include "tasks/deciders/path_bound_decider/path_bound_decider.h"
 
 #include <math.h>
 #include <deque>
 
 #include "common/logger/logger.h"
 #include "common/truck_config/truck_config_provider.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "common/reference_line_info/reference_line_info.h"
 
 #include "common/math/box2d.h"
 #include "common/util/coordinate.h"

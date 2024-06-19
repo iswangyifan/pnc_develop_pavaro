@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/emergency_stop/stage_recenter.h"
+#include "scenarios/emergency_stop/stage_recenter.h"
 
 #include "common/time/time.h"
 #include "common/logger/logger.h"

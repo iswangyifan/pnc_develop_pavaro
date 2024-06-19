@@ -12,7 +12,7 @@
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "control/tasks/task.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace control {

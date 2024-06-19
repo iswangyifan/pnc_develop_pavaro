@@ -10,8 +10,8 @@
 #include "common/math/interpolation_2d.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "control/common/trajectory_analyzer.h"
-#include "control/tasks/task.h"
+#include "common/trajectory_analyzer.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace control {

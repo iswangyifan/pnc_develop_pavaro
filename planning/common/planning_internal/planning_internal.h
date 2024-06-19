@@ -7,7 +7,7 @@
 
 #include "planning_status.pb.h"
 #include "debug.pb.h"
-#include "planning/common/trajectory/publishable_trajectory.h"
+#include "common/trajectory/publishable_trajectory.h"
 #include "common/logger/logger.h"
 
 namespace deepway {

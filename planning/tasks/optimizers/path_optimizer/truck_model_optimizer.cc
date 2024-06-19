@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/optimizers/path_optimizer/truck_model_optimizer.h"
+#include "tasks/optimizers/path_optimizer/truck_model_optimizer.h"
 
 #include <cmath>
 #include <iomanip>
@@ -11,7 +11,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/math_utils.h"
 #include "common/logger/logger.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 #include "common/logger/logger.h"
 #include "common/math/path_matcher.h"
 #include "common/math/linear_interpolation.h"

@@ -9,12 +9,12 @@
 #include "common/math/interpolation_1d_linear.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "control/common/dependency_injector.h"
-#include "control/common/mpc_simple_solver.h"
-#include "control/common/mpc_sl_solver.h"
-#include "control/common/mpc_solver.h"
-#include "control/common/trajectory_analyzer.h"
-#include "control/tasks/task.h"
+#include "common/dependency_injector.h"
+#include "common/mpc_simple_solver.h"
+#include "common/mpc_sl_solver.h"
+#include "common/mpc_solver.h"
+#include "common/trajectory_analyzer.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace control {

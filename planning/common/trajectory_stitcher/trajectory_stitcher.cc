@@ -2,9 +2,9 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common//trajectory_stitcher/trajectory_stitcher.h"
+#include "common//trajectory_stitcher/trajectory_stitcher.h"
 
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 #include "common/math/vec2d.h"
 #include "common/logger/logger.h"
 #include "vehicle_signal.pb.h"

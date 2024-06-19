@@ -2,13 +2,13 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/scenario_manager.h"
+#include "scenarios/scenario_manager.h"
 
-#include "planning/scenarios/lane_follow/lane_follow_scenario.h"
-#include "planning/scenarios/ramp/ramp_scenario.h"
-#include "planning/scenarios/emergency_stop/emergency_stop_scenario.h"
-#include "planning/scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "scenarios/lane_follow/lane_follow_scenario.h"
+#include "scenarios/ramp/ramp_scenario.h"
+#include "scenarios/emergency_stop/emergency_stop_scenario.h"
+#include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
+#include "common/planning_gflags/planning_gflags.h"
 #include "planning_scenario_config.pb.h"
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"

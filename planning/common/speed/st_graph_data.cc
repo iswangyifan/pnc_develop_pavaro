@@ -1,7 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
-#include "planning/common/speed/st_graph_data.h"
+#include "common/speed/st_graph_data.h"
 namespace deepway {
 namespace planning {
 void StGraphData::LoadData(const std::vector<const STBoundary*>& st_boundaries,

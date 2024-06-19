@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/reference_line_info/reference_line_info.h"
+#include "common/reference_line_info/reference_line_info.h"
 
 #include <cmath>
 #include <string>
@@ -16,8 +16,8 @@
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/logger/logger.h"
-#include "planning/common/frame/frame.h"
-#include "planning/common/local_view.h"
+#include "common/frame/frame.h"
+#include "common/local_view.h"
 
 
 namespace deepway {

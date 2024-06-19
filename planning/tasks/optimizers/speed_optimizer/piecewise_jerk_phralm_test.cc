@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/optimizers/speed_optimizer/Phralm_speed_optimizer.h"
+#include "tasks/optimizers/speed_optimizer/Phralm_speed_optimizer.h"
 
 #include <dirent.h>
 #include <sys/types.h>
@@ -14,7 +14,7 @@
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "gtest/gtest.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 #include "planning_task_config.pb.h"
 
 namespace deepway {

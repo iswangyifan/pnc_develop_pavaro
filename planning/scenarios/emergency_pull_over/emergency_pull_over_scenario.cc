@@ -2,11 +2,11 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
-#include "planning/scenarios/emergency_pull_over/stage_lane_change.h"
-#include "planning/scenarios/emergency_pull_over/stage_slow_down.h"
-#include "planning/scenarios/emergency_pull_over/stage_approach.h"
-#include "planning/scenarios/emergency_pull_over/stage_standby.h"
+#include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
+#include "scenarios/emergency_pull_over/stage_lane_change.h"
+#include "scenarios/emergency_pull_over/stage_slow_down.h"
+#include "scenarios/emergency_pull_over/stage_approach.h"
+#include "scenarios/emergency_pull_over/stage_standby.h"
 #include "common/logger/logger.h"
 
 namespace deepway {

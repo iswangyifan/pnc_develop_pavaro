@@ -2,11 +2,11 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/emergency_pull_over/stage_slow_down.h"
+#include "scenarios/emergency_pull_over/stage_slow_down.h"
 
 #include "common/time/time.h"
 #include "common/logger/logger.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {

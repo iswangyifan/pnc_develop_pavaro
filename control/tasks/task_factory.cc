@@ -2,13 +2,13 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/tasks/task_factory.h"
+#include "tasks/task_factory.h"
 
-#include "control/tasks/mass_identification.h"
-#include "control/tasks/mpc_optimizer.h"
-#include "control/tasks/mpc_sl_optimizer.h"
-#include "control/tasks/steer_angle_optimizer.h"
-#include "control/tasks/wheel_torque_optimizer.h"
+#include "tasks/mass_identification.h"
+#include "tasks/mpc_optimizer.h"
+#include "tasks/mpc_sl_optimizer.h"
+#include "tasks/steer_angle_optimizer.h"
+#include "tasks/wheel_torque_optimizer.h"
 
 namespace deepway {
 namespace control {

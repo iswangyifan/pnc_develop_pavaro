@@ -8,9 +8,9 @@
 #include <memory>
 #include <string>
 
-#include "planning/common/frame/frame.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
-#include "planning/common/planning_internal/planning_internal.h"
+#include "common/frame/frame.h"
+#include "common/reference_line_info/reference_line_info.h"
+#include "common/planning_internal/planning_internal.h"
 #include "task_config.pb.h"
 
 namespace deepway {

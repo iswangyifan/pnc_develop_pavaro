@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/optimizers/speed_optimizer/speed_optimizer.h"
+#include "tasks/optimizers/speed_optimizer/speed_optimizer.h"
 
 #include <google/protobuf/text_format.h>
 
@@ -11,13 +11,13 @@
 #include <limits>
 
 #include "common/truck_state/truck_state_provider.h"
-#include "planning/common/obstacle/path_decision.h"
-#include "planning/common/path/path_data.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
-#include "planning/common/speed/speed_data.h"
-#include "planning/common/speed/st_graph_data.h"
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
+#include "common/obstacle/path_decision.h"
+#include "common/path/path_data.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "common/speed/speed_data.h"
+#include "common/speed/st_graph_data.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
 
 namespace deepway {
 namespace planning {

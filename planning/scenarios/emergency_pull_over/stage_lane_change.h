@@ -5,8 +5,8 @@
 #ifndef PLANNING_SCENARIOS_EMERGENCY_PULL_OVER_STAGE_LANE_CHANGE_H_
 #define PLANNING_SCENARIOS_EMERGENCY_PULL_OVER_STAGE_LANE_CHANGE_H_
 
-#include "planning/scenarios/stage.h"
-#include "planning/scenarios/common/lane_decider.h"
+#include "scenarios/stage.h"
+#include "scenarios/common/lane_decider.h"
 #include "planning.pb.h"
 #include "planning_status.pb.h"
 

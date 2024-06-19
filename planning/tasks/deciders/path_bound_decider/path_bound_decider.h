@@ -7,8 +7,8 @@
 
 #include <string>
 
-#include "planning/common/path/path_boundary.h"
-#include "planning/tasks/task.h"
+#include "common/path/path_boundary.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace planning {

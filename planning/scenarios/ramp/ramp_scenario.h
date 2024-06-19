@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "planning/scenarios/scenario.h"
+#include "scenarios/scenario.h"
 
 namespace deepway {
 namespace planning {

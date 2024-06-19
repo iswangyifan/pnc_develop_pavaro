@@ -7,8 +7,8 @@
 
 #include <string>
 
-#include "planning/common/indexed_list.h"
-#include "planning/common/obstacle/obstacle.h"
+#include "common/indexed_list.h"
+#include "common/obstacle/obstacle.h"
 
 namespace deepway {
 namespace planning {

@@ -5,7 +5,7 @@
 #ifndef PLANNING_SCENARIOS_LANE_FOLLOW_LANE_FOLLOW_SCENARIO_H_
 #define PLANNING_SCENARIOS_LANE_FOLLOW_LANE_FOLLOW_SCENARIO_H_
 
-#include "planning/scenarios/scenario.h"
+#include "scenarios/scenario.h"
 
 namespace deepway {
 namespace planning {

@@ -5,10 +5,10 @@
 #ifndef PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIER_PATH_OPTIMIZER_H_
 #define PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIER_PATH_OPTIMIZER_H_
 
-#include "planning/tasks/task.h"
-#include "planning/tasks/optimizers/path_optimizer/truck_model_optimizer.h"
-#include "planning/tasks/optimizers/path_optimizer/mass_point_model_optimizer.h"
-#include "planning/tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.h"
+#include "tasks/task.h"
+#include "tasks/optimizers/path_optimizer/truck_model_optimizer.h"
+#include "tasks/optimizers/path_optimizer/mass_point_model_optimizer.h"
+#include "tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.h"
 
 namespace deepway {
 namespace planning {

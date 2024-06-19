@@ -12,7 +12,7 @@
 #include "common/design_pattern/singleton.h"
 #include "pnc_map/reference_line.h"
 #include "em_lane.pb.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {

@@ -5,7 +5,7 @@
 #ifndef PLANNING_SCENARIOS_EMERGENCY_STOP_STAGE_STANDBY_H_
 #define PLANNING_SCENARIOS_EMERGENCY_STOP_STAGE_STANDBY_H_
 
-#include "planning/scenarios/stage.h"
+#include "scenarios/stage.h"
 #include "planning.pb.h"
 #include "planning_status.pb.h"
 

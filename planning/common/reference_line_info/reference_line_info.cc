@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/common/reference_line_info/reference_line_info.h"
+#include "common/reference_line_info/reference_line_info.h"
 
 #include <cmath>
 
@@ -10,7 +10,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/truck_helper.h"
 #include "common/math/vec2d.h"
-#include "planning/common/planning_gflags/planning_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {

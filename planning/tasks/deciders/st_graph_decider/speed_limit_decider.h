@@ -5,9 +5,9 @@
 #define PLANNING_TASKS_DECIDERS_ST_GRAPH_DECIDER_SPEED_LIMIT_DECIDER_H_
 #include <deque>
 
-#include "planning/common/frame/frame.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
-#include "planning/common/speed/speed_limit.h"
+#include "common/frame/frame.h"
+#include "common/reference_line_info/reference_line_info.h"
+#include "common/speed/speed_limit.h"
 
 namespace deepway {
 namespace planning {

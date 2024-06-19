@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
+#include "tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"

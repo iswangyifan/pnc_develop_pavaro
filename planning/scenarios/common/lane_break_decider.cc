@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "planning/scenarios/common/lane_break_decider.h"
+#include "scenarios/common/lane_break_decider.h"
 
 namespace deepway {
 namespace planning {

@@ -5,9 +5,9 @@
 #ifndef PLANNING_COMMON_UTIL_UTIL_H_
 #define PLANNING_COMMON_UTIL_UTIL_H_
 
-#include "planning/common/frame/frame.h"
-#include "planning/common/reference_line_info/reference_line_info.h"
-#include "planning/common/planning_internal/planning_internal.h"
+#include "common/frame/frame.h"
+#include "common/reference_line_info/reference_line_info.h"
+#include "common/planning_internal/planning_internal.h"
 
 namespace deepway {
 namespace planning {

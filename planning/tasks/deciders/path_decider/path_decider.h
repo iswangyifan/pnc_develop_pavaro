@@ -6,8 +6,8 @@
 #define PLANNING_TASKS_DECIDERS_PATH_DECIDER_PATH_DECIDER_H_
 
 #include "common/truck_config/truck_config_provider.h"
-#include "planning/common/obstacle/obstacle.h"
-#include "planning/tasks/task.h"
+#include "common/obstacle/obstacle.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace planning {

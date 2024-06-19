@@ -10,8 +10,8 @@
 
 #include "common/time/time.h"
 #include "control.pb.h"
-#include "control/common/dependency_injector.h"
-#include "control/common/local_view.h"
+#include "common/dependency_injector.h"
+#include "common/local_view.h"
 #include "task_config.pb.h"
 
 

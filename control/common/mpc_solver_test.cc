@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "control/common/mpc_solver.h"
+#include "common/mpc_solver.h"
 
 #include "common/time/time.h"
 #include "common/logger/logger.h"

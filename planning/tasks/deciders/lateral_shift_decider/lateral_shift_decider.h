@@ -5,8 +5,8 @@
 #ifndef PLANNING_TASKS_DECIDERS_LATERAL_SHIFT_DECIDER_LATERAL_SHIFT_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_LATERAL_SHIFT_DECIDER_LATERAL_SHIFT_DECIDER_H_
 
-#include "planning/common/obstacle/obstacle.h"
-#include "planning/tasks/task.h"
+#include "common/obstacle/obstacle.h"
+#include "tasks/task.h"
 
 namespace deepway {
 namespace planning {
