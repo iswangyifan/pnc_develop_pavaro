@@ -42,9 +42,9 @@ front_low_speed_obst_dis_thr: 300.0
 front_low_speed_ratio_level_one: 0.8
 front_low_speed_ratio_level_two: 0.5
 front_low_speed_ratio_level_three: 0.2
-front_low_speed_level_one_counter_thr: 100
-front_low_speed_level_two_counter_thr: 50
-front_low_speed_level_three_counter_thr: 20
+front_low_speed_level_one_counter_thr: 200
+front_low_speed_level_two_counter_thr: 100
+front_low_speed_level_three_counter_thr: 50
 front_static_obst_time_thr: 15.0
 reference_line_short_for_lane_change_thr: 120.0
 min_obst_dist_front_ego_lane: 20.0

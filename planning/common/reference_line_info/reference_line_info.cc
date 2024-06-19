@@ -75,14 +75,22 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   }
   set_cruise_speed(FLAGS_default_cruise_speed);
 
-  // set cruise speed according distance to death lane end
+  // Trick: set cruise speed according distance to death lane end
   std::pair<bool, double> is_death_lane = reference_line_.is_death_lane();
   if (is_death_lane.first) {
-    const double speed_down_start = 140.0;
-    const double speed_down_end = 70.0;
-    double speed =
-        (is_death_lane.second - speed_down_end) / (speed_down_start - speed_down_end) * FLAGS_default_cruise_speed;
-    speed = std::max(2.0, std::min(speed, FLAGS_default_cruise_speed));
+    double speed_limit = 120.0 / 3.6;
+    if (FLAGS_enable_map_speed_limit &&
+        !reference_line_.GetSpeedLimitFromS(adc_sl_boundary_.end_s(),
+                                            &speed_limit)) {
+      AERROR << "Error in get frenet points speed limit";
+      return false;
+    }
+    double target_speed = std::min(speed_limit, FLAGS_default_cruise_speed);
+    const double speed_down_start = 170.0;
+    const double speed_down_end = 90.0;
+    double speed = (is_death_lane.second - speed_down_end) /
+                   (speed_down_start - speed_down_end) * target_speed;
+    speed = std::max(2.0, std::min(speed, target_speed));
     set_cruise_speed(speed);
     ADEBUG << "death lane length: " << is_death_lane.second
            << ", set cruise speed: " << speed;

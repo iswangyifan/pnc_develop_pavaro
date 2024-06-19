@@ -176,7 +176,7 @@ bool Frame::BuildReferenceLineInfo(
                      [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
                        return ref->reference_line().id() == overlap_id;
                      });
-    const double length_thr = 10.0;
+    const double length_thr = 12.0;
     if (overlap_iter != reference_line_infos_.end()) {
       pnc::SLPoint truck_sl_on_overlap_lane;
       if (!(*overlap_iter)->reference_line()
@@ -675,7 +675,7 @@ void Frame::TrafficLightDecider() {
     return;
   }
 
-  const double front_axel_buffer = 1.0;
+  const double front_axel_buffer = 4.0;
   double ego_front_axel_s =
       cur_reference_line_info_->tractor_sl_boundary().end_s() -
       pnc::TruckConfigProvider::GetConfig()
@@ -790,7 +790,7 @@ void Frame::TrafficLightDecider() {
       AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
       return;
     }
-    const double stop_buffer = -3.0;
+    const double stop_buffer = -4.0;
     const double stop_distance = stop_wall_length / 2 + stop_buffer;
     planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
                                       cur_reference_line_info_);
@@ -852,11 +852,10 @@ void Frame::RightTurnYieldDecider() {
     ADEBUG << "Stop line's distance not in [0, 120]";
     return;
   }
-
+  
+  const double stop_speed = 1.0;
   if (distance >= 0.0 && distance < 10.0 &&
-      pnc::TruckStateProvider::speed() < pnc::TruckConfigProvider::GetConfig()
-                                             .tractor_config()
-                                             .max_abs_speed_when_stopped()) {
+      pnc::TruckStateProvider::speed() < stop_speed) {
     ADEBUG << "Stopped in front of stop line["
            << std::get<1>(nearest_stop_line_) << "], distance: " << distance;
     stopped_stop_line_id_ = std::get<1>(nearest_stop_line_);
