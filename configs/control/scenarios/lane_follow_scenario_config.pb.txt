@@ -709,7 +709,7 @@ stage_config: {
       kappa_steer_gain: 10.0
       kappa_lateral_gain: 2.0
       decelerate_threshold: -1.2
-      decelerate_station_gain: 10.0
+      decelerate_station_gain: 50.0
       
        lat_err_gain_scheduler: {
         scheduler {
@@ -726,19 +726,19 @@ stage_config: {
         }
         scheduler {
           speed: 8.33
-          ratio: 1.0
+          ratio: 5.0
         }
         scheduler {
           speed: 15
-          ratio: 1.0
+          ratio: 5.0
         }
         scheduler {
           speed: 20
-          ratio: 1.0
+          ratio: 5.0
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 5.0
         }
       }
       station_gain_scheduler: {
@@ -752,11 +752,11 @@ stage_config: {
         }
         scheduler {
           speed: 5.6
-          ratio: 1.0
+          ratio: 2.0
         }
         scheduler {
           speed: 10
-          ratio: 0.5
+          ratio: 2.0
         }
         scheduler {
           speed: 12.5
@@ -764,15 +764,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 0.5
+          ratio: 0.1
         }
         scheduler {
           speed: 20
-          ratio: 0.5
+          ratio: 0.05
         }
         scheduler {
           speed: 25
-          ratio: 0.5
+          ratio: 0.05
         }
       }
       speed_gain_scheduler: {
@@ -802,15 +802,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 8.0
+          ratio: 10.0
         }
         scheduler {
           speed: 20
-          ratio: 8.0
+          ratio: 15.0
         }
         scheduler {
           speed: 25
-          ratio: 8.0
+          ratio: 15.0
         }
       }
       heading_gain_scheduler: {
@@ -848,27 +848,27 @@ stage_config: {
         }
         scheduler {
           speed: 2.5
-          ratio: 2.5
+          ratio: 5.0
         }
         scheduler {
           speed: 5.6
-          ratio: 10.0
+          ratio: 20.0
         }
         scheduler {
           speed: 10
-          ratio: 10.0
+          ratio: 50.0
         }
         scheduler {
           speed: 15
-          ratio: 10.0
+          ratio: 50.0
         }
         scheduler {
           speed: 20
-          ratio: 15.0
+          ratio: 50.0
         }
         scheduler {
           speed: 25
-          ratio: 15.0
+          ratio: 50.0
         }
       }
       steer_rate_weight_gain_scheduler: 
@@ -1012,19 +1012,19 @@ stage_config: {
         }
         scheduler {
           speed: 0.02
-          ratio: 2.0
+          ratio: 1.0
         }
         scheduler {
           speed: 0.03
-          ratio: 2.0
+          ratio: 1.0
         }  
         scheduler {
           speed: 0.05
-          ratio: 2.0
+          ratio: 1.0
         } 
         scheduler {
           speed: 0.08
-          ratio: 2.0
+          ratio: 1.0
         }         
       }
       kappa_steer_gain_scheduler:
