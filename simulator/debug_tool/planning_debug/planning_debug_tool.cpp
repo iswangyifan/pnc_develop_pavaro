@@ -189,22 +189,16 @@ void DebugTool::EmlanesCallback(
       new_id = marker_array.markers.back().id + 1;
     }
 
-    if (lane_mark.type == 1 && emergency_lane_line_ids.find(lane_mark.id) ==
-                                   emergency_lane_line_ids.end()) {
+    if (lane_mark.type == 1 && 
+        emergency_lane_line_ids.find(lane_mark.id) == emergency_lane_line_ids.end()) {
       // sigle dash line
       SingleDashLine sdl(3, 3);
       sdl.set_frame_id("vehicle");
       // sdl.set_lifetime_in_seconds(0.2);
       sdl.set_scale(0.15, 0.15, 0.15);
       sdl.set_points(points);
-      if (lane_mark.position == lane_mark.EGO_LEFT ||
-          lane_mark.position == lane_mark.EGO_RIGHT) {
-        sdl.set_rgba(1.0, 1.0, 0.0, 0.5);
-        sdl.set_ns("ego_lane");
-      } else {
-        sdl.set_rgba(1.0, 1.0, 1.0, 0.5);
-        sdl.set_ns("other_lane");
-      }
+      sdl.set_rgba(1.0, 1.0, 1.0, 0.5);
+      sdl.set_ns("other_lane");
       const auto& markers = sdl.GetMarkers(new_id);
       for (const auto& marker : markers) {
         marker_array.markers.push_back(marker);
@@ -216,14 +210,8 @@ void DebugTool::EmlanesCallback(
       // ssl.set_lifetime_in_seconds(0.2);
       ssl.set_scale(0.15, 0.15, 0.15);
       ssl.set_points(points);
-      if (lane_mark.position == lane_mark.EGO_LEFT ||
-          lane_mark.position == lane_mark.EGO_RIGHT) {
-        ssl.set_rgba(1.0, 1.0, 0.0, 0.5);
-        ssl.set_ns("ego_lane");
-      } else {
-        ssl.set_rgba(1.0, 1.0, 1.0, 0.5);
-        ssl.set_ns("other_lane");
-      }
+      ssl.set_rgba(1.0, 1.0, 1.0, 0.5);
+      ssl.set_ns("other_lane");
       if (emergency_lane_line_ids.find(lane_mark.id) !=
           emergency_lane_line_ids.end()) {
         ssl.set_rgba(1.0, 1.0, 1.0, 0.75);
@@ -277,6 +265,8 @@ void DebugTool::EmlanesCallback(
     ssl.set_rgba(1.0, 0.0, 0.0, 0.2);
     ssl.set_ns("center_line");
     marker_array.markers.push_back(ssl.GetMarker(new_id));
+
+   ShowLaneID(std::to_string(lane_info.lane_id), points, &marker_array);
 
     // stop line
     if (lane_info.roadmark_id != 0 && lane_info.roadmark_type == 5) {
@@ -440,6 +430,55 @@ void DebugTool::EmlanesCallback(
   }
 
   em_lanes_marker_pub_->publish(marker_array);
+}
+
+void DebugTool::ShowLaneID(
+    const std::string& lane_id,
+    const std::vector<deepway::pnc::Vec2d>& center_pts,
+    visualization_msgs::msg::MarkerArray* const marker_array) {
+  if (center_pts.empty()) {
+    return;
+  }
+
+  visualization_msgs::msg::Marker marker;
+  marker.header.frame_id = "vehicle";
+  marker.ns = "lane_id";
+
+  marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
+  marker.action = visualization_msgs::msg::Marker::ADD;
+  marker.scale.z = 2.0;
+  marker.color.r = 0.0;
+  marker.color.g = 1.0;
+  marker.color.b = 1.0;
+  marker.color.a = 1.0;
+
+  double s = 0;
+  double last_s = 0;
+
+  for (int i = 0; i < center_pts.size(); ++i) {
+    deepway::pnc::Vec2d pt = center_pts[i];
+    if (i == 0) {
+      s = 0; last_s = 0;
+    } else {
+      s += std::hypot(pt.x() - center_pts[i - 1].x(), pt.y() - center_pts[i - 1].y());
+    }
+
+    if (i == 0 || i == center_pts.size() - 1 || s - last_s > 50.0) {
+      if (marker_array->markers.empty()) {
+        marker.id = 0;
+      } else {
+        marker.id = marker_array->markers.back().id + 1;
+      }
+      
+      marker.pose.position.x = pt.x();
+      marker.pose.position.y = pt.y();
+      marker.pose.position.z = 0.0;
+      marker.text = lane_id;
+      marker_array->markers.push_back(marker);
+
+      last_s = s;
+    }
+  }
 }
 
 void DebugTool::VehicleBodyCallback(

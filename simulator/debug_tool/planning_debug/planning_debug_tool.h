@@ -38,6 +38,7 @@
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "em_lane.pb.h"
+#include "common/math/vec2d.h"
 
 namespace deepway {
 namespace simulator {
@@ -235,6 +236,11 @@ class DebugTool : public rclcpp::Node {
   void PublishTF();
 
   void PublishRouting();
+
+  void ShowLaneID(
+      const std::string& lane_id,
+      const std::vector<deepway::pnc::Vec2d>& center_pts,
+      visualization_msgs::msg::MarkerArray* const marker_array);
 
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
