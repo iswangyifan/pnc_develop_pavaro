@@ -238,10 +238,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
   }
 
+  double dec_change_threshold =
+      pnc::TruckStateProvider::speed() <= 45 / 3.6 ? -0.1 : -0.2;
   if (wheel_torque_cmd >= 500.0) {
     ++vehicle_acceleration_count_;
     vehicle_deceleration_count_ = 0;
-  } else if (acceleration_cmd <= -0.1) {
+  } else if (acceleration_cmd <= dec_change_threshold) {
     vehicle_acceleration_count_ = 0;
     ++vehicle_deceleration_count_;
   }
@@ -249,6 +251,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   const int control_command_switch_count = 5;
   vehicle_acceleration_count_ = pnc::Clamp(vehicle_acceleration_count_, 0,
                                            2 * control_command_switch_count);
+
   vehicle_deceleration_count_ = pnc::Clamp(vehicle_deceleration_count_, 0,
                                            2 * control_command_switch_count);
 
@@ -262,24 +265,19 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //     wheel_torque_cmd = 0.0;
   //     brake_acceleration_cmd = pnc::Clamp(acceleration_cmd, -3.5, 0.0);
   // }
-  if (vehicle_deceleration_count_ >= 1) {
-    // cmd->set_decelerate(brake_acceleration_cmd);
-    // cmd->set_wheel_torque(0);
 
-    brake_acceleration_cmd += -0.3;
-    
+  int dec_change_count_threshold =
+      pnc::TruckStateProvider::speed() <= 45 / 3.6 ? 1 : 5;
+
+  if (vehicle_deceleration_count_ >= dec_change_count_threshold) {
+    if (pnc::TruckStateProvider::speed() <= 45 / 3.6) {
+      brake_acceleration_cmd += -0.3;
+    }
     brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
     wheel_torque_cmd = 0;
   } else if (vehicle_acceleration_count_ >= control_command_switch_count) {
-    // cmd->set_decelerate(0.0);
-    // cmd->set_wheel_torque(wheel_torque_cmd);
     brake_acceleration_cmd = 0.0;
   }
-
-  // if (pnc::TruckStateProvider::speed() <= 25 / 3.6 && wheel_torque_cmd <= 0)
-  // {
-  //   wheel_torque_cmd = 0.0;
-  // }
 
   // add control decelerate rate limit
   brake_acceleration_cmd = pnc::Clamp(
