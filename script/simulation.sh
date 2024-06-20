@@ -128,7 +128,7 @@ ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_cloc
 if [ $use_map_engine == "false" ];then
 	ros2 launch emlanes_simulator_package emlanes_simulator.launch.xml $use_sim_time 
 else
-	source /deepway/integration_product/install/setup.bash
+	source /deepway/integration_product/install_x86/setup.bash
 	ros2 launch em_executor_pkg em_lane.launch.xml $use_sim_time
 fi
 

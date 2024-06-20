@@ -266,7 +266,7 @@ void DebugTool::EmlanesCallback(
     ssl.set_ns("center_line");
     marker_array.markers.push_back(ssl.GetMarker(new_id));
 
-   ShowLaneID(std::to_string(lane_info.lane_id), points, &marker_array);
+    ShowLaneID(std::to_string(lane_info.lane_id), points, &marker_array);
 
     // stop line
     if (lane_info.roadmark_id != 0 && lane_info.roadmark_type == 5) {
@@ -1393,7 +1393,7 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss << "\n";
 
     planning_ss << "error_code: " 
-                << planning::Alarm::Instance()->ErrorTypeString(static_cast<int64_t>(planning_traj_->error_code));
+                << planning::Alarm::Instance()->ErrorTypeString(static_cast<uint64_t>(planning_traj_->error_code));
     planning_ss << "\n";
   }
 

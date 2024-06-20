@@ -93,7 +93,7 @@ endforeach()
 # check proto name repeated
 
 PROTOBUF_GENERATE_CPP(${proto_gen_folder} PROTO_SRCS PROTO_HDRS "${PNC_PROTO_FILES}")
-
+ 
 add_library(pnc_proto SHARED
             ${PROTO_SRCS})
 
@@ -103,9 +103,7 @@ install(TARGETS pnc_proto EXPORT MyProjectTargets
         LIBRARY DESTINATION lib
         RUNTIME DESTINATION lib)
 
-file(GLOB pnc_proto_include_files ${proto_gen_folder}/*.pb.h)
-
-install(FILES ${pnc_proto_include_files}
+install(FILES ${PROTO_HDRS}
         DESTINATION include/)
  
 # ament_export_targets(pnc_proto)
