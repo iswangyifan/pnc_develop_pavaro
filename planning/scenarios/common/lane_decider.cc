@@ -1499,8 +1499,7 @@ bool LaneDecider::JudgeRightLaneEfficiency(const double ego_speed,
       const Obstacle* right_obst_ptr =
           frame->obstacles()[right_lane_front_obs_index_];
       if (right_obst_ptr) {
-        if (right_obst_ptr->speed() >=
-            ego_speed * config_.traffic_efficiency_ratio()) {
+        if (right_obst_ptr->speed() >= ego_speed) {
           // check the everage speed of right front nearest obsts
           int num = 0;
           double right_average_speed = 0;
@@ -1524,8 +1523,7 @@ bool LaneDecider::JudgeRightLaneEfficiency(const double ego_speed,
           }
           ADEBUG << "average speed of right front obstacles is "
                  << right_average_speed;
-          if (right_average_speed >=
-              ego_speed * config_.traffic_efficiency_ratio()) {
+          if (right_average_speed >= ego_speed) {
             right_ok = true;
           } else {
             ADEBUG << "lane change to right is not needed by average speed in "
