@@ -221,24 +221,25 @@ class Alarm {
     }
 
     if (error_code >> 25 & just_num == 1) {
-      error_string.append("kPathOptimizerFailed ");
+      error_string.append("PathOptimizerFailed ");
     }
 
     if (error_code >> 26 & just_num == 1) {
-      error_string.append("kPathDeciderFailed ");
+      error_string.append("PathDeciderFailed ");
     }
 
     if (error_code >> 27 & just_num == 1) {
-      error_string.append("kSTGraphDeciderFailed ");
+      error_string.append("STGraphDeciderFailed ");
     }
 
     if (error_code >> 28 & just_num == 1) {
-      error_string.append("kSpeedDeciderFailed ");
+      error_string.append("SpeedDeciderFailed ");
     }
 
     if (error_code >> 29 & just_num == 1) {
-      error_string.append("kSpeedOptimizerFailed ");
+      error_string.append("SpeedOptimizerFailed ");
     }
+    
     return error_string;
   }
 
