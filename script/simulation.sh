@@ -129,7 +129,7 @@ if [ $use_map_engine == "false" ];then
 	ros2 launch emlanes_simulator_package emlanes_simulator.launch.xml $use_sim_time 
 else
 	source /deepway/integration_product/install_x86/setup.bash
-	ros2 launch em_executor_pkg em_lane.launch.xml $use_sim_time
+	ros2 launch em_executor_pkg em_lane_track.launch.xml $use_sim_time
 fi
 
 pkill -f dynamic_mode
