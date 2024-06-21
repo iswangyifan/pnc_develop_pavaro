@@ -463,7 +463,7 @@ void DebugTool::ShowLaneID(
       s += std::hypot(pt.x() - center_pts[i - 1].x(), pt.y() - center_pts[i - 1].y());
     }
 
-    if (i == 0 || i == center_pts.size() - 1 || s - last_s > 50.0) {
+    if (i == 0 || i == center_pts.size() - 1 || s - last_s > 100.0) {
       if (marker_array->markers.empty()) {
         marker.id = 0;
       } else {
