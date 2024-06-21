@@ -15,56 +15,56 @@ namespace deepway {
 namespace planning {
 
 enum class ErrorType : uint64_t {
-  kOK = 0,
+  kOK = 0UL,
 
   //Localization
-  kLocalizationLost = 1 << 0,
-  kLocalizationDelay = 1 << 1,
+  kLocalizationLost = 1UL << 0,
+  kLocalizationDelay = 1UL << 1,
 
   //Chassis
-  kBrakeInfoLost = 1 << 2,
-  kBrakeInfoDelay = 1 << 3,
+  kBrakeInfoLost = 1UL << 2,
+  kBrakeInfoDelay = 1UL << 3,
 
-  kGearInfoLost = 1 << 4,
-  kGearInfoDelay = 1 << 5,
+  kGearInfoLost = 1UL << 4,
+  kGearInfoDelay = 1UL << 5,
 
-  kSteerInfoLost = 1 << 6,
-  kSteerInfoDelay = 1 << 7, 
+  kSteerInfoLost = 1UL << 6,
+  kSteerInfoDelay = 1UL << 7, 
 
-  kThrottleInfoLost = 1 << 8,
-  kThrottleInfoDelay = 1 << 9,
+  kThrottleInfoLost = 1UL << 8,
+  kThrottleInfoDelay = 1UL << 9,
 
-  kVehicleSpeedInfoLost = 1 << 10,
-  kVehicleSpeedInfoDelay = 1 << 11,
+  kVehicleSpeedInfoLost = 1UL << 10,
+  kVehicleSpeedInfoDelay = 1UL << 11,
 
-  kVehicleBodyInfoLost = 1 << 12,
-  kVehicleBodyInfoDelay = 1 << 13,
+  kVehicleBodyInfoLost = 1UL << 12,
+  kVehicleBodyInfoDelay = 1UL << 13,
 
   //em lanes
-  kEmLanesLost = 1 << 14,
-  kEmLanesDelay = 1 << 15,
+  kEmLanesLost = 1UL << 14,
+  kEmLanesDelay = 1UL << 15,
 
   //prediction
-  kPredictionLost = 1 << 16,
-  kPredictionDelay = 1 << 17,
+  kPredictionLost = 1UL << 16,
+  kPredictionDelay = 1UL << 17,
 
   //perception
-  kTrailerDetectionLost = 1 << 18,
-  kTrailerDetectionDelay = 1 << 19,
+  kTrailerDetectionLost = 1UL << 18,
+  kTrailerDetectionDelay = 1UL << 19,
 
   //routing
-  kRoutingLost = 1 << 20,
-  kRoutingDelay = 1 << 21,
+  kRoutingLost = 1UL << 20,
+  kRoutingDelay = 1UL << 21,
 
   //planning, task
-  kLateralShiftDeciderFailed = 1 << 22,
-  kLaneBorrowDeciderFailed = 1 << 23,
-  kPathBoundDeciderFailed = 1 << 24,
-  kPathOptimizerFailed = 1 << 25,
-  kPathDeciderFailed = 1 << 26,
-  kSTGraphDeciderFailed = 1 << 27,
-  kSpeedDeciderFailed = 1 << 28,
-  kSpeedOptimizerFailed = 1 << 29,
+  kLateralShiftDeciderFailed = 1UL << 22,
+  kLaneBorrowDeciderFailed = 1UL << 23,
+  kPathBoundDeciderFailed = 1UL << 24,
+  kPathOptimizerFailed = 1UL << 25,
+  kPathDeciderFailed = 1UL << 26,
+  kSTGraphDeciderFailed = 1UL << 27,
+  kSpeedDeciderFailed = 1UL << 28,
+  kSpeedOptimizerFailed = 1UL << 29,
 
 };
 
@@ -118,7 +118,7 @@ class Alarm {
       return error_string;
     }
 
-    constexpr uint64_t just_num = 1;
+    constexpr uint64_t just_num = 1UL;
 
     if (error_code >> 0 & just_num == 1) {
       error_string.append("LocalizationLost ");
@@ -239,6 +239,7 @@ class Alarm {
     if (error_code >> 29 & just_num == 1) {
       error_string.append("kSpeedOptimizerFailed ");
     }
+    return error_string;
   }
 
  private:
