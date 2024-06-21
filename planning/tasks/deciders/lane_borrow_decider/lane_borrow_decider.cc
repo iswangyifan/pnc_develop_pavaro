@@ -578,7 +578,6 @@ bool LaneBorrowDecider::IsBackSpaceSafety(
             closet_obstacle_ptr = obstacle_ptr;
           }
         }
-        
       }
     }
   }
@@ -593,12 +592,14 @@ bool LaneBorrowDecider::IsBackSpaceSafety(
 
   double ego_speed =
       frame_->truck_state().tractor_state().linear_velocity();
+  double judge_speed =
+      std::max(0.0, std::min(ego_speed, closet_obstacle_ptr->speed()));
   double speed_diff = ego_speed - closet_obstacle_ptr->speed();
   double time_headway = task_config_.space_time_headway();
   double min_safe_dist = task_config_.space_min_safe_dist();
   double predicted_time = task_config_.space_predicted_time();
   double distance_threshold =
-         ego_speed * time_headway + min_safe_dist - speed_diff * predicted_time;
+      judge_speed * time_headway + min_safe_dist - speed_diff * predicted_time;
   distance_threshold = std::max(distance_threshold, min_safe_dist);
   if (min_distance < min_safe_dist || min_distance < distance_threshold) {
     return false;
