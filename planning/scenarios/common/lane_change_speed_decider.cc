@@ -310,9 +310,11 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
     // with ego in longitudinal position
     if (obs_state.first[0] < ego_final_state[0]) {
       double delta_s = ego_back_edge_s - obs_front_edge_s;
+      double judge_speed =
+          std::max(0.0, std::min(ego_final_state[1], obs_state.first[1]));
       double speed_diff = ego_final_state[1] - obs_state.first[1];
-      double distance_threshold = ego_final_state[1] * time_headway +
-                                  min_safe_dist - speed_diff * predicted_time;
+      double distance_threshold = judge_speed * time_headway + min_safe_dist -
+                                  speed_diff * predicted_time;
       distance_threshold =
           std::max(distance_threshold, min_safe_dist) + dist_buffer;
       if (delta_s < min_safe_dist || delta_s < distance_threshold) {
@@ -323,9 +325,11 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
     // with ego in longitudinal position
     if (obs_state.first[0] > ego_final_state[0]) {
       double delta_s = obs_back_edge_s - ego_front_edge_s;
+      double judge_speed =
+          std::max(0.0, std::min(ego_final_state[1], obs_state.first[1]));
       double speed_diff = obs_state.first[1] - ego_final_state[1];
-      double distance_threshold = obs_state.first[1] * time_headway +
-                                   min_safe_dist - speed_diff * predicted_time;
+      double distance_threshold = judge_speed * time_headway + min_safe_dist -
+                                  speed_diff * predicted_time;
       distance_threshold =
           std::max(distance_threshold, min_safe_dist) + dist_buffer;
       if (delta_s < min_safe_dist || delta_s < distance_threshold) {

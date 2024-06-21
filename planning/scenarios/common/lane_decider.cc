@@ -1050,11 +1050,14 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     if (!front_obstacle_ptr) {
       return false;
     }
+    double judge_speed =
+        std::max(0.0, std::min(ego_speed, front_obstacle_ptr->speed()));
     ADEBUG << "ego speed: " << ego_speed
-           << "front obst speed: " << front_obstacle_ptr->speed();
+           << ", front obst speed: " << front_obstacle_ptr->speed()
+           << ", judge_speed: " << judge_speed;
     double speed_diff = front_obstacle_ptr->speed() - ego_speed;
-    double distance_threshold = front_obstacle_ptr->speed() * time_headway
-                                 + min_safe_dist - speed_diff * predicted_time;
+    double distance_threshold = judge_speed * time_headway + min_safe_dist -
+                                speed_diff * predicted_time;
     distance_threshold =
         std::max(distance_threshold, min_safe_dist) + dist_buffer;
     ADEBUG << "front distance_threshold: " << distance_threshold;
@@ -1072,10 +1075,13 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     if (!back_obstacle_ptr) {
       return false;
     }
+    double judge_speed =
+        std::max(0.0, std::min(ego_speed, back_obstacle_ptr->speed()));
     ADEBUG << "ego speed: " << ego_speed
-           << "back obst speed: " << back_obstacle_ptr->speed();
+           << ", back obst speed: " << back_obstacle_ptr->speed()
+           << ", judge_speed: " << judge_speed; 
     double speed_diff = ego_speed - back_obstacle_ptr->speed();
-    double distance_threshold = ego_speed * time_headway + min_safe_dist -
+    double distance_threshold = judge_speed * time_headway + min_safe_dist -
                                 speed_diff * predicted_time;
     distance_threshold =
         std::max(distance_threshold, min_safe_dist) + dist_buffer;
