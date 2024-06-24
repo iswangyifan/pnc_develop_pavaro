@@ -854,7 +854,7 @@ void Frame::RightTurnYieldDecider() {
     return;
   }
   
-  const double stop_speed = 1.0;
+  const double stop_speed = 1.5;
   if (distance >= 0.0 && distance < 10.0 &&
       pnc::TruckStateProvider::speed() < stop_speed) {
     ADEBUG << "Stopped in front of stop line["
