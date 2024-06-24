@@ -29,10 +29,10 @@ double PolynomialXOrder::Eval(int order, double x) const {
   if (order >= MAX_ORDER) {
     return 0;
   }
-  const std::vector<double> &coef = coef_at_order_.at(order);
+  const std::vector<double>& coef = coef_at_order_.at(order);
   double result = 0;
   double x_norm_order = std::pow(x_norm_, order);
-  for (int i = coef.size() - 1; i >= 1; i--) {
+  for (int i = static_cast<int>(coef.size() - 1); i >= 1; i--) {
     result = (x / x_norm_) * (result + coef[i]);
   }
   if (coef.size() > 0) {

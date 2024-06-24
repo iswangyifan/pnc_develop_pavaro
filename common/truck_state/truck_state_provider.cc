@@ -32,7 +32,8 @@ void TruckStateProvider::Init(const TruckStateConfig& config) {
   // AINFO << config.ShortDebugString();
   truck_config_ = TruckConfigProvider::GetConfig();
   truck_state_config_ = config;
-  mean_filter_ = MeanFilter(truck_state_config_.mean_filter_window());
+  mean_filter_ = MeanFilter(
+      static_cast<std::uint_fast8_t>(truck_state_config_.mean_filter_window()));
   go_straight_distance_ = 0.0;
   is_first_compute_ = true;
   pnc::Interpolation2D::DataType xyz;
@@ -403,11 +404,11 @@ double TruckStateProvider::SmoothTrailerHeadingWithKalman(const double trailer_h
   ds = mean_filter_.Update(ds);
 
   // model
-  double f =
-      1.0 / trailer_config.wheel_base() *
-      (std::sin(lambda) - truck_config_.tractor_rear_axle_to_hitch() /
-                              tractor_config.wheel_base() * std::cos(lambda) *
-                              std::tan(front_wheel_angle()));
+  // double f =
+  //     1.0 / trailer_config.wheel_base() *
+  //     (std::sin(lambda) - truck_config_.tractor_rear_axle_to_hitch() /
+  //                             tractor_config.wheel_base() * std::cos(lambda) *
+  //                             std::tan(front_wheel_angle()));
 
   // Jacobi matrix
   double F = 1 - ds / trailer_config.wheel_base() *
@@ -417,12 +418,12 @@ double TruckStateProvider::SmoothTrailerHeadingWithKalman(const double trailer_h
                           std::tan(front_wheel_angle()));
 
   // predticion
-  double theta_prediction = last_trailer_heading_ + f * ds;
+  // double theta_prediction = last_trailer_heading_ + f * ds;
   // predticion variable covariance
   p_ = F * p_ * F + truck_state_config_.process_nosie_covariance();
   double K = p_ / (p_ + truck_state_config_.measure_covariance());
-  double trailer_heading_filter = 
-      NormalizeAngle(theta_prediction + K * (trailer_heading - theta_prediction));
+  // double trailer_heading_filter = 
+  //     NormalizeAngle(theta_prediction + K * (trailer_heading - theta_prediction));
   p_ = (1.0 - K) * p_;
   return trailer_heading;
 }
@@ -478,8 +479,8 @@ double TruckStateProvider::CalculateTrailerHeadingWithTractor() {
     constexpr int min_num = 3; 
     double arc_length = delta_length / 2.0 / std::sin(delta_tractor_heading / 2.0) * delta_tractor_heading;
     double step_arc_length = 0.1;
-    int step_num = std::floor(arc_length / step_arc_length) > min_num 
-                       ? std::floor(arc_length / step_arc_length) : min_num;
+    int step_num = static_cast<int>(std::floor(arc_length / step_arc_length)) > min_num 
+                       ? static_cast<int>(std::floor(arc_length / step_arc_length)) : min_num;
     step_arc_length = arc_length / step_num;
     double step_delta_heading = delta_tractor_heading / step_num;
 

@@ -26,7 +26,8 @@ double MeanFilter::Update(const double measurement) {
     return measurement;
   }
   ++time_;
-  time_ %= static_cast<std::uint_fast8_t>(2 * window_size_);
+  time_ = static_cast<std::uint_fast8_t>(
+      time_ % static_cast<std::uint_fast8_t>(2 * window_size_));
   if (values_.size() == window_size_) {
     RemoveEarliest();
   }

@@ -34,23 +34,23 @@ bool OcpQpDim::resize(const std::vector<OcpQp>& ocp_qp) {
     return false;
   }
 
-  resize(ocp_qp.size() - 1);
+  resize(static_cast<int>(ocp_qp.size() - 1));
   for (unsigned int i = 0; i < N; ++i) {
-    nx[i] = ocp_qp[i].q.size();
-    nu[i] = ocp_qp[i].r.size();
-    nbx[i] = ocp_qp[i].idxbx.size();
-    nbu[i] = ocp_qp[i].idxbu.size();
-    ng[i] = ocp_qp[i].lg.size();
-    nsbx[i] = ocp_qp[i].idxs.size();
+    nx[i] = static_cast<int>(ocp_qp[i].q.size());
+    nu[i] = static_cast<int>(ocp_qp[i].r.size());
+    nbx[i] = static_cast<int>(ocp_qp[i].idxbx.size());
+    nbu[i] = static_cast<int>(ocp_qp[i].idxbu.size());
+    ng[i] = static_cast<int>(ocp_qp[i].lg.size());
+    nsbx[i] = static_cast<int>(ocp_qp[i].idxs.size());
     nsbu[i] = 0;
     nsg[i] = 0;
   }
-  nx[N] = ocp_qp[N].q.size();
+  nx[N] = static_cast<int>(ocp_qp[N].q.size());
   nu[N] = 0;
-  nbx[N] = ocp_qp[N].idxbx.size();
+  nbx[N] = static_cast<int>(ocp_qp[N].idxbx.size());
   nbu[N] = 0;
-  ng[N] = ocp_qp[N].lg.size();
-  nsbx[N] = ocp_qp[N].idxs.size();
+  ng[N] = static_cast<int>(ocp_qp[N].lg.size());
+  nsbx[N] = static_cast<int>(ocp_qp[N].idxs.size());
   nsbu[N] = 0;
   nsg[N] = 0;
   return CheckSize(ocp_qp);

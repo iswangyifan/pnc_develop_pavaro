@@ -48,11 +48,11 @@ class Gjk {
 
   inline static void S1D(Simplex& simplex, double* direction);
 
-  inline static void ConeRegion0(Simplex& simplex, double* direction, int index);
+  inline static void ConeRegion0(Simplex& simplex, double* direction);
 
-  inline static void ConeRegion1(Simplex& simplex, double* direction, int index);
+  inline static void ConeRegion1(Simplex& simplex, double* direction);
 
-  inline static void ConeRegion2(Simplex& simplex, double* direction, int index);
+  inline static void ConeRegion2(Simplex& simplex, double* direction);
 
   inline static void S2D(Simplex& simplex, double* direction);
 

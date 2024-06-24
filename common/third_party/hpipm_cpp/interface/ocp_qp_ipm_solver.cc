@@ -153,7 +153,7 @@ HpipmStatus OcpQpIpmSolver::solve(
 * ocp qp dim
 ************************************************/
   int N = dim_.N;
-	int dim_size = d_ocp_qp_dim_memsize(N);
+	int dim_size = static_cast<int>(d_ocp_qp_dim_memsize(N));
 	void *dim_mem = malloc(dim_size);
 
 	struct d_ocp_qp_dim dim;
@@ -168,7 +168,7 @@ HpipmStatus OcpQpIpmSolver::solve(
 * ocp qp
 ************************************************/
 
-	int qp_size = d_ocp_qp_memsize(&dim);
+	int qp_size = static_cast<int>(d_ocp_qp_memsize(&dim));
 	void *qp_mem = malloc(qp_size);
 
 	struct d_ocp_qp qp;
@@ -186,7 +186,7 @@ HpipmStatus OcpQpIpmSolver::solve(
 * ocp qp sol
 ************************************************/
 
-	int qp_sol_size = d_ocp_qp_sol_memsize(&dim);
+	int qp_sol_size = static_cast<int>(d_ocp_qp_sol_memsize(&dim));
 	void *qp_sol_mem = malloc(qp_sol_size);
 
 	struct d_ocp_qp_sol qp_sol;
@@ -196,7 +196,7 @@ HpipmStatus OcpQpIpmSolver::solve(
 * ipm arg
 ************************************************/
 
-	int ipm_arg_size = d_ocp_qp_ipm_arg_memsize(&dim);
+	int ipm_arg_size = static_cast<int>(d_ocp_qp_ipm_arg_memsize(&dim));
 	void *ipm_arg_mem = malloc(ipm_arg_size);
 
 	struct d_ocp_qp_ipm_arg arg;
@@ -240,7 +240,7 @@ HpipmStatus OcpQpIpmSolver::solve(
 * ipm workspace
 ************************************************/
 
-	int ipm_size = d_ocp_qp_ipm_ws_memsize(&dim, &arg);
+	int ipm_size = static_cast<int>(d_ocp_qp_ipm_ws_memsize(&dim, &arg));
 	void *ipm_mem = malloc(ipm_size);
 
 	struct d_ocp_qp_ipm_ws workspace;
