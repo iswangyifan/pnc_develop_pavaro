@@ -1859,7 +1859,7 @@ void LaneDecider::CheckLaneOrder(Frame* const frame) {
              << is_left_lane_allowed_enter_;
     } else {
       is_on_non_rightmost_lane_ = true;
-      is_left_lane_allowed_enter_ = false;
+      is_left_lane_allowed_enter_ = true; // Trick for hefei demo
       ADEBUG << "THREE lanes, ego not on right 1st lane, on_non_rightmost = "
              << is_on_non_rightmost_lane_ << ", left_lane_allowed = "
              << is_left_lane_allowed_enter_;      
@@ -1873,7 +1873,7 @@ void LaneDecider::CheckLaneOrder(Frame* const frame) {
              << is_left_lane_allowed_enter_;
     } else if (ego_lane_order == pnc::LaneOrder::SECOND_LANE) {
       is_on_non_rightmost_lane_ = false;
-      is_left_lane_allowed_enter_ = false;
+      is_left_lane_allowed_enter_ = true;  // Trick for hefei demo
       ADEBUG << ">= FOUR lanes, ego on right 2nd lane, on_non_rightmost = "
              << is_on_non_rightmost_lane_ << ", left_lane_allowed = "
              << is_left_lane_allowed_enter_;
