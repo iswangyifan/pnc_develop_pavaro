@@ -323,7 +323,7 @@ void Gjk::S1D(Simplex& simplex, double* direction) {
                  simplex.lambdas[1] * simplex.vertices[1][1];
 }
 
-void Gjk::ConeRegion0(Simplex& simplex, double* direction, int index) {
+void Gjk::ConeRegion0(Simplex& simplex, double* direction) {
   double mv[2], nv[2];
   for (int i = 0; i < 2; ++i) {
     mv[i] = simplex.vertices[0][i] - simplex.vertices[1][i];
@@ -347,7 +347,7 @@ void Gjk::ConeRegion0(Simplex& simplex, double* direction, int index) {
   }
 }
 
-void Gjk::ConeRegion1(Simplex& simplex, double* direction, int index) {
+void Gjk::ConeRegion1(Simplex& simplex, double* direction) {
   double mv[2], nv[2];
   for (int i = 0; i < 2; ++i) {
     mv[i] = simplex.vertices[1][i] - simplex.vertices[0][i];
@@ -374,7 +374,7 @@ void Gjk::ConeRegion1(Simplex& simplex, double* direction, int index) {
   }
 }
 
-void Gjk::ConeRegion2(Simplex& simplex, double* direction, int index) {
+void Gjk::ConeRegion2(Simplex& simplex, double* direction) {
   double mv[2], nv[2];
   for (int i = 0; i < 2; ++i) {
     mv[i] = simplex.vertices[2][i] - simplex.vertices[0][i];
@@ -413,17 +413,17 @@ void Gjk::S2D(Simplex& simplex, double* direction) {
       (SAMESIGN(sum, w)) ^ (SAMESIGN(sum, v) << 1) ^ (SAMESIGN(sum, u) << 2);
   switch (barycode) {
     case 1: 
-      ConeRegion2(simplex, direction, 2);
+      ConeRegion2(simplex, direction);
       break;
     case 2:
-      ConeRegion1(simplex, direction, 1);
+      ConeRegion1(simplex, direction);
       break;
     case 3:
       RemovePointFrom3P(simplex, 0);
       S1D(simplex, direction);
       break;
     case 4:
-      ConeRegion0(simplex, direction, 0);
+      ConeRegion0(simplex, direction);
       break;
     case 5:
       RemovePointFrom3P(simplex, 1);

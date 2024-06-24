@@ -21,12 +21,18 @@ void EmLanesConversion(
     proto_lane_mark->set_type(static_cast<LaneMarkingType>(msg_lane_mark.type));
     proto_lane_mark->set_color(static_cast<LaneMarkingColor>(msg_lane_mark.color));
     proto_lane_mark->set_quality(static_cast<LaneMarkingQuality>(msg_lane_mark.quality));
-    proto_lane_mark->mutable_curve_vehicle_coord()->set_c0(msg_lane_mark.curve_vehicle_coord.c0);
-    proto_lane_mark->mutable_curve_vehicle_coord()->set_c1(msg_lane_mark.curve_vehicle_coord.c1);
-    proto_lane_mark->mutable_curve_vehicle_coord()->set_c2(msg_lane_mark.curve_vehicle_coord.c2);
-    proto_lane_mark->mutable_curve_vehicle_coord()->set_c3(msg_lane_mark.curve_vehicle_coord.c3);
-    proto_lane_mark->mutable_curve_vehicle_coord()->set_start(msg_lane_mark.curve_vehicle_coord.start);
-    proto_lane_mark->mutable_curve_vehicle_coord()->set_end(msg_lane_mark.curve_vehicle_coord.end);
+    proto_lane_mark->mutable_curve_vehicle_coord()->set_c0(
+        static_cast<float>(msg_lane_mark.curve_vehicle_coord.c0));
+    proto_lane_mark->mutable_curve_vehicle_coord()->set_c1(
+        static_cast<float>(msg_lane_mark.curve_vehicle_coord.c1));
+    proto_lane_mark->mutable_curve_vehicle_coord()->set_c2(
+        static_cast<float>(msg_lane_mark.curve_vehicle_coord.c2));
+    proto_lane_mark->mutable_curve_vehicle_coord()->set_c3(
+        static_cast<float>(msg_lane_mark.curve_vehicle_coord.c3));
+    proto_lane_mark->mutable_curve_vehicle_coord()->set_start(
+        static_cast<float>(msg_lane_mark.curve_vehicle_coord.start));
+    proto_lane_mark->mutable_curve_vehicle_coord()->set_end(
+        static_cast<float>(msg_lane_mark.curve_vehicle_coord.end));
     proto_lane_mark->clear_pts_vehicle_coord();
     for (auto const& p : msg_lane_mark.pts_vehicle_coord) {
       auto *pp = proto_lane_mark->add_pts_vehicle_coord();
@@ -40,8 +46,8 @@ void EmLanesConversion(
     for (auto const& s : msg_lane_mark.linetype_sections) {
       auto* ss = proto_lane_mark->add_linetype_sections();
       ss->set_type(static_cast<LaneMarkingType>(s.type));
-      ss->set_start_point(s.start_point);
-      ss->set_end_point(s.end_point);
+      ss->set_start_point(static_cast<float>(s.start_point));
+      ss->set_end_point(static_cast<float>(s.end_point));
     }
   }
 
@@ -53,12 +59,18 @@ void EmLanesConversion(
     proto_lane_info->set_leftline_id(msg_lane_info.leftline_id);
     proto_lane_info->set_rightline_id(msg_lane_info.rightline_id);
 
-    proto_lane_info->mutable_curve_center()->set_c0(msg_lane_info.curve_center.c0);
-    proto_lane_info->mutable_curve_center()->set_c1(msg_lane_info.curve_center.c1);
-    proto_lane_info->mutable_curve_center()->set_c2(msg_lane_info.curve_center.c2);
-    proto_lane_info->mutable_curve_center()->set_c3(msg_lane_info.curve_center.c3);
-    proto_lane_info->mutable_curve_center()->set_start(msg_lane_info.curve_center.start);
-    proto_lane_info->mutable_curve_center()->set_end(msg_lane_info.curve_center.end);
+    proto_lane_info->mutable_curve_center()->set_c0(
+        static_cast<float>(msg_lane_info.curve_center.c0));
+    proto_lane_info->mutable_curve_center()->set_c1(
+        static_cast<float>(msg_lane_info.curve_center.c1));
+    proto_lane_info->mutable_curve_center()->set_c2(
+        static_cast<float>(msg_lane_info.curve_center.c2));
+    proto_lane_info->mutable_curve_center()->set_c3(
+        static_cast<float>(msg_lane_info.curve_center.c3));
+    proto_lane_info->mutable_curve_center()->set_start(
+        static_cast<float>(msg_lane_info.curve_center.start));
+    proto_lane_info->mutable_curve_center()->set_end(
+        static_cast<float>(msg_lane_info.curve_center.end));
     proto_lane_info->clear_pts_center();
     for (auto const& p : msg_lane_info.pts_center) {
       auto *pp = proto_lane_info->add_pts_center();
@@ -66,9 +78,9 @@ void EmLanesConversion(
     }
 
     proto_lane_info->set_lane_type(static_cast<LaneType>(msg_lane_info.lane_type));
-    proto_lane_info->set_max_speed_limit(msg_lane_info.max_speed_limit);
-    proto_lane_info->set_min_speed_limit(msg_lane_info.min_speed_limit);
-    proto_lane_info->set_width(msg_lane_info.width);
+    proto_lane_info->set_max_speed_limit(static_cast<float>(msg_lane_info.max_speed_limit));
+    proto_lane_info->set_min_speed_limit(static_cast<float>(msg_lane_info.min_speed_limit));
+    proto_lane_info->set_width(static_cast<float>(msg_lane_info.width));
     proto_lane_info->clear_hdmap_lane_data();
     for (auto const& hd : msg_lane_info.hdmap_lane_data) {
       auto* phd = proto_lane_info->add_hdmap_lane_data();
@@ -90,8 +102,10 @@ void EmLanesConversion(
         Point3DConversion(p, pp);
       }
       rphd->set_line_type(static_cast<LaneMarkingType>(hd.right_linemarking.line_type));
-      phd->set_max_speed_limit(hd.max_speed_limit);
-      phd->set_min_speed_limit(hd.min_speed_limit);
+      phd->set_max_speed_limit(
+          static_cast<float>(hd.max_speed_limit));
+      phd->set_min_speed_limit(
+          static_cast<float>(hd.min_speed_limit));
       phd->clear_curvature_set();
       for (auto const& cs : hd.curvature_set) {
         phd->add_curvature_set(cs);
@@ -100,7 +114,7 @@ void EmLanesConversion(
       phd->set_restricted_lane_type(static_cast<RestrictedLaneType>(hd.restricted_lane_type));
       phd->clear_curvature_set_offset();
       for (auto const& cso : hd.curvature_set_offset) {
-        phd->add_curvature_set_offset(cso);
+        phd->add_curvature_set_offset(static_cast<float>(cso));
       }
     }
     proto_lane_info->clear_incoming_lane_ids();
@@ -114,7 +128,7 @@ void EmLanesConversion(
     // proto_lane_info->set_rightline_quality(
     //     static_cast<LaneMarkingQuality>(msg_lane_info.rightline_quality));
     proto_lane_info->set_is_lane_ending(msg_lane_info.is_lane_ending);
-    proto_lane_info->set_lane_end_length(msg_lane_info.lane_end_length);
+    proto_lane_info->set_lane_end_length(static_cast<float>(msg_lane_info.lane_end_length));
     proto_lane_info->set_lane_order(static_cast<LaneOrder>(msg_lane_info.lane_order));
     proto_lane_info->mutable_road_mark()->set_roadmark_id(msg_lane_info.roadmark_id);
     proto_lane_info->mutable_road_mark()->set_roadmark_type(msg_lane_info.roadmark_type);

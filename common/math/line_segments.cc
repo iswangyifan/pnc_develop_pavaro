@@ -127,7 +127,7 @@ bool LineSegments::GetXY(double s, double* x, double* y, int* index) {
     *x = points_.back().x();
     *y = points_.back().y();
     if (index) {
-      *index = points_.size() - 1;
+      *index = static_cast<int>(points_.size() - 1);
     }
   } else {
     int start_index = 0;

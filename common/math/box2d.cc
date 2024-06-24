@@ -115,7 +115,9 @@ double Box2d::AccurateDistance(const Box2d& box1, const Box2d& box2) {
 
 double Box2d::ApproximateDistance(const Box2d& box1, const Box2d& box2) {
   // TOTO(mpt)
-  return 0.0;
+  Polygon2d polygon1 = Polygon2d(box1);
+  Polygon2d polygon2 = Polygon2d(box2);
+  return polygon1.DistanceTo(polygon2);
 }
 
 void Box2d::Shift(const double vec_x, const double vec_y) {

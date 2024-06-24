@@ -81,7 +81,7 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->steering_isvalid = proto.steering_isvalid();
 
   msg->turn_signal =
-      static_cast<uint>(proto.vehicle_body_control().turn_signal());
+      static_cast<uint8_t>(proto.vehicle_body_control().turn_signal());
 
   switch (proto.vehicle_body_control().beam_lamp()) {
     case pnc::BeamLampType::BEAM_LOW:

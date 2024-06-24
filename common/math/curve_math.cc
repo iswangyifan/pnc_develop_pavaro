@@ -207,11 +207,11 @@ bool CurveMath::RansacFitting(
       min_residual = residual;
     }
 
-    if (max_inliers > early_stop_ratio * n)
+    if (max_inliers > static_cast<int>(early_stop_ratio * static_cast<float>(n)))
       break;
   }
 
-  if (static_cast<float>(max_inliers) / n < good_lane_ratio) {
+  if (static_cast<float>(max_inliers) / static_cast<float>(n) < good_lane_ratio) {
     return false;
   }
 

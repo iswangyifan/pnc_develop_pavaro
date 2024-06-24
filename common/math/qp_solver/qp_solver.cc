@@ -33,7 +33,7 @@ bool QPSolver::Optimize() {
     osqp_cleanup(osqp_work);
     FreeData(data);
     c_free(settings);
-    LogOsqpSolverStatus(status);
+    LogOsqpSolverStatus(static_cast<int>(status));
     obj_val_ = std::numeric_limits<double>::infinity();
     return false;
   } else if (osqp_work->solution == nullptr) {
@@ -51,7 +51,7 @@ bool QPSolver::Optimize() {
   }
 
   obj_val_ = osqp_work->info->obj_val;
-  iter_num_ = osqp_work->info->iter;
+  iter_num_ = static_cast<int>(osqp_work->info->iter);
 
   // clean up
   osqp_cleanup(osqp_work);
@@ -180,7 +180,7 @@ std::string QPSolver::DebugString(const OSQPWorkspace* work) {
   }
 
   // Number of nonzeros
-  nnz = data->P->p[data->P->n] + data->A->p[data->A->n];
+  nnz = static_cast<int>(data->P->p[data->P->n] + data->A->p[data->A->n]);
 
   ss << "\n----------------------------------------------------------------\n";
   ss << "           OSQP " << OSQP_VERSION
