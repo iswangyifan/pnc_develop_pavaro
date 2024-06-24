@@ -207,7 +207,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   reference_line_info_->reference_line().XYToSL(
       {obs_position.x(), obs_position.y()}, &obs_sl_point);
   
-  if (!HasKmergeOrRightTurnLane()) {
+  if (!HasKmergeOrRightTurnLane() || std::fabs(obs_sl_point.l()) < 1.5) {
     if (obs_sl_point.s() < init_s_frenet_point ||
         obs_sl_point.s() > end_s_frenet_point) {
       ADEBUG << "obstacle trajectory point is out of range";
