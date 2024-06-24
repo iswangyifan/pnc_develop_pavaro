@@ -535,6 +535,7 @@ pnc::TurnSignal Frame::LaneChangeByPanel() const{
   } else if(local_view_.lane_change_by_paddle->lane_change_command_from_panel == 0) {
     return pnc::TurnSignal::TURN_NONE;
   }
+  return pnc::TurnSignal::TURN_NONE;
 }
 
 //TODO(liuzhenhuan):temp funciton for lane_change_by_panel

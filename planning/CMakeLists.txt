@@ -18,6 +18,8 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2  -pthread -std=c++14")
 #set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DENABLE_DEBUG")
 set(CMAKE_BUILD_TYPE "Relese")
 
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
+
 find_package(Protobuf REQUIRED)
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)

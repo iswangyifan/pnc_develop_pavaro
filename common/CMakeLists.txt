@@ -16,6 +16,8 @@ endif()
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2  -pthread -std=c++14")
 #set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DENABLE_DEBUG")
 set(CMAKE_BUILD_TYPE "Relese")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
+
 add_subdirectory(proto) 
 find_package(ament_cmake REQUIRED) 
 find_package(rclcpp REQUIRED)
