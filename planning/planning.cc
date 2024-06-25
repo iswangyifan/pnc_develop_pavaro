@@ -769,7 +769,7 @@ void Planning::DrawEmLanes() {
   double y_min = std::numeric_limits<double>::infinity();
   double y_max = std::numeric_limits<double>::lowest();
   
-  int frame_num = multi_frame_lanes.size();
+  int frame_num = static_cast<int>(multi_frame_lanes.size());
   int frame = 1;
   while (!multi_frame_lanes.empty()) {
     std::vector<std::vector<pnc::Point2D>> center_lines = multi_frame_lanes.front();

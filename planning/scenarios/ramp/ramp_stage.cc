@@ -43,7 +43,7 @@ Stage::Status RampStage::Process(Frame* frame) {
       ADEBUG << "Ramp : end, clear lane_ids";
       frame->ClearLanesToChangePoint();
     }
-    lanes_to_target = std::distance(ego_iter, lane_ids.end() - 1);
+    lanes_to_target = static_cast<int>(std::distance(ego_iter, lane_ids.end() - 1));
     near = lanes_to_target > 0 &&
            change_point_dist <=
                FLAGS_ramp_near_distance_threshold * lanes_to_target;

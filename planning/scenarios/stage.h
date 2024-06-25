@@ -43,6 +43,10 @@ class Stage {
         const std::shared_ptr<PlanningInternal>& internal);
 
   virtual Status Process(Frame* frame) {
+    if (frame == nullptr) {
+      return Status::ERROR;
+    }
+    
     internal_->mutable_planning_status()->mutable_scenario_status()
         ->set_stage_type(config_.stage_type());
     return Status::PROCESSING;

@@ -61,7 +61,6 @@ class PathBoundDecider : public Task {
                           path_boundaries) const;
   
   bool InitPathBound(
-      const ReferenceLine& reference_line,
       std::vector<std::tuple<double, double, double>>* const path_bound);
 
   bool InitLaneBoundByFallbackBound(
@@ -85,8 +84,6 @@ class PathBoundDecider : public Task {
 
   bool GenerateEmergencyPullOverBound(
       const ReferenceLineInfo& reference_line_info,
-      const std::pair<double, double>& shift_distance,
-      const std::pair<double, double>& adc_bound,
       std::vector<std::tuple<double, double, double>>* const lane_bound,
       std::vector<std::tuple<double, double, double>>* const obstacles_bound,
       std::string* const blocking_obstacle_id, bool* const is_bound_clear);
@@ -195,7 +192,7 @@ class PathBoundDecider : public Task {
       const std::vector<std::tuple<double, double, double>>& path_bound) const;
 
   bool UpdatePullOverPosition(
-      const Frame& frame, const ReferenceLineInfo& reference_line_info, 
+      const ReferenceLineInfo& reference_line_info, 
       std::vector<std::tuple<double, double, double>>* const path_bound,
       std::vector<std::tuple<double, double, double>>* const lane_bound) const;
 
@@ -204,7 +201,7 @@ class PathBoundDecider : public Task {
       double* pull_over_s) const;
 
   bool SearchPullOverPosition(
-      const Frame& frame, const ReferenceLineInfo& reference_line_info,
+      const ReferenceLineInfo& reference_line_info,
       const std::vector<std::tuple<double, double, double>>& path_bound,
       std::tuple<double, double, double, int>* const pull_over_configuration) const;
 

@@ -96,8 +96,8 @@ if [[ $# -gt 0 ]]
 	then
 	if [[ $1 == "-p" ]]
 		then
-			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
-			# ros2 launch planning_package planning.launch.xml $use_sim_time &
+			# terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
+			ros2 launch planning_package planning.launch.xml $use_sim_time &
 	elif [[ $1 == "-c" ]]
 		then
 			terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml $use_sim_time" &

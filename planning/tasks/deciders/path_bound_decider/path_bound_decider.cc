@@ -88,7 +88,7 @@ void maxSlidingWindow(const std::vector<double>& origin_nums,
     return;
   }
   if (origin_nums.size() < window_size) {
-    maxSlidingWindow(origin_nums, origin_nums.size(), result);
+    maxSlidingWindow(origin_nums, static_cast<int>(origin_nums.size()), result);
     return;
   }
   for (int i = 0; i < origin_nums.size(); ++i) {
@@ -179,7 +179,7 @@ bool PathBoundDecider::Process(
   if (internal_->planning_status().emergency_pull_over_status().plan_pull_over_path()) {
     /*-----------------------------fallback bound-----------------------------*/
     // Initialize the path boundaries to be an indefinitely large area.
-    if (!InitPathBound(reference_line_info->reference_line(), &fallback_bound)) {
+    if (!InitPathBound(&fallback_bound)) {
       AERROR << "Failed to initialize fallback bound.";
       return false;
     }
@@ -213,7 +213,7 @@ bool PathBoundDecider::Process(
     }
 
     res = GenerateEmergencyPullOverBound(
-        *reference_line_info, shift_distance, adc_bound, &lane_bound,
+        *reference_line_info, &lane_bound,
         &obstacles_bound, &blocking_obstacle_id, &is_bound_clear);
     if (!res) {
       AERROR << "Can't generate emergency pull over bound.";
@@ -229,7 +229,7 @@ bool PathBoundDecider::Process(
       return false;
     }
 
-    res = UpdatePullOverPosition(*frame, *reference_line_info, &obstacles_bound,
+    res = UpdatePullOverPosition(*reference_line_info, &obstacles_bound,
                                  &lane_bound);
     if (!res) {
       AERROR << "Failed to update pullover position.";
@@ -258,7 +258,7 @@ bool PathBoundDecider::Process(
     }
     /*-----------------------------fallback bound-----------------------------*/
     // Initialize the path boundaries to be an indefinitely large area.
-    if (!InitPathBound(reference_line_info->reference_line(), &fallback_bound)) {
+    if (!InitPathBound(&fallback_bound)) {
       AERROR << "Failed to initialize fallback bound.";
       return false;
     }
@@ -364,7 +364,7 @@ bool PathBoundDecider::Process(
   return true;
 }
 
-bool PathBoundDecider::UpdatePullOverPosition(const Frame& frame, 
+bool PathBoundDecider::UpdatePullOverPosition(
     const ReferenceLineInfo& reference_line_info, 
     PathBound* const path_bound, PathBound* const lane_bound) const {
   auto* pull_over_status = internal_->mutable_planning_status()
@@ -409,7 +409,7 @@ bool PathBoundDecider::UpdatePullOverPosition(const Frame& frame,
     ADEBUG << "Search pull over position ...";
     parking_space->set_id(-1);
     std::tuple<double, double, double, int> pull_over_configuration;
-    if (!SearchPullOverPosition(frame, reference_line_info, *path_bound,
+    if (!SearchPullOverPosition(reference_line_info, *path_bound,
                                 &pull_over_configuration)) {
       ADEBUG << "Failed to find a proper pull-over position.";           
       return false;
@@ -503,7 +503,7 @@ void PathBoundDecider::FindEmergencyPullOverS(
 }
 
 bool PathBoundDecider::SearchPullOverPosition(
-    const Frame& frame, const ReferenceLineInfo& reference_line_info,
+    const ReferenceLineInfo& reference_line_info,
     const PathBound& path_bound,
     std::tuple<double, double, double, int>* const pull_over_configuration) const {
   auto* pull_over_status =
@@ -887,7 +887,7 @@ void PathBoundDecider::FiltKappas(
 
   filted_kappas->clear();
 
-  const int window_size = (kBackWindow + kFrontWindow) / s_resolution_;
+  const int window_size = static_cast<int>((kBackWindow + kFrontWindow) / s_resolution_);
   maxSlidingWindow(origin_kappas, window_size, filted_kappas);
 
   for (std::size_t i = filted_kappas->size(); i < origin_kappas.size(); ++i) {
@@ -895,8 +895,7 @@ void PathBoundDecider::FiltKappas(
   }
 }
 
-bool PathBoundDecider::InitPathBound(
-    const ReferenceLine& reference_line, PathBound* const path_bound) {
+bool PathBoundDecider::InitPathBound(PathBound* const path_bound) {
   // Sanity checks.
   if (path_bound == nullptr) {
     AERROR << "Path Bound is nullptr.";
@@ -1086,8 +1085,7 @@ void PathBoundDecider::UpdatePullOverBoundaryByLaneAndADC(
 
 bool PathBoundDecider::GenerateEmergencyPullOverBound(
     const ReferenceLineInfo& reference_line_info,
-    const std::pair<double, double>& shift_distance,
-    const std::pair<double, double>& adc_bound, PathBound* const lane_bound,
+    PathBound* const lane_bound,
     PathBound* const obstacles_bound, std::string* const blocking_obstacle_id,
     bool* const is_bound_clear) {
   if (!InitObstacleBoundByLaneBound(
@@ -1372,7 +1370,7 @@ bool PathBoundDecider::CheckBlocking(
             obtacle_width_limited_by_kappa ||
         std::get<2>(obstacles_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
-      path_blocked_idx = i;
+      path_blocked_idx = static_cast<int>(i);
       ADEBUG << "path_blocked_idx: " << path_blocked_idx
              << ", lane_width_limited_by_kappa: " << lane_width_limited_by_kappa
              << ", obtacle_width_limited_by_kappa : "
@@ -1433,7 +1431,7 @@ bool PathBoundDecider::CheckBlocking(
       ADEBUG << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
              << ", lon_distance_limit(lat_dis) " << lon_distance_limit(lat_dis);
       if (lon_dis < lon_distance_limit(lat_dis)) {
-        path_blocked_idx = left_iter->start_idx;
+        path_blocked_idx = static_cast<int>(left_iter->start_idx);
         ADEBUG << "path_blocked_idx: " << path_blocked_idx;
         break;
       }
@@ -1469,7 +1467,7 @@ bool PathBoundDecider::CheckBlocking(
       ADEBUG << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
              << ", lon_distance_limit(lat_dis) " << lon_distance_limit(lat_dis);
       if (lon_dis < lon_distance_limit(lat_dis)) {
-        path_blocked_idx = right_iter->start_idx;
+        path_blocked_idx = static_cast<int>(right_iter->start_idx);
         ADEBUG << "path_blocked_idx: " << path_blocked_idx;
         break;
       }
@@ -1496,7 +1494,7 @@ bool PathBoundDecider::CheckBlocking(
   for (const auto& section : externded_left_obstacle_bound_sections) {
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       left_blocking_obstacle_id = section.obstacle_id;
-      left_blocked_idx = section.start_idx;
+      left_blocked_idx = static_cast<int>(section.start_idx);
       break;
     }
   }
@@ -1504,7 +1502,7 @@ bool PathBoundDecider::CheckBlocking(
   for (const auto& section : externded_right_obstacle_bound_sections) {
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       right_blocking_obstacle_id = section.obstacle_id;
-      right_blocked_idx = section.start_idx;
+      right_blocked_idx = static_cast<int>(section.start_idx);
       break;
     }
   }
@@ -2201,7 +2199,7 @@ bool PathBoundDecider::ConvergentADCBound(
                                      .width() / 2.0;
   double adc_width_buffer = task_config_.adc_bound_buffer();
 
-  int bound_size = path_bound.size();
+  int bound_size = static_cast<int>(path_bound.size());
   double bound_start_s = std::get<0>(path_bound.front());
   convergent_abc_bound->resize(bound_size);
 
@@ -2273,7 +2271,7 @@ bool PathBoundDecider::ExpandLaneBoundWithLaneBorrow(
     return false;
   }
 
-  int bound_size = path_bound.size();
+  int bound_size = static_cast<int>(path_bound.size());
   expand_lane_width->resize(bound_size);
 
   if (!internal_->planning_status().lane_borrow_status().

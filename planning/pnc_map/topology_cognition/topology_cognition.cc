@@ -99,7 +99,7 @@ void TopologyCognition::SortReferencePoints(
     sorted_reference_lines_.push_back(sorted_points);
   }
 
-  num_of_reference_lines_ = ids_.size();
+  num_of_reference_lines_ = static_cast<int>(ids_.size());
 }
 
 void TopologyCognition::CalculateXRange(
@@ -139,8 +139,8 @@ void TopologyCognition::CalculateOverlapArea(
   auto it_2 = std::lower_bound(
       reference_points_2.begin(), reference_points_2.end(), s_2, compare_s);
   
-  int index_1 = std::distance(reference_points_1.begin(), it_1);
-  int index_2 = std::distance(reference_points_2.begin(), it_2);
+  int index_1 = static_cast<int>(std::distance(reference_points_1.begin(), it_1));
+  int index_2 = static_cast<int>(std::distance(reference_points_2.begin(), it_2));
   while (index_1 >= 0 && index_2 >= 0) {
     PathPoint pt_1 = reference_points_1[index_1];
     PathPoint pt_2 = reference_points_2[index_2];

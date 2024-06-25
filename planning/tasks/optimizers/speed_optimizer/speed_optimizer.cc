@@ -774,7 +774,8 @@ void SpeedOptimizer::CreateLogFile(std::fstream& log_file,
 
   if (access(dir.c_str(), 0) == -1) {
     std::string command = "mkdir -p " + dir;
-    system(command.c_str());
+    int ret = system(command.c_str());
+    if (ret != 0) { return; }
   }
 
   char time_str[80];

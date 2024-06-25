@@ -551,12 +551,6 @@ bool LaneBorrowDecider::IsBackSpaceSafety(
                       frame_->planning_start_point().path_point().y()};
   pnc::SLPoint truck_sl;
   reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl);
-
-  float ego_start_s =
-      reference_line_info->trailer_sl_boundary_vailed()
-          ? reference_line_info->trailer_sl_boundary().start_s()
-          : reference_line_info->tractor_sl_boundary().start_s();
-  float ego_end_s = reference_line_info->tractor_sl_boundary().end_s();
   
   double min_distance = std::numeric_limits<double>::max();
   Obstacle* closet_obstacle_ptr = nullptr;

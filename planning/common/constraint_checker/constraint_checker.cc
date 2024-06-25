@@ -33,7 +33,7 @@ bool ConstraintChecker::ValidTrajectroy(const DiscretizedTrajectory& trajectory)
       return false;
     }
 
-    double lon_a = p.a();
+    // double lon_a = p.a();
     // if (!WithinRange(lon_a, FLAGS_longitudinal_acceleration_lower_bound,
     //                  FLAGS_longitudinal_acceleration_upper_bound)) {
     //   ADEBUG << "Longitudinal acceleration at relative time " << t
@@ -53,7 +53,7 @@ bool ConstraintChecker::ValidTrajectroy(const DiscretizedTrajectory& trajectory)
   }
 
   for (size_t i = 1; i < trajectory.NumOfPoints(); ++i) {
-    const auto& p0 = trajectory.TrajectoryPointAt(static_cast<uint32_t>(i - 1));
+    // const auto& p0 = trajectory.TrajectoryPointAt(static_cast<uint32_t>(i - 1));
     const auto& p1 = trajectory.TrajectoryPointAt(static_cast<uint32_t>(i));
 
     if (p1.relative_time() > kMaxCheckRelativeTime) {

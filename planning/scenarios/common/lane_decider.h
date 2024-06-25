@@ -60,9 +60,9 @@ class LaneDecider {
       
   bool CheckCurReferencelineShort(LaneChangeDirection* direction);
 
-  bool CheckCurrentLaneDeath(Frame* const frame, LaneChangeDirection* direction);
+  bool CheckCurrentLaneDeath(LaneChangeDirection* const direction);
 
-  bool CheckCurrentLaneEmergency(Frame* const frame, LaneChangeDirection* direction);
+  bool CheckCurrentLaneEmergency(LaneChangeDirection* const direction);
 
   bool CheckAheadObsIsStatic(
       Frame* const frame, LaneChangeDirection* const direction);
@@ -84,7 +84,7 @@ class LaneDecider {
 
   bool JudgeRightLaneEfficiency(const double ego_speed, Frame* const frame);
 
-  bool CheckLaneBend(const Frame& frame) const;
+  bool CheckLaneBend() const;
 
   bool CheckNearLaneFrontAndBackSpace(
       const Frame& frame,
@@ -95,7 +95,7 @@ class LaneDecider {
 
   bool CheckSpaceByDirection(Frame* const frame);
 
-  bool CheckLaneByDirection(Frame* const frame);
+  bool CheckLaneByDirection();
 
   bool SelectSpaceByDirection(Frame* const frame);
 
@@ -104,7 +104,7 @@ class LaneDecider {
   bool CheckLongTimeOnNonRightRoad(
       Frame* const frame, LaneChangeDirection* const direction);
 
-  void CheckLaneOrder(Frame* const frame);
+  void CheckLaneOrder();
 
   bool IsObstacleNearStopLine(Frame* const frame, const Obstacle* obstacle);
 

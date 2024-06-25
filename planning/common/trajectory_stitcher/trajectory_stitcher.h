@@ -34,6 +34,9 @@ class TrajectoryStitcher {
   static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
       const double planning_cycle_time, const pnc::TruckState& truck_state);
 
+  static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
+      const pnc::TruckState& truck_state);
+
   static pnc::TrajectoryPoint ComputeTrajectoryPointFromVehicleState(
       const pnc::TruckState& truck_state);
 

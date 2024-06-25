@@ -30,10 +30,10 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   const pnc::TruckConfig& truck_config = pnc::TruckConfigProvider::GetConfig();
 
   if (st_graph_config_.enable_preview_speed_limit()) {
-    int num = planned_path.back().s() /
-              st_graph_config_.preveiw_speed_limit_delta_s();
+    int num = static_cast<int>(planned_path.back().s() /
+              st_graph_config_.preveiw_speed_limit_delta_s());
     num = std::max(num, 1);
-    sliding_window_size_ = planned_path.size() / num;
+    sliding_window_size_ = static_cast<int>(static_cast<int>(planned_path.size()) / num);
     // ADEBUG << "sliding window size: " << sliding_window_size_;
     index_q_.clear();
     mean_filter_sum_ = 0.0;
@@ -54,7 +54,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     double speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
     double cal_kappa = planned_path.at(i).kappa();
     if (st_graph_config_.enable_preview_speed_limit()) {
-     cal_kappa = MaxKappaInSlidingWindow(planned_path, i);
+     cal_kappa = MaxKappaInSlidingWindow(planned_path, static_cast<int>(i));
     //  cal_kappa = MeanKappaInSlidingWindow(planned_path, i);
     }
     if (std::fabs(cal_kappa) > st_graph_config_.minimal_kappa()) {
@@ -172,7 +172,7 @@ double SpeedLimitDecider::MeanKappaInSlidingWindow(
   if (i > planned_path.size() - k) {
     mean_filter_sum_ -= std::fabs(planned_path[i - 1].kappa());
 
-    return mean_filter_sum_ / (planned_path.size() - i);
+    return mean_filter_sum_ / static_cast<double>((static_cast<int>(planned_path.size()) - i));
   }
   mean_filter_sum_ += std::fabs(planned_path[i + k - 1].kappa());
   mean_filter_sum_ -= std::fabs(planned_path[i- 1].kappa());

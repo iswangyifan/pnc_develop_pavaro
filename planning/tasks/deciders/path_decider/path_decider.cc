@@ -105,7 +105,7 @@ bool PathDecider::MakeStaticObstacleDecision(
     }
     ADEBUG << "obstacle id is : " << obstacle->id() << ", "
            << (obstacle->is_static() ? "is static." : "is not static.");
-    const std::string& obstacle_id = obstacle->id();
+    // const std::string& obstacle_id = obstacle->id();
     if (/*blocking_obstacle_id.empty() &&*/
         (!obstacle->is_static() || obstacle->is_virtual())) {
       continue;
@@ -183,7 +183,6 @@ bool PathDecider::MakeStaticObstacleDecision(
           obstacle->perception_obstacle().position().y());
       object_ignore_ptr->set_fence_heading(
           obstacle->perception_obstacle().heading());
-      const auto& sl_boundary = obstacle->sl_boundary();
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
     } else if (path_data.label() != "regular" &&
                sl_boundary.end_l() >= curr_l - min_nudge_l &&

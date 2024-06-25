@@ -84,7 +84,7 @@ void TruckModelOptimizer::CalculateTargetInfo(
         break;
       }
     }
-    pass_through_target_index_ = std::fmax(1, pass_through_target_index_ - 1);
+    pass_through_target_index_ = std::max(1, pass_through_target_index_ - 1);
 
     ADEBUG << "Pass Throught Target x: " << pass_through_target_x_;
     ADEBUG << "Pass Throught Target y: " << pass_through_target_y_;
@@ -259,7 +259,7 @@ void TruckModelOptimizer::CalculateReferencePoints(
   double end_kappa = FindSmoothKappa(end_reference_pt.s(), smooth_kappas);
   reference_points_.back().set_kappa(end_kappa);
 
-  num_of_knots_ = reference_points_.size();
+  num_of_knots_ = static_cast<int>(reference_points_.size());
   ADEBUG << "num of knots: " << num_of_knots_;
   // DrawSLDebugInfo(origin_reference_points);
 }
@@ -362,7 +362,7 @@ bool TruckModelOptimizer::SmoothKappa(
     }
   };
   
-  int num = path_points.size();
+  int num = static_cast<int>(path_points.size());
   smooth_kappas->resize(num);
 
   constexpr int kWindow = 10;
@@ -948,10 +948,10 @@ TruckModelOptimizer::CalculateBoundByS(
     const double s) {
   double delta_s = s - boundary_start_s_;
   size_t num_of_bound = bounds.size();
-  size_t front_index = std::fmax(std::fmin(
-      std::floor(delta_s / boundary_delta_s_), num_of_bound - 1), 0);
-  size_t back_index = std::fmin(std::fmax(
-      std::ceil(delta_s / boundary_delta_s_), 0), num_of_bound - 1);
+  size_t front_index = std::max(std::min(
+      static_cast<size_t>(std::floor(delta_s / boundary_delta_s_)), num_of_bound - 1), static_cast<size_t>(0));
+  size_t back_index = std::min(std::max(
+      static_cast<size_t>(std::ceil(delta_s / boundary_delta_s_)), static_cast<size_t>(0)), num_of_bound - 1);
   
   // conservative strategy
   std::pair<double, double> bound;

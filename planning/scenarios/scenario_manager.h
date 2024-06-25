@@ -32,10 +32,10 @@ class ScenarioManager {
  private:
   bool RegisterScenarios();
   std::unique_ptr<Scenario> CreateScenario(const pnc::ScenarioType& scenario_type);
-  void Observe(const Frame& frame);
+  void Observe();
   void ScenarioDispatch(const Frame& frame);
-  void UpdatePlanningInternal(const Frame& frame,
-                              const pnc::ScenarioType& scenario_type);
+  void UpdatePlanningInternal(
+      const pnc::ScenarioType& scenario_type);
 
  private:
   pnc::ScenarioType default_scenario_type_;

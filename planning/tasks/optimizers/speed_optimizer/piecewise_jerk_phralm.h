@@ -28,14 +28,12 @@ class PiecewiseJerkPhrAlm : public PiecewiseJerkSpeedOptimizer {
  private:
 
   int SolverPHR(double* u);
-  static double PHRObjeciveFunction(void* ptr, const double* x, double* grad,
-                                    const int n);
+  static double PHRObjeciveFunction(void* ptr, const double* x, double* grad);
 
   void Forward(const Eigen::VectorXd& xk, const Eigen::VectorXd& uk,
                       Eigen::VectorXd& xk_1);
 
-  void Backward(const Eigen::VectorXd& xk, const Eigen::VectorXd& uk,
-                       const Eigen::VectorXd& grad_xk_1,
+  void Backward(const Eigen::VectorXd& grad_xk_1,
                        Eigen::VectorXd& grad_xk, Eigen::VectorXd& grad_uk);
 
   double CostGradOfStateVariables(const int k, const Eigen::VectorXd& x,
