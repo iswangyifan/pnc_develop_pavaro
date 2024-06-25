@@ -230,6 +230,11 @@ class PathBoundDecider : public Task {
 
   std::pair<double, double> NudgeObstacleAddtionalBuffer();
 
+  bool PlanningStartPointState(
+      const Frame& frame, const ReferenceLineInfo& reference_line_info,
+      const PathBound& path_bound,
+      std::vector<std::pair<double, double>>* const convergent_abc_bound);
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
