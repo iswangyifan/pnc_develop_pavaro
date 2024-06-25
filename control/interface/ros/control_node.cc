@@ -506,7 +506,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     predicted_marker.pose.orientation.z = 0.0;
     predicted_marker.pose.orientation.w = 1.0;
 
-    for (size_t i = 0;
+    for (int i = 0;
          i < control_command.debug().mpc_debug().predicted_trajectory().size();
          ++i) {
       predicted_marker.id = i;
@@ -546,7 +546,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     resample_marker.pose.orientation.z = 0.0;
     resample_marker.pose.orientation.w = 1.0;
 
-    for (size_t i = 0;
+    for (int i = 0;
          i < control_command.debug().mpc_debug().resample_trajectory().size();
          ++i) {
       resample_marker.id = i;
@@ -592,7 +592,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     predicted_marker.pose.orientation.z = 0.0;
     predicted_marker.pose.orientation.w = 1.0;
 
-    for (size_t i = 0;
+    for (int i = 0;
          i <
          control_command.debug().mpc_sl_debug().predicted_trajectory().size();
          ++i) {
@@ -634,7 +634,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     resample_marker.pose.orientation.z = 0.0;
     resample_marker.pose.orientation.w = 1.0;
 
-    for (size_t i = 0;
+    for (int i = 0;
          i <
          control_command.debug().mpc_sl_debug().resample_trajectory().size();
          ++i) {
@@ -692,7 +692,7 @@ void ControlNode::PlanningTrajectoriesVisualization(
           ? (index + 100)
           : local_view.trajectory->trajectory_point().size() - 1;
 
-  for (size_t i = start_index; i < end_index; ++i) {
+  for (int i = start_index; i < end_index; ++i) {
     geometry_msgs::msg::Point start_point;
     start_point.x =
         local_view.trajectory->trajectory_point()[i].path_point().x();

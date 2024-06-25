@@ -92,7 +92,7 @@ void ScenarioManager::ScenarioDispatch(const LocalView &local_view) {
 
 pnc::ScenarioType ScenarioManager::SelectAlignScenario(
     const LocalView &local_view) {
-  pnc::ScenarioType type;
+  pnc::ScenarioType type = default_scenario_type_;
   return type;
 }
 
