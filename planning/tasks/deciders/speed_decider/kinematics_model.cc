@@ -8,18 +8,18 @@
 namespace deepway {
 namespace planning {
 
-void ConstantAccelerationModelT::Init(float s0, float v0, float a) {
+void ConstantAccelerationModelT::Init(double s0, double v0, double a) {
   if (std::fabs(a) < 1e-3) {
     a = 0.0f;
   }
   if (a < -1e-3) {
     this->brake_time_ = std::fabs(v0 / a);
     this->brake_dis_ = v0 * v0 / (-2.0f * a);
-    this->vmax_time_ = std::numeric_limits<float>::max();  
-    this->vmax_dis_ = std::numeric_limits<float>::max();
+    this->vmax_time_ = std::numeric_limits<double>::max();  
+    this->vmax_dis_ = std::numeric_limits<double>::max();
   } else {
-    this->brake_time_ = std::numeric_limits<float>::max();
-    this->brake_dis_ = std::numeric_limits<float>::max();
+    this->brake_time_ = std::numeric_limits<double>::max();
+    this->brake_dis_ = std::numeric_limits<double>::max();
     this->vmax_time_ = (v_max_ - v0) / a; 
     this->vmax_dis_ = (v_max_ * v_max_ - v0 * v0) / (2.0f * a);
   }
@@ -28,7 +28,7 @@ void ConstantAccelerationModelT::Init(float s0, float v0, float a) {
     this->a_ = a;
 }
 
-float ConstantAccelerationModelT::EvaluateTranslation(float t) const {
+double ConstantAccelerationModelT::EvaluateTranslation(double t) const {
   if (a_ < 1e-3) {
     if (t > this->brake_time_) {
         return this->s0_ + this->brake_dis_;
@@ -45,7 +45,7 @@ float ConstantAccelerationModelT::EvaluateTranslation(float t) const {
 
 }
 
-float ConstantAccelerationModelT::EvaluateVelocity(float t) const {
+double ConstantAccelerationModelT::EvaluateVelocity(double t) const {
     if (t > this->brake_time_) {
         return 0.0f;
     } else {
@@ -53,10 +53,10 @@ float ConstantAccelerationModelT::EvaluateVelocity(float t) const {
     }
 }
 
-float ConstantAccelerationModelT::StartDistance() const { return s0_; }
+double ConstantAccelerationModelT::StartDistance() const { return s0_; }
 
-float ConstantAccelerationModelT::Acceleration() const { return a_; }
+double ConstantAccelerationModelT::Acceleration() const { return a_; }
 
-float ConstantAccelerationModelT::StartVelocity() const { return v0_; }
+double ConstantAccelerationModelT::StartVelocity() const { return v0_; }
 } // namespace planning
 } // namespace deepway

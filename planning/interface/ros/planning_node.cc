@@ -326,7 +326,7 @@ void PlanningNode::panel_cmd_callback(
         deepway::planning::LocalView::lane_change_by_panel_mutex);
     local_view_.lane_change_by_paddle->lane_change_trigger = true;
     local_view_.lane_change_by_paddle->lane_change_command_from_panel =
-        msg.pose.position.x;
+        static_cast<int>(msg.pose.position.x);
   }
 }
 
@@ -363,8 +363,7 @@ void PlanningNode::traffic_lights_callback(
          << local_view_.traffic_lights->ShortDebugString();
 }
 
-void PlanningNode::PublishDebugMarker(
-    const planning_msgs::msg::Planning& traj) {
+void PlanningNode::PublishDebugMarker() {
   auto pnc_loc = deepway::pnc::TruckStateProvider::localize_pose();
   visualization_msgs::msg::MarkerArray debug_marker;
   visualization_msgs::msg::Marker clear_marker;
@@ -391,7 +390,7 @@ void PlanningNode::PublishDebugMarker(
     ref_marker.color.r = 0.5;
     ref_marker.color.g = 1.0;
     ref_marker.color.b = 0.0;
-    ref_marker.color.a = 0.3;
+    ref_marker.color.a = 0.3f;
     const auto& ref_points = iter->reference_points();
     for (int i = 0; i < ref_points.size(); i++) {
       geometry_msgs::msg::Point point;
@@ -440,10 +439,10 @@ void PlanningNode::CalculateOverlapPoints(
   marker.scale.x = 1.0;
   marker.scale.y = 1.0;
   marker.scale.z = 0.1;
-  marker.color.r = 0.8;
+  marker.color.r = 0.8f;
   marker.color.g = 1.0;
   marker.color.b = 0.0;
-  marker.color.a = 0.8;
+  marker.color.a = 0.8f;
   
   for (const auto s : overlaps) {
     deepway::pnc::PathPoint point = reference_line.GetReferencePoint(s);
@@ -474,7 +473,7 @@ int PlanningNode::Run() {
   planning_msgs::msg::Planning planning_msg;
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
-  PublishDebugMarker(planning_msg);
+  PublishDebugMarker();
 
   // TODO(liuzhenhuan):Temp lane_change_trigger function
   if (lane_change_by_paddle_flag_) {

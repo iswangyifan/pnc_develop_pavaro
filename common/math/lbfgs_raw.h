@@ -279,8 +279,7 @@ enum {
  */
 typedef double (*lbfgs_evaluate_t)(void *instance,
                                    const double *x,
-                                   double *g,
-                                   const int n);
+                                   double *g);
 
 /**
  * Callback interface to provide an upper bound at the beginning of current linear search.
@@ -578,7 +577,7 @@ inline int line_search_lewisoverton(
     // printf("grad_diff_norm * step: %18.16lf\n", (grad_diff_norm) * (*stp));
 
     /* Evaluate the function and gradient values. */
-    *f = cd->proc_evaluate(cd->instance, x, g, cd->n);
+    *f = cd->proc_evaluate(cd->instance, x, g);
     ++count;
 
     /* Test for errors. */
@@ -946,7 +945,7 @@ inline int line_search_morethuente(int n,
     vecadd(x, s, *stp, n);
 
     /* Evaluate the function and gradient values. */
-    *f = cd->proc_evaluate(cd->instance, x, g, cd->n);
+    *f = cd->proc_evaluate(cd->instance, x, g);
     vecdot(&dg, g, s, n);
 
     ftest = finit + *stp * dgtest;
@@ -1131,7 +1130,7 @@ inline int lbfgs_optimize(int n,
                           double& gradient_norm,
                           int& iteration_count) {
   int ret;
-  int i, j, k, ls, end, bound;
+  int i, j, k = 0, ls, end, bound;
   double step;
   int loop;
   double step_min, step_max;
@@ -1216,7 +1215,7 @@ inline int lbfgs_optimize(int n,
   }
 
   /* Evaluate the function value and its gradient. */
-  fx = cd.proc_evaluate(cd.instance, x, g, cd.n);
+  fx = cd.proc_evaluate(cd.instance, x, g);
 
   /* Store the initial value of the objective function. */
   if (pf != NULL) {

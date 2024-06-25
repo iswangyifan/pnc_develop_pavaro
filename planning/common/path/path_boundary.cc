@@ -129,7 +129,7 @@ double PathBoundary::Length() const {
   if (path_boundary_.empty()) {
     return 0.0;
   }
-  return delta_s_ * (path_boundary_.size() - 1);
+  return delta_s_ * static_cast<double>(path_boundary_.size() - 1);
 }
 
 } // namespace planning 

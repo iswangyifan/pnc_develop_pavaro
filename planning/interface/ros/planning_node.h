@@ -64,7 +64,7 @@ class PlanningNode : public rclcpp::Node {
 
   void traffic_lights_callback(const perception_nn_msgs::msg::Objects::SharedPtr msg);
 
-  void PublishDebugMarker(const planning_msgs::msg::Planning& traj);
+  void PublishDebugMarker();
 
   void GetDestinationFromConfigs();
 

@@ -51,7 +51,7 @@ bool StGraphDecider::Process(
     return false;
   }
   Task::Process(reference_line_info, frame);
-  const auto& reference_line = reference_line_info_->reference_line();
+
   const auto& planning_start_point =
       reference_line_info_->planning_start_point();
   // 1. Map obstacles into st graph
@@ -169,7 +169,7 @@ void StGraphDecider::DrawDebugInfo() {
       (*obs_traj_line->mutable_properties())["color"] = "b";
       (*obs_traj_line->mutable_properties())["linestyle"] = "dashed";
       const auto& obs_traj = obstacle->trajectory();
-      for (size_t i = 0; i < obs_traj.trajectory_point_size(); ++i) {
+      for (int i = 0; i < static_cast<int>(obs_traj.trajectory_point_size()); ++i) {
         pnc::Point2D* point = obs_traj_line->add_point();
         point->set_x(obs_traj.trajectory_point(i).path_point().x() -
                      front_pt.x());

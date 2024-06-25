@@ -9,34 +9,34 @@ namespace deepway {
 namespace planning {
 class ConstantAccelerationModelT {
  public:
-  void Init(float s0, float v0, float a = 0);
+  void Init(double s0, double v0, double a = 0);
 
-  float EvaluateTranslation(float t) const;
+  double EvaluateTranslation(double t) const;
 
-  float EvaluateVelocity(float t) const;
+  double EvaluateVelocity(double t) const;
 
-  float StartDistance() const;
+  double StartDistance() const;
 
-  float StartVelocity() const;
+  double StartVelocity() const;
 
-  float Acceleration() const;
+  double Acceleration() const;
 
  private:
-  float a_ = 0;
+  double a_ = 0;
 
-  float v0_ = 0;
+  double v0_ = 0;
 
-  float s0_ = 0;
+  double s0_ = 0;
   
-  float v_max_ = 35.0;
+  double v_max_ = 35.0;
 
-  float brake_dis_ = std::numeric_limits<float>::max();
+  double brake_dis_ = std::numeric_limits<double>::max();
 
-  float brake_time_ = std::numeric_limits<float>::max();
+  double brake_time_ = std::numeric_limits<double>::max();
 
-  float vmax_time_ = std::numeric_limits<float>::max();
+  double vmax_time_ = std::numeric_limits<double>::max();
 
-  float vmax_dis_ = std::numeric_limits<float>::max();
+  double vmax_dis_ = std::numeric_limits<double>::max();
 };
 
 

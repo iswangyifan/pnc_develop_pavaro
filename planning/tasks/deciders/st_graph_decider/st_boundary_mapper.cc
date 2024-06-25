@@ -52,7 +52,6 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   path_decision->EraseStBoundaries();
   
   ADEBUG << "path data total length: " << path_data_.TotalLength();
-  double init_s = path_data_.frenet_points().front().s();
   double min_stop_obs_s = std::numeric_limits<double>::max();
   std::string nearest_stop_obs_id;
   std::vector<std::string> stop_obstacle_ids;
@@ -147,6 +146,10 @@ void StBoundaryMapper::ComputeSTBoundary(Obstacle* const obstacle_ptr) {
 void StBoundaryMapper::ComputeSTBoundaryWithDecision(
     const ObjectDecisionType& decision, 
     Obstacle* const obstacle) const {
+  if (obstacle == nullptr) {
+    return;
+  }
+  if (decision.has_follow()) {}
   ADEBUG << "ComputeSTBoundaryWithDecision";
   return; 
 }

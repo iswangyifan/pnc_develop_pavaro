@@ -50,8 +50,10 @@ bool PiecewiseJerkPhrAlm::Optimize(std::vector<double>* s,
   }
   // update end constraint;
   if (has_end_constraint_) {
-    s_bounds_.back() = std::make_pair<int, int>(end_s_, end_s_);
-    ds_bounds_.back() = std::make_pair<int, int>(end_v_, end_v_);
+    s_bounds_.back().first = end_s_;
+    s_bounds_.back().second = end_s_;
+    ds_bounds_.back().first = end_v_;
+    ds_bounds_.back().second = end_v_;
   }
   int ret = SolverPHR(u);
   if (ret >= 0) {
@@ -220,7 +222,7 @@ int PiecewiseJerkPhrAlm::SolverPHR(double* u) {
 }
 
 double PiecewiseJerkPhrAlm::PHRObjeciveFunction(void* ptr, const double* u,
-                                                double* grad, const int n) {
+                                                double* grad) {
   auto obj = reinterpret_cast<PiecewiseJerkPhrAlm*>(ptr);
   Eigen::Map<const Eigen::MatrixXd> inputs(u, obj->r_, obj->num_of_knots_ - 1);
   Eigen::Map<Eigen::MatrixXd> grad_inputs(grad, obj->r_,
@@ -248,7 +250,7 @@ double PiecewiseJerkPhrAlm::PHRObjeciveFunction(void* ptr, const double* u,
     grad_xk_1 = grad_xk_1 + grad_xk;
 
     // 2. backward
-    obj->Backward(state_vars[k], inputs.col(k), grad_xk_1, grad_xk, grad_uk);
+    obj->Backward(grad_xk_1, grad_xk, grad_uk);
     grad_inputs.col(k) = grad_uk;
 
     // 3. update the cost and gradient of control variables in k step
@@ -360,9 +362,7 @@ void PiecewiseJerkPhrAlm::Forward(const Eigen::VectorXd& xk,
              uk(0) / scale_factor_[3] * dt3_ / 6 * scale_factor_[0];
 }
 
-void PiecewiseJerkPhrAlm::Backward(const Eigen::VectorXd& xk,
-                                   const Eigen::VectorXd& uk,
-                                   const Eigen::VectorXd& grad_xk_1,
+void PiecewiseJerkPhrAlm::Backward(const Eigen::VectorXd& grad_xk_1,
                                    Eigen::VectorXd& grad_xk,
                                    Eigen::VectorXd& grad_uk) {
   double dt2_ = delta_t_ * delta_t_;

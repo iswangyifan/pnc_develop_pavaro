@@ -113,7 +113,6 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
     std::vector<std::shared_ptr<pnc::PolynomialXOrder>>* const
         lon_trajectory_bundle_ptr) {
   double target_speed = cruising_speed_;
-  double init_speed = init_s_[1];
   size_t init_size = lon_trajectory_bundle_ptr->size();
   if (target_speed < -1e-3) {
     return false;
@@ -375,7 +374,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
   if (!s_poly_ptr) {
     return -1.0;
   }
-  const auto& speed_limit = st_graph_data_.speed_limit();
+  // const auto& speed_limit = st_graph_data_.speed_limit();
 
   double traj_s = 0.0, traj_v = 0.0, traj_a = 0.0, traj_jerk = 0.0;
   double end_sample_t = s_poly_ptr->end_state().second;
@@ -456,7 +455,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
 
     // calculate guide velocity cost
     double delta_v = 0.0;
-    double limit_speed;
+    double limit_speed = cruising_speed_;
     if (speed_decider_config_.enable_speed_limit()) {
       traj_s = std::fmax(0.0, traj_s);
       st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s, &limit_speed);
@@ -619,7 +618,7 @@ Trajectory1dGenerator::ComputeGuideVelocity() {
   // init_t, end_t, acceleration
   std::vector<std::tuple<double, double, ConstantAccelerationModelT*>>
       piecewise_motions;
-  double start_t = 0.0;
+
   if (!has_stop_point_ &&
       lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE_PREPARE) {
     ConstantAccelerationModelT* motion = new ConstantAccelerationModelT();

@@ -49,7 +49,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     // get lane id
     int lane_id = lane_info.lane_id();
-    int lane_order = lane_info.lane_order();
     int left_lane_mark_id = lane_info.leftline_id();
     int right_lane_mark_id = lane_info.rightline_id();
 
@@ -314,7 +313,7 @@ void ReferenceLineProvider::SmoothPointsSample(
       (path_points.back().s() - path_points.front().s()) / kSplineOrder, 
       config_.spline_length());
   
-  double num = path_points.size();
+  int num = static_cast<int>(path_points.size());
   double s = 0.0;
   for (int i = 0; i < num; ++i) {
     if (i == 0) {

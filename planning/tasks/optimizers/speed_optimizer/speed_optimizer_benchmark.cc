@@ -25,10 +25,10 @@ namespace planning {
 class SpeedOptimizerBM : public benchmark::Fixture {
  public:
   void SetUp() {
-    FLAGS_log_dir = "/deepway/qlqp_log";
-    FLAGS_v = 4;
-    static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
-        new deepway::pnc::GlogHelper{"ql_qp"}};
+    // FLAGS_log_dir = "/deepway/qlqp_log";
+    // FLAGS_v = 4;
+    // static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
+    //     new deepway::pnc::GlogHelper{"ql_qp"}};
   }
 
   void getFiles(std::vector<std::string>& filenames) {

@@ -251,7 +251,7 @@ void MassPointModelOptimizer::CalculateReferencePoints(
   index_delta_s_map_.insert(std::pair<int, double>(index, delta_s));
 
   reference_points_.push_back(end_reference_pt);
-  num_of_knots_ = reference_points_.size();
+  num_of_knots_ = static_cast<int>(reference_points_.size());
   kernel_dim_ = 4 * num_of_knots_ - 1;
 }
 
@@ -324,10 +324,10 @@ MassPointModelOptimizer::CalculateBoundByS(
     const double s) {
   double delta_s = s - boundary_start_s_;
   size_t num_of_bound = bounds.size();
-  size_t front_index = std::fmax(std::fmin(
-      std::floor(delta_s / boundary_delta_s_), num_of_bound - 1), 0);
-  size_t back_index = std::fmin(std::fmax(
-      std::ceil(delta_s / boundary_delta_s_), 0), num_of_bound - 1);
+  size_t front_index = std::max(std::min(
+      static_cast<size_t>(std::floor(delta_s / boundary_delta_s_)), num_of_bound - 1), static_cast<size_t>(0));
+  size_t back_index = std::min(std::max(
+      static_cast<size_t>(std::ceil(delta_s / boundary_delta_s_)), static_cast<size_t>(0)), num_of_bound - 1);
   
   // conservative strategy
   std::pair<double, double> bound;
@@ -381,6 +381,9 @@ void MassPointModelOptimizer::CalculateStateCostTerm(
     std::vector<std::vector<std::pair<c_int, c_float>>>* const columns, 
     int* const value_index,
     std::vector<c_float>* const q) {
+  if (q == nullptr) {
+    return;
+  }
   const double speed = (cruise_speed_ + init_speed_) / 2.0;
   const double weight_theta = weights_.theta() * std::fmax(speed * speed, 5.0);
   for (int i = 0; i < num_of_knots_; ++i) {

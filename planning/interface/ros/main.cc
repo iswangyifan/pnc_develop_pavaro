@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
     try { 
       boost::program_options::store(
           boost::program_options::parse_command_line(
-              other_args.size(), other_args.data(), desc), vm);
+              static_cast<int>(other_args.size()), other_args.data(), desc), vm);
    } catch (...) {
     vm.count("help");
     std::cout << desc << std::endl;

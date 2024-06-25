@@ -67,6 +67,10 @@ Stage::Status EmergencyPullOverStageApproach::Process(Frame* frame) {
     int ret = planning::util::BuildStopDecision(virtual_obstacle_id,
                                                 stop_line_s, stop_distance,
                                                 frame, reference_line_info);
+    if (ret == -1) {
+      return Stage::Status::ERROR;
+    }
+    
     ADEBUG << "Build a stop fence for emergency_pull_over: id ["
            << virtual_obstacle_id << "], s [" << stop_line_s << "]";
   }

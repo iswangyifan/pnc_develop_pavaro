@@ -16,7 +16,7 @@ constexpr double kMaxVariableRange = 1.0e10;
 PiecewiseJerkSpeedOptimizer::PiecewiseJerkSpeedOptimizer(
     const size_t num_of_knots, const double delta_t,
     const std::array<double, 3>& s_init) {
-  num_of_knots_ = num_of_knots;
+  num_of_knots_ = static_cast<int>(num_of_knots);
   delta_t_ = delta_t;
   s_init_ = s_init;
   s_bounds_.resize(num_of_knots,

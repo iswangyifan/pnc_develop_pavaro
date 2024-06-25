@@ -56,7 +56,7 @@ class Frame {
   }
 
   const int ReferenceLineInfoSize() const {
-    return reference_line_infos_.size();
+    return static_cast<int>(reference_line_infos_.size());
   }
 
   const Obstacle* CreateStopObstacle(

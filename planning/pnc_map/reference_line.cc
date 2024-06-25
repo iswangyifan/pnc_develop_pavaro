@@ -556,7 +556,7 @@ void ReferenceLine::set_right_lane_id(const std::string& id) {
 void ReferenceLine::set_path_points(
     const std::vector<pnc::PathPoint>& points) {
   path_points_ = points;
-  num_of_points_ = path_points_.size();
+  num_of_points_ = static_cast<int>(path_points_.size());
   double s = 0.0;
   accumulated_s_.push_back(s);
 

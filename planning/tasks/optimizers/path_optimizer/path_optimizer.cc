@@ -633,7 +633,7 @@ void PathOptimizer::LogPlannedPath() {
   const auto& planned_path = path_data.planned_path();
   for (int i = 0; i < planned_path.size(); ++i) {
     const auto& sl_pt = planned_sl_path[i];
-    const auto& pt = planned_path[i];
+    // const auto& pt = planned_path[i];
     AINFO << sl_pt.ShortDebugString();
     // AINFO << pt.ShortDebugString();
   }
@@ -650,7 +650,8 @@ void PathOptimizer::CreateLogFile(std::fstream& log_file, std::string name) {
 
   if (access(dir.c_str(), 0) == -1) {
     std::string command = "mkdir -p " + dir;
-    system(command.c_str());
+    int ret = system(command.c_str());
+    if (ret != 0) { return; }
   }
 
   char time_str[80];

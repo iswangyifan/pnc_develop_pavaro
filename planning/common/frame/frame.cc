@@ -343,7 +343,8 @@ void Frame::CalculationReferenceLineInfo() {
   auto right_lane_id = FindExactAdjacentLaneId(
       cur_reference_line_info_->reference_line().id(),
       cur_reference_line_info_->reference_line().lane_order(), "right");
-  pnc::LaneOrder left_lane_order, right_lane_order;
+  pnc::LaneOrder left_lane_order = pnc::LaneOrder::UNKOWN_ORDER;
+  pnc::LaneOrder right_lane_order = pnc::LaneOrder::UNKOWN_ORDER;
   for (auto const& reference_line_info : reference_line_infos_) {
     if (reference_line_info->reference_line().id() == left_lane_id) {
       left_lane_order = reference_line_info->reference_line().lane_order();
@@ -728,7 +729,7 @@ void Frame::TrafficLightDecider() {
   }
   bool is_blinking = false;
   if (!light_color_queue_.empty()) {
-    int size = light_color_queue_.size();
+    int size = static_cast<int>(light_color_queue_.size());
     int i = 0, j = 0, k = 0;
     while (i < size && j < size && k < size) {
       if (!light_color_queue_[i] && !light_color_queue_[j] &&
@@ -907,7 +908,7 @@ void Frame::CalculateNearestStopLine() {
   if (!cur_reference_line_info_) {
     return;
   }
-  const auto& reference_line = cur_reference_line_info_->reference_line();
+  // const auto& reference_line = cur_reference_line_info_->reference_line();
   for (const auto& lane_info : local_view_.em_lanes->lane_info()) {
     if (ego_lane_id_ == std::to_string(lane_info.lane_id())) {
       if (lane_info.road_mark().roadmark_id() != 0 &&

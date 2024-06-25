@@ -55,7 +55,7 @@ class Planning {
   void DrawEmLanes();
 
  private:
-  uint64_t sequence_num_ = 0;
+  uint32_t sequence_num_ = 0;
   PlanningConfig config_;
   LocalView local_view_;
   ScenarioManager scenario_manager_;

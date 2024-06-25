@@ -34,7 +34,7 @@ class TruckHelper {
     const double hitch_x = pt.x() - tractor_rear_axle_to_hitch * std::cos(pt.theta());
     const double hitch_y = pt.y() - tractor_rear_axle_to_hitch * std::sin(pt.theta());
 
-    const double front_axle_to_center = truck_config.trailer_config().front_axle_to_center();
+    // const double front_axle_to_center = truck_config.trailer_config().front_axle_to_center();
     double x = hitch_x - tractor_rear_axle_to_hitch * std::cos(pt.theta_sub());
     double y = hitch_y - tractor_rear_axle_to_hitch * std::sin(pt.theta_sub());
     return {x, y};

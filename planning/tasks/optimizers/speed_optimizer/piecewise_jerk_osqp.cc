@@ -55,7 +55,7 @@ void PiecewiseJerkOSQP::CalculateKernelAndOffset(
     std::vector<c_int>* P_indptr, std::vector<c_float>* q) {
   const int n = static_cast<int>(num_of_knots_);
   const int num_of_variables = 5 * n - 1;
-  const int num_of_nonzeros = 5 * n - 1 + (n - 1);
+  // const int num_of_nonzeros = 5 * n - 1 + (n - 1);
   std::vector<std::vector<std::pair<c_int, c_float>>> columns(num_of_variables);
   int value_index = 0;
 

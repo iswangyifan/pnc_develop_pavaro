@@ -99,13 +99,13 @@ class KinematicLimit {
   }
 
   const std::pair<KinematicState, KinematicState> GetLimit(double t) const {
-    int size = t / t_step_;
+    int size = static_cast<int>(t / t_step_);
     if (size < 0) {
       size = 0;
     }
 
     if (size > lower_states_.size() - 1) {
-      size = lower_states_.size() - 1;
+      size = static_cast<int>(lower_states_.size()) - 1;
     }
     return std::make_pair(lower_states_[size], upper_states_[size]);
   }
