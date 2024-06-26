@@ -1330,6 +1330,7 @@ bool PathBoundDecider::CheckBlocking(
         externded_right_obstacle_bound_sections,
     PathBound* const lane_bound, PathBound* const obstacles_bound,
     std::string* const blocking_obstacle_id, bool* const is_bound_clear) const {
+
   if (lane_bound == nullptr || obstacles_bound == nullptr) {
     AERROR << "Input bound is null.";
     return false;
@@ -1352,15 +1353,18 @@ bool PathBoundDecider::CheckBlocking(
     adc_length = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
         pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
   }
+
   ADEBUG << "adc_length_base: " << adc_length_base << ", adc_length: "
          << adc_length << ", adc_width: " << adc_width_;
   ADEBUG << "lane bound size: " << lane_bound->size() 
          << ", obstacle bound size: " << obstacles_bound->size();
+
   for (size_t i = 0; i < lane_bound->size(); ++i) {
     double lane_width_limited_by_kappa = GetWidthAccordingKappa(
         adc_length_base, adc_width_, filted_kappas_.at(i), 0.0);
     double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
         adc_length, adc_width_, filted_kappas_.at(i), 0.0);
+
     if (std::get<2>(lane_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             lane_width_limited_by_kappa ||
         std::get<2>(obstacles_bound->at(i)) -
@@ -1370,6 +1374,7 @@ bool PathBoundDecider::CheckBlocking(
             obtacle_width_limited_by_kappa ||
         std::get<2>(obstacles_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
+
       path_blocked_idx = static_cast<int>(i);
       ADEBUG << "path_blocked_idx: " << path_blocked_idx
              << ", lane_width_limited_by_kappa: " << lane_width_limited_by_kappa
@@ -1382,12 +1387,14 @@ bool PathBoundDecider::CheckBlocking(
       break;
     }
   }
+
   double d = adc_length_ * 2.0;
   double k = -d / adc_width_;
   if (reference_line_info.truck_state().trailer_state_valid()) {
     d = adc_length_ * 3.0;
     k = -d / (adc_width_ * 1.1);
   }
+
   const auto lon_distance_limit = [&](const double lat_dis) -> double {
     double lat_dis_clamped = std::clamp(
         lat_dis, -config_.path_bound_decider_config().default_lane_width(),
@@ -1414,7 +1421,7 @@ bool PathBoundDecider::CheckBlocking(
         opposite_back_section(externded_right_obstacle_bound_sections.rbegin(),
                               opposite_back_section_iter, left_iter->start_idx);
     if (opposite_back_section_iter ==
-        externded_right_obstacle_bound_sections.rend()) {
+          externded_right_obstacle_bound_sections.rend()) {
       // AINFO << "rend";
       continue;
     } else {
@@ -1495,7 +1502,8 @@ bool PathBoundDecider::CheckBlocking(
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       left_blocking_obstacle_id = section.obstacle_id;
       left_blocked_idx = static_cast<int>(section.start_idx);
-      break;
+      ADEBUG << "Left block obstacle id: " << left_blocking_obstacle_id;
+      // break;
     }
   }
 
@@ -1503,12 +1511,25 @@ bool PathBoundDecider::CheckBlocking(
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       right_blocking_obstacle_id = section.obstacle_id;
       right_blocked_idx = static_cast<int>(section.start_idx);
-      break;
+      ADEBUG << "Right block obstacle id: " << right_blocking_obstacle_id;
+      // break;
     }
   }
-  *blocking_obstacle_id = left_blocked_idx < right_blocked_idx
+
+  if (left_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2) &&
+      right_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
+    *blocking_obstacle_id = left_blocked_idx > right_blocked_idx
                              ? left_blocking_obstacle_id
                              : right_blocking_obstacle_id;
+  } else if (left_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
+    *blocking_obstacle_id = left_blocking_obstacle_id;
+  } else if (right_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
+    *blocking_obstacle_id = right_blocking_obstacle_id;
+  }
+
+  // *blocking_obstacle_id = left_blocked_idx < right_blocked_idx
+  //                            ? left_blocking_obstacle_id
+  //                            : right_blocking_obstacle_id;
 
   ADEBUG << " CheckBlocking , path_blocked_idx is " << path_blocked_idx;
   ADEBUG << " CheckBlocking , blocking_obstacle_id is " << *blocking_obstacle_id;
