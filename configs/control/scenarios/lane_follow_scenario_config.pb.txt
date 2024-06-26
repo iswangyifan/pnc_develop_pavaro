@@ -686,11 +686,11 @@ stage_config: {
           enable_warm_start: true
         }
       weight_lon_error: 1
-      weight_lat_error: 80
+      weight_lat_error: 70
       weight_speed_error: 10
       weight_heading_error: 200
       weight_lon_f: 30
-      weight_lat_f: 2000
+      weight_lat_f: 1900
       weight_speed_f: 200
       weight_heading_f: 6000
       weight_a: 40
@@ -856,7 +856,7 @@ stage_config: {
         }
         scheduler {
           speed: 2.5
-          ratio: 5.0
+          ratio: 2.5
         }
         scheduler {
           speed: 5.6
@@ -1028,15 +1028,15 @@ stage_config: {
         }
         scheduler {
           speed: 0.02
-          ratio: 1.0
+          ratio: 3.0
         }
         scheduler {
           speed: 0.03
-          ratio: 1.0
+          ratio: 3.0
         }  
         scheduler {
           speed: 0.05
-          ratio: 1.0
+          ratio: 3.0
         } 
         scheduler {
           speed: 0.08
