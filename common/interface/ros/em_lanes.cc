@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "common/interface/ros/conversion.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace pnc {
@@ -129,7 +130,13 @@ void EmLanesConversion(
     //     static_cast<LaneMarkingQuality>(msg_lane_info.rightline_quality));
     proto_lane_info->set_is_lane_ending(msg_lane_info.is_lane_ending);
     proto_lane_info->set_lane_end_length(static_cast<float>(msg_lane_info.lane_end_length));
-    proto_lane_info->set_lane_order(static_cast<LaneOrder>(msg_lane_info.lane_order));
+    if (pnc::LaneOrder_IsValid(msg_lane_info.lane_order)) {
+      proto_lane_info->set_lane_order(
+          static_cast<LaneOrder>(msg_lane_info.lane_order));
+    } else {
+      AERROR << "Input lane_order error, id: " << msg_lane_info.lane_id
+             << ", order: " << static_cast<uint>(msg_lane_info.lane_order);
+    }
     proto_lane_info->mutable_road_mark()->set_roadmark_id(msg_lane_info.roadmark_id);
     proto_lane_info->mutable_road_mark()->set_roadmark_type(msg_lane_info.roadmark_type);
     Point2DConversion(msg_lane_info.mark_center,
