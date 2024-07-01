@@ -300,7 +300,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     // return false;
   }
 
-  UpdateStateMatrix(debug);
+  UpdateStateMatrix();
 
   // resample trajectory with mpc sampling time
   std::vector<double> mpc_sample_time;
@@ -344,7 +344,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   UpdateMatrixStateBound(resample_trajectory_);
 
   // update Q R
-  UpdateQRMatrix(debug);
+  UpdateQRMatrix();
 
   double steer_angle_raw = 0.0;
   double acc_raw = 0.0;
@@ -545,7 +545,7 @@ void MpcOptimizer::CalculateHeadingBiasByKappa() {
   ADEBUG << "heading_bias_ = " << heading_bias_;
 }
 
-void MpcOptimizer::UpdateStateMatrix(MpcDebug* const debug) {
+void MpcOptimizer::UpdateStateMatrix() {
   matrix_state_(0) = 0.0;
   matrix_state_(1) = 0.0;
   matrix_state_(2) = pnc::TruckStateProvider::speed();
@@ -565,7 +565,6 @@ void MpcOptimizer::UpdateMatrixStateBound(
   Eigen::VectorXd upper_state_bound = Eigen::VectorXd::Zero(state_size_);
 
   // update matrix, A B C. based on reference point
-  int index = 0;
   reference_acceleration_sum_ = 0;
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double v = std::max(2.0, resample_trajectory[i].v());
@@ -608,7 +607,7 @@ void MpcOptimizer::UpdateMatrixStateBound(
   }
 }
 
-void MpcOptimizer::UpdateQRMatrix(MpcDebug* const debug) {
+void MpcOptimizer::UpdateQRMatrix() {
   if (config_.enable_gain_scheduler()) {
     matrix_q_updated_(1, 1) =
         matrix_q_(1, 1) * lat_err_interpolation_table_->Interpolate(

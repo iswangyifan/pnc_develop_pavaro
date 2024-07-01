@@ -136,7 +136,7 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
   double wheel_torque =
       local_view.chassis_info->throttle_info().motor_torque_actual();
   double pitch_angle = pnc::TruckStateProvider::pitch();
-  double roll_angle = pnc::TruckStateProvider::roll();
+  // double roll_angle = pnc::TruckStateProvider::roll();
   double resistance_force_N = resistance_force_interpolation_->Interpolate(
       std::make_pair(v_ego * 3.6, weight_mean_divide_));
   double wheel_radius = 0.527;
@@ -169,7 +169,7 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
     stop_count_ = 15001;  // 300s/0.02+1
   }
 
-  double deque_size = 0;
+  // double deque_size = 0;
 
   // ??
   if (run_1Hz_count_ == 50) {

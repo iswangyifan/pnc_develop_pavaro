@@ -15,10 +15,5 @@ Task::Task(const pnc::TaskConfig& config,
   // ADEBUG << "[Task] config.task_type(): " << config.task_type();
 }
 
-bool Task::Execute(const LocalView& local_view, ControlCommand* cmd) {
-  // local_view_ = local_view;
-  return true;
-}
-
 }  // namespace control
 }  // namespace deepway

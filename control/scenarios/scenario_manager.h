@@ -32,7 +32,7 @@ class ScenarioManager final {
   std::unique_ptr<Scenario> CreateScenario(
       const pnc::ScenarioType& scenario_type);
   void ScenarioDispatch(const LocalView& local_view);
-  pnc::ScenarioType SelectAlignScenario(const LocalView& local_view);
+//   pnc::ScenarioType SelectAlignScenario(const LocalView& local_view);
 
  private:
   std::shared_ptr<DependencyInjector> injector_;

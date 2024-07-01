@@ -172,16 +172,16 @@ void ControlNode::GetVehicleSpeedInfo(
   // ADEBUG << "GetVehicleSpeedInfo thread: "
   //        << std::this_thread::get_id();
 }
-void ControlNode::GetWheelSpeedInfo(
-    const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
-  // ADEBUG << "WheelSpeedInfo message received, num: "
-  //        << msg->header.sequence_num;
-  // ADEBUG << " receive time : " << std::fixed
-  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-  //        << " s.";
-  // ADEBUG << "GetWheelSpeedInfo thread: "
-  //        << std::this_thread::get_id();
-}
+// void ControlNode::GetWheelSpeedInfo(
+//     const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
+//   // ADEBUG << "WheelSpeedInfo message received, num: "
+//   //        << msg->header.sequence_num;
+//   // ADEBUG << " receive time : " << std::fixed
+//   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+//   //        << " s.";
+//   // ADEBUG << "GetWheelSpeedInfo thread: "
+//   //        << std::this_thread::get_id();
+// }
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
   // ADEBUG << "VehicleBodyInfo message received, num: "
@@ -196,16 +196,16 @@ void ControlNode::GetVehicleBodyInfo(
   //        << std::this_thread::get_id();
 }
 
-void ControlNode::GetTrailerDetectionInfo(
-    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
-  // ADEBUG << "GetTrailerDetectionInfo message received, num: "
-  //        << msg->header.sequence_num;
-  // ADEBUG << " receive time : " << std::fixed
-  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-  //        << " s.";
-  // ADEBUG << "GetTrailerDetectionInfo thread: "
-  //        << std::this_thread::get_id();
-}
+// void ControlNode::GetTrailerDetectionInfo(
+//     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
+//   // ADEBUG << "GetTrailerDetectionInfo message received, num: "
+//   //        << msg->header.sequence_num;
+//   // ADEBUG << " receive time : " << std::fixed
+//   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+//   //        << " s.";
+//   // ADEBUG << "GetTrailerDetectionInfo thread: "
+//   //        << std::this_thread::get_id();
+// }
 
 void ControlNode::CreateReaders() {
   const std::string trajectory_topic = "/pnc/planning";
@@ -255,13 +255,13 @@ void ControlNode::CreateReaders() {
           std::bind(&ControlNode::GetVehicleSpeedInfo, this,
                     std::placeholders::_1));
 
-  const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
-  int wheel_speed_qos = 10;
-  wheel_speed_reader_ =
-      this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
-          wheel_speed_topic, wheel_speed_qos,
-          std::bind(&ControlNode::GetWheelSpeedInfo, this,
-                    std::placeholders::_1));
+  // const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
+  // int wheel_speed_qos = 10;
+  // wheel_speed_reader_ =
+  //     this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
+  //         wheel_speed_topic, wheel_speed_qos,
+  //         std::bind(&ControlNode::GetWheelSpeedInfo, this,
+  //                   std::placeholders::_1));
 
   const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   int vehicle_body_qos = 10;
@@ -271,13 +271,13 @@ void ControlNode::CreateReaders() {
           std::bind(&ControlNode::GetVehicleBodyInfo, this,
                     std::placeholders::_1));
 
-  const std::string trailer_angle_topic = "/perception/em/trailer_angle";
-  int trailer_angle_qos = 10;
-  trailer_angle_reader_ =
-      this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
-          trailer_angle_topic, trailer_angle_qos,
-          std::bind(&ControlNode::GetTrailerDetectionInfo, this,
-                    std::placeholders::_1));
+  // const std::string trailer_angle_topic = "/perception/em/trailer_angle";
+  // int trailer_angle_qos = 10;
+  // trailer_angle_reader_ =
+  //     this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
+  //         trailer_angle_topic, trailer_angle_qos,
+  //         std::bind(&ControlNode::GetTrailerDetectionInfo, this,
+  //                   std::placeholders::_1));
 }
 
 bool ControlNode::Init() {

@@ -68,23 +68,6 @@ bool Scenario::Init() {
   return true;
 }
 
-bool Scenario::Process(const LocalView& local_view, ControlCommand* cmd) {
-  // if (current_task_ == nullptr) {
-  //   AERROR << "Current stage is a null pointer.11";
-  // return false;
-  // }
-
-  // for (auto* task : task_list_) {
-  //   auto ret = task->Execute(local_view, cmd);
-  //   if (!ret) {
-  //     AERROR << "11 Failed to run task: " << task->Name();
-  //     return false;
-  //     break;
-  //   }
-  // }
-
-  return true;
-}
 
 bool Scenario::Reset() { return true; }
 

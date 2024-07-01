@@ -372,7 +372,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "lon_exceed_point_: " << lon_exceed_point_
          << " , lon_lag_point_: " << lon_lag_point_;
 
-  size_t max_point_threshold = 40;
+  // size_t max_point_threshold = 40;
   // lon_exceed_point_ = std::min(lon_exceed_point_, max_point_threshold);
   // lon_lag_point_ = std::min(lon_lag_point_, max_point_threshold);
 
@@ -418,7 +418,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   UpdateMatrixStateBound(resample_trajectory_);
 
   // update Q R
-  UpdateQRMatrix(debug);
+  UpdateQRMatrix();
 
   std::vector<double> predicted_state;
   std::vector<double> control_cmd;
@@ -479,8 +479,6 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   const double steer_angle_raw = control_cmd[0];
   const double acc_raw = control_cmd[1];
-  const double steer_angle_rate_raw =
-      (control_cmd[1] - control_cmd[0]) / mpc_ts_;
 
   // mpc calculation result
   injector_->set_acceleration(acc_raw);
@@ -651,7 +649,7 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   const double linear_a = pnc::TruckStateProvider::acceleration();
   double heading_error =
       pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
-  double lon_speed = linear_v * std::cos(heading_error);
+
   double lon_acceleration = linear_a * std::cos(heading_error);
   double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
                                              linear_v * std::sin(heading_error);
@@ -787,8 +785,6 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity =
         std::max(2.0, resample_trajectory[i + lon_lag_point_].v());
-    const double phi =
-        resample_trajectory[i + lon_lag_point_].path_point().theta();
     const double kappa =
         resample_trajectory[i + lon_lag_point_].path_point().kappa();
 
@@ -871,7 +867,7 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
 }
 
-void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
+void MpcSlOptimizer::UpdateQRMatrix() {
   matrix_q_updated_(0, 0) =
       matrix_q_(0, 0) * lat_err_interpolation_table_->Interpolate(
                             pnc::TruckStateProvider::speed());
@@ -956,7 +952,6 @@ void MpcSlOptimizer::UpdateQRMatrix(MpcSlDebug* const debug) {
 // need double confirm
 void MpcSlOptimizer::PredictedTrajectoryCalculation(
     const std::vector<double>* const predicted_state, MpcSlDebug* const debug) {
-  double relative_time_debug = matched_point_.relative_time();
   double previous_speed = 0.0;
 
   double lateral_error_average = 0.0;

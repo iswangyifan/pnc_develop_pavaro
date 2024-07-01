@@ -84,6 +84,9 @@ void ScenarioManager::Update(const LocalView &local_view) {
 void ScenarioManager::ScenarioDispatch(const LocalView &local_view) {
   auto scenario_type = default_scenario_type_;
   // change to other scenario type
+  if (local_view.trajectory != nullptr) {
+    // ---------------
+  }
 
   // UpdatePlanningContext(frame, scenario_type);
   if (current_scenario_->scenario_type() != scenario_type) {
@@ -91,11 +94,11 @@ void ScenarioManager::ScenarioDispatch(const LocalView &local_view) {
   }
 }
 
-pnc::ScenarioType ScenarioManager::SelectAlignScenario(
-    const LocalView &local_view) {
-  pnc::ScenarioType type = default_scenario_type_;
-  return type;
-}
+// pnc::ScenarioType ScenarioManager::SelectAlignScenario(
+//     const LocalView &local_view) {
+//   pnc::ScenarioType type = default_scenario_type_;
+//   return type;
+// }
 
 }  // namespace control
 }  // namespace deepway

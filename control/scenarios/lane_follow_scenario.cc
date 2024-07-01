@@ -17,7 +17,7 @@ bool LaneFollowScenario::Process(const LocalView& local_view,
   }
 
   for (auto* task : task_list_) {
-    const auto start_time = pnc::Time::NowInMilliSeconds();
+    // const auto start_time = pnc::Time::NowInMilliSeconds();
     auto ret = task->Execute(local_view, cmd);
     // ADEBUG << "current task: " << task->name() << ", Execute cost time: "
     //        << pnc::Time::NowInMilliSeconds() - start_time << " ms.";

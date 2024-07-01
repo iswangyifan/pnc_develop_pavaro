@@ -40,8 +40,8 @@ class MpcOptimizer : public Task {
                              ControlCommand* const cmd);
   void UpdateMatrixStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
-  void UpdateStateMatrix(MpcDebug* const debug);
-  void UpdateQRMatrix(MpcDebug* const debug);
+  void UpdateStateMatrix();
+  void UpdateQRMatrix();
   void UpdateControlBound();
   void CalculatePredictedTrajectory(
       const std::vector<double>* const predicted_state, MpcDebug* const debug);

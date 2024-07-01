@@ -484,6 +484,10 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
     const pnc::GearPosition &gear_position, ControlCommand *const cmd) {
   cmd->set_gear(pnc::GearPosition::GEAR_D);
   // ADEBUG << "gear_position: " << cmd->gear();
+
+  if (gear_position != pnc::GearPosition::GEAR_D) {
+    //------------------
+  }
 }
 
 void WheelTorqueOptimizer::Reset() {

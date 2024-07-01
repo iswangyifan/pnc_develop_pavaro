@@ -41,7 +41,7 @@ class MpcSlOptimizer : public Task {
   void CalculateHeadingBiasByKappa();
   void UpdateMatrixStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
-  void UpdateQRMatrix(MpcSlDebug* const debug);
+  void UpdateQRMatrix();
   void UpdateMpcTs();
   void UpdateControlBound();
   void PerformanceAnalysis(const std::vector<double>& predicted_state,

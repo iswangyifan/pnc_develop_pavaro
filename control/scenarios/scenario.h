@@ -30,12 +30,12 @@ class Scenario {
 
   pnc::ScenarioType scenario_type() const { return config_.scenario_type(); }
 
-  virtual bool IsTransferable(const Scenario& other_scenario,
-                              const LocalView& local_view) {
-    return true;
-  }
+  // virtual bool IsTransferable(const Scenario& other_scenario,
+  //                             const LocalView& local_view) {
+  //   return true;
+  // }
 
-  virtual bool Process(const LocalView& local_view, ControlCommand* cmd);
+  virtual bool Process(const LocalView& local_view, ControlCommand* cmd) = 0;
 
   virtual bool Init();
 

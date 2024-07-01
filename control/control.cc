@@ -73,7 +73,7 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
   } else {
     scenario_manager_.Update(local_view);
     scenario_ = scenario_manager_.scenario();
-    auto result = scenario_->Reset();
+    // auto result = scenario_->Reset();
   }
 
   post_processor_.Proc(local_view, cmd);
