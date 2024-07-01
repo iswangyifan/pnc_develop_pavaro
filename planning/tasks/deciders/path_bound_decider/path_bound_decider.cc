@@ -1330,6 +1330,7 @@ bool PathBoundDecider::CheckBlocking(
         externded_right_obstacle_bound_sections,
     PathBound* const lane_bound, PathBound* const obstacles_bound,
     std::string* const blocking_obstacle_id, bool* const is_bound_clear) const {
+
   if (lane_bound == nullptr || obstacles_bound == nullptr) {
     AERROR << "Input bound is null.";
     return false;
@@ -1352,15 +1353,18 @@ bool PathBoundDecider::CheckBlocking(
     adc_length = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
         pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
   }
+
   ADEBUG << "adc_length_base: " << adc_length_base << ", adc_length: "
          << adc_length << ", adc_width: " << adc_width_;
   ADEBUG << "lane bound size: " << lane_bound->size() 
          << ", obstacle bound size: " << obstacles_bound->size();
+
   for (size_t i = 0; i < lane_bound->size(); ++i) {
     double lane_width_limited_by_kappa = GetWidthAccordingKappa(
         adc_length_base, adc_width_, filted_kappas_.at(i), 0.0);
     double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
         adc_length, adc_width_, filted_kappas_.at(i), 0.0);
+
     if (std::get<2>(lane_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             lane_width_limited_by_kappa ||
         std::get<2>(obstacles_bound->at(i)) -
@@ -1370,6 +1374,7 @@ bool PathBoundDecider::CheckBlocking(
             obtacle_width_limited_by_kappa ||
         std::get<2>(obstacles_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
+
       path_blocked_idx = static_cast<int>(i);
       ADEBUG << "path_blocked_idx: " << path_blocked_idx
              << ", lane_width_limited_by_kappa: " << lane_width_limited_by_kappa
@@ -1382,12 +1387,14 @@ bool PathBoundDecider::CheckBlocking(
       break;
     }
   }
+
   double d = adc_length_ * 2.0;
   double k = -d / adc_width_;
   if (reference_line_info.truck_state().trailer_state_valid()) {
     d = adc_length_ * 3.0;
     k = -d / (adc_width_ * 1.1);
   }
+
   const auto lon_distance_limit = [&](const double lat_dis) -> double {
     double lat_dis_clamped = std::clamp(
         lat_dis, -config_.path_bound_decider_config().default_lane_width(),
@@ -1414,7 +1421,7 @@ bool PathBoundDecider::CheckBlocking(
         opposite_back_section(externded_right_obstacle_bound_sections.rbegin(),
                               opposite_back_section_iter, left_iter->start_idx);
     if (opposite_back_section_iter ==
-        externded_right_obstacle_bound_sections.rend()) {
+          externded_right_obstacle_bound_sections.rend()) {
       // AINFO << "rend";
       continue;
     } else {
@@ -1495,7 +1502,8 @@ bool PathBoundDecider::CheckBlocking(
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       left_blocking_obstacle_id = section.obstacle_id;
       left_blocked_idx = static_cast<int>(section.start_idx);
-      break;
+      ADEBUG << "Left block obstacle id: " << left_blocking_obstacle_id;
+      // break;
     }
   }
 
@@ -1503,12 +1511,25 @@ bool PathBoundDecider::CheckBlocking(
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       right_blocking_obstacle_id = section.obstacle_id;
       right_blocked_idx = static_cast<int>(section.start_idx);
-      break;
+      ADEBUG << "Right block obstacle id: " << right_blocking_obstacle_id;
+      // break;
     }
   }
-  *blocking_obstacle_id = left_blocked_idx < right_blocked_idx
+
+  if (left_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2) &&
+      right_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
+    *blocking_obstacle_id = left_blocked_idx > right_blocked_idx
                              ? left_blocking_obstacle_id
                              : right_blocking_obstacle_id;
+  } else if (left_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
+    *blocking_obstacle_id = left_blocking_obstacle_id;
+  } else if (right_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
+    *blocking_obstacle_id = right_blocking_obstacle_id;
+  }
+
+  // *blocking_obstacle_id = left_blocked_idx < right_blocked_idx
+  //                            ? left_blocking_obstacle_id
+  //                            : right_blocking_obstacle_id;
 
   ADEBUG << " CheckBlocking , path_blocked_idx is " << path_blocked_idx;
   ADEBUG << " CheckBlocking , blocking_obstacle_id is " << *blocking_obstacle_id;
@@ -1825,6 +1846,13 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     AERROR << "Convergent ADC Bound Error.";
     return false;
   }
+
+  std::vector<std::pair<double, double>> convergent_abc_start_bound;
+  if (!PlanningStartPointState(*frame_, reference_line_info, 
+                               *path_bound, &convergent_abc_start_bound)) {
+    AERROR << "Convergent ADC Start Bound Error.";
+    return false;
+  }
   
   std::vector<std::pair<double, double>> expand_lane_width;
   if (!ExpandLaneBoundWithLaneBorrow(*path_bound, &expand_lane_width)) {
@@ -1853,11 +1881,13 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
 
     // extend path bounds to include ADC .
     double curr_left_bound =
-        std::fmax(curr_left_bound_lane + expand_lane_width[i].first, 
-                  std::get<0>(convergent_abc_bound[i]));
+        std::fmax(std::fmax(curr_left_bound_lane + expand_lane_width[i].first, 
+                            std::get<0>(convergent_abc_bound[i])),
+                  convergent_abc_start_bound[i].first);
     double curr_right_bound =
-        std::fmin(curr_right_bound_lane - expand_lane_width[i].second, 
-                  std::get<1>(convergent_abc_bound[i]));
+        std::fmin(std::fmin(curr_right_bound_lane - expand_lane_width[i].second, 
+                            std::get<1>(convergent_abc_bound[i])),
+                  convergent_abc_start_bound[i].second);
 
     // 3. Update the boundary by adc bound.
     double width_limited_by_kappa = GetWidthAccordingKappa(
@@ -2391,6 +2421,69 @@ PathBoundDecider::NudgeObstacleAddtionalBuffer() {
   }
 
   return {0.0, 0.0};
+}
+
+bool PathBoundDecider::PlanningStartPointState(
+    const Frame& frame, const ReferenceLineInfo& reference_line_info,
+    const PathBound& path_bound,
+    std::vector<std::pair<double, double>>* const convergent_abc_bound) {
+
+  if (convergent_abc_bound == nullptr) {
+    AERROR << "Input ptr is nullptr.";
+    return false;
+  }
+  
+  pnc::TrajectoryPoint planning_start_point = frame.planning_start_point();
+  const auto& reference_line = reference_line_info.reference_line();
+
+  const double start_x = planning_start_point.path_point().x();
+  const double start_y = planning_start_point.path_point().y();
+  const pnc::PathPoint matched_reference_pt = 
+      pnc::PathMatcher::MatchToPath(reference_line.reference_points(), 
+                                    start_x, start_y);
+  double l = std::hypot(start_x - matched_reference_pt.x(), 
+                        start_y - matched_reference_pt.y());
+  const double dx = start_x - matched_reference_pt.x();
+  const double dy = start_y - matched_reference_pt.y();
+  const double cross = dy * std::cos(matched_reference_pt.theta()) - 
+                       dx * std::sin(matched_reference_pt.theta());
+  l = (cross > 0.0 ? 1.0 : -1.0) * l;
+
+  double tractor_theta_error = 
+      pnc::NormalizeAngle(planning_start_point.path_point().theta() - 
+                          matched_reference_pt.theta());
+
+  double wheel_base = pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+
+  double l_front_axle = l + wheel_base * std::sin(tractor_theta_error);
+  double l_min = l_front_axle - GetBufferBetweenADCCenterAndEdge() - 0.3;
+  double l_max = l_front_axle + GetBufferBetweenADCCenterAndEdge() + 0.3;
+
+  int bound_size = static_cast<int>(path_bound.size());
+  double bound_start_s = std::get<0>(path_bound.front());
+  convergent_abc_bound->resize(bound_size);
+
+  for (size_t i = 0; i < bound_size; ++i) {
+    double ds = std::get<0>(path_bound[i]) - bound_start_s;
+    if (ds < task_config_.adc_bound_convergence_start_s() + pnc::kMathEpsilon) {
+      convergent_abc_bound->at(i).first = l_max;
+      convergent_abc_bound->at(i).second = l_min;
+    } else {
+      double ratio = std::exp(-task_config_.adc_bound_convergence_rate() * 
+                                (ds - task_config_.adc_bound_convergence_start_s()));
+      double left_adc_width = l_max * ratio;
+      double right_adc_width = l_min * ratio;
+      convergent_abc_bound->at(i).first = left_adc_width;
+      convergent_abc_bound->at(i).second = right_adc_width;
+    }
+  }
+
+  return true;
+  // if (pnc::TruckStateProvider::is_trailer_jointed()) {
+  //   double trailer_theta_error =
+  //       pnc::NormalizeAngle(planning_start_point.path_point().theta_sub() - 
+  //                           planning_start_point.path_point().theta());
+  // }
 }
 
 void PathBoundDecider::DrawPullOverInfo(

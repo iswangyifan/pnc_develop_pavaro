@@ -244,7 +244,7 @@ default_task_config: {
   path_decider_config {
     enabled: true
     lateral_ignore_buffer: 3
-    static_obstacle_buffer: 0.3
+    static_obstacle_buffer: 0.5
     stop_distance: 0.0
     short_path_length_threshold: 20
     min_reference_line_remain_length: 80
@@ -256,7 +256,7 @@ default_task_config: {
   task_type: ST_GRAPH_DECIDER
   st_graph_decider_config {
     enabled: true
-    boundary_buffer_l: 0.1
+    boundary_buffer_l: 0.6
     max_centric_acceleration_limit: 1.0
     minimal_kappa: 0.00001
     lowest_speed: 0.0
