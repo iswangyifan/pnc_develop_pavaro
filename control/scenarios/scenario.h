@@ -5,14 +5,15 @@
 #ifndef CONTROL_SCENARIOS_SCENARIO_H_
 #define CONTROL_SCENARIOS_SCENARIO_H_
 
-#include <unordered_map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 
-#include "tasks/task.h"
-#include "tasks/task_factory.h"
 #include "scenario_config.pb.h"
 #include "task_config.pb.h"
+#include "tasks/task.h"
+#include "tasks/task_factory.h"
+
 
 namespace deepway {
 namespace control {

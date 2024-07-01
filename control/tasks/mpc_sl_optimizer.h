@@ -6,14 +6,14 @@
 #define CONTROL_TASKS_MPC_SL_OPTIMIZER_H_
 
 #include "Eigen/Core"
-#include "common/math/interpolation_1d_linear.h"
-#include "common/truck_config/truck_config_provider.h"
-#include "common/truck_state/truck_state_provider.h"
 #include "common/dependency_injector.h"
+#include "common/math/interpolation_1d_linear.h"
 #include "common/mpc_simple_solver.h"
 #include "common/mpc_sl_solver.h"
 #include "common/mpc_solver.h"
 #include "common/trajectory_analyzer.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "tasks/task.h"
 
 namespace deepway {
@@ -89,8 +89,7 @@ class MpcSlOptimizer : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_bound_table_;
 
   std::unique_ptr<pnc::Interpolation1DLinear> kappa_lateral_table_;
-    std::unique_ptr<pnc::Interpolation1DLinear> kappa_steer_table_;
-
+  std::unique_ptr<pnc::Interpolation1DLinear> kappa_steer_table_;
 
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;

@@ -8,9 +8,10 @@
 #include <memory>
 #include <unordered_map>
 
-#include "tasks/task.h"
 #include "control_config.pb.h"
 #include "task_config.pb.h"
+#include "tasks/task.h"
+
 
 namespace deepway {
 namespace control {

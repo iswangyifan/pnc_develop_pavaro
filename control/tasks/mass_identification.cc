@@ -350,8 +350,7 @@ void MassIdentification::EstimateVehicleMassMethodTwo() {
     double vehicle_mass_sum = std::accumulate(vehicle_mass_buffer_.begin(),
                                               vehicle_mass_buffer_.end(), 0.0);
     double vehicle_mass_mean =
-        vehicle_mass_sum /
-        static_cast<double>(vehicle_mass_buffer_.size());
+        vehicle_mass_sum / static_cast<double>(vehicle_mass_buffer_.size());
     ADEBUG << "vehicle_mass_mean: " << vehicle_mass_mean;
 
     if (std::fabs(vehicle_mass_mean) < 17946) {
@@ -393,8 +392,7 @@ void MassIdentification::EstimateVehicleMassMethodThree() {
         double vehicle_mass_sum = std::accumulate(
             vehicle_mass_buffer_.begin(), vehicle_mass_buffer_.end(), 0.0);
         double vehicle_mass_mean =
-            vehicle_mass_sum /
-            static_cast<double>(vehicle_mass_buffer_.size());
+            vehicle_mass_sum / static_cast<double>(vehicle_mass_buffer_.size());
         ADEBUG << "vehicle_mass_mean: " << vehicle_mass_mean;
 
         if (std::fabs(vehicle_mass_mean) < 10000) {

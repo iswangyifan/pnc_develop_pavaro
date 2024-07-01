@@ -6,9 +6,9 @@
 
 #include <iomanip>
 
+#include "common/control_gflags.h"
 #include "common/math/math_utils.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "common/control_gflags.h"
 #include "math.h"
 
 namespace deepway {

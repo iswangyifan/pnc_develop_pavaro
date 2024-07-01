@@ -8,12 +8,11 @@
 #include <memory>
 #include <string>
 
-#include "common/time/time.h"
-#include "control.pb.h"
 #include "common/dependency_injector.h"
 #include "common/local_view.h"
+#include "common/time/time.h"
+#include "control.pb.h"
 #include "task_config.pb.h"
-
 
 namespace deepway {
 namespace control {

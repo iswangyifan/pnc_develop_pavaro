@@ -194,7 +194,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                     .kappa()) > 0.02) {
     steer_rate_limited_by_speed *= 2;
   }
-  AINFO << "steer_rate_limited_by_speed: " << steer_rate_limited_by_speed * 1423.9;
+  AINFO << "steer_rate_limited_by_speed: "
+        << steer_rate_limited_by_speed * 1423.9;
 
   steer_angle = pnc::Clamp(
       steer_angle,

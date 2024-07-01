@@ -6,12 +6,12 @@
 
 #include <iomanip>
 
+#include "common/control_gflags.h"
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
-#include "common/control_gflags.h"
 #include "tf2/utils.h"
 
 void ControlNode::DeclareParameter() {
@@ -39,7 +39,8 @@ void ControlNode::ResetFilePath() {
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
 }
 
-ControlNode::ControlNode(const rclcpp::NodeOptions& options) : Node("control",options) {
+ControlNode::ControlNode(const rclcpp::NodeOptions& options)
+    : Node("control", options) {
   DeclareParameter();
   LoadYamlConfig();
 
@@ -403,7 +404,6 @@ void ControlNode::Run() {
     temp_marker_array.markers.push_back(delete_marker);
     marker_writer_->publish(temp_marker_array);
   }
-  
 
   control_node_cost_time_ =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
@@ -685,25 +685,28 @@ void ControlNode::PlanningTrajectoriesVisualization(
   planning_marker.color.b = 0.0f;
   planning_marker.color.a = 1.0;
 
-  const int32_t index = control_.Injector()->matched_point_index();
-  const int32_t start_index = (index - 100) < 0 ? 0 : (index - 100);
-  const int32_t end_index =
+  const size_t index = control_.Injector()->matched_point_index();
+  const size_t start_index = (index - 100) < 0 ? 0 : (index - 100);
+  const size_t end_index =
       (index + 100) < local_view.trajectory->trajectory_point().size() - 1
           ? (index + 100)
           : local_view.trajectory->trajectory_point().size() - 1;
 
-  for (int i = start_index; i < end_index; ++i) {
+  for (size_t i = start_index; i < end_index; ++i) {
     geometry_msgs::msg::Point start_point;
     start_point.x =
-        local_view.trajectory->trajectory_point()[i].path_point().x();
+        local_view.trajectory->trajectory_point()[static_cast<int>(i)]
+            .path_point()
+            .x();
     start_point.y =
-        local_view.trajectory->trajectory_point()[i].path_point().y();
+        local_view.trajectory->trajectory_point()[static_cast<int>(i)]
+            .path_point()
+            .y();
     planning_marker.points.push_back(start_point);
   }
 
   marker_array_.markers.push_back(planning_marker);
 }
-
 
 #include <rclcpp_components/register_node_macro.hpp>
 

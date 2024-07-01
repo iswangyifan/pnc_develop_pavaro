@@ -5,14 +5,15 @@
 #ifndef CONTROL_PROCESSORS_PRE_PROCESSOR_H_
 #define CONTROL_PROCESSORS_PRE_PROCESSOR_H_
 
-#include "common/truck_state/truck_state_provider.h"
-#include "common/util/coordinate.h"
-#include "control.pb.h"
 #include "common/control_gflags.h"
 #include "common/dependency_injector.h"
 #include "common/local_view.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "common/util/coordinate.h"
+#include "control.pb.h"
 #include "control_config.pb.h"
 #include "planning.pb.h"
+
 
 namespace deepway {
 namespace control {

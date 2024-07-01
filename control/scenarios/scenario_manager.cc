@@ -12,7 +12,8 @@ namespace control {
 
 // load configs of different scenarios and store in table config_map_
 bool ScenarioManager::RegisterScenarios() {
-  ADEBUG <<"scenario_lane_follow_config_file: " << FLAGS_control_scenario_lane_follow_config_file;
+  ADEBUG << "scenario_lane_follow_config_file: "
+         << FLAGS_control_scenario_lane_follow_config_file;
   auto ret = Scenario::LoadConfig(
       FLAGS_control_scenario_lane_follow_config_file,
       &config_map_[pnc::ScenarioType::CONTROL_LANE_FOLLOW]);

@@ -6,8 +6,9 @@
 
 #include <iomanip>
 
-#include "common/logger/logger.h"
 #include "common/control_gflags.h"
+#include "common/logger/logger.h"
+
 
 namespace deepway {
 namespace control {
@@ -228,8 +229,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
   }
 
-  size_t index = trajectory_analyzer_.IndexStart();
-  injector_->set_matched_point_index(index);
+  injector_->set_matched_point_index(trajectory_analyzer_.IndexStart());
 
   ADEBUG << "find_matched_point_time = "
          << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
@@ -271,7 +271,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   // enable_endpoint_lat_compensation
   if (config_.enable_endpoint_lat_compensation()) {
-    const int stop_index = trajectory_analyzer_.trajectory_points().size() - 1;
+    const int stop_index =
+        static_cast<int>(trajectory_analyzer_.trajectory_points().size() - 1);
     path_remain_ =
         trajectory_analyzer_.trajectory_points()[stop_index].path_point().s() -
         s_matched;
@@ -380,7 +381,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     mpc_failure_count_++;
     AERROR << "MPC solver failed, count: " << mpc_failure_count_;
     debug->set_solve_status(mpc_solver_->SolveStatus());
-    debug->set_iteration_number(mpc_solver_->IterationNumber());
+    debug->set_iteration_number(
+        static_cast<double>(mpc_solver_->IterationNumber()));
     // calculate failure at first time
     if (pre_control_cmd_.empty()) {
       AERROR << "MPC solver failed at first time!";
@@ -399,7 +401,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   } else {
     debug->set_solve_status(mpc_solver_->SolveStatus());
-    debug->set_iteration_number(mpc_solver_->IterationNumber());
+    debug->set_iteration_number(
+        static_cast<double>(mpc_solver_->IterationNumber()));
     mpc_failure_count_ = 0;
     // ADEBUG << "MPC solver success !";
   }
@@ -522,7 +525,8 @@ void MpcOptimizer::CalculateHeadingBiasByKappa() {
     total_kappa += point.path_point().kappa();
     // ADEBUG << "kappa = " << point.path_point().kappa();
   }
-  double average_kappa = total_kappa / resample_trajectory_.size();
+  double average_kappa =
+      total_kappa / static_cast<double>(resample_trajectory_.size());
   ADEBUG << "resample_trajectory_, total_kappa = " << total_kappa
          << ", average_kappa = " << average_kappa;
   const double lower_kappa = 0.005;

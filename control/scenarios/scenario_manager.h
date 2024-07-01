@@ -9,10 +9,9 @@
 #include <unordered_map>
 
 #include "common/dependency_injector.h"
-#include "scenarios/scenario.h"
 #include "control_config.pb.h"
 #include "scenario_config.pb.h"
-
+#include "scenarios/scenario.h"
 
 namespace deepway {
 namespace control {

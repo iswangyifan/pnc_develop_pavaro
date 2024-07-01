@@ -31,8 +31,8 @@ int main(int argc, char const* argv[]) {
   boost::program_options::variables_map vm;
   try {
     boost::program_options::store(
-        boost::program_options::parse_command_line(other_args.size(),
-                                                   other_args.data(), desc),
+        boost::program_options::parse_command_line(
+            static_cast<int>(other_args.size()), other_args.data(), desc),
         vm);
   } catch (...) {
     vm.count("help");
