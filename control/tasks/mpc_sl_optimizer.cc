@@ -1195,6 +1195,9 @@ void MpcSlOptimizer::PerformanceAnalysis(
   cost_of_control_steer /= total_cost;
   double control_cost_precept =
       (cost_of_control_acc + cost_of_control_steer) * 100.0;
+
+  debug->set_steer_cost_precept(cost_of_control_steer * 100.0);
+  debug->set_acceleration_cost_precept(cost_of_control_acc * 100.0);
   debug->set_control_cost_precept(control_cost_precept);
 
   cost_of_control_rate_acc /= total_cost;

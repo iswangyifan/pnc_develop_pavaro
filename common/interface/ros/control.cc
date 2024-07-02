@@ -313,6 +313,11 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.mpc_sl_debug.cost_of_speed =
       proto.debug().mpc_sl_debug().cost_of_speed();
 
+  msg->debug.mpc_sl_debug.reserve_1 =
+      proto.debug().mpc_sl_debug().steer_cost_precept();
+  msg->debug.mpc_sl_debug.reserve_2 =
+      proto.debug().mpc_sl_debug().acceleration_cost_precept();
+
   // error code
   switch (proto.error_code()) {
     case ErrorCode::CONTROL_ERROR:
