@@ -458,6 +458,10 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
   left_lane_back_obs_index_ = -1;
   right_lane_front_obs_index_ = -1;
   right_lane_back_obs_index_ = -1;
+  left_left_lane_front_obs_index_ = -1;
+  left_left_lane_front_obs_index_ = -1;
+  right_right_lane_front_obs_index_ = -1;
+  right_right_lane_back_obs_index_ = -1;
 
   // Init distance between obstacle and ego.
   current_lane_closest_obs_dist_front_ = std::numeric_limits<float>::max();
@@ -466,6 +470,10 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
   left_lane_closest_obs_dist_back_ = std::numeric_limits<float>::max();
   right_lane_closest_obs_dist_front_ = std::numeric_limits<float>::max();
   right_lane_closest_obs_dist_back_ = std::numeric_limits<float>::max();
+  left_left_lane_closest_obs_dist_front_ = std::numeric_limits<float>::max();
+  left_left_lane_closest_obs_dist_back_ = std::numeric_limits<float>::max();
+  right_right_lane_closest_obs_dist_front_ = std::numeric_limits<float>::max();
+  right_right_lane_closest_obs_dist_back_ = std::numeric_limits<float>::max();
 
   if (frame->obstacles().empty()) {
     return;
@@ -488,7 +496,8 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
     i++;
     // judge if obstacle is in current lane
     SLBoundary obstacle_sl_boundary_cur, obstacle_sl_boundary_left,
-        obstacle_sl_boundary_right;
+        obstacle_sl_boundary_right, obstacle_sl_boundary_left_left,
+        obstacle_sl_boundary_right_right;
     Obstacle* obstacle_in_cur_ref =
         cur_reference_line_info_->path_decision()->Find(iter->id());
     if (obstacle_in_cur_ref) {
@@ -502,7 +511,6 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
         obstacle_sl_boundary_left = obstacle_in_left_ref->sl_boundary();
       }
     }
-
     Obstacle* obstacle_in_right_ref = nullptr;
     if (right_reference_line_info_) {
       obstacle_in_right_ref =
@@ -511,6 +519,25 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
         obstacle_sl_boundary_right = obstacle_in_right_ref->sl_boundary();
       }
     }
+    Obstacle* obstacle_in_left_left_ref = nullptr;
+    if (left_left_reference_line_info_) {
+      obstacle_in_left_left_ref =
+          left_left_reference_line_info_->path_decision()->Find(iter->id());
+      if (obstacle_in_left_left_ref) {
+        obstacle_sl_boundary_left_left =
+            obstacle_in_left_left_ref->sl_boundary();
+      }
+    }
+    Obstacle* obstacle_in_right_right_ref = nullptr;
+    if (right_right_reference_line_info_) {
+      obstacle_in_right_right_ref =
+          right_right_reference_line_info_->path_decision()->Find(iter->id());
+      if (obstacle_in_right_right_ref) {
+        obstacle_sl_boundary_right_right =
+            obstacle_in_right_right_ref->sl_boundary();
+      }
+    }
+
     pnc::SLPoint obstacle_sl;
     pnc::Vec2d obstacle_xy{iter->perception_obstacle().position().x(),
                            iter->perception_obstacle().position().y()};
@@ -557,6 +584,27 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
       obs_state = std::make_pair(
           state, obstacle_in_right_ref->perception_obstacle().length());
       right_lane_obstacles_.push_back(obs_state);
+    }
+    if (left_left_reference_line_info_ && obstacle_in_left_left_ref &&
+        obstacle_in_cur_ref &&
+        left_left_reference_line_info_->reference_line().IsOnLane(
+            obstacle_sl_boundary_left_left, 0.3)) {
+      UpdateDecisionObsIndex(
+          i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
+          obstacle_sl_boundary_cur, &left_left_lane_closest_obs_dist_front_,
+          &left_left_lane_closest_obs_dist_back_,
+          &left_left_lane_front_obs_index_, &left_left_lane_back_obs_index_);
+    }
+    if (right_right_reference_line_info_ && obstacle_in_right_right_ref &&
+        obstacle_in_cur_ref &&
+        right_right_reference_line_info_->reference_line().IsOnLane(
+            obstacle_sl_boundary_right_right, 0.3)) {
+      UpdateDecisionObsIndex(i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
+                             obstacle_sl_boundary_cur,
+                             &right_right_lane_closest_obs_dist_front_,
+                             &right_right_lane_closest_obs_dist_back_,
+                             &right_right_lane_front_obs_index_,
+                             &right_right_lane_back_obs_index_);
     }
   }
   std::sort(left_lane_obstacles_.begin(), left_lane_obstacles_.end(),
@@ -641,6 +689,48 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
          << (right_lane_back_obs_index_ > 0
                  ? (frame->obstacles()[right_lane_back_obs_index_]
                         ? frame->obstacles()[right_lane_back_obs_index_]->id()
+                        : "none")
+                 : "none");
+
+  ADEBUG << "distance between ego and nearest left left front obstacle = "
+         << left_left_lane_closest_obs_dist_front_;
+  ADEBUG << "distance between ego and nearest left left back obstacle = "
+         << left_left_lane_closest_obs_dist_back_;
+  ADEBUG
+      << "left left front obstacle index = " << left_left_lane_front_obs_index_
+      << ", id: "
+      << (left_left_lane_front_obs_index_ > 0
+              ? (frame->obstacles()[left_left_lane_front_obs_index_]
+                     ? frame->obstacles()[left_left_lane_front_obs_index_]->id()
+                     : "none")
+              : "none");
+  ADEBUG
+      << "left left back obstacle index = " << left_left_lane_back_obs_index_
+      << ", id: "
+      << (left_left_lane_back_obs_index_ > 0
+              ? (frame->obstacles()[left_left_lane_back_obs_index_]
+                     ? frame->obstacles()[left_left_lane_back_obs_index_]->id()
+                     : "none")
+              : "none");
+
+  ADEBUG << "distance between ego and nearest right right front obstacle = "
+         << right_right_lane_closest_obs_dist_front_;
+  ADEBUG << "distance between ego and nearest right right back obstacle = "
+         << right_right_lane_closest_obs_dist_back_;
+  ADEBUG << "right right front obstacle index = "
+         << right_right_lane_front_obs_index_ << ", id: "
+         << (right_right_lane_front_obs_index_ > 0
+                 ? (frame->obstacles()[right_right_lane_front_obs_index_]
+                        ? frame->obstacles()[right_right_lane_front_obs_index_]
+                              ->id()
+                        : "none")
+                 : "none");
+  ADEBUG << "right right back obstacle index = "
+         << right_right_lane_back_obs_index_ << ", id: "
+         << (right_right_lane_back_obs_index_ > 0
+                 ? (frame->obstacles()[right_right_lane_back_obs_index_]
+                        ? frame->obstacles()[right_right_lane_back_obs_index_]
+                              ->id()
                         : "none")
                  : "none");
 }
@@ -832,6 +922,13 @@ bool LaneDecider::CheckAheadObsIsStatic(
                           "obstacle";
                 *direction = LaneChangeDirection::LEFT;
                 return true;
+              } else {
+                if (left_left_reference_line_info_ &&
+                    left_left_lane_front_obs_index_ < 0) {
+                  ADEBUG << "left left lane has no front obstacle";
+                  *direction = LaneChangeDirection::LEFT;
+                  return true;
+                }
               }
               if (obst_left_ptr->id() == obst_ptr->id()) {
                 pnc::SLPoint obst_sl_cur, obst_sl_left;
@@ -851,26 +948,15 @@ bool LaneDecider::CheckAheadObsIsStatic(
                     RoadTopologyHelper::Instance()->HasOverlap(
                         left_reference_line_info_->reference_line().id(),
                         obst_sl_left.s())) {
-                  pnc::LaneOrder left_lane_order =
-                      left_reference_line_info_->reference_line().lane_order();
-                  auto reference_line_infos = frame->GetReferenceLineInfos();
-                  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator
-                      ref_iter = std::find_if(
-                          reference_line_infos.begin(),
-                          reference_line_infos.end(),
-                          [&](std::shared_ptr<planning::ReferenceLineInfo>&
-                                  ref) {
-                            return ref->reference_line().lane_order() ==
-                                   left_lane_order + 1;
-                          });
-                  if (ref_iter != reference_line_infos.end()) {
+                  if (left_left_reference_line_info_ &&
+                      left_left_lane_front_obs_index_ < 0) {
                     ADEBUG << "obst in left lane and in cur lane is the same "
                               "one, left and cur lane are overlapped, and has "
                               "a left left lane";
                     *direction = LaneChangeDirection::LEFT;
-                    ADEBUG
-                        << "enable reckless lane change due to static obst on "
-                           "overlapped lane";
+                    // ADEBUG
+                    //     << "enable reckless lane change due to static obst on "
+                    //        "overlapped lane";
                     // reckless_lane_change_ = true;
                     return true;
                   }
