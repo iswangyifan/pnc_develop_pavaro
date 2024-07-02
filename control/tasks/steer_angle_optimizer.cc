@@ -194,7 +194,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                     .kappa()) > 0.02) {
     steer_rate_limited_by_speed *= 2;
   }
-  AINFO << "steer_rate_limited_by_speed: " << steer_rate_limited_by_speed * 1423.9;
+  AINFO << "steer_rate_limited_by_speed: "
+        << steer_rate_limited_by_speed * 1423.9;
 
   steer_angle = pnc::Clamp(
       steer_angle,
@@ -224,8 +225,6 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   steer_angle = pnc::Clamp(steer_angle, -1 * max_steer_degree_,
                            max_steer_degree_);  // rad
   ADEBUG << "steer_angle after physics limit: " << steer_angle << " rad.";
-  double steering_angle_rate =
-      (steer_angle - pre_steering_angle_) / FLAGS_control_period;  // rad/s
 
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
       local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
@@ -235,8 +234,6 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // 7. final steer command
   double steering_angle_command =
       steer_angle * steer_ratio_ * 180 / M_PI;  // deg
-  double steering_angle_rate_command =
-      steering_angle_rate * steer_ratio_ * 180 / M_PI;  // deg/s
   pre_steering_angle_ = steer_angle;
 
   ADEBUG << "steer_angle command before offset: " << steering_angle_command

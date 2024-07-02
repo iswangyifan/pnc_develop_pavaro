@@ -45,10 +45,10 @@ class DependencyInjector {
   void set_jerk(const double jerk) { jerk_ = jerk; }
   const double jerk() { return jerk_; }
 
-  void set_matched_point_index(const int32_t matched_point_index) {
+  void set_matched_point_index(const size_t matched_point_index) {
     matched_point_index_ = matched_point_index;
   }
-  const int32_t matched_point_index() { return matched_point_index_; }
+  const size_t matched_point_index() { return matched_point_index_; }
 
  private:
   // control status, internal state;
@@ -64,7 +64,7 @@ class DependencyInjector {
   double steering_;
   double jerk_;
 
-  int32_t matched_point_index_;
+  size_t matched_point_index_;
 };
 }  // namespace control
 }  // namespace deepway

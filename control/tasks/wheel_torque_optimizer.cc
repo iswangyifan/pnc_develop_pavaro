@@ -6,9 +6,9 @@
 
 #include <iomanip>
 
+#include "common/control_gflags.h"
 #include "common/math/math_utils.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "common/control_gflags.h"
 #include "math.h"
 
 namespace deepway {
@@ -484,6 +484,10 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
     const pnc::GearPosition &gear_position, ControlCommand *const cmd) {
   cmd->set_gear(pnc::GearPosition::GEAR_D);
   // ADEBUG << "gear_position: " << cmd->gear();
+
+  if (gear_position != pnc::GearPosition::GEAR_D) {
+    //------------------
+  }
 }
 
 void WheelTorqueOptimizer::Reset() {

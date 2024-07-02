@@ -33,6 +33,10 @@ void MpcXySolver::Init(const MpcSolverConfig &config,
 
   constraint_num_ = 2 * total_param_num_ - control_dim_;
 
+  if (delta_steer > 0.0) {
+    //--------------
+  }
+
   // settings
   settings_ = reinterpret_cast<OSQPSettings *>(c_malloc(sizeof(OSQPSettings)));
   if (settings_ != nullptr) {

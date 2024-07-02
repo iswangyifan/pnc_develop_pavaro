@@ -6,7 +6,6 @@
 
 #include "common/time/time.h"
 
-
 namespace deepway {
 namespace control {
 
@@ -18,7 +17,7 @@ bool LaneFollowScenario::Process(const LocalView& local_view,
   }
 
   for (auto* task : task_list_) {
-    const auto start_time = pnc::Time::NowInMilliSeconds();
+    // const auto start_time = pnc::Time::NowInMilliSeconds();
     auto ret = task->Execute(local_view, cmd);
     // ADEBUG << "current task: " << task->name() << ", Execute cost time: "
     //        << pnc::Time::NowInMilliSeconds() - start_time << " ms.";
@@ -32,8 +31,7 @@ bool LaneFollowScenario::Process(const LocalView& local_view,
   return true;
 }
 
-bool LaneFollowScenario::Reset()
-{
+bool LaneFollowScenario::Reset() {
   if (current_task_ == nullptr) {
     AERROR << "Current task is a null pointer.";
     return false;
@@ -45,7 +43,6 @@ bool LaneFollowScenario::Reset()
   }
   return true;
 }
-
 
 }  // namespace control
 }  // namespace deepway

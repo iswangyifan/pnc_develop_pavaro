@@ -9,11 +9,12 @@
 
 #include "Eigen/Core"
 #include "common/math/interpolation_1d_linear.h"
-#include "common/truck_config/truck_config_provider.h"
 #include "common/mpc_solver.h"
 #include "common/mpc_xy_solver.h"
 #include "common/trajectory_analyzer.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "tasks/task.h"
+
 
 namespace deepway {
 namespace control {
@@ -39,8 +40,8 @@ class MpcOptimizer : public Task {
                              ControlCommand* const cmd);
   void UpdateMatrixStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
-  void UpdateStateMatrix(MpcDebug* const debug);
-  void UpdateQRMatrix(MpcDebug* const debug);
+  void UpdateStateMatrix();
+  void UpdateQRMatrix();
   void UpdateControlBound();
   void CalculatePredictedTrajectory(
       const std::vector<double>* const predicted_state, MpcDebug* const debug);

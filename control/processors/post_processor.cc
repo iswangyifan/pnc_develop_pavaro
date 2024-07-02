@@ -172,7 +172,7 @@ void PostProcessor::ControlVisualization(
   line_predicted_theta->set_label("predicted");
   (*line_predicted_theta->mutable_properties())["color"] = "r";
 
-  for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+  for (int i = 0; i < predicted_trajectory.size(); i++) {
     pnc::Point2D *point2d = line_resample_theta->add_point();
     point2d->set_x(predicted_trajectory[i].relative_time());
     point2d->set_y(resample_trajectory[i].path_point().theta());
@@ -211,7 +211,7 @@ void PostProcessor::ControlVisualization(
   line_predicted_speed->set_label("predicted");
   (*line_predicted_speed->mutable_properties())["color"] = "r";
 
-  for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+  for (int i = 0; i < predicted_trajectory.size(); i++) {
     pnc::Point2D *point2d = line_resample_speed->add_point();
     point2d->set_x(predicted_trajectory[i].relative_time());
     point2d->set_y(resample_trajectory[i].v());
@@ -251,7 +251,7 @@ void PostProcessor::ControlVisualization(
   line_predicted_acc->set_label("predicted");
   (*line_predicted_acc->mutable_properties())["color"] = "r";
 
-  for (size_t i = 1; i < predicted_trajectory.size(); i++) {
+  for (int i = 1; i < predicted_trajectory.size(); i++) {
     pnc::Point2D *point2d = line_resample_acc->add_point();
     point2d->set_x(predicted_trajectory[i].relative_time());
     point2d->set_y(resample_trajectory[i].a());
@@ -280,7 +280,7 @@ void PostProcessor::ControlVisualization(
 // line_predicted_steer->set_label("predicted");
 // (*line_predicted_steer->mutable_properties())["color"] = "r";
 
-// for (size_t i = 0; i < predicted_trajectory.size(); i++) {
+// for (int i = 0; i < predicted_trajectory.size(); i++) {
 //   pnc::Point2D *point2d = line_resample_steer->add_point();
 //   point2d->set_x(predicted_trajectory[i].relative_time());
 //   point2d->set_y(resample_trajectory[i].path_point().theta());

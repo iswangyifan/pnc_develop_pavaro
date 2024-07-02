@@ -76,7 +76,7 @@ void SteeringOffsetEstimator::UpdateSteeringOffset(
 
   steering_offset_ = std::accumulate(std::begin(steering_offset_storage_),
                                      std::end(steering_offset_storage_), 0.0) /
-                     std::size(steering_offset_storage_);
+                     static_cast<double>(steering_offset_storage_.size());
 }
 
 double SteeringOffsetEstimator::SteeringOffset() const {

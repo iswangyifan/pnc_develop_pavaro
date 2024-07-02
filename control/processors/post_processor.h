@@ -6,13 +6,14 @@
 
 #include <memory>
 
-#include "common/truck_config/truck_config_provider.h"
-#include "common/truck_state/truck_state_provider.h"
-#include "control.pb.h"
 #include "common/control_gflags.h"
 #include "common/dependency_injector.h"
 #include "common/local_view.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "control.pb.h"
 #include "control_config.pb.h"
+
 
 namespace deepway {
 namespace control {

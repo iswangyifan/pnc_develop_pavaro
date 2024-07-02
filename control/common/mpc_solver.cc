@@ -129,7 +129,7 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
          << ", number of iterations taken:" << osqp_workspace->info->iter
          << ", total time (seconds): " << osqp_workspace->info->run_time;
 
-  solve_status_ = osqp_workspace->info->status_val;
+  solve_status_ = static_cast<int>(osqp_workspace->info->status_val);
   iteration_number_ = osqp_workspace->info->iter;
 
   bool succeed =

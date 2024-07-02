@@ -76,6 +76,10 @@ std::shared_ptr<Task> TaskFactory::CreateTask(
     AERROR << "task_ptr->Init(task_config) Failed !";
     return nullptr;
   }
+
+  if (injector != nullptr) {
+    //------------------
+  }
   ADEBUG << "CreateTask success !";
   return task_ptr;
 }

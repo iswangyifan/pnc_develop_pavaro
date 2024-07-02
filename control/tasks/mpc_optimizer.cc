@@ -6,8 +6,9 @@
 
 #include <iomanip>
 
-#include "common/logger/logger.h"
 #include "common/control_gflags.h"
+#include "common/logger/logger.h"
+
 
 namespace deepway {
 namespace control {
@@ -228,8 +229,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
   }
 
-  size_t index = trajectory_analyzer_.IndexStart();
-  injector_->set_matched_point_index(index);
+  injector_->set_matched_point_index(trajectory_analyzer_.IndexStart());
 
   ADEBUG << "find_matched_point_time = "
          << pnc::Time::NowInMilliSeconds() - find_matched_point_time << " ms. ";
@@ -271,7 +271,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   // enable_endpoint_lat_compensation
   if (config_.enable_endpoint_lat_compensation()) {
-    const int stop_index = trajectory_analyzer_.trajectory_points().size() - 1;
+    const int stop_index =
+        static_cast<int>(trajectory_analyzer_.trajectory_points().size() - 1);
     path_remain_ =
         trajectory_analyzer_.trajectory_points()[stop_index].path_point().s() -
         s_matched;
@@ -299,7 +300,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     // return false;
   }
 
-  UpdateStateMatrix(debug);
+  UpdateStateMatrix();
 
   // resample trajectory with mpc sampling time
   std::vector<double> mpc_sample_time;
@@ -343,7 +344,7 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   UpdateMatrixStateBound(resample_trajectory_);
 
   // update Q R
-  UpdateQRMatrix(debug);
+  UpdateQRMatrix();
 
   double steer_angle_raw = 0.0;
   double acc_raw = 0.0;
@@ -380,7 +381,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
     mpc_failure_count_++;
     AERROR << "MPC solver failed, count: " << mpc_failure_count_;
     debug->set_solve_status(mpc_solver_->SolveStatus());
-    debug->set_iteration_number(mpc_solver_->IterationNumber());
+    debug->set_iteration_number(
+        static_cast<double>(mpc_solver_->IterationNumber()));
     // calculate failure at first time
     if (pre_control_cmd_.empty()) {
       AERROR << "MPC solver failed at first time!";
@@ -399,7 +401,8 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   } else {
     debug->set_solve_status(mpc_solver_->SolveStatus());
-    debug->set_iteration_number(mpc_solver_->IterationNumber());
+    debug->set_iteration_number(
+        static_cast<double>(mpc_solver_->IterationNumber()));
     mpc_failure_count_ = 0;
     // ADEBUG << "MPC solver success !";
   }
@@ -522,7 +525,8 @@ void MpcOptimizer::CalculateHeadingBiasByKappa() {
     total_kappa += point.path_point().kappa();
     // ADEBUG << "kappa = " << point.path_point().kappa();
   }
-  double average_kappa = total_kappa / resample_trajectory_.size();
+  double average_kappa =
+      total_kappa / static_cast<double>(resample_trajectory_.size());
   ADEBUG << "resample_trajectory_, total_kappa = " << total_kappa
          << ", average_kappa = " << average_kappa;
   const double lower_kappa = 0.005;
@@ -541,7 +545,7 @@ void MpcOptimizer::CalculateHeadingBiasByKappa() {
   ADEBUG << "heading_bias_ = " << heading_bias_;
 }
 
-void MpcOptimizer::UpdateStateMatrix(MpcDebug* const debug) {
+void MpcOptimizer::UpdateStateMatrix() {
   matrix_state_(0) = 0.0;
   matrix_state_(1) = 0.0;
   matrix_state_(2) = pnc::TruckStateProvider::speed();
@@ -561,7 +565,6 @@ void MpcOptimizer::UpdateMatrixStateBound(
   Eigen::VectorXd upper_state_bound = Eigen::VectorXd::Zero(state_size_);
 
   // update matrix, A B C. based on reference point
-  int index = 0;
   reference_acceleration_sum_ = 0;
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double v = std::max(2.0, resample_trajectory[i].v());
@@ -604,7 +607,7 @@ void MpcOptimizer::UpdateMatrixStateBound(
   }
 }
 
-void MpcOptimizer::UpdateQRMatrix(MpcDebug* const debug) {
+void MpcOptimizer::UpdateQRMatrix() {
   if (config_.enable_gain_scheduler()) {
     matrix_q_updated_(1, 1) =
         matrix_q_(1, 1) * lat_err_interpolation_table_->Interpolate(

@@ -44,8 +44,8 @@ class ControlNode : public rclcpp::Node {
   void GetLocalization(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
   // trailer angle info
-  void GetTrailerDetectionInfo(
-      const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
+//   void GetTrailerDetectionInfo(
+//       const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
 
   // chassis info
   void GetBrakeInfo(const chassis_msgs::msg::BrakeInfo::SharedPtr msg);
@@ -79,12 +79,12 @@ class ControlNode : public rclcpp::Node {
   rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_reader_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
       vehicle_speed_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
-      wheel_speed_reader_;
+//   rclcpp::Subscription<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
+//       wheel_speed_reader_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       vehicle_body_reader_;
-  rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
-      trailer_angle_reader_;
+//   rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
+//       trailer_angle_reader_;
 
   // marker for predicted trajectory debug
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr

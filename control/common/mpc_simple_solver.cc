@@ -38,6 +38,10 @@ void MpcSimpleSolver::Init(const MpcSolverConfig &config,
   matrix_u_lower_ = Eigen::VectorXd::Zero(control_dim_);
   matrix_u_upper_ = Eigen::VectorXd::Zero(control_dim_);
 
+  if (delta_steer > 0.0) {
+    //--------------
+  }
+
   // settings
   settings_ = reinterpret_cast<OSQPSettings *>(c_malloc(sizeof(OSQPSettings)));
   if (settings_ != nullptr) {
@@ -252,13 +256,12 @@ void MpcSimpleSolver::CalculateConstraintVectors(
   // state constraints
   for (size_t i = 0; i < prediction_horizon_ + 1; i++) {
     Eigen::VectorXd delta = matrix_x_ref_[i] - delta_state_;
-    if(delta(3) < 0.01) {
+    if (delta(3) < 0.01) {
       // ADEBUG << "delta(3) before: " << delta(3);
       delta(3) = 0.0;
       // ADEBUG << "delta(3) after: " << delta(3);
     }
-    lowerInequality.block(state_dim_ * i, 0, state_dim_, 1) =
-        delta;
+    lowerInequality.block(state_dim_ * i, 0, state_dim_, 1) = delta;
     upperInequality.block(state_dim_ * i, 0, state_dim_, 1) =
         matrix_x_ref_[i] + delta_state_;
   }

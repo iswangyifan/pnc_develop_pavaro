@@ -8,12 +8,11 @@
 #include <memory>
 #include <string>
 
-#include "common/time/time.h"
-#include "control.pb.h"
 #include "common/dependency_injector.h"
 #include "common/local_view.h"
+#include "common/time/time.h"
+#include "control.pb.h"
 #include "task_config.pb.h"
-
 
 namespace deepway {
 namespace control {
@@ -26,7 +25,7 @@ class Task {
   virtual ~Task() = default;
   virtual bool Init(const pnc::TaskConfig& config) = 0;
   virtual void Reset() = 0;
-  virtual bool Execute(const LocalView& local_view, ControlCommand* const cmd);
+  virtual bool Execute(const LocalView& local_view, ControlCommand* const cmd) = 0;
 
   const pnc::TaskConfig& Config() const { return config_; }
 

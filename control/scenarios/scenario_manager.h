@@ -9,10 +9,9 @@
 #include <unordered_map>
 
 #include "common/dependency_injector.h"
-#include "scenarios/scenario.h"
 #include "control_config.pb.h"
 #include "scenario_config.pb.h"
-
+#include "scenarios/scenario.h"
 
 namespace deepway {
 namespace control {
@@ -33,7 +32,7 @@ class ScenarioManager final {
   std::unique_ptr<Scenario> CreateScenario(
       const pnc::ScenarioType& scenario_type);
   void ScenarioDispatch(const LocalView& local_view);
-  pnc::ScenarioType SelectAlignScenario(const LocalView& local_view);
+//   pnc::ScenarioType SelectAlignScenario(const LocalView& local_view);
 
  private:
   std::shared_ptr<DependencyInjector> injector_;

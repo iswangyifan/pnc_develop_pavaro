@@ -12,7 +12,8 @@ namespace control {
 
 // load configs of different scenarios and store in table config_map_
 bool ScenarioManager::RegisterScenarios() {
-  ADEBUG <<"scenario_lane_follow_config_file: " << FLAGS_control_scenario_lane_follow_config_file;
+  ADEBUG << "scenario_lane_follow_config_file: "
+         << FLAGS_control_scenario_lane_follow_config_file;
   auto ret = Scenario::LoadConfig(
       FLAGS_control_scenario_lane_follow_config_file,
       &config_map_[pnc::ScenarioType::CONTROL_LANE_FOLLOW]);
@@ -83,6 +84,9 @@ void ScenarioManager::Update(const LocalView &local_view) {
 void ScenarioManager::ScenarioDispatch(const LocalView &local_view) {
   auto scenario_type = default_scenario_type_;
   // change to other scenario type
+  if (local_view.trajectory != nullptr) {
+    // ---------------
+  }
 
   // UpdatePlanningContext(frame, scenario_type);
   if (current_scenario_->scenario_type() != scenario_type) {
@@ -90,11 +94,11 @@ void ScenarioManager::ScenarioDispatch(const LocalView &local_view) {
   }
 }
 
-pnc::ScenarioType ScenarioManager::SelectAlignScenario(
-    const LocalView &local_view) {
-  pnc::ScenarioType type;
-  return type;
-}
+// pnc::ScenarioType ScenarioManager::SelectAlignScenario(
+//     const LocalView &local_view) {
+//   pnc::ScenarioType type = default_scenario_type_;
+//   return type;
+// }
 
 }  // namespace control
 }  // namespace deepway

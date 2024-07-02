@@ -6,12 +6,12 @@
 #define CONTROL_TASKS_STEER_ANGLE_OPTIMIZER_H_
 
 #include "common/filter/first_order_lowpass_filter.h"
+#include "common/leadlag_controller.h"
 #include "common/math/interpolation_1d_linear.h"
 #include "common/math/math_utils.h"
+#include "common/steering_offset_estimator.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "common/leadlag_controller.h"
-#include "common/steering_offset_estimator.h"
 #include "tasks/task.h"
 
 namespace deepway {

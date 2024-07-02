@@ -6,12 +6,12 @@
 
 #include <iomanip>
 
+#include "common/control_gflags.h"
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
-#include "common/control_gflags.h"
 #include "tf2/utils.h"
 
 void ControlNode::DeclareParameter() {
@@ -39,7 +39,8 @@ void ControlNode::ResetFilePath() {
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
 }
 
-ControlNode::ControlNode(const rclcpp::NodeOptions& options) : Node("control",options) {
+ControlNode::ControlNode(const rclcpp::NodeOptions& options)
+    : Node("control", options) {
   DeclareParameter();
   LoadYamlConfig();
 
@@ -171,16 +172,16 @@ void ControlNode::GetVehicleSpeedInfo(
   // ADEBUG << "GetVehicleSpeedInfo thread: "
   //        << std::this_thread::get_id();
 }
-void ControlNode::GetWheelSpeedInfo(
-    const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
-  // ADEBUG << "WheelSpeedInfo message received, num: "
-  //        << msg->header.sequence_num;
-  // ADEBUG << " receive time : " << std::fixed
-  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-  //        << " s.";
-  // ADEBUG << "GetWheelSpeedInfo thread: "
-  //        << std::this_thread::get_id();
-}
+// void ControlNode::GetWheelSpeedInfo(
+//     const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
+//   // ADEBUG << "WheelSpeedInfo message received, num: "
+//   //        << msg->header.sequence_num;
+//   // ADEBUG << " receive time : " << std::fixed
+//   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+//   //        << " s.";
+//   // ADEBUG << "GetWheelSpeedInfo thread: "
+//   //        << std::this_thread::get_id();
+// }
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
   // ADEBUG << "VehicleBodyInfo message received, num: "
@@ -195,16 +196,16 @@ void ControlNode::GetVehicleBodyInfo(
   //        << std::this_thread::get_id();
 }
 
-void ControlNode::GetTrailerDetectionInfo(
-    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
-  // ADEBUG << "GetTrailerDetectionInfo message received, num: "
-  //        << msg->header.sequence_num;
-  // ADEBUG << " receive time : " << std::fixed
-  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-  //        << " s.";
-  // ADEBUG << "GetTrailerDetectionInfo thread: "
-  //        << std::this_thread::get_id();
-}
+// void ControlNode::GetTrailerDetectionInfo(
+//     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
+//   // ADEBUG << "GetTrailerDetectionInfo message received, num: "
+//   //        << msg->header.sequence_num;
+//   // ADEBUG << " receive time : " << std::fixed
+//   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
+//   //        << " s.";
+//   // ADEBUG << "GetTrailerDetectionInfo thread: "
+//   //        << std::this_thread::get_id();
+// }
 
 void ControlNode::CreateReaders() {
   const std::string trajectory_topic = "/pnc/planning";
@@ -254,13 +255,13 @@ void ControlNode::CreateReaders() {
           std::bind(&ControlNode::GetVehicleSpeedInfo, this,
                     std::placeholders::_1));
 
-  const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
-  int wheel_speed_qos = 10;
-  wheel_speed_reader_ =
-      this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
-          wheel_speed_topic, wheel_speed_qos,
-          std::bind(&ControlNode::GetWheelSpeedInfo, this,
-                    std::placeholders::_1));
+  // const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
+  // int wheel_speed_qos = 10;
+  // wheel_speed_reader_ =
+  //     this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
+  //         wheel_speed_topic, wheel_speed_qos,
+  //         std::bind(&ControlNode::GetWheelSpeedInfo, this,
+  //                   std::placeholders::_1));
 
   const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   int vehicle_body_qos = 10;
@@ -270,13 +271,13 @@ void ControlNode::CreateReaders() {
           std::bind(&ControlNode::GetVehicleBodyInfo, this,
                     std::placeholders::_1));
 
-  const std::string trailer_angle_topic = "/perception/em/trailer_angle";
-  int trailer_angle_qos = 10;
-  trailer_angle_reader_ =
-      this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
-          trailer_angle_topic, trailer_angle_qos,
-          std::bind(&ControlNode::GetTrailerDetectionInfo, this,
-                    std::placeholders::_1));
+  // const std::string trailer_angle_topic = "/perception/em/trailer_angle";
+  // int trailer_angle_qos = 10;
+  // trailer_angle_reader_ =
+  //     this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
+  //         trailer_angle_topic, trailer_angle_qos,
+  //         std::bind(&ControlNode::GetTrailerDetectionInfo, this,
+  //                   std::placeholders::_1));
 }
 
 bool ControlNode::Init() {
@@ -403,7 +404,6 @@ void ControlNode::Run() {
     temp_marker_array.markers.push_back(delete_marker);
     marker_writer_->publish(temp_marker_array);
   }
-  
 
   control_node_cost_time_ =
       (deepway::pnc::Time::NowInSeconds() - start_time) * 1000.0;
@@ -506,7 +506,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     predicted_marker.pose.orientation.z = 0.0;
     predicted_marker.pose.orientation.w = 1.0;
 
-    for (size_t i = 0;
+    for (int i = 0;
          i < control_command.debug().mpc_debug().predicted_trajectory().size();
          ++i) {
       predicted_marker.id = i;
@@ -546,7 +546,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     resample_marker.pose.orientation.z = 0.0;
     resample_marker.pose.orientation.w = 1.0;
 
-    for (size_t i = 0;
+    for (int i = 0;
          i < control_command.debug().mpc_debug().resample_trajectory().size();
          ++i) {
       resample_marker.id = i;
@@ -592,7 +592,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     predicted_marker.pose.orientation.z = 0.0;
     predicted_marker.pose.orientation.w = 1.0;
 
-    for (size_t i = 0;
+    for (int i = 0;
          i <
          control_command.debug().mpc_sl_debug().predicted_trajectory().size();
          ++i) {
@@ -634,7 +634,7 @@ void ControlNode::ControlTrajectoriesVisualization(
     resample_marker.pose.orientation.z = 0.0;
     resample_marker.pose.orientation.w = 1.0;
 
-    for (size_t i = 0;
+    for (int i = 0;
          i <
          control_command.debug().mpc_sl_debug().resample_trajectory().size();
          ++i) {
@@ -685,9 +685,9 @@ void ControlNode::PlanningTrajectoriesVisualization(
   planning_marker.color.b = 0.0f;
   planning_marker.color.a = 1.0;
 
-  const int32_t index = control_.Injector()->matched_point_index();
-  const int32_t start_index = (index - 100) < 0 ? 0 : (index - 100);
-  const int32_t end_index =
+  const size_t index = control_.Injector()->matched_point_index();
+  const size_t start_index = (index - 100) < 0 ? 0 : (index - 100);
+  const size_t end_index =
       (index + 100) < local_view.trajectory->trajectory_point().size() - 1
           ? (index + 100)
           : local_view.trajectory->trajectory_point().size() - 1;
@@ -695,15 +695,18 @@ void ControlNode::PlanningTrajectoriesVisualization(
   for (size_t i = start_index; i < end_index; ++i) {
     geometry_msgs::msg::Point start_point;
     start_point.x =
-        local_view.trajectory->trajectory_point()[i].path_point().x();
+        local_view.trajectory->trajectory_point()[static_cast<int>(i)]
+            .path_point()
+            .x();
     start_point.y =
-        local_view.trajectory->trajectory_point()[i].path_point().y();
+        local_view.trajectory->trajectory_point()[static_cast<int>(i)]
+            .path_point()
+            .y();
     planning_marker.points.push_back(start_point);
   }
 
   marker_array_.markers.push_back(planning_marker);
 }
-
 
 #include <rclcpp_components/register_node_macro.hpp>
 

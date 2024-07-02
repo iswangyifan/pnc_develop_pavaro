@@ -5,14 +5,15 @@
 #ifndef CONTROL_SCENARIOS_SCENARIO_H_
 #define CONTROL_SCENARIOS_SCENARIO_H_
 
-#include <unordered_map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 
-#include "tasks/task.h"
-#include "tasks/task_factory.h"
 #include "scenario_config.pb.h"
 #include "task_config.pb.h"
+#include "tasks/task.h"
+#include "tasks/task_factory.h"
+
 
 namespace deepway {
 namespace control {
@@ -29,12 +30,12 @@ class Scenario {
 
   pnc::ScenarioType scenario_type() const { return config_.scenario_type(); }
 
-  virtual bool IsTransferable(const Scenario& other_scenario,
-                              const LocalView& local_view) {
-    return true;
-  }
+  // virtual bool IsTransferable(const Scenario& other_scenario,
+  //                             const LocalView& local_view) {
+  //   return true;
+  // }
 
-  virtual bool Process(const LocalView& local_view, ControlCommand* cmd);
+  virtual bool Process(const LocalView& local_view, ControlCommand* cmd) = 0;
 
   virtual bool Init();
 

@@ -171,5 +171,6 @@ message MpcSlDebug {
   optional double lateral_error_rate = 38;
   optional double lateral_acceleration = 39;
   optional double lateral_jerk = 40;
-
+  optional double steer_cost_precept = 41;
+  optional double acceleration_cost_precept = 42;
 }

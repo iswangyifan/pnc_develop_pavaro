@@ -136,7 +136,7 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
   double wheel_torque =
       local_view.chassis_info->throttle_info().motor_torque_actual();
   double pitch_angle = pnc::TruckStateProvider::pitch();
-  double roll_angle = pnc::TruckStateProvider::roll();
+  // double roll_angle = pnc::TruckStateProvider::roll();
   double resistance_force_N = resistance_force_interpolation_->Interpolate(
       std::make_pair(v_ego * 3.6, weight_mean_divide_));
   double wheel_radius = 0.527;
@@ -164,12 +164,12 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
     stop_count_ = 0;
   }
 
-  if (stop_count_ * FLAGS_control_period >= 240.0) {
+  if (static_cast<double>(stop_count_) * FLAGS_control_period >= 240.0) {
     stop_count_reset_ = data_size_reset_;
     stop_count_ = 15001;  // 300s/0.02+1
   }
 
-  double deque_size = 0;
+  // double deque_size = 0;
 
   // ??
   if (run_1Hz_count_ == 50) {
@@ -244,11 +244,11 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
   debug->set_acceleration_x_by_v(accleration_x);
   debug->set_acceleration_x_mean_filter(accleration_x_mf_);
   debug->set_whole_force_mean_filter(whole_force_mf_);
-  debug->set_deque_size(deque_x_.size());
+  debug->set_deque_size(static_cast<uint>(deque_x_.size()));
   debug->set_weight_mean_divide_fast(weight_mean_divide_fast_raw_);
   debug->set_weight_mean_divide_raw(weight_mean_divide_raw_);
   debug->set_stop_count_reset(stop_count_reset_);
-  debug->set_stop_count(stop_count_);
+  debug->set_stop_count(static_cast<uint>(stop_count_));
   debug->set_acceleration_x_by_v_filter(accleration_x_filter);
   return true;
 }
@@ -257,8 +257,10 @@ bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
                                                    double y) {
   ADEBUG << "deque_x_.size(): " << deque_x_.size()
          << ",data_size: " << data_size << ",x: " << x << ",sum_x_: " << sum_x_
-         << ",sum_x_ / deque_x_.size(): " << sum_x_ / deque_x_.size();
-  if (deque_x_.size() >= data_size && x < (0.7 * sum_x_ / deque_x_.size())) {
+         << ",sum_x_ / deque_x_.size(): "
+         << sum_x_ / static_cast<double>(deque_x_.size());
+  if (deque_x_.size() >= data_size &&
+      x < (0.7 * sum_x_ / static_cast<double>(deque_x_.size()))) {
     return false;
   }
   if (std::fabs(weight_mean_divide_ - y / x) / weight_mean_divide_ > 0.5 &&
@@ -347,7 +349,8 @@ void MassIdentification::EstimateVehicleMassMethodTwo() {
   if (vehicle_mass_buffer_.size() > 10) {
     double vehicle_mass_sum = std::accumulate(vehicle_mass_buffer_.begin(),
                                               vehicle_mass_buffer_.end(), 0.0);
-    double vehicle_mass_mean = vehicle_mass_sum / vehicle_mass_buffer_.size();
+    double vehicle_mass_mean =
+        vehicle_mass_sum / static_cast<double>(vehicle_mass_buffer_.size());
     ADEBUG << "vehicle_mass_mean: " << vehicle_mass_mean;
 
     if (std::fabs(vehicle_mass_mean) < 17946) {
@@ -389,7 +392,7 @@ void MassIdentification::EstimateVehicleMassMethodThree() {
         double vehicle_mass_sum = std::accumulate(
             vehicle_mass_buffer_.begin(), vehicle_mass_buffer_.end(), 0.0);
         double vehicle_mass_mean =
-            vehicle_mass_sum / vehicle_mass_buffer_.size();
+            vehicle_mass_sum / static_cast<double>(vehicle_mass_buffer_.size());
         ADEBUG << "vehicle_mass_mean: " << vehicle_mass_mean;
 
         if (std::fabs(vehicle_mass_mean) < 10000) {

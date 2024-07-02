@@ -8,7 +8,6 @@
 #include "common/logger/logger.h"
 #include "scenarios/scenario.h"
 
-
 namespace deepway {
 namespace control {
 

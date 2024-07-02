@@ -59,7 +59,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryByHybridAStar() {
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < rows; i++) {
+  for (int i = 0; i < rows; i++) {
     point.set_relative_time(relative_time[i]);
 
     point.set_v(v[i]);
@@ -95,7 +95,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryConstSpeed() {
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < 600; i++) {
+  for (int i = 0; i < 600; i++) {
     point.set_relative_time(i * 0.1);
 
     point.set_v(vehicle_speed);
@@ -130,23 +130,23 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
 
   // set acc
   std::vector<double> acc;
-  for (size_t i = 0; i <= 10; i++) {
+  for (int i = 0; i <= 10; i++) {
     acc.push_back(i * 0.1);
   }
-  for (size_t i = 0; i < 100; i++) {
+  for (int i = 0; i < 100; i++) {
     acc.push_back(1);
   }
-  for (size_t i = 0; i <= 10; i++) {
+  for (int i = 0; i <= 10; i++) {
     acc.push_back(1 - i * 0.1);
   }
-  for (size_t i = 0; i < 100; i++) {
+  for (int i = 0; i < 100; i++) {
     acc.push_back(0);
   }
 
   // set speed and x
   std::vector<double> speed(acc.size(), 0);
   std::vector<double> x(acc.size(), 0);
-  for (size_t i = 0; i < acc.size(); i++) {
+  for (int i = 0; i < acc.size(); i++) {
     double temp_speed = speed[i - 1];
     speed[i] = temp_speed + acc[i] * 0.1;
     double temp_x = x[i - 1];
@@ -157,7 +157,7 @@ void TrajectoryGenerator::GenerateStraightTrajectoryAcc() {
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < acc.size(); i++) {
+  for (int i = 0; i < acc.size(); i++) {
     point.set_relative_time(i * 0.1);
 
     point.set_a(acc[i]);
@@ -190,7 +190,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryConstSpeed() {
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < 300; i++) {
+  for (int i = 0; i < 300; i++) {
     point.set_v(vehicle_speed);
     point.set_a(0);
 
@@ -264,7 +264,7 @@ void TrajectoryGenerator::GenerateCircularMotionTrajectoryAcc() {
 
   double circular_radius = 50.0;
 
-  for (size_t i = 0; i < rows; i++) {
+  for (int i = 0; i < rows; i++) {
     point.set_relative_time(relative_time[i]);
 
     point.set_v(v[i]);
@@ -312,7 +312,7 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryConstSpeed() {
   // for acc high speed
   int count = 600;
 
-  for (size_t i = 0; i < count; i++) {
+  for (int i = 0; i < count; i++) {
     point.set_v(vehicle_speed);
     point.set_a(0);
 
@@ -437,7 +437,7 @@ void TrajectoryGenerator::GenerateSineWaveTrajectoryAcc() {
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < rows; i++) {
+  for (int i = 0; i < rows; i++) {
     point.set_relative_time(relative_time[i]);
 
     point.set_v(v[i]);
@@ -485,7 +485,7 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeed() {
   deepway::pnc::Interpolation1D::DataType table_theta;
   deepway::pnc::Interpolation1D::DataType table_kappa;
 
-  for (size_t i = 0; i < 310; i++) {
+  for (int i = 0; i < 310; i++) {
     point.set_v(vehicle_speed);
     point.set_a(0);
     point.mutable_path_point()->set_x(point.v() * i * 0.05);
@@ -599,7 +599,7 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryAcc() {
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < rows; i++) {
+  for (int i = 0; i < rows; i++) {
     point.set_relative_time(relative_time[i]);
     point.set_v(v[i]);
     point.set_a(a[i]);
@@ -635,7 +635,7 @@ void TrajectoryGenerator::GenerateDoubleLaneChangeTrajectoryConstSpeedB() {
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < 100; i++) {
+  for (int i = 0; i < 100; i++) {
     point.set_v(vehicle_speed);
     point.set_a(0);
     point.mutable_path_point()->set_x(ratio * point.v() * i * 0.05);
@@ -728,7 +728,7 @@ void TrajectoryGenerator::GenerateTrajectoryByFiveOrderSplines() {
   deepway::pnc::TrajectoryPoint point;
   std::vector<deepway::pnc::TrajectoryPoint> cal_trajectory;
 
-  for (size_t i = 0; i < time_.size(); i++) {
+  for (int i = 0; i < time_.size(); i++) {
     point.set_relative_time(time_[i]);
     point.mutable_path_point()->set_x(rx_[i]);
     point.mutable_path_point()->set_y(ry_[i]);

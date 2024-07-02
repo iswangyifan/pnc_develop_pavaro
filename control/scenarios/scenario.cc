@@ -30,15 +30,14 @@ Scenario::Scenario(const pnc::ScenarioConfig& config,
     auto task_type = config_.stage_config()[0].task_type(i);
     if (task_config_map.find(task_type) == task_config_map.end()) {
       ADEBUG << "Task: " << pnc::TaskType_Name(task_type)
-            << " used but not configured";
+             << " used but not configured";
     }
 
     auto iter = tasks_.find(task_type);
     if (iter == tasks_.end()) {
       auto ptr =
           TaskFactory::CreateTask(*task_config_map[task_type], injector_);
-      ADEBUG <<  pnc::TaskType_Name(task_type)
-            << " has been created! ";
+      ADEBUG << pnc::TaskType_Name(task_type) << " has been created! ";
       current_task_ = ptr;
       task_list_.push_back(ptr.get());
       tasks_[task_type] = std::move(ptr);
@@ -69,25 +68,8 @@ bool Scenario::Init() {
   return true;
 }
 
-bool Scenario::Process(const LocalView& local_view, ControlCommand* cmd) {
-  // if (current_task_ == nullptr) {
-  //   AERROR << "Current stage is a null pointer.11";
-  // return false;
-  // }
 
-  // for (auto* task : task_list_) {
-  //   auto ret = task->Execute(local_view, cmd);
-  //   if (!ret) {
-  //     AERROR << "11 Failed to run task: " << task->Name();
-  //     return false;
-  //     break;
-  //   }
-  // }
-
-  return true;
-}
-
-bool Scenario::Reset(){return true;}
+bool Scenario::Reset() { return true; }
 
 }  // namespace control
 }  // namespace deepway
