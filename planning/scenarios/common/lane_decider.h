@@ -145,6 +145,10 @@ class LaneDecider {
   int left_lane_back_obs_index_ = -1;
   int right_lane_front_obs_index_ = -1;
   int right_lane_back_obs_index_ = -1;
+  int left_left_lane_front_obs_index_ = -1;
+  int left_left_lane_back_obs_index_ = -1;
+  int right_right_lane_front_obs_index_ = -1;
+  int right_right_lane_back_obs_index_ = -1;
 
   float current_lane_closest_obs_dist_front_;
   float current_lane_closest_obs_dist_back_;
@@ -152,6 +156,10 @@ class LaneDecider {
   float left_lane_closest_obs_dist_back_;
   float right_lane_closest_obs_dist_front_;
   float right_lane_closest_obs_dist_back_;
+  float left_left_lane_closest_obs_dist_front_;
+  float left_left_lane_closest_obs_dist_back_;
+  float right_right_lane_closest_obs_dist_front_;
+  float right_right_lane_closest_obs_dist_back_;
 
   int no_need_change_counter_ = 0;
   std::vector<std::pair<std::array<double, 3>, double>> left_lane_obstacles_;
