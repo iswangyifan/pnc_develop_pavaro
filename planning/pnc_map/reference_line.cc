@@ -68,6 +68,10 @@ const pnc::LaneOrder ReferenceLine::lane_order() const {
 const pnc::LaneType ReferenceLine::lane_type() const {
   return lane_type_;
 }
+
+const bool ReferenceLine::is_right_turn_lane() const {
+  return is_right_turn_lane_;
+}
   
 bool ReferenceLine::GetLaneWidth(
     const double s, double* const left, double* const right) const{
@@ -140,6 +144,33 @@ bool ReferenceLine::GetRestrictedLaneType(
 
     if (it_lower == restricted_lane_type_section_.end()) {
       *type = restricted_lane_type_section_.back().second;
+      return true;
+    }
+
+    *type = (it_lower -1)->second;
+    return true;
+  }
+}
+
+bool ReferenceLine::GetLaneType(
+    const double s, pnc::LaneType* const type) const {
+  if (lane_type_section_.empty()) {
+    *type = lane_type_;
+    return true;
+  } else {
+    auto func = [](const LaneTypeSection& ac, const double s) {
+      return ac.first < s;
+    };
+    auto it_lower = std::lower_bound(
+        lane_type_section_.begin(), 
+        lane_type_section_.end(), s, func);
+    if (it_lower == lane_type_section_.begin()) {
+      *type = lane_type_section_.front().second;
+      return true;
+    }
+
+    if (it_lower == lane_type_section_.end()) {
+      *type = lane_type_section_.back().second;
       return true;
     }
 
@@ -426,6 +457,16 @@ void ReferenceLine::AddRestrictedLaneType(
       std::make_pair(start_s, restricted_lane_type));
 }
 
+void ReferenceLine::AddLaneType(
+    const double start_s,
+    const pnc::LaneType& lane_type) {
+  lane_type_section_.emplace_back(
+      std::make_pair(start_s, lane_type));
+  if (lane_type == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+    is_right_turn_lane_ = true;
+  }
+}
+
 void ReferenceLine::AddHdMapLaneIds(const std::string& lane_id) {
   hd_map_lane_ids_.emplace_back(lane_id);
 }
@@ -613,6 +654,9 @@ void ReferenceLine::set_lane_order(const pnc::LaneOrder& order) {
 
 void ReferenceLine::set_lane_type(const pnc::LaneType& type) {
   lane_type_ = type;
+  if (type == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+    is_right_turn_lane_ = true;
+  }
 }
 
 void ReferenceLine::set_is_emergency_lane(const bool value) {
