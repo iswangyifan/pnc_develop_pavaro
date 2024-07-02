@@ -23,6 +23,8 @@ using WidthSection = std::pair<double, std::pair<double, double>>;
 using LaneMarkingTypeSection = std::pair<double, 
     std::pair<pnc::LaneMarkingType, pnc::LaneMarkingType>>;
 using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
+using LaneTypeSection = std::pair<double, pnc::LaneType>;
+
  public:
 
   ReferenceLine() = default;
@@ -37,6 +39,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   double length() const;
   const pnc::LaneOrder lane_order() const;
   const pnc::LaneType lane_type() const;
+  const bool is_right_turn_lane() const;
 
   const std::vector<pnc::PathPoint>& reference_points() const;
   
@@ -52,6 +55,8 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
       const double s, pnc::LaneMarkingType* const left,  pnc::LaneMarkingType* const right) const;
 
   bool GetRestrictedLaneType(const double s, pnc::RestrictedLaneType* const type) const;
+
+  bool GetLaneType(const double s, pnc::LaneType* const type) const;
 
   const std::vector<std::string>& GetHdMapLaneIds() const;
 
@@ -85,6 +90,10 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   void AddRestrictedLaneType(
       const double start_s,
       const pnc::RestrictedLaneType& restricted_lane_type);
+
+  void AddLaneType(
+      const double start_s,
+      const pnc::LaneType& lane_type);
 
   void AddHdMapLaneIds(const std::string& lane_id);
 
@@ -177,6 +186,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
   pnc::RestrictedLaneType restricted_lane_type_;
   pnc::LaneOrder lane_order_;
   pnc::LaneType lane_type_;
+  bool is_right_turn_lane_ = false;
 
   bool is_emergency_lane_ = false;
   std::pair<bool, double> is_death_lane_;
@@ -187,6 +197,7 @@ using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
   std::vector<RestrictedLaneTypeSection> restricted_lane_type_section_;
+  std::vector<LaneTypeSection> lane_type_section_;
   std::vector<std::string> hd_map_lane_ids_;
 
   struct SpeedLimit {

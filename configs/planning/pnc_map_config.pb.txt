@@ -8,6 +8,7 @@ enable_smooth: true
 
 spline_length: 10.0
 weight_position: 0.01
+weight_position_ratio: 10.0
 resolution: 0.5
 
 topology_cognition_config: {

@@ -78,6 +78,7 @@ class ReferenceLineProvider {
       std::vector<PathPoint>* const path_points);
 
   bool SmoothRefrenceLine(
+      const bool is_right_turn_lane,
       std::vector<PathPoint>* const path_points);
 
   void SmoothPointsSample(

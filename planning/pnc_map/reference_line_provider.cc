@@ -52,6 +52,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
     int left_lane_mark_id = lane_info.leftline_id();
     int right_lane_mark_id = lane_info.rightline_id();
 
+    SetLaneProperties(lane_info, em_lanes->lane_info(), &reference_line);
+    bool is_right_turn_lane = reference_line.is_right_turn_lane();
+
     // get side lane marks
     if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
       AERROR << "Lane " << lane_id << " get left lanemark failed.";
@@ -74,7 +77,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
 
     if (config_.enable_smooth()) {
-      bool status = SmoothRefrenceLine(&path_points);
+      bool status = SmoothRefrenceLine(is_right_turn_lane, &path_points);
       if (!status) {
         AERROR << "Reference Line smoother failed.";
         continue;
@@ -82,7 +85,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     reference_line.set_path_points(path_points);
 
-    SetLaneProperties(lane_info, em_lanes->lane_info(), &reference_line);
+    // SetLaneProperties(lane_info, em_lanes->lane_info(), &reference_line);
 
     reference_lines->emplace_back(reference_line);
   }
@@ -271,6 +274,7 @@ void ReferenceLineProvider::TrimPathPoints(
 }
 
 bool ReferenceLineProvider::SmoothRefrenceLine(
+    const bool is_right_turn_lane,
     std::vector<PathPoint>* const path_points) {
   if (!path_points || path_points->size() < 2) {
     AERROR << "Origin reference line ptr is null or size < 2.";
@@ -284,9 +288,14 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
   Eigen::Map<Eigen::VectorXd> x_data(x_vec.data(), x_vec.size());
   Eigen::Map<Eigen::VectorXd> y_data(y_vec.data(), y_vec.size());
 
+  double weight_position = config_.weight_position();
+  if (is_right_turn_lane) {
+    weight_position *= config_.weight_position_ratio();;
+  }
+
   pnc::CubicSplineSmoother spline_xs, spline_ys;
-  spline_xs.Init(s_data, x_data, config_.weight_position());
-  spline_ys.Init(s_data, y_data, config_.weight_position());
+  spline_xs.Init(s_data, x_data, weight_position);
+  spline_ys.Init(s_data, y_data, weight_position);
 
   std::vector<PathPoint> smoothed_path_points;
   pnc::PathPoint path_point;
