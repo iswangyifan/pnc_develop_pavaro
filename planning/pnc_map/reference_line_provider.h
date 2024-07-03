@@ -102,6 +102,8 @@ class ReferenceLineProvider {
       const google::protobuf::RepeatedPtrField<HdmapLaneUnit>& sections,
       ReferenceLine* const reference_line);
 
+  bool IsRightTurnLane(const LaneInfo& lane_info);
+
  private:
   std::list<ReferenceLine> reference_lines_;
   double time_delay_ms_;

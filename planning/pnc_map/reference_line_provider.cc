@@ -52,8 +52,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     int left_lane_mark_id = lane_info.leftline_id();
     int right_lane_mark_id = lane_info.rightline_id();
 
-    SetLaneProperties(lane_info, em_lanes->lane_info(), &reference_line);
-    bool is_right_turn_lane = reference_line.is_right_turn_lane();
+    bool is_right_turn_lane = IsRightTurnLane(lane_info);
 
     // get side lane marks
     if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
@@ -85,7 +84,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     reference_line.set_path_points(path_points);
 
-    // SetLaneProperties(lane_info, em_lanes->lane_info(), &reference_line);
+    SetLaneProperties(lane_info, em_lanes->lane_info(), &reference_line);
 
     reference_lines->emplace_back(reference_line);
   }
@@ -450,12 +449,31 @@ void ReferenceLineProvider::ExtractSectionInfo (
 
     reference_line->AddLaneMarkingType(unit_start_s, left_lane_marking_type, right_lane_marking_type);
     reference_line->AddRestrictedLaneType(unit_start_s, restricted_lane_type);
+    reference_line->AddLaneType(unit_start_s, sections[i].lane_type());
     if (unit_end_s >= reference_line->length()) {
       reference_line->AddSpeedLimit(unit_start_s, reference_line->length(), speed_limit / 3.6);
       break;
     }
     reference_line->AddSpeedLimit(unit_start_s, unit_end_s, speed_limit / 3.6);
   }
+}
+
+bool ReferenceLineProvider::IsRightTurnLane (
+    const LaneInfo& lane_info) {
+  if (lane_info.lane_type() == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+    return true;
+  }
+
+  if (lane_info.hdmap_lane_data_size() == 0) {
+    return false;
+  }
+
+  for (int i = 0; i < lane_info.hdmap_lane_data().size(); ++i) {
+    if (lane_info.hdmap_lane_data()[i].lane_type() == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace planning
