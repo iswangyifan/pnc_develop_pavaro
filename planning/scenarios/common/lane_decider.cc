@@ -459,7 +459,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
   right_lane_front_obs_index_ = -1;
   right_lane_back_obs_index_ = -1;
   left_left_lane_front_obs_index_ = -1;
-  left_left_lane_front_obs_index_ = -1;
+  left_left_lane_back_obs_index_ = -1;
   right_right_lane_front_obs_index_ = -1;
   right_right_lane_back_obs_index_ = -1;
 
@@ -642,13 +642,13 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
          << current_lane_closest_obs_dist_back_;
   ADEBUG
       << "front obstacle index = " << current_lane_front_obs_index_ << ", id: "
-      << (current_lane_front_obs_index_ > 0
+      << (current_lane_front_obs_index_ >= 0
               ? (frame->obstacles()[current_lane_front_obs_index_]
                      ? frame->obstacles()[current_lane_front_obs_index_]->id()
                      : "none")
               : "none");
   ADEBUG << "back obstacle index = " << current_lane_back_obs_index_ << ", id: "
-         << (current_lane_back_obs_index_ > 0
+         << (current_lane_back_obs_index_ >= 0
                  ? (frame->obstacles()[current_lane_back_obs_index_]
                         ? frame->obstacles()[current_lane_back_obs_index_]->id()
                         : "none")
@@ -660,14 +660,14 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
          << left_lane_closest_obs_dist_back_;
   ADEBUG << "left front obstacle index = " << left_lane_front_obs_index_
          << ", id: "
-         << (left_lane_front_obs_index_ > 0
+         << (left_lane_front_obs_index_ >= 0
                  ? (frame->obstacles()[left_lane_front_obs_index_]
                         ? frame->obstacles()[left_lane_front_obs_index_]->id()
                         : "none")
                  : "none");
   ADEBUG << "left back obstacle index = " << left_lane_back_obs_index_
          << ", id: "
-         << (left_lane_back_obs_index_ > 0
+         << (left_lane_back_obs_index_ >= 0
                  ? (frame->obstacles()[left_lane_back_obs_index_]
                         ? frame->obstacles()[left_lane_back_obs_index_]->id()
                         : "none")
@@ -679,14 +679,14 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
          << right_lane_closest_obs_dist_back_;
   ADEBUG << "right front obstacle index = " << right_lane_front_obs_index_
          << ", id: "
-         << (right_lane_front_obs_index_ > 0
+         << (right_lane_front_obs_index_ >= 0
                  ? (frame->obstacles()[right_lane_front_obs_index_]
                         ? frame->obstacles()[right_lane_front_obs_index_]->id()
                         : "none")
                  : "none");
   ADEBUG << "right back obstacle index = " << right_lane_back_obs_index_
          << ", id: "
-         << (right_lane_back_obs_index_ > 0
+         << (right_lane_back_obs_index_ >= 0
                  ? (frame->obstacles()[right_lane_back_obs_index_]
                         ? frame->obstacles()[right_lane_back_obs_index_]->id()
                         : "none")
@@ -699,7 +699,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
   ADEBUG
       << "left left front obstacle index = " << left_left_lane_front_obs_index_
       << ", id: "
-      << (left_left_lane_front_obs_index_ > 0
+      << (left_left_lane_front_obs_index_ >= 0
               ? (frame->obstacles()[left_left_lane_front_obs_index_]
                      ? frame->obstacles()[left_left_lane_front_obs_index_]->id()
                      : "none")
@@ -707,7 +707,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
   ADEBUG
       << "left left back obstacle index = " << left_left_lane_back_obs_index_
       << ", id: "
-      << (left_left_lane_back_obs_index_ > 0
+      << (left_left_lane_back_obs_index_ >= 0
               ? (frame->obstacles()[left_left_lane_back_obs_index_]
                      ? frame->obstacles()[left_left_lane_back_obs_index_]->id()
                      : "none")
@@ -719,7 +719,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
          << right_right_lane_closest_obs_dist_back_;
   ADEBUG << "right right front obstacle index = "
          << right_right_lane_front_obs_index_ << ", id: "
-         << (right_right_lane_front_obs_index_ > 0
+         << (right_right_lane_front_obs_index_ >= 0
                  ? (frame->obstacles()[right_right_lane_front_obs_index_]
                         ? frame->obstacles()[right_right_lane_front_obs_index_]
                               ->id()
@@ -727,7 +727,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
                  : "none");
   ADEBUG << "right right back obstacle index = "
          << right_right_lane_back_obs_index_ << ", id: "
-         << (right_right_lane_back_obs_index_ > 0
+         << (right_right_lane_back_obs_index_ >= 0
                  ? (frame->obstacles()[right_right_lane_back_obs_index_]
                         ? frame->obstacles()[right_right_lane_back_obs_index_]
                               ->id()
@@ -1965,7 +1965,7 @@ void LaneDecider::CheckLaneOrder() {
              << is_left_lane_allowed_enter_;
     } else {
       is_on_non_rightmost_lane_ = true;
-      is_left_lane_allowed_enter_ = false;
+      is_left_lane_allowed_enter_ = true;  // Trick for hefei demo
       ADEBUG << ">= FOUR lanes, ego not on right 1st or 2nd lane, "
               "on_non_rightmost = " << is_on_non_rightmost_lane_ << 
               ", left_lane_allowed = " << is_left_lane_allowed_enter_;
