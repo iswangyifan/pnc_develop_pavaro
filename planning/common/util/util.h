@@ -22,8 +22,11 @@ int BuildStopDecision(
     const double stop_distance,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-double GetEgoStopDeceleration(const double front_edge_S,
+double GetEgoStopDeceleration(const double front_edge_s,
                               const double stop_line_s);
+
+bool CanStopBeforeStopLine(const double front_edge_s, const double stop_line_s,
+                           const double init_v, const double init_a);
 
 }  // namespace util
 }  // namespace planning
