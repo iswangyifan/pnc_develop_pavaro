@@ -663,6 +663,8 @@ void Frame::TrafficLightDecider() {
   }
   const auto& reference_line = cur_reference_line_info_->reference_line();
   if (!std::get<0>(nearest_stop_line_)) {
+    traffic_light_red_counter_ = 0;
+    light_color_queue_.clear();
     return;
   }
   pnc::SLPoint stop_line_center_sl;
@@ -758,19 +760,33 @@ void Frame::TrafficLightDecider() {
 
   const int max_counter = 15;
   const int counter_threshold = 5;
-  if (!has_valid_nearest_traffic_light ||
-      nearest_light.color() == pnc::TrafficLight::GREEN) {
-    traffic_light_red_counter_--;
-    traffic_light_red_counter_ =
-        traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
-    ADEBUG << "not has valid traffic light or nearest_light color is GREEN";
-  } else {
+  if (has_valid_nearest_traffic_light &&
+      nearest_light.color() != pnc::TrafficLight::GREEN) {
     traffic_light_red_counter_++;
     traffic_light_red_counter_ = traffic_light_red_counter_ > max_counter
                                      ? max_counter
                                      : traffic_light_red_counter_;
-    ADEBUG << "has valid traffic light and nearest_light color is RED";
+    ADEBUG << "has valid traffic light and nearest_light color is not GREEN";
+  } else {
+    if (traffic_light_red_counter_ > counter_threshold) {
+      if (has_valid_nearest_traffic_light &&
+          nearest_light.color() == pnc::TrafficLight::GREEN) {
+        traffic_light_red_counter_--;
+        traffic_light_red_counter_ =
+            traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
+        ADEBUG << "has valid traffic light and nearest_light color is GREEN";
+      }
+    } else {
+      if (!has_valid_nearest_traffic_light ||
+          nearest_light.color() == pnc::TrafficLight::GREEN) {
+        traffic_light_red_counter_--;
+        traffic_light_red_counter_ =
+            traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
+        ADEBUG << "not has valid traffic light or nearest_light color is GREEN";
+      }
+    }
   }
+
   ADEBUG << "traffic_light_red_counter_: " << traffic_light_red_counter_;
 
   if (traffic_light_red_counter_ > counter_threshold || is_blinking) {
