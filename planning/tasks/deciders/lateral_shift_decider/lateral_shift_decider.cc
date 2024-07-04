@@ -279,7 +279,10 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       ADEBUG << "Lateral obstacle (id:" << obstacle->id()
              << ", l:" << obj_sl_boundary.start_l() << "~"
              << obj_sl_boundary.end_l() << ") is in current lane.";
-      continue;
+      if (target_id_ != obstacle->id()) {
+        continue;
+      }
+      ADEBUG << "Continue lateral shift for the same obstacle.";
     }
 
     ADEBUG << "obstacle (id: " << obstacle->id() 
