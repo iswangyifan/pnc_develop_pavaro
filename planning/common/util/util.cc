@@ -5,6 +5,7 @@
 #include "common/util/util.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -122,12 +123,62 @@ double GetEgoStopDeceleration(const double front_edge_s,
   if (stop_line_s > front_edge_s) {
     stop_distance = stop_line_s - front_edge_s;
   }
-  if (stop_distance < 1e-5) {
+  if (stop_distance < pnc::kMathEpsilon) {
     return std::numeric_limits<double>::infinity();
   }
   return (speed * speed) / (2 * stop_distance);
 }
 
+bool CanStopBeforeStopLine(const double front_edge_s, const double stop_line_s,
+                           const double init_v, const double init_a) {
+  const double max_stop_speed = pnc::TruckConfigProvider::GetConfig()
+                                    .tractor_config()
+                                    .max_abs_speed_when_stopped();
+  if (init_v < max_stop_speed) {
+    return true;
+  }
+
+  double stop_distance = 0.0;
+    if (stop_line_s > front_edge_s) {
+    stop_distance = stop_line_s - front_edge_s;
+  }
+  if (stop_distance < pnc::kMathEpsilon) {
+    return false;
+  }
+
+  const double min_acc = -2.5;
+  const double min_jerk = -1.0;
+  if (std::abs(min_acc) < pnc::kMathEpsilon ||
+      std::abs(min_jerk) < pnc::kMathEpsilon) {
+    return false;
+  }
+  if (init_a <= min_acc) {
+    // slow down with min_acc
+    double s = -(init_v * init_v) / (2 * min_acc);
+    ADEBUG << "init_a: " << init_a << ", s: " << s;
+    return s < stop_distance;
+  } else {
+    double t_1 = (min_acc - init_a) / min_jerk;
+    double v_1 = init_v + init_a * t_1 + min_jerk * t_1 * t_1 / 2;
+    ADEBUG << "t_1: " << t_1 << ", v_1: " << v_1;
+    if (v_1 < 0.0) {
+      double t_2 =
+          (-init_a - std::sqrt(init_a * init_a - 2 * min_jerk * init_v)) /
+          min_jerk;  // time from init_v to zero
+      double s_2 = init_v * t_2 + init_a * t_2 * t_2 / 2 +
+                   min_jerk * t_2 * t_2 * t_2 / 6;
+      ADEBUG << "t_2: " << t_2 << ", s_2: " << s_2;
+      return s_2 < stop_distance;
+    } else {
+      double s_1 = init_v * t_1 + init_a * t_1 * t_1 / 2 +
+                   min_jerk * t_1 * t_1 * t_1 / 6;
+      double s_3 = -(v_1 * v_1) / (2 * min_acc);
+      ADEBUG << "s_1: " << s_1 << ", s_3: " << s_3 << ", s: " << s_1 + s_3;
+      return (s_1 + s_3) < stop_distance;
+    }
+  }
+  return true;
+}
 
 }  // namespace util
 }  // namespace planning

@@ -693,9 +693,16 @@ void Frame::TrafficLightDecider() {
     return;
   }
 
-  const double traffic_light_max_stop_deceleration = 3.0;
-  const double stop_deceleration =
-      planning::util::GetEgoStopDeceleration(ego_front_axel_s, stop_line_s);
+  // const double traffic_light_max_stop_deceleration = 3.0;
+  // const double stop_deceleration =
+  //     planning::util::GetEgoStopDeceleration(ego_front_axel_s, stop_line_s);
+  // ADEBUG << "stop_deceleration: " << stop_deceleration;
+  bool can_stop_before_stop_line = planning::util::CanStopBeforeStopLine(
+      ego_front_axel_s, stop_line_s, planning_start_point_.v(),
+      planning_start_point_.a());
+  ADEBUG << "can_stop_before_stop_line: " << can_stop_before_stop_line
+         << ", init_v: " << planning_start_point_.v()
+         << ", init_a: " << planning_start_point_.a();
 
   double nearest_light_distance = std::numeric_limits<double>::infinity();
   bool has_valid_nearest_traffic_light = false;
@@ -790,9 +797,13 @@ void Frame::TrafficLightDecider() {
   ADEBUG << "traffic_light_red_counter_: " << traffic_light_red_counter_;
 
   if (traffic_light_red_counter_ > counter_threshold || is_blinking) {
-    if (stop_deceleration > traffic_light_max_stop_deceleration) {
-      ADEBUG << "Stop_deceleration: " << stop_deceleration
-             << ", too big to achieve. SKIP red light";
+    // if (stop_deceleration > traffic_light_max_stop_deceleration) {
+    //   ADEBUG << "Stop_deceleration: " << stop_deceleration
+    //          << ", too big to achieve. SKIP red light";
+    //   return;
+    // }
+    if (!can_stop_before_stop_line) {
+      ADEBUG << "stop distance is small for slow down comfortably, SKIP red light";
       return;
     }
     ADEBUG << "Create stop wall for red traffic light, stop_line_s: "
