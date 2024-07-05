@@ -202,7 +202,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   double init_s_frenet_point = path_data_.frenet_points().front().s();
   // ADEBUG << "path data init s in frenet points is: " <<
   // init_s_frenet_point;
-  double end_s_frenet_point = path_data_.frenet_points().back().s();
+  // double end_s_frenet_point = path_data_.frenet_points().back().s();
   // ADEBUG << "path data end s in frenet points is: " << end_s_frenet_point;
   auto obs_position = obstacle.perception_obstacle().position();
 
@@ -210,18 +210,23 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   reference_line_info_->reference_line().XYToSL(
       {obs_position.x(), obs_position.y()}, &obs_sl_point);
   
-  if (!HasKmergeOrRightTurnLane() || std::fabs(obs_sl_point.l()) < 1.5) {
-    if (obs_sl_point.s() < init_s_frenet_point ||
-        obs_sl_point.s() > end_s_frenet_point) {
-      ADEBUG << "obstacle trajectory point is out of range";
-      return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
-    }
-  }
+  // if (!HasKmergeOrRightTurnLane() || std::fabs(obs_sl_point.l()) < 1.5) {
+  //   if (obs_sl_point.s() < init_s_frenet_point ||
+  //       obs_sl_point.s() > end_s_frenet_point) {
+  //     ADEBUG << "obstacle trajectory point is out of range";
+  //     return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+  //   }
+  // }
   // if (IgnoreBackObstacleInCurrentLane(&obstacle) ||
   //     obs_sl_point.s() > end_s_frenet_point) {
   //   ADEBUG << "obstacle trajectory point is out of range";
   //   return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
   // }
+
+  if (IgnoreBackObstacles(&obstacle)) {
+    ADEBUG << "Ignore back obstacle";
+    return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+  }
 
   if (!obstacle.HasTrajectory()) {
     ADEBUG << "obs: " << obstacle.id() << " does not has trajectory";
@@ -448,6 +453,103 @@ bool StBoundaryMapper::IgnoreBackObstacleInCurrentLane(
   return false;
 }
 
+bool StBoundaryMapper::IgnoreBackObstacles(const Obstacle* const obstacle_ptr) {
+  const auto& lane_change_status =
+      internal_->planning_status().lane_change_status();
+  if (lane_change_status.status() != LaneChangeStatus::LANE_FOLLOW) {
+    ADEBUG << "NOT IN LaneFollow, Not Ignore back obstacle in current lane!";
+    return false;
+  }
+  double tractor_back2center =
+      truck_config_.tractor_config().back_overhang_length();
+  pnc::Vec2d truck_xy(-tractor_back2center, 0.0);
+  pnc::SLPoint truck_sl;
+  if (!reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl)) {
+    return true;
+  }
+  double ego_start_s = std::fmin(
+      truck_sl.s(), reference_line_info_->tractor_sl_boundary().start_s());
+
+  double obs_end_s = obstacle_ptr->sl_boundary().end_s();
+  ADEBUG << "ego_start_s: " << ego_start_s << ", obs_end_s: " << obs_end_s;
+
+  if (reference_line_info_->reference_line().IsOnLane(
+                                        obstacle_ptr->sl_boundary(), 0.3)) {
+    if (obs_end_s < ego_start_s) {
+      ADEBUG << "obstacle behind ego in current lane, ignore";
+      return true;
+    } else {
+      ADEBUG << "obstacle in front of ego in current lane, NOT ignore";
+      return false;
+    }
+  } else {
+    // obstacle in right turn lane
+    if (reference_line_info_->reference_line().lane_type() ==
+            pnc::LaneType::LAT_RIGHT_TURN_LANE &&
+        ego_start_s - st_graph_config_.ignore_back_obstacle_distance() <
+            obs_end_s) {
+      ADEBUG << "NOT ignore obstacle behind ego in right turn lane";
+      return false;
+    }
+
+    // obstacle in merged lane
+    auto left_reference_line_info = frame_->GetLeftReferenceLineInfo();
+    auto right_reference_line_info = frame_->GetRightReferenceLineInfo();
+    std::string ego_lane_id = reference_line_info_->path_id();
+    if (left_reference_line_info != nullptr) {
+      std::string left_lane_id = left_reference_line_info->path_id();
+      if (RoadTopologyHelper::Instance()->OverlapType(
+              ego_lane_id, left_lane_id) == OverlapInfo::Type::KMerge) {
+        ADEBUG << "Ego lane merge left";
+        Obstacle* obstacle_in_left_ref = nullptr;
+        SLBoundary obstacle_sl_boundary_left;
+        obstacle_in_left_ref =
+            left_reference_line_info->path_decision()->Find(obstacle_ptr->id());
+        if (obstacle_in_left_ref) {
+          obstacle_sl_boundary_left = obstacle_in_left_ref->sl_boundary();
+          if (left_reference_line_info->reference_line().IsOnLane(
+                  obstacle_sl_boundary_left) &&
+              ego_start_s - st_graph_config_.ignore_back_obstacle_distance() <
+                  obs_end_s) {
+            ADEBUG << "NOT ignore obstacle in left merged lane";
+            return false;
+          }
+        }
+      }
+    }
+    if (right_reference_line_info != nullptr) {
+      std::string right_lane_id = right_reference_line_info->path_id();
+      if (RoadTopologyHelper::Instance()->OverlapType(
+              ego_lane_id, right_lane_id) == OverlapInfo::Type::KMerge) {
+        ADEBUG << "Ego lane merge right";
+        Obstacle* obstacle_in_right_ref = nullptr;
+        SLBoundary obstacle_sl_boundary_right;
+        obstacle_in_right_ref =
+            right_reference_line_info->path_decision()->Find(
+                obstacle_ptr->id());
+        if (obstacle_in_right_ref) {
+          obstacle_sl_boundary_right = obstacle_in_right_ref->sl_boundary();
+          if (right_reference_line_info->reference_line().IsOnLane(
+                  obstacle_sl_boundary_right) &&
+              ego_start_s - st_graph_config_.ignore_back_obstacle_distance() <
+                  obs_end_s) {
+            ADEBUG << "NOT ignore obstacle in right merged lane";
+            return false;
+          }
+        }
+      }
+    }
+
+    if (ego_start_s < obs_end_s) {
+      ADEBUG << "obstacle NOT in current lane, in front of ego, NOT ignore";
+      return false;
+    }
+    ADEBUG << "obstacle NOT in current lane, behind ego, ignore";
+    return true;
+  }
+  return true;
+}
+
 void StBoundaryMapper::PostProcess() {
   // post process
   ADEBUG << "st_boundary size: " << st_boundarys_.size();
@@ -501,7 +603,7 @@ void StBoundaryMapper::PostProcess() {
 
 bool StBoundaryMapper::HasKmergeOrRightTurnLane() {
   auto left_reference_line_info = frame_->GetLeftReferenceLineInfo();
-  auto right_reference_line_info = frame_->GetLeftReferenceLineInfo();
+  auto right_reference_line_info = frame_->GetRightReferenceLineInfo();
   std::string ego_lane_id = reference_line_info_->path_id();
   if (reference_line_info_->reference_line().lane_type() ==
           pnc::LaneType::LAT_RIGHT_TURN_LANE) {
