@@ -284,7 +284,12 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
   const double dist_buffer = lane_decider_config_.space_hysteresis_buffer();
   const double predicted_time = lane_decider_config_.space_predicted_time_prepare();
   const double time_headway = lane_decider_config_.space_time_headway();
-  const double min_safe_dist = lane_decider_config_.space_min_safe_dist();
+  const double min_safe_dist =
+      ego_final_state[1] >
+              (lane_decider_config_.highway_speed_threshold_kph() -
+               lane_decider_config_.highway_speed_hysteresis_buffer_kph()) / 3.6
+          ? lane_decider_config_.space_min_safe_dist().highway()
+          : lane_decider_config_.space_min_safe_dist().city();
 
   // calculate ego truck front/back edge s
   double ego_front_edge_s =

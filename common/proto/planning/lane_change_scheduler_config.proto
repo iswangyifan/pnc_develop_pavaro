@@ -10,3 +10,8 @@ message LaneChangeSchedulerInfo {
   optional double speed = 1;
   optional double ratio = 2;
 }
+
+message LaneChangeParamOnSpeed {
+  optional double highway = 1;
+  optional double city = 2;
+}

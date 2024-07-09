@@ -7,10 +7,10 @@ import "lane_change_scheduler_config.proto";
 message LaneDeciderConfig {
   optional double test = 1;
   optional double curv_radius_thr = 2;
-  optional double lane_follow_keep_time = 3;
-  optional double lane_change_prepare_keep_time = 4;
+  optional LaneChangeParamOnSpeed lane_follow_keep_time = 3;
+  optional LaneChangeParamOnSpeed lane_change_prepare_keep_time = 4;
   optional double lane_change_l_thr = 5;
-  optional double non_right_lane_running_time = 6;
+  optional LaneChangeParamOnSpeed non_right_lane_running_time = 6;
   optional double static_obstacle_speed_threshold = 187;
   optional double obs_speed_ratio = 8;
   optional double traffic_efficiency_ratio = 9;
@@ -51,9 +51,9 @@ message LaneDeciderConfig {
   optional LaneChangeScheduler ego_speed_lane_change_dis_scheduler = 44;
   optional LaneChangeScheduler relative_speed_lane_change_dis_scheduler = 45;
   optional double front_low_speed_obst_dis_thr = 46;
-  optional double front_low_speed_ratio_level_one = 47;
-  optional double front_low_speed_ratio_level_two = 48;
-  optional double front_low_speed_ratio_level_three = 49;
+  optional LaneChangeParamOnSpeed front_low_speed_ratio_level_one = 47;
+  optional LaneChangeParamOnSpeed front_low_speed_ratio_level_two = 48;
+  optional LaneChangeParamOnSpeed front_low_speed_ratio_level_three = 49;
   optional int32 front_low_speed_level_one_counter_thr = 50;
   optional int32 front_low_speed_level_two_counter_thr = 51;
   optional int32 front_low_speed_level_three_counter_thr = 52;
@@ -64,7 +64,9 @@ message LaneDeciderConfig {
   optional bool enable_lane_change_away_emergency_lane = 57;
   optional double min_obst_dist_front_ego_lane = 58;
   optional double space_time_headway = 59;
-  optional double space_min_safe_dist = 60;
+  optional LaneChangeParamOnSpeed space_min_safe_dist = 60;
   optional double space_predicted_time_prepare = 61;
   optional double space_predicted_time_lane_change = 62;
-}
+  optional double highway_speed_threshold_kph = 63;
+  optional double highway_speed_hysteresis_buffer_kph = 64;
+ }
