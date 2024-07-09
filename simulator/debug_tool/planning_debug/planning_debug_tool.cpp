@@ -1389,6 +1389,55 @@ void DebugTool::PublishPlanningOverlayText() {
                 << "km/h)" << " limit_speed: " << max_speed_limit_ << " km/h";
     planning_ss << "\n";
 
+    double thw = 2.8;
+    double safe_distance = 10.0;
+    double vechile_speed = localization_->local_localize_result.velocity_in_vehicle.x;
+    if (!planning_traj_->obstalce_decision.empty()) {
+      const auto& obs_decision = planning_traj_->obstalce_decision[0];
+      double distance = 0.0;
+      planning_ss << "target_obs_id: " << obs_decision.id << ", ";
+      if (obs_decision.decision_type == 0) {
+        // IGNORE
+        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", " 
+                    << "type: ignore";
+      } else if (obs_decision.decision_type == 1) {
+        // STOP
+        distance = obs_decision.fence_point.x + safe_distance;
+        planning_ss << "x: " << distance << ", " 
+                    << "type: stop";
+      } else if (obs_decision.decision_type == 2) {
+        // FOLLOW
+        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", " 
+                    << "type: follow";
+      } else if (obs_decision.decision_type == 3) {
+        // YIELD
+        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", " 
+                    << "type: yield";
+      } else if (obs_decision.decision_type == 4) {
+        // OVERTAKE
+        distance = obs_decision.fence_point.x - (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", " 
+                    << "type: overtake";
+      } else if (obs_decision.decision_type == 5) {
+        // NUDGE
+        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", " 
+                    << "type: nudge";
+      } else {
+        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", " 
+                    << "type: ignore";
+      }
+    } else {
+      planning_ss << "target_obstacle id: " << "None" << ", "
+                  << "x: " << "None" << ", ";
+      planning_ss << "type: None";            
+    }
+    planning_ss << "\n";
+
     planning_ss << "Version: " << planning_traj_->header.version;
     planning_ss << "\n";
 
