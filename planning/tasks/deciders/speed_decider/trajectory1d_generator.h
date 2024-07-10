@@ -9,6 +9,8 @@
 
 #include "common/math/polynomial_x_order.h"
 #include "common/path/path_data.h"
+#include "common/obstacle/obstacle.h"
+#include "common/obstacle/path_decision.h"
 #include "common/speed/st_boundary.h"
 #include "common/speed/st_graph_data.h"
 #include "tasks/deciders/speed_decider/feasible_region.h"
@@ -16,6 +18,7 @@
 #include "planning_status.pb.h"
 #include "truck_config.pb.h"
 #include "tasks/deciders/speed_decider/kinematics_model.h"
+
 
 namespace deepway {
 namespace planning {
@@ -28,7 +31,8 @@ class Trajectory1dGenerator {
                         const std::array<double, 3>& init_s,
                         const PathData& path_data,
                         const StGraphData& st_graph_data,
-                        const LaneChangeStatus& lane_change_status);
+                        const LaneChangeStatus& lane_change_status,
+                        const PathDecision& path_decision);
 
   ~Trajectory1dGenerator() = default;
 
@@ -121,6 +125,7 @@ class Trajectory1dGenerator {
   PathData path_data_;
   StGraphData st_graph_data_;
   LaneChangeStatus lane_change_status_;
+  PathDecision path_decision_;
   double cruising_speed_;
   bool has_stop_point_ = false;
   double stop_point_s_ = std::numeric_limits<double>::max();
