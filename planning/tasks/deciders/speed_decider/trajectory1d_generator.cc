@@ -27,7 +27,8 @@ Trajectory1dGenerator::Trajectory1dGenerator(
     const double cruising_speed, const SpeedDeciderConfig& speed_decider_config,
     const pnc::TruckConfig& truck_config, const std::array<double, 3>& init_s,
     const PathData& path_data, const StGraphData& st_graph_data,
-    const LaneChangeStatus& lane_change_status)
+    const LaneChangeStatus& lane_change_status,
+    const PathDecision& path_decision)
     : speed_decider_config_(speed_decider_config),
       truck_config_(truck_config),
       init_s_(init_s),
@@ -35,7 +36,8 @@ Trajectory1dGenerator::Trajectory1dGenerator(
       st_graph_data_(st_graph_data),
       lane_change_status_(lane_change_status),
       cruising_speed_(cruising_speed),
-      feasible_region_(init_s) {
+      feasible_region_(init_s),
+      path_decision_(path_decision) {
   stop_distance_ = FLAGS_longitudinal_safe_distance;
 }
 
@@ -485,12 +487,14 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
         if (traj_s >= obs_s_lower && traj_s <= obs_s_upper) {
           // return -1.0;
         }
-        double ds_lower = 0.0, ds_upper = 0.0;
-        st_boundary_ptr->GetBoundarySlopes(t, ds_lower, ds_upper);
-        obs_spd = (ds_lower + ds_upper) / 2;
+        // double ds_lower = 0.0, ds_upper = 0.0;
+        // st_boundary_ptr->GetBoundarySlopes(t, ds_lower, ds_upper);
+        // obs_spd = (ds_lower + ds_upper) / 2;
+        const Obstacle* obstacle = path_decision_.Find(st_boundary_ptr->id());
+        obs_spd = obstacle->speed();
         if (traj_s_min_t < obs_btm_left_s)  {
           // find target speed
-          if (!has_follow_obstacle) {
+          if (!has_follow_obstacle && obs_btm_left_s < desired_dist) {
             has_follow_obstacle = true;
             follow_speed = obs_spd;
             follow_distance = obs_btm_left_s;
