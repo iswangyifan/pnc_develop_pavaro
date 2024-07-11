@@ -630,7 +630,7 @@ const double Frame::DistToChangePoint() const {
     return distance;
   }
 
-  if (distance < 200 && point_sl.l() < 3.0 &&
+  if (distance > 0 && distance < 200 && point_sl.l() < 3.0 &&
       point_sl.s() < cur_reference_line_info_->reference_line().length()) {
     double s_diff = point_sl.s() - truck_sl.s();
     if (s_diff < 0.0) {
