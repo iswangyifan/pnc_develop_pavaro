@@ -47,4 +47,5 @@ message Routing {
     NA = 3;
   };
   optional DirectionType direction = 11;
+  repeated string link_ids = 12;
 }

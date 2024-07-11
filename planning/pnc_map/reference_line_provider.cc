@@ -29,6 +29,7 @@ bool ReferenceLineProvider::Start() {
 }
 
 bool ReferenceLineProvider::CreateReferenceLines(
+    const std::shared_ptr<pnc::Routing>& routing,
     const std::shared_ptr<pnc::EmLanes>& em_lanes,
     std::list<ReferenceLine>* const reference_lines) {
 
@@ -53,6 +54,14 @@ bool ReferenceLineProvider::CreateReferenceLines(
     int right_lane_mark_id = lane_info.rightline_id();
 
     bool is_right_turn_lane = IsRightTurnLane(lane_info);
+
+    // check link match
+    if (routing->link_ids_size() && lane_info.hdmap_lane_data_size()) {
+      if (!LinkIdMatched(routing, lane_info.hdmap_lane_data())) {
+        AERROR << "Link id matched failed!";
+        continue;
+      }
+    }
 
     // get side lane marks
     if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
@@ -474,6 +483,41 @@ bool ReferenceLineProvider::IsRightTurnLane (
     }
   }
   return false;
+}
+
+bool ReferenceLineProvider::LinkIdMatched(
+    const std::shared_ptr<pnc::Routing>& routing,
+    const google::protobuf::RepeatedPtrField<HdmapLaneUnit>& sections){
+
+  ADEBUG << "map section.size = " << sections.size()
+        << " ;routing link_ids_size= " << routing->link_ids_size();
+
+  for (int k = 0; k < sections.size(); ++k) {
+    ADEBUG << "section[" << k <<"], link_id: " << sections[k].link_id();
+  }
+
+  int j = 0;
+  for (const auto& link_id : routing->link_ids()) {
+    ADEBUG << "Routing link_ids: [" << j++ << "], " << link_id;
+  }
+
+  if (sections.size() > 0 && routing->link_ids_size() > 0) {
+    int i = sections.size() - 1;
+    auto link_iterator = std::find(routing->link_ids().begin(),
+                                routing->link_ids().end(),
+                                std::to_string(sections[i].link_id()));
+    if (link_iterator != routing->link_ids().end()) {
+      ADEBUG << " Link id matched success.";
+      return true;
+    } else {
+      return false;
+    }
+
+  } else {
+    ADEBUG << " link useful size less than 0!";
+    return false;
+  }
+
 }
 
 }  // namespace planning
