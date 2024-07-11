@@ -350,6 +350,10 @@ void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
       static_cast<deepway::pnc::Routing::DirectionType>(msg.direction));
   local_view_.routing->mutable_header()->set_timestamp_sec(
       deepway::pnc::Time::NowInSeconds());
+  local_view_.routing->mutable_link_ids()->Clear();
+  for (const auto& link_id : msg.link_ids) {
+    local_view_.routing->add_link_ids(std::to_string(link_id));
+  }
   ADEBUG << "Receive routing message: "
          << local_view_.routing->ShortDebugString();
 }

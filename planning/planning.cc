@@ -109,7 +109,7 @@ bool Planning::Process(const LocalView& local_view,
   // reference line and route are relevant
   std::list<ReferenceLine> reference_lines;
   status = reference_line_provider_ptr_->CreateReferenceLines(
-      local_view_.em_lanes, &reference_lines);
+      local_view_.routing, local_view_.em_lanes, &reference_lines);
   if (!status) {
     AERROR << "Create Reference Lines Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "em_lane.pb.h"
+#include "routing.pb.h"
 #include "pnc_map_config.pb.h"
 #include "pnc_map/reference_line.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -38,6 +39,7 @@ class ReferenceLineProvider {
   void Stop() {}
 
   bool CreateReferenceLines(
+      const std::shared_ptr<pnc::Routing>& routing,
       const std::shared_ptr<pnc::EmLanes>& em_lanes,
       std::list<ReferenceLine>* const reference_lines);
 
@@ -103,6 +105,10 @@ class ReferenceLineProvider {
       ReferenceLine* const reference_line);
 
   bool IsRightTurnLane(const LaneInfo& lane_info);
+
+  bool LinkIdMatched(
+    const std::shared_ptr<pnc::Routing>& routing,
+    const google::protobuf::RepeatedPtrField<HdmapLaneUnit>& sections);
 
  private:
   std::list<ReferenceLine> reference_lines_;
