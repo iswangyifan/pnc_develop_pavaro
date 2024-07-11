@@ -53,6 +53,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     int right_lane_mark_id = lane_info.rightline_id();
 
     bool is_right_turn_lane = IsRightTurnLane(lane_info);
+    ADEBUG << "is_right_turn_lane: " << is_right_turn_lane;
 
     // get side lane marks
     if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
@@ -469,7 +470,30 @@ bool ReferenceLineProvider::IsRightTurnLane (
   }
 
   for (int i = 0; i < lane_info.hdmap_lane_data().size(); ++i) {
-    if (lane_info.hdmap_lane_data()[i].lane_type() == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+    auto& section = lane_info.hdmap_lane_data()[i];
+    auto& left_pts = section.left_linemarking().pts_vehicle_coord();
+    auto& right_pts = section.right_linemarking().pts_vehicle_coord();
+    if (left_pts.size() != 2 || right_pts.size() != 2) {
+      continue;
+    }
+
+    double start_x = 0.5 * (left_pts[0].x() + right_pts[0].x());
+    double start_y = 0.5 * (left_pts[0].y() + right_pts[0].y());
+
+    double end_x = 0.5 * (left_pts[1].x() + right_pts[1].x());
+    double end_y = 0.5 * (left_pts[1].y() + right_pts[1].y());
+
+    pnc::Vec2d vec_1(end_x - start_x, end_y - start_y);    
+    pnc::Vec2d vec_2(-start_x, -start_y);  
+
+    double d = vec_1.InnerProd(vec_2) / vec_1.Length();
+
+    if ((d < 0.0 && std::hypot(start_x, start_y) > 30.0) || 
+        (d > 1.0 && std::hypot(end_x, end_y) > 30.0)) {
+      continue;
+    }
+
+    if (section.lane_type() == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
       return true;
     }
   }
