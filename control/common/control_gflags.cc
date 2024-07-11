@@ -18,5 +18,9 @@ DEFINE_string(scenario_algin_config_file,
 
 DEFINE_bool(enable_control_test, false, "enable control module test mode");
 
+DEFINE_bool(enable_simulation_mode, false, "enable enable_simulation_mode");
+
+
+
 }  // namespace control
 }  // namespace deepway

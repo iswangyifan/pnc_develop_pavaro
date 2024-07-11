@@ -85,6 +85,7 @@ message WheelTorqueOptimizerConfig {
   optional double phase_three_decelerate = 35;
   optional bool enable_slope_compensation = 36;
   optional double brake_acceleration_rate_limit = 37;
+  optional bool enable_resistance_force_table = 38 [default = false];
 }
 
 message SteerAngleOptimizerConfig {
@@ -158,6 +159,7 @@ message MpcSlOptimizerConfig {
   optional GainScheduler steer_rate_bound_gain_scheduler = 44;
   optional GainScheduler kappa_lateral_gain_scheduler = 45;
   optional GainScheduler kappa_steer_gain_scheduler = 46;
+  optional GainScheduler acceleration_weight_gain_scheduler = 47;
 }
 
 message MassIdentificationConfig {

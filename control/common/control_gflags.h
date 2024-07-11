@@ -14,6 +14,7 @@ DECLARE_string(control_scenario_lane_follow_config_file);
 DECLARE_string(scenario_algin_config_file);
 
 DECLARE_bool(enable_control_test);
+DECLARE_bool(enable_simulation_mode);
 
 
 }  // namespace control

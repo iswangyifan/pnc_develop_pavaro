@@ -118,10 +118,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
 
   // // 4. vehicle stop logic
-  // acceleration_cmd_kinematic_ =
-  //     -std::abs(injector_->s_dot_matched() * injector_->s_dot_matched() /
-  //               (2 * std::max(path_remain_, 1.0)));
-
   acceleration_cmd_kinematic_ = -std::fabs(pnc::TruckStateProvider::speed() *
                                            pnc::TruckStateProvider::speed() /
                                            (2 * std::max(path_remain_, 1.0)));
@@ -134,7 +130,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   if (pnc::TruckStateProvider::speed() > 0.1 &&
       path_remain_ < config_.phase_one_path_threshold()) {
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
-    // acceleration_cmd += -0.5;
     ADEBUG << "enter path remain, acc: " << acceleration_cmd;
     if (acceleration_cmd > -0.01) {
       acceleration_cmd = -0.2;
@@ -155,11 +150,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //   ADEBUG << "path_remain_ < 1.0 acc: " << acceleration_cmd;
   // }
   // if the vehicle pass stop point, take more brake
-  if (path_remain_ < config_.phase_three_path_threshold()) {
-    if (first_path_remain_negative_) {
-      first_path_remain_negative_ = false;
-      acceleration_cmd_over_path_ = acceleration_cmd;
-    }
+  if (path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error() <
+      config_.phase_three_path_threshold()) {
     acceleration_cmd =
         std::min(acceleration_cmd, config_.phase_three_decelerate());
     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
@@ -198,12 +190,21 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // }
 
   // 5. acceleration rate limit
-  acceleration_cmd =
-      pnc::Clamp(acceleration_cmd,
-                 previous_acceleration_cmd_ -
-                     config_.vehicle_jerk_limit() * FLAGS_control_period,
-                 previous_acceleration_cmd_ +
-                     config_.vehicle_jerk_limit() * FLAGS_control_period);
+  if (previous_acceleration_cmd_ > 0.0) {
+    acceleration_cmd =
+        pnc::Clamp(acceleration_cmd,
+                   previous_acceleration_cmd_ -
+                       config_.vehicle_jerk_limit() * FLAGS_control_period,
+                   previous_acceleration_cmd_ + config_.vehicle_jerk_limit() *
+                                                    FLAGS_control_period * 0.3);
+  } else {
+    pnc::Clamp(acceleration_cmd,
+               previous_acceleration_cmd_ -
+                   config_.vehicle_jerk_limit() * FLAGS_control_period,
+               previous_acceleration_cmd_ +
+                   config_.vehicle_jerk_limit() * FLAGS_control_period * 2.0);
+  }
+
   ADEBUG << "cmd after rate limit: " << acceleration_cmd
          << ", previous_acceleration_cmd_: " << previous_acceleration_cmd_;
   previous_acceleration_cmd_ = acceleration_cmd;
@@ -239,7 +240,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   double dec_change_threshold =
-      pnc::TruckStateProvider::speed() <= 45 / 3.6 ? -0.1 : -0.2;
+      pnc::TruckStateProvider::speed() <= 50 / 3.6 ? -0.1 : -0.2;
   if (wheel_torque_cmd >= 500.0) {
     ++vehicle_acceleration_count_;
     vehicle_deceleration_count_ = 0;
@@ -255,22 +256,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   vehicle_deceleration_count_ = pnc::Clamp(vehicle_deceleration_count_, 0,
                                            2 * control_command_switch_count);
 
-  // // max motor torque is 500Nm
-  // bool use_ebs_brake=1;
   double brake_acceleration_cmd = 0.0;
-  // if (use_ebs_brake && vehicle_acceleration_count_ >=
-  // control_command_switch_count) {
-  //     brake_acceleration_cmd = 0.0;
-  // } else {
-  //     wheel_torque_cmd = 0.0;
-  //     brake_acceleration_cmd = pnc::Clamp(acceleration_cmd, -3.5, 0.0);
-  // }
 
   int dec_change_count_threshold =
       pnc::TruckStateProvider::speed() <= 45 / 3.6 ? 1 : 5;
 
   if (vehicle_deceleration_count_ >= dec_change_count_threshold) {
-    if (pnc::TruckStateProvider::speed() <= 45 / 3.6) {
+    if (pnc::TruckStateProvider::speed() <= 50 / 3.6) {
       brake_acceleration_cmd += -0.3;
     }
     brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
@@ -293,14 +285,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     wheel_torque_cmd = 0.0;
   }
 
-  // 10. wheel torque rate limit，扭矩限制和车重有关
+  // 10. wheel torque rate limit
   wheel_torque_cmd =
       pnc::Clamp(wheel_torque_cmd,
                  previous_wheel_torque_cmd_ -
                      config_.wheel_torque_rate_limit() * FLAGS_control_period,
                  previous_wheel_torque_cmd_ +
                      config_.wheel_torque_rate_limit() * FLAGS_control_period);
-
   ADEBUG << "torque_cmd after rate limit: " << wheel_torque_cmd;
 
   // 11. wheel torque filter
@@ -319,8 +310,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   // 13. set control command for real vehicle
-  // use_ebs_brake = 1; // this meaning ?
-
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
       local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
     wheel_torque_cmd =
@@ -336,20 +325,22 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "wheel_torque_cmd: " << cmd->wheel_torque()
          << ", brake_acceleration_cmd: " << cmd->decelerate();
 
-  // accelerate_for_sim for simulation
   cmd->set_speed(pnc::TruckStateProvider::speed());
-  // cmd->set_acceleration(brake_acceleration_cmd);
-  double sim_acc = injector_->acceleration();
-  sim_acc = pnc::Clamp(
-      sim_acc,
-      previous_sim_acc_ - config_.vehicle_jerk_limit() * FLAGS_control_period,
-      previous_sim_acc_ + config_.vehicle_jerk_limit() * FLAGS_control_period);
-  previous_sim_acc_ = sim_acc;
 
-  cmd->set_acceleration(sim_acc);
-
-  // ADEBUG << "acceleration for simulation: "
-  //        << cmd->acceleration();
+  if (FLAGS_enable_simulation_mode) {
+    double sim_acc = injector_->acceleration();
+    sim_acc = pnc::Clamp(
+        sim_acc,
+        previous_sim_acc_ - config_.vehicle_jerk_limit() * FLAGS_control_period,
+        previous_sim_acc_ +
+            config_.vehicle_jerk_limit() * FLAGS_control_period);
+    previous_sim_acc_ = sim_acc;
+    cmd->set_acceleration(sim_acc);
+    ADEBUG << "acceleration for simulation: " << cmd->acceleration();
+  } else {
+    cmd->set_acceleration(acceleration_cmd);
+    ADEBUG << "acceleration for real vehicle test: " << cmd->acceleration();
+  }
 
   // 14. set gear location
   CalculateGearPositionCommand(
@@ -423,8 +414,6 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
 
 double WheelTorqueOptimizer::InverseLongitudinalModel(
     LongitudinalDebug *const debug, const double &acceleration_cmd) {
-  bool use_resistance_force_calib = false;
-
   const double vehicle_mass = injector_->vehicle_mass();  // 11446 22360 kg
   debug->set_vehicle_mass(vehicle_mass);
 
@@ -442,8 +431,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   // slope calculation
   double force_grade_resistance = 0.0;
   if (config_.enable_slope_compensation()) {
-    double vehicle_pitch_angle = 0.0;
-    vehicle_pitch_angle =
+    double vehicle_pitch_angle =
         pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
     if (config_.enable_pitch_angle_filter()) {
       vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
@@ -454,7 +442,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
     force_grade_resistance =
         -0.5 * vehicle_mass * GRA_ACC * std::sin(vehicle_pitch_angle);
     if (std::isnan(force_grade_resistance)) {
-      force_grade_resistance = 0;
+      force_grade_resistance = 0.0;
       AERROR << "vehicle_pitch_angle: " << vehicle_pitch_angle
              << "is not a number.";
     }
@@ -465,7 +453,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   }
 
   double force_resistance = 0.0;
-  if (use_resistance_force_calib) {
+  if (config_.enable_resistance_force_table()) {
     force_resistance = resistance_force_interpolation_->Interpolate(
         std::make_pair(pnc::TruckStateProvider::speed() * 3.6, vehicle_mass));
   } else {

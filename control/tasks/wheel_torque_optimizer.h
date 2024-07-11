@@ -65,9 +65,6 @@ class WheelTorqueOptimizer : public Task {
   int vehicle_acceleration_count_ = 0;
   int vehicle_deceleration_count_ = 0;
 
-  bool first_path_remain_negative_ = true;
-  double acceleration_cmd_over_path_ = -1.0;
-
   double pre_current_control_time_ = 0.0;
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 

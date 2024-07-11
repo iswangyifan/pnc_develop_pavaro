@@ -41,6 +41,7 @@ class MassIdentification : public Task {
   double tractor_mass_max_limit_ = 0.0;
   double tractor_trailer_mass_min_limit_ = 0.0;  // tractor + empty trailer
   double tractor_trailer_mass_max_limit_ = 0.0;  // tractor +  full trailer
+  double wheel_radius_ = 0.525;
 
   pnc::MeanFilter mass_mean_filter_;
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
@@ -84,23 +85,19 @@ class MassIdentification : public Task {
   Eigen::MatrixXd state_;
   Eigen::MatrixXd y_;
 
-  double accleration_x_mf_ = 0.0;
+  double acceleration_x_mf_ = 0.0;
   double v_ego_filter_ = 0.0;
   double whole_force_mf_ = 0.0;
-
-  double previous_acc_;
-  double previous_previous_acc_ = 0.0;
-  double previous_y_ = 0.0;
-  double previous_previous_y_ = 0.0;
-  double previous_speed_ = 0.0;
-  double previous_previous_speed_ = 0.0;
 
   std::deque<double> air_coff_buffer_;
   std::deque<double> vehicle_mass_buffer_;
 
-  double accleration_x_three_ = 0.0;
+  double acceleration_x_three_ = 0.0;
   double whole_force_filter_three_ = 0.0;
   double air_and_rolling_resistance_ = 0.0;
+
+  std::deque<double> air_and_rolling_resistance_buffer_;
+  int method_two_count_ = 0;
 
   double origin_mass_ = 11000;
 };
