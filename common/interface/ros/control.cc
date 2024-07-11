@@ -133,7 +133,7 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.relative_record_time = proto.debug().relative_record_time();
   msg->debug.control_cycle_time = proto.debug().control_cycle_time();
   msg->debug.control_node_cost_time = proto.debug().control_node_cost_time();
-  // mcp debug
+  // mpc debug
   for (const auto trajectory :
        proto.debug().mpc_debug().resample_trajectory()) {
     common_msgs::msg::TrajectoryPoint point;

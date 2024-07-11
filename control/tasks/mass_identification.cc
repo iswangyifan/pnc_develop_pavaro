@@ -31,6 +31,7 @@ bool MassIdentification::Init(const pnc::TaskConfig &config) {
           .tractor_trailer_mass_min_limit();  // tractor + empty trailer
   tractor_trailer_mass_max_limit_ =
       truck_param_.trailer_config().tractor_trailer_mass_max_limit();  //
+  wheel_radius_ = truck_param_.wheel_rolling_radius();
 
   const auto &resistance_force_table = config_.resistance_force_table();
   pnc::Interpolation2D::DataType xyz1;
@@ -98,7 +99,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
   ++run_1Hz_count_;
 
   auto *debug = cmd->mutable_debug()->mutable_mass_identification_debug();
-  // debug->Clear();
+
   double timestamp_now = pnc::Time::NowInMilliSeconds();
   time_diff_s_ =
       std::max(std::min((timestamp_now - timestamp_last_) / (1e3), 1.0), 0.001);
@@ -109,7 +110,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
     if (!EstimateVehicleMass(local_view, debug)) {
       AWARN << "estimate vehicle mass failed. ";
     } else {
-      // injector_->set_vehicle_mass(weight_mean_divide_);
+      injector_->set_vehicle_mass(weight_mean_divide_);
     }
   }
   if (run_5Hz_count_ >= 10) {
@@ -129,7 +130,6 @@ void MassIdentification::Reset() {}
 
 bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
                                              MassIdentificationDebug *debug) {
-  ADEBUG << "enter EstimateVehicleMass. ";
   double v_ego = pnc::TruckStateProvider::speed();
   double steer_angle_deg =
       local_view.chassis_info->steer_info().steer_angle_actual() * 180 / M_PI;
@@ -137,22 +137,26 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
       local_view.chassis_info->throttle_info().motor_torque_actual();
   double pitch_angle = pnc::TruckStateProvider::pitch();
   // double roll_angle = pnc::TruckStateProvider::roll();
-  double resistance_force_N = resistance_force_interpolation_->Interpolate(
+  double total_resistance_force = resistance_force_interpolation_->Interpolate(
       std::make_pair(v_ego * 3.6, weight_mean_divide_));
-  double wheel_radius = 0.527;
+
   // double whole_force = wheel_torque / wheel_radius -
-  // resistance_force_N-9.8*(pitch_angle-mean_pitch_)*weight_mean_divide_;
-  double whole_force = wheel_torque / wheel_radius - resistance_force_N;
+  // total_resistance_force-9.8*(pitch_angle-mean_pitch_)*weight_mean_divide_;
+  double whole_force = wheel_torque / wheel_radius_ - total_resistance_force;
   v_ego_filter_ = digital_filter_v_mps_.Filter(v_ego);
   ADEBUG << "v_ego: " << v_ego << ", v_ego_filter_: " << v_ego_filter_;
   double whole_force_filter = digital_filter_whole_force_.Filter(whole_force);
 
-  double accleration_x = (v_ego_filter_ - v_ego_last_) / time_diff_s_;
-  // double accleration_x = local_view.chassis_info->vehicle_speed_info()
-  //                            .acceleration();  // for simulation
-  double accleration_x_filter =
-      digital_filter_acceleration_x_.Filter(accleration_x);
-  accleration_x_mf_ = acceleration_x_mean_filter_.Update(accleration_x);
+  double acceleration_x = (v_ego_filter_ - v_ego_last_) / time_diff_s_;
+
+  if (FLAGS_enable_simulation_mode) {
+    acceleration_x = local_view.chassis_info->vehicle_speed_info()
+                         .acceleration();  // for simulation
+  }
+
+  double acceleration_x_filter =
+      digital_filter_acceleration_x_.Filter(acceleration_x);
+  acceleration_x_mf_ = acceleration_x_mean_filter_.Update(acceleration_x);
   whole_force_mf_ = whole_force_mean_filter_.Update(whole_force_filter);
 
   // 最开始的几帧不进行计算，因为车速不对
@@ -173,7 +177,7 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
 
   // ??
   if (run_1Hz_count_ == 50) {
-    if (std::fabs(accleration_x_mf_) < 0.3 && v_ego > 2.0 &&
+    if (std::fabs(acceleration_x_mf_) < 0.3 && v_ego > 2.0 &&
         std::fabs(steer_angle_deg) < 100 && std::fabs(pitch_angle) < 0.0262) {
       sum_pitch_ += pitch_angle * v_ego * FLAGS_control_period * 50;
       sum_pitch_s_ += v_ego * FLAGS_control_period * 50;
@@ -182,14 +186,14 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
   }
 
   if (whole_force_mf_ > 2000.0 && whole_force_filter > 2000.0 &&
-      accleration_x_mf_ > 0.2 && v_ego < 20.0 && v_ego > 1.0 &&
-      std::fabs(steer_angle_deg) < 90.0 && accleration_x_filter > 0.1 &&
+      acceleration_x_mf_ > 0.2 && v_ego < 20.0 && v_ego > 1.0 &&
+      std::fabs(steer_angle_deg) < 90.0 && acceleration_x_filter > 0.1 &&
       std::fabs(pitch_angle - mean_pitch_angle_) < 0.0262) {
     ADEBUG << "vehicle mass estimator core logic:";
 
     // calculate vehicle mass fast
     if (deque_x_.size() < 50) {
-      sum_x_fast_ += accleration_x_filter;
+      sum_x_fast_ += acceleration_x_filter;
       sum_y_fast_ += whole_force_filter;
       weight_mean_divide_fast_ = sum_y_fast_ / sum_x_fast_;
       weight_mean_divide_fast_raw_ = weight_mean_divide_fast_;
@@ -201,55 +205,63 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
       ADEBUG << "weight_mean_divide_fast final : " << weight_mean_divide_fast_;
     }
 
+    // method two
+    // if (acceleration_x_mf_ > 0.2 && v_ego < 20.0 && v_ego > 1.0) {
+    //   method_two_count_++;
+    //   if (method_two_count_ == 3) {
+    //     fai_(0, 0) = acceleration_x_filter;
+    //     y_(0, 0) = whole_force_filter;
+    //     fai_(0, 1) =
+    //         pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed();
+    //   } else if (method_two_count_ == 6) {
+    //     fai_(1, 0) = acceleration_x_filter;
+    //     y_(1, 0) = whole_force_filter;
+    //     fai_(1, 1) =
+    //         pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed();
+    //   } else if (method_two_count_ == 9) {
+    //     fai_(2, 0) = acceleration_x_filter;
+    //     y_(2, 0) = whole_force_filter;
+    //     fai_(2, 1) =
+    //         pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed();
+    //   }
+    //   if (method_two_count_ > 10) {
+    //     EstimateVehicleMassMethodTwo();
+    //     method_two_count_ = 0;
+    //   }
+    // }
+
+    // method three
+    acceleration_x_three_ = acceleration_x_filter;
+    whole_force_filter_three_ = whole_force_filter;
+    EstimateVehicleMassMethodThree();
+
     // calculate vehicle mass by rate of 5Hz
     if (run_5Hz_count_ == 10) {
-      if (!EstimateVehicleMassSlowly(data_size, accleration_x_filter,
+      if (!EstimateVehicleMassSlowly(data_size, acceleration_x_filter,
                                      whole_force_filter)) {
         AWARN << "estimate vehicle mass slowly failed. ";
         return false;
       }
     }
   }
-  // method two, calculate mass , air_resistance, rolling_resistance at the same
-  // time; if (accleration_x_mf_ > 0.2 && v_ego < 20.0 && v_ego > 1.0) {
-  //   fai_(0, 0) = accleration_x_filter;
-  //   fai_(1, 0) = previous_acc_;
-  //   fai_(2, 0) = previous_previous_acc_;
-  //   previous_acc_ = accleration_x_filter;
-  //   previous_previous_acc_ = previous_acc_;
-
-  //   y_(0, 0) = whole_force_filter;
-  //   y_(1, 0) = previous_y_;
-  //   y_(2, 0) = previous_previous_y_;
-  //   previous_y_ = whole_force_filter;
-  //   previous_previous_y_ = previous_y_;
-
-  //   EstimateVehicleMassMethodTwo();
-  // }
-
-  // method three, calculate resistance(air and rolling) firstly, then calculate
-  // mass
-  accleration_x_three_ = accleration_x_filter;
-  whole_force_filter_three_ = whole_force_filter;
-  EstimateVehicleMassMethodThree();
 
   v_ego_last_ = v_ego_filter_;
 
   // debug info
   debug->set_weight_mean_divide(weight_mean_divide_);
-  debug->set_resistance_force_n(resistance_force_N);
+  debug->set_resistance_force_n(total_resistance_force);
   debug->set_whole_force(whole_force);
   debug->set_v_ego_filter(v_ego_filter_);
   debug->set_whole_force_filter(whole_force_filter);
-  debug->set_acceleration_x_by_v(accleration_x);
-  debug->set_acceleration_x_mean_filter(accleration_x_mf_);
+  debug->set_acceleration_x_by_v(acceleration_x);
+  debug->set_acceleration_x_mean_filter(acceleration_x_mf_);
   debug->set_whole_force_mean_filter(whole_force_mf_);
   debug->set_deque_size(static_cast<uint>(deque_x_.size()));
   debug->set_weight_mean_divide_fast(weight_mean_divide_fast_raw_);
   debug->set_weight_mean_divide_raw(weight_mean_divide_raw_);
   debug->set_stop_count_reset(stop_count_reset_);
   debug->set_stop_count(static_cast<uint>(stop_count_));
-  debug->set_acceleration_x_by_v_filter(accleration_x_filter);
+  debug->set_acceleration_x_by_v_filter(acceleration_x_filter);
   return true;
 }
 
@@ -261,7 +273,8 @@ bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
          << sum_x_ / static_cast<double>(deque_x_.size());
   if (deque_x_.size() >= data_size &&
       x < (0.7 * sum_x_ / static_cast<double>(deque_x_.size()))) {
-    return false;
+    // do not consider this value
+    return true;
   }
   if (std::fabs(weight_mean_divide_ - y / x) / weight_mean_divide_ > 0.5 &&
       deque_x_.size() > 50) {
@@ -307,14 +320,8 @@ bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
   return true;
 }
 
+// method two, calculate mass , air_resistance, rolling_resistance at the same
 void MassIdentification::EstimateVehicleMassMethodTwo() {
-  fai_(0, 1) =
-      pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed();
-  fai_(1, 1) = previous_speed_ * previous_speed_;
-  fai_(2, 1) = previous_previous_speed_ * previous_previous_speed_;
-  previous_speed_ = pnc::TruckStateProvider::speed();
-  previous_previous_speed_ = previous_speed_;
-
   fai_(0, 2) = 1.0;
   fai_(1, 2) = 1.0;
   fai_(2, 2) = 1.0;
@@ -332,7 +339,7 @@ void MassIdentification::EstimateVehicleMassMethodTwo() {
   double air_coff_est = state_(1, 0);
   double air_coff_real = 0.5 * 0.8 * 8.5 * 1.2258;
   ADEBUG << "air_coff_est: " << air_coff_est << ", mass: " << state_(0, 0)
-         << ", rolling resistence: " << state_(2, 0);
+         << ", rolling resistance: " << state_(2, 0);
   // erro less than 0.3 ?
   ADEBUG << "air_coff_est real_err: " << air_coff_est - air_coff_real;
 
@@ -351,7 +358,7 @@ void MassIdentification::EstimateVehicleMassMethodTwo() {
                                               vehicle_mass_buffer_.end(), 0.0);
     double vehicle_mass_mean =
         vehicle_mass_sum / static_cast<double>(vehicle_mass_buffer_.size());
-    ADEBUG << "vehicle_mass_mean: " << vehicle_mass_mean;
+    ADEBUG << "method vehicle_mass_mean: " << vehicle_mass_mean;
 
     if (std::fabs(vehicle_mass_mean) < 17946) {
       vehicle_mass_mean = 17946;
@@ -371,29 +378,46 @@ void MassIdentification::EstimateVehicleMassMethodTwo() {
   }
 }
 
+// method three, calculate resistance firstly, then calculate mass
 void MassIdentification::EstimateVehicleMassMethodThree() {
   if (pnc::TruckStateProvider::speed() > 1.0 &&
       pnc::TruckStateProvider::speed() < 16.66) {
-    if (accleration_x_three_ > 0.1 && accleration_x_three_ < 0.5) {
+    if (acceleration_x_three_ > 0.1 && acceleration_x_three_ < 0.5) {
       // calculate resistance
       air_and_rolling_resistance_ =
-          whole_force_filter_three_ - origin_mass_ * accleration_x_three_;
+          whole_force_filter_three_ - origin_mass_ * acceleration_x_three_;
       ADEBUG << "air_and_rolling_resistance_: " << air_and_rolling_resistance_;
+
+      air_and_rolling_resistance_buffer_.push_back(air_and_rolling_resistance_);
+
+      if (air_and_rolling_resistance_buffer_.size() > 50) {
+        air_and_rolling_resistance_buffer_.pop_front();
+        double air_and_rolling_resistance_sum =
+            std::accumulate(air_and_rolling_resistance_buffer_.begin(),
+                            air_and_rolling_resistance_buffer_.end(), 0.0);
+        double air_and_rolling_resistance_mean =
+            air_and_rolling_resistance_sum /
+            static_cast<double>(vehicle_mass_buffer_.size());
+        AINFO << "air_and_rolling_resistance_mean: "
+              << air_and_rolling_resistance_mean;
+        air_and_rolling_resistance_ = air_and_rolling_resistance_mean;
+      }
     }
 
-    if (accleration_x_three_ > 0.5 && accleration_x_three_ < 2.0) {
+    if (acceleration_x_three_ > 0.5 && acceleration_x_three_ < 2.0) {
       // calculate vehicle mass
-      origin_mass_ = whole_force_filter_three_ - air_and_rolling_resistance_;
+      origin_mass_ = (whole_force_filter_three_ - air_and_rolling_resistance_) /
+                     acceleration_x_three_;
       ADEBUG << "origin_mass_: " << origin_mass_;
       vehicle_mass_buffer_.push_back(origin_mass_);
 
-      if (vehicle_mass_buffer_.size() > 20) {
+      if (vehicle_mass_buffer_.size() > 50) {
         vehicle_mass_buffer_.pop_front();
         double vehicle_mass_sum = std::accumulate(
             vehicle_mass_buffer_.begin(), vehicle_mass_buffer_.end(), 0.0);
         double vehicle_mass_mean =
             vehicle_mass_sum / static_cast<double>(vehicle_mass_buffer_.size());
-        ADEBUG << "vehicle_mass_mean: " << vehicle_mass_mean;
+        AINFO << "vehicle_mass_mean: " << vehicle_mass_mean;
 
         if (std::fabs(vehicle_mass_mean) < 10000) {
           vehicle_mass_mean = 10000;

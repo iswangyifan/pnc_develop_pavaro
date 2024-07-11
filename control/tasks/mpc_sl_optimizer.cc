@@ -164,8 +164,11 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
       config_.kappa_lateral_gain_scheduler();
   const auto& kappa_steer_gain_scheduler = config_.kappa_steer_gain_scheduler();
 
+  const auto& acceleration_weight_gain_scheduler =
+      config_.acceleration_weight_gain_scheduler();
+
   pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8,
-      xy9, xy10, xy11;
+      xy9, xy10, xy11, xy12;
 
   for (const auto& scheduler : lat_err_scheduler.scheduler()) {
     xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
@@ -205,6 +208,9 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
 
   for (const auto& scheduler : kappa_steer_gain_scheduler.scheduler()) {
     xy11.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : acceleration_weight_gain_scheduler.scheduler()) {
+    xy12.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
 
   lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
@@ -278,6 +284,22 @@ bool MpcSlOptimizer::LoadMpcGainScheduler() {
     return false;
   }
 
+  acceleration_weight_table_.reset(new pnc::Interpolation1DLinear);
+  if (!acceleration_weight_table_->Init(xy12)) {
+    AERROR << "acceleration_weight_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  pnc::Interpolation1DLinear::DataType k_delta_table{
+      {17000, 0.001},  // empty tailer
+      {49000, 0.003}   // fuller tailer
+  };
+  k_delta_table_.reset(new pnc::Interpolation1DLinear);
+  if (!k_delta_table_->Init(k_delta_table)) {
+    AERROR << "Fail to load k_delta schedule";
+  }
+
   return true;
 }
 
@@ -326,7 +348,11 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 
   // extend terminal points
   // trajectory_analyzer_.ExtendTrajectoryInHeadingDirection();
-
+  wheel_base_ = truck_param_.tractor_config().wheel_base();
+  wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
+                          pnc::TruckStateProvider::speed() *
+                          pnc::TruckStateProvider::speed());
+  AINFO << "wheel_base_: " << wheel_base_;
   UpdateControlBound();
 
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
@@ -899,6 +925,9 @@ void MpcSlOptimizer::UpdateQRMatrix() {
   matrix_rd_updated_(0, 0) =
       matrix_rd_(0, 0) * steer_rate_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
+  matrix_r_updated_(1, 1) =
+      matrix_r_(1, 1) *
+      acceleration_weight_table_->Interpolate(pnc::TruckStateProvider::speed());
 
   const double reference_acceleration_average =
       reference_acceleration_sum_ / (prediction_horizon_ + 1);
