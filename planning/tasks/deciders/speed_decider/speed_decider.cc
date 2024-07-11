@@ -261,7 +261,12 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   double t_0 = st_boundary.bottom_left_point().t();
 
   double s_upper = st_boundary.upper_left_point().s();
-  double traj_s = final_poly_ptr->Eval(0, t_0);
+  double traj_s = 0.0;
+  if (t_0 >= final_poly_ptr->end_state().second) {
+    traj_s = final_poly_ptr->end_state().first[0];
+  } else {
+    traj_s = final_poly_ptr->Eval(0, t_0);
+  }
   return (traj_s > s_upper) ? ABOVE : BELOW;
 }
 
