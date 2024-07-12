@@ -75,6 +75,8 @@ class LaneDecider {
 
   bool CheckEgoSpeedSatisfied() const;
 
+  bool CheckNearDestination(Frame* const frame) const;
+
   bool CheckAheadObsSpeedIsLow(
       Frame* const frame, LaneChangeDirection* const direction);
 

@@ -1230,6 +1230,11 @@ bool LaneDecider::PreLaneChangeDesision(
   if (config_.enable_lane_change_ego_speed() && !CheckEgoSpeedSatisfied()) {
     return false;
   }
+
+  if (CheckNearDestination(frame)) {
+    ADEBUG << "near destination, can't lane change";
+    return false;
+  }
   
   // trick
   if (!cur_reference_line_info_->reference_line().is_death_lane().first &&
@@ -1244,6 +1249,8 @@ bool LaneDecider::PreLaneChangeDesision(
     change_direction_ = LaneChangeDirection::RIGHT;
     return true;
   }
+
+
 
   if (config_.enable_lane_change_reference_line_short() &&
       CheckCurReferencelineShort(direction)) {
@@ -1454,6 +1461,24 @@ bool LaneDecider::CheckEgoSpeedSatisfied() const {
     return true;
   } else {
     AINFO << "ego speed is so high that ego can't change lane";
+    return false;
+  }
+}
+
+bool LaneDecider::CheckNearDestination(Frame* const frame) const {
+  pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
+                      frame->planning_start_point().path_point().y()};
+  pnc::SLPoint truck_sl;
+  cur_reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+  const pnc::Vec2d destination = frame->destination();
+  pnc::SLPoint truck_destination_sl;
+  cur_reference_line_info_->reference_line().XYToSL(destination,
+                                                    &truck_destination_sl);
+  double distance = truck_destination_sl.s() - truck_sl.s();
+  if (distance > 0 && distance < 50) {
+    ADEBUG << "distance to destination: " << distance;
+    return true;
+  } else {
     return false;
   }
 }
