@@ -15,6 +15,7 @@
 #include "common/util/truck_helper.h"
 #include "common/util/util.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "common/projection_tool/projection_tool.h"
 
 namespace deepway {
 namespace planning {
@@ -518,11 +519,29 @@ void Frame::DestinationConvert() {
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
   double destination_x = local_view_.routing->destination().x();
   double destination_y = local_view_.routing->destination().y();
-  deepway::pnc::TransformLocalToVehicleCoord(
-      local_view_.localization->gloal_localize().x(),
-      local_view_.localization->gloal_localize().y(),
-      local_view_.localization->gloal_localize().theta(), &destination_x,
-      &destination_y);
+  // ADEBUG << "Befroe trans, destination_x: " << destination_x
+  //        << ", destination_y: " << destination_y;
+
+  if (FLAGS_enable_destination_configs) {
+    double latitude = local_view_.localization->latitude();
+    double longitude = local_view_.localization->longitude();
+    double utm_x, utm_y;
+    ProjectionTool::convert_lonlat2utm(longitude, latitude, utm_x, utm_y);
+    double heading = local_view_.localization->gloal_localize().theta();
+    // ADEBUG << "latitude: " << latitude << ", longitude: " << longitude
+    //        << ", utm_x: " << utm_x << ", utm_y: " << utm_y;
+    deepway::pnc::TransformLocalToVehicleCoord(utm_x, utm_y, heading,
+                                               &destination_x, &destination_y);
+  } else {
+    deepway::pnc::TransformLocalToVehicleCoord(
+        local_view_.localization->gloal_localize().x(),
+        local_view_.localization->gloal_localize().y(),
+        local_view_.localization->gloal_localize().theta(), &destination_x,
+        &destination_y);
+  }
+
+  ADEBUG << "destination_x: " << destination_x
+         << ", destination_y: " << destination_y;
   destination_xy_.set_x(destination_x);
   destination_xy_.set_y(destination_y);
 }
