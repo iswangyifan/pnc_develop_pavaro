@@ -139,11 +139,13 @@ bool SpeedDecider::MakeObjectsDecision(
           *stop_decision.mutable_stop() =
               GenerateObjectStopDecision(st_boundary, *mutable_obstacle);
           mutable_obstacle->set_longitudinal_decision(stop_decision);
+          ADEBUG << "id: " << obstacle->id() << ", stop";
         } else {
           ObjectDecisionType follow_decision;
           *follow_decision.mutable_follow() =
               GenerateObjectFollowDecision(st_boundary);
           mutable_obstacle->set_longitudinal_decision(follow_decision);
+          ADEBUG << "id: " << obstacle->id() << ", follow";
         }
         break;
       }
@@ -152,6 +154,7 @@ bool SpeedDecider::MakeObjectsDecision(
         *overtake_decision.mutable_overtake() =
             GenerateObjectOvertakeDecision(st_boundary);
         mutable_obstacle->set_longitudinal_decision(overtake_decision);
+        ADEBUG << "id: " << obstacle->id() << ", overtake";
         break;
       }
       default: {
@@ -261,11 +264,16 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   double t_0 = st_boundary.bottom_left_point().t();
 
   double s_upper = st_boundary.upper_left_point().s();
+  double s_lower = st_boundary.bottom_left_point().s();
   double traj_s = 0.0;
   if (t_0 >= final_poly_ptr->end_state().second) {
     traj_s = final_poly_ptr->end_state().first[0];
   } else {
     traj_s = final_poly_ptr->Eval(0, t_0);
+  }
+  if (traj_s > s_lower && traj_s < s_upper) {
+    AINFO << "id " << st_boundary.id() << " will be nudged.";
+    return ABOVE;
   }
   return (traj_s > s_upper) ? ABOVE : BELOW;
 }
@@ -273,6 +281,9 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
 bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
   
   if (obstacle.st_boundary().min_t() > 0.5) {
+    return false;
+  }
+  if (fabs(obstacle.perception_obstacle().heading()) > M_PI / 6) {
     return false;
   }
   const double obs_speed = obstacle.speed();
