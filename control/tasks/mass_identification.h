@@ -47,9 +47,9 @@ class MassIdentification : public Task {
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 
   // weight estimate
-  double weight_mean_divide_ = 17280.0;
+  double weight_mean_divide_ = 17946.0;
   double weight_mean_divide_raw_ = 0.0;
-  double weight_mean_divide_fast_ = 17280.0;
+  double weight_mean_divide_fast_ = 17946.0;
   double weight_mean_divide_fast_raw_ = 0.0;
 
   pnc::SecondOrderLowPassFilter digital_filter_v_mps_;

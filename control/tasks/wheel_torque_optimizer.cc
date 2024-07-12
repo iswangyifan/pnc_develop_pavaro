@@ -141,53 +141,19 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         std::min(config_.phase_two_decelerate(), acceleration_cmd);
     ADEBUG << "path_remain_ < 3.0 acc: " << acceleration_cmd;
   }
-  // if (path_remain_ < 2.0 && preview_acceleration_reference_ < 0.03) {
-  //   acceleration_cmd = std::min(acceleration_cmd, -0.6);
-  //   ADEBUG << "path_remain_ < 2.0 acc: " << acceleration_cmd;
-  // }
-  // if (path_remain_ < 1.0 && preview_acceleration_reference_ < 0.01) {
-  //   acceleration_cmd = std::min(acceleration_cmd, -0.2);
-  //   ADEBUG << "path_remain_ < 1.0 acc: " << acceleration_cmd;
-  // }
+
   // if the vehicle pass stop point, take more brake
   if (path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error() <
       config_.phase_three_path_threshold()) {
     acceleration_cmd =
         std::min(acceleration_cmd, config_.phase_three_decelerate());
-    ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
+    ADEBUG << "path_remain_ < 1.5 acc: " << acceleration_cmd;
   }
 
-  // if (path_remain_ <= config_.phase_three_path_threshold() &&
-  //     pnc::TruckStateProvider::speed() <= 0.01 &&
-  //     preview_acceleration_reference_ < 0.01) {
-  //   acceleration_cmd = config_.phase_three_decelerate();
-  //   ADEBUG << "path_remain_ qqqqq: " << acceleration_cmd;
-
-  // }
-
-  // pre vehicle stop logic
-  // acceleration_cmd_kinematic_ =
-  //     -std::abs(injector_->s_dot_matched() * injector_->s_dot_matched() /
-  //               (2 * std::max(path_remain_, 0.1)));
-  // acceleration_cmd_kinematic_ =
-  //     pnc::Clamp(acceleration_cmd_kinematic_, -2.0, 0.0);
-  // ADEBUG << "[WheelTorqueOptimizer] path_remain_: " << path_remain_;
-  // cmd->set_vehicle_mass(acceleration_cmd_kinematic_); // for sim debug
-  // if (path_remain_ < 5.0 && pnc::TruckStateProvider::speed() <= 3.5) {
-  //   acceleration_cmd = std::max(acceleration_cmd,
-  //   acceleration_cmd_kinematic_); if (path_remain_ < 1.0 &&
-  //   preview_acceleration_reference_ < 0.01) {
-  //     acceleration_cmd = std::min(acceleration_cmd, -1.0);
-  //   }
-  //   // if the vehicle pass stop point, take more brake
-  //   if (path_remain_ < -1.0) {
-  //     acceleration_cmd = std::min(acceleration_cmd, -2.0);
-  //   }
-  // }
-  // if (path_remain_ <= 2.0 && pnc::TruckStateProvider::speed() <= 0.01 &&
-  //     preview_acceleration_reference_ < 0.01) {
-  //   acceleration_cmd = -1.0;
-  // }
+  if (path_remain_ < -1.5) {
+    acceleration_cmd = std::min(acceleration_cmd, -2.0);
+    ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
+  }
 
   // 5. acceleration rate limit
   if (previous_acceleration_cmd_ > 0.0) {
