@@ -475,6 +475,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
       // obstacle st_boundary info in min_t
       double obs_btm_left_t = st_boundary_ptr->bottom_left_point().t();
       double obs_btm_left_s = st_boundary_ptr->bottom_left_point().s();
+      double obs_btm_right_t = st_boundary_ptr->bottom_right_point().t();
       double obs_up_left_s = st_boundary_ptr->upper_left_point().s();
       double traj_s_min_t = s_poly_ptr->Eval(0, obs_btm_left_t);
       double desired_dist = 0.0;
@@ -491,7 +492,7 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
         // st_boundary_ptr->GetBoundarySlopes(t, ds_lower, ds_upper);
         // obs_spd = (ds_lower + ds_upper) / 2;
         const Obstacle* obstacle = path_decision_.Find(st_boundary_ptr->id());
-        obs_spd = obstacle->speed();
+        obs_spd = obstacle->speed() * std::cos(obstacle->perception_obstacle().heading());
         if (traj_s_min_t < obs_btm_left_s)  {
           // find target speed
           if (!has_follow_obstacle && obs_btm_left_s < desired_dist) {
@@ -505,6 +506,10 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
               follow_distance = obs_btm_left_s;
               limit_speed = std::fmin(limit_speed, follow_speed);
             }
+          }
+          if (t > obs_btm_right_t) {
+            follow_speed = cruising_speed_;
+            limit_speed = follow_speed;
           }
 
           follow_dist = (traj_s < obs_s_lower) ? (obs_s_lower - traj_s) : 0;
