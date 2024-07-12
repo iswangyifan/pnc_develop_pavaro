@@ -280,14 +280,39 @@ int PathDecider::AddPathEndStop(
 int PathDecider::AddDestinationStop(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  pnc::HNPStatus::Status hnp_work_status = frame->GetHNPStatus();
+  if ((last_hnp_work_status_ != pnc::HNPStatus::HNP_CONTROL &&
+       last_hnp_work_status_ != pnc::HNPStatus::HNP_MRM_1) &&
+      (hnp_work_status == pnc::HNPStatus::HNP_CONTROL ||
+       hnp_work_status == pnc::HNPStatus::HNP_MRM_1)) {
+    start_hnp_near_destination_ = is_near_destination_;
+  }
+  last_hnp_work_status_ = hnp_work_status;
+  ADEBUG << "start_hnp_near_destination_: " << start_hnp_near_destination_
+         << ", is_near_destination_: " << is_near_destination_;
+
   if (!is_near_destination_) {
+    start_hnp_near_destination_ = false;
     return 0;
   }
 
+  if (start_hnp_near_destination_) {
+    ADEBUG << "start hnp near destination.";
+    return 0;
+  }
+
+  pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
+                      frame->planning_start_point().path_point().y()};
+  pnc::SLPoint truck_sl;
+  reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl);
   const pnc::Vec2d destination = frame->destination();
   pnc::SLPoint truck_destination_sl;
   reference_line_info->reference_line().XYToSL(destination,
                                                &truck_destination_sl);
+  if (truck_sl.s() > truck_destination_sl.s() + 10.0) {
+    ADEBUG << "destination is behind truck. SKIP.";
+    return 0;
+  }
   const double dest_obstacle_start_s = std::fmax(
       0.0, truck_destination_sl.s() +
                truck_config_.tractor_config().wheel_base() +
