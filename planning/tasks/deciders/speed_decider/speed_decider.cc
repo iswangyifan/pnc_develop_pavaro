@@ -271,7 +271,8 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   } else {
     traj_s = final_poly_ptr->Eval(0, t_0);
   }
-  if (traj_s > s_lower && traj_s < s_upper) {
+  if (t_0 > FLAGS_longitudinal_follow_time_gap && 
+      traj_s > s_lower && traj_s < s_upper) {
     AINFO << "id " << st_boundary.id() << " will be nudged.";
     return ABOVE;
   }
