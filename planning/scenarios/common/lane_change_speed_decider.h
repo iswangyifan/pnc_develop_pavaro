@@ -23,7 +23,8 @@ class LaneChangeSpeedDecider {
       const std::vector<std::pair<std::array<double, 3>, double>>& target_lane_obs_vec,
       const std::pair<std::array<double, 3>, double>& ego_lane_front_closest_obs,
       const std::array<double, 3>& init_state,
-      std::array<double, 3>* const feasible_state);
+      std::array<double, 3>* const feasible_state, 
+      bool is_on_highway);
 
  private:
   void CalStateSamples(Frame* const frame,
@@ -57,6 +58,7 @@ class LaneChangeSpeedDecider {
  private:
   LaneDeciderConfig lane_decider_config_;
   pnc::TruckConfig truck_config_;
+  bool is_on_highway_ = false;
 };
 
 }  // namespace planning

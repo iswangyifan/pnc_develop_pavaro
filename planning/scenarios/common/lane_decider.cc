@@ -78,7 +78,7 @@ bool LaneDecider::Process(Frame* const frame) {
     if (IsNeedChangeLane(frame) && CheckLaneByDirection() &&
         (CheckSpaceByDirection(frame) || SelectSpaceByDirection(frame))) {
       double lane_follow_keep_time =
-          is_on_highway_mode_ ? config_.lane_follow_keep_time().highway()
+          is_on_highway_ ? config_.lane_follow_keep_time().highway()
                               : config_.lane_follow_keep_time().city();
       if (current_time_ - lane_change_status->timestamp() >
           lane_follow_keep_time || reckless_lane_change_) {
@@ -93,7 +93,7 @@ bool LaneDecider::Process(Frame* const frame) {
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     ADEBUG << "lane prepare status";
     double lane_change_prepare_keep_time =
-        is_on_highway_mode_ ? config_.lane_change_prepare_keep_time().highway()
+        is_on_highway_ ? config_.lane_change_prepare_keep_time().highway()
                             : config_.lane_change_prepare_keep_time().city();
     if (IsNeedChangeLane(frame)) {
       if (CheckLaneByDirection()) {
@@ -297,7 +297,7 @@ bool LaneDecider::Process(
                                  ? right_reference_line_info_->reference_line().id()
                                  : "No Right";
   double lane_change_prepare_keep_time =
-      is_on_highway_mode_ ? config_.lane_change_prepare_keep_time().highway()
+      is_on_highway_ ? config_.lane_change_prepare_keep_time().highway()
                           : config_.lane_change_prepare_keep_time().city();
   // const int stay_threshold = *ignore_prepare ? 10 :
   // std::numeric_limits<int>::max();
@@ -1102,13 +1102,13 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
   }
   ADEBUG << "low speed obstacle judge counter = " << counter;
   double front_low_speed_ratio_level_one =
-      is_on_highway_mode_ ? config_.front_low_speed_ratio_level_one().highway()
+      is_on_highway_ ? config_.front_low_speed_ratio_level_one().highway()
                           : config_.front_low_speed_ratio_level_one().city();
   double front_low_speed_ratio_level_two =
-      is_on_highway_mode_ ? config_.front_low_speed_ratio_level_two().highway()
+      is_on_highway_ ? config_.front_low_speed_ratio_level_two().highway()
                           : config_.front_low_speed_ratio_level_two().city();
   double front_low_speed_ratio_level_three =
-      is_on_highway_mode_
+      is_on_highway_
           ? config_.front_low_speed_ratio_level_three().highway()
           : config_.front_low_speed_ratio_level_three().city();
   if ((obstacle_v < judge_speed * front_low_speed_ratio_level_three &&
@@ -1132,8 +1132,10 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     const Frame& frame, const int closest_obs_front_index,
     const int closest_obs_back_index, const double closest_obs_dist_front,
     const double closest_obs_dist_back) {
-  const double time_headway = config_.space_time_headway();
-  const double min_safe_dist = is_on_highway_mode_
+  const double time_headway = is_on_highway_
+                                  ? config_.space_time_headway().highway()
+                                  : config_.space_time_headway().city();
+  const double min_safe_dist = is_on_highway_
                                    ? config_.space_min_safe_dist().highway()
                                    : config_.space_min_safe_dist().city();
   double predicted_time = 0.0;
@@ -1746,7 +1748,7 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
   if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
     if (lane_change_speed_decider_ptr_->Process(
             frame, left_lane_obstacles_, ego_lane_front_closest_obs_,
-            truck_state_, &feasible_state)) {
+            truck_state_, &feasible_state, is_on_highway_)) {
       lane_change_status->set_prepare_acceleration((feasible_state).at(0));
       lane_change_status->set_prepare_speed((feasible_state).at(1));
       lane_change_status->set_prepare_time((feasible_state).at(2));
@@ -1759,7 +1761,7 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
   } else if (pre_desision_direction_ == LaneChangeDirection::RIGHT) {
     if (lane_change_speed_decider_ptr_->Process(
             frame, right_lane_obstacles_, ego_lane_front_closest_obs_,
-            truck_state_, &feasible_state)) {
+            truck_state_, &feasible_state, is_on_highway_)) {
       lane_change_status->set_prepare_acceleration((feasible_state).at(0));
       lane_change_status->set_prepare_speed((feasible_state).at(1));
       lane_change_status->set_prepare_time((feasible_state).at(2));
@@ -1904,8 +1906,8 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(
   ADEBUG << "non_right_lane_time_: " << non_right_lane_time_ 
          << ", current_time_: " << current_time_;
   double non_right_lane_running_time =
-      is_on_highway_mode_ ? config_.non_right_lane_running_time().highway()
-                          : config_.non_right_lane_running_time().city();
+      is_on_highway_ ? config_.non_right_lane_running_time().highway()
+                     : config_.non_right_lane_running_time().city();
   if (is_on_non_rightmost_lane_ && right_reference_line_info_ &&
       (current_time_ - non_right_lane_time_) > non_right_lane_running_time &&
       JudgeRightLaneEfficiency(ego_speed, frame)) {
@@ -2022,6 +2024,25 @@ void LaneDecider::CheckLaneOrder() {
   }
 }
 
+void LaneDecider::CheckIsOnHighway() {
+  double ego_speed =
+      cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
+  if (is_on_highway_ &&
+      ego_speed < (config_.highway_speed_threshold_kph() -
+                   config_.highway_speed_hysteresis_buffer_kph()) /
+                      3.6) {
+    is_on_highway_ = false;
+    ADEBUG << "Exit highway mode.";
+  }
+  if (!is_on_highway_ &&
+      ego_speed > (config_.highway_speed_threshold_kph() +
+                   config_.highway_speed_hysteresis_buffer_kph()) /
+                      3.6) {
+    is_on_highway_ = true;
+    ADEBUG << "Enter highway mode";
+  }
+}
+
 bool LaneDecider::IsObstacleNearStopLine(Frame* const frame,
                                          const Obstacle* obstacle) {
   if (!std::get<0>(frame->nearest_stop_line())) {
@@ -2107,21 +2128,8 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   left_left_reference_line_info_ = frame->GetLefLefttReferenceLineInfo();
   right_right_reference_line_info_ = frame->GetRightRightReferenceLineInfo();
 
-  double ego_speed =
-      cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
-  if (is_on_highway_mode_ &&
-      ego_speed < (config_.highway_speed_threshold_kph() -
-                   config_.highway_speed_hysteresis_buffer_kph()) / 3.6) {
-    is_on_highway_mode_ = false;
-    ADEBUG << "Exit highway mode.";
-  }
-  if (!is_on_highway_mode_ &&
-      ego_speed > (config_.highway_speed_threshold_kph() +
-                   config_.highway_speed_hysteresis_buffer_kph()) / 3.6) {
-    is_on_highway_mode_ = true;
-    ADEBUG << "Enter highway mode";
-  }
-  ADEBUG << "is_on_highway_mode_: " << is_on_highway_mode_;
+  CheckIsOnHighway();
+  ADEBUG << "Lane_decider, is_on_highway_: " << is_on_highway_;
 
   pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
                       frame->planning_start_point().path_point().y()};

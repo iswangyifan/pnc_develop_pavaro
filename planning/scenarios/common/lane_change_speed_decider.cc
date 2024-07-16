@@ -28,14 +28,18 @@ bool LaneChangeSpeedDecider::Process(
     const std::vector<ObsState>& target_lane_obs_vec,
     const ObsState& ego_lane_front_closest_obs,
     const State& init_state, 
-    StateSample* const feasible_state) {
+    StateSample* const feasible_state, 
+    bool is_on_highway) {
   if (target_lane_obs_vec.empty()) {
     return true;
   }
   
   double start = pnc::Time::NowInSeconds();
   bool ret = false;
-  
+
+  is_on_highway_ = is_on_highway;
+  ADEBUG << "LaneChangeSpeedDecider, is_on_highway_: " << is_on_highway_;
+
   /* Calculate state samples */
   std::vector<StateSample> state_samples;
   CalStateSamples(frame, init_state, &state_samples);
@@ -169,8 +173,11 @@ void LaneChangeSpeedDecider::CalStateSamples(
       lane_decider_config_.ego_speed_limit_lane_change(),
       frame->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit());
   ADEBUG << "speed limit: " << speed_limit;
-  double v_sample_lower =
-      init_state[1] * lane_decider_config_.prepare_speed_lower_factor();
+  double speed_lower_factor =
+      is_on_highway_
+          ? lane_decider_config_.prepare_speed_lower_factor().highway()
+          : lane_decider_config_.prepare_speed_lower_factor().city();
+  double v_sample_lower = init_state[1] * speed_lower_factor;
   double v_sample_upper = std::min(
       init_state[1] * lane_decider_config_.prepare_speed_upper_factor(),
       speed_limit);
@@ -283,13 +290,12 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
   // calculate the upper and lower limits of the safety distance
   const double dist_buffer = lane_decider_config_.space_hysteresis_buffer();
   const double predicted_time = lane_decider_config_.space_predicted_time_prepare();
-  const double time_headway = lane_decider_config_.space_time_headway();
+  const double time_headway =
+      is_on_highway_ ? lane_decider_config_.space_time_headway().highway()
+                     : lane_decider_config_.space_time_headway().city();
   const double min_safe_dist =
-      ego_final_state[1] >
-              (lane_decider_config_.highway_speed_threshold_kph() -
-               lane_decider_config_.highway_speed_hysteresis_buffer_kph()) / 3.6
-          ? lane_decider_config_.space_min_safe_dist().highway()
-          : lane_decider_config_.space_min_safe_dist().city();
+      is_on_highway_ ? lane_decider_config_.space_min_safe_dist().highway()
+                     : lane_decider_config_.space_min_safe_dist().city();
 
   // calculate ego truck front/back edge s
   double ego_front_edge_s =
