@@ -108,6 +108,8 @@ class LaneDecider {
 
   void CheckLaneOrder();
 
+  void CheckIsOnHighway();
+
   bool IsObstacleNearStopLine(Frame* const frame, const Obstacle* obstacle);
 
   bool SetPrioritizedReferenceLineInfos(
@@ -188,7 +190,7 @@ class LaneDecider {
   pnc::HNPStatus::Status hnp_work_status_;
   pnc::HNPStatus::Status last_hnp_work_status_;
   bool reckless_lane_change_ = false;
-  bool is_on_highway_mode_ = false;
+  bool is_on_highway_ = false;
 };
 
 }  // namespace planning
