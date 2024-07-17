@@ -65,6 +65,11 @@ class WheelTorqueOptimizer : public Task {
   int vehicle_acceleration_count_ = 0;
   int vehicle_deceleration_count_ = 0;
 
+  // acceleration switch to deceleration
+  int count_acc2dec_ = 0;
+  // deceleration switch to acceleration
+  int count_dec2acc_ = 0;
+
   double pre_current_control_time_ = 0.0;
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 

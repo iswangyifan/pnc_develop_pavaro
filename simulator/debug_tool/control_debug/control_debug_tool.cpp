@@ -167,6 +167,7 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "accelerate: " << control_command_->acceleration << "\n";
     control_ss << "decelerate: " << control_command_->decelerate << "\n";
     control_ss << "steering: " << control_command_->steering << "\n";
+    control_ss << "estimated mass: " << control_command_->vehicle_mass << "\n";
 
     control_ss << "sl lon err: "
                << control_command_->debug.mpc_sl_debug.mpc_s_error << "\n";
@@ -180,12 +181,13 @@ void DebugTool::PublishControlOverlayText() {
                << control_command_->debug.mpc_sl_debug.matched_position_point
                       .path_point.kappa
                << "\n";
-    control_ss << "solver status: " << control_command_->debug.mpc_sl_debug.solve_status
-               << "\n";
+    // control_ss << "solver status: " <<
+    // control_command_->debug.mpc_sl_debug.solve_status
+    //            << "\n";
     control_ss << "sequence number: " << control_command_->header.sequence_num
                << "\n";
-    control_ss << "record_time: "
-               << control_command_->debug.relative_record_time << "\n";
+    // control_ss << "record_time: "
+    //            << control_command_->debug.relative_record_time << "\n";
 
     control_ss << "Version: " << control_command_->header.version << "\n";
   }

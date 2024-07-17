@@ -295,7 +295,7 @@ stage_config: {
       enable_mass_identification_task: true
       mass_filter_window_size: 30
       enable_mass_filter: false
-      is_empty_trailer: false
+      is_empty_trailer: true
       is_half_trailer: false
       is_full_trailer: false
       vehicle_empty_trailer_mass: 17946
@@ -469,6 +469,7 @@ stage_config: {
       brake_acceleration_rate_limit: 8.0;
       enable_slope_compensation: false
       enable_resistance_force_table: false
+      enable_negative_torque_dec: false
       resistance_force_table {
         scheduler{
           speed_kph : 10
@@ -602,7 +603,7 @@ stage_config: {
   task_config: {
     task_type: STEER_ANGLE_OPTIMIZER
     steer_angle_optimizer_config: {
-      angle_filter_cutoff_freq: -0.0
+      angle_filter_cutoff_freq: 0.0
       steer_angle_not_move_threshold: 0.01
       real_steer_limit: 0.017
       enable_steering_offset: true
@@ -743,11 +744,11 @@ stage_config: {
         }
         scheduler {
           speed: 20
-          ratio: 5.0
+          ratio: 20.0
         }
         scheduler {
           speed: 25
-          ratio: 5.0
+          ratio: 20.0
         }
       }
       station_gain_scheduler: {
@@ -773,15 +774,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 0.1
+          ratio: 0.2
         }
         scheduler {
           speed: 20
-          ratio: 0.05
+          ratio: 1.0
         }
         scheduler {
           speed: 25
-          ratio: 0.05
+          ratio: 1.0
         }
       }
       speed_gain_scheduler: {
@@ -815,11 +816,11 @@ stage_config: {
         }
         scheduler {
           speed: 20
-          ratio: 5.0
+          ratio: 40.0
         }
         scheduler {
           speed: 25
-          ratio: 5.0
+          ratio: 40.0
         }
       }
       heading_gain_scheduler: {
@@ -869,15 +870,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 200.0
+          ratio: 150.0
         }
         scheduler {
           speed: 20
-          ratio: 200.0
+          ratio: 150.0
         }
         scheduler {
           speed: 25
-          ratio: 200.0
+          ratio: 150.0
         }
       }
       steer_rate_weight_gain_scheduler: 
@@ -943,7 +944,7 @@ stage_config: {
         }
         scheduler {
           speed: 20
-          ratio: 10.0
+          ratio: 5.0
         }
         scheduler {
           speed: 25

@@ -86,6 +86,7 @@ message WheelTorqueOptimizerConfig {
   optional bool enable_slope_compensation = 36;
   optional double brake_acceleration_rate_limit = 37;
   optional bool enable_resistance_force_table = 38 [default = false];
+  optional bool enable_negative_torque_dec = 39 [default = false];
 }
 
 message SteerAngleOptimizerConfig {
