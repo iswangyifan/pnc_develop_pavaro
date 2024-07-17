@@ -108,6 +108,7 @@ message LateralDebug {
   optional double steering_offset = 3;
   optional double steer_angle_after_offset = 4;
   optional double real_steer_wheel_angle_after_offset = 5;
+  optional double steering_offset_two = 6;
 }
 
 message MassIdentificationDebug {

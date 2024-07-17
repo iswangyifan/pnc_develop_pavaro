@@ -255,8 +255,8 @@ void ControlNode::CreateReaders() {
           std::bind(&ControlNode::GetVehicleSpeedInfo, this,
                     std::placeholders::_1));
 
-  // const std::string wheel_speed_topic = "/data_interface/chassis/wheel_speed";
-  // int wheel_speed_qos = 10;
+  // const std::string wheel_speed_topic =
+  // "/data_interface/chassis/wheel_speed"; int wheel_speed_qos = 10;
   // wheel_speed_reader_ =
   //     this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
   //         wheel_speed_topic, wheel_speed_qos,
@@ -382,7 +382,8 @@ void ControlNode::Run() {
   ADEBUG << "ControlCommand has sent, wheel_torque :"
          << control_command.wheel_torque()
          << ", steering: " << control_command.steering()
-         << ", decelerate: " << control_command.decelerate();
+         << ", decelerate: " << control_command.decelerate()
+         << ", sequence_number: " << control_command.header().sequence_num();
 
   // sent predicted trajectories
   if (local_view_.hnp_status->status() ==

@@ -49,11 +49,15 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
     // buffer length 1000, speed 50 kph,steering wheel angle 28 deg,steering
     // wheel angle 14 deg
     steering_offset_estimator_ = std::make_shared<SteeringOffsetEstimator>(
-        truck_param_.tractor_config().wheel_base(),
         config_.steering_offset_buffer_length(),
         config_.steering_offset_speed_threshold(),
         config_.steering_offset_steer_threshold(),
         config_.steering_offset_max_limit());
+
+    if (!steering_offset_estimator_->Init()) {
+      AERROR << "steering_offset_estimator init failed! ";
+      return false;
+    }
   }
 
   return true;
@@ -172,6 +176,57 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
            << steering_offset_estimator_->SteeringOffset() * 180 / M_PI *
                   steer_ratio_
            << " deg.";
+
+    // method two
+    double steer_zero_deg =
+        steering_offset_estimator_->UpdateSteeringOffsetTwo(local_view, cmd);
+    debug->set_steering_offset_two(steer_zero_deg * 180 / M_PI * steer_ratio_);
+
+    if (std::fabs(steer_zero_deg) > (10.0 * 180 / M_PI * steer_ratio_)) {
+      if (!is_eps_alarm_start_) {
+        is_eps_alarm_start_ = true;
+        eps_alarm_start_time_ = pnc::Time::NowInMilliSeconds();
+      }
+    } else {
+      is_eps_alarm_start_ = false;
+      eps_alarm_start_time_ = pnc::Time::NowInMilliSeconds();
+    }
+
+    bool time_check = false;
+    bool curvature_check = false;
+    bool speed_check = false;
+    bool lateral_acc_check = false;
+
+    // check duration larger than 300ms or not
+    if (is_eps_alarm_start_) {
+      if ((pnc::Time::NowInMilliSeconds() - eps_alarm_start_time_) >= 300.0) {
+        AWARN << "eps zero deviation too large, longer than 300ms.";
+        time_check = true;
+      }
+      if (std::fabs(cmd->debug()
+                        .mpc_sl_debug()
+                        .matched_position_point()
+                        .path_point()
+                        .kappa()) <= 1.5e-4) {
+        AWARN << "eps zero deviation too large, kappa larger than 1.5e-4.";
+        curvature_check = true;
+      }
+
+      if (pnc::TruckStateProvider::speed() >= 2.8) {
+        AWARN << "eps zero deviation too large, speed larger than 10kph";
+        speed_check = true;
+      }
+      // // 5.侧向加速度小于0.15m/s2
+      // const double kLateralAccCheckValue = 0.15;
+      // if (std::fabs(local_view_.chassis.acc_vehicle_y) <=
+      //     kLateralAccCheckValue) {
+      //   lateral_acc_check = true;
+      // }
+
+      if (time_check && curvature_check && speed_check && lateral_acc_check) {
+        AERROR << "EPS zero deviation is too large !";
+      }
+    }
 
     // steer_angle += steering_offset_estimator_->SteeringOffset();
 

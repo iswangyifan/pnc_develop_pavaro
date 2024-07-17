@@ -52,6 +52,10 @@ class SteerAngleOptimizer : public Task {
 
   bool enable_steering_offset_ = false;
   std::shared_ptr<SteeringOffsetEstimator> steering_offset_estimator_ = nullptr;
+  bool is_eps_alarm_start_ = false;
+  double eps_alarm_start_time_ = 0.0;
+
+
 };
 
 }  // namespace control

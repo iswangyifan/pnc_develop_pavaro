@@ -205,45 +205,80 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
   }
 
-  double dec_change_threshold =
-      pnc::TruckStateProvider::speed() <= 50 / 3.6 ? -0.1 : -0.2;
-  if (wheel_torque_cmd >= 500.0) {
-    ++vehicle_acceleration_count_;
-    vehicle_deceleration_count_ = 0;
-  } else if (acceleration_cmd <= dec_change_threshold) {
-    vehicle_acceleration_count_ = 0;
-    ++vehicle_deceleration_count_;
-  }
-
-  const int control_command_switch_count = 5;
-  vehicle_acceleration_count_ = pnc::Clamp(vehicle_acceleration_count_, 0,
-                                           2 * control_command_switch_count);
-
-  vehicle_deceleration_count_ = pnc::Clamp(vehicle_deceleration_count_, 0,
-                                           2 * control_command_switch_count);
-
   double brake_acceleration_cmd = 0.0;
-
-  int dec_change_count_threshold =
-      pnc::TruckStateProvider::speed() <= 45 / 3.6 ? 1 : 5;
-
-  if (vehicle_deceleration_count_ >= dec_change_count_threshold) {
-    if (pnc::TruckStateProvider::speed() <= 50 / 3.6) {
-      brake_acceleration_cmd += -0.3;
+  if (config_.enable_negative_torque_dec()) {
+    double veh_max_rng_tq = std::max(
+        local_view.chassis_info->throttle_info().veh_max_rgn_tq(), -25000.0);
+    if (pnc::TruckStateProvider::speed() < 4.17) {
+      veh_max_rng_tq = std::max(veh_max_rng_tq, 0.0);
     }
-    brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
-    wheel_torque_cmd = 0;
-  } else if (vehicle_acceleration_count_ >= control_command_switch_count) {
-    brake_acceleration_cmd = 0.0;
+    if ((wheel_torque_cmd < 0.9 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
+        acceleration_cmd < -1.0) {
+      ++count_acc2dec_;
+      count_dec2acc_ = 0;
+    } else if (acceleration_cmd >= 0.0) {
+      count_acc2dec_ = 0;
+      ++count_dec2acc_;
+    }
+    const int theshold_switching_acc_dec = 5;
+    count_acc2dec_ = pnc::Clamp(
+        count_acc2dec_, 0, 2 * theshold_switching_acc_dec);
+    count_dec2acc_ = pnc::Clamp(
+        count_dec2acc_, 0, 2 * theshold_switching_acc_dec);
+
+    bool use_ebs_brake = false;
+    if (count_dec2acc_ >= theshold_switching_acc_dec) {
+      use_ebs_brake = false;
+    } else if (count_acc2dec_ >= theshold_switching_acc_dec) {
+      use_ebs_brake = true;
+    }
+
+    if (use_ebs_brake) {
+      brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
+      wheel_torque_cmd = 0.0;
+    } else {
+      brake_acceleration_cmd = 0.0;
+    }
+
+  } else {
+    double dec_change_threshold =
+        pnc::TruckStateProvider::speed() <= 50 / 3.6 ? -0.1 : -0.2;
+    if (wheel_torque_cmd >= 500.0) {
+      ++vehicle_acceleration_count_;
+      vehicle_deceleration_count_ = 0;
+    } else if (acceleration_cmd <= dec_change_threshold) {
+      vehicle_acceleration_count_ = 0;
+      ++vehicle_deceleration_count_;
+    }
+
+    const int control_command_switch_count = 5;
+    vehicle_acceleration_count_ = pnc::Clamp(vehicle_acceleration_count_, 0,
+                                             2 * control_command_switch_count);
+    vehicle_deceleration_count_ = pnc::Clamp(vehicle_deceleration_count_, 0,
+                                             2 * control_command_switch_count);
+
+    int dec_change_count_threshold =
+        pnc::TruckStateProvider::speed() <= 45 / 3.6 ? 1 : 5;
+    if (vehicle_deceleration_count_ >= dec_change_count_threshold) {
+      if (pnc::TruckStateProvider::speed() <= 50 / 3.6) {
+        brake_acceleration_cmd += -0.3;
+      }
+      brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
+      wheel_torque_cmd = 0;
+    } else if (vehicle_acceleration_count_ >= control_command_switch_count) {
+      brake_acceleration_cmd = 0.0;
+    }
   }
 
   // add control decelerate rate limit
-  brake_acceleration_cmd = pnc::Clamp(
-      brake_acceleration_cmd,
-      previous_brake_acceleration_cmd_ -
-          config_.brake_acceleration_rate_limit() * 2 * FLAGS_control_period,
-      previous_brake_acceleration_cmd_ +
-          config_.brake_acceleration_rate_limit() * FLAGS_control_period);
+  if (!config_.enable_negative_torque_dec()) {
+    brake_acceleration_cmd = pnc::Clamp(
+        brake_acceleration_cmd,
+        previous_brake_acceleration_cmd_ -
+            config_.brake_acceleration_rate_limit() * 2 * FLAGS_control_period,
+        previous_brake_acceleration_cmd_ +
+            config_.brake_acceleration_rate_limit() * FLAGS_control_period);
+  }
 
   // if vehicle not in gear D, set wheel torque to zero.
   if (local_view.chassis_info->gear_info().gearbox_actual() !=
@@ -267,12 +302,17 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   // 12. wheel torque physics limit
-  wheel_torque_cmd =
-      pnc::Clamp(wheel_torque_cmd, config_.wheel_torque_max_limit(),
-                 config_.wheel_torque_min_limit());
-  ADEBUG << "torque_cmd after physics limit: " << wheel_torque_cmd;
-  if (brake_acceleration_cmd < -0.01) {
-    wheel_torque_cmd = 0.0;
+  if (!config_.enable_negative_torque_dec()) {
+    wheel_torque_cmd =
+        pnc::Clamp(wheel_torque_cmd, config_.wheel_torque_max_limit(),
+                   config_.wheel_torque_min_limit());
+    ADEBUG << "torque_cmd after physics limit: " << wheel_torque_cmd;
+    if (brake_acceleration_cmd < -0.01) {
+      wheel_torque_cmd = 0.0;
+    }
+  } else {
+    wheel_torque_cmd =
+        std::min(wheel_torque_cmd, config_.wheel_torque_max_limit());
   }
 
   // 13. set control command for real vehicle

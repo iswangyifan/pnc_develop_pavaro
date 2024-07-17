@@ -134,51 +134,54 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->debug.control_cycle_time = proto.debug().control_cycle_time();
   msg->debug.control_node_cost_time = proto.debug().control_node_cost_time();
   // mpc debug
-  for (const auto trajectory :
-       proto.debug().mpc_debug().resample_trajectory()) {
-    common_msgs::msg::TrajectoryPoint point;
-    TrajectoryPointConversion(trajectory, &point);
-    msg->debug.mpc_debug.mpc_resample_trajectory.emplace_back(point);
-  }
+  //   for (const auto trajectory :
+  //        proto.debug().mpc_debug().resample_trajectory()) {
+  //     common_msgs::msg::TrajectoryPoint point;
+  //     TrajectoryPointConversion(trajectory, &point);
+  //     msg->debug.mpc_debug.mpc_resample_trajectory.emplace_back(point);
+  //   }
 
-  for (const auto trajectory :
-       proto.debug().mpc_debug().predicted_trajectory()) {
-    common_msgs::msg::TrajectoryPoint point;
-    TrajectoryPointConversion(trajectory, &point);
-    msg->debug.mpc_debug.mpc_predicted_trajectory.emplace_back(point);
-  }
+  //   for (const auto trajectory :
+  //        proto.debug().mpc_debug().predicted_trajectory()) {
+  //     common_msgs::msg::TrajectoryPoint point;
+  //     TrajectoryPointConversion(trajectory, &point);
+  //     msg->debug.mpc_debug.mpc_predicted_trajectory.emplace_back(point);
+  //   }
 
-  TrajectoryPointConversion(proto.debug().mpc_debug().matched_point(),
-                            &(msg->debug.mpc_debug.matched_point));
+  //   TrajectoryPointConversion(proto.debug().mpc_debug().matched_point(),
+  //                             &(msg->debug.mpc_debug.matched_point));
 
-  TrajectoryPointConversion(proto.debug().longitudinal_debug().preview_point(),
-                            &(msg->debug.longitudinal_debug.preview_point));
+  //   TrajectoryPointConversion(proto.debug().longitudinal_debug().preview_point(),
+  //                             &(msg->debug.longitudinal_debug.preview_point));
 
-  msg->debug.mpc_debug.mpc_cost_time =
-      proto.debug().mpc_debug().mpc_cost_time();
-  msg->debug.mpc_debug.acceleration = proto.debug().mpc_debug().acceleration();
-  msg->debug.mpc_debug.steering = proto.debug().mpc_debug().steering();
-  msg->debug.mpc_debug.iteration_number =
-      proto.debug().mpc_debug().iteration_number();
-  msg->debug.mpc_debug.solve_status = proto.debug().mpc_debug().solve_status();
-  msg->debug.mpc_debug.cost_time = proto.debug().mpc_debug().cost_time();
-  msg->debug.mpc_debug.state_cost_precept =
-      proto.debug().mpc_debug().state_cost_precept();
-  msg->debug.mpc_debug.control_cost_precept =
-      proto.debug().mpc_debug().control_cost_precept();
-  msg->debug.mpc_debug.control_rate_cost_precept =
-      proto.debug().mpc_debug().control_rate_cost_precept();
-  msg->debug.mpc_debug.cost_of_state_x =
-      proto.debug().mpc_debug().cost_of_state_x();
-  msg->debug.mpc_debug.cost_of_state_y =
-      proto.debug().mpc_debug().cost_of_state_y();
-  msg->debug.mpc_debug.cost_of_state_v =
-      proto.debug().mpc_debug().cost_of_state_v();
-  msg->debug.mpc_debug.cost_of_state_phi =
-      proto.debug().mpc_debug().cost_of_state_phi();
+  //   msg->debug.mpc_debug.mpc_cost_time =
+  //       proto.debug().mpc_debug().mpc_cost_time();
+  //   msg->debug.mpc_debug.acceleration =
+  //   proto.debug().mpc_debug().acceleration(); msg->debug.mpc_debug.steering =
+  //   proto.debug().mpc_debug().steering();
+  //   msg->debug.mpc_debug.iteration_number =
+  //       proto.debug().mpc_debug().iteration_number();
+  //   msg->debug.mpc_debug.solve_status =
+  //   proto.debug().mpc_debug().solve_status(); msg->debug.mpc_debug.cost_time
+  //   = proto.debug().mpc_debug().cost_time();
+  //   msg->debug.mpc_debug.state_cost_precept =
+  //       proto.debug().mpc_debug().state_cost_precept();
+  //   msg->debug.mpc_debug.control_cost_precept =
+  //       proto.debug().mpc_debug().control_cost_precept();
+  //   msg->debug.mpc_debug.control_rate_cost_precept =
+  //       proto.debug().mpc_debug().control_rate_cost_precept();
+  //   msg->debug.mpc_debug.cost_of_state_x =
+  //       proto.debug().mpc_debug().cost_of_state_x();
+  //   msg->debug.mpc_debug.cost_of_state_y =
+  //       proto.debug().mpc_debug().cost_of_state_y();
+  //   msg->debug.mpc_debug.cost_of_state_v =
+  //       proto.debug().mpc_debug().cost_of_state_v();
+  //   msg->debug.mpc_debug.cost_of_state_phi =
+  //       proto.debug().mpc_debug().cost_of_state_phi();
 
-  msg->debug.mpc_debug.mpc_s_error = proto.debug().mpc_debug().mpc_s_error();
-  msg->debug.mpc_debug.mpc_l_error = proto.debug().mpc_debug().mpc_l_error();
+  //   msg->debug.mpc_debug.mpc_s_error =
+  //   proto.debug().mpc_debug().mpc_s_error(); msg->debug.mpc_debug.mpc_l_error
+  //   = proto.debug().mpc_debug().mpc_l_error();
   // longitudinal debug
   msg->debug.longitudinal_debug.is_full_stop =
       proto.debug().longitudinal_debug().is_full_stop();
@@ -203,6 +206,8 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().lateral_debug().steer_angle_after_offset();
   msg->debug.lateral_debug.real_steer_wheel_angle_after_offset =
       proto.debug().lateral_debug().real_steer_wheel_angle_after_offset();
+  msg->debug.lateral_debug.reserve_1 =
+      proto.debug().lateral_debug().steering_offset_two();
   // pre debug
   msg->debug.pre_debug.localization_x =
       proto.debug().pre_debug().localization_x();

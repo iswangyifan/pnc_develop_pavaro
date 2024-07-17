@@ -56,7 +56,7 @@ class DependencyInjector {
   std::string estop_reason_;
   double s_matched_;
   double s_dot_matched_;
-  double vehicle_mass_;
+  double vehicle_mass_ = 17946.0;
 
   // raw acceleration from mpc solver
   double acceleration_;
