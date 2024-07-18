@@ -336,6 +336,8 @@ void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
       deepway::planning::LocalView::routing_mutex);
   if (msg.e_mercator_x != 0 || msg.e_mercator_y != 0) {
     common_msgs::msg::Point2D destination;
+    destination.x = msg.e_mercator_x;
+    destination.y = msg.e_mercator_y;
     deepway::pnc::Point2DConversion(destination,
                                     local_view_.routing->mutable_destination());
     local_view_.routing->set_valid(true);
