@@ -10,7 +10,7 @@ lane_change_prepare_keep_time: {
 lane_change_l_thr: 0.5
 non_right_lane_running_time: {
   highway: 40.0
-  city: 10.0
+  city: 9.0
 }
 static_obstacle_speed_threshold: 1.8
 static_obs_speed_counter_thr: 5
@@ -79,8 +79,8 @@ space_min_safe_dist: {
 }
 space_predicted_time_prepare: 5.0
 space_predicted_time_lane_change: 2.0
-highway_speed_threshold_kph: 50.0 
-highway_speed_hysteresis_buffer_kph: 8.0
+highway_speed_threshold_kph: 52.0 
+highway_speed_hysteresis_buffer_kph: 10.0
 
 ego_speed_lane_change_dis_scheduler: {
 	scheduler {
