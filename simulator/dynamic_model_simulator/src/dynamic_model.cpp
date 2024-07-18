@@ -68,7 +68,7 @@ DynamicModelNode::DynamicModelNode() : Node("dynamic_model_simulator") {
 
   trailer_pose_pub_ =
     this->create_publisher<perception_em_msgs::msg::TrailerDetection>(
-      "/perception/em/trailer_angle", 1);
+      "/perception/em/inner/lidar_trailer_detection", 1);
 
   // timer
   timer_100Hz_ = rclcpp::create_timer(

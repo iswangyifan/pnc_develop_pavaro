@@ -271,7 +271,7 @@ void ControlNode::CreateReaders() {
           std::bind(&ControlNode::GetVehicleBodyInfo, this,
                     std::placeholders::_1));
 
-  // const std::string trailer_angle_topic = "/perception/em/trailer_angle";
+  // const std::string trailer_angle_topic = "/perception/em/inner/lidar_trailer_detection";
   // int trailer_angle_qos = 10;
   // trailer_angle_reader_ =
   //     this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
