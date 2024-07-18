@@ -116,7 +116,7 @@ void DebugTool::PublishTF() {
 void DebugTool::TrailerDetectionCallback(
     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
   is_trailer_ = msg->valid;
-  trailer_angle_ = msg->theta;  // vehicle
+  trailer_angle_ = msg->angle;  // vehicle
 }
 
 void DebugTool::TrafficLightsCallback(
@@ -1391,7 +1391,11 @@ void DebugTool::PublishPlanningOverlayText() {
 
     double thw = 2.8;
     double safe_distance = 10.0;
-    double vechile_speed = localization_->local_localize_result.velocity_in_vehicle.x;
+    double vechile_speed = 0.0;
+    if (localization_) {
+      vechile_speed =
+          localization_->local_localize_result.velocity_in_vehicle.x;
+    }
     if (!planning_traj_->obstalce_decision.empty()) {
       const auto& obs_decision = planning_traj_->obstalce_decision[0];
       double distance = 0.0;
