@@ -468,7 +468,7 @@ void DynamicModelNode::TimerCallback10Hz() {
   trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
   trailer_pose_msg.header.module_name = "perception";
   trailer_pose_msg.valid = is_trailer_;
-  trailer_pose_msg.theta = theta_2_ - theta_1_;  // vechicle
+  trailer_pose_msg.angle = theta_2_ - theta_1_;  // vechicle
   trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }
 
@@ -613,6 +613,11 @@ void DynamicModelNode::PublishLoc() {
   uint32_t lane_id;
   deepway::map::MapEngineAdapter::get_instance().get_lane_id_by_gps(gps,
                                                                     &lane_id);
+  // ADEBUG << "DynamicModelNode, lane_id: " << lane_id << std::setprecision(8)
+  //        << ", x: " << loc.global_localize_result.global_level.mercator_x
+  //        << ", y: " << loc.global_localize_result.global_level.mercator_y
+  //        << ", lon: " << gps.lon << ", lat: " << gps.lat
+  //        << ", heading: " << gps.heading;
   loc.global_localize_result.lane_level.lane_id = std::move(lane_id);
   // link_id
   uint32_t link_id;

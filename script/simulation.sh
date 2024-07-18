@@ -34,6 +34,11 @@ if [ $use_map_engine == "false" ];then
 else
 # default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
 # default_loc="x:=524011.82155045331455767 y:=4302676.5500524677336216 heading:=-0.194098066" # 外环起点
+
+# 加偏
+# default_loc="x:=519341.9214 y:=3505934.1083 heading:=-0.0228" # 合肥演示路线 新港路
+default_loc="x:=519341.8198 y:=3505946.2137 heading:=0.017" # 合肥演示路线 新港路
+
 # default_loc="x:=518820.209 y:=3506160.983 heading:=0.017" # 合肥演示路线 西门 演示起点
 # default_loc="x:=519205.985 y:=3507109.252 heading:=-2.14" # 合肥演示路线 西北角西向东
 # default_loc="x:=519957.413 y:=3506730.978 heading:=-1.99" # 合肥演示路线 东北角西向东
@@ -41,7 +46,7 @@ else
 # default_loc="x:=520073.30 y:=3505038.22 heading:=1.57" # 合肥演示路线 南侧东向西
 # default_loc="x:=519809.107 y:=3505037.998 heading:=1.57" # 合肥演示路线 南侧东向西
 # default_loc="x:=518967.055 y:=3505250.814 heading:=0.16" # 合肥演示路线 西南角南向北
-default_loc="x:=518873.08 y:=3505776.91 heading:=0.179" # 合肥演示路线 西侧南向北
+# default_loc="x:=518873.08 y:=3505776.91 heading:=0.179" # 合肥演示路线 西侧南向北
 # default_loc="x:=518834.58 y:=3506004.89 heading:=0.17" # 合肥演示路线 西门路口
 # default_loc="x:=568966.168 y:=4320368.359 heading:=0.22" # 保税区演示路线起点
 # default_loc="x:=568636.253 y:=4321790.612 heading:=0.23" # 保税区演示路线路口右转
@@ -67,6 +72,9 @@ default_loc="x:=518873.08 y:=3505776.91 heading:=0.179" # 合肥演示路线 西
 # default_loc="x:=521959.9788526079 y:=4302827.901065848 heading:=0.6960498193834321"  # zhongsheng_road_south_right_second_lane
 # default_loc="x:=519740.30785024 y:=4305951.742162 heading:=-2.622218"  # zhongsheng_road_north_right_first_lane
 # default_loc="x:=519746.28680591733 y:=4305947.937103186 heading:=-2.583683904175592"  # zhongsheng_road_north_right_seond_lane
+# default_loc="x:=553699.384 y:=4329953.076 heading:=1.217859" # 高速演示路线
+# default_loc="x:=551690.92460213 y:=4330331.68044003751128912 heading:=-1.5837387411273545" # 高速演示路线,返程
+
 fi
 
 if [[ $# -gt 0 ]] 
@@ -98,7 +106,7 @@ if [[ $# -gt 0 ]]
 	then
 	if [[ $1 == "-p" ]]
 		then
-			# terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
+			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
 			ros2 launch planning_package planning.launch.xml $use_sim_time &
 	elif [[ $1 == "-c" ]]
 		then
