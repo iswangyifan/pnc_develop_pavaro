@@ -72,7 +72,7 @@ class DebugTool : public rclcpp::Node {
 
     trailer_sub_ =
         this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
-            "/perception/em/trailer_angle", 1,
+            "/perception/em/inner/lidar_trailer_detection", 1,
             std::bind(&DebugTool::TrailerDetectionCallback, this,
                       std::placeholders::_1));
 

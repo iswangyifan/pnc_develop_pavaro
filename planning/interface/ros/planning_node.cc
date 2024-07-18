@@ -53,7 +53,8 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
           GenerateSubOpt());
 
   // 2. Subscripte trailer detection
-  std::string trailer_detection_topic = "/perception/em/trailer_angle";
+  std::string trailer_detection_topic =
+      "/perception/em/inner/lidar_trailer_detection";
   sub_trailer_detection_ =
       this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
           trailer_detection_topic, 10,
