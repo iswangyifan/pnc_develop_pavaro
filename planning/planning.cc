@@ -487,6 +487,12 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     if (best_reference_line_info->reference_line().lane_type() ==
         pnc::LaneType::LAT_RIGHT_TURN_LANE) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
+    } else if (best_reference_line_info->reference_line().lane_type() ==
+               pnc::LaneType::LAT_ON_RAMP) {
+      turn_signal = pnc::TurnSignal::TURN_RIGHT;
+    } else if (best_reference_line_info->reference_line().lane_type() ==
+               pnc::LaneType::LAT_OFF_RAMP) {
+      turn_signal = pnc::TurnSignal::TURN_LEFT;
     }
   }
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(turn_signal);
