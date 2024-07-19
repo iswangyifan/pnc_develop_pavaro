@@ -130,7 +130,8 @@ double GetEgoStopDeceleration(const double front_edge_s,
 }
 
 bool CanStopBeforeStopLine(const double front_edge_s, const double stop_line_s,
-                           const double init_v, const double init_a) {
+                           const double init_v, const double init_a,
+                           const double min_jerk, const double min_acc) {
   const double max_stop_speed = pnc::TruckConfigProvider::GetConfig()
                                     .tractor_config()
                                     .max_abs_speed_when_stopped();
@@ -146,8 +147,6 @@ bool CanStopBeforeStopLine(const double front_edge_s, const double stop_line_s,
     return false;
   }
 
-  const double min_acc = -2.5;
-  const double min_jerk = -1.0;
   if (std::abs(min_acc) < pnc::kMathEpsilon ||
       std::abs(min_jerk) < pnc::kMathEpsilon) {
     return false;
