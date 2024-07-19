@@ -712,17 +712,6 @@ void Frame::TrafficLightDecider() {
     return;
   }
 
-  // const double traffic_light_max_stop_deceleration = 3.0;
-  // const double stop_deceleration =
-  //     planning::util::GetEgoStopDeceleration(ego_front_axel_s, stop_line_s);
-  // ADEBUG << "stop_deceleration: " << stop_deceleration;
-  bool can_stop_before_stop_line = planning::util::CanStopBeforeStopLine(
-      ego_front_axel_s, stop_line_s, planning_start_point_.v(),
-      planning_start_point_.a());
-  ADEBUG << "can_stop_before_stop_line: " << can_stop_before_stop_line
-         << ", init_v: " << planning_start_point_.v()
-         << ", init_a: " << planning_start_point_.a();
-
   double nearest_light_distance = std::numeric_limits<double>::infinity();
   bool has_valid_nearest_traffic_light = false;
   pnc::TrafficLight nearest_light;
@@ -816,13 +805,22 @@ void Frame::TrafficLightDecider() {
   ADEBUG << "traffic_light_red_counter_: " << traffic_light_red_counter_;
 
   if (traffic_light_red_counter_ > counter_threshold || is_blinking) {
-    // if (stop_deceleration > traffic_light_max_stop_deceleration) {
-    //   ADEBUG << "Stop_deceleration: " << stop_deceleration
-    //          << ", too big to achieve. SKIP red light";
-    //   return;
-    // }
+    double min_acc = -4.0;
+    double min_jerk = -3.0;
+    if (is_blinking && traffic_light_red_counter_ <= counter_threshold) {
+      ADEBUG << "Green light is blinking, use comfortable acc and jerk";
+      min_acc = -2.5;
+      min_jerk = -1.0;
+    }
+    bool can_stop_before_stop_line = planning::util::CanStopBeforeStopLine(
+        ego_front_axel_s, stop_line_s, planning_start_point_.v(),
+        planning_start_point_.a(), min_jerk, min_acc);
+    ADEBUG << "can_stop_before_stop_line: " << can_stop_before_stop_line
+           << ", init_v: " << planning_start_point_.v()
+           << ", init_a: " << planning_start_point_.a();
     if (!can_stop_before_stop_line) {
-      ADEBUG << "stop distance is small for slow down comfortably, SKIP red light";
+      ADEBUG
+          << "stop distance is small for slow down comfortably, SKIP red light";
       return;
     }
     ADEBUG << "Create stop wall for red traffic light, stop_line_s: "

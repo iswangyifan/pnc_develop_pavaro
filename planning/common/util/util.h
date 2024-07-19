@@ -26,7 +26,8 @@ double GetEgoStopDeceleration(const double front_edge_s,
                               const double stop_line_s);
 
 bool CanStopBeforeStopLine(const double front_edge_s, const double stop_line_s,
-                           const double init_v, const double init_a);
+                           const double init_v, const double init_a,
+                           const double min_jerk, const double min_acc);
 
 }  // namespace util
 }  // namespace planning
