@@ -22,6 +22,10 @@ class PathData {
     reference_points_ = points;
   }
 
+  void set_start_point(const pnc::PathPoint& point) {
+    start_point_ = point;
+  }
+
   const std::vector<pnc::PathPoint>& reference_points() const {
     return reference_points_;
   }
@@ -56,7 +60,14 @@ class PathData {
   
  private:
   bool FrenetPathToCartesianPath();
+
   void UpdatePlannedPath();
+
+  void UpdateTrailerState();
+
+  void GetFutureTrailerTheta(
+    const pnc::PathPoint& cur_pt, pnc::PathPoint* const next_pt);
+
   pnc::PathPoint FrenetPointToCartesianPoint(
       const pnc::FrenetFramePoint& frenet_point,
       const pnc::PathPoint& ref_point);
@@ -72,6 +83,7 @@ class PathData {
   std::vector<pnc::PathPoint> planned_path_;
   std::vector<pnc::FrenetFramePoint> frenet_points_;
   std::string label_ = "regular";
+  pnc::PathPoint start_point_;
 };
 
 } // namespace planning

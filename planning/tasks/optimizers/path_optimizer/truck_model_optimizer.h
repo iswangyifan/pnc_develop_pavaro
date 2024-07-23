@@ -81,7 +81,7 @@ class TruckModelOptimizer {
   }
 
   std::vector<std::pair<double, double>> smooth_kappas() const {
-    return smooth_kappas_;
+    return all_smooth_kappas_;
   } 
 
   std::vector<double> target_l() const {
@@ -177,6 +177,8 @@ class TruckModelOptimizer {
   double init_speed_ = 0.0;
   double cruise_speed_ = 0.0;
 
+  ReferenceLine reference_line_;
+
   int num_of_knots_;
   double kappa_limit_;
   double dkappa_limit_;
@@ -196,8 +198,10 @@ class TruckModelOptimizer {
   // handle multiple scenario, such as LateralShift, PullOver/LaneChange happen together
   double target_lateral_shift_ = 0.0;
   std::vector<double> target_l_;
-
-  std::vector<std::pair<double, double>> smooth_kappas_;
+  
+  std::vector<double> origin_kappas_;
+  std::vector<double> smooth_kappas_;
+  std::vector<std::pair<double, double>> all_smooth_kappas_;
 
   std::unordered_map<int, double> index_delta_s_map_;
   pnc::PathPoint planning_start_point_;

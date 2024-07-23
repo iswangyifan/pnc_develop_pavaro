@@ -16,6 +16,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/smoothness/cubic_spline_smoother.h"
 #include "pnc_map/topology_cognition/topology_cognition.h"
+#include "common/math/line_segment2d.h"
 
 namespace deepway {
 namespace planning {
@@ -29,6 +30,9 @@ class ReferenceLineProvider {
   using PathPoint = deepway::pnc::PathPoint;
   using LaneOrder = deepway::pnc::LaneOrder;
   using LocalizePose = deepway::pnc::LocalizePose;
+  using Point2D = deepway::pnc::Point2D;
+  using LineSegment2d = deepway::pnc::LineSegment2d;
+  using Vec2d = deepway::pnc::Vec2d;
 
  public:
   ReferenceLineProvider() = default;
@@ -68,6 +72,9 @@ class ReferenceLineProvider {
       const google::protobuf::RepeatedPtrField<LaneInfo>& lane_infos,
       double* const left_road_width,
       double* const right_road_width);
+  
+  void CalculateRoadWidth(
+      ReferenceLine* const reference_line);
 
   bool ConstructPathPoints(
       const google::protobuf::RepeatedPtrField<Point3D>& line,
@@ -75,6 +82,12 @@ class ReferenceLineProvider {
 
   void TransformCoordinate(
       std::vector<PathPoint>* const path_points);
+
+  void TransformCoordinate(
+      std::vector<Point2D>* const points);
+
+  void TransformCoordinate(
+      google::protobuf::RepeatedPtrField<Point2D>* const points);
 
   void TrimPathPoints(
       std::vector<PathPoint>* const path_points);
@@ -110,6 +123,19 @@ class ReferenceLineProvider {
     const std::shared_ptr<pnc::Routing>& routing,
     const google::protobuf::RepeatedPtrField<HdmapLaneUnit>& sections);
 
+  void ConstrucRoadBoundary(
+      const google::protobuf::RepeatedPtrField<Point2D>& left_boundary,
+      const google::protobuf::RepeatedPtrField<Point2D>& right_boundary);
+
+  void Distance(
+      const double x, const double y,
+      const std::vector<LineSegment2d>& line,
+      double* const min_distance);
+
+  double ProjectionDistance(
+    const double x, const double y,
+    const Point2D& p0, const Point2D& p1);
+
  private:
   std::list<ReferenceLine> reference_lines_;
   double time_delay_ms_;
@@ -119,6 +145,9 @@ class ReferenceLineProvider {
   LocalizePose em_localize_;
   LaneMark left_lane_mark_; 
   LaneMark right_lane_mark_;
+
+  std::vector<LineSegment2d> left_road_boudary_;
+  std::vector<LineSegment2d> right_road_boudary_;
 
   TopologyCognition topology_cognition_;
 };

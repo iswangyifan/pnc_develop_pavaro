@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <deque>
 
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
@@ -71,6 +72,18 @@ const pnc::LaneType ReferenceLine::lane_type() const {
 
 const bool ReferenceLine::is_right_turn_lane() const {
   return is_right_turn_lane_;
+}
+
+void ReferenceLine::AddLaneWidth(
+    const double s, const double l_w, const double r_w) {
+  lane_width_section_.emplace_back(
+      std::make_pair(s, std::make_pair(l_w, r_w)));
+}
+
+void ReferenceLine::AddRoadWidth(
+    const double s, const double l_w, const double r_w) {
+  road_width_section_.emplace_back(
+      std::make_pair(s, std::make_pair(l_w, r_w)));
 }
   
 bool ReferenceLine::GetLaneWidth(
@@ -159,7 +172,7 @@ bool ReferenceLine::GetLaneType(
     return true;
   } else {
     auto func = [](const LaneTypeSection& ac, const double s) {
-      return ac.first < s;
+      return ac.first.first + pnc::kMathEpsilon < s < ac.first.second - pnc::kMathEpsilon;
     };
     auto it_lower = std::lower_bound(
         lane_type_section_.begin(), 
@@ -459,11 +472,38 @@ void ReferenceLine::AddRestrictedLaneType(
 
 void ReferenceLine::AddLaneType(
     const double start_s,
+    const double end_s,
     const pnc::LaneType& lane_type) {
   lane_type_section_.emplace_back(
-      std::make_pair(start_s, lane_type));
+      std::make_pair(std::make_pair(start_s, end_s), lane_type));
   if (lane_type == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
     is_right_turn_lane_ = true;
+  }
+}
+
+void ReferenceLine::DistanceToTurn(
+    const double s, double* const distance) const {
+  if (lane_type_section_.empty()) {
+    if (lane_type_ == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+      *distance = 0.0;
+    } else {
+      *distance = std::numeric_limits<double>::max();
+    }
+  } else {
+    for (const auto& lane_segs : lane_type_section_) {
+      if (lane_segs.second == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+        if (lane_segs.first.first + pnc::kMathEpsilon < s &&
+            s > lane_segs.first.second - pnc::kMathEpsilon) {
+          *distance = 0.0;
+        } else if (lane_segs.first.first - pnc::kMathEpsilon > s) {
+          *distance = lane_segs.first.first - s;
+        } else {
+          *distance = s - lane_segs.first.second;
+        }
+        return;
+      }
+    }
+    *distance = std::numeric_limits<double>::max();
   }
 }
 
@@ -578,8 +618,8 @@ void ReferenceLine::LookUpWidthByS(
   std::pair<double, double> lower_pair = (it_lower - 1)->second;
   std::pair<double, double> upper_pair = it_lower->second;
 
-  *left = pnc::lerp(lower_s, lower_pair.first, upper_s, upper_pair.first, s);
-  *right = pnc::lerp(lower_s, lower_pair.second, upper_s, upper_pair.second, s);
+  *left = pnc::lerp(lower_pair.first, lower_s, upper_pair.first, upper_s, s);
+  *right = pnc::lerp(lower_pair.second, lower_s, upper_pair.second, upper_s, s);
 }
 
 void ReferenceLine::set_id(const std::string& id) {
@@ -671,6 +711,57 @@ void ReferenceLine::set_is_death_lane(const bool value,
 
 void ReferenceLine::set_is_recommended_lane(const bool value) {
   is_recommended_lane_ = value;
+}
+
+void ReferenceLine::FilterRoadWidth() {
+  if (road_width_section_.empty()) {
+    return;
+  }
+  int num = static_cast<int>(road_width_section_.size());
+  std::vector<double> origin_left_width(num);
+  std::vector<double> origin_right_width(num);
+
+  for (int i = 0; i < num; ++i) {
+    origin_left_width[i] = road_width_section_[i].second.first;
+    origin_right_width[i] = road_width_section_[i].second.second;
+  }
+
+  std::vector<double> smooth_left_width;
+  std::vector<double> smooth_right_width;
+  maxSlidingWindow(origin_left_width, 40, &smooth_left_width);
+  maxSlidingWindow(origin_right_width, 40, &smooth_right_width);
+
+  for (int i = 0; i < num; ++i) {
+    road_width_section_[i].second.first = smooth_left_width[i];
+    road_width_section_[i].second.second = smooth_right_width[i];
+  }
+}
+
+void ReferenceLine::maxSlidingWindow(
+    const std::vector<double>& origin_nums,
+    const int window_size,
+    std::vector<double>* const result) {
+  std::deque<int> mono_deque;
+  if (result == nullptr || origin_nums.empty()) {
+    return;
+  }
+  if (origin_nums.size() < window_size) {
+    maxSlidingWindow(origin_nums, static_cast<int>(origin_nums.size()), result);
+    return;
+  }
+  for (int i = 0; i < origin_nums.size(); ++i) {
+    if (!mono_deque.empty() && mono_deque.front() == i - window_size * 2) {
+      mono_deque.pop_front();
+    }
+    while (!mono_deque.empty() &&
+           origin_nums[mono_deque.back()] < origin_nums[i]) {
+      mono_deque.pop_back();
+    }
+    mono_deque.push_back(i);
+    if (i >= window_size - 1) {
+      result->push_back(origin_nums[mono_deque.front()]);
+    }
+  }
 }
 
 } // namespace planning

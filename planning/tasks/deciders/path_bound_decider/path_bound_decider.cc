@@ -124,14 +124,22 @@ PathBoundDecider::PathBoundDecider(
     const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {
   task_config_ = config_.path_bound_decider_config();
+  bound_filter_ = pnc::MeanFilter(
+      static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
 }
 
 void PathBoundDecider::Init(const pnc::TaskConfig& config) { 
   config_ = config; 
   task_config_ = config_.path_bound_decider_config();
+  bound_filter_ = pnc::MeanFilter(
+      static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
 }
 
-void PathBoundDecider::Reset() {}
+void PathBoundDecider::Reset() {
+  bound_filter_ = pnc::MeanFilter(
+      static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
+  bound_filter_.Clear();
+}
 
 bool PathBoundDecider::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -303,7 +311,11 @@ bool PathBoundDecider::Process(
     if (!res) {
       AERROR << "Can't generate regular bound.";
       return false;
-    }    
+    } 
+    // SmoothPathBound(&fallback_bound); 
+    // SmoothPathBound(&fallback_obstacle_bound);
+    // SmoothPathBound(&lane_bound); 
+    // SmoothPathBound(&obstacles_bound);   
   }
 
   // put the bound into the reference_line_info
@@ -599,7 +611,8 @@ bool PathBoundDecider::SearchPullOverPosition(
       // to front and back
       const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
       double back_edge_to_base = truck_config.tractor_config().back_overhang_length();
-      if (reference_line_info.truck_state().trailer_state_valid()) {
+      if (reference_line_info.truck_state().trailer_state_valid() &&
+          !FLAGS_path_plan_ignore_trailer) {
         back_edge_to_base =
             truck_config.trailer_config().length() -
             truck_config.trailer_config().front_overhang_length();
@@ -770,7 +783,8 @@ void PathBoundDecider::InitPathBoundDecider(
   adc_length_ = truck_config.tractor_config().length();
   adc_width_ = truck_config.tractor_config().width();
 
-  if (reference_line_info.truck_state().trailer_state_valid()) {
+  if (reference_line_info.truck_state().trailer_state_valid() &&
+      !FLAGS_path_plan_ignore_trailer) {
     trailer_start_s_ = std::fmax(
         0.0, trailer_start_s_ - truck_config.trailer_config().length() +
                  truck_config.trailer_config().front_overhang_length());
@@ -1027,7 +1041,8 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
   double adc_length_for_extend_bound =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() + 
       pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
-  if (reference_line_info.truck_state().trailer_state_valid()) {
+  if (reference_line_info.truck_state().trailer_state_valid() &&
+      !FLAGS_path_plan_ignore_trailer) {
     adc_length_for_extend_bound = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() + 
         pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
   }
@@ -1347,7 +1362,8 @@ bool PathBoundDecider::CheckBlocking(
   double adc_length =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() + 
       pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
-  if (reference_line_info.truck_state().trailer_state_valid()) {
+  if (reference_line_info.truck_state().trailer_state_valid() &&
+      !FLAGS_path_plan_ignore_trailer) {
     adc_length_base =
         pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base();
     adc_length = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
@@ -1390,7 +1406,8 @@ bool PathBoundDecider::CheckBlocking(
 
   double d = adc_length_ * 2.0;
   double k = -d / adc_width_;
-  if (reference_line_info.truck_state().trailer_state_valid()) {
+  if (reference_line_info.truck_state().trailer_state_valid() &&
+      !FLAGS_path_plan_ignore_trailer) {
     d = adc_length_ * 3.0;
     k = -d / (adc_width_ * 1.1);
   }
@@ -1832,7 +1849,8 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
   double curr_lane_right_width = 0.0;
 
   double adc_length_for_extend_bound =
-      reference_line_info.truck_state().trailer_state_valid()
+      (reference_line_info.truck_state().trailer_state_valid() &&
+       !FLAGS_path_plan_ignore_trailer)
           ? pnc::TruckConfigProvider::GetConfig().trailer_config().length()
           : pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
 
@@ -1869,6 +1887,17 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
       curr_lane_left_width = past_lane_left_width;
       curr_lane_right_width = past_lane_right_width;
     }
+
+    // double distance_to_turn;
+    // reference_line.DistanceToTurn(curr_s, &distance_to_turn);
+    // if (std::fabs(distance_to_turn) < 30.0) {
+    //   if (!reference_line.GetRoadWidth(curr_s, &curr_lane_left_width,
+    //                                    &curr_lane_right_width)) {
+    //     AERROR << "Failed to get road width at s = " << curr_s;
+    //     curr_lane_left_width = past_lane_left_width;
+    //     curr_lane_right_width = past_lane_right_width;
+    //   }
+    // }
 
     past_lane_left_width = curr_lane_left_width;
     past_lane_right_width = curr_lane_right_width;
@@ -2070,6 +2099,15 @@ bool PathBoundDecider::UpdatePathBoundWithKappa(
       return false;
     }
   }
+
+  double curr_s = std::get<0>((*lane_bound)[idx]);
+  RestrictedWithRoadWidth(curr_s, &new_l_max, &new_l_min);
+  constexpr double kTolerance = 0.1;
+  if (new_l_max - new_l_min < width_limited_by_kappa - kTolerance) {
+    ADEBUG << "Block index is " << idx;
+    return false;
+  }
+
   // Otherwise, update lane bound and center_line; then return true.
   std::get<1>((*lane_bound)[idx]) = new_l_min;
   std::get<2>((*lane_bound)[idx]) = new_l_max;
@@ -2104,6 +2142,14 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
   std::pair<double, double> additional_buffer = {0.0, 0.0};
   std::string nudge_obstacle_id = NudgeObstacleID();
   std::vector<ObstacleEdge> sorted_obstacles;
+  const auto& tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  const auto& trailer_config = pnc::TruckConfigProvider::GetConfig().trailer_config();
+  double tailer_buffer = trailer_config.wheel_base() + trailer_config.back_overhang_length()
+      - tractor_config.back_overhang_length();
+  double obstacle_lon_end_buffer = 
+      (pnc::TruckStateProvider::is_trailer_jointed() &&
+       FLAGS_path_plan_ignore_trailer) 
+           ? tailer_buffer : FLAGS_obstacle_lon_end_buffer;
   // Go through every obstacle and preprocess it.
   for (const auto* obstacle : indexed_obstacles.Items()) {
     // Only focus on those within-scope obstacles.
@@ -2139,7 +2185,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
         obstacle_sl.start_l() - FLAGS_obstacle_lat_buffer - additional_buffer.first,
         obstacle_sl.end_l() + FLAGS_obstacle_lat_buffer + additional_buffer.second, obstacle->id());
     sorted_obstacles.emplace_back(
-        0, obstacle_sl.end_s() + FLAGS_obstacle_lon_end_buffer,
+        0, obstacle_sl.end_s() + obstacle_lon_end_buffer,
         obstacle_sl.start_l() - FLAGS_obstacle_lat_buffer - additional_buffer.first,
         obstacle_sl.end_l() + FLAGS_obstacle_lat_buffer + additional_buffer.second, obstacle->id());
   }
@@ -2459,6 +2505,21 @@ bool PathBoundDecider::PlanningStartPointState(
   double l_min = l_front_axle - GetBufferBetweenADCCenterAndEdge() - 0.3;
   double l_max = l_front_axle + GetBufferBetweenADCCenterAndEdge() + 0.3;
 
+  if (pnc::TruckStateProvider::is_trailer_jointed() &&
+      !FLAGS_path_plan_ignore_trailer) {
+    double trailer_theta_error = 
+        pnc::NormalizeAngle(planning_start_point.path_point().theta_sub() - 
+                            planning_start_point.path_point().theta());
+
+    int kappa_index = static_cast<int>(std::floor((matched_reference_pt.s() - s_range_start_) / s_resolution_));
+    kappa_index = std::max(0, std::min(kappa_index, static_cast<int>(filted_kappas_.size() - 1)));
+    double kappa = filted_kappas_[kappa_index];
+    double l_trailer = CalculateTrailerOffset(l, tractor_theta_error, trailer_theta_error, kappa);
+    AERROR << "l_trailer: " << l_trailer;
+    l_min = std::fmin(l_min, l_trailer - GetBufferBetweenADCCenterAndEdge() - 0.3);
+    l_max = std::fmax(l_max, l_trailer + GetBufferBetweenADCCenterAndEdge() + 0.3);
+  }
+
   int bound_size = static_cast<int>(path_bound.size());
   double bound_start_s = std::get<0>(path_bound.front());
   convergent_abc_bound->resize(bound_size);
@@ -2477,13 +2538,41 @@ bool PathBoundDecider::PlanningStartPointState(
       convergent_abc_bound->at(i).second = right_adc_width;
     }
   }
-
   return true;
-  // if (pnc::TruckStateProvider::is_trailer_jointed()) {
-  //   double trailer_theta_error =
-  //       pnc::NormalizeAngle(planning_start_point.path_point().theta_sub() - 
-  //                           planning_start_point.path_point().theta());
-  // }
+}
+
+double PathBoundDecider::CalculateTrailerOffset(
+    const double l, const double tractor_theta_e, 
+    const double trailer_theta_e,
+    const double kappa) {
+  auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+  double length = truck_config.trailer_config().wheel_base() +
+      truck_config.trailer_config().back_edge_to_center();
+  double d = -length;
+
+  double partial_l, partial_theta, partial_beta, partial_kappa, partial_constant;
+  if (std::fabs(kappa) < pnc::kMathEpsilon + 5e-2) {
+    partial_l = 1.0;
+    partial_theta = -length;
+    partial_beta = -length;
+    partial_kappa = 0.0;
+    partial_constant = 0.0;
+  } else if (kappa > 0) {
+    partial_l = 1.0 / kappa / std::sqrt(d * d + 1.0 / (kappa * kappa));
+    partial_theta = d / kappa / std::sqrt(d * d + 1.0 / (kappa * kappa));
+    partial_beta = partial_theta;
+    partial_kappa = 0.0;
+    partial_constant = -std::sqrt(d * d + 1.0 / (kappa * kappa)) + 1.0 / kappa;
+  } else {
+    partial_l = -1.0 / kappa / std::sqrt(d * d + 1.0 / (kappa * kappa));
+    partial_theta = -d / kappa / std::sqrt(d * d + 1.0 / (kappa * kappa));
+    partial_beta = partial_theta;
+    partial_kappa = 0.0;
+    partial_constant = std::sqrt(d * d + 1.0 / (kappa * kappa)) + 1.0 / kappa;
+  }
+
+  return partial_l * l + partial_theta * tractor_theta_e + 
+         partial_beta * trailer_theta_e + partial_kappa * kappa + partial_constant; 
 }
 
 void PathBoundDecider::DrawPullOverInfo(
@@ -2557,8 +2646,8 @@ void PathBoundDecider::DrawDebugInfo(
 
   double x_min = adc_s_occ_.second - 5.0;
   double x_max = path_bound.start_s() + path_bound.Length() + 5.0;
-  constexpr double y_min = -7.0;
-  constexpr double y_max = 7.0;
+  constexpr double y_min = -15.0;
+  constexpr double y_max = 15.0;
   pnc::Debug* debug_info = internal_->mutable_debug_info();
   pnc::Chart* chart_bound = debug_info->add_charts();
   chart_bound->set_title(title);
@@ -2645,6 +2734,53 @@ void PathBoundDecider::DrawDebugInfo(
     p_r->set_y(bound.first);
 
     s += ds;
+  }
+}
+
+void PathBoundDecider::RestrictedWithRoadWidth(
+    const double s, double* const left, double* const right) const {
+  
+  double left_road_width, right_road_width;
+  if (!reference_line_info_->reference_line().GetRoadWidth(
+          s, &left_road_width, &right_road_width)) {
+    AERROR << "Can not get road width.";
+    return;
+  }
+
+  double buffer = task_config_.regular_road_edge_buffer();
+  if (left_road_width - buffer >= *left && 
+      -right_road_width + buffer <= *right) {
+    // ADEBUG << "bound is in road range.";
+  } else if (left_road_width - buffer < *left && 
+             -right_road_width + buffer > *right) {
+    *left = left_road_width - buffer;
+    *right = -right_road_width + buffer;
+    // ADEBUG << "both side bound is out road range.";
+  } else if (left_road_width - buffer < *left) {
+    double dl = *left - (left_road_width - buffer);
+    *left = left_road_width - buffer;
+    *right = std::fmax(-right_road_width + buffer,
+                       *right - dl);
+    // ADEBUG << "left side bound is out road range.";
+  } else {
+    double dl = -(right_road_width - buffer) - *right;
+    *right = -right_road_width + buffer;
+    *left = std::fmin(left_road_width - buffer,
+                      *left + dl);
+    // ADEBUG << "right side bound is out road range.";
+  }
+}
+
+void PathBoundDecider::SmoothPathBound(
+    PathBound* const path_bound) {
+  bound_filter_.Clear();
+  for (auto& bound : *path_bound) {
+    std::get<1>(bound) = bound_filter_.Update(std::get<1>(bound));
+  }
+
+  bound_filter_.Clear();
+  for (auto& bound : *path_bound) {
+    std::get<2>(bound) = bound_filter_.Update(std::get<2>(bound));
   }
 }
 

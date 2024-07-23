@@ -68,6 +68,8 @@ default_task_config: {
     nudge_back_distance: 40.0
     nudge_obstacle_l_buffer_additional: 0.5
     max_nudge_lane_bound: 2.7
+    regular_road_edge_buffer: 0.1
+    bound_filter_window: 15
   }
 }
 

@@ -130,6 +130,7 @@ bool Planning::Process(const LocalView& local_view,
   } else {
     GenerateFallbackTrajectory(ptr_trajectory_pb);
   }
+  AERROR << "LOG ERROR: " << Alarm::Instance()->GetErrorString();
   return true;
 }
 

@@ -109,6 +109,9 @@ DECLARE_bool(enable_emergency_light_for_temparory_stop);
 // debug
 DECLARE_uint64(max_em_lanes_frames);
 
+// trailer
+DECLARE_bool(path_plan_ignore_trailer);
+
 } // namespace planning
 } // namesapce deepway
 

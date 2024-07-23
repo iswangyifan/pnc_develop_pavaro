@@ -64,6 +64,8 @@ message PathBoundDeciderConfig {
   optional double nudge_back_distance = 19 [default = 30.0];
   optional double nudge_obstacle_l_buffer_additional = 20 [default = 0.3];
   optional double max_nudge_lane_bound = 21 [default = 2.7];
+  optional double regular_road_edge_buffer = 22 [default = 0.2];
+  optional int32 bound_filter_window = 23 [default = 10];
 }
 
 message PathOptimizerConfig {

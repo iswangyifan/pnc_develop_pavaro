@@ -40,6 +40,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
   }
   reference_lines->clear();
 
+  ConstrucRoadBoundary(em_lanes->left_road_boudary(),
+                       em_lanes->right_road_boudary());
+
   em_localize_.x = em_lanes->em_pose().x();
   em_localize_.y = em_lanes->em_pose().y();
   em_localize_.heading = em_lanes->em_pose().theta();
@@ -232,6 +235,72 @@ void ReferenceLineProvider::TransformCoordinate(
                 });
 }
 
+void ReferenceLineProvider::TransformCoordinate(
+    std::vector<Point2D>* const points) {
+  double x_diff_map = pnc_localize_.x - em_localize_.x;
+  double y_diff_map = pnc_localize_.y - em_localize_.y;
+
+  double cos_map_veh = std::cos(em_localize_.heading);
+  double sin_map_veh = std::sin(em_localize_.heading);
+
+  double x_diff_veh = cos_map_veh * x_diff_map + sin_map_veh * y_diff_map;
+  double y_diff_veh = -sin_map_veh * x_diff_map + cos_map_veh * y_diff_map;
+
+  double heading_diff = pnc_localize_.heading - em_localize_.heading;
+
+  double cos_theta = std::cos(heading_diff);
+  double sin_theta = -std::sin(heading_diff);
+
+  double tx = -(cos_theta * x_diff_veh - sin_theta * y_diff_veh);
+  double ty = -(sin_theta * x_diff_veh + cos_theta * y_diff_veh);
+
+  std::for_each(points->begin(), points->end(),
+                [&cos_theta, &sin_theta, &tx, &ty]
+                (Point2D& pt) {
+                  double x = pt.x();
+                  double y = pt.y();
+
+                  double x_new = cos_theta * x - sin_theta * y + tx;
+                  double y_new = sin_theta * x + cos_theta * y + ty;
+
+                  pt.set_x(x_new);
+                  pt.set_y(y_new);
+                });
+}
+
+void ReferenceLineProvider::TransformCoordinate(
+    google::protobuf::RepeatedPtrField<Point2D>* const points) {
+  double x_diff_map = pnc_localize_.x - em_localize_.x;
+  double y_diff_map = pnc_localize_.y - em_localize_.y;
+
+  double cos_map_veh = std::cos(em_localize_.heading);
+  double sin_map_veh = std::sin(em_localize_.heading);
+
+  double x_diff_veh = cos_map_veh * x_diff_map + sin_map_veh * y_diff_map;
+  double y_diff_veh = -sin_map_veh * x_diff_map + cos_map_veh * y_diff_map;
+
+  double heading_diff = pnc_localize_.heading - em_localize_.heading;
+
+  double cos_theta = std::cos(heading_diff);
+  double sin_theta = -std::sin(heading_diff);
+
+  double tx = -(cos_theta * x_diff_veh - sin_theta * y_diff_veh);
+  double ty = -(sin_theta * x_diff_veh + cos_theta * y_diff_veh);
+
+  std::for_each(points->begin(), points->end(),
+                [&cos_theta, &sin_theta, &tx, &ty]
+                (Point2D& pt) {
+                  double x = pt.x();
+                  double y = pt.y();
+
+                  double x_new = cos_theta * x - sin_theta * y + tx;
+                  double y_new = sin_theta * x + cos_theta * y + ty;
+
+                  pt.set_x(x_new);
+                  pt.set_y(y_new);
+                });
+}
+
 void ReferenceLineProvider::TrimPathPoints(
     std::vector<PathPoint>* const path_points) {
   
@@ -406,6 +475,8 @@ void ReferenceLineProvider::SetLaneProperties(
   GetRoadWidth(lane_order, lane_infos, &left_road_width, &right_road_width);
   reference_line->set_left_road_width(left_road_width);
   reference_line->set_right_road_width(right_road_width);
+  CalculateRoadWidth(reference_line);
+  reference_line->FilterRoadWidth();
     
   // speed infos
   reference_line->set_min_speed_limit(lane_info.min_speed_limit() / 3.6);
@@ -459,7 +530,7 @@ void ReferenceLineProvider::ExtractSectionInfo (
 
     reference_line->AddLaneMarkingType(unit_start_s, left_lane_marking_type, right_lane_marking_type);
     reference_line->AddRestrictedLaneType(unit_start_s, restricted_lane_type);
-    reference_line->AddLaneType(unit_start_s, sections[i].lane_type());
+    reference_line->AddLaneType(unit_start_s, unit_end_s, sections[i].lane_type());
     if (unit_end_s >= reference_line->length()) {
       reference_line->AddSpeedLimit(unit_start_s, reference_line->length(), speed_limit / 3.6);
       break;
@@ -542,6 +613,94 @@ bool ReferenceLineProvider::LinkIdMatched(
     return false;
   }
 
+}
+
+void ReferenceLineProvider::ConstrucRoadBoundary(
+    const google::protobuf::RepeatedPtrField<Point2D>& left_boundary,
+    const google::protobuf::RepeatedPtrField<Point2D>& right_boundary) {
+  google::protobuf::RepeatedPtrField<Point2D> temp_left = left_boundary;
+  google::protobuf::RepeatedPtrField<Point2D> temp_right = right_boundary;
+  if (config_.enable_pose_correction()) {
+    TransformCoordinate(&temp_left);
+    TransformCoordinate(&temp_right);
+  }
+
+  if (temp_left.size() < 2 || temp_right.size() < 2) {
+    return;
+  }
+
+  int left_num = temp_left.size() - 1;
+  int right_num = temp_right.size() - 1;
+  left_road_boudary_.resize(left_num);
+  right_road_boudary_.resize(right_num);
+
+  for (int i = 0; i < left_num; ++i) {
+    Vec2d start_pt(temp_left[i].x(), temp_left[i].y());
+    Vec2d end_pt(temp_left[i + 1].x(), temp_left[i + 1].y());
+    left_road_boudary_[i] = LineSegment2d(start_pt, end_pt);
+  }
+
+  for (int i = 0; i < right_num; ++i) {
+    Vec2d start_pt(temp_right[i].x(), temp_right[i].y());
+    Vec2d end_pt(temp_right[i + 1].x(), temp_right[i + 1].y());
+    right_road_boudary_[i] = LineSegment2d(start_pt, end_pt);
+  }
+}
+
+void ReferenceLineProvider::CalculateRoadWidth(
+    ReferenceLine* const reference_line) {
+  
+  if (left_road_boudary_.size() < 1 ||
+      right_road_boudary_.size() < 1) {
+    AERROR << "road boundary error. "
+           << "left road boudary size is : " 
+           << left_road_boudary_.size()
+           << "right road boudary size is : " 
+           << right_road_boudary_.size();
+    return;
+  }
+
+  double lane_width = reference_line->lane_width() / 2.0 + 0.2;
+  double left_width = lane_width;
+  double right_width = lane_width;
+
+  const auto& reference_points = reference_line->reference_points();
+  for (const auto& pt : reference_points) {
+    Distance(pt.x(), pt.y(), left_road_boudary_, &left_width);
+    Distance(pt.x(), pt.y(), right_road_boudary_, &right_width);
+    reference_line->AddRoadWidth(
+        pt.s(), 
+        std::fmax(lane_width, left_width), 
+        std::fmax(lane_width, right_width));
+  }
+}
+
+void ReferenceLineProvider::Distance(
+    const double x, const double y,
+    const std::vector<LineSegment2d>& line,
+    double* const min_distance) {
+  *min_distance = std::numeric_limits<double>::infinity();
+  for (std::size_t i = 0; i <= line.size(); ++i) {
+    double distance_temp = line[i].DistanceTo(Vec2d(x, y));
+    if (distance_temp < *min_distance) {
+      *min_distance = distance_temp;
+    }
+  }
+}
+
+double ReferenceLineProvider::ProjectionDistance(
+    const double x, const double y,
+    const Point2D& p0, const Point2D& p1) {
+  double v0x = x - p0.x();
+  double v0y = y - p0.y();
+
+  double v1x = p1.x() - p0.x();
+  double v1y = p1.y() - p0.y();
+
+  double v1_norm = std::sqrt(v1x * v1x + v1y * v1y);
+  double cross = v0x * v1y - v1x * v0y;
+
+  return std::fabs(cross / v1_norm);
 }
 
 }  // namespace planning

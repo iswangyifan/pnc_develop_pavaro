@@ -216,4 +216,6 @@ message EmLanes {
   repeated LaneInfo lane_info = 3;
   optional ErrorCode error_code = 4 [default = OK];
   optional PathPoint em_pose = 5; 
+  repeated pnc.Point2D left_road_boudary = 6;
+  repeated pnc.Point2D right_road_boudary = 7;
 }
