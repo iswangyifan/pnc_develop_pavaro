@@ -11,6 +11,9 @@
 #include "common/logger/logger.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -55,6 +58,10 @@ bool PathData::set_frenet_points(
   if (!FrenetPathToCartesianPath()) {
     AERROR << "Failed to transfer frenet path to cartesian path.";
     return false;
+  }
+  if (pnc::TruckStateProvider::is_trailer_jointed() &&
+      FLAGS_path_plan_ignore_trailer) {
+    UpdateTrailerState();
   }
   if (reference_points_.size() != planned_path_.size()) {
     AERROR << "Planned path size is not equal to reference points.";
@@ -156,6 +163,56 @@ std::string PathData::DebugString() const {
        << "  theta_sub: " << planned_path_[i].theta_sub() << "\n";
   }
   return ss.str();
+}
+
+void PathData::UpdateTrailerState() {
+  if (planned_path_.empty()) {
+    return;
+  }
+  
+  int num = static_cast<int>(planned_path_.size());
+  planned_path_.front().set_theta_sub(start_point_.theta_sub());
+  for (int i = 0; i < num - 1; ++i) {
+    const auto& cur_pt = planned_path_[i];
+    auto& next_pt = planned_path_[i + 1];
+    GetFutureTrailerTheta(cur_pt, &next_pt);
+  }
+}
+
+void PathData::GetFutureTrailerTheta(
+    const pnc::PathPoint& cur_pt, pnc::PathPoint* const next_pt) {
+
+  static auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+  static double trailer_wb = truck_config.trailer_config().wheel_base();
+  static double tractor_rear_axle_to_hitch = truck_config.tractor_rear_axle_to_hitch();
+  
+  double trailer_theta = cur_pt.theta_sub();
+  const double delta_tractor_heading = pnc::AngleDiff(cur_pt.theta(), next_pt->theta());
+  const double delta_s = next_pt->s() - cur_pt.s();
+  double delta_trailer_heading = 0.0;
+
+  if (std::fabs(delta_tractor_heading) >= 0.0001) {
+    constexpr int min_num = 3; 
+    double arc_length = delta_s / 2.0 / std::sin(delta_tractor_heading / 2.0) * delta_tractor_heading;
+    double step_arc_length = 0.1;
+    int step_num = static_cast<int>(std::floor(arc_length / step_arc_length)) > min_num 
+                       ? static_cast<int>(std::floor(arc_length / step_arc_length)) : min_num;
+    step_arc_length = arc_length / step_num;
+    double step_delta_heading = delta_tractor_heading / step_num;
+
+    for (int i = 0; i < step_num; ++i) {
+      double current_step_heanding = cur_pt.theta() + i * step_delta_heading;
+      delta_trailer_heading = step_arc_length / trailer_wb * std::sin(current_step_heanding - trailer_theta) 
+          - tractor_rear_axle_to_hitch * step_delta_heading / trailer_wb * std::cos(current_step_heanding - trailer_theta);
+      trailer_theta += delta_trailer_heading;
+    }
+  } else {
+    delta_trailer_heading = delta_s / trailer_wb * std::sin(cur_pt.theta() - trailer_theta) - 
+        tractor_rear_axle_to_hitch * delta_tractor_heading / trailer_wb * std::cos(cur_pt.theta() - trailer_theta);
+    trailer_theta += delta_trailer_heading;
+  }
+  
+  next_pt->set_theta_sub(pnc::NormalizeAngle(trailer_theta));
 }
 
 }  // namespace planning

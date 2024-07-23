@@ -127,6 +127,7 @@ bool PathOptimizer::OptimizeMultiThread() {
   }
 
   auto* path_data = reference_line_info_->mutable_path_data();
+  path_data->set_start_point(planning_start_point);
   for (auto& optimizer : truck_model_optimizers_) {
     if (use_regular && optimizer.boundary_label() == "regular") {
       ADEBUG << "Use regular bound.";
@@ -194,6 +195,7 @@ bool PathOptimizer::OptimizeSequence() {
     }
 
     auto* path_data = reference_line_info_->mutable_path_data();
+    path_data->set_start_point(planning_start_point);
     status = truck_model_optimizer_.GetOptimizePath(path_data);
     path_data->set_label(truck_model_optimizer_.boundary_label());
     smooth_kappas_ = truck_model_optimizer_.smooth_kappas();
@@ -395,9 +397,9 @@ void PathOptimizer::DrawSLDebugInfo() {
   chart_theta->mutable_options()->mutable_y()->set_min(theta_min);
   chart_theta->mutable_options()->mutable_y()->set_max(theta_max);
   chart_theta->mutable_options()->mutable_y()->set_label_string("theta(rad)");
+
   pnc::Line* line_theta = chart_theta->add_line();
-  
-  line_theta->set_label("theta");
+  line_theta->set_label("tractor theta");
   (*line_theta->mutable_properties())["color"] = "k";
   for (int i = 0; i < planned_path.size(); ++i) {
     const auto& pt = planned_path[i];
@@ -405,6 +407,19 @@ void PathOptimizer::DrawSLDebugInfo() {
     pnc::Point2D* point2d = line_theta->add_point();
     point2d->set_x(sl_pt.s());
     point2d->set_y(pt.theta());
+  }
+  
+  if (pnc::TruckStateProvider::is_trailer_jointed()) {
+    pnc::Line* line_theta_trailer = chart_theta->add_line();
+    line_theta_trailer->set_label("trailer theta");
+    (*line_theta_trailer->mutable_properties())["color"] = "b";
+    for (int i = 0; i < planned_path.size(); ++i) {
+      const auto& pt = planned_path[i];
+      const auto& sl_pt = planned_sl_path[i];
+      pnc::Point2D* point2d = line_theta_trailer->add_point();
+      point2d->set_x(sl_pt.s());
+      point2d->set_y(pt.theta_sub());
+    }
   }
 
   pnc::Line* line_theta_ref = chart_theta->add_line();
@@ -536,12 +551,31 @@ void PathOptimizer::DrawCartesianDebugInfo() {
  
   // planned path
   pnc::Line* line_planned = chart_x_y->add_line();
-  line_planned->set_label("planned path");
+  line_planned->set_label("tractor path");
   (*line_planned->mutable_properties())["color"] = "k";
   for (const auto& pt : planned_path) {
     pnc::Point2D* point2d = line_planned->add_point();
     point2d->set_x(pt.x());
     point2d->set_y(pt.y());
+  }
+  
+  const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+  if (pnc::TruckStateProvider::is_trailer_jointed()) {
+    const double tractor_rear_axle_to_hitch = truck_config.tractor_rear_axle_to_hitch();
+    const double wb_trailer = truck_config.trailer_config().wheel_base();
+
+    pnc::Line* line_trailer = chart_x_y->add_line();
+    line_trailer->set_label("trailer path");
+    (*line_trailer->mutable_properties())["color"] = "b";
+    for (const auto& pt : planned_path) {
+      pnc::Point2D* point2d = line_trailer->add_point();
+      const double hitch_x = pt.x() - tractor_rear_axle_to_hitch * std::cos(pt.theta());
+      const double hitch_y = pt.y() - tractor_rear_axle_to_hitch * std::sin(pt.theta());
+      double x = hitch_x - wb_trailer * std::cos(pt.theta_sub());
+      double y = hitch_y - wb_trailer * std::sin(pt.theta_sub());
+      point2d->set_x(x);
+      point2d->set_y(y);
+    }
   }
   
   pnc::SLPoint sl_pt;
@@ -596,14 +630,45 @@ void PathOptimizer::DrawCartesianDebugInfo() {
     ++j;
   }
 
+  // // add road boundary
+  // if (pnc::TruckStateProvider::is_trailer_jointed()) {
+  //   pnc::Line* line_raod_bound_l = chart_x_y->add_line();
+  //   line_raod_bound_l->set_label("road bound");
+  //   (*line_raod_bound_l->mutable_properties())["color"] = "r";
+  //   (*line_raod_bound_l->mutable_properties())["linestyle"] = "dashed";
+
+  //   pnc::Line* line_road_bound_u = chart_x_y->add_line();
+  //   // line_road_bound_u->set_label("lane bound");
+  //   (*line_road_bound_u->mutable_properties())["color"] = "r";
+  //   (*line_road_bound_u->mutable_properties())["linestyle"] = "dashed";
+  //   for (int k = 0; k < planned_path.size(); ++k) {
+  //     double s = start_s + k * delta_s;
+  //     double left_road_width, right_road_width;
+  //     reference_line_info_->reference_line().GetRoadWidth(
+  //         s, &left_road_width, &right_road_width);
+  //     sl_pt.set_s(s);
+  //     sl_pt.set_l(-right_road_width);
+  //     reference_line_info_->reference_line().SLToXY(sl_pt, &xy);
+  //     pnc::Point2D* point2d_l = line_raod_bound_l->add_point();
+  //     point2d_l->set_x(xy.x());
+  //     point2d_l->set_y(xy.y());
+    
+  //     sl_pt.set_l(left_road_width);
+  //     reference_line_info_->reference_line().SLToXY(sl_pt, &xy);
+  //     pnc::Point2D* point2d_u = line_road_bound_u->add_point();
+  //     point2d_u->set_x(xy.x());
+  //     point2d_u->set_y(xy.y());
+  //   }
+  // }
+
   // add turck
   double last_s = -100.0;
-  const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
   double truck_length = truck_config.tractor_config().length() + 0.5;
   if (pnc::TruckStateProvider::is_trailer_jointed()) {
     truck_length = truck_config.tractor_config().length() + 
                      truck_config.trailer_config().length() + 0.5;
   }
+  // truck_length = 0.0;
   for (const auto& pt : planned_path) {
     if (std::fabs(pt.s() - last_s) > truck_length) {
       pnc::Polygon* tractor = chart_x_y->add_polygon();
@@ -629,13 +694,14 @@ void PathOptimizer::DrawCartesianDebugInfo() {
 
 void PathOptimizer::LogPlannedPath() {
   const auto& path_data = reference_line_info_->path_data();
-  const auto& planned_sl_path = path_data.frenet_points();
+  // const auto& planned_sl_path = path_data.frenet_points();
   const auto& planned_path = path_data.planned_path();
   for (int i = 0; i < planned_path.size(); ++i) {
-    const auto& sl_pt = planned_sl_path[i];
-    // const auto& pt = planned_path[i];
-    AINFO << sl_pt.ShortDebugString();
-    // AINFO << pt.ShortDebugString();
+    // const auto& sl_pt = planned_sl_path[i];
+    const auto& pt = planned_path[i];
+    // AINFO << sl_pt.ShortDebugString();
+    AINFO << "planned start point: " << pt.ShortDebugString();
+    break;
   }
 }
 

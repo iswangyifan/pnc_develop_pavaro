@@ -150,6 +150,18 @@ void EmLanesConversion(
   proto_ptr->mutable_em_pose()->set_x(msg_ptr->localize_state.x);
   proto_ptr->mutable_em_pose()->set_y(msg_ptr->localize_state.y);
   proto_ptr->mutable_em_pose()->set_theta(msg_ptr->localize_state.theta);
+
+  proto_ptr->clear_left_road_boudary();
+  for (const auto& pt : msg_ptr->left_road_boudary) {
+    auto *pp = proto_ptr->add_left_road_boudary();
+    Point2DConversion(pt, pp);
+  }
+
+  proto_ptr->clear_right_road_boudary();
+  for (const auto& pt : msg_ptr->right_road_boudary) {
+    auto *pp = proto_ptr->add_right_road_boudary();
+    Point2DConversion(pt, pp);
+  }
 }
 
 } // namespace pnc

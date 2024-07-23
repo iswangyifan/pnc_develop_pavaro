@@ -89,6 +89,10 @@ class Alarm {
     AddErrorType(error_type);
   }
 
+  std::string GetErrorString() {
+    return ErrorTypeString(static_cast<uint64_t>(error_code_));
+  }
+
   ErrorType TaskErrorType(const std::string& task_name) {
     ErrorType error_type = ErrorType::kOK;
     if (task_name == "LATERAL_SHIFT_DECIDER") {

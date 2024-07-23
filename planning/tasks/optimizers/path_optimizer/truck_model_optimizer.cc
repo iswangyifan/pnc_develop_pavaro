@@ -145,6 +145,8 @@ bool TruckModelOptimizer::OptimizePath(
     return false;
   }
 
+  reference_line_ = reference_line;
+
   // 2. calculate reference points
   CalculateReferencePoints(reference_line);
 
@@ -164,7 +166,7 @@ bool TruckModelOptimizer::OptimizePath(
   // 6. construct optimizal problem and solve
   if (!Optimize()) {
     RsetTargetInfo();
-    AERROR << " Optimize of TruckModelOptimizer ERROR With "
+    AERROR << "Optimize of TruckModelOptimizer ERROR With "
            << boundary_label_ << " Boundary.";
     return false;
   }
@@ -178,15 +180,17 @@ bool TruckModelOptimizer::GetOptimizePath(
     PathData* const path_data) {
   frenet_points_.clear();
   frenet_points_.resize(num_of_knots_);
-  FrenetFramePoint pt{};
+  FrenetFramePoint pt;
   for (int i = 0; i < num_of_knots_; ++i) {
     pt.set_s(reference_points_[i].s());
     pt.set_l(solution_[i].x[0]);
     pt.set_tractor_heading_error(solution_[i].x[1]);
-    if (TruckStateProvider::is_trailer_jointed()) {
-      pt.set_kappa(solution_[i].x[3]);
+    if (TruckStateProvider::is_trailer_jointed() &&
+        !FLAGS_path_plan_ignore_trailer) {
       pt.set_trailer_heading_error(solution_[i].x[2]);
+      pt.set_kappa(solution_[i].x[3]);
     } else {
+      pt.set_trailer_heading_error(0.0);
       pt.set_kappa(solution_[i].x[2]);
     }
 
@@ -205,10 +209,12 @@ void TruckModelOptimizer::CalculateReferencePoints(
     const ReferenceLine& reference_line) {
   reference_points_.clear();
   index_delta_s_map_.clear();
+  origin_kappas_.clear();
+  smooth_kappas_.clear();
 
   std::vector<std::pair<double, double>> smooth_kappas;
   SmoothKappa(reference_line.reference_points(), &smooth_kappas);
-  smooth_kappas_ = smooth_kappas;
+  all_smooth_kappas_ = smooth_kappas;
 
   const PathPoint start_reference_pt = 
       pnc::PathMatcher::MatchToPath(reference_line.reference_points(), 
@@ -220,6 +226,8 @@ void TruckModelOptimizer::CalculateReferencePoints(
   reference_points_.push_back(start_reference_pt);
   double start_kappa = FindSmoothKappa(start_reference_pt.s(), smooth_kappas);
   reference_points_.back().set_kappa(start_kappa);
+  origin_kappas_.push_back(start_reference_pt.kappa());
+  smooth_kappas_.push_back(start_kappa);
 
   int index = 1;
   const double splice = FLAGS_gradually_discretization_splice;
@@ -244,6 +252,8 @@ void TruckModelOptimizer::CalculateReferencePoints(
 
     reference_points_.push_back(pt);
     reference_points_.back().set_kappa(smooth_kappas[i].second);
+    origin_kappas_.push_back(pt.kappa());
+    smooth_kappas_.push_back(smooth_kappas[i].second);
     // gradually discretization
     if (FLAGS_enable_gradually_discretization && 
         pt.s() > start_reference_pt.s() + splice_index * splice) {
@@ -258,6 +268,9 @@ void TruckModelOptimizer::CalculateReferencePoints(
   reference_points_.push_back(end_reference_pt);
   double end_kappa = FindSmoothKappa(end_reference_pt.s(), smooth_kappas);
   reference_points_.back().set_kappa(end_kappa);
+
+  origin_kappas_.push_back(end_reference_pt.kappa());
+  smooth_kappas_.push_back(end_kappa);
 
   num_of_knots_ = static_cast<int>(reference_points_.size());
   ADEBUG << "num of knots: " << num_of_knots_;
@@ -303,7 +316,8 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
     }
   }
 
-  if (TruckStateProvider::is_trailer_jointed()) {
+  if (TruckStateProvider::is_trailer_jointed() &&
+      !FLAGS_path_plan_ignore_trailer) {
     double trailer_theta_error =
         pnc::NormalizeAngle(start_point.theta_sub() - start_point.theta());
     init_state_ = (Eigen::VectorXd(4) << l, 
@@ -366,7 +380,7 @@ bool TruckModelOptimizer::SmoothKappa(
   smooth_kappas->resize(num);
 
   constexpr int kWindow = 10;
-  constexpr double kMaxDKappa = 0.01 / 10.0;
+  constexpr double kMaxDKappa = 0.001;
   constexpr double kMaxKappa = 0.03;
 
   for (int i = 0; i < num; ++i) {
@@ -477,7 +491,8 @@ bool TruckModelOptimizer::Check() {
 }
 
 bool TruckModelOptimizer::Optimize() {
-  if (TruckStateProvider::is_trailer_jointed()) {
+  if (TruckStateProvider::is_trailer_jointed() &&
+      !FLAGS_path_plan_ignore_trailer) {
     ADEBUG << "Path Optimizer With Trailer.";
     return OptimizeWithTrailer();
   } else {
@@ -494,7 +509,7 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
 
   // dynamics
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
-    double kappa = reference_points_[i].kappa();
+    double kappa = origin_kappas_[i];
     double delta_s = index_delta_s_map_.find(i + 1)->second;
     CalculateTruckStateSpace(kappa, delta_s, &truck_sys_, &truck_control_, &truck_dis_);
     truck_ocp_qps_[i].A = truck_sys_;
@@ -544,14 +559,38 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
     std::pair<double, double> bound = 
         CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
+
+    double l_lb = bound.first;
+    double l_ub = bound.second;
+    Zl_opl_(0, 0) = weights_.target_l_slack();
+    Zu_opl_(0, 0) = weights_.target_l_slack();
+    if (init_state_(0) > 0.0) {
+      l_lb = -0.01;
+      lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+      lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+    } else {
+      l_ub = 0.01;
+      lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+      lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+    }
+    
+    truck_ocp_qps_[i].Zl = Zl_opl_;
+    truck_ocp_qps_[i].Zu = Zu_opl_;
+    truck_ocp_qps_[i].zl = zl_opl_; 
+    truck_ocp_qps_[i].zu = zu_opl_;
+    truck_ocp_qps_[i].idxs = {0};
+    truck_ocp_qps_[i].lls = lls_opl_;
+    truck_ocp_qps_[i].lus = lus_opl_;
+
+
     truck_ocp_qps_[i].idxbx = {0, 1, 2, 3};
     truck_ocp_qps_[i].lbx = 
-        (Eigen::VectorXd(4) << bound.first, 
+        (Eigen::VectorXd(4) << l_lb, 
                                -FLAGS_tractor_heading_error_bound,
                                -FLAGS_trailer_heading_error_bound, 
                                -kappa_limit_).finished();
     truck_ocp_qps_[i].ubx = 
-        (Eigen::VectorXd(4) << bound.second, 
+        (Eigen::VectorXd(4) << l_ub, 
                                FLAGS_tractor_heading_error_bound,
                                FLAGS_trailer_heading_error_bound, 
                                kappa_limit_).finished();
@@ -601,6 +640,12 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   constexpr double kTrailerBuffer = 0.0;
   if (path_boundary_->is_path_boundary_clear()) { 
     for (int i = 1; i < num_of_knots_; ++i) {
+      // double distance_to_turn;
+      // reference_line_.DistanceToTurn(reference_points_[i].s(), 
+      //                                &distance_to_turn);
+      // if (std::fabs(distance_to_turn) < 10.0) {
+      //   continue;
+      // }
       // tractor tire position constraints, in lane and no collision
       double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
       auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
@@ -889,7 +934,8 @@ void TruckModelOptimizer::CalculateTruckStateSpace(
   const double tractor_rear_axle_to_hitch = 
       truck_config_.tractor_rear_axle_to_hitch();
 
-  if (TruckStateProvider::is_trailer_jointed()) {
+  if (TruckStateProvider::is_trailer_jointed() &&
+      !FLAGS_path_plan_ignore_trailer) {
     (*sys)(0, 0) = 1.0;
     (*sys)(0, 1) = delta_s;
     (*sys)(0, 2) = 0.0;
@@ -1154,7 +1200,7 @@ void TruckModelOptimizer::GetTrailerCornerParams(
     case CornerType::FRONT_CORNER:
       *l = front_oh;
       *w = 0.0;
-      *d = std::hypot(*l, *w); 
+      *d = std::hypot(*l, *w);
       break;
     case CornerType::FRONT_AXLE:
       *l = 0.0;
@@ -1179,7 +1225,8 @@ void TruckModelOptimizer::GetTrailerCornerParams(
 void TruckModelOptimizer::SetWarmStartValue() {
   solution_.resize(num_of_knots_);
   int num_of_state = 3;
-  if (TruckStateProvider::is_trailer_jointed()) {
+  if (TruckStateProvider::is_trailer_jointed() &&
+      !FLAGS_path_plan_ignore_trailer) {
     num_of_state = 4;
   }
 

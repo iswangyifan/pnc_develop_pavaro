@@ -23,7 +23,7 @@ using WidthSection = std::pair<double, std::pair<double, double>>;
 using LaneMarkingTypeSection = std::pair<double, 
     std::pair<pnc::LaneMarkingType, pnc::LaneMarkingType>>;
 using RestrictedLaneTypeSection = std::pair<double, pnc::RestrictedLaneType>;
-using LaneTypeSection = std::pair<double, pnc::LaneType>;
+using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
  public:
 
@@ -93,9 +93,16 @@ using LaneTypeSection = std::pair<double, pnc::LaneType>;
 
   void AddLaneType(
       const double start_s,
+      const double end_s,
       const pnc::LaneType& lane_type);
 
+  void DistanceToTurn(const double s, double* const distance) const;
+
   void AddHdMapLaneIds(const std::string& lane_id);
+  
+  void AddLaneWidth(const double s, const double l_w, const double r_w);
+
+  void AddRoadWidth(const double s, const double l_w, const double r_w);
 
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
@@ -156,10 +163,17 @@ using LaneTypeSection = std::pair<double, pnc::LaneType>;
 
   void set_is_recommended_lane(const bool value);
 
+  void FilterRoadWidth();
+
  private:
   void LookUpWidthByS(
       const std::vector<WidthSection>& width_section, const double s,
       double* const left, double* const right) const;
+
+  void maxSlidingWindow(
+      const std::vector<double>& origin_nums,
+      const int window_size,
+      std::vector<double>* const result);
 
  private:
   std::string id_;

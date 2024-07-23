@@ -9,6 +9,7 @@
 
 #include "common/path/path_boundary.h"
 #include "tasks/task.h"
+#include "common/filter/mean_filter.h"
 
 namespace deepway {
 namespace planning {
@@ -235,6 +236,15 @@ class PathBoundDecider : public Task {
       const PathBound& path_bound,
       std::vector<std::pair<double, double>>* const convergent_abc_bound);
 
+  void RestrictedWithRoadWidth(
+    const double s, double* const left, double* const right) const;
+
+  double CalculateTrailerOffset(
+    const double l, const double tractor_theta_e, const double trailer_theta_e,
+    const double kappa);
+
+  void SmoothPathBound(PathBound* const path_bound);
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
@@ -258,6 +268,8 @@ class PathBoundDecider : public Task {
   std::pair<double, double> adc_l_occ_;
 
   PathBoundDeciderConfig task_config_;
+
+ pnc::MeanFilter bound_filter_;
 };
 
 }  // namespace planning
