@@ -72,6 +72,12 @@ bool LateralShiftDecider::Process(
     UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
     return true;
   }
+
+  if (IsADCInRightTurn()) {
+    AINFO << "In Right turn. Not Lateral Shift.";
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
+    return true;
+  }
   
   //TODO(mpt): The ego car is out of current lane, the car should shift.
   // if (IsOutOfLane(*reference_line_info)) {
@@ -236,6 +242,10 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
   right_candidate_obstacles.insert(std::pair<double, std::string>(
       std::numeric_limits<double>::max(), ""));
 
+  bool is_right_trun_before_adc = IsRightTurnBeforeADC();
+  ADEBUG << (is_right_trun_before_adc ? "Right Turn Before ADC." 
+                                      : "No Right Turn Before ADC.");
+
   double lane_width_left = task_config_.default_lane_width() / 2.0;
   double lane_width_right = task_config_.default_lane_width() / 2.0;
   for (const auto* obstacle :
@@ -250,6 +260,14 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       ADEBUG << "Front obstacle (id:" << obstacle->id()
              << ", start_s:" << obj_sl_boundary.start_s()
              << ") is far from ADC.";
+      continue;
+    }
+
+    bool is_obstacle_after_right_turn = IsObstacleAfterRightTurn(obj_sl_boundary);
+    ADEBUG << (is_obstacle_after_right_turn ? "Obstacle In or After Right Turn." 
+                                            : "Obstacle Not In or After Right Turn.");
+    
+    if (is_right_trun_before_adc && is_obstacle_after_right_turn) {
       continue;
     }
 
@@ -502,6 +520,46 @@ std::string LateralShiftDecider::LateralShiftDirection(
   default:
     return "NONE";
   }
+}
+
+bool LateralShiftDecider::IsADCInRightTurn() {
+  double distance = 0.0;
+  reference_line_info_->reference_line().DistanceToTurn(adc_frenet_s_, &distance);
+  if (distance > -pnc::kMathEpsilon &&
+      distance < 10.0 + pnc::kMathEpsilon) {
+    return true;
+  }
+  return false;
+}
+
+bool LateralShiftDecider::IsRightTurnBeforeADC() {
+  double distance = 0.0;
+  reference_line_info_->reference_line().DistanceToTurn(adc_frenet_s_, &distance);
+  if (distance > -pnc::kMathEpsilon &&
+      distance < 300.0) {
+    return true;
+  }
+  return false;
+}
+
+bool LateralShiftDecider::IsObstacleAfterRightTurn(
+    const SLBoundary& sl_boundary) {
+  double distance = 0.0;
+  reference_line_info_->reference_line().DistanceToTurn(
+      sl_boundary.start_s(), &distance);
+  if (distance < -pnc::kMathEpsilon ||
+      distance < 5.0 + pnc::kMathEpsilon) {
+    return true;
+  }
+
+  reference_line_info_->reference_line().DistanceToTurn(
+      sl_boundary.end_s(), &distance);
+  if (distance < -pnc::kMathEpsilon ||
+      distance < 5.0 + pnc::kMathEpsilon) {
+    return true;
+  }
+
+  return false;
 }
 
 }  // namespace planning
