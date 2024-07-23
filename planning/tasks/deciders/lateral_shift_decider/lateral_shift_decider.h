@@ -60,6 +60,12 @@ class LateralShiftDecider : public Task {
   std::string LateralShiftDirection(
       const LateralShiftStatus::Type& candidate_type);
 
+  bool IsADCInRightTurn();
+
+  bool IsRightTurnBeforeADC();
+
+  bool IsObstacleAfterRightTurn(const SLBoundary& sl_boundary);
+
  private:
   LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;

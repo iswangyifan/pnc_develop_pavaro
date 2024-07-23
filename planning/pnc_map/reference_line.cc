@@ -483,6 +483,7 @@ void ReferenceLine::AddLaneType(
 
 void ReferenceLine::DistanceToTurn(
     const double s, double* const distance) const {
+  *distance = std::numeric_limits<double>::max();
   if (lane_type_section_.empty()) {
     if (lane_type_ == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
       *distance = 0.0;
@@ -500,10 +501,9 @@ void ReferenceLine::DistanceToTurn(
         } else {
           *distance = s - lane_segs.first.second;
         }
-        return;
+        // return;
       }
     }
-    *distance = std::numeric_limits<double>::max();
   }
 }
 

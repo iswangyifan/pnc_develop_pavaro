@@ -530,6 +530,7 @@ void ReferenceLineProvider::ExtractSectionInfo (
 
     reference_line->AddLaneMarkingType(unit_start_s, left_lane_marking_type, right_lane_marking_type);
     reference_line->AddRestrictedLaneType(unit_start_s, restricted_lane_type);
+    // ADEBUG << "lane type segs: " << unit_start_s << " ~ " << unit_end_s << ": " << sections[i].lane_type();
     reference_line->AddLaneType(unit_start_s, unit_end_s, sections[i].lane_type());
     if (unit_end_s >= reference_line->length()) {
       reference_line->AddSpeedLimit(unit_start_s, reference_line->length(), speed_limit / 3.6);
