@@ -98,7 +98,7 @@ bool SteeringOffsetEstimator::EstimateYawRateModel() {
   double v_ego = pnc::TruckStateProvider::speed();
   double v_ego_kph = v_ego * 3.6;
   double steer_angle_deg =
-      local_view_.chassis_info->steer_info().steer_angle_actual();
+      local_view_.chassis_info->steer_info().steer_angle_actual() / 24.85;
   // 对steer_angle_deg进行二阶延迟才能对应的上真实的横摆角速度
   double steer_angle_deg_delay = steer_angle_deg;
   static bool flag_init_yaw_rate_dynamics = false;
