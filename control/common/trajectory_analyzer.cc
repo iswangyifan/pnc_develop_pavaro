@@ -11,7 +11,6 @@
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
 
-
 namespace deepway {
 namespace control {
 namespace {
@@ -30,6 +29,12 @@ void TrajectoryAnalyzer::Update(
   trajectory_points_ = std::vector<deepway::pnc::TrajectoryPoint>(
       planning_published_trajectory->trajectory_point().begin(),
       planning_published_trajectory->trajectory_point().end());
+
+  // for (size_t i = trajectory_points_.size() - 15; i < trajectory_points_.size();
+  //      i++) {
+  //   ADEBUG << "trajectory_points_: " << trajectory_points_[i].ShortDebugString();
+  // }
+
 }
 
 void TrajectoryAnalyzer::ExtendTrajectoryInHeadingDirection() {

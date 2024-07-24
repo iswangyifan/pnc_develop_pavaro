@@ -462,9 +462,9 @@ stage_config: {
       enable_pitch_angle_filter: true
       phase_one_path_threshold: 8.0
       phase_two_path_threshold: 3.0
-      phase_three_path_threshold: 1.5
-      phase_one_decelerate: -0.6
-      phase_two_decelerate: -0.6
+      phase_three_path_threshold: 2.0
+      phase_one_decelerate: -0.8
+      phase_two_decelerate: -0.8
       phase_three_decelerate: -0.8
       brake_acceleration_rate_limit: 8.0;
       enable_slope_compensation: false
@@ -713,13 +713,13 @@ stage_config: {
       enable_control_reference:false
       enable_steering_input_delay_compensation:false
       enable_delayed_model:false
-      reference_acc_threshold: 2.0
+      reference_acc_threshold: 1.4
       reference_acc_gain:1.0
       kappa_threshold: 0.03
       kappa_steer_gain: 10.0
       kappa_lateral_gain: 2.0
-      decelerate_threshold: -1.2
-      decelerate_station_gain: 50.0
+      decelerate_threshold: -2.0
+      decelerate_station_gain: 5.0
       
        lat_err_gain_scheduler: {
         scheduler {

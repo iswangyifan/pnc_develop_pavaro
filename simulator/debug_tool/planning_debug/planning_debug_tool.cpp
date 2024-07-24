@@ -5,10 +5,10 @@
 
 #include "simulator/debug_tool/planning_debug/planning_debug_tool.h"
 
+#include "planning/common/alarm.h"
 #include "simulator/common/color_bar.h"
 #include "simulator/common/line_marker/line_marker.h"
 #include "std_msgs/msg/color_rgba.hpp"
-#include "planning/common/alarm.h"
 
 namespace deepway {
 namespace simulator {
@@ -150,7 +150,7 @@ void DebugTool::EmlanesCallback(
       emergency_lane_line_ids.insert(lane.leftline_id);
       emergency_lane_line_ids.insert(lane.rightline_id);
     }
-    if (planning_traj_!= nullptr && lane.lane_id == planning_traj_->lane_id) {
+    if (planning_traj_ != nullptr && lane.lane_id == planning_traj_->lane_id) {
       max_speed_limit_ = lane.max_speed_limit;
     }
   }
@@ -189,8 +189,8 @@ void DebugTool::EmlanesCallback(
       new_id = marker_array.markers.back().id + 1;
     }
 
-    if (lane_mark.type == 1 && 
-        emergency_lane_line_ids.find(lane_mark.id) == emergency_lane_line_ids.end()) {
+    if (lane_mark.type == 1 && emergency_lane_line_ids.find(lane_mark.id) ==
+                                   emergency_lane_line_ids.end()) {
       // sigle dash line
       SingleDashLine sdl(3, 3);
       sdl.set_frame_id("vehicle");
@@ -281,7 +281,7 @@ void DebugTool::EmlanesCallback(
       }
       stop_line_marker.type = visualization_msgs::msg::Marker::CUBE;
       stop_line_marker.action = visualization_msgs::msg::Marker::ADD;
-      pnc::LineSegments line_seg(points); 
+      pnc::LineSegments line_seg(points);
       double s, l;
       line_seg.GetProjection({lane_info.mark_center.x, lane_info.mark_center.y},
                              &s, &l);
@@ -373,7 +373,7 @@ void DebugTool::EmlanesCallback(
             traffic_light_marker.color.r = 0.0;
             traffic_light_marker.color.g = 1.0;
             traffic_light_marker.color.b = 0.0;
-            traffic_light_marker.color.a = 0.5;            
+            traffic_light_marker.color.a = 0.5;
           }
           traffic_light_marker.pose.position.x = project_x;
           traffic_light_marker.pose.position.y = project_y;
@@ -458,9 +458,11 @@ void DebugTool::ShowLaneID(
   for (int i = 0; i < center_pts.size(); ++i) {
     deepway::pnc::Vec2d pt = center_pts[i];
     if (i == 0) {
-      s = 0; last_s = 0;
+      s = 0;
+      last_s = 0;
     } else {
-      s += std::hypot(pt.x() - center_pts[i - 1].x(), pt.y() - center_pts[i - 1].y());
+      s += std::hypot(pt.x() - center_pts[i - 1].x(),
+                      pt.y() - center_pts[i - 1].y());
     }
 
     if (i == 0 || i == center_pts.size() - 1 || s - last_s > 100.0) {
@@ -469,7 +471,7 @@ void DebugTool::ShowLaneID(
       } else {
         marker.id = marker_array->markers.back().id + 1;
       }
-      
+
       marker.pose.position.x = pt.x();
       marker.pose.position.y = pt.y();
       marker.pose.position.z = 0.0;
@@ -1316,14 +1318,15 @@ void DebugTool::PublishPlanningOverlayText() {
     }
     planning_ss << "\n";
 
-    planning_ss << "target_lane_id: " << planning_traj_->target_lane_id << ",   "
+    planning_ss << "target_lane_id: " << planning_traj_->target_lane_id
+                << ",   "
                 << "ego lane_id: " << planning_traj_->lane_id << "\n"
                 << "is_replan: "
                 << (planning_traj_->is_replan ? "true" : "false") << ",    "
                 << planning_traj_->replan_reason << "\n";
-                // << "total_path_length: " << planning_traj_->total_path_length
-                // << "\n"
-                // << "total_path_time: " << planning_traj_->total_path_time;
+    // << "total_path_length: " << planning_traj_->total_path_length
+    // << "\n"
+    // << "total_path_time: " << planning_traj_->total_path_time;
     // planning_ss << "\n";
     planning_ss << "lat_shift id: " << planning_traj_->lateral_shift_obstacle.id
                 << " dir: "
@@ -1350,14 +1353,14 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss << "\n";
 
     planning_ss << "lane_borrow_status: ";
-    if (planning_traj_->lane_borrow_status.side_pass_direction 
-          == planning_msgs::msg::LaneBorrowStatus::NONE) {
+    if (planning_traj_->lane_borrow_status.side_pass_direction ==
+        planning_msgs::msg::LaneBorrowStatus::NONE) {
       planning_ss << "NONE";
-    } else  if (planning_traj_->lane_borrow_status.side_pass_direction 
-                  == planning_msgs::msg::LaneBorrowStatus::LEFT_BORROW) {
+    } else if (planning_traj_->lane_borrow_status.side_pass_direction ==
+               planning_msgs::msg::LaneBorrowStatus::LEFT_BORROW) {
       planning_ss << "LEFT";
-    } else if (planning_traj_->lane_borrow_status.side_pass_direction 
-                 == planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW) {
+    } else if (planning_traj_->lane_borrow_status.side_pass_direction ==
+               planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW) {
       planning_ss << "RIGHT";
     }
     planning_ss << ", Nudge Obtacle: ";
@@ -1386,7 +1389,8 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss << std::setprecision(2)
                 << "target_speed: " << planning_traj_->target_speed << " ("
                 << std::setprecision(0) << planning_traj_->target_speed * 3.6
-                << "km/h)" << " limit_speed: " << max_speed_limit_ << " km/h";
+                << "km/h)"
+                << " limit_speed: " << max_speed_limit_ << " km/h";
     planning_ss << "\n";
 
     double thw = 2.8;
@@ -1402,51 +1406,62 @@ void DebugTool::PublishPlanningOverlayText() {
       planning_ss << "target_obs_id: " << obs_decision.id << ", ";
       if (obs_decision.decision_type == 0) {
         // IGNORE
-        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
-        planning_ss << "x: " << distance << ", " 
+        distance =
+            obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", "
                     << "type: ignore";
       } else if (obs_decision.decision_type == 1) {
         // STOP
         distance = obs_decision.fence_point.x + safe_distance;
-        planning_ss << "x: " << distance << ", " 
+        planning_ss << "x: " << distance << ", "
                     << "type: stop";
       } else if (obs_decision.decision_type == 2) {
         // FOLLOW
-        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
-        planning_ss << "x: " << distance << ", " 
+        distance =
+            obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", "
                     << "type: follow";
       } else if (obs_decision.decision_type == 3) {
         // YIELD
-        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
-        planning_ss << "x: " << distance << ", " 
+        distance =
+            obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", "
                     << "type: yield";
       } else if (obs_decision.decision_type == 4) {
         // OVERTAKE
-        distance = obs_decision.fence_point.x - (vechile_speed * thw + safe_distance);
-        planning_ss << "x: " << distance << ", " 
+        distance =
+            obs_decision.fence_point.x - (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", "
                     << "type: overtake";
       } else if (obs_decision.decision_type == 5) {
         // NUDGE
-        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
-        planning_ss << "x: " << distance << ", " 
+        distance =
+            obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", "
                     << "type: nudge";
       } else {
-        distance = obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
-        planning_ss << "x: " << distance << ", " 
+        distance =
+            obs_decision.fence_point.x + (vechile_speed * thw + safe_distance);
+        planning_ss << "x: " << distance << ", "
                     << "type: ignore";
       }
     } else {
-      planning_ss << "target_obstacle id: " << "None" << ", "
-                  << "x: " << "None" << ", ";
-      planning_ss << "type: None";            
+      planning_ss << "target_obstacle id: "
+                  << "None"
+                  << ", "
+                  << "x: "
+                  << "None"
+                  << ", ";
+      planning_ss << "type: None";
     }
     planning_ss << "\n";
 
     planning_ss << "Version: " << planning_traj_->header.version;
     planning_ss << "\n";
 
-    planning_ss << "error_code: " 
-                << planning::Alarm::Instance()->ErrorTypeString(static_cast<uint64_t>(planning_traj_->error_code));
+    planning_ss << "error_code: "
+                << planning::Alarm::Instance()->ErrorTypeString(
+                       static_cast<uint64_t>(planning_traj_->error_code));
     planning_ss << "\n";
   }
 
@@ -1497,6 +1512,8 @@ void DebugTool::PublishChassisOverlayText() {
         << "\n";
   }
   if (vehicle_body_) {
+    chassis_ss << "is_trailer_jointed: "
+               << int(vehicle_body_->is_trailer_jointed) << "\n";
     chassis_ss << "hnp_work_status: " << int(vehicle_body_->hnp_work_status)
                << "\n";
   }
