@@ -47,6 +47,8 @@ PathPoint InterpolateByRatio(const PathPoint& p0, const PathPoint& p1,
 
 PathPoint Interpolate(const PathPoint& p0, const PathPoint& p1, const double s);
 
+SpeedPoint Interpolate(const SpeedPoint& p0, const SpeedPoint& p1, const double t);
+
 TrajectoryPoint Interpolate(const TrajectoryPoint& p0,
                             const TrajectoryPoint& p1, const double t);
 

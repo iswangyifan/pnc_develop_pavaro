@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "common/math/box2d.h"
+#include "common/math/line_segment2d.h"
 
 namespace deepway {
 namespace pnc {
@@ -30,6 +31,16 @@ class Polygon2d {
   }
 
   bool ComputeConvexHull();
+
+  bool IsPointOnBoundary(const Vec2d &point) const;
+
+  bool IsPointIn(const Vec2d &point) const;
+
+  bool HasOverlap(const LineSegment2d& line_segment) const;
+
+  bool GetOverlap(const LineSegment2d &line_segment, 
+                  Vec2d *const first,
+                  Vec2d *const last) const;
 
   double DistanceTo(const Polygon2d& polygon);
 
@@ -68,6 +79,7 @@ class Polygon2d {
   bool is_convex_ = false;
   int num_of_corners_;
   std::vector<Vec2d> corners_;
+  std::vector<LineSegment2d> line_segments_;
   
   double max_x_ = std::numeric_limits<double>::lowest();
   double min_x_ = std::numeric_limits<double>::max();

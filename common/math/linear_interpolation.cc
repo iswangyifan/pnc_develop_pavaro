@@ -90,6 +90,17 @@ PathPoint Interpolate(const PathPoint& p0, const PathPoint& p1,
   return pt;
 }
 
+SpeedPoint Interpolate(const SpeedPoint& p0, const SpeedPoint& p1, const double t) {
+  double r = (t - p0.t()) / (p1.t() - p0.t());
+  SpeedPoint speed_point;
+  speed_point.set_t(t);
+  speed_point.set_s((1 - r) * p0.s() + r * p1.s());
+  speed_point.set_v((1 - r) * p0.v() + r * p1.v());
+  speed_point.set_a((1 - r) * p0.a() + r * p1.a());
+  speed_point.set_da((1 - r) * p0.da() + r * p1.da());
+  return speed_point;
+}
+
 TrajectoryPoint Interpolate(const TrajectoryPoint& p0,
                             const TrajectoryPoint& p1, const double t) {
   if (!p0.has_path_point() || !p1.has_path_point()) {

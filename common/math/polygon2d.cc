@@ -114,6 +114,97 @@ bool Polygon2d::ComputeConvexHull() {
   return true;
 }
 
+bool Polygon2d::IsPointOnBoundary(const Vec2d &point) const {
+  if (corners_.size() < 3) {
+    AERROR << "Polygon corner number is " << num_of_corners_;
+    return false;
+  }
+  return std::any_of(
+      line_segments_.begin(), line_segments_.end(),
+      [&](const LineSegment2d &poly_seg) { return poly_seg.IsPointIn(point); });
+}
+
+bool Polygon2d::IsPointIn(const Vec2d &point) const {
+  if (corners_.size() < 3) {
+    AERROR << "Polygon corner number is " << num_of_corners_;
+    return false;
+  }
+  if (IsPointOnBoundary(point)) {
+    return true;
+  }
+  int j = num_of_corners_ - 1;
+  int c = 0;
+  for (int i = 0; i < num_of_corners_; ++i) {
+    if ((corners_[i].y() > point.y()) != (corners_[j].y() > point.y())) {
+      const double side = CrossProd(point, corners_[i], corners_[j]);
+      if (corners_[i].y() < corners_[j].y() ? side > 0.0 : side < 0.0) {
+        ++c;
+      }
+    }
+    j = i;
+  }
+  return c & 1;
+}
+
+bool Polygon2d::HasOverlap(const LineSegment2d& line_segment) const {
+  if (corners_.size() < 3) {
+    AERROR << "Polygon corner number is " << num_of_corners_;
+    return false;
+  }
+  if ((line_segment.start().x() < min_x_ && line_segment.end().x() < min_x_) ||
+      (line_segment.start().x() > max_x_ && line_segment.end().x() > max_x_) ||
+      (line_segment.start().y() < min_y_ && line_segment.end().y() < min_y_) ||
+      (line_segment.start().y() > max_y_ && line_segment.end().y() > max_y_)) {
+    return false;
+  }
+  Vec2d first;
+  Vec2d last;
+  return GetOverlap(line_segment, &first, &last);
+}
+
+bool Polygon2d::GetOverlap(const LineSegment2d &line_segment, 
+                           Vec2d *const first,
+                           Vec2d *const last) const {
+  if (corners_.size() < 3 || first == nullptr || last == nullptr) {
+    AERROR << "GetOverlap failed.";
+    return false;
+  }
+  if (line_segment.length() <= kMathEpsilon) {
+    if (!IsPointIn(line_segment.start())) {
+      return false;
+    }
+    *first = line_segment.start();
+    *last = line_segment.start();
+    return true;
+  }
+
+  double min_proj = line_segment.length();
+  double max_proj = 0;
+  if (IsPointIn(line_segment.start())) {
+    *first = line_segment.start();
+    min_proj = 0.0;
+  }
+  if (IsPointIn(line_segment.end())) {
+    *last = line_segment.end();
+    max_proj = line_segment.length();
+  }
+  for (const auto &poly_seg : line_segments_) {
+    Vec2d pt;
+    if (poly_seg.GetIntersect(line_segment, &pt)) {
+      const double proj = line_segment.ProjectOntoUnit(pt);
+      if (proj < min_proj) {
+        min_proj = proj;
+        *first = pt;
+      }
+      if (proj > max_proj) {
+        max_proj = proj;
+        *last = pt;
+      }
+    }
+  }
+  return min_proj <= max_proj + kMathEpsilon;
+}
+
 double Polygon2d::DistanceTo(const Polygon2d& polygon) {
   return GjkLevel2(polygon);
 }
@@ -142,6 +233,12 @@ void Polygon2d::BuildFromPoints() {
     AERROR << "Polygon area is 0.";
     is_convex_ = false;
     return; 
+  }
+
+  // Construct line_segments
+  line_segments_.reserve(num_of_corners_);
+  for (int i = 0; i < num_of_corners_; ++i) {
+    line_segments_.emplace_back(corners_[i], corners_[Next(i)]);
   }
 
   // Check convexity.

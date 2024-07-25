@@ -147,14 +147,14 @@ bool STBoundary::GetBoundarySlopes(const double t, double& ds_lower,
   double t_prev = t - kTimeIncrement;
   double prev_s_upper = 0.0;
   double prev_s_lower = 0.0;
-  bool has_prev = GetBoundarySRange(t_prev, prev_s_upper, prev_s_lower);
+  bool has_prev = GetBoundarySRange(t_prev, prev_s_lower, prev_s_upper);
   double t_next = t + kTimeIncrement;
   double next_s_upper = 0.0;
   double next_s_lower = 0.0;
-  bool has_next = GetBoundarySRange(t_next, next_s_upper, next_s_lower);
+  bool has_next = GetBoundarySRange(t_next, next_s_lower, next_s_upper);
   double curr_s_upper = 0.0;
   double curr_s_lower = 0.0;
-  GetBoundarySRange(t, curr_s_upper, curr_s_lower);
+  GetBoundarySRange(t, curr_s_lower, curr_s_upper);
   if (!has_prev && !has_next) {
     return false;
   }
