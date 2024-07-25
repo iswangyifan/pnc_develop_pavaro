@@ -30,9 +30,9 @@ GriddedPathTimeGraph::GriddedPathTimeGraph(
   total_length_t_ = FLAGS_trajectory_time_length; 
   unit_t_ = 1.0;
   total_length_s_ = st_graph_data_.path_length();
-  dense_unit_s_ = 1.0;
-  sparse_unit_s_ = 2.0;
-  dense_dimension_s_ = 41;
+  dense_unit_s_ = 0.1;
+  sparse_unit_s_ = 0.5;
+  dense_dimension_s_ = 101;
   max_acceleration_ = FLAGS_longitudinal_acceleration_upper_bound; // 2.0
   max_deceleration_ = -3.0;
 
