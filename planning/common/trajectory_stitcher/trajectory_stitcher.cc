@@ -36,7 +36,8 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   }
   
   if (hnp_status->has_status() && 
-      (hnp_status->status() == pnc::HNPStatus::HNP_REJECT ||
+      (hnp_status->status() == pnc::HNPStatus::HNP_OFF ||
+       hnp_status->status() == pnc::HNPStatus::HNP_REJECT ||
        hnp_status->status() == pnc::HNPStatus::HNP_READY ||
        hnp_status->status() == pnc::HNPStatus::HNP_FAILURE)) {
     AINFO << "replan for HNP Status is not in Control status.";
