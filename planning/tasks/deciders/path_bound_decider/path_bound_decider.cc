@@ -2100,13 +2100,13 @@ bool PathBoundDecider::UpdatePathBoundWithKappa(
     }
   }
 
-  double curr_s = std::get<0>((*lane_bound)[idx]);
-  RestrictedWithRoadWidth(curr_s, &new_l_max, &new_l_min);
-  constexpr double kTolerance = 0.1;
-  if (new_l_max - new_l_min < width_limited_by_kappa - kTolerance) {
-    ADEBUG << "Block index is " << idx;
-    return false;
-  }
+  // double curr_s = std::get<0>((*lane_bound)[idx]);
+  // RestrictedWithRoadWidth(curr_s, &new_l_max, &new_l_min);
+  // constexpr double kTolerance = 0.1;
+  // if (new_l_max - new_l_min < width_limited_by_kappa - kTolerance) {
+  //   ADEBUG << "Block index is " << idx;
+  //   return false;
+  // }
 
   // Otherwise, update lane bound and center_line; then return true.
   std::get<1>((*lane_bound)[idx]) = new_l_min;
