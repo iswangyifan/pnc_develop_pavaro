@@ -7,9 +7,9 @@ sudo sysctl -w kernel.core_pattern=${core_dir}/core.%e.%p
 echo "If coredump happens, core file will writing to \
 			"${core_dir}", file name start with 'core.'"
 
-source /deepway/integration/install/setup.bash
+source /deepway/integration/install_x86/setup.bash
 
-source_cmd="source /deepway/integration/install/setup.bash;"
+source_cmd="source /deepway/integration/install_x86/setup.bash;"
 
 prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction"
 

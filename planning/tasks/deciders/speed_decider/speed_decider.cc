@@ -271,7 +271,17 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   } else {
     traj_s = final_poly_ptr->Eval(0, t_0);
   }
-  if (t_0 > FLAGS_longitudinal_follow_time_gap && 
+
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  const auto* obstacle = path_decision->Find(st_boundary.id());
+  double edge_diff = fabs(obstacle->bounding_box().center_y()) - 
+                     obstacle->bounding_box().half_width() - 
+                     pnc::TruckConfigProvider::GetConfig()
+                     .tractor_config()
+                     .width() / 2.0;
+  ADEBUG << "edge_diff: " << edge_diff;
+  static constexpr double kEdgeValue = 0.8;
+  if ((t_0 > FLAGS_longitudinal_follow_time_gap || fabs(edge_diff) >= kEdgeValue) && 
       traj_s > s_lower && traj_s < s_upper) {
     AINFO << "id " << st_boundary.id() << " will be nudged.";
     return ABOVE;

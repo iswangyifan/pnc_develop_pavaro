@@ -219,6 +219,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForFollow(
         if (speed_decider_config_.enable_speed_limit()) {
           speed_limit.GetSpeedLimitByS(end_s, &limit_speed);
         }
+        limit_speed = std::fmin(limit_speed, cruising_speed_);
         double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
         const auto& s_poly = std::make_shared<PolynomialXOrder>();
         s_poly->set_label("Follow");
@@ -267,6 +268,7 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForOvertake(
         if (speed_decider_config_.enable_speed_limit()) {
           speed_limit.GetSpeedLimitByS(end_s, &limit_speed);
         }
+        limit_speed = std::fmin(limit_speed, cruising_speed_);
         double end_v = std::fmin((v_lower + v_upper) / 2.0, limit_speed);
         const auto& s_poly = std::make_shared<PolynomialXOrder>();
         s_poly->set_label("Overtake");
@@ -465,6 +467,13 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
 
     // speed limit
     double limit_speed = cruising_speed_;
+    st_graph_data_.speed_limit().GetSpeedLimitByS(traj_s, &limit_speed);
+    limit_speed = std::fmin(limit_speed, cruising_speed_);
+    // ADEBUG << "s, limit_speed: " << traj_s << ", " << limit_speed;
+
+    // if (traj_v > limit_speed) {
+    //   return -1.0;
+    // }
 
     // calculate collision cost and follow cost
     double thw = FLAGS_longitudinal_follow_time_gap;
@@ -495,7 +504,9 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
         obs_spd = obstacle->speed() * std::cos(obstacle->perception_obstacle().heading());
         if (traj_s_min_t < obs_btm_left_s)  {
           // find target speed
-          if (!has_follow_obstacle && obs_btm_left_s < desired_dist) {
+          if (!has_follow_obstacle && 
+              obs_btm_left_s < desired_dist &&
+              fabs(obstacle->perception_obstacle().heading()) < M_PI / 6) {
             has_follow_obstacle = true;
             follow_speed = obs_spd;
             follow_distance = obs_btm_left_s;
