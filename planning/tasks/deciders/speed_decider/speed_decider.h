@@ -36,6 +36,13 @@ class SpeedDecider : public Task {
 
   bool MakeObjectsDecision(
       const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr);
+  
+  STLocation GetSTLocation(const STBoundary& st_boundary,
+                           const SpeedData* speed_data);
+  
+  bool MakeObjectsDecision(const SpeedData* speed_data);
+
+  bool ResampleSpeedData(SpeedData* const speed_data);
 
   bool GenerateLonPolynomial(
       std::shared_ptr<pnc::PolynomialXOrder> final_poly_ptr);

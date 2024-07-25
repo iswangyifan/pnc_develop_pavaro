@@ -3,6 +3,7 @@
  *****************************************************************************/
 #include "tasks/deciders/speed_decider/speed_decider.h"
 
+#include "common/math/linear_interpolation.h"
 #include "common/math/path_matcher.h"
 #include "common/math/polynomial_x_order.h"
 #include "common/time/time.h"
@@ -10,6 +11,7 @@
 #include "common/frame/frame.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/speed/st_point.h"
+#include "tasks/deciders/speed_decider/gridded_path_time_graph.h"
 #include "tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
 
@@ -48,24 +50,49 @@ bool SpeedDecider::Process(
     return false;
   }
   Task::Process(reference_line_info, frame);
-  auto final_poly_ptr = std::make_shared<pnc::PolynomialXOrder>();
-  const double time_1 = pnc::Time::NowInSeconds();
-  if (!GenerateLonPolynomial(final_poly_ptr)) {
-    AERROR << "Generate longitudinal polynomial failed";
+
+  // auto final_poly_ptr = std::make_shared<pnc::PolynomialXOrder>();
+  // const double time_1 = pnc::Time::NowInSeconds();
+  // if (!GenerateLonPolynomial(final_poly_ptr)) {
+  //   AERROR << "Generate longitudinal polynomial failed";
+  //   return false;
+  // }
+  // const double time_2 = pnc::Time::NowInSeconds();
+  // ADEBUG << "The cost time for Generate longitudinal polynomial = "
+  //        << (time_2 - time_1) * 1e3 << " ms";
+  // if (!MakeObjectsDecision(final_poly_ptr)) {
+  //   AERROR << "Make Objects Decision failed";
+  //   return false;
+  // };
+  // if (!UpdateSpeedData(final_poly_ptr)) {
+  //   AERROR << "Update Speed Data failed";
+  //   return false;
+  // }
+
+  const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  const pnc::TrajectoryPoint& planning_start_point = frame_->planning_start_point();
+  GriddedPathTimeGraph st_graph(st_graph_data, 
+                                path_decision->obstacles(), 
+                                planning_start_point, 
+                                reference_line_info_);
+  SpeedData* speed_data = reference_line_info_->mutable_speed_data();
+  if (!st_graph.Search(speed_data)) {
+    AERROR << "failed to search graph with dynamic programming.";
     return false;
   }
-  const double time_2 = pnc::Time::NowInSeconds();
-  ADEBUG << "The cost time for Generate longitudinal polynomial = "
-         << (time_2 - time_1) * 1e3 << " ms";
-  if (!MakeObjectsDecision(final_poly_ptr)) {
+  if (!MakeObjectsDecision(speed_data)) {
     AERROR << "Make Objects Decision failed";
     return false;
-  };
-  if (!UpdateSpeedData(final_poly_ptr)) {
-    AERROR << "Update Speed Data failed";
+  }
+
+  if (!ResampleSpeedData(speed_data)) {
+    AERROR << "Resample speed data failed";
     return false;
   }
+
   DrawDebugInfo();
+
   return true;
 }
 
@@ -155,6 +182,61 @@ bool SpeedDecider::MakeObjectsDecision(
             GenerateObjectOvertakeDecision(st_boundary);
         mutable_obstacle->set_longitudinal_decision(overtake_decision);
         ADEBUG << "id: " << obstacle->id() << ", overtake";
+        break;
+      }
+      default: {
+        break;
+      }
+    }
+    // ADEBUG << "st_boundary id: " << st_boundary.id()
+    //        << " boundary_type is: " << st_boundary.boundary_type();
+  }
+  return true;
+}
+
+bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
+  if (speed_data == nullptr) {
+    return false;
+  }
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  for (const auto* obstacle : path_decision->obstacles().Items()) {
+    auto* mutable_obstacle = path_decision->Find(obstacle->id());
+    const auto& st_boundary = mutable_obstacle->st_boundary();
+
+    if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
+        st_boundary.max_t() < 0.0 ||
+        st_boundary.min_t() > FLAGS_trajectory_time_length) {
+      // st_boundary.set_boundary_type(STBoundary::BoundaryType::IGNORE);
+      continue;
+    }
+    if (st_boundary.boundary_type() == STBoundary::BoundaryType::STOP) {
+      ObjectDecisionType* stop_decision =
+          mutable_obstacle->mutable_longitudinal_decision();
+      UpdateObjectStopDecision(st_boundary, stop_decision);
+      continue;
+    }
+    const SpeedDecider::STLocation& location = 
+        GetSTLocation(st_boundary, speed_data);
+    switch (location) {
+      case SpeedDecider::STLocation::BELOW: {
+        if (IsFollowTooClose(*mutable_obstacle)) {
+          ObjectDecisionType stop_decision;
+          *stop_decision.mutable_stop() =
+              GenerateObjectStopDecision(st_boundary, *mutable_obstacle);
+          mutable_obstacle->set_longitudinal_decision(stop_decision);
+        } else {
+          ObjectDecisionType follow_decision;
+          *follow_decision.mutable_follow() =
+              GenerateObjectFollowDecision(st_boundary);
+          mutable_obstacle->set_longitudinal_decision(follow_decision);
+        }
+        break;
+      }
+      case SpeedDecider::STLocation::ABOVE: {
+        ObjectDecisionType overtake_decision;
+        *overtake_decision.mutable_overtake() =
+            GenerateObjectOvertakeDecision(st_boundary);
+        mutable_obstacle->set_longitudinal_decision(overtake_decision);
         break;
       }
       default: {
@@ -287,6 +369,56 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
     return ABOVE;
   }
   return (traj_s > s_upper) ? ABOVE : BELOW;
+}
+
+SpeedDecider::STLocation SpeedDecider::GetSTLocation(
+    const STBoundary& st_boundary,
+    const SpeedData* speed_data) {
+  if (st_boundary.IsEmpty()) {
+    return BELOW;
+  }
+  double t_0 = st_boundary.bottom_left_point().t();
+
+  double s_upper = st_boundary.upper_left_point().s();
+  double traj_s = 0.0;
+  if (t_0 >= speed_data->TotalTime()) {
+    traj_s = speed_data->TotalLength();
+  } else {
+    pnc::SpeedPoint speed_point;
+    speed_data->EvaluateByTime(t_0, &speed_point);
+    traj_s = speed_point.s();
+  }
+  return (traj_s > s_upper) ? ABOVE : BELOW;
+}
+
+bool SpeedDecider::ResampleSpeedData(SpeedData* const speed_data) {
+  double t_length = FLAGS_trajectory_time_length;
+  double t_step = speed_decider_config_.dense_time_resolution();
+  int index = 1;
+  std::vector<pnc::SpeedPoint> speed_profile;
+  for (double t = 0; t <= t_length; t += t_step) {
+    if (t > speed_data->at(index).t()) {
+      index++;
+    }
+    if (index < speed_data->size()) {
+      speed_profile.push_back(pnc::Interpolate(
+          speed_data->at(index - 1), speed_data->at(index), t));
+    }
+  }
+
+  if (speed_profile.size() < 2) {
+    return false;
+  }
+
+  *speed_data = SpeedData(speed_profile);
+
+  // for (size_t i = 0; i < speed_profile.size(); ++i) {
+  //   ADEBUG << "t, s: "
+  //          << speed_profile[i].t() << ", " 
+  //          << speed_profile[i].s();
+  // }
+
+  return true;
 }
 
 bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
