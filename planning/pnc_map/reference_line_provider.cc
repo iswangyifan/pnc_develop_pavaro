@@ -476,7 +476,7 @@ void ReferenceLineProvider::SetLaneProperties(
   reference_line->set_left_road_width(left_road_width);
   reference_line->set_right_road_width(right_road_width);
   CalculateRoadWidth(reference_line);
-  reference_line->FilterRoadWidth();
+  // reference_line->FilterRoadWidth();
     
   // speed infos
   reference_line->set_min_speed_limit(lane_info.min_speed_limit() / 3.6);
