@@ -213,9 +213,9 @@ double DpStCost::GetSpeedCost(const STPoint& first,
   }
 
   // 大于速度限制的要进行剪枝，否则会导致优化与粗解的差别过大
-  if (speed > speed_limit) {
-    return kInf;
-  }
+  // if (speed > speed_limit) {
+  //   return kInf;
+  // }
 
   const double max_adc_stop_speed = pnc::TruckConfigProvider::GetConfig()
                                     .tractor_config()
