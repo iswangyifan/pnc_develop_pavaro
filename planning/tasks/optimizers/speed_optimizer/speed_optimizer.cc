@@ -121,6 +121,7 @@ bool SpeedOptimizer::Process(
     }
   }
   if (has_stop_obstacle_) {
+    ADEBUG << "Using stop weight";
     weights = config_.speed_optimizer_config().stop_weights();
   }
   piecewise_jerk_speed_optimizer->set_weight(weights);
