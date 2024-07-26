@@ -494,7 +494,7 @@ void ReferenceLine::DistanceToTurn(
     for (const auto& lane_segs : lane_type_section_) {
       if (lane_segs.second == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
         if (lane_segs.first.first + pnc::kMathEpsilon < s &&
-            s > lane_segs.first.second - pnc::kMathEpsilon) {
+            lane_segs.first.second - pnc::kMathEpsilon > s) {
           *distance = 0.0;
         } else if (lane_segs.first.first - pnc::kMathEpsilon > s) {
           *distance = lane_segs.first.first - s;
