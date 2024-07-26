@@ -201,7 +201,7 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
              << weight_mean_divide_fast_raw_;
       weight_mean_divide_fast_ = std::max(
           std::min(weight_mean_divide_fast_, tractor_trailer_mass_max_limit_),
-          tractor_mass_min_limit_);
+          tractor_mass_min_limit_ / 0.96);
       ADEBUG << "weight_mean_divide_fast final : " << weight_mean_divide_fast_;
     }
 
@@ -307,7 +307,7 @@ bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
     ADEBUG << "weight_mean_divide_raw_:" << weight_mean_divide_raw_;
     weight_mean_divide_ =
         std::max(std::min(weight_mean_divide_, tractor_trailer_mass_max_limit_),
-                 tractor_mass_min_limit_);
+                 tractor_mass_min_limit_ / 0.96);
     ADEBUG << "weight_mean_divide_:" << weight_mean_divide_;
 
   } else {
@@ -315,7 +315,9 @@ bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
   }
   // 发现计算的车重总是比实际的要稍微大一点，可能是由于轮胎的滑移导致的，所以乘一定的缩放系数
   weight_mean_divide_ *= 0.96;
+
   ADEBUG << "weight_mean_divide final:" << weight_mean_divide_;
+
 
   return true;
 }

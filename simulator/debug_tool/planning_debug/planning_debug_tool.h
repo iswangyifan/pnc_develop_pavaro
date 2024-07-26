@@ -12,21 +12,24 @@
 #include "chassis_msgs/msg/steer_info.hpp"
 #include "chassis_msgs/msg/throttle_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
+#include "common/math/vec2d.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common_msgs/msg/vehicle_signal.hpp"
+#include "em_lane.pb.h"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_em_msgs/msg/em_lanes.hpp"
 #include "perception_em_msgs/msg/em_obstacles.hpp"
 #include "perception_em_msgs/msg/prediction_obstacles.hpp"
 #include "perception_em_msgs/msg/trailer_detection.hpp"
-#include "planning_msgs/msg/planning.hpp"
 #include "perception_nn_msgs/msg/objects.hpp"
+#include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rosgraph_msgs/msg/clock.hpp"
 #include "routing_msgs/msg/routing_info.hpp"
@@ -37,8 +40,6 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
-#include "em_lane.pb.h"
-#include "common/math/vec2d.h"
 
 namespace deepway {
 namespace simulator {
@@ -95,6 +96,12 @@ class DebugTool : public rclcpp::Node {
     steer_info_sub_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
         "/data_interface/chassis/steer", 1,
         std::bind(&DebugTool::SteerInfoCallback, this, std::placeholders::_1));
+
+    vehicle_speed_info_sub_ =
+        this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
+            "/data_interface/chassis/vehicle_speed", 10,
+            std::bind(&DebugTool::VehicleSpeedInfoCallback, this,
+                      std::placeholders::_1));
 
     throttle_info_sub_ =
         this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
@@ -181,7 +188,7 @@ class DebugTool : public rclcpp::Node {
 
  private:
   void InitParam();
-  
+
   void SimCmdCallback(
       const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
@@ -205,6 +212,9 @@ class DebugTool : public rclcpp::Node {
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
 
   void SteerInfoCallback(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
+
+
+  void VehicleSpeedInfoCallback(const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
 
   void ThrottleInfoCallback(
       const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
@@ -237,10 +247,9 @@ class DebugTool : public rclcpp::Node {
 
   void PublishRouting();
 
-  void ShowLaneID(
-      const std::string& lane_id,
-      const std::vector<deepway::pnc::Vec2d>& center_pts,
-      visualization_msgs::msg::MarkerArray* const marker_array);
+  void ShowLaneID(const std::string& lane_id,
+                  const std::vector<deepway::pnc::Vec2d>& center_pts,
+                  visualization_msgs::msg::MarkerArray* const marker_array);
 
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
@@ -262,6 +271,8 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_info_sub_;
   rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
       throttle_info_sub_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
+      vehicle_speed_info_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::EmObstacles>::SharedPtr
       em_obstacles_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
@@ -277,7 +288,7 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
       planning_overlay_pub_,
       chassis_overlay_pub_;
-      
+
   bool figure_has_opened = false;
   int row_num = 0;
   int col_num = 0;
@@ -310,6 +321,7 @@ class DebugTool : public rclcpp::Node {
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::SteerInfo> steer_info_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ThrottleInfo> throttle_info_ = nullptr;
+  std::unique_ptr<chassis_msgs::msg::VehicleSpeedInfo> vehicle_speed_info_ = nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   std::tuple<double, double, int> routing_info_;
@@ -320,7 +332,8 @@ class DebugTool : public rclcpp::Node {
     RED = 0,
     GREEN,
   };
-  std::unordered_map<std::string, Color> traffic_lights_map_; // <lane_ids, color>
+  std::unordered_map<std::string, Color>
+      traffic_lights_map_;  // <lane_ids, color>
 };
 
 inline std::string ToObsTypeString(int val) {
