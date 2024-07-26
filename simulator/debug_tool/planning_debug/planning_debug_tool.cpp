@@ -501,6 +501,16 @@ void DebugTool::SteerInfoCallback(
   }
 }
 
+void DebugTool::VehicleSpeedInfoCallback(
+    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
+  if (!vehicle_speed_info_) {
+    vehicle_speed_info_ =
+        std::make_unique<chassis_msgs::msg::VehicleSpeedInfo>(*msg);
+  } else {
+    *vehicle_speed_info_ = *msg;
+  }
+}
+
 void DebugTool::ThrottleInfoCallback(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
   if (!throttle_info_) {
@@ -1506,11 +1516,12 @@ void DebugTool::PublishChassisOverlayText() {
         << " ("
         << localization_->local_localize_result.velocity_in_vehicle.x * 3.6
         << "km/h)"
-        << "\n"
-        << "a: "
-        << localization_->local_localize_result.linear_acceleration_in_vehicle.x
         << "\n";
   }
+  if (vehicle_speed_info_) {
+    chassis_ss << "a: " << vehicle_speed_info_->acceleration << "\n";
+  }
+
   if (vehicle_body_) {
     chassis_ss << "is_trailer_jointed: "
                << int(vehicle_body_->is_trailer_jointed) << "\n";

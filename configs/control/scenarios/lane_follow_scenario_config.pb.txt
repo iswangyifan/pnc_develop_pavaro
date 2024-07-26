@@ -693,7 +693,7 @@ stage_config: {
       weight_heading_error: 200
       weight_lon_f: 30
       weight_lat_f: 2000
-      weight_speed_f: 200
+      weight_speed_f: 250
       weight_heading_f: 6000
       weight_a: 40
       weight_steer: 800
@@ -940,15 +940,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 1.0
+          ratio: 20.0
         }
         scheduler {
           speed: 20
-          ratio: 5.0
+          ratio: 20.0
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 20.0
         }
       }
 
