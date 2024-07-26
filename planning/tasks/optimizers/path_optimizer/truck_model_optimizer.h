@@ -164,6 +164,10 @@ class TruckModelOptimizer {
   bool IsInLargeCurveTurn(
       const std::vector<pnc::PathPoint>& path_points);
 
+  bool IsRightTurnBeforeADC();
+
+  bool IsADCInRightTurn();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;

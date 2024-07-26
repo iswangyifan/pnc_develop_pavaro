@@ -316,6 +316,13 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
     }
   }
 
+  if (is_replan_ && IsADCInRightTurn() &&
+      init_speed_ < 15.0 / 3.6) {
+    ADEBUG << "IsADCInRightTurn, reset start error.";
+    tractor_theta_error = 0.0;
+    init_kappa = 0.0;
+  }
+
   if (TruckStateProvider::is_trailer_jointed() &&
       !FLAGS_path_plan_ignore_trailer) {
     double trailer_theta_error =
@@ -354,6 +361,22 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         path_boundary_->is_path_boundary_clear()) {
       l_convergence_rate = 1000.0;
     }
+  }
+  if (IsRightTurnBeforeADC() && 
+      init_speed_ < 50.0 / 3.6 &&
+      lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
+    if (l_convergence_rate < 100.0) {
+      l_convergence_rate = 100.0;
+    }
+
+    double target_l = target_lateral_shift_;
+    if (std::fabs(init_l - target_l) < 0.1 &&
+        std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
+        path_boundary_->is_path_boundary_clear()) {
+      l_convergence_rate = 1000.0;
+    }
+
+    ADEBUG << "In right turn: " << l_convergence_rate;
   }
   return l_convergence_rate;
 }
@@ -1283,6 +1306,26 @@ void TruckModelOptimizer::DrawSLDebugInfo(
   chart_s_kappa->mutable_options()->mutable_y()->set_max(kappa_max);
   chart_s_kappa->mutable_options()->mutable_y()->set_label_string("kappa(1/m)");
 
+}
+
+bool TruckModelOptimizer::IsRightTurnBeforeADC() {
+  double distance = 0.0;
+  reference_line_.DistanceToTurn(boundary_start_s_, &distance);
+  if (distance > -pnc::kMathEpsilon &&
+      distance < 100.0) {
+    return true;
+  }
+  return false;
+}
+
+bool TruckModelOptimizer::IsADCInRightTurn() {
+  double distance = 0.0;
+  reference_line_.DistanceToTurn(boundary_start_s_, &distance);
+  if (distance > -pnc::kMathEpsilon &&
+      distance < pnc::kMathEpsilon) {
+    return true;
+  }
+  return false;  
 }
 
 } // namespace planning
