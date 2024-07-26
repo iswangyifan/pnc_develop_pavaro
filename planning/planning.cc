@@ -17,6 +17,7 @@
 #include "tasks/task_factory.h"
 #include "pnc_map/data_pool.h"
 #include "common/alarm.h"
+#include "common/util/coordinate.h"
 
 namespace deepway {
 namespace planning {
@@ -769,6 +770,18 @@ void Planning::DrawEmLanes() {
   std::queue<std::vector<std::vector<pnc::Point2D>>> 
       multi_frame_lanes = DataPool::Instance()->multi_frame_lanes();
 
+  auto distance = [&](const std::vector<pnc::Point2D>& line) {
+    double min_distance = std::numeric_limits<double>::max();
+    for (const auto& pt : line) {
+      double dis = std::hypot(pt.x() - last_localize_pose_.x, 
+                              pt.y() - last_localize_pose_.y);
+      if (dis < min_distance) {
+        min_distance = dis;
+      }
+    }
+    return min_distance;
+  };
+
   // add s-l chart
   pnc::Chart* chart = debug_info->add_charts();
   double x_min = std::numeric_limits<double>::infinity();
@@ -782,6 +795,9 @@ void Planning::DrawEmLanes() {
     std::vector<std::vector<pnc::Point2D>> center_lines = multi_frame_lanes.front();
     multi_frame_lanes.pop();
     for (const auto& center_line : center_lines) {
+      if (distance(center_line) > 2.0) {
+        continue;
+      }
       pnc::Line* line = chart->add_line();
       line->set_label(std::to_string(frame));
       if (frame == 1) {
@@ -794,15 +810,25 @@ void Planning::DrawEmLanes() {
       
       for (const auto& pt : center_line) {
         pnc::Point2D* point2d = line->add_point();
-        point2d->set_x(pt.x());
-        point2d->set_y(pt.y());
-        x_min = std::fmin(x_min, pt.x());
-        x_max = std::fmax(x_max, pt.x());
-        y_min = std::fmin(y_min, pt.y());
-        y_max = std::fmax(y_max, pt.y());
+        double x = pt.x();
+        double y = pt.y();
+        pnc::TransformLocalToVehicleCoord(
+            last_localize_pose_.x, last_localize_pose_.y, last_localize_pose_.heading,
+            &x, &y);
+        point2d->set_x(x);
+        point2d->set_y(y);
+        x_min = std::fmin(x_min, x);
+        x_max = std::fmax(x_max, x);
+        y_min = std::fmin(y_min, y);
+        y_max = std::fmax(y_max, y);
       }
     }
     ++frame;
+  }
+
+  if (x_min > 1e10 || x_max < -1e10 || y_min > 1e10 || y_max < -1e10) {
+    debug_info->mutable_charts()->RemoveLast();
+    return;
   }
 
   chart->set_title("em-lanes");
