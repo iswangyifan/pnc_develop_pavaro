@@ -730,7 +730,6 @@ void ReferenceLine::FilterRoadWidth() {
   std::vector<double> smooth_right_width;
   maxSlidingWindow(origin_left_width, 40, &smooth_left_width);
   maxSlidingWindow(origin_right_width, 40, &smooth_right_width);
-
   for (int i = 0; i < num; ++i) {
     road_width_section_[i].second.first = smooth_left_width[i];
     road_width_section_[i].second.second = smooth_right_width[i];
@@ -750,7 +749,7 @@ void ReferenceLine::maxSlidingWindow(
     return;
   }
   for (int i = 0; i < origin_nums.size(); ++i) {
-    if (!mono_deque.empty() && mono_deque.front() == i - window_size * 2) {
+    if (!mono_deque.empty() && mono_deque.front() == i - window_size) {
       mono_deque.pop_front();
     }
     while (!mono_deque.empty() &&
@@ -761,6 +760,11 @@ void ReferenceLine::maxSlidingWindow(
     if (i >= window_size - 1) {
       result->push_back(origin_nums[mono_deque.front()]);
     }
+  }
+
+  std::size_t num = result->size();
+  for (std::size_t i = num; i < origin_nums.size(); ++i) {
+    result->push_back(result->back());
   }
 }
 
