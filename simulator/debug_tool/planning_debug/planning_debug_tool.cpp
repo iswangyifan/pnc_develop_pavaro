@@ -115,6 +115,7 @@ void DebugTool::PublishTF() {
 
 void DebugTool::TrailerDetectionCallback(
     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
+  trailer_rec_time_ = pnc::Time::NowInSeconds();
   is_trailer_ = msg->valid;
   trailer_angle_ = msg->angle;  // vehicle
 }
@@ -988,7 +989,7 @@ void DebugTool::MarkerTimerCallback() {
   marker_array.markers.push_back(tractor_marker);
 
   // display trailer model
-  if (is_trailer_) {
+  if (is_trailer_ && pnc::Time::NowInSeconds() - trailer_rec_time_ < 1.0) {
     visualization_msgs::msg::Marker trailer_marker;
     trailer_marker.header.frame_id = "vehicle";
     // trailer_marker.header.stamp = this->get_clock()->now();

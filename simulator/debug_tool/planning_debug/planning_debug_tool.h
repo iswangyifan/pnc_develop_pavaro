@@ -299,6 +299,7 @@ class DebugTool : public rclcpp::Node {
       nullptr;
   bool is_trailer_ = false;
   double trailer_angle_ = 0.0;
+  double trailer_rec_time_ = 0.0;
 
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_pub_;
   bool publish_clock_ = false;
