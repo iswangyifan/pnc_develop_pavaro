@@ -7,9 +7,9 @@ sudo sysctl -w kernel.core_pattern=${core_dir}/core.%e.%p
 echo "If coredump happens, core file will writing to \
 			"${core_dir}", file name start with 'core.'"
 
-source /deepway/integration/install_x86/setup.bash
+source /deepway/integration/install/setup.bash
 
-source_cmd="source /deepway/integration/install_x86/setup.bash;"
+source_cmd="source /deepway/integration/install/setup.bash;"
 
 prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction"
 
@@ -132,7 +132,7 @@ while read line
 do      
   if [[ ${line:0:5} == "name:" ]]
     then
-      if [[ ${line:0:12} != "name: /clock" && ${line:0:29} != "name: /data_interface/sensor/" && ${line:0:27} != "name: /perception/em/inner/" ]]
+      if [[ ${line:0:12} != "name: /clock" && ${line:0:29} != "name: /data_interface/sensor/" ]]
         then
           bag_topics="$bag_topics ${line#*:}"
       fi
