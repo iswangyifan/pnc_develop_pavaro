@@ -339,6 +339,39 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   ADEBUG << "Start Point: " << start_point.DebugString();
   ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
+  TrickLocalizeError();
+}
+
+void TruckModelOptimizer::TrickLocalizeError() {
+  if (!is_replan_ &&
+      lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW &&
+      path_boundary_->is_path_boundary_clear() &&
+      internal_->planning_status().has_lateral_shift_status() &&
+      internal_->planning_status().lateral_shift_status().type() 
+          == LateralShiftStatus::NONE &&
+      internal_->planning_status().has_lane_borrow_status() &&
+      internal_->planning_status().lane_borrow_status().side_pass_direction() 
+          == LaneBorrowStatus::NONE &&
+      !IsADCInRightTurn() &&
+      init_speed_ > 25.0 / 3.6) {
+    if (std::fabs(init_state_(0)) > std::fabs(last_init_l_) + pnc::kMathEpsilon) {
+      ADEBUG << "Trick Localiza error.";
+      constexpr double l_min = 0.00;
+      constexpr double l_max = 0.01;
+      double speed = init_speed_;
+      if (speed < 25.0 / 3.6) {
+        speed = 0.0;
+      } else if (speed > 22.22) {
+        speed = 22.22;
+      }
+      double speed_ratio = speed / 22.22;
+      double l_amend = l_min * (1.0 - speed_ratio) + speed_ratio * l_max;
+      double l = last_init_l_ > 0.0 ? std::fmax(0.0, last_init_l_ - l_amend)
+                                    : std::fmin(0.0, last_init_l_ + l_amend);
+      init_state_(0) = l;
+    }
+  }
+  last_init_l_ = init_state_(0);
 }
 
 double TruckModelOptimizer::CalculateLateralConvergenceRate() {

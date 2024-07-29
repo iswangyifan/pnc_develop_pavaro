@@ -168,6 +168,8 @@ class TruckModelOptimizer {
 
   bool IsADCInRightTurn();
 
+  void TrickLocalizeError();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
@@ -182,6 +184,7 @@ class TruckModelOptimizer {
   double cruise_speed_ = 0.0;
 
   ReferenceLine reference_line_;
+  double last_init_l_ = 0.0;
 
   int num_of_knots_;
   double kappa_limit_;
