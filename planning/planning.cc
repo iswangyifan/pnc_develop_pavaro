@@ -486,6 +486,21 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
 
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
   if (best_reference_line_info && turn_signal == pnc::TurnSignal::TURN_NONE) {
+    // trick for open turn light
+    pnc::RestrictedLaneType type;
+    if (best_reference_line_info->reference_line().GetRestrictedLaneType(
+            0.0, &type)) {
+      if (type == 0) {
+        turn_signal = pnc::TurnSignal::TURN_NONE;
+      } else if (type == 2) {
+        turn_signal = pnc::TurnSignal::TURN_LEFT;
+      } else if (type == 4) {
+        turn_signal = pnc::TurnSignal::TURN_RIGHT;
+      } else {
+        turn_signal = pnc::TurnSignal::TURN_NONE;
+      }
+    }
+
     if (best_reference_line_info->reference_line().lane_type() ==
         pnc::LaneType::LAT_RIGHT_TURN_LANE) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
