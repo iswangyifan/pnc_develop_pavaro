@@ -24,10 +24,12 @@ void TrafficLightsConversion(
     } else if (msg_object.type.type ==
                perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_MOVABLE) {
       proto_light->set_color(deepway::pnc::TrafficLight::GREEN);
+    } else if (msg_object.type.type ==
+               perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_UNMOVABLE) {
+      proto_light->set_color(deepway::pnc::TrafficLight::YELLOW);
     }
     proto_light->set_lane_ids(msg_object.box3d.version);
   }
-  
 }
 
 } // namespace pnc
