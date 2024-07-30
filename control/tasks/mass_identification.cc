@@ -19,7 +19,7 @@ MassIdentification::~MassIdentification() {}
 
 bool MassIdentification::Init(const pnc::TaskConfig &config) {
   config_ = config.mass_identification_config();
-  ADEBUG << "MassIdentificationConfig: " << config_.ShortDebugString();
+  // ADEBUG << "MassIdentificationConfig: " << config_.ShortDebugString();
 
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   tractor_mass_min_limit_ = truck_param_.tractor_config()
@@ -191,6 +191,16 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
       std::fabs(pitch_angle - mean_pitch_angle_) < 0.0262) {
     ADEBUG << "vehicle mass estimator core logic:";
 
+    if (whole_force_filter / acceleration_x_filter < 0.5 * 11446) {
+      ADEBUG << "estimated value too small !!";
+      return true;
+    }
+
+    if (whole_force_filter / acceleration_x_filter > 1.5 * 49666) {
+      ADEBUG << "estimated value too big !!";
+      return true;
+    }
+
     // calculate vehicle mass fast
     if (deque_x_.size() < 50) {
       sum_x_fast_ += acceleration_x_filter;
@@ -212,17 +222,20 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
     //     fai_(0, 0) = acceleration_x_filter;
     //     y_(0, 0) = whole_force_filter;
     //     fai_(0, 1) =
-    //         pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed();
+    //         pnc::TruckStateProvider::speed() *
+    //         pnc::TruckStateProvider::speed();
     //   } else if (method_two_count_ == 6) {
     //     fai_(1, 0) = acceleration_x_filter;
     //     y_(1, 0) = whole_force_filter;
     //     fai_(1, 1) =
-    //         pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed();
+    //         pnc::TruckStateProvider::speed() *
+    //         pnc::TruckStateProvider::speed();
     //   } else if (method_two_count_ == 9) {
     //     fai_(2, 0) = acceleration_x_filter;
     //     y_(2, 0) = whole_force_filter;
     //     fai_(2, 1) =
-    //         pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed();
+    //         pnc::TruckStateProvider::speed() *
+    //         pnc::TruckStateProvider::speed();
     //   }
     //   if (method_two_count_ > 10) {
     //     EstimateVehicleMassMethodTwo();
@@ -274,6 +287,7 @@ bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
   if (deque_x_.size() >= data_size &&
       x < (0.7 * sum_x_ / static_cast<double>(deque_x_.size()))) {
     // do not consider this value
+    ADEBUG << "do not consider this value, acc :" << x;
     return true;
   }
   if (std::fabs(weight_mean_divide_ - y / x) / weight_mean_divide_ > 0.5 &&
@@ -317,7 +331,6 @@ bool MassIdentification::EstimateVehicleMassSlowly(uint16_t data_size, double x,
   weight_mean_divide_ *= 0.96;
 
   ADEBUG << "weight_mean_divide final:" << weight_mean_divide_;
-
 
   return true;
 }

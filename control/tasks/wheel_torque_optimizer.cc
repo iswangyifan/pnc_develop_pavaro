@@ -25,7 +25,7 @@ WheelTorqueOptimizer::~WheelTorqueOptimizer() {}
 
 bool WheelTorqueOptimizer::Init(const pnc::TaskConfig &config) {
   config_ = config.wheel_torque_optimizer_config();
-  ADEBUG << "WheelTorqueOptimizerConfig: " << config_.ShortDebugString();
+  // ADEBUG << "WheelTorqueOptimizerConfig: " << config_.ShortDebugString();
 
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
 
@@ -120,9 +120,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // // 4. vehicle stop logic
   acceleration_cmd_kinematic_ = -std::fabs(
       pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() /
-      (2 *
-       std::max(path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error(),
-                1.0)));
+      (2 * std::max(path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error(),
+                    1.0)));
 
   acceleration_cmd_kinematic_ =
       pnc::Clamp(acceleration_cmd_kinematic_, -3.0, 0.0);
@@ -184,8 +183,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
-  // ADEBUG  << "wheel_torque_cmd after "
-  // "InverseLongitudinalModel: " << wheel_torque_cmd;
+  ADEBUG << "wheel_torque_cmd after "
+            "InverseLongitudinalModel: "
+         << wheel_torque_cmd;
 
   // 7. acceleration and deceleration exchange strategy
   // if (acceleration_cmd >= -0.2) {
@@ -212,7 +212,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     double veh_max_rng_tq = std::max(
         local_view.chassis_info->throttle_info().veh_max_rgn_tq(), -25000.0);
     ADEBUG << "config_.enable_negative_torque_dec(): "
-           << config_.enable_negative_torque_dec();
+           << config_.enable_negative_torque_dec()
+           << ", veh_max_rng_tq: " << veh_max_rng_tq;
 
     if (pnc::TruckStateProvider::speed() < 4.17) {
       veh_max_rng_tq = std::max(veh_max_rng_tq, 0.0);
@@ -238,12 +239,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       use_ebs_brake = true;
     }
 
+    ADEBUG << "use_ebs_brake: " << use_ebs_brake;
     if (use_ebs_brake) {
       brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
       wheel_torque_cmd = 0.0;
     } else {
       brake_acceleration_cmd = 0.0;
     }
+
+    ADEBUG << "brake_acceleration_cmd: " << brake_acceleration_cmd
+           << ", wheel_torque_cmd: " << wheel_torque_cmd;
 
   } else {
     double dec_change_threshold =
