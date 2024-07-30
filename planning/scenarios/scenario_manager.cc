@@ -68,7 +68,8 @@ void ScenarioManager::ScenarioDispatch(const Frame& frame) {
     scenario_type = pnc::ScenarioType::RAMP;
   }
   if (current_scenario_->scenario_type() == pnc::ScenarioType::RAMP &&
-      frame.DistToChangePoint() < 0.0) {
+      frame.DistToChangePoint() < 0.0 ||
+      frame.DistToChangePoint() > FLAGS_ramp_out_distance_threshold) {
     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
   }
 
