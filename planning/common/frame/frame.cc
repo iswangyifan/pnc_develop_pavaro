@@ -882,6 +882,7 @@ void Frame::RightTurnYieldDecider() {
   const auto& reference_line = cur_reference_line_info_->reference_line();
   if (reference_line.lane_type() != pnc::LaneType::LAT_RIGHT_TURN_LANE ||
       !std::get<0>(nearest_stop_line_)) {
+    stopped_stop_line_id_ = 0;
     return;
   }
   ADEBUG << "In right turn lane, and encounter a stop line.";
