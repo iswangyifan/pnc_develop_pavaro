@@ -717,7 +717,7 @@ stage_config: {
       reference_acc_gain:1.0
       kappa_threshold: 0.03
       kappa_steer_gain: 10.0
-      kappa_lateral_gain: 2.0
+      kappa_lateral_gain: 2.25
       decelerate_threshold: -2.0
       decelerate_station_gain: 5.0
       
@@ -1065,19 +1065,19 @@ stage_config: {
         }
         scheduler {
           speed: 0.02
-          ratio: 3.0
+          ratio: 1.0
         }
         scheduler {
           speed: 0.03
-          ratio: 3.0
+          ratio: 1.0
         }  
         scheduler {
           speed: 0.05
-          ratio: 3.0
+          ratio: 1.0
         } 
         scheduler {
           speed: 0.08
-          ratio: 3.0
+          ratio: 1.0
         }         
       }
       kappa_steer_gain_scheduler:
