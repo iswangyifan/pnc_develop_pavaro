@@ -21,7 +21,7 @@ MpcOptimizer::~MpcOptimizer() {}
 
 bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
   config_ = config.mpc_optimizer_config();
-  ADEBUG << "MpcOptimizerConfig: " << config_.ShortDebugString();
+  // ADEBUG << "MpcOptimizerConfig: " << config_.ShortDebugString();
 
   loadTruckParameter();
 
@@ -59,7 +59,7 @@ bool MpcOptimizer::Init(const pnc::TaskConfig& config) {
                     matrix_rd_, config_.delta_x(), config_.delta_y(),
                     config_.delta_speed(), config_.delta_phi(), 0.0);
 
-  ADEBUG << "set boundary parameters";
+  // ADEBUG << "set boundary parameters";
   UpdateControlBound();
 
   mpc_solver_->SetControlBound(lower_control_bound_, upper_control_bound_,
@@ -78,7 +78,7 @@ void MpcOptimizer::loadTruckParameter() {
   steer_single_direction_max_degree_ =
       truck_param_.tractor_config().max_steer_angle() / 180.0 * M_PI;
   max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
-  ADEBUG << "max_steer_degree: " << max_steer_degree_;
+  // ADEBUG << "max_steer_degree: " << max_steer_degree_;
 }
 
 bool MpcOptimizer::LoadInitialQRState() {

@@ -71,7 +71,7 @@ bool ScenarioManager::Init(
   }
 
   default_scenario_type_ = pnc::ScenarioType::CONTROL_LANE_FOLLOW;
-  ADEBUG << "before CreateScenario";
+  // ADEBUG << "before CreateScenario";
   current_scenario_ = CreateScenario(default_scenario_type_);
   return true;
 }
