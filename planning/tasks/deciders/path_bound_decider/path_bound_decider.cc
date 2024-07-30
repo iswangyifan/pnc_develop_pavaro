@@ -1124,6 +1124,7 @@ bool PathBoundDecider::GenerateEmergencyPullOverBound(
 
   std::vector<ObstacleBoundSection> externded_left_obstacle_bound_sections;
   std::vector<ObstacleBoundSection> externded_right_obstacle_bound_sections;
+  PathBound origin_obstacles_bound = *obstacles_bound;
   res = ExtendBound(left_obstacle_sections, right_obstacle_sections,
                     &externded_left_obstacle_bound_sections,
                     &externded_right_obstacle_bound_sections, lane_bound,
@@ -1137,8 +1138,10 @@ bool PathBoundDecider::GenerateEmergencyPullOverBound(
   ADEBUG << "externded_right_obstacle_bound_sections size: "
          << externded_right_obstacle_bound_sections.size();
 
-  CheckBlocking(reference_line_info, externded_left_obstacle_bound_sections,
-                externded_right_obstacle_bound_sections, lane_bound,
+  CheckBlocking(reference_line_info,
+                externded_left_obstacle_bound_sections,
+                externded_right_obstacle_bound_sections, 
+                origin_obstacles_bound, lane_bound,
                 obstacles_bound, blocking_obstacle_id, is_bound_clear);
   UpdateLaneBoundByObstacleBound(*obstacles_bound, lane_bound);
   return true;
@@ -1160,7 +1163,7 @@ bool PathBoundDecider::GenerateRegularBound(
     AERROR << " Failed to generate obstacles bound.";
     return res;
   }
-
+  PathBound origin_bostacles_bound = *obstacles_bound;
   std::vector<ObstacleBoundSection> externded_left_obstacle_bound_sections;
   std::vector<ObstacleBoundSection> externded_right_obstacle_bound_sections;
   res = ExtendBound(left_obstacle_sections, right_obstacle_sections,
@@ -1176,8 +1179,10 @@ bool PathBoundDecider::GenerateRegularBound(
   ADEBUG << "externded_right_obstacle_bound_sections size "
          << externded_right_obstacle_bound_sections.size();
 
-  CheckBlocking(reference_line_info, externded_left_obstacle_bound_sections,
-                externded_right_obstacle_bound_sections, lane_bound,
+  CheckBlocking(reference_line_info, 
+                externded_left_obstacle_bound_sections,
+                externded_right_obstacle_bound_sections, 
+                origin_bostacles_bound, lane_bound,
                 obstacles_bound, blocking_obstacle_id, is_bound_clear);
   ADEBUG << "blocking_obstacle_id " << *blocking_obstacle_id;
   ADEBUG << "is_bound_clear " << *is_bound_clear;
@@ -1208,8 +1213,8 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
   right_bounds.insert(std::numeric_limits<double>::lowest());
   left_bounds.insert(std::numeric_limits<double>::max());
 
-  std::map<size_t, std::string> left_section_start_idxs;
-  std::map<size_t, std::string> right_section_start_idxs;
+  std::map<std::string, size_t> left_section_start_idxs;
+  std::map<std::string, size_t> right_section_start_idxs;
 
   left_obstacle_bound_sections->clear();
   right_obstacle_bound_sections->clear();
@@ -1240,12 +1245,12 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
             // Obstacle is to the right of center-line, should pass from left.
             obs_id_to_direction[curr_obstacle_id] = true;
             right_bounds.insert(curr_obstacle_l_max);
-            right_section_start_idxs.insert({i, curr_obstacle_id});
+            right_section_start_idxs.insert({curr_obstacle_id, i});
           } else {
             // Obstacle is to the left of center-line, should pass from right.
             obs_id_to_direction[curr_obstacle_id] = false;
             left_bounds.insert(curr_obstacle_l_min);
-            left_section_start_idxs.insert({i, curr_obstacle_id});
+            left_section_start_idxs.insert({curr_obstacle_id, i});
           }
           UpdateObstaclesBoundaryAndCenterLine(
               i, *left_bounds.begin(), *right_bounds.begin(), obstacles_bound,
@@ -1256,8 +1261,8 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
             right_bounds.erase(right_bounds.find(curr_obstacle_l_max));
             for (auto iter = right_section_start_idxs.begin();
                  iter != right_section_start_idxs.end(); ++iter) {
-              if (iter->second == curr_obstacle_id) {
-                right_obstacle_bound_sections->emplace_back(iter->first, i,
+              if (iter->first == curr_obstacle_id) {
+                right_obstacle_bound_sections->emplace_back(iter->second, i,
                                                             curr_obstacle_id);
                 right_section_start_idxs.erase(iter->first);
                 break;
@@ -1267,8 +1272,8 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
             left_bounds.erase(left_bounds.find(curr_obstacle_l_min));
             for (auto iter = left_section_start_idxs.begin();
                  iter != left_section_start_idxs.end(); ++iter) {
-              if (iter->second == curr_obstacle_id) {
-                left_obstacle_bound_sections->emplace_back(iter->first, i,
+              if (iter->first== curr_obstacle_id) {
+                left_obstacle_bound_sections->emplace_back(iter->second, i,
                                                            curr_obstacle_id);
                 left_section_start_idxs.erase(iter->first);
                 break;
@@ -1297,18 +1302,16 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
     }
   }
 
-  if (!left_section_start_idxs.empty()) {
+  for (auto iter = left_section_start_idxs.begin();
+       iter != left_section_start_idxs.end(); ++iter) {
     left_obstacle_bound_sections->emplace_back(
-          left_section_start_idxs.rbegin()->first, 
-          obstacles_bound->size() - 1, 
-          left_section_start_idxs.rbegin()->second);
+        iter->second, obstacles_bound->size() - 1, iter->first);     
   }
 
-  if (!right_section_start_idxs.empty()) {
+  for (auto iter = right_section_start_idxs.begin();
+       iter != right_section_start_idxs.end(); ++iter) {
     right_obstacle_bound_sections->emplace_back(
-          right_section_start_idxs.rbegin()->first, 
-          obstacles_bound->size() - 1, 
-          right_section_start_idxs.rbegin()->second);
+        iter->second, obstacles_bound->size() - 1, iter->first);     
   }
 
   std::sort(left_obstacle_bound_sections->begin(),
@@ -1343,8 +1346,11 @@ bool PathBoundDecider::CheckBlocking(
         externded_left_obstacle_bound_sections,
     const std::vector<ObstacleBoundSection>&
         externded_right_obstacle_bound_sections,
-    PathBound* const lane_bound, PathBound* const obstacles_bound,
-    std::string* const blocking_obstacle_id, bool* const is_bound_clear) const {
+    const PathBound& origin_obstacles_bound,
+    PathBound* const lane_bound, 
+    PathBound* const obstacles_bound,
+    std::string* const blocking_obstacle_id, 
+    bool* const is_bound_clear) const {
 
   if (lane_bound == nullptr || obstacles_bound == nullptr) {
     AERROR << "Input bound is null.";
@@ -1356,6 +1362,7 @@ bool PathBoundDecider::CheckBlocking(
   }
 
   int path_blocked_idx = -1;
+  BlockType block_type = BlockType::kNo;
 
   double adc_length_base =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
@@ -1382,27 +1389,45 @@ bool PathBoundDecider::CheckBlocking(
         adc_length, adc_width_, filted_kappas_.at(i), 0.0);
 
     if (std::get<2>(lane_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
-            lane_width_limited_by_kappa ||
-        std::get<2>(obstacles_bound->at(i)) -
-                std::get<1>(obstacles_bound->at(i)) <
-            obtacle_width_limited_by_kappa ||
-        std::get<2>(lane_bound->at(i)) - std::get<1>(obstacles_bound->at(i)) <
-            obtacle_width_limited_by_kappa ||
+            lane_width_limited_by_kappa) {
+      block_type = BlockType::kLaneBound;
+      path_blocked_idx = static_cast<int>(i);
+      break;
+    }
+
+    if (std::get<2>(lane_bound->at(i)) - std::get<1>(obstacles_bound->at(i)) <
+            obtacle_width_limited_by_kappa &&
         std::get<2>(obstacles_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
-
+      block_type = BlockType::kBothSideObstacleLane;
       path_blocked_idx = static_cast<int>(i);
-      ADEBUG << "path_blocked_idx: " << path_blocked_idx
-             << ", lane_width_limited_by_kappa: " << lane_width_limited_by_kappa
-             << ", obtacle_width_limited_by_kappa : "
-             << obtacle_width_limited_by_kappa << " filted_kappas_.at(i) "
-             << filted_kappas_.at(i);
-      ADEBUG << "obstacle bound at blocked idx: "
-             << std::get<1>(obstacles_bound->at(i)) << " ~ " << 
-                std::get<2>(obstacles_bound->at(i));
+      break;
+    }
+
+    if (std::get<2>(lane_bound->at(i)) - std::get<1>(obstacles_bound->at(i)) <
+            obtacle_width_limited_by_kappa) {
+      block_type = BlockType::kRightObstacleLeftLane;
+      path_blocked_idx = static_cast<int>(i);
+      break;
+    }
+
+    if (std::get<2>(obstacles_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
+            obtacle_width_limited_by_kappa) {
+      block_type = BlockType::kLeftObstacleRightLane;
+      path_blocked_idx = static_cast<int>(i);
+      break;
+    }
+
+    if (std::get<2>(obstacles_bound->at(i)) -
+            std::get<1>(obstacles_bound->at(i)) <
+            obtacle_width_limited_by_kappa) {
+      block_type = BlockType::kObstacleLateral;
+      path_blocked_idx = static_cast<int>(i);
       break;
     }
   }
+
+  ADEBUG << "path_blocked_idx: " << path_blocked_idx;
 
   double d = adc_length_ * 2.0;
   double k = -d / adc_width_;
@@ -1434,6 +1459,9 @@ bool PathBoundDecider::CheckBlocking(
       externded_right_obstacle_bound_sections.rend();
   for (auto left_iter = externded_left_obstacle_bound_sections.begin();
        left_iter != externded_left_obstacle_bound_sections.end(); ++left_iter) {
+    if (path_blocked_idx > 0 && left_iter->end_idx > path_blocked_idx) {
+      break;
+    }
     opposite_back_section_iter =
         opposite_back_section(externded_right_obstacle_bound_sections.rbegin(),
                               opposite_back_section_iter, left_iter->start_idx);
@@ -1455,12 +1483,15 @@ bool PathBoundDecider::CheckBlocking(
       ADEBUG << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
              << ", lon_distance_limit(lat_dis) " << lon_distance_limit(lat_dis);
       if (lon_dis < lon_distance_limit(lat_dis)) {
+        block_type = BlockType::kLeftObstacleLong;
         path_blocked_idx = static_cast<int>(left_iter->start_idx);
         ADEBUG << "path_blocked_idx: " << path_blocked_idx;
         break;
       }
     }
   }
+
+  ADEBUG << "Block type: " << static_cast<int>(block_type);
 
   opposite_back_section_iter = externded_left_obstacle_bound_sections.rend();
   for (auto right_iter = externded_right_obstacle_bound_sections.begin();
@@ -1491,6 +1522,7 @@ bool PathBoundDecider::CheckBlocking(
       ADEBUG << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
              << ", lon_distance_limit(lat_dis) " << lon_distance_limit(lat_dis);
       if (lon_dis < lon_distance_limit(lat_dis)) {
+        block_type = BlockType::kRightObstacleLong;
         path_blocked_idx = static_cast<int>(right_iter->start_idx);
         ADEBUG << "path_blocked_idx: " << path_blocked_idx;
         break;
@@ -1510,49 +1542,312 @@ bool PathBoundDecider::CheckBlocking(
       *is_bound_clear = false;
     }
   }
-
+  
   std::string left_blocking_obstacle_id = "";
   std::string right_blocking_obstacle_id = "";
   int left_blocked_idx = std::numeric_limits<int>::max();
   int right_blocked_idx = std::numeric_limits<int>::max();
-  for (const auto& section : externded_left_obstacle_bound_sections) {
-    if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
-      left_blocking_obstacle_id = section.obstacle_id;
-      left_blocked_idx = static_cast<int>(section.start_idx);
-      ADEBUG << "Left block obstacle id: " << left_blocking_obstacle_id;
-      // break;
-    }
+
+  if (block_type == BlockType::kNo || block_type == BlockType::kLaneBound) {
+    *blocking_obstacle_id = "";
+  } else if (block_type == BlockType::kBothSideObstacleLane) {
+    BothSideObstacleLaneBlockInfo(
+        path_blocked_idx,
+        externded_left_obstacle_bound_sections,
+        externded_right_obstacle_bound_sections,
+        origin_obstacles_bound,
+        *lane_bound,
+        &left_blocked_idx,
+        &left_blocking_obstacle_id,
+        &right_blocked_idx,
+        &right_blocking_obstacle_id);
+  } else if (block_type == BlockType::kLeftObstacleRightLane) {
+    LeftObstacleRightLaneBlockInfo(
+        path_blocked_idx,
+        externded_left_obstacle_bound_sections,
+        origin_obstacles_bound,
+        *lane_bound,
+        &left_blocked_idx,
+        &left_blocking_obstacle_id);
+  } else if (block_type == BlockType::kRightObstacleLeftLane) {
+    RightObstacleLeftLaneBlockInfo(
+        path_blocked_idx,
+        externded_right_obstacle_bound_sections,
+        origin_obstacles_bound,
+        *lane_bound,
+        &right_blocked_idx,
+        &right_blocking_obstacle_id);
+  } else if (block_type == BlockType::kObstacleLateral) {
+    ObstacleLateralBlockInfo(
+        path_blocked_idx,
+        externded_left_obstacle_bound_sections,
+        externded_right_obstacle_bound_sections,
+        origin_obstacles_bound,
+        &left_blocked_idx,
+        &left_blocking_obstacle_id,
+        &right_blocked_idx,
+        &right_blocking_obstacle_id);
+  } else if (block_type == BlockType::kLeftObstacleLong) {
+    LeftObstacleLongBlockInfo(
+        path_blocked_idx,
+        externded_left_obstacle_bound_sections,
+        &left_blocked_idx,
+        &left_blocking_obstacle_id);
+  } else if (block_type == BlockType::kRightObstacleLong) {
+    RightObstacleLongBlockInfo(
+        path_blocked_idx,
+        externded_right_obstacle_bound_sections,
+        &right_blocked_idx,
+        &right_blocking_obstacle_id);
+  } else {
+    // do nothing
   }
 
-  for (const auto& section : externded_right_obstacle_bound_sections) {
-    if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
-      right_blocking_obstacle_id = section.obstacle_id;
-      right_blocked_idx = static_cast<int>(section.start_idx);
-      ADEBUG << "Right block obstacle id: " << right_blocking_obstacle_id;
-      // break;
-    }
-  }
-
-  if (left_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2) &&
-      right_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
-    *blocking_obstacle_id = left_blocked_idx > right_blocked_idx
-                             ? left_blocking_obstacle_id
-                             : right_blocking_obstacle_id;
-  } else if (left_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
+  if (left_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
     *blocking_obstacle_id = left_blocking_obstacle_id;
   } else if (right_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
     *blocking_obstacle_id = right_blocking_obstacle_id;
   }
-
-  // *blocking_obstacle_id = left_blocked_idx < right_blocked_idx
-  //                            ? left_blocking_obstacle_id
-  //                            : right_blocking_obstacle_id;
 
   ADEBUG << " CheckBlocking , path_blocked_idx is " << path_blocked_idx;
   ADEBUG << " CheckBlocking , blocking_obstacle_id is " << *blocking_obstacle_id;
   TrimPathBounds(path_blocked_idx, lane_bound);
   TrimPathBounds(path_blocked_idx, obstacles_bound);
   return true;
+}
+
+void PathBoundDecider::BothSideObstacleLaneBlockInfo(
+    const int path_blocked_idx,
+    const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
+    const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+    const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
+    const std::vector<std::tuple<double, double, double>>& lane_bound,
+    int* const left_blocked_idx,
+    std::string* const left_blocking_obstacle_id,
+    int* const right_blocked_idx,
+    std::string* const right_blocking_obstacle_id) const {
+  std::string temp_left_blocking_obstacle_id = "";
+  std::string temp_right_blocking_obstacle_id = "";
+  int temp_left_blocked_idx = std::numeric_limits<int>::max();
+  int temp_right_blocked_idx = std::numeric_limits<int>::max();
+
+  LeftObstacleRightLaneBlockInfo(
+      path_blocked_idx,
+      externded_left_obstacle_bound_sections,
+      origin_obstacles_bound,
+      lane_bound,
+      &temp_left_blocked_idx,
+      &temp_left_blocking_obstacle_id);
+
+  RightObstacleLeftLaneBlockInfo(
+      path_blocked_idx,
+      externded_right_obstacle_bound_sections,
+      origin_obstacles_bound,
+      lane_bound,
+      &temp_right_blocked_idx,
+      &temp_right_blocking_obstacle_id);
+
+  if (temp_left_blocked_idx < temp_right_blocked_idx) {
+    *left_blocking_obstacle_id = temp_left_blocking_obstacle_id;
+    *left_blocked_idx = temp_left_blocked_idx; 
+    ADEBUG << "Left block obstacle id: " << *left_blocking_obstacle_id;
+    return;
+  } else if (temp_left_blocked_idx > temp_right_blocked_idx) {
+    *right_blocking_obstacle_id = temp_right_blocking_obstacle_id;
+    *right_blocked_idx = temp_right_blocked_idx; 
+    ADEBUG << "right block obstacle id: " << *right_blocking_obstacle_id;
+    return;
+  }
+}
+
+void PathBoundDecider::LeftObstacleRightLaneBlockInfo(
+    const int path_blocked_idx,
+    const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
+    const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
+    const std::vector<std::tuple<double, double, double>>& lane_bound,
+    int* const left_blocked_idx,
+    std::string* const blocking_obstacle_id) const {
+
+  double adc_length =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() + 
+      pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
+  if (reference_line_info_->truck_state().trailer_state_valid() &&
+      !FLAGS_path_plan_ignore_trailer) {
+    adc_length = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
+        pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
+  }
+  
+  for (const auto& section : externded_left_obstacle_bound_sections) {
+    if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
+      for(const auto& obs_bound : section.obs_bounds) {
+        size_t index = obs_bound.start_idx;
+        double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
+              adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+        if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(lane_bound.at(index)) <
+            obtacle_width_limited_by_kappa) {
+          *blocking_obstacle_id = obs_bound.obstacle_id;
+          *left_blocked_idx = static_cast<int>(obs_bound.start_idx); 
+          return;
+        }
+      }
+    }
+  }
+}
+
+void PathBoundDecider::RightObstacleLeftLaneBlockInfo(
+    const int path_blocked_idx,
+    const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+    const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
+    const std::vector<std::tuple<double, double, double>>& lane_bound,
+    int* const right_blocked_idx,
+    std::string* const right_blocking_obstacle_id) const {
+  double adc_length =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() + 
+      pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
+  if (reference_line_info_->truck_state().trailer_state_valid() &&
+      !FLAGS_path_plan_ignore_trailer) {
+    adc_length = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
+        pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
+  }
+  
+  for (const auto& section : externded_right_obstacle_bound_sections) {
+    if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
+      for(const auto& obs_bound : section.obs_bounds) {
+        size_t index = obs_bound.start_idx;
+        double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
+              adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+        if (std::get<2>(lane_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
+            obtacle_width_limited_by_kappa) {
+          *right_blocking_obstacle_id = obs_bound.obstacle_id;
+          *right_blocked_idx = static_cast<int>(obs_bound.start_idx); 
+          return;
+        }
+      }
+    }
+  }
+}
+
+void PathBoundDecider::ObstacleLateralBlockInfo(
+    const int path_blocked_idx,
+    const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
+    const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+    const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
+    int* const left_blocked_idx,
+    std::string* const left_blocking_obstacle_id,
+    int* const right_blocked_idx,
+    std::string* const right_blocking_obstacle_id) const {
+
+  double adc_length =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() + 
+      pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
+  if (reference_line_info_->truck_state().trailer_state_valid() &&
+      !FLAGS_path_plan_ignore_trailer) {
+    adc_length = pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() - 
+        pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
+  }
+
+  if (externded_left_obstacle_bound_sections.empty() &&
+      externded_right_obstacle_bound_sections.empty()) {
+    return;
+  }
+
+  if (externded_left_obstacle_bound_sections.empty()) {
+    for (const auto& right_section : externded_right_obstacle_bound_sections) {
+      if (right_section.start_idx <= path_blocked_idx && right_section.end_idx >= path_blocked_idx) {
+        for (const auto& right_sub_section : right_section.obs_bounds) {
+          size_t index = right_sub_section.start_idx;
+          double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
+              adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+          if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
+              obtacle_width_limited_by_kappa) {
+            *right_blocking_obstacle_id = right_sub_section.obstacle_id;
+            *right_blocked_idx = static_cast<int>(right_sub_section.start_idx); 
+            ADEBUG << "Right block obstacle id: " << *right_blocking_obstacle_id;
+          }
+        }
+      }
+    }
+  }
+
+  if (externded_right_obstacle_bound_sections.empty()) {
+    for (const auto& left_section : externded_left_obstacle_bound_sections) {
+      if (left_section.start_idx <= path_blocked_idx && left_section.end_idx >= path_blocked_idx) {
+        for (const auto& left_sub_section : left_section.obs_bounds) {
+          size_t index = left_sub_section.start_idx;
+          double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
+              adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+          if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
+              obtacle_width_limited_by_kappa) {
+            *left_blocking_obstacle_id = left_sub_section.obstacle_id;
+            *left_blocked_idx = static_cast<int>(left_sub_section.start_idx); 
+            ADEBUG << "left block obstacle id: " << *left_blocking_obstacle_id;
+          }
+        }
+      }
+    }
+  }
+
+  for (const auto& left_section : externded_left_obstacle_bound_sections) {
+    if (left_section.start_idx <= path_blocked_idx && left_section.end_idx >= path_blocked_idx) {
+      for (const auto& right_section : externded_right_obstacle_bound_sections) {
+        if (right_section.start_idx <= path_blocked_idx && right_section.end_idx >= path_blocked_idx) {
+          for (const auto& left_sub_section : left_section.obs_bounds) {
+            for (const auto& right_sub_section : right_section.obs_bounds) {
+              if (is_overlap(left_sub_section, right_sub_section)) {
+                auto over_sec = overlap_section(left_sub_section, right_sub_section);
+                size_t index = over_sec.start_idx;
+                double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
+                    adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+                if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
+                    obtacle_width_limited_by_kappa) {
+                  if (left_sub_section.start_idx > index) {
+                    *right_blocking_obstacle_id = right_sub_section.obstacle_id;
+                    *right_blocked_idx = static_cast<int>(right_sub_section.start_idx); 
+                    ADEBUG << "Right block obstacle id: " << *right_blocking_obstacle_id;
+                  } else {
+                    *left_blocking_obstacle_id = left_sub_section.obstacle_id;
+                    *left_blocked_idx = static_cast<int>(left_sub_section.start_idx); 
+                    ADEBUG << "left block obstacle id: " << *left_blocking_obstacle_id;
+                  }
+                  return;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+void PathBoundDecider::LeftObstacleLongBlockInfo(
+    const int path_blocked_idx,
+    const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
+    int* const left_blocked_idx,
+    std::string* const left_blocking_obstacle_id) const {
+  for (const auto& section : externded_left_obstacle_bound_sections) {
+    if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
+      *left_blocking_obstacle_id = section.obstacle_id;
+      *left_blocked_idx = static_cast<int>(section.start_idx);
+      ADEBUG << "Left block obstacle id: " << *left_blocking_obstacle_id;
+      return;
+    }
+  }
+}
+
+void PathBoundDecider::RightObstacleLongBlockInfo(
+    const int path_blocked_idx,
+    const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+    int* const right_blocked_idx,
+    std::string* const right_blocking_obstacle_id) const {
+  for (const auto& section : externded_right_obstacle_bound_sections) {
+    if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
+      *right_blocking_obstacle_id = section.obstacle_id;
+      *right_blocked_idx = static_cast<int>(section.start_idx);
+      ADEBUG << "right block obstacle id: " << *right_blocking_obstacle_id;
+      return;
+    }
+  }
 }
 
 bool PathBoundDecider::UpdateLaneBoundByObstacleBound(
@@ -1600,155 +1895,220 @@ bool PathBoundDecider::ExtendBound(
     return true;
   }
 
-  std::vector<ObstacleBoundSection> single_left_obstalce_sections;
-  std::vector<ObstacleBoundSection> single_right_obstalce_sections;
-
   for (const auto& left_obstacle_bound_section : left_obstacle_bound_sections) {
-    std::vector<ObstacleBoundSection>
-        overlap_sections;  // right sections that overlap with left_section
-    double right_l =
-        std::numeric_limits<double>::lowest();  // overlap_sections' l max
-    for (const auto& right_obstacle_bound_section :
-         right_obstacle_bound_sections) {
-      const auto& overlap = overlap_section(left_obstacle_bound_section,
-                                            right_obstacle_bound_section);
-      if (overlap.start_idx <= overlap.end_idx) {
-        overlap_sections.push_back(right_obstacle_bound_section);
-        if (right_l < std::get<1>(obstacles_bound->at(overlap.start_idx))) {
-          right_l = std::get<1>(obstacles_bound->at(overlap.start_idx));
-        }
-      }
-      if (right_obstacle_bound_section.start_idx >
-          left_obstacle_bound_section.end_idx) {
-        break;
-      }
-    }
-
-    if (overlap_sections.empty()) {
-      single_left_obstalce_sections.emplace_back(left_obstacle_bound_section);
-      externded_left_obstacle_bound_sections->emplace_back(
-          left_obstacle_bound_section);
-    } else {
-      ADEBUG << "Overlap sections size is " << overlap_sections.size();
-      /* obstacles are on both sides, and extend obstacle bounds in longtitude
-      —————————.        .   .—————————————————————————————————————
-      obstacle_bound
-      ---------|________|>>>|--------------------------------------- lane_bound
-
-                     _______
-      ---------|<<<<|-------|---------------------------------------
-      —————————.    .       .————————————————————————————————————————
-            extend obstacle bound
-          |<---------------->|
-
-      for (auto p : overlap_sections) {
-        ADEBUG << " Overlap section(" << p.start_idx << " " << p.end_idx << ") ";
-      }
-      ADEBUG << left_obstacle_bound_section.start_idx << " " <<
-      left_obstacle_bound_section.end_idx;
-      */
-
-      const size_t start_extend_idx =
-          std::min(left_obstacle_bound_section.start_idx,
-                   overlap_sections.front().start_idx);
-      const size_t end_extend_idx = std::max(
-          left_obstacle_bound_section.end_idx, overlap_sections.back().end_idx);
-      // extend right obstacle bound at overlaps sections
-      for (size_t i = start_extend_idx; i < end_extend_idx; ++i) {
-        std::get<1>(obstacles_bound->at(i)) =
-            std::fmax(std::get<1>(obstacles_bound->at(i)), right_l);
-      }
-      // extend left section in longitudinal
-      for (size_t i = left_obstacle_bound_section.start_idx;
-           i >= start_extend_idx; --i) {
-        std::get<2>(obstacles_bound->at(i)) = std::fmin(
-            std::get<2>(obstacles_bound->at(i)),
-            std::get<2>(
-                obstacles_bound->at(left_obstacle_bound_section.start_idx)));
-      }
-      for (size_t i = left_obstacle_bound_section.end_idx; i <= end_extend_idx;
-           ++i) {
-        std::get<2>(obstacles_bound->at(i)) = std::fmin(
-            std::get<2>(obstacles_bound->at(i)),
-            std::get<2>(
-                obstacles_bound->at(left_obstacle_bound_section.start_idx)));
-      }
-
-      if (!externded_left_obstacle_bound_sections->empty() &&
-          is_overlap(
-              externded_left_obstacle_bound_sections->back(),
-              ObstacleBoundSection(start_extend_idx, end_extend_idx, ""))) {
-        ADEBUG << "left ovelap";
-        externded_left_obstacle_bound_sections->back().end_idx =
-            std::max(externded_left_obstacle_bound_sections->back().end_idx,
-                     end_extend_idx);
-      } else {
-        ADEBUG << "left no ovelap";
-        externded_left_obstacle_bound_sections->emplace_back(
-            start_extend_idx, end_extend_idx,
-            left_obstacle_bound_section.obstacle_id);
-      }
-
-      if (!externded_right_obstacle_bound_sections->empty() &&
-          is_overlap(
-              externded_right_obstacle_bound_sections->back(),
-              ObstacleBoundSection(start_extend_idx, end_extend_idx, ""))) {
-        ADEBUG << "right ovelap";
-        externded_right_obstacle_bound_sections->back().end_idx =
-            std::max(externded_right_obstacle_bound_sections->back().end_idx,
-                     end_extend_idx);
-      } else {
-        ADEBUG << "right no ovelap";
-        externded_right_obstacle_bound_sections->emplace_back(
-            start_extend_idx, end_extend_idx,
-            overlap_sections.front().obstacle_id);
-      }
-    }
+    externded_left_obstacle_bound_sections->emplace_back(left_obstacle_bound_section);
+    externded_left_obstacle_bound_sections->back().obs_bounds.push_back(left_obstacle_bound_section);
   }
 
-  for (const auto& right_obstacle_bound_section :
-       right_obstacle_bound_sections) {
-    std::vector<ObstacleBoundSection> overlap_sections;
-    for (const auto& left_obstacle_bound_section :
-         left_obstacle_bound_sections) {
-      // const auto& overlap = overlap_section(right_obstacle_bound_section,
-      // left_obstacle_bound_section);
-      if (is_overlap(left_obstacle_bound_section,
-                     right_obstacle_bound_section)) {
-        overlap_sections.push_back(left_obstacle_bound_section);
-      }
-      if (left_obstacle_bound_section.start_idx >
-          right_obstacle_bound_section.end_idx) {
-        break;
-      }
-    }
-    if (overlap_sections.empty()) {
-      single_right_obstalce_sections.emplace_back(right_obstacle_bound_section);
-      externded_right_obstacle_bound_sections->emplace_back(
-          right_obstacle_bound_section);
-    }
+  for (const auto& right_obstacle_bound_section : right_obstacle_bound_sections) {
+    externded_right_obstacle_bound_sections->emplace_back(right_obstacle_bound_section);
+    externded_right_obstacle_bound_sections->back().obs_bounds.push_back(right_obstacle_bound_section);
   }
 
-  std::sort(externded_right_obstacle_bound_sections->begin(),
-            externded_right_obstacle_bound_sections->end(),
-            [](const ObstacleBoundSection& s1, const ObstacleBoundSection& s2) {
-              return s1.start_idx < s2.start_idx;
-            });
+  // std::vector<ObstacleBoundSection> single_left_obstalce_sections;
+  // std::vector<ObstacleBoundSection> single_right_obstalce_sections;
 
-  /* obstacles are on left side, and extend right lane bound
-  —————————.     .————————————————————————————————————————— obstacle_bound
-  ---------|_____|------------------------------------------ lane_bound
-               |
-  ----.        V         .---------------------------------
-  ————.——————————————————.—————————————————————————————————
-        extend lane bound
-      |<---------------->|
-  */
+  // for (const auto& left_obstacle_bound_section : left_obstacle_bound_sections) {
+  //   std::vector<ObstacleBoundSection>
+  //       overlap_sections;  // right sections that overlap with left_section
+  //   double right_l =
+  //       std::numeric_limits<double>::lowest();  // overlap_sections' l max
+  //   for (const auto& right_obstacle_bound_section :
+  //        right_obstacle_bound_sections) {
+  //     const auto& overlap = overlap_section(left_obstacle_bound_section,
+  //                                           right_obstacle_bound_section);
+  //     if (overlap.start_idx <= overlap.end_idx) {
+  //       overlap_sections.push_back(right_obstacle_bound_section);
+  //       if (right_l < std::get<1>(obstacles_bound->at(overlap.start_idx))) {
+  //         right_l = std::get<1>(obstacles_bound->at(overlap.start_idx));
+  //       }
+  //     }
+  //     if (right_obstacle_bound_section.start_idx >
+  //         left_obstacle_bound_section.end_idx) {
+  //       break;
+  //     }
+  //   }
 
-  // ExtendLaneBound(single_left_obstalce_sections, true, *obstacles_bound,
-  //                 lane_bound);
-  // ExtendLaneBound(single_right_obstalce_sections, false, *obstacles_bound,
-  //                 lane_bound);
+  //   if (overlap_sections.empty()) {
+  //     single_left_obstalce_sections.emplace_back(left_obstacle_bound_section);
+  //     externded_left_obstacle_bound_sections->emplace_back(
+  //         left_obstacle_bound_section);
+  //   } else {
+  //     ADEBUG << "Overlap sections size is " << overlap_sections.size();
+  //     /* obstacles are on both sides, and extend obstacle bounds in longtitude
+  //     —————————.        .   .—————————————————————————————————————
+  //     obstacle_bound
+  //     ---------|________|>>>|--------------------------------------- lane_bound
+
+  //                    _______
+  //     ---------|<<<<|-------|---------------------------------------
+  //     —————————.    .       .————————————————————————————————————————
+  //           extend obstacle bound
+  //         |<---------------->|
+
+  //     for (auto p : overlap_sections) {
+  //       ADEBUG << " Overlap section(" << p.start_idx << " " << p.end_idx << ") ";
+  //     }
+  //     ADEBUG << left_obstacle_bound_section.start_idx << " " <<
+  //     left_obstacle_bound_section.end_idx;
+  //     */
+
+  //     const size_t start_extend_idx =
+  //         std::min(left_obstacle_bound_section.start_idx,
+  //                  overlap_sections.front().start_idx);
+  //     const size_t end_extend_idx = std::max(
+  //         left_obstacle_bound_section.end_idx, overlap_sections.back().end_idx);
+  //     // extend right obstacle bound at overlaps sections
+  //     for (size_t i = start_extend_idx; i < end_extend_idx; ++i) {
+  //       std::get<1>(obstacles_bound->at(i)) =
+  //           std::fmax(std::get<1>(obstacles_bound->at(i)), right_l);
+  //     }
+  //     // extend left section in longitudinal
+  //     for (size_t i = left_obstacle_bound_section.start_idx;
+  //          i >= start_extend_idx; --i) {
+  //       std::get<2>(obstacles_bound->at(i)) = std::fmin(
+  //           std::get<2>(obstacles_bound->at(i)),
+  //           std::get<2>(
+  //               obstacles_bound->at(left_obstacle_bound_section.start_idx)));
+  //     }
+  //     for (size_t i = left_obstacle_bound_section.end_idx; i <= end_extend_idx;
+  //          ++i) {
+  //       std::get<2>(obstacles_bound->at(i)) = std::fmin(
+  //           std::get<2>(obstacles_bound->at(i)),
+  //           std::get<2>(
+  //               obstacles_bound->at(left_obstacle_bound_section.start_idx)));
+  //     }
+
+  //     if (!externded_left_obstacle_bound_sections->empty() &&
+  //         is_overlap(
+  //             externded_left_obstacle_bound_sections->back(),
+  //             ObstacleBoundSection(start_extend_idx, end_extend_idx, ""))) {
+  //       ADEBUG << "left ovelap";
+  //       externded_left_obstacle_bound_sections->back().end_idx =
+  //           std::max(externded_left_obstacle_bound_sections->back().end_idx,
+  //                    end_extend_idx);
+  //     } else {
+  //       ADEBUG << "left no ovelap";
+  //       externded_left_obstacle_bound_sections->emplace_back(
+  //           start_extend_idx, end_extend_idx,
+  //           left_obstacle_bound_section.obstacle_id);
+  //     }
+
+  //     if (!externded_right_obstacle_bound_sections->empty() &&
+  //         is_overlap(
+  //             externded_right_obstacle_bound_sections->back(),
+  //             ObstacleBoundSection(start_extend_idx, end_extend_idx, ""))) {
+  //       ADEBUG << "right ovelap";
+  //       externded_right_obstacle_bound_sections->back().end_idx =
+  //           std::max(externded_right_obstacle_bound_sections->back().end_idx,
+  //                    end_extend_idx);
+  //     } else {
+  //       ADEBUG << "right no ovelap";
+  //       externded_right_obstacle_bound_sections->emplace_back(
+  //           start_extend_idx, end_extend_idx,
+  //           overlap_sections.front().obstacle_id);
+  //     }
+  //   }
+  // }
+
+  // for (const auto& right_obstacle_bound_section :
+  //      right_obstacle_bound_sections) {
+  //   std::vector<ObstacleBoundSection> overlap_sections;
+  //   for (const auto& left_obstacle_bound_section :
+  //        left_obstacle_bound_sections) {
+  //     // const auto& overlap = overlap_section(right_obstacle_bound_section,
+  //     // left_obstacle_bound_section);
+  //     if (is_overlap(left_obstacle_bound_section,
+  //                    right_obstacle_bound_section)) {
+  //       overlap_sections.push_back(left_obstacle_bound_section);
+  //     }
+  //     if (left_obstacle_bound_section.start_idx >
+  //         right_obstacle_bound_section.end_idx) {
+  //       break;
+  //     }
+  //   }
+  //   if (overlap_sections.empty()) {
+  //     single_right_obstalce_sections.emplace_back(right_obstacle_bound_section);
+  //     externded_right_obstacle_bound_sections->emplace_back(
+  //         right_obstacle_bound_section);
+  //   }
+  // }
+
+  // std::sort(externded_right_obstacle_bound_sections->begin(),
+  //           externded_right_obstacle_bound_sections->end(),
+  //           [](const ObstacleBoundSection& s1, const ObstacleBoundSection& s2) {
+  //             return s1.start_idx < s2.start_idx;
+  //           });
+
+  // /* obstacles are on left side, and extend right lane bound
+  // —————————.     .————————————————————————————————————————— obstacle_bound
+  // ---------|_____|------------------------------------------ lane_bound
+  //              |
+  // ----.        V         .---------------------------------
+  // ————.——————————————————.—————————————————————————————————
+  //       extend lane bound
+  //     |<---------------->|
+  // */
+
+  // // ExtendLaneBound(single_left_obstalce_sections, true, *obstacles_bound,
+  // //                 lane_bound);
+  // // ExtendLaneBound(single_right_obstalce_sections, false, *obstacles_bound,
+  // //                 lane_bound);
+
+  // for (auto& externded_left_obstacle_bound_section : *externded_left_obstacle_bound_sections) {
+  //   std::vector<ObstacleBoundSection> overlap_sections;
+  //   std::string obstacle_id = "";
+  //   for (const auto& left_obstacle_bound_section : left_obstacle_bound_sections) {
+  //     const auto& overlap = overlap_section(externded_left_obstacle_bound_section,
+  //                                           left_obstacle_bound_section);
+  //     double left_l = std::numeric_limits<double>::max(); 
+  //     if (overlap.start_idx <= overlap.end_idx) {
+  //       overlap_sections.push_back(left_obstacle_bound_section);
+  //       if (left_l > std::get<2>(obstacles_bound->at(left_obstacle_bound_section.start_idx))) {
+  //         left_l = std::get<2>(obstacles_bound->at(left_obstacle_bound_section.start_idx));
+  //         obstacle_id = left_obstacle_bound_section.obstacle_id;
+  //       }
+  //     }
+
+  //     if (left_obstacle_bound_section.start_idx >
+  //         externded_left_obstacle_bound_section.end_idx) {
+  //       break;
+  //     }
+  //     ADEBUG << "overlap_sections size: " << overlap_sections.size();
+  //     externded_left_obstacle_bound_section.obs_bounds = overlap_sections;
+  //     externded_left_obstacle_bound_section.obstacle_id = obstacle_id;
+  //   }
+  // }
+
+  // ADEBUG << "externded_right_obstacle_bound_sections size: " << externded_right_obstacle_bound_sections->size();
+  // int i = 0;
+  // for (auto& externded_right_obstacle_bound_section : *externded_right_obstacle_bound_sections) {
+  //   ADEBUG << i;
+  //   ++i;
+  //   std::vector<ObstacleBoundSection> overlap_sections;
+  //   std::string obstacle_id = "";
+  //   for (const auto& right_obstacle_bound_section : right_obstacle_bound_sections) {
+  //     const auto& overlap = overlap_section(externded_right_obstacle_bound_section,
+  //                                           right_obstacle_bound_section);
+  //     double right_l = std::numeric_limits<double>::lowest(); 
+  //     ADEBUG << "overlap.start_idx: " << overlap.start_idx << ", overlap.end_idx: " << overlap.end_idx;
+  //     if (overlap.start_idx <= overlap.end_idx) {
+  //       overlap_sections.push_back(right_obstacle_bound_section);
+  //       if (right_l < std::get<1>(obstacles_bound->at(right_obstacle_bound_section.start_idx))) {
+  //         right_l = std::get<1>(obstacles_bound->at(right_obstacle_bound_section.start_idx));
+  //         obstacle_id = right_obstacle_bound_section.obstacle_id;
+  //       }
+  //     }
+
+  //     if (right_obstacle_bound_section.start_idx >
+  //         externded_right_obstacle_bound_section.end_idx) {
+  //       break;
+  //     }
+  //   }
+  //   ADEBUG << "overlap_sections size: " << overlap_sections.size();
+  //   externded_right_obstacle_bound_section.obs_bounds = overlap_sections;
+  //   externded_right_obstacle_bound_section.obstacle_id = obstacle_id;
+  // }
 
   return true;
 }
