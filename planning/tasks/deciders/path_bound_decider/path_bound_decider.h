@@ -28,6 +28,7 @@ class PathBoundDecider : public Task {
     size_t start_idx;
     size_t end_idx;
     std::string obstacle_id;
+    std::vector<ObstacleBoundSection> obs_bounds;
 
     ObstacleBoundSection() = default;
 
@@ -37,13 +38,45 @@ class PathBoundDecider : public Task {
       start_idx = input_start_idx;
       end_idx = input_end_idx;
       obstacle_id = input_id;
+      obs_bounds.clear();
+    }
+
+    ObstacleBoundSection(
+        const size_t input_start_idx, const size_t input_end_idx,
+        const std::string& input_id,
+        const std::vector<ObstacleBoundSection>& input_obs_bounds) {
+      start_idx = input_start_idx;
+      end_idx = input_end_idx;
+      obstacle_id = input_id;
+      obs_bounds = input_obs_bounds;
     }
 
     ObstacleBoundSection(const ObstacleBoundSection& other) {
       start_idx = other.start_idx;
       end_idx = other.end_idx;
       obstacle_id = other.obstacle_id;
+      obs_bounds = other.obs_bounds;
     }
+
+    ObstacleBoundSection(
+        const ObstacleBoundSection& other,
+        const std::vector<ObstacleBoundSection>& input_obs_bounds) {
+      start_idx = other.start_idx;
+      end_idx = other.end_idx;
+      obstacle_id = other.obstacle_id;
+      obs_bounds = input_obs_bounds;
+    }
+  };
+
+  enum BlockType {
+    kNo = 0,
+    kLaneBound,
+    kLeftObstacleRightLane,
+    kRightObstacleLeftLane,
+    kBothSideObstacleLane,
+    kObstacleLateral,
+    kLeftObstacleLong,
+    kRightObstacleLong,
   };
 
  public:
@@ -175,10 +208,61 @@ class PathBoundDecider : public Task {
       const ReferenceLineInfo& reference_line_info,
       const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
       const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+      const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
       std::vector<std::tuple<double, double, double>>* const lane_bound,
       std::vector<std::tuple<double, double, double>>* const obstacles_bound,
       std::string* const blocking_obstacle_id,
       bool* const is_bound_clear) const;
+
+  void LeftObstacleRightLaneBlockInfo(
+      const int path_blocked_idx,
+      const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
+      const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
+      const std::vector<std::tuple<double, double, double>>& lane_bound,
+      int* const left_blocked_idx,
+      std::string* const blocking_obstacle_id) const;
+
+  void RightObstacleLeftLaneBlockInfo(
+      const int path_blocked_idx,
+      const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+      const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
+      const std::vector<std::tuple<double, double, double>>& lane_bound,
+      int* const right_blocked_idx,
+      std::string* const right_blocking_obstacle_id) const;
+
+
+  void BothSideObstacleLaneBlockInfo(
+      const int path_blocked_idx,
+      const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
+      const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+      const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
+      const std::vector<std::tuple<double, double, double>>& lane_bound,
+      int* const left_blocked_idx,
+      std::string* const left_blocking_obstacle_id,
+      int* const right_blocked_idx,
+      std::string* const right_blocking_obstacle_id) const;
+
+  void ObstacleLateralBlockInfo(
+      const int path_blocked_idx,
+      const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
+      const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+      const std::vector<std::tuple<double, double, double>>& origin_obstacles_bound,
+      int* const left_blocked_idx,
+      std::string* const left_blocking_obstacle_id,
+      int* const right_blocked_idx,
+      std::string* const right_blocking_obstacle_id) const;
+
+  void LeftObstacleLongBlockInfo(
+      const int path_blocked_idx,
+      const std::vector<ObstacleBoundSection>& externded_left_obstacle_bound_sections,
+      int* const left_blocked_idx,
+      std::string* const left_blocking_obstacle_id) const;
+
+  void RightObstacleLongBlockInfo(
+      const int path_blocked_idx,
+      const std::vector<ObstacleBoundSection>& externded_right_obstacle_bound_sections,
+      int* const right_blocked_idx,
+      std::string* const right_blocking_obstacle_id) const;
 
   void FiltTrajectoryKappas(
       const ReferenceLine& reference_line, 
