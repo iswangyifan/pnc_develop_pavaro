@@ -472,7 +472,7 @@ void GriddedPathTimeGraph::CalculateCostAt(const std::shared_ptr<StGraphMessage>
       const double curr_a = 
           2 * ((cost_cr.point().s() - pre_col[r_pre].point().s()) / unit_t_ -
           pre_col[r_pre].GetOptimalSpeed()) / unit_t_;
-      if (curr_a < max_deceleration_ || curr_a > max_acceleration_) {
+      if (curr_a < (max_deceleration_ - 0.1) || curr_a > (max_acceleration_ + 0.1)) {
         continue;
       }
       if (pre_col[r_pre].GetOptimalSpeed() + curr_a * unit_t_ < -kDoubleEpsilon &&
