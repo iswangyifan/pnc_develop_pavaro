@@ -951,6 +951,10 @@ std::string DebugTool::ToLineTypeKeyWord(const uint val) {
 void DebugTool::MarkerTimerCallback() {
   visualization_msgs::msg::MarkerArray marker_array;
   // display tractor model
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  marker_array.markers.push_back(clear_marker);
+  
   visualization_msgs::msg::Marker tractor_marker;
   // tractor_marker.header.frame_id = "local";
   tractor_marker.header.frame_id = "vehicle";
