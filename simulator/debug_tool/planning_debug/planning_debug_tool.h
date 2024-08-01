@@ -331,7 +331,8 @@ class DebugTool : public rclcpp::Node {
 
   enum Color {
     RED = 0,
-    GREEN,
+    GREEN = 1,
+    YELLOW,
   };
   std::unordered_map<std::string, Color>
       traffic_lights_map_;  // <lane_ids, color>
