@@ -489,7 +489,7 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     // trick for open turn light
     pnc::RestrictedLaneType type;
     double preview_s =
-        best_reference_line_info->tractor_sl_boundary().end_s() + 7.0;
+        best_reference_line_info->tractor_sl_boundary().end_s() + 15.0;
     if (best_reference_line_info->reference_line().GetRestrictedLaneType(
             preview_s, &type)) {
       if (type == 0) {
