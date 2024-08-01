@@ -133,6 +133,7 @@ class LaneDecider {
   double non_right_lane_time_ = pnc::Time::NowInSeconds();
   bool is_on_non_rightmost_lane_ = false;
   bool is_left_lane_allowed_enter_ = false;
+  pnc::LaneOrder ego_lane_order_ = pnc::LaneOrder::FIRST_LANE;
 
   LaneChangeDirection change_direction_ = LaneChangeDirection::FORWARD;
   LaneChangeDirection pre_desision_direction_ = LaneChangeDirection::FORWARD;

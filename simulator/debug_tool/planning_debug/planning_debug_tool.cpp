@@ -134,6 +134,9 @@ void DebugTool::TrafficLightsCallback(
     } else if (object.type.type ==
                perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_MOVABLE) {
       traffic_lights_map_[object.box3d.version] = Color::GREEN;
+    } else if (object.type.type ==
+               perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN_UNMOVABLE) {
+      traffic_lights_map_[object.box3d.version] = Color::YELLOW;
     }
   }
 }
@@ -375,6 +378,11 @@ void DebugTool::EmlanesCallback(
             traffic_light_marker.color.g = 1.0;
             traffic_light_marker.color.b = 0.0;
             traffic_light_marker.color.a = 0.5;
+          } else if (light.second == Color::YELLOW) {
+            traffic_light_marker.color.r = 1.0;
+            traffic_light_marker.color.g = 0.8;
+            traffic_light_marker.color.b = 0.0;
+            traffic_light_marker.color.a = 0.7;
           }
           traffic_light_marker.pose.position.x = project_x;
           traffic_light_marker.pose.position.y = project_y;
