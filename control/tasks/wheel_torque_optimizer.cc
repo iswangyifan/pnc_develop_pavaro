@@ -185,8 +185,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
-         << wheel_torque_cmd << ", real wheel torque" <<     
-        local_view.chassis_info->throttle_info().motor_torque_actual();
+         << wheel_torque_cmd << ", real wheel torque"
+         << local_view.chassis_info->throttle_info().motor_torque_actual();
 
   // 7. acceleration and deceleration exchange strategy
   // if (acceleration_cmd >= -0.2) {
@@ -300,23 +300,23 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     wheel_torque_cmd = 0.0;
   }
 
-  // 10. wheel torque rate limit
-  wheel_torque_cmd =
-      pnc::Clamp(wheel_torque_cmd,
-                 previous_wheel_torque_cmd_ -
-                     config_.wheel_torque_rate_limit() * FLAGS_control_period,
-                 previous_wheel_torque_cmd_ +
-                     config_.wheel_torque_rate_limit() * FLAGS_control_period);
-  ADEBUG << "torque_cmd after rate limit: " << wheel_torque_cmd;
-
-  // 11. wheel torque filter
-  if (config_.enable_wheel_torque_filter()) {
-    wheel_torque_cmd = wheel_torque_filter_.Filter(wheel_torque_cmd);
-    ADEBUG << "torque_cmd after filter: " << wheel_torque_cmd;
-  }
-
   // 12. wheel torque physics limit
   if (!config_.enable_negative_torque_dec()) {
+    // 10. wheel torque rate limit
+    wheel_torque_cmd = pnc::Clamp(
+        wheel_torque_cmd,
+        previous_wheel_torque_cmd_ -
+            config_.wheel_torque_rate_limit() * FLAGS_control_period,
+        previous_wheel_torque_cmd_ +
+            config_.wheel_torque_rate_limit() * FLAGS_control_period);
+    ADEBUG << "torque_cmd after rate limit: " << wheel_torque_cmd;
+
+    // 11. wheel torque filter
+    if (config_.enable_wheel_torque_filter()) {
+      wheel_torque_cmd = wheel_torque_filter_.Filter(wheel_torque_cmd);
+      ADEBUG << "torque_cmd after filter: " << wheel_torque_cmd;
+    }
+
     wheel_torque_cmd =
         pnc::Clamp(wheel_torque_cmd, config_.wheel_torque_max_limit(),
                    config_.wheel_torque_min_limit());
