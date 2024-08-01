@@ -33,8 +33,8 @@ GriddedPathTimeGraph::GriddedPathTimeGraph(
   dense_unit_s_ = 0.1;
   sparse_unit_s_ = 0.5;
   dense_dimension_s_ = 101;
-  max_acceleration_ = FLAGS_longitudinal_acceleration_upper_bound; // 2.0
-  max_deceleration_ = -3.0;
+  max_acceleration_ = FLAGS_comfortable_longitudinal_acceleration_upper_bound; // 0.8
+  max_deceleration_ = -2.5;
 
   dp_st_cost_ = std::make_shared<DpStCost>(
       unit_t_, total_length_t_, total_length_s_, obstacles_, init_point_);
@@ -387,13 +387,7 @@ void GriddedPathTimeGraph::CalculateCostAt(const std::shared_ptr<StGraphMessage>
   const uint32_t r = msg->r;
   auto& cost_cr = cost_table_[c][r];
 
-  // 1.计算obstale_cost，如果为无穷大，则停止
-  cost_cr.SetObstacleCost(dp_st_cost_->GetObstacleCost(cost_cr));
-  if (cost_cr.obstacle_cost() > std::numeric_limits<double>::max()) {
-    return;
-  }
-
-  // 2.计算空间潜在cost
+  // 计算空间潜在cost
   cost_cr.SetSpatialPotentialCost(dp_st_cost_->GetSpatialPotentialCost(cost_cr));
 
   const auto& cost_init = cost_table_[0][0];
@@ -425,6 +419,13 @@ void GriddedPathTimeGraph::CalculateCostAt(const std::shared_ptr<StGraphMessage>
     if (CheckOverlapOnDpStGraph(st_graph_data_.st_boundaries(), cost_cr, cost_init)) {
       return;
     }
+    // 计算obstale_cost，如果为无穷大，则停止
+    cost_cr.SetPrePoint(cost_init);
+    cost_cr.SetObstacleCost(dp_st_cost_->GetObstacleCost(cost_cr));
+    if (cost_cr.obstacle_cost() > std::numeric_limits<double>::max()) {
+      return;
+    }
+    cost_cr.SetPrePoint(cost_init);
     // 计算当前点的total_cost
     double total_cost = cost_cr.obstacle_cost() + cost_cr.spatial_potential_cost() +
                         cost_init.total_cost() +
@@ -486,7 +487,12 @@ void GriddedPathTimeGraph::CalculateCostAt(const std::shared_ptr<StGraphMessage>
                                   pre_col[r_pre])) {
         continue;
       }
-
+      // 计算obstale_cost，如果为无穷大，则停止
+      cost_cr.SetPrePoint(pre_col[r_pre]);
+      cost_cr.SetObstacleCost(dp_st_cost_->GetObstacleCost(cost_cr));
+      if (cost_cr.obstacle_cost() > std::numeric_limits<double>::max()) {
+        return;
+      }
       curr_speed_limit = std::fmin(curr_speed_limit, speed_limit_by_index_[r_pre]);
 
       const double cost = cost_cr.obstacle_cost() +
@@ -534,6 +540,12 @@ void GriddedPathTimeGraph::CalculateCostAt(const std::shared_ptr<StGraphMessage>
     }
     if (!prepre_graph_point.pre_point()) {
       continue;
+    }
+    // 计算obstale_cost，如果为无穷大，则停止
+    cost_cr.SetPrePoint(pre_col[r_pre]);
+    cost_cr.SetObstacleCost(dp_st_cost_->GetObstacleCost(cost_cr));
+    if (cost_cr.obstacle_cost() > std::numeric_limits<double>::max()) {
+      return;
     }
     //上上上个点，上上个点，上个点，当前点
     const STPoint& triple_pre_point = prepre_graph_point.pre_point()->point(); 
