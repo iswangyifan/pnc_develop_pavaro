@@ -469,7 +469,7 @@ stage_config: {
       brake_acceleration_rate_limit: 8.0;
       enable_slope_compensation: false
       enable_resistance_force_table: false
-      enable_negative_torque_dec: false
+      enable_negative_torque_dec: true
       resistance_force_table {
         scheduler{
           speed_kph : 10
@@ -718,7 +718,7 @@ stage_config: {
       kappa_threshold: 0.03
       kappa_steer_gain: 10.0
       kappa_lateral_gain: 2.25
-      decelerate_threshold: -2.0
+      decelerate_threshold: -3.0
       decelerate_station_gain: 5.0
       
        lat_err_gain_scheduler: {
@@ -812,7 +812,7 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 5.0
+          ratio: 20.0
         }
         scheduler {
           speed: 20
@@ -940,15 +940,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 20.0
+          ratio: 5.0
         }
         scheduler {
           speed: 20
-          ratio: 20.0
+          ratio: 5.0
         }
         scheduler {
           speed: 25
-          ratio: 20.0
+          ratio: 5.0
         }
       }
 

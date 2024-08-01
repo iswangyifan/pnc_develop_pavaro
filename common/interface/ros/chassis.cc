@@ -69,7 +69,7 @@ void VehicleBodyInfoConversion(
   proto_ptr->set_is_trailer_jointed(msg_ptr->is_trailer_jointed);
   
   // trick, 20240718
-  proto_ptr->set_is_trailer_jointed(false);
+  // proto_ptr->set_is_trailer_jointed(false);
 
   proto_ptr->set_hnp_work_status(static_cast<int>(msg_ptr->hnp_work_status));
   proto_ptr->set_sim_traffic_light(msg_ptr->sim_traffic_light);
