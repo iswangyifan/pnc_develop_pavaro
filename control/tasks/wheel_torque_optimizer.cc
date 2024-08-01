@@ -185,7 +185,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
-         << wheel_torque_cmd;
+         << wheel_torque_cmd << ", real wheel torque" <<     
+        local_view.chassis_info->throttle_info().motor_torque_actual();
 
   // 7. acceleration and deceleration exchange strategy
   // if (acceleration_cmd >= -0.2) {
