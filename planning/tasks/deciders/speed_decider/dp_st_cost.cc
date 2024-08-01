@@ -95,8 +95,8 @@ bool DpStCost::InKeepClearRange(double s) const {
 // 障碍物cost
 double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
 
-  const double thw = FLAGS_longitudinal_follow_time_gap;
-  const double safe_distance = FLAGS_longitudinal_safe_distance;
+  double thw = FLAGS_longitudinal_follow_time_gap;
+  double safe_distance = FLAGS_longitudinal_safe_distance;
 
   // TODO：参数需要从proto读取
   static constexpr double obstalce_weight = 1.0;
@@ -113,11 +113,14 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
   double cost = 0.0;
 
   for (const auto* obstacle : obstacles_.Items()) {
+    // 交通灯
     if (obstacle->is_virtual()) {
-      continue;
+      thw = 0.0;
+      safe_distance = 1.0;
     }
     // TODO: 这个stop的是否放开
     // if (obstacle->longitudinal_decision().has_stop()) {
+    //   ADEBUG << "id " << obstacle->id() << " has stop";
     //   continue;
     // }
 
@@ -150,6 +153,12 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
     if (st_graph_point.pre_point() != nullptr) {
       curr_speed = 
           (st_graph_point.point().s() - st_graph_point.pre_point()->point().s()) / unit_t_;
+    }
+    if (obstacle->is_virtual() && 
+        t == FLAGS_trajectory_time_length && 
+        curr_speed > obstacle->speed() + 1.0) {
+      // ADEBUG << "终端速度超过静止障碍物速度，发生碰撞";
+      return kInf;
     }
     if (s < s_lower) {
       const double follow_distance_s = curr_speed * thw + safe_distance;
@@ -213,7 +222,8 @@ double DpStCost::GetSpeedCost(const STPoint& first,
   }
 
   // 大于速度限制的要进行剪枝，否则会导致优化与粗解的差别过大
-  if (speed > (speed_limit + 1 / 3.6)) {
+  if (init_point_.v() < (speed_limit + 1 / 3.6) && 
+      speed > (speed_limit + 1 / 3.6)) {
     return kInf;
   }
 
