@@ -500,11 +500,17 @@ const bool Frame::NearDestination() const {
       std::hypot(destination_xy.x() - truck_state_.tractor_state().x(),
                  destination_xy.y() - truck_state_.tractor_state().y());
   
-  double left_road_width = 2.0;
-  double right_road_width = 2.0;
+  double left_road_width = 5.0;
+  double right_road_width = 5.0;
   cur_reference_line_info_->reference_line().GetRoadWidth(
       destination_sl.s(), &left_road_width, &right_road_width);
-
+  left_road_width = std::max(left_road_width, 5.0);
+  right_road_width = std::max(right_road_width, 5.0);
+  // ADEBUG << "destination, x: " << destination_xy.x() << ", y: " << destination_xy.y();
+  // ADEBUG << "distance to destination: " << distance
+  //        << ", destination_sl.l(): " << destination_sl.l()
+  //        << ", left_road_width: " << left_road_width
+  //        << ", right_road_width: " << right_road_width;
   if (distance < 200 && 
       destination_sl.l() < left_road_width && 
       destination_sl.l() > -right_road_width) {
