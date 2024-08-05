@@ -96,9 +96,9 @@ if [[ $# -gt 0 ]]
 	fi
 fi
 
-source /deepway/integration/install/setup.bash
+source /deepway/integration/install_x86/setup.bash
 
-source_cmd="source /deepway/integration/install/setup.bash;"
+source_cmd="source /deepway/integration/install_x86/setup.bash;"
 
 # ros2 bag record -a -x /clock -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
 
