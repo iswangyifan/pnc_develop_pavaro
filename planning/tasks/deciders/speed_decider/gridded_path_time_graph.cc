@@ -33,7 +33,7 @@ GriddedPathTimeGraph::GriddedPathTimeGraph(
   dense_unit_s_ = 0.1;
   sparse_unit_s_ = 0.5;
   dense_dimension_s_ = 101;
-  max_acceleration_ = FLAGS_comfortable_longitudinal_acceleration_upper_bound; // 0.8
+  max_acceleration_ = 1.0; // 0.8
   max_deceleration_ = -2.5;
 
   dp_st_cost_ = std::make_shared<DpStCost>(
@@ -408,7 +408,7 @@ void GriddedPathTimeGraph::CalculateCostAt(const std::shared_ptr<StGraphMessage>
     const double acc = 
         2 * (cost_cr.point().s() / unit_t_ - init_point_.v()) / unit_t_;
     //加速度、减速度超出范围，返回
-    if (acc < max_deceleration_ || acc > max_acceleration_) {
+    if (acc < (max_deceleration_ - 0.1) || acc > (max_acceleration_ + 0.1)) {
       return;
     }
     if (init_point_.v() + acc * unit_t_ < -kDoubleEpsilon &&
@@ -521,7 +521,7 @@ void GriddedPathTimeGraph::CalculateCostAt(const std::shared_ptr<StGraphMessage>
     const double curr_a = 
         2 * ((cost_cr.point().s() - pre_col[r_pre].point().s()) / unit_t_ -
         pre_col[r_pre].GetOptimalSpeed()) / unit_t_;
-    if (curr_a > max_acceleration_ || curr_a < max_deceleration_) {
+    if (curr_a < (max_deceleration_ - 0.1) || curr_a > (max_acceleration_ + 0.1)) {
       continue;
     }
     if (pre_col[r_pre].GetOptimalSpeed() + curr_a * unit_t_ < -kDoubleEpsilon &&
