@@ -371,6 +371,27 @@ void TruckModelOptimizer::TrickLocalizeError() {
       init_state_(0) = l;
     }
   }
+
+  if (!is_replan_ && IsADCInRightTurn() && init_speed_ < 20.0 / 3.6) {
+    if (std::fabs(init_state_(0)) > std::fabs(last_init_l_) + pnc::kMathEpsilon) {
+      ADEBUG << "Trick Localiza error in right turn.";
+      constexpr double l_min = 0.00;
+      constexpr double l_max = 0.01;
+      double speed = init_speed_;
+      if (speed < 2.0 / 3.6) {
+        speed = 2.0 / 3.6;
+      } else if (speed > 22.22) {
+        speed = 22.22;
+      }
+      double speed_ratio = speed / 22.22 * 0.01;
+      double l_amend = l_min * (1.0 - speed_ratio) + speed_ratio * l_max;
+      ADEBUG << "l_amend: " << l_amend;
+      double l = last_init_l_ > 0.0 ? std::fmax(0.0, last_init_l_ - l_amend)
+                                    : std::fmin(0.0, last_init_l_ + l_amend);
+      init_state_(0) = l;
+    }
+  }
+
   last_init_l_ = init_state_(0);
 }
 
