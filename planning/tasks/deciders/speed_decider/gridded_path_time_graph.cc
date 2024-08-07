@@ -34,7 +34,7 @@ GriddedPathTimeGraph::GriddedPathTimeGraph(
   sparse_unit_s_ = 0.5;
   dense_dimension_s_ = 101;
   max_acceleration_ = 1.0; // 0.8
-  max_deceleration_ = -2.5;
+  max_deceleration_ = -4.0;
 
   dp_st_cost_ = std::make_shared<DpStCost>(
       unit_t_, total_length_t_, total_length_s_, obstacles_, init_point_);
