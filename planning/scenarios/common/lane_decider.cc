@@ -871,7 +871,7 @@ bool LaneDecider::CheckAheadObsIsStatic(
     double ego_speed = cur_reference_line_info_->truck_state()
                                .tractor_state()
                                .linear_velocity();
-    if (obst_ptr && obst_ptr->is_static() &&
+    if (obst_ptr &&
         obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
         !IsObstacleNearStopLine(frame, obst_ptr)) {
       ADEBUG << "static obstacle speed = " << obst_ptr->speed();
@@ -1071,8 +1071,7 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
   if (current_lane_front_obs_index_ >= 0) {
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
     if (obst_ptr) {
-      if (obst_ptr->is_static() &&
-          obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
+      if (obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
         counter = 0;
         return false;
       }
@@ -1882,7 +1881,8 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
         current_lane_front_obs_index_ >= 0 &&
         current_lane_closest_obs_dist_front_ < 20.0) {
       auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
-      if (obst_ptr && obst_ptr->is_static() &&
+      if (obst_ptr &&
+          obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
           cur_reference_line_info_->truck_state()
                   .tractor_state()
                   .linear_velocity() < speed_avoid_static_obtacle) {
@@ -1896,7 +1896,8 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
         current_lane_closest_obs_dist_front_ < 20.0 &&
         current_lane_closest_obs_dist_front_ > 5.0) {
       auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
-      if (obst_ptr && obst_ptr->is_static()) {
+      if (obst_ptr &&
+          obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
         ADEBUG << "Avoid near front obstacle, set cuise speed to 0.0";
         ref->set_cruise_speed(0.1);
       }
