@@ -70,4 +70,6 @@ message ADCTrajectory {
   optional bool hnp_exit_req = 24 [default = false];
 
   optional LaneBorrowStatus lane_borrow_status = 25;
+
+  optional bool reach_destination_stop = 26 [default = false];
 }
