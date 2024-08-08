@@ -18,6 +18,7 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   msg_ptr->replan_reason = proto.replan_reason();
   msg_ptr->pull_over_hold_req = proto.pull_over_hold_req();
   msg_ptr->hnp_exit_req = proto.hnp_exit_req();
+  msg_ptr->reach_destination_stop = proto.reach_destination_stop();
 
   common_msgs::msg::TrajectoryPoint point_temp;
   msg_ptr->trajectory_point.clear();
@@ -353,6 +354,7 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   proto->set_replan_reason(msg_ptr->replan_reason);
   proto->set_pull_over_hold_req(msg_ptr->pull_over_hold_req);
   proto->set_hnp_exit_req(msg_ptr->hnp_exit_req);
+  proto->set_reach_destination_stop(msg_ptr->reach_destination_stop);
 
   pnc::TrajectoryPoint point_temp;
   std::vector<pnc::TrajectoryPoint> point_temp_vec;
