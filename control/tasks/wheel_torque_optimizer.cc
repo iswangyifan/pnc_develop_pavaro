@@ -124,7 +124,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                     1.0)));
 
   acceleration_cmd_kinematic_ =
-      pnc::Clamp(acceleration_cmd_kinematic_, -3.0, 0.0);
+      pnc::Clamp(acceleration_cmd_kinematic_, -2.5, 0.0);
   ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_
          << ", path_remain_: " << path_remain_;
 
@@ -295,6 +295,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   // if vehicle not in gear D, set wheel torque to zero.
+  ADEBUG << "real gear position: "
+         << local_view.chassis_info->gear_info().gearbox_actual();
   if (local_view.chassis_info->gear_info().gearbox_actual() !=
       pnc::GearPosition::GEAR_D) {
     wheel_torque_cmd = 0.0;
