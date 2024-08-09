@@ -428,6 +428,25 @@ inline std::string ToObsSubTypeString(int val) {
   }
 };
 
+inline std::string ToPredictionManeuverTypeString(int val) {
+  switch (val) {
+    case 0:
+      return "UNKNOWN";
+    case 1:
+      return "STATIONARY";
+    case 2:
+      return "MOVING";
+    case 3:
+      return "LEFT_CHANGE";
+    case 4:
+      return "STRAIGHT";
+    case 5:
+      return "RIGHT_CHANGE";
+    default:
+      return "UNKNOWN";
+  }
+}
+
 }  // namespace simulator
 }  // namespace deepway
 
