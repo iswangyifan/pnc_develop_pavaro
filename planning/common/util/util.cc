@@ -139,10 +139,7 @@ bool CanStopBeforeStopLine(const double front_edge_s, const double stop_line_s,
     return true;
   }
 
-  double stop_distance = 0.0;
-    if (stop_line_s > front_edge_s) {
-    stop_distance = stop_line_s - front_edge_s;
-  }
+  double stop_distance = stop_line_s - front_edge_s;
   if (stop_distance < pnc::kMathEpsilon) {
     return false;
   }

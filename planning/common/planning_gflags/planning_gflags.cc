@@ -59,6 +59,7 @@ DEFINE_double(speed_lon_decision_horizon, 200.0,
 
 DEFINE_double(default_cruise_speed, 5.0, "default cruise speed");
 DEFINE_double(ramp_cruise_speed, 11.1, "ramp cruise speed");
+DEFINE_double(traffic_light_cruise_speed, 10.0, "traffic light cruise speed");
 DEFINE_double(trajectory_time_length, 8.0, "Trajectory time length");
 DEFINE_double(
     trajectory_time_min_interval, 0.02,
