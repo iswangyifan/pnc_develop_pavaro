@@ -143,6 +143,13 @@ class Frame {
   void TrafficLightDecider();
   void RightTurnYieldDecider();
   void CalculateNearestStopLine();
+  bool GetNearestTrafficLight(pnc::TrafficLight* const nearest_light);
+  void AdjustCruiseSpeedForTrafficLight(
+      const bool& has_valid_nearest_traffic_light,
+      const pnc::TrafficLight& nearest_light,
+      const double& distance_to_stop_line);
+  bool CheckGreenLightBlinking(const bool& has_valid_nearest_traffic_light,
+                               const pnc::TrafficLight& nearest_light);
 
   std::string FindExactAdjacentLaneId(const std::string& lane_id,
                                       const int lane_order,
@@ -179,6 +186,8 @@ class Frame {
   std::tuple<bool, int, pnc::Vec2d> nearest_stop_line_; // <is_valid, id, center>
   static int stopped_stop_line_id_;
   static std::deque<bool> light_color_queue_; // true: green, false: other
+  static bool can_see_traffic_light_;
+  static bool set_cruise_speed_for_traffic_light_;
 };
 
 }  // namespace planning

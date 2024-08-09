@@ -24,6 +24,8 @@ std::string Frame::last_ego_lane_id_;
 int Frame::traffic_light_red_counter_ = 0;
 int Frame::stopped_stop_line_id_ = 0;
 std::deque<bool> Frame::light_color_queue_;
+bool Frame::can_see_traffic_light_ = false;
+bool Frame::set_cruise_speed_for_traffic_light_ = false;
 
 bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
@@ -700,8 +702,11 @@ void Frame::TrafficLightDecider() {
   if (!std::get<0>(nearest_stop_line_)) {
     traffic_light_red_counter_ = 0;
     light_color_queue_.clear();
+    can_see_traffic_light_ = false;
+    set_cruise_speed_for_traffic_light_ = false;
     return;
   }
+
   pnc::SLPoint stop_line_center_sl;
   if (!reference_line.XYToSL(std::get<2>(nearest_stop_line_),
                              &stop_line_center_sl)) {
@@ -714,80 +719,35 @@ void Frame::TrafficLightDecider() {
     return;
   }
 
-  const double front_axel_buffer = 4.0;
-  double ego_front_axel_s =
-      cur_reference_line_info_->tractor_sl_boundary().end_s() -
-      pnc::TruckConfigProvider::GetConfig()
-          .tractor_config().front_overhang_length() - front_axel_buffer;
-  ADEBUG << "ego_front_axel_s: " << ego_front_axel_s
-         << ", stop_line_s: " << stop_line_s;
-  
-  double distance = stop_line_s - ego_front_axel_s;
-  if (distance < 0.0 || distance > 120.0) {
-    ADEBUG << "Stop line's distance not in [0.0, 120]";
+  double ego_front_end_s =
+      cur_reference_line_info_->tractor_sl_boundary().end_s();
+  double ego_rear_axel_s =
+      cur_reference_line_info_->trailer_sl_boundary_vailed()
+          ? (cur_reference_line_info_->trailer_sl_boundary().start_s() +
+             pnc::TruckConfigProvider::GetConfig()
+                 .trailer_config().back_overhang_length())
+          : (cur_reference_line_info_->tractor_sl_boundary().start_s() +
+             pnc::TruckConfigProvider::GetConfig()
+                 .tractor_config().back_overhang_length());
+  double front_end_to_stop_line = stop_line_s - ego_front_end_s;
+  double rear_axel_to_stop_line = stop_line_s - ego_rear_axel_s;
+  ADEBUG << "front_end_to_stop_line: " << front_end_to_stop_line
+         << ", rear_axel_to_stop_line: " << rear_axel_to_stop_line
+         << ", ego_front_end_s: " << ego_front_end_s
+         << ", ego_rear_axel_s: " << ego_rear_axel_s
+         << ", stop_line_s: " << stop_line_s << ", trailer_sl_boundary_vailed: "
+         << cur_reference_line_info_->trailer_sl_boundary_vailed();
+  if (rear_axel_to_stop_line < 0.0 || rear_axel_to_stop_line > 120.0) {
+    ADEBUG << "rear_axel_to_stop_line distance not in [0.0, 120]";
     return;
   }
 
-  double nearest_light_distance = std::numeric_limits<double>::infinity();
-  bool has_valid_nearest_traffic_light = false;
   pnc::TrafficLight nearest_light;
-  for (const auto& light : local_view_.traffic_lights->traffic_light()) {
-    ADEBUG << "traffic light, laneids: " << light.lane_ids()
-           << ", x: " << light.position().x() << ", color: " << light.color();
-    bool traffic_light_in_lane = false;
-    for (const auto lane_id : reference_line.GetHdMapLaneIds()) {
-      std::string current_id = lane_id;
-      current_id += ',';
-      if (light.lane_ids().find(current_id) != std::string::npos) {
-        traffic_light_in_lane = true;
-        break;
-      }
-    }
-    if (light.position().x() < nearest_light_distance &&
-        traffic_light_in_lane) {
-      has_valid_nearest_traffic_light = true;
-      nearest_light_distance = light.position().x();
-      nearest_light = light;
-    }
-  }
-
-  if (has_valid_nearest_traffic_light &&
-      nearest_light.color() == pnc::TrafficLight::GREEN) {
-    light_color_queue_.push_back(true);
-  } else {
-    light_color_queue_.push_back(false);
-  }
-  if (light_color_queue_.size() > 25) {
-    light_color_queue_.pop_front();
-  }
-  bool is_blinking = false;
-  if (!light_color_queue_.empty()) {
-    int size = static_cast<int>(light_color_queue_.size());
-    int i = 0, j = 0, k = 0;
-    while (i < size && j < size && k < size) {
-      if (!light_color_queue_[i] && !light_color_queue_[j] &&
-          !light_color_queue_[k]) {
-        i++;
-        j++;
-        k++;
-      } else if (light_color_queue_[i] && light_color_queue_[j] &&
-                 light_color_queue_[k]) {
-        j++;
-        k++;
-      } else if (light_color_queue_[i] && !light_color_queue_[j] &&
-                 !light_color_queue_[k]) {
-        k++;
-      } else if (light_color_queue_[i] && !light_color_queue_[j] &&
-                 light_color_queue_[k]) {
-        break;
-      }
-    }
-    if (j > i && k - j > 2 && k < size) {
-      is_blinking = true;
-    }
-    ADEBUG << "is_blinking: " << (is_blinking ? "true" : "false")
-           << ", i: " << i << ", j: " << j << ", k: " << k;
-  }
+  bool has_valid_nearest_traffic_light = GetNearestTrafficLight(&nearest_light);
+  AdjustCruiseSpeedForTrafficLight(has_valid_nearest_traffic_light,
+                                   nearest_light, front_end_to_stop_line);
+  bool is_blinking =
+      CheckGreenLightBlinking(has_valid_nearest_traffic_light, nearest_light);
 
   const int max_counter = 15;
   const int counter_threshold = 5;
@@ -817,34 +777,64 @@ void Frame::TrafficLightDecider() {
       }
     }
   }
-
   ADEBUG << "traffic_light_red_counter_: " << traffic_light_red_counter_;
 
   if (traffic_light_red_counter_ > counter_threshold || is_blinking) {
-    double min_acc = -4.0;
-    double min_jerk = -3.0;
+    const double stop_buffer = -3.0;
+    double stop_distance = 0.0;;
+    double min_acc = -6.0;
+    double min_jerk = -8.0;
+    bool can_stop_before_stop_line = true;
+    bool can_stop_rear_axel_before_stop_line = true;
     if (is_blinking && traffic_light_red_counter_ <= counter_threshold) {
       ADEBUG << "Green light is blinking, use comfortable acc and jerk";
       min_acc = -2.5;
       min_jerk = -1.0;
-    }
-    bool can_stop_before_stop_line = planning::util::CanStopBeforeStopLine(
-        ego_front_axel_s, stop_line_s, planning_start_point_.v(),
+      can_stop_before_stop_line = planning::util::CanStopBeforeStopLine(
+        ego_front_end_s, stop_line_s, planning_start_point_.v(),
         planning_start_point_.a(), min_jerk, min_acc);
-    ADEBUG << "can_stop_before_stop_line: " << can_stop_before_stop_line
-           << ", init_v: " << planning_start_point_.v()
-           << ", init_a: " << planning_start_point_.a();
-    if (!can_stop_before_stop_line) {
-      ADEBUG
-          << "stop distance is small for slow down comfortably, SKIP red light";
-      return;
+      ADEBUG << "can_stop_before_stop_line: " << can_stop_before_stop_line
+             << ", init_v: " << planning_start_point_.v()
+             << ", init_a: " << planning_start_point_.a();
+      if (!can_stop_before_stop_line) {
+        ADEBUG << "green light blinking, stop distance is small for slow down "
+                  "comfortably, SKIP!";
+        return;
+      }
+      stop_distance = stop_buffer;
+      ADEBUG << "green light blinking, stop comfortably";
+    } else {
+      can_stop_before_stop_line = planning::util::CanStopBeforeStopLine(
+          ego_front_end_s, stop_line_s, planning_start_point_.v(),
+          planning_start_point_.a(), min_jerk, min_acc);
+      can_stop_rear_axel_before_stop_line =
+          planning::util::CanStopBeforeStopLine(
+              ego_rear_axel_s, stop_line_s, planning_start_point_.v(),
+              planning_start_point_.a(), min_jerk, min_acc);
+      ADEBUG << "can_stop_before_stop_line: " << can_stop_before_stop_line
+             << ", can_stop_rear_axel_before_stop_line: "
+             << can_stop_rear_axel_before_stop_line
+             << ", init_v: " << planning_start_point_.v()
+             << ", init_a: " << planning_start_point_.a();
+      if (can_stop_before_stop_line) {
+        ADEBUG << "can stop before stop line";
+        stop_distance = stop_buffer;
+      } else if (can_stop_rear_axel_before_stop_line) {
+        ADEBUG << "cannot stop before stop line, can stop rear axel before "
+                  "stop line";
+        stop_distance = stop_buffer - (ego_front_end_s - ego_rear_axel_s);
+      } else {
+        ADEBUG << "cannot stop rear axel before stop line, SKIP red light";
+        return;
+      }
     }
-    ADEBUG << "Create stop wall for red traffic light, stop_line_s: "
-           << stop_line_s
-           << ", nearest_light_distance: " << nearest_light_distance;
+
     const std::string stop_wall_id = "8500000" + reference_line.id();
     const double stop_wall_length = 0.5;
     const double stop_wall_width = 12.0;
+    stop_distance += stop_wall_length / 2;
+    ADEBUG << "Create stop wall for red traffic light, stop_line_s: "
+           << stop_line_s << ", stop_distance: " << stop_distance;
     const auto* obstacle =
         CreateStopObstacle(cur_reference_line_info_, stop_wall_id, stop_line_s,
                            stop_wall_length, stop_wall_width);
@@ -852,8 +842,6 @@ void Frame::TrafficLightDecider() {
       AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
       return;
     }
-    const double stop_buffer = -3.0;
-    const double stop_distance = stop_wall_length / 2 + stop_buffer;
     planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
                                       cur_reference_line_info_);
     if (left_reference_line_info_ != nullptr) {
@@ -986,6 +974,111 @@ void Frame::CalculateNearestStopLine() {
     }
   }
   return;
+}
+
+bool Frame::GetNearestTrafficLight(pnc::TrafficLight* const nearest_light) {
+  double nearest_light_distance = std::numeric_limits<double>::infinity();
+  bool has_valid_nearest_traffic_light = false;
+  for (const auto& light : local_view_.traffic_lights->traffic_light()) {
+    ADEBUG << "traffic light, laneids: " << light.lane_ids()
+           << ", x: " << light.position().x() << ", color: " << light.color();
+    bool traffic_light_in_lane = false;
+    for (const auto lane_id :
+         cur_reference_line_info_->reference_line().GetHdMapLaneIds()) {
+      std::string current_id = lane_id;
+      current_id += ',';
+      if (light.lane_ids().find(current_id) != std::string::npos) {
+        traffic_light_in_lane = true;
+        break;
+      }
+    }
+    if (light.position().x() < nearest_light_distance &&
+        traffic_light_in_lane) {
+      has_valid_nearest_traffic_light = true;
+      nearest_light_distance = light.position().x();
+      *nearest_light = light;
+    }
+  }
+  return has_valid_nearest_traffic_light;
+}
+
+void Frame::AdjustCruiseSpeedForTrafficLight(
+    const bool& has_valid_nearest_traffic_light,
+    const pnc::TrafficLight& nearest_light,
+    const double& distance_to_stop_line) {
+  if (!can_see_traffic_light_ && has_valid_nearest_traffic_light) {
+    can_see_traffic_light_ = true;
+    if (nearest_light.color() == pnc::TrafficLight::GREEN) {
+      set_cruise_speed_for_traffic_light_ = true;
+    }
+  }
+  ADEBUG << "can_see_traffic_light_: " << can_see_traffic_light_
+         << ", set_cruise_speed_for_traffic_light_: "
+         << set_cruise_speed_for_traffic_light_;
+  const double start_slow_down_distance = 80.0;
+  if (set_cruise_speed_for_traffic_light_ && distance_to_stop_line > 0 &&
+      distance_to_stop_line < start_slow_down_distance) {
+    double target_speed = FLAGS_traffic_light_cruise_speed;
+    double speed_limit = 80.0 / 3.6;
+    if (FLAGS_enable_map_speed_limit &&
+        !cur_reference_line_info_->reference_line().GetSpeedLimitFromS(
+            cur_reference_line_info_->tractor_sl_boundary().end_s(),
+            &speed_limit)) {
+      AERROR << "Error in get frenet points speed limit";
+    }
+    double cruise_speed =
+        std::min(cur_reference_line_info_->cruise_speed(), speed_limit);
+    if (target_speed < cruise_speed) {
+      target_speed =
+          cruise_speed + (distance_to_stop_line - start_slow_down_distance) /
+                             start_slow_down_distance *
+                             (cruise_speed - target_speed);
+      cur_reference_line_info_->set_cruise_speed(target_speed);
+      ADEBUG << "set cruise speed for traffic light to: " << target_speed;
+    }
+  }
+}
+
+bool Frame::CheckGreenLightBlinking(const bool& has_valid_nearest_traffic_light,
+                                    const pnc::TrafficLight& nearest_light) {
+  bool is_blinking = false;
+  if (has_valid_nearest_traffic_light &&
+      nearest_light.color() == pnc::TrafficLight::GREEN) {
+    light_color_queue_.push_back(true);
+  } else {
+    light_color_queue_.push_back(false);
+  }
+  if (light_color_queue_.size() > 25) {
+    light_color_queue_.pop_front();
+  }
+  if (!light_color_queue_.empty()) {
+    int size = static_cast<int>(light_color_queue_.size());
+    int i = 0, j = 0, k = 0;
+    while (i < size && j < size && k < size) {
+      if (!light_color_queue_[i] && !light_color_queue_[j] &&
+          !light_color_queue_[k]) {
+        i++;
+        j++;
+        k++;
+      } else if (light_color_queue_[i] && light_color_queue_[j] &&
+                 light_color_queue_[k]) {
+        j++;
+        k++;
+      } else if (light_color_queue_[i] && !light_color_queue_[j] &&
+                 !light_color_queue_[k]) {
+        k++;
+      } else if (light_color_queue_[i] && !light_color_queue_[j] &&
+                 light_color_queue_[k]) {
+        break;
+      }
+    }
+    if (j > i && k - j > 2 && k < size) {
+      is_blinking = true;
+    }
+    ADEBUG << "is_blinking: " << (is_blinking ? "true" : "false")
+           << ", i: " << i << ", j: " << j << ", k: " << k;
+  }
+  return is_blinking;
 }
 
 void Frame::Reset() {
