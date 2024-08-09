@@ -643,15 +643,23 @@ void DebugTool::PredictionObstaclesCallback(
 
     std::stringstream ss;
     ss << std::fixed;
-    // if (msg->header.version == 99999) {
-    //   ss << "t:" << obstacle.tracking_time << " ";
-    // }
     ss << "id:" << obstacle.id << "\n"
        << "type:" << ToObsTypeString(obstacle.type)
        << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"
-       << "x:" << obstacle.position.x << " y:" << obstacle.position.y << "\n"
-       << "heading:" << obstacle.theta << " v:" << obstacle_speed << "\n"
-       << "length:" << obstacle.length << " width:" << obstacle.width << "\n";
+       << "x:" << std::fixed << std::setprecision(3) << obstacle.position.x
+       << " y:" << std::fixed << std::setprecision(3) << obstacle.position.y
+       << "\n"
+       << "heading:" << std::fixed << std::setprecision(3) << obstacle.theta
+       << " v:" << std::fixed << std::setprecision(3) << obstacle_speed << "\n"
+       << "length:" << std::fixed << std::setprecision(3) << obstacle.length
+       << " width:" << std::fixed << std::setprecision(3) << obstacle.width
+       << "\n"
+       << "maneuver_type:"
+       << ToPredictionManeuverTypeString(
+              pre_obstacle.prediction_trajectory[0].maneuver_type)
+       << "\n"
+       << "maneuver_pr:" << std::fixed << std::setprecision(3)
+       << pre_obstacle.prediction_trajectory[0].probability << "\n";
     marker.text = ss.str();
 
     marker_array.markers.push_back(std::move(marker));
