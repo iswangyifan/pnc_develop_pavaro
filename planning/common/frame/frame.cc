@@ -1008,10 +1008,16 @@ void Frame::AdjustCruiseSpeedForTrafficLight(
     const double& distance_to_stop_line) {
   if (!can_see_traffic_light_ && has_valid_nearest_traffic_light) {
     can_see_traffic_light_ = true;
+    // if the light seen at the first glance is green, slow down by reset cruise
+    // speed; else, not set cruise speed
     if (nearest_light.color() == pnc::TrafficLight::GREEN) {
       set_cruise_speed_for_traffic_light_ = true;
     }
   }
+
+  // alway slow down before traffic light
+  set_cruise_speed_for_traffic_light_ = true;
+  
   ADEBUG << "can_see_traffic_light_: " << can_see_traffic_light_
          << ", set_cruise_speed_for_traffic_light_: "
          << set_cruise_speed_for_traffic_light_;
