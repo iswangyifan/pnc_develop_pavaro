@@ -11,6 +11,7 @@ import "error_code.proto";
 message PredictionTrajectory {
   optional double probability = 1;
   optional pnc.Trajectory trajectory = 2;
+  optional uint32 maneuver_type = 3;
 }
 
 message PredictionObstacle {

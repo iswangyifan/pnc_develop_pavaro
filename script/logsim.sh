@@ -1,5 +1,8 @@
 #!/bin/bash
 
+rm -rf /deepway/core/*
+rm -rf /deepway/log/*
+
 core_dir=/deepway/core
 [ ! -d ${core_dir} ] && mkdir -p ${core_dir}
 ulimit -c unlimited

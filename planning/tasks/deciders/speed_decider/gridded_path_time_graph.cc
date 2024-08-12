@@ -353,7 +353,7 @@ bool GriddedPathTimeGraph::RetrieveSpeedProfile(SpeedData* const speed_data) {
   }
 
   // 填充直到8s的点
-    if (speed_profile.back().t() < FLAGS_trajectory_time_length) {
+  if (speed_profile.back().t() < FLAGS_trajectory_time_length) {
     double s = speed_profile.back().s();
     double v = speed_profile.back().v();
     for (double t = speed_profile.back().t() + unit_t_; 
