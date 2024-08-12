@@ -48,8 +48,10 @@ Obstacle::Obstacle(const std::string& id,
 Obstacle::Obstacle(const std::string& id,
                    const pnc::PerceptionObstacle& perception_obstacle,
                    const pnc::Trajectory& trajectory,
-                   const bool is_static)
+                   const bool is_static,
+                   const uint32_t maneuver_type)
     : Obstacle(id, perception_obstacle, is_static) {
+  maneuver_type_ = static_cast<ManeuverType>(maneuver_type);
   trajectory_ = trajectory;
   auto& trajectory_points = *trajectory_.mutable_trajectory_point();
   double cumulative_s = 0.0;
@@ -204,7 +206,8 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
       obstacles.emplace_back(new Obstacle(
           obstacle_id, temp_prediction_obstacle.perception_obstacle(),
           prediction_trajectory->trajectory(),
-          temp_prediction_obstacle.is_static()));
+          temp_prediction_obstacle.is_static(),
+          prediction_trajectory->maneuver_type()));
       ++trajectory_index;
     }
   }

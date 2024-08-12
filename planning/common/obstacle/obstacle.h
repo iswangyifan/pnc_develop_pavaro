@@ -23,6 +23,13 @@
 namespace deepway {
 namespace planning {
 
+enum ManeuverType {
+  INVALID = 0,
+  LEFT,
+  STRAIGHT,
+  RIGHT,
+};
+
 class Obstacle {
  public:
   Obstacle() = default;
@@ -35,7 +42,8 @@ class Obstacle {
   Obstacle(const std::string& id,
            const pnc::PerceptionObstacle& perception_obstacle,
            const pnc::Trajectory& tajectory,
-           const bool is_static);
+           const bool is_static,
+           const uint32_t maneuver_type);
 
   const std::string& id() const { return id_; }
   void set_id(const std::string id) { id_ = id; }
@@ -44,6 +52,7 @@ class Obstacle {
   bool is_static() const { return is_static_; }
   bool is_virtual() const { return is_virtual_; }
   bool is_caution() const { return is_caution_; }
+  ManeuverType maneuver_type() const { return maneuver_type_; }
 
   pnc::Box2d bounding_box() const { return bounding_box_; }
   pnc::Box2d GetBoundingBoxAtTime(const double t);
@@ -133,6 +142,8 @@ class Obstacle {
   ObjectDecisionType longitudinal_decision_;
   ObjectDecisionType lateral_decision_;
   
+  ManeuverType maneuver_type_;
+
 };
 
 typedef IndexedList<std::string, Obstacle> IndexedObstacles;

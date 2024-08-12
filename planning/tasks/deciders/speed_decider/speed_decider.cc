@@ -76,11 +76,16 @@ bool SpeedDecider::Process(
                                 path_decision->obstacles(), 
                                 planning_start_point, 
                                 reference_line_info_);
+
   SpeedData* speed_data = reference_line_info_->mutable_speed_data();
   if (!st_graph.Search(speed_data)) {
-    AERROR << "failed to search graph with dynamic programming.";
-    return false;
+    AERROR << "failed to solve with DP.";
+    if (!OnLaneForwardSimulation(speed_data)) {
+      AERROR << "failed to solve with on lane forward simulation.";
+      return false;
+    }
   }
+
   if (!MakeObjectsDecision(speed_data)) {
     AERROR << "Make Objects Decision failed";
     return false;
@@ -527,6 +532,176 @@ bool SpeedDecider::UpdateSpeedData(
   // ADEBUG << speed_data->DebugString();
   return true;
 };
+
+bool SpeedDecider::HasKmerge() {
+  // 合并车道距离多远
+  pnc::SLPoint truck_sl;
+  pnc::Vec2d truck_xy{frame_->planning_start_point().path_point().x(),
+                      frame_->planning_start_point().path_point().y()};
+  frame_->GetCurrentReferenceLineInfo()->reference_line().XYToSL(truck_xy, &truck_sl);
+  auto current_id = frame_->GetCurrentReferenceLineInfo()->reference_line().id();
+  double dist_backward = 0.0;
+  double dist_forward = 0.0;
+  RoadTopologyHelper::Instance()->DistanceIntoOverlap(
+      current_id, truck_sl.s(), &dist_backward, &dist_forward);
+  ADEBUG << "dist_forward: " << dist_forward;
+  if (dist_forward > 50.0) {
+    ADEBUG << "距离合并点超过50m, 非合并场景";
+    return false;
+  }
+  // 左合并还是右合并，更新左右考虑的障碍物范围（合并车道场景）
+  auto left_reference_line_info = frame_->GetLeftReferenceLineInfo();
+  auto right_reference_line_info = frame_->GetRightReferenceLineInfo();
+  std::string ego_lane_id = reference_line_info_->path_id();
+  if (left_reference_line_info != nullptr) {
+    std::string left_lane_id = left_reference_line_info->path_id();
+    if (RoadTopologyHelper::Instance()->OverlapType(ego_lane_id, left_lane_id)
+            == OverlapInfo::Type::KMerge) {
+      left_lateral_buffer_ = 1.8 + 3.6;
+      right_lateral_buffer_ = -1.8;
+      ADEBUG << "Ego lane merge left.";
+      return true;
+    }
+  }
+  if (right_reference_line_info != nullptr) {
+    std::string right_lane_id = right_reference_line_info->path_id();
+    if (RoadTopologyHelper::Instance()->OverlapType(ego_lane_id, right_lane_id)
+            == OverlapInfo::Type::KMerge) {
+      left_lateral_buffer_ = 1.8;
+      right_lateral_buffer_ = -(1.8 + 3.6);
+      ADEBUG << "Ego lane merge right.";
+      return true;
+    }
+  }
+
+  left_lateral_buffer_ = 1.8;
+  right_lateral_buffer_ = -1.8;
+
+  return false;
+}
+
+/******
+ * 交互推演求解：
+ * 1.IDM模型计算加速度
+ * 2.更新状态
+ ******/
+bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  double ego_front_edge_to_center = pnc::TruckConfigProvider::GetConfig()
+                                    .tractor_config()
+                                    .front_edge_to_center() - 1.0;
+  // 确定领航车
+  Obstacle* leading_vehicle = nullptr;
+  constexpr bool kRameMerge = false; // 是否考虑匝道，现阶段不考虑，false
+  if (!kRameMerge) { // 不考虑匝道合并场景
+    const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
+    for (const auto* boundary : st_graph_data.st_boundaries()) {
+      ADEBUG << "交互障碍物-id, maneuver_type: " 
+            << boundary->id() << ", "
+            << path_decision->Find(boundary->id())->maneuver_type();
+      Obstacle* obstacle = path_decision->Find(boundary->id());
+      if (leading_vehicle == nullptr && 
+          obstacle->bounding_box().max_x() >= ego_front_edge_to_center) {
+        leading_vehicle = const_cast<Obstacle*>(obstacle);
+      } else if (obstacle->bounding_box().max_x() >= ego_front_edge_to_center &&
+          obstacle->bounding_box().max_x() < leading_vehicle->bounding_box().max_x()) {
+        leading_vehicle = const_cast<Obstacle*>(obstacle);
+      }
+    }
+  } else { // 考虑匝道合并场景
+    for (const auto* obstacle : path_decision->obstacles().Items()) {
+      ADEBUG << "交互障碍物-id, maneuver_type: " 
+            << obstacle->id() << ", "
+            << obstacle->maneuver_type();
+      // 跳过大于左右范围的车辆
+      if (obstacle->bounding_box().center_y() > left_lateral_buffer_ || 
+          obstacle->bounding_box().center_y() < right_lateral_buffer_) {
+        continue;
+      }
+      // 以车头前边缘位置来确定领航车
+      if (leading_vehicle == nullptr && 
+          obstacle->bounding_box().max_x() >= ego_front_edge_to_center) {
+        leading_vehicle = const_cast<Obstacle*>(obstacle);
+      } else if (obstacle->bounding_box().max_x() >= ego_front_edge_to_center &&
+                obstacle->bounding_box().max_x() < 
+                leading_vehicle->bounding_box().max_x() ) {
+        leading_vehicle = const_cast<Obstacle*>(obstacle);
+      }
+    }
+  }
+  
+
+  double s_obs = 0.0;
+  double v_obs = 0.0;
+  if (leading_vehicle != nullptr) {
+    ADEBUG << "领航车id: " << leading_vehicle->id();
+    s_obs = leading_vehicle->bounding_box().center_x() - 
+            leading_vehicle->bounding_box().length() / 2;
+    v_obs = leading_vehicle->speed();
+  } else {
+    // 虚拟障碍物，速度为巡航速度
+    ADEBUG << "领航车id: 虚拟";
+    s_obs = 200.0;
+    v_obs = reference_line_info_->cruise_speed();
+  }
+
+  // IDM参数设置
+  double unit_t = 1.0;
+  size_t dimension_t = static_cast<size_t>(FLAGS_trajectory_time_length / unit_t);
+  // 车辆状态
+  double v = frame_->planning_start_point().v();
+  double v_ref = reference_line_info_->cruise_speed();
+  // 时距和安全距离
+  double thw = FLAGS_longitudinal_follow_time_gap;
+  double safe_distance = FLAGS_longitudinal_safe_distance;
+  // 最大加速度和舒适减速度
+  const double max_acceleration = 
+      FLAGS_comfortable_longitudinal_acceleration_upper_bound;
+  const double soft_deceleration = 1.0;
+  // IDM参数
+  const int kDelta = 4; 
+  const double kEpsilon = 1.0e-6;
+  // 计算期望跟车距离
+  double s_desired = safe_distance + std::fmax(0.0,
+      v * thw + v * (v - v_obs) / 
+      (2 * std::sqrt(max_acceleration * soft_deceleration) + kEpsilon));
+  double s = std::fmax(0.0, s_obs - ego_front_edge_to_center);
+  ADEBUG << "s, s_desired: " << s << ", " << s_desired;
+  // 计算加速度
+  double acc_desired = max_acceleration * (1 - 
+                       std::pow(v / (v_ref + kEpsilon), kDelta) -
+                       std::pow(s_desired / (s + kEpsilon), 2));
+  acc_desired = pnc::Clamp(acc_desired, -6.0, 1.0);
+  ADEBUG << "acc_desired: " << acc_desired;
+  // 更新速度数据
+  std::vector<pnc::SpeedPoint> speed_profile;
+  for (int i = 0; i <= dimension_t; i++) {
+    // 计算t,s
+    double t_temp = i * unit_t;
+    double s_temp = std::fmax(0.0, v * t_temp + 0.5 * acc_desired * t_temp * t_temp);
+    double v_temp = std::fmax(0.0, v + acc_desired * t_temp);
+    double a_temp = acc_desired;
+    // 设置速度点
+    pnc::SpeedPoint speed_point;
+    speed_point.set_t(t_temp);
+    speed_point.set_s(s_temp);
+    speed_point.set_v(v_temp);
+    speed_point.set_a(a_temp);
+    speed_point.set_da(0.0);
+    speed_profile.push_back(speed_point);
+  }
+  // 返回
+  *speed_data = SpeedData(speed_profile);
+
+  for (size_t i = 0; i < speed_profile.size(); ++i) {
+    ADEBUG << "t, s, v: " 
+            << speed_profile[i].t() << ", " 
+            << speed_profile[i].s() << ", " 
+            << speed_profile[i].v() << ", ";
+  }
+  ADEBUG << "车道前向仿真成功";
+  return true;
+}
 
 void SpeedDecider::DrawDebugInfo() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();

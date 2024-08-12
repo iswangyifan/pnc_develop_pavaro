@@ -11,6 +11,7 @@ void PredictionTrajectoryConversion(
     const perception_em_msgs::msg::PredictionTrajectory& msg,
     PredictionTrajectory* const proto_ptr) {
   proto_ptr->set_probability(msg.probability);
+  proto_ptr->set_maneuver_type(msg.maneuver_type);
 
   auto proto_trajectory = proto_ptr->mutable_trajectory();
   // proto_trajectory->set_name();
