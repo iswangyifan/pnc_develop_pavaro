@@ -653,13 +653,16 @@ void DebugTool::PredictionObstaclesCallback(
        << " v:" << std::fixed << std::setprecision(3) << obstacle_speed << "\n"
        << "length:" << std::fixed << std::setprecision(3) << obstacle.length
        << " width:" << std::fixed << std::setprecision(3) << obstacle.width
-       << "\n"
-       << "maneuver_type:"
-       << ToPredictionManeuverTypeString(
-              pre_obstacle.prediction_trajectory[0].maneuver_type)
-       << "\n"
-       << "maneuver_pr:" << std::fixed << std::setprecision(3)
-       << pre_obstacle.prediction_trajectory[0].probability << "\n";
+       << "\n";
+    if (!pre_obstacle.prediction_trajectory.empty()) {
+      ss << "maneuver_type:"
+         << ToPredictionManeuverTypeString(
+                pre_obstacle.prediction_trajectory[0].maneuver_type)
+         << "\n"
+         << "maneuver_pr:" << std::fixed << std::setprecision(3)
+         << pre_obstacle.prediction_trajectory[0].probability << "\n";
+    }
+
     marker.text = ss.str();
 
     marker_array.markers.push_back(std::move(marker));
