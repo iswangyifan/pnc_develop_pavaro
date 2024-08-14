@@ -348,6 +348,7 @@ bool ControlNode::Init() {
 }
 
 void ControlNode::Run() {
+  ADEBUG << "<========================Run Start========================>";
   const double start_time = deepway::pnc::Time::NowInSeconds();
 
   if (fist_time_cal_) {
@@ -411,6 +412,7 @@ void ControlNode::Run() {
   if (control_node_cost_time_ > 15.0) {
     AWARN << "ControlNode time out :" << control_node_cost_time_ << " ms.";
   }
+  ADEBUG << "cost time: " << control_node_cost_time_ << "\n";
 }
 
 void ControlNode::ControlTrajectoriesVisualization(
