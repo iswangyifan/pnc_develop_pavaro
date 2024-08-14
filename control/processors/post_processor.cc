@@ -100,6 +100,7 @@ bool PostProcessor::Proc(const LocalView &local_view,
       local_view.trajectory->vehicle_body_control().epb_request());
 
   // visualization_debug
+  ADEBUG << "==================Control Visualization==================";
   if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
       local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
     const double visualization_debug_time = pnc::Time::NowInMilliSeconds();

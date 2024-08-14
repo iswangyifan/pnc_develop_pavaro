@@ -87,7 +87,7 @@ bool Control::VehicleMotionControl(const LocalView &local_view,
                                    ControlCommand *const cmd) {
   scenario_manager_.Update(local_view);
   scenario_ = scenario_manager_.scenario();
-  // ADEBUG << "current scenario name:" << scenario_->name();
+  ADEBUG << "==================" << scenario_->name() << "==================";
   auto result = scenario_->Process(local_view, cmd);
 
   if (!result) {

@@ -454,6 +454,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
          << " ms. ";
   auto start_time = pnc::Time::NowInMilliSeconds();
 
+  ADEBUG << "------Mpc Update And Solve------";
   mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
                       matrix_state_, reference_state_vec_,
                       reference_control_vec_);
@@ -507,6 +508,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
   const double acc_raw = control_cmd[1];
 
   // mpc calculation result
+  ADEBUG << "------Command Update------";
   injector_->set_acceleration(acc_raw);
   injector_->set_steering(steer_angle_raw);
   AINFO << "raw acceleration : " << acc_raw
@@ -534,6 +536,7 @@ bool MpcSlOptimizer::ComputeControlCommand(const LocalView& local_view,
 }
 
 void MpcSlOptimizer::UpdateControlBound() {
+  ADEBUG << "------Update Control Bound------";
   // control lower and upper bound, need change by model
   lower_control_bound_ << -1.0 * max_steer_degree_ *
                               steer_bound_interpolation_table_->Interpolate(
@@ -557,13 +560,15 @@ void MpcSlOptimizer::UpdateControlBound() {
   mpc_solver_->SetControlBound(lower_control_bound_, upper_control_bound_,
                                lower_control_rate_bound_,
                                upper_control_rate_bound_);
-  ADEBUG << "lower_control_bound_: " << lower_control_bound_;
-  ADEBUG << "upper_control_bound_: " << upper_control_bound_;
-  ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_;
-  ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_;
+
+  ADEBUG << "lower_control_bound_: " << lower_control_bound_.transpose();
+  ADEBUG << "upper_control_bound_: " << upper_control_bound_.transpose();
+  ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_.transpose();
+  ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_.transpose();
 }
 
 void MpcSlOptimizer::UpdateMpcTs() {
+  ADEBUG << "------Update Mpc Ts------";
   // increase ts in low speed
   mpc_ts_ = config_.solver_config().mpc_ts() *
             mpc_ts_interpolation_table_->Interpolate(
@@ -626,10 +631,11 @@ void MpcSlOptimizer::UpdateMpcTs() {
     matrix_ad_(2, 3) = 1.0 * mpc_ts_;
     matrix_bd_(3, 1) = 1.0 * mpc_ts_;
   }
-  ADEBUG << " mpc_ts_:" << mpc_ts_;
+  ADEBUG << "mpc_ts_:" << mpc_ts_;
 }
 
 void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
+  ADEBUG << "------Compute Longitudinal and Lateral Errors------";
   const double find_matched_point_time = pnc::Time::NowInSeconds();
   // ADEBUG << " matched point time: = " << std::fixed << std::setprecision(10)
   //        << find_matched_point_time << " s. ";
@@ -717,11 +723,11 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   const double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
   debug->set_mpc_l_error(lateral_error);
 
-  ADEBUG << "MPC s error = " << debug->mpc_s_error() << " m; "
-         << "MPC l error = " << lateral_error << " m; "
-         << "MPC speed error = " << debug->speed_error() << " m/s; "
-         << "heading_error = " << -matched_position_point_.path_point().theta()
-         << " rad.";
+  ADEBUG << "s, v, l, theta: " 
+         << debug->mpc_s_error() << "m, "
+         << debug->speed_error() << "m/s, "
+         << lateral_error << "m, "
+         << -matched_position_point_.path_point().theta() * 180 / M_PI << "deg";
 
   // lateral performance analysis
   double lateral_error_rate =
@@ -1111,10 +1117,11 @@ void MpcSlOptimizer::PredictedTrajectoryCalculation(
   station_error_average /= (prediction_horizon_ + 1);
   speed_error_average /= (prediction_horizon_ + 1);
 
-  ADEBUG << "optimization lateral_error:" << lateral_error_average
-         << ", heading_error:" << heading_error_average
-         << ", station_error:" << station_error_average
-         << ", speed_error: " << speed_error_average;
+  ADEBUG << "(optimization)s, v, l, theta: " 
+         << station_error_average << "m, "
+         << speed_error_average << "m/s, "
+         << lateral_error_average << "m, "
+         << heading_error_average * 180 / M_PI << "deg";
 
   debug->set_lateral_error_average(lateral_error_average);
   debug->set_heading_error_average(heading_error_average);
@@ -1214,11 +1221,11 @@ void MpcSlOptimizer::PerformanceAnalysis(
   debug->set_cost_of_speed(cost_of_state_speed_ * 100.0);
   debug->set_state_cost_precept(state_cost_precept);
 
-  ADEBUG << "cost_of_state_lon_ = " << cost_of_state_lon_ * 100.0 << " %%"
-         << ", cost_of_state_lat_ = " << cost_of_state_lat_ * 100.0 << " %%"
-         << ", cost_of_state_speed_ = " << cost_of_state_speed_ * 100.0 << " %%"
-         << ", cost_of_state_heading_ = " << cost_of_state_heading_ * 100.0
-         << " %%";
+  ADEBUG << "(cost)lon, speed, lat, heading = " 
+         << cost_of_state_lon_ * 100.0 << "%, "
+         << cost_of_state_speed_ * 100.0 << "%, "
+         << cost_of_state_lat_ * 100.0 << "%, "
+         << cost_of_state_heading_ * 100.0 << "%";
 
   cost_of_control_acc /= total_cost;
   cost_of_control_steer /= total_cost;
@@ -1233,11 +1240,11 @@ void MpcSlOptimizer::PerformanceAnalysis(
   cost_of_control_rate_steer /= total_cost;
   double control_rate_cost_precept =
       (cost_of_control_rate_acc + cost_of_control_rate_steer) * 100.0;
-  ADEBUG << "cost_of_control_acc = " << cost_of_control_acc << " %%"
-         << ", cost_of_control_steer = " << cost_of_control_steer << " %%."
-         << "cost_of_control_rate_acc = " << cost_of_control_rate_acc << " %%"
-         << ", cost_of_control_rate_steer = " << cost_of_control_rate_steer
-         << " %%.";
+  ADEBUG << "(cost)acc, jerk, steer, steer_rate = " 
+         << cost_of_control_acc << "%, "
+         << cost_of_control_rate_acc << "%, "
+         << cost_of_control_steer << "%, "
+         << cost_of_control_rate_steer << "%";
   debug->set_control_rate_cost_precept(control_rate_cost_precept);
 }
 
