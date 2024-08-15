@@ -170,6 +170,8 @@ class TruckModelOptimizer {
 
   void TrickLocalizeError();
 
+  void CalculatePathBoundClear();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
@@ -182,6 +184,8 @@ class TruckModelOptimizer {
   double half_width_ = 1.25;
   double init_speed_ = 0.0;
   double cruise_speed_ = 0.0;
+
+  bool is_path_boundary_clear_ = false;
 
   ReferenceLine reference_line_;
   double last_init_l_ = 0.0;
@@ -283,6 +287,8 @@ class TruckModelOptimizer {
   Eigen::VectorXd zu_opl_ = Eigen::VectorXd::Zero(1);
   Eigen::VectorXd lls_opl_ = Eigen::VectorXd::Zero(1);
   Eigen::VectorXd lus_opl_ = Eigen::VectorXd::Zero(1);
+
+  Eigen::MatrixXd tractor_Q_com_ = Eigen::MatrixXd::Zero(3, 3);
 };
 
 } // namespace planning
