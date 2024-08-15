@@ -71,6 +71,7 @@ void ScenarioManager::ScenarioDispatch(const Frame& frame) {
       frame.DistToChangePoint() < 0.0 ||
       frame.DistToChangePoint() > FLAGS_ramp_out_distance_threshold) {
     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+    internal_->mutable_planning_status()->clear_path_point_to_pass_through();
   }
 
   ADEBUG << "Current scenario: "

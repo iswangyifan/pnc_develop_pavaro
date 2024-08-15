@@ -47,6 +47,7 @@ Stage::Status RampStage::Process(Frame* frame) {
     near = lanes_to_target > 0 &&
            change_point_dist <=
                FLAGS_ramp_near_distance_threshold * lanes_to_target;
+    ADEBUG << "lanes_to_target = " << lanes_to_target << " near = " << near;
   }
   // check direction (due to emlane id jump)
   if (target_lane_id != frame->ego_lane_id()) {
