@@ -360,7 +360,7 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
   }
 
   std::vector<double> s_vec, x_vec, y_vec;
-  SmoothPointsSample(*path_points, &s_vec, &x_vec, &y_vec);
+  SmoothPointsSample(*path_points, is_right_turn_lane, &s_vec, &x_vec, &y_vec);
 
   Eigen::Map<Eigen::VectorXd> s_data(s_vec.data(), s_vec.size());
   Eigen::Map<Eigen::VectorXd> x_data(x_vec.data(), x_vec.size());
@@ -369,6 +369,11 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
   double weight_position = config_.weight_position();
   if (is_right_turn_lane) {
     weight_position *= config_.weight_position_ratio();;
+  }
+
+  if (pnc::TruckStateProvider::speed() > 62.0 / 3.6 &&
+      !is_right_turn_lane) {
+    weight_position = 0.0001;
   }
 
   pnc::CubicSplineSmoother spline_xs, spline_ys;
@@ -388,6 +393,7 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
 
 void ReferenceLineProvider::SmoothPointsSample(
     const std::vector<PathPoint>& path_points,
+    const bool is_right_turn_lane,
     std::vector<double>* const s_vec,
     std::vector<double>* const x_vec,
     std::vector<double>* const y_vec) {
@@ -396,9 +402,15 @@ void ReferenceLineProvider::SmoothPointsSample(
   y_vec->clear();
 
   constexpr double kSplineOrder = 3;
+  double config_spline_length = config_.spline_length();
+  if (pnc::TruckStateProvider::speed() > 62.0 / 3.6 &&
+      !is_right_turn_lane &&
+      config_spline_length < 15.0) {
+      config_spline_length = 25.0;
+  }
   const double spline_length = std::fmin(
       (path_points.back().s() - path_points.front().s()) / kSplineOrder, 
-      config_.spline_length());
+      config_spline_length);
   
   int num = static_cast<int>(path_points.size());
   double s = 0.0;

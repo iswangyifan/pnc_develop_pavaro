@@ -132,7 +132,7 @@ default_task_config: {
       speed: 16.67
       weights {
         l: 10.0
-        theta: 100.0
+        theta: 60.0
         beta: 0.0
         kappa: 2500000.0
         dkappa: 2500000000.0
@@ -142,7 +142,7 @@ default_task_config: {
       speed: 19.44
       weights {
         l: 10.0
-        theta: 100.0
+        theta: 60.0
         beta: 0.0
         kappa: 3000000.0
         dkappa: 6000000000.0
@@ -152,7 +152,7 @@ default_task_config: {
       speed: 22.22
       weights {
         l: 10.0
-        theta: 100.0
+        theta: 60.0
         beta: 0.0
         kappa: 4000000.0
         dkappa: 7000000000.0
