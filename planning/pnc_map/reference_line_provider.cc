@@ -597,12 +597,34 @@ bool ReferenceLineProvider::LinkIdMatched(
     ADEBUG << "Routing link_ids: [" << j++ << "], " << link_id;
   }
 
+  bool link_match_trigger = false;
+
   if (sections.size() > 0 && routing->link_ids_size() > 0) {
-    int i = sections.size() - 1;
-    auto link_iterator = std::find(routing->link_ids().begin(),
-                                routing->link_ids().end(),
+    if (sections.size() > 3) {
+      for (int i = sections.size() - 1; i > 2; --i) {
+        auto link_iterator = std::find(routing->link_ids().begin(),
+                                      routing->link_ids().end(),
                                 std::to_string(sections[i].link_id()));
-    if (link_iterator != routing->link_ids().end()) {
+        if (link_iterator != routing->link_ids().end()) {
+          link_match_trigger = true;
+        } else {
+          link_match_trigger = false;
+          break;
+        }
+      }
+    } else {
+      int i = sections.size() - 1;
+      auto link_iterator = std::find(routing->link_ids().begin(),
+                                    routing->link_ids().end(),
+                                std::to_string(sections[i].link_id()));
+      if (link_iterator != routing->link_ids().end()) {
+        link_match_trigger = true;
+      } else {
+        link_match_trigger = false;
+      }
+    }
+
+    if (link_match_trigger) {
       ADEBUG << " Link id matched success.";
       return true;
     } else {
@@ -614,6 +636,7 @@ bool ReferenceLineProvider::LinkIdMatched(
     return false;
   }
 
+  return false;
 }
 
 void ReferenceLineProvider::ConstrucRoadBoundary(

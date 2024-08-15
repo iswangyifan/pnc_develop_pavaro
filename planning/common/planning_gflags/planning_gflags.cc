@@ -26,11 +26,11 @@ DEFINE_string(scenario_ramp_config_file,
     "ramp scenario config file.");
 
 // scenario condition
-DEFINE_double(ramp_in_distance_threshold, 800.0, 
+DEFINE_double(ramp_in_distance_threshold, 1500.0, 
     "Distance when change into RoadChange scenario.");
-DEFINE_double(ramp_out_distance_threshold, 1000.0, 
+DEFINE_double(ramp_out_distance_threshold, 1700.0, 
     "Distance when out from RoadChange scenario.");
-DEFINE_double(ramp_near_distance_threshold, 200.0, 
+DEFINE_double(ramp_near_distance_threshold, 500.0, 
     "Distance when judge extremely close to change point in RoadChange scenario.");
 DEFINE_string(scenario_emergency_pull_over_config_file,
               "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
