@@ -4,7 +4,7 @@ lane_follow_keep_time: {
   city: 3.0
 }
 lane_change_prepare_keep_time: {
-  highway: 3.0
+  highway: 2.0
   city: 1.0
 }
 lane_change_l_thr: 0.5
@@ -37,8 +37,8 @@ prepare_accel_lower: -1.5
 prepare_accel_upper: 1.0
 prepare_accel_step: 0.5
 adjust_time_lower: 0.0
-adjust_time_upper: 12.0
-adjust_time_step: 1.0
+adjust_time_upper: 6.0
+adjust_time_step: 0.5
 weight_accel: 1.0
 weight_speed: 2.0
 weight_time: 2.0
@@ -69,7 +69,11 @@ front_low_speed_level_three_counter_thr: 50
 front_static_obst_time_thr: 15.0
 reference_line_short_for_lane_change_thr: 120.0
 min_obst_dist_front_ego_lane: 20.0
-space_time_headway: {
+space_time_headway_prepare: {
+  highway: 2.8
+  city: 1.5
+}
+space_time_headway_lane_change: {
   highway: 2.0
   city: 1.0
 }
@@ -78,7 +82,7 @@ space_min_safe_dist: {
   city: 5.0
 }
 space_predicted_time_prepare: 5.0
-space_predicted_time_lane_change: 2.0
+space_predicted_time_lane_change: 5.0
 highway_speed_threshold_kph: 52.0 
 highway_speed_hysteresis_buffer_kph: 10.0
 

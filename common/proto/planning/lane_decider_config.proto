@@ -63,10 +63,11 @@ message LaneDeciderConfig {
   optional bool enable_lane_change_away_death_lane = 56;
   optional bool enable_lane_change_away_emergency_lane = 57;
   optional double min_obst_dist_front_ego_lane = 58;
-  optional LaneChangeParamOnSpeed space_time_headway = 59;
-  optional LaneChangeParamOnSpeed space_min_safe_dist = 60;
-  optional double space_predicted_time_prepare = 61;
-  optional double space_predicted_time_lane_change = 62;
-  optional double highway_speed_threshold_kph = 63;
-  optional double highway_speed_hysteresis_buffer_kph = 64;
+  optional LaneChangeParamOnSpeed space_time_headway_prepare = 59;
+  optional LaneChangeParamOnSpeed space_time_headway_lane_change = 60;
+  optional LaneChangeParamOnSpeed space_min_safe_dist = 61;
+  optional double space_predicted_time_prepare = 62;
+  optional double space_predicted_time_lane_change = 63;
+  optional double highway_speed_threshold_kph = 64;
+  optional double highway_speed_hysteresis_buffer_kph = 65;
  }

@@ -1137,21 +1137,25 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     const Frame& frame, const int closest_obs_front_index,
     const int closest_obs_back_index, const double closest_obs_dist_front,
     const double closest_obs_dist_back) {
-  const double time_headway = is_on_highway_
-                                  ? config_.space_time_headway().highway()
-                                  : config_.space_time_headway().city();
   const double min_safe_dist = is_on_highway_
                                    ? config_.space_min_safe_dist().highway()
                                    : config_.space_min_safe_dist().city();
   double predicted_time = 0.0;
   double dist_buffer = 0.0;
+  double time_headway = 0.0;
   if (internal_->planning_status().lane_change_status().status() ==
       LaneChangeStatus::LANE_CHANGE) {
     predicted_time = config_.space_predicted_time_lane_change();
     dist_buffer = -config_.space_hysteresis_buffer();
+    time_headway = is_on_highway_
+                       ? config_.space_time_headway_lane_change().highway()
+                       : config_.space_time_headway_lane_change().city();
   } else {
     predicted_time = config_.space_predicted_time_prepare();
     dist_buffer = config_.space_hysteresis_buffer();
+    time_headway = is_on_highway_
+                       ? config_.space_time_headway_prepare().highway()
+                       : config_.space_time_headway_prepare().city();
   }
 
   ADEBUG << "distance between ego and nearest front obstacle: = "
