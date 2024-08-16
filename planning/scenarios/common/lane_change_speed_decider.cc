@@ -172,6 +172,8 @@ void LaneChangeSpeedDecider::CalStateSamples(
   double speed_limit = std::min(
       lane_decider_config_.ego_speed_limit_lane_change(),
       frame->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit());
+  speed_limit = std::min(speed_limit,
+                         frame->GetCurrentReferenceLineInfo()->cruise_speed());
   ADEBUG << "speed limit: " << speed_limit;
   double speed_lower_factor =
       is_on_highway_
@@ -289,10 +291,12 @@ bool LaneChangeSpeedDecider::CheckTargetLaneSpace(
     const std::vector<ObsState>& obs_final_state_vec) {
   // calculate the upper and lower limits of the safety distance
   const double dist_buffer = lane_decider_config_.space_hysteresis_buffer();
-  const double predicted_time = lane_decider_config_.space_predicted_time_prepare();
+  const double predicted_time =
+      lane_decider_config_.space_predicted_time_prepare();
   const double time_headway =
-      is_on_highway_ ? lane_decider_config_.space_time_headway().highway()
-                     : lane_decider_config_.space_time_headway().city();
+      is_on_highway_
+          ? lane_decider_config_.space_time_headway_prepare().highway()
+          : lane_decider_config_.space_time_headway_prepare().city();
   const double min_safe_dist =
       is_on_highway_ ? lane_decider_config_.space_min_safe_dist().highway()
                      : lane_decider_config_.space_min_safe_dist().city();
