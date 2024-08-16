@@ -721,24 +721,22 @@ void Frame::TrafficLightDecider() {
 
   double ego_front_end_s =
       cur_reference_line_info_->tractor_sl_boundary().end_s();
-  double ego_rear_axel_s =
-      cur_reference_line_info_->trailer_sl_boundary_vailed()
-          ? (cur_reference_line_info_->trailer_sl_boundary().start_s() +
-             pnc::TruckConfigProvider::GetConfig()
-                 .trailer_config().back_overhang_length())
-          : (cur_reference_line_info_->tractor_sl_boundary().start_s() +
-             pnc::TruckConfigProvider::GetConfig()
-                 .tractor_config().back_overhang_length());
+  double back_end_buffer = -5.0;
+  double ego_back_end_s =
+      (cur_reference_line_info_->trailer_sl_boundary_vailed()
+          ? cur_reference_line_info_->trailer_sl_boundary().start_s()
+          : cur_reference_line_info_->tractor_sl_boundary().start_s()) +
+                back_end_buffer;
   double front_end_to_stop_line = stop_line_s - ego_front_end_s;
-  double rear_axel_to_stop_line = stop_line_s - ego_rear_axel_s;
+  double back_end_to_stop_line = stop_line_s - ego_back_end_s;
   ADEBUG << "front_end_to_stop_line: " << front_end_to_stop_line
-         << ", rear_axel_to_stop_line: " << rear_axel_to_stop_line
+         << ", back_end_to_stop_line: " << back_end_to_stop_line
          << ", ego_front_end_s: " << ego_front_end_s
-         << ", ego_rear_axel_s: " << ego_rear_axel_s
+         << ", ego_back_end_s: " << ego_back_end_s
          << ", stop_line_s: " << stop_line_s << ", trailer_sl_boundary_vailed: "
          << cur_reference_line_info_->trailer_sl_boundary_vailed();
-  if (rear_axel_to_stop_line < 0.0 || rear_axel_to_stop_line > 120.0) {
-    ADEBUG << "rear_axel_to_stop_line distance not in [0.0, 120]";
+  if (back_end_to_stop_line < 0.0 || back_end_to_stop_line > 120.0) {
+    ADEBUG << "back_end_to_stop_line distance not in [0.0, 120]";
     return;
   }
 
@@ -749,8 +747,8 @@ void Frame::TrafficLightDecider() {
   bool is_blinking =
       CheckGreenLightBlinking(has_valid_nearest_traffic_light, nearest_light);
 
-  const int max_counter = 15;
-  const int counter_threshold = 5;
+  const int max_counter = 10;
+  const int counter_threshold = 2;
   if (has_valid_nearest_traffic_light &&
       nearest_light.color() != pnc::TrafficLight::GREEN) {
     traffic_light_red_counter_++;
@@ -780,16 +778,16 @@ void Frame::TrafficLightDecider() {
   ADEBUG << "traffic_light_red_counter_: " << traffic_light_red_counter_;
 
   if (traffic_light_red_counter_ > counter_threshold || is_blinking) {
-    const double stop_buffer = -3.0;
+    const double stop_buffer = -2.0;
     double stop_distance = 0.0;;
     double min_acc = -6.0;
     double min_jerk = -8.0;
     bool can_stop_before_stop_line = true;
-    bool can_stop_rear_axel_before_stop_line = true;
+    bool can_stop_back_end_before_stop_line = true;
     if (is_blinking && traffic_light_red_counter_ <= counter_threshold) {
       ADEBUG << "Green light is blinking, use comfortable acc and jerk";
-      min_acc = -2.5;
-      min_jerk = -1.0;
+      min_acc = -4.0;
+      min_jerk = -3.0;
       can_stop_before_stop_line = planning::util::CanStopBeforeStopLine(
         ego_front_end_s, stop_line_s, planning_start_point_.v(),
         planning_start_point_.a(), min_jerk, min_acc);
@@ -807,24 +805,33 @@ void Frame::TrafficLightDecider() {
       can_stop_before_stop_line = planning::util::CanStopBeforeStopLine(
           ego_front_end_s, stop_line_s, planning_start_point_.v(),
           planning_start_point_.a(), min_jerk, min_acc);
-      can_stop_rear_axel_before_stop_line =
+      can_stop_back_end_before_stop_line =
           planning::util::CanStopBeforeStopLine(
-              ego_rear_axel_s, stop_line_s, planning_start_point_.v(),
+              ego_back_end_s, stop_line_s, planning_start_point_.v(),
               planning_start_point_.a(), min_jerk, min_acc);
       ADEBUG << "can_stop_before_stop_line: " << can_stop_before_stop_line
-             << ", can_stop_rear_axel_before_stop_line: "
-             << can_stop_rear_axel_before_stop_line
+             << ", can_stop_back_end_before_stop_line: "
+             << can_stop_back_end_before_stop_line
              << ", init_v: " << planning_start_point_.v()
              << ", init_a: " << planning_start_point_.a();
       if (can_stop_before_stop_line) {
         ADEBUG << "can stop before stop line";
         stop_distance = stop_buffer;
-      } else if (can_stop_rear_axel_before_stop_line) {
-        ADEBUG << "cannot stop before stop line, can stop rear axel before "
+      } else if (can_stop_back_end_before_stop_line) {
+        ADEBUG << "cannot stop before stop line, can stop back end before "
                   "stop line";
-        stop_distance = stop_buffer - (ego_front_end_s - ego_rear_axel_s);
+        double init_v = planning_start_point_.v();
+        double slow_down_s = -(init_v * init_v) / (2 * min_acc);
+        double buffer = ego_front_end_s + slow_down_s - stop_line_s;
+        double max_buffer = ego_front_end_s - ego_back_end_s;
+        ADEBUG << "buffer: " << buffer << ", max_buffer: " << max_buffer
+               << ", ego_front_end_s: " << ego_front_end_s
+               << ", slow_down_s: " << slow_down_s
+               << ", stop_line_s: " << stop_line_s;
+        buffer = std::min(std::max(0.0, buffer), max_buffer);
+        stop_distance = stop_buffer - buffer;
       } else {
-        ADEBUG << "cannot stop rear axel before stop line, SKIP red light";
+        ADEBUG << "cannot stop back end before stop line, SKIP red light";
         return;
       }
     }
