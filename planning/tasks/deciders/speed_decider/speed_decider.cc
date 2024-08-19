@@ -440,6 +440,12 @@ bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
   if (delta_v > 0) {
     return false;
   }
+
+  static constexpr double kSpeedValue = 5 / 3.6;
+  if (obs_speed > kSpeedValue) {
+    return false;
+  }
+
   ADEBUG << "obstacle : " << obstacle.id();
   const double distance =
       obstacle.st_boundary().min_s() - obstacle.st_boundary().longitudinal_distance_buffer();

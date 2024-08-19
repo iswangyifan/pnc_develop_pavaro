@@ -228,6 +228,10 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
     return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
   }
 
+  pnc::Vec2d truck_xy(truck_config_.trailer_config().front_edge_to_center(), 0.0);
+  pnc::SLPoint truck_sl;
+  reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+
   if (!obstacle.HasTrajectory()) {
     ADEBUG << "obs: " << obstacle.id() << " does not has trajectory";
     if (obs_sl_point.s() < init_s_frenet_point ) {
@@ -257,6 +261,43 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       }
       distance = std::fmax(distance, kMinSampleDistance);
     }
+  } else if (obs_sl_point.s() < init_s_frenet_point) {
+    // 障碍物在车后方的场景
+    pnc::Trajectory obs_trajectory = obstacle.trajectory();
+    for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
+      const auto& obs_trajectory_point = obs_trajectory.trajectory_point(i);
+      double traj_point_time = obs_trajectory_point.relative_time();
+      if (traj_point_time < -1.0) {
+        continue;
+      }
+      double obs_traj_x = obs_trajectory_point.path_point().x();
+      double obs_traj_y = obs_trajectory_point.path_point().y();
+      auto match_point = pnc::PathMatcher::MatchToPath(
+          path_data_.planned_path(), obs_traj_x, obs_traj_y);
+      const pnc::Box2d& obs_box = obstacle.GetBoundingBox(obs_trajectory_point);
+
+      pnc::SLPoint obs_traj_sl_point;
+      reference_line_info_->reference_line().XYToSL(
+          {obs_traj_x, obs_traj_y}, &obs_traj_sl_point);
+      static constexpr double kObstacleLateralValue = 1.5;
+      if (fabs(obs_traj_sl_point.l()) >= kObstacleLateralValue) {
+        continue;
+      }
+
+      if (obs_traj_sl_point.s() - truck_sl.s() < init_s ||
+          obs_traj_sl_point.s() - truck_sl.s() > path_data_.TotalLength()) {
+        continue;
+      }
+
+      static constexpr double kObstacleLengthBuffer = 2.0;
+      double lower_s = obs_traj_sl_point.s() - truck_sl.s() - 
+          obs_box.length() / 2 - kObstacleLengthBuffer;
+      double upper_s = obs_traj_sl_point.s() - truck_sl.s() + 
+          obs_box.length() / 2 + kObstacleLengthBuffer;
+
+      lower_st_points->emplace_back(lower_s, traj_point_time);
+      upper_st_points->emplace_back(upper_s, traj_point_time);
+    }
   } else {
     pnc::Trajectory obs_trajectory = obstacle.trajectory();
     for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
@@ -274,6 +315,15 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         // ADEBUG << "obstacle trajectory point is out of range";
         continue;
       }
+
+      pnc::SLPoint obs_traj_sl_point;
+      reference_line_info_->reference_line().XYToSL(
+          {obs_traj_x, obs_traj_y}, &obs_traj_sl_point);
+      static constexpr double kObstacleLateralValue = 1.5;
+      if (fabs(obs_traj_sl_point.l()) >= kObstacleLateralValue) {
+        continue;
+      }
+
       for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
         pnc::PathPoint path_point;
         if (!path_data_.GetPathPointByS(pt_s, &path_point)) {
@@ -289,11 +339,9 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           bool find_up = false;
           double backward_distance = -kMinSampleDistance;
           double forward_distance = truck_config_.tractor_config().length() +
-                                    truck_config_.tractor_config().width() + 
-                                    obs_box.length() + obs_box.width();
+                                    obs_box.length();
           if (frame_->truck_state().trailer_jointed()) {
-            forward_distance += truck_config_.trailer_config().length() +
-                                truck_config_.trailer_config().width();
+            forward_distance += truck_config_.trailer_config().length();
           }
           double fine_tuning_step_length = 0.1;
           double lower_s = std::fmax(0.0, pt_s + backward_distance);
