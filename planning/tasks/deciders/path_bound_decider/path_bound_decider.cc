@@ -2630,6 +2630,15 @@ bool PathBoundDecider::ConvergentADCBound(
     return false;
   }
 
+  double l_buffer = 0.3;
+  double s_buffer = 0.0;
+  if (IsADCInRightTurn() &&
+      internal_->planning_status().lane_change_status().status() != 
+          LaneChangeStatus::LANE_CHANGE) {
+    l_buffer = 1.0;
+    s_buffer = 10.0;
+  }
+
   double adc_width = pnc::TruckConfigProvider::GetConfig()
                                      .tractor_config()
                                      .width() / 2.0;
@@ -2646,15 +2655,18 @@ bool PathBoundDecider::ConvergentADCBound(
           LaneChangeStatus::LANE_CHANGE) {
     for (size_t i = 0; i < bound_size; ++i) {
       double ds = std::get<0>(path_bound[i]) - bound_start_s;
-      if (ds < task_config_.adc_bound_convergence_start_s() + kMathEpsilon) {
-        convergent_abc_bound->at(i) = adc_bound;
+      if (ds < task_config_.adc_bound_convergence_start_s() + s_buffer + kMathEpsilon) {
+        double left_adc_width = adc_bound.first + l_buffer;
+        double right_adc_width = adc_bound.second - l_buffer;
+        convergent_abc_bound->at(i).first = left_adc_width;
+        convergent_abc_bound->at(i).second = right_adc_width;
       } else {
         double ratio = std::exp(-task_config_.adc_bound_convergence_rate() * 
                                 (ds - task_config_.adc_bound_convergence_start_s()));
         double left_adc_width = (adc_bound.first - adc_width - adc_width_buffer) * ratio 
-            + adc_width + adc_width_buffer;
+            + adc_width + adc_width_buffer + l_buffer;
         double right_adc_width = (adc_bound.second + adc_width + adc_width_buffer) * ratio 
-            - adc_width - adc_width_buffer;
+            - adc_width - adc_width_buffer - l_buffer;
         convergent_abc_bound->at(i).first = left_adc_width;
         convergent_abc_bound->at(i).second = right_adc_width;
       }
@@ -2861,9 +2873,16 @@ bool PathBoundDecider::PlanningStartPointState(
 
   double wheel_base = pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
 
+  double l_buffer = 0.3;
+  double s_buffer = 0.0;
+  if (IsADCInRightTurn()) {
+    l_buffer = 1.3;
+    s_buffer = 10.0;
+  }
+
   double l_front_axle = l + wheel_base * std::sin(tractor_theta_error);
-  double l_min = l_front_axle - GetBufferBetweenADCCenterAndEdge() - 0.3;
-  double l_max = l_front_axle + GetBufferBetweenADCCenterAndEdge() + 0.3;
+  double l_min = l_front_axle - GetBufferBetweenADCCenterAndEdge() - l_buffer;
+  double l_max = l_front_axle + GetBufferBetweenADCCenterAndEdge() + l_buffer;
 
   if (pnc::TruckStateProvider::is_trailer_jointed() &&
       !FLAGS_path_plan_ignore_trailer) {
@@ -2876,8 +2895,8 @@ bool PathBoundDecider::PlanningStartPointState(
     double kappa = filted_kappas_[kappa_index];
     double l_trailer = CalculateTrailerOffset(l, tractor_theta_error, trailer_theta_error, kappa);
     AERROR << "l_trailer: " << l_trailer;
-    l_min = std::fmin(l_min, l_trailer - GetBufferBetweenADCCenterAndEdge() - 0.3);
-    l_max = std::fmax(l_max, l_trailer + GetBufferBetweenADCCenterAndEdge() + 0.3);
+    l_min = std::fmin(l_min, l_trailer - GetBufferBetweenADCCenterAndEdge() - l_buffer);
+    l_max = std::fmax(l_max, l_trailer + GetBufferBetweenADCCenterAndEdge() + l_buffer);
   }
 
   int bound_size = static_cast<int>(path_bound.size());
@@ -2886,12 +2905,12 @@ bool PathBoundDecider::PlanningStartPointState(
 
   for (size_t i = 0; i < bound_size; ++i) {
     double ds = std::get<0>(path_bound[i]) - bound_start_s;
-    if (ds < task_config_.adc_bound_convergence_start_s() + pnc::kMathEpsilon) {
+    if (ds < task_config_.adc_bound_convergence_start_s() + s_buffer + pnc::kMathEpsilon) {
       convergent_abc_bound->at(i).first = l_max;
       convergent_abc_bound->at(i).second = l_min;
     } else {
       double ratio = std::exp(-task_config_.adc_bound_convergence_rate() * 
-                                (ds - task_config_.adc_bound_convergence_start_s()));
+                                (ds - task_config_.adc_bound_convergence_start_s() - s_buffer));
       double left_adc_width = l_max * ratio;
       double right_adc_width = l_min * ratio;
       convergent_abc_bound->at(i).first = left_adc_width;
@@ -3142,6 +3161,23 @@ void PathBoundDecider::SmoothPathBound(
   for (auto& bound : *path_bound) {
     std::get<2>(bound) = bound_filter_.Update(std::get<2>(bound));
   }
+}
+
+bool PathBoundDecider::IsADCInRightTurn() {
+  double distance = 0.0;
+  reference_line_info_->reference_line().DistanceToTurn(adc_frenet_s_, &distance);
+  ADEBUG << "distance: " << distance;
+  if (distance > -pnc::TruckConfigProvider::GetConfig().tractor_config().
+            back_overhang_length() -pnc::kMathEpsilon &&
+      distance < pnc::TruckConfigProvider::GetConfig()
+            .tractor_config().length() - 
+            pnc::TruckConfigProvider::GetConfig().tractor_config().
+            back_overhang_length() + pnc::kMathEpsilon) {
+    ADEBUG << "IsADCInRightTurn";
+    return true;
+  }
+  ADEBUG << "NOT IsADCInRightTurn";
+  return false;  
 }
 
 }  // namespace planning

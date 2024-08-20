@@ -17,6 +17,7 @@
 #include "common/math/smoothness/cubic_spline_smoother.h"
 #include "pnc_map/topology_cognition/topology_cognition.h"
 #include "common/math/line_segment2d.h"
+#include "pnc_map/pure_pursuite_controller.h"
 
 namespace deepway {
 namespace planning {
@@ -151,6 +152,8 @@ class ReferenceLineProvider {
   std::vector<LineSegment2d> right_road_boudary_;
 
   TopologyCognition topology_cognition_;
+
+  PurePursuitController pp_controller_;
 };
 
 }  // namespace planning
