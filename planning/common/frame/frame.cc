@@ -601,13 +601,17 @@ void Frame::BuildRoadChangeInfo() {
   }
   switch (change_direction_) {
     case pnc::Routing::LEFT:
-      if (left_reference_line_info_) {
+      if (left_reference_line_info_ &&
+        !left_reference_line_info_->reference_line().is_death_lane().first &&
+        !left_reference_line_info_->reference_line().is_emergency_lane()) {
         lane_ids_.emplace_back(
             left_reference_line_info_->reference_line().id());
       }
       break;
     case pnc::Routing::RIGHT:
-      if (right_reference_line_info_) {
+      if (right_reference_line_info_ &&
+        !right_reference_line_info_->reference_line().is_death_lane().first && 
+        !right_reference_line_info_->reference_line().is_emergency_lane()) {
         lane_ids_.emplace_back(
             right_reference_line_info_->reference_line().id());
       }
