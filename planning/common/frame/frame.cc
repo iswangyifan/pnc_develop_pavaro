@@ -171,9 +171,6 @@ bool Frame::BuildReferenceLineInfo(
   auto overlap_lane_ids =
       RoadTopologyHelper::Instance()->GetOverlapLaneIds(ego_lane_id_);
   for (auto& overlap_id : overlap_lane_ids) {
-    if (!RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id_, truck_sl.s())) {
-      continue;
-    }
     std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
         std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
                      [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
@@ -182,8 +179,12 @@ bool Frame::BuildReferenceLineInfo(
     const double length_thr = 12.0;
     if (overlap_iter != reference_line_infos_.end()) {
       pnc::SLPoint truck_sl_on_overlap_lane;
-      if (!(*overlap_iter)->reference_line()
-                            .XYToSL(truck_xy, &truck_sl_on_overlap_lane)) {
+      if (!(*overlap_iter)
+               ->reference_line().XYToSL(truck_xy, &truck_sl_on_overlap_lane)) {
+        continue;
+      }
+      if (!RoadTopologyHelper::Instance()->HasOverlap(
+              overlap_id, truck_sl_on_overlap_lane.s())) {
         continue;
       }
       double overlapped_lane_front_length =
