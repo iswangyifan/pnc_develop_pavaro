@@ -329,6 +329,8 @@ class PathBoundDecider : public Task {
 
   void SmoothPathBound(PathBound* const path_bound);
 
+  bool IsADCInRightTurn();
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;

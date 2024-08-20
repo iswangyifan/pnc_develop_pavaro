@@ -225,7 +225,7 @@ void TruckModelOptimizer::CalculateReferencePoints(
 
   reference_points_.push_back(start_reference_pt);
   double start_kappa = FindSmoothKappa(start_reference_pt.s(), smooth_kappas);
-  reference_points_.back().set_kappa(start_kappa);
+  // reference_points_.back().set_kappa(start_kappa);
   origin_kappas_.push_back(start_reference_pt.kappa());
   smooth_kappas_.push_back(start_kappa);
 
@@ -251,7 +251,7 @@ void TruckModelOptimizer::CalculateReferencePoints(
     ++index;
 
     reference_points_.push_back(pt);
-    reference_points_.back().set_kappa(smooth_kappas[i].second);
+    // reference_points_.back().set_kappa(smooth_kappas[i].second);
     origin_kappas_.push_back(pt.kappa());
     smooth_kappas_.push_back(smooth_kappas[i].second);
     // gradually discretization
@@ -267,7 +267,7 @@ void TruckModelOptimizer::CalculateReferencePoints(
 
   reference_points_.push_back(end_reference_pt);
   double end_kappa = FindSmoothKappa(end_reference_pt.s(), smooth_kappas);
-  reference_points_.back().set_kappa(end_kappa);
+  // reference_points_.back().set_kappa(end_kappa);
 
   origin_kappas_.push_back(end_reference_pt.kappa());
   smooth_kappas_.push_back(end_kappa);
@@ -818,7 +818,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
 
   // dynamics
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
-    double kappa = reference_points_[i].kappa();
+    double kappa = origin_kappas_[i];
     double delta_s = index_delta_s_map_.find(i + 1)->second;
     CalculateTruckStateSpace(kappa, delta_s, &tractor_sys_, &tractor_control_, &tractor_dis_);
     tractor_ocp_qps_[i].A = tractor_sys_;
@@ -948,6 +948,12 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   
   if (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_) {
     for (int i = 1; i < num_of_knots_; ++i) {
+      // double distance_to_turn;
+      // reference_line_.DistanceToTurn(reference_points_[i].s(), 
+      //                                &distance_to_turn);
+      // if (std::fabs(distance_to_turn) < 1.0) {
+      //   continue;
+      // }
       // tractor tire position constraints, in lane and no collision
       double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
       auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
@@ -963,6 +969,12 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     }
   } else {
     for (int i = 1; i < num_of_knots_; ++i) {
+      // double distance_to_turn;
+      // reference_line_.DistanceToTurn(reference_points_[i].s(), 
+      //                                &distance_to_turn);
+      // if (std::fabs(distance_to_turn) < 1.0) {
+      //   continue;
+      // }
       // tractor tire position constraints, in lane and no collision
       double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
       auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
@@ -1117,7 +1129,9 @@ double TruckModelOptimizer::CalculateTrailerStationByInIndex(
 TruckModelOptimizer::Partial 
 TruckModelOptimizer::CalculateTractorEdgeLaterOffsetCoeff(
     const size_t index, const CornerType& type) {
-  const double kappa = reference_points_[index].kappa();
+  double kappa = smooth_kappas_[index];
+  // kappa = (kappa > 0.03 - pnc::kMathEpsilon) ? 0.03 : kappa;
+  // kappa = (kappa < -0.03 + pnc::kMathEpsilon) ? -0.03 : kappa;
   double l, w, d;
   GetTractorCornerParams(type, &l, &w, &d);
   
@@ -1150,7 +1164,7 @@ TruckModelOptimizer::CalculateTractorEdgeLaterOffsetCoeff(
 TruckModelOptimizer::Partial 
 TruckModelOptimizer::CalculateTrailerEdgeLaterOffsetCoeff(
     const size_t index, const CornerType& type) {
-  const double kappa = reference_points_[index].kappa();
+  const double kappa = smooth_kappas_[index];
   double l, w, d;
   GetTrailerCornerParams(type, &l, &w, &d);
   

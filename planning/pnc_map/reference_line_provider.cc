@@ -25,6 +25,7 @@ bool ReferenceLineProvider::Start() {
   AINFO << "pnc map config: ";
   AINFO << config_.DebugString();
   topology_cognition_.Init(config_.topology_cognition_config());
+  pp_controller_.Init(config_.pp_config());
   return true;
 }
 
@@ -89,7 +90,17 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
 
     if (config_.enable_smooth()) {
-      bool status = SmoothRefrenceLine(is_right_turn_lane, &path_points);
+      bool status = false;
+      status = SmoothRefrenceLine(is_right_turn_lane, &path_points);
+      if (!status) {
+        AERROR << "Reference Line smoother failed.";
+        continue;
+      }
+      
+      if (config_.pp_config().enable()) {
+        status = pp_controller_.Track(&path_points);
+      }
+      
       if (!status) {
         AERROR << "Reference Line smoother failed.";
         continue;
