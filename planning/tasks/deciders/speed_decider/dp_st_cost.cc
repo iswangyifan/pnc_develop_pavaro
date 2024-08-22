@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <limits>
 
+#include "common/math/linear_interpolation.h"
+#include "common/math/math_utils.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "tasks/deciders/speed_decider/dp_st_cost.h"
@@ -112,6 +114,9 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
 
   double cost = 0.0;
 
+  double thw_ratio = pnc::lerp(0.0, 0.0, 1.0, 3.0, t);
+  thw_ratio = pnc::Clamp(thw_ratio, 0.0, 1.0);
+
   for (const auto* obstacle : obstacles_.Items()) {
     // 交通灯
     if (obstacle->is_virtual()) {
@@ -125,6 +130,8 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
     // }
 
     auto boundary = obstacle->st_boundary();
+    double obs_speed = 
+        obstacle->speed() * std::cos(obstacle->perception_obstacle().heading());
 
     if (boundary.min_s() > FLAGS_speed_lon_decision_horizon) {
       continue;
@@ -156,25 +163,30 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
     }
     if (obstacle->is_virtual() && 
         t == FLAGS_trajectory_time_length && 
-        curr_speed > obstacle->speed() + 1.0) {
+        curr_speed > obs_speed + 1.0) {
       // ADEBUG << "终端速度超过静止障碍物速度，发生碰撞";
       return kInf;
     }
     if (s < s_lower) {
-      const double follow_distance_s = curr_speed * thw + safe_distance;
+      const double follow_distance_s = curr_speed * thw * thw_ratio + safe_distance;
       // ADEBUG << "s, follow_distance_s, s_lower: " 
-      //          << s << ", "
-      //          << follow_distance_s << ", "
-      //          << s_lower;
+      //        << s << ", "
+      //        << follow_distance_s << ", "
+      //        << s_lower;
+      // ADEBUG << "curr_speed, obs_speed: " 
+      //        << curr_speed << ", "
+      //        << obs_speed;
       if (s + follow_distance_s < s_lower) {
         continue;
+      } else if (curr_speed < obs_speed) {
+        continue;
       } else {
-        auto s_diff = follow_distance_s - s_lower + s;
+        auto s_diff = s + follow_distance_s - s_lower;
         cost += obstalce_weight * default_obstacle_cost * s_diff * s_diff;
       }
     } else if (s > s_upper) {
       const double overtake_distance_s = 
-          std::fmax(std::fmax(init_point_.v(), obstacle->speed()) * kOvertakeTimeBuffer, 
+          std::fmax(std::fmax(init_point_.v(), obs_speed) * kOvertakeTimeBuffer, 
                     kMinOvertakeDistance);
       if (s > s_upper + overtake_distance_s) {
         continue;
@@ -190,7 +202,7 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
 // 空间潜在cost
 double DpStCost::GetSpatialPotentialCost(const StGraphPoint& st_graph_point) {
   // TODO：参数需要从proto读取
-  static constexpr double spatial_potential_penalty = 1.0e2;
+  static constexpr double spatial_potential_penalty = 0.0; // 1.0e2
   return (total_s_ - st_graph_point.point().s()) * spatial_potential_penalty;
 }
 
