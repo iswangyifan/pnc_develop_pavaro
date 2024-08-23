@@ -52,6 +52,8 @@ class SpeedDecider : public Task {
   bool UpdateSpeedData(
       const std::shared_ptr<pnc::PolynomialXOrder>& final_poly_ptr);
   
+  bool FindTargetObstacle();
+
   bool HasKmerge();
 
   bool OnLaneForwardSimulation(SpeedData* const speed_data);
@@ -71,6 +73,12 @@ class SpeedDecider : public Task {
   SpeedDeciderConfig speed_decider_config_;
   double left_lateral_buffer_ = 1.8;
   double right_lateral_buffer_ = 1.8;
+
+  Obstacle* target_obstacle_ = nullptr;
+  bool has_stop_obstacle_ = false;
+  Obstacle* stop_obstacle_ = nullptr;
+
+  bool is_simulation_completed_ = false;
 };
 
 }  // namespace planning
