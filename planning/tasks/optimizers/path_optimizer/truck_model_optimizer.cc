@@ -818,7 +818,8 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
 
   // dynamics
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
-    double kappa = origin_kappas_[i];
+    // double kappa = origin_kappas_[i];
+    double kappa = smooth_kappas_[i];
     double delta_s = index_delta_s_map_.find(i + 1)->second;
     CalculateTruckStateSpace(kappa, delta_s, &tractor_sys_, &tractor_control_, &tractor_dis_);
     tractor_ocp_qps_[i].A = tractor_sys_;
