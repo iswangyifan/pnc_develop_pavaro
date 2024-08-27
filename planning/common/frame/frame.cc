@@ -170,7 +170,13 @@ bool Frame::BuildReferenceLineInfo(
   // for overlapped lanes, find the longest one
   auto overlap_lane_ids =
       RoadTopologyHelper::Instance()->GetOverlapLaneIds(ego_lane_id_);
+  double truck_s_on_ego_lane = truck_sl.s();
   for (auto& overlap_id : overlap_lane_ids) {
+    auto overlap_type =
+        RoadTopologyHelper::Instance()->OverlapType(ego_lane_id_, overlap_id);
+    if (overlap_type == OverlapInfo::Type::KMerge) {
+      continue;
+    }
     std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
         std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
                      [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
@@ -190,10 +196,10 @@ bool Frame::BuildReferenceLineInfo(
       double overlapped_lane_front_length =
           (*overlap_iter)->reference_line().length() -
           truck_sl_on_overlap_lane.s();
-      double ego_lane_front_length = ego_lane_length - truck_sl.s();
-      if (overlapped_lane_front_length >
-          ego_lane_front_length + length_thr) {
+      double ego_lane_front_length = ego_lane_length - truck_s_on_ego_lane;
+      if (overlapped_lane_front_length > ego_lane_front_length + length_thr) {
         ego_lane_length = (*overlap_iter)->reference_line().length();
+        truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
         ego_lane_id_ = overlap_id;
       } else {
         // select the lane whose order is closer to last ego lane

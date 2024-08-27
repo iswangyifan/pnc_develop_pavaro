@@ -1,5 +1,8 @@
 #!/bin/bash
 
+rm -rf /deepway/core/*
+rm -rf /deepway/log/*
+
 core_dir=/deepway/core
 [ ! -d ${core_dir} ] && mkdir -p ${core_dir}
 ulimit -c unlimited
@@ -48,6 +51,8 @@ default_loc="x:=519913.084 y:=3504822.71 heading:=1.57" # 合肥演示路线 南
 # default_loc="x:=553699.384 y:=4329953.076 heading:=1.217859" # 高速演示路线
 # default_loc="x:=547545.552 y:=4331320.890 heading:=0.82" # 高速演示路线  四车道
 # default_loc="x:=551690.92460213 y:=4330331.68044003751128912 heading:=-1.5837387411273545" # 高速演示路线,返程
+# default_loc="x:=553369.049 y:=4323931.133 heading:=1.3654988" # 塘沽
+# default_loc="x:=481813.639 y:=4381500.798 heading:=-2.34022" # 廊坊
 
 # 未加偏
 # default_loc="x:=518820.209 y:=3506160.983 heading:=0.017" # 合肥演示路线 西门 演示起点
