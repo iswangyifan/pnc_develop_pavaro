@@ -93,7 +93,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
       bool status = false;
       status = SmoothRefrenceLine(is_right_turn_lane, &path_points);
       if (!status) {
-        AERROR << "Reference Line smoother failed.";
+        AERROR << "PolynomialCurve Reference Line smoother failed.";
         continue;
       }
       
@@ -102,7 +102,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
       }
       
       if (!status) {
-        AERROR << "Reference Line smoother failed.";
+        AERROR << "PP smoother failed.";
         continue;
       }
     }

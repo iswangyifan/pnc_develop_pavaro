@@ -2632,12 +2632,12 @@ bool PathBoundDecider::ConvergentADCBound(
 
   double l_buffer = 0.3;
   double s_buffer = 0.0;
-  if (IsADCInRightTurn() &&
-      internal_->planning_status().lane_change_status().status() != 
-          LaneChangeStatus::LANE_CHANGE) {
-    l_buffer = 1.0;
-    s_buffer = 10.0;
-  }
+  // if (IsADCInRightTurn() &&
+  //     internal_->planning_status().lane_change_status().status() != 
+  //         LaneChangeStatus::LANE_CHANGE) {
+  //   l_buffer = 1.0;
+  //   s_buffer = 10.0;
+  // }
 
   double adc_width = pnc::TruckConfigProvider::GetConfig()
                                      .tractor_config()
@@ -2875,10 +2875,10 @@ bool PathBoundDecider::PlanningStartPointState(
 
   double l_buffer = 0.3;
   double s_buffer = 0.0;
-  if (IsADCInRightTurn()) {
-    l_buffer = 1.3;
-    s_buffer = 10.0;
-  }
+  // if (IsADCInRightTurn()) {
+  //   l_buffer = 1.3;
+  //   s_buffer = 10.0;
+  // }
 
   double l_front_axle = l + wheel_base * std::sin(tractor_theta_error);
   double l_min = l_front_axle - GetBufferBetweenADCCenterAndEdge() - l_buffer;
