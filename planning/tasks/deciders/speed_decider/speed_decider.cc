@@ -580,21 +580,6 @@ bool SpeedDecider::FindTargetObstacle() {
     ADEBUG << "find target obstacle, id: " << target_obstacle_->id();
     return true;
   }
-  closest_distance = std::numeric_limits<double>::infinity();
-  for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
-    const auto& st_boundary = obstacle_ptr->st_boundary();
-    const auto& lon_decision = obstacle_ptr->longitudinal_decision();
-    if (lon_decision.has_overtake()) {
-      if (closest_distance > st_boundary.upper_left_point().s()) {
-        closest_distance = st_boundary.upper_left_point().s();
-        target_obstacle_ = path_decision->Find(obstacle_ptr->id());
-      }
-    }
-  }
-  if (target_obstacle_) {
-    ADEBUG << "find target obstacle, id: " << target_obstacle_->id();
-    return true;
-  }
   return false;
 }
 
@@ -755,9 +740,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                           std::pow(v_ratio, kDelta) -
                           std::pow(s_ratio, 2));
       if (leading_vehicle != nullptr) {
-        acc_desired = pnc::Clamp(acc_desired, -6.0, 1.0);
+        acc_desired = pnc::Clamp(acc_desired, -4.0, 1.0);
       } else {
-        acc_desired = pnc::Clamp(acc_desired, -3.0, 1.0);
+        acc_desired = pnc::Clamp(acc_desired, -2.0, 1.0);
       }
       // ADEBUG << "t, acc_desired: " << i * unit_t << ", " << acc_desired;
     } else {
