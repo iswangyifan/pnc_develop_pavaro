@@ -2,7 +2,7 @@ default_task_config: {
   task_type: LATERAL_SHIFT_DECIDER
   lateral_shift_decider_config {
     enabled: true
-    lat_safe_buff: 0.5
+    lat_safe_buff: 0.8
     forward_check_distance: 150
     default_lane_width: 3.75
     forward_detection_zone_min: 20.0
@@ -11,11 +11,11 @@ default_task_config: {
     check_time_on_same_direction: 5.0
     check_time_on_opposite_direction: 8.0
     lateral_shift_distance_min: 0.2
-    lateral_shift_distance_max: 0.5
+    lateral_shift_distance_max: 0.8
     safe_count: 20
-    hold_on_direction_count: 10
-    hold_on_distance_count: 10
-    warnning_count: 10
+    hold_on_direction_count: 5
+    hold_on_distance_count: 5
+    warnning_count: 5
   }
 }
 
@@ -34,9 +34,9 @@ default_task_config: {
     front_check_distance_lane_borrow_direction: 30.0
     back_check_distance_lane_borrow_direction: 30.0
     max_lane_borrow_time: 25.0
-    hold_on_nudge_count: 10
+    hold_on_nudge_count: 5
     hold_on_cancle_count: 10
-    hold_on_nudge_obstacle_count: 10
+    hold_on_nudge_obstacle_count: 5
     check_lane_marker: false
     space_time_headway: 1.0
     space_min_safe_dist: 5.0
@@ -53,7 +53,7 @@ default_task_config: {
     default_lane_width: 5.0
     max_lateral_acceleration: 1.5
     adc_edge_buffer: 0.0
-    adc_bound_buffer: 0.3
+    adc_bound_buffer: 0.5
     adc_buff_coeff: 0.0
     obstacles_bound_lat_max: 8.0
     passible_buff: 0.6
@@ -262,7 +262,7 @@ default_task_config: {
     max_centric_acceleration_limit: 1.0
     minimal_kappa: 0.00001
     lowest_speed: 0.0
-    static_obs_nudge_speed_ratio: 1.0
+    static_obs_nudge_speed_ratio: 0.8
     dynamic_obs_nudge_speed_ratio: 1.0
     enable_nudge_slow_down: true
     enable_preview_speed_limit: true
