@@ -66,6 +66,10 @@ enum class ErrorType : uint64_t {
   kSpeedDeciderFailed = 1UL << 28,
   kSpeedOptimizerFailed = 1UL << 29,
 
+  //ReferenceLine
+  kReferenceLineEmpty = 1UL << 30,
+  kHasReferenceLineFailed = 1UL << 31,
+
 };
 
 class Alarm {
@@ -242,6 +246,14 @@ class Alarm {
 
     if (error_code >> 29 & just_num == 1) {
       error_string.append("SpeedOptimizerFailed ");
+    }
+
+    if (error_code >> 30 & just_num == 1) {
+      error_string.append("ReferenceLineEmpty ");
+    }
+
+    if (error_code >> 31 & just_num == 1) {
+      error_string.append("HasReferenceLineFailed ");
     }
     
     return error_string;
