@@ -12,6 +12,7 @@
 #include "pnc_map/data_pool.h"
 #include "common/file/file.h"
 #include "common/time/time.h"
+#include "common/alarm.h"
 
 namespace deepway {
 namespace planning {
@@ -113,6 +114,12 @@ bool ReferenceLineProvider::CreateReferenceLines(
     reference_lines->emplace_back(reference_line);
   }
   ADEBUG << "reference_line size: " << reference_lines->size();
+
+  if (reference_lines->empty()) {
+    Alarm::Instance()->AddErrorType(ErrorType::kReferenceLineEmpty);
+  } else if (reference_lines->size() != em_lanes->lane_info_size()) {
+    Alarm::Instance()->AddErrorType(ErrorType::kHasReferenceLineFailed);
+  }
 
   topology_cognition_.Process(*reference_lines);
 
