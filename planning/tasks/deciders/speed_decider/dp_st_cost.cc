@@ -97,14 +97,14 @@ bool DpStCost::InKeepClearRange(double s) const {
 // 障碍物cost
 double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
 
-  double thw = FLAGS_longitudinal_follow_time_gap;
+  // double thw = FLAGS_longitudinal_follow_time_gap;
   double safe_distance = FLAGS_longitudinal_safe_distance;
 
   // TODO：参数需要从proto读取
   static constexpr double obstalce_weight = 1.0;
   static constexpr double default_obstacle_cost = 1e4;
 
-  static constexpr double kOvertakeTimeBuffer = 3.0;    // in seconds
+  static constexpr double kOvertakeTimeBuffer = 1.0;    // in seconds
   static constexpr double kMinOvertakeDistance = 10.0;  // in meters
   // static constexpr double kDpSafetyDistance = 20.0;     // in meters
   // static constexpr double kDpSafetyTimeBuffer = 3.0;    // in meters
@@ -114,13 +114,12 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
 
   double cost = 0.0;
 
-  double thw_ratio = pnc::lerp(0.0, 0.0, 1.0, 3.0, t);
-  thw_ratio = pnc::Clamp(thw_ratio, 0.0, 1.0);
+  // double thw_ratio = pnc::lerp(0.0, 0.0, 1.0, 3.0, t);
+  // thw_ratio = pnc::Clamp(thw_ratio, 0.0, 1.0);
 
   for (const auto* obstacle : obstacles_.Items()) {
     // 交通灯
     if (obstacle->is_virtual()) {
-      thw = 0.0;
       safe_distance = 1.0;
     }
     // TODO: 这个stop的是否放开
@@ -168,7 +167,7 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
       return kInf;
     }
     if (s < s_lower) {
-      const double follow_distance_s = curr_speed * thw * thw_ratio + safe_distance;
+      const double follow_distance_s = safe_distance;
       // ADEBUG << "s, follow_distance_s, s_lower: " 
       //        << s << ", "
       //        << follow_distance_s << ", "

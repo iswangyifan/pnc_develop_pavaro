@@ -408,7 +408,19 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
     speed_data->EvaluateByTime(t_0, &speed_point);
     traj_s = speed_point.s();
   }
-  return (traj_s > s_upper) ? ABOVE : BELOW;
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  double ego_front_edge_to_center = pnc::TruckConfigProvider::GetConfig()
+                                    .tractor_config()
+                                    .front_edge_to_center() - 1.0;
+  Obstacle* obstacle = path_decision->Find(st_boundary.id()); 
+  if (traj_s > s_upper) {
+    return ABOVE;
+  } else if (traj_s < s_upper && 
+    obstacle->bounding_box().max_x() >= ego_front_edge_to_center) {
+    return BELOW;
+  } else {
+    return ABOVE;
+  }
 }
 
 bool SpeedDecider::ResampleSpeedData(SpeedData* const speed_data) {
@@ -672,17 +684,22 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs = 0.0;
   double v_obs = 0.0;
   if (leading_vehicle != nullptr) {
-    ADEBUG << "领航车id: " << leading_vehicle->id();
+    // 障碍物实际位置
     s_obs = leading_vehicle->bounding_box().center_x() - 
             leading_vehicle->bounding_box().length() / 2 -
             ego_front_edge_to_center;
     v_obs = leading_vehicle->speed() * 
         std::cos(leading_vehicle->perception_obstacle().heading());
+    ADEBUG << "领航车(id, 意图, s, v): " 
+           << leading_vehicle->id() << ", "
+           << leading_vehicle->maneuver_type() << ", "
+           << s_obs << ", "
+           << v_obs;
   } else {
     // 虚拟障碍物，速度为巡航速度
-    ADEBUG << "领航车id: 虚拟";
     s_obs = 300.0;
     v_obs = reference_line_info_->cruise_speed();
+    ADEBUG << "领航车id: 虚拟";
   }
 
   // IDM参数设置
@@ -698,7 +715,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     // 虚拟障碍物不需要保持较大的时距和安全距离
     ADEBUG << "领航车是虚拟障碍物";
     thw = 1.0;
-    safe_distance = 5.0;
+    safe_distance = 1.0;
   }
   // 最大加速度和舒适减速度
   const double max_acceleration = 
@@ -727,12 +744,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           v * thw + v * (v - v_obs) / 
           (2 * std::sqrt(max_acceleration * soft_deceleration) + kEpsilon));
       double s = std::fmax(0.0, s_obs - s_current);
-      // ADEBUG << "t, s, s_desired, v, v_ref: " 
-      //        << i * unit_t << ", " 
-      //        << s << ", " 
-      //        << s_desired << ", " 
-      //        << v << ", " 
-      //        << v_ref << ", ";
       // 计算加速度
       double v_ratio = v / (v_ref + kEpsilon);
       double s_ratio = s_desired / (s + kEpsilon);
@@ -744,7 +755,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       } else {
         acc_desired = pnc::Clamp(acc_desired, -2.0, 1.0);
       }
-      // ADEBUG << "t, acc_desired: " << i * unit_t << ", " << acc_desired;
+      ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio: " 
+             << i * unit_t << ", " 
+             << s << ", " 
+             << s_desired << ", " 
+             << v << ", " 
+             << v_ref << ", "
+             << std::pow(s_ratio, 2) << ", "
+             << std::pow(v_ratio, kDelta) << ", ";
     } else {
       acc_desired = frame_->planning_start_point().a();
     }

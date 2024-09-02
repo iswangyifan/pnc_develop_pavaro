@@ -231,6 +231,9 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   pnc::Vec2d truck_xy(truck_config_.trailer_config().front_edge_to_center(), 0.0);
   pnc::SLPoint truck_sl;
   reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+  ADEBUG << "obs_sl_point.s(), init_s_frenet_point: " 
+         << obs_sl_point.s() << ", " 
+         << init_s_frenet_point;
 
   if (!obstacle.HasTrajectory()) {
     ADEBUG << "obs: " << obstacle.id() << " does not has trajectory";
@@ -504,8 +507,9 @@ bool StBoundaryMapper::IgnoreBackObstacleInCurrentLane(
 bool StBoundaryMapper::IgnoreBackObstacles(const Obstacle* const obstacle_ptr) {
   const auto& lane_change_status =
       internal_->planning_status().lane_change_status();
-  if (lane_change_status.status() != LaneChangeStatus::LANE_FOLLOW) {
-    ADEBUG << "NOT IN LaneFollow, Not Ignore back obstacle in current lane!";
+  if (lane_change_status.status() != LaneChangeStatus::LANE_FOLLOW &&
+      lane_change_status.status() != LaneChangeStatus::LANE_CHANGE_PREPARE) {
+    ADEBUG << "Not in LaneFollow or LANE_CHANGE_PREPARE, can't ignore back obstacle in current lane!";
     return false;
   }
   double tractor_back2center =
