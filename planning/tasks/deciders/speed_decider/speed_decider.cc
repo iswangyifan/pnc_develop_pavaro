@@ -720,7 +720,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // 最大加速度和舒适减速度
   const double max_acceleration = 
       FLAGS_comfortable_longitudinal_acceleration_upper_bound;
-  const double soft_deceleration = 1.0;
+  const double soft_deceleration = 2.0;
   // IDM参数
   const int kDelta = 4; 
   const double kEpsilon = 1.0e-6;
@@ -747,22 +747,29 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // 计算加速度
       double v_ratio = v / (v_ref + kEpsilon);
       double s_ratio = s_desired / (s + kEpsilon);
-      acc_desired = max_acceleration * (1 - 
-                          std::pow(v_ratio, kDelta) -
-                          std::pow(s_ratio, 2));
+      double s_factor = 1.0;
+      if (s > s_desired) {
+        double s_diff = s - s_desired;
+        s_diff = pnc::Clamp(s_diff, 0.0, 10.0);
+        s_factor = -0.1 * s_diff + 1.0;
+        s_ratio = s_ratio * s_factor;
+      }
+      acc_desired = max_acceleration * 
+          (1 - std::pow(v_ratio, kDelta) - std::pow(s_ratio, 2));
       if (leading_vehicle != nullptr) {
-        acc_desired = pnc::Clamp(acc_desired, -4.0, 1.0);
+        acc_desired = pnc::Clamp(acc_desired, -2.8, 1.0);
       } else {
         acc_desired = pnc::Clamp(acc_desired, -2.0, 1.0);
       }
-      ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio: " 
+      ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio, s_factor: " 
              << i * unit_t << ", " 
              << s << ", " 
              << s_desired << ", " 
              << v << ", " 
              << v_ref << ", "
              << std::pow(s_ratio, 2) << ", "
-             << std::pow(v_ratio, kDelta) << ", ";
+             << std::pow(v_ratio, kDelta) << ", "
+             << s_factor << ", ";
     } else {
       acc_desired = frame_->planning_start_point().a();
     }
