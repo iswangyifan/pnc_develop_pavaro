@@ -24,10 +24,12 @@ namespace deepway {
 namespace planning {
 
 enum ManeuverType {
-  INVALID = 0,
-  LEFT,
-  STRAIGHT,
-  RIGHT,
+  UNKNOWN = 0,
+  STATIONARY = 1,
+  MOVING = 2,
+  LEFT_CHANGE = 3,
+  STRAIGHT = 4,
+  RIGHT_CHANGE = 5
 };
 
 class Obstacle {
