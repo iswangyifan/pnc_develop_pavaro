@@ -50,6 +50,10 @@ bool ReferenceLine::is_recommended_lane() const {
   return is_recommended_lane_;
 }
 
+bool ReferenceLine::is_matched_routing_links() const {
+  return is_matched_routing_links_;
+}
+
 const double ReferenceLine::max_speed_limit() const {
   return max_speed_limit_;
 }
@@ -194,6 +198,10 @@ bool ReferenceLine::GetLaneType(
 
 const std::vector<std::string>& ReferenceLine::GetHdMapLaneIds() const {
   return hd_map_lane_ids_;
+}
+
+const std::vector<std::string>& ReferenceLine::GetHdMapLinkIds() const {
+  return hd_map_link_ids_;
 }
 
 pnc::PathPoint ReferenceLine::GetReferencePoint(
@@ -511,6 +519,10 @@ void ReferenceLine::AddHdMapLaneIds(const std::string& lane_id) {
   hd_map_lane_ids_.emplace_back(lane_id);
 }
 
+void ReferenceLine::AddHdMapLinkIds(const std::string& link_id) {
+  hd_map_link_ids_.emplace_back(link_id);
+}
+
 bool ReferenceLine::IsOnLane(const pnc::Vec2d& xy) const {
   pnc::SLPoint sl_point;
   if (!XYToSL(xy, &sl_point)) {
@@ -711,6 +723,10 @@ void ReferenceLine::set_is_death_lane(const bool value,
 
 void ReferenceLine::set_is_recommended_lane(const bool value) {
   is_recommended_lane_ = value;
+}
+
+void ReferenceLine::set_is_matched_routing_links(const bool value) {
+  is_matched_routing_links_ = value;
 }
 
 void ReferenceLine::FilterRoadWidth() {

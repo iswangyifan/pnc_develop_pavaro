@@ -226,6 +226,7 @@ void DebugTool::EmlanesCallback(
   }
 
   // lane_center_lines
+  double s_step = 0.0;
   for (const auto& lane_info : msg->lane_info) {
     std::vector<deepway::pnc::Vec2d> points;
 
@@ -270,7 +271,8 @@ void DebugTool::EmlanesCallback(
     ssl.set_ns("center_line");
     marker_array.markers.push_back(ssl.GetMarker(new_id));
 
-    ShowLaneID(std::to_string(lane_info.lane_id), points, &marker_array);
+    ShowLaneID(s_step, std::to_string(lane_info.lane_id), points, &marker_array);
+    s_step += 5.0;
 
     // stop line
     if (lane_info.roadmark_id != 0 && lane_info.roadmark_type == 5) {
@@ -442,7 +444,7 @@ void DebugTool::EmlanesCallback(
 }
 
 void DebugTool::ShowLaneID(
-    const std::string& lane_id,
+    const double& s_step, const std::string& lane_id,
     const std::vector<deepway::pnc::Vec2d>& center_pts,
     visualization_msgs::msg::MarkerArray* const marker_array) {
   if (center_pts.empty()) {
@@ -486,8 +488,11 @@ void DebugTool::ShowLaneID(
       marker.pose.position.z = 0.0;
       marker.text = lane_id;
       marker_array->markers.push_back(marker);
-
-      last_s = s;
+      if (i == 0) {
+        last_s = s + s_step;
+      } else {
+        last_s = s;
+      }
     }
   }
 }

@@ -34,7 +34,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
     const std::shared_ptr<pnc::Routing>& routing,
     const std::shared_ptr<pnc::EmLanes>& em_lanes,
     std::list<ReferenceLine>* const reference_lines) {
-
   double start = pnc::Time::NowInSeconds();
   if (!reference_lines) {
     AERROR << "reference_lines is nullptr!";
@@ -60,14 +59,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     bool is_right_turn_lane = IsRightTurnLane(lane_info);
     ADEBUG << "is_right_turn_lane: " << is_right_turn_lane;
-
-    // check link match
-    if (routing->link_ids_size() && lane_info.hdmap_lane_data_size()) {
-      if (!LinkIdMatched(routing, lane_info.hdmap_lane_data())) {
-        AERROR << "Link id matched failed!";
-        continue;
-      }
-    }
 
     // get side lane marks
     if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
@@ -109,7 +100,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
     }
     reference_line.set_path_points(path_points);
 
-    SetLaneProperties(lane_info, em_lanes->lane_info(), &reference_line);
+    SetLaneProperties(routing, lane_info, em_lanes->lane_info(),
+                      &reference_line);
 
     reference_lines->emplace_back(reference_line);
   }
@@ -131,7 +123,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
   DataPool::Instance()->push_em_lanes(em_lanes);
   return true;
 }
-  
+
 bool ReferenceLineProvider::GetLaneMarkbyId(
     const int id, 
     const google::protobuf::RepeatedPtrField<LaneMark>& lane_marks,
@@ -484,6 +476,7 @@ void ReferenceLineProvider::ConstructPointFromSpline(
 }
 
 void ReferenceLineProvider::SetLaneProperties(
+    const std::shared_ptr<pnc::Routing>& routing,
     const LaneInfo& lane_info,
     const google::protobuf::RepeatedPtrField<LaneInfo>& lane_infos,
     ReferenceLine* const reference_line) {
@@ -525,12 +518,18 @@ void ReferenceLineProvider::SetLaneProperties(
   reference_line->set_is_emergency_lane(lane_info.lane_type() ==
                                         pnc::LaneType::LAT_EMERGENCY);
   reference_line->set_is_death_lane(lane_info.is_lane_ending(),
-                                    lane_info.lane_end_length());
-  //TODO(mpt): get from map egine
-  reference_line->set_is_recommended_lane(false);  // will be deleted !!!
-  
+                                    lane_info.lane_end_length());  
   if (lane_info.hdmap_lane_data_size()) {
     ExtractSectionInfo(lane_info.hdmap_lane_data(), reference_line);
+  }
+  if (routing->link_ids_size() > 0) {
+    reference_line->set_is_matched_routing_links(
+        CheckLinkIdMatched(routing, reference_line->GetHdMapLinkIds()));
+  }
+  // set is_recommended_lane according to routing recommended lane_ids
+  if (routing->lane_ids_size() > 0 &&
+    CheckLaneIdMatched(routing, reference_line->GetHdMapLaneIds())) {
+    reference_line->set_is_recommended_lane(true);
   }
 }
 
@@ -540,6 +539,7 @@ void ReferenceLineProvider::ExtractSectionInfo (
 
   for (int i = 0; i < sections.size(); ++i) {
     reference_line->AddHdMapLaneIds(std::to_string(sections[i].lane_id()));
+    reference_line->AddHdMapLinkIds(std::to_string(sections[i].link_id()));
     auto& left_pts = sections[i].left_linemarking().pts_vehicle_coord();
     auto& right_pts = sections[i].right_linemarking().pts_vehicle_coord();
     if (left_pts.size() != 2 || right_pts.size() != 2) {
@@ -568,6 +568,93 @@ void ReferenceLineProvider::ExtractSectionInfo (
     }
     reference_line->AddSpeedLimit(unit_start_s, unit_end_s, speed_limit / 3.6);
   }
+}
+
+bool ReferenceLineProvider::CheckLaneIdMatched(
+    const std::shared_ptr<pnc::Routing>& routing,
+    const std::vector<std::string>& lane_ids) {
+  // ADEBUG << "curren lane lane_ids.size = " << lane_ids.size()
+  //       << ", routing lane_ids_size= " << routing->lane_ids_size();
+  // for (int k = 0; k < lane_ids.size(); ++k) {
+  //   ADEBUG << "lane_ids[" << k <<"], id: " << lane_ids[k];
+  // }
+  // int index = 0;
+  // for (const auto& lane_id : routing->lane_ids()) {
+  //   ADEBUG << "Routing lane_ids: [" << index++ << "], " << lane_id;
+  //   if (index > 10) {
+  //     ADEBUG << "index: " << index;
+  //     break;
+  //   }
+  // }
+
+  bool lane_id_matched = false;
+  if (lane_ids.size() > 0 && routing->lane_ids_size() > 0) {
+    auto lane_ids_iter = routing->lane_ids().begin();
+    for (int i = 0; i < lane_ids.size(); ++i) {
+      if (!lane_id_matched) {
+        lane_ids_iter = std::find(routing->lane_ids().begin(),
+                              routing->lane_ids().end(), lane_ids[i]);
+        if (lane_ids_iter == routing->lane_ids().end()) {
+          continue;
+        }
+        // ADEBUG << "found current lane_id: " << lane_ids[i];
+        lane_id_matched = true;
+      }
+      if (lane_ids_iter != routing->lane_ids().end() &&
+          lane_ids[i] == *lane_ids_iter) {
+        // ADEBUG << "lane_ids_iter => lane_id: " << *lane_ids_iter;
+        lane_ids_iter = std::next(lane_ids_iter);
+      } else {
+        lane_id_matched = false;
+        break;
+      }
+    }
+  }
+  ADEBUG << "Lane id match result: " << lane_id_matched;
+  return lane_id_matched;
+}
+
+bool ReferenceLineProvider::CheckLinkIdMatched(
+    const std::shared_ptr<pnc::Routing>& routing,
+    const std::vector<std::string>& lane_link_ids) {
+  // ADEBUG << "curren lane_link_ids.size = " << lane_link_ids.size()
+  //        << ", routing link_ids_size= " << routing->link_ids_size();
+  // for (int k = 0; k < lane_link_ids.size(); ++k) {
+  //   ADEBUG << "lane_link_ids[" << k << "], id: " << lane_link_ids[k];
+  // }
+  // int index = 0;
+  // for (const auto& link_id : routing->link_ids()) {
+  //   ADEBUG << "Routing link_ids: [" << index++ << "], " << link_id;
+  //   if (index > 10) {
+  //     ADEBUG << "index: " << index;
+  //     break;
+  //   }
+  // }
+  bool link_match_trigger = false;
+  if (lane_link_ids.size() > 0 && routing->link_ids_size() > 0) {
+    auto link_iter = routing->link_ids().begin();
+    for (int i = 0; i < lane_link_ids.size(); ++i) {
+      if (!link_match_trigger) {
+        link_iter = std::find(routing->link_ids().begin(),
+                              routing->link_ids().end(), lane_link_ids[i]);
+        if (link_iter == routing->link_ids().end()) {
+          continue;
+        }
+        // ADEBUG << "found current link_id: " << lane_link_ids[i];
+        link_match_trigger = true;
+      }
+      if (link_iter != routing->link_ids().end() &&
+          lane_link_ids[i] == *link_iter) {
+        // ADEBUG << "link_iter id: " << *link_iter;
+        link_iter = std::next(link_iter);
+      } else {
+        link_match_trigger = false;
+        break;
+      }
+    }
+  }
+  ADEBUG << "Link id match result: " << link_match_trigger;
+  return link_match_trigger;
 }
 
 bool ReferenceLineProvider::IsRightTurnLane (
@@ -608,64 +695,6 @@ bool ReferenceLineProvider::IsRightTurnLane (
       return true;
     }
   }
-  return false;
-}
-
-bool ReferenceLineProvider::LinkIdMatched(
-    const std::shared_ptr<pnc::Routing>& routing,
-    const google::protobuf::RepeatedPtrField<HdmapLaneUnit>& sections){
-
-  ADEBUG << "map section.size = " << sections.size()
-        << " ;routing link_ids_size= " << routing->link_ids_size();
-
-  for (int k = 0; k < sections.size(); ++k) {
-    ADEBUG << "section[" << k <<"], link_id: " << sections[k].link_id();
-  }
-
-  int j = 0;
-  for (const auto& link_id : routing->link_ids()) {
-    ADEBUG << "Routing link_ids: [" << j++ << "], " << link_id;
-  }
-
-  bool link_match_trigger = false;
-
-  if (sections.size() > 0 && routing->link_ids_size() > 0) {
-    if (sections.size() > 3) {
-      for (int i = sections.size() - 1; i > 2; --i) {
-        auto link_iterator = std::find(routing->link_ids().begin(),
-                                      routing->link_ids().end(),
-                                std::to_string(sections[i].link_id()));
-        if (link_iterator != routing->link_ids().end()) {
-          link_match_trigger = true;
-        } else {
-          link_match_trigger = false;
-          break;
-        }
-      }
-    } else {
-      int i = sections.size() - 1;
-      auto link_iterator = std::find(routing->link_ids().begin(),
-                                    routing->link_ids().end(),
-                                std::to_string(sections[i].link_id()));
-      if (link_iterator != routing->link_ids().end()) {
-        link_match_trigger = true;
-      } else {
-        link_match_trigger = false;
-      }
-    }
-
-    if (link_match_trigger) {
-      ADEBUG << " Link id matched success.";
-      return true;
-    } else {
-      return false;
-    }
-
-  } else {
-    ADEBUG << " link useful size less than 0!";
-    return false;
-  }
-
   return false;
 }
 

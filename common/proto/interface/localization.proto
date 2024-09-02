@@ -19,6 +19,8 @@ message Localization {
   optional PathPoint gloal_localize = 10;
   optional double latitude = 11;
   optional double longitude = 12;
+  optional string link_id = 13;
+  optional string lane_id = 14;
 }
 
 // A unit quaternion that represents a spatial rotation. See the link below for

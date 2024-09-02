@@ -60,7 +60,7 @@ class PlanningNode : public rclcpp::Node {
 
   void panel_cmd_callback(const geometry_msgs::msg::PoseStamped msg);
 
-  void routing_callback(const routing_msgs::msg::RoutingInfo msg);
+  void routing_callback(const routing_msgs::msg::RoutingInfo::SharedPtr msg);
 
   void traffic_lights_callback(const perception_nn_msgs::msg::Objects::SharedPtr msg);
 

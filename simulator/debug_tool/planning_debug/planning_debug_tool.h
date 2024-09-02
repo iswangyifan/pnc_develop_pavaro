@@ -247,7 +247,7 @@ class DebugTool : public rclcpp::Node {
 
   void PublishRouting();
 
-  void ShowLaneID(const std::string& lane_id,
+  void ShowLaneID(const double& s_step, const std::string& lane_id,
                   const std::vector<deepway::pnc::Vec2d>& center_pts,
                   visualization_msgs::msg::MarkerArray* const marker_array);
 

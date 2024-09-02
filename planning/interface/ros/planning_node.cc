@@ -331,34 +331,40 @@ void PlanningNode::panel_cmd_callback(
   }
 }
 
-void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo msg) {
+void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo::SharedPtr msg) {
+  ADEBUG << "Receive routing message...";
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::routing_mutex);
-  if (msg.e_mercator_x != 0 || msg.e_mercator_y != 0) {
+  HeaderConversion(msg->header, local_view_.routing->mutable_header());
+  if (msg->e_mercator_x != 0 || msg->e_mercator_y != 0) {
     common_msgs::msg::Point2D destination;
-    destination.x = msg.e_mercator_x;
-    destination.y = msg.e_mercator_y;
+    destination.x = msg->e_mercator_x;
+    destination.y = msg->e_mercator_y;
     deepway::pnc::Point2DConversion(destination,
                                     local_view_.routing->mutable_destination());
     local_view_.routing->set_valid(true);
   }
-  if (msg.mercator_x != 0 || msg.mercator_y != 0) {
+  if (msg->mercator_x != 0 || msg->mercator_y != 0) {
     common_msgs::msg::Point2D change_point;
-    change_point.x = msg.mercator_x;
-    change_point.y = msg.mercator_y;
+    change_point.x = msg->mercator_x;
+    change_point.y = msg->mercator_y;
     deepway::pnc::Point2DConversion(
         change_point, local_view_.routing->mutable_change_point());
   }
   local_view_.routing->set_direction(
-      static_cast<deepway::pnc::Routing::DirectionType>(msg.direction));
+      static_cast<deepway::pnc::Routing::DirectionType>(msg->direction));
   local_view_.routing->mutable_header()->set_timestamp_sec(
       deepway::pnc::Time::NowInSeconds());
   local_view_.routing->mutable_link_ids()->Clear();
-  for (const auto& link_id : msg.link_ids) {
+  for (const auto& link_id : msg->link_ids) {
     local_view_.routing->add_link_ids(std::to_string(link_id));
   }
-  ADEBUG << "Receive routing message: "
-         << local_view_.routing->ShortDebugString();
+  local_view_.routing->mutable_lane_ids()->Clear();
+  for (const auto& lane_id : msg->lane_ids) {
+    local_view_.routing->add_lane_ids(std::to_string(lane_id));
+  }
+  // ADEBUG << "Receive routing message: "
+  //        << local_view_.routing->ShortDebugString();
 }
 
 void PlanningNode::traffic_lights_callback(
