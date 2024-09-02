@@ -80,11 +80,15 @@ class LaneDecider {
   bool CheckAheadObsSpeedIsLow(
       Frame* const frame, LaneChangeDirection* const direction);
 
-  void JudgeTrafficEfficiency(
+  void JudgeTrafficEfficiencyToFrontObstSpeed(
       const double front_obstacle_v, Frame* const frame,
       LaneChangeDirection* const direction);
 
-  bool JudgeRightLaneEfficiency(const double ego_speed, Frame* const frame);
+  bool JudgeRightLaneEfficiencyToEgoSpeed(const double ego_speed,
+                                          Frame* const frame);
+
+  bool JudgeLeftLaneEfficiencyToEgoSpeed(const double ego_speed,
+                                         Frame* const frame);
 
   bool CheckLaneBend() const;
 
@@ -105,6 +109,11 @@ class LaneDecider {
 
   bool CheckLongTimeOnNonRightRoad(
       Frame* const frame, LaneChangeDirection* const direction);
+
+  bool CheckChangeToRecommendedLane(Frame* const frame,
+                                    LaneChangeDirection* const direction);
+
+  void CheckOnRecommendedLane(Frame* const frame);
 
   void CheckLaneOrder();
 
@@ -131,8 +140,10 @@ class LaneDecider {
   pnc::TruckConfig truck_config_;
   double current_time_ = pnc::Time::NowInSeconds();
   double non_right_lane_time_ = pnc::Time::NowInSeconds();
+  double not_on_recommended_lane_time_ = pnc::Time::NowInSeconds();
   bool is_on_non_rightmost_lane_ = false;
   bool is_left_lane_allowed_enter_ = false;
+  bool is_on_recommended_lane_ = true;
   pnc::LaneOrder ego_lane_order_ = pnc::LaneOrder::FIRST_LANE;
 
   LaneChangeDirection change_direction_ = LaneChangeDirection::FORWARD;

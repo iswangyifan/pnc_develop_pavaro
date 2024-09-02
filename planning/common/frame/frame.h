@@ -91,8 +91,7 @@ class Frame {
     return right_right_reference_line_info_;
   }
 
-  std::vector<pnc::TrajectoryPoint>* const 
-  mutable_stitching_trajectory() {
+  std::vector<pnc::TrajectoryPoint>* const mutable_stitching_trajectory() {
     return stitching_trajectory_;
   }
 
@@ -103,7 +102,7 @@ class Frame {
   const double planning_start_time() const;
   const bool is_replan() const;
   const std::string& ego_lane_id() const;
-  const std::string& recommended_lane_id() const;
+  const std::vector<std::string>& recommended_lane_ids() const;
   const bool has_emergency_lane() const;
   const std::tuple<bool, int, pnc::Vec2d> nearest_stop_line() const;
 
@@ -153,7 +152,7 @@ class Frame {
 
   std::string FindExactAdjacentLaneId(const std::string& lane_id,
                                       const int lane_order,
-                                      const std::string& direction);
+                                      const std::string& direction);  
 
  private:
   double planning_start_time_;
@@ -174,7 +173,7 @@ class Frame {
   std::vector<pnc::TrajectoryPoint>* stitching_trajectory_ = nullptr;
   std::string ego_lane_id_;
   static std::string last_ego_lane_id_;
-  std::string recommended_lane_id_;
+  std::vector<std::string> recommended_lane_ids_;
   pnc::Vec2d destination_xy_;
   static inline pnc::Vec2d change_point_xy_ = {};
   static inline pnc::Routing::DirectionType change_direction_ = {};

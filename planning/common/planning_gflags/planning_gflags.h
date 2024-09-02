@@ -113,6 +113,9 @@ DECLARE_uint64(max_em_lanes_frames);
 // trailer
 DECLARE_bool(path_plan_ignore_trailer);
 
+// routing
+DECLARE_bool(use_lane_level_routing);
+
 } // namespace planning
 } // namesapce deepway
 

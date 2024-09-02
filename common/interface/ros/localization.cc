@@ -60,6 +60,8 @@ void LocalizationConversion(
   proto_ptr->mutable_gloal_localize()->set_theta(NormalizeAngle(msg_ptr->global_localize_result.global_level.yaw + M_PI_2));
   proto_ptr->set_latitude(msg_ptr->global_localize_result.global_level.latitude);
   proto_ptr->set_longitude(msg_ptr->global_localize_result.global_level.longitude);
+  proto_ptr->set_link_id(std::to_string(msg_ptr->global_localize_result.road_level.link_id));
+  proto_ptr->set_lane_id(std::to_string(msg_ptr->global_localize_result.lane_level.lane_id));
 }
 
 }  // namespace pnc

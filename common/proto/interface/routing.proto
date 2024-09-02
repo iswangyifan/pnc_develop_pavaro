@@ -48,4 +48,5 @@ message Routing {
   };
   optional DirectionType direction = 11;
   repeated string link_ids = 12;
+  repeated string lane_ids = 13;
 }

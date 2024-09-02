@@ -124,7 +124,8 @@ bool Frame::BuildReferenceLineInfo(
         truck_state_, planning_start_point_, reference_line);
 
     if (reference_line.is_recommended_lane()) {
-      recommended_lane_id_ = reference_line.id();
+      recommended_lane_ids_.emplace_back(reference_line.id());
+      ADEBUG << "recommended_lane_id: " << reference_line.id();
     }
 
     futures.push_back(
@@ -133,6 +134,7 @@ bool Frame::BuildReferenceLineInfo(
     //   reference_line_infos_.push_back(reference_line_info);
     // }
   }
+  ADEBUG << "recommended_lane_ids_.size: " << recommended_lane_ids_.size();
 
   for (auto& future : futures) {
     auto res = future.get();
@@ -166,15 +168,20 @@ bool Frame::BuildReferenceLineInfo(
       ego_lane_length = reference_line_info->reference_line().length();
     }
   }
-  
-  // for overlapped lanes, find the longest one
+
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator ego_iter =
+      std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
+                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                     return ref->reference_line().id() == ego_lane_id_;
+                   });
   auto overlap_lane_ids =
       RoadTopologyHelper::Instance()->GetOverlapLaneIds(ego_lane_id_);
   double truck_s_on_ego_lane = truck_sl.s();
   for (auto& overlap_id : overlap_lane_ids) {
     auto overlap_type =
         RoadTopologyHelper::Instance()->OverlapType(ego_lane_id_, overlap_id);
-    if (overlap_type == OverlapInfo::Type::KMerge) {
+    if (overlap_type != OverlapInfo::Type::kSplit &&
+        overlap_type != OverlapInfo::Type::KCross) {
       continue;
     }
     std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
@@ -182,8 +189,9 @@ bool Frame::BuildReferenceLineInfo(
                      [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
                        return ref->reference_line().id() == overlap_id;
                      });
-    const double length_thr = 12.0;
-    if (overlap_iter != reference_line_infos_.end()) {
+
+    if (overlap_iter != reference_line_infos_.end() &&
+        ego_iter != reference_line_infos_.end()) {
       pnc::SLPoint truck_sl_on_overlap_lane;
       if (!(*overlap_iter)
                ->reference_line().XYToSL(truck_xy, &truck_sl_on_overlap_lane)) {
@@ -193,47 +201,67 @@ bool Frame::BuildReferenceLineInfo(
               overlap_id, truck_sl_on_overlap_lane.s())) {
         continue;
       }
-      double overlapped_lane_front_length =
-          (*overlap_iter)->reference_line().length() -
-          truck_sl_on_overlap_lane.s();
-      double ego_lane_front_length = ego_lane_length - truck_s_on_ego_lane;
-      if (overlapped_lane_front_length > ego_lane_front_length + length_thr) {
-        ego_lane_length = (*overlap_iter)->reference_line().length();
-        truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
-        ego_lane_id_ = overlap_id;
-      } else {
-        // select the lane whose order is closer to last ego lane
-        std::list<std::shared_ptr<ReferenceLineInfo>>::iterator last_iter =
-            std::find_if(
-                reference_line_infos_.begin(), reference_line_infos_.end(),
-                [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-                  return ref->reference_line().id() == last_ego_lane_id_;
-                });
-        std::list<std::shared_ptr<ReferenceLineInfo>>::iterator ego_iter =
-            std::find_if(
-                reference_line_infos_.begin(), reference_line_infos_.end(),
-                [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-                  return ref->reference_line().id() == ego_lane_id_;
-                });
-        if (last_iter == reference_line_infos_.end() ||
-            ego_iter == reference_line_infos_.end()) {
-          continue;
-        }
-        pnc::LaneOrder last_lane_order =
-            (*last_iter)->reference_line().lane_order();
-        pnc::LaneOrder ego_lane_order =
-            (*ego_iter)->reference_line().lane_order();
-        pnc::LaneOrder overlap_lane_order =
-            (*overlap_iter)->reference_line().lane_order();
-        int order_diff_ego_to_last =
-            std::abs(static_cast<int>(ego_lane_order) -
-                     static_cast<int>(last_lane_order));
-        int order_diff_overlap_to_last =
-            std::abs(static_cast<int>(overlap_lane_order) -
-                     static_cast<int>(last_lane_order));
-        if (order_diff_overlap_to_last < order_diff_ego_to_last) {
+
+      if (local_view_.routing->link_ids_size() > 0) {
+        // Check lane matching with routing link ids
+        if (!(*ego_iter)->reference_line().is_matched_routing_links() &&
+            (*overlap_iter)->reference_line().is_matched_routing_links()) {
+          ADEBUG << "overlapped lane match routing link_id";
           ego_lane_length = (*overlap_iter)->reference_line().length();
+          truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
           ego_lane_id_ = overlap_id;
+        } else if ((*ego_iter)->reference_line().is_matched_routing_links() &&
+                 (*overlap_iter)->reference_line().is_matched_routing_links()) {
+          if (FLAGS_use_lane_level_routing &&
+              local_view_.routing->lane_ids_size() > 0) {
+            if (!(*ego_iter)->reference_line().is_recommended_lane() &&
+                (*overlap_iter)->reference_line().is_recommended_lane()) {
+              ADEBUG << "overlapped lane is recommended lane";
+              ego_lane_length = (*overlap_iter)->reference_line().length();
+              truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
+              ego_lane_id_ = overlap_id;
+            }
+          }
+        }
+      } else {
+        // find the longest one
+        double ego_lane_front_length = ego_lane_length - truck_s_on_ego_lane;
+        const double length_thr = 12.0;
+        double overlapped_lane_front_length =
+            (*overlap_iter)->reference_line().length() -
+            truck_sl_on_overlap_lane.s();
+        if (overlapped_lane_front_length > ego_lane_front_length + length_thr) {
+          ego_lane_length = (*overlap_iter)->reference_line().length();
+          truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
+          ego_lane_id_ = overlap_id;
+        } else {
+          // select the lane whose order is closer to last ego lane
+          std::list<std::shared_ptr<ReferenceLineInfo>>::iterator last_iter =
+              std::find_if(
+                  reference_line_infos_.begin(), reference_line_infos_.end(),
+                  [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                    return ref->reference_line().id() == last_ego_lane_id_;
+                  });
+          if (last_iter == reference_line_infos_.end() ||
+              ego_iter == reference_line_infos_.end()) {
+            continue;
+          }
+          pnc::LaneOrder last_lane_order =
+              (*last_iter)->reference_line().lane_order();
+          pnc::LaneOrder ego_lane_order =
+              (*ego_iter)->reference_line().lane_order();
+          pnc::LaneOrder overlap_lane_order =
+              (*overlap_iter)->reference_line().lane_order();
+          int order_diff_ego_to_last =
+              std::abs(static_cast<int>(ego_lane_order) -
+                       static_cast<int>(last_lane_order));
+          int order_diff_overlap_to_last =
+              std::abs(static_cast<int>(overlap_lane_order) -
+                       static_cast<int>(last_lane_order));
+          if (order_diff_overlap_to_last < order_diff_ego_to_last) {
+            ego_lane_length = (*overlap_iter)->reference_line().length();
+            ego_lane_id_ = overlap_id;
+          }
         }
       }
     }
@@ -471,8 +499,8 @@ const bool Frame::is_replan() const { return is_replan_; }
 
 const std::string& Frame::ego_lane_id() const { return ego_lane_id_; }
 
-const std::string& Frame::recommended_lane_id() const {
-  return recommended_lane_id_;
+const std::vector<std::string>& Frame::recommended_lane_ids() const {
+  return recommended_lane_ids_;
 }
 
 const bool Frame::has_emergency_lane() const {
@@ -1107,7 +1135,7 @@ bool Frame::CheckGreenLightBlinking(const bool& has_valid_nearest_traffic_light,
 
 void Frame::Reset() {
   ego_lane_id_.clear();
-  recommended_lane_id_.clear();
+  recommended_lane_ids_.clear();
 }
 
 }  // namespace planning

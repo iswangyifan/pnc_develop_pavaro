@@ -36,6 +36,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   bool is_emergency_lane() const;
   std::pair<bool, double> is_death_lane() const;
   bool is_recommended_lane() const;
+  bool is_matched_routing_links() const;
   double length() const;
   const pnc::LaneOrder lane_order() const;
   const pnc::LaneType lane_type() const;
@@ -59,6 +60,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   bool GetLaneType(const double s, pnc::LaneType* const type) const;
 
   const std::vector<std::string>& GetHdMapLaneIds() const;
+
+  const std::vector<std::string>& GetHdMapLinkIds() const;
 
   pnc::PathPoint GetReferencePoint(const double s) const;
   pnc::PathPoint GetReferencePoint(const double x, const double y) const;
@@ -99,6 +102,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   void DistanceToTurn(const double s, double* const distance) const;
 
   void AddHdMapLaneIds(const std::string& lane_id);
+
+  void AddHdMapLinkIds(const std::string& link_id);
   
   void AddLaneWidth(const double s, const double l_w, const double r_w);
 
@@ -163,6 +168,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   void set_is_recommended_lane(const bool value);
 
+  void set_is_matched_routing_links(const bool value);
+
   void FilterRoadWidth();
 
  private:
@@ -205,6 +212,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   bool is_emergency_lane_ = false;
   std::pair<bool, double> is_death_lane_;
   bool is_recommended_lane_ = false;
+  bool is_matched_routing_links_ = true;
 
   std::vector<WidthSection> lane_width_section_;
   std::vector<WidthSection> road_width_section_;
@@ -213,6 +221,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   std::vector<RestrictedLaneTypeSection> restricted_lane_type_section_;
   std::vector<LaneTypeSection> lane_type_section_;
   std::vector<std::string> hd_map_lane_ids_;
+  std::vector<std::string> hd_map_link_ids_;
 
   struct SpeedLimit {
     double start_s = 0.0;

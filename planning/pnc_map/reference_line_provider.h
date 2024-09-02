@@ -43,10 +43,9 @@ class ReferenceLineProvider {
 
   void Stop() {}
 
-  bool CreateReferenceLines(
-      const std::shared_ptr<pnc::Routing>& routing,
-      const std::shared_ptr<pnc::EmLanes>& em_lanes,
-      std::list<ReferenceLine>* const reference_lines);
+  bool CreateReferenceLines(const std::shared_ptr<pnc::Routing>& routing,
+                            const std::shared_ptr<pnc::EmLanes>& em_lanes,
+                            std::list<ReferenceLine>* const reference_lines);
 
   double time_delay_ms() {
     return time_delay_ms_;
@@ -111,6 +110,7 @@ class ReferenceLineProvider {
       PathPoint* const path_point);
 
   void SetLaneProperties(
+      const std::shared_ptr<pnc::Routing>& routing,
       const pnc::LaneInfo& lane_info,
       const google::protobuf::RepeatedPtrField<LaneInfo>& lane_infos,
       ReferenceLine* const reference_line);
@@ -121,9 +121,11 @@ class ReferenceLineProvider {
 
   bool IsRightTurnLane(const LaneInfo& lane_info);
 
-  bool LinkIdMatched(
-    const std::shared_ptr<pnc::Routing>& routing,
-    const google::protobuf::RepeatedPtrField<HdmapLaneUnit>& sections);
+  bool CheckLaneIdMatched(const std::shared_ptr<pnc::Routing>& routing,
+                          const std::vector<std::string>& lane_ids);
+
+  bool CheckLinkIdMatched(const std::shared_ptr<pnc::Routing>& routing,
+                          const std::vector<std::string>& lane_link_ids);
 
   void ConstrucRoadBoundary(
       const google::protobuf::RepeatedPtrField<Point2D>& left_boundary,

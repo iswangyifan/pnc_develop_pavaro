@@ -67,6 +67,7 @@ stage_config: {
     enable_lane_change: true
     enable_lane_change_ego_speed: false
     enable_lane_change_non_right_road: false
+    enable_lane_change_recommended_lane: false
     enable_lane_change_static_obstacle: false
     enable_lane_change_low_speed_obstacle: false
   }

@@ -1106,6 +1106,7 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
     return false;
   }
   ADEBUG << "low speed obstacle judge counter = " << counter;
+
   double front_low_speed_ratio_level_one =
       is_on_highway_ ? config_.front_low_speed_ratio_level_one().highway()
                           : config_.front_low_speed_ratio_level_one().city();
@@ -1116,13 +1117,24 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
       is_on_highway_
           ? config_.front_low_speed_ratio_level_three().highway()
           : config_.front_low_speed_ratio_level_three().city();
+  int front_low_speed_level_one_counter_thr = static_cast<int>(
+      is_on_highway_ ? config_.front_low_speed_level_one_counter_thr().highway()
+                     : config_.front_low_speed_level_one_counter_thr().city());
+  int front_low_speed_level_two_counter_thr = static_cast<int>(
+      is_on_highway_ ? config_.front_low_speed_level_two_counter_thr().highway()
+                     : config_.front_low_speed_level_two_counter_thr().city());
+  int front_low_speed_level_three_counter_thr = static_cast<int>(
+      is_on_highway_
+          ? config_.front_low_speed_level_three_counter_thr().highway()
+          : config_.front_low_speed_level_three_counter_thr().city());
+  
   if ((obstacle_v <= judge_speed * front_low_speed_ratio_level_three &&
-       counter > config_.front_low_speed_level_three_counter_thr()) ||
+       counter > front_low_speed_level_three_counter_thr) ||
       (obstacle_v <= judge_speed * front_low_speed_ratio_level_two &&
-       counter > config_.front_low_speed_level_two_counter_thr()) ||
+       counter > front_low_speed_level_two_counter_thr) ||
       (obstacle_v <= judge_speed * front_low_speed_ratio_level_one &&
-       counter > config_.front_low_speed_level_one_counter_thr())) {
-    JudgeTrafficEfficiency(obstacle_v, frame, direction);
+       counter > front_low_speed_level_one_counter_thr)) {
+    JudgeTrafficEfficiencyToFrontObstSpeed(obstacle_v, frame, direction);
     if (LaneChangeDirection::FORWARD != *direction) {
       return true;
     } else {
@@ -1261,8 +1273,6 @@ bool LaneDecider::PreLaneChangeDesision(
     return true;
   }
 
-
-
   if (config_.enable_lane_change_reference_line_short() &&
       CheckCurReferencelineShort(direction)) {
     ADEBUG << "Cur reference_line is short, need to change lane,direction is = "
@@ -1300,10 +1310,22 @@ bool LaneDecider::PreLaneChangeDesision(
     return true;
   }
 
-  if (config_.enable_lane_change_non_right_road() &&
-      CheckLongTimeOnNonRightRoad(frame, direction)) {
-    ADEBUG << "On non-right road, need to change lane";
-    return true;
+  if (!frame->recommended_lane_ids().empty() && FLAGS_use_lane_level_routing) {
+    ADEBUG << "has " << frame->recommended_lane_ids().size()
+           << " recommonded lanes";
+    if (config_.enable_lane_change_recommended_lane() &&
+        CheckChangeToRecommendedLane(frame, direction)) {
+      ADEBUG << "Not on recommended lane, need to change lane, direction is = ";
+      DirectionDebugLog(*direction);
+      return true;
+    }
+  } else {
+    ADEBUG << "recommended_lane_ids is empty or not use_lane_level_routing";
+    if (config_.enable_lane_change_non_right_road() &&
+        CheckLongTimeOnNonRightRoad(frame, direction)) {
+      ADEBUG << "On non-right road, need to change lane";
+      return true;
+    }
   }
 
   return false;
@@ -1496,7 +1518,7 @@ bool LaneDecider::CheckNearDestination(Frame* const frame) const {
 }
 
 // judge traffic flow efficience for possible lane_change .
-void LaneDecider::JudgeTrafficEfficiency(
+void LaneDecider::JudgeTrafficEfficiencyToFrontObstSpeed(
     const double front_obstacle_v, Frame* const frame,
     LaneChangeDirection* const direction) {
   constexpr int max_front_obsts_num = 3;
@@ -1637,16 +1659,17 @@ void LaneDecider::JudgeTrafficEfficiency(
   }
 }
 
-bool LaneDecider::JudgeRightLaneEfficiency(const double ego_speed,
-                                           Frame* const frame) {
+bool LaneDecider::JudgeRightLaneEfficiencyToEgoSpeed(const double ego_speed,
+                                                     Frame* const frame) {
   constexpr int max_front_obsts_num = 3;
   bool right_ok = false;
+  double ratio = config_.change_to_default_lane_speed_ratio();
   if (right_reference_line_info_) {
     if (right_lane_front_obs_index_ >= 0) {
       const Obstacle* right_obst_ptr =
           frame->obstacles()[right_lane_front_obs_index_];
       if (right_obst_ptr) {
-        if (right_obst_ptr->speed() > ego_speed) {
+        if (right_obst_ptr->speed() > ego_speed * ratio) {
           // check the everage speed of right front nearest obsts
           int num = 0;
           double right_average_speed = 0;
@@ -1670,7 +1693,7 @@ bool LaneDecider::JudgeRightLaneEfficiency(const double ego_speed,
           }
           ADEBUG << "average speed of right front obstacles is "
                  << right_average_speed;
-          if (right_average_speed > ego_speed) {
+          if (right_average_speed > ego_speed * ratio) {
             right_ok = true;
           } else {
             ADEBUG << "lane change to right is not needed by average speed in "
@@ -1695,6 +1718,67 @@ bool LaneDecider::JudgeRightLaneEfficiency(const double ego_speed,
   }
   ADEBUG << "final right efficiency is = " << right_ok;
   return right_ok;
+}
+
+bool LaneDecider::JudgeLeftLaneEfficiencyToEgoSpeed(const double ego_speed,
+                                                     Frame* const frame) {
+  constexpr int max_front_obsts_num = 3;
+  bool left_ok = false;
+  double ratio = config_.change_to_default_lane_speed_ratio();
+  if (left_reference_line_info_) {
+    if (left_lane_front_obs_index_ >= 0) {
+      const Obstacle* left_obst_ptr =
+          frame->obstacles()[left_lane_front_obs_index_];
+      if (left_obst_ptr) {
+        if (left_obst_ptr->speed() > ego_speed * ratio) {
+          // check the everage speed of left front nearest obsts
+          int num = 0;
+          double left_average_speed = 0;
+          double sum_speed = 0;
+          for (const auto& obs_i : left_lane_obstacles_) {
+            std::array<double, 3> state = obs_i.first;
+            if (state[0] < truck_sl_.s()) {
+              continue;
+            }
+            if (state[1] < config_.static_obstacle_speed_threshold()) {
+              ADEBUG << "set left_average_speed to ZERO due to left obst "
+                        "speed < static_obstacle_speed_threshold";
+              left_average_speed = 0.0;
+              break;
+            }
+            sum_speed += state[1];
+            left_average_speed = sum_speed / (++num);
+            if (num > max_front_obsts_num) {
+              break;
+            }
+          }
+          ADEBUG << "average speed of left front obstacles is "
+                 << left_average_speed;
+          if (left_average_speed > ego_speed * ratio) {
+            left_ok = true;
+          } else {
+            ADEBUG << "lane change to left is not needed by average speed in "
+                     "left lane is low";
+            left_ok = false;
+          }
+        } else {
+          ADEBUG << "lane change to left is not needed by left_front "
+                    "obstacle, low efficient";
+          left_ok = false;
+        }
+      } else {
+        AERROR << "cannot find left front obstacle";
+        left_ok = false;
+      }
+    } else {
+      left_ok = true;
+      AWARN << "left low speed obstacle is not existed";
+    }
+  } else {
+    left_ok = false;
+  }
+  ADEBUG << "final left efficiency is = " << left_ok;
+  return left_ok;
 }
 
 bool LaneDecider::CheckLaneBend() const {
@@ -1917,14 +2001,15 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(
     Frame* const frame, LaneChangeDirection* const direction) {
   double ego_speed =
       cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
-  ADEBUG << "non_right_lane_time_: " << non_right_lane_time_ 
+  ADEBUG << std::fixed << std::setprecision(10)
+         << "non_right_lane_time_: " << non_right_lane_time_
          << ", current_time_: " << current_time_;
   double non_right_lane_running_time =
       is_on_highway_ ? config_.non_right_lane_running_time().highway()
                      : config_.non_right_lane_running_time().city();
   if (is_on_non_rightmost_lane_ && right_reference_line_info_ &&
       (current_time_ - non_right_lane_time_) > non_right_lane_running_time &&
-      JudgeRightLaneEfficiency(ego_speed, frame)) {
+      JudgeRightLaneEfficiencyToEgoSpeed(ego_speed, frame)) {
     *direction = LaneChangeDirection::RIGHT;
     ADEBUG << "Truck is on non-right road for a long time, need change to "
               "right lane";
@@ -1932,6 +2017,91 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(
   } else {
     return false;
   }
+}
+
+bool LaneDecider::CheckChangeToRecommendedLane(
+    Frame* const frame, LaneChangeDirection* const direction) {
+  double not_on_recommended_lane_running_time =
+      is_on_highway_ ? config_.not_on_recommended_lane_running_time().highway()
+                     : config_.not_on_recommended_lane_running_time().city();
+  ADEBUG << std::fixed << std::setprecision(10)
+         << "not_on_recommended_lane_time_: " << not_on_recommended_lane_time_
+         << ", current_time_: " << current_time_;
+  if (!is_on_recommended_lane_ &&
+      (current_time_ - not_on_recommended_lane_time_) >
+          not_on_recommended_lane_running_time) {
+    int min_order_diff = std::numeric_limits<int>::max();
+    pnc::LaneOrder ego_lane_order =
+        cur_reference_line_info_->reference_line().lane_order();
+    std::string ego_lane_id = frame->ego_lane_id();
+    pnc::LaneOrder target_lane_order = ego_lane_order;
+    std::string target_lane_id = ego_lane_id;
+    auto reference_line_infos = frame->GetReferenceLineInfos();
+    for (auto& lane_id : frame->recommended_lane_ids()) {
+      std::list<std::shared_ptr<ReferenceLineInfo>>::iterator recomm_iter =
+          std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                       [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                         return ref->reference_line().id() == lane_id;
+                       });
+      if (recomm_iter == reference_line_infos.end()) {
+        ADEBUG << "not found recommended lane";
+        return false;
+      }
+      pnc::LaneOrder recommended_lane_order =
+          (*recomm_iter)->reference_line().lane_order();
+      int order_diff = std::abs(static_cast<int>(recommended_lane_order) -
+                                static_cast<int>(ego_lane_order));
+      // ADEBUG << "recommended_lane_id: " << lane_id
+      //        << ", order_diff: " << order_diff << ", min_order_diff: "
+      //        << min_order_diff;
+      if (order_diff < min_order_diff) {
+        target_lane_order = recommended_lane_order;
+        target_lane_id = lane_id;
+        min_order_diff = order_diff;
+      }
+    }
+    ADEBUG << "target_lane_order: " << target_lane_order
+           << ", target_lane_id: " << target_lane_id
+           << ", ego_lane_order: " << ego_lane_order
+           << ", ego_lane_id: " << ego_lane_id;
+    if (RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id,
+                                                  target_lane_id)) {
+      ADEBUG << "ego lane is overlapped with target recommoned lane";
+      return false;
+    }
+    double ego_speed = cur_reference_line_info_->truck_state()
+                           .tractor_state()
+                           .linear_velocity();
+    if (static_cast<int>(target_lane_order) <
+            static_cast<int>(ego_lane_order) &&
+        JudgeRightLaneEfficiencyToEgoSpeed(ego_speed, frame)) {
+      *direction = LaneChangeDirection::RIGHT;
+      ADEBUG << "recommonded lane is on right, efficiency is OK";
+      return true;
+    } else if (static_cast<int>(target_lane_order) >
+                   static_cast<int>(ego_lane_order) &&
+               JudgeLeftLaneEfficiencyToEgoSpeed(ego_speed, frame)) {
+      *direction = LaneChangeDirection::LEFT;
+      ADEBUG << "recommonded lane is on left, efficiency is OK";
+      return true;
+    } else {
+      return false;
+    }
+  }
+  return false;
+}
+
+void LaneDecider::CheckOnRecommendedLane(Frame* const frame) {
+  std::vector<std::string> recommended_lane_ids = frame->recommended_lane_ids();
+  if (recommended_lane_ids.empty()) {
+    ADEBUG << "recommended_lane_ids is empty";
+    is_on_recommended_lane_ = true;
+    return;
+  }
+  auto iter = std::find(recommended_lane_ids.begin(),
+                        recommended_lane_ids.end(), frame->ego_lane_id());
+  is_on_recommended_lane_ = (iter != recommended_lane_ids.end());
+  ADEBUG << "is_on_recommended_lane_: " << is_on_recommended_lane_;
 }
 
 void LaneDecider::CheckLaneOrder() {
@@ -2135,6 +2305,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
 
   is_on_non_rightmost_lane_ = false;
   is_left_lane_allowed_enter_ = false;
+  is_on_recommended_lane_ = true;
 
   cur_reference_line_info_ = frame->GetCurrentReferenceLineInfo();
   left_reference_line_info_ = frame->GetLeftReferenceLineInfo();
@@ -2189,6 +2360,8 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
 
   // Check lane status
   CheckLaneOrder();
+
+  CheckOnRecommendedLane(frame);
 
   //system state
   hnp_work_status_ = frame->GetHNPStatus();
@@ -2274,9 +2447,13 @@ void LaneDecider::SystemStatusTreatment(Frame* const frame) {
     if (!is_on_non_rightmost_lane_) {
       non_right_lane_time_ = pnc::Time::NowInSeconds();
     }
+    if (is_on_recommended_lane_) {
+      not_on_recommended_lane_time_ = pnc::Time::NowInSeconds();
+    }
   } else {
     UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
     non_right_lane_time_ = pnc::Time::NowInSeconds();
+    not_on_recommended_lane_time_ = pnc::Time::NowInSeconds();
     reckless_lane_change_ = false;
   }
   last_hnp_work_status_ = hnp_work_status_;

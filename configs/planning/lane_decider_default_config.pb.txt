@@ -9,7 +9,11 @@ lane_change_prepare_keep_time: {
 }
 lane_change_l_thr: 0.5
 non_right_lane_running_time: {
-  highway: 40.0
+  highway: 25.0
+  city: 9.0
+}
+not_on_recommended_lane_running_time: {
+  highway: 25.0
   city: 9.0
 }
 static_obstacle_speed_threshold: 1.8
@@ -27,6 +31,7 @@ enable_lane_change_static_obstacle: true
 enable_lane_change_low_speed_obstacle: true
 enable_lane_change_away_death_lane: true
 enable_lane_change_away_emergency_lane: true
+enable_lane_change_recommended_lane: true
 prepare_speed_lower_factor: {
   highway: 0.8
   city: 0.4
@@ -37,7 +42,7 @@ prepare_accel_lower: -1.5
 prepare_accel_upper: 1.0
 prepare_accel_step: 0.5
 adjust_time_lower: 0.0
-adjust_time_upper: 6.0
+adjust_time_upper: 4.0
 adjust_time_step: 0.5
 weight_accel: 1.0
 weight_speed: 2.0
@@ -52,20 +57,29 @@ space_hysteresis_buffer: 3.0
 lane_change_sucess_judge_buffer: 0.8
 front_low_speed_obst_dis_thr: 300.0
 front_low_speed_ratio_level_one: {
-  highway: 0.9
+  highway: 0.8
   city: 0.8
 }
 front_low_speed_ratio_level_two: {
-  highway: 0.7
+  highway: 0.6
   city: 0.5
 }
 front_low_speed_ratio_level_three: {
-  highway: 0.5
+  highway: 0.4
   city: 0.2
 }
-front_low_speed_level_one_counter_thr: 200
-front_low_speed_level_two_counter_thr: 100
-front_low_speed_level_three_counter_thr: 50
+front_low_speed_level_one_counter_thr: {
+  highway: 600
+  city: 200
+}
+front_low_speed_level_two_counter_thr: {
+  highway: 200
+  city: 100
+}
+front_low_speed_level_three_counter_thr: {
+  highway: 100
+  city: 50
+}
 front_static_obst_time_thr: 15.0
 reference_line_short_for_lane_change_thr: 120.0
 min_obst_dist_front_ego_lane: 20.0
@@ -78,13 +92,15 @@ space_time_headway_lane_change: {
   city: 1.0
 }
 space_min_safe_dist: {
-  highway: 15.0
+  highway: 10.0
   city: 5.0
 }
 space_predicted_time_prepare: 5.0
 space_predicted_time_lane_change: 5.0
 highway_speed_threshold_kph: 52.0 
 highway_speed_hysteresis_buffer_kph: 10.0
+
+change_to_default_lane_speed_ratio: 0.9
 
 ego_speed_lane_change_dis_scheduler: {
 	scheduler {

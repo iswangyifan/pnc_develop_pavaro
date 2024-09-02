@@ -1,5 +1,17 @@
 #!/bin/bash
 
+pkill -f dynamic_mode
+pkill -f perception_simu
+pkill -f rviz2
+pkill -f emlanes_simulat
+pkill -f em_lane_node
+pkill -f planning
+pkill -f planning_debug
+pkill -f control_debug
+pkill -f control_node
+pkill -f prediction
+pkill -f rosbag2_reco
+pkill -f routing
 rm -rf /deepway/core/*
 rm -rf /deepway/log/*
 
@@ -40,18 +52,20 @@ else
 
 # 加偏
 # 合肥
-# default_loc="x:=519341.8198 y:=3505946.2137 heading:=0.017" # 合肥演示路线 西门演示起点
+default_loc="x:=519341.8198 y:=3505946.2137 heading:=0.017" # 合肥演示路线 西门演示起点
 # default_loc="x:=519570.99 y:=3507003.46 heading:=-2.20" # 合肥演示路线 西北角西向东
 # default_loc="x:=520556.95 y:=3506477.53 heading:=-1.99" # 合肥演示路线 东北角西向东
 # default_loc="x:=520790.07 y:=3505947.33 heading:=-3.14" # 合肥演示路线 东侧北向南
 # default_loc="x:=520743.66 y:=3504820.99 heading:=1.57" # 合肥演示路线 南侧东向西
-default_loc="x:=519913.084 y:=3504822.71 heading:=1.57" # 合肥演示路线 南侧东向西
+# default_loc="x:=519913.084 y:=3504822.71 heading:=1.57" # 合肥演示路线 南侧东向西
 # default_loc="x:=519509.07 y:=3504897.73 heading:=0.16" # 合肥演示路线 s西南角南向北
 # 高速
 # default_loc="x:=553699.384 y:=4329953.076 heading:=1.217859" # 高速演示路线
 # default_loc="x:=547545.552 y:=4331320.890 heading:=0.82" # 高速演示路线  四车道
 # default_loc="x:=551690.92460213 y:=4330331.68044003751128912 heading:=-1.5837387411273545" # 高速演示路线,返程
-# default_loc="x:=553369.049 y:=4323931.133 heading:=1.3654988" # 塘沽
+# default_loc="x:=553369.049 y:=4323931.133 heading:=1.3654988" # 塘沽1
+# default_loc="x:=550695.343 y:=4324543.792 heading:=1.177" # 塘沽2
+# default_loc="x:=540823.755 y:=4328014.251 heading:=1.392" # 塘沽3 2变4路段
 # default_loc="x:=481813.639 y:=4381500.798 heading:=-2.34022" # 廊坊
 
 # 未加偏
@@ -167,3 +181,4 @@ pkill -f control_debug
 pkill -f control_node
 pkill -f prediction
 pkill -f rosbag2_reco
+pkill -f routing
