@@ -57,15 +57,15 @@ space_hysteresis_buffer: 3.0
 lane_change_sucess_judge_buffer: 0.8
 front_low_speed_obst_dis_thr: 300.0
 front_low_speed_ratio_level_one: {
-  highway: 0.8
+  highway: 0.9
   city: 0.8
 }
 front_low_speed_ratio_level_two: {
-  highway: 0.6
+  highway: 0.8
   city: 0.5
 }
 front_low_speed_ratio_level_three: {
-  highway: 0.4
+  highway: 0.5
   city: 0.2
 }
 front_low_speed_level_one_counter_thr: {
@@ -77,18 +77,18 @@ front_low_speed_level_two_counter_thr: {
   city: 100
 }
 front_low_speed_level_three_counter_thr: {
-  highway: 100
+  highway: 50
   city: 50
 }
 front_static_obst_time_thr: 15.0
 reference_line_short_for_lane_change_thr: 120.0
 min_obst_dist_front_ego_lane: 20.0
 space_time_headway_prepare: {
-  highway: 2.8
+  highway: 2.0
   city: 1.5
 }
 space_time_headway_lane_change: {
-  highway: 2.0
+  highway: 1.5
   city: 1.0
 }
 space_min_safe_dist: {
