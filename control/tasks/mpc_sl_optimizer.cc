@@ -817,8 +817,9 @@ void MpcSlOptimizer::UpdateMatrixStateBound(
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity =
         std::max(2.0, resample_trajectory[i + lon_lag_point_].v());
-    const double kappa =
+    double kappa =
         resample_trajectory[i + lon_lag_point_].path_point().kappa();
+    kappa = pnc::Clamp(kappa, -0.03, 0.03);
 
     reference_acceleration_sum_ += resample_trajectory[i].a();
 
