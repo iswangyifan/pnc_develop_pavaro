@@ -129,6 +129,10 @@ DEFINE_double(obstacle_lon_end_buffer, 2.0,
               
 DEFINE_double(keep_lane_id_range,2.7, 
               "range in ego lane between ego positon to farmost edge");
+
+DEFINE_bool(enable_restrict_kappa_path_optimization, false, 
+            "enable restrict kappa in path optimization using pp smoother.");
+
 // delay of subscribe topic
 DEFINE_bool(ignore_localize_message_delay, false, "ignore localize message delay.");
 DEFINE_double(localize_msg_delay_threshold, 0.2, "location msg delay threshold, unit: s.");
