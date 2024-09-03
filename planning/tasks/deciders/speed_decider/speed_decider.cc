@@ -715,7 +715,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     // 虚拟障碍物不需要保持较大的时距和安全距离
     ADEBUG << "领航车是虚拟障碍物";
     thw = 1.0;
-    safe_distance = 1.0;
+    safe_distance = 5.0;
   }
   // 最大加速度和舒适减速度
   const double max_acceleration = 
