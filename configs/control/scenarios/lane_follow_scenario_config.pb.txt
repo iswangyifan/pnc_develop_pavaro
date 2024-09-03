@@ -774,15 +774,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 0.2
+          ratio: 3.0
         }
         scheduler {
           speed: 20
-          ratio: 1.0
+          ratio: 6.0
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 7.2
         }
       }
       speed_gain_scheduler: {
@@ -812,15 +812,15 @@ stage_config: {
         }
         scheduler {
           speed: 15
-          ratio: 20.0
+          ratio: 30.0
         }
         scheduler {
           speed: 20
-          ratio: 40.0
+          ratio: 55.0
         }
         scheduler {
           speed: 25
-          ratio: 40.0
+          ratio: 55.0
         }
       }
       heading_gain_scheduler: {
