@@ -90,7 +90,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
       }
       
       if (config_.pp_config().enable()) {
+        FLAGS_enable_restrict_kappa_path_optimization = false;
         status = pp_controller_.Track(&path_points);
+      } else {
+        FLAGS_enable_restrict_kappa_path_optimization = true;
       }
       
       if (!status) {

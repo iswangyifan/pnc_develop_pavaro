@@ -86,6 +86,8 @@ DECLARE_double(max_centripetal_acceleration);
 
 DECLARE_double(keep_lane_id_range);
 
+DECLARE_bool(enable_restrict_kappa_path_optimization);
+
 // delay of subscribe topic
 DECLARE_bool(ignore_localize_message_delay);
 DECLARE_double(localize_msg_delay_threshold);
