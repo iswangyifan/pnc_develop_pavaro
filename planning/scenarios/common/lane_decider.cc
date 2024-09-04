@@ -1170,6 +1170,22 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
                        : config_.space_time_headway_prepare().city();
   }
 
+  double prepare_remain_time =
+      is_on_highway_ ? config_.lane_change_prepare_keep_time().highway()
+                     : config_.lane_change_prepare_keep_time().city();
+  if (internal_->planning_status().lane_change_status().status() ==
+      LaneChangeStatus::LANE_CHANGE) {
+    prepare_remain_time = 0.0;
+  } else if (internal_->planning_status().lane_change_status().status() ==
+             LaneChangeStatus::LANE_CHANGE_PREPARE) {
+    prepare_remain_time =
+        prepare_remain_time -
+        (current_time_ -
+         internal_->planning_status().lane_change_status().timestamp());
+    prepare_remain_time = std::max(0.0, prepare_remain_time);
+  }
+  ADEBUG << "prepare_remain_time: " << prepare_remain_time;
+
   ADEBUG << "distance between ego and nearest front obstacle: = "
          << closest_obs_dist_front;
   ADEBUG << "distance between ego and nearest back obstacle: = "
@@ -1189,13 +1205,25 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     double speed_diff = front_obstacle_ptr->speed() - ego_speed;
     double distance_threshold = judge_speed * time_headway + min_safe_dist -
                                 speed_diff * predicted_time;
+    double distance_threshold_prepare_over =
+        judge_speed * time_headway + min_safe_dist -
+        speed_diff * predicted_time - speed_diff * prepare_remain_time;
     distance_threshold =
         std::max(distance_threshold, min_safe_dist) + dist_buffer;
-    ADEBUG << "front distance_threshold: " << distance_threshold;
+    distance_threshold_prepare_over =
+        std::max(distance_threshold_prepare_over, min_safe_dist) + dist_buffer;
+    ADEBUG << "front distance_threshold: " << distance_threshold
+           << ", distance_threshold_prepare_over: "
+           << distance_threshold_prepare_over;
     if (closest_obs_dist_front < min_safe_dist ||
         closest_obs_dist_front < distance_threshold) {
       ADEBUG << "closest_obs_dist_front: " << closest_obs_dist_front
              << " is smaller than distance_threshold";
+      return false;
+    }
+    if (closest_obs_dist_front < distance_threshold_prepare_over) {
+      ADEBUG << "closest_obs_dist_front: " << closest_obs_dist_front
+             << " is smaller than distance_threshold_prepare_over";
       return false;
     }
   }
@@ -1214,13 +1242,25 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     double speed_diff = ego_speed - back_obstacle_ptr->speed();
     double distance_threshold = judge_speed * time_headway + min_safe_dist -
                                 speed_diff * predicted_time;
+    double distance_threshold_prepare_over =
+        judge_speed * time_headway + min_safe_dist -
+        speed_diff * predicted_time - speed_diff * prepare_remain_time;                                
     distance_threshold =
         std::max(distance_threshold, min_safe_dist) + dist_buffer;
-    ADEBUG << "back distance_threshold: " << distance_threshold;
+    distance_threshold_prepare_over =
+        std::max(distance_threshold_prepare_over, min_safe_dist) + dist_buffer;
+    ADEBUG << "back distance_threshold: " << distance_threshold
+           << ", distance_threshold_prepare_over: "
+           << distance_threshold_prepare_over;
     if (closest_obs_dist_back < min_safe_dist ||
         closest_obs_dist_back < distance_threshold) {
       ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
              << " is smaller than distance_threshold";
+      return false;
+    }
+    if (closest_obs_dist_back < distance_threshold_prepare_over) {
+      ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
+             << " is smaller than distance_threshold_prepare_over";
       return false;
     }
   }
