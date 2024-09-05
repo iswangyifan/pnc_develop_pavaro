@@ -86,7 +86,7 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
       return false;
     }
     double target_speed = std::min(speed_limit, FLAGS_default_cruise_speed);
-    const double speed_down_start = 170.0;
+    const double speed_down_start = 155.0;
     const double speed_down_end = 90.0;
     double speed = (is_death_lane.second - speed_down_end) /
                    (speed_down_start - speed_down_end) * target_speed;

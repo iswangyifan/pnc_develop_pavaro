@@ -14,6 +14,8 @@
 namespace deepway {
 namespace planning {
 
+std::deque<int> LaneDecider::has_low_speed_obst_queue_;
+
 LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal)
     : internal_(internal) {
   pnc::File::GetProtoConfig<LaneDeciderConfig>(
@@ -814,7 +816,7 @@ bool LaneDecider::CheckCurReferencelineShort(LaneChangeDirection* direction) {
 
 bool LaneDecider::CheckCurrentLaneDeath(
   LaneChangeDirection* const direction) {
-  const double length_threshold = 160.0;
+  const double length_threshold = 155.0;
   if (cur_reference_line_info_->reference_line().is_death_lane().first &&
       cur_reference_line_info_->reference_line().is_death_lane().second <
           length_threshold) {
@@ -1053,7 +1055,7 @@ bool LaneDecider::CheckAheadObsIsStatic(
 
 bool LaneDecider::CheckAheadObsSpeedIsLow(
     Frame* const frame, LaneChangeDirection* const direction) {
-  static uint64_t counter = 0;
+  const double ratio = config_.front_low_speed_obst_counter_ratio(); 
   double obstacle_v = 0;
   double ego_speed =
       cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
@@ -1067,45 +1069,6 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
   }
   double judge_speed = std::fmax(
       ego_speed, std::fmin(target_cruise_speed, speed_limit_from_ref_line));
-
-  if (current_lane_front_obs_index_ >= 0) {
-    auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
-    if (obst_ptr) {
-      if (obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
-        counter = 0;
-        return false;
-      }
-      if (IsObstacleNearStopLine(frame, obst_ptr)) {
-        ADEBUG << "Front moving obstacle is near stop line. IGNORE!";
-        counter = 0;
-        return false;
-      }
-      obstacle_v = obst_ptr->speed();
-      ADEBUG << "front obstacle speed: " << obstacle_v
-             << " judge_speed: " << judge_speed
-             << " crusing speed: " << target_cruise_speed
-             << " speed_limit_from_ref_line: " << speed_limit_from_ref_line
-             << " ego speed: " << ego_speed;
-      // double distance_thr =
-      //     GetLaneChangeDistanceBySpeed(ego_speed, obst_ptr->speed());
-      double distance_thr = config_.front_low_speed_obst_dis_thr();
-      ADEBUG << "dynamic obstacle lane change distance: " << distance_thr;
-      if ((obst_ptr->speed() < judge_speed * config_.obs_speed_ratio()) &&
-          (current_lane_closest_obs_dist_front_ < distance_thr)) {
-        counter++;
-      } else {
-        counter = 0;
-      }
-    } else {
-      counter = 0;
-      AERROR << "cannot find front obstacle";
-    }
-  } else {
-    counter = 0;
-    AWARN << "front obstacle is not existed";
-    return false;
-  }
-  ADEBUG << "low speed obstacle judge counter = " << counter;
 
   double front_low_speed_ratio_level_one =
       is_on_highway_ ? config_.front_low_speed_ratio_level_one().highway()
@@ -1127,13 +1090,94 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
       is_on_highway_
           ? config_.front_low_speed_level_three_counter_thr().highway()
           : config_.front_low_speed_level_three_counter_thr().city());
-  
-  if ((obstacle_v <= judge_speed * front_low_speed_ratio_level_three &&
-       counter > front_low_speed_level_three_counter_thr) ||
-      (obstacle_v <= judge_speed * front_low_speed_ratio_level_two &&
-       counter > front_low_speed_level_two_counter_thr) ||
-      (obstacle_v <= judge_speed * front_low_speed_ratio_level_one &&
-       counter > front_low_speed_level_one_counter_thr)) {
+  int obst_live_cycles = static_cast<int>(has_low_speed_obst_queue_.size());
+  int obst_level_one_counter = 0;
+  int obst_level_two_counter = 0;
+  int obst_level_three_counter = 0;
+  ADEBUG << "obst_live_cycles: " << obst_live_cycles;
+
+  if (current_lane_front_obs_index_ >= 0) {
+    auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
+    if (obst_ptr) {
+      if (obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
+        has_low_speed_obst_queue_.clear();
+        return false;
+      }
+      if (IsObstacleNearStopLine(frame, obst_ptr)) {
+        ADEBUG << "Front moving obstacle is near stop line. IGNORE!";
+        has_low_speed_obst_queue_.clear();
+        return false;
+      }
+      obstacle_v = obst_ptr->speed();
+      ADEBUG << "front obstacle speed: " << obstacle_v
+             << " judge_speed: " << judge_speed
+             << " crusing speed: " << target_cruise_speed
+             << " speed_limit_from_ref_line: " << speed_limit_from_ref_line
+             << " ego speed: " << ego_speed;
+      // double distance_thr =
+      //     GetLaneChangeDistanceBySpeed(ego_speed, obst_ptr->speed());
+      double distance_thr = config_.front_low_speed_obst_dis_thr();
+      ADEBUG << "dynamic obstacle lane change distance: " << distance_thr;
+
+      if (current_lane_closest_obs_dist_front_ > distance_thr) {
+        has_low_speed_obst_queue_.push_back(0);
+      } else {
+        if (obst_ptr->speed() < judge_speed * front_low_speed_ratio_level_three) {
+          has_low_speed_obst_queue_.push_back(3);
+        } else if (obst_ptr->speed() < judge_speed * front_low_speed_ratio_level_two) {
+          has_low_speed_obst_queue_.push_back(2);
+        } else if (obst_ptr->speed() < judge_speed * front_low_speed_ratio_level_one) {
+          has_low_speed_obst_queue_.push_back(1);
+        } else {
+          has_low_speed_obst_queue_.push_back(0);
+        }
+      }
+      if (has_low_speed_obst_queue_.size() >
+          front_low_speed_level_one_counter_thr) {
+        has_low_speed_obst_queue_.pop_front();
+      }
+      obst_live_cycles = static_cast<int>(has_low_speed_obst_queue_.size());
+      if (obst_ptr->speed() < judge_speed * front_low_speed_ratio_level_three) {
+        if (obst_live_cycles >= front_low_speed_level_three_counter_thr) {
+          obst_level_three_counter = static_cast<int>(
+              std::count(has_low_speed_obst_queue_.end() -
+                             front_low_speed_level_three_counter_thr,
+                         has_low_speed_obst_queue_.end(), 3));
+        }
+      } else if (obst_ptr->speed() <
+                 judge_speed * front_low_speed_ratio_level_two) {
+        if (obst_live_cycles >= front_low_speed_level_two_counter_thr) {
+          obst_level_two_counter = static_cast<int>(
+              std::count(has_low_speed_obst_queue_.end() -
+                             front_low_speed_level_two_counter_thr,
+                         has_low_speed_obst_queue_.end(), 2));
+        }
+      } else if (obst_ptr->speed() <
+                 judge_speed * front_low_speed_ratio_level_one) {
+        if (obst_live_cycles >= front_low_speed_level_one_counter_thr) {
+          obst_level_one_counter = static_cast<int>(
+              std::count(has_low_speed_obst_queue_.end() -
+                             front_low_speed_level_one_counter_thr,
+                         has_low_speed_obst_queue_.end(), 1));
+        }
+      }
+    } else {
+      has_low_speed_obst_queue_.clear();
+      AERROR << "cannot find front obstacle";
+    }
+  } else {
+    has_low_speed_obst_queue_.clear();
+    AWARN << "front obstacle is not existed";
+    return false;
+  }
+  ADEBUG << "obst_live_cycles: " << obst_live_cycles
+         << ", obst_level_one_counter: " << obst_level_one_counter
+         << ", obst_level_two_counter: " << obst_level_two_counter
+         << ", obst_level_three_counter: " << obst_level_three_counter;
+
+  if (obst_level_one_counter >= front_low_speed_level_one_counter_thr * ratio ||
+      obst_level_two_counter >= front_low_speed_level_two_counter_thr * ratio ||
+      obst_level_three_counter >= front_low_speed_level_three_counter_thr * ratio) {
     JudgeTrafficEfficiencyToFrontObstSpeed(obstacle_v, frame, direction);
     if (LaneChangeDirection::FORWARD != *direction) {
       return true;
@@ -1631,7 +1675,9 @@ void LaneDecider::JudgeTrafficEfficiencyToFrontObstSpeed(
   }
 
   bool right_ok = false;
-  if (right_reference_line_info_ &&
+  if ((!is_on_recommended_lane_ &&
+       recommended_lane_direction_ == LaneChangeDirection::RIGHT) &&
+      right_reference_line_info_ &&
       (!right_reference_line_info_->reference_line().is_emergency_lane())) {
     if (right_lane_front_obs_index_ >= 0) {
       const Obstacle* right_obst_ptr =
@@ -1877,7 +1923,8 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
   lane_change_status->set_prepare_acceleration((feasible_state).at(0));
   lane_change_status->set_prepare_speed((feasible_state).at(1));
   lane_change_status->set_prepare_time((feasible_state).at(2));
-  if (!config_.enable_lane_change_speed_decider()) {
+  if (!config_.enable_lane_change_speed_decider() || is_on_highway_) {
+    ADEBUG << "lane_change_speed_decider is disabled or is_on_highway_";
     return false;
   }
 
@@ -2136,12 +2183,67 @@ void LaneDecider::CheckOnRecommendedLane(Frame* const frame) {
   if (recommended_lane_ids.empty()) {
     ADEBUG << "recommended_lane_ids is empty";
     is_on_recommended_lane_ = true;
+    recommended_lane_direction_ = LaneChangeDirection::FORWARD;
     return;
   }
+  std::string ego_lane_id = frame->ego_lane_id();
   auto iter = std::find(recommended_lane_ids.begin(),
-                        recommended_lane_ids.end(), frame->ego_lane_id());
+                        recommended_lane_ids.end(), ego_lane_id);
   is_on_recommended_lane_ = (iter != recommended_lane_ids.end());
   ADEBUG << "is_on_recommended_lane_: " << is_on_recommended_lane_;
+  if (is_on_recommended_lane_) {
+    recommended_lane_direction_ = LaneChangeDirection::FORWARD;
+    ADEBUG << "recommended_lane_direction_ is FORWARD";
+    return;
+  }
+
+  int min_order_diff = std::numeric_limits<int>::max();
+  pnc::LaneOrder ego_lane_order =
+      cur_reference_line_info_->reference_line().lane_order();
+  pnc::LaneOrder target_lane_order = ego_lane_order;
+  std::string target_lane_id = ego_lane_id;
+  auto reference_line_infos = frame->GetReferenceLineInfos();
+  for (auto& lane_id : frame->recommended_lane_ids()) {
+    std::list<std::shared_ptr<ReferenceLineInfo>>::iterator recomm_iter =
+        std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                       return ref->reference_line().id() == lane_id;
+                     });
+    if (recomm_iter == reference_line_infos.end()) {
+      ADEBUG << "not found recommended lane";
+      return;
+    }
+    pnc::LaneOrder recommended_lane_order =
+        (*recomm_iter)->reference_line().lane_order();
+    int order_diff = std::abs(static_cast<int>(recommended_lane_order) -
+                              static_cast<int>(ego_lane_order));
+    // ADEBUG << "recommended_lane_id: " << lane_id
+    //        << ", order_diff: " << order_diff << ", min_order_diff: "
+    //        << min_order_diff;
+    if (order_diff < min_order_diff) {
+      target_lane_order = recommended_lane_order;
+      target_lane_id = lane_id;
+      min_order_diff = order_diff;
+    }
+  }
+  ADEBUG << "target_lane_order: " << target_lane_order
+         << ", target_lane_id: " << target_lane_id
+         << ", ego_lane_order: " << ego_lane_order
+         << ", ego_lane_id: " << ego_lane_id;
+  if (RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, target_lane_id)) {
+    is_on_recommended_lane_ = true;
+    recommended_lane_direction_ = LaneChangeDirection::FORWARD;
+    ADEBUG << "ego lane is overlapped with target recommoned lane";
+    return;
+  }
+  if (static_cast<int>(target_lane_order) < static_cast<int>(ego_lane_order)) {
+    recommended_lane_direction_ = LaneChangeDirection::RIGHT;
+  } else if (static_cast<int>(target_lane_order) >
+             static_cast<int>(ego_lane_order)) {
+    recommended_lane_direction_ = LaneChangeDirection::LEFT;
+  } else {
+    recommended_lane_direction_ = LaneChangeDirection::FORWARD;
+  } 
 }
 
 void LaneDecider::CheckLaneOrder() {
