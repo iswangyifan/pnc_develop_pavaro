@@ -1139,18 +1139,32 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
       obst_live_cycles = static_cast<int>(has_low_speed_obst_queue_.size());
       if (obst_ptr->speed() < judge_speed * front_low_speed_ratio_level_three) {
         if (obst_live_cycles >= front_low_speed_level_three_counter_thr) {
-          obst_level_three_counter = static_cast<int>(
-              std::count(has_low_speed_obst_queue_.end() -
-                             front_low_speed_level_three_counter_thr,
-                         has_low_speed_obst_queue_.end(), 3));
+          obst_level_three_counter =
+              static_cast<int>(
+                  std::count(has_low_speed_obst_queue_.end() -
+                                 front_low_speed_level_three_counter_thr,
+                             has_low_speed_obst_queue_.end(), 3)) +
+              static_cast<int>(
+                  std::count(has_low_speed_obst_queue_.end() -
+                                 front_low_speed_level_three_counter_thr,
+                             has_low_speed_obst_queue_.end(), 2)) +
+              static_cast<int>(
+                  std::count(has_low_speed_obst_queue_.end() -
+                                 front_low_speed_level_three_counter_thr,
+                             has_low_speed_obst_queue_.end(), 1));
         }
       } else if (obst_ptr->speed() <
                  judge_speed * front_low_speed_ratio_level_two) {
         if (obst_live_cycles >= front_low_speed_level_two_counter_thr) {
-          obst_level_two_counter = static_cast<int>(
-              std::count(has_low_speed_obst_queue_.end() -
-                             front_low_speed_level_two_counter_thr,
-                         has_low_speed_obst_queue_.end(), 2));
+          obst_level_two_counter =
+              static_cast<int>(
+                  std::count(has_low_speed_obst_queue_.end() -
+                                 front_low_speed_level_two_counter_thr,
+                             has_low_speed_obst_queue_.end(), 2)) +
+              static_cast<int>(
+                  std::count(has_low_speed_obst_queue_.end() -
+                                 front_low_speed_level_two_counter_thr,
+                             has_low_speed_obst_queue_.end(), 1));
         }
       } else if (obst_ptr->speed() <
                  judge_speed * front_low_speed_ratio_level_one) {
