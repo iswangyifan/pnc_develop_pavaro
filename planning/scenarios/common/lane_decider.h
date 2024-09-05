@@ -144,6 +144,8 @@ class LaneDecider {
   bool is_on_non_rightmost_lane_ = false;
   bool is_left_lane_allowed_enter_ = false;
   bool is_on_recommended_lane_ = true;
+  LaneChangeDirection recommended_lane_direction_ =
+      LaneChangeDirection::FORWARD;
   pnc::LaneOrder ego_lane_order_ = pnc::LaneOrder::FIRST_LANE;
 
   LaneChangeDirection change_direction_ = LaneChangeDirection::FORWARD;
@@ -203,6 +205,7 @@ class LaneDecider {
   pnc::HNPStatus::Status last_hnp_work_status_;
   bool reckless_lane_change_ = false;
   bool is_on_highway_ = false;
+  static std::deque<int> has_low_speed_obst_queue_;
 };
 
 }  // namespace planning

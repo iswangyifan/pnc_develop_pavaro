@@ -306,7 +306,7 @@ bool Planning::CheckInput() {
 
   if (!local_view_.routing->has_header()) {
     AERROR << "Input routing is not ready!";
-    // Alarm::Instance()->AddErrorType(ErrorType::kRoutingLost);
+    Alarm::Instance()->AddErrorType(ErrorType::kRoutingLost);
     if (!FLAGS_ignore_routing_message_delay) {
       is_input_ok = false;
     }

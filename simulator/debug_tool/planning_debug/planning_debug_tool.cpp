@@ -271,7 +271,8 @@ void DebugTool::EmlanesCallback(
     ssl.set_ns("center_line");
     marker_array.markers.push_back(ssl.GetMarker(new_id));
 
-    ShowLaneID(s_step, std::to_string(lane_info.lane_id), points, &marker_array);
+    ShowLaneID(s_step, std::to_string(lane_info.lane_id),
+               std::to_string(lane_info.lane_order), points, &marker_array);
     s_step += 5.0;
 
     // stop line
@@ -445,6 +446,7 @@ void DebugTool::EmlanesCallback(
 
 void DebugTool::ShowLaneID(
     const double& s_step, const std::string& lane_id,
+    const std::string& lane_order,
     const std::vector<deepway::pnc::Vec2d>& center_pts,
     visualization_msgs::msg::MarkerArray* const marker_array) {
   if (center_pts.empty()) {
@@ -457,11 +459,11 @@ void DebugTool::ShowLaneID(
 
   marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
   marker.action = visualization_msgs::msg::Marker::ADD;
-  marker.scale.z = 2.0;
+  marker.scale.z = 1.5;
   marker.color.r = 0.0;
   marker.color.g = 1.0;
   marker.color.b = 1.0;
-  marker.color.a = 1.0;
+  marker.color.a = 0.6;
 
   double s = 0;
   double last_s = 0;
@@ -486,7 +488,7 @@ void DebugTool::ShowLaneID(
       marker.pose.position.x = pt.x();
       marker.pose.position.y = pt.y();
       marker.pose.position.z = 0.0;
-      marker.text = lane_id;
+      marker.text = lane_id + "(" + lane_order + ")";
       marker_array->markers.push_back(marker);
       if (i == 0) {
         last_s = s + s_step;

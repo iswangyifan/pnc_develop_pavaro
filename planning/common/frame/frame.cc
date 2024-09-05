@@ -226,7 +226,7 @@ bool Frame::BuildReferenceLineInfo(
       } else {
         // find the longest one
         double ego_lane_front_length = ego_lane_length - truck_s_on_ego_lane;
-        const double length_thr = 12.0;
+        const double length_thr = 10.0;
         double overlapped_lane_front_length =
             (*overlap_iter)->reference_line().length() -
             truck_sl_on_overlap_lane.s();
