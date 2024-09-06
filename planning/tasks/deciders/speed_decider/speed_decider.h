@@ -54,6 +54,8 @@ class SpeedDecider : public Task {
   
   bool FindTargetObstacle();
 
+  double CalThwRatio(std::string obs_id);
+
   bool HasKmerge();
 
   bool OnLaneForwardSimulation(SpeedData* const speed_data);
@@ -79,6 +81,9 @@ class SpeedDecider : public Task {
   Obstacle* stop_obstacle_ = nullptr;
 
   bool is_simulation_completed_ = false;
+
+  std::string pre_obs_id_ = "";
+  double obs_start_time_ = 0.0;
 };
 
 }  // namespace planning

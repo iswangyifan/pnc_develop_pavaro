@@ -595,6 +595,21 @@ bool SpeedDecider::FindTargetObstacle() {
   return false;
 }
 
+double SpeedDecider::CalThwRatio(std::string obs_id) {
+  if (obs_id != pre_obs_id_) {
+    obs_start_time_ = pnc::Time::NowInSeconds();
+  }
+  pre_obs_id_ = obs_id;
+
+  static constexpr double kMaxObstacleTime = 5.0;
+  double obs_time = (pnc::Time::NowInSeconds() - obs_start_time_);
+  obs_time = pnc::Clamp(obs_time, 0.0, kMaxObstacleTime);
+  double thw_ratio = obs_time / kMaxObstacleTime;
+  thw_ratio = pnc::Clamp(thw_ratio, 0.0, 1.0);
+  ADEBUG << "obs_time, thw_ratio: " << obs_time << " s, " << thw_ratio;
+  return thw_ratio;
+}
+
 bool SpeedDecider::HasKmerge() {
   // 合并车道距离多远
   pnc::SLPoint truck_sl;
@@ -683,6 +698,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // 有领航车则获取位置和速度，无则虚拟出距离很远的巡航车速障碍物
   double s_obs = 0.0;
   double v_obs = 0.0;
+  std::string obs_id = "";
   if (leading_vehicle != nullptr) {
     // 障碍物实际位置
     s_obs = leading_vehicle->bounding_box().center_x() - 
@@ -690,15 +706,26 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             ego_front_edge_to_center;
     v_obs = leading_vehicle->speed() * 
         std::cos(leading_vehicle->perception_obstacle().heading());
+    obs_id = leading_vehicle->id();
     ADEBUG << "领航车(id, 意图, s, v): " 
            << leading_vehicle->id() << ", "
            << leading_vehicle->maneuver_type() << ", "
            << s_obs << ", "
            << v_obs;
+    static constexpr double kConsiderRange = 100;
+    if (s_obs > kConsiderRange) {
+      // 虚拟障碍物，速度为巡航速度
+      s_obs = 300.0;
+      v_obs = reference_line_info_->cruise_speed();
+      obs_id = "";
+      ADEBUG << "纵向距离过远";
+      ADEBUG << "领航车id: 虚拟";
+    }
   } else {
     // 虚拟障碍物，速度为巡航速度
     s_obs = 300.0;
     v_obs = reference_line_info_->cruise_speed();
+    obs_id = "";
     ADEBUG << "领航车id: 虚拟";
   }
 
@@ -717,6 +744,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     thw = 1.0;
     safe_distance = 1.0;
   }
+  // double thw_ratio = CalThwRatio(obs_id);
+  // thw = thw * thw_ratio;
   // 最大加速度和舒适减速度
   const double max_acceleration = 
       FLAGS_comfortable_longitudinal_acceleration_upper_bound;
@@ -744,6 +773,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           v * thw + v * (v - v_obs) / 
           (2 * std::sqrt(max_acceleration * soft_deceleration) + kEpsilon));
       double s = std::fmax(0.0, s_obs - s_current);
+      // double s_follow = safe_distance + v * thw;
+      // double s_brake = v * (v - v_obs) / (2 * 
+      //     std::sqrt(max_acceleration * soft_deceleration) + kEpsilon);
+      // ADEBUG << "s_follow, s_brake: " << s_follow << ", " << s_brake;
       // 计算加速度
       double v_ratio = v / (v_ref + kEpsilon);
       double s_ratio = s_desired / (s + kEpsilon);
@@ -761,15 +794,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       } else {
         acc_desired = pnc::Clamp(acc_desired, -2.0, 1.0);
       }
-      ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio, s_factor: " 
-             << i * unit_t << ", " 
-             << s << ", " 
-             << s_desired << ", " 
-             << v << ", " 
-             << v_ref << ", "
-             << std::pow(s_ratio, 2) << ", "
-             << std::pow(v_ratio, kDelta) << ", "
-             << s_factor << ", ";
+      // ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio, s_factor: " 
+      //        << i * unit_t << ", " 
+      //        << s << ", " 
+      //        << s_desired << ", " 
+      //        << v << ", " 
+      //        << v_ref << ", "
+      //        << std::pow(s_ratio, 2) << ", "
+      //        << std::pow(v_ratio, kDelta) << ", "
+      //        << s_factor << ", ";
     } else {
       acc_desired = frame_->planning_start_point().a();
     }
