@@ -202,7 +202,7 @@ bool Frame::BuildReferenceLineInfo(
         continue;
       }
 
-      if (local_view_.routing->link_ids_size() > 0) {
+      if (local_view_.routing->link_ids_size() > 0 && FLAGS_use_road_level_routing) {
         // Check lane matching with routing link ids
         if (!(*ego_iter)->reference_line().is_matched_routing_links() &&
             (*overlap_iter)->reference_line().is_matched_routing_links()) {
@@ -226,7 +226,7 @@ bool Frame::BuildReferenceLineInfo(
       } else {
         // find the longest one
         double ego_lane_front_length = ego_lane_length - truck_s_on_ego_lane;
-        const double length_thr = 10.0;
+        const double length_thr = 8.0;
         double overlapped_lane_front_length =
             (*overlap_iter)->reference_line().length() -
             truck_sl_on_overlap_lane.s();
@@ -565,23 +565,33 @@ void Frame::DestinationConvert() {
   // ADEBUG << "Befroe trans, destination_x: " << destination_x
   //        << ", destination_y: " << destination_y;
 
-  if (FLAGS_enable_destination_configs) {
-    double latitude = local_view_.localization->latitude();
-    double longitude = local_view_.localization->longitude();
-    double utm_x, utm_y;
-    ProjectionTool::convert_lonlat2utm(longitude, latitude, utm_x, utm_y);
-    double heading = local_view_.localization->gloal_localize().theta();
-    // ADEBUG << "latitude: " << latitude << ", longitude: " << longitude
-    //        << ", utm_x: " << utm_x << ", utm_y: " << utm_y;
-    deepway::pnc::TransformLocalToVehicleCoord(utm_x, utm_y, heading,
-                                               &destination_x, &destination_y);
-  } else {
-    deepway::pnc::TransformLocalToVehicleCoord(
-        local_view_.localization->gloal_localize().x(),
-        local_view_.localization->gloal_localize().y(),
-        local_view_.localization->gloal_localize().theta(), &destination_x,
-        &destination_y);
-  }
+  // if (FLAGS_enable_destination_configs) {
+  //   double latitude = local_view_.localization->latitude();
+  //   double longitude = local_view_.localization->longitude();
+  //   double utm_x, utm_y;
+  //   ProjectionTool::convert_lonlat2utm(longitude, latitude, utm_x, utm_y);
+  //   double heading = local_view_.localization->gloal_localize().theta();
+  //   // ADEBUG << "latitude: " << latitude << ", longitude: " << longitude
+  //   //        << ", utm_x: " << utm_x << ", utm_y: " << utm_y;
+  //   deepway::pnc::TransformLocalToVehicleCoord(utm_x, utm_y, heading,
+  //                                              &destination_x, &destination_y);
+  // } else {
+  //   deepway::pnc::TransformLocalToVehicleCoord(
+  //       local_view_.localization->gloal_localize().x(),
+  //       local_view_.localization->gloal_localize().y(),
+  //       local_view_.localization->gloal_localize().theta(), &destination_x,
+  //       &destination_y);
+  // }
+
+  double latitude = local_view_.localization->latitude();
+  double longitude = local_view_.localization->longitude();
+  double utm_x, utm_y;
+  ProjectionTool::convert_lonlat2utm(longitude, latitude, utm_x, utm_y);
+  double heading = local_view_.localization->gloal_localize().theta();
+  // ADEBUG << "latitude: " << latitude << ", longitude: " << longitude
+  //        << ", utm_x: " << utm_x << ", utm_y: " << utm_y;
+  deepway::pnc::TransformLocalToVehicleCoord(utm_x, utm_y, heading,
+                                             &destination_x, &destination_y);
 
   ADEBUG << "destination_x: " << destination_x
          << ", destination_y: " << destination_y;

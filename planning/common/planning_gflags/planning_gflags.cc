@@ -166,6 +166,7 @@ DEFINE_uint64(max_em_lanes_frames, 5, "plot max em lanes frames.");
 DEFINE_bool(path_plan_ignore_trailer, true, "path planning ignore trailer");
 
 //routing
+DEFINE_bool(use_road_level_routing, true, "use road level routing");
 DEFINE_bool(use_lane_level_routing, true, "use lane level routing");
 }  // namespace planning
 } // namesapce deepway

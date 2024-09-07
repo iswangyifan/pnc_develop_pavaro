@@ -74,4 +74,5 @@ message LaneDeciderConfig {
   optional LaneChangeParamOnSpeed not_on_recommended_lane_running_time = 67;
   optional double change_to_default_lane_speed_ratio = 68;
   optional double front_low_speed_obst_counter_ratio = 69;
+  optional double back_obst_overtake_speed_ratio = 70;
  }
