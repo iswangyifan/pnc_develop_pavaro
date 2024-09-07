@@ -14,7 +14,7 @@
 namespace deepway {
 namespace planning {
 
-std::deque<int> LaneDecider::has_low_speed_obst_queue_;
+std::deque<uint8_t> LaneDecider::has_low_speed_obst_queue_;
 
 LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal)
     : internal_(internal) {
@@ -820,7 +820,8 @@ bool LaneDecider::CheckCurrentLaneDeath(
   if (cur_reference_line_info_->reference_line().is_death_lane().first &&
       cur_reference_line_info_->reference_line().is_death_lane().second <
           length_threshold) {
-    ADEBUG << "cur_reference_line is death lane";
+    ADEBUG << "cur_reference_line is death lane, death length: "
+           << cur_reference_line_info_->reference_line().is_death_lane().second;
     if (right_reference_line_info_ &&
         (!right_reference_line_info_->reference_line().is_death_lane().first ||
          right_reference_line_info_->reference_line().is_death_lane().second >
@@ -1139,32 +1140,21 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
       obst_live_cycles = static_cast<int>(has_low_speed_obst_queue_.size());
       if (obst_ptr->speed() < judge_speed * front_low_speed_ratio_level_three) {
         if (obst_live_cycles >= front_low_speed_level_three_counter_thr) {
-          obst_level_three_counter =
-              static_cast<int>(
-                  std::count(has_low_speed_obst_queue_.end() -
-                                 front_low_speed_level_three_counter_thr,
-                             has_low_speed_obst_queue_.end(), 3)) +
-              static_cast<int>(
-                  std::count(has_low_speed_obst_queue_.end() -
-                                 front_low_speed_level_three_counter_thr,
-                             has_low_speed_obst_queue_.end(), 2)) +
-              static_cast<int>(
-                  std::count(has_low_speed_obst_queue_.end() -
-                                 front_low_speed_level_three_counter_thr,
-                             has_low_speed_obst_queue_.end(), 1));
+          obst_level_three_counter = static_cast<int>(
+              std::count_if(has_low_speed_obst_queue_.end() -
+                                front_low_speed_level_three_counter_thr,
+                            has_low_speed_obst_queue_.end(), [](uint8_t value) {
+                              return value == 3 || value == 2 || value == 1;
+                            }));
         }
       } else if (obst_ptr->speed() <
                  judge_speed * front_low_speed_ratio_level_two) {
         if (obst_live_cycles >= front_low_speed_level_two_counter_thr) {
-          obst_level_two_counter =
-              static_cast<int>(
-                  std::count(has_low_speed_obst_queue_.end() -
-                                 front_low_speed_level_two_counter_thr,
-                             has_low_speed_obst_queue_.end(), 2)) +
-              static_cast<int>(
-                  std::count(has_low_speed_obst_queue_.end() -
-                                 front_low_speed_level_two_counter_thr,
-                             has_low_speed_obst_queue_.end(), 1));
+          obst_level_two_counter = static_cast<int>(std::count_if(
+              has_low_speed_obst_queue_.end() -
+                  front_low_speed_level_two_counter_thr,
+              has_low_speed_obst_queue_.end(),
+              [](uint8_t value) { return value == 2 || value == 1; }));
         }
       } else if (obst_ptr->speed() <
                  judge_speed * front_low_speed_ratio_level_one) {
@@ -1185,9 +1175,9 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
     return false;
   }
   ADEBUG << "obst_live_cycles: " << obst_live_cycles
-         << ", obst_level_one_counter: " << obst_level_one_counter
-         << ", obst_level_two_counter: " << obst_level_two_counter
-         << ", obst_level_three_counter: " << obst_level_three_counter;
+         << ", level 1: " << obst_level_one_counter
+         << ", level 2: " << obst_level_two_counter
+         << ", level 3: " << obst_level_three_counter;
 
   if (obst_level_one_counter >= front_low_speed_level_one_counter_thr * ratio ||
       obst_level_two_counter >= front_low_speed_level_two_counter_thr * ratio ||
@@ -1200,6 +1190,81 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
     }
   }
   return false;
+}
+
+bool LaneDecider::CheckCurrentLaneBackSpace(
+    const Frame& frame, const int closest_obs_back_index,
+    const double closest_obs_dist_back) {
+  if (internal_->planning_status().lane_change_status().status() ==
+      LaneChangeStatus::LANE_CHANGE) {
+    return true;
+  }
+  const double min_safe_dist = is_on_highway_
+                                   ? config_.space_min_safe_dist().highway()
+                                   : config_.space_min_safe_dist().city();
+  const double predicted_time = config_.space_predicted_time_lane_change();
+  const double time_headway =
+      is_on_highway_ ? config_.space_time_headway_lane_change().highway()
+                     : config_.space_time_headway_lane_change().city();
+  double prepare_remain_time =
+      is_on_highway_ ? config_.lane_change_prepare_keep_time().highway()
+                     : config_.lane_change_prepare_keep_time().city();
+  if (internal_->planning_status().lane_change_status().status() ==
+      LaneChangeStatus::LANE_CHANGE_PREPARE) {
+    prepare_remain_time =
+        prepare_remain_time -
+        (current_time_ -
+         internal_->planning_status().lane_change_status().timestamp());
+    prepare_remain_time = std::max(0.0, prepare_remain_time);
+  }
+
+  ADEBUG << "on current lane, distance between ego and nearest back obstacle: "
+         << closest_obs_dist_back;
+
+  if (closest_obs_back_index >= 0) {
+    double ego_speed = frame.truck_state().tractor_state().linear_velocity();
+    const Obstacle* back_obstacle_ptr =
+        frame.obstacles()[closest_obs_back_index];
+    if (!back_obstacle_ptr) {
+      return false;
+    }
+    double judge_speed =
+        std::max(0.0, std::min(ego_speed, back_obstacle_ptr->speed()));
+    ADEBUG << "ego speed: " << ego_speed
+           << ", back obst speed: " << back_obstacle_ptr->speed()
+           << ", judge_speed: " << judge_speed;
+    if (back_obstacle_ptr->speed() <=
+        ego_speed * config_.back_obst_overtake_speed_ratio()) {
+      ADEBUG << "back obst speed is less than "
+             << config_.back_obst_overtake_speed_ratio()
+             << " times of ego speed";
+      return true;
+    }
+    double speed_diff = ego_speed - back_obstacle_ptr->speed();
+    double distance_threshold = judge_speed * time_headway + min_safe_dist -
+                                speed_diff * predicted_time;
+    double distance_threshold_prepare_over =
+        judge_speed * time_headway + min_safe_dist -
+        speed_diff * predicted_time - speed_diff * prepare_remain_time;
+    distance_threshold = std::max(distance_threshold, min_safe_dist);
+    distance_threshold_prepare_over =
+        std::max(distance_threshold_prepare_over, min_safe_dist);
+    ADEBUG << "back distance_threshold: " << distance_threshold
+           << ", distance_threshold_prepare_over: "
+           << distance_threshold_prepare_over;
+    if (closest_obs_dist_back < min_safe_dist ||
+        closest_obs_dist_back < distance_threshold) {
+      ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
+             << " is smaller than distance_threshold";
+      return false;
+    }
+    if (closest_obs_dist_back < distance_threshold_prepare_over) {
+      ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
+             << " is smaller than distance_threshold_prepare_over";
+      return false;
+    }
+  }
+  return true;
 }
 
 // Judge if it has enough space for lanechange in adjacent lane.
@@ -1244,9 +1309,9 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
   }
   ADEBUG << "prepare_remain_time: " << prepare_remain_time;
 
-  ADEBUG << "distance between ego and nearest front obstacle: = "
+  ADEBUG << "on target lane, distance between ego and nearest front obstacle: "
          << closest_obs_dist_front;
-  ADEBUG << "distance between ego and nearest back obstacle: = "
+  ADEBUG << "on target lane, distance between ego and nearest back obstacle: "
          << closest_obs_dist_back;
   if (closest_obs_front_index >= 0) {
     double ego_speed = frame.truck_state().tractor_state().linear_velocity();
@@ -1974,6 +2039,11 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
 }
 
 bool LaneDecider::CheckSpaceByDirection(Frame* const frame) {
+  if (!CheckCurrentLaneBackSpace(*frame, current_lane_back_obs_index_,
+                                current_lane_closest_obs_dist_back_)) {
+    ADEBUG << "current lane back space is not content for lane change";
+    return false;
+  }
   if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
     if (CheckNearLaneFrontAndBackSpace(*frame, left_lane_front_obs_index_,
                                        left_lane_back_obs_index_,

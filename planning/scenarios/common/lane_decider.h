@@ -92,12 +92,15 @@ class LaneDecider {
 
   bool CheckLaneBend() const;
 
-  bool CheckNearLaneFrontAndBackSpace(
-      const Frame& frame,
-      const int closest_obs_front_index,
-      const int closest_obs_back_index,
-      const double closest_obs_dist_front,
-      const double closest_obs_dist_back);
+  bool CheckCurrentLaneBackSpace(const Frame& frame,
+                                 const int closest_obs_back_index,
+                                 const double closest_obs_dist_back);
+
+  bool CheckNearLaneFrontAndBackSpace(const Frame& frame,
+                                      const int closest_obs_front_index,
+                                      const int closest_obs_back_index,
+                                      const double closest_obs_dist_front,
+                                      const double closest_obs_dist_back);
 
   bool CheckSpaceByDirection(Frame* const frame);
 
@@ -205,7 +208,7 @@ class LaneDecider {
   pnc::HNPStatus::Status last_hnp_work_status_;
   bool reckless_lane_change_ = false;
   bool is_on_highway_ = false;
-  static std::deque<int> has_low_speed_obst_queue_;
+  static std::deque<uint8_t> has_low_speed_obst_queue_;
 };
 
 }  // namespace planning
