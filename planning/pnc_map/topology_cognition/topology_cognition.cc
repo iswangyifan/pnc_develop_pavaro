@@ -130,6 +130,10 @@ void TopologyCognition::CalculateOverlapArea(
     }
   }
 
+  if (reference_points_1.empty() || reference_points_2.empty()) {
+    return;
+  }
+
   auto compare_s = [](const PathPoint& pt, const double s) {
     return pt.s() < s;
   };
@@ -138,6 +142,14 @@ void TopologyCognition::CalculateOverlapArea(
       reference_points_1.begin(), reference_points_1.end(), s_1, compare_s);
   auto it_2 = std::lower_bound(
       reference_points_2.begin(), reference_points_2.end(), s_2, compare_s);
+
+  if (it_1 == reference_points_1.end()) {
+    --it_1;
+  }
+
+  if (it_2 == reference_points_2.end()) {
+    --it_2;
+  }
   
   int index_1 = static_cast<int>(std::distance(reference_points_1.begin(), it_1));
   int index_2 = static_cast<int>(std::distance(reference_points_2.begin(), it_2));
