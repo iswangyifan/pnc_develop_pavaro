@@ -566,9 +566,10 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
           &current_lane_back_obs_index_);
     }
 
+    const double lateral_buffer = is_on_highway_ ? 0.0 : 0.3;
     if (left_reference_line_info_ && obstacle_in_left_ref && obstacle_in_cur_ref &&
         left_reference_line_info_->reference_line().IsOnLane(
-            obstacle_sl_boundary_left, 0.3)) {
+            obstacle_sl_boundary_left, lateral_buffer)) {
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
           obstacle_sl_boundary_cur, &left_lane_closest_obs_dist_front_,
@@ -584,7 +585,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
 
     if (right_reference_line_info_ && obstacle_in_right_ref && obstacle_in_cur_ref &&
         right_reference_line_info_->reference_line().IsOnLane(
-            obstacle_sl_boundary_right, 0.3)) {
+            obstacle_sl_boundary_right, lateral_buffer)) {
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
           obstacle_sl_boundary_cur, &right_lane_closest_obs_dist_front_,
@@ -600,7 +601,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
     if (left_left_reference_line_info_ && obstacle_in_left_left_ref &&
         obstacle_in_cur_ref &&
         left_left_reference_line_info_->reference_line().IsOnLane(
-            obstacle_sl_boundary_left_left, 0.3)) {
+            obstacle_sl_boundary_left_left, lateral_buffer)) {
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
           obstacle_sl_boundary_cur, &left_left_lane_closest_obs_dist_front_,
@@ -610,7 +611,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
     if (right_right_reference_line_info_ && obstacle_in_right_right_ref &&
         obstacle_in_cur_ref &&
         right_right_reference_line_info_->reference_line().IsOnLane(
-            obstacle_sl_boundary_right_right, 0.3)) {
+            obstacle_sl_boundary_right_right, lateral_buffer)) {
       UpdateDecisionObsIndex(i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
                              obstacle_sl_boundary_cur,
                              &right_right_lane_closest_obs_dist_front_,
