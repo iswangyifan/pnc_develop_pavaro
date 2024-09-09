@@ -65,15 +65,15 @@ front_low_speed_ratio_level_two: {
   city: 0.5
 }
 front_low_speed_ratio_level_three: {
-  highway: 0.5
+  highway: 0.7
   city: 0.2
 }
 front_low_speed_level_one_counter_thr: {
-  highway: 400
+  highway: 300
   city: 200
 }
 front_low_speed_level_two_counter_thr: {
-  highway: 200
+  highway: 150
   city: 100
 }
 front_low_speed_level_three_counter_thr: {
