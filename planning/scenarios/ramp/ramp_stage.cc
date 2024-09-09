@@ -26,6 +26,8 @@ RampStage::RampStage(
 Stage::Status RampStage::Process(Frame* frame) {
   Stage::Process(frame);
   internal_->mutable_planning_status()->clear_path_point_to_pass_through();
+  auto turn_signal =
+      internal_->planning_status().lane_change_status().turn_signal();
   auto lane_ids = frame->LanesToChangePoint();
   auto change_point_dist = frame->DistToChangePoint();
   auto target_lane_id = frame->ego_lane_id();
@@ -81,6 +83,27 @@ Stage::Status RampStage::Process(Frame* frame) {
     return Stage::Status::ERROR;
   }
   
+  // Turn on the light according to the routing direction 
+  if (change_point_dist > 0 && change_point_dist < 200) {
+    switch (frame->DirectionToChangePoint()) {
+      case pnc::Routing::LEFT:
+        turn_signal = pnc::TurnSignal::TURN_LEFT;
+        break;
+      case pnc::Routing::RIGHT:
+        turn_signal = pnc::TurnSignal::TURN_RIGHT;
+        break;
+      default:
+        turn_signal = pnc::TurnSignal::TURN_NONE;
+      break;
+    }
+  }
+
+  LaneChangeStatus* lane_change_status =
+      internal_->mutable_planning_status()->mutable_lane_change_status();
+  lane_change_status->set_turn_signal(turn_signal);
+  ADEBUG << "routing direction = " << frame->DirectionToChangePoint()
+        << "; turn signal = " << lane_change_status->turn_signal();
+
   auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   if (near) {
     double current_lane_remain =
