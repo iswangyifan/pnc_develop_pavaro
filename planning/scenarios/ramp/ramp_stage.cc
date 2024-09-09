@@ -84,7 +84,10 @@ Stage::Status RampStage::Process(Frame* frame) {
   }
   
   // Turn on the light according to the routing direction 
-  if (change_point_dist > 0 && change_point_dist < 200) {
+  LaneChangeStatus* lane_change_status =
+      internal_->mutable_planning_status()->mutable_lane_change_status();
+  if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW 
+    && change_point_dist > 0 && change_point_dist < 200) {
     switch (frame->DirectionToChangePoint()) {
       case pnc::Routing::LEFT:
         turn_signal = pnc::TurnSignal::TURN_LEFT;
@@ -98,8 +101,6 @@ Stage::Status RampStage::Process(Frame* frame) {
     }
   }
 
-  LaneChangeStatus* lane_change_status =
-      internal_->mutable_planning_status()->mutable_lane_change_status();
   lane_change_status->set_turn_signal(turn_signal);
   ADEBUG << "routing direction = " << frame->DirectionToChangePoint()
         << "; turn signal = " << lane_change_status->turn_signal();
