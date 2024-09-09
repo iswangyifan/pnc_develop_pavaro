@@ -220,7 +220,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       veh_max_rng_tq = std::max(veh_max_rng_tq, 0.0);
     }
     if ((wheel_torque_cmd < 0.9 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
-        acceleration_cmd < -1.0) {
+        acceleration_cmd < -0.6) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
     } else if (acceleration_cmd >= 0.0) {
