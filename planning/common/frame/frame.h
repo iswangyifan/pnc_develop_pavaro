@@ -108,8 +108,8 @@ class Frame {
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
-  const bool NearDestination() const;
   const pnc::Vec2d& destination() const;
+  const bool is_near_destination() const;
   const double DistToChangePoint() const;
   const std::vector<std::string>& LanesToChangePoint() const;
   const pnc::Routing::DirectionType& DirectionToChangePoint() const;
@@ -124,6 +124,9 @@ class Frame {
   const pnc::HNPStatus::Status GetHNPStatus() const {
     return local_view_.HNP_status->status();
   }
+  const pnc::HNPStatus::Status GetLastHNPStatus() const {
+    return last_hnp_work_status_;
+  }
 
   void SystemStatusTreatment(Frame* const frame);
 
@@ -137,6 +140,7 @@ class Frame {
   void DestinationConvert();
   void CalculationReferenceLineInfo();
   void BuildRoadChangeInfo();
+  void CheckNearDestination();
 
   void TrafficRuleDecider();
   void TrafficLightDecider();
@@ -187,6 +191,9 @@ class Frame {
   static std::deque<bool> light_color_queue_; // true: green, false: other
   static bool can_see_traffic_light_;
   static bool set_cruise_speed_for_traffic_light_;
+  static pnc::HNPStatus::Status last_hnp_work_status_;
+  static bool start_hnp_near_destination_;
+  bool is_near_destination_ = false;
 };
 
 }  // namespace planning

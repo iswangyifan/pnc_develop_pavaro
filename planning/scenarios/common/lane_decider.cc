@@ -1397,7 +1397,7 @@ bool LaneDecider::PreDecisionForPullOver(LaneChangeDirection* const direction) {
   if (internal_->planning_status().scenario_status().stage_type() ==
           pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE &&
       emergency_pull_over_status.lane_change_right() &&
-      ego_lane_order_ != pnc::LaneOrder::FIRST_LANE &&
+      /*ego_lane_order_ != pnc::LaneOrder::FIRST_LANE &&*/
       right_reference_line_info_) {
     *direction = LaneChangeDirection::RIGHT;
     reckless_lane_change_ = true;
@@ -1418,10 +1418,10 @@ bool LaneDecider::PreLaneChangeDesision(
     return false;
   }
 
-  if (CheckNearDestination(frame)) {
-    ADEBUG << "near destination, can't lane change";
-    return false;
-  }
+  // if (CheckNearDestination(frame)) {
+  //   ADEBUG << "near destination, can't lane change";
+  //   return false;
+  // }
   
   // trick
   if (!cur_reference_line_info_->reference_line().is_death_lane().first &&

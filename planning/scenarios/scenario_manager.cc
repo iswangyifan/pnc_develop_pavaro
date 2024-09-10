@@ -51,25 +51,29 @@ void ScenarioManager::ScenarioDispatch(const Frame& frame) {
   //   transit_to_emergency_pull_over = false;
   // }
 
-  if ((current_scenario_->scenario_type() !=
-           pnc::ScenarioType::EMERGENCY_PULL_OVER &&
-       frame.GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1)) {
-    scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+  if (current_scenario_->scenario_type() !=
+      pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+    if (frame.GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 ||
+        frame.is_near_destination()) {
+      scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+    }
   }
   if (current_scenario_->scenario_type() ==
-          pnc::ScenarioType::EMERGENCY_PULL_OVER &&
-      frame.GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1) {
-    scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+      pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+    if (frame.GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
+        !frame.is_near_destination()) {
+      scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+    }
   }
 
   if (current_scenario_->scenario_type() != pnc::ScenarioType::RAMP &&
-      frame.DistToChangePoint() > 0.0 &&
-      frame.DistToChangePoint() < FLAGS_ramp_in_distance_threshold) {
+      (frame.DistToChangePoint() > 0.0 &&
+      frame.DistToChangePoint() < FLAGS_ramp_in_distance_threshold)) {
     scenario_type = pnc::ScenarioType::RAMP;
   }
   if (current_scenario_->scenario_type() == pnc::ScenarioType::RAMP &&
-      frame.DistToChangePoint() < 0.0 ||
-      frame.DistToChangePoint() > FLAGS_ramp_out_distance_threshold) {
+      (frame.DistToChangePoint() < 0.0 ||
+      frame.DistToChangePoint() > FLAGS_ramp_out_distance_threshold)) {
     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
     internal_->mutable_planning_status()->clear_path_point_to_pass_through();
   }
