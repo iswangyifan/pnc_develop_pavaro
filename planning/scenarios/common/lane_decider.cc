@@ -1538,7 +1538,7 @@ bool LaneDecider::CheckLaneTypeSatisfied(
     pnc::RestrictedLaneType type;
     right_reference_line_info_->reference_line().GetRestrictedLaneType(
         truck_sl_.s(), &type);
-    if (!right_reference_line_info_->reference_line().is_death_lane().first && 
+    if (/*!right_reference_line_info_->reference_line().is_death_lane().first &&*/ 
         !right_reference_line_info_->reference_line().is_emergency_lane() /* &&
         type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE */) {
       return true;
@@ -2353,15 +2353,25 @@ void LaneDecider::CheckLaneOrder() {
   }
   ADEBUG << "effective_lane_num: " << effective_lane_num
          << ", ego_lane_order_: " << ego_lane_order_;
+  const double length_threshold = 155.0;
   if (right_right_reference_line_info_) {
-    if (right_right_reference_line_info_->reference_line().is_death_lane().first ||
-        right_right_reference_line_info_->reference_line().is_emergency_lane()) {
+    if ((right_right_reference_line_info_->reference_line()
+             .is_death_lane()
+             .first &&
+         right_right_reference_line_info_->reference_line().is_death_lane().second  <
+             length_threshold) ||
+        right_right_reference_line_info_->reference_line()
+            .is_emergency_lane()) {
       ADEBUG << "right right lane is death lane or emergency lane";
       effective_lane_num--;
       ego_lane_order_ =
           static_cast<pnc::LaneOrder>(static_cast<int>(ego_lane_order_) - 1);
       if (right_reference_line_info_ &&
-          (right_reference_line_info_->reference_line().is_death_lane().first ||
+          ((right_reference_line_info_->reference_line()
+                .is_death_lane()
+                .first &&
+            right_reference_line_info_->reference_line().is_death_lane().second  <
+                length_threshold) ||
            right_reference_line_info_->reference_line().is_emergency_lane())) {
         ADEBUG << "right right lane and rigth lane both are death lane or "
                   "emergency lane";
@@ -2372,7 +2382,11 @@ void LaneDecider::CheckLaneOrder() {
     }
   } else {
     if (right_reference_line_info_ &&
-        (right_reference_line_info_->reference_line().is_death_lane().first ||
+        ((right_reference_line_info_->reference_line()
+              .is_death_lane()
+              .first &&
+          right_reference_line_info_->reference_line().is_death_lane().second <
+              length_threshold) ||
          right_reference_line_info_->reference_line().is_emergency_lane())) {
       ADEBUG << "right lane is death lane or emergency lane";
       effective_lane_num--;
