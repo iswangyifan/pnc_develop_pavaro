@@ -579,7 +579,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         true);
     ptr_trajectory_pb->set_reach_destination_stop(true);
   }
-  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY) {
+  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY &&
+      frame_->is_near_destination()) {
     ptr_trajectory_pb->set_reach_destination_stop(true);
   }
   if ((FLAGS_enable_emergency_light_for_temparory_stop &&
