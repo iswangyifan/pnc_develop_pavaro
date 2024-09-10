@@ -1,0 +1,25 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+enum PatternType {
+  AUTONOMY = 0;
+  PLATOON = 1;
+};
+
+message PatternConfig {
+  optional PatternType pattern_type = 1;
+  oneof pattern_config {
+    // planning
+    AutonomyPatternConfig autonomy_pattern_config = 2;
+    PlatoonPatternConfig platoon_pattern_config = 3;
+  }
+}
+
+message AutonomyPatternConfig {
+  optional double test = 1;
+}
+
+message PlatoonPatternConfig {
+  optional double test = 1;
+}

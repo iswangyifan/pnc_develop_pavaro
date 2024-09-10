@@ -16,6 +16,7 @@
 #include "common/planning_internal/planning_internal.h"
 #include "planning_config.pb.h"
 #include "common/data_manager/data_manager.h"
+#include "patterns/pattern_manager.h"
 
 namespace deepway {
 namespace planning {
@@ -63,6 +64,7 @@ class Planning {
   std::shared_ptr<PlanningInternal> internal_;
   std::unique_ptr<ReferenceLineProvider> reference_line_provider_ptr_;
   pnc::LocalizePose last_localize_pose_;
+  PatternManager pattern_manager_;
 };
 
 } // namespace planning

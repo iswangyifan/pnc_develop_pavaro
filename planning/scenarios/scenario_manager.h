@@ -21,27 +21,26 @@ namespace planning {
 class ScenarioManager {
  public:
   ScenarioManager() = default;
+
   ~ScenarioManager() = default;
 
-  bool Init(const std::shared_ptr<PlanningInternal>& interval);
-  void Update(const Frame& frame);
+  virtual bool Init(const std::shared_ptr<PlanningInternal>& interval);
+
+  virtual void Update(const Frame& frame);
+
   Scenario* current_scenario() {
     return current_scenario_.get();
   }
   
- private:
-  bool RegisterScenarios();
-  std::unique_ptr<Scenario> CreateScenario(const pnc::ScenarioType& scenario_type);
-  void Observe();
-  void ScenarioDispatch(const Frame& frame);
+ protected:
   void UpdatePlanningInternal(
       const pnc::ScenarioType& scenario_type);
 
- private:
+ protected:
   pnc::ScenarioType default_scenario_type_;
   std::unique_ptr<Scenario> current_scenario_;
-  std::unordered_map<pnc::ScenarioType, pnc::ScenarioConfig, std::hash<int>> scenario_config_map_;
   std::shared_ptr<PlanningInternal> internal_;
+  Frame* frame_;
 };
 
 } // namespace planning
