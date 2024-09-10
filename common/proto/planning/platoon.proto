@@ -1,0 +1,14 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+enum PlatoonMode {
+  FOLLOW_MODE = 0;
+  AUTONOMY_MODE = 1;
+  EMERGENCY_MODE = 2;
+  TAIL_JOINING = 3;
+  MID_JOINING = 4;
+  EXTERNAL_JOINING = 5;
+  TAIL_DEPARTURE = 6;
+  MID_DEPARTURE = 7;
+};

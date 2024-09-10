@@ -1,0 +1,4 @@
+pattern_type: AUTONOMY
+autonomy_pattern_config: {
+  test: 0.0
+}

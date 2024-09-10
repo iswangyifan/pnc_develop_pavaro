@@ -1,0 +1,4 @@
+pattern_type: PLATOON
+platoon_pattern_config: {
+  test: 0.0
+}

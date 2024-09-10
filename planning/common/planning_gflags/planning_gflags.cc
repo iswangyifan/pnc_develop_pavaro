@@ -17,6 +17,14 @@ DEFINE_bool(enable_destination_configs, true, "enable destination configs");
 DEFINE_double(destination_x, 0.0, "destination x");
 DEFINE_double(destination_y, 0.0, "destination y");
 
+// pattern config file
+DEFINE_string(pattern_autonomy_config_file, 
+    "configs/planning/patterns/autonomy_pattern_config.pb.txt", 
+    "vehicle autonomy pattern config file.");
+DEFINE_string(pattern_platoon_config_file, 
+    "configs/planning/patterns/platoon_pattern_config.pb.txt", 
+    "plattern pattern config file.");
+
 // scenario config file
 DEFINE_string(scenario_lane_follow_config_file, 
     "configs/planning/scenarios/lane_follow_scenario_config.pb.txt", 

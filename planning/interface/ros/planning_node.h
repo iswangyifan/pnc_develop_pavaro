@@ -120,6 +120,9 @@ class PlanningNode : public rclcpp::Node {
   std::string lane_decider_default_config_file_;
   std::string truck_config_file_;
   std::string log_dir_;
+
+  std::string pattern_autonomy_config_file_;
+  std::string pattern_platoon_config_file_;
 };
 
 #endif  // PLANNING_INTERFACE_ROS_PLANNING_NODE_H_
