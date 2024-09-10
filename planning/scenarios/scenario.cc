@@ -24,7 +24,9 @@ bool Scenario::Init() {
   return true;
 }
 
-bool Scenario::LoadConfig(const std::string& config_file, pnc::ScenarioConfig* config) {
+bool Scenario::LoadConfig(
+    const std::string& config_file, 
+    pnc::ScenarioConfig* config) {
   if (pnc::File::GetProtoConfig<pnc::ScenarioConfig>(config_file, config)) {
     AINFO << config_file;
     AINFO << config->DebugString();

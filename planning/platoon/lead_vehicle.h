@@ -5,6 +5,9 @@
 namespace deepway {
 namespace planning {
 
+class LeadVehicle {
+
+};
 
 } // namespace planning
 } // namespace deepway

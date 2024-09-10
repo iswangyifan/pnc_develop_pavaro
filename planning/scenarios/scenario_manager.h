@@ -24,7 +24,8 @@ class ScenarioManager {
 
   ~ScenarioManager() = default;
 
-  virtual bool Init(const std::shared_ptr<PlanningInternal>& interval);
+  virtual bool Init(
+      const std::shared_ptr<PlanningInternal>& interval);
 
   virtual void Update(const Frame& frame);
 

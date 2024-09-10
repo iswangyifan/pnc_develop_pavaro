@@ -59,7 +59,6 @@ class Planning {
   uint32_t sequence_num_ = 0;
   PlanningConfig config_;
   LocalView local_view_;
-  ScenarioManager scenario_manager_;
   std::unique_ptr<Frame> frame_;
   std::shared_ptr<PlanningInternal> internal_;
   std::unique_ptr<ReferenceLineProvider> reference_line_provider_ptr_;

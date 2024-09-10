@@ -5,15 +5,15 @@
 #ifndef PLANNING_PATTERNS_PATTERN_H_
 #define PLANNING_PATTERNS_PATTERN_H_
 
+#include "scenarios/scenario_manager.h"
+
 #include <memory>
 #include <string>
 #include <unordered_map>
 
-#include "platoon.pb.h"
 #include "pattern.pb.h"
 #include "common/frame/frame.h"
 #include "common/planning_internal/planning_internal.h"
-#include "scenarios/scenario_manager.h"
 
 namespace deepway {
 namespace planning {
@@ -49,7 +49,8 @@ class Pattern : public ScenarioManager {
 
   virtual Status Process(Frame* frame);
 
-  static bool LoadConfig(const std::string& config_file, PatternConfig* config);
+  static bool LoadConfig(
+      const std::string& config_file, PatternConfig* config);
 
   Pattern::Status StatusTrans(const Scenario::Status& status);
 
@@ -58,7 +59,6 @@ class Pattern : public ScenarioManager {
   PatternConfig config_;
   Status pattern_status_ = Status::UNKNOWN;
   std::shared_ptr<PlanningInternal> internal_;
-
 };
 
 } // namespace planning
