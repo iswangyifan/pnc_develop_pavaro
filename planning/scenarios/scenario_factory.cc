@@ -18,7 +18,8 @@ namespace planning {
 
 std::unordered_map<pnc::ScenarioType, pnc::ScenarioConfig, std::hash<int>> 
     ScenarioFactory::scenario_config_map_;
-std::unordered_map<pnc::ScenarioType, std::shared_ptr<Scenario>> ScenarioFactory::scenario_map_;
+std::unordered_map<pnc::ScenarioType, std::shared_ptr<Scenario>> 
+    ScenarioFactory::scenario_map_;
 
 bool ScenarioFactory::Init() {
   return RegisterScenarios();

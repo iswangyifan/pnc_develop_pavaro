@@ -16,11 +16,13 @@
 namespace deepway {
 namespace planning {
 
-PlatoonPattern::PlatoonPattern(const PatternConfig& config,
-                 std::shared_ptr<PlanningInternal>& internal)
+PlatoonPattern::PlatoonPattern(
+    const PatternConfig& config,
+    std::shared_ptr<PlanningInternal>& internal)
     : Pattern(config, internal) {}
 
-bool PlatoonPattern::Init(std::shared_ptr<PlanningInternal>& internal) {
+bool PlatoonPattern::Init(
+    std::shared_ptr<PlanningInternal>& internal) {
   internal_ = internal;
   return true;
 }

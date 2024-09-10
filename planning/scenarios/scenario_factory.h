@@ -30,7 +30,8 @@ class ScenarioFactory {
  private:
   static std::unordered_map<pnc::ScenarioType, pnc::ScenarioConfig, std::hash<int>> 
       scenario_config_map_;
-  static std::unordered_map<pnc::ScenarioType, std::shared_ptr<Scenario>> scenario_map_;
+  static std::unordered_map<pnc::ScenarioType, std::shared_ptr<Scenario>> 
+      scenario_map_;
 };
 
 

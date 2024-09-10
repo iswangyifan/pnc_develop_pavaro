@@ -17,60 +17,14 @@
 namespace deepway {
 namespace planning {
 
-bool ScenarioManager::Init(const std::shared_ptr<PlanningInternal>& internal) {
+bool ScenarioManager::Init(
+    const std::shared_ptr<PlanningInternal>& internal) {
   internal_ = internal;
-  // default_scenario_type_ = pnc::ScenarioType::LANE_FOLLOW;
-  // current_scenario_ = ScenarioFactory::CreateScenario(default_scenario_type_, internal);
   return true;
 }
 
 void ScenarioManager::Update(const Frame& frame) {
-  // default: LANE_FOLLOW
   *frame_ = frame;
-  // pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
- 
-  // // enter emergency pull over by rviz panel
-  // // static bool transit_to_emergency_pull_over = false;
-  // // if ((frame.PulloverSignalByPanel() &&
-  // //      frame.LaneChangeByPanelTriggerStatus()) ||
-  // //     transit_to_emergency_pull_over) {
-  // //   scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-  // //   transit_to_emergency_pull_over = true;
-  // // }
-  // // if (transit_to_emergency_pull_over && !frame.PulloverSignalByPanel()) {
-  // //   scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-  // //   transit_to_emergency_pull_over = false;
-  // // }
-
-  // if ((current_scenario_->scenario_type() !=
-  //          pnc::ScenarioType::EMERGENCY_PULL_OVER &&
-  //      frame.GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1)) {
-  //   scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-  // }
-  // if (current_scenario_->scenario_type() ==
-  //         pnc::ScenarioType::EMERGENCY_PULL_OVER &&
-  //     frame.GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1) {
-  //   scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-  // }
-
-  // if (current_scenario_->scenario_type() != pnc::ScenarioType::RAMP &&
-  //     frame.DistToChangePoint() > 0.0 &&
-  //     frame.DistToChangePoint() < FLAGS_ramp_in_distance_threshold) {
-  //   scenario_type = pnc::ScenarioType::RAMP;
-  // }
-  // if (current_scenario_->scenario_type() == pnc::ScenarioType::RAMP &&
-  //     frame.DistToChangePoint() < 0.0 ||
-  //     frame.DistToChangePoint() > FLAGS_ramp_out_distance_threshold) {
-  //   scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-  //   internal_->mutable_planning_status()->clear_path_point_to_pass_through();
-  // }
-
-  // ADEBUG << "Current scenario: "
-  //        << pnc::ScenarioType_Name(current_scenario_->scenario_type());
-  // UpdatePlanningInternal(scenario_type);
-  // if (current_scenario_->scenario_type() != scenario_type) {
-  //   current_scenario_ = ScenarioFactory::CreateScenario(scenario_type, internal_);
-  // }
 }
 
 void ScenarioManager::UpdatePlanningInternal(
