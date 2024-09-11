@@ -71,6 +71,7 @@ Pattern::Status AutonomyPattern::Process(Frame* frame){
       frame->DistToChangePoint() > FLAGS_ramp_out_distance_threshold) {
     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
     internal_->mutable_planning_status()->clear_path_point_to_pass_through();
+    internal_->mutable_planning_status()->mutable_lane_change_status()->set_turn_signal(pnc::TurnSignal::TURN_NONE);
   }
 
   ADEBUG << "Current scenario: "
