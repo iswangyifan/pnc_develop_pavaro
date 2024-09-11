@@ -15,7 +15,9 @@ constexpr double kSpeedTolarence = 1.0;
 
 EmergencyPullOverStageSlowDown::EmergencyPullOverStageSlowDown(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
-    : Stage(config, internal) {}
+    : Stage(config, internal) {
+  lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
+}
 
 Stage::Status EmergencyPullOverStageSlowDown::Process(Frame* frame) {
   Stage::Process(frame);
@@ -28,6 +30,13 @@ Stage::Status EmergencyPullOverStageSlowDown::Process(Frame* frame) {
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
   if (!status) {
     AERROR << "EmergencyPullOverStageSlowDown planning error";
+  }
+
+  if (status) {
+    bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
+    if (!lane_break_decider_status) {
+      return Stage::Status::ERROR;
+    }
   }
 
   const double ego_speed =

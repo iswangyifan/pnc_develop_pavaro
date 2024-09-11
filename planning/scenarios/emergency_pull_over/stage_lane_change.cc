@@ -22,6 +22,7 @@ EmergencyPullOverStageLaneChange::EmergencyPullOverStageLaneChange(
   } else {
     lane_decider_ptr_.reset(new LaneDecider(internal_));
   }
+  lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
 }
 
 Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
@@ -53,6 +54,13 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
                    reference_line_info->path_id());
       continue;
+    }
+
+    if (status) {
+      bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
+      if (!lane_break_decider_status) {
+        return Stage::Status::ERROR;
+      }
     }
 
     if (reference_line_info->path_id() == frame->ego_lane_id() &&

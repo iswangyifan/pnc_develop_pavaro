@@ -20,7 +20,9 @@ constexpr double kStopDistanceBuffer = 3.0;
 
 EmergencyPullOverStageApproach::EmergencyPullOverStageApproach(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
-    : Stage(config, internal) {}
+    : Stage(config, internal) {
+  lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
+}
 
 Stage::Status EmergencyPullOverStageApproach::Process(Frame* frame) {
   Stage::Process(frame);
@@ -78,6 +80,13 @@ Stage::Status EmergencyPullOverStageApproach::Process(Frame* frame) {
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
   if (!status) {
     AERROR << "EmergencyPullOverStageApproach planning error";
+  }
+
+  if (status) {
+    bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
+    if (!lane_break_decider_status) {
+      return Stage::Status::ERROR;
+    }
   }
 
   if (stop_line_s > 0.0) {

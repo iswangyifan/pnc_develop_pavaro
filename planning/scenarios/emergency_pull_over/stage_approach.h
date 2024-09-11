@@ -6,6 +6,7 @@
 #define PLANNING_SCENARIOS_EMERGENCY_PULL_OVER_STAGE_APPROACH_H_
 
 #include "scenarios/stage.h"
+#include "scenarios/common/lane_break_decider.h"
 #include "planning.pb.h"
 #include "planning_status.pb.h"
 
@@ -21,6 +22,7 @@ class EmergencyPullOverStageApproach : public Stage {
  
  private:
   Stage::Status FinishStage();
+  std::unique_ptr<LaneBreakDecider> lane_break_decider_ptr_;
 };
 
 } // namespace planning
