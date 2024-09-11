@@ -319,13 +319,15 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         continue;
       }
 
-      // pnc::SLPoint obs_traj_sl_point;
-      // reference_line_info_->reference_line().XYToSL(
-      //     {obs_traj_x, obs_traj_y}, &obs_traj_sl_point);
-      // static constexpr double kObstacleLateralValue = 1.5;
-      // if (fabs(obs_traj_sl_point.l()) >= kObstacleLateralValue) {
-      //   continue;
-      // }
+      pnc::SLPoint obs_traj_sl_point;
+      reference_line_info_->reference_line().XYToSL(
+          {obs_traj_x, obs_traj_y}, &obs_traj_sl_point);
+      static constexpr double kObstacleLateralValue = 1.5;
+      if ((obstacle.maneuver_type() == ManeuverType::LEFT_CHANGE || 
+           obstacle.maneuver_type() == ManeuverType::RIGHT_CHANGE) && 
+          fabs(obs_traj_sl_point.l()) >= kObstacleLateralValue) {
+        continue;
+      }
 
       for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
         pnc::PathPoint path_point;
