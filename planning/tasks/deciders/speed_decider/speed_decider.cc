@@ -699,11 +699,23 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs = 0.0;
   double v_obs = 0.0;
   std::string obs_id = "";
+  static constexpr bool kEnableStBoundary = true;
+  STBoundary* leading_vehicle_st_boundary = nullptr;
   if (leading_vehicle != nullptr) {
     // 障碍物实际位置
-    s_obs = leading_vehicle->bounding_box().center_x() - 
+    if (kEnableStBoundary) {
+      for (const auto* boundary : st_graph_data.st_boundaries()) {
+        if (boundary->id() == leading_vehicle->id()) {
+          leading_vehicle_st_boundary = const_cast<STBoundary*>(boundary);
+          s_obs = leading_vehicle_st_boundary->bottom_left_point().s();
+          break;
+        }
+      }
+    } else {
+      s_obs = leading_vehicle->bounding_box().center_x() - 
             leading_vehicle->bounding_box().length() / 2 -
             ego_front_edge_to_center;
+    }
     v_obs = leading_vehicle->speed() * 
         std::cos(leading_vehicle->perception_obstacle().heading());
     obs_id = leading_vehicle->id();
@@ -811,11 +823,20 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     v_vec.push_back(v);
     a_vec.push_back(acc_desired);
     // 更新下一时刻状态
-    s_obs += v_obs * unit_t;
     s_current += v * unit_t + 0.5 * acc_desired * unit_t * unit_t;
     s_current = std::fmax(s_current, 0.0);
     v += + acc_desired * unit_t;
     v = std::fmax(v, 0.0);
+    s_obs += v_obs * unit_t;
+    double t = i * unit_t;
+    if (leading_vehicle_st_boundary != nullptr && 
+        t > leading_vehicle_st_boundary->max_t()) {
+      s_obs = 300.0;
+      v_obs = reference_line_info_->cruise_speed();
+      obs_id = "";
+      leading_vehicle_st_boundary = nullptr;
+      ADEBUG << t << "秒前方车辆消失, 替换为虚拟领航车";
+    }
   }
   // 更新速度数据
   std::vector<pnc::SpeedPoint> speed_profile;
