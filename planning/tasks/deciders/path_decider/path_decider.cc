@@ -50,10 +50,10 @@ bool PathDecider::Process(
   }
 
   // destination stop wall
-  if (AddDestinationStop(frame, reference_line_info) == -1) {
-    AERROR << "Creation of destination_stop wall is failed ";
-    return false;
-  }
+  // if (AddDestinationStop(frame, reference_line_info) == -1) {
+  //   AERROR << "Creation of destination_stop wall is failed ";
+  //   return false;
+  // }
   return true;
 }
 
