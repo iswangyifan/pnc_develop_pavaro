@@ -854,7 +854,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     // tractor_ocp_qps_[i].q = tractor_q_;
     tractor_ocp_qps_[i].r = tractor_r_;
     // Note: do not set this cost, which will make part of path deviate from the reference
-    tractor_q_[0] = -weights_.l() * l_convergence_rate * target_l_[i];
+    tractor_q_[0] = -(weights_.l() * l_convergence_rate + i * ratio_com) * target_l_[i];
     // tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
     tractor_ocp_qps_[i].q = tractor_q_;
   }
