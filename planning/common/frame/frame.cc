@@ -314,11 +314,21 @@ std::string Frame::FindExactAdjacentLaneId(const std::string& lane_id,
       adjacent_lane_order = (*cur_iter)->reference_line().lane_order() - 1;
     }
     std::list<std::shared_ptr<ReferenceLineInfo>>::iterator adjacent_iter =
-        std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
-                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-                       return ref->reference_line().lane_order() ==
-                              adjacent_lane_order;
-                     });
+        reference_line_infos_.end();
+    if ((*cur_iter)->reference_line().is_matched_routing_links()) {
+      adjacent_iter = std::find_if(
+          reference_line_infos_.begin(), reference_line_infos_.end(),
+          [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+            return ref->reference_line().lane_order() == adjacent_lane_order &&
+                   ref->reference_line().is_matched_routing_links();
+          });
+    } else {
+      adjacent_iter = std::find_if(
+          reference_line_infos_.begin(), reference_line_infos_.end(),
+          [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+            return ref->reference_line().lane_order() == adjacent_lane_order;
+          });
+    }
     if (adjacent_iter != reference_line_infos_.end()) {
       adjacent_id = (*adjacent_iter)->reference_line().id();
       ADEBUG << "curr_id: " << lane_id << ", direction: " << direction

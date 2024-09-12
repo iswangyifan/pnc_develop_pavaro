@@ -1437,7 +1437,7 @@ bool LaneDecider::PreLaneChangeDesision(
     return true;
   }
 
-  if (config_.enable_lane_change_reference_line_short() &&
+  if (config_.enable_lane_change_reference_line_short() && !is_on_highway_ &&
       CheckCurReferencelineShort(direction)) {
     ADEBUG << "Cur reference_line is short, need to change lane,direction is = "
            << static_cast<int>(*direction);
@@ -2146,7 +2146,7 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
           cur_reference_line_info_->truck_state()
                   .tractor_state()
                   .linear_velocity() < speed_avoid_static_obtacle) {
-        ADEBUG << "Avoid near front obstacle, set cuise speed to 2.0";
+        ADEBUG << "Avoid near front obstacle, set cuise speed to 3.0";
         ref->set_cruise_speed(speed_avoid_static_obtacle);
       }
     }
@@ -2158,12 +2158,17 @@ bool LaneDecider::SetPrioritizedReferenceLineInfos(
       auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
       if (obst_ptr &&
           obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
-        ADEBUG << "Avoid near front obstacle, set cuise speed to 0.0";
-        ref->set_cruise_speed(0.1);
+        SLBoundary obstacle_sl_boundary;
+        Obstacle* obstacle_in_ref = ref->path_decision()->Find(obst_ptr->id());
+        if (obstacle_in_ref) {
+          obstacle_sl_boundary = obstacle_in_ref->sl_boundary();
+        }
+        if (ref->reference_line().IsOnLane(obstacle_sl_boundary, 1.5)) {
+          ADEBUG << "Avoid near front obstacle, set cuise speed to 0.0";
+          ref->set_cruise_speed(0.1);
+        }
       }
     }
-
-
   }
   frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
   return true;
