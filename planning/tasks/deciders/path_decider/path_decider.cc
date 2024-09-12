@@ -36,7 +36,6 @@ bool PathDecider::Process(
     return false;
   }
 
-  is_near_destination_ = frame->NearDestination();
   // reference_line_short stop wall
   if (AddReferencelineEndStop(frame, reference_line_info) == -1) {
     AERROR << "Creation of refernce_line_end_stop wall is failed ";
@@ -51,10 +50,10 @@ bool PathDecider::Process(
   }
 
   // destination stop wall
-  if (AddDestinationStop(frame, reference_line_info) == -1) {
-    AERROR << "Creation of destination_stop wall is failed ";
-    return false;
-  }
+  // if (AddDestinationStop(frame, reference_line_info) == -1) {
+  //   AERROR << "Creation of destination_stop wall is failed ";
+  //   return false;
+  // }
   return true;
 }
 
@@ -247,7 +246,7 @@ ObjectStop PathDecider::GenerateObjectStopDecision(
 int PathDecider::AddPathEndStop(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  if (is_near_destination_) {
+  if (frame->is_near_destination()) {
     return 0;
   }
 
@@ -280,24 +279,7 @@ int PathDecider::AddPathEndStop(
 int PathDecider::AddDestinationStop(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  pnc::HNPStatus::Status hnp_work_status = frame->GetHNPStatus();
-  if ((last_hnp_work_status_ != pnc::HNPStatus::HNP_CONTROL &&
-       last_hnp_work_status_ != pnc::HNPStatus::HNP_MRM_1) &&
-      (hnp_work_status == pnc::HNPStatus::HNP_CONTROL ||
-       hnp_work_status == pnc::HNPStatus::HNP_MRM_1)) {
-    start_hnp_near_destination_ = is_near_destination_;
-  }
-  last_hnp_work_status_ = hnp_work_status;
-  ADEBUG << "start_hnp_near_destination_: " << start_hnp_near_destination_
-         << ", is_near_destination_: " << is_near_destination_;
-
-  if (!is_near_destination_) {
-    start_hnp_near_destination_ = false;
-    return 0;
-  }
-
-  if (start_hnp_near_destination_) {
-    ADEBUG << "start hnp near destination.";
+  if (!frame->is_near_destination()) {
     return 0;
   }
 
@@ -321,9 +303,10 @@ int PathDecider::AddDestinationStop(
   const std::string stop_wall_id =
       DESTINATION_VO_ID_PREFIX + reference_line_info->reference_line().id();
   ADEBUG << "stop_wall_id is : " << stop_wall_id;
-  int status = BuildStopDecision(stop_wall_id, dest_obstacle_start_s, 0.0,
-                                 ObstacleStopType::DESTINATION, frame,
-                                 reference_line_info);
+  const double stop_distance = -5.0;
+  int status = BuildStopDecision(stop_wall_id, dest_obstacle_start_s,
+                                 stop_distance, ObstacleStopType::DESTINATION,
+                                 frame, reference_line_info);
   if (status < 0) {
     AERROR << "Create destination stop wall failure";
     return -1;
@@ -334,7 +317,7 @@ int PathDecider::AddDestinationStop(
 int PathDecider::AddReferencelineEndStop(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  if (is_near_destination_) {
+  if (frame->is_near_destination()) {
     return 0;
   }
   if (reference_line_info->reference_line().reference_points().empty()) {

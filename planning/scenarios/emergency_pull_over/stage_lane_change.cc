@@ -22,6 +22,7 @@ EmergencyPullOverStageLaneChange::EmergencyPullOverStageLaneChange(
   } else {
     lane_decider_ptr_.reset(new LaneDecider(internal_));
   }
+  lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
 }
 
 Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
@@ -55,9 +56,17 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
       continue;
     }
 
+    if (status) {
+      bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
+      if (!lane_break_decider_status) {
+        return Stage::Status::ERROR;
+      }
+    }
+
     if (reference_line_info->path_id() == frame->ego_lane_id() &&
-        reference_line_info->reference_line().lane_order() ==
-            pnc::LaneOrder::FIRST_LANE) {
+        (reference_line_info->reference_line().lane_order() ==
+             pnc::LaneOrder::FIRST_LANE ||
+         !frame->GetRightReferenceLineInfo())) {
       pnc::SLPoint truck_sl;
       reference_line_info->reference_line().XYToSL(
           {frame->planning_start_point().path_point().x(),

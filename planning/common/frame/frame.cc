@@ -26,6 +26,8 @@ int Frame::stopped_stop_line_id_ = 0;
 std::deque<bool> Frame::light_color_queue_;
 bool Frame::can_see_traffic_light_ = false;
 bool Frame::set_cruise_speed_for_traffic_light_ = false;
+pnc::HNPStatus::Status Frame::last_hnp_work_status_;
+bool Frame::start_hnp_near_destination_ = false;
 
 bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
@@ -49,9 +51,11 @@ bool Frame::Init(const double current_timestamp,
     return false;
   }
   CalculationReferenceLineInfo();
+  CheckNearDestination();
   TrafficRuleDecider();
   BuildRoadChangeInfo();
   const double time_2 = pnc::Time::NowInSeconds();
+  last_hnp_work_status_ = local_view_.HNP_status->status();
   ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
   return true;
 }
@@ -517,12 +521,14 @@ const pnc::TrajectoryPoint& Frame::planning_start_point() const {
   return planning_start_point_;
 }
 
-const bool Frame::NearDestination() const {
+const bool Frame::is_near_destination() const { return is_near_destination_; };
+
+void Frame::CheckNearDestination() {
   if (!local_view_.routing->valid()) {
-    return false;
+    return;
   }
   if (!cur_reference_line_info_) {
-    return false;
+    return;
   }
 
   const pnc::Vec2d destination_xy = destination();
@@ -530,32 +536,50 @@ const bool Frame::NearDestination() const {
   bool status = cur_reference_line_info_->reference_line().XYToSL(
       destination_xy, &destination_sl);
   if (!status) {
-    return false;
+    return;
   }
 
   double distance =
       std::hypot(destination_xy.x() - truck_state_.tractor_state().x(),
                  destination_xy.y() - truck_state_.tractor_state().y());
-  
+
   double left_road_width = 5.0;
   double right_road_width = 5.0;
   cur_reference_line_info_->reference_line().GetRoadWidth(
       destination_sl.s(), &left_road_width, &right_road_width);
   left_road_width = std::max(left_road_width, 5.0);
   right_road_width = std::max(right_road_width, 5.0);
-  // ADEBUG << "destination, x: " << destination_xy.x() << ", y: " << destination_xy.y();
-  // ADEBUG << "distance to destination: " << distance
+  // ADEBUG << "destination, x: " << destination_xy.x() << ", y: " <<
+  // destination_xy.y(); ADEBUG << "distance to destination: " << distance
   //        << ", destination_sl.l(): " << destination_sl.l()
   //        << ", left_road_width: " << left_road_width
   //        << ", right_road_width: " << right_road_width;
-  if (distance < 200 && 
-      destination_sl.l() < left_road_width && 
+  if (distance < 120.0 && destination_sl.l() < left_road_width &&
       destination_sl.l() > -right_road_width) {
-    ADEBUG << "near destination";
-    return true;
+    is_near_destination_ = true;
   } else {
-    return false;
+    is_near_destination_ = false;
   }
+
+  pnc::HNPStatus::Status hnp_work_status = local_view_.HNP_status->status();
+  if ((last_hnp_work_status_ != pnc::HNPStatus::HNP_CONTROL &&
+       last_hnp_work_status_ != pnc::HNPStatus::HNP_MRM_1) &&
+      (hnp_work_status == pnc::HNPStatus::HNP_CONTROL ||
+       hnp_work_status == pnc::HNPStatus::HNP_MRM_1)) {
+    start_hnp_near_destination_ = is_near_destination_;
+  }
+
+  if (!is_near_destination_) {
+    start_hnp_near_destination_ = is_near_destination_;
+  }
+
+  if (start_hnp_near_destination_) {
+    is_near_destination_ = false;
+  }
+
+  ADEBUG << "start_hnp_near_destination_: " << start_hnp_near_destination_
+         << ", is_near_destination_: " << is_near_destination_;
+  return;
 }
 
 void Frame::DestinationConvert() {

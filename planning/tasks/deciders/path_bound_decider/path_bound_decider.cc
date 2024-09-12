@@ -731,7 +731,7 @@ int PathBoundDecider::IsPointWithinPathBound(
   ADEBUG << "std::get<2>(path_bound[idx_before]) " << std::get<2>(path_bound[idx_before]);
   ADEBUG << "std::get<1>(path_bound[idx_after]) " << std::get<1>(path_bound[idx_after]);
   ADEBUG << "std::get<2>(path_bound[idx_after]) " << std::get<2>(path_bound[idx_after]);
-  const double lat_buffer = 0.5;
+  const double lat_buffer = 1.0;
   if (std::get<1>(path_bound[idx_before]) <= point_right_l + lat_buffer &&
       std::get<2>(path_bound[idx_before]) >= point_left_l - lat_buffer &&
       std::get<1>(path_bound[idx_after]) <= point_right_l + lat_buffer &&

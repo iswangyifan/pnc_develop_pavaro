@@ -7,6 +7,7 @@
 
 #include "scenarios/stage.h"
 #include "scenarios/common/lane_decider.h"
+#include "scenarios/common/lane_break_decider.h"
 #include "planning.pb.h"
 #include "planning_status.pb.h"
 
@@ -28,6 +29,7 @@ class EmergencyPullOverStageLaneChange : public Stage {
   
  private:
   std::unique_ptr<LaneDecider> lane_decider_ptr_;
+  std::unique_ptr<LaneBreakDecider> lane_break_decider_ptr_;
 };
 
 } // namespace planning
