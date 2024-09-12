@@ -15,6 +15,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/trajectory/publishable_trajectory.h"
 #include "tasks/task_factory.h"
+#include "scenarios/scenario_factory.h"
 #include "pnc_map/data_pool.h"
 #include "common/alarm.h"
 #include "common/util/coordinate.h"
@@ -38,7 +39,8 @@ bool Planning::Init(const std::string& proto_config_file_path) {
     AERROR << "Loss Truck State Config.";
     return false;
   }
-  scenario_manager_.Init(internal_);
+  ScenarioFactory::Init();
+  pattern_manager_.Init(internal_);
   reference_line_provider_ptr_->Start();
   return true;
 }
@@ -329,11 +331,11 @@ bool Planning::Plan(
     const double timestamp,
     const std::vector<pnc::TrajectoryPoint>& stitching_trajectory,
     ADCTrajectory* const ptr_trajectory_pb) {
-  scenario_manager_.Update(*frame_);
-  auto scenario = scenario_manager_.current_scenario();
-  Scenario::Status status = scenario->Process(frame_.get());
-  if (status == Scenario::Status::UNKNOWN) {
-    AERROR << "Scenario Status ERROR!";
+  pattern_manager_.Update(*frame_);
+  auto pattern = pattern_manager_.current_pattern();
+  Pattern::Status status = pattern->Process(frame_.get());
+  if (status == Pattern::Status::UNKNOWN) {
+    AERROR << "Pattern Process ERROR!";
     return false;
   }
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();

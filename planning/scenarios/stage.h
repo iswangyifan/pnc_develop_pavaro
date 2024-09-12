@@ -68,17 +68,22 @@ class Stage {
     return name_;
   }
 
-  void SetScenarioConfig(const pnc::ScenarioConfig* const scenario_config) {
+  void SetScenarioConfig(
+      const pnc::ScenarioConfig* const scenario_config) {
     scenario_config_ = scenario_config;
   }
 
  protected:
-  bool ProcessTaskOnReferenceLine(std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* frame);
+  bool ProcessTaskOnReferenceLine(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info, 
+      Frame* frame);
 
   bool ProcessTaskOnOpenSpace(Frame* frame);
 
-  void RecordDebugInfo(std::shared_ptr<ReferenceLineInfo> reference_line_info,
-                       const std::string& name, const double time_diff_ms);
+  void RecordDebugInfo(
+      std::shared_ptr<ReferenceLineInfo> reference_line_info,
+      const std::string& name, 
+      const double time_diff_ms);
 
   virtual Stage::Status FinishScenario();
 

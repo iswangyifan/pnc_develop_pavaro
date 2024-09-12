@@ -17,6 +17,10 @@ DECLARE_bool(enable_destination_configs);
 DECLARE_double(destination_x);
 DECLARE_double(destination_y);
 
+// pattern config file
+DECLARE_string(pattern_autonomy_config_file);
+DECLARE_string(pattern_platoon_config_file);
+
 // scenario config file
 DECLARE_string(scenario_lane_follow_config_file);
 DECLARE_string(scenario_emergency_pull_over_config_file);

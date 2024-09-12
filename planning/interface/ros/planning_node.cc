@@ -188,6 +188,9 @@ void PlanningNode::DeclareParameter() {
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
   this->declare_parameter<std::string>("pnc_map_config_file", "");
+
+  this->declare_parameter<std::string>("pattern_autonomy_config_file", "");
+  this->declare_parameter<std::string>("pattern_platoon_config_file", "");
 }
 
 void PlanningNode::LoadYamlConfig() {
@@ -207,6 +210,11 @@ void PlanningNode::LoadYamlConfig() {
   this->get_parameter("log_dir", log_dir_);
   this->get_parameter<std::string>("pnc_map_config_file", 
       deepway::planning::FLAGS_pnc_map_config_file);
+
+  this->get_parameter("pattern_autonomy_config_file",
+                      pattern_autonomy_config_file_);
+  this->get_parameter("pattern_platoon_config_file",
+                      pattern_platoon_config_file_);
 }
 
 void PlanningNode::ResetFilePath() {
@@ -225,6 +233,11 @@ void PlanningNode::ResetFilePath() {
   this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
   this->get_parameter<std::string>("pnc_map_config_file", 
       deepway::planning::FLAGS_pnc_map_config_file);
+
+  deepway::planning::FLAGS_pattern_autonomy_config_file =
+      pattern_autonomy_config_file_;
+  deepway::planning::FLAGS_pattern_platoon_config_file =
+      pattern_platoon_config_file_;
 }
 
 void PlanningNode::prediction_callback(

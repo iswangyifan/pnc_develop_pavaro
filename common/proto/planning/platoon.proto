@@ -1,0 +1,26 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+import "header.proto";
+import "pnc_point.proto";
+import "planning.proto";
+
+enum PlatoonMode {
+  FOLLOW_MODE = 0;
+  AUTONOMY_MODE = 1;
+  EMERGENCY_MODE = 2;
+  TAIL_JOINING = 3;
+  MID_JOINING = 4;
+  EXTERNAL_JOINING = 5;
+  TAIL_DEPARTURE = 6;
+  MID_DEPARTURE = 7;
+};
+
+message LeadVehicle {
+  repeated pnc.TrajectoryPoint trajectory_point = 1;
+}
+
+message FollowVehicle {
+  optional ADCTrajectory adc_trajectory = 1;
+} 
