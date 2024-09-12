@@ -58,7 +58,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
     int right_lane_mark_id = lane_info.rightline_id();
 
     bool is_right_turn_lane = IsRightTurnLane(lane_info);
-    ADEBUG << "is_right_turn_lane: " << is_right_turn_lane;
 
     // get side lane marks
     if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
@@ -512,8 +511,6 @@ void ReferenceLineProvider::SetLaneProperties(
   reference_line->set_left_lane_marking_type(left_lane_mark_.type());
   reference_line->set_right_lane_marking_type(right_lane_mark_.type());
 
-  ADEBUG << "reference_line id: " << lane_id << ", order: " << lane_order
-         << ", length: " << reference_line->length();
   // lane property infos
   reference_line->set_lane_order(lane_order);
   reference_line->set_lane_type(lane_info.lane_type());
@@ -534,6 +531,12 @@ void ReferenceLineProvider::SetLaneProperties(
     CheckLaneIdMatched(routing, reference_line->GetHdMapLaneIds())) {
     reference_line->set_is_recommended_lane(true);
   }
+  ADEBUG << "ref_line id: " << lane_id << ", order: " << lane_order
+         << ", length: " << reference_line->length()
+         << ", matched_routing_links: "
+         << reference_line->is_matched_routing_links()
+         << ", recommended: " << reference_line->is_recommended_lane()
+         << ", right_turn: " << reference_line->is_right_turn_lane();
 }
 
 void ReferenceLineProvider::ExtractSectionInfo (

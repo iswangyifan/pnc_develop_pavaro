@@ -50,10 +50,10 @@ bool PathDecider::Process(
   }
 
   // destination stop wall
-  // if (AddDestinationStop(frame, reference_line_info) == -1) {
-  //   AERROR << "Creation of destination_stop wall is failed ";
-  //   return false;
-  // }
+  if (AddDestinationStop(frame, reference_line_info) == -1) {
+    AERROR << "Creation of destination_stop wall is failed ";
+    return false;
+  }
   return true;
 }
 
@@ -291,10 +291,11 @@ int PathDecider::AddDestinationStop(
   pnc::SLPoint truck_destination_sl;
   reference_line_info->reference_line().XYToSL(destination,
                                                &truck_destination_sl);
-  if (truck_sl.s() > truck_destination_sl.s() + 10.0) {
-    ADEBUG << "destination is behind truck. SKIP.";
-    return 0;
-  }
+  const double stop_distance = -50.0;
+  // if (truck_sl.s() > truck_destination_sl.s() + 10.0) {
+  //   ADEBUG << "destination is behind truck. SKIP.";
+  //   return 0;
+  // }
   const double dest_obstacle_start_s = std::fmax(
       0.0, truck_destination_sl.s() +
                truck_config_.tractor_config().wheel_base() +
@@ -303,7 +304,7 @@ int PathDecider::AddDestinationStop(
   const std::string stop_wall_id =
       DESTINATION_VO_ID_PREFIX + reference_line_info->reference_line().id();
   ADEBUG << "stop_wall_id is : " << stop_wall_id;
-  const double stop_distance = -5.0;
+
   int status = BuildStopDecision(stop_wall_id, dest_obstacle_start_s,
                                  stop_distance, ObstacleStopType::DESTINATION,
                                  frame, reference_line_info);
