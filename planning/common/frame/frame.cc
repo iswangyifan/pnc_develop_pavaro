@@ -535,6 +535,8 @@ const bool Frame::is_near_destination() const { return is_near_destination_; };
 
 void Frame::CheckNearDestination() {
   if (!local_view_.routing->valid()) {
+    start_hnp_near_destination_ = true;  // routing topic may be lost within the
+                                         // first few seconds after starting AD"
     return;
   }
   if (!cur_reference_line_info_) {
