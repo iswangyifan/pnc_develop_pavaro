@@ -2630,7 +2630,7 @@ bool PathBoundDecider::ConvergentADCBound(
     return false;
   }
 
-  double l_buffer = 0.3;
+  // double l_buffer = 0.3;
   double s_buffer = 0.0;
   // if (IsADCInRightTurn() &&
   //     internal_->planning_status().lane_change_status().status() != 
@@ -2647,7 +2647,6 @@ bool PathBoundDecider::ConvergentADCBound(
   int bound_size = static_cast<int>(path_bound.size());
   double bound_start_s = std::get<0>(path_bound.front());
   convergent_abc_bound->resize(bound_size);
-
   std::string lane_id = reference_line_info_->path_id();
   bool has_overlap_lane = RoadTopologyHelper::Instance()->HasOverlap(lane_id);
 
@@ -2656,17 +2655,17 @@ bool PathBoundDecider::ConvergentADCBound(
     for (size_t i = 0; i < bound_size; ++i) {
       double ds = std::get<0>(path_bound[i]) - bound_start_s;
       if (ds < task_config_.adc_bound_convergence_start_s() + s_buffer + kMathEpsilon) {
-        double left_adc_width = adc_bound.first + l_buffer;
-        double right_adc_width = adc_bound.second - l_buffer;
+        double left_adc_width = adc_bound.first;
+        double right_adc_width = adc_bound.second;
         convergent_abc_bound->at(i).first = left_adc_width;
         convergent_abc_bound->at(i).second = right_adc_width;
       } else {
         double ratio = std::exp(-task_config_.adc_bound_convergence_rate() * 
                                 (ds - task_config_.adc_bound_convergence_start_s()));
         double left_adc_width = (adc_bound.first - adc_width - adc_width_buffer) * ratio 
-            + adc_width + adc_width_buffer + l_buffer;
+            + adc_width + adc_width_buffer;
         double right_adc_width = (adc_bound.second + adc_width + adc_width_buffer) * ratio 
-            - adc_width - adc_width_buffer - l_buffer;
+            - adc_width - adc_width_buffer;
         convergent_abc_bound->at(i).first = left_adc_width;
         convergent_abc_bound->at(i).second = right_adc_width;
       }
