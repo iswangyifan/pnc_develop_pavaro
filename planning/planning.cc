@@ -483,6 +483,13 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
 }
 
 void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
+  auto hnp_status = local_view_.HNP_status->status();
+  if (hnp_status == pnc::HNPStatus::HNP_OFF ||
+      hnp_status == pnc::HNPStatus::HNP_REJECT ||
+      hnp_status == pnc::HNPStatus::HNP_READY) {
+    return;
+  }
+
   // turn signal
   auto turn_signal =
       internal_->planning_status().lane_change_status().turn_signal();
