@@ -55,6 +55,7 @@ class WheelTorqueOptimizer : public Task {
 
   pnc::SecondOrderLowPassFilter brake_filter_;
   pnc::SecondOrderLowPassFilter acceleration_filter_;
+  pnc::MeanFilter acceleration_mean_filter_;
   pnc::SecondOrderLowPassFilter wheel_torque_filter_;
   pnc::SecondOrderLowPassFilter pitch_angle_filter_;
 
