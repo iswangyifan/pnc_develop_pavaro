@@ -158,3 +158,15 @@ install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/
         DESTINATION share/${PROJECT_NAME}/configs/)
+
+install(TARGETS planning_debug_tool_node
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})
+
+install(TARGETS control_debug_tool_node
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})

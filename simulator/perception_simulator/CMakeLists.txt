@@ -53,7 +53,7 @@ execute_process(
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
 set(simulator_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
-set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
+# set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 file(GLOB PLANNING_FILES
      ${simulator_common_folder}/transform_wgs84_utm/projection_tool.cc
      ${simulator_common_folder}/hdmap_interface/hdmap_interface.cc
@@ -63,7 +63,7 @@ file(GLOB PLANNING_FILES
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
 include_directories(
     ${INCLUDE_DIRECTORIES}
-    ${proto_gen_folder}
+#     ${proto_gen_folder}
     )
 
 include_directories(${pnc_common_package_INCLUDE_DIRS})
@@ -111,3 +111,9 @@ install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/simulator
         DESTINATION share/${PROJECT_NAME}/configs/)
+
+install(TARGETS perception_simulator_node
+        DESTINATION
+        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+        LIBRARY DESTINATION lib/${PROJECT_NAME}
+        RUNTIME DESTINATION lib/${PROJECT_NAME})

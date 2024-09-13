@@ -880,41 +880,59 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   tractor_ocp_qps_[0].idxbx = {0, 1, 2};
   tractor_ocp_qps_[0].lbx = init_state_;
   tractor_ocp_qps_[0].ubx = init_state_;
-  for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
-    std::pair<double, double> bound = 
-        CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
-    double l_lb = bound.first;
-    double l_ub = bound.second;
-    Zl_opl_(0, 0) = weights_.target_l_slack();
-    Zu_opl_(0, 0) = weights_.target_l_slack();
-    if (init_state_(0) > 0.0) {
-      l_lb = -0.01;
-      lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
-      lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
-    } else {
-      l_ub = 0.01;
-      lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
-      lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
-    }
+
+  if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE ) {
+    for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
+      std::pair<double, double> bound = 
+          CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
     
-    tractor_ocp_qps_[i].Zl = Zl_opl_;
-    tractor_ocp_qps_[i].Zu = Zu_opl_;
-    tractor_ocp_qps_[i].zl = zl_opl_; 
-    tractor_ocp_qps_[i].zu = zu_opl_;
-    tractor_ocp_qps_[i].idxs = {0};
-    tractor_ocp_qps_[i].lls = lls_opl_;
-    tractor_ocp_qps_[i].lus = lus_opl_;
+      tractor_ocp_qps_[i].idxbx = {0, 1, 2};
+      tractor_ocp_qps_[i].lbx = 
+          (Eigen::VectorXd(3) << bound.first,
+                                 -FLAGS_tractor_heading_error_bound,
+                                 -kappa_limit_).finished();
+      tractor_ocp_qps_[i].ubx = 
+          (Eigen::VectorXd(3) << bound.second, 
+                                 FLAGS_tractor_heading_error_bound,
+                                 kappa_limit_).finished();
+    }
+  } else {
+    for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
+      std::pair<double, double> bound = 
+          CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
+      double l_lb = bound.first;
+      double l_ub = bound.second;
+      Zl_opl_(0, 0) = weights_.target_l_slack();
+      Zu_opl_(0, 0) = weights_.target_l_slack();
+      if (init_state_(0) > 0.0) {
+        l_lb = -0.01;
+        lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+        lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+      } else {
+        l_ub = 0.01;
+        lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+        lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+      }
+    
+      tractor_ocp_qps_[i].Zl = Zl_opl_;
+      tractor_ocp_qps_[i].Zu = Zu_opl_;
+      tractor_ocp_qps_[i].zl = zl_opl_; 
+      tractor_ocp_qps_[i].zu = zu_opl_;
+      tractor_ocp_qps_[i].idxs = {0};
+      tractor_ocp_qps_[i].lls = lls_opl_;
+      tractor_ocp_qps_[i].lus = lus_opl_;
 
     
-    tractor_ocp_qps_[i].idxbx = {0, 1, 2};
-    tractor_ocp_qps_[i].lbx = 
-        (Eigen::VectorXd(3) << l_lb, 
-                               -FLAGS_tractor_heading_error_bound,
-                               -kappa_limit_).finished();
-    tractor_ocp_qps_[i].ubx = 
-        (Eigen::VectorXd(3) << l_ub, 
-                               FLAGS_tractor_heading_error_bound,
-                               kappa_limit_).finished();
+      tractor_ocp_qps_[i].idxbx = {0, 1, 2};
+      tractor_ocp_qps_[i].lbx = 
+          (Eigen::VectorXd(3) << l_lb, 
+                                 -FLAGS_tractor_heading_error_bound,
+                                 -kappa_limit_).finished();
+      tractor_ocp_qps_[i].ubx = 
+          (Eigen::VectorXd(3) << l_ub, 
+                                 FLAGS_tractor_heading_error_bound,
+                                 kappa_limit_).finished();
+    }
   }
 
   for (int i = pass_through_target_index_; i < num_of_knots_; ++i) {
