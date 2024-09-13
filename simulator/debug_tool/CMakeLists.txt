@@ -63,11 +63,12 @@ find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)  
 find_package(tf2 REQUIRED)
 find_package(perception_nn_msgs REQUIRED) 
+find_package(rviz_2d_overlay_msgs REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
 
 include_directories(${Python3_INCLUDE_DIRS})
-include_directories(${logutility_INCLUDE_DIRS})
 
-ament_auto_find_build_dependencies()
+include_directories(${pnc_common_package_INCLUDE_DIRS})
 
 execute_process(
         COMMAND git rev-parse --short HEAD
@@ -83,34 +84,16 @@ execute_process(
 )
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
-set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
-set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
-file(GLOB PLANNING_FILES
-     ${proto_gen_folder}/*.pb.cc
-     ${pnc_common_folder}/file/file.cc
-     ${pnc_common_folder}/math/box2d.cc
-     ${pnc_common_folder}/math/math_utils.cc
-     ${pnc_common_folder}/math/polygon2d.cc
-     ${pnc_common_folder}/math/vec2d.cc
-     ${pnc_common_folder}/gflags/global_gflags.cc
-     ${pnc_common_folder}/truck_config/truck_config_provider.cc
-     ${pnc_common_folder}/time/time.cc     
-     ${pnc_common_folder}/third_party/collision_lib/gjk.cc
-     ${pnc_common_folder}/math/line_segments.cc
-     ${pnc_common_folder}/math/line_segment2d.cc
-    )
-
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
 
 include_directories(
     ${INCLUDE_DIRECTORIES}
     ${proto_gen_folder})
 
-ament_auto_add_executable(planning_debug_tool_node
-                          planning_debug/planning_main.cpp
-                          planning_debug/planning_debug_tool.cpp
-                          ${PLANNING_FILES}
-                          )
+add_executable(planning_debug_tool_node
+               planning_debug/planning_main.cpp
+               planning_debug/planning_debug_tool.cpp
+               )
 
 target_link_libraries(planning_debug_tool_node
                       ${Protobuf_LIBRARIES}
@@ -119,11 +102,29 @@ target_link_libraries(planning_debug_tool_node
                       ${logutility_LIBRARIES}
                       )
 
-ament_auto_add_executable(control_debug_tool_node
-                          control_debug/control_main.cpp
-                          control_debug/control_debug_tool.cpp
-                          ${PLANNING_FILES}
-                          )
+ament_target_dependencies(planning_debug_tool_node
+                      rclcpp
+                      geometry_msgs
+                      visualization_msgs
+                      common_msgs
+                      chart_msgs
+                      chassis_msgs
+                      control_msgs
+                      localization_msgs
+                      tf2
+                      perception_em_msgs
+                      perception_nn_msgs
+                      planning_msgs
+                      routing_msgs
+                      pnc_common_package
+                      rviz_2d_overlay_msgs
+                      tf2_geometry_msgs
+                      )
+
+add_executable(control_debug_tool_node
+               control_debug/control_main.cpp
+               control_debug/control_debug_tool.cpp
+               )
 
 target_link_libraries(control_debug_tool_node
                       ${Protobuf_LIBRARIES}
@@ -132,7 +133,26 @@ target_link_libraries(control_debug_tool_node
                       ${logutility_LIBRARIES}
                       )
 
-ament_auto_package()
+ament_target_dependencies(control_debug_tool_node
+                      rclcpp
+                      geometry_msgs
+                      visualization_msgs
+                      common_msgs
+                      chart_msgs
+                      chassis_msgs
+                      control_msgs
+                      localization_msgs
+                      tf2
+                      perception_em_msgs
+                      perception_nn_msgs
+                      planning_msgs
+                      routing_msgs
+                      pnc_common_package
+                      rviz_2d_overlay_msgs
+                      tf2_geometry_msgs
+                      )
+
+ament_package()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
