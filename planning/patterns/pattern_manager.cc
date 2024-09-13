@@ -26,7 +26,7 @@ void PatternManager::Update(const Frame& frame) {
   ADEBUG << "Current pattern: "
          << PatternType_Name(pattern_type);
 
-  ADEBUG << "test: " << frame.ego_lane_id();
+  (void)frame;
 
   if (current_pattern_->pattern_type() != pattern_type) {
     current_pattern_ = CreatePattern(pattern_type);
@@ -35,8 +35,7 @@ void PatternManager::Update(const Frame& frame) {
 
 void PatternManager::UpdatePlanningInternal(
     const PatternType& pattern_type) {
-  AINFO << "pattern_type: " << PatternType_Name(pattern_type);
-  // do nothing    
+  (void)pattern_type;
 }
 
 bool PatternManager::RegisterPatterns() {
