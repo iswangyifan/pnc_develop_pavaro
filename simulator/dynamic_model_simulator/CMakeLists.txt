@@ -99,6 +99,7 @@ ament_target_dependencies(dynamic_model_simulator_node
                       perception_nn_msgs
                       planning_msgs
                       routing_msgs
+		      map_package
                       pnc_common_package
                       rclcpp_components)
 
