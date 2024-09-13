@@ -73,20 +73,22 @@ message WheelTorqueOptimizerConfig {
 
   optional bool enable_brake_filter = 25;
   optional bool enable_acceleration_filter = 26;
-  optional bool enable_wheel_torque_filter = 27;
-  optional bool enable_pitch_angle_filter = 28;
-  optional ResistanceForceCalibrationTable resistance_force_table = 29;
+  optional bool enable_acceleration_mean_filter = 27;
+  optional fixed32 acceleration_mean_filter_window = 28 [default = 10];
+  optional bool enable_wheel_torque_filter = 29;
+  optional bool enable_pitch_angle_filter = 30;
+  optional ResistanceForceCalibrationTable resistance_force_table = 31;
 
-  optional double phase_one_path_threshold = 30;
-  optional double phase_two_path_threshold = 31;
-  optional double phase_three_path_threshold = 32;
-  optional double phase_one_decelerate = 33;
-  optional double phase_two_decelerate = 34;
-  optional double phase_three_decelerate = 35;
-  optional bool enable_slope_compensation = 36;
-  optional double brake_acceleration_rate_limit = 37;
-  optional bool enable_resistance_force_table = 38 [default = false];
-  optional bool enable_negative_torque_dec = 39 [default = false];
+  optional double phase_one_path_threshold = 32;
+  optional double phase_two_path_threshold = 33;
+  optional double phase_three_path_threshold = 34;
+  optional double phase_one_decelerate = 35;
+  optional double phase_two_decelerate = 36;
+  optional double phase_three_decelerate = 37;
+  optional bool enable_slope_compensation = 38;
+  optional double brake_acceleration_rate_limit = 39;
+  optional bool enable_resistance_force_table = 40 [default = false];
+  optional bool enable_negative_torque_dec = 41 [default = false];
 }
 
 message SteerAngleOptimizerConfig {

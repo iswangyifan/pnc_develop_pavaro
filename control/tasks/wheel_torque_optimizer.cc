@@ -66,6 +66,11 @@ void WheelTorqueOptimizer::InitFilters() {
         FLAGS_control_period, config_.acceleration_filter_cutoff_freq());
   }
 
+  if (config_.enable_acceleration_mean_filter()) {
+    acceleration_mean_filter_ = pnc::MeanFilter(static_cast<std::uint_fast8_t>(
+        config_.acceleration_mean_filter_window()));
+  }
+
   if (config_.enable_brake_filter()) {
     brake_filter_ = pnc::SecondOrderLowPassFilter(
         FLAGS_control_period, config_.break_filter_cutoff_freq());
@@ -178,7 +183,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   if (config_.enable_acceleration_filter()) {
     acceleration_cmd = acceleration_filter_.Filter(acceleration_cmd);
-    ADEBUG << "cmd after filter: " << acceleration_cmd;
+    ADEBUG << "cmd after second low pass filter: " << acceleration_cmd;
+  }
+  if (config_.enable_acceleration_mean_filter()) {
+    acceleration_cmd = acceleration_mean_filter_.Update(acceleration_cmd);
+    ADEBUG << "cmd after mean filter: " << acceleration_cmd;
   }
 
   // 6. vice longitudinal dynamics
@@ -506,6 +515,7 @@ void WheelTorqueOptimizer::Reset() {
   previous_brake_acceleration_cmd_ = 0.0;
   full_stop_ = false;
   acceleration_filter_.Reset();
+  acceleration_mean_filter_.Clear();
 }
 
 }  // namespace control

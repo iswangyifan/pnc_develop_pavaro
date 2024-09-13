@@ -30,7 +30,7 @@ message ControlCommand {
   // debug info
   optional Debug debug = 12;
 
-  optional double vehicle_mass = 13;
+  optional double vehicle_mass = 13; // transmit if no mass identification fuction
 
   optional pnc.ErrorCode error_code = 14;
 
