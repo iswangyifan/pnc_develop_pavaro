@@ -35,9 +35,8 @@ find_package(perception_em_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)  
 find_package(tf2 REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
 find_package(perception_nn_msgs REQUIRED) 
-
-ament_auto_find_build_dependencies()
 
 execute_process(
         COMMAND git rev-parse --short HEAD
@@ -53,30 +52,9 @@ execute_process(
 )
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
-
-
-set(pnc_map_folder ${CMAKE_CURRENT_LIST_DIR}/../../pnc_map)
-set(pnc_common_folder ${CMAKE_CURRENT_LIST_DIR}/../../common)
 set(simulator_common_folder ${CMAKE_CURRENT_LIST_DIR}/../common)
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 file(GLOB PLANNING_FILES
-     ${proto_gen_folder}/*.pb.cc
-     ${pnc_common_folder}/math/curve_math.cc
-     ${pnc_common_folder}/math/vec2d.cc
-     ${pnc_common_folder}/math/box2d.cc
-     ${pnc_common_folder}/math/polygon2d.cc
-     ${pnc_common_folder}/math/line_segment2d.cc
-     ${pnc_common_folder}/math/line_segments.cc
-     ${pnc_common_folder}/math/math_utils.cc
-     ${pnc_common_folder}/file/file.cc
-     ${pnc_common_folder}/gflags/global_gflags.cc
-     ${pnc_common_folder}/time/time.cc
-     ${pnc_common_folder}/third_party/collision_lib/gjk.cc
-     ${pnc_common_folder}/util/coordinate.cc
-     ${pnc_common_folder}/idm/intelligent_driver_model.cc
-     ${pnc_common_folder}/truck_config/truck_config_provider.cc
-#      ${pnc_common_folder}/truck_state/truck_state_provider.cc
-#      ${simulator_common_folder}/scenario_interface/scenario_interface.cc
      ${simulator_common_folder}/transform_wgs84_utm/projection_tool.cc
      ${simulator_common_folder}/hdmap_interface/hdmap_interface.cc
      ${simulator_common_folder}/tinyxml/tinyxml2.cpp
@@ -88,11 +66,11 @@ include_directories(
     ${proto_gen_folder}
     )
 
-include_directories(${logutility_INCLUDE_DIRS})
+include_directories(${pnc_common_package_INCLUDE_DIRS})
 
 include_directories(${map_package_INCLUDE_DIRS})
 
-ament_auto_add_executable(perception_simulator_node
+add_executable(perception_simulator_node
                src/main.cpp
                src/object.cpp
                src/perception_node.cpp
@@ -109,7 +87,25 @@ target_link_libraries(perception_simulator_node
                       ${map_package_LIBRARIES}
                       )
 
-ament_auto_package()
+ament_target_dependencies(perception_simulator_node
+                      rclcpp
+                      geometry_msgs
+                      visualization_msgs
+                      common_msgs
+                      chart_msgs
+                      chassis_msgs
+                      control_msgs
+                      localization_msgs
+                      tf2
+                      tf2_geometry_msgs
+                      perception_em_msgs
+                      perception_nn_msgs
+                      planning_msgs
+                      routing_msgs
+                      pnc_common_package
+                      )
+
+ament_package()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
