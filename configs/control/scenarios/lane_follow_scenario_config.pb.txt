@@ -458,7 +458,7 @@ stage_config: {
       preview_window: 5
       enable_brake_filter: true
       enable_acceleration_filter: true
-      enable_acceleration_mean_filter: true
+      enable_acceleration_mean_filter: false
       acceleration_mean_filter_window: 10
       enable_wheel_torque_filter: true
       enable_pitch_angle_filter: true
