@@ -515,7 +515,10 @@ void WheelTorqueOptimizer::Reset() {
   previous_brake_acceleration_cmd_ = 0.0;
   full_stop_ = false;
   acceleration_filter_.Reset();
-  acceleration_mean_filter_.Clear();
+  if (config_.enable_acceleration_mean_filter()) {
+      acceleration_mean_filter_.Clear();
+      ADEBUG << "clear acceleration_mean_filter_";
+  }
 }
 
 }  // namespace control
