@@ -399,7 +399,7 @@ bool LateralShiftDecider::IsNeedPayAttention(
   ADEBUG << "task_config_.check_time_on_opposite_direction: "
          << task_config_.check_time_on_opposite_direction();
 
-  if (same_direction && obj_sl_boundary.end_s() > adc_frenet_s_) {
+  if (same_direction && obj_sl_boundary.end_s() > adc_frenet_s_ /*&& obj_v < ego_v*/) {
     // obj is ahead of ego, same direction
     double attention_distance = task_config_.forward_detection_zone_min() +
         (ego_v - obj_v) * task_config_.check_time_on_same_direction();
