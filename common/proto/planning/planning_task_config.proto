@@ -18,6 +18,8 @@ message LateralShiftDeciderConfig {
   optional int32 hold_on_direction_count = 13;
   optional int32 hold_on_distance_count = 14;
   optional int32 warnning_count = 15;
+  optional double keep_shift_distance = 16;
+  optional int32 keep_shift_count = 17;
 }
 
 message LaneBorrowDeciderConfig {

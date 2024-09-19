@@ -69,6 +69,8 @@ class LateralShiftDecider : public Task {
  private:
   LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
+  double adc_frenet_start_s_ = 0.0;
+  double adc_frenet_end_s_ = 0.0; 
   double adc_frenet_l_ = 0.0;
   double adc_speed_ = 0.0;
   int safe_count_ = 0;
@@ -78,6 +80,7 @@ class LateralShiftDecider : public Task {
   std::string target_id_ = "";
   std::string left_target_id_ = "";
   std::string right_target_id_ = "";
+  int keep_lateral_shift_count_ = 0;
 };
 
 }  // namespace planning
