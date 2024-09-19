@@ -14,7 +14,7 @@ tractor_config {
   wheel_base: 5.175
   back_overhang_length: 1.40
   length: 7.871
-  width:2.5
+  width: 2.55 
 
   # blew config is for 1081(4*2)
   # front_edge_to_center: 3.525
