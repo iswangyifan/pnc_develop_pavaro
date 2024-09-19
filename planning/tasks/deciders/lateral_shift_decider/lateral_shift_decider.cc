@@ -251,7 +251,21 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
   for (const auto* obstacle :
        reference_line_info.path_decision().obstacles().Items()) {
     const auto& obj_sl_boundary = obstacle->sl_boundary();
-    if (obj_sl_boundary.end_s() < adc_frenet_s_) {
+
+    if (obstacle->id() == target_id_ && 
+        adc_frenet_start_s_ - obj_sl_boundary.end_s() < task_config_.keep_shift_distance()) {
+      if (adc_frenet_start_s_ - obj_sl_boundary.end_s() < pnc::kMathEpsilon) {
+        keep_lateral_shift_count_ = 0;
+      } else {
+        keep_lateral_shift_count_++;
+      }
+
+      if (keep_lateral_shift_count_ > task_config_.keep_shift_count()) {
+        ADEBUG << "Too long time near to other vehicle, return to lane center.";
+        continue;
+      }
+      ADEBUG << "Keep Lateral Shift";
+    } else if (obj_sl_boundary.end_s() < adc_frenet_s_) {
       ADEBUG << "Back obstacle (id:" << obstacle->id()
              << ", end_s:" << obj_sl_boundary.end_s() << ") is far from ADC.";
       continue;
@@ -378,17 +392,18 @@ bool LateralShiftDecider::IsNeedPayAttention(
   ADEBUG << "Obstacle is same direction with ego ? " 
          << (same_direction ? "YES." : "NO.");
   ADEBUG << "obj_sl_boundary.start_s(): " << obj_sl_boundary.start_s()
+         << ", obj_sl_boundary.end_s(): " << obj_sl_boundary.end_s()
          << ", adc_frenet_s_ " << adc_frenet_s_;
   ADEBUG << "task_config_.check_time_on_same_direction: "
          << task_config_.check_time_on_same_direction(); //5s
   ADEBUG << "task_config_.check_time_on_opposite_direction: "
          << task_config_.check_time_on_opposite_direction();
 
-  if (same_direction && obj_sl_boundary.start_s() > adc_frenet_s_) {
+  if (same_direction && obj_sl_boundary.end_s() > adc_frenet_s_) {
     // obj is ahead of ego, same direction
     double attention_distance = task_config_.forward_detection_zone_min() +
         (ego_v - obj_v) * task_config_.check_time_on_same_direction();
-    if (obj_sl_boundary.start_s() - adc_frenet_s_ < attention_distance) {
+    if (obj_sl_boundary.end_s() - adc_frenet_s_ < attention_distance) {
       ADEBUG << "ego caught up with obj in pay attention distance with same direction.";
       return true;
     }
@@ -404,6 +419,9 @@ bool LateralShiftDecider::IsNeedPayAttention(
     }
     ADEBUG << "Obstalce is out of attention range: " << attention_distance 
            << "s, with difference direction.";
+  } else if (obstacle.id() == target_id_ && 
+             adc_frenet_start_s_ - obj_sl_boundary.end_s() < task_config_.keep_shift_distance()) {
+    return true;
   }
   return false;
 }
@@ -469,7 +487,8 @@ bool LateralShiftDecider::UpdateADCState(
   //        << adc_speed_ - reference_line_info.truck_state()
   //                            .tractor_state()
   //                            .linear_velocity();
-
+  adc_frenet_start_s_ = adc_frenet_s_ - pnc::TruckConfigProvider::GetConfig().tractor_config().back_overhang_length();
+  adc_frenet_end_s_ = adc_frenet_s_ + pnc::TruckConfigProvider::GetConfig().tractor_config().front_edge_to_center();
   if (reference_line_info.truck_state().trailer_state_valid()) {
     ADEBUG << "Trailer state is valid.";
     double tractor_heading =
@@ -478,6 +497,9 @@ bool LateralShiftDecider::UpdateADCState(
         reference_line_info.truck_state().trailer_state().heading();
     ADEBUG << "Trailer heading is " << trailer_heading << ", Tractor_heading is "
            << tractor_heading;
+    adc_frenet_start_s_ = adc_frenet_start_s_ - 
+        pnc::TruckConfigProvider::GetConfig().tractor_config().length() + 
+        pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
     if (std::fabs(trailer_heading - tractor_heading) > M_PI / 6.0) {
       AERROR << "Trailer and tractor heading error is too large.";
       return false;

@@ -16,6 +16,8 @@ default_task_config: {
     hold_on_direction_count: 5
     hold_on_distance_count: 5
     warnning_count: 5
+    keep_shift_distance: 2.0
+    keep_shift_count: 100
   }
 }
 
