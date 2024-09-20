@@ -292,7 +292,12 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       lane_width_left = task_config_.default_lane_width() / 2.0;
       lane_width_right = task_config_.default_lane_width() / 2.0;
     }
-
+    
+    double invade_ego_lane_buffer = obstacle->is_static() ? 0.0 : 0.2;
+    ADEBUG << "obstacle start_l: " << obj_sl_boundary.start_l()
+           << ", end_l: " << obj_sl_boundary.end_l()
+           << ", right_width: " << lane_width_right
+           << ", left_width: " << lane_width_left;
     if (obj_sl_boundary.start_l() * obj_sl_boundary.end_l() < pnc::kMathEpsilon) {
       ADEBUG << "Obstacle is cross reference line.";
       continue;
@@ -305,8 +310,10 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
              << obj_sl_boundary.end_l() << ") is far from ADC.";
       continue;
     } else if ((obj_sl_boundary.start_l() > -lane_width_right &&
-                obj_sl_boundary.start_l() < lane_width_left) ||
-               (obj_sl_boundary.end_l() > -lane_width_right &&
+                obj_sl_boundary.start_l() <
+                    lane_width_left - invade_ego_lane_buffer) ||
+               (obj_sl_boundary.end_l() >
+                    -lane_width_right + invade_ego_lane_buffer &&
                 obj_sl_boundary.end_l() < lane_width_left)) {
       ADEBUG << "Lateral obstacle (id:" << obstacle->id()
              << ", l:" << obj_sl_boundary.start_l() << "~"
@@ -320,7 +327,7 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
     ADEBUG << "obstacle (id: " << obstacle->id() 
            << ", l: " << obj_sl_boundary.start_l() 
            << "~" << obj_sl_boundary.end_l() << ") is in Lateral attention range. "
-           << "Nest judge whether in Longitudinal range.";
+           << "Next judge whether in Longitudinal range.";
 
     double distance_to_bound = std::numeric_limits<double>::max();
     if (IsNeedPayAttention(*obstacle, reference_line_info)) {
