@@ -25,7 +25,7 @@ default_task_config: {
   task_type: LANE_BORROW_DECIDER
   lane_borrow_decider_config {
     enabled: true
-    lane_borrow_max_speed: 11.5
+    lane_borrow_max_speed: 30.0
     forward_check_time: 6.0
     forward_check_min_distance: 40.0
     default_lane_width: 3.75
