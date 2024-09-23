@@ -16,6 +16,9 @@
 #include "trailer_detection.pb.h"
 #include "hnp_status.pb.h"
 #include "traffic_lights.pb.h"
+#include "platoon.pb.h"
+#include "lead_vehicle.pb.h"
+#include "follow_vehicle.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -40,6 +43,8 @@ struct LocalView {
   static inline std::shared_mutex hnp_status_mutex = {};
   static inline std::shared_mutex lane_change_by_panel_mutex = {};
   static inline std::shared_mutex traffic_lights_mutex = {};
+  static inline std::shared_mutex lead_vehicle_mutex = {};
+  static inline std::shared_mutex follow_vehicle_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -50,6 +55,8 @@ struct LocalView {
   std::shared_ptr<pnc::HNPStatus> HNP_status;
   std::shared_ptr<LaneChangeByPaddle> lane_change_by_paddle;
   std::shared_ptr<pnc::TrafficLights> traffic_lights;
+  std::shared_ptr<pnc::LeadVehicle> lead_vehicle;
+  std::shared_ptr<pnc::FollowVehicle> follow_vehicle;
   
 
   LocalView& operator=(const LocalView& local_view) {
@@ -135,6 +142,24 @@ struct LocalView {
       } else {
         this->traffic_lights =
             std::make_shared<pnc::TrafficLights>(*(local_view.traffic_lights));
+      }
+    }
+    if (local_view.lead_vehicle) {
+      std::shared_lock<std::shared_mutex> lock(lead_vehicle_mutex);
+      if (this->lead_vehicle) {
+        *(this->lead_vehicle) = *(local_view.lead_vehicle);
+      } else {
+        this->lead_vehicle =
+            std::make_shared<pnc::LeadVehicle>(*(local_view.lead_vehicle));
+      }
+    }
+    if (local_view.follow_vehicle) {
+      std::shared_lock<std::shared_mutex> lock(follow_vehicle_mutex);
+      if (this->follow_vehicle) {
+        *(this->follow_vehicle) = *(local_view.follow_vehicle);
+      } else {
+        this->follow_vehicle =
+            std::make_shared<pnc::FollowVehicle>(*(local_view.follow_vehicle));
       }
     }
     return *this;
