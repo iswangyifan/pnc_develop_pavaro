@@ -1,0 +1,12 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+import "pnc_point.proto";
+import "planning.proto";
+
+message FollowVehicle {
+  optional Header header = 1;
+  repeated planning.ADCTrajectory adc_trajectory = 2;
+}

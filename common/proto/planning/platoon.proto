@@ -5,6 +5,10 @@ package deepway.planning;
 import "header.proto";
 import "pnc_point.proto";
 import "planning.proto";
+import "localization_pose.proto";
+import "chassis.proto";
+import "prediction_obstacle.proto";
+import "control.proto";
 
 enum PlatoonMode {
   FOLLOW_MODE = 0;
@@ -17,10 +21,20 @@ enum PlatoonMode {
   MID_DEPARTURE = 7;
 };
 
-message LeadVehicle {
-  repeated pnc.TrajectoryPoint trajectory_point = 1;
-}
+// message LeadVehicle {
+//   optional pnc.LocalizationPose global_localize_state = 1;
+//   
+//   optional pnc.ThrottleInfo throttle_info = 2;
+//   optional pnc.BrakeInfo brake_info = 3;
+//   optional pnc.VehicleSpeedInfo vehicle_speed_info = 4;
+//   optional pnc.SteerInfo steer_info = 5;
+//   optional pnc.VehicleBodyInfo vehicle_body_info = 6;
+//   
+//   optional pnc.PredictionObstacle prediction = 7;
+// 
+//  // optional control.ControlCommand = 8;
+// }
 
-message FollowVehicle {
-  optional ADCTrajectory adc_trajectory = 1;
-} 
+// message FollowVehicle {
+//   repeated ADCTrajectory adc_trajectory = 1;
+// }
