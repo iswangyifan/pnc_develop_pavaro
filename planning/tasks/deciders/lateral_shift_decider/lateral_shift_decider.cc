@@ -293,7 +293,7 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       lane_width_right = task_config_.default_lane_width() / 2.0;
     }
     
-    double invade_ego_lane_buffer = obstacle->is_static() ? 0.0 : 0.2;
+    double invade_ego_lane_buffer = obstacle->is_static() ? 0.0 : 0.3;
     ADEBUG << "obstacle start_l: " << obj_sl_boundary.start_l()
            << ", end_l: " << obj_sl_boundary.end_l()
            << ", right_width: " << lane_width_right
@@ -415,7 +415,7 @@ bool LateralShiftDecider::IsNeedPayAttention(
       return true;
     }
     ADEBUG << "Obstalce is out of attention range: " << attention_distance 
-           << "s, with same direction.";
+           << " m, with same direction.";
   } else if (!same_direction && obj_sl_boundary.start_s() > adc_frenet_s_) {
     // obj is ahead of ego, different direction
     double attention_distance = task_config_.forward_detection_zone_min() +
