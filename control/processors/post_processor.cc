@@ -76,7 +76,6 @@ bool PostProcessor::Proc(const LocalView &local_view,
     control_command->set_decelerate_isvalid(true);
     control_command->set_wheel_torque_isvalid(true);
     control_command->set_steering_isvalid(true);
-
   } else {
     control_command->set_decelerate_isvalid(false);
     control_command->set_wheel_torque_isvalid(false);
