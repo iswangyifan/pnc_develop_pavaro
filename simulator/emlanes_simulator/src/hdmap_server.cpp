@@ -11,6 +11,8 @@
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "tf2/utils.h"
+#include "common/gflags/global_gflags.h"
+#include "common/logger/glog_helper.h"
 
 namespace deepway {
 namespace simulator {
@@ -24,7 +26,7 @@ void HDMapServerNode::InitParam() {
   this->get_parameter("hdmap_config_file", hdmap_config_file_);
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
-  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+  this->get_parameter("use_sim_time", FLAGS_use_sim_time);
 
   // this->declare_parameter("map_data_path", "");
   // map_data_path_ = this->get_parameter("map_data_path").as_string();
@@ -442,8 +444,10 @@ auto HDMapServerNode::GetLanePoints(
   for (auto& p : new_points) {
     xx = p.x();
     yy = p.y();
-    pnc::TransformLocalToVehicleCoord(truck_pose_.x, truck_pose_.y,
-                                      truck_pose_.yaw, &xx, &yy);
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformLocalToVehicleCoord(truck_pose_.x, truck_pose_.y,
+                                        truck_pose_.yaw, &xx, &yy);
+    }
     p.set_x(xx);
     p.set_y(yy);
   }

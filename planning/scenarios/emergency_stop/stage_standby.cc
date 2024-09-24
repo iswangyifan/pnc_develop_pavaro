@@ -42,11 +42,13 @@ Stage::Status EmergencyStopStageStandby::Process(Frame* frame) {
   if (emergency_stop_status.has_local_stop_fence_point()) {
     double stop_point_x = emergency_stop_status.local_stop_fence_point().x();
     double stop_point_y = emergency_stop_status.local_stop_fence_point().y();
-
-    // transform stop fence point from local to vehicle coordinate 
-    pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
-                                      localize_pose.heading, &stop_point_x,
-                                      &stop_point_y);
+    
+    if (!FLAGS_use_utm_coordinate) {
+      // transform stop fence point from local to vehicle coordinate 
+      pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
+                                        localize_pose.heading, &stop_point_x,
+                                        &stop_point_y);
+    }
 
     pnc::Vec2d veh_stop_fence_point(stop_point_x, stop_point_y);
     ADEBUG << "Stop fence point in vehicle coord.: (" << stop_point_x << ", "
@@ -93,10 +95,14 @@ Stage::Status EmergencyStopStageStandby::Process(Frame* frame) {
     const auto& stop_fence_point = reference_line.GetReferencePoint(stop_line_s);
     double stop_point_x = stop_fence_point.x();
     double stop_point_y = stop_fence_point.y();
-    // transform stop fence point from vehicle to localize coordinate 
-    pnc::TransformVehicleToLocalCoord(localize_pose.x, localize_pose.y,
-                                      localize_pose.heading, &stop_point_x,
-                                      &stop_point_y);
+
+    if (!FLAGS_use_utm_coordinate) {
+      // transform stop fence point from vehicle to localize coordinate 
+      pnc::TransformVehicleToLocalCoord(localize_pose.x, localize_pose.y,
+                                        localize_pose.heading, &stop_point_x,
+                                        &stop_point_y);
+    }
+    
     ADEBUG << "Stop fence point in vehicle coord.: (" << stop_fence_point.x()
            << ", " << stop_fence_point.y() << "), in local coord.: ("
            << stop_point_x << ", " << stop_point_y << ")";

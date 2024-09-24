@@ -400,9 +400,12 @@ bool PathBoundDecider::UpdatePullOverPosition(
     auto localize_pose = pnc::TruckStateProvider::localize_pose();
     ADEBUG << "pull over point local (" << x_vhe << ", " << y_vhe << ", "
            << theta_vhe << ")";
-    pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
-                                      localize_pose.heading, &x_vhe, &y_vhe,
-                                      &theta_vhe);
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
+                                        localize_pose.heading, &x_vhe, &y_vhe,
+                                        &theta_vhe);
+    }
+    
     ADEBUG << "ego pose is " << localize_pose.x << ", " << localize_pose.y
            << ", " << localize_pose.heading;
     ADEBUG << "pull over point veh(" << x_vhe << ", " << y_vhe << ", " << theta_vhe
@@ -440,9 +443,11 @@ bool PathBoundDecider::UpdatePullOverPosition(
     curr_idx = std::get<3>(pull_over_configuration);
 
     auto localize_pose = pnc::TruckStateProvider::localize_pose();
-    pnc::TransformVehicleToLocalCoord(
-        localize_pose.x, localize_pose.y, localize_pose.heading,
-        &local_pull_over_x, &local_pull_over_y, &local_pull_over_theta);
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformVehicleToLocalCoord(
+          localize_pose.x, localize_pose.y, localize_pose.heading,
+          &local_pull_over_x, &local_pull_over_y, &local_pull_over_theta);
+    }
     ADEBUG << "local_pull_over_xy:(" << local_pull_over_x << ","
            << local_pull_over_y << ").";
     ADEBUG << "local_pull_over_theta:" << local_pull_over_theta;
@@ -2959,6 +2964,12 @@ void PathBoundDecider::DrawPullOverInfo(
   constexpr double x_max = 50.0;
   constexpr double y_min = -25.0;
   constexpr double y_max = 25.0;
+
+  double x_min_utm = std::numeric_limits<double>::max();
+  double x_max_utm = -std::numeric_limits<double>::max();
+  double y_min_utm = std::numeric_limits<double>::max();
+  double y_max_utm = -std::numeric_limits<double>::max();
+
   pnc::Debug* debug_info = internal_->mutable_debug_info();
   pnc::Chart* chart_bound = debug_info->add_charts();
   chart_bound->set_title("emergency pull over");
@@ -2985,11 +2996,24 @@ void PathBoundDecider::DrawPullOverInfo(
     auto p = pull_over_polygon->add_point();
     p->set_x(corner.x());
     p->set_y(corner.y());
+
+    if (!FLAGS_use_utm_coordinate) {
+      x_min_utm = std::fmin(x_min_utm, corner.x());
+      x_max_utm = std::fmax(x_max_utm, corner.x());
+      y_min_utm = std::fmin(y_min_utm, corner.y());
+      y_max_utm = std::fmax(y_max_utm, corner.y());
+    }
   }
 
-  pt.set_x(0.0);
-  pt.set_y(0.0);
-  pt.set_theta(0.0);
+  if (FLAGS_use_utm_coordinate) {
+    pt.set_x(pnc::TruckStateProvider::tractor_x());
+    pt.set_y(pnc::TruckStateProvider::tractor_y());
+    pt.set_theta(pnc::TruckStateProvider::tractor_heading());
+  } else {
+    pt.set_x(0.0);
+    pt.set_y(0.0);
+    pt.set_theta(0.0);
+  }
   pnc::Box2d ego_box = pnc::TruckHelper::TractorBox(pt);
 
   auto ego_polygon = chart_bound->add_polygon();
@@ -3000,6 +3024,13 @@ void PathBoundDecider::DrawPullOverInfo(
     auto p = ego_polygon->add_point();
     p->set_x(corner.x());
     p->set_y(corner.y());
+
+    if (!FLAGS_use_utm_coordinate) {
+      x_min_utm = std::fmin(x_min_utm, corner.x());
+      x_max_utm = std::fmax(x_max_utm, corner.x());
+      y_min_utm = std::fmin(y_min_utm, corner.y());
+      y_max_utm = std::fmax(y_max_utm, corner.y());
+    }
   }
 
   auto chart_line = chart_bound->add_line();
@@ -3010,6 +3041,21 @@ void PathBoundDecider::DrawPullOverInfo(
     pnc::Point2D* p = chart_line->add_point();
     p->set_x(ref_p.x());
     p->set_y(ref_p.y());
+
+    if (!FLAGS_use_utm_coordinate) {
+      x_min_utm = std::fmin(x_min_utm, ref_p.x());
+      x_max_utm = std::fmax(x_max_utm, ref_p.x());
+      y_min_utm = std::fmin(y_min_utm, ref_p.y());
+      y_max_utm = std::fmax(y_max_utm, ref_p.y());
+    }
+  }
+
+  if (!FLAGS_use_utm_coordinate) {
+    chart_bound->mutable_options()->mutable_x()->set_min(x_min_utm);
+    chart_bound->mutable_options()->mutable_x()->set_max(x_max_utm);
+
+    chart_bound->mutable_options()->mutable_y()->set_min(y_min_utm);
+    chart_bound->mutable_options()->mutable_y()->set_max(y_max_utm);
   }
 }
 

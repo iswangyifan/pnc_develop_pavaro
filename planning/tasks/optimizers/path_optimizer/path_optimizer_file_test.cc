@@ -131,7 +131,7 @@ class PathOptimizerFileTest : public ::testing::Test {
     std::string gflag_config_file_path = "/deepway/asw/swcs/algorithm/pnc/configs/planning/planning.conf";
     pnc::File::GetGflagConfig(gflag_config_file_path);
     pnc::File::GetProtoConfig(planning_config_file, &config_);
-    pnc::FLAGS_truck_config_file = "/deepway/asw/swcs/algorithm/pnc/configs/common/truck_config.pb.txt";
+    FLAGS_truck_config_file = "/deepway/asw/swcs/algorithm/pnc/configs/common/truck_config.pb.txt";
     for (const auto& default_task_config : config_.default_task_config()) {
       if (default_task_config.task_type() == pnc::TaskType::PATH_OPTIMIZER) {
         task_config_ = default_task_config;

@@ -11,6 +11,8 @@
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "common/truck_state/truck_state_provider.h"
+#include "common/gflags/global_gflags.h"
+
 namespace deepway {
 namespace planning {
 
@@ -159,9 +161,11 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     point.set_x(temp_prediction_obstacle.perception_obstacle().position().x());
     point.set_y(temp_prediction_obstacle.perception_obstacle().position().y());
     point.set_theta(temp_prediction_obstacle.perception_obstacle().heading());
-    ADEBUG << " trans before " << point.x() << " " << point.y() << " " << point.theta();
-    pnc::PathPointPropagate(from, to, &point);
-    ADEBUG << " trans after " << point.x() << " " << point.y() << " " << point.theta();
+    if (!FLAGS_use_utm_coordinate) {
+      ADEBUG << " trans before " << point.x() << " " << point.y() << " " << point.theta();
+      pnc::PathPointPropagate(from, to, &point);
+      ADEBUG << " trans after " << point.x() << " " << point.y() << " " << point.theta();
+    }
 
     temp_prediction_obstacle.mutable_perception_obstacle()->mutable_position()->set_x(point.x()),
     temp_prediction_obstacle.mutable_perception_obstacle()->mutable_position()->set_y(point.y()),

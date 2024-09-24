@@ -8,6 +8,7 @@
 #include "common/util/util.h"
 #include "common/time/time.h"
 #include "common/logger/logger.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace planning {
@@ -229,6 +230,11 @@ DiscretizedTrajectory RampStage::GenerateStopTrajectory(
     path_point.set_x(0.0);
     path_point.set_y(0.0);
     path_point.set_theta(0.0);
+    if (FLAGS_use_utm_coordinate) {
+      path_point.set_x(pnc::TruckStateProvider::tractor_x());
+      path_point.set_y(pnc::TruckStateProvider::tractor_y());
+      path_point.set_theta(pnc::TruckStateProvider::tractor_heading());
+    }
     path_point.set_kappa(0.0);
     path_point.set_dkappa(0.0);
     path_point.set_ddkappa(0.0);

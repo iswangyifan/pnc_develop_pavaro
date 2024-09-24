@@ -20,6 +20,7 @@
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
 #include "tf2_ros/transform_broadcaster.h"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace simulator {
@@ -96,11 +97,11 @@ void PerceptionNode::InitParam() {
 
   // init gflag param
   pnc::File::GetGflagConfig(gflag_config_file_path);
-  deepway::pnc::FLAGS_truck_config_file = truck_config_file;
+  FLAGS_truck_config_file = truck_config_file;
   auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
   // tractor_length_ = truck_config.tractor_config().length();
   tractor_rear_to_back_ = truck_config.tractor_config().back_overhang_length();
-  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+  this->get_parameter("use_sim_time", FLAGS_use_sim_time);
 
   // map
   this->declare_parameter("map_data_path", "");
@@ -523,9 +524,11 @@ void PerceptionNode::PublishObject() {
 
     // compute vehicle_x,vehicle_y,vehicle_heading
     double vehicle_x = obj->local_x, vehicle_y = obj->local_y, vehicle_heading = obj->local_heading;
-    pnc::TransformLocalToVehicleCoord(
-        loc_x_, loc_y_, loc_heading_, 
-        &vehicle_x, &vehicle_y, &vehicle_heading);
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformLocalToVehicleCoord(
+          loc_x_, loc_y_, loc_heading_, 
+          &vehicle_x, &vehicle_y, &vehicle_heading);
+    }
     obj->vehicle_x = vehicle_x;
     obj->vehicle_y = vehicle_y;
     obj->vehicle_heading = vehicle_heading;
@@ -536,9 +539,11 @@ void PerceptionNode::PublishObject() {
       vehicle_x = obj->trajectory[i].x;
       vehicle_y = obj->trajectory[i].y;
       vehicle_heading = obj->trajectory[i].theta;
-      pnc::TransformLocalToVehicleCoord(
-          loc_x_, loc_y_, loc_heading_, 
-          &vehicle_x, &vehicle_y, &vehicle_heading);
+      if (!FLAGS_use_utm_coordinate) {
+        pnc::TransformLocalToVehicleCoord(
+            loc_x_, loc_y_, loc_heading_, 
+            &vehicle_x, &vehicle_y, &vehicle_heading);
+      }
       obj->vehicle_trajectory[i].x = vehicle_x;
       obj->vehicle_trajectory[i].y = vehicle_y;
       obj->vehicle_trajectory[i].theta = vehicle_heading;
@@ -774,10 +779,11 @@ void PerceptionNode::ObjectCommandCallback(
     double local_x = object_map_[id]->start_vehicle_x;
     double local_y = object_map_[id]->start_vehicle_y;
     double local_heading = object_map_[id]->start_vehicle_heading;
-    pnc::TransformVehicleToLocalCoord(
-        loc_x_, loc_y_, loc_heading_, 
-        &local_x, &local_y, &local_heading);
-
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformVehicleToLocalCoord(
+          loc_x_, loc_y_, loc_heading_, 
+          &local_x, &local_y, &local_heading);
+    }
     object_map_[id]->local_x = local_x;
     object_map_[id]->local_y = local_y;
     object_map_[id]->local_heading = local_heading;

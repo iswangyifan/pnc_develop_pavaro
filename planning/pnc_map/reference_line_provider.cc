@@ -13,6 +13,7 @@
 #include "common/file/file.h"
 #include "common/time/time.h"
 #include "common/alarm.h"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -48,6 +49,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
   em_localize_.y = em_lanes->em_pose().y();
   em_localize_.heading = em_lanes->em_pose().theta();
   pnc_localize_ = pnc::TruckStateProvider::localize_pose();
+
+  origin_ = Vec2d(pnc::TruckStateProvider::tractor_x(), 
+                  pnc::TruckStateProvider::tractor_y());
   
   for (const auto& lane_info : em_lanes->lane_info()) {
     ReferenceLine reference_line;
@@ -76,7 +80,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
       continue;
     }
 
-    if (config_.enable_pose_correction()) {
+    if (config_.enable_pose_correction() && !FLAGS_use_utm_coordinate) {
       TransformCoordinate(&path_points);
     }
 
@@ -320,7 +324,7 @@ void ReferenceLineProvider::TrimPathPoints(
   ego_iter = path_points->begin();
   double min_dis = std::numeric_limits<double>::infinity();
   for (auto iter = path_points->begin(); iter != path_points->end(); ++iter) {
-    double dis = iter->x() * iter->x() + iter->y() * iter->y();
+    double dis = std::hypot(iter->x() - origin_.x(), iter->y() - origin_.y());
     if (std::fabs(iter->theta()) < M_PI / 3.0 && dis < min_dis) {
       min_dis = dis;
       ego_iter = iter;
@@ -429,8 +433,8 @@ void ReferenceLineProvider::SmoothPointsSample(
   for (int i = 0; i < num; ++i) {
     if (i == 0) {
       s_vec->push_back(path_points.at(i).s());
-      x_vec->push_back(path_points.at(i).x()); 
-      y_vec->push_back(path_points.at(i).y());
+      x_vec->push_back(path_points.at(i).x() - origin_.x()); 
+      y_vec->push_back(path_points.at(i).y() - origin_.y());
     } else if (path_points.at(i).s() -  s_vec->back() >= spline_length) {
       s += spline_length;
       double s0 = path_points.at(i - 1).s();
@@ -438,8 +442,8 @@ void ReferenceLineProvider::SmoothPointsSample(
       double r = (s - s0) / (s1 - s0);
 
       s_vec->push_back(s);
-      x_vec->push_back((1 - r) * path_points.at(i - 1).x() + r * path_points.at(i).x()); 
-      y_vec->push_back((1 - r) * path_points.at(i - 1).y() + r * path_points.at(i).y()); 
+      x_vec->push_back((1 - r) * path_points.at(i - 1).x() + r * path_points.at(i).x() - origin_.x()); 
+      y_vec->push_back((1 - r) * path_points.at(i - 1).y() + r * path_points.at(i).y() - origin_.y()); 
     }
   }
 }
@@ -459,8 +463,8 @@ void ReferenceLineProvider::ConstructPointFromSpline(
   size_t piece_idx = spline_xs->CalPieceIndex(s);
   Eigen::Vector3d x_dx_d2x = spline_xs->Evaluate(s, piece_idx);
   Eigen::Vector3d y_dy_d2y = spline_ys->Evaluate(s, piece_idx);
-  point->set_x(x_dx_d2x(0));
-  point->set_y(y_dy_d2y(0));
+  point->set_x(x_dx_d2x(0) + origin_.x());
+  point->set_y(y_dy_d2y(0) + origin_.y());
   point->set_s(s);
   point->set_theta(std::atan2(y_dy_d2y(1), x_dx_d2x(1)));
   point->set_kappa(get_kappa(x_dx_d2x, y_dy_d2y));
@@ -688,12 +692,12 @@ bool ReferenceLineProvider::IsRightTurnLane (
     double end_y = 0.5 * (left_pts[1].y() + right_pts[1].y());
 
     pnc::Vec2d vec_1(end_x - start_x, end_y - start_y);    
-    pnc::Vec2d vec_2(-start_x, -start_y);  
+    pnc::Vec2d vec_2(origin_.x() - start_x, origin_.y() - start_y);  
 
     double d = vec_1.InnerProd(vec_2) / vec_1.Length();
 
-    if ((d < 0.0 && std::hypot(start_x, start_y) > 30.0) || 
-        (d > 1.0 && std::hypot(end_x, end_y) > 30.0)) {
+    if ((d < 0.0 && std::hypot(start_x - origin_.x(), start_y - origin_.y()) > 30.0) || 
+        (d > 1.0 && std::hypot(end_x - origin_.x(), end_y - origin_.y()) > 30.0)) {
       continue;
     }
 
@@ -709,7 +713,7 @@ void ReferenceLineProvider::ConstrucRoadBoundary(
     const google::protobuf::RepeatedPtrField<Point2D>& right_boundary) {
   google::protobuf::RepeatedPtrField<Point2D> temp_left = left_boundary;
   google::protobuf::RepeatedPtrField<Point2D> temp_right = right_boundary;
-  if (config_.enable_pose_correction()) {
+  if (config_.enable_pose_correction() && !FLAGS_use_utm_coordinate) {
     TransformCoordinate(&temp_left);
     TransformCoordinate(&temp_right);
   }

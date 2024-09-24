@@ -72,7 +72,7 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
           {frame->planning_start_point().path_point().x(),
            frame->planning_start_point().path_point().y()},
           &truck_sl);
-      if (std::abs(truck_sl.l()) <= kInLaneOffset) {
+      if (std::fabs(truck_sl.l()) <= kInLaneOffset) {
         ADEBUG << "ego_l[" << truck_sl.l() << "] <= kInLaneOffset["
            << kInLaneOffset << "], lane change stage finished";
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,

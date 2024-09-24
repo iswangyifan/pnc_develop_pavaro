@@ -34,9 +34,9 @@ void ControlNode::LoadYamlConfig() {
 void ControlNode::ResetFilePath() {
   deepway::control::FLAGS_control_scenario_lane_follow_config_file =
       scenario_lane_follow_config_file_;
-  deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
+  FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
-  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+  this->get_parameter("use_sim_time", FLAGS_use_sim_time);
 }
 
 ControlNode::ControlNode(const rclcpp::NodeOptions& options)

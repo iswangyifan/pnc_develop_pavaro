@@ -156,6 +156,8 @@ class ReferenceLineProvider {
   TopologyCognition topology_cognition_;
 
   PurePursuitController pp_controller_;
+
+  Vec2d origin_;
 };
 
 }  // namespace planning
