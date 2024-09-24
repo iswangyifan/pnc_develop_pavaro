@@ -78,6 +78,14 @@ const bool ReferenceLine::is_right_turn_lane() const {
   return is_right_turn_lane_;
 }
 
+bool ReferenceLine::is_from_platooning_member() const {
+  return is_from_platooning_member_;
+}
+
+PlatooningRefLineProperty ReferenceLine::GetPlatooningProperty() const {
+  return platooning_property_;
+}
+
 void ReferenceLine::AddLaneWidth(
     const double s, const double l_w, const double r_w) {
   lane_width_section_.emplace_back(
@@ -727,6 +735,21 @@ void ReferenceLine::set_is_recommended_lane(const bool value) {
 
 void ReferenceLine::set_is_matched_routing_links(const bool value) {
   is_matched_routing_links_ = value;
+}
+
+void ReferenceLine::set_is_from_platooning_member(const bool value) {
+  is_from_platooning_member_ = value;
+}
+
+void ReferenceLine::set_platooning_property(
+    const PlatooningRefLineProperty::Type& type, const std::string& virtual_id,
+    const std::string& lane_id, const double history_path_start_s,
+    const double history_path_end_s) {
+  platooning_property_.type = type;
+  platooning_property_.virtual_id = virtual_id;
+  platooning_property_.lane_id = lane_id;
+  platooning_property_.history_path_start_s = history_path_start_s;
+  platooning_property_.history_path_end_s = history_path_end_s;
 }
 
 void ReferenceLine::FilterRoadWidth() {
