@@ -39,7 +39,7 @@ void DebugTool::InitParam() {
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
-  deepway::pnc::FLAGS_truck_config_file = truck_config_file;
+  FLAGS_truck_config_file = truck_config_file;
   // get truck config
   auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
 

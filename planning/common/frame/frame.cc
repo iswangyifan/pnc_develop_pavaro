@@ -16,6 +16,7 @@
 #include "common/util/util.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/projection_tool/projection_tool.h"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -738,21 +739,24 @@ const double Frame::DistToChangePoint() const {
   auto localize_pose = pnc::TruckStateProvider::localize_pose();
   double local_x = change_point_xy_.x();
   double local_y = change_point_xy_.y();
-
-  double latitude = local_view_.localization->latitude();
-  double longitude = local_view_.localization->longitude();
-  double utm_x, utm_y;
-  ProjectionTool::convert_lonlat2utm(longitude, latitude, utm_x, utm_y);
-  double heading = local_view_.localization->gloal_localize().theta();
-  deepway::pnc::TransformLocalToVehicleCoord(utm_x, utm_y, heading,
-                                            &local_x, &local_y);
+  
+  if (!FLAGS_use_utm_coordinate) { 
+    double latitude = local_view_.localization->latitude();
+    double longitude = local_view_.localization->longitude();
+    double utm_x, utm_y;
+    ProjectionTool::convert_lonlat2utm(longitude, latitude, utm_x, utm_y);
+    double heading = local_view_.localization->gloal_localize().theta();
+    deepway::pnc::TransformLocalToVehicleCoord(utm_x, utm_y, heading,
+                                               &local_x, &local_y);
+  }
 
   // deepway::pnc::TransformLocalToVehicleCoord(
   //     local_view_.localization->gloal_localize().x(),
   //     local_view_.localization->gloal_localize().y(),
   //     local_view_.localization->gloal_localize().theta(), &local_x, &local_y);
 
-  double distance = negative_distance * std::hypot(local_x, local_y);
+  double distance = negative_distance * std::hypot(local_x -truck_state_.tractor_state().x(), 
+                                                   local_y - truck_state_.tractor_state().y());
   if (!cur_reference_line_info_) {
     return distance;
   }

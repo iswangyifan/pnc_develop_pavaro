@@ -515,10 +515,10 @@ void PathOptimizer::DrawCartesianDebugInfo() {
   double delta_s = path_boundary.delta_s();
   double planned_path_length = start_s + path_boundary.Length();
 
-  double x_min = 200.0;
-  double x_max = -200.0;
-  double y_min = 100.0;
-  double y_max = -100.0;
+  double x_min = std::numeric_limits<double>::max();
+  double x_max = -std::numeric_limits<double>::max();
+  double y_min = std::numeric_limits<double>::max();
+  double y_max = -std::numeric_limits<double>::max();
   for (const auto& pt : reference_points) {
     x_min = std::fmin(x_min, pt.x());
     x_max = std::fmax(x_max, pt.x());
@@ -701,7 +701,7 @@ void PathOptimizer::LogPlannedPath() {
     const auto& pt = planned_path[i];
     // AINFO << sl_pt.ShortDebugString();
     AINFO << "planned start point: " << pt.ShortDebugString();
-    break;
+    // break;
   }
 }
 

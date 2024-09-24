@@ -13,6 +13,7 @@
 #include "common/math/path_matcher.h"
 #include "pnc_map/reference_line.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1.0e-6;
@@ -161,7 +162,7 @@ void StBoundaryMapper::GenerateStopStBoundary(
   lower_s = lower_s - truck_config_.tractor_config().wheel_base() -
             truck_config_.tractor_config().front_overhang_length();
  
-  lower_s = std::max(0.0, lower_s);
+  lower_s = std::fmax(0.0, lower_s);
 
   double upper_s = lower_s + obstacle_ptr->bounding_box().length();
   // upper_s = std::fmax(upper_s, path_data_.TotalLength());
@@ -228,7 +229,13 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
     return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
   }
 
-  pnc::Vec2d truck_xy(truck_config_.trailer_config().front_edge_to_center(), 0.0);
+  double truck_x = pnc::TruckStateProvider::tractor_x();
+  double truck_y = pnc::TruckStateProvider::tractor_y();
+  double truck_heading = pnc::TruckStateProvider::tractor_heading();
+  double front_edge_to_center = truck_config_.trailer_config().front_edge_to_center();
+
+  pnc::Vec2d truck_xy(truck_x + front_edge_to_center * std::cos(truck_heading), 
+                      truck_y + front_edge_to_center * std::sin(truck_heading));
   pnc::SLPoint truck_sl;
   reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
   ADEBUG << "obs_sl_point.s(), init_s_frenet_point: " 
@@ -448,8 +455,8 @@ pnc::Box2d StBoundaryMapper::GenerateTractorBox(
     const pnc::PathPoint& path_point, const double l_buffer) {
   double l = truck_config_.tractor_config().back_edge_to_center() - 
       truck_config_.tractor_config().back_overhang_length();
-  double center_x = path_point.x() + cos(path_point.theta()) * l;
-  double center_y = path_point.y() + sin(path_point.theta()) * l;
+  double center_x = path_point.x() + std::cos(path_point.theta()) * l;
+  double center_y = path_point.y() + std::sin(path_point.theta()) * l;
 
   return pnc::Box2d(center_x, center_y, path_point.theta(), 
                     truck_config_.tractor_config().length(), 
@@ -460,13 +467,13 @@ pnc::Box2d StBoundaryMapper::GenerateTractorBox(
 pnc::Box2d StBoundaryMapper::GenerateTrailerBox(
     const pnc::PathPoint& path_point, const double l_buffer) {
   double l = truck_config_.tractor_rear_axle_to_hitch();
-  double hitch_x = path_point.x() - cos(path_point.theta()) * l;
-  double hitch_y = path_point.y() - sin(path_point.theta()) * l;
+  double hitch_x = path_point.x() - std::cos(path_point.theta()) * l;
+  double hitch_y = path_point.y() - std::sin(path_point.theta()) * l;
   
   l = truck_config_.trailer_config().front_edge_to_center() - 
       truck_config_.trailer_config().front_overhang_length();
-  double center_x = hitch_x - cos(path_point.theta_sub()) * l;
-  double center_y = hitch_y - sin(path_point.theta_sub()) * l;
+  double center_x = hitch_x - std::cos(path_point.theta_sub()) * l;
+  double center_y = hitch_y - std::sin(path_point.theta_sub()) * l;
 
   return pnc::Box2d(center_x, center_y, path_point.theta_sub(),
                     truck_config_.trailer_config().length(), 
@@ -492,7 +499,12 @@ bool StBoundaryMapper::IgnoreBackObstacleInCurrentLane(
   
   double tractor_front2center = truck_config_.tractor_config().front_overhang_length() + 
       truck_config_.tractor_config().wheel_base();
-  pnc::Vec2d truck_xy(tractor_front2center, 0.0);
+  double truck_x = pnc::TruckStateProvider::tractor_x();
+  double truck_y = pnc::TruckStateProvider::tractor_y();
+  double truck_heading = pnc::TruckStateProvider::tractor_heading();
+
+  pnc::Vec2d truck_xy(truck_x + tractor_front2center * std::cos(truck_heading),
+                      truck_y + tractor_front2center * std::sin(truck_heading));
   pnc::SLPoint truck_sl;
   if (!reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl)) {
     return false;
@@ -516,7 +528,12 @@ bool StBoundaryMapper::IgnoreBackObstacles(const Obstacle* const obstacle_ptr) {
   }
   double tractor_back2center =
       truck_config_.tractor_config().back_overhang_length();
-  pnc::Vec2d truck_xy(-tractor_back2center, 0.0);
+  double truck_x = pnc::TruckStateProvider::tractor_x();
+  double truck_y = pnc::TruckStateProvider::tractor_y();
+  double truck_heading = pnc::TruckStateProvider::tractor_heading();
+
+  pnc::Vec2d truck_xy(truck_x - tractor_back2center * std::cos(truck_heading), 
+                      truck_y - tractor_back2center * std::sin(truck_heading));
   pnc::SLPoint truck_sl;
   if (!reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl)) {
     return true;

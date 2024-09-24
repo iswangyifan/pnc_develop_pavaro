@@ -6,6 +6,7 @@
 #define PLANNING_COMMON_PLANNING_GFLAGS_PLANNING_GFLAGS_H_
 
 #include "gflags/gflags.h"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace planning {

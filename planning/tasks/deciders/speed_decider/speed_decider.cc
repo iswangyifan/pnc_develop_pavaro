@@ -14,6 +14,7 @@
 #include "tasks/deciders/speed_decider/gridded_path_time_graph.h"
 #include "tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
+#include "common/util/coordinate.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1e-6;
@@ -376,14 +377,22 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
 
   PathDecision* path_decision = reference_line_info_->path_decision();
   const auto* obstacle = path_decision->Find(st_boundary.id());
-  double edge_diff = fabs(obstacle->bounding_box().center_y()) - 
+  double box_center_x = obstacle->bounding_box().center_x();
+  double box_center_y = obstacle->bounding_box().center_y();
+  if (FLAGS_use_utm_coordinate) {
+    auto localize_pose = pnc::TruckStateProvider::localize_pose();
+    pnc::TransformLocalToVehicleCoord(
+        localize_pose.x, localize_pose.y, localize_pose.heading,
+        &box_center_x, &box_center_y);
+  }
+  double edge_diff = std::fabs(box_center_y) - 
                      obstacle->bounding_box().half_width() - 
                      pnc::TruckConfigProvider::GetConfig()
                      .tractor_config()
                      .width() / 2.0;
   ADEBUG << "edge_diff: " << edge_diff;
-  static constexpr double kEdgeValue = 0.8;
-  if ((t_0 > FLAGS_longitudinal_follow_time_gap || fabs(edge_diff) >= kEdgeValue) && 
+  constexpr double kEdgeValue = 0.8;
+  if ((t_0 > FLAGS_longitudinal_follow_time_gap || std::fabs(edge_diff) >= kEdgeValue) && 
       traj_s > s_lower && traj_s < s_upper) {
     AINFO << "id " << st_boundary.id() << " will be nudged.";
     return ABOVE;
@@ -412,11 +421,17 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   double ego_front_edge_to_center = pnc::TruckConfigProvider::GetConfig()
                                     .tractor_config()
                                     .front_edge_to_center() - 1.0;
+  pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(), 
+                      pnc::TruckStateProvider::tractor_y());
+  pnc::SLPoint truck_sl;
+  reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+  ego_front_edge_to_center = ego_front_edge_to_center + truck_sl.s();
+
   Obstacle* obstacle = path_decision->Find(st_boundary.id()); 
   if (traj_s > s_upper) {
     return ABOVE;
   } else if (traj_s < s_upper && 
-    obstacle->bounding_box().max_x() >= ego_front_edge_to_center) {
+    obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
     return BELOW;
   } else {
     return ABOVE;
@@ -458,7 +473,7 @@ bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
   if (obstacle.st_boundary().min_t() > 0.5) {
     return false;
   }
-  if (fabs(obstacle.perception_obstacle().heading()) > M_PI / 6) {
+  if (std::fabs(obstacle.perception_obstacle().heading()) > M_PI / 6) {
     return false;
   }
   const double obs_speed = obstacle.speed();
@@ -601,7 +616,7 @@ double SpeedDecider::CalThwRatio(std::string obs_id) {
   }
   pre_obs_id_ = obs_id;
 
-  static constexpr double kMaxObstacleTime = 5.0;
+  constexpr double kMaxObstacleTime = 5.0;
   double obs_time = (pnc::Time::NowInSeconds() - obs_start_time_);
   obs_time = pnc::Clamp(obs_time, 0.0, kMaxObstacleTime);
   double thw_ratio = obs_time / kMaxObstacleTime;
@@ -671,6 +686,12 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double ego_front_edge_to_center = pnc::TruckConfigProvider::GetConfig()
                                     .tractor_config()
                                     .front_edge_to_center() - 1.0;
+  pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(), 
+                      pnc::TruckStateProvider::tractor_y());
+  pnc::SLPoint truck_sl;
+  reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+  ego_front_edge_to_center = ego_front_edge_to_center + truck_sl.s();
+
   // 确定领航车
   Obstacle* leading_vehicle = nullptr;
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
@@ -683,10 +704,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             << path_decision->Find(boundary->id())->maneuver_type();
       Obstacle* obstacle = path_decision->Find(boundary->id());
       if (leading_vehicle == nullptr && 
-          obstacle->bounding_box().max_x() >= ego_front_edge_to_center) {
+          obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
         leading_vehicle = const_cast<Obstacle*>(obstacle);
-      } else if (obstacle->bounding_box().max_x() >= ego_front_edge_to_center &&
-          obstacle->bounding_box().max_x() < leading_vehicle->bounding_box().max_x()) {
+      } else if (obstacle->sl_boundary().end_s() >= ego_front_edge_to_center &&
+          obstacle->sl_boundary().end_s() < leading_vehicle->sl_boundary().end_s()) {
         leading_vehicle = const_cast<Obstacle*>(obstacle);
       }
     }

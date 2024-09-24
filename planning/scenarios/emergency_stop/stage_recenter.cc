@@ -33,7 +33,7 @@ Stage::Status EmergencyStopStageRecenter::Process(Frame* frame) {
       {frame->planning_start_point().path_point().x(),
        frame->planning_start_point().path_point().y()},
       &truck_sl);
-  if (std::abs(truck_sl.l()) <= scenario_config_->emergency_stop_config()
+  if (std::fabs(truck_sl.l()) <= scenario_config_->emergency_stop_config()
                                     .center_line_offset_threshold()) {
     ADEBUG << "ego_l[" << truck_sl.l() << "] <= center_line_offset_threshold["
            << scenario_config_->emergency_stop_config()

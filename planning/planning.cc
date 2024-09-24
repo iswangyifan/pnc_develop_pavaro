@@ -22,6 +22,7 @@
 #include "platoon/platoon_fsm.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/platoon_instruction.h"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -98,8 +99,10 @@ bool Planning::Process(const LocalView& local_view,
   ADEBUG << std::fixed << std::setprecision(10)
          << "truck localization: " << localize_pose.x << " " << localize_pose.y
          << " " << localize_pose.heading;
-  TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
-                                   internal_->mutable_publishable_trajectory());
+  if (!FLAGS_use_utm_coordinate) {
+    TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
+                                     internal_->mutable_publishable_trajectory());
+  }
 
   last_localize_pose_ = localize_pose;
 

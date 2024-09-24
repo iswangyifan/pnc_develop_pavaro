@@ -241,9 +241,9 @@ void PlanningNode::ResetFilePath() {
       scenario_emergency_stop_config_file_;
   deepway::planning::FLAGS_lane_decider_default_config_file =
       lane_decider_default_config_file_;
-  deepway::pnc::FLAGS_truck_config_file = truck_config_file_;
+  FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
-  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+  this->get_parameter("use_sim_time", FLAGS_use_sim_time);
   this->get_parameter<std::string>("pnc_map_config_file", 
       deepway::planning::FLAGS_pnc_map_config_file);
 

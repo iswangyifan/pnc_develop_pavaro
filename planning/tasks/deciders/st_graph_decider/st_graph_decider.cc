@@ -108,7 +108,7 @@ bool StGraphDecider::Process(
 //     const double left_bottom_point_s = boundary_ptr->bottom_left_point().s();
 //     const double right_bottom_point_s = boundary_ptr->bottom_right_point().s();
 //     const double lowest_s = std::fmin(left_bottom_point_s, 
-//                                      right_bottom_point_s);
+//                                       right_bottom_point_s);
 //     if (min_s_on_graph > lowest_s) {
 //         min_s_on_graph = lowest_s;
 //     }

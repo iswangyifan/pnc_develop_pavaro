@@ -2536,11 +2536,13 @@ void LaneDecider::UpdateStatus(
     double start_x = change_start_point.x();
     double start_y = change_start_point.y();
     ADEBUG << "start_x: " << start_x << ", start_y: " << start_y;
-    // transform change start point from vehicle to localize coordinate
-    auto localize_pose = pnc::TruckStateProvider::localize_pose();
-    pnc::TransformVehicleToLocalCoord(localize_pose.x, localize_pose.y,
-                                      localize_pose.heading, &start_x,
-                                      &start_y);
+    if (!FLAGS_use_utm_coordinate) {
+      // transform change start point from vehicle to localize coordinate
+      auto localize_pose = pnc::TruckStateProvider::localize_pose();
+      pnc::TransformVehicleToLocalCoord(localize_pose.x, localize_pose.y,
+                                        localize_pose.heading, &start_x,
+                                        &start_y);
+    }
     lane_change_status->mutable_change_start_point()->set_x(start_x);
     lane_change_status->mutable_change_start_point()->set_y(start_y);
   }
@@ -2573,10 +2575,11 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
 
   double front_bumper_x = truck_config_.tractor_config().length() -
       truck_config_.tractor_config().back_overhang_length();
-
+  
+  double start_point_theta = frame->planning_start_point().path_point().theta();
   pnc::Vec2d truck_front_bumper_xy{
-      frame->planning_start_point().path_point().x() + front_bumper_x,
-      frame->planning_start_point().path_point().y()};
+      frame->planning_start_point().path_point().x() + front_bumper_x * std::cos(start_point_theta),
+      frame->planning_start_point().path_point().y() + front_bumper_x * std::sin(start_point_theta),};
   cur_reference_line_info_->reference_line().XYToSL(truck_front_bumper_xy,
                                                     &front_bumper_sl_);
 

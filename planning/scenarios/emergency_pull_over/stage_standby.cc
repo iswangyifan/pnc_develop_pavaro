@@ -36,10 +36,12 @@ Stage::Status EmergencyPullOverStageStandby::Process(Frame* frame) {
     const auto& reference_line = reference_line_info->reference_line();
     double pull_over_position_x = emergency_pull_over_status.position().x();
     double pull_over_position_y = emergency_pull_over_status.position().y();
-    // transform pull over position from local to vehicle coordinate
-    pnc::TransformLocalToVehicleCoord(
-        localize_pose.x, localize_pose.y, localize_pose.heading,
-        &pull_over_position_x, &pull_over_position_y);
+    if (!FLAGS_use_utm_coordinate) {
+      // transform pull over position from local to vehicle coordinate
+      pnc::TransformLocalToVehicleCoord(
+          localize_pose.x, localize_pose.y, localize_pose.heading,
+          &pull_over_position_x, &pull_over_position_y);
+    }
     pnc::Vec2d pull_over_xy(pull_over_position_x, pull_over_position_y);
     ADEBUG << "Pull over position in vehicle coord.: (" << pull_over_position_x
            << ", " << pull_over_position_y << "), in local coord.: ("

@@ -4,6 +4,8 @@
 
 #include "scenarios/common/lane_break_decider.h"
 
+#include "common/truck_state/truck_state_provider.h"
+
 namespace deepway {
 namespace planning {
 
@@ -163,6 +165,11 @@ bool LaneBreakDecider::UpdateDriveReferenceLineInfoSpeedData(
     reserve_point.mutable_path_point()->set_x(0.0);
     reserve_point.mutable_path_point()->set_y(0.0);
     reserve_point.mutable_path_point()->set_theta(0.0);
+    if (FLAGS_use_utm_coordinate) {
+      reserve_point.mutable_path_point()->set_x(pnc::TruckStateProvider::tractor_x());
+      reserve_point.mutable_path_point()->set_y(pnc::TruckStateProvider::tractor_y());
+      reserve_point.mutable_path_point()->set_theta(pnc::TruckStateProvider::tractor_heading());
+    }
     reserve_point.mutable_path_point()->set_s(0.0);
     reserve_point.set_v(0.0);
     reserve_point.set_a(0.0);

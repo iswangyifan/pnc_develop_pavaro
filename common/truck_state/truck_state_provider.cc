@@ -11,6 +11,7 @@
 #include "common/math/math_utils.h"
 #include "common/time/time.h"
 #include "common/math/math_utils.h"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace pnc {
@@ -225,6 +226,13 @@ bool TruckStateProvider::ConstructFromLocalization(
   mutable_tractor_state->set_z(0.0);
   mutable_tractor_state->set_heading(0.0);
 
+  if (FLAGS_use_utm_coordinate) {
+    mutable_tractor_state->set_x(localization.gloal_localize().x());
+    mutable_tractor_state->set_y(localization.gloal_localize().y());
+    mutable_tractor_state->set_z(0.0);
+    mutable_tractor_state->set_heading(localization.gloal_localize().theta());
+  }
+
   localize_pose_.x = localization.position().x();
   localize_pose_.y = localization.position().y();
   
@@ -247,6 +255,12 @@ bool TruckStateProvider::ConstructFromLocalization(
                                                  orientation.qy(), orientation.qz());
   }
   localize_pose_.is_valid = true;
+
+  if (FLAGS_use_utm_coordinate) {
+    localize_pose_.x = localization.gloal_localize().x();
+    localize_pose_.y = localization.gloal_localize().y();
+    localize_pose_.heading = localization.gloal_localize().theta();
+  }
   
   const double rear_axle_to_center = 
       truck_config_.tractor_config().rear_axle_to_center();

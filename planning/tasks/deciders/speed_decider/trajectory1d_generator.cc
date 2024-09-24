@@ -135,8 +135,8 @@ bool Trajectory1dGenerator::GenerateSpeedProfilesForCruising(
         std::pair<State, double>({0.0, target_speed, 0.0}, t));
     double v_upper = std::fmin(feasible_region_.VUpper(t), target_speed);
     double v_lower = std::fmax(0.0, feasible_region_.VLower(t));
-    static constexpr size_t num_of_v_sample = 4;
-    double v_step = (v_upper - v_lower) / static_cast<double>(num_of_v_sample);
+    constexpr size_t kNumofVSample = 4;
+    double v_step = (v_upper - v_lower) / static_cast<double>(kNumofVSample);
 
     v_step = std::fmin(speed_decider_config_.min_velocity_resolution(), v_step);
     for (double v_tmp = v_upper; v_tmp >= v_lower; v_tmp -= v_step) {
@@ -165,11 +165,11 @@ void Trajectory1dGenerator::GenerateSpeedProfilesForStopping(
   // stop_distance_ = st_boundary.is_accurate_stop() ? 0.0 : FLAGS_longitudinal_safe_distance;
   ADEBUG << "stop distance is: " << stop_distance_;
   size_t init_size = lon_trajectory_bundle_ptr->size();
-  static constexpr size_t num_of_t_sample = 9;
-  std::array<double, num_of_t_sample> t_samples;
-  for (size_t i = 1; i < num_of_t_sample; ++i) {
+  constexpr size_t kNumofTSsample = 9;
+  std::array<double, kNumofTSsample> t_samples;
+  for (size_t i = 1; i < kNumofTSsample; ++i) {
     auto ratio =
-        static_cast<double>(i) / static_cast<double>(num_of_t_sample - 1);
+        static_cast<double>(i) / static_cast<double>(kNumofTSsample - 1);
     t_samples[i] = FLAGS_trajectory_time_length * ratio;
   }
   t_samples[0] = speed_decider_config_.min_sample_time();

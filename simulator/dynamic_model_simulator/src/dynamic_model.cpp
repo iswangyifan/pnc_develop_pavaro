@@ -16,6 +16,7 @@
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace simulator {
@@ -137,8 +138,8 @@ void DynamicModelNode::InitParam() {
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
-  deepway::pnc::FLAGS_truck_config_file = truck_config_file;
-  this->get_parameter("use_sim_time", deepway::pnc::FLAGS_use_sim_time);
+  FLAGS_truck_config_file = truck_config_file;
+  this->get_parameter("use_sim_time", FLAGS_use_sim_time);
   // get truck config
   auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
 
@@ -355,7 +356,8 @@ void DynamicModelNode::ResetLocalizationCallback(
   double vh = tf2::getYaw(msg->pose.pose.orientation);
 
   // change vehicle to local
-  if (msg->header.frame_id == "vehicle") {
+  if (msg->header.frame_id == "vehicle" &&
+      !FLAGS_use_utm_coordinate) {
     pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &vx, &vy, &vh);
   }
 
@@ -492,8 +494,12 @@ void DynamicModelNode::PlanningTrajCallback(
     local_x = planning_traj_->trajectory_point[i].path_point.x;
     local_y = planning_traj_->trajectory_point[i].path_point.y;
     local_theta = planning_traj_->trajectory_point[i].path_point.theta;
-    pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &local_x, &local_y,
-                                      &local_theta);
+    
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformVehicleToLocalCoord(x_1_, y_1_, theta_1_, &local_x, &local_y,
+                                        &local_theta);
+    }
+    
     planning_traj_->trajectory_point[i].path_point.x = local_x;
     planning_traj_->trajectory_point[i].path_point.y = local_y;
     planning_traj_->trajectory_point[i].path_point.theta = local_theta;
