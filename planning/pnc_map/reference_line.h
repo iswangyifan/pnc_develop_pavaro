@@ -17,6 +17,31 @@
 namespace deepway {
 namespace planning {
 
+struct PlatooningRefLineProperty {
+  enum Type {
+    LANE_CENTER_LINE = 0,
+    LEADING_VEHICLE_CRUISE_PATH,
+    LEADING_VEHICLE_LANE_CHANGE_PATH,
+    PRECEDING_VEHICLE_CRUISE_PATH,
+    PRECEDING_VEHICLE_LANE_CHANGE_PATH,
+  };
+  PlatooningRefLineProperty() = default;
+  PlatooningRefLineProperty(const Type& _type, const std::string& _virtual_id,
+                            const std::string& _lane_id,
+                            const double _history_path_start_s,
+                            const double _history_path_end_s)
+      : type(_type),
+        virtual_id(_virtual_id),
+        lane_id(_lane_id),
+        history_path_start_s(_history_path_start_s),
+        history_path_end_s(_history_path_end_s) {}
+  Type type;
+  std::string virtual_id;
+  std::string lane_id;
+  double history_path_start_s;
+  double history_path_end_s;
+};
+
 class ReferenceLine {
 
 using WidthSection = std::pair<double, std::pair<double, double>>;
@@ -41,6 +66,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   const pnc::LaneOrder lane_order() const;
   const pnc::LaneType lane_type() const;
   const bool is_right_turn_lane() const;
+  bool is_from_platooning_member() const;
+  PlatooningRefLineProperty GetPlatooningProperty() const;
 
   const std::vector<pnc::PathPoint>& reference_points() const;
   
@@ -170,6 +197,14 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   void set_is_matched_routing_links(const bool value);
 
+  void set_is_from_platooning_member(const bool value);
+
+  void set_platooning_property(const PlatooningRefLineProperty::Type& type,
+                               const std::string& virtual_id,
+                               const std::string& lane_id,
+                               const double history_path_start_s,
+                               const double history_path_end_s);
+
   void FilterRoadWidth();
 
  private:
@@ -213,6 +248,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   std::pair<bool, double> is_death_lane_;
   bool is_recommended_lane_ = false;
   bool is_matched_routing_links_ = true;
+  bool is_from_platooning_member_ = false;
 
   std::vector<WidthSection> lane_width_section_;
   std::vector<WidthSection> road_width_section_;
@@ -232,6 +268,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
         : start_s(_start_s), end_s(_end_s), speed_limit(_speed_limit) {}
   };
   std::vector<SpeedLimit> speed_limit_;
+  PlatooningRefLineProperty platooning_property_;
 };
 
 } // namespace planning
