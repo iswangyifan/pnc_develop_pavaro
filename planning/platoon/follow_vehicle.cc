@@ -7,6 +7,13 @@
 namespace deepway {
 namespace planning {
 
+std::list<std::unique_ptr<FollowVehicle>>
+FollowVehicle::CreateFollowVehicle(
+    const pnc::FollowVehicle& follow_vehicle) {
+  (void)follow_vehicle;
+  std::list<std::unique_ptr<FollowVehicle>> res;
+  return res;
+}
 
 } // namespace planning
 } // namespace deepway

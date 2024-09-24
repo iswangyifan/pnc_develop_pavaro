@@ -5,9 +5,62 @@
 #ifndef PLANNING_PLATOON_PLATOON_FSM_H_
 #define PLANNING_PLATOON_PLATOON_FSM_H_
 
+#include <memory>
+
+#include "common/design_pattern/singleton.h"
+#include "common/planning_internal/planning_internal.h"
+#include "pattern.pb.h"
+#include "platoon.pb.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "common/file/file.h"
+#include "common/logger/logger.h"
+
 namespace deepway {
 namespace planning {
 
+class PlatoonFsm {
+ public:
+  PlatoonFsm() = default;
+  ~PlatoonFsm() = default;
+
+  void Init(
+      const std::shared_ptr<PlanningInternal>& internal,
+      const PlatoonFsmConfig& config);
+
+  bool Update();
+
+  PlatoonMode platoon_mode() const;
+
+ private:
+  PlatoonMode platoon_mode_ = PlatoonMode::FOLLOW_MODE;
+
+  std::shared_ptr<PlanningInternal> internal_;
+
+  PlatoonFsmConfig config_;
+};
+
+
+class PatternFsm {
+ public:
+
+  bool Init(const std::shared_ptr<PlanningInternal>& internal);
+
+  bool Update();
+
+  PatternType pattern_type() const;
+
+  PlatoonMode platoon_mode() const;
+
+ private:
+  std::shared_ptr<PlanningInternal> internal_;
+  PatternFsmConfig config_;
+  PatternType pattern_type_ = PatternType::AUTONOMY;
+  PlatoonFsm platoon_fsm_;
+
+ private:
+  PatternFsm() {}
+  DECLARE_SINGLETON(PatternFsm)
+};
 
 } // namespace planning
 } // namespace deepway

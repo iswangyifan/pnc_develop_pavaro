@@ -1,0 +1,4 @@
+test: 4.0
+platoon_fsm_config: {
+  test: 1.0
+}

@@ -19,6 +19,9 @@
 #include "pnc_map/data_pool.h"
 #include "common/alarm.h"
 #include "common/util/coordinate.h"
+#include "platoon/platoon_fsm.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/platoon_instruction.h"
 
 namespace deepway {
 namespace planning {
@@ -42,6 +45,8 @@ bool Planning::Init(const std::string& proto_config_file_path) {
   ScenarioFactory::Init();
   pattern_manager_.Init(internal_);
   reference_line_provider_ptr_->Start();
+
+  PatternFsm::Instance()->Init(internal_);
   return true;
 }
 
@@ -108,6 +113,16 @@ bool Planning::Process(const LocalView& local_view,
           truck_state, local_view_.HNP_status.get(),
           start_timestamp, planning_cycle_time,
           internal_->mutable_publishable_trajectory(), &is_replan, &replan_reason);
+
+  // Pattern Fsm and Platton Fsm
+  PatternFsm::Instance()->Update();
+  PlatoonInstruction::Instance()->Update();
+  // if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+    // To enter platoon mode at any time, it is necessary to compute at all times.
+    LeadVehicle::Instance()->UpdateInfo(*local_view_.lead_vehicle);
+  // } else {
+  //   LeadVehicle::Instance()->reset();
+  // }
   
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant

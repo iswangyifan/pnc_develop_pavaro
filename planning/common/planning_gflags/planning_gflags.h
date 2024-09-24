@@ -18,6 +18,7 @@ DECLARE_double(destination_x);
 DECLARE_double(destination_y);
 
 // pattern config file
+DECLARE_string(pattern_fsm_config_file);
 DECLARE_string(pattern_autonomy_config_file);
 DECLARE_string(pattern_platoon_config_file);
 

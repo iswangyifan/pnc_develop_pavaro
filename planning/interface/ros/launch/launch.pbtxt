@@ -69,6 +69,12 @@
         package: "pnc_configs_package"
         param_name: "pattern_platoon_config_file"
         param_value: "planning/scenarios/platoon_pattern_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "pattern_fsm_config_file"
+        param_value: "planning/scenarios/pattern_fsm_config.pb.txt" 
     }
 ]
 param_conf:[

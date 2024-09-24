@@ -67,6 +67,10 @@
 // HNPStatus message
 #include "hnp_status.pb.h"
 
+// platoon message
+#include "lead_vehicle.pb.h"
+#include "follow_vehicle.pb.h"
+
 namespace deepway {
 namespace pnc {
 
@@ -207,6 +211,15 @@ void LineStyleConversion(const std::string& style, uint8_t* msg);
 void HNPStatusConversion(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
     HNPStatus* const proto_ptr);
+
+
+// platoon message conversion
+// void LeadVehicleConversion(
+//     const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg_ptr,
+//     LeadVehicle* const proto_ptr);
+
+// void FollowVehiclesConversion(
+//     FollowVehicle* const proto_ptr);
 
 }  // namespace pnc
 }  // namespace deepway

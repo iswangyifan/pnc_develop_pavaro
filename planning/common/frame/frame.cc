@@ -70,6 +70,13 @@ bool Frame::InitFrameData() {
        Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
     AddObstacle(*ptr);
   }
+
+  AlignFollowVehicleTime();
+  for (auto& f_v :
+       FollowVehicle::CreateFollowVehicle(*local_view_.follow_vehicle)) {
+    AddFollowVehicle(*f_v);
+  }
+
   DestinationConvert();
   return true;
 }
@@ -103,6 +110,14 @@ void Frame::AlignPredictionTime() {
       }
     }
   }
+}
+
+void Frame::AlignFollowVehicleTime() {
+
+}
+
+void Frame::AddFollowVehicle(const FollowVehicle& follow_vehicle) {
+  follow_vehicles_.Add(follow_vehicle.id(), follow_vehicle);
 }
 
 bool Frame::BuildReferenceLineInfo(
