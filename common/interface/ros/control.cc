@@ -11,7 +11,7 @@ namespace pnc {
 // msg 2 proto
 void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
                        control::ControlCommand* const proto) {
-  HeaderConversion(msg->header, proto->mutable_header());
+  HeaderConversion(msg->common_header, proto->mutable_header());
   proto->set_wheel_torque(msg->wheel_torque);
   proto->set_decelerate(msg->decelerate);
   proto->set_steering(msg->steering);
@@ -67,7 +67,7 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
 // proto 2 msg
 void ControlConversion(const control::ControlCommand& proto,
                        control_msgs::msg::Control* const msg) {
-  HeaderConversion(proto.header(), &(msg->header));
+  HeaderConversion(proto.header(), &(msg->common_header));
   msg->wheel_torque = proto.wheel_torque();
   msg->decelerate = proto.decelerate();
   msg->steering = proto.steering();

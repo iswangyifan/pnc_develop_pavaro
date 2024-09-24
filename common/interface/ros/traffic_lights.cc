@@ -11,7 +11,7 @@ void TrafficLightsConversion(
     const perception_nn_msgs::msg::Objects::SharedPtr msg_ptr, 
     TrafficLights* proto_ptr) {
   // header
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->mutable_traffic_light()->Clear();
   for (auto const& msg_object : msg_ptr->objects) {
     auto* proto_light = proto_ptr->add_traffic_light();

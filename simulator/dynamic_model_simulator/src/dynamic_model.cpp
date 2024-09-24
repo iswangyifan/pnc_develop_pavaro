@@ -237,7 +237,8 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
   } else {
     for (int i = 0; i < size; i++) {
       next_point_index_ = i;
-      if (traj_points[i].relative_time + planning_traj_->header.timestamp_sec >
+      if (traj_points[i].relative_time +
+              planning_traj_->common_header.timestamp_sec >
           current_time) {
         break;
       }
@@ -258,7 +259,7 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
       kappa_ = next_point_.path_point.kappa;
     } else {
       double ratio = (current_time - prev_point_.relative_time -
-                      planning_traj_->header.timestamp_sec) /
+                      planning_traj_->common_header.timestamp_sec) /
                      (next_point_.relative_time - prev_point_.relative_time);
       x_1_ =
           pnc::lerp(prev_point_.path_point.x, next_point_.path_point.x, ratio);
@@ -404,9 +405,9 @@ void DynamicModelNode::TimerCallback100Hz() {
   static int seq_num = 1;
   // vehicle_speed_info
   chassis_msgs::msg::VehicleSpeedInfo vehicle_speed_info;
-  vehicle_speed_info.header.sequence_num = seq_num;
-  vehicle_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
-  vehicle_speed_info.header.module_name = "canbus";
+  vehicle_speed_info.common_header.sequence_num = seq_num;
+  vehicle_speed_info.common_header.timestamp_sec = pnc::Time::NowInSeconds();
+  vehicle_speed_info.common_header.module_name = "canbus";
   vehicle_speed_info.header.frame_id = "vehicle";
   vehicle_speed_info.isvalid = true;
   vehicle_speed_info.speed = v_x1_;
@@ -415,8 +416,8 @@ void DynamicModelNode::TimerCallback100Hz() {
   chassis_vehiclespeedinfo_pub_->publish(std::move(vehicle_speed_info));
   // steer_info
   chassis_msgs::msg::SteerInfo steer_info;
-  steer_info.header.sequence_num = seq_num;
-  steer_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  steer_info.common_header.sequence_num = seq_num;
+  steer_info.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   steer_info.steer_angle_actual = wheel_angle_ * steer_ratio_;
   chassis_steerinfo_pub_->publish(std::move(steer_info));
 
@@ -427,31 +428,31 @@ void DynamicModelNode::TimerCallback50Hz() {
   static int seq_num = 1;
   // brake_info
   chassis_msgs::msg::BrakeInfo brake_info;
-  brake_info.header.sequence_num = seq_num;
-  brake_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  brake_info.common_header.sequence_num = seq_num;
+  brake_info.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_brakeinfo_pub_->publish(std::move(brake_info));
   // gear_box_info
   chassis_msgs::msg::GearBoxInfo gear_box_info;
-  gear_box_info.header.sequence_num = seq_num;
-  gear_box_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  gear_box_info.common_header.sequence_num = seq_num;
+  gear_box_info.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   gear_box_info.gearbox_actual = chassis_msgs::msg::GearBoxInfo::GEAR_D;
   chassis_gearboxinfo_pub_->publish(std::move(gear_box_info));
   // throttle_info
   chassis_msgs::msg::ThrottleInfo throttle_info;
-  throttle_info.header.sequence_num = seq_num;
-  throttle_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  throttle_info.common_header.sequence_num = seq_num;
+  throttle_info.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   throttle_info.motor_torque_actual = real_vehicle_torque_;
 
   chassis_throttleinfo_pub_->publish(std::move(throttle_info));
   // wheel_speed_info
   chassis_msgs::msg::WheelSpeedInfo wheel_speed_info;
-  wheel_speed_info.header.sequence_num = seq_num;
-  wheel_speed_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  wheel_speed_info.common_header.sequence_num = seq_num;
+  wheel_speed_info.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   chassis_wheelspeedinfo_pub_->publish(std::move(wheel_speed_info));
   // vehicle_body_info
   chassis_msgs::msg::VehicleBodyInfo vehicle_body_info;
-  vehicle_body_info.header.sequence_num = seq_num;
-  vehicle_body_info.header.timestamp_sec = pnc::Time::NowInSeconds();
+  vehicle_body_info.common_header.sequence_num = seq_num;
+  vehicle_body_info.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   vehicle_body_info.is_trailer_jointed = is_trailer_;
   vehicle_body_info.hnp_work_status =
       chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL;
@@ -464,9 +465,9 @@ void DynamicModelNode::TimerCallback10Hz() {
   // publish trailer pose
   perception_em_msgs::msg::TrailerDetection trailer_pose_msg;
   static int trailer_pose_msg_seq_num = 1;
-  trailer_pose_msg.header.sequence_num = trailer_pose_msg_seq_num++;
-  trailer_pose_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
-  trailer_pose_msg.header.module_name = "perception";
+  trailer_pose_msg.common_header.sequence_num = trailer_pose_msg_seq_num++;
+  trailer_pose_msg.common_header.timestamp_sec = pnc::Time::NowInSeconds();
+  trailer_pose_msg.common_header.module_name = "perception";
   trailer_pose_msg.valid = is_trailer_;
   trailer_pose_msg.angle = theta_2_ - theta_1_;  // vechicle
   trailer_pose_pub_->publish(std::move(trailer_pose_msg));
@@ -553,9 +554,9 @@ void DynamicModelNode::ControlCmdCallback(
 void DynamicModelNode::PublishLoc() {
   localization_msgs::msg::LocalizeOutput loc;
   static int loc_seq_num = 1;
-  loc.header.sequence_num = loc_seq_num++;
-  loc.header.timestamp_sec = pnc::Time::NowInSeconds();
-  loc.header.module_name = "localization";
+  loc.common_header.sequence_num = loc_seq_num++;
+  loc.common_header.timestamp_sec = pnc::Time::NowInSeconds();
+  loc.common_header.module_name = "localization";
   loc.header.frame_id = "local";
   // loc.sequence
   loc.sys_time_us = pnc::Time::NowInNanoSeconds() / 1000.0;  // us

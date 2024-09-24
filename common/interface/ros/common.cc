@@ -23,7 +23,7 @@ void HeaderConversion(const common_msgs::msg::Header& msg,
   proto->set_camera_timestamp(msg.camera_timestamp);
   proto->set_radar_timestamp(msg.radar_timestamp);
   proto->set_version(msg.version);
-  proto->set_frame_id(msg.frame_id);
+  proto->set_frame_id(msg.common_frame_id);
 }
 
 void HeaderConversion(const Header& proto,
@@ -47,11 +47,11 @@ void HeaderConversion(const Header& proto,
     msg->radar_timestamp = proto.radar_timestamp();
   }
   // if (proto.has_version()) {
-    std::string version(VERSION);
-    msg->version = version;
+  std::string version(VERSION);
+  msg->version = version;
   // }
   if (proto.has_frame_id()) {
-    msg->frame_id = proto.frame_id();
+    msg->common_frame_id = proto.frame_id();
   }
 }
 

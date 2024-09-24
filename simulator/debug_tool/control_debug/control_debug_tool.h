@@ -19,13 +19,13 @@
 #include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
 #include "simulator/debug_tool/matplotlibcpp.h"
 
-
 namespace deepway {
 namespace simulator {
-
+namespace control {
 class DebugTool : public rclcpp::Node {
  public:
-  DebugTool() : Node("debug_tool") {
+  DebugTool(const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
+      : Node("debug_tool", options) {
     open_debug_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
         "/rviz_deepway_panel/command", 10,
@@ -77,7 +77,7 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr debug_info_sub_;
   rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
       control_overlay_pub_;
-      
+
   bool flag = false;
   int row_num = 0;
   int col_num = 0;
@@ -85,7 +85,7 @@ class DebugTool : public rclcpp::Node {
 
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
 };
-
+}  // namespace control
 }  // namespace simulator
 }  // namespace deepway
 

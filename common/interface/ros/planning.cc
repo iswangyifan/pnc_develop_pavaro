@@ -9,7 +9,7 @@ namespace pnc {
 
 void PlanningConversion(const planning::ADCTrajectory& proto,
                         planning_msgs::msg::Planning* const msg_ptr) {
-  HeaderConversion(proto.header(), &msg_ptr->header);
+  HeaderConversion(proto.header(), &msg_ptr->common_header);
   msg_ptr->total_path_length = proto.total_path_length();
   msg_ptr->total_path_time = proto.total_path_time();
   msg_ptr->estop.is_estop = proto.estop().is_estop();
@@ -344,7 +344,7 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
 // msg to proto
 void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
                         planning::ADCTrajectory* const proto) {
-  HeaderConversion(msg_ptr->header, proto->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto->mutable_header());
 
   proto->set_total_path_length(msg_ptr->total_path_length);
   proto->set_total_path_time(msg_ptr->total_path_time);

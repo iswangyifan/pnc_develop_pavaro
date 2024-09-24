@@ -13,6 +13,7 @@
 namespace deepway {
 namespace simulator {
 
+namespace planning {
 namespace plt = matplotlibcpp;
 
 void DebugTool::InitParam() {
@@ -30,6 +31,8 @@ void DebugTool::InitParam() {
     control_mode_ = "KINEMATICS";
   } else if (control_mode_ == "t") {
     control_mode_ = "TORQUE";
+  } else if (control_mode_ == "r") {
+    control_mode_ = "VEHICLE";
   }
   this->get_parameter("truck_config_file", truck_config_file);
   this->get_parameter("publish_clock", publish_clock_);
@@ -87,9 +90,9 @@ void DebugTool::LocalizationCallback(
 void DebugTool::PublishTF() {
   geometry_msgs::msg::TransformStamped t;
   // t.header.stamp = this->get_clock()->now();
-  t.header.stamp.sec = localization_->header.timestamp_sec;
+  t.header.stamp.sec = localization_->common_header.timestamp_sec;
   t.header.stamp.nanosec =
-      (localization_->header.timestamp_sec - t.header.stamp.sec) * 1e9;
+      (localization_->common_header.timestamp_sec - t.header.stamp.sec) * 1e9;
   t.header.frame_id = "local";
   t.child_frame_id = "vehicle";
 
@@ -743,7 +746,7 @@ void DebugTool::EmObstaclesCallback(
 
     std::stringstream ss;
     ss << std::fixed;
-    // if (msg->header.version == 99999) {
+    // if (msg->common_header.version == 99999) {
     //   ss << "t:" << obstacle.tracking_time << " ";
     // }
     ss << "id:" << obstacle.id << "\n";
@@ -876,7 +879,8 @@ void DebugTool::GenerateChart() {
     }
     plt::clf();
     plt::figtext(
-        0, 0, pnc::Time::NowInDateWithSec(planning_traj.header.timestamp_sec));
+        0, 0,
+        pnc::Time::NowInDateWithSec(planning_traj.common_header.timestamp_sec));
     for (int i = 0; i < size; i++) {
       plt::subplot(row_num, col_num, i + 1);
       // plt::subplots_adjust({{"hspace", 0.4}});
@@ -981,7 +985,7 @@ void DebugTool::MarkerTimerCallback() {
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
   marker_array.markers.push_back(clear_marker);
-  
+
   visualization_msgs::msg::Marker tractor_marker;
   // tractor_marker.header.frame_id = "local";
   tractor_marker.header.frame_id = "vehicle";
@@ -1295,7 +1299,7 @@ void DebugTool::PublishPlanningOverlayText() {
   if (planning_traj_) {
     planning_ss << "traj_timestamp: "
                 << pnc::Time::NowInDateWithSec(
-                       planning_traj_->header.timestamp_sec)
+                       planning_traj_->common_header.timestamp_sec)
                 << "\n";
 
     planning_ss << "scenario_type:  ";
@@ -1498,11 +1502,11 @@ void DebugTool::PublishPlanningOverlayText() {
     }
     planning_ss << "\n";
 
-    planning_ss << "Version: " << planning_traj_->header.version;
+    planning_ss << "Version: " << planning_traj_->common_header.version;
     planning_ss << "\n";
 
     planning_ss << "error_code: "
-                << planning::Alarm::Instance()->ErrorTypeString(
+                << deepway::planning::Alarm::Instance()->ErrorTypeString(
                        static_cast<uint64_t>(planning_traj_->error_code));
     planning_ss << "\n";
   }
@@ -1532,7 +1536,8 @@ void DebugTool::PublishChassisOverlayText() {
   if (localization_) {
     chassis_ss
         << "loc_time: "
-        << pnc::Time::NowInDateWithSec(localization_->header.timestamp_sec)
+        << pnc::Time::NowInDateWithSec(
+               localization_->common_header.timestamp_sec)
         << "\n"
         << "lane_id: "
         << localization_->global_localize_result.lane_level.lane_id << "\n"
@@ -1625,6 +1630,10 @@ void DebugTool::PublishRouting() {
 
   routing_marker_pub_->publish(text_marker);
 }
-
+}  // namespace planning
 }  // namespace simulator
 }  // namespace deepway
+
+#include <rclcpp_components/register_node_macro.hpp>
+
+RCLCPP_COMPONENTS_REGISTER_NODE(deepway::simulator::planning::DebugTool)

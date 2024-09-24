@@ -12,7 +12,7 @@ void EmLanesConversion(
     const perception_em_msgs::msg::EmLanes::SharedPtr msg_ptr, 
     EmLanes* proto_ptr) {
   // header
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
 
   // lane_mark
   proto_ptr->mutable_lane_mark()->Clear();

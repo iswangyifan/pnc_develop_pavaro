@@ -20,7 +20,7 @@ void QuaternionConversion(const common_msgs::msg::Quaternion& msg,
 void LocalizationConversion(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
     Localization* const proto_ptr) {
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   Vector3DConversion(msg_ptr->local_localize_result.position,
                      proto_ptr->mutable_position());
   Vector3DConversion(msg_ptr->local_localize_result.velocity_in_vehicle,
