@@ -539,7 +539,7 @@ int PlanningNode::Run() {
 
   ADEBUG << std::fixed << "traj_timestamp: "
          << deepway::pnc::Time::NowInDateWithSec(
-                planning_msg.header.timestamp_sec);
+                planning_msg.common_header.timestamp_sec);
   return 0;
 }
 

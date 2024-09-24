@@ -63,12 +63,14 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
 
 void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
-  ADEBUG << "Trajectory message received, num: " << msg->header.sequence_num
+  ADEBUG << "Trajectory message received, num: "
+         << msg->common_header.sequence_num
          << ", path total time: " << msg->total_path_time << " s, "
          << ", is replan: " << msg->is_replan
          << ", trajectory type: " << (int)(msg->trajectory_type);
   // ADEBUG << "Trajectory message received, sent time: "
-  //        << std::fixed << std::setprecision(10) << msg->header.timestamp_sec;
+  //        << std::fixed << std::setprecision(10) <<
+  //        msg->common_header.timestamp_sec;
   // ADEBUG << " receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
@@ -94,12 +96,12 @@ void ControlNode::GetTrajectory(
 void ControlNode::GetLocalization(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
   // ADEBUG << "Localization message received, sent time: " << std::fixed
-  //        << std::setprecision(10) << msg->header.timestamp_sec;
+  //        << std::setprecision(10) << msg->common_header.timestamp_sec;
   // ADEBUG << " receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
   // ADEBUG << "Localization message received, num: "
-  //        << msg->header.sequence_num;
+  //        << msg->common_header.sequence_num;
 
   // convert msg to localization of local view
   LocalizationConversion(msg, localization_.get());
@@ -114,7 +116,7 @@ void ControlNode::GetLocalization(
 void ControlNode::GetBrakeInfo(
     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
   // ADEBUG << "BrakeInfo message received, num: "
-  //        << msg->header.sequence_num;
+  //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
@@ -127,7 +129,8 @@ void ControlNode::GetBrakeInfo(
 
 void ControlNode::GetGearBoxInfo(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-  // ADEBUG << "GearBoxInfo message received, num: " << msg->header.sequence_num
+  // ADEBUG << "GearBoxInfo message received, num: " <<
+  // msg->common_header.sequence_num
   //        << ", receive time : " << std::fixed << std::setprecision(10)
   //        << deepway::pnc::Time::NowInSeconds() << " s.";
   GearBoxInfoConversion(msg, chassis_info_->mutable_gear_info());
@@ -138,7 +141,7 @@ void ControlNode::GetGearBoxInfo(
 void ControlNode::GetSteerInfo(
     const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
   // ADEBUG << "SteerInfo message received, num: "
-  //        << msg->header.sequence_num;
+  //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
@@ -151,7 +154,7 @@ void ControlNode::GetSteerInfo(
 void ControlNode::GetThrottleInfo(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
   // ADEBUG << "ThrottleInfo message received, num: "
-  //        << msg->header.sequence_num;
+  //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
@@ -162,7 +165,7 @@ void ControlNode::GetThrottleInfo(
 void ControlNode::GetVehicleSpeedInfo(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
   // ADEBUG << "VehicleSpeedInfo message received, num: "
-  //        << msg->header.sequence_num;
+  //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
@@ -175,7 +178,7 @@ void ControlNode::GetVehicleSpeedInfo(
 // void ControlNode::GetWheelSpeedInfo(
 //     const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
 //   // ADEBUG << "WheelSpeedInfo message received, num: "
-//   //        << msg->header.sequence_num;
+//   //        << msg->common_header.sequence_num;
 //   // ADEBUG << " receive time : " << std::fixed
 //   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
 //   //        << " s.";
@@ -185,7 +188,7 @@ void ControlNode::GetVehicleSpeedInfo(
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
   // ADEBUG << "VehicleBodyInfo message received, num: "
-  //        << msg->header.sequence_num;
+  //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
   //        << " s.";
@@ -199,7 +202,7 @@ void ControlNode::GetVehicleBodyInfo(
 // void ControlNode::GetTrailerDetectionInfo(
 //     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
 //   // ADEBUG << "GetTrailerDetectionInfo message received, num: "
-//   //        << msg->header.sequence_num;
+//   //        << msg->common_header.sequence_num;
 //   // ADEBUG << " receive time : " << std::fixed
 //   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
 //   //        << " s.";
@@ -271,8 +274,8 @@ void ControlNode::CreateReaders() {
           std::bind(&ControlNode::GetVehicleBodyInfo, this,
                     std::placeholders::_1));
 
-  // const std::string trailer_angle_topic = "/perception/em/inner/lidar_trailer_detection";
-  // int trailer_angle_qos = 10;
+  // const std::string trailer_angle_topic =
+  // "/perception/em/inner/lidar_trailer_detection"; int trailer_angle_qos = 10;
   // trailer_angle_reader_ =
   //     this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
   //         trailer_angle_topic, trailer_angle_qos,

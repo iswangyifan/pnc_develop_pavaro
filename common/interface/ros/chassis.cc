@@ -9,7 +9,7 @@ namespace pnc {
 
 void BrakeInfoConversion(const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
                          BrakeInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_deceleration_command(msg_ptr->deceleration_command);
   proto_ptr->set_deceleration_actual(msg_ptr->deceleration_actual);
   proto_ptr->set_pedal_command(msg_ptr->pedal_command);
@@ -25,7 +25,7 @@ void BrakeInfoConversion(const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
 void ThrottleInfoConversion(
     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
     ThrottleInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_pedal_output(msg_ptr->pedal_output);
   proto_ptr->set_pedal_command(msg_ptr->pedal_command);
   proto_ptr->set_motor_torque_vaild(msg_ptr->motor_torque_vaild);
@@ -40,7 +40,7 @@ void ThrottleInfoConversion(
 
 void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
                          SteerInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_steer_angle_isvalid(msg_ptr->steer_angle_isvalid);
   proto_ptr->set_steer_angle_command(msg_ptr->steer_angle_command);
   proto_ptr->set_steer_angle_actual(msg_ptr->steer_angle_actual);
@@ -54,7 +54,7 @@ void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
 void VehicleSpeedInfoConversion(
     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
     VehicleSpeedInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_isvalid(msg_ptr->isvalid);
   proto_ptr->set_speed(msg_ptr->speed);
   proto_ptr->set_acceleration(msg_ptr->acceleration);
@@ -64,10 +64,10 @@ void VehicleSpeedInfoConversion(
 void VehicleBodyInfoConversion(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
     VehicleBodyInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_vehicle_mass(msg_ptr->vehicle_mass);
   proto_ptr->set_is_trailer_jointed(msg_ptr->is_trailer_jointed);
-  
+
   // trick, 20240718
   // proto_ptr->set_is_trailer_jointed(false);
 
@@ -78,12 +78,12 @@ void VehicleBodyInfoConversion(
 void GearBoxInfoConversion(
     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
     GearBoxInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_gearbox_command(
       static_cast<GearPosition>(msg_ptr->gearbox_command));
   proto_ptr->set_gearbox_actual(
       static_cast<GearPosition>(msg_ptr->gearbox_actual));
-  
+
   proto_ptr->set_gearbox_fault(msg_ptr->gearbox_fault);
 }
 

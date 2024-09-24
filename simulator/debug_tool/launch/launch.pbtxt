@@ -1,0 +1,25 @@
+ ros_conf_path:[
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "gflag_config_file_path"
+        param_value: "simulator/simulator.conf"
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "truck_config_file"
+        param_value: "common/truck_config.pb.txt"
+        
+    }
+]
+param_conf:[
+    {
+        param_name: "control_mode"
+        param_value: "r"
+    },
+    {
+        param_name: "publish_clock"
+        param_value: "false"
+    }
+]

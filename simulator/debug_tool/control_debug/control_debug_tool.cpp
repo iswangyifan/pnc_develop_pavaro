@@ -8,7 +8,7 @@
 
 namespace deepway {
 namespace simulator {
-
+namespace control {
 namespace plt = matplotlibcpp;
 
 void DebugTool::OpenDebugCallback(
@@ -187,12 +187,13 @@ void DebugTool::PublishControlOverlayText() {
     // control_ss << "solver status: " <<
     // control_command_->debug.mpc_sl_debug.solve_status
     //            << "\n";
-    control_ss << "sequence number: " << control_command_->header.sequence_num
-               << "\n";
+    control_ss << "sequence number: "
+               << control_command_->common_header.sequence_num << "\n";
     // control_ss << "record_time: "
     //            << control_command_->debug.relative_record_time << "\n";
 
-    control_ss << "Version: " << control_command_->header.version << "\n";
+    control_ss << "Version: " << control_command_->common_header.version
+               << "\n";
   }
   control_overlay_msg.text = control_ss.str();
   control_overlay_msg.fg_color.a = 1.0;
@@ -203,6 +204,10 @@ void DebugTool::PublishControlOverlayText() {
   control_overlay_msg.height = 20;
   control_overlay_pub_->publish(control_overlay_msg);
 }
-
+}  // namespace control
 }  // namespace simulator
 }  // namespace deepway
+
+#include <rclcpp_components/register_node_macro.hpp>
+
+RCLCPP_COMPONENTS_REGISTER_NODE(deepway::simulator::control::DebugTool)

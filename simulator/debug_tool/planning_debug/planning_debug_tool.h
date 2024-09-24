@@ -43,10 +43,11 @@
 
 namespace deepway {
 namespace simulator {
-
+namespace planning {
 class DebugTool : public rclcpp::Node {
  public:
-  DebugTool() : Node("debug_tool") {
+  DebugTool(const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
+      : Node("debug_tool", options) {
     InitParam();
     open_debug_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
@@ -159,8 +160,7 @@ class DebugTool : public rclcpp::Node {
 
     routing_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::Marker>(
-            "/debug_tool/viz/routing",
-            rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
+            "/debug_tool/viz/routing", 1);
 
     clock_pub_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
 
@@ -213,8 +213,8 @@ class DebugTool : public rclcpp::Node {
 
   void SteerInfoCallback(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
 
-
-  void VehicleSpeedInfoCallback(const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
+  void VehicleSpeedInfoCallback(
+      const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
 
   void ThrottleInfoCallback(
       const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
@@ -323,7 +323,8 @@ class DebugTool : public rclcpp::Node {
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::SteerInfo> steer_info_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ThrottleInfo> throttle_info_ = nullptr;
-  std::unique_ptr<chassis_msgs::msg::VehicleSpeedInfo> vehicle_speed_info_ = nullptr;
+  std::unique_ptr<chassis_msgs::msg::VehicleSpeedInfo> vehicle_speed_info_ =
+      nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   std::tuple<double, double, int> routing_info_;
@@ -448,7 +449,7 @@ inline std::string ToPredictionManeuverTypeString(int val) {
   }
 }
 
+}  // namespace planning
 }  // namespace simulator
 }  // namespace deepway
-
 #endif  // SIMULATOR_DEBUG_TOOL_H_

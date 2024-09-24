@@ -43,7 +43,8 @@ void HDMapServerNode::LocalizationCallback(
 
 // void HDMapServerNode::PublishAroundMapMarker() {
 //   visualization_msgs::msg::MarkerArray marker_array;
-//   for (auto iter = around_map_.lanes.begin(); iter != around_map_.lanes.end();
+//   for (auto iter = around_map_.lanes.begin(); iter !=
+//   around_map_.lanes.end();
 //        iter++) {
 //     //  AERROR << "laneid: "<< iter->second->laneid;
 //     //  AERROR << "linkid: "<< iter->second->linkid;
@@ -279,11 +280,11 @@ void HDMapServerNode::EMLaneTimerCallback() {
   if (!loc_received_) return;
   perception_em_msgs::msg::EmLanes em_lane_msg;
   // header (do not use in reference_line_probider.cc, give only basic elements)
-  em_lane_msg.header.timestamp_sec = pnc::Time::NowInSeconds();
+  em_lane_msg.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   em_lane_msg.header.frame_id = "vehicle";
   // em_lane_msg.module_name = "hdmap_server";
   static uint32_t sequence_num = 1;
-  em_lane_msg.header.sequence_num = sequence_num++;
+  em_lane_msg.common_header.sequence_num = sequence_num++;
   em_lane_msg.localize_state.x = truck_pose_.x;
   em_lane_msg.localize_state.y = truck_pose_.y;
   em_lane_msg.localize_state.theta = truck_pose_.yaw;
@@ -341,7 +342,7 @@ void HDMapServerNode::EMLaneTimerCallback() {
     lane_info.restricted_lane_type = 0;  // RESTRICTED_LANE_TYPE_NONE
     // lane_info.leftline_quality = 2;      // HIGH0
     // lane_info.rightline_quality = 2;     // HIGH0
-    lane_info.is_lane_ending = 0;        // false
+    lane_info.is_lane_ending = 0;  // false
     lane_info.lane_end_length = 9999;
     lane_info.lane_order = lane_order;
     em_lane_msg.lane_info.emplace_back(lane_info);

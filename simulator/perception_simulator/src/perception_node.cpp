@@ -557,10 +557,10 @@ void PerceptionNode::PublishObject() {
 perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
   perception_em_msgs::msg::PredictionObstacles pred_obs;
   // pred_obs.header.version = 99999;  // for simulation info display
-  pred_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
+  pred_obs.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   static int pred_obs_seq_num = 1;
-  pred_obs.header.sequence_num = pred_obs_seq_num++;
-  pred_obs.header.module_name = "prediction";
+  pred_obs.common_header.sequence_num = pred_obs_seq_num++;
+  pred_obs.common_header.module_name = "prediction";
   pred_obs.localize_state.x = loc_x_;
   pred_obs.localize_state.y = loc_y_;
   pred_obs.localize_state.theta = loc_heading_;
@@ -676,10 +676,10 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
 perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs() {
   perception_em_msgs::msg::EmObstacles em_obs;
   // em_obs.header.version = 99999;  // for simulation info display
-  em_obs.header.timestamp_sec = pnc::Time::NowInSeconds();
+  em_obs.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   static int em_obs_seq_num = 1;
-  em_obs.header.sequence_num = em_obs_seq_num++;
-  em_obs.header.module_name = "em_obstacles";
+  em_obs.common_header.sequence_num = em_obs_seq_num++;
+  em_obs.common_header.module_name = "em_obstacles";
   em_obs.localize_state.x = loc_x_;
   em_obs.localize_state.y = loc_y_;
   em_obs.localize_state.theta = loc_heading_;
