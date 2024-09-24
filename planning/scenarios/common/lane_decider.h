@@ -7,7 +7,7 @@
 
 #include "common/time/time.h"
 #include "common/math/interpolation_1d.h"
-#include "lane_change_speed_decider.h"
+#include "scenarios/common/lane_change_speed_decider.h"
 #include "lane_decider_config.pb.h"
 #include "common/frame/frame.h"
 #include "common/planning_internal/planning_internal.h"
@@ -17,7 +17,7 @@ namespace deepway {
 namespace planning {
 
 class LaneDecider {
-
+ public:
   enum class LaneChangeDirection { FORWARD = 0, LEFT = 1, RIGHT = 2 };
 
  public:

@@ -19,6 +19,8 @@
 #include "truck_state.pb.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include "em_lane.pb.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/follow_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -158,6 +160,10 @@ class Frame {
                                       const int lane_order,
                                       const std::string& direction);  
 
+  void AlignFollowVehicleTime();
+
+  void AddFollowVehicle(const FollowVehicle& follow_vehicle);
+
  private:
   double planning_start_time_;
   bool is_replan_;
@@ -194,6 +200,8 @@ class Frame {
   static pnc::HNPStatus::Status last_hnp_work_status_;
   static bool start_hnp_near_destination_;
   bool is_near_destination_ = false;
+
+  IndexedFollowVehicles follow_vehicles_;
 };
 
 }  // namespace planning

@@ -64,6 +64,11 @@ class PlanningNode : public rclcpp::Node {
 
   void traffic_lights_callback(const perception_nn_msgs::msg::Objects::SharedPtr msg);
 
+//   void lead_vehilce_callback(
+//       const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg);
+
+//   void follow_vehicle_callback();
+
   void PublishDebugMarker();
 
   void GetDestinationFromConfigs();
@@ -100,6 +105,9 @@ class PlanningNode : public rclcpp::Node {
   rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
       sub_traffic_lights_;
 
+//   rclcpp::Subscription<perception_nn_msgs::msg::PredictionLeadVehicle>::SharedPtr
+//       sub_lead_vehicle_;
+
     // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
@@ -123,6 +131,7 @@ class PlanningNode : public rclcpp::Node {
 
   std::string pattern_autonomy_config_file_;
   std::string pattern_platoon_config_file_;
+  std::string pattern_fsm_config_file_;
 };
 
 #endif  // PLANNING_INTERFACE_ROS_PLANNING_NODE_H_

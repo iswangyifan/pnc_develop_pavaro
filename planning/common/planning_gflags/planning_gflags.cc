@@ -18,6 +18,9 @@ DEFINE_double(destination_x, 0.0, "destination x");
 DEFINE_double(destination_y, 0.0, "destination y");
 
 // pattern config file
+DEFINE_string(pattern_fsm_config_file,
+    "configs/planning/patterns/pattern_fsm_config.pb.txt",
+    "pattern fsm config file");
 DEFINE_string(pattern_autonomy_config_file, 
     "configs/planning/patterns/autonomy_pattern_config.pb.txt", 
     "vehicle autonomy pattern config file.");

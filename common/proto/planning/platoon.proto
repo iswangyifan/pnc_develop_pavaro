@@ -21,6 +21,17 @@ enum PlatoonMode {
   MID_DEPARTURE = 7;
 };
 
+message PlatoonFsmConfig {
+  optional double test = 1;
+}
+
+message PlatoonCommand {
+  optional double following_distance = 1;
+  optional double time_headway = 2;
+  optional double overtaking_allowd = 3;
+  optional pnc.Point2D destination = 4;
+}
+
 // message LeadVehicle {
 //   optional pnc.LocalizationPose global_localize_state = 1;
 //   

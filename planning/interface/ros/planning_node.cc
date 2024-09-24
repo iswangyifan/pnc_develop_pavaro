@@ -131,12 +131,20 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
       routing_topic, 10,
       std::bind(&PlanningNode::routing_callback, this, std::placeholders::_1),
       GenerateSubOpt());
-
+  
+  // 8. Subscripte traffic lights
   std::string traffic_lights_topic = "/perception/nn/tlr";
   sub_traffic_lights_ = this->create_subscription<perception_nn_msgs::msg::Objects>(
     traffic_lights_topic, 10, 
     std::bind(&PlanningNode::traffic_lights_callback, this, std::placeholders::_1),
       GenerateSubOpt());
+
+  // 9. Subscripte lead vehicle
+  // std::string lead_vehicle_topic = "/pnc/lead_vehicle";
+  // sub_lead_vehicle_ = this->create_subscription<perception_nn_msgs::msg::PredictionLeadVehicle>(
+  //   lead_vehicle_topic, 10, 
+  //   std::bind(&PlanningNode::lead_vehilce_callback, this, std::placeholders::_1),
+  //     GenerateSubOpt());
 
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
@@ -173,6 +181,8 @@ void PlanningNode::InitLocalView() {
   local_view_.lane_change_by_paddle =
       std::make_shared<deepway::planning::LaneChangeByPaddle>();
   local_view_.traffic_lights = std::make_shared<deepway::pnc::TrafficLights>();
+  local_view_.lead_vehicle = std::make_shared<deepway::pnc::LeadVehicle>();
+  local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -191,6 +201,7 @@ void PlanningNode::DeclareParameter() {
 
   this->declare_parameter<std::string>("pattern_autonomy_config_file", "");
   this->declare_parameter<std::string>("pattern_platoon_config_file", "");
+  this->declare_parameter<std::string>("pattern_fsm_config_file", "");
 }
 
 void PlanningNode::LoadYamlConfig() {
@@ -215,6 +226,8 @@ void PlanningNode::LoadYamlConfig() {
                       pattern_autonomy_config_file_);
   this->get_parameter("pattern_platoon_config_file",
                       pattern_platoon_config_file_);
+  this->get_parameter("pattern_fsm_config_file",
+                      pattern_fsm_config_file_);
 }
 
 void PlanningNode::ResetFilePath() {
@@ -238,6 +251,8 @@ void PlanningNode::ResetFilePath() {
       pattern_autonomy_config_file_;
   deepway::planning::FLAGS_pattern_platoon_config_file =
       pattern_platoon_config_file_;
+  deepway::planning::FLAGS_pattern_fsm_config_file =
+      pattern_fsm_config_file_;
 }
 
 void PlanningNode::prediction_callback(
@@ -247,6 +262,18 @@ void PlanningNode::prediction_callback(
   deepway::pnc::PredictionConversion(msg,
                                      local_view_.prediction_obstacles.get());
 }
+
+// void PlanningNode::lead_vehilce_callback(
+//     const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
+//   std::unique_lock<std::shared_mutex> lock(
+//       deepway::planning::LocalView::lead_vehicle_mutex);
+//   deepway::pnc::LeadVehicleConversion(
+//       msg,local_view_.lead_vehicle.get());
+// }
+
+// void PlanningNode::follow_vehicle_callback() {
+//   deepway::pnc::FollowVehiclesConversion(msg,local_view_.follow_vehicle.get());
+// }
 
 void PlanningNode::trailer_detection_callback(
     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {

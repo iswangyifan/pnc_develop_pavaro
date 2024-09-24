@@ -2,6 +2,8 @@ syntax = "proto2";
 
 package deepway.planning;
 
+import "platoon.proto";
+
 enum PatternType {
   AUTONOMY = 0;
   PLATOON = 1;
@@ -22,4 +24,9 @@ message AutonomyPatternConfig {
 
 message PlatoonPatternConfig {
   optional double test = 1;
+}
+
+message PatternFsmConfig {
+  optional double test = 1;
+  optional PlatoonFsmConfig platoon_fsm_config = 2;
 }
