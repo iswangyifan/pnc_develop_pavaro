@@ -40,7 +40,7 @@ publish_clock="publish_clock:=true" # true or false
 
 publish_pred_traj="publish_pred_traj:=true"
 
-use_map_engine="true"
+use_map_engine="false"
 
 map_name="map"  #"map_wuhan"
 

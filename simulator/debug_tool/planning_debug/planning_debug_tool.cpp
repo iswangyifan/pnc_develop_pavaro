@@ -9,6 +9,7 @@
 #include "simulator/common/color_bar.h"
 #include "simulator/common/line_marker/line_marker.h"
 #include "std_msgs/msg/color_rgba.hpp"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace simulator {
@@ -82,6 +83,15 @@ void DebugTool::LocalizationCallback(
         std::make_unique<localization_msgs::msg::LocalizeOutput>(*msg);
   } else {
     *localization_ = *msg;
+    if (FLAGS_use_utm_coordinate) {
+      x_1_ = localization_->global_localize_result.global_level.mercator_x;
+      y_1_ = localization_->global_localize_result.global_level.mercator_y;
+      theta_1_ = localization_->global_localize_result.global_level.yaw + M_PI_2;
+    } else {
+      x_1_ = 0.0;
+      y_1_ = 0.0;
+      theta_1_ = 0.0;
+    }
   }
   // publish tf
   PublishTF();
@@ -1007,16 +1017,21 @@ void DebugTool::MarkerTimerCallback() {
   tractor_marker.color.a = 0.5;
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
-  // double tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
   double tractor_box_center_x = shift_dis;
-  // double tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
   double tractor_box_center_y = 0.0;
+  if (FLAGS_use_utm_coordinate) {
+    tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
+    tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
+  }
   tractor_marker.pose.position.x = tractor_box_center_x;
   tractor_marker.pose.position.y = tractor_box_center_y;
   tractor_marker.pose.position.z = 0.0;
   tf2::Quaternion temp_qua;
-  // temp_qua.setRPY(0.0, 0.0, theta_1_);
+
   temp_qua.setRPY(0.0, 0.0, 0.0);
+  if (FLAGS_use_utm_coordinate) {
+    temp_qua.setRPY(0.0, 0.0, theta_1_);
+  }
   tractor_marker.pose.orientation.x = temp_qua.x();
   tractor_marker.pose.orientation.y = temp_qua.y();
   tractor_marker.pose.orientation.z = temp_qua.z();
@@ -1047,6 +1062,10 @@ void DebugTool::MarkerTimerCallback() {
     // hinge point
     double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
     double hinge_y = 0.0;
+    if (FLAGS_use_utm_coordinate) {
+      double hinge_x = x_1_ - tractor_rear_axle_to_hitch_ * std::cos(theta_1_);
+      double hinge_y = y_1_ - tractor_rear_axle_to_hitch_ * std::sin(theta_1_);
+    }
     // trailer point
     double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle_);
     double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle_);

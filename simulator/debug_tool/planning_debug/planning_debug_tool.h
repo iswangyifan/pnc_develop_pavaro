@@ -320,6 +320,10 @@ class DebugTool : public rclcpp::Node {
   double tractor_rear_axle_to_hitch_;
   double trailer_wheel_base_;
 
+  double x_1_ = 0.0;
+  double y_1_ = 0.0;
+  double theta_1_ = 0.0;
+
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::SteerInfo> steer_info_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ThrottleInfo> throttle_info_ = nullptr;
