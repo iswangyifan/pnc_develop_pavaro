@@ -284,6 +284,9 @@ void HDMapServerNode::EMLaneTimerCallback() {
   // header (do not use in reference_line_probider.cc, give only basic elements)
   em_lane_msg.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   em_lane_msg.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    em_lane_msg.header.frame_id = "local";
+  }
   // em_lane_msg.module_name = "hdmap_server";
   static uint32_t sequence_num = 1;
   em_lane_msg.common_header.sequence_num = sequence_num++;

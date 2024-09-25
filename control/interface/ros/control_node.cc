@@ -432,6 +432,9 @@ void ControlNode::ControlTrajectoriesVisualization(
     visualization_msgs::msg::Marker matched_point_marker;
 
     matched_point_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      matched_point_marker.header.frame_id = "local";
+    }
     matched_point_marker.ns = "matched_position_point_marker";
     matched_point_marker.type = visualization_msgs::msg::Marker::POINTS;
     matched_point_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -466,6 +469,9 @@ void ControlNode::ControlTrajectoriesVisualization(
     visualization_msgs::msg::Marker matched_marker;
 
     matched_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      matched_marker.header.frame_id = "local";
+    }
     matched_marker.ns = "matched_point_marker";
     matched_marker.type = visualization_msgs::msg::Marker::POINTS;
     matched_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -494,6 +500,9 @@ void ControlNode::ControlTrajectoriesVisualization(
     ADEBUG << "show mpc task trajectory";
     visualization_msgs::msg::Marker predicted_marker;
     predicted_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      predicted_marker.header.frame_id = "local";
+    }
     predicted_marker.ns = "predicted_trajectory";
     predicted_marker.type = visualization_msgs::msg::Marker::SPHERE;
     predicted_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -534,6 +543,9 @@ void ControlNode::ControlTrajectoriesVisualization(
     visualization_msgs::msg::Marker resample_marker;
 
     resample_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      resample_marker.header.frame_id = "local";
+    }
     resample_marker.ns = "resample_trajectory";
     resample_marker.type = visualization_msgs::msg::Marker::SPHERE;
     resample_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -580,6 +592,9 @@ void ControlNode::ControlTrajectoriesVisualization(
     ADEBUG << "show mpc sl task trajectory";
     visualization_msgs::msg::Marker predicted_marker;
     predicted_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      predicted_marker.header.frame_id = "local";
+    }
     predicted_marker.ns = "predicted_trajectory";
     predicted_marker.type = visualization_msgs::msg::Marker::SPHERE;
     predicted_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -622,6 +637,9 @@ void ControlNode::ControlTrajectoriesVisualization(
     visualization_msgs::msg::Marker resample_marker;
 
     resample_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      resample_marker.header.frame_id = "local";
+    }
     resample_marker.ns = "resample_trajectory";
     resample_marker.type = visualization_msgs::msg::Marker::SPHERE;
     resample_marker.action = visualization_msgs::msg::Marker::ADD;
@@ -677,6 +695,9 @@ void ControlNode::PlanningTrajectoriesVisualization(
   }
 
   planning_marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    planning_marker.header.frame_id = "local";
+  }
   planning_marker.ns = "planning_trajectory";
   planning_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
   planning_marker.action = visualization_msgs::msg::Marker::ADD;

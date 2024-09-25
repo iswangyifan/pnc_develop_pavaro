@@ -428,6 +428,9 @@ void PlanningNode::PublishDebugMarker() {
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
     visualization_msgs::msg::Marker ref_marker;
     ref_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      ref_marker.header.frame_id = "local";
+    }
     // ref_marker.header.stamp = this->get_clock()->now();
     ref_marker.ns = "refline";
     if (debug_marker.markers.empty()) {
@@ -480,6 +483,9 @@ void PlanningNode::CalculateOverlapPoints(
 
   visualization_msgs::msg::Marker marker;
   marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    marker.header.frame_id = "local";
+  }
   //marker.header.stamp = this->get_clock()->now();
   marker.ns = "refline";
   if (marker_array->markers.empty()) {

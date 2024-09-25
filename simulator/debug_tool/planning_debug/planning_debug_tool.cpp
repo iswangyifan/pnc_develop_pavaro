@@ -211,6 +211,9 @@ void DebugTool::EmlanesCallback(
       // sigle dash line
       SingleDashLine sdl(3, 3);
       sdl.set_frame_id("vehicle");
+      if (FLAGS_use_utm_coordinate) {
+        sdl.set_frame_id("local");
+      }
       // sdl.set_lifetime_in_seconds(0.2);
       sdl.set_scale(0.15, 0.15, 0.15);
       sdl.set_points(points);
@@ -224,6 +227,9 @@ void DebugTool::EmlanesCallback(
       // single solid line
       SingleSolidLine ssl;
       ssl.set_frame_id("vehicle");
+      if (FLAGS_use_utm_coordinate) {
+        ssl.set_frame_id("local");
+      }
       // ssl.set_lifetime_in_seconds(0.2);
       ssl.set_scale(0.15, 0.15, 0.15);
       ssl.set_points(points);
@@ -277,6 +283,9 @@ void DebugTool::EmlanesCallback(
     // single solid line
     SingleSolidLine ssl;
     ssl.set_frame_id("vehicle");
+    if (FLAGS_use_utm_coordinate) {
+      ssl.set_frame_id("local");
+    }
     // ssl.set_lifetime_in_seconds(0.2);
     ssl.set_scale(0.15, 0.15, 0.15);
     ssl.set_points(points);
@@ -293,6 +302,9 @@ void DebugTool::EmlanesCallback(
       // marker
       visualization_msgs::msg::Marker stop_line_marker;
       stop_line_marker.header.frame_id = "vehicle";
+      if (FLAGS_use_utm_coordinate) {
+        stop_line_marker.header.frame_id = "local";
+      }
       stop_line_marker.ns = "stop_line";
       if (marker_array.markers.empty()) {
         stop_line_marker.id = 0;
@@ -333,6 +345,9 @@ void DebugTool::EmlanesCallback(
       // info
       visualization_msgs::msg::Marker info_text;
       info_text.header.frame_id = "vehicle";
+      if (FLAGS_use_utm_coordinate) {
+        info_text.header.frame_id = "local";
+      }
       info_text.ns = "stop_line_info";
       if (marker_array.markers.empty()) {
         info_text.id = 0;
@@ -369,6 +384,9 @@ void DebugTool::EmlanesCallback(
         if (traffic_ligth_in_lane) {
           visualization_msgs::msg::Marker traffic_light_marker;
           traffic_light_marker.header.frame_id = "vehicle";
+          if (FLAGS_use_utm_coordinate) {
+            traffic_light_marker.header.frame_id = "local";
+          }
           traffic_light_marker.ns = "traffic_light";
           if (marker_array.markers.empty()) {
             traffic_light_marker.id = 0;
@@ -425,6 +443,9 @@ void DebugTool::EmlanesCallback(
     // single solid line
     SingleSolidLine ssl;
     ssl.set_frame_id("vehicle");
+    if (FLAGS_use_utm_coordinate) {
+      ssl.set_frame_id("local");
+    }
     // ssl.set_lifetime_in_seconds(0.2);
     ssl.set_scale(0.15, 0.15, 0.15);
     ssl.set_points(left_boundary_points);
@@ -446,6 +467,9 @@ void DebugTool::EmlanesCallback(
     // single solid line
     SingleSolidLine ssl;
     ssl.set_frame_id("vehicle");
+    if (FLAGS_use_utm_coordinate) {
+      ssl.set_frame_id("local");
+    }
     // ssl.set_lifetime_in_seconds(0.2);
     ssl.set_scale(0.15, 0.15, 0.15);
     ssl.set_points(right_boundary_points);
@@ -468,6 +492,9 @@ void DebugTool::ShowLaneID(
 
   visualization_msgs::msg::Marker marker;
   marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    marker.header.frame_id = "local";
+  }
   marker.ns = "lane_id";
 
   marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
@@ -560,6 +587,9 @@ void DebugTool::PredictionObstaclesCallback(
   for (auto const& pre_obstacle : msg->prediction_obstacle) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      marker.header.frame_id = "local";
+    }
     marker.ns = "object_trajectory";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -605,6 +635,9 @@ void DebugTool::PredictionObstaclesCallback(
     const auto& obstacle = pre_obstacle.perception_obstacle;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      marker.header.frame_id = "local";
+    }
     marker.ns = "object_model";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -638,6 +671,9 @@ void DebugTool::PredictionObstaclesCallback(
     const auto& obstacle = pre_obstacle.perception_obstacle;
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      marker.header.frame_id = "local";
+    }
     marker.ns = "object_info";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -704,6 +740,9 @@ void DebugTool::EmObstaclesCallback(
   for (auto const& obstacle : msg->em_obstacle) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      marker.header.frame_id = "local";
+    }
     marker.ns = "object_model";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -736,6 +775,9 @@ void DebugTool::EmObstaclesCallback(
   for (auto const& obstacle : msg->em_obstacle) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      marker.header.frame_id = "local";
+    }
     marker.ns = "object_info";
     if (marker_array.markers.empty()) {
       marker.id = 0;
@@ -799,6 +841,9 @@ void DebugTool::OriginPlanningTrajCallback(
   //(2)traj marker
   visualization_msgs::msg::Marker traj_marker;
   traj_marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    traj_marker.header.frame_id = "local";
+  }
   traj_marker.ns = "traj";
   if (debug_marker.markers.empty()) {
     traj_marker.id = 0;
@@ -999,6 +1044,9 @@ void DebugTool::MarkerTimerCallback() {
   visualization_msgs::msg::Marker tractor_marker;
   // tractor_marker.header.frame_id = "local";
   tractor_marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    tractor_marker.header.frame_id = "local";
+  }
   // tractor_marker.header.stamp = this->get_clock()->now();
   tractor_marker.ns = "tractor";
   if (marker_array.markers.empty()) {
@@ -1042,6 +1090,9 @@ void DebugTool::MarkerTimerCallback() {
   if (is_trailer_ && pnc::Time::NowInSeconds() - trailer_rec_time_ < 1.0) {
     visualization_msgs::msg::Marker trailer_marker;
     trailer_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      trailer_marker.header.frame_id = "local";
+    }
     // trailer_marker.header.stamp = this->get_clock()->now();
     trailer_marker.ns = "trailer";
     if (marker_array.markers.empty()) {
@@ -1108,6 +1159,9 @@ void DebugTool::PublishPlanningDebugInfo() {
   //(2)traj marker
   visualization_msgs::msg::Marker traj_marker;
   traj_marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    traj_marker.header.frame_id = "local";
+  }
   traj_marker.ns = "traj";
   if (debug_marker.markers.empty()) {
     traj_marker.id = 0;
@@ -1146,6 +1200,9 @@ void DebugTool::PublishPlanningDebugInfo() {
   if (planning_traj_->parking_space.id >= 0) {
     visualization_msgs::msg::Marker parking_marker;
     parking_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      parking_marker.header.frame_id = "local";
+    }
     parking_marker.ns = "parking_space";
     if (debug_marker.markers.empty()) {
       parking_marker.id = 0;
@@ -1180,6 +1237,9 @@ void DebugTool::PublishPlanningDebugInfo() {
     // virtual wall
     visualization_msgs::msg::Marker wall_marker;
     wall_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      wall_marker.header.frame_id = "local";
+    }
     wall_marker.ns = "virtual_wall";
     if (debug_marker.markers.empty()) {
       wall_marker.id = 0;
@@ -1241,6 +1301,9 @@ void DebugTool::PublishPlanningDebugInfo() {
     // info
     visualization_msgs::msg::Marker info_text;
     info_text.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      info_text.header.frame_id = "local";
+    }
     info_text.ns = "virtual_wall_info";
     if (debug_marker.markers.empty()) {
       info_text.id = 0;
@@ -1280,6 +1343,9 @@ void DebugTool::PublishPlanningDebugInfo() {
 
     visualization_msgs::msg::Marker info_text_1;
     info_text_1.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      info_text_1.header.frame_id = "local";
+    }
     info_text_1.ns = "virtual_wall_info";
     if (debug_marker.markers.empty()) {
       info_text_1.id = 0;
@@ -1614,6 +1680,9 @@ void DebugTool::PublishRouting() {
   if (!localization_) return;
   visualization_msgs::msg::Marker text_marker;
   text_marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    text_marker.header.frame_id = "local";
+  }
   text_marker.action = visualization_msgs::msg::Marker::ADD;
   auto x_offset = std::get<0>(routing_info_) -
                   localization_->global_localize_result.global_level.mercator_x;
