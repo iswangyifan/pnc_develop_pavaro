@@ -7,6 +7,7 @@
 #include <iomanip>
 
 #include "common/time/time.h"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace control {
@@ -104,13 +105,15 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   debug->set_localization_y(localize_pose.y);
   debug->set_localization_heading(localize_pose.heading);
   last_localize_pose_ = localize_pose;
-
-  for (auto& trajectory_point :
-       *local_view->trajectory->mutable_trajectory_point()) {
-    pnc::PathPointPropagate(localize_pose_origin, localize_pose,
-                            trajectory_point.mutable_path_point());
+  
+  if (!FLAGS_use_utm_coordinate) {
+    for (auto& trajectory_point :
+         *local_view->trajectory->mutable_trajectory_point()) {
+      pnc::PathPointPropagate(localize_pose_origin, localize_pose,
+                              trajectory_point.mutable_path_point());
+    }
   }
-
+  
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
 }

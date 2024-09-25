@@ -11,6 +11,7 @@
 #include "common/logger/logger.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace control {
@@ -653,11 +654,25 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
 
   // matched_position_point_ =
   //     std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+  // if (FLAGS_use_utm_coordinate) {
+  //   matched_position_point_ =
+  //     std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+  //       pnc::TruckStateProvider::tractor_x(), 
+  //       pnc::TruckStateProvider::tractor_y()));
+  // }
   // debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
   ADEBUG << "config_.kappa_lateral_gain(): " << config_.kappa_lateral_gain();
   matched_position_point_ =
       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
           config_.kappa_lateral_gain(), 0.0));
+  if (FLAGS_use_utm_coordinate) {
+    double pre_x = pnc::TruckStateProvider::tractor_x() + 
+        config_.kappa_lateral_gain() * std::cos(pnc::TruckStateProvider::tractor_heading());
+    double pre_y = pnc::TruckStateProvider::tractor_y() + 
+        config_.kappa_lateral_gain() * std::sin(pnc::TruckStateProvider::tractor_heading());
+    matched_position_point_ =
+      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(pre_x, pre_y));
+  }
   debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
 
   AINFO << "matched_position_point_: "
@@ -667,7 +682,10 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   injector_->set_matched_point_index(index);
 
   trajectory_analyzer_.ToTrajectoryFrame(
-      0, 0, 0, pnc::TruckStateProvider::speed(),
+      pnc::TruckStateProvider::tractor_x(),
+      pnc::TruckStateProvider::tractor_y(),
+      pnc::TruckStateProvider::tractor_heading(), 
+      pnc::TruckStateProvider::speed(),
       matched_position_point_.path_point(), &s_matched, &s_dot_matched,
       &d_matched, &d_dot_matched);
 
@@ -680,7 +698,8 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   const double linear_v = pnc::TruckStateProvider::speed();
   const double linear_a = pnc::TruckStateProvider::acceleration();
   double heading_error =
-      pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
+      pnc::NormalizeAngle(pnc::TruckStateProvider::tractor_heading() - 
+                          matched_position_point_.path_point().theta());
 
   double lon_acceleration = linear_a * std::cos(heading_error);
   double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
@@ -706,8 +725,10 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   debug->set_lon_jerk(lon_jerk);
   debug->set_jerk_error(jerk_error);
 
-  const double dx = 0.0 - matched_position_point_.path_point().x();
-  const double dy = 0.0 - matched_position_point_.path_point().y();
+  const double dx = pnc::TruckStateProvider::tractor_x() - 
+      matched_position_point_.path_point().x();
+  const double dy = pnc::TruckStateProvider::tractor_y() - 
+      matched_position_point_.path_point().y();
 
   if ((dx * dx + dy * dy) > config_.admissible_position_error()) {
     AERROR << "too large postion error between matched position point and real "
@@ -748,7 +769,8 @@ void MpcSlOptimizer::InitialMatrixState(MpcSlDebug* const debug) {
   ComputeLongitudinalLateralErrors(debug);
 
   const double delta_theta =
-      pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
+      pnc::NormalizeAngle(pnc::TruckStateProvider::tractor_heading() - 
+                          matched_position_point_.path_point().theta());
 
   if (delta_theta > config_.admissible_yaw_error()) {
     AERROR << "too large postion error between matched position point and real "
@@ -1036,11 +1058,11 @@ void MpcSlOptimizer::PredictedTrajectoryCalculation(
           predicted_state->at(i * state_size_ + 3) *
           std::sin(predicted_trajectory_[i].path_point().theta()) * mpc_ts_;
     }
-    predicted_trajectory_[i].mutable_path_point()->set_x(0.0 +
-                                                         predicted_sum_x_);
+    predicted_trajectory_[i].mutable_path_point()->set_x(
+        pnc::TruckStateProvider::tractor_x() + predicted_sum_x_);
 
-    predicted_trajectory_[i].mutable_path_point()->set_y(0.0 +
-                                                         predicted_sum_y_);
+    predicted_trajectory_[i].mutable_path_point()->set_y(
+        pnc::TruckStateProvider::tractor_y() + predicted_sum_y_);
 
     predicted_trajectory_[i].set_relative_time(
         resample_trajectory_[i + lon_lag_point_].relative_time());

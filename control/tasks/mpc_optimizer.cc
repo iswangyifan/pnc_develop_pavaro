@@ -8,6 +8,7 @@
 
 #include "common/control_gflags.h"
 #include "common/logger/logger.h"
+#include "common/truck_state/truck_state_provider.h"
 
 
 namespace deepway {
@@ -205,7 +206,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   if (config_.find_matched_point_by_position()) {
     // find matched point by nearest position
     matched_point_ =
-        std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+        std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+            pnc::TruckStateProvider::tractor_x(), 
+            pnc::TruckStateProvider::tractor_y()));
     debug->mutable_matched_point()->CopyFrom(matched_point_);
     ADEBUG << "matched_point: " << matched_point_.ShortDebugString();
 
@@ -222,7 +225,9 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
       matched_point_ = result.second;
     } else {
       matched_point_ =
-          std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+          std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+            pnc::TruckStateProvider::tractor_x(), 
+            pnc::TruckStateProvider::tractor_y()));
     }
 
     debug->mutable_matched_point()->CopyFrom(matched_point_);
@@ -242,13 +247,19 @@ bool MpcOptimizer::ComputeControlCommand(const LocalView& local_view,
   if (pnc::TruckStateProvider::speed() <=
       config_.matched_point_switch_speed_threshold()) {
     trajectory_analyzer_.ToTrajectoryFrame(
-        0, 0, 0, pnc::TruckStateProvider::speed(), matched_point_.path_point(),
+        pnc::TruckStateProvider::tractor_x(), 
+        pnc::TruckStateProvider::tractor_y(), 
+        pnc::TruckStateProvider::tractor_heading(), 
+        pnc::TruckStateProvider::speed(), matched_point_.path_point(),
         &s_matched, &s_dot_matched, &d_matched, &d_dot_matched);
   } else {
     auto matched_position_point =
         std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
     trajectory_analyzer_.ToTrajectoryFrame(
-        0, 0, 0, pnc::TruckStateProvider::speed(),
+        pnc::TruckStateProvider::tractor_x(), 
+        pnc::TruckStateProvider::tractor_y(), 
+        pnc::TruckStateProvider::tractor_heading(), 
+        pnc::TruckStateProvider::speed(),
         matched_position_point.path_point(), &s_matched, &s_dot_matched,
         &d_matched, &d_dot_matched);
   }
@@ -546,10 +557,10 @@ void MpcOptimizer::CalculateHeadingBiasByKappa() {
 }
 
 void MpcOptimizer::UpdateStateMatrix() {
-  matrix_state_(0) = 0.0;
-  matrix_state_(1) = 0.0;
+  matrix_state_(0) = pnc::TruckStateProvider::tractor_x();
+  matrix_state_(1) = pnc::TruckStateProvider::tractor_y();
   matrix_state_(2) = pnc::TruckStateProvider::speed();
-  matrix_state_(3) = 0.0 + heading_bias_;
+  matrix_state_(3) = pnc::TruckStateProvider::tractor_heading() + heading_bias_;
   ADEBUG << "real_speed: " << matrix_state_(2);
 }
 
