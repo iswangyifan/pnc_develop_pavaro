@@ -411,6 +411,9 @@ void DynamicModelNode::TimerCallback100Hz() {
   vehicle_speed_info.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   vehicle_speed_info.common_header.module_name = "canbus";
   vehicle_speed_info.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    vehicle_speed_info.header.frame_id = "local";
+  }
   vehicle_speed_info.isvalid = true;
   vehicle_speed_info.speed = v_x1_;
   vehicle_speed_info.acceleration = a_x1_;
