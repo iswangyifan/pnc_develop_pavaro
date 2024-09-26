@@ -16,6 +16,8 @@
 #include "pnc_map/reference_line.h"
 #include "common/reference_line_info/reference_line_info.h"
 #include "common/design_pattern/singleton.h"
+#include "common/data_manager/data_manager.h"
+#include "localization_pose.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -23,6 +25,8 @@ namespace planning {
 class LeadVehicle {
  public:
   using PathPoint = pnc::PathPoint;
+  using LocalizePose = pnc::LocalizePose;
+  using LocalizationPose = pnc::LocalizationPose;
 
  public:
 
@@ -54,7 +58,19 @@ class LeadVehicle {
 
   bool is_valided() const;
 
+  LocalizationPose current_localize() const;
+
+  double speed() const;
+
+  double acceleration() const;
+
+  double steer_angle() const;
+
+  // double 
+
  private:
+  void set_current_localize();
+
   void CleanHistoryTrajectory();
 
   void CleanPredictionTrajectory();
@@ -68,6 +84,7 @@ class LeadVehicle {
   std::vector<PathPoint> histroy_trajectory_;
   std::vector<PathPoint> prediction_trajectroy_;
   PathPoint current_path_point_;
+  LocalizationPose current_localize_;
 
   std::string lane_id_;
   

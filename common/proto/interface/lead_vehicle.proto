@@ -11,15 +11,16 @@ import "prediction_obstacle.proto";
 import "control.proto";
 
 message LeadVehicle {
-  optional LocalizationPose global_localize_state = 1;
+  optional Header header = 1;
+  optional LocalizationPose global_localize_state = 2;
   
-  optional ThrottleInfo throttle_info = 2;
-  optional BrakeInfo brake_info = 3;
-  optional VehicleSpeedInfo vehicle_speed_info = 4;
-  optional SteerInfo steer_info = 5;
-  optional VehicleBodyInfo vehicle_body_info = 6;
+  optional ThrottleInfo throttle_info = 3;
+  optional BrakeInfo brake_info = 4;
+  optional VehicleSpeedInfo vehicle_speed_info = 5;
+  optional SteerInfo steer_info = 6;
+  optional VehicleBodyInfo vehicle_body_info = 7;
   
-  optional PredictionObstacle prediction = 7;
+  optional PredictionObstacle prediction = 8;
 
-  // optional control.ControlCommand = 8;
+  // optional control.ControlCommand = 9;
 }
