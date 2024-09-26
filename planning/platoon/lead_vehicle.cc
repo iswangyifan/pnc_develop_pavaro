@@ -24,5 +24,9 @@ void LeadVehicle::reset() {
 
 }
 
+void LeadVehicle::set_current_localize() {
+  // current_localize_ = info_.global_localize_state; 
+}
+
 } // namespace planning
 } // namespace deepway

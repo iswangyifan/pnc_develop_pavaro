@@ -779,11 +779,11 @@ void PerceptionNode::ObjectCommandCallback(
     double local_x = object_map_[id]->start_vehicle_x;
     double local_y = object_map_[id]->start_vehicle_y;
     double local_heading = object_map_[id]->start_vehicle_heading;
-    if (!FLAGS_use_utm_coordinate) {
+    // if (!FLAGS_use_utm_coordinate) {
       pnc::TransformVehicleToLocalCoord(
           loc_x_, loc_y_, loc_heading_, 
           &local_x, &local_y, &local_heading);
-    }
+    // }
     object_map_[id]->local_x = local_x;
     object_map_[id]->local_y = local_y;
     object_map_[id]->local_heading = local_heading;
