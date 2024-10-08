@@ -321,6 +321,9 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       auto match_point = pnc::PathMatcher::MatchToPath(
           path_data_.planned_path(), obs_traj_x, obs_traj_y);
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(obs_trajectory_point);
+      ADEBUG << "obs_traj_x, obs_traj_y: " << obs_traj_x << ", " << obs_traj_y;
+      ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
+      ADEBUG << "obs_box: " << obs_box.DebugString();
       if (!CheckOverlap(match_point, obs_box)) {
         // ADEBUG << "obstacle trajectory point is out of range";
         continue;
