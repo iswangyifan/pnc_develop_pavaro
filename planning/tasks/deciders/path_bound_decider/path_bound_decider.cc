@@ -2738,10 +2738,10 @@ bool PathBoundDecider::ExpandLaneBoundWithLaneBorrow(
   } else {
     std::string nudge_obstacle_id = NudgeObstacleID();
     double nudge_start_s = std::numeric_limits<double>::max();
-    double nudge_end_s = std::numeric_limits<double>::min();
+    double nudge_end_s = std::numeric_limits<double>::lowest();
     double obstacle_start_l = std::numeric_limits<double>::max();
-    double obstacle_end_l = std::numeric_limits<double>::min();
-    double obstacle_s = std::numeric_limits<double>::min();
+    double obstacle_end_l = std::numeric_limits<double>::lowest();
+    double obstacle_s = std::numeric_limits<double>::lowest();
 
     for (const auto* obstacle : reference_line_info_->path_decision()->obstacles().Items()) {
 

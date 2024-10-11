@@ -88,6 +88,8 @@ class LaneBorrowDecider : public Task {
 
   bool IsLaneBorrowPathIDChange();
 
+  bool ObstacleLive(const std::string& id);
+
  private:
   LaneBorrowDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
