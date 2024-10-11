@@ -83,7 +83,7 @@ default_task_config: {
     default_weights {
       speed: 2.78
       weights {
-        l: 500.0
+        l: 10.0
         theta: 2.0
         beta: 0.0
         kappa: 222400.0
@@ -93,7 +93,7 @@ default_task_config: {
     default_weights {
       speed: 5.56
       weights {
-        l: 300.0
+        l: 10.0
         theta: 6.0
         beta: 0.0
         kappa: 700000.0
@@ -103,7 +103,7 @@ default_task_config: {
     default_weights {
       speed: 8.33
       weights {
-        l: 100.0
+        l: 10.0
         theta: 14.0
         beta: 0.0
         kappa: 100000.0
@@ -113,7 +113,7 @@ default_task_config: {
     default_weights {
       speed: 11.11
       weights {
-        l: 100.0
+        l: 10.0
         theta: 24.0
         beta: 0.0
         kappa: 120000.0
@@ -123,7 +123,7 @@ default_task_config: {
     default_weights {
       speed: 13.89
       weights {
-        l: 100.0
+        l: 10.0
         theta: 40.0
         beta: 0.0
         kappa: 1800000.0
