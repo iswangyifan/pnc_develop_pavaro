@@ -763,7 +763,9 @@ void LaneBorrowDecider::Arbitration(
       if (hold_on_nudge_obstacle_count_ < task_config_.hold_on_nudge_obstacle_count()) {
         ADEBUG << "Still Nudge of Last Obstalce.";
         *is_lane_borrow = true;
-        *nudge_obstacle_id = nudge_obstacle_id_last;
+        if (ObstacleLive(nudge_obstacle_id_last)) {
+          *nudge_obstacle_id = nudge_obstacle_id_last;
+        }
         *direction = direction_last;
         *lane_borrow_start_time = internal_->planning_status().
             lane_borrow_status().lane_borrow_start_time();
@@ -807,6 +809,15 @@ void LaneBorrowDecider::Arbitration(
     *path_id = "";
     return;
   }  
+}
+
+bool LaneBorrowDecider::ObstacleLive(const std::string& id) {
+  for (const auto* iter : reference_line_info_->path_decision()->obstacles().Items()) {
+    if (iter->id() == id) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void LaneBorrowDecider::ResetLateralShiftStatus(
