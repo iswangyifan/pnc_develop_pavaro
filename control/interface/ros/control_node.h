@@ -61,7 +61,7 @@ class ControlNode : public rclcpp::Node {
       localization_reader_;
   rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
       chassis_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
+  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       vehicle_body_reader_;
 //   rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
 //       trailer_angle_reader_;

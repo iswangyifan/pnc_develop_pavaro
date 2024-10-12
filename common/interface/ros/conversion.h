@@ -18,6 +18,7 @@
 // chassis message
 #include "chassis.pb.h"
 #include "chassis_msgs/msg/chassis_info.hpp"
+#include "chassis_msgs/msg/vehicle_body_info.hpp"
 
 // control message
 #include "control.pb.h"

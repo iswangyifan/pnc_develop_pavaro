@@ -27,19 +27,19 @@ void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
 
   // gear
   switch (msg->gear_position) {
-    case chassis_msgs::msg::GearBoxInfo::GEAR_UNKNOWN:
+    case chassis_msgs::msg::ChassisInfo::GEAR_UNKNOWN:
       proto->set_gear(GearPosition::GEAR_UNKNOWN);
       break;
-    case chassis_msgs::msg::GearBoxInfo::GEAR_P:
+    case chassis_msgs::msg::ChassisInfo::GEAR_P:
       proto->set_gear(GearPosition::GEAR_P);
       break;
-    case chassis_msgs::msg::GearBoxInfo::GEAR_R:
+    case chassis_msgs::msg::ChassisInfo::GEAR_R:
       proto->set_gear(GearPosition::GEAR_R);
       break;
-    case chassis_msgs::msg::GearBoxInfo::GEAR_N:
+    case chassis_msgs::msg::ChassisInfo::GEAR_N:
       proto->set_gear(GearPosition::GEAR_N);
       break;
-    case chassis_msgs::msg::GearBoxInfo::GEAR_D:
+    case chassis_msgs::msg::ChassisInfo::GEAR_D:
       proto->set_gear(GearPosition::GEAR_D);
       break;
     default:
@@ -106,22 +106,22 @@ void ControlConversion(const control::ControlCommand& proto,
   // gear
   switch (proto.gear()) {
     case GearPosition::GEAR_UNKNOWN:
-      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_UNKNOWN;
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_UNKNOWN;
       break;
     case GearPosition::GEAR_P:
-      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_P;
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_P;
       break;
     case GearPosition::GEAR_R:
-      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_R;
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_R;
       break;
     case GearPosition::GEAR_N:
-      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_N;
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_N;
       break;
     case GearPosition::GEAR_D:
-      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_D;
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_D;
       break;
     default:
-      msg->gear_position = chassis_msgs::msg::GearBoxInfo::GEAR_UNKNOWN;
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_UNKNOWN;
       break;
   }
 

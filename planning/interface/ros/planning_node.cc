@@ -79,31 +79,6 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
           GenerateSubOpt());
 
   // 5. Subscripte chassis
-  // std::string brake_topic = "/data_interface/chassis/brake";
-  // sub_brake_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
-  //     brake_topic, 10,
-  //     std::bind(&PlanningNode::brake_callback, this, std::placeholders::_1),
-  //     GenerateSubOpt());
-
-  // std::string throttle_topic = "/data_interface/chassis/throttle";
-  // sub_throttle_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
-  //     throttle_topic, 10,
-  //     std::bind(&PlanningNode::throttle_callback, this, std::placeholders::_1),
-  //     GenerateSubOpt());
-
-  // std::string steer_topic = "/data_interface/chassis/steer";
-  // sub_steer_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
-  //     steer_topic, 10,
-  //     std::bind(&PlanningNode::steer_callback, this, std::placeholders::_1),
-  //     GenerateSubOpt());
-
-  // std::string vehicle_speed_topic = "/data_interface/chassis/vehicle_speed";
-  // sub_vehicle_speed_ =
-  //     this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
-  //         vehicle_speed_topic, 10,
-  //         std::bind(&PlanningNode::vehicle_speed_callback, this,
-  //                   std::placeholders::_1),
-  //         GenerateSubOpt());
   std::string chassis_info_topic = "data_interface/chassis/chassis_info";
   sub_chassis_info_ = this->create_subscription<chassis_msgs::msg::ChassisInfo>(
       chassis_info_topic, 10,
@@ -118,13 +93,6 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
           std::bind(&PlanningNode::vehicle_body_callback, this,
                     std::placeholders::_1),
           GenerateSubOpt());
-
-  // std::string gear_box_topic = "/data_interface/chassis/gear";
-  // sub_gear_box_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
-  //     gear_box_topic, 10,
-  //     std::bind(&PlanningNode::gear_box_callback, this, std::placeholders::_1),
-  //     GenerateSubOpt());
-
   // 6. Subscripte panel cmd
   std::string panel_cmd_topic = "/pnc/panel_cmd";
   sub_panel_cmd_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
@@ -304,62 +272,18 @@ void PlanningNode::localization_callback(
   deepway::pnc::LocalizationConversion(msg, local_view_.localization.get());
 }
 
-// void PlanningNode::brake_callback(
-//     const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
-//   std::unique_lock<std::shared_mutex> lock(
-//       deepway::planning::LocalView::chassis_info_brake_mutex);
-//   deepway::pnc::BrakeInfoConversion(
-//       msg, local_view_.chassis_info->mutable_brake_info());
-// }
-
-// void PlanningNode::throttle_callback(
-//     const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
-//   std::unique_lock<std::shared_mutex> lock(
-//       deepway::planning::LocalView::chassis_info_throttle_mutex);
-//   deepway::pnc::ThrottleInfoConversion(
-//       msg, local_view_.chassis_info->mutable_throttle_info());
-// }
-
-// void PlanningNode::steer_callback(
-//     const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
-//   std::unique_lock<std::shared_mutex> lock(
-//       deepway::planning::LocalView::chassis_info_steer_mutex);
-//   deepway::pnc::SteerInfoConversion(
-//       msg, local_view_.chassis_info->mutable_steer_info());
-// }
-
-// void PlanningNode::vehicle_speed_callback(
-//     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
-//   std::unique_lock<std::shared_mutex> lock(
-//       deepway::planning::LocalView::chassis_info_vehiclespeed_mutex);
-//   deepway::pnc::VehicleSpeedInfoConversion(
-//       msg, local_view_.chassis_info->mutable_vehicle_speed_info());
-// }
-
 void PlanningNode::chassis_info_callback(
     const chassis_msgs::msg::ChassisInfo::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::LocalView::chassis_info_brake_mutex);
+      deepway::planning::LocalView::chassis_info_mutex);
   deepway::pnc::BrakeInfoConversion(
       msg, local_view_.chassis_info->mutable_brake_info());
-
-  std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::LocalView::chassis_info_throttle_mutex);
   deepway::pnc::ThrottleInfoConversion(
       msg, local_view_.chassis_info->mutable_throttle_info());
-
-  std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::LocalView::chassis_info_steer_mutex);
   deepway::pnc::SteerInfoConversion(
       msg, local_view_.chassis_info->mutable_steer_info());
-
-  std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::LocalView::chassis_info_vehiclespeed_mutex);
   deepway::pnc::VehicleSpeedInfoConversion(
       msg, local_view_.chassis_info->mutable_vehicle_speed_info());
-
-  std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::LocalView::chassis_info_gearbox_mutex);
   deepway::pnc::GearBoxInfoConversion(
       msg, local_view_.chassis_info->mutable_gear_info());
 }
@@ -375,14 +299,6 @@ void PlanningNode::vehicle_body_callback(
       deepway::planning::LocalView::hnp_status_mutex);
   deepway::pnc::HNPStatusConversion(msg, local_view_.HNP_status.get());
 }
-
-// void PlanningNode::gear_box_callback(
-//     const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-//   std::unique_lock<std::shared_mutex> lock(
-//       deepway::planning::LocalView::chassis_info_gearbox_mutex);
-//   deepway::pnc::GearBoxInfoConversion(
-//       msg, local_view_.chassis_info->mutable_gear_info());
-// }
 
 void PlanningNode::panel_cmd_callback(
     const geometry_msgs::msg::PoseStamped msg) {

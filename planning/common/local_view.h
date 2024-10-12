@@ -30,12 +30,8 @@ struct LaneChangeByPaddle{
 
 struct LocalView {
   static inline std::shared_mutex prediction_obstacles_mutex = {};
-  static inline std::shared_mutex chassis_info_brake_mutex = {};
-  static inline std::shared_mutex chassis_info_throttle_mutex = {};
-  static inline std::shared_mutex chassis_info_steer_mutex = {};
-  static inline std::shared_mutex chassis_info_vehiclespeed_mutex = {};
+  static inline std::shared_mutex chassis_info_mutex = {};
   static inline std::shared_mutex chassis_info_vehiclebody_mutex = {};
-  static inline std::shared_mutex chassis_info_gearbox_mutex = {};
   static inline std::shared_mutex localization_mutex = {};
   static inline std::shared_mutex trailer_detection_mutex = {};
   static inline std::shared_mutex em_lanes_mutex = {};
@@ -70,13 +66,8 @@ struct LocalView {
       }
     }
     if (local_view.chassis_info) {
-      std::shared_lock<std::shared_mutex> lock1(chassis_info_brake_mutex);
-      std::shared_lock<std::shared_mutex> lock2(chassis_info_throttle_mutex);
-      std::shared_lock<std::shared_mutex> lock3(chassis_info_steer_mutex);
-      std::shared_lock<std::shared_mutex> lock4(
-          chassis_info_vehiclespeed_mutex);
-      std::shared_lock<std::shared_mutex> lock5(chassis_info_vehiclebody_mutex);
-      std::shared_lock<std::shared_mutex> lock6(chassis_info_gearbox_mutex);
+      std::shared_lock<std::shared_mutex> lock1(chassis_info_mutex);
+      std::shared_lock<std::shared_mutex> lock2(chassis_info_vehiclebody_mutex);
       if (this->chassis_info) {
         *(this->chassis_info) = *(local_view.chassis_info);
       } else {

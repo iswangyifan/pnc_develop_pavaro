@@ -11,10 +11,6 @@
 #include "planning.h"
 #include "rclcpp/rclcpp.hpp"
 // ros interface msgs
-// #include "chassis_msgs/msg/brake_info.hpp"
-// #include "chassis_msgs/msg/gear_box_info.hpp"
-// #include "chassis_msgs/msg/steer_info.hpp"
-// #include "chassis_msgs/msg/throttle_info.hpp"
 #include "chassis_msgs/msg/chassis_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
 // #include "chassis_msgs/msg/vehicle_speed_info.hpp"
@@ -50,27 +46,22 @@ class PlanningNode : public rclcpp::Node {
   void localization_callback(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
 
-  // void brake_callback(const chassis_msgs::msg::BrakeInfo::SharedPtr msg);
-  // void throttle_callback(const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
-  // void steer_callback(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
-  // void vehicle_speed_callback(
-  //     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
   void chassis_info_callback(
       const chassis_msgs::msg::ChassisInfo::SharedPtr msg);
   void vehicle_body_callback(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
-  // void gear_box_callback(const chassis_msgs::msg::GearBoxInfo::SharedPtr msg);
 
   void panel_cmd_callback(const geometry_msgs::msg::PoseStamped msg);
 
   void routing_callback(const routing_msgs::msg::RoutingInfo::SharedPtr msg);
 
-  void traffic_lights_callback(const perception_nn_msgs::msg::Objects::SharedPtr msg);
+  void traffic_lights_callback(
+      const perception_nn_msgs::msg::Objects::SharedPtr msg);
 
-//   void lead_vehilce_callback(
-//       const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg);
+  //   void lead_vehilce_callback(
+  //       const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg);
 
-//   void follow_vehicle_callback();
+  //   void follow_vehicle_callback();
 
   void PublishDebugMarker();
 
@@ -86,33 +77,27 @@ class PlanningNode : public rclcpp::Node {
       sub_prediction_;
   rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       sub_trailer_detection_;
-  rclcpp::Subscription<perception_em_msgs::msg::EmLanes>::SharedPtr sub_emlanes_;
+  rclcpp::Subscription<perception_em_msgs::msg::EmLanes>::SharedPtr
+      sub_emlanes_;
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       sub_localization_;
   // chassis info
-  // rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr sub_brake_;
-  // rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
-  //     sub_throttle_;
-  // rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr sub_steer_;
-  // rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
-  //     sub_vehicle_speed_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       sub_vehicle_body_;
-  // rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr sub_gear_box_;
-  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr sub_chassis_info_;
+  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
+      sub_chassis_info_;
 
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
       sub_panel_cmd_;
-  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr
-      sub_routing_;
+  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr sub_routing_;
 
   rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
       sub_traffic_lights_;
 
-//   rclcpp::Subscription<perception_nn_msgs::msg::PredictionLeadVehicle>::SharedPtr
-//       sub_lead_vehicle_;
+  //   rclcpp::Subscription<perception_nn_msgs::msg::PredictionLeadVehicle>::SharedPtr
+  //       sub_lead_vehicle_;
 
-    // Publisher
+  // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       pub_debug_marker_;
