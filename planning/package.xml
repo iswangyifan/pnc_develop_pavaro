@@ -22,6 +22,7 @@
   <depend>planning_msgs</depend>
   <depend>routing_msgs</depend>
   <depend>perception_nn_msgs</depend> 
+  <depend>platoon_control_msgs</depend>
   <depend>logutility</depend>
   <depend>pnc_common_package</depend>
   <depend>rclcpp_components</depend>

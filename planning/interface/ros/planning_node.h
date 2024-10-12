@@ -22,6 +22,7 @@
 #include "planning_msgs/msg/planning.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "perception_nn_msgs/msg/objects.hpp"
+#include "platoon_control_msgs/msg/psm_state.hpp"
 
 class PlanningNode : public rclcpp::Node {
  public:
@@ -62,6 +63,8 @@ class PlanningNode : public rclcpp::Node {
 
   //   void follow_vehicle_callback();
 
+  void platoon_state_callback(const platoon_control_msgs::msg::PsmState::SharedPtr msg);
+
   void PublishDebugMarker();
 
   void GetDestinationFromConfigs();
@@ -95,6 +98,9 @@ class PlanningNode : public rclcpp::Node {
 
   //   rclcpp::Subscription<perception_nn_msgs::msg::PredictionLeadVehicle>::SharedPtr
   //       sub_lead_vehicle_;
+
+  rclcpp::Subscription<platoon_control_msgs::msg::PsmState>::SharedPtr
+      sub_platoon_state_;
 
   // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;

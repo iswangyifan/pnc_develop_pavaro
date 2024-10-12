@@ -1,0 +1,36 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+
+message PlatoonState{
+  enum State {
+    // for both
+    OFF = 0;
+    REJECT = 1;
+    READY = 2;
+    // for leader
+    LEADER_JOIN_INVITATION = 3;
+    LEADER_JOIN_COMMAND = 4;
+    LEADER_JOIN_COMPLETE = 5;
+    LEADER_PLATOONING = 6;
+    LEADER_JOIN_FAILURE = 7;
+    LEADER_LEAVE_MANOEUVRE = 8;
+    LEADER_LEAVE_OPERATION = 9;
+    LEADER_LEAVE_FAILURE = 10;
+    // for follower
+    FOLLOW_JOIN_OPERATION = 11;
+    FOLLOW_JOIN_MANOEUVRE = 12;
+    FOLLOW_PLATOONING = 13;
+    FOLLOW_JOIN_FAILURE = 14;
+    FOLLOW_LEAVE_MANOEUVRE = 15;
+    FOLLOW_LEAVE_OPERATION = 16;
+    FOLLOW_LEAVE_FAILURE = 17;
+    // for both
+    FAILURE = 18;
+  };
+
+  optional Header header = 1;
+  optional State state = 2;
+}

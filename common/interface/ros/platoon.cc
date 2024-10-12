@@ -15,6 +15,15 @@ namespace pnc {
 // void FollowVehiclesConversion(
 //     FollowVehicle* const proto_ptr);
 
+void PlatoonStateConversion(
+    const platoon_control_msgs::msg::PsmState::SharedPtr msg_ptr,
+    PlatoonState* proto_ptr) {
+  // header
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
+  if (msg_ptr->psm_state == platoon_control_msgs::msg::PsmState::OFF) {
+    proto_ptr->set_state(PlatoonState::OFF);
+  }
+}
 
 } // namespace pnc
 } // namespace deepway
