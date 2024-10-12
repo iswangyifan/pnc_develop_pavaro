@@ -70,6 +70,10 @@ enum class ErrorType : uint64_t {
   kReferenceLineEmpty = 1UL << 30,
   kHasReferenceLineFailed = 1UL << 31,
 
+  //Chassis
+  KChassisInfoLost = 1UL << 32,
+  KChassisInfoDelay = 1UL << 33,
+
 };
 
 class Alarm {
@@ -254,6 +258,14 @@ class Alarm {
 
     if (error_code >> 31 & just_num == 1) {
       error_string.append("HasReferenceLineFailed ");
+    }
+
+    if (error_code >> 32 & just_num == 1) {
+      error_string.append("ChassisInfoLost ");
+    }
+
+    if (error_code >> 33 & just_num == 1) {
+      error_string.append("ChassisInfoDelay ");
     }
     
     return error_string;
