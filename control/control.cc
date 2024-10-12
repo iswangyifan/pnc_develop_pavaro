@@ -4,13 +4,8 @@
 
 #include "control.h"
 
-#include "chassis_msgs/msg/brake_info.hpp"
-#include "chassis_msgs/msg/gear_box_info.hpp"
-#include "chassis_msgs/msg/steer_info.hpp"
-#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/chassis_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "chassis_msgs/msg/vehicle_speed_info.hpp"
-#include "chassis_msgs/msg/wheel_speed_info.hpp"
 #include "common/file/file.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"

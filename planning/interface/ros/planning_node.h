@@ -13,7 +13,6 @@
 // ros interface msgs
 #include "chassis_msgs/msg/chassis_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
-// #include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_em_msgs/msg/em_lanes.hpp"
