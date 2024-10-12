@@ -53,6 +53,7 @@ find_package(perception_em_msgs REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
 find_package(logutility REQUIRED)
 find_package(perception_nn_msgs REQUIRED)
+find_package(platoon_control_msgs REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(pnc_common_package REQUIRED) 
 find_package(absl REQUIRED)
@@ -157,6 +158,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
                         tf2_ros
                         perception_em_msgs
                         perception_nn_msgs
+                        platoon_control_msgs
                         rclcpp_components
                         pnc_common_package
                         routing_msgs
@@ -188,6 +190,7 @@ ament_target_dependencies(${PROJECT_NAME_LIB}
                         tf2_ros
                         perception_em_msgs
                         perception_nn_msgs
+                        platoon_control_msgs
                         rclcpp_components
                         pnc_common_package
                         routing_msgs

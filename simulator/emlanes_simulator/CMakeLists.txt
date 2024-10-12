@@ -33,6 +33,7 @@ find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)  
 find_package(tf2 REQUIRED)
 find_package(perception_nn_msgs REQUIRED) 
+find_package(platoon_control_msgs REQUIRED) 
 
 execute_process(
         COMMAND git rev-parse --short HEAD
@@ -87,6 +88,7 @@ ament_target_dependencies(
   tf2
   perception_em_msgs
   perception_nn_msgs
+  platoon_control_msgs
   planning_msgs
   routing_msgs
   pnc_common_package

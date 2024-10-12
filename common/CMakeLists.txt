@@ -50,6 +50,7 @@ find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)  
 find_package(tf2 REQUIRED)
 find_package(perception_nn_msgs REQUIRED) 
+find_package(platoon_control_msgs REQUIRED)
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 
@@ -88,6 +89,7 @@ ament_target_dependencies(pnc_common
     rclcpp
     perception_em_msgs
     perception_nn_msgs
+    platoon_control_msgs
     planning_msgs
     routing_msgs
 )

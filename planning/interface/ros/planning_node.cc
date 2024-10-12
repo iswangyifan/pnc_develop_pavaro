@@ -120,6 +120,14 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
   //   std::bind(&PlanningNode::lead_vehilce_callback, this, std::placeholders::_1),
   //     GenerateSubOpt());
 
+  // 10. Subscribe platoon state
+  std::string platoon_state_topic = "/psc/state_output";
+  sub_platoon_state_ = this->create_subscription<platoon_control_msgs::msg::PsmState>(
+          platoon_state_topic, 10,
+          std::bind(&PlanningNode::platoon_state_callback, this,
+                    std::placeholders::_1),
+          GenerateSubOpt());
+
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
   pub_planning_ =
@@ -248,6 +256,12 @@ void PlanningNode::prediction_callback(
 // void PlanningNode::follow_vehicle_callback() {
 //   deepway::pnc::FollowVehiclesConversion(msg,local_view_.follow_vehicle.get());
 // }
+
+ void PlanningNode::platoon_state_callback(const platoon_control_msgs::msg::PsmState::SharedPtr msg) {
+    std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::platoon_state_mutex);
+  deepway::pnc::PlatoonStateConversion(msg, local_view_.platoon_state.get());
+ }
 
 void PlanningNode::trailer_detection_callback(
     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {

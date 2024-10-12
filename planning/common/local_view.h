@@ -19,6 +19,7 @@
 #include "platoon.pb.h"
 #include "lead_vehicle.pb.h"
 #include "follow_vehicle.pb.h"
+#include "platoon_state.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -41,6 +42,7 @@ struct LocalView {
   static inline std::shared_mutex traffic_lights_mutex = {};
   static inline std::shared_mutex lead_vehicle_mutex = {};
   static inline std::shared_mutex follow_vehicle_mutex = {};
+  static inline std::shared_mutex platoon_state_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -53,6 +55,7 @@ struct LocalView {
   std::shared_ptr<pnc::TrafficLights> traffic_lights;
   std::shared_ptr<pnc::LeadVehicle> lead_vehicle;
   std::shared_ptr<pnc::FollowVehicle> follow_vehicle;
+  std::shared_ptr<pnc::PlatoonState> platoon_state;
   
 
   LocalView& operator=(const LocalView& local_view) {
@@ -151,6 +154,15 @@ struct LocalView {
       } else {
         this->follow_vehicle =
             std::make_shared<pnc::FollowVehicle>(*(local_view.follow_vehicle));
+      }
+    }
+    if (local_view.platoon_state) {
+      std::shared_lock<std::shared_mutex> lock(platoon_state_mutex);
+      if (this->platoon_state) {
+        *(this->platoon_state) = *(local_view.platoon_state);
+      } else {
+        this->platoon_state =
+            std::make_shared<pnc::PlatoonState>(*(local_view.platoon_state));
       }
     }
     return *this;

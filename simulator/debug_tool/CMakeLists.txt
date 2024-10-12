@@ -41,6 +41,7 @@ find_package(common_msgs REQUIRED)
 find_package(chassis_msgs REQUIRED)
 find_package(rviz_2d_overlay_msgs REQUIRED)
 find_package(logutility REQUIRED)
+find_package(platoon_control_msgs REQUIRED)
 
 find_package(pnc_common_package REQUIRED)
 
@@ -116,6 +117,7 @@ ament_target_dependencies(planning_debug_tool_node
         tf2
         perception_em_msgs
         perception_nn_msgs
+        platoon_control_msgs
         planning_msgs
         routing_msgs
         pnc_common_package
@@ -147,6 +149,7 @@ ament_target_dependencies(planning_debug_tool_component
         tf2
         perception_em_msgs
         perception_nn_msgs
+        platoon_control_msgs
         planning_msgs
         routing_msgs
         pnc_common_package
@@ -180,6 +183,7 @@ ament_target_dependencies(control_debug_tool_node
         tf2
         perception_em_msgs
         perception_nn_msgs
+        platoon_control_msgs
         planning_msgs
         routing_msgs
         pnc_common_package
@@ -212,6 +216,7 @@ ament_target_dependencies(control_debug_tool_component
         tf2
         perception_em_msgs
         perception_nn_msgs
+        platoon_control_msgs
         planning_msgs
         routing_msgs
         pnc_common_package

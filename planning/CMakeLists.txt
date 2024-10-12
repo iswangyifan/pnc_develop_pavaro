@@ -52,6 +52,7 @@ find_package(chassis_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(perception_em_msgs REQUIRED)
+find_package(platoon_control_msgs REQUIRED)
 find_package(planning_msgs REQUIRED)
 find_package(routing_msgs REQUIRED)
 find_package(logutility REQUIRED)
@@ -146,6 +147,7 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
         tf2
         perception_em_msgs
         perception_nn_msgs
+        platoon_control_msgs
         planning_msgs
         routing_msgs
         pnc_common_package
@@ -179,6 +181,7 @@ ament_target_dependencies(${PROJECT_NAME_LIB}
         tf2
         perception_em_msgs
         perception_nn_msgs
+        platoon_control_msgs
         planning_msgs
         routing_msgs
         pnc_common_package
