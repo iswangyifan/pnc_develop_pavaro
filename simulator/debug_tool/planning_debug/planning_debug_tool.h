@@ -9,10 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "chassis_msgs/msg/steer_info.hpp"
-#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/chassis_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
 #include "common/logger/glog_helper.h"
@@ -94,21 +92,9 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::VehicleBodyCallback, this,
                       std::placeholders::_1));
 
-    steer_info_sub_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
-        "/data_interface/chassis/steer", 1,
-        std::bind(&DebugTool::SteerInfoCallback, this, std::placeholders::_1));
-
-    vehicle_speed_info_sub_ =
-        this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
-            "/data_interface/chassis/vehicle_speed", 10,
-            std::bind(&DebugTool::VehicleSpeedInfoCallback, this,
-                      std::placeholders::_1));
-
-    throttle_info_sub_ =
-        this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
-            "/data_interface/chassis/throttle", 1,
-            std::bind(&DebugTool::ThrottleInfoCallback, this,
-                      std::placeholders::_1));
+    chassis_info_sub_ = this->create_subscription<chassis_msgs::msg::ChassisInfo>(
+        "/data_interface/chassis/chassis_info", 1,
+        std::bind(&DebugTool::ChassisInfoCallback, this, std::placeholders::_1));
 
     em_obstacles_sub_ =
         this->create_subscription<perception_em_msgs::msg::EmObstacles>(
@@ -211,13 +197,7 @@ class DebugTool : public rclcpp::Node {
   void VehicleBodyCallback(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
 
-  void SteerInfoCallback(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
-
-  void VehicleSpeedInfoCallback(
-      const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
-
-  void ThrottleInfoCallback(
-      const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
+  void ChassisInfoCallback(const chassis_msgs::msg::ChassisInfo::SharedPtr msg);
 
   void EmObstaclesCallback(
       const perception_em_msgs::msg::EmObstacles::SharedPtr msg);
@@ -269,11 +249,8 @@ class DebugTool : public rclcpp::Node {
       traffic_lights_sub_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       vehicle_body_sub_;
-  rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_info_sub_;
-  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
-      throttle_info_sub_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
-      vehicle_speed_info_sub_;
+  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
+      chassis_info_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::EmObstacles>::SharedPtr
       em_obstacles_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
@@ -325,10 +302,7 @@ class DebugTool : public rclcpp::Node {
   double theta_1_ = 0.0;
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
-  std::unique_ptr<chassis_msgs::msg::SteerInfo> steer_info_ = nullptr;
-  std::unique_ptr<chassis_msgs::msg::ThrottleInfo> throttle_info_ = nullptr;
-  std::unique_ptr<chassis_msgs::msg::VehicleSpeedInfo> vehicle_speed_info_ =
-      nullptr;
+  std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   std::tuple<double, double, int> routing_info_;

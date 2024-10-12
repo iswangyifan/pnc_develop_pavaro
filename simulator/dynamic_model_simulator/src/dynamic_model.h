@@ -5,13 +5,8 @@
 #ifndef SIMULATOR_DYNAMIC_MODEL_H_
 #define SIMULATOR_DYNAMIC_MODEL_H_
 
-#include "chassis_msgs/msg/brake_info.hpp"
-#include "chassis_msgs/msg/gear_box_info.hpp"
-#include "chassis_msgs/msg/steer_info.hpp"
-#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/chassis_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "chassis_msgs/msg/vehicle_speed_info.hpp"
-#include "chassis_msgs/msg/wheel_speed_info.hpp"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
@@ -83,20 +78,10 @@ class DynamicModelNode : public rclcpp::Node {
 
   rclcpp::Publisher<localization_msgs::msg::LocalizeOutput>::SharedPtr loc_pub_;
 
-  rclcpp::Publisher<chassis_msgs::msg::BrakeInfo>::SharedPtr
-      chassis_brakeinfo_pub_;
-  rclcpp::Publisher<chassis_msgs::msg::GearBoxInfo>::SharedPtr
-      chassis_gearboxinfo_pub_;
-  rclcpp::Publisher<chassis_msgs::msg::ThrottleInfo>::SharedPtr
-      chassis_throttleinfo_pub_;
-  rclcpp::Publisher<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
-      chassis_vehiclespeedinfo_pub_;
-  rclcpp::Publisher<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
-      chassis_wheelspeedinfo_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::ChassisInfo>::SharedPtr
+      chassis_info_pub_;
   rclcpp::Publisher<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       chassis_vehiclebodyinfo_pub_;
-  rclcpp::Publisher<chassis_msgs::msg::SteerInfo>::SharedPtr
-      chassis_steerinfo_pub_;
 
   rclcpp::Publisher<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       trailer_pose_pub_;

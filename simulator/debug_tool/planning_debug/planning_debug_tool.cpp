@@ -548,31 +548,12 @@ void DebugTool::VehicleBodyCallback(
   }
 }
 
-void DebugTool::SteerInfoCallback(
-    const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
-  if (!steer_info_) {
-    steer_info_ = std::make_unique<chassis_msgs::msg::SteerInfo>(*msg);
+void DebugTool::ChassisInfoCallback(
+    const chassis_msgs::msg::ChassisInfo::SharedPtr msg) {
+  if (!chassis_info_) {
+    chassis_info_ = std::make_unique<chassis_msgs::msg::ChassisInfo>(*msg);
   } else {
-    *steer_info_ = *msg;
-  }
-}
-
-void DebugTool::VehicleSpeedInfoCallback(
-    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
-  if (!vehicle_speed_info_) {
-    vehicle_speed_info_ =
-        std::make_unique<chassis_msgs::msg::VehicleSpeedInfo>(*msg);
-  } else {
-    *vehicle_speed_info_ = *msg;
-  }
-}
-
-void DebugTool::ThrottleInfoCallback(
-    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
-  if (!throttle_info_) {
-    throttle_info_ = std::make_unique<chassis_msgs::msg::ThrottleInfo>(*msg);
-  } else {
-    *throttle_info_ = *msg;
+    *chassis_info_ = *msg;
   }
 }
 
@@ -1640,8 +1621,8 @@ void DebugTool::PublishChassisOverlayText() {
         << "km/h)"
         << "\n";
   }
-  if (vehicle_speed_info_) {
-    chassis_ss << "a: " << vehicle_speed_info_->acceleration << "\n";
+  if (chassis_info_) {
+    chassis_ss << "a: " << chassis_info_->acceleration << "\n";
   }
 
   if (vehicle_body_) {
@@ -1650,15 +1631,6 @@ void DebugTool::PublishChassisOverlayText() {
     chassis_ss << "hnp_work_status: " << int(vehicle_body_->hnp_work_status)
                << "\n";
   }
-  // if (steer_info_) {
-  //   chassis_ss << "steer_override: "
-  //              << (steer_info_->steer_override ? "True" : "False") << "\n";
-  // }
-  // if (throttle_info_) {
-  //   chassis_ss << "throttle_override: "
-  //              << (throttle_info_->throttle_override ? "True" : "False")
-  //              << "\n";
-  // }
 
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;
