@@ -13,13 +13,8 @@
 #include "rclcpp/rclcpp.hpp"
 
 // ros msgs
-#include "chassis_msgs/msg/brake_info.hpp"
-#include "chassis_msgs/msg/gear_box_info.hpp"
-#include "chassis_msgs/msg/steer_info.hpp"
-#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/chassis_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "chassis_msgs/msg/vehicle_speed_info.hpp"
-#include "chassis_msgs/msg/wheel_speed_info.hpp"
 #include "control_msgs/msg/control.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_em_msgs/msg/trailer_detection.hpp"
@@ -48,14 +43,7 @@ class ControlNode : public rclcpp::Node {
 //       const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
 
   // chassis info
-  void GetBrakeInfo(const chassis_msgs::msg::BrakeInfo::SharedPtr msg);
-  void GetGearBoxInfo(const chassis_msgs::msg::GearBoxInfo::SharedPtr msg);
-  void GetThrottleInfo(const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
-  void GetSteerInfo(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
-  void GetVehicleSpeedInfo(
-      const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
-  void GetWheelSpeedInfo(
-      const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg);
+  void GetChassisInfo(const chassis_msgs::msg::ChassisInfo::SharedPtr msg);
   void GetVehicleBodyInfo(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
 
@@ -71,17 +59,9 @@ class ControlNode : public rclcpp::Node {
       trajectory_reader_;
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       localization_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr brake_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr
-      gear_box_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
-      throttle_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr steer_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
-      vehicle_speed_reader_;
-//   rclcpp::Subscription<chassis_msgs::msg::WheelSpeedInfo>::SharedPtr
-//       wheel_speed_reader_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
+      chassis_reader_;
+  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
       vehicle_body_reader_;
 //   rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
 //       trailer_angle_reader_;
