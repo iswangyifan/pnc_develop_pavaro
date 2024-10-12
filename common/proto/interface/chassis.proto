@@ -132,10 +132,11 @@ message VehicleBodyInfo {
 }
 
 message ChassisInfo {
-  optional BrakeInfo brake_info = 1;
-  optional GearBoxInfo gear_info = 2;
-  optional SteerInfo steer_info = 3;
-  optional ThrottleInfo throttle_info = 4;
-  optional VehicleSpeedInfo vehicle_speed_info = 5;
-  optional VehicleBodyInfo vehicle_body_info = 6;
+  // optional Header header = 1;
+  optional BrakeInfo brake_info = 2;
+  optional GearBoxInfo gear_info = 3;
+  optional SteerInfo steer_info = 4;
+  optional ThrottleInfo throttle_info = 5;
+  optional VehicleSpeedInfo vehicle_speed_info = 6;
+  optional VehicleBodyInfo vehicle_body_info = 7;
 }

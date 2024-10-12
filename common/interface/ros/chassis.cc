@@ -26,6 +26,7 @@ void BrakeInfoConversion(
 void ThrottleInfoConversion(
     const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     ThrottleInfo* const proto_ptr) {
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_pedal_output(msg_ptr->pedal_output);
   proto_ptr->set_pedal_command(msg_ptr->pedal_command);
   proto_ptr->set_motor_torque_vaild(msg_ptr->motor_torque_vaild);
@@ -41,6 +42,7 @@ void ThrottleInfoConversion(
 void SteerInfoConversion(
     const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     SteerInfo* const proto_ptr) {
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_steer_angle_isvalid(msg_ptr->steer_angle_isvalid);
   proto_ptr->set_steer_angle_command(msg_ptr->steer_angle_command);
   proto_ptr->set_steer_angle_actual(msg_ptr->steer_angle_actual);
@@ -54,6 +56,7 @@ void SteerInfoConversion(
 void VehicleSpeedInfoConversion(
     const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     VehicleSpeedInfo* const proto_ptr) {
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_isvalid(msg_ptr->isvalid);
   proto_ptr->set_speed(msg_ptr->speed);
   proto_ptr->set_acceleration(msg_ptr->acceleration);
@@ -76,6 +79,7 @@ void VehicleBodyInfoConversion(
 void GearBoxInfoConversion(
     const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     GearBoxInfo* const proto_ptr) {
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   proto_ptr->set_gearbox_command(
       static_cast<GearPosition>(msg_ptr->gearbox_command));
   proto_ptr->set_gearbox_actual(
