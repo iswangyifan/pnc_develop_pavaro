@@ -11,12 +11,13 @@
 #include "planning.h"
 #include "rclcpp/rclcpp.hpp"
 // ros interface msgs
-#include "chassis_msgs/msg/brake_info.hpp"
-#include "chassis_msgs/msg/gear_box_info.hpp"
-#include "chassis_msgs/msg/steer_info.hpp"
-#include "chassis_msgs/msg/throttle_info.hpp"
+// #include "chassis_msgs/msg/brake_info.hpp"
+// #include "chassis_msgs/msg/gear_box_info.hpp"
+// #include "chassis_msgs/msg/steer_info.hpp"
+// #include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/chassis_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "chassis_msgs/msg/vehicle_speed_info.hpp"
+// #include "chassis_msgs/msg/vehicle_speed_info.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_em_msgs/msg/em_lanes.hpp"
@@ -49,14 +50,16 @@ class PlanningNode : public rclcpp::Node {
   void localization_callback(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
 
-  void brake_callback(const chassis_msgs::msg::BrakeInfo::SharedPtr msg);
-  void throttle_callback(const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
-  void steer_callback(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
-  void vehicle_speed_callback(
-      const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
+  // void brake_callback(const chassis_msgs::msg::BrakeInfo::SharedPtr msg);
+  // void throttle_callback(const chassis_msgs::msg::ThrottleInfo::SharedPtr msg);
+  // void steer_callback(const chassis_msgs::msg::SteerInfo::SharedPtr msg);
+  // void vehicle_speed_callback(
+  //     const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg);
+  void chassis_info_callback(
+      const chassis_msgs::msg::ChassisInfo::SharedPtr msg);
   void vehicle_body_callback(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
-  void gear_box_callback(const chassis_msgs::msg::GearBoxInfo::SharedPtr msg);
+  // void gear_box_callback(const chassis_msgs::msg::GearBoxInfo::SharedPtr msg);
 
   void panel_cmd_callback(const geometry_msgs::msg::PoseStamped msg);
 
@@ -87,15 +90,16 @@ class PlanningNode : public rclcpp::Node {
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
       sub_localization_;
   // chassis info
-  rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr sub_brake_;
-  rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
-      sub_throttle_;
-  rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr sub_steer_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
-      sub_vehicle_speed_;
+  // rclcpp::Subscription<chassis_msgs::msg::BrakeInfo>::SharedPtr sub_brake_;
+  // rclcpp::Subscription<chassis_msgs::msg::ThrottleInfo>::SharedPtr
+  //     sub_throttle_;
+  // rclcpp::Subscription<chassis_msgs::msg::SteerInfo>::SharedPtr sub_steer_;
+  // rclcpp::Subscription<chassis_msgs::msg::VehicleSpeedInfo>::SharedPtr
+  //     sub_vehicle_speed_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
       sub_vehicle_body_;
-  rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr sub_gear_box_;
+  // rclcpp::Subscription<chassis_msgs::msg::GearBoxInfo>::SharedPtr sub_gear_box_;
+  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr sub_chassis_info_;
 
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
       sub_panel_cmd_;
