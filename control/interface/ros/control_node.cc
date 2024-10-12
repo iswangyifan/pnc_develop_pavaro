@@ -113,9 +113,9 @@ void ControlNode::GetLocalization(
   //        << std::this_thread::get_id();
 }
 
-void ControlNode::GetBrakeInfo(
-    const chassis_msgs::msg::BrakeInfo::SharedPtr msg) {
-  // ADEBUG << "BrakeInfo message received, num: "
+void ControlNode::GetChassisInfo(
+    const chassis_msgs::msg::ChassisInfo::SharedPtr msg) {
+  // ADEBUG << "ChassisInfo message received, num: "
   //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
@@ -123,68 +123,12 @@ void ControlNode::GetBrakeInfo(
 
   // convert msg to chassis of local view
   BrakeInfoConversion(msg, chassis_info_->mutable_brake_info());
-  // ADEBUG << "GetBrakeInfo thread: " <<
-  // std::this_thread::get_id();
-}
-
-void ControlNode::GetGearBoxInfo(
-    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg) {
-  // ADEBUG << "GearBoxInfo message received, num: " <<
-  // msg->common_header.sequence_num
-  //        << ", receive time : " << std::fixed << std::setprecision(10)
-  //        << deepway::pnc::Time::NowInSeconds() << " s.";
   GearBoxInfoConversion(msg, chassis_info_->mutable_gear_info());
-  // ADEBUG << "GetGearBoxInfo thread: "
-  //        << std::this_thread::get_id();
-}
-
-void ControlNode::GetSteerInfo(
-    const chassis_msgs::msg::SteerInfo::SharedPtr msg) {
-  // ADEBUG << "SteerInfo message received, num: "
-  //        << msg->common_header.sequence_num;
-  // ADEBUG << " receive time : " << std::fixed
-  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-  //        << " s.";
   SteerInfoConversion(msg, chassis_info_->mutable_steer_info());
-
-  // ADEBUG << "GetSteerInfo thread: " <<
-  // std::this_thread::get_id();
-}
-
-void ControlNode::GetThrottleInfo(
-    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg) {
-  // ADEBUG << "ThrottleInfo message received, num: "
-  //        << msg->common_header.sequence_num;
-  // ADEBUG << " receive time : " << std::fixed
-  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-  //        << " s.";
   ThrottleInfoConversion(msg, chassis_info_->mutable_throttle_info());
-  // ADEBUG << "GetThrottleInfo thread: "
-  //        << std::this_thread::get_id();
-}
-void ControlNode::GetVehicleSpeedInfo(
-    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg) {
-  // ADEBUG << "VehicleSpeedInfo message received, num: "
-  //        << msg->common_header.sequence_num;
-  // ADEBUG << " receive time : " << std::fixed
-  //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-  //        << " s.";
   VehicleSpeedInfoConversion(msg, chassis_info_->mutable_vehicle_speed_info());
-  // ADEBUG << "chassis vehicle speed: " << msg->speed;
-
-  // ADEBUG << "GetVehicleSpeedInfo thread: "
-  //        << std::this_thread::get_id();
 }
-// void ControlNode::GetWheelSpeedInfo(
-//     const chassis_msgs::msg::WheelSpeedInfo::SharedPtr msg) {
-//   // ADEBUG << "WheelSpeedInfo message received, num: "
-//   //        << msg->common_header.sequence_num;
-//   // ADEBUG << " receive time : " << std::fixed
-//   //        << std::setprecision(10) << deepway::pnc::Time::NowInSeconds()
-//   //        << " s.";
-//   // ADEBUG << "GetWheelSpeedInfo thread: "
-//   //        << std::this_thread::get_id();
-// }
+
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
   // ADEBUG << "VehicleBodyInfo message received, num: "
@@ -198,6 +142,7 @@ void ControlNode::GetVehicleBodyInfo(
   // ADEBUG << "GetVehicleBodyInfo thread: "
   //        << std::this_thread::get_id();
 }
+
 
 // void ControlNode::GetTrailerDetectionInfo(
 //     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
@@ -225,46 +170,11 @@ void ControlNode::CreateReaders() {
           std::bind(&ControlNode::GetLocalization, this,
                     std::placeholders::_1));
 
-  const std::string brake_topic = "/data_interface/chassis/brake";
-  int brake_qos = 10;
-  brake_reader_ = this->create_subscription<chassis_msgs::msg::BrakeInfo>(
-      brake_topic, brake_qos,
-      std::bind(&ControlNode::GetBrakeInfo, this, std::placeholders::_1));
-
-  const std::string gear_box_topic = "/data_interface/chassis/gear";
-  int gear_box_qos = 10;
-  gear_box_reader_ = this->create_subscription<chassis_msgs::msg::GearBoxInfo>(
-      gear_box_topic, gear_box_qos,
-      std::bind(&ControlNode::GetGearBoxInfo, this, std::placeholders::_1));
-
-  const std::string throttle_topic = "/data_interface/chassis/throttle";
-  int throttle_qos = 10;
-  throttle_reader_ = this->create_subscription<chassis_msgs::msg::ThrottleInfo>(
-      throttle_topic, throttle_qos,
-      std::bind(&ControlNode::GetThrottleInfo, this, std::placeholders::_1));
-
-  const std::string steer_topic = "/data_interface/chassis/steer";
-  int steer_qos = 10;
-  steer_reader_ = this->create_subscription<chassis_msgs::msg::SteerInfo>(
-      steer_topic, steer_qos,
-      std::bind(&ControlNode::GetSteerInfo, this, std::placeholders::_1));
-
-  const std::string vehicle_speed_topic =
-      "/data_interface/chassis/vehicle_speed";
-  int vehicle_speed_qos = 10;
-  vehicle_speed_reader_ =
-      this->create_subscription<chassis_msgs::msg::VehicleSpeedInfo>(
-          vehicle_speed_topic, vehicle_speed_qos,
-          std::bind(&ControlNode::GetVehicleSpeedInfo, this,
-                    std::placeholders::_1));
-
-  // const std::string wheel_speed_topic =
-  // "/data_interface/chassis/wheel_speed"; int wheel_speed_qos = 10;
-  // wheel_speed_reader_ =
-  //     this->create_subscription<chassis_msgs::msg::WheelSpeedInfo>(
-  //         wheel_speed_topic, wheel_speed_qos,
-  //         std::bind(&ControlNode::GetWheelSpeedInfo, this,
-  //                   std::placeholders::_1));
+  const std::string chassis_topic = "/data_interface/chassis/chassis_info";
+  int chassis_qos = 10;
+  chassis_reader_ = this->create_subscription<chassis_msgs::msg::ChassisInfo>(
+      chassis_topic, chassis_qos,
+      std::bind(&ControlNode::GetChassisInfo, this, std::placeholders::_1));
 
   const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   int vehicle_body_qos = 10;

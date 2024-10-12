@@ -17,12 +17,8 @@
 
 // chassis message
 #include "chassis.pb.h"
-#include "chassis_msgs/msg/brake_info.hpp"
-#include "chassis_msgs/msg/gear_box_info.hpp"
-#include "chassis_msgs/msg/steer_info.hpp"
-#include "chassis_msgs/msg/throttle_info.hpp"
+#include "chassis_msgs/msg/chassis_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "chassis_msgs/msg/vehicle_speed_info.hpp"
 
 // control message
 #include "control.pb.h"
@@ -109,18 +105,20 @@ void TrajectoryPointConversion(const TrajectoryPoint& proto,
                                common_msgs::msg::TrajectoryPoint* const msg);
 
 // chassis info message conversion
-void BrakeInfoConversion(const chassis_msgs::msg::BrakeInfo::SharedPtr msg_ptr,
-                         BrakeInfo* const proto_ptr);
+void BrakeInfoConversion(
+    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    BrakeInfo* const proto_ptr);
 
 void ThrottleInfoConversion(
-    const chassis_msgs::msg::ThrottleInfo::SharedPtr msg_ptr,
+    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     ThrottleInfo* const proto_ptr);
 
-void SteerInfoConversion(const chassis_msgs::msg::SteerInfo::SharedPtr msg_ptr,
-                         SteerInfo* const proto_ptr);
+void SteerInfoConversion(
+    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    SteerInfo* const proto_ptr);
 
 void VehicleSpeedInfoConversion(
-    const chassis_msgs::msg::VehicleSpeedInfo::SharedPtr msg_ptr,
+    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     VehicleSpeedInfo* const proto_ptr);
 
 void VehicleBodyInfoConversion(
@@ -128,7 +126,7 @@ void VehicleBodyInfoConversion(
     VehicleBodyInfo* const proto_ptr);
 
 void GearBoxInfoConversion(
-    const chassis_msgs::msg::GearBoxInfo::SharedPtr msg_ptr,
+    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     GearBoxInfo* const proto_ptr);
 
 // control message conversion
