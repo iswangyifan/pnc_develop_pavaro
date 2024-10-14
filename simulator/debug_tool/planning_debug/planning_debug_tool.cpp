@@ -710,6 +710,109 @@ void DebugTool::PredictionObstaclesCallback(
   pred_traj_marker_pub_->publish(marker_array);
 }
 
+void DebugTool::PredictionLeadVehicleCallback(
+    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
+  double x = msg->global_localize_state.x;
+  double y = msg->global_localize_state.y;
+  double theta = msg->global_localize_state.theta;
+
+  visualization_msgs::msg::MarkerArray marker_array;
+  // display tractor model
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  marker_array.markers.push_back(clear_marker);
+
+  visualization_msgs::msg::Marker tractor_marker;
+  // tractor_marker.header.frame_id = "local";
+  tractor_marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    tractor_marker.header.frame_id = "local";
+  }
+  // tractor_marker.header.stamp = this->get_clock()->now();
+  tractor_marker.ns = "lead_vehicle";
+  if (marker_array.markers.empty()) {
+    tractor_marker.id = 0;
+  } else {
+    tractor_marker.id = marker_array.markers.back().id + 1;
+  }
+  tractor_marker.type = 1;
+  tractor_marker.action = 0;
+  tractor_marker.scale.x = tractor_length_;
+  tractor_marker.scale.y = tractor_width_;
+  tractor_marker.scale.z = tractor_height_;
+  // Orange
+  tractor_marker.color.b = 0;
+  tractor_marker.color.g = 0.65;
+  tractor_marker.color.r = 1.0;
+  tractor_marker.color.a = 1.0;
+
+  double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
+  double tractor_box_center_x = shift_dis;
+  double tractor_box_center_y = 0.0;
+  if (FLAGS_use_utm_coordinate) {
+    tractor_box_center_x = x + shift_dis * std::cos(theta);
+    tractor_box_center_y = y + shift_dis * std::sin(theta);
+  }
+  tractor_marker.pose.position.x = tractor_box_center_x;
+  tractor_marker.pose.position.y = tractor_box_center_y;
+  tractor_marker.pose.position.z = 0.0;
+  tf2::Quaternion temp_qua;
+
+  temp_qua.setRPY(0.0, 0.0, theta);
+  if (FLAGS_use_utm_coordinate) {
+    temp_qua.setRPY(0.0, 0.0, theta);
+  }
+  tractor_marker.pose.orientation.x = temp_qua.x();
+  tractor_marker.pose.orientation.y = temp_qua.y();
+  tractor_marker.pose.orientation.z = temp_qua.z();
+  tractor_marker.pose.orientation.w = temp_qua.w();
+  marker_array.markers.push_back(tractor_marker);
+
+  // prediction traj
+
+  visualization_msgs::msg::Marker marker;
+  marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    marker.header.frame_id = "local";
+  }
+  marker.ns = "lead_vehicle_trajectory";
+  marker.id = 0;
+  marker.type = visualization_msgs::msg::Marker::SPHERE_LIST;
+  marker.action = visualization_msgs::msg::Marker::ADD;
+  marker.scale.x = 0.7;
+  marker.scale.y = 0.7;
+  marker.scale.z = 0.7;
+  marker.color.r = 1.0;
+  marker.color.g = 1.0;
+  marker.color.b = 1.0;
+  marker.color.a = 0.6;
+
+  marker.points.clear();
+  for (const auto& traj : msg->prediction_obstacle.prediction_trajectory) {
+    for (const auto& traj_point : traj.trajectory) {
+      geometry_msgs::msg::Point point;
+      point.x = traj_point.path_point.x;
+      point.y = traj_point.path_point.y;
+      marker.points.emplace_back(std::move(point));
+    }
+  }
+
+  if (marker.points.size() >= 2) {
+    double dis =
+        std::hypot(marker.points.front().x - marker.points.back().x,
+                   marker.points.front().y - marker.points.back().y);
+    if (dis < 0.5) {
+      marker.type = visualization_msgs::msg::Marker::SPHERE_LIST;
+    } else {
+      marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    }
+  }
+
+  marker_array.markers.push_back(marker);
+
+  lead_vehicle_marker_pub_->publish(marker_array);
+}
+
 void DebugTool::EmObstaclesCallback(
     const perception_em_msgs::msg::EmObstacles::SharedPtr msg) {
   visualization_msgs::msg::MarkerArray marker_array;

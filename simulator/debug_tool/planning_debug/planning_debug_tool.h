@@ -38,6 +38,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -108,6 +109,12 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::PredictionObstaclesCallback, this,
                       std::placeholders::_1));
 
+    prediction_lead_vehicle_sub_ =
+        this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicle>(
+            "/perception/em/predictionleadervehicle", 1,
+            std::bind(&DebugTool::PredictionLeadVehicleCallback, this,
+                      std::placeholders::_1));
+
     routing_sub_ = this->create_subscription<routing_msgs::msg::RoutingInfo>(
         "/map/routing", 1,
         std::bind(&DebugTool::RoutingCallback, this, std::placeholders::_1));
@@ -115,6 +122,10 @@ class DebugTool : public rclcpp::Node {
     ego_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model", 1);
+
+    lead_vehicle_marker_pub_ =
+        this->create_publisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/lead_vehicle_model", 1);
 
     planning_debug_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -205,6 +216,9 @@ class DebugTool : public rclcpp::Node {
   void PredictionObstaclesCallback(
       const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg);
 
+  void PredictionLeadVehicleCallback(
+      const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg);
+
   void RoutingCallback(const routing_msgs::msg::RoutingInfo msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
@@ -255,9 +269,11 @@ class DebugTool : public rclcpp::Node {
       em_obstacles_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
       prediction_obstacles_sub_;
+  rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicle>::SharedPtr
+  prediction_lead_vehicle_sub_;
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      ego_marker_pub_,
+      ego_marker_pub_, lead_vehicle_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
       em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
       traffic_lights_;

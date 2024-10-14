@@ -8,6 +8,9 @@
 #include <vector>
 #include <string>
 #include <list>
+#include <array>
+
+#include "Eigen/Core"
 
 #include "platoon.pb.h"
 #include "lead_vehicle.pb.h"
@@ -18,82 +21,174 @@
 #include "common/design_pattern/singleton.h"
 #include "common/data_manager/data_manager.h"
 #include "localization_pose.pb.h"
+#include "common/math/vec2d.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "common/math/smoothness/cubic_spline_smoother.h"
+
 
 namespace deepway {
 namespace planning {
 
 class LeadVehicle {
  public:
+  struct SXYPoint {
+    double x;
+    double y;
+    double s;
+  };
+
+ public:
   using PathPoint = pnc::PathPoint;
+  using TrajectoryPoint = pnc::TrajectoryPoint;
   using LocalizePose = pnc::LocalizePose;
   using LocalizationPose = pnc::LocalizationPose;
+  using Vec2d = pnc::Vec2d;
+  using TruckStateProvider = pnc::TruckStateProvider;
 
  public:
 
-  bool UpdateInfo(const pnc::LeadVehicle& lead_vehicle);
+  void UpdateInfo(
+      const double planning_start_time,
+      const pnc::LeadVehicle& lead_vehicle);
+  
+  // lane of lead vehicle
+  std::string lane_id() const {
+    return lane_id_;
+  }
 
-  std::string lane_id() const;
+  PathPoint current_path_point() const {
+    return current_path_point_;
+  }
 
-  PathPoint current_path_point() const;
+  ReferenceLine GenerateReferenceLine(
+      const std::list<ReferenceLine>& reference_lines);
 
-  void set_lane_id(const std::string& lane_id);
-
-  bool CalculateLaneId(const std::list<ReferenceLine>& reference_lines);
-
-  bool is_lane_change() const;
+  bool is_lane_change() const {
+    return is_lane_change_;
+  }
 
   pnc::TurnSignal lane_change_direction() const;
 
   PathPoint& lane_change_start_point() const;
 
-  ReferenceLine& reference_line() const;
-
-  ReferenceLineInfo& reference_line_info() const;
+  ReferenceLine reference_line() const {
+    return reference_line_;
+  }
 
   void reset();
 
-  std::vector<PathPoint>& histroy_trajectory() const;
+  std::vector<LocalizationPose> histroy_trajectory() const {
+    return histroy_trajectory_;
+  }
 
-  std::vector<PathPoint>& prediction_trajectroy() const;
+  std::vector<TrajectoryPoint> prediction_trajectroy() const {
+    return prediction_trajectroy_;
+  }
 
-  bool is_valided() const;
+  bool is_valided() const {
+    return is_valided_;
+  }
 
-  LocalizationPose current_localize() const;
+  LocalizationPose current_localize() const {
+    return current_localize_;
+  }
 
   double speed() const;
 
   double acceleration() const;
 
-  double steer_angle() const;
-
-  // double 
+  double steer_angle() const; 
 
  private:
   void set_current_localize();
 
-  void CleanHistoryTrajectory();
+  void set_history_trajectory();
 
-  void CleanPredictionTrajectory();
+  void set_prediction_trajectory();
 
-  void Valid();
+  bool EgoInHistoryPath();
+
+  ReferenceLine FindEgoReferenceLine(
+      const std::list<ReferenceLine>& reference_lines);
+  
+  void FindLaneOfLeadVehicle(
+      const std::list<ReferenceLine>& reference_lines);
+
+  void PolynomialPathFromCartesian(
+      std::vector<SXYPoint>* const points);
+
+  void PolynomialPathFromFrenet(
+      const ReferenceLine& reference_line,
+      std::vector<SXYPoint>* const points);
+
+  std::vector<PathPoint> GenerateReferencePoints(
+      const std::vector<SXYPoint>& points);
+
+  void SmoothPointsSample(
+      const std::vector<SXYPoint>& points,
+      std::vector<double>* const s_vec,
+      std::vector<double>* const x_vec,
+      std::vector<double>* const y_vec);
+
+  void SetReferenceLineProperties(
+      ReferenceLine* const reference_line);
+
+  void ConstructPointFromSpline(
+    const double s,
+    pnc::CubicSplineSmoother* const spline_xs,
+    pnc::CubicSplineSmoother* const spline_ys,
+    PathPoint* const point);
+
+  double Distance(
+      const LocalizationPose& pt1, 
+      const LocalizationPose& pt2) {
+    return std::hypot(pt1.x() - pt2.x(), pt1.y() - pt2.y());
+  }
+
+  double Distance(
+      const Vec2d& pt1, 
+      const LocalizationPose& pt2) {
+    return std::hypot(pt1.x() - pt2.x(), pt1.y() - pt2.y());
+  }
+
+  double Distance(
+      const double x, const double y,
+      const LocalizationPose& pt2) {
+    return std::hypot(x - pt2.x(), y - pt2.y());
+  }
+
+  Eigen::VectorXd CalculateCubicPolyCurve(
+      const double x_0, const double y_0, const double dy_0,
+      const double x_1, const double y_1, const double dy_1);
+
+  Eigen::VectorXd QuinticPolynomialCurve(
+    const double x0, const double dx0, const double ddx0, 
+    const double x1, const double dx1, const double ddx1, const double p);
 
  private:
-  bool is_valided_ = false;
+  double planning_start_time_;
+  bool is_valided_ = true;
   pnc::LeadVehicle info_;
 
-  std::vector<PathPoint> histroy_trajectory_;
-  std::vector<PathPoint> prediction_trajectroy_;
+  std::vector<LocalizationPose> histroy_trajectory_;
+  std::vector<double> accumulate_s_;
+  std::vector<TrajectoryPoint> prediction_trajectroy_;
+
+  // need to align time
   PathPoint current_path_point_;
   LocalizationPose current_localize_;
 
   std::string lane_id_;
+  std::string virtual_lane_id_ = "VIRTUAL_LEAD_VEHICLE";
   
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
   pnc::TurnSignal lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
 
   ReferenceLine reference_line_;
-  ReferenceLineInfo reference_line_info_;
+
+  Vec2d origin_;
+  double ego_heading_;
 
  private:
   LeadVehicle() {}

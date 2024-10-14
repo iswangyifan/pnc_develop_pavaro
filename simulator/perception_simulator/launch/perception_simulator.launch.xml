@@ -4,21 +4,31 @@
   <arg name="truck_config_file" default="$(find-pkg-share pnc_configs_package)/common/truck_config.pb.txt"/>
   <arg name="hdmap_config_file" default="$(find-pkg-share pnc_configs_package)/simulator/hdmap/Town04.osm"/>
   <!-- temporary -->
-  <arg name="log_dir" default="/deepway/asw/swcs/algorithm/pnc/log"/>
   <arg name="use_sim_time" default="false"/>
   <arg name="publish_pred_traj" default="true"/>
   <arg name="use_map_engine" default="true"/>
   <arg name="map_name" default="map"/>
+  <arg name="platoon_mode" default="false"/>
+
+  <arg name="x" default="523899.2959292396"/>
+  <arg name="y" default="4303104.423089111"/>
+  <arg name="heading" default="-0.934914"/>
+  <arg name="lead_vehicle_cruise_speed" default="10.0"/>
 
   <node pkg="perception_simulator_package" exec="perception_simulator_node" name="perception_simulator" ros_args="--log-level debug --log-level rcl:=info --log-level rclcpp:=info --log-level rmw_fastrtps_cpp:=info">
     <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
     <param name="hdmap_config_file" value="$(var hdmap_config_file)"/>
     <param name="truck_config_file" value="$(var truck_config_file)"/>
-    <param name="log_dir" value="$(var log_dir)"/>
     <param name="use_sim_time" value="$(var use_sim_time)"/>
     <param name="publish_pred_traj" value="$(var publish_pred_traj)"/>
     <param name="map_data_path" value="$(find-pkg-share map_package)"/>
     <param name="use_map_engine" value="$(var use_map_engine)"/>
     <param name="map_name" value="$(var map_name)"/>
+    <param name="platoon_mode" value="$(var platoon_mode)"/>
+
+    <param name="default_start_x" value="$(var x)"/>
+    <param name="default_start_y" value="$(var y)"/>
+    <param name="default_start_heading" value="$(var heading)"/>
+    <param name="lead_vehicle_cruise_speed" value="$(var lead_vehicle_cruise_speed)"/>
   </node>
 </launch>

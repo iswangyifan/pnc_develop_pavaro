@@ -14,6 +14,7 @@
 #include "common/time/time.h"
 #include "common/alarm.h"
 #include "common/gflags/global_gflags.h"
+#include "platoon/lead_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -123,6 +124,11 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
   time_delay_ms_ = (pnc::Time::NowInSeconds() - start) * 1000.0;
   ADEBUG << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";
+
+  if (LeadVehicle::Instance()->is_valided()) {
+     ReferenceLine reference_line = LeadVehicle::Instance()->GenerateReferenceLine(*reference_lines);
+     reference_lines->emplace_back(reference_line);
+  }
   
   // Set Debug Infos
   DataPool::Instance()->set_reference_lines(*reference_lines);
@@ -535,6 +541,11 @@ void ReferenceLineProvider::SetLaneProperties(
     CheckLaneIdMatched(routing, reference_line->GetHdMapLaneIds())) {
     reference_line->set_is_recommended_lane(true);
   }
+
+  reference_line->set_platooning_property(
+      PlatooningRefLineProperty::Type::LANE_CENTER_LINE,
+      "", "", 0.0, 0.0);
+
   ADEBUG << "ref_line id: " << lane_id << ", order: " << lane_order
          << ", length: " << reference_line->length()
          << ", matched_routing_links: "
