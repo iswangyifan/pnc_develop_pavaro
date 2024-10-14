@@ -78,11 +78,15 @@ PerceptionNode::PerceptionNode() : Node("perception_simulator") {
 
   v2v_chassis_info_pub_ =
     this->create_publisher<chassis_msgs::msg::ChassisInfo>(
-      "/v2v/chassis/brake", 1);
+      "/v2v/chassis/chassis_info", 1);
 
-  v2v_chassis_vehiclebodyinfo_pub_ =
-    this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
-      "/v2v/chassis/vehicle_body", 1);
+  // v2v_chassis_vehiclebodyinfo_pub_ =
+  //   this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
+  //     "/v2v/chassis/vehicle_body", 1);
+
+  v2v_pnc_control_pub_ = 
+    this->create_publisher<control_msgs::msg::Control>(
+      "/v2v/pnc/control", 1);
 
   // timer
   timer_100Hz_ = rclcpp::create_timer(
@@ -92,10 +96,6 @@ PerceptionNode::PerceptionNode() : Node("perception_simulator") {
   timer_50Hz_ = rclcpp::create_timer(
     this, this->get_clock(), std::chrono::milliseconds(20),
     std::bind(&PerceptionNode::TimerCallback50Hz, this));
-
-  timer_20Hz_ = rclcpp::create_timer(
-    this, this->get_clock(), std::chrono::milliseconds(50),
-    std::bind(&PerceptionNode::TimerCallback20Hz, this));
 
   InitParam();
 
@@ -741,7 +741,8 @@ void PerceptionNode::UpdateLeadVehicle() {
     } else {
       acc = acc_pid;
     }
-    
+    lead_vehicle_sim_.set_acc(acc);
+
     double next_v = lead_vehicle_ptr->v  + delta_t * acc;
     double next_s = s + lead_vehicle_ptr->v * delta_t + acc * delta_t * delta_t / 2.0;
     double next_x, next_y;
@@ -837,19 +838,20 @@ void PerceptionNode::UpdateLeadVehicle() {
     line_segs.GetProjection({lead_vehicle_ptr->local_x, lead_vehicle_ptr->local_y}, &s, &l);
     //TODO(mpt): need to calculate acc to target speed
     double acc = CalculateDesiredAcceleration(lead_vehicle_ptr, line_segs);
-    AERROR << "delta_t: " << delta_t;
-    AERROR << "acc: " << acc;
+    // AERROR << "delta_t: " << delta_t;
+    // AERROR << "acc: " << acc;
     double speed_error = lead_vehicle_cruise_speed_ - lead_vehicle_ptr->v;
     double acc_pid = pid_.Control(speed_error, delta_t);
-    AERROR << "acc_pid: " << acc_pid;
+    // AERROR << "acc_pid: " << acc_pid;
     acc_pid = std::fmin(3.0, std::fmax(acc_pid, -3.0));
     if (acc <= -1e-10) {
       acc = std::fmin(acc, acc_pid);
     } else {
       acc = acc_pid;
     }
-    AERROR << "final acc: " << acc;
-    AERROR << "====================";
+    lead_vehicle_sim_.set_acc(acc);
+    // AERROR << "final acc: " << acc;
+    // AERROR << "====================";
 
     double next_s =
           s + lead_vehicle_ptr->v * delta_t + acc * delta_t * delta_t / 2.0;
@@ -900,6 +902,7 @@ void PerceptionNode::UpdateLeadVehicle() {
   }
 
   lead_veh_sim_time_ = this->get_clock()->now();
+  lead_vehicle_sim_.Update();
 }
 
 void PerceptionNode::PublishPredicitonLeadVehicle() {
@@ -911,9 +914,14 @@ void PerceptionNode::PublishPredicitonLeadVehicle() {
     static int pre_lead_vehicle_seq_num = 1;
     pre_lead_vehicle.common_header.sequence_num = pre_lead_vehicle_seq_num++;
     pre_lead_vehicle.common_header.module_name = "prediction";
+
+    pre_lead_vehicle.id = lead_vehicle_ptr->id;
     pre_lead_vehicle.global_localize_state.x = lead_vehicle_ptr->local_x;
     pre_lead_vehicle.global_localize_state.y = lead_vehicle_ptr->local_y;
     pre_lead_vehicle.global_localize_state.theta = lead_vehicle_ptr->local_heading;
+
+    pre_lead_vehicle.control_command = lead_vehicle_sim_.control();
+    pre_lead_vehicle.chassis_info = lead_vehicle_sim_.chassis_info();
 
     perception_em_msgs::msg::PredictionObstacle po;
     // po.perception_obstacle
@@ -992,22 +1000,22 @@ void PerceptionNode::PublishPredicitonLeadVehicle() {
 
 void PerceptionNode::TimerCallback100Hz() {
   if (platoon_mode_ && !publish_pred_traj_) {
-    localization_msgs::msg::LocalizeOutput loc_msg;
+    localization_msgs::msg::LocalizeOutput loc_msg = lead_vehicle_sim_.localize();
     v2v_loc_pub_->publish(std::move(loc_msg));
 
-    chassis_msgs::msg::ChassisInfo chassis_msg;
+    chassis_msgs::msg::ChassisInfo chassis_msg = lead_vehicle_sim_.chassis_info();
     v2v_chassis_info_pub_->publish(std::move(chassis_msg));
   } 
 }
 
 void PerceptionNode::TimerCallback50Hz() {
   if (platoon_mode_ && !publish_pred_traj_) {  
-    chassis_msgs::msg::VehicleBodyInfo vehicle_body_msg;
-    v2v_chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_msg));
-  } 
-}
+    // chassis_msgs::msg::VehicleBodyInfo vehicle_body_msg;
+    // v2v_chassis_vehiclebodyinfo_pub_->publish(std::move(vehicle_body_msg));
 
-void PerceptionNode::TimerCallback20Hz() {
+    control_msgs::msg::Control control_msg = lead_vehicle_sim_.control();
+    v2v_pnc_control_pub_->publish(std::move(control_msg));
+  } 
 }
 
 void PerceptionNode::PublishPSMState() {
