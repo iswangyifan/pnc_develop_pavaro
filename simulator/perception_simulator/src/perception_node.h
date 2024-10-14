@@ -23,6 +23,8 @@
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "lead_vehicle_sim.h"
 #include "chassis_msgs/msg/chassis_info.hpp"
+#include "control_msgs/msg/control.hpp"
+// #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "pid.h"
 
@@ -75,8 +77,6 @@ class PerceptionNode : public rclcpp::Node {
 
   void TimerCallback50Hz();
 
-  void TimerCallback20Hz();
-
  private:
   rclcpp::Publisher<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
       pred_object_pub_;
@@ -93,11 +93,13 @@ class PerceptionNode : public rclcpp::Node {
       v2v_loc_pub_;
   rclcpp::Publisher<chassis_msgs::msg::ChassisInfo>::SharedPtr
       v2v_chassis_info_pub_;
-  rclcpp::Publisher<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
-      v2v_chassis_vehiclebodyinfo_pub_;
+//   rclcpp::Publisher<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+//       v2v_chassis_vehiclebodyinfo_pub_;
+  rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr
+      v2v_pnc_control_pub_;
 
   rclcpp::TimerBase::SharedPtr object_timer_;
-  rclcpp::TimerBase::SharedPtr timer_100Hz_, timer_50Hz_, timer_20Hz_;
+  rclcpp::TimerBase::SharedPtr timer_100Hz_, timer_50Hz_;
 
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
