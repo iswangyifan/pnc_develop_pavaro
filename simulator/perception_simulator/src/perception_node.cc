@@ -60,42 +60,42 @@ PerceptionNode::PerceptionNode() : Node("perception_simulator") {
     this->create_publisher<perception_em_msgs::msg::EmObstacles>(
       "/perception/em/obstacles", 1);
 
-  pre_lead_vehicle_pub_ = 
-      this->create_publisher<perception_em_msgs::msg::PredictionLeadVehicle>(
-        "/perception/em/predictionleadervehicle", 1);
+  // pre_lead_vehicle_pub_ = 
+  //     this->create_publisher<perception_em_msgs::msg::PredictionLeadVehicle>(
+  //       "/perception/em/predictionleadervehicle", 1);
 
-  psc_pub_ = 
-     this->create_publisher<platoon_control_msgs::msg::PsmState>(
-        "/psc/state_output", 1);
+  // psc_pub_ = 
+  //    this->create_publisher<platoon_control_msgs::msg::PsmState>(
+  //       "/psc/state_output", 1);
 
   object_timer_ = rclcpp::create_timer(
     this, 
     this->get_clock(), std::chrono::milliseconds(100),
     std::bind(&PerceptionNode::ObjectTimerCallback, this));
 
-  v2v_loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
-    "/v2v/localization/output", 1);
+  // v2v_loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
+  //   "/v2v/localization/output", 1);
 
-  v2v_chassis_info_pub_ =
-    this->create_publisher<chassis_msgs::msg::ChassisInfo>(
-      "/v2v/chassis/chassis_info", 1);
+  // v2v_chassis_info_pub_ =
+  //   this->create_publisher<chassis_msgs::msg::ChassisInfo>(
+  //     "/v2v/chassis/chassis_info", 1);
 
-  // v2v_chassis_vehiclebodyinfo_pub_ =
-  //   this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
-  //     "/v2v/chassis/vehicle_body", 1);
+  // // v2v_chassis_vehiclebodyinfo_pub_ =
+  // //   this->create_publisher<chassis_msgs::msg::VehicleBodyInfo>(
+  // //     "/v2v/chassis/vehicle_body", 1);
 
-  v2v_pnc_control_pub_ = 
-    this->create_publisher<control_msgs::msg::Control>(
-      "/v2v/pnc/control", 1);
+  // v2v_pnc_control_pub_ = 
+  //   this->create_publisher<control_msgs::msg::Control>(
+  //     "/v2v/pnc/control", 1);
 
-  // timer
-  timer_100Hz_ = rclcpp::create_timer(
-    this, this->get_clock(), std::chrono::milliseconds(10),
-    std::bind(&PerceptionNode::TimerCallback100Hz, this));
+  // // timer
+  // timer_100Hz_ = rclcpp::create_timer(
+  //   this, this->get_clock(), std::chrono::milliseconds(10),
+  //   std::bind(&PerceptionNode::TimerCallback100Hz, this));
 
-  timer_50Hz_ = rclcpp::create_timer(
-    this, this->get_clock(), std::chrono::milliseconds(20),
-    std::bind(&PerceptionNode::TimerCallback50Hz, this));
+  // timer_50Hz_ = rclcpp::create_timer(
+  //   this, this->get_clock(), std::chrono::milliseconds(20),
+  //   std::bind(&PerceptionNode::TimerCallback50Hz, this));
 
   InitParam();
 
@@ -176,6 +176,34 @@ void PerceptionNode::InitParam() {
 
   // for platton
   if (platoon_mode_) {
+    pre_lead_vehicle_pub_ = 
+      this->create_publisher<perception_em_msgs::msg::PredictionLeadVehicle>(
+        "/perception/em/predictionleadervehicle", 1);
+
+    psc_pub_ = 
+      this->create_publisher<platoon_control_msgs::msg::PsmState>(
+        "/psc/state_output", 1);
+
+    v2v_loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
+      "/v2v/localization/output", 1);
+
+    v2v_chassis_info_pub_ =
+      this->create_publisher<chassis_msgs::msg::ChassisInfo>(
+        "/v2v/chassis/chassis_info", 1);
+
+    v2v_pnc_control_pub_ = 
+      this->create_publisher<control_msgs::msg::Control>(
+        "/v2v/pnc/control", 1);
+
+    // timer
+    timer_100Hz_ = rclcpp::create_timer(
+      this, this->get_clock(), std::chrono::milliseconds(10),
+        std::bind(&PerceptionNode::TimerCallback100Hz, this));
+
+    timer_50Hz_ = rclcpp::create_timer(
+      this, this->get_clock(), std::chrono::milliseconds(20),
+        std::bind(&PerceptionNode::TimerCallback50Hz, this));
+
     UpdateLeadVehicleInitState(&default_start_x_, &default_start_y_, &default_start_heading_);
     lead_vehicle_sim_.Init(
         truck_config, default_start_x_, default_start_y_, default_start_heading_);
