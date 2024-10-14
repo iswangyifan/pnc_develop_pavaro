@@ -3,6 +3,7 @@ project(perception_simulator_package)
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -pthread -std=c++14")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
+set(CMAKE_BUILD_TYPE "Relese")
 
 find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
@@ -72,9 +73,11 @@ include_directories(${pnc_common_package_INCLUDE_DIRS})
 include_directories(${map_package_INCLUDE_DIRS})
 
 add_executable(perception_simulator_node
-               src/main.cpp
-               src/object.cpp
-               src/perception_node.cpp
+               src/main.cc
+               src/object.cc
+               src/perception_node.cc
+               src/lead_vehicle_sim.cc
+               src/sim_gflags.cc
                ${PLANNING_FILES}
                )
 
@@ -106,6 +109,7 @@ ament_target_dependencies(perception_simulator_node
                       routing_msgs
                       map_package
                       pnc_common_package
+                      platoon_control_msgs
                       )
 
 ament_package()

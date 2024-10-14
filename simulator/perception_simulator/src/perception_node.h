@@ -16,9 +16,15 @@
 #include "object.h"
 #include "perception_em_msgs/msg/em_obstacles.hpp"
 #include "perception_em_msgs/msg/prediction_obstacles.hpp"
+#include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
+#include "platoon_control_msgs/msg/psm_state.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "simulator/common/hdmap_interface/hdmap_interface.h"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "lead_vehicle_sim.h"
+#include "chassis_msgs/msg/chassis_info.hpp"
+#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "pid.h"
 
 namespace deepway {
 namespace simulator {
@@ -55,12 +61,44 @@ class PerceptionNode : public rclcpp::Node {
   void IsUseIdmCallback(
     const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
+  // platoon
+  void UpdateLeadVehicle();
+
+  void UpdateLeadVehicleInitState(
+      double* const x, double* const y, double* const theta);
+
+  void PublishPredicitonLeadVehicle();
+
+  void PublishPSMState();
+
+  void TimerCallback100Hz();
+
+  void TimerCallback50Hz();
+
+  void TimerCallback20Hz();
+
  private:
   rclcpp::Publisher<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
       pred_object_pub_;
   rclcpp::Publisher<perception_em_msgs::msg::EmObstacles>::SharedPtr
       em_object_pub_;
+
+  rclcpp::Publisher<perception_em_msgs::msg::PredictionLeadVehicle>::SharedPtr
+      pre_lead_vehicle_pub_;
+
+  rclcpp::Publisher<platoon_control_msgs::msg::PsmState>::SharedPtr
+      psc_pub_;
+  
+  rclcpp::Publisher<localization_msgs::msg::LocalizeOutput>::SharedPtr 
+      v2v_loc_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::ChassisInfo>::SharedPtr
+      v2v_chassis_info_pub_;
+  rclcpp::Publisher<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+      v2v_chassis_vehiclebodyinfo_pub_;
+
   rclcpp::TimerBase::SharedPtr object_timer_;
+  rclcpp::TimerBase::SharedPtr timer_100Hz_, timer_50Hz_, timer_20Hz_;
+
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       object_command_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -72,6 +110,7 @@ class PerceptionNode : public rclcpp::Node {
 
   int old_obj_size_ = 0;
   builtin_interfaces::msg::Time sim_time_;
+  builtin_interfaces::msg::Time lead_veh_sim_time_;
   double loc_x_ = 0.0;
   double loc_y_ = 0.0;
   double loc_heading_ = 0.0;
@@ -89,6 +128,16 @@ class PerceptionNode : public rclcpp::Node {
   //   std::shared_ptr<deepway::map::LocalizationAroundMap> around_map_;
 
   bool is_use_idm_ = false;
+
+  bool platoon_mode_ = false;
+  // ego truck state
+  double default_start_x_ = 79.8727;
+  double default_start_y_ = -34.3851;
+  double default_start_heading_ = -0.0152659;
+
+  LeadVehicleSim lead_vehicle_sim_;
+  double lead_vehicle_cruise_speed_ = 0.0;
+  Pid pid_;
 };
 
 }  // namespace simulator

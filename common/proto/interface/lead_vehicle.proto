@@ -20,7 +20,7 @@ message LeadVehicle {
   optional SteerInfo steer_info = 6;
   optional VehicleBodyInfo vehicle_body_info = 7;
   
-  optional PredictionObstacle prediction = 8;
+  repeated TrajectoryPoint prediction_trajectory = 8;
 
   // optional control.ControlCommand = 9;
 }

@@ -120,12 +120,9 @@ bool Planning::Process(const LocalView& local_view,
   // Pattern Fsm and Platton Fsm
   PatternFsm::Instance()->Update();
   PlatoonInstruction::Instance()->Update();
-  // if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
-    // To enter platoon mode at any time, it is necessary to compute at all times.
-    LeadVehicle::Instance()->UpdateInfo(*local_view_.lead_vehicle);
-  // } else {
-  //   LeadVehicle::Instance()->reset();
-  // }
+  // To enter platoon mode at any time, it is necessary to compute at all times.
+  LeadVehicle::Instance()->UpdateInfo(
+      start_timestamp, *local_view_.lead_vehicle);
   
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant

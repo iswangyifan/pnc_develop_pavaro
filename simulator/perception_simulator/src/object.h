@@ -64,8 +64,8 @@ struct TrajectoryPoint {
   TrajectoryPoint() {}
 
   TrajectoryPoint(
-      double _x, double _y, double _theta, double _v, double _t)
-      : x(_x), y(_y), theta(_theta), v(_v), t(_t) {}
+      double _x, double _y, double _theta, double _v, double _t, double _s = 0.0)
+      : x(_x), y(_y), theta(_theta), v(_v), t(_t), s(_s) {}
 
   double x;
   double y;
@@ -116,6 +116,8 @@ class Object {
   std::shared_ptr<pnc::LineSegments> line_segs = nullptr;
 
   bool is_use_idm = false;
+
+  bool is_lead_vehicle = false;
 };
 
 }  // namespace simulator

@@ -40,6 +40,9 @@ publish_clock="publish_clock:=true" # true or false
 
 publish_pred_traj="publish_pred_traj:=true"
 
+platoon_mode="platoon_mode:=true"
+lead_vehicle_cruise_speed="lead_vehicle_cruise_speed_:=16.0"
+
 use_map_engine="false"
 
 map_name="map"  #"map_wuhan"
@@ -130,7 +133,7 @@ sleep 1
 
 ros2 launch dynamic_model_simulator_package dynamic_model_simulator.launch.xml $control_mode $use_sim_time $is_trailer $default_loc map_name:=$map_name &
 
-ros2 launch perception_simulator_package perception_simulator.launch.xml $use_sim_time $publish_pred_traj use_map_engine:=$use_map_engine map_name:=$map_name &
+ros2 launch perception_simulator_package perception_simulator.launch.xml $use_sim_time $publish_pred_traj $platoon_mode $lead_vehicle_cruise_speed $default_loc use_map_engine:=$use_map_engine map_name:=$map_name &
 
 if [[ $# -gt 0 ]]                 
 	then

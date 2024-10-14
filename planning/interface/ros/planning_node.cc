@@ -165,6 +165,7 @@ void PlanningNode::InitLocalView() {
   local_view_.traffic_lights = std::make_shared<deepway::pnc::TrafficLights>();
   local_view_.lead_vehicle = std::make_shared<deepway::pnc::LeadVehicle>();
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
+  local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
 }
 
 void PlanningNode::DeclareParameter() {
