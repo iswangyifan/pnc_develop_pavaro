@@ -24,6 +24,8 @@
 #include "common/math/vec2d.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/smoothness/cubic_spline_smoother.h"
+#include "common/obstacle/obstacle.h"
+#include "common/math/box2d.h"
 
 
 namespace deepway {
@@ -99,17 +101,28 @@ class LeadVehicle {
 
   double steer_angle() const; 
 
+  Obstacle obstacle() const {
+    return obstacle_;
+  }
+
+  pnc::Box2d box() {
+    return box_;
+  }
+
  private:
+  void CreateObstacle();
+
   void set_current_localize();
 
   void set_history_trajectory();
 
   void set_prediction_trajectory();
 
-  bool EgoInHistoryPath();
+  bool EgoInHistoryPath(double* const s);
 
-  ReferenceLine FindEgoReferenceLine(
-      const std::list<ReferenceLine>& reference_lines);
+  bool FindEgoReferenceLine(
+    const std::list<ReferenceLine>& reference_lines,
+    ReferenceLine* const ego_ref_line);
   
   void FindLaneOfLeadVehicle(
       const std::list<ReferenceLine>& reference_lines);
@@ -132,6 +145,9 @@ class LeadVehicle {
 
   void SetReferenceLineProperties(
       ReferenceLine* const reference_line);
+
+  void RemoveLastSupplementPoints(
+      const double s, std::vector<SXYPoint>* const supplement_points);
 
   void ConstructPointFromSpline(
     const double s,
@@ -166,9 +182,17 @@ class LeadVehicle {
     const double x1, const double dx1, const double ddx1, const double p);
 
  private:
+  std::string id_;
+  double width_;
+  double length_;
+  double speed_;
+  double accelerate_;
   double planning_start_time_;
   bool is_valided_ = true;
   pnc::LeadVehicle info_;
+
+  pnc::Box2d box_;
+  Obstacle obstacle_;
 
   std::vector<LocalizationPose> histroy_trajectory_;
   std::vector<double> accumulate_s_;
@@ -179,7 +203,7 @@ class LeadVehicle {
   LocalizationPose current_localize_;
 
   std::string lane_id_;
-  std::string virtual_lane_id_ = "VIRTUAL_LEAD_VEHICLE";
+  int virtual_lane_id_ = 5000;
   
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
@@ -189,6 +213,8 @@ class LeadVehicle {
 
   Vec2d origin_;
   double ego_heading_;
+
+  std::vector<SXYPoint> last_supplement_points_;
 
  private:
   LeadVehicle() {}

@@ -81,6 +81,12 @@ class Obstacle {
   static std::unique_ptr<Obstacle> CreateStaticVirtualObstacles(
       const std::string& id, const pnc::Box2d& obstacle_box);
 
+  static std::unique_ptr<Obstacle> CreateObstacle(
+      const std::string& id, 
+      const double speed, const double acc,
+      const pnc::Box2d& obstacle_box,
+      const std::vector<pnc::TrajectoryPoint>& trajectory);
+
   static bool IsValidPerceptionObstacle(
       const pnc::PerceptionObstacle& perception_obstacle);
   

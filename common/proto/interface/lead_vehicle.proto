@@ -12,15 +12,18 @@ import "control.proto";
 
 message LeadVehicle {
   optional Header header = 1;
-  optional LocalizationPose global_localize_state = 2;
+  optional int32 id = 2;
+  optional LocalizationPose global_localize_state = 3;
   
-  optional ThrottleInfo throttle_info = 3;
-  optional BrakeInfo brake_info = 4;
-  optional VehicleSpeedInfo vehicle_speed_info = 5;
-  optional SteerInfo steer_info = 6;
-  optional VehicleBodyInfo vehicle_body_info = 7;
+  optional ThrottleInfo throttle_info = 4;
+  optional BrakeInfo brake_info = 5;
+  optional VehicleSpeedInfo vehicle_speed_info = 6;
+  optional SteerInfo steer_info = 7;
+  optional VehicleBodyInfo vehicle_body_info = 8;
   
-  repeated TrajectoryPoint prediction_trajectory = 8;
+  optional double width = 9;
+  optional double length = 10;
+  repeated TrajectoryPoint prediction_trajectory = 11;
 
-  // optional control.ControlCommand = 9;
+  optional control.ControlCommand control_command = 12;
 }

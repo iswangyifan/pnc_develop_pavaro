@@ -218,6 +218,54 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
   return obstacles;
 }
 
+std::unique_ptr<Obstacle> Obstacle::CreateObstacle(
+    const std::string& id, 
+    const double speed, const double acc,
+    const pnc::Box2d& obstacle_box,
+    const std::vector<pnc::TrajectoryPoint>& trajectory) {
+  pnc::PerceptionObstacle perception_obstacle;
+  // simulator needs a valid integer
+  size_t negative_id = std::hash<std::string>{}(id);
+  // set the first bit to 1 so negative_id became negative number
+  negative_id |= (0x1 << 31);
+  perception_obstacle.set_id(static_cast<int32_t>(negative_id));
+  perception_obstacle.mutable_position()->set_x(obstacle_box.center().x());
+  perception_obstacle.mutable_position()->set_y(obstacle_box.center().y());
+  perception_obstacle.set_heading(obstacle_box.heading());
+  perception_obstacle.mutable_velocity()->set_x(speed * std::cos(obstacle_box.heading()));
+  perception_obstacle.mutable_velocity()->set_y(speed * std::sin(obstacle_box.heading()));
+  perception_obstacle.mutable_acceleration()->set_x(acc * std::cos(obstacle_box.heading()));
+  perception_obstacle.mutable_acceleration()->set_y(acc * std::sin(obstacle_box.heading()));
+  perception_obstacle.set_length(obstacle_box.length());
+  perception_obstacle.set_width(obstacle_box.width());
+  perception_obstacle.set_height(0.0);
+  perception_obstacle.set_type(
+      pnc::PerceptionObstacle::UNKNOWN_UNMOVABLE);
+
+  std::vector<pnc::Vec2d> corner_points;
+  obstacle_box.GetAllCorners(&corner_points);
+  for (const auto& corner_point : corner_points) {
+    auto* point = perception_obstacle.add_polygon_point();
+    point->set_x(corner_point.x());
+    point->set_y(corner_point.y());
+  }
+
+  pnc::Trajectory obs_trajectory;
+  obs_trajectory.set_name("");
+  for (const auto& pt : trajectory) {
+    auto tem_pt = obs_trajectory.add_trajectory_point();
+    *tem_pt = pt;
+  }
+  auto* obstacle =
+      new Obstacle(
+          id, perception_obstacle,
+          obs_trajectory,
+          false,
+          0);
+  obstacle->is_virtual_ = false;
+  return std::unique_ptr<Obstacle>(obstacle);
+}
+
 bool Obstacle::IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point) {
   return !((!point.has_path_point()) || std::isnan(point.path_point().x()) ||
            std::isnan(point.path_point().y()) ||

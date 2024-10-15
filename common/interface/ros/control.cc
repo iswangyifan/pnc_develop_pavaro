@@ -340,5 +340,60 @@ void ControlConversion(const control::ControlCommand& proto,
   }
 }
 
+void ControlConversion(const control_msgs::msg::Control& msg,
+                       control::ControlCommand* const proto) {
+  HeaderConversion(msg.common_header, proto->mutable_header());
+  proto->set_wheel_torque(msg.wheel_torque);
+  proto->set_decelerate(msg.decelerate);
+  proto->set_steering(msg.steering);
+  proto->set_acceleration(msg.acceleration);
+  proto->set_speed(msg.speed);
+  proto->set_steering_rate(msg.steering_rate);
+  proto->set_parking_brake(msg.parking_brake);
+  proto->set_vehicle_mass(msg.vehicle_mass);
+
+  proto->set_wheel_torque_isvalid(msg.wheel_torque_isvalid);
+  proto->set_decelerate_isvalid(msg.decelerate_isvalid);
+  proto->set_steering_isvalid(msg.steering_isvalid);
+
+  // gear
+  switch (msg.gear_position) {
+    case chassis_msgs::msg::ChassisInfo::GEAR_UNKNOWN:
+      proto->set_gear(GearPosition::GEAR_UNKNOWN);
+      break;
+    case chassis_msgs::msg::ChassisInfo::GEAR_P:
+      proto->set_gear(GearPosition::GEAR_P);
+      break;
+    case chassis_msgs::msg::ChassisInfo::GEAR_R:
+      proto->set_gear(GearPosition::GEAR_R);
+      break;
+    case chassis_msgs::msg::ChassisInfo::GEAR_N:
+      proto->set_gear(GearPosition::GEAR_N);
+      break;
+    case chassis_msgs::msg::ChassisInfo::GEAR_D:
+      proto->set_gear(GearPosition::GEAR_D);
+      break;
+    default:
+      proto->set_gear(GearPosition::GEAR_UNKNOWN);
+      break;
+  }
+
+  // debug info, error code
+  switch (msg.error_code) {
+    case 1000:
+      proto->set_error_code(ErrorCode::CONTROL_ERROR);
+      break;
+    case 1001:
+      proto->set_error_code(ErrorCode::CONTROL_INIT_ERROR);
+      break;
+    case 1002:
+      proto->set_error_code(ErrorCode::CONTROL_COMPUTE_ERROR);
+      break;
+    default:
+      proto->set_error_code(ErrorCode::OK);
+      break;
+  }
+}
+
 }  // namespace pnc
 }  // namespace deepway
