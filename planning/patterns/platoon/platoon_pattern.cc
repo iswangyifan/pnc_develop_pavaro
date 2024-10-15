@@ -12,6 +12,7 @@
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "scenarios/scenario_factory.h"
+#include "platoon/platoon_fsm.h"
 
 namespace deepway {
 namespace planning {
@@ -19,15 +20,35 @@ namespace planning {
 PlatoonPattern::PlatoonPattern(
     const PatternConfig& config,
     std::shared_ptr<PlanningInternal>& internal)
-    : Pattern(config, internal) {}
+    : Pattern(config, internal) {
+  default_scenario_type_ = pnc::ScenarioType::LANE_FOLLOW;
+  current_scenario_ =
+      ScenarioFactory::CreateScenario(default_scenario_type_, internal);
+}
 
 bool PlatoonPattern::Init(
     std::shared_ptr<PlanningInternal>& internal) {
   internal_ = internal;
+  default_scenario_type_ = pnc::ScenarioType::LANE_FOLLOW;
+  Pattern::Init(internal);
+  current_scenario_ =
+      ScenarioFactory::CreateScenario(default_scenario_type_, internal);
   return true;
 }
 
 Pattern::Status PlatoonPattern::Process(Frame* frame) {
+  internal_->mutable_planning_status()->mutable_platooning_status()
+                                     ->set_pattern_type(config_.pattern_type());
+  internal_->mutable_planning_status()->mutable_platooning_status()
+           ->set_platoon_mode(PatternFsm::Instance()->platoon_mode());
+
+  pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
+
+  if (current_scenario_->scenario_type() != scenario_type) {
+    current_scenario_ =
+        ScenarioFactory::CreateScenario(scenario_type, internal_);
+  }
+
   Scenario::Status status = current_scenario_->Process(frame);
   return StatusTrans(status);
 }

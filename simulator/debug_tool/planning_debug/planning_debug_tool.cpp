@@ -1471,6 +1471,44 @@ void DebugTool::PublishPlanningOverlayText() {
                        planning_traj_->common_header.timestamp_sec)
                 << "\n";
 
+    planning_ss << "pattern_type:  ";
+    if (planning_traj_->pattern_type ==
+        planning_msgs::msg::Planning::AUTONOMY) {
+      planning_ss << "AUTONOMY";
+    } else if (planning_traj_->pattern_type ==
+               planning_msgs::msg::Planning::PLATOONING) {
+      planning_ss << "PLATOONING";
+    }
+    planning_ss << "\n";
+
+    planning_ss << "platooning_mode:  ";
+    if (planning_traj_->platooning_mode ==
+        planning_msgs::msg::Planning::FOLLOW_MODE) {
+      planning_ss << "FOLLOW_MODE";
+    } else if (planning_traj_->platooning_mode ==
+               planning_msgs::msg::Planning::AUTONOMY_MODE) {
+      planning_ss << "AUTONOMY_MODE";
+    } else if (planning_traj_->platooning_mode ==
+               planning_msgs::msg::Planning::EMERGENCY_MODE) {
+      planning_ss << "EMERGENCY_MODE";
+    } else if (planning_traj_->platooning_mode ==
+               planning_msgs::msg::Planning::TAIL_JOINING) {
+      planning_ss << "TAIL_JOINING";
+    } else if (planning_traj_->platooning_mode ==
+               planning_msgs::msg::Planning::MID_JOINING) {
+      planning_ss << "MID_JOINING";
+    } else if (planning_traj_->platooning_mode ==
+               planning_msgs::msg::Planning::EXTERNAL_JOINING) {
+      planning_ss << "EXTERNAL_JOINING";
+    } else if (planning_traj_->platooning_mode ==
+               planning_msgs::msg::Planning::TAIL_DEPARTURE) {
+      planning_ss << "TAIL_DEPARTURE";
+    } else if (planning_traj_->platooning_mode ==
+               planning_msgs::msg::Planning::MID_DEPARTURE) {
+      planning_ss << "MID_DEPARTURE";
+    }
+    planning_ss << "\n";
+
     planning_ss << "scenario_type:  ";
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {

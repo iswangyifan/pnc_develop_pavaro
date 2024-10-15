@@ -8,6 +8,8 @@ import "stage_config.proto";
 import "object_decision.proto";
 import "vehicle_signal.proto";
 import "parking_space.proto";
+import "pattern.proto";
+import "platoon.proto";
 
 message PlanningStatus {
   optional ScenarioStatus scenario_status = 1;
@@ -19,6 +21,7 @@ message PlanningStatus {
   optional ParkingSpace parking_space = 7;
   optional LaneBreakDeciderStatus lane_break_decider_status = 8;
   optional LaneBorrowStatus lane_borrow_status = 9;
+  optional PlatooningStatus platooning_status = 10;
 }
 
 message PathPointToPassThrough {
@@ -30,6 +33,21 @@ message PathPointToPassThrough {
 message ScenarioStatus {
   optional pnc.ScenarioType scenario_type = 1;
   optional pnc.StageType stage_type = 2;
+}
+
+message PlatooningStatus {
+  optional PatternType pattern_type = 1;
+  optional PlatoonMode platoon_mode = 2;
+  optional JoinPlatoonStatus join_platoon_status = 3;
+}
+
+message JoinPlatoonStatus {
+  optional double time_headway = 1; // time headway to leading vehicle, s
+  optional double speed_difference = 2; // speed difference with leading vehicle, v_lead - v_ego, km/h
+  optional double heading_difference = 3; // heading difference with leading vehicle, heading_lead - heading_ego, degree
+  optional double front_bumper_distance = 4; // front bumper distance between leading vehicel and ego vehicle, m
+  optional bool is_in_same_lane = 5; // if leading vehicel and ego vehicle are in the same lane
+  optional bool has_blocking_obstacles = 6; // if there are obstacles between leading vehicel and ego vehicle
 }
 
 message LaneChangeStatus {

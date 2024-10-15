@@ -14,7 +14,39 @@ void PlatoonFsm::Init(
   config_ = config;
 }
 
-bool PlatoonFsm::Update() {
+bool PlatoonFsm::Update(const pnc::PlatoonState& platoon_state) {
+  PlatoonMode next_mode = PlatoonMode::FOLLOW_MODE;
+  switch (platoon_mode_) {
+    case PlatoonMode::FOLLOW_MODE:
+      if (platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_MANOEUVRE) {
+        next_mode = PlatoonMode::TAIL_JOINING;
+      } else if (platoon_state.state() ==
+                 pnc::PlatoonState::FOLLOW_PLATOONING) {
+        next_mode = PlatoonMode::FOLLOW_MODE;
+      } else if (platoon_state.state() ==
+                     pnc::PlatoonState::FOLLOW_LEAVE_MANOEUVRE ||
+                 platoon_state.state() ==
+                     pnc::PlatoonState::FOLLOW_LEAVE_OPERATION) {
+        next_mode = PlatoonMode::TAIL_DEPARTURE;
+      }
+      break;
+    case PlatoonMode::TAIL_JOINING:
+      if (platoon_state.state() == pnc::PlatoonState::FOLLOW_PLATOONING) {
+        next_mode = PlatoonMode::FOLLOW_MODE;
+      }
+      break;
+    case PlatoonMode::TAIL_DEPARTURE:
+      if (platoon_state.state() == pnc::PlatoonState::FOLLOW_PLATOONING ||
+          platoon_state.state() == pnc::PlatoonState::FOLLOW_LEAVE_FAILURE) {
+        next_mode = PlatoonMode::FOLLOW_MODE;
+      }
+      break;
+    default:
+      break;
+  }
+
+  platoon_mode_ = next_mode;
+
   return true;
 }
 
@@ -35,7 +67,21 @@ bool PatternFsm::Init(const std::shared_ptr<PlanningInternal>& internal) {
   return true;
 }
 
-bool PatternFsm::Update(){
+bool PatternFsm::Update(const pnc::PlatoonState& platoon_state) {
+  if (pattern_type_ == PatternType::AUTONOMY) {
+    if (platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_MANOEUVRE ||
+        platoon_state.state() == pnc::PlatoonState::FOLLOW_PLATOONING) {
+      pattern_type_ = PatternType::PLATOON;
+    }
+  } else if (pattern_type_ == PatternType::PLATOON) {
+    if (platoon_state.state() == pnc::PlatoonState::READY ||
+        platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_FAILURE) {
+      pattern_type_ = PatternType::AUTONOMY;
+    }
+  }
+
+  platoon_fsm_.Update(platoon_state);
+
   return true;
 }
 
