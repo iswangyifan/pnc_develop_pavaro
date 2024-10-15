@@ -712,6 +712,12 @@ void DebugTool::PredictionObstaclesCallback(
 
 void DebugTool::PredictionLeadVehicleCallback(
     const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
+  if (!pre_lead_vehicle_) {
+    pre_lead_vehicle_ = std::make_unique<perception_em_msgs::msg::PredictionLeadVehicle>(*msg);
+  } else {
+    *pre_lead_vehicle_ = *msg;
+  }
+
   double x = msg->global_localize_state.x;
   double y = msg->global_localize_state.y;
   double theta = msg->global_localize_state.theta;
@@ -962,6 +968,24 @@ void DebugTool::OriginPlanningTrajCallback(
   debug_marker.markers.push_back(traj_marker);
 
   origin_planning_debug_marker_pub_->publish(debug_marker);
+}
+
+void DebugTool::PsmStateCallback(
+    const platoon_control_msgs::msg::PsmState::SharedPtr msg) {
+  if (!psm_state_) {
+    psm_state_ = std::make_unique<platoon_control_msgs::msg::PsmState>(*msg);
+  } else {
+    *psm_state_ = *msg;
+  }
+}
+
+void DebugTool::LeadVehLocCallback(
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+  if (!v2v_lead_veh_loc_) {
+    v2v_lead_veh_loc_ = std::make_unique<localization_msgs::msg::LocalizeOutput>(*msg);
+  } else {
+    *v2v_lead_veh_loc_ = *msg;
+  }
 }
 
 void DebugTool::GenerateChart() {
@@ -1461,55 +1485,57 @@ void DebugTool::PublishPlanningDebugInfo() {
 }
 
 void DebugTool::PublishPlanningOverlayText() {
+  if (!planning_traj_) {
+    return;
+  }
   // planning overlay
+  bool is_platoon = planning_traj_->pattern_type == planning_msgs::msg::Planning::PLATOONING;
+  std::string platoon_mode = "";
+  if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::FOLLOW_MODE) {
+    platoon_mode = "FOLLOW_MODE";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::AUTONOMY_MODE) {
+    platoon_mode = "AUTONOMY_MODE";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::EMERGENCY_MODE) {
+    platoon_mode = "EMERGENCY_MODE";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::TAIL_JOINING) {
+    platoon_mode = "TAIL_JOINING";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::MID_JOINING) {
+    platoon_mode = "MID_JOINING";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::EXTERNAL_JOINING) {
+    platoon_mode = "EXTERNAL_JOINING";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::TAIL_DEPARTURE) {
+    platoon_mode = "TAIL_DEPARTURE";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::MID_DEPARTURE) {
+    platoon_mode = "MID_DEPARTURE";
+  }
+
+
   rviz_2d_overlay_msgs::msg::OverlayText planning_ov_msg;
   std::stringstream planning_ss;
-  planning_ss << std::fixed;
+  planning_ss << "Planning: " 
+              << (is_platoon ? "Platoon - " : "Autonomy ") 
+              << (is_platoon ? platoon_mode : "")
+              << "\n";
+  planning_ss << "timestamp: "
+              << pnc::Time::NowInDateWithSec(planning_traj_->common_header.timestamp_sec)
+              << "\n";
+  if (is_platoon) {
+    planning_ss
+      << std::fixed << std::setprecision(2)
+      << "time headway: "
+      << planning_traj_->join_platoon_status.time_headway << ", "
+      << "speed diff: "
+      << planning_traj_->join_platoon_status.speed_difference << ", "
+      << "bumper dis: "
+      << planning_traj_->join_platoon_status.front_bumper_distance << "\n"
+      << (planning_traj_->join_platoon_status.is_in_same_lane ? "In Same Lane" : "Not In Same Lane")
+      << " , "
+      << (planning_traj_->join_platoon_status.has_blocking_obstacles ? "Blocked" : "Not Blocked")
+      << "\n";
+  }
+
   if (planning_traj_) {
-    planning_ss << "traj_timestamp: "
-                << pnc::Time::NowInDateWithSec(
-                       planning_traj_->common_header.timestamp_sec)
-                << "\n";
-
-    planning_ss << "pattern_type:  ";
-    if (planning_traj_->pattern_type ==
-        planning_msgs::msg::Planning::AUTONOMY) {
-      planning_ss << "AUTONOMY";
-    } else if (planning_traj_->pattern_type ==
-               planning_msgs::msg::Planning::PLATOONING) {
-      planning_ss << "PLATOONING";
-    }
-    planning_ss << "\n";
-
-    planning_ss << "platooning_mode:  ";
-    if (planning_traj_->platooning_mode ==
-        planning_msgs::msg::Planning::FOLLOW_MODE) {
-      planning_ss << "FOLLOW_MODE";
-    } else if (planning_traj_->platooning_mode ==
-               planning_msgs::msg::Planning::AUTONOMY_MODE) {
-      planning_ss << "AUTONOMY_MODE";
-    } else if (planning_traj_->platooning_mode ==
-               planning_msgs::msg::Planning::EMERGENCY_MODE) {
-      planning_ss << "EMERGENCY_MODE";
-    } else if (planning_traj_->platooning_mode ==
-               planning_msgs::msg::Planning::TAIL_JOINING) {
-      planning_ss << "TAIL_JOINING";
-    } else if (planning_traj_->platooning_mode ==
-               planning_msgs::msg::Planning::MID_JOINING) {
-      planning_ss << "MID_JOINING";
-    } else if (planning_traj_->platooning_mode ==
-               planning_msgs::msg::Planning::EXTERNAL_JOINING) {
-      planning_ss << "EXTERNAL_JOINING";
-    } else if (planning_traj_->platooning_mode ==
-               planning_msgs::msg::Planning::TAIL_DEPARTURE) {
-      planning_ss << "TAIL_DEPARTURE";
-    } else if (planning_traj_->platooning_mode ==
-               planning_msgs::msg::Planning::MID_DEPARTURE) {
-      planning_ss << "MID_DEPARTURE";
-    }
-    planning_ss << "\n";
-
-    planning_ss << "scenario_type:  ";
+    planning_ss << "scenario_type: ";
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {
       planning_ss << "LANE_FOLLOW";
@@ -1525,7 +1551,7 @@ void DebugTool::PublishPlanningOverlayText() {
     }
     planning_ss << "\n";
 
-    planning_ss << "stage_type:  ";
+    planning_ss << "stage_type: ";
     if (planning_traj_->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
       planning_ss << "NO_STAGE";
     } else if (planning_traj_->stage_type ==
@@ -1725,6 +1751,7 @@ void DebugTool::PublishPlanningOverlayText() {
   planning_ov_msg.fg_color.b = 0.06f;
   planning_ov_msg.width = 200;
   planning_ov_msg.height = 40;
+  planning_ov_msg.text_size = 13;
   planning_overlay_pub_->publish(planning_ov_msg);
 }
 
@@ -1732,45 +1759,168 @@ void DebugTool::PublishChassisOverlayText() {
   // chassis overlay
   rviz_2d_overlay_msgs::msg::OverlayText chassis_ov_msg;
   std::stringstream chassis_ss;
-  chassis_ss << std::fixed;
-  chassis_ss << "control_mode: " << control_mode_ << "\n"
-             << "use_trailer: " << (is_trailer_ ? "True" : "False") << "\n";
-  if (is_trailer_) {
-    chassis_ss << "trailer_angle: " << trailer_angle_ << "\n";
-  }
-  chassis_ss << "publish_clock: " << (publish_clock_ ? "True" : "False")
-             << "\n";
+  chassis_ss << "Localization:" << "\n";
+  // chassis_ss << std::fixed;
+  // chassis_ss << "control_mode: " << control_mode_ << "\n"
+  //            << "use_trailer: " << (is_trailer_ ? "True" : "False") << "\n";
+  // if (is_trailer_) {
+  //   chassis_ss << "trailer_angle: " << trailer_angle_ << "\n";
+  // }
+  // chassis_ss << "publish_clock: " << (publish_clock_ ? "True" : "False")
+  //            << "\n";
   if (localization_) {
     chassis_ss
-        << "loc_time: "
-        << pnc::Time::NowInDateWithSec(
-               localization_->common_header.timestamp_sec)
+        << "timestamp: "
+        << pnc::Time::NowInDateWithSec(localization_->common_header.timestamp_sec)
         << "\n"
-        << "lane_id: "
-        << localization_->global_localize_result.lane_level.lane_id << "\n"
-        << "lon:  "
-        << localization_->global_localize_result.global_level.longitude << "\n"
-        << "lat:  "
+        // << "lane_id: "
+        // << localization_->global_localize_result.lane_level.lane_id << "\n"
+        << std::fixed << std::setprecision(5)
+        << "lon: "
+        << localization_->global_localize_result.global_level.longitude << ", "
+        << "lat: "
         << localization_->global_localize_result.global_level.latitude << "\n"
-        << "lx:  " << localization_->local_localize_result.position.x << "\n"
-        << "ly:  " << localization_->local_localize_result.position.y << "\n"
-        << "lheading:  " << localization_->local_localize_result.euler_ypr.x
-        << "\n"
-        << "v:  " << localization_->local_localize_result.velocity_in_vehicle.x
-        << " ("
+        << std::fixed << std::setprecision(2)
+        << "local ( " 
+        << localization_->local_localize_result.position.x  << ", "
+        << localization_->local_localize_result.position.y << ", "
+        << localization_->local_localize_result.euler_ypr.x << " )" << "\n"
+        << "UTM ( " 
+        << localization_->global_localize_result.global_level.mercator_x << ", "
+        << localization_->global_localize_result.global_level.mercator_y << ", "
+        << (localization_->global_localize_result.global_level.yaw + M_PI_2) << " )"  << "\n"
+        << std::fixed << std::setprecision(2)
+        << "v: " << localization_->local_localize_result.velocity_in_vehicle.x
+        << " m/s ("
+        << std::fixed << std::setprecision(0)
         << localization_->local_localize_result.velocity_in_vehicle.x * 3.6
-        << "km/h)"
-        << "\n";
+        << " km/h)";
   }
   if (chassis_info_) {
-    chassis_ss << "a: " << chassis_info_->acceleration << "\n";
+    chassis_ss 
+        << std::fixed << std::setprecision(2)
+        << ", a: " << chassis_info_->acceleration << " m/s2 \n";
   }
 
   if (vehicle_body_) {
-    chassis_ss << "is_trailer_jointed: "
-               << int(vehicle_body_->is_trailer_jointed) << "\n";
-    chassis_ss << "hnp_work_status: " << int(vehicle_body_->hnp_work_status)
-               << "\n";
+    chassis_ss << "trailer status: "
+               << (vehicle_body_->is_trailer_jointed ? "jointed" : "no jointed") << "\n";
+    chassis_ss << "HNP status: " << int(vehicle_body_->hnp_work_status) << "\n";
+  }
+  
+  chassis_ss << "\n";
+  // show platoon info
+  if (psm_state_) {
+    std::string psm_state;
+    if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::OFF) {
+      psm_state = "OFF";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::REJECT) {
+      psm_state = "REJECT";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::READY) {
+      psm_state = "READY";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_INVITATION) {
+      psm_state = "LEADER_JOIN_INVITATION";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_COMMAND) {
+      psm_state = "LEADER_JOIN_COMMAND";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_COMPLETE) {
+      psm_state = "LEADER_JOIN_COMPLETE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_PLATOONING) {
+      psm_state = "LEADER_PLATOONING";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_FAILURE) {
+      psm_state = "LEADER_JOIN_FAILURE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_MANOEUVRE) {
+      psm_state = "LEADER_LEAVE_MANOEUVRE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_OPERATION) {
+      psm_state = "LEADER_LEAVE_OPERATION";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_FAILURE) {
+      psm_state = "LEADER_LEAVE_FAILURE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_OPERATION) {
+      psm_state = "FOLLOW_JOIN_OPERATION";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_MANOEUVRE) {
+      psm_state = "FOLLOW_JOIN_MANOEUVRE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_PLATOONING) {
+      psm_state = "FOLLOW_PLATOONING";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_FAILURE) {
+      psm_state = "FOLLOW_JOIN_FAILURE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_MANOEUVRE) {
+      psm_state = "FOLLOW_LEAVE_MANOEUVRE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_OPERATION) {
+      psm_state = "FOLLOW_LEAVE_OPERATION";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_FAILURE) {
+      psm_state = "FOLLOW_LEAVE_FAILURE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FAILURE) {
+      psm_state = "FAILURE";
+    } 
+    chassis_ss << "PSM State: " << psm_state << "\n";
+    chassis_ss << "Vehicle ID: " << psm_state_->vehicle_id << "\n";
+    chassis_ss << "PSM timestamp: " << pnc::Time::NowInDateWithSec(psm_state_->common_header.timestamp_sec) << "\n";
+  }
+
+  chassis_ss << "\n";
+  if (pre_lead_vehicle_) {
+    double speed = std::hypot(pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x, 
+                              pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.y);
+    double acceleration = std::hypot(pre_lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x, 
+                                     pre_lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.y);
+    std::string maneuver;
+    for (const auto& traj : pre_lead_vehicle_->prediction_obstacle.prediction_trajectory) {
+      if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::UNKNOWN) {
+        maneuver = "UNKNOWN";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::STATIONARY) {
+        maneuver = "STATIONARY";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::MOVING) {
+        maneuver = "MOVING";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::LEFT_CHANGE) {
+        maneuver = "LEFT_CHANGE";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::STRAIGHT) {
+        maneuver = "STRAIGHT";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::RIGHT_CHANGE) {
+        maneuver = "RIGHT_CHANGE";
+      } 
+    }
+
+    chassis_ss 
+      << "Lead Vehicle Info (Predicition)" 
+      << "\n"
+      << "timestamp: " << pnc::Time::NowInDateWithSec(pre_lead_vehicle_->common_header.timestamp_sec) 
+      << "\n"
+      << std::fixed << std::setprecision(2)
+      << "UTM ( " 
+      << pre_lead_vehicle_->global_localize_state.x << ", "
+      << pre_lead_vehicle_->global_localize_state.y << ", "
+      << pre_lead_vehicle_->global_localize_state.theta << " )"  
+      << "\n"
+      << "v: " << speed << " m/s ("
+      << std::fixed << std::setprecision(0)
+      << speed * 3.6
+      << " km/h), a: " 
+      << std::fixed << std::setprecision(2)
+      << acceleration << " m/s2"
+      << "\n"
+      << "Maneuver: " << maneuver
+      << "\n";
+  } else if (v2v_lead_veh_loc_) {
+    double speed = v2v_lead_veh_loc_->local_localize_result.velocity_in_vehicle.x;
+    double acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
+
+    chassis_ss 
+      << "Lead Vehicle Info (V2V-Localize)" 
+      << "\n"
+      << "timestamp: " << pnc::Time::NowInDateWithSec(v2v_lead_veh_loc_->common_header.timestamp_sec) 
+      << "\n"
+      << std::fixed << std::setprecision(2)
+      << "UTM ( " 
+      << v2v_lead_veh_loc_->global_localize_result.global_level.mercator_x << ", "
+      << v2v_lead_veh_loc_->global_localize_result.global_level.mercator_y << ", "
+      << (v2v_lead_veh_loc_->global_localize_result.global_level.yaw + M_PI_2) << " )"  << "\n" 
+      << "\n"
+      << "v: " << speed << " m/s ("
+      << std::fixed << std::setprecision(0)
+      << speed * 3.6
+      << " km/h), a: " 
+      << std::fixed << std::setprecision(2)
+      << acceleration << " m/s2"
+      << "\n";
   }
 
   chassis_ov_msg.text = chassis_ss.str();
@@ -1780,6 +1930,7 @@ void DebugTool::PublishChassisOverlayText() {
   chassis_ov_msg.fg_color.b = 0.06f;
   chassis_ov_msg.width = 200;
   chassis_ov_msg.height = 40;
+  chassis_ov_msg.text_size = 13;
   chassis_overlay_pub_->publish(chassis_ov_msg);
 }
 

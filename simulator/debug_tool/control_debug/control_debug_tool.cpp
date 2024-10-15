@@ -202,6 +202,7 @@ void DebugTool::PublishControlOverlayText() {
   control_overlay_msg.fg_color.b = 0.06f;
   control_overlay_msg.width = 200;
   control_overlay_msg.height = 20;
+  control_overlay_msg.text_size = 12;
   control_overlay_pub_->publish(control_overlay_msg);
 }
 }  // namespace control

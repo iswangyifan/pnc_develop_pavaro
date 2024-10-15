@@ -39,6 +39,7 @@
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
+#include "platoon_control_msgs/msg/psm_state.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -118,6 +119,14 @@ class DebugTool : public rclcpp::Node {
     routing_sub_ = this->create_subscription<routing_msgs::msg::RoutingInfo>(
         "/map/routing", 1,
         std::bind(&DebugTool::RoutingCallback, this, std::placeholders::_1));
+
+    psm_sub_ = this->create_subscription<platoon_control_msgs::msg::PsmState>(
+        "/psc/state_output", 1,
+        std::bind(&DebugTool::PsmStateCallback, this, std::placeholders::_1));
+
+    v2v_lead_loc_sub_ = this->create_subscription<localization_msgs::msg::LocalizeOutput>(
+        "/v2v/localization/output", 1,
+        std::bind(&DebugTool::LeadVehLocCallback, this, std::placeholders::_1));
 
     ego_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -221,6 +230,12 @@ class DebugTool : public rclcpp::Node {
 
   void RoutingCallback(const routing_msgs::msg::RoutingInfo msg);
 
+  void PsmStateCallback(
+      const platoon_control_msgs::msg::PsmState::SharedPtr msg);
+
+  void LeadVehLocCallback(
+      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+
   std::string ToColorKeyWord(const float r, const float g, const float b);
 
   std::string ToLineTypeKeyWord(const uint val);
@@ -271,6 +286,9 @@ class DebugTool : public rclcpp::Node {
       prediction_obstacles_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicle>::SharedPtr
   prediction_lead_vehicle_sub_;
+  rclcpp::Subscription<platoon_control_msgs::msg::PsmState>::SharedPtr psm_sub_;
+  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr v2v_lead_loc_sub_;
+
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_, lead_vehicle_marker_pub_,
@@ -320,6 +338,10 @@ class DebugTool : public rclcpp::Node {
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
+
+  std::unique_ptr<perception_em_msgs::msg::PredictionLeadVehicle> pre_lead_vehicle_ = nullptr;
+  std::unique_ptr<platoon_control_msgs::msg::PsmState> psm_state_ = nullptr;
+  std::unique_ptr<localization_msgs::msg::LocalizeOutput> v2v_lead_veh_loc_ = nullptr;
 
   std::tuple<double, double, int> routing_info_;
 
