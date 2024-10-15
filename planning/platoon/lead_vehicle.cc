@@ -26,8 +26,9 @@ void LeadVehicle::UpdateInfo(
   planning_start_time_ = planning_start_time;
   width_ = info_.width();
   length_ = info_.length();
-  speed_ = 0.0;
-  accelerate_ = 0.0;
+  speed_ = info_.speed();
+  accelerate_ = info_.accelerate();
+  steer_angle_ = info_.control_command().steering();
 
   origin_ = Vec2d(TruckStateProvider::tractor_x(), 
                   TruckStateProvider::tractor_y());

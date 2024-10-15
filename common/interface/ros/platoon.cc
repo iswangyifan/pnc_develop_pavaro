@@ -3,6 +3,9 @@
  *****************************************************************************/
 
 #include "common/interface/ros/conversion.h"
+
+#include <cmath>
+
 #include "common/logger/logger.h"
 namespace deepway {
 namespace pnc {
@@ -27,9 +30,18 @@ void LeadVehicleConversion(
   
   proto_ptr->set_width(msg_ptr->prediction_obstacle.perception_obstacle.width);
   proto_ptr->set_length(msg_ptr->prediction_obstacle.perception_obstacle.length);
+  double speed = std::hypot(msg_ptr->prediction_obstacle.perception_obstacle.velocity.x, 
+                            msg_ptr->prediction_obstacle.perception_obstacle.velocity.y);
+  double acceleration = std::hypot(msg_ptr->prediction_obstacle.perception_obstacle.acceleration.x, 
+                                   msg_ptr->prediction_obstacle.perception_obstacle.acceleration.y);
+
+  proto_ptr->set_speed(speed);
+  proto_ptr->set_accelerate(acceleration);
+
   proto_ptr->clear_prediction_trajectory();
   
   for (const auto& traj : msg_ptr->prediction_obstacle.prediction_trajectory) {
+    proto_ptr->set_maneuver_type(traj.maneuver_type);
     for (const auto& pt : traj.trajectory) {
       auto proto_obj = proto_ptr->add_prediction_trajectory();
       TrajectoryPointConversion(pt, proto_obj);

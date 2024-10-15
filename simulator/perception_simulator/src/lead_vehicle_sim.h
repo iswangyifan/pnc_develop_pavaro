@@ -22,7 +22,8 @@ class LeadVehicleSim {
   void Init(
       const pnc::TruckConfig& truck_config,
       const double x, const double y,
-      const double theta);
+      const double theta,
+      const double lead_vehicle_cruise_speed);
 
   std::shared_ptr<Object> object() {
     return lead_vehicle_ptr_;
@@ -53,7 +54,8 @@ class LeadVehicleSim {
  private:
   void SetLeadVehilceInitState(
       const double x, const double y,
-      const double theta);
+      const double theta,
+      const double lead_vehicle_cruise_speed);
 
  private:
   std::shared_ptr<Object> lead_vehicle_ptr_;

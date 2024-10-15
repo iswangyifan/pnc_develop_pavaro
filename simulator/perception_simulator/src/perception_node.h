@@ -26,7 +26,6 @@
 #include "control_msgs/msg/control.hpp"
 // #include "chassis_msgs/msg/vehicle_body_info.hpp"
 #include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "pid.h"
 
 namespace deepway {
 namespace simulator {
@@ -139,7 +138,6 @@ class PerceptionNode : public rclcpp::Node {
 
   LeadVehicleSim lead_vehicle_sim_;
   double lead_vehicle_cruise_speed_ = 0.0;
-  Pid pid_;
 };
 
 }  // namespace simulator

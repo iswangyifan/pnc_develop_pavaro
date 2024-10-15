@@ -95,9 +95,13 @@ class LeadVehicle {
     return current_localize_;
   }
 
-  double speed() const;
+  double speed() const {
+    return speed_;
+  }
 
-  double acceleration() const;
+  double acceleration() const {
+    return accelerate_;
+  }
 
   double steer_angle() const; 
 
@@ -187,6 +191,7 @@ class LeadVehicle {
   double length_;
   double speed_;
   double accelerate_;
+  double steer_angle_;
   double planning_start_time_;
   bool is_valided_ = true;
   pnc::LeadVehicle info_;
@@ -203,7 +208,7 @@ class LeadVehicle {
   LocalizationPose current_localize_;
 
   std::string lane_id_;
-  int virtual_lane_id_ = 5000;
+  int virtual_lane_id_ = 9999;
   
   bool is_lane_change_;
   PathPoint lane_change_start_point_;

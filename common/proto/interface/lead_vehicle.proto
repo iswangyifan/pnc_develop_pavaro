@@ -20,10 +20,13 @@ message LeadVehicle {
   optional VehicleSpeedInfo vehicle_speed_info = 6;
   optional SteerInfo steer_info = 7;
   optional VehicleBodyInfo vehicle_body_info = 8;
-  
-  optional double width = 9;
-  optional double length = 10;
-  repeated TrajectoryPoint prediction_trajectory = 11;
 
-  optional control.ControlCommand control_command = 12;
+  repeated TrajectoryPoint prediction_trajectory = 9;
+  optional control.ControlCommand control_command = 10;
+  
+  optional double width = 11;
+  optional double length = 12;
+  optional double speed = 13;
+  optional double accelerate = 14;
+  optional uint32 maneuver_type = 15;
 }
