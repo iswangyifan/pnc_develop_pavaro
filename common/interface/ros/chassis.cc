@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include "common/logger/logger.h"
 #include "common/interface/ros/conversion.h"
 
 namespace deepway {
@@ -19,8 +20,12 @@ void BrakeInfoConversion(
   proto_ptr->set_epb_override(msg_ptr->epb_override);
   proto_ptr->set_ebs_fault(msg_ptr->ebs_fault);
   proto_ptr->set_epb_fault(msg_ptr->epb_fault);
-  proto_ptr->set_epb_status(
-      static_cast<BrakeInfo_EpbStatus>(msg_ptr->epb_status));
+  if (msg_ptr->epb_status < 0 || msg_ptr->epb_status > 4) {
+    AERROR << "msg_ptr->epb_status is out of range!";
+  } else {
+    proto_ptr->set_epb_status(
+        static_cast<BrakeInfo_EpbStatus>(msg_ptr->epb_status));
+  }
 }
 
 void ThrottleInfoConversion(
@@ -80,10 +85,20 @@ void GearBoxInfoConversion(
     const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     GearBoxInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
-  proto_ptr->set_gearbox_command(
-      static_cast<GearPosition>(msg_ptr->gearbox_command));
-  proto_ptr->set_gearbox_actual(
-      static_cast<GearPosition>(msg_ptr->gearbox_actual));
+
+  if (msg_ptr->gearbox_command < 0 || msg_ptr->gearbox_command > 4) {
+    AERROR << "msg_ptr->gearbox_command is out of range!";
+  } else {
+    proto_ptr->set_gearbox_command(
+        static_cast<GearPosition>(msg_ptr->gearbox_command));
+  }
+
+  if (msg_ptr->gearbox_actual < 0 || msg_ptr->gearbox_actual > 4) {
+    AERROR << "msg_ptr->gearbox_actual is out of range!";
+  } else {
+    proto_ptr->set_gearbox_actual(
+        static_cast<GearPosition>(msg_ptr->gearbox_actual));
+  }
 
   proto_ptr->set_gearbox_fault(msg_ptr->gearbox_fault);
 }
@@ -100,8 +115,11 @@ void BrakeInfoConversion(
   proto_ptr->set_epb_override(msg.epb_override);
   proto_ptr->set_ebs_fault(msg.ebs_fault);
   proto_ptr->set_epb_fault(msg.epb_fault);
-  proto_ptr->set_epb_status(
-      static_cast<BrakeInfo_EpbStatus>(msg.epb_status));
+  if (msg.epb_status < 0 || msg.epb_status > 4) {
+    AERROR << "msg.epb_status is out of range!";
+  } else {
+    proto_ptr->set_epb_status(static_cast<BrakeInfo_EpbStatus>(msg.epb_status));
+  }
 }
 
 void ThrottleInfoConversion(
@@ -161,10 +179,20 @@ void GearBoxInfoConversion(
     const chassis_msgs::msg::ChassisInfo& msg,
     GearBoxInfo* const proto_ptr) {
   HeaderConversion(msg.common_header, proto_ptr->mutable_header());
-  proto_ptr->set_gearbox_command(
-      static_cast<GearPosition>(msg.gearbox_command));
-  proto_ptr->set_gearbox_actual(
-      static_cast<GearPosition>(msg.gearbox_actual));
+
+  if (msg.gearbox_command < 0 || msg.gearbox_command > 4) {
+    AERROR << "msg.gearbox_command is out of range!";
+  } else {
+    proto_ptr->set_gearbox_command(
+        static_cast<GearPosition>(msg.gearbox_command));
+  }
+
+  if (msg.gearbox_actual < 0 || msg.gearbox_actual > 4) {
+    AERROR << "msg.gearbox_actual is out of range!";
+  } else {
+    proto_ptr->set_gearbox_actual(
+        static_cast<GearPosition>(msg.gearbox_actual));
+  }
 
   proto_ptr->set_gearbox_fault(msg.gearbox_fault);
 }
