@@ -7,6 +7,7 @@
 #include "patterns/autonomy/autonomy_pattern.h"
 #include "patterns/platoon/platoon_pattern.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/platoon_fsm.h"
 
 namespace deepway {
 namespace planning {
@@ -23,10 +24,18 @@ bool PatternManager::Init(
 void PatternManager::Update(const Frame& frame) {
   PatternType pattern_type = current_pattern_->pattern_type();
 
-  ADEBUG << "Current pattern: "
-         << PatternType_Name(pattern_type);
+  ADEBUG << "Current pattern: " << PatternType_Name(pattern_type);
 
   (void)frame;
+
+  if (current_pattern_->pattern_type() != PatternType::PLATOON &&
+      PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+    pattern_type = PatternType::PLATOON;
+  }
+  if (current_pattern_->pattern_type() == PatternType::PLATOON &&
+      PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+    pattern_type = PatternType::AUTONOMY;
+  }
 
   if (current_pattern_->pattern_type() != pattern_type) {
     current_pattern_ = CreatePattern(pattern_type);

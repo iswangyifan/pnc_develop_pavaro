@@ -44,6 +44,40 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   msg_ptr->lane_id = proto.lane_id();
   msg_ptr->target_lane_id = proto.target_lane_id();
 
+  if (proto.platooning_status().pattern_type() ==
+      planning::PatternType::AUTONOMY) {
+    msg_ptr->pattern_type = planning_msgs::msg::Planning::AUTONOMY;
+  } else if (proto.platooning_status().pattern_type() ==
+             planning::PatternType::PLATOON) {
+    msg_ptr->pattern_type = planning_msgs::msg::Planning::PLATOONING;
+  }
+
+  if (proto.platooning_status().platoon_mode() ==
+      planning::PlatoonMode::FOLLOW_MODE) {
+    msg_ptr->platooning_mode = planning_msgs::msg::Planning::FOLLOW_MODE;
+  } else if (proto.platooning_status().platoon_mode() ==
+             planning::PlatoonMode::AUTONOMY_MODE) {
+    msg_ptr->platooning_mode = planning_msgs::msg::Planning::AUTONOMY_MODE;
+  } else if (proto.platooning_status().platoon_mode() ==
+             planning::PlatoonMode::EMERGENCY_MODE) {
+    msg_ptr->platooning_mode = planning_msgs::msg::Planning::EMERGENCY_MODE;
+  } else if (proto.platooning_status().platoon_mode() ==
+             planning::PlatoonMode::TAIL_JOINING) {
+    msg_ptr->platooning_mode = planning_msgs::msg::Planning::TAIL_JOINING;
+  } else if (proto.platooning_status().platoon_mode() ==
+             planning::PlatoonMode::MID_JOINING) {
+    msg_ptr->platooning_mode = planning_msgs::msg::Planning::MID_JOINING;
+  } else if (proto.platooning_status().platoon_mode() ==
+             planning::PlatoonMode::EXTERNAL_JOINING) {
+    msg_ptr->platooning_mode = planning_msgs::msg::Planning::EXTERNAL_JOINING;
+  } else if (proto.platooning_status().platoon_mode() ==
+             planning::PlatoonMode::TAIL_DEPARTURE) {
+    msg_ptr->platooning_mode = planning_msgs::msg::Planning::TAIL_DEPARTURE;
+  } else if (proto.platooning_status().platoon_mode() ==
+             planning::PlatoonMode::MID_DEPARTURE) {
+    msg_ptr->platooning_mode = planning_msgs::msg::Planning::MID_DEPARTURE;
+  }
+
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
   } else if (proto.scenario_status().scenario_type() == ScenarioType::RAMP) {

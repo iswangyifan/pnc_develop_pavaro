@@ -11,6 +11,7 @@
 #include "common/planning_internal/planning_internal.h"
 #include "pattern.pb.h"
 #include "platoon.pb.h"
+#include "platoon_state.pb.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/file/file.h"
 #include "common/logger/logger.h"
@@ -27,7 +28,7 @@ class PlatoonFsm {
       const std::shared_ptr<PlanningInternal>& internal,
       const PlatoonFsmConfig& config);
 
-  bool Update();
+  bool Update(const pnc::PlatoonState& platoon_state);
 
   PlatoonMode platoon_mode() const;
 
@@ -45,7 +46,7 @@ class PatternFsm {
 
   bool Init(const std::shared_ptr<PlanningInternal>& internal);
 
-  bool Update();
+  bool Update(const pnc::PlatoonState& platoon_state);
 
   PatternType pattern_type() const;
 

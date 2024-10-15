@@ -72,4 +72,6 @@ message ADCTrajectory {
   optional LaneBorrowStatus lane_borrow_status = 25;
 
   optional bool reach_destination_stop = 26 [default = false];
+
+  optional PlatooningStatus platooning_status = 27;
 }
