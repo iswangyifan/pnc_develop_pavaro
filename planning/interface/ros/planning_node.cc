@@ -114,11 +114,11 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
       GenerateSubOpt());
 
   // 9. Subscripte lead vehicle
-  // std::string lead_vehicle_topic = "/pnc/lead_vehicle";
-  // sub_lead_vehicle_ = this->create_subscription<perception_nn_msgs::msg::PredictionLeadVehicle>(
-  //   lead_vehicle_topic, 10, 
-  //   std::bind(&PlanningNode::lead_vehilce_callback, this, std::placeholders::_1),
-  //     GenerateSubOpt());
+  std::string lead_vehicle_topic = "/perception/em/predictionleadervehicle";
+  sub_lead_vehicle_ = this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicle>(
+    lead_vehicle_topic, 10, 
+    std::bind(&PlanningNode::lead_vehilce_callback, this, std::placeholders::_1),
+      GenerateSubOpt());
 
   // 10. Subscribe platoon state
   std::string platoon_state_topic = "/psc/state_output";
@@ -246,13 +246,13 @@ void PlanningNode::prediction_callback(
                                      local_view_.prediction_obstacles.get());
 }
 
-// void PlanningNode::lead_vehilce_callback(
-//     const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
-//   std::unique_lock<std::shared_mutex> lock(
-//       deepway::planning::LocalView::lead_vehicle_mutex);
-//   deepway::pnc::LeadVehicleConversion(
-//       msg,local_view_.lead_vehicle.get());
-// }
+void PlanningNode::lead_vehilce_callback(
+    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::lead_vehicle_mutex);
+  deepway::pnc::LeadVehicleConversion(
+      msg, local_view_.lead_vehicle.get());
+}
 
 // void PlanningNode::follow_vehicle_callback() {
 //   deepway::pnc::FollowVehiclesConversion(msg,local_view_.follow_vehicle.get());
@@ -412,6 +412,19 @@ void PlanningNode::PublishDebugMarker() {
     ref_marker.color.g = 1.0;
     ref_marker.color.b = 0.0;
     ref_marker.color.a = 0.3f;
+    if (iter->platoon_property().type == 
+          deepway::planning::PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
+        iter->platoon_property().type == 
+          deepway::planning::PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH) {
+      ref_marker.scale.x = 0.2f;
+      ref_marker.scale.y = 0.2f;
+      ref_marker.scale.z = 0.2f;
+      ref_marker.color.r = 1.0f;
+      ref_marker.color.g = 0.65f;
+      ref_marker.color.b = 0.0f;
+      ref_marker.color.a = 1.0f;
+    }
+
     const auto& ref_points = iter->reference_points();
     for (int i = 0; i < ref_points.size(); i++) {
       geometry_msgs::msg::Point point;

@@ -82,7 +82,7 @@ bool ReferenceLine::is_from_platooning_member() const {
   return is_from_platooning_member_;
 }
 
-PlatooningRefLineProperty ReferenceLine::GetPlatooningProperty() const {
+PlatooningRefLineProperty ReferenceLine::platoon_property() const {
   return platooning_property_;
 }
 

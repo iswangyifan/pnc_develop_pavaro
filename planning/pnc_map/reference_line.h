@@ -67,7 +67,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   const pnc::LaneType lane_type() const;
   const bool is_right_turn_lane() const;
   bool is_from_platooning_member() const;
-  PlatooningRefLineProperty GetPlatooningProperty() const;
+  PlatooningRefLineProperty platoon_property() const;
 
   const std::vector<pnc::PathPoint>& reference_points() const;
   

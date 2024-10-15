@@ -17,6 +17,7 @@
 #include "localization_msgs/msg/localize_output.hpp"
 #include "perception_em_msgs/msg/em_lanes.hpp"
 #include "perception_em_msgs/msg/prediction_obstacles.hpp"
+#include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
 #include "perception_em_msgs/msg/trailer_detection.hpp"
 #include "routing_msgs/msg/routing_info.hpp"
 #include "planning_msgs/msg/planning.hpp"
@@ -58,8 +59,8 @@ class PlanningNode : public rclcpp::Node {
   void traffic_lights_callback(
       const perception_nn_msgs::msg::Objects::SharedPtr msg);
 
-  //   void lead_vehilce_callback(
-  //       const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg);
+  void lead_vehilce_callback(
+      const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg);
 
   //   void follow_vehicle_callback();
 
@@ -96,8 +97,8 @@ class PlanningNode : public rclcpp::Node {
   rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
       sub_traffic_lights_;
 
-  //   rclcpp::Subscription<perception_nn_msgs::msg::PredictionLeadVehicle>::SharedPtr
-  //       sub_lead_vehicle_;
+  rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicle>::SharedPtr
+      sub_lead_vehicle_;
 
   rclcpp::Subscription<platoon_control_msgs::msg::PsmState>::SharedPtr
       sub_platoon_state_;

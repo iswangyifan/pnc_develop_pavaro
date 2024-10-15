@@ -5,12 +5,14 @@
 #include "platoon/lead_vehicle.h"
 
 #include "common/math/math_utils.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace planning {
 
 namespace {
   constexpr double kRetainLength = 50.0;
+  constexpr double kReferenceLineMaxLength = 200.0;
   using SXYPoint = LeadVehicle::SXYPoint;
   using SLPoint = pnc::SLPoint;
 }
@@ -18,9 +20,14 @@ namespace {
 void LeadVehicle::UpdateInfo(
     const double planning_start_time,
     const pnc::LeadVehicle& lead_vehicle) {
+  id_ = std::to_string(lead_vehicle.id());
   lane_id_ = "";
   info_ = lead_vehicle;
   planning_start_time_ = planning_start_time;
+  width_ = info_.width();
+  length_ = info_.length();
+  speed_ = 0.0;
+  accelerate_ = 0.0;
 
   origin_ = Vec2d(TruckStateProvider::tractor_x(), 
                   TruckStateProvider::tractor_y());
@@ -29,9 +36,12 @@ void LeadVehicle::UpdateInfo(
   set_current_localize();
   set_history_trajectory();  
   set_prediction_trajectory();
+
+  CreateObstacle();
 }
 
 void LeadVehicle::reset() {
+  id_ = "";
   lane_id_ = "";
   is_valided_ = true;
 
@@ -59,7 +69,7 @@ void LeadVehicle::set_prediction_trajectory() {
   }
 
   // AlignPredictionTime
-  double lead_vehicle_header_time = info_.header().has_timestamp_sec();
+  double lead_vehicle_header_time = info_.header().timestamp_sec();
   for (auto& point : *info_.mutable_prediction_trajectory()) {
     point.set_relative_time(lead_vehicle_header_time + point.relative_time() -
                             planning_start_time_);
@@ -78,22 +88,23 @@ void LeadVehicle::set_prediction_trajectory() {
   // setter
   int num = static_cast<int>(info_.prediction_trajectory().size());
   prediction_trajectroy_.resize(num);
-  double start_s = prediction_trajectroy_.empty() ? 0.0 : prediction_trajectroy_.front().path_point().s();
+  // double start_s = prediction_trajectroy_.empty() ? 0.0 : prediction_trajectroy_.front().path_point().s();
   for (int i = 0; i < num; ++i) {
     prediction_trajectroy_[i] = info_.prediction_trajectory()[i];
-    prediction_trajectroy_[i].mutable_path_point()->set_s(
-        prediction_trajectroy_[i].path_point().s() - start_s);
+    // Do not do this!
+    // prediction_trajectroy_[i].mutable_path_point()->set_s(
+    //     prediction_trajectroy_[i].path_point().s() - start_s);
   }
 }
 
 void LeadVehicle::set_history_trajectory() {
-  histroy_trajectory_.push_back(current_localize_);
   if (accumulate_s_.empty()) {
     accumulate_s_.push_back(0.0);
   } else {
     accumulate_s_.push_back(
         accumulate_s_.back() + Distance(current_localize_, histroy_trajectory_.back()));
   }
+  histroy_trajectory_.push_back(current_localize_);
   
   // Remove points that are too far from the ego vehicle
   int num = static_cast<int>(histroy_trajectory_.size());
@@ -118,8 +129,6 @@ void LeadVehicle::set_history_trajectory() {
         it_2 = histroy_trajectory_.erase(it_2);
       } else {
         break;
-        // ++it_1;
-        // ++it_2;
       }
     }
     
@@ -131,25 +140,34 @@ void LeadVehicle::set_history_trajectory() {
     }
   }
 
-  if (!histroy_trajectory_.empty()) {
+  if (histroy_trajectory_.empty()) {
+    AERROR << "Lead Vehicle has not history trajectory!";
     is_valided_ = false;
   }
-
 }
 
 ReferenceLine LeadVehicle::GenerateReferenceLine(
     const std::list<ReferenceLine>& reference_lines) {
-
   FindLaneOfLeadVehicle(reference_lines);
 
   std::vector<SXYPoint> supplement_points;
-  if (!EgoInHistoryPath()) {
+  double nearest_s = 0.0;
+  if (!EgoInHistoryPath(&nearest_s)) {
+    ADEBUG << "Ego NOT In History Path";
     if (reference_lines.empty()) {
       PolynomialPathFromCartesian(&supplement_points);
     } else {
-      ReferenceLine ego_ref_line = FindEgoReferenceLine(reference_lines);
-      PolynomialPathFromFrenet(ego_ref_line, &supplement_points);
+      ReferenceLine ego_ref_line;
+      if (FindEgoReferenceLine(reference_lines, &ego_ref_line)) {
+        PolynomialPathFromFrenet(ego_ref_line, &supplement_points);
+      } else {
+        PolynomialPathFromCartesian(&supplement_points);
+      }
     }
+    last_supplement_points_ = supplement_points;
+  } else if (nearest_s < kRetainLength - 5.0) {
+    RemoveLastSupplementPoints(nearest_s, &supplement_points);
+    ADEBUG << "Ego In History Path";
   }
 
   std::vector<PathPoint> path_points = GenerateReferencePoints(supplement_points);
@@ -159,7 +177,28 @@ ReferenceLine LeadVehicle::GenerateReferenceLine(
   return reference_line_;
 }
 
-bool LeadVehicle::EgoInHistoryPath() {
+void LeadVehicle::RemoveLastSupplementPoints(
+    const double s, std::vector<SXYPoint>* const supplement_points) {
+  supplement_points->clear();
+  for (const auto& pt : last_supplement_points_) {
+    if (pt.s > s) {
+      supplement_points->push_back(pt);
+    }
+  }
+
+  if (!supplement_points->empty()) {
+    double start_s = supplement_points->front().s;
+    for (auto& pt : *supplement_points) {
+      pt.s -= start_s;
+    }
+
+    if (supplement_points->back().s < 5.0) {
+      supplement_points->clear();
+    }
+  }
+}
+
+bool LeadVehicle::EgoInHistoryPath(double* const s) {
   int num = static_cast<int>(histroy_trajectory_.size());
   if (num == 1) {
     return false;
@@ -174,6 +213,8 @@ bool LeadVehicle::EgoInHistoryPath() {
       nearest_index = i;
     }
   }
+
+  *s = accumulate_s_[nearest_index];
 
   if (nearest_index > 0 || nearest_dis < 0.01) {
     return true;
@@ -197,8 +238,13 @@ bool LeadVehicle::EgoInHistoryPath() {
   return false;
 }
 
-ReferenceLine LeadVehicle::FindEgoReferenceLine(
-    const std::list<ReferenceLine>& reference_lines) {
+bool LeadVehicle::FindEgoReferenceLine(
+    const std::list<ReferenceLine>& reference_lines,
+    ReferenceLine* const ego_ref_line) {
+  if (ego_ref_line == nullptr) {
+    return false;
+  }
+
   std::string ego_lane_id = "";
   double min_dis = std::numeric_limits<double>::infinity();
 
@@ -214,14 +260,18 @@ ReferenceLine LeadVehicle::FindEgoReferenceLine(
     }
   }
 
+  if (ego_lane_id == "") {
+    return false;
+  }
+
   for (const auto& reference_line : reference_lines) {
     if (ego_lane_id == reference_line.id()) {
-      return reference_line;
+      *ego_ref_line = reference_line;
+      return true;
     }
   }
 
-  ReferenceLine res;
-  return res;
+  return false;
 }
 
 void LeadVehicle::FindLaneOfLeadVehicle(
@@ -241,21 +291,49 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       lane_id_ = reference_line.id();
     }
   }
-
 }
 
 void LeadVehicle::PolynomialPathFromCartesian(
     std::vector<SXYPoint>* const points) {
   points->clear();
+
   auto coeffs = CalculateCubicPolyCurve(
-      0.0, 0.0, 0.0,
+      0.0, 0.0, std::tan(ego_heading_),
       histroy_trajectory_.front().x() - origin_.x(),
       histroy_trajectory_.front().y() - origin_.y(),
-      std::tan(histroy_trajectory_.front().theta() - ego_heading_));
-  
-  double max_x = histroy_trajectory_.front().x() - origin_.x();
+      std::tan(histroy_trajectory_.front().theta()));
+
   SXYPoint pt;
-  for (double x = -kRetainLength; x < max_x; x += 0.2) {
+  double streight_line_k = std::tan(ego_heading_);
+  for (double x = -kRetainLength; x < 0.0; x += 0.2) {
+    pt.x = x + origin_.x();
+    pt.y = streight_line_k * x + origin_.y();
+    if (points->empty()) {
+      pt.s = 0.0;
+    } else {
+      pt.s = points->back().s + std::hypot(pt.x - points->back().x, pt.y - points->back().y);
+    }
+    points->emplace_back(pt);
+  }
+
+  if (!points->empty() && (points->back().s > kRetainLength)) {
+    double delete_s = points->back().s - kRetainLength;
+    auto it = points->begin();
+    while (it != points->end() && it->s < delete_s) {
+      ++it;
+    }
+    points->erase(points->begin(), it);
+  }
+
+  if (!points->empty()) {
+    double start_s = points->front().s;
+    for (auto& pt : *points) {
+      pt.s -= start_s;
+    }
+  }
+
+  double max_x = histroy_trajectory_.front().x() - origin_.x();
+  for (double x = 0.0; x < max_x; x += 0.2) {
     pt.x = x + origin_.x();
     pt.y = x * (x * (x * coeffs(3) + coeffs(2)) + coeffs(1)) + coeffs(0) + origin_.y();
     if (points->empty()) {
@@ -265,7 +343,6 @@ void LeadVehicle::PolynomialPathFromCartesian(
     }
     points->emplace_back(pt);
   }
-  
 }
 
 void LeadVehicle::PolynomialPathFromFrenet(
@@ -275,12 +352,15 @@ void LeadVehicle::PolynomialPathFromFrenet(
 
   SLPoint ego_sl, lv_sl;
   reference_line.XYToSL(origin_, &ego_sl);
+  if (std::fabs(ego_sl.l()) < 2.0) {
+    ego_sl.set_l(0.0);
+  }
   reference_line.XYToSL(Vec2d(histroy_trajectory_.front().x(),
                               histroy_trajectory_.front().y()), 
                         &lv_sl);
   
   auto coeffs = QuinticPolynomialCurve(ego_sl.l(), 0.0, 0.0, 
-                                       lv_sl.s(), 0.0, 0.0,
+                                       lv_sl.l(), 0.0, 0.0,
                                        lv_sl.s() - ego_sl.s());
 
   auto func = [](const Eigen::VectorXd& coeffs, const double s) {
@@ -295,6 +375,9 @@ void LeadVehicle::PolynomialPathFromFrenet(
     sample_sl_pt.set_s(s);
     double delat_s = s - ego_sl.s();
     sample_sl_pt.set_l(func(coeffs, delat_s));
+    if (delat_s < 0.0) {
+      sample_sl_pt.set_l(ego_sl.l());
+    }
     reference_line.SLToXY(sample_sl_pt, &sample_xy_pt);
 
     pt.x = sample_xy_pt.x();
@@ -306,7 +389,6 @@ void LeadVehicle::PolynomialPathFromFrenet(
     }
     points->emplace_back(pt);
   }
-  
 }
 
 std::vector<pnc::PathPoint> LeadVehicle::GenerateReferencePoints(
@@ -378,14 +460,22 @@ void LeadVehicle::SmoothPointsSample(
   constexpr double kSplineOrder = 3;
   constexpr double kSplineLength = 20.0;
 
-  double total_length = (points.empty() ? 0.0 : points.back().s - points.front().s)
-                         + accumulate_s_.back() - accumulate_s_.front()
-                         + (prediction_trajectroy_.empty() ? 
-                             0.0 : prediction_trajectroy_.back().path_point().s() - 
-                                   prediction_trajectroy_.front().path_point().s());
+  double supplement_length = points.empty() ? 0.0 : points.back().s - points.front().s;
+  double history_length = accumulate_s_.empty() ? 0.0 : accumulate_s_.back() - accumulate_s_.front();
+  double preditction_length = (prediction_trajectroy_.empty() ? 
+                               0.0 : prediction_trajectroy_.back().path_point().s() - 
+                                     prediction_trajectroy_.front().path_point().s());
+
+  double total_length = supplement_length + history_length + preditction_length;
+
+  ADEBUG << "supplement_length: " << supplement_length;
+  ADEBUG << "history_length: " << history_length;
+  ADEBUG << "preditction_length: " << preditction_length;
+  ADEBUG << "total_length: " << total_length;
 
   const double spline_length = std::fmin(total_length / kSplineOrder, 
                                          kSplineLength);
+
   int sampled_sum = 0;
   double s = 0.0;
   for (const auto& pt : points) {
@@ -394,18 +484,22 @@ void LeadVehicle::SmoothPointsSample(
       s_vec->push_back(s);
       x_vec->push_back(pt.x - origin_.x()); 
       y_vec->push_back(pt.y - origin_.y());
+      sampled_sum = 1;
     } else if (pt.s -  s_vec->back() >= spline_length) {
       s += (pt.s - s_vec->back());
       s_vec->push_back(s);
       x_vec->push_back(pt.x - origin_.x()); 
       y_vec->push_back(pt.y - origin_.y());
+      sampled_sum = 1;
     }
-    sampled_sum = 1;
+
+    if (s_vec->back() > kReferenceLineMaxLength) {
+      return;
+    }
   }
+  ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
   
   int sampled_his = 0;
-  double resample_length = points.empty() ? 0.0 : points.back().s - points.front().s;
-  double history_path_start_s = accumulate_s_.front();
   int num = static_cast<int>(histroy_trajectory_.size());
   for (int i = 0; i < num; ++i) {
     if (s_vec->empty()) {
@@ -413,41 +507,48 @@ void LeadVehicle::SmoothPointsSample(
       s_vec->push_back(s);
       x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
       y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
-    } else if (accumulate_s_.at(i) - history_path_start_s + sampled_sum * resample_length - s_vec->back() >= spline_length) {
-      s = accumulate_s_.at(i) - history_path_start_s + sampled_sum * resample_length;
+      sampled_his = 1;
+    } else if (accumulate_s_.at(i) + supplement_length - s_vec->back() >= spline_length) {
+      s = accumulate_s_.at(i) + supplement_length;
       s_vec->push_back(s);
       x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
       y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
+      sampled_his = 1;
     }
-    sampled_his = 1;
-  }
-  
-  double his_length = accumulate_s_.back() - accumulate_s_.front();
-  if (!prediction_trajectroy_.empty()) {
-    his_length += Distance(prediction_trajectroy_.front().path_point().x(),  
-                           prediction_trajectroy_.front().path_point().y(),
-                           current_localize_);
-  }
 
+    if (s_vec->back() > kReferenceLineMaxLength) {
+      return;
+    }
+  }
+  ADEBUG << (sampled_his == 1 ? "sample history points" : "NOT sample history points");
+
+  int sampled_pre = 0;
   for (const auto& pt : prediction_trajectroy_) {
     if (s_vec->empty()) {
       s = 0.0;
       s_vec->push_back(s);
       x_vec->push_back(pt.path_point().x() - origin_.x()); 
       y_vec->push_back(pt.path_point().y() - origin_.y());
-    } else if (pt.path_point().s() + sampled_sum * resample_length + sampled_his * his_length - s_vec->back() >= spline_length) {
-      s = pt.path_point().s() + sampled_sum * resample_length + sampled_his * his_length;
+      sampled_pre = 1;
+    } else if (pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length) {
+      s = pt.path_point().s() + supplement_length + history_length;
       s_vec->push_back(s);
       x_vec->push_back(pt.path_point().x() - origin_.x()); 
       y_vec->push_back(pt.path_point().y() - origin_.y());
+      sampled_pre = 1;
     }
-  }  
+
+    if (s_vec->back() > kReferenceLineMaxLength) {
+      return;
+    }
+  } 
+  ADEBUG << (sampled_pre == 1 ? "sample prediction points" : "NOT sample prediction points");
 }
 
 void LeadVehicle::SetReferenceLineProperties(
     ReferenceLine* const reference_line) {
   // ID
-  reference_line->set_id(virtual_lane_id_);
+  reference_line->set_id(std::to_string(virtual_lane_id_));
   reference_line->set_left_lane_id("");
   reference_line->set_right_lane_id("");
 
@@ -483,7 +584,7 @@ void LeadVehicle::SetReferenceLineProperties(
 
   reference_line->set_platooning_property(
       PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH,
-      virtual_lane_id_,
+      std::to_string(virtual_lane_id_),
       lane_id_,
       history_path_start_sl.s(),
       history_path_end_sl.s());
@@ -532,6 +633,15 @@ Eigen::VectorXd LeadVehicle::QuinticPolynomialCurve(
   coeffs(5) = (6.0 * c0 - 3.0 * c1 + 0.5 * c2) / p2;
 
   return coeffs;
+}
+
+void LeadVehicle::CreateObstacle() {
+  box_ = pnc::Box2d(
+      current_localize_.x(), current_localize_.y(), 
+      current_localize_.theta(), length_, width_);
+  
+  obstacle_ = *(Obstacle::CreateObstacle(
+      id_, speed_, accelerate_, box_, prediction_trajectroy_));
 }
 
 } // namespace planning

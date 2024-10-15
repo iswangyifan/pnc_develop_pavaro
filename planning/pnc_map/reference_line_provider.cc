@@ -129,6 +129,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
      ReferenceLine reference_line = LeadVehicle::Instance()->GenerateReferenceLine(*reference_lines);
      reference_lines->emplace_back(reference_line);
   }
+
+  ADEBUG << "reference_line size: " << reference_lines->size();
   
   // Set Debug Infos
   DataPool::Instance()->set_reference_lines(*reference_lines);

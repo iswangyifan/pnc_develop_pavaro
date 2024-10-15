@@ -68,6 +68,7 @@
 #include "follow_vehicle.pb.h"
 #include "platoon_state.pb.h"
 #include "platoon_control_msgs/msg/psm_state.hpp"
+#include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
 
 namespace deepway {
 namespace pnc {
@@ -131,8 +132,35 @@ void GearBoxInfoConversion(
     const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
     GearBoxInfo* const proto_ptr);
 
+void BrakeInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    BrakeInfo* const proto_ptr);
+
+void ThrottleInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    ThrottleInfo* const proto_ptr);
+
+void SteerInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    SteerInfo* const proto_ptr);
+
+void VehicleSpeedInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    VehicleSpeedInfo* const proto_ptr);
+
+void VehicleBodyInfoConversion(
+    const chassis_msgs::msg::VehicleBodyInfo& msg,
+    VehicleBodyInfo* const proto_ptr);
+
+void GearBoxInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    GearBoxInfo* const proto_ptr);
+
 // control message conversion
 void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
+                       control::ControlCommand* const proto);
+
+void ControlConversion(const control_msgs::msg::Control& msg,
                        control::ControlCommand* const proto);
 
 void ControlConversion(const control::ControlCommand& proto,
@@ -213,16 +241,16 @@ void HNPStatusConversion(
     HNPStatus* const proto_ptr);
 
 // platoon message conversion
-// void LeadVehicleConversion(
-//     const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg_ptr,
-//     LeadVehicle* const proto_ptr);
+void LeadVehicleConversion(
+    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg_ptr,
+    LeadVehicle* const proto_ptr);
 
 // void FollowVehiclesConversion(
 //     FollowVehicle* const proto_ptr);
 
 void PlatoonStateConversion(
     const platoon_control_msgs::msg::PsmState::SharedPtr msg_ptr,
-    PlatoonState* proto_ptr);
+    PlatoonState* const proto_ptr);
 
 }  // namespace pnc
 }  // namespace deepway

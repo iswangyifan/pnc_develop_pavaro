@@ -8,16 +8,42 @@ namespace deepway {
 namespace pnc {
 
 
-// void LeadVehicleConversion(
-//     const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg_ptr,
-//     LeadVehicle* const proto_ptr);
+void LeadVehicleConversion(
+    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg_ptr,
+    LeadVehicle* const proto_ptr) {
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
+  proto_ptr->set_id(msg_ptr->id);
+
+  proto_ptr->mutable_global_localize_state()->set_x(msg_ptr->global_localize_state.x);
+  proto_ptr->mutable_global_localize_state()->set_y(msg_ptr->global_localize_state.y);
+  proto_ptr->mutable_global_localize_state()->set_theta(msg_ptr->global_localize_state.theta);
+
+  ControlConversion(msg_ptr->control_command, proto_ptr->mutable_control_command());
+
+  BrakeInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_brake_info());
+  ThrottleInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_throttle_info());
+  SteerInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_steer_info());
+  VehicleSpeedInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_vehicle_speed_info());
+  
+  proto_ptr->set_width(msg_ptr->prediction_obstacle.perception_obstacle.width);
+  proto_ptr->set_length(msg_ptr->prediction_obstacle.perception_obstacle.length);
+  proto_ptr->clear_prediction_trajectory();
+  
+  for (const auto& traj : msg_ptr->prediction_obstacle.prediction_trajectory) {
+    for (const auto& pt : traj.trajectory) {
+      auto proto_obj = proto_ptr->add_prediction_trajectory();
+      TrajectoryPointConversion(pt, proto_obj);
+    }
+  }
+
+}
 
 // void FollowVehiclesConversion(
 //     FollowVehicle* const proto_ptr);
 
 void PlatoonStateConversion(
     const platoon_control_msgs::msg::PsmState::SharedPtr msg_ptr,
-    PlatoonState* proto_ptr) {
+    PlatoonState* const proto_ptr) {
   // header
   HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
   if (msg_ptr->psm_state == platoon_control_msgs::msg::PsmState::OFF) {

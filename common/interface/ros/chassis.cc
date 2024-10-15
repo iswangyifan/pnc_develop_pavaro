@@ -88,5 +88,86 @@ void GearBoxInfoConversion(
   proto_ptr->set_gearbox_fault(msg_ptr->gearbox_fault);
 }
 
+void BrakeInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    BrakeInfo* const proto_ptr) {
+  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
+  proto_ptr->set_deceleration_command(msg.deceleration_command);
+  proto_ptr->set_deceleration_actual(msg.deceleration_actual);
+  proto_ptr->set_pedal_command(msg.brake_pedal_command);
+  proto_ptr->set_pedal_actual(msg.pedal_actual);
+  proto_ptr->set_ebs_override(msg.ebs_override);
+  proto_ptr->set_epb_override(msg.epb_override);
+  proto_ptr->set_ebs_fault(msg.ebs_fault);
+  proto_ptr->set_epb_fault(msg.epb_fault);
+  proto_ptr->set_epb_status(
+      static_cast<BrakeInfo_EpbStatus>(msg.epb_status));
+}
+
+void ThrottleInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    ThrottleInfo* const proto_ptr) {
+  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
+  proto_ptr->set_pedal_output(msg.pedal_output);
+  proto_ptr->set_pedal_command(msg.pedal_command);
+  proto_ptr->set_motor_torque_vaild(msg.motor_torque_vaild);
+  proto_ptr->set_motor_torque_command(msg.motor_torque_command);
+  proto_ptr->set_motor_torque_actual(msg.motor_torque_actual);
+  proto_ptr->set_throttle_override(msg.throttle_override);
+  proto_ptr->set_throttle_fault(msg.throttle_fault);
+  proto_ptr->set_motor_speed(msg.motor_speed);
+  proto_ptr->set_veh_max_drv_tq(msg.veh_max_drv_tq);
+  proto_ptr->set_veh_max_rgn_tq(msg.veh_max_rgn_tq);
+}
+
+void SteerInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    SteerInfo* const proto_ptr) {
+  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
+  proto_ptr->set_steer_angle_isvalid(msg.steer_angle_isvalid);
+  proto_ptr->set_steer_angle_command(msg.steer_angle_command);
+  proto_ptr->set_steer_angle_actual(msg.steer_angle_actual);
+  proto_ptr->set_steer_angle_speed_isvalid(msg.steer_angle_speed_isvalid);
+  proto_ptr->set_steer_angle_speed(msg.steer_angle_speed);
+  proto_ptr->set_steer_torque(msg.steer_torque);
+  proto_ptr->set_steer_override(msg.steer_override);
+  proto_ptr->set_steer_fault(msg.steer_fault);
+}
+
+void VehicleSpeedInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    VehicleSpeedInfo* const proto_ptr) {
+  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
+  proto_ptr->set_isvalid(msg.isvalid);
+  proto_ptr->set_speed(msg.speed);
+  proto_ptr->set_acceleration(msg.acceleration);
+}
+
+void VehicleBodyInfoConversion(
+    const chassis_msgs::msg::VehicleBodyInfo& msg,
+    VehicleBodyInfo* const proto_ptr) {
+  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
+  proto_ptr->set_vehicle_mass(msg.vehicle_mass);
+  proto_ptr->set_is_trailer_jointed(msg.is_trailer_jointed);
+
+  // trick, 20240718
+  // proto_ptr->set_is_trailer_jointed(false);
+
+  proto_ptr->set_hnp_work_status(static_cast<int>(msg.hnp_work_status));
+  proto_ptr->set_sim_traffic_light(msg.sim_traffic_light);
+}
+
+void GearBoxInfoConversion(
+    const chassis_msgs::msg::ChassisInfo& msg,
+    GearBoxInfo* const proto_ptr) {
+  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
+  proto_ptr->set_gearbox_command(
+      static_cast<GearPosition>(msg.gearbox_command));
+  proto_ptr->set_gearbox_actual(
+      static_cast<GearPosition>(msg.gearbox_actual));
+
+  proto_ptr->set_gearbox_fault(msg.gearbox_fault);
+}
+
 }  // namespace pnc
 }  // namespace deepway
