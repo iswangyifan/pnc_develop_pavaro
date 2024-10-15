@@ -1751,6 +1751,7 @@ void DebugTool::PublishPlanningOverlayText() {
   planning_ov_msg.fg_color.b = 0.06f;
   planning_ov_msg.width = 200;
   planning_ov_msg.height = 40;
+  planning_ov_msg.text_size = 13;
   planning_overlay_pub_->publish(planning_ov_msg);
 }
 
@@ -1833,6 +1834,22 @@ void DebugTool::PublishChassisOverlayText() {
       psm_state = "LEADER_LEAVE_OPERATION";
     } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_FAILURE) {
       psm_state = "LEADER_LEAVE_FAILURE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_OPERATION) {
+      psm_state = "FOLLOW_JOIN_OPERATION";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_MANOEUVRE) {
+      psm_state = "FOLLOW_JOIN_MANOEUVRE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_PLATOONING) {
+      psm_state = "FOLLOW_PLATOONING";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_FAILURE) {
+      psm_state = "FOLLOW_JOIN_FAILURE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_MANOEUVRE) {
+      psm_state = "FOLLOW_LEAVE_MANOEUVRE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_OPERATION) {
+      psm_state = "FOLLOW_LEAVE_OPERATION";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_FAILURE) {
+      psm_state = "FOLLOW_LEAVE_FAILURE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FAILURE) {
+      psm_state = "FAILURE";
     } 
     chassis_ss << "PSM State: " << psm_state << "\n";
     chassis_ss << "Vehicle ID: " << psm_state_->vehicle_id << "\n";
@@ -1841,7 +1858,69 @@ void DebugTool::PublishChassisOverlayText() {
 
   chassis_ss << "\n";
   if (pre_lead_vehicle_) {
-    chassis_ss << "Lead Vehicle Info"
+    double speed = std::hypot(pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x, 
+                              pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.y);
+    double acceleration = std::hypot(pre_lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x, 
+                                     pre_lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.y);
+    std::string maneuver;
+    for (const auto& traj : pre_lead_vehicle_->prediction_obstacle.prediction_trajectory) {
+      if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::UNKNOWN) {
+        maneuver = "UNKNOWN";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::STATIONARY) {
+        maneuver = "STATIONARY";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::MOVING) {
+        maneuver = "MOVING";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::LEFT_CHANGE) {
+        maneuver = "LEFT_CHANGE";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::STRAIGHT) {
+        maneuver = "STRAIGHT";
+      } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::RIGHT_CHANGE) {
+        maneuver = "RIGHT_CHANGE";
+      } 
+    }
+
+    chassis_ss 
+      << "Lead Vehicle Info (Predicition)" 
+      << "\n"
+      << "timestamp: " << pnc::Time::NowInDateWithSec(pre_lead_vehicle_->common_header.timestamp_sec) 
+      << "\n"
+      << std::fixed << std::setprecision(2)
+      << "UTM ( " 
+      << pre_lead_vehicle_->global_localize_state.x << ", "
+      << pre_lead_vehicle_->global_localize_state.y << ", "
+      << pre_lead_vehicle_->global_localize_state.theta << " )"  
+      << "\n"
+      << "v: " << speed << " m/s ("
+      << std::fixed << std::setprecision(0)
+      << speed * 3.6
+      << " km/h), a: " 
+      << std::fixed << std::setprecision(2)
+      << acceleration << " m/s2"
+      << "\n"
+      << "Maneuver: " << maneuver
+      << "\n";
+  } else if (v2v_lead_veh_loc_) {
+    double speed = v2v_lead_veh_loc_->local_localize_result.velocity_in_vehicle.x;
+    double acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
+
+    chassis_ss 
+      << "Lead Vehicle Info (V2V-Localize)" 
+      << "\n"
+      << "timestamp: " << pnc::Time::NowInDateWithSec(v2v_lead_veh_loc_->common_header.timestamp_sec) 
+      << "\n"
+      << std::fixed << std::setprecision(2)
+      << "UTM ( " 
+      << v2v_lead_veh_loc_->global_localize_result.global_level.mercator_x << ", "
+      << v2v_lead_veh_loc_->global_localize_result.global_level.mercator_y << ", "
+      << (v2v_lead_veh_loc_->global_localize_result.global_level.yaw + M_PI_2) << " )"  << "\n" 
+      << "\n"
+      << "v: " << speed << " m/s ("
+      << std::fixed << std::setprecision(0)
+      << speed * 3.6
+      << " km/h), a: " 
+      << std::fixed << std::setprecision(2)
+      << acceleration << " m/s2"
+      << "\n";
   }
 
   chassis_ov_msg.text = chassis_ss.str();
@@ -1851,6 +1930,7 @@ void DebugTool::PublishChassisOverlayText() {
   chassis_ov_msg.fg_color.b = 0.06f;
   chassis_ov_msg.width = 200;
   chassis_ov_msg.height = 40;
+  chassis_ov_msg.text_size = 13;
   chassis_overlay_pub_->publish(chassis_ov_msg);
 }
 

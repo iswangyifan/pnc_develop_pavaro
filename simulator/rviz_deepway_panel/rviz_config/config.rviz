@@ -110,7 +110,7 @@ Visualization Manager:
       hor_alignment: left
       hor_dist: 10
       line width: 4
-      text size: 15
+      text size: 12
       ver_alignment: top
       ver_dist: 10
       width: 800
@@ -138,7 +138,7 @@ Visualization Manager:
       hor_alignment: left
       hor_dist: 600
       line width: 4
-      text size: 15
+      text size: 12
       ver_alignment: top
       ver_dist: 10
       width: 800
@@ -175,6 +175,8 @@ Visualization Manager:
       Namespaces:
         parking_space: true
         traj: true
+        virtual_wall: true
+        virtual_wall_info: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -218,7 +220,7 @@ Visualization Manager:
       hor_alignment: right
       hor_dist: 50
       line width: 4
-      text size: 15
+      text size: 12
       ver_alignment: top
       ver_dist: 10
       width: 350
@@ -354,5 +356,5 @@ Window Geometry:
   Views:
     collapsed: true
   Width: 2488
-  X: 48
-  Y: 255
+  X: 442
+  Y: 616

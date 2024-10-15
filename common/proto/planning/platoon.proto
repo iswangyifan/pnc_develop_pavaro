@@ -4,7 +4,6 @@ package deepway.planning;
 
 import "header.proto";
 import "pnc_point.proto";
-import "planning.proto";
 import "localization_pose.proto";
 import "chassis.proto";
 import "prediction_obstacle.proto";

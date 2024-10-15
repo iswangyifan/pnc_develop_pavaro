@@ -35,6 +35,8 @@ bool AutonomyPattern::Init(
 }
 
 Pattern::Status AutonomyPattern::Process(Frame* frame){
+  internal_->mutable_planning_status()->mutable_platooning_status()
+                                      ->set_pattern_type(config_.pattern_type());
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
  
   // enter emergency pull over by rviz panel
