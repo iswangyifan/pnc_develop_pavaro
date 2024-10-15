@@ -14,21 +14,23 @@ namespace simulator {
 void LeadVehicleSim::Init(
     const pnc::TruckConfig& truck_config,
     const double x, const double y,
-    const double theta) {
+    const double theta,
+    const double lead_vehicle_cruise_speed) {
   truck_config_ = truck_config;
-  SetLeadVehilceInitState(x, y, theta);
+  SetLeadVehilceInitState(x, y, theta, lead_vehicle_cruise_speed);
 }
 
 void LeadVehicleSim::SetLeadVehilceInitState(
     const double x, const double y,
-    const double theta) {
+    const double theta,
+    const double lead_vehicle_cruise_speed) {
   lead_vehicle_ptr_ = std::make_shared<Object>();
 
   lead_vehicle_ptr_->id = std::numeric_limits<uint32_t>::max();
 
   lead_vehicle_ptr_->object_class = ObjectType::TRUCK;
 
-  lead_vehicle_ptr_->start_v = 0.0;
+  lead_vehicle_ptr_->start_v = lead_vehicle_cruise_speed;
 
   lead_vehicle_ptr_->life_time = std::numeric_limits<double>::max();
 
@@ -48,7 +50,7 @@ void LeadVehicleSim::SetLeadVehilceInitState(
   lead_vehicle_ptr_->local_heading = lead_vehicle_ptr_->start_vehicle_heading;
 
   lead_vehicle_ptr_->remaining_time = lead_vehicle_ptr_->life_time;
-  lead_vehicle_ptr_->v = lead_vehicle_ptr_->start_v;
+  lead_vehicle_ptr_->v = 0.0;
   lead_vehicle_ptr_->nearest_lane_id = -1;
 
   lead_vehicle_ptr_->is_use_idm = true;

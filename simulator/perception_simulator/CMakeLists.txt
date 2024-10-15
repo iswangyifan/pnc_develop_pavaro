@@ -77,7 +77,6 @@ add_executable(perception_simulator_node
                src/object.cc
                src/perception_node.cc
                src/lead_vehicle_sim.cc
-               src/sim_gflags.cc
                ${PLANNING_FILES}
                )
 

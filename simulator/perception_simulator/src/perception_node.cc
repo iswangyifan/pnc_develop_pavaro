@@ -21,7 +21,6 @@
 #include "tf2/utils.h"
 #include "tf2_ros/transform_broadcaster.h"
 #include "common/gflags/global_gflags.h"
-#include "sim_gflags.h"
 
 namespace deepway {
 namespace simulator {
@@ -206,11 +205,9 @@ void PerceptionNode::InitParam() {
 
     UpdateLeadVehicleInitState(&default_start_x_, &default_start_y_, &default_start_heading_);
     lead_vehicle_sim_.Init(
-        truck_config, default_start_x_, default_start_y_, default_start_heading_);
+        truck_config, default_start_x_, default_start_y_, default_start_heading_, lead_vehicle_cruise_speed_);
     int lead_vehicle_id = lead_vehicle_sim_.object()->id;
     object_map_[lead_vehicle_id] = lead_vehicle_sim_.object();
-
-    pid_.Init(FLAGS_kp, FLAGS_ki, 0.0, FLAGS_integrator_saturation_high, FLAGS_integrator_saturation_low);
   }
 }
 
@@ -330,7 +327,9 @@ double PerceptionNode::CalculateDesiredAcceleration(
   }
 
   if (!find_front_obj) {
-    return 0.0;
+    close_obj_s = 100.0 + 100.0 * target_obj->start_v;
+    close_obj_v = target_obj->start_v;
+    // return 0.0;
   }
   // get desired acceleration
   IDMState long_state(target_obj_s, target_obj->v, close_obj_s, close_obj_v);
@@ -761,14 +760,6 @@ void PerceptionNode::UpdateLeadVehicle() {
     line_segs.GetProjection({lead_vehicle_ptr->local_x, lead_vehicle_ptr->local_y}, &s, &l);
     //TODO(mpt): need to calculate acc to target speed
     double acc = CalculateDesiredAcceleration(lead_vehicle_ptr, line_segs);
-    double speed_error = lead_vehicle_cruise_speed_ - lead_vehicle_ptr->v;
-    double acc_pid = pid_.Control(speed_error, delta_t);
-    acc_pid = std::fmin(3.0, std::fmax(acc_pid, -3.0));
-    if (acc <= -1e-10) {
-      acc = std::fmin(acc, acc_pid);
-    } else {
-      acc = acc_pid;
-    }
     lead_vehicle_sim_.set_acc(acc);
 
     double next_v = lead_vehicle_ptr->v  + delta_t * acc;
@@ -866,20 +857,7 @@ void PerceptionNode::UpdateLeadVehicle() {
     line_segs.GetProjection({lead_vehicle_ptr->local_x, lead_vehicle_ptr->local_y}, &s, &l);
     //TODO(mpt): need to calculate acc to target speed
     double acc = CalculateDesiredAcceleration(lead_vehicle_ptr, line_segs);
-    // AERROR << "delta_t: " << delta_t;
-    // AERROR << "acc: " << acc;
-    double speed_error = lead_vehicle_cruise_speed_ - lead_vehicle_ptr->v;
-    double acc_pid = pid_.Control(speed_error, delta_t);
-    // AERROR << "acc_pid: " << acc_pid;
-    acc_pid = std::fmin(3.0, std::fmax(acc_pid, -3.0));
-    if (acc <= -1e-10) {
-      acc = std::fmin(acc, acc_pid);
-    } else {
-      acc = acc_pid;
-    }
     lead_vehicle_sim_.set_acc(acc);
-    // AERROR << "final acc: " << acc;
-    // AERROR << "====================";
 
     double next_s =
           s + lead_vehicle_ptr->v * delta_t + acc * delta_t * delta_t / 2.0;
@@ -892,7 +870,6 @@ void PerceptionNode::UpdateLeadVehicle() {
     lead_vehicle_ptr->local_x = next_x;
     lead_vehicle_ptr->local_y = next_y;
     lead_vehicle_ptr->v = next_v;
-
     // fix static obs direction problem
     if (lead_vehicle_ptr->v < 1e-3) {
       double t_next_x, t_next_y;
