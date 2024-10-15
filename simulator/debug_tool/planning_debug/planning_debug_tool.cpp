@@ -712,6 +712,12 @@ void DebugTool::PredictionObstaclesCallback(
 
 void DebugTool::PredictionLeadVehicleCallback(
     const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
+  if (!pre_lead_vehicle_) {
+    pre_lead_vehicle_ = std::make_unique<perception_em_msgs::msg::PredictionLeadVehicle>(*msg);
+  } else {
+    *pre_lead_vehicle_ = *msg;
+  }
+
   double x = msg->global_localize_state.x;
   double y = msg->global_localize_state.y;
   double theta = msg->global_localize_state.theta;
@@ -962,6 +968,24 @@ void DebugTool::OriginPlanningTrajCallback(
   debug_marker.markers.push_back(traj_marker);
 
   origin_planning_debug_marker_pub_->publish(debug_marker);
+}
+
+void DebugTool::PsmStateCallback(
+    const platoon_control_msgs::msg::PsmState::SharedPtr msg) {
+  if (!psm_state_) {
+    psm_state_ = std::make_unique<platoon_control_msgs::msg::PsmState>(*msg);
+  } else {
+    *psm_state_ = *msg;
+  }
+}
+
+void DebugTool::LeadVehLocCallback(
+    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+  if (!v2v_lead_veh_loc_) {
+    v2v_lead_veh_loc_ = std::make_unique<localization_msgs::msg::LocalizeOutput>(*msg);
+  } else {
+    *v2v_lead_veh_loc_ = *msg;
+  }
 }
 
 void DebugTool::GenerateChart() {
@@ -1781,6 +1805,43 @@ void DebugTool::PublishChassisOverlayText() {
     chassis_ss << "trailer status: "
                << (vehicle_body_->is_trailer_jointed ? "jointed" : "no jointed") << "\n";
     chassis_ss << "HNP status: " << int(vehicle_body_->hnp_work_status) << "\n";
+  }
+  
+  chassis_ss << "\n";
+  // show platoon info
+  if (psm_state_) {
+    std::string psm_state;
+    if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::OFF) {
+      psm_state = "OFF";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::REJECT) {
+      psm_state = "REJECT";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::READY) {
+      psm_state = "READY";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_INVITATION) {
+      psm_state = "LEADER_JOIN_INVITATION";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_COMMAND) {
+      psm_state = "LEADER_JOIN_COMMAND";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_COMPLETE) {
+      psm_state = "LEADER_JOIN_COMPLETE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_PLATOONING) {
+      psm_state = "LEADER_PLATOONING";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_FAILURE) {
+      psm_state = "LEADER_JOIN_FAILURE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_MANOEUVRE) {
+      psm_state = "LEADER_LEAVE_MANOEUVRE";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_OPERATION) {
+      psm_state = "LEADER_LEAVE_OPERATION";
+    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_FAILURE) {
+      psm_state = "LEADER_LEAVE_FAILURE";
+    } 
+    chassis_ss << "PSM State: " << psm_state << "\n";
+    chassis_ss << "Vehicle ID: " << psm_state_->vehicle_id << "\n";
+    chassis_ss << "PSM timestamp: " << pnc::Time::NowInDateWithSec(psm_state_->common_header.timestamp_sec) << "\n";
+  }
+
+  chassis_ss << "\n";
+  if (pre_lead_vehicle_) {
+    chassis_ss << "Lead Vehicle Info"
   }
 
   chassis_ov_msg.text = chassis_ss.str();
