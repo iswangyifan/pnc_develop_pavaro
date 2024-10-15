@@ -1461,17 +1461,57 @@ void DebugTool::PublishPlanningDebugInfo() {
 }
 
 void DebugTool::PublishPlanningOverlayText() {
+  if (!planning_traj_) {
+    return;
+  }
   // planning overlay
+  bool is_platoon = planning_traj_->pattern_type == planning_msgs::msg::Planning::PLATOONING;
+  std::string platoon_mode = "";
+  if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::FOLLOW_MODE) {
+    platoon_mode = "FOLLOW_MODE";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::AUTONOMY_MODE) {
+    platoon_mode = "AUTONOMY_MODE";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::EMERGENCY_MODE) {
+    platoon_mode = "EMERGENCY_MODE";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::TAIL_JOINING) {
+    platoon_mode = "TAIL_JOINING";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::MID_JOINING) {
+    platoon_mode = "MID_JOINING";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::EXTERNAL_JOINING) {
+    platoon_mode = "EXTERNAL_JOINING";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::TAIL_DEPARTURE) {
+    platoon_mode = "TAIL_DEPARTURE";
+  } else if (planning_traj_->platooning_mode == planning_msgs::msg::Planning::MID_DEPARTURE) {
+    platoon_mode = "MID_DEPARTURE";
+  }
+
+
   rviz_2d_overlay_msgs::msg::OverlayText planning_ov_msg;
   std::stringstream planning_ss;
-  planning_ss << std::fixed;
-  if (planning_traj_) {
-    planning_ss << "traj_timestamp: "
-                << pnc::Time::NowInDateWithSec(
-                       planning_traj_->common_header.timestamp_sec)
-                << "\n";
+  planning_ss << "Planning: " 
+              << (is_platoon ? "Platoon - " : "Autonomy ") 
+              << (is_platoon ? platoon_mode : "")
+              << "\n";
+  planning_ss << "timestamp: "
+              << pnc::Time::NowInDateWithSec(planning_traj_->common_header.timestamp_sec)
+              << "\n";
+  if (is_platoon) {
+    planning_ss
+      << std::fixed << std::setprecision(2)
+      << "time headway: "
+      << planning_traj_->join_platoon_status.time_headway << ", "
+      << "speed diff: "
+      << planning_traj_->join_platoon_status.speed_difference << ", "
+      << "bumper dis: "
+      << planning_traj_->join_platoon_status.front_bumper_distance << "\n"
+      << (planning_traj_->join_platoon_status.is_in_same_lane ? "In Same Lane" : "Not In Same Lane")
+      << " , "
+      << (planning_traj_->join_platoon_status.has_blocking_obstacles ? "Blocked" : "Not Blocked")
+      << "\n";
+  }
 
-    planning_ss << "scenario_type:  ";
+  if (planning_traj_) {
+    planning_ss << "scenario_type: ";
     if (planning_traj_->scenario_type ==
         planning_msgs::msg::Planning::LANE_FOLLOW) {
       planning_ss << "LANE_FOLLOW";
@@ -1487,7 +1527,7 @@ void DebugTool::PublishPlanningOverlayText() {
     }
     planning_ss << "\n";
 
-    planning_ss << "stage_type:  ";
+    planning_ss << "stage_type: ";
     if (planning_traj_->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
       planning_ss << "NO_STAGE";
     } else if (planning_traj_->stage_type ==
@@ -1694,45 +1734,53 @@ void DebugTool::PublishChassisOverlayText() {
   // chassis overlay
   rviz_2d_overlay_msgs::msg::OverlayText chassis_ov_msg;
   std::stringstream chassis_ss;
-  chassis_ss << std::fixed;
-  chassis_ss << "control_mode: " << control_mode_ << "\n"
-             << "use_trailer: " << (is_trailer_ ? "True" : "False") << "\n";
-  if (is_trailer_) {
-    chassis_ss << "trailer_angle: " << trailer_angle_ << "\n";
-  }
-  chassis_ss << "publish_clock: " << (publish_clock_ ? "True" : "False")
-             << "\n";
+  chassis_ss << "Localization:" << "\n";
+  // chassis_ss << std::fixed;
+  // chassis_ss << "control_mode: " << control_mode_ << "\n"
+  //            << "use_trailer: " << (is_trailer_ ? "True" : "False") << "\n";
+  // if (is_trailer_) {
+  //   chassis_ss << "trailer_angle: " << trailer_angle_ << "\n";
+  // }
+  // chassis_ss << "publish_clock: " << (publish_clock_ ? "True" : "False")
+  //            << "\n";
   if (localization_) {
     chassis_ss
-        << "loc_time: "
-        << pnc::Time::NowInDateWithSec(
-               localization_->common_header.timestamp_sec)
+        << "timestamp: "
+        << pnc::Time::NowInDateWithSec(localization_->common_header.timestamp_sec)
         << "\n"
-        << "lane_id: "
-        << localization_->global_localize_result.lane_level.lane_id << "\n"
-        << "lon:  "
-        << localization_->global_localize_result.global_level.longitude << "\n"
-        << "lat:  "
+        // << "lane_id: "
+        // << localization_->global_localize_result.lane_level.lane_id << "\n"
+        << std::fixed << std::setprecision(5)
+        << "lon: "
+        << localization_->global_localize_result.global_level.longitude << ", "
+        << "lat: "
         << localization_->global_localize_result.global_level.latitude << "\n"
-        << "lx:  " << localization_->local_localize_result.position.x << "\n"
-        << "ly:  " << localization_->local_localize_result.position.y << "\n"
-        << "lheading:  " << localization_->local_localize_result.euler_ypr.x
-        << "\n"
-        << "v:  " << localization_->local_localize_result.velocity_in_vehicle.x
-        << " ("
+        << std::fixed << std::setprecision(2)
+        << "local ( " 
+        << localization_->local_localize_result.position.x  << ", "
+        << localization_->local_localize_result.position.y << ", "
+        << localization_->local_localize_result.euler_ypr.x << " )" << "\n"
+        << "UTM ( " 
+        << localization_->global_localize_result.global_level.mercator_x << ", "
+        << localization_->global_localize_result.global_level.mercator_y << ", "
+        << (localization_->global_localize_result.global_level.yaw + M_PI_2) << " )"  << "\n"
+        << std::fixed << std::setprecision(2)
+        << "v: " << localization_->local_localize_result.velocity_in_vehicle.x
+        << " m/s ("
+        << std::fixed << std::setprecision(0)
         << localization_->local_localize_result.velocity_in_vehicle.x * 3.6
-        << "km/h)"
-        << "\n";
+        << " km/h)";
   }
   if (chassis_info_) {
-    chassis_ss << "a: " << chassis_info_->acceleration << "\n";
+    chassis_ss 
+        << std::fixed << std::setprecision(2)
+        << ", a: " << chassis_info_->acceleration << " m/s2 \n";
   }
 
   if (vehicle_body_) {
-    chassis_ss << "is_trailer_jointed: "
-               << int(vehicle_body_->is_trailer_jointed) << "\n";
-    chassis_ss << "hnp_work_status: " << int(vehicle_body_->hnp_work_status)
-               << "\n";
+    chassis_ss << "trailer status: "
+               << (vehicle_body_->is_trailer_jointed ? "jointed" : "no jointed") << "\n";
+    chassis_ss << "HNP status: " << int(vehicle_body_->hnp_work_status) << "\n";
   }
 
   chassis_ov_msg.text = chassis_ss.str();
