@@ -113,6 +113,14 @@ class LeadVehicle {
     return box_;
   }
 
+  double length() {
+    return length_;
+  }
+
+  double width() {
+    return width_;
+  }
+
  private:
   void CreateObstacle();
 

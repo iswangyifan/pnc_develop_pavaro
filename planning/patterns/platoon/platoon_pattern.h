@@ -19,7 +19,7 @@ class PlatoonPattern : public Pattern {
 
   Status Process(Frame* frame) override;
 
-  bool CalculatePlatoonStates(const Frame* frame);
+  bool CalculatePlatoonStates(Frame* frame);
 };
 
 } // namespace planning

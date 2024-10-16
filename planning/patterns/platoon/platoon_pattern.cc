@@ -9,10 +9,14 @@
 #include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "planning_scenario_config.pb.h"
+#include "sl_boundary.pb.h"
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "scenarios/scenario_factory.h"
 #include "platoon/platoon_fsm.h"
+#include "common/frame/frame.h"
+#include "platoon/lead_vehicle.h"
+#include "common/math/math_utils.h"
 
 namespace deepway {
 namespace planning {
@@ -45,12 +49,9 @@ Pattern::Status PlatoonPattern::Process(Frame* frame) {
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
 
   // calculate join platoon status
-
-
-
-
-
-
+  if (!CalculatePlatoonStates(frame)) {
+    AERROR << "calculate platoon states error";
+  }
 
 
   if (current_scenario_->scenario_type() != scenario_type) {
@@ -62,9 +63,122 @@ Pattern::Status PlatoonPattern::Process(Frame* frame) {
   return StatusTrans(status);
 }
 
-bool PlatoonPattern::CalculatePlatoonStates(const Frame* frame) {
-  (void)frame;
+bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
+  const auto& cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
+  if (!cur_reference_line_info) {
+    return false;
+  }
+  pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+  double ego_heading = truck_state.tractor_state().heading();
+  pnc::Vec2d ego_xy{truck_state.tractor_state().x(), truck_state.tractor_state().y()};
+  pnc::SLPoint ego_sl;
+  cur_reference_line_info->reference_line().XYToSL(ego_xy, &ego_sl);
 
+  double ego_left_lane_width = 3.75 / 2.0;
+  double ego_right_lane_width = 3.75 / 2.0;
+  cur_reference_line_info->reference_line().GetLaneWidth(
+      ego_sl.s(), &ego_left_lane_width, &ego_right_lane_width);
+
+  std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
+  pnc::Vec2d leader_xy{LeadVehicle::Instance()->current_path_point().x(),
+                       LeadVehicle::Instance()->current_path_point().y()};
+  double leader_heading = LeadVehicle::Instance()->current_path_point().theta();
+  pnc::SLPoint leader_sl;
+  cur_reference_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
+  double leader_left_lane_width = 3.75 / 2.0;
+  double leader_right_lane_width = 3.75 / 2.0;
+  cur_reference_line_info->reference_line().GetLaneWidth(
+      leader_sl.s(), &leader_left_lane_width, &leader_right_lane_width);
+
+  bool is_in_same_lane = false;
+  if (leader_lane_id == cur_reference_line_info->reference_line().id()) {
+    ADEBUG << "leader and ego in same lane, and have the same lane id";
+    is_in_same_lane = true;
+  } else {
+    if (ego_sl.l() > -ego_right_lane_width &&
+        ego_sl.l() < ego_left_lane_width &&
+        leader_sl.l() > -leader_right_lane_width &&
+        leader_sl.l() < leader_left_lane_width) {
+      ADEBUG << "leader and ego in same lane, checked by sl";
+      is_in_same_lane = true;
+    }
+  }
+
+  SLBoundary leader_sl_boundary;
+  double leader_start_s, leader_end_s;
+  if (cur_reference_line_info->reference_line().GetSLBoundary(
+          LeadVehicle::Instance()->obstacle().bounding_box(),
+          &leader_sl_boundary)) {
+    leader_start_s = leader_sl_boundary.start_s();
+    leader_end_s = leader_sl_boundary.end_s();
+  } else {
+    leader_start_s = leader_sl.s() + LeadVehicle::Instance()->length() / 2;
+    leader_end_s = leader_sl.s() - LeadVehicle::Instance()->length() / 2;
+  }
+  double ego_end_s = cur_reference_line_info->tractor_sl_boundary().end_s();
+
+  double heading_difference =
+      pnc::NormalizeAngle(ego_heading - leader_heading) * 180 / M_PI;
+  double ego_speed = truck_state.tractor_state().linear_velocity();
+  double leader_speed = LeadVehicle::Instance()->speed();
+  double speed_difference = (leader_speed - ego_speed) * 3.6;
+  double front_bumper_distance = leader_end_s - ego_end_s;
+
+  double time_headway = 0.0;
+  if (ego_speed >= pnc::TruckConfigProvider::GetConfig()
+                       .tractor_config()
+                       .max_abs_speed_when_stopped()) {
+    time_headway =
+        (leader_start_s - ego_end_s - FLAGS_default_following_safe_distance) /
+        ego_speed;
+  }
+  time_headway = std::max(0.0, time_headway);
+
+  // ADEBUG << "ego_end_s: " << ego_end_s << ", leader_start_s: " << leader_start_s
+  //        << ", leader_end_s: " << leader_end_s
+  //        << ", leader_s: " << leader_sl.s();
+  // ADEBUG << "leader, x: " << leader_xy.x() << ", y: " << leader_xy.y();
+  bool has_blocking_obstacles = false;
+  if (is_in_same_lane) {
+    for (const auto* iter : frame->obstacles()) {
+      SLBoundary obstacle_sl_boundary_cur;
+      Obstacle* obstacle_in_cur_ref =
+          cur_reference_line_info->path_decision()->Find(iter->id());
+      if (obstacle_in_cur_ref) {
+        obstacle_sl_boundary_cur = obstacle_in_cur_ref->sl_boundary();
+        if (cur_reference_line_info->reference_line().IsOnLane(
+                obstacle_sl_boundary_cur)) {
+          double obst_start_s = obstacle_sl_boundary_cur.start_s();
+          double obst_end_s = obstacle_sl_boundary_cur.end_s();
+          if ((obst_start_s > ego_end_s && obst_start_s < leader_start_s) ||
+              (obst_end_s > ego_end_s && obst_end_s < leader_start_s)) {
+            has_blocking_obstacles = true;
+            // ADEBUG << "obst_start_s: " << obst_start_s
+            //        << ", obst_end_s: " << obst_end_s;
+            // ADEBUG << "obst, x: " << iter->perception_obstacle().position().x()
+            //        << ", y: " << iter->perception_obstacle().position().y();
+            break;
+          }
+        }
+      }
+    }
+  }
+  ADEBUG << "time_headway: " << time_headway
+         << ", speed_difference: " << speed_difference
+         << ", heading_difference: " << heading_difference
+         << ", front_bumper_distance: " << front_bumper_distance
+         << ", is_in_same_lane: " << is_in_same_lane
+         << ", has_blocking_obstacles: " << has_blocking_obstacles;
+
+  auto* join_platoon_status = internal_->mutable_planning_status()
+                                  ->mutable_platooning_status()
+                                  ->mutable_join_platoon_status();
+  join_platoon_status->set_time_headway(time_headway);
+  join_platoon_status->set_speed_difference(speed_difference);
+  join_platoon_status->set_heading_difference(heading_difference);
+  join_platoon_status->set_front_bumper_distance(front_bumper_distance);
+  join_platoon_status->set_is_in_same_lane(is_in_same_lane);
+  join_platoon_status->set_has_blocking_obstacles(has_blocking_obstacles);
 
   return true;
 }
