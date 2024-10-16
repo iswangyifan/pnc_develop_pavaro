@@ -32,5 +32,18 @@ message PlatoonState{
   };
 
   optional Header header = 1;
+
   optional State state = 2;
+
+  // vechicle's position in platoon, 0: leader; -1: free vechicle; 1: 1st follower...
+  optional int32 vehicle_pos = 3; 
+
+  // ego vehicle id
+  optional string vehicle_id = 4;
+
+  // target speed, kph
+  optional double target_speed = 5;
+
+  // time headway, s
+  optional double time_headway = 6;
 }

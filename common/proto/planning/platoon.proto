@@ -25,10 +25,28 @@ message PlatoonFsmConfig {
 }
 
 message PlatoonCommand {
-  optional double following_distance = 1;
-  optional double time_headway = 2;
-  optional double overtaking_allowd = 3;
-  optional pnc.Point2D destination = 4;
+  enum LaneChangeDirection {
+    FORWARD = 0;
+    LEFT = 1;
+    RIGHT = 2;
+  }
+
+  optional string ego_vehicle_id = 1;
+
+  // ego vechicle's position in platoon, 0: leader; -1: free vechicle; 1: 1st follower...
+  optional int32 ego_position_in_platoon = 2;  
+
+  optional double target_speed = 3; // m/s
+
+  optional double min_safe_following_distance = 4;
+
+  optional double time_headway = 5; // s
+
+  optional LaneChangeDirection lane_change_direction = 6;
+
+  // optional double overtaking_allowed = 7;
+  
+  // optional pnc.Point2D destination = 8;
 }
 
 // message LeadVehicle {
