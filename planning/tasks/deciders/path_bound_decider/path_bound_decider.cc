@@ -1610,8 +1610,10 @@ bool PathBoundDecider::CheckBlocking(
 
   if (left_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
     *blocking_obstacle_id = left_blocking_obstacle_id;
+    path_blocked_idx = left_blocked_idx;
   } else if (right_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
     *blocking_obstacle_id = right_blocking_obstacle_id;
+    path_blocked_idx = right_blocked_idx;
   }
 
   ADEBUG << " CheckBlocking , path_blocked_idx is " << path_blocked_idx;
@@ -2405,7 +2407,8 @@ PathBoundDecider::ADCBoundWithBuffer(
   ADEBUG << "adc box bound, left l:  " << adc_bound_left 
          << ", right l: " << adc_bound_right;
 
-  if (reference_line_info.trailer_sl_boundary_vailed()) {
+  if (reference_line_info.trailer_sl_boundary_vailed() &&
+      !FLAGS_path_plan_ignore_trailer) {
     SLBoundary trailer_bound;
     pnc::Box2d trailer_box = pnc::TruckHelper::TrailerBox(
         frame.planning_start_point().path_point());
