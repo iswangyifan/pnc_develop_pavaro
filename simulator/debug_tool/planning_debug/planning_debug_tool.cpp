@@ -1523,11 +1523,11 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss
       << std::fixed << std::setprecision(2)
       << "time headway: "
-      << planning_traj_->join_platoon_status.time_headway << ", "
+      << planning_traj_->join_platoon_status.time_headway << " s , "
       << "speed diff: "
-      << planning_traj_->join_platoon_status.speed_difference << ", "
+      << planning_traj_->join_platoon_status.speed_difference << " kph , "
       << "bumper dis: "
-      << planning_traj_->join_platoon_status.front_bumper_distance << "\n"
+      << planning_traj_->join_platoon_status.front_bumper_distance << "m \n"
       << (planning_traj_->join_platoon_status.is_in_same_lane ? "In Same Lane" : "Not In Same Lane")
       << " , "
       << (planning_traj_->join_platoon_status.has_blocking_obstacles ? "Blocked" : "Not Blocked")

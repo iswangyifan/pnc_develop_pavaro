@@ -395,7 +395,7 @@ bool ReferenceLine::GetSLBoundary(
 bool ReferenceLine::GetSpeedLimitFromS(const double s, double* const speed) const{
   if (speed_limit_.empty()) {
     *speed = max_speed_limit_;
-    AWARN << "There is no section speed limit, use the maximum speed limit of the lane";
+    // AWARN << "There is no section speed limit, use the maximum speed limit of the lane";
     return true;
   }
 

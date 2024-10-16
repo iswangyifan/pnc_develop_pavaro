@@ -78,6 +78,23 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->platooning_mode = planning_msgs::msg::Planning::MID_DEPARTURE;
   }
 
+  if (proto.platooning_status().has_join_platoon_status()) {
+    msg_ptr->join_platoon_status.time_headway =
+        proto.platooning_status().join_platoon_status().time_headway();
+    msg_ptr->join_platoon_status.speed_difference =
+        proto.platooning_status().join_platoon_status().speed_difference();
+    msg_ptr->join_platoon_status.heading_difference =
+        proto.platooning_status().join_platoon_status().heading_difference();
+    msg_ptr->join_platoon_status.front_bumper_distance =
+        proto.platooning_status().join_platoon_status().front_bumper_distance();
+    msg_ptr->join_platoon_status.is_in_same_lane =
+        proto.platooning_status().join_platoon_status().is_in_same_lane();
+    msg_ptr->join_platoon_status.has_blocking_obstacles =
+        proto.platooning_status()
+            .join_platoon_status()
+            .has_blocking_obstacles();
+  }
+
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
   } else if (proto.scenario_status().scenario_type() == ScenarioType::RAMP) {

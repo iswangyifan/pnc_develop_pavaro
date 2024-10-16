@@ -32,7 +32,7 @@ void LeadVehicle::UpdateInfo(
 
   origin_ = Vec2d(TruckStateProvider::tractor_x(), 
                   TruckStateProvider::tractor_y());
-  ego_heading_ = TruckStateProvider::trailer_heading();
+  ego_heading_ = TruckStateProvider::tractor_heading();
 
   set_current_localize();
   set_history_trajectory();  
@@ -58,8 +58,8 @@ void LeadVehicle::reset() {
 void LeadVehicle::set_current_localize() {
   current_localize_ = info_.global_localize_state(); 
   current_path_point_.set_x(current_localize_.x());
-  current_localize_.set_y(current_localize_.y());
-  current_localize_.set_theta(current_localize_.theta());
+  current_path_point_.set_y(current_localize_.y());
+  current_path_point_.set_theta(current_localize_.theta());
 }
 
 void LeadVehicle::set_prediction_trajectory() {
