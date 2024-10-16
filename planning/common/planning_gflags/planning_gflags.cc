@@ -179,5 +179,10 @@ DEFINE_bool(path_plan_ignore_trailer, true, "path planning ignore trailer");
 //routing
 DEFINE_bool(use_road_level_routing, true, "use road level routing");
 DEFINE_bool(use_lane_level_routing, true, "use lane level routing");
+
+// platooning
+DEFINE_double(default_following_safe_distance, 10.0, "default following safe diatance, m");
+DEFINE_double(min_following_time_headway, 1.0, "min following time headway, s");
+DEFINE_double(max_following_time_headway, 5.0, "max following time headway, s");
 }  // namespace planning
 } // namesapce deepway

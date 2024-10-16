@@ -125,6 +125,11 @@ DECLARE_bool(path_plan_ignore_trailer);
 DECLARE_bool(use_road_level_routing);
 DECLARE_bool(use_lane_level_routing);
 
+// platooning
+DECLARE_double(default_following_safe_distance);
+DECLARE_double(min_following_time_headway);
+DECLARE_double(max_following_time_headway);
+
 } // namespace planning
 } // namesapce deepway
 

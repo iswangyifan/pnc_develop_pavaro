@@ -119,7 +119,9 @@ bool Planning::Process(const LocalView& local_view,
 
   // Pattern Fsm and Platton Fsm
   PatternFsm::Instance()->Update(*local_view_.platoon_state);
-  PlatoonInstruction::Instance()->Update();
+  PlatoonInstruction::Instance()->Update(
+      *local_view_.platoon_state,
+      local_view_.lead_vehicle->vehicle_body_info());
   // To enter platoon mode at any time, it is necessary to compute at all times.
   LeadVehicle::Instance()->UpdateInfo(
       start_timestamp, *local_view_.lead_vehicle);
@@ -462,6 +464,7 @@ void Planning::FillPlanningPb(const bool replan,
     ptr_trajectory_pb->mutable_lane_borrow_status()->CopyFrom(
         internal_->planning_status().lane_borrow_status());
   }
+
   if (internal_->planning_status().has_platooning_status()) {
     ptr_trajectory_pb->mutable_platooning_status()->CopyFrom(
         internal_->planning_status().platooning_status());

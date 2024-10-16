@@ -44,6 +44,15 @@ Pattern::Status PlatoonPattern::Process(Frame* frame) {
 
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
 
+  // calculate join platoon status
+
+
+
+
+
+
+
+
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ =
         ScenarioFactory::CreateScenario(scenario_type, internal_);
@@ -51,6 +60,13 @@ Pattern::Status PlatoonPattern::Process(Frame* frame) {
 
   Scenario::Status status = current_scenario_->Process(frame);
   return StatusTrans(status);
+}
+
+bool PlatoonPattern::CalculatePlatoonStates(const Frame* frame) {
+  (void)frame;
+
+
+  return true;
 }
 
 } // namespace planning

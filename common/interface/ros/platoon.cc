@@ -97,6 +97,11 @@ void PlatoonStateConversion(
   } else if (msg_ptr->psm_state == platoon_control_msgs::msg::PsmState::FAILURE) {
     proto_ptr->set_state(PlatoonState::FAILURE);
   }
+
+  proto_ptr->set_vehicle_pos(msg_ptr->vehicle_pos);
+  proto_ptr->set_vehicle_id(msg_ptr->vehicle_id);
+  proto_ptr->set_target_speed(msg_ptr->target_speed);
+  proto_ptr->set_time_headway(msg_ptr->follow_time_distance);
 }
 
 } // namespace pnc

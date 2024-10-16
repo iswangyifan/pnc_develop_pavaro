@@ -127,8 +127,12 @@ message VehicleBodyInfo {
   optional double vehicle_mass = 3;
   optional bool is_trailer_jointed = 4;
   optional int32 hnp_work_status = 5;
+
   // for L4 license, fake traffic light, false: green, true: red
   optional bool sim_traffic_light = 6; 
+
+  optional bool left_turn_light_status = 7;
+  optional bool right_turn_light_status = 8;
 }
 
 message ChassisInfo {
