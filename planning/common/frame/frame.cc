@@ -445,6 +445,14 @@ void Frame::CalculationReferenceLineInfo() {
   left_left_reference_line_info_ = nullptr;
   right_right_reference_line_info_ = nullptr;
   for (auto const& reference_line_info : reference_line_infos_) {
+    if (reference_line_info->reference_line().platoon_property().type ==
+            planning::PlatooningRefLineProperty::Type::
+                LEADING_VEHICLE_CRUISE_PATH ||
+        reference_line_info->reference_line().platoon_property().type ==
+            planning::PlatooningRefLineProperty::Type::
+                LEADING_VEHICLE_LANE_CHANGE_PATH) {
+      platoon_leader_reference_line_info_ = reference_line_info;
+    }
     if (reference_line_info->reference_line().id() == left_lane_id) {
       left_reference_line_info_ = reference_line_info;
     }
