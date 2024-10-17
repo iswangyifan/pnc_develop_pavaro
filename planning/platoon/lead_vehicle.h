@@ -9,6 +9,7 @@
 #include <string>
 #include <list>
 #include <array>
+#include <memory>
 
 #include "Eigen/Core"
 
@@ -105,8 +106,12 @@ class LeadVehicle {
 
   double steer_angle() const; 
 
+  std::shared_ptr<Obstacle> obstacle_ptr() const {
+    return obstacle_ptr_;
+  }
+
   Obstacle obstacle() const {
-    return obstacle_;
+    return *obstacle_ptr_;
   }
 
   pnc::Box2d box() {
@@ -205,7 +210,8 @@ class LeadVehicle {
   pnc::LeadVehicle info_;
 
   pnc::Box2d box_;
-  Obstacle obstacle_;
+  // Obstacle obstacle_;
+  std::shared_ptr<Obstacle> obstacle_ptr_;
 
   std::vector<LocalizationPose> histroy_trajectory_;
   std::vector<double> accumulate_s_;
