@@ -46,10 +46,10 @@ void HeaderConversion(const Header& proto,
   if (proto.has_radar_timestamp()) {
     msg->radar_timestamp = proto.radar_timestamp();
   }
-  // if (proto.has_version()) {
-  std::string version(VERSION);
-  msg->version = version;
-  // }
+  if (proto.has_version()) {
+  // std::string version(VERSION);
+    msg->version = proto.version();
+  }
   if (proto.has_frame_id()) {
     msg->common_frame_id = proto.frame_id();
   }

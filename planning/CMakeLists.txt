@@ -72,7 +72,8 @@ find_package(pnc_common_package REQUIRED)
 #   ament_lint_auto_find_test_dependencies()
 # endif() 
 # ament_package()
-
+unset(GIT_COMMIT_HASH CACHE)
+unset(GIT_COMMIT_BRANCH CACHE)
 execute_process(
         COMMAND git rev-parse --short HEAD
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -86,6 +87,8 @@ execute_process(
         OUTPUT_VARIABLE GIT_COMMIT_BRANCH
         OUTPUT_STRIP_TRAILING_WHITESPACE
 )
+set(GIT_COMMIT_HASH "${GIT_COMMIT_HASH}" CACHE STRING "Git commit hash" FORCE)
+set(GIT_COMMIT_BRANCH "${GIT_COMMIT_BRANCH}" CACHE STRING "Git commit branch hash" FORCE)
 
 add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 

@@ -28,7 +28,8 @@ void LeadVehicle::UpdateInfo(
   length_ = info_.length();
   speed_ = info_.speed();
   accelerate_ = info_.accelerate();
-  steer_angle_ = info_.control_command().steering();
+  steer_angle_ = info_.steer_info().steer_angle_actual();
+  is_valided_ = true;
 
   origin_ = Vec2d(TruckStateProvider::tractor_x(), 
                   TruckStateProvider::tractor_y());
@@ -60,6 +61,15 @@ void LeadVehicle::set_current_localize() {
   current_path_point_.set_x(current_localize_.x());
   current_path_point_.set_y(current_localize_.y());
   current_path_point_.set_theta(current_localize_.theta());
+  IsValied();
+}
+
+void LeadVehicle::IsValied() {
+  if (std::fabs(current_path_point_.x()) < pnc::kMathEpsilon &&
+      std::fabs(current_path_point_.y()) < pnc::kMathEpsilon &&
+      std::fabs(current_path_point_.theta()) < pnc::kMathEpsilon) {
+    is_valided_ = false;
+  }
 }
 
 void LeadVehicle::set_prediction_trajectory() {
@@ -71,10 +81,26 @@ void LeadVehicle::set_prediction_trajectory() {
 
   // AlignPredictionTime
   double lead_vehicle_header_time = info_.header().timestamp_sec();
+  int i = 0;
+  double last_x, last_y, last_s;
   for (auto& point : *info_.mutable_prediction_trajectory()) {
     point.set_relative_time(lead_vehicle_header_time + point.relative_time() -
                             planning_start_time_);
+    if (i == 0) {
+      point.mutable_path_point()->set_s(0.0);
+      last_x = point.path_point().x();
+      last_y = point.path_point().y();
+      last_s = 0.0;
+    } else {
+      double s = last_s + std::hypot(point.path_point().x() - last_x, point.path_point().y() - last_y);
+      point.mutable_path_point()->set_s(s);
+      last_x = point.path_point().x();
+      last_y = point.path_point().y();
+      last_s = s;
+    }
+    ++i;
   }
+
   if (!info_.prediction_trajectory().empty() &&
       info_.prediction_trajectory().begin()->relative_time() < 0.0) {
     auto it = info_.prediction_trajectory().begin();
@@ -106,6 +132,7 @@ void LeadVehicle::set_history_trajectory() {
         accumulate_s_.back() + Distance(current_localize_, histroy_trajectory_.back()));
   }
   histroy_trajectory_.push_back(current_localize_);
+  maneuver_types_.push_back(TransManeuverType(info_.maneuver_type()));
   
   // Remove points that are too far from the ego vehicle
   int num = static_cast<int>(histroy_trajectory_.size());
@@ -124,10 +151,12 @@ void LeadVehicle::set_history_trajectory() {
     double deleted_length = nearest_s - kRetainLength;
     auto it_1 = accumulate_s_.begin(); 
     auto it_2 = histroy_trajectory_.begin();
+    auto it_3 = maneuver_types_.begin();
     for ( ; it_1 != accumulate_s_.end() && it_2 != histroy_trajectory_.end(); ) {
       if (*it_1 < deleted_length) {
         it_1 = accumulate_s_.erase(it_1);
         it_2 = histroy_trajectory_.erase(it_2);
+        it_3 = maneuver_types_.erase(it_3);
       } else {
         break;
       }
@@ -643,6 +672,31 @@ void LeadVehicle::CreateObstacle() {
   
   obstacle_ptr_ = std::move(Obstacle::CreateObstacle(
       id_, speed_, accelerate_, box_, prediction_trajectroy_, true));
+}
+
+void LeadVehicle::CalculateLaneChangeProperty(
+    const std::list<ReferenceLine>& reference_lines) {
+  is_lane_change_ = false;
+  lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
+
+  if (reference_lines.empty() || 
+      reference_lines.size() == 1 ||
+      lane_id_ == "") {
+    return;
+  }
+  
+  bool go_streight = true;
+  for (const auto& pt : prediction_trajectroy_) {
+    if (std::fabs(pt.path_point().theta() - current_path_point_.theta()) > pnc::kMathEpsilon) {
+      go_streight = false;
+      break;
+    }
+  }
+
+  if (go_streight) {
+    return;
+  }
+
 }
 
 } // namespace planning
