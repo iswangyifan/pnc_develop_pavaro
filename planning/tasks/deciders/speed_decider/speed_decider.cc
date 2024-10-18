@@ -699,16 +699,20 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   if (target_obstacle_ == nullptr) {
     // DP求解失败，没有纵向决策，需要筛选领航车
     for (const auto* boundary : st_graph_data.st_boundaries()) {
-      ADEBUG << "交互障碍物-id, maneuver_type: " 
-            << boundary->id() << ", "
-            << path_decision->Find(boundary->id())->maneuver_type();
-      Obstacle* obstacle = path_decision->Find(boundary->id());
-      if (leading_vehicle == nullptr && 
-          obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
-        leading_vehicle = const_cast<Obstacle*>(obstacle);
-      } else if (obstacle->sl_boundary().end_s() >= ego_front_edge_to_center &&
-          obstacle->sl_boundary().end_s() < leading_vehicle->sl_boundary().end_s()) {
-        leading_vehicle = const_cast<Obstacle*>(obstacle);
+      if (!boundary->is_leading_vehicle()) { 
+        ADEBUG << "交互障碍物-id, maneuver_type: " 
+              << boundary->id() << ", "
+              << path_decision->Find(boundary->id())->maneuver_type();
+        Obstacle* obstacle = path_decision->Find(boundary->id());
+        if (leading_vehicle == nullptr && 
+            obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
+          leading_vehicle = const_cast<Obstacle*>(obstacle);
+        } else if (obstacle->sl_boundary().end_s() >= ego_front_edge_to_center &&
+            obstacle->sl_boundary().end_s() < leading_vehicle->sl_boundary().end_s()) {
+          leading_vehicle = const_cast<Obstacle*>(obstacle);
+        }
+      } else {
+        leading_vehicle = LeadVehicle::Instance()->obstacle_ptr().get();
       }
     }
   } else {

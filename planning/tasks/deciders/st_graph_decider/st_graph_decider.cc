@@ -68,7 +68,16 @@ bool StGraphDecider::Process(
   const double time_2 =  pnc::Time::NowInSeconds();
   ADEBUG << "The cost time for st_boundayies mapping = " 
          << (time_2 - time_1) * 1e3 << " ms";
-         
+
+  if (LeadVehicle::Instance()->is_valided()) {
+    const auto& st_boundary = LeadVehicle::Instance()->obstacle().st_boundary();
+    if (!st_boundary.IsEmpty()) {
+      ADEBUG << st_boundary.DebugString();
+      boundaries.push_back(&st_boundary);
+      obstacles_id_set.push_back(LeadVehicle::Instance()->obstacle().id());
+    }
+  }
+
   PathDecision* path_decision = reference_line_info_->path_decision();
   for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
     const auto& st_boundary = obstacle_ptr->st_boundary();

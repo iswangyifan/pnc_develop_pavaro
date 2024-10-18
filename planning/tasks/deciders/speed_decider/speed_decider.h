@@ -11,6 +11,8 @@
 #include "common/speed/st_boundary.h"
 #include "tasks/task.h"
 #include "planning_task_config.pb.h"
+#include "platoon/lead_vehicle.h"
+
 
 namespace deepway {
 namespace planning {

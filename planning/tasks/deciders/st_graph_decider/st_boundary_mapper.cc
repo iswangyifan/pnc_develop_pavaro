@@ -56,6 +56,15 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   double min_stop_obs_s = std::numeric_limits<double>::max();
   std::string nearest_stop_obs_id;
   std::vector<std::string> stop_obstacle_ids;
+
+  if (LeadVehicle::Instance()->is_valided()) {
+    auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+    if (obstacle_ptr == nullptr) {
+      AWARN << "obstacle ptr is nullptr.";
+    } else {
+      ComputeLVSTBoundary(obstacle_ptr);
+    }
+  }
   
   for (const auto* obstacle_item_ptr : path_decision->obstacles().Items()) {
     Obstacle* obstacle_ptr = path_decision->Find(obstacle_item_ptr->id());
@@ -242,116 +251,116 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
          << obs_sl_point.s() << ", " 
          << init_s_frenet_point;
          
-  ADEBUG << "LeadVehicle trajectroy size = " <<  LeadVehicle::Instance()->prediction_trajectroy().size();
-  if (LeadVehicle::Instance()->prediction_trajectroy().size() > 2) {
-    std::vector<pnc::TrajectoryPoint> lead_vehicle_trajectory = LeadVehicle::Instance()->prediction_trajectroy();
-    for (pnc::TrajectoryPoint& lead_traj_point : lead_vehicle_trajectory) {
-      double traj_point_time = lead_traj_point.relative_time();
-      double lead_traj_x = lead_traj_point.path_point().x();
-      double lead_traj_y = lead_traj_point.path_point().y();
-      auto match_point = pnc::PathMatcher::MatchToPath(
-          path_data_.planned_path(), lead_traj_x, lead_traj_y);
-      ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
-      pnc::SLPoint lead_veh_traj_sl_point;
-      pnc::TrajectoryPoint lead_vehicle_traj_point;
-        reference_line_info_->reference_line().XYToSL(
-          {lead_traj_x, lead_traj_y}, &lead_veh_traj_sl_point);
-        lead_veh_traj_sl_point.set_l(0.0);
-        pnc::Vec2d xy;
-        reference_line_info_->reference_line().SLToXY(lead_veh_traj_sl_point, &xy);
+  // ADEBUG << "LeadVehicle trajectroy size = " <<  LeadVehicle::Instance()->prediction_trajectroy().size();
+  // if (LeadVehicle::Instance()->prediction_trajectroy().size() > 2) {
+  //   std::vector<pnc::TrajectoryPoint> lead_vehicle_trajectory = LeadVehicle::Instance()->prediction_trajectroy();
+  //   for (pnc::TrajectoryPoint& lead_traj_point : lead_vehicle_trajectory) {
+  //     double traj_point_time = lead_traj_point.relative_time();
+  //     double lead_traj_x = lead_traj_point.path_point().x();
+  //     double lead_traj_y = lead_traj_point.path_point().y();
+  //     auto match_point = pnc::PathMatcher::MatchToPath(
+  //         path_data_.planned_path(), lead_traj_x, lead_traj_y);
+  //     ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
+  //     pnc::SLPoint lead_veh_traj_sl_point;
+  //     pnc::TrajectoryPoint lead_vehicle_traj_point;
+  //       reference_line_info_->reference_line().XYToSL(
+  //         {lead_traj_x, lead_traj_y}, &lead_veh_traj_sl_point);
+  //       lead_veh_traj_sl_point.set_l(0.0);
+  //       pnc::Vec2d xy;
+  //       reference_line_info_->reference_line().SLToXY(lead_veh_traj_sl_point, &xy);
 
-        lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
-        lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
+  //       lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
+  //       lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
 
-      const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_vehicle_traj_point);
-      if (!CheckOverlap(match_point, obs_box)) {
-        ADEBUG << "obstacle trajectory point is out of range";
-        continue;
-      }
-      for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
-        pnc::PathPoint path_point;
-        if (!path_data_.GetPathPointByS(pt_s, &path_point)) {
-          return false;
-        }
-        distance = CalculateBoxDistance(path_point, obs_box);
-        // ADEBUG << "The distance between path_point_s: " << pt_s
-        //        << " and obs id: " << obstacle.id()
-        //        << " 's trajectory point: " << i << " is: " << distance;
-        if (distance <= kDoubleEpsilon) {
-          // ADEBUG << "collision point s:" << pt_s;
-          bool find_low = false;
-          bool find_up = false;
-          double backward_distance = -kMinSampleDistance;
-          double forward_distance = truck_config_.tractor_config().length() +
-                                    obs_box.length();
-          if (frame_->truck_state().trailer_jointed()) {
-            forward_distance += truck_config_.trailer_config().length();
-          }
-          double fine_tuning_step_length = 0.1;
-          double lower_s = std::fmax(0.0, pt_s + backward_distance);
-          double upper_s = pt_s + forward_distance;
+  //     const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_vehicle_traj_point);
+  //     if (!CheckOverlap(match_point, obs_box)) {
+  //       ADEBUG << "obstacle trajectory point is out of range";
+  //       continue;
+  //     }
+  //     for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
+  //       pnc::PathPoint path_point;
+  //       if (!path_data_.GetPathPointByS(pt_s, &path_point)) {
+  //         return false;
+  //       }
+  //       distance = CalculateBoxDistance(path_point, obs_box);
+  //       // ADEBUG << "The distance between path_point_s: " << pt_s
+  //       //        << " and obs id: " << obstacle.id()
+  //       //        << " 's trajectory point: " << i << " is: " << distance;
+  //       if (distance <= kDoubleEpsilon) {
+  //         // ADEBUG << "collision point s:" << pt_s;
+  //         bool find_low = false;
+  //         bool find_up = false;
+  //         double backward_distance = -kMinSampleDistance;
+  //         double forward_distance = truck_config_.tractor_config().length() +
+  //                                   obs_box.length();
+  //         if (frame_->truck_state().trailer_jointed()) {
+  //           forward_distance += truck_config_.trailer_config().length();
+  //         }
+  //         double fine_tuning_step_length = 0.1;
+  //         double lower_s = std::fmax(0.0, pt_s + backward_distance);
+  //         double upper_s = pt_s + forward_distance;
 
-          while (lower_s < upper_s) {
-            if (find_low && find_up) {
-              break;
-            }
-            if (!find_low) {
-              pnc::PathPoint path_point;
-              if (!path_data_.GetPathPointByS(lower_s, &path_point)) {
-                return false;
-              }
-              if (!CheckOverlap(path_point, obs_box)) {
-                lower_s += fine_tuning_step_length;
-              } else {
-                find_low = true;
-                // ADEBUG << "lower path_point: "
-                //        << " traj_point_time: " << traj_point_time
-                //        << " x: " << path_point.x() << "  y: " << path_point.y()
-                //        << "  z: " << path_point.z()
-                //        << "  theta: " << path_point.theta()
-                //        << "  k: " << path_point.kappa()
-                //        << "  dk: " << path_point.dkappa()
-                //        << "  ddk: " << path_point.ddkappa()
-                //        << "  s: " << path_point.s()
-                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
-              }
-            }
-            if (!find_up) {
-              pnc::PathPoint path_point;
-              if (!path_data_.GetPathPointByS(upper_s, &path_point)) {
-                return false;
-              }
-              if (!CheckOverlap(path_point, obs_box)) {
-                upper_s -= fine_tuning_step_length;
-              } else {
-                find_up = true;
-                // ADEBUG << "upper path_point: "
-                //        << " traj_point_time: " << traj_point_time
-                //        << " x: " << path_point.x() << "  y: " << path_point.y()
-                //        << "  z: " << path_point.z()
-                //        << "  theta: " << path_point.theta()
-                //        << "  k: " << path_point.kappa()
-                //        << "  dk: " << path_point.dkappa()
-                //        << "  ddk: " << path_point.ddkappa()
-                //        << "  s: " << path_point.s()
-                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
-              }
-            }
-          }
-          // lower_s = std::fmin(path_data_.TotalLength(), lower_s);
-          upper_s = std::fmin(path_data_.TotalLength(), upper_s);
-          upper_s = std::fmax(upper_s, lower_s);
-          if (find_low && find_up) {
-            lower_st_points->emplace_back(lower_s, traj_point_time);
-            upper_st_points->emplace_back(upper_s, traj_point_time);
-            // ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s - lower_s: " << upper_s - lower_s;
-          }
-          break;
-        }
-        distance = std::fmax(distance, kMinSampleDistance);
-      }
-    }
-  }
+  //         while (lower_s < upper_s) {
+  //           if (find_low && find_up) {
+  //             break;
+  //           }
+  //           if (!find_low) {
+  //             pnc::PathPoint path_point;
+  //             if (!path_data_.GetPathPointByS(lower_s, &path_point)) {
+  //               return false;
+  //             }
+  //             if (!CheckOverlap(path_point, obs_box)) {
+  //               lower_s += fine_tuning_step_length;
+  //             } else {
+  //               find_low = true;
+  //               // ADEBUG << "lower path_point: "
+  //               //        << " traj_point_time: " << traj_point_time
+  //               //        << " x: " << path_point.x() << "  y: " << path_point.y()
+  //               //        << "  z: " << path_point.z()
+  //               //        << "  theta: " << path_point.theta()
+  //               //        << "  k: " << path_point.kappa()
+  //               //        << "  dk: " << path_point.dkappa()
+  //               //        << "  ddk: " << path_point.ddkappa()
+  //               //        << "  s: " << path_point.s()
+  //               //        << "  theta_sub: " << path_point.theta_sub() << "\n";
+  //             }
+  //           }
+  //           if (!find_up) {
+  //             pnc::PathPoint path_point;
+  //             if (!path_data_.GetPathPointByS(upper_s, &path_point)) {
+  //               return false;
+  //             }
+  //             if (!CheckOverlap(path_point, obs_box)) {
+  //               upper_s -= fine_tuning_step_length;
+  //             } else {
+  //               find_up = true;
+  //               // ADEBUG << "upper path_point: "
+  //               //        << " traj_point_time: " << traj_point_time
+  //               //        << " x: " << path_point.x() << "  y: " << path_point.y()
+  //               //        << "  z: " << path_point.z()
+  //               //        << "  theta: " << path_point.theta()
+  //               //        << "  k: " << path_point.kappa()
+  //               //        << "  dk: " << path_point.dkappa()
+  //               //        << "  ddk: " << path_point.ddkappa()
+  //               //        << "  s: " << path_point.s()
+  //               //        << "  theta_sub: " << path_point.theta_sub() << "\n";
+  //             }
+  //           }
+  //         }
+  //         // lower_s = std::fmin(path_data_.TotalLength(), lower_s);
+  //         upper_s = std::fmin(path_data_.TotalLength(), upper_s);
+  //         upper_s = std::fmax(upper_s, lower_s);
+  //         if (find_low && find_up) {
+  //           lower_st_points->emplace_back(lower_s, traj_point_time);
+  //           upper_st_points->emplace_back(upper_s, traj_point_time);
+  //           // ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s - lower_s: " << upper_s - lower_s;
+  //         }
+  //         break;
+  //       }
+  //       distance = std::fmax(distance, kMinSampleDistance);
+  //     }
+  //   }
+  // }
 
   if (!obstacle.HasTrajectory()) {
     ADEBUG << "obs: " << obstacle.id() << " does not has trajectory";
@@ -817,6 +826,174 @@ bool StBoundaryMapper::HasKmergeOrRightTurnLane() {
   }
   return false;
 }
+
+void StBoundaryMapper::ComputeLVSTBoundary(Obstacle* const obstacle_ptr) {
+  std::vector<STPoint> upper_st_points;
+  std::vector<STPoint> lower_st_points;
+  if (!GetLVOverlapBoundaryPoints(path_data_.planned_path(), *obstacle_ptr,
+                                &upper_st_points, &lower_st_points)) {
+    AINFO << "Failed get overlap boundary points";
+    return;
+  }
+
+  STBoundary st_boundary = STBoundary::CreateInstance(
+      lower_st_points, upper_st_points);
+  // ADEBUG << "st_boundary is empty: " << st_boundary.IsEmpty();
+  st_boundary.set_id(obstacle_ptr->id());
+  st_boundary.set_longitudinal_distance_buffer(FLAGS_longitudinal_safe_distance);
+  obstacle_ptr->set_st_boundary(st_boundary);
+  st_boundarys_.emplace_back(std::make_shared<STBoundary>(st_boundary));
+  return;
+}
+
+bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
+    const std::vector<pnc::PathPoint>& planned_path, const Obstacle& obstacle,
+    std::vector<STPoint>* const upper_st_points,
+    std::vector<STPoint>* const lower_st_points) {
+  double init_s = planned_path.front().s();
+  double end_s = planned_path.back().s();
+  double distance = 0.0;
+  //preprocess
+  double init_s_frenet_point = path_data_.frenet_points().front().s();
+  auto obs_position = obstacle.perception_obstacle().position();
+
+  pnc::SLPoint obs_sl_point;
+  reference_line_info_->reference_line().XYToSL(
+      {obs_position.x(), obs_position.y()}, &obs_sl_point);
+
+
+  // if (IgnoreBackObstacles(&obstacle)) {
+  //   ADEBUG << "Ignore back obstacle";
+  //   return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+  // }
+
+  double truck_x = pnc::TruckStateProvider::tractor_x();
+  double truck_y = pnc::TruckStateProvider::tractor_y();
+  double truck_heading = pnc::TruckStateProvider::tractor_heading();
+  double front_edge_to_center = truck_config_.trailer_config().front_edge_to_center();
+
+  pnc::Vec2d truck_xy(truck_x + front_edge_to_center * std::cos(truck_heading), 
+                      truck_y + front_edge_to_center * std::sin(truck_heading));
+  pnc::SLPoint truck_sl;
+  reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+  ADEBUG << "obs_sl_point.s(), init_s_frenet_point: " 
+         << obs_sl_point.s() << ", " 
+         << init_s_frenet_point;
+         
+  ADEBUG << "LeadVehicle trajectroy size = " <<  LeadVehicle::Instance()->prediction_trajectroy().size();
+  if (LeadVehicle::Instance()->prediction_trajectroy().size() > 2) {
+    std::vector<pnc::TrajectoryPoint> lead_vehicle_trajectory = LeadVehicle::Instance()->prediction_trajectroy();
+    for (pnc::TrajectoryPoint& lead_traj_point : lead_vehicle_trajectory) {
+      double traj_point_time = lead_traj_point.relative_time();
+      double lead_traj_x = lead_traj_point.path_point().x();
+      double lead_traj_y = lead_traj_point.path_point().y();
+      auto match_point = pnc::PathMatcher::MatchToPath(
+          path_data_.planned_path(), lead_traj_x, lead_traj_y);
+      ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
+      pnc::SLPoint lead_veh_traj_sl_point;
+      pnc::TrajectoryPoint lead_vehicle_traj_point;
+        reference_line_info_->reference_line().XYToSL(
+          {lead_traj_x, lead_traj_y}, &lead_veh_traj_sl_point);
+        lead_veh_traj_sl_point.set_l(0.0);
+        pnc::Vec2d xy;
+        reference_line_info_->reference_line().SLToXY(lead_veh_traj_sl_point, &xy);
+
+        lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
+        lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
+
+      const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_vehicle_traj_point);
+      if (!CheckOverlap(match_point, obs_box)) {
+        ADEBUG << "obstacle trajectory point is out of range";
+        continue;
+      }
+      for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
+        pnc::PathPoint path_point;
+        if (!path_data_.GetPathPointByS(pt_s, &path_point)) {
+          return false;
+        }
+        distance = CalculateBoxDistance(path_point, obs_box);
+        // ADEBUG << "The distance between path_point_s: " << pt_s
+        //        << " and obs id: " << obstacle.id()
+        //        << " 's trajectory point: " << i << " is: " << distance;
+        if (distance <= kDoubleEpsilon) {
+          // ADEBUG << "collision point s:" << pt_s;
+          bool find_low = false;
+          bool find_up = false;
+          double backward_distance = -kMinSampleDistance;
+          double forward_distance = truck_config_.tractor_config().length() +
+                                    obs_box.length();
+          if (frame_->truck_state().trailer_jointed()) {
+            forward_distance += truck_config_.trailer_config().length();
+          }
+          double fine_tuning_step_length = 0.1;
+          double lower_s = std::fmax(0.0, pt_s + backward_distance);
+          double upper_s = pt_s + forward_distance;
+
+          while (lower_s < upper_s) {
+            if (find_low && find_up) {
+              break;
+            }
+            if (!find_low) {
+              pnc::PathPoint path_point;
+              if (!path_data_.GetPathPointByS(lower_s, &path_point)) {
+                return false;
+              }
+              if (!CheckOverlap(path_point, obs_box)) {
+                lower_s += fine_tuning_step_length;
+              } else {
+                find_low = true;
+                // ADEBUG << "lower path_point: "
+                //        << " traj_point_time: " << traj_point_time
+                //        << " x: " << path_point.x() << "  y: " << path_point.y()
+                //        << "  z: " << path_point.z()
+                //        << "  theta: " << path_point.theta()
+                //        << "  k: " << path_point.kappa()
+                //        << "  dk: " << path_point.dkappa()
+                //        << "  ddk: " << path_point.ddkappa()
+                //        << "  s: " << path_point.s()
+                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
+              }
+            }
+            if (!find_up) {
+              pnc::PathPoint path_point;
+              if (!path_data_.GetPathPointByS(upper_s, &path_point)) {
+                return false;
+              }
+              if (!CheckOverlap(path_point, obs_box)) {
+                upper_s -= fine_tuning_step_length;
+              } else {
+                find_up = true;
+                // ADEBUG << "upper path_point: "
+                //        << " traj_point_time: " << traj_point_time
+                //        << " x: " << path_point.x() << "  y: " << path_point.y()
+                //        << "  z: " << path_point.z()
+                //        << "  theta: " << path_point.theta()
+                //        << "  k: " << path_point.kappa()
+                //        << "  dk: " << path_point.dkappa()
+                //        << "  ddk: " << path_point.ddkappa()
+                //        << "  s: " << path_point.s()
+                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
+              }
+            }
+          }
+          // lower_s = std::fmin(path_data_.TotalLength(), lower_s);
+          upper_s = std::fmin(path_data_.TotalLength(), upper_s);
+          upper_s = std::fmax(upper_s, lower_s);
+          if (find_low && find_up) {
+            lower_st_points->emplace_back(lower_s, traj_point_time);
+            upper_st_points->emplace_back(upper_s, traj_point_time);
+            // ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s - lower_s: " << upper_s - lower_s;
+          }
+          break;
+        }
+        distance = std::fmax(distance, kMinSampleDistance);
+      }
+    }
+  }
+  return (lower_st_points->size() > 1 && upper_st_points->size() > 1);
+}
+
+
 } // namespace planning
 } // namespace deepway
 

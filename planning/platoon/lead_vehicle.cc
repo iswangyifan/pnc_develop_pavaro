@@ -641,8 +641,8 @@ void LeadVehicle::CreateObstacle() {
       current_localize_.x(), current_localize_.y(), 
       current_localize_.theta(), length_, width_);
   
-  obstacle_ = *(Obstacle::CreateObstacle(
-      id_, speed_, accelerate_, box_, prediction_trajectroy_));
+  obstacle_ptr_ = std::move(Obstacle::CreateObstacle(
+      id_, speed_, accelerate_, box_, prediction_trajectroy_, true));
 }
 
 } // namespace planning

@@ -25,10 +25,12 @@ const double kStBoundaryDeltaT = 0.05;       // seconds
 
 Obstacle::Obstacle(const std::string& id,
                    const pnc::PerceptionObstacle& perception_obstacle,
-                   const bool is_static)
+                   const bool is_static,
+                   const bool is_lead_vehicle)
     : id_(id),
       perception_id_(perception_obstacle.id()),
       perception_obstacle_(perception_obstacle),
+      is_lead_vehicle_(is_lead_vehicle),
       bounding_box_(perception_obstacle_.position().x(),
                     perception_obstacle_.position().y(),
                     perception_obstacle_.heading(),
@@ -51,8 +53,9 @@ Obstacle::Obstacle(const std::string& id,
                    const pnc::PerceptionObstacle& perception_obstacle,
                    const pnc::Trajectory& trajectory,
                    const bool is_static,
-                   const uint32_t maneuver_type)
-    : Obstacle(id, perception_obstacle, is_static) {
+                   const uint32_t maneuver_type,
+                   const bool is_lead_vehicle)
+    : Obstacle(id, perception_obstacle, is_static, is_lead_vehicle) {
   maneuver_type_ = static_cast<ManeuverType>(maneuver_type);
   trajectory_ = trajectory;
   auto& trajectory_points = *trajectory_.mutable_trajectory_point();
@@ -222,7 +225,8 @@ std::unique_ptr<Obstacle> Obstacle::CreateObstacle(
     const std::string& id, 
     const double speed, const double acc,
     const pnc::Box2d& obstacle_box,
-    const std::vector<pnc::TrajectoryPoint>& trajectory) {
+    const std::vector<pnc::TrajectoryPoint>& trajectory,
+    const bool is_lead_vehicle) {
   pnc::PerceptionObstacle perception_obstacle;
   // simulator needs a valid integer
   size_t negative_id = std::hash<std::string>{}(id);
@@ -261,7 +265,8 @@ std::unique_ptr<Obstacle> Obstacle::CreateObstacle(
           id, perception_obstacle,
           obs_trajectory,
           false,
-          0);
+          0,
+          is_lead_vehicle);
   obstacle->is_virtual_ = false;
   return std::unique_ptr<Obstacle>(obstacle);
 }
