@@ -70,11 +70,11 @@ bool StGraphDecider::Process(
          << (time_2 - time_1) * 1e3 << " ms";
 
   if (LeadVehicle::Instance()->is_valided()) {
-    const auto& st_boundary = LeadVehicle::Instance()->obstacle().st_boundary();
+    const auto& st_boundary = LeadVehicle::Instance()->obstacle_ptr()->st_boundary();
     if (!st_boundary.IsEmpty()) {
       ADEBUG << st_boundary.DebugString();
       boundaries.push_back(&st_boundary);
-      obstacles_id_set.push_back(LeadVehicle::Instance()->obstacle().id());
+      obstacles_id_set.push_back(LeadVehicle::Instance()->obstacle_ptr()->id());
     }
   }
 

@@ -107,7 +107,7 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
   SLBoundary leader_sl_boundary;
   double leader_start_s, leader_end_s;
   if (cur_reference_line_info->reference_line().GetSLBoundary(
-          LeadVehicle::Instance()->obstacle().bounding_box(),
+          LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
           &leader_sl_boundary)) {
     leader_start_s = leader_sl_boundary.start_s();
     leader_end_s = leader_sl_boundary.end_s();
