@@ -15,6 +15,8 @@
 #include "tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
 #include "common/util/coordinate.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/platoon_instruction.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1e-6;
@@ -83,6 +85,15 @@ bool SpeedDecider::Process(
   stop_obstacle_ = nullptr;
   is_simulation_completed_ = false;
 
+  // 编队信息
+  auto command = PlatoonInstruction::Instance()->command();
+  ADEBUG << "target_speed, s0, thw: " << command.target_speed()
+         << ", " << command.min_safe_following_distance()
+         << ", " << command.time_headway();
+  auto platooning_status = internal_->planning_status().platooning_status();
+  ADEBUG << "pattern_type, platoon_mode, join_platoon_status: " << platooning_status.pattern_type() 
+         << ", " << platooning_status.platoon_mode();
+
   // DP搜索
   SpeedData* speed_data = reference_line_info_->mutable_speed_data();
   if (!st_graph.Search(speed_data)) {
@@ -112,7 +123,7 @@ bool SpeedDecider::Process(
     return false;
   }
 
-  DrawDebugInfo();
+  // DrawDebugInfo();
 
   return true;
 }
@@ -219,6 +230,54 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
   if (speed_data == nullptr) {
     return false;
   }
+
+  if (LeadVehicle::Instance()->is_valided()) {
+    auto* mutable_obstacle = LeadVehicle::Instance()->obstacle_ptr().get();
+    const auto& st_boundary = mutable_obstacle->st_boundary();
+
+    if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
+        st_boundary.max_t() < 0.0 ||
+        st_boundary.min_t() > FLAGS_trajectory_time_length) {
+      AERROR << "leading vehicle is not available!";
+    } else if (st_boundary.boundary_type() == STBoundary::BoundaryType::STOP) {
+      ObjectDecisionType* stop_decision =
+          mutable_obstacle->mutable_longitudinal_decision();
+      UpdateObjectStopDecision(st_boundary, stop_decision);
+    } else {
+      const SpeedDecider::STLocation& location = 
+      GetSTLocation(st_boundary, speed_data);
+      switch (location) {
+        case SpeedDecider::STLocation::BELOW: {
+          if (IsFollowTooClose(*mutable_obstacle)) {
+            ObjectDecisionType stop_decision;
+            *stop_decision.mutable_stop() =
+                GenerateObjectStopDecision(st_boundary, *mutable_obstacle);
+            mutable_obstacle->set_longitudinal_decision(stop_decision);
+          } else {
+            ObjectDecisionType follow_decision;
+            *follow_decision.mutable_follow() =
+                GenerateObjectFollowDecision(st_boundary);
+            mutable_obstacle->set_longitudinal_decision(follow_decision);
+          }
+          break;
+        }
+        case SpeedDecider::STLocation::ABOVE: {
+          ObjectDecisionType overtake_decision;
+          *overtake_decision.mutable_overtake() =
+              GenerateObjectOvertakeDecision(st_boundary);
+          mutable_obstacle->set_longitudinal_decision(overtake_decision);
+          break;
+        }
+        default: {
+          break;
+        }
+      }
+    }
+
+    // ADEBUG << "st_boundary id: " << st_boundary.id()
+    //        << " boundary_type is: " << st_boundary.boundary_type();
+  }
+
   PathDecision* path_decision = reference_line_info_->path_decision();
   for (const auto* obstacle : path_decision->obstacles().Items()) {
     auto* mutable_obstacle = path_decision->Find(obstacle->id());
@@ -427,10 +486,17 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
   ego_front_edge_to_center = ego_front_edge_to_center + truck_sl.s();
 
-  Obstacle* obstacle = path_decision->Find(st_boundary.id()); 
+  Obstacle* obstacle = nullptr;
+  if (!st_boundary.is_leading_vehicle()) {
+    obstacle = path_decision->Find(st_boundary.id()); 
+  } else {
+    obstacle = LeadVehicle::Instance()->obstacle_ptr().get();
+  }
+  
   if (traj_s > s_upper) {
     return ABOVE;
   } else if (traj_s < s_upper && 
+    obstacle !=nullptr &&
     obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
     return BELOW;
   } else {
@@ -586,6 +652,24 @@ bool SpeedDecider::FindTargetObstacle() {
 
   double closest_distance = std::numeric_limits<double>::infinity();
 
+  if (LeadVehicle::Instance()->is_valided()) {
+    auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+    const auto& st_boundary = obstacle_ptr->st_boundary();
+    if (!st_boundary.IsEmpty()) {
+      const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+      if (lon_decision.has_follow() || lon_decision.has_stop()) {
+        if (lon_decision.has_stop()) {
+          has_stop_obstacle_ = true;
+          stop_obstacle_ = obstacle_ptr;
+        }
+        if (closest_distance > st_boundary.bottom_left_point().s()) {
+          closest_distance = st_boundary.bottom_left_point().s();
+          target_obstacle_ = obstacle_ptr;
+        }
+      }
+    }
+  }
+
   for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
     const auto& st_boundary = obstacle_ptr->st_boundary();
     if (st_boundary.IsEmpty()) {
@@ -699,20 +783,23 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   if (target_obstacle_ == nullptr) {
     // DP求解失败，没有纵向决策，需要筛选领航车
     for (const auto* boundary : st_graph_data.st_boundaries()) {
-      if (!boundary->is_leading_vehicle()) { 
-        ADEBUG << "交互障碍物-id, maneuver_type: " 
-              << boundary->id() << ", "
-              << path_decision->Find(boundary->id())->maneuver_type();
-        Obstacle* obstacle = path_decision->Find(boundary->id());
-        if (leading_vehicle == nullptr && 
-            obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
-          leading_vehicle = const_cast<Obstacle*>(obstacle);
-        } else if (obstacle->sl_boundary().end_s() >= ego_front_edge_to_center &&
-            obstacle->sl_boundary().end_s() < leading_vehicle->sl_boundary().end_s()) {
-          leading_vehicle = const_cast<Obstacle*>(obstacle);
-        }
+      Obstacle* obstacle = nullptr;
+      if (boundary->is_leading_vehicle()) { 
+        obstacle = LeadVehicle::Instance()->obstacle_ptr().get();
       } else {
-        leading_vehicle = LeadVehicle::Instance()->obstacle_ptr().get();
+        obstacle = path_decision->Find(boundary->id());
+      }
+      // ADEBUG << "交互障碍物-id, maneuver_type: " 
+      //       << boundary->id() << ", "
+      //       << path_decision->Find(boundary->id())->maneuver_type();
+      
+      if (leading_vehicle == nullptr && 
+          obstacle != nullptr &&
+          obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
+        leading_vehicle = const_cast<Obstacle*>(obstacle);
+      } else if (obstacle != nullptr && obstacle->sl_boundary().end_s() >= ego_front_edge_to_center &&
+          obstacle->sl_boundary().end_s() < leading_vehicle->sl_boundary().end_s()) {
+        leading_vehicle = const_cast<Obstacle*>(obstacle);
       }
     }
   } else {
@@ -744,11 +831,13 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     v_obs = leading_vehicle->speed() * 
         std::cos(leading_vehicle->perception_obstacle().heading());
     obs_id = leading_vehicle->id();
-    ADEBUG << "领航车(id, 意图, s, v): " 
-           << leading_vehicle->id() << ", "
-           << leading_vehicle->maneuver_type() << ", "
-           << s_obs << ", "
-           << v_obs;
+    // if (!leading_vehicle->is_lead_vehicle()) {
+    //   ADEBUG << "领航车(id, 意图, s, v): " 
+    //        << leading_vehicle->id() << ", "
+    //        << leading_vehicle->maneuver_type() << ", "
+    //        << s_obs << ", "
+    //        << v_obs;
+    // }
     static constexpr double kConsiderRange = 100;
     if (s_obs > kConsiderRange) {
       // 虚拟障碍物，速度为巡航速度

@@ -131,6 +131,11 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
   if (!st_boundarys_.empty()) {
     PostProcess();
   }
+
+  for (const auto& st_boundary : st_boundarys_) {
+    ADEBUG << "id: " << st_boundary->DebugString();
+  }
+
   return true;
 }
 
@@ -441,9 +446,9 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       auto match_point = pnc::PathMatcher::MatchToPath(
           path_data_.planned_path(), obs_traj_x, obs_traj_y);
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(obs_trajectory_point);
-      ADEBUG << "obs_traj_x, obs_traj_y: " << obs_traj_x << ", " << obs_traj_y;
-      ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
-      ADEBUG << "obs_box: " << obs_box.DebugString();
+      // ADEBUG << "obs_traj_x, obs_traj_y: " << obs_traj_x << ", " << obs_traj_y;
+      // ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
+      // ADEBUG << "obs_box: " << obs_box.DebugString();
       if (!CheckOverlap(match_point, obs_box)) {
         // ADEBUG << "obstacle trajectory point is out of range";
         continue;
@@ -761,11 +766,11 @@ void StBoundaryMapper::PostProcess() {
     return;
   }
   for (int i = 1; i < st_boundarys_.size(); ++i) {
-    // ADEBUG << "i: " << i << "st_boundary: id " << st_boundarys_.at(i)->id()
-    //        << " start_t: " << st_boundarys_.at(i)->bottom_left_point().t()
-    //        << " start_s: " << st_boundarys_.at(i)->bottom_left_point().s()
-    //        << " end_t: " << st_boundarys_.at(i)->bottom_right_point().t()
-    //        << " end_s: " << st_boundarys_.at(i)->bottom_right_point().s();
+    ADEBUG << "i: " << i << "st_boundary: id " << st_boundarys_.at(i)->id()
+           << " start_t: " << st_boundarys_.at(i)->bottom_left_point().t()
+           << " start_s: " << st_boundarys_.at(i)->bottom_left_point().s()
+           << " end_t: " << st_boundarys_.at(i)->bottom_right_point().t()
+           << " end_s: " << st_boundarys_.at(i)->bottom_right_point().s();
 
     if (st_boundarys_[i]->bottom_left_point().s() < front_boundary->bottom_left_point().s() ||
         st_boundarys_[i]->bottom_right_point().s() < front_boundary->bottom_right_point().s()) {
@@ -773,7 +778,13 @@ void StBoundaryMapper::PostProcess() {
     }
     if (st_boundarys_[i]->bottom_right_point().t() - front_boundary->bottom_right_point().t() < 0.1 &&
         st_boundarys_[i]->bottom_right_point().s() - front_boundary->bottom_right_point().s() > -1.0) {
-      Obstacle* obstacle_ptr = reference_line_info_->path_decision()->Find(st_boundarys_[i]->id());
+      Obstacle* obstacle_ptr = nullptr;
+      if (st_boundarys_[i]->is_leading_vehicle()) {
+        obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+      } else {
+        obstacle_ptr = reference_line_info_->path_decision()->Find(st_boundarys_[i]->id());
+      }
+      
       if (!obstacle_ptr) {
         ADEBUG << "can not find obstacle: " << st_boundarys_[i]->id();
       } else {
@@ -784,7 +795,12 @@ void StBoundaryMapper::PostProcess() {
     }
     if (st_boundarys_[i]->bottom_right_point().t() - st_boundarys_[i - 1]->bottom_right_point().t() < 0.1 &&
         st_boundarys_[i]->bottom_right_point().s() - st_boundarys_[i - 1]->bottom_right_point().s() > -1.0) {
-      Obstacle* obstacle_ptr = reference_line_info_->path_decision()->Find(st_boundarys_[i]->id());
+      Obstacle* obstacle_ptr = nullptr;
+      if (st_boundarys_[i]->is_leading_vehicle()) {
+        obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+      } else {
+        obstacle_ptr = reference_line_info_->path_decision()->Find(st_boundarys_[i]->id());
+      }
       if (!obstacle_ptr) {
         ADEBUG << "can not find obstacle: " << st_boundarys_[i]->id();
       } else {
@@ -980,9 +996,9 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
           upper_s = std::fmin(path_data_.TotalLength(), upper_s);
           upper_s = std::fmax(upper_s, lower_s);
           if (find_low && find_up) {
-            lower_st_points->emplace_back(lower_s, traj_point_time);
-            upper_st_points->emplace_back(upper_s, traj_point_time);
-            // ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s - lower_s: " << upper_s - lower_s;
+            ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s, lower_s: " << upper_s << ", " << lower_s;
+            lower_st_points->emplace_back(STPoint(lower_s, traj_point_time));
+            upper_st_points->emplace_back(STPoint(upper_s, traj_point_time));
           }
           break;
         }
