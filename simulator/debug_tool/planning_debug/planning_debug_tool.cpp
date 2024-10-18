@@ -116,6 +116,18 @@ void DebugTool::PublishTF() {
   t.transform.rotation.z = q.z();
   t.transform.rotation.w = q.w();
 
+  if (FLAGS_use_utm_coordinate) {
+    t.transform.translation.x = localization_->global_localize_result.global_level.mercator_x;
+    t.transform.translation.y = localization_->global_localize_result.global_level.mercator_y;
+    t.transform.translation.z = 0.0;
+    tf2::Quaternion q;
+    q.setRPY(0, 0, localization_->global_localize_result.global_level.yaw + M_PI_2);
+    t.transform.rotation.x = q.x();
+    t.transform.rotation.y = q.y();
+    t.transform.rotation.z = q.z();
+    t.transform.rotation.w = q.w();
+  }
+
   // t.header.frame_id = "vehicle";
   // t.child_frame_id = "local";
   // tf2::Transform tf2_tf;

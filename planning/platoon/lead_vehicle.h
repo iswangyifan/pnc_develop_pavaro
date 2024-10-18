@@ -198,6 +198,35 @@ class LeadVehicle {
     const double x0, const double dx0, const double ddx0, 
     const double x1, const double dx1, const double ddx1, const double p);
 
+  void CalculateLaneChangeProperty(
+      const std::list<ReferenceLine>& reference_lines);
+
+  void CalculateLaneChangeProperty(
+      const ReferenceLine& reference_line,
+      bool* const is_lane_change,
+      pnc::TurnSignal* const lane_change_direction,
+      PathPoint* const lane_change_start_point);
+
+  ManeuverType TransManeuverType(const uint32_t maneuver_type) {
+    if (maneuver_type == ManeuverType::UNKNOWN) {
+      return ManeuverType::UNKNOWN;
+    } else if (maneuver_type == ManeuverType::STATIONARY) {
+      return ManeuverType::STATIONARY;
+    } else if (maneuver_type == ManeuverType::MOVING) {
+      return ManeuverType::MOVING;
+    } else if (maneuver_type == ManeuverType::STRAIGHT) {
+      return ManeuverType::STRAIGHT;
+    } else if (maneuver_type == ManeuverType::LEFT_CHANGE) {
+      return ManeuverType::LEFT_CHANGE;
+    } else if (maneuver_type == ManeuverType::RIGHT_CHANGE) {
+      return ManeuverType::RIGHT_CHANGE;
+    } else  {
+      return ManeuverType::UNKNOWN;
+    }
+  }
+
+  void IsValied();
+
  private:
   std::string id_;
   double width_;
@@ -214,7 +243,9 @@ class LeadVehicle {
   std::shared_ptr<Obstacle> obstacle_ptr_;
 
   std::vector<LocalizationPose> histroy_trajectory_;
+  std::vector<ManeuverType> maneuver_types_;
   std::vector<double> accumulate_s_;
+  ManeuverType maneuver_type_;
   std::vector<TrajectoryPoint> prediction_trajectroy_;
 
   // need to align time
@@ -222,6 +253,7 @@ class LeadVehicle {
   LocalizationPose current_localize_;
 
   std::string lane_id_;
+  std::string lane_change_target_id_;
   int virtual_lane_id_ = 9999;
   
   bool is_lane_change_;
