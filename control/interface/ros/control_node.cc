@@ -331,6 +331,7 @@ void ControlNode::Run() {
 void ControlNode::ControlTrajectoriesVisualization(
     const deepway::control::ControlCommand& control_command) {
   // clear old marker
+  auto pnc_loc = deepway::pnc::TruckStateProvider::localize_pose();
   visualization_msgs::msg::MarkerArray temp_marker_array;
   visualization_msgs::msg::Marker delete_marker;
   delete_marker.action = 3;
@@ -364,12 +365,12 @@ void ControlNode::ControlTrajectoriesVisualization(
                                    .mpc_sl_debug()
                                    .matched_position_point()
                                    .path_point()
-                                   .x();
+                                   .x() - pnc_loc.x;
     matched_position_point.y = control_command.debug()
                                    .mpc_sl_debug()
                                    .matched_position_point()
                                    .path_point()
-                                   .y();
+                                   .y() - pnc_loc.y;
 
     matched_point_marker.points.push_back(matched_position_point);
     marker_array_.markers.push_back(matched_point_marker);
@@ -398,9 +399,9 @@ void ControlNode::ControlTrajectoriesVisualization(
 
     geometry_msgs::msg::Point matched_point;
     matched_point.x =
-        control_command.debug().mpc_sl_debug().matched_point().path_point().x();
+        control_command.debug().mpc_sl_debug().matched_point().path_point().x() - pnc_loc.x;
     matched_point.y =
-        control_command.debug().mpc_sl_debug().matched_point().path_point().y();
+        control_command.debug().mpc_sl_debug().matched_point().path_point().y() - pnc_loc.y;
 
     matched_marker.points.push_back(matched_point);
     marker_array_.markers.push_back(matched_marker);
@@ -439,12 +440,12 @@ void ControlNode::ControlTrajectoriesVisualization(
                                              .mpc_debug()
                                              .predicted_trajectory()[i]
                                              .path_point()
-                                             .x();
+                                             .x() - pnc_loc.x;
       predicted_marker.pose.position.y = control_command.debug()
                                              .mpc_debug()
                                              .predicted_trajectory()[i]
                                              .path_point()
-                                             .y();
+                                             .y() - pnc_loc.y;
       predicted_marker.pose.position.z = 0;
 
       marker_array_.markers.push_back(predicted_marker);
@@ -482,12 +483,12 @@ void ControlNode::ControlTrajectoriesVisualization(
                                             .mpc_debug()
                                             .resample_trajectory()[i]
                                             .path_point()
-                                            .x();
+                                            .x() - pnc_loc.x;
       resample_marker.pose.position.y = control_command.debug()
                                             .mpc_debug()
                                             .resample_trajectory()[i]
                                             .path_point()
-                                            .y();
+                                            .y() - pnc_loc.y;
       resample_marker.pose.position.z = 0;
 
       marker_array_.markers.push_back(resample_marker);
@@ -532,12 +533,12 @@ void ControlNode::ControlTrajectoriesVisualization(
                                              .mpc_sl_debug()
                                              .predicted_trajectory()[i]
                                              .path_point()
-                                             .x();
+                                             .x() - pnc_loc.x;
       predicted_marker.pose.position.y = control_command.debug()
                                              .mpc_sl_debug()
                                              .predicted_trajectory()[i]
                                              .path_point()
-                                             .y();
+                                             .y() - pnc_loc.y;
       predicted_marker.pose.position.z = 0;
 
       marker_array_.markers.push_back(predicted_marker);
@@ -577,12 +578,12 @@ void ControlNode::ControlTrajectoriesVisualization(
                                             .mpc_sl_debug()
                                             .resample_trajectory()[i]
                                             .path_point()
-                                            .x();
+                                            .x() - pnc_loc.x;
       resample_marker.pose.position.y = control_command.debug()
                                             .mpc_sl_debug()
                                             .resample_trajectory()[i]
                                             .path_point()
-                                            .y();
+                                            .y() - pnc_loc.y;
       resample_marker.pose.position.z = 0;
 
       marker_array_.markers.push_back(resample_marker);
@@ -599,7 +600,7 @@ void ControlNode::ControlTrajectoriesVisualization(
 void ControlNode::PlanningTrajectoriesVisualization(
     const deepway::control::LocalView& local_view) {
   visualization_msgs::msg::Marker planning_marker;
-
+  auto pnc_loc = deepway::pnc::TruckStateProvider::localize_pose();
   if (local_view.trajectory->trajectory_point().empty()) {
     return;
   }
@@ -634,11 +635,11 @@ void ControlNode::PlanningTrajectoriesVisualization(
     start_point.x =
         local_view.trajectory->trajectory_point()[static_cast<int>(i)]
             .path_point()
-            .x();
+            .x() - pnc_loc.x;
     start_point.y =
         local_view.trajectory->trajectory_point()[static_cast<int>(i)]
             .path_point()
-            .y();
+            .y() - pnc_loc.y;
     planning_marker.points.push_back(start_point);
   }
 

@@ -432,8 +432,8 @@ void PlanningNode::PublishDebugMarker() {
     const auto& ref_points = iter->reference_points();
     for (int i = 0; i < ref_points.size(); i++) {
       geometry_msgs::msg::Point point;
-      point.x = ref_points[i].x();
-      point.y = ref_points[i].y();
+      point.x = ref_points[i].x() - pnc_loc.x;
+      point.y = ref_points[i].y() - pnc_loc.y;
       // deepway::pnc::TransformVehicleToLocalCoord(
       //     local_view_.localization->gloal_localize().x(),
       //     local_view_.localization->gloal_localize().y(),
