@@ -10,6 +10,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/platoon_fsm.h"
 
 namespace deepway {
 namespace planning {
@@ -73,6 +74,26 @@ bool LaneDecider::Process(Frame* const frame) {
     pre_desision_direction_ = change_direction_by_paddle_;
     change_direction_ = change_direction_by_paddle_;
     UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_, frame->ego_lane_id());
+  }
+
+  
+  // TODO(wsy): refactor
+  if (internal_->planning_status().platooning_status().pattern_type() ==
+          PatternType::PLATOON &&
+      internal_->planning_status().platooning_status().platoon_mode() ==
+          PlatoonMode::FOLLOW_MODE) {
+    ADEBUG << "use leader path as reference line";
+    std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
+    auto leader_refence_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (!leader_refence_line) {
+      AERROR << "leader reference line is empty";
+      return false;
+    }
+    reference_line_infos_priority.push_back(leader_refence_line);
+    frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
+    UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                 frame->ego_lane_id());
+    return true;
   }
 
   if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {

@@ -36,23 +36,70 @@ void LocalizationConversion(
                      proto_ptr->mutable_eular_angles());
   switch (msg_ptr->local_localize_state) {
     case localization_msgs::msg::LocalizeOutput::UNKNOWN_L:
-      proto_ptr->set_state(LocalizeState::UNKNOWN_L);
+      proto_ptr->set_local_state(LocalLocalizeState::UNKNOWN_L);
       break;
     case localization_msgs::msg::LocalizeOutput::WAIT_L:
-      proto_ptr->set_state(LocalizeState::WAIT_L);
+      proto_ptr->set_local_state(LocalLocalizeState::WAIT_L);
       break;
     case localization_msgs::msg::LocalizeOutput::INITIALIZING_L:
-      proto_ptr->set_state(LocalizeState::INITIALIZING_L);
+      proto_ptr->set_local_state(LocalLocalizeState::INITIALIZING_L);
       break;
     case localization_msgs::msg::LocalizeOutput::TRACKING_L:
-      proto_ptr->set_state(LocalizeState::TRACKING_L);
+      proto_ptr->set_local_state(LocalLocalizeState::TRACKING_L);
       break;
     case localization_msgs::msg::LocalizeOutput::ERROR_L:
-      proto_ptr->set_state(LocalizeState::ERROR_L);
+      proto_ptr->set_local_state(LocalLocalizeState::ERROR_L);
       break;
     default:
-      proto_ptr->set_state(LocalizeState::UNKNOWN_L);
+      proto_ptr->set_local_state(LocalLocalizeState::UNKNOWN_L);
   }
+
+  switch (msg_ptr->global_localize_state) {
+    case localization_msgs::msg::LocalizeOutput::AHRS_NOT_READY_FOR_INIT:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT);
+      break;
+    case localization_msgs::msg::LocalizeOutput::AHRS_INITIALIZING:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_INITIALIZING);
+      break;
+    case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_IMU:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_IMU);
+      break;
+    case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_VEHICLE_SPEED:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_VEHICLE_SPEED);
+      break;
+    case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_GPS:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_GPS);
+      break;
+
+    case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_GPS_FIX:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_GPS_FIX);
+      break;
+
+    case localization_msgs::msg::LocalizeOutput::AHRS_SENSOR_READY:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_SENSOR_READY);
+      break;
+
+    case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_GPS_POS_CONVERGED:
+      proto_ptr->set_global_state(
+          GlobalLocalizeState::AHRS_FUSE_GPS_POS_CONVERGED);
+      break;
+
+    case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_MATCH_POS_CONVERGED:
+      proto_ptr->set_global_state(
+          GlobalLocalizeState::AHRS_FUSE_MATCH_POS_CONVERGED);
+      break;
+    case localization_msgs::msg::LocalizeOutput::
+        AHRS_FUSE_MATCH_HEADING_CONVERGED:
+      proto_ptr->set_global_state(
+          GlobalLocalizeState::AHRS_FUSE_MATCH_HEADING_CONVERGED);
+      break;
+    case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_ALL_GOOD:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
+      break;
+    default:
+      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT);
+  }
+
   proto_ptr->set_heading(msg_ptr->local_localize_result.euler_ypr.x);
   proto_ptr->mutable_gloal_localize()->set_x(msg_ptr->global_localize_result.global_level.mercator_x);
   proto_ptr->mutable_gloal_localize()->set_y(msg_ptr->global_localize_result.global_level.mercator_y);

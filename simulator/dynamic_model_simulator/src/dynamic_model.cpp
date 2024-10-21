@@ -238,8 +238,17 @@ void DynamicModelNode::UpdateDynamicModelWithPerfectControl() {
       a_x1_ = next_point_.a;
       theta_2_ = next_point_.path_point.theta_sub;
       kappa_ = next_point_.path_point.kappa;
+    } else if (current_time >= next_point_.relative_time + planning_traj_->common_header.timestamp_sec) {
+      x_1_ = next_point_.path_point.x;
+      y_1_ = next_point_.path_point.y;
+      theta_1_ = next_point_.path_point.theta;
+      v_x1_ = next_point_.v;
+      acc_cmd_ = next_point_.a;
+      a_x1_ = next_point_.a;
+      theta_2_ = next_point_.path_point.theta_sub;
+      kappa_ = next_point_.path_point.kappa;
     } else {
-      double ratio = (current_time - prev_point_.relative_time -
+      double ratio = (current_time -
                       planning_traj_->common_header.timestamp_sec) /
                      (next_point_.relative_time - prev_point_.relative_time);
       x_1_ =

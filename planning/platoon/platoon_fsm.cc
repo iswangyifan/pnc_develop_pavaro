@@ -15,7 +15,7 @@ void PlatoonFsm::Init(
 }
 
 bool PlatoonFsm::Update(const pnc::PlatoonState& platoon_state) {
-  PlatoonMode next_mode = PlatoonMode::FOLLOW_MODE;
+  PlatoonMode next_mode = platoon_mode_;
   switch (platoon_mode_) {
     case PlatoonMode::FOLLOW_MODE:
       if (platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_MANOEUVRE) {
@@ -45,6 +45,7 @@ bool PlatoonFsm::Update(const pnc::PlatoonState& platoon_state) {
       break;
   }
 
+  ADEBUG << "platoon_mode_: " << platoon_mode_ << ", next_mode: " << next_mode;
   platoon_mode_ = next_mode;
 
   return true;
@@ -68,6 +69,7 @@ bool PatternFsm::Init(const std::shared_ptr<PlanningInternal>& internal) {
 }
 
 bool PatternFsm::Update(const pnc::PlatoonState& platoon_state) {
+  ADEBUG << "platoon_state: " << platoon_state.state();
   if (pattern_type_ == PatternType::AUTONOMY) {
     if (platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_MANOEUVRE ||
         platoon_state.state() == pnc::PlatoonState::FOLLOW_PLATOONING) {
@@ -79,8 +81,11 @@ bool PatternFsm::Update(const pnc::PlatoonState& platoon_state) {
       pattern_type_ = PatternType::AUTONOMY;
     }
   }
+  ADEBUG << "pattern_type_: " << pattern_type_;
 
-  platoon_fsm_.Update(platoon_state);
+  if (pattern_type_ == PatternType::PLATOON) {
+    platoon_fsm_.Update(platoon_state);
+  }
 
   return true;
 }

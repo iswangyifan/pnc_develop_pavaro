@@ -116,6 +116,18 @@ void DebugTool::PublishTF() {
   t.transform.rotation.z = q.z();
   t.transform.rotation.w = q.w();
 
+  if (FLAGS_use_utm_coordinate) {
+    t.transform.translation.x = localization_->global_localize_result.global_level.mercator_x - x_1_;
+    t.transform.translation.y = localization_->global_localize_result.global_level.mercator_y - y_1_;
+    t.transform.translation.z = 0.0;
+    tf2::Quaternion q;
+    q.setRPY(0, 0, localization_->global_localize_result.global_level.yaw + M_PI_2);
+    t.transform.rotation.x = q.x();
+    t.transform.rotation.y = q.y();
+    t.transform.rotation.z = q.z();
+    t.transform.rotation.w = q.w();
+  }
+
   // t.header.frame_id = "vehicle";
   // t.child_frame_id = "local";
   // tf2::Transform tf2_tf;
@@ -189,13 +201,13 @@ void DebugTool::EmlanesCallback(
       int16_t n_pnt =
           (s_end > s_start) ? (int16_t(s_end - s_start) / s_diff) : 0;
       for (int16_t i = 0; i < n_pnt; i++) {
-        double x = s_start + float(i) * s_diff;
-        double y = c0 + c1 * x + c2 * x * x + c3 * x * x * x;
+        double x = s_start + float(i) * s_diff - x_1_;
+        double y = c0 + c1 * x + c2 * x * x + c3 * x * x * x - y_1_;
         points.emplace_back(x, y);
       }
     } else {
       for (const auto& it : lane_mark.pts_vehicle_coord) {
-        points.emplace_back(it.x, it.y);
+        points.emplace_back(it.x - x_1_, it.y - y_1_);
       }
     }
 
@@ -264,12 +276,12 @@ void DebugTool::EmlanesCallback(
           (s_end > s_start) ? (int16_t(s_end - s_start) / s_diff) : 0;
       for (int16_t i = 0; i < n_pnt; i++) {
         double x = s_start + float(i) * s_diff;
-        double y = c0 + c1 * x + c2 * x * x + c3 * x * x * x;
-        points.emplace_back(x, y);
+        double y = c0 + c1 * x + c2 * x * x + c3 * x * x * x - x_1_;
+        points.emplace_back(x - x_1_, y - y_1_);
       }
     } else {
       for (const auto& it : lane_info.pts_center) {
-        points.emplace_back(it.x, it.y);
+        points.emplace_back(it.x - x_1_, it.y - y_1_);
       }
     }
 
@@ -315,7 +327,7 @@ void DebugTool::EmlanesCallback(
       stop_line_marker.action = visualization_msgs::msg::Marker::ADD;
       pnc::LineSegments line_seg(points);
       double s, l;
-      line_seg.GetProjection({lane_info.mark_center.x, lane_info.mark_center.y},
+      line_seg.GetProjection({lane_info.mark_center.x - x_1_, lane_info.mark_center.y - y_1_},
                              &s, &l);
       double previous_x, previous_y;
       double previous_s = s - 1.0;
@@ -363,8 +375,8 @@ void DebugTool::EmlanesCallback(
       info_text.color.g = 1.0;
       info_text.color.b = 1.0;
       info_text.color.a = 0.4;
-      info_text.pose.position.x = lane_info.mark_center.x;
-      info_text.pose.position.y = lane_info.mark_center.y;
+      info_text.pose.position.x = lane_info.mark_center.x - x_1_;
+      info_text.pose.position.y = lane_info.mark_center.y - y_1_;
       info_text.pose.position.z = 0.0;
       info_text.text = "STOP_LINE";
       marker_array.markers.push_back(info_text);
@@ -432,7 +444,7 @@ void DebugTool::EmlanesCallback(
   if (!msg->left_road_boudary.empty()) {
     std::vector<deepway::pnc::Vec2d> left_boundary_points;
     for (const auto& it : msg->left_road_boudary) {
-      left_boundary_points.emplace_back(it.x, it.y);
+      left_boundary_points.emplace_back(it.x - x_1_, it.y - y_1_);
     }
     int new_id = 0;
     if (marker_array.markers.empty()) {
@@ -456,7 +468,7 @@ void DebugTool::EmlanesCallback(
   if (!msg->right_road_boudary.empty()) {
     std::vector<deepway::pnc::Vec2d> right_boundary_points;
     for (const auto& it : msg->right_road_boudary) {
-      right_boundary_points.emplace_back(it.x, it.y);
+      right_boundary_points.emplace_back(it.x - x_1_, it.y - y_1_);
     }
     int new_id = 0;
     if (marker_array.markers.empty()) {
@@ -591,8 +603,8 @@ void DebugTool::PredictionObstaclesCallback(
       marker.points.clear();
       for (const auto& traj_point : pred_traj.trajectory) {
         geometry_msgs::msg::Point point;
-        point.x = traj_point.path_point.x;
-        point.y = traj_point.path_point.y;
+        point.x = traj_point.path_point.x - x_1_;
+        point.y = traj_point.path_point.y - y_1_;
         marker.points.emplace_back(std::move(point));
       }
 
@@ -628,8 +640,8 @@ void DebugTool::PredictionObstaclesCallback(
     // marker.id = obstacle.id;
     marker.type = visualization_msgs::msg::Marker::CUBE;
     marker.action = visualization_msgs::msg::Marker::ADD;
-    marker.pose.position.x = obstacle.position.x;
-    marker.pose.position.y = obstacle.position.y;
+    marker.pose.position.x = obstacle.position.x - x_1_;
+    marker.pose.position.y = obstacle.position.y - y_1_;
     marker.pose.position.z = obstacle.position.z;
     tf2::Quaternion temp_qua;
     temp_qua.setRPY(0.0, 0.0, obstacle.theta);
@@ -669,8 +681,8 @@ void DebugTool::PredictionObstaclesCallback(
     marker.color.g = 1.0;
     marker.color.b = 1.0;
     marker.color.a = 1.0;
-    marker.pose.position.x = obstacle.position.x;
-    marker.pose.position.y = obstacle.position.y;
+    marker.pose.position.x = obstacle.position.x - x_1_;
+    marker.pose.position.y = obstacle.position.y - y_1_;
     marker.pose.position.z = 0.0;
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
@@ -759,8 +771,8 @@ void DebugTool::PredictionLeadVehicleCallback(
     tractor_box_center_x = x + shift_dis * std::cos(theta);
     tractor_box_center_y = y + shift_dis * std::sin(theta);
   }
-  tractor_marker.pose.position.x = tractor_box_center_x;
-  tractor_marker.pose.position.y = tractor_box_center_y;
+  tractor_marker.pose.position.x = tractor_box_center_x - x_1_;
+  tractor_marker.pose.position.y = tractor_box_center_y - y_1_;
   tractor_marker.pose.position.z = 0.0;
   tf2::Quaternion temp_qua;
 
@@ -797,8 +809,8 @@ void DebugTool::PredictionLeadVehicleCallback(
   for (const auto& traj : msg->prediction_obstacle.prediction_trajectory) {
     for (const auto& traj_point : traj.trajectory) {
       geometry_msgs::msg::Point point;
-      point.x = traj_point.path_point.x;
-      point.y = traj_point.path_point.y;
+      point.x = traj_point.path_point.x - x_1_;
+      point.y = traj_point.path_point.y - y_1_;
       marker.points.emplace_back(std::move(point));
     }
   }
@@ -842,8 +854,8 @@ void DebugTool::EmObstaclesCallback(
     // marker.id = obstacle.id;
     marker.type = visualization_msgs::msg::Marker::CUBE;
     marker.action = visualization_msgs::msg::Marker::ADD;
-    marker.pose.position.x = obstacle.position.x;
-    marker.pose.position.y = obstacle.position.y;
+    marker.pose.position.x = obstacle.position.x - x_1_;
+    marker.pose.position.y = obstacle.position.y - y_1_;
     marker.pose.position.z = obstacle.position.z;
     tf2::Quaternion temp_qua;
     temp_qua.setRPY(0.0, 0.0, obstacle.theta);
@@ -882,8 +894,8 @@ void DebugTool::EmObstaclesCallback(
     marker.color.g = 1.0;
     marker.color.b = 1.0;
     marker.color.a = 0.2;
-    marker.pose.position.x = obstacle.position.x;
-    marker.pose.position.y = obstacle.position.y;
+    marker.pose.position.x = obstacle.position.x - x_1_;
+    marker.pose.position.y = obstacle.position.y - y_1_;
     marker.pose.position.z = 0.0;
 
     std::stringstream ss;
@@ -950,8 +962,8 @@ void DebugTool::OriginPlanningTrajCallback(
   traj_marker.color.a = 1.0;
   for (int i = 0; i < msg->trajectory_point.size(); i++) {
     geometry_msgs::msg::Point point;
-    point.x = msg->trajectory_point[i].path_point.x;
-    point.y = msg->trajectory_point[i].path_point.y;
+    point.x = msg->trajectory_point[i].path_point.x - x_1_;
+    point.y = msg->trajectory_point[i].path_point.y - y_1_;
     traj_marker.points.emplace_back(std::move(point));
     std_msgs::msg::ColorRGBA color;
     static const double max_v_threshold = 28.0;
@@ -1179,8 +1191,8 @@ void DebugTool::MarkerTimerCallback() {
     tractor_box_center_x = x_1_ + shift_dis * std::cos(theta_1_);
     tractor_box_center_y = y_1_ + shift_dis * std::sin(theta_1_);
   }
-  tractor_marker.pose.position.x = tractor_box_center_x;
-  tractor_marker.pose.position.y = tractor_box_center_y;
+  tractor_marker.pose.position.x = tractor_box_center_x - x_1_;
+  tractor_marker.pose.position.y = tractor_box_center_y - y_1_;
   tractor_marker.pose.position.z = 0.0;
   tf2::Quaternion temp_qua;
 
@@ -1234,8 +1246,8 @@ void DebugTool::MarkerTimerCallback() {
         trailer_x + shift_dis * std::cos(trailer_angle_);
     double trailer_box_center_y =
         trailer_y + shift_dis * std::sin(trailer_angle_);
-    trailer_marker.pose.position.x = trailer_box_center_x;
-    trailer_marker.pose.position.y = trailer_box_center_y;
+    trailer_marker.pose.position.x = trailer_box_center_x - x_1_;
+    trailer_marker.pose.position.y = trailer_box_center_y - y_1_;
     trailer_marker.pose.position.z = 0.0;
     temp_qua.setRPY(0.0, 0.0, trailer_angle_);
     trailer_marker.pose.orientation.x = temp_qua.x();
@@ -1286,8 +1298,8 @@ void DebugTool::PublishPlanningDebugInfo() {
   traj_marker.color.a = 1.0;
   for (int i = 0; i < planning_traj_->trajectory_point.size(); i++) {
     geometry_msgs::msg::Point point;
-    point.x = planning_traj_->trajectory_point[i].path_point.x;
-    point.y = planning_traj_->trajectory_point[i].path_point.y;
+    point.x = planning_traj_->trajectory_point[i].path_point.x - x_1_;
+    point.y = planning_traj_->trajectory_point[i].path_point.y - y_1_;
     traj_marker.points.emplace_back(std::move(point));
     std_msgs::msg::ColorRGBA color;
     static const double max_v_threshold = 28.0;
@@ -1329,8 +1341,8 @@ void DebugTool::PublishPlanningDebugInfo() {
 
     for (int i = 0; i < planning_traj_->parking_space.polygon.size(); i++) {
       geometry_msgs::msg::Point point;
-      point.x = planning_traj_->parking_space.polygon[i].x;
-      point.y = planning_traj_->parking_space.polygon[i].y;
+      point.x = planning_traj_->parking_space.polygon[i].x - x_1_;
+      point.y = planning_traj_->parking_space.polygon[i].y - y_1_;
       parking_marker.points.emplace_back(std::move(point));
     }
     if (!parking_marker.points.empty()) {
@@ -1356,8 +1368,8 @@ void DebugTool::PublishPlanningDebugInfo() {
     }
     wall_marker.type = visualization_msgs::msg::Marker::CUBE;
     wall_marker.action = visualization_msgs::msg::Marker::ADD;
-    wall_marker.pose.position.x = obs_decision.fence_point.x;
-    wall_marker.pose.position.y = obs_decision.fence_point.y;
+    wall_marker.pose.position.x = obs_decision.fence_point.x - x_1_;
+    wall_marker.pose.position.y = obs_decision.fence_point.y - y_1_;
     wall_marker.pose.position.z = obs_decision.fence_point.z;
     tf2::Quaternion temp_qua;
     temp_qua.setRPY(0.0, 0.0, obs_decision.fence_heading);
@@ -1427,8 +1439,8 @@ void DebugTool::PublishPlanningDebugInfo() {
     info_text.color.g = 1.0;
     info_text.color.b = 1.0;
     info_text.color.a = 0.4;
-    info_text.pose.position.x = obs_decision.fence_point.x;
-    info_text.pose.position.y = obs_decision.fence_point.y - 1.8;
+    info_text.pose.position.x = obs_decision.fence_point.x - x_1_;
+    info_text.pose.position.y = obs_decision.fence_point.y - 1.8 - y_1_;
     info_text.pose.position.z = obs_decision.fence_point.z;
     std::string decision_info = "";
     if (obs_decision.decision_type == 0) {
@@ -1469,8 +1481,8 @@ void DebugTool::PublishPlanningDebugInfo() {
     info_text_1.color.g = 1.0;
     info_text_1.color.b = 1.0;
     info_text_1.color.a = 0.4;
-    info_text_1.pose.position.x = obs_decision.fence_point.x;
-    info_text_1.pose.position.y = obs_decision.fence_point.y - 2.4;
+    info_text_1.pose.position.x = obs_decision.fence_point.x - x_1_;
+    info_text_1.pose.position.y = obs_decision.fence_point.y - 2.4 - y_1_;
     info_text_1.pose.position.z = obs_decision.fence_point.z;
     std::stringstream ss;
     ss << std::fixed;
@@ -1956,8 +1968,8 @@ void DebugTool::PublishRouting() {
       std::cos(localization_->global_localize_result.global_level.yaw + M_PI_2);
   auto sin =
       std::sin(localization_->global_localize_result.global_level.yaw + M_PI_2);
-  text_marker.pose.position.x = x_offset * cos + y_offset * sin;
-  text_marker.pose.position.y = y_offset * cos - x_offset * sin;
+  text_marker.pose.position.x = x_offset * cos + y_offset * sin - x_1_;
+  text_marker.pose.position.y = y_offset * cos - x_offset * sin - y_1_;
   text_marker.pose.orientation.w = 1.0;
   text_marker.type = visualization_msgs::msg::Marker::TEXT_VIEW_FACING;
   text_marker.scale.z = 3.0;

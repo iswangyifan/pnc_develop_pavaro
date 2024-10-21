@@ -63,8 +63,8 @@ class LeadVehicle {
     return current_path_point_;
   }
 
-  ReferenceLine GenerateReferenceLine(
-      const std::list<ReferenceLine>& reference_lines);
+  bool GenerateReferenceLine(
+      std::list<ReferenceLine>* const reference_lines);
 
   bool is_lane_change() const {
     return is_lane_change_;
@@ -74,9 +74,9 @@ class LeadVehicle {
 
   PathPoint& lane_change_start_point() const;
 
-  ReferenceLine reference_line() const {
-    return reference_line_;
-  }
+  // ReferenceLine reference_line() const {
+  //   return reference_line_;
+  // }
 
   void reset();
 
@@ -137,6 +137,8 @@ class LeadVehicle {
 
   bool EgoInHistoryPath(double* const s);
 
+  bool EgoInSupplementPath(double* const s);
+
   bool FindEgoReferenceLine(
     const std::list<ReferenceLine>& reference_lines,
     ReferenceLine* const ego_ref_line);
@@ -144,15 +146,12 @@ class LeadVehicle {
   void FindLaneOfLeadVehicle(
       const std::list<ReferenceLine>& reference_lines);
 
-  void PolynomialPathFromCartesian(
-      std::vector<SXYPoint>* const points);
+  void PolynomialPathFromCartesian();
 
   void PolynomialPathFromFrenet(
-      const ReferenceLine& reference_line,
-      std::vector<SXYPoint>* const points);
+      const ReferenceLine& reference_line);
 
-  std::vector<PathPoint> GenerateReferencePoints(
-      const std::vector<SXYPoint>& points);
+  std::vector<PathPoint> GenerateReferencePoints();
 
   void SmoothPointsSample(
       const std::vector<SXYPoint>& points,
@@ -163,8 +162,7 @@ class LeadVehicle {
   void SetReferenceLineProperties(
       ReferenceLine* const reference_line);
 
-  void RemoveLastSupplementPoints(
-      const double s, std::vector<SXYPoint>* const supplement_points);
+  void RemoveLastSupplementPoints(const double s);
 
   void ConstructPointFromSpline(
     const double s,
@@ -190,6 +188,12 @@ class LeadVehicle {
     return std::hypot(x - pt2.x(), y - pt2.y());
   }
 
+  double Distance(
+      const Vec2d& pt1, 
+      const SXYPoint& pt2) {
+    return std::hypot(pt1.x() - pt2.x, pt1.y() - pt2.y);
+  }
+
   Eigen::VectorXd CalculateCubicPolyCurve(
       const double x_0, const double y_0, const double dy_0,
       const double x_1, const double y_1, const double dy_1);
@@ -197,6 +201,40 @@ class LeadVehicle {
   Eigen::VectorXd QuinticPolynomialCurve(
     const double x0, const double dx0, const double ddx0, 
     const double x1, const double dx1, const double ddx1, const double p);
+
+  void CalculateLaneChangeProperty(
+      const std::list<ReferenceLine>& reference_lines);
+
+  void CalculateLaneChangeProperty(
+      const ReferenceLine& reference_line,
+      bool* const is_lane_change,
+      pnc::TurnSignal* const lane_change_direction,
+      PathPoint* const lane_change_start_point);
+
+  ManeuverType TransManeuverType(const uint32_t maneuver_type) {
+    if (maneuver_type == ManeuverType::UNKNOWN) {
+      return ManeuverType::UNKNOWN;
+    } else if (maneuver_type == ManeuverType::STATIONARY) {
+      return ManeuverType::STATIONARY;
+    } else if (maneuver_type == ManeuverType::MOVING) {
+      return ManeuverType::MOVING;
+    } else if (maneuver_type == ManeuverType::STRAIGHT) {
+      return ManeuverType::STRAIGHT;
+    } else if (maneuver_type == ManeuverType::LEFT_CHANGE) {
+      return ManeuverType::LEFT_CHANGE;
+    } else if (maneuver_type == ManeuverType::RIGHT_CHANGE) {
+      return ManeuverType::RIGHT_CHANGE;
+    } else  {
+      return ManeuverType::UNKNOWN;
+    }
+  }
+
+  void IsValied();
+
+  bool IsLeadVehicleLegal();
+
+  bool IsOvertakeLeadVehicle(
+      const std::list<ReferenceLine>& reference_lines);
 
  private:
   std::string id_;
@@ -214,7 +252,9 @@ class LeadVehicle {
   std::shared_ptr<Obstacle> obstacle_ptr_;
 
   std::vector<LocalizationPose> histroy_trajectory_;
+  std::vector<ManeuverType> maneuver_types_;
   std::vector<double> accumulate_s_;
+  ManeuverType maneuver_type_;
   std::vector<TrajectoryPoint> prediction_trajectroy_;
 
   // need to align time
@@ -222,6 +262,7 @@ class LeadVehicle {
   LocalizationPose current_localize_;
 
   std::string lane_id_;
+  std::string lane_change_target_id_;
   int virtual_lane_id_ = 9999;
   
   bool is_lane_change_;
@@ -232,8 +273,9 @@ class LeadVehicle {
 
   Vec2d origin_;
   double ego_heading_;
-
-  std::vector<SXYPoint> last_supplement_points_;
+  
+  std::vector<SXYPoint> supplement_points_;
+  double last_history_s_ = 0.0;
 
  private:
   LeadVehicle() {}

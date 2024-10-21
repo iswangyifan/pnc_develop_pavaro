@@ -73,6 +73,9 @@ enum class ErrorType : uint64_t {
   //Chassis
   KChassisInfoLost = 1UL << 32,
   KChassisInfoDelay = 1UL << 33,
+  
+  //Localization
+  kLocalizationNotReady = 1UL << 34,
 
 };
 
@@ -267,7 +270,11 @@ class Alarm {
     if (error_code >> 33 & just_num == 1) {
       error_string.append("ChassisInfoDelay ");
     }
-    
+
+    if (error_code >> 34 & just_num == 1) {
+      error_string.append("LocalizationNotReady ");
+    }
+
     return error_string;
   }
 

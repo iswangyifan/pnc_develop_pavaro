@@ -19,6 +19,10 @@
 #include "tf2/LinearMath/Quaternion.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 
+#ifndef VERSION
+#define VERSION "UNKNOWN"
+#endif
+
 PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning",options) {
   DeclareParameter();
   // First Load Yaml file!
@@ -428,8 +432,8 @@ void PlanningNode::PublishDebugMarker() {
     const auto& ref_points = iter->reference_points();
     for (int i = 0; i < ref_points.size(); i++) {
       geometry_msgs::msg::Point point;
-      point.x = ref_points[i].x();
-      point.y = ref_points[i].y();
+      point.x = ref_points[i].x() - pnc_loc.x;
+      point.y = ref_points[i].y() - pnc_loc.y;
       // deepway::pnc::TransformVehicleToLocalCoord(
       //     local_view_.localization->gloal_localize().x(),
       //     local_view_.localization->gloal_localize().y(),
@@ -506,6 +510,7 @@ int PlanningNode::Run() {
   ADEBUG << "======================================================";
   GetDestinationFromConfigs();
   deepway::planning::ADCTrajectory trajectory_pb;
+  trajectory_pb.mutable_header()->set_version(VERSION);
   planning_.Process(local_view_, &trajectory_pb);
   planning_msgs::msg::Planning planning_msg;
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);

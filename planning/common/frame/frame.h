@@ -97,6 +97,10 @@ class Frame {
     return stitching_trajectory_;
   }
 
+  std::shared_ptr<ReferenceLineInfo> GetPlatoonLeaderReferenceLineInfo() {
+    return platoon_leader_reference_line_info_;
+  }
+
   const std::shared_ptr<ReferenceLineInfo> FindDriveReferenceLineInfo();
 
   const std::vector<const Obstacle*> obstacles() const;
@@ -177,6 +181,7 @@ class Frame {
   std::shared_ptr<ReferenceLineInfo> right_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> left_left_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> right_right_reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> platoon_leader_reference_line_info_ = nullptr;
 
   std::list<std::shared_ptr<ReferenceLineInfo>>
       prioritized_reference_line_info_ptrs_;
