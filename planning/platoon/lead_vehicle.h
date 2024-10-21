@@ -110,6 +110,10 @@ class LeadVehicle {
     return obstacle_ptr_;
   }
 
+  // Obstacle obstacle() const {
+  //   return *(obstacle_ptr_.get());
+  // }
+
   pnc::Box2d box() {
     return box_;
   }

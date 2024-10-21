@@ -12,6 +12,7 @@
 #include "tasks/task.h"
 #include "planning_task_config.pb.h"
 
+
 namespace deepway {
 namespace planning {
 

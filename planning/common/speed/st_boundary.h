@@ -83,7 +83,8 @@ class STBoundary : public pnc::Polygon2d {
   void set_bottom_left_point(const STPoint& st_point);
   void set_bottom_right_point(const STPoint& st_point);
 
-
+  void set_is_leading_vehicle(bool flag) { is_leading_vehicle_ = flag; };
+  bool is_leading_vehicle() const {return is_leading_vehicle_; }
 
   void SetCharacteristicLength(const double characteristic_length);
   std::string DebugString() const;
@@ -118,6 +119,7 @@ class STBoundary : public pnc::Polygon2d {
   bool is_accurate_stop_ = false;
   double longitudinal_distance_buffer_ = 1.0;
   
+  bool is_leading_vehicle_ = false;
 
 };
 

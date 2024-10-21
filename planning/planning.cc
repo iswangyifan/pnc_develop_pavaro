@@ -413,6 +413,28 @@ void Planning::FillPlanningPb(const bool replan,
 
   ptr_trajectory_pb->mutable_object_decision()->Clear();
   if (best_reference_line_info) {
+    if (LeadVehicle::Instance()->is_valided()) {
+      auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
+      if (obstacle_ptr && obstacle_ptr->HasLongitudinalDecision() || 
+          obstacle_ptr->HasLateralDecision()) {
+        auto* object_decision = ptr_trajectory_pb->add_object_decision();
+
+        if (obstacle_ptr->HasLongitudinalDecision()) {
+          object_decision->mutable_decision()->CopyFrom(
+              obstacle_ptr->longitudinal_decision());
+        } else if (obstacle_ptr->HasLateralDecision()) {
+          object_decision->mutable_decision()->CopyFrom(
+              obstacle_ptr->lateral_decision());
+        }
+
+        object_decision->set_id(obstacle_ptr->id());
+        if (obstacle_ptr->is_virtual()) {
+          object_decision->set_obstacle_id(-1);
+        } else {
+          object_decision->set_obstacle_id(obstacle_ptr->perception_id());
+        }
+      }
+    }
     auto& obstacles = best_reference_line_info->path_decision()->obstacles();
     for (const auto* obstacle : obstacles.Items()) {
       if (!obstacle) {

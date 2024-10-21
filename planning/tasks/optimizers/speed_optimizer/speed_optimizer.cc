@@ -18,6 +18,8 @@
 #include "common/speed/st_graph_data.h"
 #include "tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
 #include "tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/platoon_instruction.h"
 
 namespace deepway {
 namespace planning {
@@ -415,8 +417,14 @@ SpeedOptimizerWeights SpeedOptimizer::LookupOptimizerWights() {
   double obs_distance = target_obstacle_->longitudinal_decision().has_overtake()
                             ? st_boundary.upper_left_point().s()
                             : st_boundary.bottom_left_point().s();
-  double desired_distance = init_v * FLAGS_longitudinal_follow_time_gap +
-                            FLAGS_longitudinal_safe_distance;
+  double thw = FLAGS_longitudinal_follow_time_gap;
+  double safe_distance = FLAGS_longitudinal_safe_distance;
+  if (target_obstacle_->is_lead_vehicle()) {
+    thw = PlatoonInstruction::Instance()->command().time_headway();
+    safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
+    ADEBUG << "编队速度规划的时距和最小跟车距离: " << thw << ", " << safe_distance;
+  }
+  double desired_distance = init_v * thw + safe_distance;
   double delta_s = obs_distance - desired_distance;
   double delta_v = (std::fmin(target_obstacle_->speed(),
                               reference_line_info_->cruise_speed()) -
@@ -443,6 +451,24 @@ bool SpeedOptimizer::FindTargetObstacle() {
   PathDecision* path_decision = reference_line_info_->path_decision();
 
   double closest_distance = std::numeric_limits<double>::infinity();
+
+  if (LeadVehicle::Instance()->is_valided()) {
+    auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+    const auto& st_boundary = obstacle_ptr->st_boundary();
+    if (!st_boundary.IsEmpty()) {
+      const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+      if (lon_decision.has_follow() || lon_decision.has_stop()) {
+        if (lon_decision.has_stop()) {
+          has_stop_obstacle_ = true;
+          stop_obstacle_ = obstacle_ptr;
+        }
+        if (closest_distance > st_boundary.bottom_left_point().s()) {
+          closest_distance = st_boundary.bottom_left_point().s();
+          target_obstacle_ = obstacle_ptr;
+        }
+      }
+    }
+  }
 
   for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
     const auto& st_boundary = obstacle_ptr->st_boundary();
