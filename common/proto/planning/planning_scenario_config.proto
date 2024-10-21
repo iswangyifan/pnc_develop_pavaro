@@ -6,6 +6,10 @@ message LaneFollowScenarioConfig {
 
 }
 
+message PlatoonScenarioConfig {
+  
+}
+
 message EmergencyPullOverScenarioConfig {
   optional double target_slow_down_speed = 3 [default = 6.0];      // m/s
   optional double stop_distance = 4 [default = 1.5];               // meter

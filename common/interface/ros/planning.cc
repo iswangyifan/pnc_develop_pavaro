@@ -99,6 +99,8 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
   } else if (proto.scenario_status().scenario_type() == ScenarioType::RAMP) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::RAMP;
+  } else if (proto.scenario_status().scenario_type() == ScenarioType::PLATOON) {
+    msg_ptr->scenario_type = planning_msgs::msg::Planning::PLATOON;
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::EMERGENCY_STOP) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_STOP;
@@ -146,6 +148,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              StageType::RAMP_DEFAULT_STAGE) {
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::RAMP_DEFAULT_STAGE;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::PLATOON_FOLLOW_STAGE) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE;
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
@@ -446,6 +452,9 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::RAMP) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::RAMP);
+  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::PLATOON) {
+    proto->mutable_scenario_status()->set_scenario_type(
+        ScenarioType::PLATOON);
   }
 
   if (msg_ptr->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
@@ -486,6 +495,10 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_PULL_OVER_STANDBY);
+  }else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::PLATOON_FOLLOW_STAGE);
   }
 
   switch (msg_ptr->turn_signal) {

@@ -1,0 +1,29 @@
+scenario_type: PLATOON
+stage_type: PLATOON_FOLLOW_STAGE
+stage_config: {
+  stage_type: PLATOON_FOLLOW_STAGE
+  enabled: true
+  task_type: LATERAL_SHIFT_DECIDER
+  task_type: LANE_BORROW_DECIDER
+  task_type: PATH_BOUND_DECIDER
+  task_type: PATH_OPTIMIZER
+  task_type: PATH_DECIDER
+  task_type: ST_GRAPH_DECIDER
+  task_type: SPEED_DECIDER
+  task_type: SPEED_OPTIMIZER
+
+  task_config: {
+    task_type: LATERAL_SHIFT_DECIDER
+    lateral_shift_decider_config {
+      enabled: false
+    }
+  }
+
+  task_config: {
+    task_type: LANE_BORROW_DECIDER
+    lateral_shift_decider_config {
+      enabled: false
+    }
+  }
+
+}

@@ -7,6 +7,7 @@
 #include "scenarios/ramp/ramp_scenario.h"
 #include "scenarios/emergency_stop/emergency_stop_scenario.h"
 #include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
+#include "scenarios/platoon/platoon_scenario.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "planning_scenario_config.pb.h"
 #include "sl_boundary.pb.h"
@@ -53,6 +54,17 @@ Pattern::Status PlatoonPattern::Process(Frame* frame) {
     AERROR << "calculate platoon states error";
   }
 
+
+  if (current_scenario_->scenario_type() != pnc::ScenarioType::PLATOON) {
+    if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+      scenario_type = pnc::ScenarioType::PLATOON;
+    }
+  }
+  if (current_scenario_->scenario_type() == pnc::ScenarioType::PLATOON) {
+    if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+      scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+    }
+  }
 
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ =

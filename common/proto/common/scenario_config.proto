@@ -16,6 +16,7 @@ message ScenarioConfig {
     planning.EmergencyPullOverScenarioConfig emergency_pull_over_config = 3;
     planning.EmergencyStopScenarioConfig emergency_stop_config = 4;
     planning.RampScenarioConfig ramp_scenario_config = 5;
+    planning.PlatoonScenarioConfig platoon_scenario_config = 6;
 
     // control
     control.LaneFollowScenarioConfig control_lane_follow_config = 10;
@@ -34,6 +35,8 @@ enum ScenarioType {
 
   EMERGENCY_PULL_OVER = 2;
   EMERGENCY_STOP = 3;
+
+  PLATOON = 4;
 
   // control
   CONTROL_LANE_FOLLOW = 10; // default Control Scenario
