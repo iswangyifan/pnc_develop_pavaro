@@ -15,12 +15,13 @@ message Localization {
   optional Point3D angular_velocity = 6;
   optional Quaternion orientation = 7;
   optional Point3D eular_angles = 8;
-  optional LocalizeState state = 9;
-  optional PathPoint gloal_localize = 10;
-  optional double latitude = 11;
-  optional double longitude = 12;
-  optional string link_id = 13;
-  optional string lane_id = 14;
+  optional LocalLocalizeState local_state = 9;
+  optional GlobalLocalizeState global_state = 10;
+  optional PathPoint gloal_localize = 11;
+  optional double latitude = 12;
+  optional double longitude = 13;
+  optional string link_id = 14;
+  optional string lane_id = 15;
 }
 
 // A unit quaternion that represents a spatial rotation. See the link below for
@@ -35,10 +36,25 @@ message Quaternion {
   optional double qw = 4 [default = nan];
 }
 
-enum LocalizeState {
+enum LocalLocalizeState {
   UNKNOWN_L = 0;       // 默认
   WAIT_L = 1;          // 等待
   INITIALIZING_L = 2;  // 初始化
   TRACKING_L = 3;      // 定位正常输出
   ERROR_L = 4;         // 故障
 };
+
+enum GlobalLocalizeState {
+  AHRS_NOT_READY_FOR_INIT = 0;
+  AHRS_INITIALIZING = 1;
+  AHRS_WAIT_IMU = 2;
+  AHRS_WAIT_VEHICLE_SPEED = 3;
+  AHRS_WAIT_GPS = 4;
+  AHRS_WAIT_GPS_FIX = 5;
+  AHRS_SENSOR_READY = 6;
+  AHRS_FUSE_GPS_POS_CONVERGED = 7;
+  AHRS_FUSE_MATCH_POS_CONVERGED = 8;
+  AHRS_FUSE_MATCH_HEADING_CONVERGED = 9;
+  AHRS_FUSE_ALL_GOOD = 10;
+};
+
