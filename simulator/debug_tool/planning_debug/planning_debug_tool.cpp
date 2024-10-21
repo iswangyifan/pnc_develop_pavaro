@@ -1535,9 +1535,9 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss
       << std::fixed << std::setprecision(2)
       << "time headway: "
-      << planning_traj_->join_platoon_status.time_headway << " s , "
+      << planning_traj_->join_platoon_status.time_headway << "s , "
       << "speed diff: "
-      << planning_traj_->join_platoon_status.speed_difference << " kph , "
+      << planning_traj_->join_platoon_status.speed_difference << "kph , "
       << "bumper dis: "
       << planning_traj_->join_platoon_status.front_bumper_distance << "m \n"
       << (planning_traj_->join_platoon_status.is_in_same_lane ? "In Same Lane" : "Not In Same Lane")
@@ -1560,6 +1560,9 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->scenario_type ==
                planning_msgs::msg::Planning::EMERGENCY_STOP) {
       planning_ss << "EMERGENCY_STOP";
+    } else if (planning_traj_->scenario_type ==
+               planning_msgs::msg::Planning::PLATOON) {
+      planning_ss << "PLATOON";
     }
     planning_ss << "\n";
 
@@ -1590,6 +1593,9 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::EMERGENCY_STOP_STANDBY) {
       planning_ss << "EMERGENCY_STOP_STANDBY";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE) {
+      planning_ss << "PLATOON_FOLLOW_STAGE";
     }
     planning_ss << "\n";
 

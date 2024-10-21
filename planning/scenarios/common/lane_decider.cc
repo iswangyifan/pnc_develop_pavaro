@@ -49,6 +49,32 @@ LaneDecider::LaneDecider(const LaneDeciderConfig& config,
   }
 }
 
+bool LaneDecider::PlatooningProcess(Frame* const frame) {
+  // auto reference_line_infos = frame->GetReferenceLineInfos();
+  // ADEBUG << "reference_line_infos.size() = " << reference_line_infos.size();
+  auto cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+  auto leader_refence_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+
+  std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
+
+  // TODO(wsy): refine
+  if (leader_refence_line_info) {
+    ADEBUG << "reference line: leader path";
+    reference_line_infos_priority.push_back(leader_refence_line_info);
+  } else if (cur_refrence_line_info) {
+    ADEBUG << "reference line: ego lane";
+    reference_line_infos_priority.push_back(cur_refrence_line_info);
+  } else {
+    AERROR << "not has leader_reference_line_info and cur_refrence_line_info";
+    return false;
+  }
+
+  frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
+  UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+               frame->ego_lane_id());
+  return true;
+}
+
 bool LaneDecider::Process(Frame* const frame) {
   ADEBUG << "reckless_lane_change_ = " << reckless_lane_change_;
   auto* lane_change_status =
@@ -74,26 +100,6 @@ bool LaneDecider::Process(Frame* const frame) {
     pre_desision_direction_ = change_direction_by_paddle_;
     change_direction_ = change_direction_by_paddle_;
     UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_, frame->ego_lane_id());
-  }
-
-  
-  // TODO(wsy): refactor
-  if (internal_->planning_status().platooning_status().pattern_type() ==
-          PatternType::PLATOON &&
-      internal_->planning_status().platooning_status().platoon_mode() ==
-          PlatoonMode::FOLLOW_MODE) {
-    ADEBUG << "use leader path as reference line";
-    std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
-    auto leader_refence_line = frame->GetPlatoonLeaderReferenceLineInfo();
-    if (!leader_refence_line) {
-      AERROR << "leader reference line is empty";
-      return false;
-    }
-    reference_line_infos_priority.push_back(leader_refence_line);
-    frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
-    UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                 frame->ego_lane_id());
-    return true;
   }
 
   if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {

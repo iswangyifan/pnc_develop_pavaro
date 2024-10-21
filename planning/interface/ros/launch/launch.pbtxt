@@ -20,6 +20,12 @@
     {
         base_location: "find-pkg-share"
         package: "pnc_configs_package"
+        param_name: "scenario_platoon_config_file"
+        param_value: "planning/scenarios/scenario_platoon_config_file.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
         param_name: "scenario_ramp_config_file"
         param_value: "planning/scenarios/ramp_scenario_config.pb.txt" 
     },

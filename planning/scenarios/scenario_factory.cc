@@ -8,8 +8,8 @@
 #include "scenarios/ramp/ramp_scenario.h"
 #include "scenarios/emergency_stop/emergency_stop_scenario.h"
 #include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
+#include "scenarios/platoon/platoon_scenario.h"
 #include "common/planning_gflags/planning_gflags.h"
-#include "planning_scenario_config.pb.h"
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 
@@ -41,8 +41,12 @@ std::unique_ptr<Scenario> ScenarioFactory::CreateScenario(
                                           internal));
       break;
     case pnc::ScenarioType::EMERGENCY_PULL_OVER:
-      ptr.reset(new EmergencyPullOverScenario(scenario_config_map_[scenario_type],
-                                              internal));
+      ptr.reset(new EmergencyPullOverScenario(
+          scenario_config_map_[scenario_type], internal));
+      break;
+    case pnc::ScenarioType::PLATOON:
+      ptr.reset(
+          new PlatoonScenario(scenario_config_map_[scenario_type], internal));
       break;
     default:
       return nullptr;
@@ -64,6 +68,11 @@ bool ScenarioFactory::RegisterScenarios() {
   if (!Scenario::LoadConfig(FLAGS_scenario_ramp_config_file, 
                             &scenario_config_map_[pnc::ScenarioType::RAMP])) {
     AERROR << "Register Scenario RAMP ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(FLAGS_scenario_platoon_config_file,
+                            &scenario_config_map_[pnc::ScenarioType::PLATOON])) {
+    AERROR << "Register Scenario PLATOON ERROR.";
     return false;
   }
   if (!Scenario::LoadConfig(
