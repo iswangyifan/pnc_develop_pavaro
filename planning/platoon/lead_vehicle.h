@@ -63,8 +63,8 @@ class LeadVehicle {
     return current_path_point_;
   }
 
-  ReferenceLine GenerateReferenceLine(
-      const std::list<ReferenceLine>& reference_lines);
+  bool GenerateReferenceLine(
+      std::list<ReferenceLine>* const reference_lines);
 
   bool is_lane_change() const {
     return is_lane_change_;
@@ -74,9 +74,9 @@ class LeadVehicle {
 
   PathPoint& lane_change_start_point() const;
 
-  ReferenceLine reference_line() const {
-    return reference_line_;
-  }
+  // ReferenceLine reference_line() const {
+  //   return reference_line_;
+  // }
 
   void reset();
 
@@ -110,10 +110,6 @@ class LeadVehicle {
     return obstacle_ptr_;
   }
 
-  Obstacle obstacle() const {
-    return *obstacle_ptr_;
-  }
-
   pnc::Box2d box() {
     return box_;
   }
@@ -137,6 +133,8 @@ class LeadVehicle {
 
   bool EgoInHistoryPath(double* const s);
 
+  bool EgoInSupplementPath(double* const s);
+
   bool FindEgoReferenceLine(
     const std::list<ReferenceLine>& reference_lines,
     ReferenceLine* const ego_ref_line);
@@ -144,15 +142,12 @@ class LeadVehicle {
   void FindLaneOfLeadVehicle(
       const std::list<ReferenceLine>& reference_lines);
 
-  void PolynomialPathFromCartesian(
-      std::vector<SXYPoint>* const points);
+  void PolynomialPathFromCartesian();
 
   void PolynomialPathFromFrenet(
-      const ReferenceLine& reference_line,
-      std::vector<SXYPoint>* const points);
+      const ReferenceLine& reference_line);
 
-  std::vector<PathPoint> GenerateReferencePoints(
-      const std::vector<SXYPoint>& points);
+  std::vector<PathPoint> GenerateReferencePoints();
 
   void SmoothPointsSample(
       const std::vector<SXYPoint>& points,
@@ -163,8 +158,7 @@ class LeadVehicle {
   void SetReferenceLineProperties(
       ReferenceLine* const reference_line);
 
-  void RemoveLastSupplementPoints(
-      const double s, std::vector<SXYPoint>* const supplement_points);
+  void RemoveLastSupplementPoints(const double s);
 
   void ConstructPointFromSpline(
     const double s,
@@ -188,6 +182,12 @@ class LeadVehicle {
       const double x, const double y,
       const LocalizationPose& pt2) {
     return std::hypot(x - pt2.x(), y - pt2.y());
+  }
+
+  double Distance(
+      const Vec2d& pt1, 
+      const SXYPoint& pt2) {
+    return std::hypot(pt1.x() - pt2.x, pt1.y() - pt2.y);
   }
 
   Eigen::VectorXd CalculateCubicPolyCurve(
@@ -227,6 +227,11 @@ class LeadVehicle {
 
   void IsValied();
 
+  bool IsLeadVehicleLegal();
+
+  bool IsOvertakeLeadVehicle(
+      const std::list<ReferenceLine>& reference_lines);
+
  private:
   std::string id_;
   double width_;
@@ -264,8 +269,9 @@ class LeadVehicle {
 
   Vec2d origin_;
   double ego_heading_;
-
-  std::vector<SXYPoint> last_supplement_points_;
+  
+  std::vector<SXYPoint> supplement_points_;
+  double last_history_s_ = 0.0;
 
  private:
   LeadVehicle() {}
