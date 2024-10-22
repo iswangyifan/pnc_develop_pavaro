@@ -47,6 +47,13 @@ class LeadVehicle {
   using LocalizationPose = pnc::LocalizationPose;
   using Vec2d = pnc::Vec2d;
   using TruckStateProvider = pnc::TruckStateProvider;
+  using TurnSignal = pnc::TurnSignal;
+
+  struct LaneChangeProperty {
+    bool is_lane_change = false;
+    TurnSignal lane_change_direction = TurnSignal::TURN_NONE;
+    PathPoint lane_change_start_point;
+  };
 
  public:
 
@@ -70,7 +77,7 @@ class LeadVehicle {
     return is_lane_change_;
   }
 
-  pnc::TurnSignal lane_change_direction() const;
+  TurnSignal lane_change_direction() const;
 
   PathPoint& lane_change_start_point() const;
 
@@ -126,6 +133,10 @@ class LeadVehicle {
     return width_;
   }
 
+  ManeuverType maneuver_type() {
+    return maneuver_type_;
+  }
+
  private:
   void CreateObstacle();
 
@@ -151,7 +162,8 @@ class LeadVehicle {
   void PolynomialPathFromFrenet(
       const ReferenceLine& reference_line);
 
-  std::vector<PathPoint> GenerateReferencePoints();
+  bool GenerateReferencePoints(
+     std::vector<pnc::PathPoint>* const smoothed_path_points);
 
   void SmoothPointsSample(
       const std::vector<SXYPoint>& points,
@@ -203,13 +215,21 @@ class LeadVehicle {
     const double x1, const double dx1, const double ddx1, const double p);
 
   void CalculateLaneChangeProperty(
-      const std::list<ReferenceLine>& reference_lines);
+      const std::list<ReferenceLine>& reference_lines,
+      const std::vector<PathPoint>& points);
+
+  LaneChangeProperty CalculateLaneChangeProperty(
+      const ReferenceLine& reference_line,
+      const std::vector<PathPoint>& points);
 
   void CalculateLaneChangeProperty(
+      const std::vector<LaneChangeProperty>& lane_change_properties);
+
+  void CalculateLaneChangePoint(
       const ReferenceLine& reference_line,
-      bool* const is_lane_change,
-      pnc::TurnSignal* const lane_change_direction,
-      PathPoint* const lane_change_start_point);
+      const std::vector<PathPoint>& points,
+      const double start_l, const double end_l,
+      LaneChangeProperty* const lane_change_property);
 
   ManeuverType TransManeuverType(const uint32_t maneuver_type) {
     if (maneuver_type == ManeuverType::UNKNOWN) {
@@ -267,7 +287,7 @@ class LeadVehicle {
   
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
-  pnc::TurnSignal lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
+  TurnSignal lane_change_direction_ = TurnSignal::TURN_NONE;
 
   ReferenceLine reference_line_;
 

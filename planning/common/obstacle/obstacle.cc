@@ -226,6 +226,7 @@ std::unique_ptr<Obstacle> Obstacle::CreateObstacle(
     const double speed, const double acc,
     const pnc::Box2d& obstacle_box,
     const std::vector<pnc::TrajectoryPoint>& trajectory,
+    const ManeuverType& maneuver_type,
     const bool is_lead_vehicle) {
   pnc::PerceptionObstacle perception_obstacle;
   // simulator needs a valid integer
@@ -265,7 +266,7 @@ std::unique_ptr<Obstacle> Obstacle::CreateObstacle(
           id, perception_obstacle,
           obs_trajectory,
           false,
-          0,
+          maneuver_type,
           is_lead_vehicle);
   obstacle->is_virtual_ = false;
   return std::unique_ptr<Obstacle>(obstacle);

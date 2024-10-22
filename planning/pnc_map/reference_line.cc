@@ -664,7 +664,7 @@ void ReferenceLine::set_path_points(
   if (num_of_points_ < 2) {
     return;
   }
-  
+  segments_.clear();
   for (int i = 1; i < num_of_points_; ++i) {
     segments_.EmplaceBack(path_points_[i - 1], path_points_[i]);
     s += pnc::Distance(path_points_[i - 1], path_points_[i]);
