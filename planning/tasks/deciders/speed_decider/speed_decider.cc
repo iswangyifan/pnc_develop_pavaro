@@ -828,7 +828,20 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         if (boundary->id() == leading_vehicle->id()) {
           ADEBUG << "找到领航车st_boundary";
           leading_vehicle_st_boundary = const_cast<STBoundary*>(boundary);
-          s_obs = leading_vehicle_st_boundary->bottom_left_point().s();
+          if (leading_vehicle->is_lead_vehicle()) {
+            SLBoundary leader_sl_boundary;
+            if(frame_->GetCurrentReferenceLineInfo() && 
+               frame_->GetCurrentReferenceLineInfo()->reference_line().GetSLBoundary(
+                  LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+                  &leader_sl_boundary)) {
+              s_obs = leader_sl_boundary.end_s() - 
+                  frame_->GetCurrentReferenceLineInfo()->tractor_sl_boundary().end_s();
+            } else {
+              s_obs = leading_vehicle_st_boundary->bottom_left_point().s();
+            }
+          } else {
+            s_obs = leading_vehicle_st_boundary->bottom_left_point().s();
+          }
           break;
         }
       }
@@ -904,6 +917,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   ADEBUG << "start_point(v, a): "
          << frame_->planning_start_point().v() << ", " 
          << frame_->planning_start_point().a();
+  ADEBUG << "s_obs: " << s_obs;
   for (int i = 0; i <= dimension_t; i++) {
     if (i > 0) {
       // 计算参考车速
