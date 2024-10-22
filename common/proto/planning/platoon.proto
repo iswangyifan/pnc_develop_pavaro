@@ -44,6 +44,8 @@ message PlatoonCommand {
 
   optional LaneChangeDirection lane_change_direction = 6;
 
+  optional bool emergency_light = 7;
+
   // optional double overtaking_allowed = 7;
   
   // optional pnc.Point2D destination = 8;

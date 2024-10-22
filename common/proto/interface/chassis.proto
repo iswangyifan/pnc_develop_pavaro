@@ -25,18 +25,10 @@ message Chassis {
   optional DrivingMode driving_mode = 14;
   optional bool parking_brake = 15;
 
-  // Light signals
-  optional bool high_beam_signal = 16;
-  optional bool low_beam_signal = 17;
-  optional bool left_turn_signal = 18;
-  optional bool right_turn_signal = 19;
-  optional bool horn = 20;
-  optional bool wiper = 21;
-
   // trailer started
-  optional bool trailer_jointed = 22;
-  optional double mass = 23;
-  optional double slope = 24;
+  optional bool trailer_jointed = 16;
+  optional double mass = 17;
+  optional double slope = 18;
 }
 
 message BrakeInfo {
@@ -131,8 +123,14 @@ message VehicleBodyInfo {
   // for L4 license, fake traffic light, false: green, true: red
   optional bool sim_traffic_light = 6; 
 
-  optional bool left_turn_light_status = 7;
-  optional bool right_turn_light_status = 8;
+  // Light signals
+  optional bool high_beam_signal = 7;
+  optional bool low_beam_signal = 8;
+  optional bool left_turn_signal = 9;
+  optional bool right_turn_signal = 10;
+  optional bool emergency_light_signal = 11;
+  optional bool horn = 12;
+  optional bool wiper = 13;
 }
 
 message ChassisInfo {

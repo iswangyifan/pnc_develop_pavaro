@@ -41,7 +41,7 @@ publish_clock="publish_clock:=true" # true or false
 publish_pred_traj="publish_pred_traj:=true"
 
 platoon_mode="platoon_mode:=true"
-lead_vehicle_cruise_speed="lead_vehicle_cruise_speed:=5.0"
+lead_vehicle_cruise_speed="lead_vehicle_cruise_speed:=8.0"
 
 use_map_engine="false"
 
