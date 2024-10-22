@@ -89,6 +89,7 @@ class Obstacle {
       const double speed, const double acc,
       const pnc::Box2d& obstacle_box,
       const std::vector<pnc::TrajectoryPoint>& trajectory,
+      const ManeuverType& maneuver_type = ManeuverType::UNKNOWN,
       const bool is_lead_vehicle = false);
 
   static bool IsValidPerceptionObstacle(

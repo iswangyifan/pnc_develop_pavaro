@@ -126,9 +126,9 @@ bool ReferenceLineProvider::CreateReferenceLines(
   ADEBUG << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";
 
   if (LeadVehicle::Instance()->is_valided()) {
-     if (!LeadVehicle::Instance()->GenerateReferenceLine(reference_lines)) {
-       AERROR << "Failed to generate Lead Vehicle Reference Line!";
-     }
+    if (!LeadVehicle::Instance()->GenerateReferenceLine(reference_lines)) {
+      AERROR << "Failed to generate Lead Vehicle Reference Line!";
+    }
   }
 
   ADEBUG << "reference_line size: " << reference_lines->size();
