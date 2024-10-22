@@ -1032,6 +1032,8 @@ void PerceptionNode::PublishPSMState() {
   psm_state.psm_state = platoon_control_msgs::msg::PsmState::FOLLOW_PLATOONING;
   psm_state.target_speed = lead_vehicle_cruise_speed_;
   psm_state.vehicle_id = "9999"; 
+  psm_state.vehicle_pos = 1;
+  psm_state.follow_time_distance = 1.5;
   psc_pub_->publish(std::move(psm_state));
 }
 
