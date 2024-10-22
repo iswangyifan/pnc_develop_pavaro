@@ -520,7 +520,8 @@ bool LeadVehicle::GenerateReferencePoints(
 
   smoothed_path_points->clear();
   std::vector<double> s_vec, x_vec, y_vec;
-  SmoothPointsSample(supplement_points_, &s_vec, &x_vec, &y_vec);
+  double sampled_end_s;
+  SmoothPointsSample(supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
 
   if (s_vec.size() < 4) {
     AERROR << "Sample points is not enought.";
@@ -544,7 +545,7 @@ bool LeadVehicle::GenerateReferencePoints(
   spline_ys.Init(s_data, y_data, weight_position);
 
   pnc::PathPoint path_point;
-  for (double s = s_vec.front(); s <= s_vec.back(); s += 0.5) {
+  for (double s = s_vec.front(); s <= sampled_end_s; s += 0.5) {
     ConstructPointFromSpline(s, &spline_xs, &spline_ys, &path_point);
     smoothed_path_points->push_back(path_point);
   }
@@ -589,7 +590,8 @@ void LeadVehicle::SmoothPointsSample(
     const std::vector<SXYPoint>& points,
     std::vector<double>* const s_vec,
     std::vector<double>* const x_vec,
-    std::vector<double>* const y_vec) {
+    std::vector<double>* const y_vec,
+    double* const sampled_end_s) {
   s_vec->clear();
   x_vec->clear();
   y_vec->clear();
@@ -631,6 +633,7 @@ void LeadVehicle::SmoothPointsSample(
     }
 
     if (s_vec->back() > kReferenceLineMaxLength) {
+      *sampled_end_s = s_vec->back();
       return;
     }
   }
@@ -654,12 +657,15 @@ void LeadVehicle::SmoothPointsSample(
     }
 
     if (s_vec->back() > kReferenceLineMaxLength) {
+      *sampled_end_s = s_vec->back();
       return;
     }
   }
   ADEBUG << (sampled_his == 1 ? "sample history points" : "NOT sample history points");
 
   int sampled_pre = 0;
+  int index = 0, index_final = 0;
+  int pre_num = static_cast<int>(prediction_trajectroy_.size());
   for (const auto& pt : prediction_trajectroy_) {
     if (s_vec->empty()) {
       s = 0.0;
@@ -667,18 +673,34 @@ void LeadVehicle::SmoothPointsSample(
       x_vec->push_back(pt.path_point().x() - origin_.x()); 
       y_vec->push_back(pt.path_point().y() - origin_.y());
       sampled_pre = 1;
+      index_final = index;
     } else if (pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length) {
       s = pt.path_point().s() + supplement_length + history_length;
       s_vec->push_back(s);
       x_vec->push_back(pt.path_point().x() - origin_.x()); 
       y_vec->push_back(pt.path_point().y() - origin_.y());
       sampled_pre = 1;
+      index_final = index;
+    } else if (index == pre_num - 1) {
+              //  pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length / 4.0) {
+      s = pt.path_point().s() + supplement_length + history_length;
+      s_vec->push_back(s);
+      x_vec->push_back(pt.path_point().x() - origin_.x()); 
+      y_vec->push_back(pt.path_point().y() - origin_.y());
+      sampled_pre = 1;
+      index_final = index;
     }
-
+    
+    ++index;
     if (s_vec->back() > kReferenceLineMaxLength) {
+      *sampled_end_s = s_vec->back();
       return;
     }
   } 
+  if (pre_num >= 1 && index_final < pre_num) {
+    *sampled_end_s = s_vec->back() + prediction_trajectroy_[pre_num - 1].path_point().s() - 
+                                     prediction_trajectroy_[index_final].path_point().s();
+  }
   ADEBUG << (sampled_pre == 1 ? "sample prediction points" : "NOT sample prediction points");
 }
 
