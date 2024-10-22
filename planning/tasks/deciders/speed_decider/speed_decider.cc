@@ -834,7 +834,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                frame_->GetCurrentReferenceLineInfo()->reference_line().GetSLBoundary(
                   LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
                   &leader_sl_boundary)) {
-              s_obs = leader_sl_boundary.end_s() - 
+              s_obs = leader_sl_boundary.start_s() - 
                   frame_->GetCurrentReferenceLineInfo()->tractor_sl_boundary().end_s();
             } else {
               s_obs = leading_vehicle_st_boundary->bottom_left_point().s();
