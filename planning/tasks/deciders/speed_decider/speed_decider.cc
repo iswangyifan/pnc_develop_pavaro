@@ -86,13 +86,17 @@ bool SpeedDecider::Process(
   is_simulation_completed_ = false;
 
   // 编队信息
-  auto command = PlatoonInstruction::Instance()->command();
-  ADEBUG << "target_speed, s0, thw: " << command.target_speed()
-         << ", " << command.min_safe_following_distance()
-         << ", " << command.time_headway();
-  auto platooning_status = internal_->planning_status().platooning_status();
-  ADEBUG << "pattern_type, platoon_mode, join_platoon_status: " << platooning_status.pattern_type() 
-         << ", " << platooning_status.platoon_mode();
+  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
+      internal_->planning_status().platooning_status().platoon_mode() == PlatoonMode::FOLLOW_MODE) {
+    auto command = PlatoonInstruction::Instance()->command();
+    ADEBUG << "target_speed, s0, thw: " << command.target_speed()
+          << ", " << command.min_safe_following_distance()
+          << ", " << command.time_headway();
+    auto platooning_status = internal_->planning_status().platooning_status();
+    ADEBUG << "pattern_type, platoon_mode, join_platoon_status: " << platooning_status.pattern_type() 
+          << ", " << platooning_status.platoon_mode();
+  }
+
 
   // DP搜索
   SpeedData* speed_data = reference_line_info_->mutable_speed_data();
@@ -244,19 +248,19 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
           mutable_obstacle->mutable_longitudinal_decision();
       UpdateObjectStopDecision(st_boundary, stop_decision);
     } else {
-      ADEBUG << "领航车做在纵向决策决策";
+      // ADEBUG << "领航车纵向决策";
       if (IsFollowTooClose(*mutable_obstacle)) {
         ObjectDecisionType stop_decision;
         *stop_decision.mutable_stop() =
             GenerateObjectStopDecision(st_boundary, *mutable_obstacle);
         mutable_obstacle->set_longitudinal_decision(stop_decision);
-        ADEBUG << "领航车做在纵向决策-sotp决策";
+        ADEBUG << "领航车纵向决策-sotp";
       } else {
         ObjectDecisionType follow_decision;
         *follow_decision.mutable_follow() =
             GenerateObjectFollowDecision(st_boundary);
         mutable_obstacle->set_longitudinal_decision(follow_decision);
-        ADEBUG << "领航车做在纵向决策-follow决策";
+        ADEBUG << "领航车纵向决策-follow";
       }
     }
 
@@ -833,15 +837,17 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             leading_vehicle->bounding_box().length() / 2 -
             ego_front_edge_to_center;
     }
-    v_obs = leading_vehicle->speed() * 
+    if (leading_vehicle->is_lead_vehicle()) {
+      v_obs = leading_vehicle->speed();
+    } else {
+      v_obs = leading_vehicle->speed() * 
         std::cos(leading_vehicle->perception_obstacle().heading());
+    }
     obs_id = leading_vehicle->id();
-    if (!leading_vehicle->is_lead_vehicle()) {
-      ADEBUG << "领航车(id, s, v): " 
+    ADEBUG << "领航车(id, s, v): " 
            << leading_vehicle->id() << ", "
            << s_obs << ", "
            << v_obs;
-    }
     static constexpr double kConsiderRange = 100;
     if (s_obs > kConsiderRange) {
       // 虚拟障碍物，速度为巡航速度
@@ -871,7 +877,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
     thw = PlatoonInstruction::Instance()->command().time_headway();
     safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
-    ADEBUG << "编队速度决策的时距和最小跟车距离: " << thw << ", " << safe_distance;
+    ADEBUG << "编队模式-速度决策-时距和最小跟车距离: " << thw << ", " << safe_distance;
   }
   if (leading_vehicle != nullptr && leading_vehicle->is_virtual()) {
     // 虚拟障碍物不需要保持较大的时距和安全距离
@@ -903,6 +909,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // 计算参考车速
       speed_limit.GetSpeedLimitByS(s_current, &v_limit);
       v_ref = std::fmin(v_limit, reference_line_info_->cruise_speed());
+      if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
+        v_ref = std::fmax(v_ref, v_obs * 1.5);
+        // ADEBUG << "编队模式-速度决策-速度不进行限制";
+      }
       // 计算期望跟车距离
       double s_desired = safe_distance + std::fmax(0.0,
           v * thw + v * (v - v_obs) / 
@@ -1050,6 +1060,11 @@ void SpeedDecider::DrawDebugInfo() {
   chart_2->mutable_options()->mutable_y()->set_min(-3);
   chart_2->mutable_options()->mutable_y()->set_max(
       reference_line_info_->cruise_speed() * 1.2);
+  if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
+    double speed_limit = target_obstacle_->speed();
+    speed_limit = fmax(reference_line_info_->cruise_speed() * 1.2, speed_limit * 1.7);
+    chart_2->mutable_options()->mutable_y()->set_max(speed_limit);
+  }
   pnc::Line* v_line = chart_2->add_line();
   v_line->set_label("DP");
   for (const auto& speed_point : reference_line_info_->speed_data()) {

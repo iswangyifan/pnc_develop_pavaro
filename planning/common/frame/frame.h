@@ -13,6 +13,7 @@
 
 #include "common/local_view.h"
 #include "common/obstacle/obstacle.h"
+#include "common/planning_internal/planning_internal.h"
 #include "common/reference_line_info/reference_line_info.h"
 #include "pnc_map/reference_line.h"
 #include "pnc_point.pb.h"
@@ -39,6 +40,7 @@ class Frame {
             const pnc::TruckState& truck_state,
             const std::list<ReferenceLine>& reference_lines,
             const LocalView& local_view,
+            const std::shared_ptr<PlanningInternal> internal,
             const bool is_replan,
             std::vector<pnc::TrajectoryPoint>* const stitching_trajectory);
 
@@ -172,6 +174,7 @@ class Frame {
   double planning_start_time_;
   bool is_replan_;
   LocalView local_view_;
+  std::shared_ptr<PlanningInternal> internal_;
   pnc::TrajectoryPoint planning_start_point_;
   pnc::TruckState truck_state_;
   IndexedObstacles obstacles_;

@@ -1030,6 +1030,7 @@ void PerceptionNode::PublishPSMState() {
   psm_state.common_header.sequence_num = psm_state_seq_num++;
   psm_state.common_header.module_name = "psc";
   psm_state.psm_state = platoon_control_msgs::msg::PsmState::FOLLOW_PLATOONING;
+  psm_state.target_speed = lead_vehicle_cruise_speed_;
   psm_state.vehicle_id = "9999"; 
   psc_pub_->publish(std::move(psm_state));
 }

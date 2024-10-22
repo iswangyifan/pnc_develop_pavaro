@@ -34,6 +34,7 @@ bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
                  const std::list<ReferenceLine>& reference_lines,
                  const LocalView& local_view,
+                 const std::shared_ptr<PlanningInternal> internal,
                  const bool is_replan,
                  std::vector<pnc::TrajectoryPoint>* const stitching_trajectory) {
   const double time_1 = pnc::Time::NowInSeconds();
@@ -43,6 +44,7 @@ bool Frame::Init(const double current_timestamp,
   stitching_trajectory_ = stitching_trajectory;
   truck_state_ = truck_state;
   local_view_ = local_view;
+  internal_ = internal;
 
   Reset();
   if (!InitFrameData()) {
@@ -141,7 +143,7 @@ bool Frame::BuildReferenceLineInfo(
 
   for (const ReferenceLine& reference_line : reference_lines) {
     auto reference_line_info = std::make_shared<ReferenceLineInfo>(
-        truck_state_, planning_start_point_, reference_line);
+        truck_state_, planning_start_point_, reference_line, internal_);
 
     if (reference_line.is_recommended_lane()) {
       recommended_lane_ids_.emplace_back(reference_line.id());
