@@ -762,7 +762,7 @@ void DebugTool::PredictionLeadVehicleCallback(
   tractor_marker.color.b = 0;
   tractor_marker.color.g = 0.65;
   tractor_marker.color.r = 1.0;
-  tractor_marker.color.a = 1.0;
+  tractor_marker.color.a = 0.5;
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
   double tractor_box_center_x = shift_dis;
