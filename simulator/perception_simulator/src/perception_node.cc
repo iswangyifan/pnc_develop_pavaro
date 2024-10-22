@@ -188,7 +188,7 @@ void PerceptionNode::InitParam() {
 
     v2v_chassis_info_pub_ =
       this->create_publisher<chassis_msgs::msg::ChassisInfo>(
-        "/v2v/chassis/chassis_info", 1);
+        "/v2v/data_interface/chassis/chassis_info", 1);
 
     v2v_pnc_control_pub_ = 
       this->create_publisher<control_msgs::msg::Control>(
