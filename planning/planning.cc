@@ -140,7 +140,7 @@ bool Planning::Process(const LocalView& local_view,
   // DrawEmLanes();
 
   frame_->Init(start_timestamp, truck_state,
-               reference_lines, local_view_, is_replan, &stitching_trajectory);
+               reference_lines, local_view_, internal_, is_replan, &stitching_trajectory);
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {

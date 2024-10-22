@@ -16,6 +16,7 @@
 #include "common/obstacle/obstacle.h"
 #include "pnc_map/reference_line.h"
 #include "common/path/path_boundary.h"
+#include "common/planning_internal/planning_internal.h"
 #include "common/speed/st_graph_data.h"
 #include "planning.pb.h"
 #include "pnc_point.pb.h"
@@ -34,7 +35,8 @@ class ReferenceLineInfo {
 
   ReferenceLineInfo(const pnc::TruckState& truck_state,
                     const pnc::TrajectoryPoint& planning_start_point,
-                    const ReferenceLine& reference_line);
+                    const ReferenceLine& reference_line,
+                    const std::shared_ptr<PlanningInternal> internal);
 
   bool Init(const std::vector<const Obstacle*>& obstacles);
   bool AddObstacles(const std::vector<const Obstacle*>& obstacles);
@@ -152,6 +154,8 @@ class ReferenceLineInfo {
   ADCTrajectory::TrajectoryType trajectory_type_;
 
   pnc::LatencyStats latency_stats_;
+
+  std::shared_ptr<PlanningInternal> internal_;
 };
 
 } // namespace planning

@@ -11,6 +11,9 @@
 #include "common/util/truck_helper.h"
 #include "common/math/vec2d.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon_state.pb.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/platoon_instruction.h"
 
 namespace deepway {
 namespace planning {
@@ -25,10 +28,12 @@ namespace {
 
 ReferenceLineInfo::ReferenceLineInfo(const pnc::TruckState& truck_state,
                                      const pnc::TrajectoryPoint& planning_start_point,
-                                     const ReferenceLine& reference_line)
+                                     const ReferenceLine& reference_line,
+                                     const std::shared_ptr<PlanningInternal> internal)
     : truck_state_(truck_state),
       planning_start_point_(planning_start_point),
-      reference_line_(reference_line) {}
+      reference_line_(reference_line),
+      internal_(internal) {}
 
 bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   const auto& path_point = planning_start_point_.path_point();
@@ -74,6 +79,13 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
     return false;
   }
   set_cruise_speed(FLAGS_default_cruise_speed);
+
+  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
+      internal_->planning_status().platooning_status().platoon_mode() == PlatoonMode::FOLLOW_MODE) {
+    double cruise_speed = PlatoonInstruction::Instance()->command().target_speed();
+    set_cruise_speed(cruise_speed);
+    AINFO << "编队模式-设置巡航车速: " << cruise_speed;
+  }
 
   // Trick: set cruise speed according distance to death lane end
   std::pair<bool, double> is_death_lane = reference_line_.is_death_lane();

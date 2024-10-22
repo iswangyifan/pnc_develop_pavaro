@@ -257,8 +257,13 @@ bool SpeedOptimizer::Process(
     }
     speed_limit = std::fmin(speed_limit, reference_line_info_->cruise_speed());
     const double min_speed = MinVelocity(i * 0.1, init_s[1], init_s[2]);
-    const double upper_bound =
+    double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
+    if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
+      double obs_v = target_obstacle_->speed();
+      upper_bound = std::fmax(upper_bound, obs_v * 1.5);
+      // ADEBUG << "编队模式-速度优化-速度不进行限制";
+    }
     ds_bounds_.emplace_back(0.0, upper_bound);
   }
   piecewise_jerk_speed_optimizer->set_ds_bounds(ds_bounds_);
@@ -266,7 +271,7 @@ bool SpeedOptimizer::Process(
   // Add end constraints
   double end_s = 0.0, end_v = 0.0;
 
-  if (AddEndConstraints(&end_s, &end_v)) {
+  if (false && AddEndConstraints(&end_s, &end_v)) {
     ADEBUG << "Add endpoint constraints, end_s: " << end_s
            << ", end_v: " << end_v;
     piecewise_jerk_speed_optimizer->set_end_constraints(true, end_s, end_v);
@@ -419,10 +424,10 @@ SpeedOptimizerWeights SpeedOptimizer::LookupOptimizerWights() {
                             : st_boundary.bottom_left_point().s();
   double thw = FLAGS_longitudinal_follow_time_gap;
   double safe_distance = FLAGS_longitudinal_safe_distance;
-  if (target_obstacle_->is_lead_vehicle()) {
+  if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
     thw = PlatoonInstruction::Instance()->command().time_headway();
     safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
-    ADEBUG << "编队速度规划的时距和最小跟车距离: " << thw << ", " << safe_distance;
+    ADEBUG << "编队模式-速度规划-时距和最小跟车距离: " << thw << ", " << safe_distance;
   }
   double desired_distance = init_v * thw + safe_distance;
   double delta_s = obs_distance - desired_distance;
