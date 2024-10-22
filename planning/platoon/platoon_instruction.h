@@ -30,16 +30,17 @@ class PlatoonInstruction {
     command_.set_ego_vehicle_id(platoon_state.vehicle_id());
     command_.set_ego_position_in_platoon(platoon_state.vehicle_pos());
 
-    if (!vehicle_body_info.left_turn_light_status() &&
-        !vehicle_body_info.right_turn_light_status()) {
+    if (!vehicle_body_info.left_turn_signal() &&
+        !vehicle_body_info.right_turn_signal()) {
       command_.set_lane_change_direction(planning::PlatoonCommand::FORWARD);
-    } else if (vehicle_body_info.left_turn_light_status() &&
-               !vehicle_body_info.right_turn_light_status()) {
+    } else if (vehicle_body_info.left_turn_signal() &&
+               !vehicle_body_info.right_turn_signal()) {
       command_.set_lane_change_direction(planning::PlatoonCommand::LEFT);
-    } else if (!vehicle_body_info.left_turn_light_status() &&
-               vehicle_body_info.right_turn_light_status()) {
+    } else if (!vehicle_body_info.left_turn_signal() &&
+               vehicle_body_info.right_turn_signal()) {
       command_.set_lane_change_direction(planning::PlatoonCommand::RIGHT);
     }
+    command_.set_emergency_light(vehicle_body_info.emergency_light_signal());
   }
 
   PlatoonCommand command() {

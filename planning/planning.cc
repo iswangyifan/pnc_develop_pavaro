@@ -545,6 +545,25 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   auto turn_signal =
       internal_->planning_status().lane_change_status().turn_signal();
 
+  pnc::StageType stage_type =
+      internal_->planning_status().scenario_status().stage_type();
+  if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+    if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
+        planning::PlatoonCommand::LEFT) {
+      turn_signal = pnc::TurnSignal::TURN_LEFT;
+    } else if (PlatoonInstruction::Instance()
+                   ->command()
+                   .lane_change_direction() ==
+               planning::PlatoonCommand::RIGHT) {
+      turn_signal = pnc::TurnSignal::TURN_RIGHT;
+    } else {
+      turn_signal = pnc::TurnSignal::TURN_NONE;
+    }
+  } else if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
+             stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
+    turn_signal = pnc::TurnSignal::TURN_RIGHT;
+  }
+
   auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
   if (best_reference_line_info && turn_signal == pnc::TurnSignal::TURN_NONE) {
     // trick for open turn light
@@ -576,13 +595,6 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     }
   }
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(turn_signal);
-  pnc::StageType stage_type =
-      internal_->planning_status().scenario_status().stage_type();
-  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
-      stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(
-        pnc::TurnSignal::TURN_RIGHT);
-  }
 
   // beam_lamp
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_beam_lamp(
@@ -601,9 +613,14 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       internal_->planning_status().scenario_status().scenario_type();
   if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
       scenario_status == pnc::ScenarioType::EMERGENCY_STOP) {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+        true);
+  } else if (scenario_status == pnc::ScenarioType::PLATOON) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+        PlatoonInstruction::Instance()->command().emergency_light());
   } else {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(false);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+        false);
   }
 
   // temporary_stop_request/parking epb status
