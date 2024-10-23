@@ -21,7 +21,7 @@
         base_location: "find-pkg-share"
         package: "pnc_configs_package"
         param_name: "scenario_platoon_config_file"
-        param_value: "planning/scenarios/scenario_platoon_config_file.pb.txt" 
+        param_value: "planning/scenarios/platoon_scenario_config.pb.txt" 
     },
     {
         base_location: "find-pkg-share"
@@ -68,19 +68,19 @@
         base_location: "find-pkg-share"
         package: "pnc_configs_package"
         param_name: "pattern_autonomy_config_file"
-        param_value: "planning/scenarios/autonomy_pattern_config.pb.txt" 
+        param_value: "planning/patterns/autonomy_pattern_config.pb.txt" 
     },
     {
         base_location: "find-pkg-share"
         package: "pnc_configs_package"
         param_name: "pattern_platoon_config_file"
-        param_value: "planning/scenarios/platoon_pattern_config.pb.txt" 
+        param_value: "planning/patterns/platoon_pattern_config.pb.txt" 
     },
     {
         base_location: "find-pkg-share"
         package: "pnc_configs_package"
         param_name: "pattern_fsm_config_file"
-        param_value: "planning/scenarios/pattern_fsm_config.pb.txt" 
+        param_value: "planning/patterns/pattern_fsm_config.pb.txt" 
     }
 ]
 param_conf:[
