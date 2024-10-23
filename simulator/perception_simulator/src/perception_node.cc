@@ -761,6 +761,7 @@ void PerceptionNode::UpdateLeadVehicle() {
     //TODO(mpt): need to calculate acc to target speed
     double acc = CalculateDesiredAcceleration(lead_vehicle_ptr, line_segs);
     lead_vehicle_sim_.set_acc(acc);
+    lead_vehicle_ptr->a = acc;
 
     double next_v = lead_vehicle_ptr->v  + delta_t * acc;
     double next_s = s + lead_vehicle_ptr->v * delta_t + acc * delta_t * delta_t / 2.0;
@@ -858,6 +859,7 @@ void PerceptionNode::UpdateLeadVehicle() {
     //TODO(mpt): need to calculate acc to target speed
     double acc = CalculateDesiredAcceleration(lead_vehicle_ptr, line_segs);
     lead_vehicle_sim_.set_acc(acc);
+    lead_vehicle_ptr->a = acc;
 
     double next_s =
           s + lead_vehicle_ptr->v * delta_t + acc * delta_t * delta_t / 2.0;
@@ -939,7 +941,7 @@ void PerceptionNode::PublishPredicitonLeadVehicle() {
     po.perception_obstacle.velocity.x = lead_vehicle_ptr->v * std::cos(lead_vehicle_ptr->local_heading);
     po.perception_obstacle.velocity.y = lead_vehicle_ptr->v * std::sin(lead_vehicle_ptr->local_heading);
     po.perception_obstacle.velocity.z = 0.0;
-    po.perception_obstacle.acceleration.x = 0.0;
+    po.perception_obstacle.acceleration.x = lead_vehicle_ptr->a;
     po.perception_obstacle.acceleration.y = 0.0;
     po.perception_obstacle.acceleration.z = 0.0;
   

@@ -202,12 +202,29 @@ void LeadVehicle::set_history_trajectory() {
         break;
       }
     }
-    
-    if (!accumulate_s_.empty()) {
-      double start_s = accumulate_s_.front();
-      for (auto& s : accumulate_s_) {
-        s -= start_s;
+  }
+
+  if (accumulate_s_.size() > 2) {
+    auto it_1 = accumulate_s_.begin(); 
+    auto it_2 = histroy_trajectory_.begin();
+    auto it_3 = maneuver_types_.begin();
+    while (it_1 != accumulate_s_.end() && it_1 + 1 != accumulate_s_.end()) {
+      if (std::fabs(*(it_1 + 1) - *(it_1)) < pnc::kMathEpsilon) {
+        it_1 = accumulate_s_.erase(it_1);
+        it_2 = histroy_trajectory_.erase(it_2);
+        it_3 = maneuver_types_.erase(it_3);
+      } else {
+        ++it_1;
+        ++it_2;
+        ++it_3;
       }
+    }
+  }
+
+  if (!accumulate_s_.empty()) {
+    double start_s = accumulate_s_.front();
+    for (auto& s : accumulate_s_) {
+      s -= start_s;
     }
   }
 
