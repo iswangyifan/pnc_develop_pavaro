@@ -118,6 +118,7 @@ class Object {
   bool is_use_idm = false;
 
   bool is_lead_vehicle = false;
+  double a = 0.0;
 };
 
 }  // namespace simulator
