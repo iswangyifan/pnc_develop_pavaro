@@ -1,5 +1,7 @@
 #!/bin/bash
 
+export DEEPWAY_LOG_SERVERITY=DEBUG
+
 pkill -f dynamic_mode
 pkill -f perception_simu
 pkill -f rviz2

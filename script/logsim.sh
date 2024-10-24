@@ -1,4 +1,5 @@
 #!/bin/bash
+export DEEPWAY_LOG_SERVERITY=DEBUG
 
 rm -rf /deepway/core/*
 rm -rf /deepway/log/*
