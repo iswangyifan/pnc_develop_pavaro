@@ -918,6 +918,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
          << frame_->planning_start_point().a();
   ADEBUG << "s_obs: " << s_obs;
   for (int i = 0; i <= dimension_t; i++) {
+    double t = i * unit_t;
     if (i > 0) {
       // 计算参考车速
       speed_limit.GetSpeedLimitByS(s_current, &v_limit);
@@ -973,9 +974,22 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     s_current = std::fmax(s_current, 0.0);
     v += + acc_desired * unit_t;
     v = std::fmax(v, 0.0);
-    s_obs += v_obs * unit_t;
-    double t = i * unit_t;
+
+    if (leading_vehicle != nullptr) {
+      v_obs = leading_vehicle->GetPointAtTime(t).v();
+      double a_obs = leading_vehicle->GetPointAtTime(t).a();
+      s_obs += v_obs * unit_t + 0.5 * a_obs * unit_t * unit_t;
+      ADEBUG << "t, s_obs, v_obs, a_obs: " 
+             << t << ", " 
+             << s_obs << ", " 
+             << v_obs << ", " 
+             << a_obs;
+    } else {
+      s_obs += v_obs * unit_t;
+    }
+
     if (leading_vehicle_st_boundary != nullptr && 
+        !leading_vehicle_st_boundary->is_leading_vehicle() &&
         t > leading_vehicle_st_boundary->max_t()) {
       s_obs = 300.0;
       v_obs = reference_line_info_->cruise_speed();
