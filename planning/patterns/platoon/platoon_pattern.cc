@@ -76,19 +76,28 @@ Pattern::Status PlatoonPattern::Process(Frame* frame) {
 }
 
 bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
-  const auto& cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
-  if (!cur_reference_line_info) {
+  std::shared_ptr<ReferenceLineInfo> reference_line_info = nullptr;
+
+  const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+  const auto& leader_refence_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+
+  if (leader_refence_line_info) {
+    reference_line_info = leader_refence_line_info;
+  } else if (cur_refrence_line_info) {
+    reference_line_info = cur_refrence_line_info;
+  } else {
+    ADEBUG << "leader_refence_line_info and cur_refrence_line_info are empty";
     return false;
   }
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   double ego_heading = truck_state.tractor_state().heading();
   pnc::Vec2d ego_xy{truck_state.tractor_state().x(), truck_state.tractor_state().y()};
   pnc::SLPoint ego_sl;
-  cur_reference_line_info->reference_line().XYToSL(ego_xy, &ego_sl);
+  reference_line_info->reference_line().XYToSL(ego_xy, &ego_sl);
 
   double ego_left_lane_width = 3.75 / 2.0;
   double ego_right_lane_width = 3.75 / 2.0;
-  cur_reference_line_info->reference_line().GetLaneWidth(
+  reference_line_info->reference_line().GetLaneWidth(
       ego_sl.s(), &ego_left_lane_width, &ego_right_lane_width);
 
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
@@ -96,14 +105,14 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
                        LeadVehicle::Instance()->current_path_point().y()};
   double leader_heading = LeadVehicle::Instance()->current_path_point().theta();
   pnc::SLPoint leader_sl;
-  cur_reference_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
+  reference_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
   double leader_left_lane_width = 3.75 / 2.0;
   double leader_right_lane_width = 3.75 / 2.0;
-  cur_reference_line_info->reference_line().GetLaneWidth(
+  reference_line_info->reference_line().GetLaneWidth(
       leader_sl.s(), &leader_left_lane_width, &leader_right_lane_width);
 
   bool is_in_same_lane = false;
-  if (leader_lane_id == cur_reference_line_info->reference_line().id()) {
+  if (leader_lane_id == reference_line_info->reference_line().id()) {
     ADEBUG << "leader and ego in same lane, and have the same lane id";
     is_in_same_lane = true;
   } else {
@@ -118,7 +127,7 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
 
   SLBoundary leader_sl_boundary;
   double leader_start_s, leader_end_s;
-  if (cur_reference_line_info->reference_line().GetSLBoundary(
+  if (reference_line_info->reference_line().GetSLBoundary(
           LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
           &leader_sl_boundary)) {
     leader_start_s = leader_sl_boundary.start_s();
@@ -127,7 +136,7 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
     leader_start_s = leader_sl.s() + LeadVehicle::Instance()->length() / 2;
     leader_end_s = leader_sl.s() - LeadVehicle::Instance()->length() / 2;
   }
-  double ego_end_s = cur_reference_line_info->tractor_sl_boundary().end_s();
+  double ego_end_s = reference_line_info->tractor_sl_boundary().end_s();
 
   double heading_difference =
       pnc::NormalizeAngle(ego_heading - leader_heading) * 180 / M_PI;
@@ -155,10 +164,10 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
     for (const auto* iter : frame->obstacles()) {
       SLBoundary obstacle_sl_boundary_cur;
       Obstacle* obstacle_in_cur_ref =
-          cur_reference_line_info->path_decision()->Find(iter->id());
+          reference_line_info->path_decision()->Find(iter->id());
       if (obstacle_in_cur_ref) {
         obstacle_sl_boundary_cur = obstacle_in_cur_ref->sl_boundary();
-        if (cur_reference_line_info->reference_line().IsOnLane(
+        if (reference_line_info->reference_line().IsOnLane(
                 obstacle_sl_boundary_cur)) {
           double obst_start_s = obstacle_sl_boundary_cur.start_s();
           double obst_end_s = obstacle_sl_boundary_cur.end_s();

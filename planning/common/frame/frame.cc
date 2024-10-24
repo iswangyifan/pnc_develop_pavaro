@@ -170,6 +170,7 @@ bool Frame::BuildReferenceLineInfo(
                       planning_start_point_.path_point().y());
   double ego_lane_length = 0.0;
   pnc::SLPoint truck_sl;
+  bool has_lead_vehicle_ref_line = false;
   for (const auto& reference_line_info : reference_line_infos_) {
     if (reference_line_info->reference_line().platoon_property().type ==
             planning::PlatooningRefLineProperty::Type::
@@ -177,6 +178,7 @@ bool Frame::BuildReferenceLineInfo(
         reference_line_info->reference_line().platoon_property().type ==
             planning::PlatooningRefLineProperty::Type::
                 LEADING_VEHICLE_LANE_CHANGE_PATH) {
+      has_lead_vehicle_ref_line = true;
       continue;
     }
     if (!reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl)) {
