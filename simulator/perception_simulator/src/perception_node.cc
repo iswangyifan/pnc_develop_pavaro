@@ -180,7 +180,7 @@ void PerceptionNode::InitParam() {
         "/perception/em/predictionleadervehicle", 1);
 
     psc_pub_ = 
-      this->create_publisher<platoon_control_msgs::msg::PsmState>(
+      this->create_publisher<platoon_control_msgs::msg::PlatoonState>(
         "/psc/state_output", 1);
 
     v2v_loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
@@ -1026,17 +1026,17 @@ void PerceptionNode::TimerCallback50Hz() {
 }
 
 void PerceptionNode::PublishPSMState() {
-  platoon_control_msgs::msg::PsmState psm_state;
-  psm_state.common_header.timestamp_sec = pnc::Time::NowInSeconds();
+  platoon_control_msgs::msg::PlatoonState platoon_state;
+  platoon_state.common_header.timestamp_sec = pnc::Time::NowInSeconds();
   static int psm_state_seq_num = 1;
-  psm_state.common_header.sequence_num = psm_state_seq_num++;
-  psm_state.common_header.module_name = "psc";
-  psm_state.psm_state = platoon_control_msgs::msg::PsmState::FOLLOW_PLATOONING;
-  psm_state.target_speed = lead_vehicle_cruise_speed_;
-  psm_state.vehicle_id = "9999"; 
-  psm_state.vehicle_pos = 1;
-  psm_state.follow_time_distance = 1.5;
-  psc_pub_->publish(std::move(psm_state));
+  platoon_state.common_header.sequence_num = psm_state_seq_num++;
+  platoon_state.common_header.module_name = "psc";
+  platoon_state.self_state.psm_state = platoon_control_msgs::msg::PsmState::FOLLOW_PLATOONING;
+  platoon_state.target_speed = lead_vehicle_cruise_speed_ * 3.6;
+  platoon_state.self_state.vehicle_id = "9999"; 
+  platoon_state.self_state.vehicle_pos = 1;
+  platoon_state.target_time_headway = 1.5;
+  psc_pub_->publish(std::move(platoon_state));
 }
 
 void PerceptionNode::PublishObject() {

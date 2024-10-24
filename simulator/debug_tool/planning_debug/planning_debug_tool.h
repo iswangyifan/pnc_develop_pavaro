@@ -39,7 +39,7 @@
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
-#include "platoon_control_msgs/msg/psm_state.hpp"
+#include "platoon_control_msgs/msg/platoon_state.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -120,7 +120,7 @@ class DebugTool : public rclcpp::Node {
         "/map/routing", 1,
         std::bind(&DebugTool::RoutingCallback, this, std::placeholders::_1));
 
-    psm_sub_ = this->create_subscription<platoon_control_msgs::msg::PsmState>(
+    psm_sub_ = this->create_subscription<platoon_control_msgs::msg::PlatoonState>(
         "/psc/state_output", 1,
         std::bind(&DebugTool::PsmStateCallback, this, std::placeholders::_1));
 
@@ -231,7 +231,7 @@ class DebugTool : public rclcpp::Node {
   void RoutingCallback(const routing_msgs::msg::RoutingInfo msg);
 
   void PsmStateCallback(
-      const platoon_control_msgs::msg::PsmState::SharedPtr msg);
+      const platoon_control_msgs::msg::PlatoonState::SharedPtr msg);
 
   void LeadVehLocCallback(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
@@ -286,7 +286,7 @@ class DebugTool : public rclcpp::Node {
       prediction_obstacles_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicle>::SharedPtr
   prediction_lead_vehicle_sub_;
-  rclcpp::Subscription<platoon_control_msgs::msg::PsmState>::SharedPtr psm_sub_;
+  rclcpp::Subscription<platoon_control_msgs::msg::PlatoonState>::SharedPtr psm_sub_;
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr v2v_lead_loc_sub_;
 
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
@@ -340,7 +340,7 @@ class DebugTool : public rclcpp::Node {
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
   std::unique_ptr<perception_em_msgs::msg::PredictionLeadVehicle> pre_lead_vehicle_ = nullptr;
-  std::unique_ptr<platoon_control_msgs::msg::PsmState> psm_state_ = nullptr;
+  std::unique_ptr<platoon_control_msgs::msg::PlatoonState> psm_state_ = nullptr;
   std::unique_ptr<localization_msgs::msg::LocalizeOutput> v2v_lead_veh_loc_ = nullptr;
 
   std::tuple<double, double, int> routing_info_;
