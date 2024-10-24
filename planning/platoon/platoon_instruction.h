@@ -18,7 +18,7 @@ class PlatoonInstruction {
   void Update(const pnc::PlatoonState& platoon_state,
               const pnc::VehicleBodyInfo& vehicle_body_info) {
     double target_speed = platoon_state.target_speed() > 0
-                              ? platoon_state.target_speed()
+                              ? platoon_state.target_speed() / 3.6
                               : FLAGS_default_cruise_speed;
     command_.set_target_speed(target_speed);
     command_.set_min_safe_following_distance(
@@ -41,6 +41,14 @@ class PlatoonInstruction {
       command_.set_lane_change_direction(planning::PlatoonCommand::RIGHT);
     }
     command_.set_emergency_light(vehicle_body_info.emergency_light_signal());
+
+    ADEBUG << "Platoon instruction, target_speed: " << command_.target_speed()
+           << ", min_dist: " << command_.min_safe_following_distance()
+           << ", thw: " << command_.time_headway()
+           << ", ego_id: " << command_.ego_vehicle_id()
+           << ", ego_pos: " << command_.ego_position_in_platoon()
+           << ", lane_change_direction: " << command_.lane_change_direction()
+           << ", emergency_light: " << command_.emergency_light();
   }
 
   PlatoonCommand command() {
