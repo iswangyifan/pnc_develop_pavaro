@@ -67,7 +67,7 @@
 #include "lead_vehicle.pb.h"
 #include "follow_vehicle.pb.h"
 #include "platoon_state.pb.h"
-#include "platoon_control_msgs/msg/psm_state.hpp"
+#include "platoon_control_msgs/msg/platoon_state.hpp"
 #include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
 
 namespace deepway {
@@ -249,7 +249,7 @@ void LeadVehicleConversion(
 //     FollowVehicle* const proto_ptr);
 
 void PlatoonStateConversion(
-    const platoon_control_msgs::msg::PsmState::SharedPtr msg_ptr,
+    const platoon_control_msgs::msg::PlatoonState::SharedPtr msg_ptr,
     PlatoonState* const proto_ptr);
 
 }  // namespace pnc

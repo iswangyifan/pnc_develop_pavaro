@@ -983,9 +983,9 @@ void DebugTool::OriginPlanningTrajCallback(
 }
 
 void DebugTool::PsmStateCallback(
-    const platoon_control_msgs::msg::PsmState::SharedPtr msg) {
+    const platoon_control_msgs::msg::PlatoonState::SharedPtr msg) {
   if (!psm_state_) {
-    psm_state_ = std::make_unique<platoon_control_msgs::msg::PsmState>(*msg);
+    psm_state_ = std::make_unique<platoon_control_msgs::msg::PlatoonState>(*msg);
   } else {
     *psm_state_ = *msg;
   }
@@ -1830,47 +1830,47 @@ void DebugTool::PublishChassisOverlayText() {
   // show platoon info
   if (psm_state_) {
     std::string psm_state;
-    if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::OFF) {
+    if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::OFF) {
       psm_state = "OFF";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::REJECT) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::REJECT) {
       psm_state = "REJECT";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::READY) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::READY) {
       psm_state = "READY";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_INVITATION) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_INVITATION) {
       psm_state = "LEADER_JOIN_INVITATION";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_COMMAND) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_COMMAND) {
       psm_state = "LEADER_JOIN_COMMAND";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_COMPLETE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_COMPLETE) {
       psm_state = "LEADER_JOIN_COMPLETE";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_PLATOONING) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::LEADER_PLATOONING) {
       psm_state = "LEADER_PLATOONING";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_FAILURE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::LEADER_JOIN_FAILURE) {
       psm_state = "LEADER_JOIN_FAILURE";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_MANOEUVRE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_MANOEUVRE) {
       psm_state = "LEADER_LEAVE_MANOEUVRE";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_OPERATION) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_OPERATION) {
       psm_state = "LEADER_LEAVE_OPERATION";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_FAILURE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::LEADER_LEAVE_FAILURE) {
       psm_state = "LEADER_LEAVE_FAILURE";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_OPERATION) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_OPERATION) {
       psm_state = "FOLLOW_JOIN_OPERATION";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_MANOEUVRE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_MANOEUVRE) {
       psm_state = "FOLLOW_JOIN_MANOEUVRE";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_PLATOONING) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_PLATOONING) {
       psm_state = "FOLLOW_PLATOONING";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_FAILURE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_JOIN_FAILURE) {
       psm_state = "FOLLOW_JOIN_FAILURE";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_MANOEUVRE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_MANOEUVRE) {
       psm_state = "FOLLOW_LEAVE_MANOEUVRE";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_OPERATION) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_OPERATION) {
       psm_state = "FOLLOW_LEAVE_OPERATION";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_FAILURE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FOLLOW_LEAVE_FAILURE) {
       psm_state = "FOLLOW_LEAVE_FAILURE";
-    } else if (psm_state_->psm_state == platoon_control_msgs::msg::PsmState::FAILURE) {
+    } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FAILURE) {
       psm_state = "FAILURE";
     } 
     chassis_ss << "PSM State: " << psm_state << "\n";
-    chassis_ss << "Vehicle ID: " << psm_state_->vehicle_id << "\n";
+    chassis_ss << "Vehicle ID: " << psm_state_->self_state.vehicle_id << "\n";
     chassis_ss << "PSM timestamp: " << pnc::Time::NowInDateWithSec(psm_state_->common_header.timestamp_sec) << "\n";
   }
 
