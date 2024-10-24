@@ -830,12 +830,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           leading_vehicle_st_boundary = const_cast<STBoundary*>(boundary);
           if (leading_vehicle->is_lead_vehicle()) {
             SLBoundary leader_sl_boundary;
-            if(frame_->GetCurrentReferenceLineInfo() && 
-               frame_->GetCurrentReferenceLineInfo()->reference_line().GetSLBoundary(
-                  LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
-                  &leader_sl_boundary)) {
+            if(reference_line_info_->reference_line().GetSLBoundary(
+               LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+               &leader_sl_boundary)) {
               s_obs = leader_sl_boundary.start_s() - 
-                  frame_->GetCurrentReferenceLineInfo()->tractor_sl_boundary().end_s();
+                  reference_line_info_->tractor_sl_boundary().end_s();
             } else {
               s_obs = leading_vehicle_st_boundary->bottom_left_point().s();
             }
