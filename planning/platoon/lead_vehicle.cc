@@ -532,6 +532,7 @@ void LeadVehicle::PolynomialPathFromFrenet(
 bool LeadVehicle::GenerateReferencePoints(
   std::vector<pnc::PathPoint>* const smoothed_path_points) {
   if (smoothed_path_points == nullptr) {
+    AERROR << "Input ptr is nullptr!";
     return false;
   }
 
@@ -547,6 +548,10 @@ bool LeadVehicle::GenerateReferencePoints(
     int num = static_cast<int>(s_vec.size());
     for (int i = 1; i < num; ++i) {
       if (s_vec[i] - s_vec[i - 1] <= pnc::kMathEpsilon) {
+        AERROR << "s vector is not monotonically increasing!";
+        for (const auto& s : s_vec) {
+          AERROR << s;
+        }
         return false;
       }
     }
@@ -698,8 +703,8 @@ void LeadVehicle::SmoothPointsSample(
       y_vec->push_back(pt.path_point().y() - origin_.y());
       sampled_pre = 1;
       index_final = index;
-    } else if (index == pre_num - 1) {
-              //  pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length / 4.0) {
+    } else if (index == pre_num - 1
+               && pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length / 4.0) {
       s = pt.path_point().s() + supplement_length + history_length;
       s_vec->push_back(s);
       x_vec->push_back(pt.path_point().x() - origin_.x()); 
