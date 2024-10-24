@@ -12,6 +12,7 @@
 #include "pnc_point.pb.h"
 #include "common/filter/mean_filter.h"
 #include "common/math/vec2d.h"
+#include "common/design_pattern/singleton.h"
 
 namespace deepway {
 namespace planning {
@@ -47,12 +48,12 @@ class PurePursuitController {
   using PathPoint = pnc::PathPoint;
 
  public:
-  PurePursuitController() = default;
+  // PurePursuitController() = default;
 
-  PurePursuitController(const PurePursuiteControllerConfig& config) 
-      : config_(config) {
-    Init(config);
-  }
+  // PurePursuitController(const PurePursuiteControllerConfig& config) 
+  //     : config_(config) {
+  //   Init(config);
+  // }
 
   void Init(const PurePursuiteControllerConfig& config);
 
@@ -135,6 +136,10 @@ class PurePursuitController {
   std::vector<std::pair<int, int>> ranges_;
 
   pnc::MeanFilter mean_filter_;
+
+ private:
+  PurePursuitController() {}
+  DECLARE_SINGLETON(PurePursuitController)
 
 };
 

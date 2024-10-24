@@ -28,7 +28,7 @@ bool ReferenceLineProvider::Start() {
   AINFO << "pnc map config: ";
   AINFO << config_.DebugString();
   topology_cognition_.Init(config_.topology_cognition_config());
-  pp_controller_.Init(config_.pp_config());
+  PurePursuitController::Instance()->Init(config_.pp_config());
   return true;
 }
 
@@ -95,7 +95,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
       
       if (config_.pp_config().enable()) {
         FLAGS_enable_restrict_kappa_path_optimization = false;
-        status = pp_controller_.Track(&path_points);
+        status = PurePursuitController::Instance()->Track(&path_points);
       } else {
         FLAGS_enable_restrict_kappa_path_optimization = true;
       }

@@ -8,6 +8,7 @@
 #include "common/logger/logger.h"
 #include "common/util/coordinate.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
+#include "pnc_map/pure_pursuite_controller.h"
 
 namespace deepway {
 namespace planning {
@@ -570,6 +571,12 @@ bool LeadVehicle::GenerateReferencePoints(
   for (double s = s_vec.front(); s <= sampled_end_s; s += 0.5) {
     ConstructPointFromSpline(s, &spline_xs, &spline_ys, &path_point);
     smoothed_path_points->push_back(path_point);
+  }
+
+  bool status = PurePursuitController::Instance()->Track(smoothed_path_points);
+  if (!status) {
+    AERROR << "PP controller smoother failed!";
+    return false;
   }
 
   return true;
