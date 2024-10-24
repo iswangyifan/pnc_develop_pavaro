@@ -194,7 +194,9 @@ void LeadVehicle::set_history_trajectory() {
     auto it_1 = accumulate_s_.begin(); 
     auto it_2 = histroy_trajectory_.begin();
     auto it_3 = maneuver_types_.begin();
-    for ( ; it_1 != accumulate_s_.end() && it_2 != histroy_trajectory_.end(); ) {
+    for ( ; it_1 != accumulate_s_.end() && 
+            it_2 != histroy_trajectory_.end() && 
+            it_3 != maneuver_types_.end(); ) {
       if (*it_1 < deleted_length) {
         it_1 = accumulate_s_.erase(it_1);
         it_2 = histroy_trajectory_.erase(it_2);
@@ -209,7 +211,9 @@ void LeadVehicle::set_history_trajectory() {
     auto it_1 = accumulate_s_.begin(); 
     auto it_2 = histroy_trajectory_.begin();
     auto it_3 = maneuver_types_.begin();
-    while (it_1 != accumulate_s_.end() && it_1 + 1 != accumulate_s_.end()) {
+    while (it_1 != accumulate_s_.end() && it_1 + 1 != accumulate_s_.end() && 
+           it_2 != histroy_trajectory_.end() && it_2 + 1 != histroy_trajectory_.end() &&
+           it_3 != maneuver_types_.end() && it_3 + 1 != maneuver_types_.end()) {
       if (std::fabs(*(it_1 + 1) - *(it_1)) < pnc::kMathEpsilon) {
         it_1 = accumulate_s_.erase(it_1);
         it_2 = histroy_trajectory_.erase(it_2);
