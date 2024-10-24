@@ -45,13 +45,13 @@ bool PathDecider::Process(
     if (AddReferencelineEndStop(frame, reference_line_info) == -1) {
       AERROR << "Creation of refernce_line_end_stop wall is failed ";
     }
+  }
 
-    // path_end_stop wall
-    if (blocking_obstacle_id.empty()) {
-      if (AddPathEndStop(frame, reference_line_info) == -1) {
-        AERROR << "Creation of path_end_stop wall is failed ";
-        return false;
-      }
+  // path_end_stop wall
+  if (blocking_obstacle_id.empty()) {
+    if (AddPathEndStop(frame, reference_line_info) == -1) {
+      AERROR << "Creation of path_end_stop wall is failed ";
+      return false;
     }
   }
 
