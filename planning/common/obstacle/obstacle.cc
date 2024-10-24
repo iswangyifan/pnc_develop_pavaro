@@ -201,8 +201,9 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
           is_valid_trajectory = false;
           break;
         }
-
-        pnc::PathPointPropagate(from, to, point->mutable_path_point());
+        if (!FLAGS_use_utm_coordinate) {
+          pnc::PathPointPropagate(from, to, point->mutable_path_point());
+        }
       }
       if (!is_valid_trajectory) {
         continue;
