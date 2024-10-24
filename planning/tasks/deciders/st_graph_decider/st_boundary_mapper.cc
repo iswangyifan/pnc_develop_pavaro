@@ -768,6 +768,7 @@ void StBoundaryMapper::ComputeLVSTBoundary(Obstacle* const obstacle_ptr) {
   STBoundary st_boundary = STBoundary::CreateInstance(
       lower_st_points, upper_st_points);
   // ADEBUG << "st_boundary is empty: " << st_boundary.IsEmpty();
+  st_boundary.set_is_leading_vehicle(true);
   st_boundary.set_id(obstacle_ptr->id());
   st_boundary.set_longitudinal_distance_buffer(FLAGS_longitudinal_safe_distance);
   obstacle_ptr->set_st_boundary(st_boundary);
