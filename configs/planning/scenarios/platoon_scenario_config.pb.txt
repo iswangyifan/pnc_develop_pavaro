@@ -28,6 +28,19 @@ stage_config: {
       enabled: false
     }
   }
+
+  task_config: {
+    task_type: PATH_DECIDER
+      path_decider_config {
+      enabled: true
+      lateral_ignore_buffer: 3
+      static_obstacle_buffer: 0.5
+      stop_distance: 0.0
+      short_path_length_threshold: 20
+      min_reference_line_remain_length: 80
+      virtual_obstacle_stop_distance: 0.0
+    }
+  }
 }
 
 stage_config: {
@@ -53,6 +66,19 @@ stage_config: {
     task_type: LANE_BORROW_DECIDER
     lateral_shift_decider_config {
       enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: PATH_DECIDER
+      path_decider_config {
+      enabled: true
+      lateral_ignore_buffer: 3
+      static_obstacle_buffer: 0.5
+      stop_distance: 0.0
+      short_path_length_threshold: 10
+      min_reference_line_remain_length: 80
+      virtual_obstacle_stop_distance: 0.0
     }
   }
 
