@@ -36,7 +36,7 @@ stage_config: {
       lateral_ignore_buffer: 3
       static_obstacle_buffer: 0.5
       stop_distance: 0.0
-      short_path_length_threshold: 20
+      short_path_length_threshold: 10
       min_reference_line_remain_length: 80
       virtual_obstacle_stop_distance: 0.0
     }

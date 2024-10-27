@@ -305,7 +305,7 @@ bool Frame::BuildReferenceLineInfo(
 
   ADEBUG << "Ego lane id: " << ego_lane_id_;
 
-  return !ego_lane_id_.empty();
+  return !ego_lane_id_.empty() || has_lead_vehicle_ref_line;
 }
 
 const std::shared_ptr<ReferenceLineInfo> Frame::FindDriveReferenceLineInfo() {
@@ -401,6 +401,23 @@ std::string Frame::FindExactAdjacentLaneId(const std::string& lane_id,
 
 void Frame::CalculationReferenceLineInfo() {
   const double time_1 = pnc::Time::NowInSeconds();
+
+  if (ego_lane_id_.empty()) {
+    ADEBUG << "cannot find ego lane id";
+    for (auto const& reference_line_info : reference_line_infos_) {
+      if (reference_line_info->reference_line().platoon_property().type ==
+              planning::PlatooningRefLineProperty::Type::
+                  LEADING_VEHICLE_CRUISE_PATH ||
+          reference_line_info->reference_line().platoon_property().type ==
+              planning::PlatooningRefLineProperty::Type::
+                  LEADING_VEHICLE_LANE_CHANGE_PATH) {
+        ADEBUG << "found leading vehicle reference line";
+        platoon_leader_reference_line_info_ = reference_line_info;
+        break;
+      }
+    }
+    return;
+  }
 
   std::string left_id, right_id;
   std::list<std::shared_ptr<ReferenceLineInfo>>::iterator ego_iter =
