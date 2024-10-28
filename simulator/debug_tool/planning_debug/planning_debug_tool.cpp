@@ -1685,7 +1685,7 @@ void DebugTool::PublishPlanningOverlayText() {
     planning_ss << "\n";
     planning_ss << std::setprecision(2)
                 << "target_speed: " << planning_traj_->target_speed << " ("
-                << std::setprecision(0) << planning_traj_->target_speed * 3.6
+                << std::fixed << std::setprecision(0) << planning_traj_->target_speed * 3.6
                 << "km/h)"
                 << " limit_speed: " << max_speed_limit_ << " km/h";
     planning_ss << "\n";

@@ -334,7 +334,8 @@ void ReferenceLineProvider::TrimPathPoints(
   double min_dis = std::numeric_limits<double>::infinity();
   for (auto iter = path_points->begin(); iter != path_points->end(); ++iter) {
     double dis = std::hypot(iter->x() - origin_.x(), iter->y() - origin_.y());
-    if (std::fabs(iter->theta()) < M_PI / 3.0 && dis < min_dis) {
+    if (std::fabs(iter->theta() - pnc::TruckStateProvider::tractor_heading()) < M_PI / 3.0 && 
+        dis < min_dis) {
       min_dis = dis;
       ego_iter = iter;
     }
