@@ -964,9 +964,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       acc_desired = max_acceleration * 
           (1 - std::pow(v_ratio, kDelta) - std::pow(s_ratio, 2));
       if (leading_vehicle != nullptr) {
-        acc_desired = pnc::Clamp(acc_desired, -2.8, 1.0);
+        acc_desired = pnc::Clamp(acc_desired, -6.0, 1.0);
       } else {
-        acc_desired = pnc::Clamp(acc_desired, -2.0, 1.0);
+        acc_desired = pnc::Clamp(acc_desired, -5.0, 1.0);
       }
       // ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio, s_factor: " 
       //        << i * unit_t << ", " 
