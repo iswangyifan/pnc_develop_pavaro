@@ -540,20 +540,35 @@ bool SpeedDecider::ResampleSpeedData(SpeedData* const speed_data) {
 bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
   
   if (obstacle.st_boundary().min_t() > 0.5) {
+    // ADEBUG << "min_t > 0.5";
     return false;
   }
-  if (std::fabs(obstacle.perception_obstacle().heading()) > M_PI / 6) {
-    return false;
+  if (FLAGS_use_utm_coordinate) {
+    auto localize_pose = pnc::TruckStateProvider::localize_pose();
+    double heading_diff = obstacle.perception_obstacle().heading() - localize_pose.heading;
+    // ADEBUG << "heading_diff: " << heading_diff;
+    if (std::fabs(heading_diff) > M_PI / 6) {
+      // ADEBUG << "heading > M_PI / 6, " << heading_diff;
+      return false;
+    }
+  } else {
+    if (std::fabs(obstacle.perception_obstacle().heading()) > M_PI / 6) {
+      // ADEBUG << "heading > M_PI / 6, " << std::fabs(obstacle.perception_obstacle().heading());
+      return false;
+    }
   }
+  
   const double obs_speed = obstacle.speed();
   const double ego_speed = reference_line_info_->planning_start_point().v();
   const double delta_v = obs_speed - ego_speed;
   if (delta_v > 0) {
+    // ADEBUG << "delta_v > 0";
     return false;
   }
 
   static constexpr double kSpeedValue = 5 / 3.6;
   if (obs_speed > kSpeedValue) {
+    // ADEBUG << "obs_speed > kSpeedValue";
     return false;
   }
 
@@ -949,9 +964,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       acc_desired = max_acceleration * 
           (1 - std::pow(v_ratio, kDelta) - std::pow(s_ratio, 2));
       if (leading_vehicle != nullptr) {
-        acc_desired = pnc::Clamp(acc_desired, -2.8, 1.0);
+        acc_desired = pnc::Clamp(acc_desired, -6.0, 1.0);
       } else {
-        acc_desired = pnc::Clamp(acc_desired, -2.0, 1.0);
+        acc_desired = pnc::Clamp(acc_desired, -5.0, 1.0);
       }
       // ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio, s_factor: " 
       //        << i * unit_t << ", " 
