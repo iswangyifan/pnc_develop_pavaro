@@ -815,27 +815,33 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
     std::vector<pnc::TrajectoryPoint> lead_vehicle_trajectory = LeadVehicle::Instance()->prediction_trajectroy();
     for (pnc::TrajectoryPoint& lead_traj_point : lead_vehicle_trajectory) {
       double traj_point_time = lead_traj_point.relative_time();
-      double lead_traj_x = lead_traj_point.path_point().x();
-      double lead_traj_y = lead_traj_point.path_point().y();
-      auto match_point = pnc::PathMatcher::MatchToPath(
-          path_data_.planned_path(), lead_traj_x, lead_traj_y);
-      ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
-      pnc::SLPoint lead_veh_traj_sl_point;
-      pnc::TrajectoryPoint lead_vehicle_traj_point;
-        reference_line_info_->reference_line().XYToSL(
-          {lead_traj_x, lead_traj_y}, &lead_veh_traj_sl_point);
-        lead_veh_traj_sl_point.set_l(0.0);
-        pnc::Vec2d xy;
-        reference_line_info_->reference_line().SLToXY(lead_veh_traj_sl_point, &xy);
+      // double lead_traj_x = lead_traj_point.path_point().x();
+      // double lead_traj_y = lead_traj_point.path_point().y();
+      // auto match_point = pnc::PathMatcher::MatchToPath(
+      //     path_data_.planned_path(), lead_traj_x, lead_traj_y);
+      // ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
+      // pnc::SLPoint lead_veh_traj_sl_point;
+      // pnc::TrajectoryPoint lead_vehicle_traj_point;
+      //   reference_line_info_->reference_line().XYToSL(
+      //     {lead_traj_x, lead_traj_y}, &lead_veh_traj_sl_point);
+        
+        // ADEBUG << "lead_traj_x, lead_traj_y: " << lead_traj_x << ", " << lead_traj_y;
+        // ADEBUG << "lead_s=" << lead_veh_traj_sl_point.s() << " lead_l=" << lead_veh_traj_sl_point.l();
+        // lead_veh_traj_sl_point.set_l(0.0);
+        // pnc::Vec2d xy;
+        // reference_line_info_->reference_line().SLToXY(lead_veh_traj_sl_point, &xy);
 
-        lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
-        lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
+        // lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
+        // lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
+        // ADEBUG << "lead_vehicle_traj_point.x=" << lead_vehicle_traj_point.path_point().x()
+        // << " y=" << lead_vehicle_traj_point.path_point().y();
 
-      const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_vehicle_traj_point);
-      if (!CheckOverlap(match_point, obs_box)) {
-        ADEBUG << "obstacle trajectory point is out of range";
-        continue;
-      }
+      const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_traj_point);
+      ADEBUG << "obs_box: " << obs_box.DebugString();
+      // if (!CheckOverlap(match_point, obs_box)) {
+      //   ADEBUG << "obstacle trajectory point is out of range";
+      //   continue;
+      // }
       for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
         pnc::PathPoint path_point;
         if (!path_data_.GetPathPointByS(pt_s, &path_point)) {
