@@ -29,6 +29,11 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
       reference_line_info_->path_data().frenet_points();
   const pnc::TruckConfig& truck_config = pnc::TruckConfigProvider::GetConfig();
 
+  if (planned_path.empty() || frenet_points.empty()) {
+    AERROR << "planned_path or frenet_points empty";
+    return false;
+  }
+
   if (st_graph_config_.enable_preview_speed_limit()) {
     int num = static_cast<int>(planned_path.back().s() /
               st_graph_config_.preveiw_speed_limit_delta_s());
