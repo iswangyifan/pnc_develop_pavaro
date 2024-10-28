@@ -16,6 +16,7 @@ source /deepway/integration/install_x86/setup.bash
 source_cmd="source /deepway/integration/install_x86/setup.bash;"
 
 prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction"
+pred_lead_veh_remap="/perception/em/predictionleadervehicle:=/origin/perception/em/predictionleadervehicle"
 
 planning_remap="/pnc/planning:=/origin/pnc/planning
                 /pnc/debug_marker:=/origin/pnc/debug_marker"
@@ -61,7 +62,7 @@ while [ $# -gt 0 ]; do
       ;;
     -pre)
       prediction_cmd=true
-      remap="$remap $prediction_remap"
+      remap="$remap $prediction_remap $pred_lead_veh_remap"
       shift 1;
       ;;
     -p)
@@ -84,7 +85,7 @@ while [ $# -gt 0 ]; do
       prediction_cmd=true
       planning_cmd=true
       control_cmd=true
-      remap="$remap $planning_remap $control_remap $prediction_remap"
+      remap="$remap $planning_remap $control_remap $prediction_remap $pred_lead_veh_remap"
       shift 1;
       ;;        
     -r)
