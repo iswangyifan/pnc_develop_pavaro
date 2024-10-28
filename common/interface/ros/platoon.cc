@@ -27,6 +27,7 @@ void LeadVehicleConversion(
   ThrottleInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_throttle_info());
   SteerInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_steer_info());
   VehicleSpeedInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_vehicle_speed_info());
+  VehicleBodyInfoConversion(msg_ptr->veh_body_info, proto_ptr->mutable_vehicle_body_info());
   
   proto_ptr->set_width(msg_ptr->prediction_obstacle.perception_obstacle.width);
   proto_ptr->set_length(msg_ptr->prediction_obstacle.perception_obstacle.length);
