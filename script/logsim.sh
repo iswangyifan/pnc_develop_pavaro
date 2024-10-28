@@ -156,10 +156,10 @@ if [ $control_cmd == true ]
     terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml use_sim_time:=true" &
 fi
 
-# if [ $planning_cmd == true ]
-#   then
-#     terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml use_sim_time:=true" &
-# fi
+if [ $planning_cmd == true ]
+  then
+    terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml use_sim_time:=true" &
+fi
 
 ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=t publish_clock:=false &
 
