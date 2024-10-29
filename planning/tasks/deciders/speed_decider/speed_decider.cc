@@ -936,16 +936,27 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     double t = i * unit_t;
     if (i > 0) {
       // 计算参考车速
-      speed_limit.GetSpeedLimitByS(s_current, &v_limit);
+      speed_limit.GetSpeedLimitByS(s_current, &v_limit); // map speed limit
       v_ref = std::fmin(v_limit, reference_line_info_->cruise_speed());
       if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
-        v_ref = std::fmax(v_ref, v_obs * 1.5);
+        double s_buffer = 3.0;
+        double s_ref = safe_distance + v * thw + s_buffer;
+        if (s_obs > s_ref) {
+          v_ref = std::fmax(v_ref, v_obs * 1.5);
+        } else {
+          v_ref = v_obs;
+        }
         // ADEBUG << "编队模式-速度决策-速度不进行限制";
       }
       // 计算期望跟车距离
-      double s_desired = safe_distance + std::fmax(0.0,
+      double s_desired;
+      if (std::fabs(v - v_obs) > 1.0) {
+        s_desired = safe_distance + std::fmax(0.0,
           v * thw + v * (v - v_obs) / 
           (2 * std::sqrt(max_acceleration * soft_deceleration) + kEpsilon));
+      } else {
+        s_desired = safe_distance + std::fmax(0.0, v * thw);
+      }
       double s = std::fmax(0.0, s_obs - s_current);
       // double s_follow = safe_distance + v * thw;
       // double s_brake = v * (v - v_obs) / (2 * 
