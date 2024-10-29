@@ -75,6 +75,9 @@ Obstacle::Obstacle(const std::string& id,
         pnc::Distance(prev.path_point(), cur.path_point());
     trajectory_points[i].mutable_path_point()->set_s(cumulative_s);
   }
+  if (is_lead_vehicle_ && trajectory_points.size() > 0) {
+    acceleration_ = GetPointAtTime(0).a();
+  }
 }
 
 pnc::TrajectoryPoint Obstacle::GetPointAtTime(

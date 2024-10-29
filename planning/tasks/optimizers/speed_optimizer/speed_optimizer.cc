@@ -146,6 +146,39 @@ bool SpeedOptimizer::Process(
       kine_lower_s = lower_kine_state_[i].s;
     }
 
+    if (LeadVehicle::Instance()->is_valided()) {
+      const auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
+      const auto& st_boundary = obstacle_ptr->st_boundary();
+      const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+      // const double lon_buffer = st_boundary.longitudinal_distance_buffer();
+      const double lon_buffer = 3.0;
+
+      double s_lower = 0.0;
+      double s_upper = 0.0;
+      if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper, lon_decision)) {
+        continue;
+      }
+      if (lon_decision.has_stop()) {
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+      } else if (lon_decision.has_follow()) {
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+      } else if (lon_decision.has_overtake() && s_lower > 0.1) {
+        s_lower_bound = std::fmax(s_lower_bound + lon_buffer, s_lower);
+      } else if (lon_decision.has_yield()) {
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+      }
+      if (kine_lower_s >= s_upper_bound) {
+        // ADEBUG << "using kinematic lower s as s_upper";
+        s_upper_bound = kine_lower_s + 1.0;
+      }
+      if (s_lower_bound > s_upper_bound) {
+        // AERROR << "s_lower_bound larger than s_upper_bound on STGraph";
+        // speed_data->clear();
+        // return false;
+        s_upper_bound = s_lower_bound + 1.0;
+      }
+    }
+
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
