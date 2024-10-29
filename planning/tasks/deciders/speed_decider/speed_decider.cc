@@ -1024,7 +1024,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     }
 
     bool s_obs_is_changed = false;
-    if (LeadVehicle::Instance()->is_valided() &&
+    if (LeadVehicle::Instance()->is_valided() && target_obstacle_ &&
       target_obstacle_->id() != LeadVehicle::Instance()->obstacle_ptr()->id()){
       // ADEBUG << "目标障碍物与领航车不同";
       auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
