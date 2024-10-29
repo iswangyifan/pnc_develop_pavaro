@@ -106,23 +106,22 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
   double leader_heading = LeadVehicle::Instance()->current_path_point().theta();
   pnc::SLPoint leader_sl;
   reference_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
-  double leader_left_lane_width = 3.75 / 2.0;
-  double leader_right_lane_width = 3.75 / 2.0;
-  reference_line_info->reference_line().GetLaneWidth(
-      leader_sl.s(), &leader_left_lane_width, &leader_right_lane_width);
 
   bool is_in_same_lane = false;
-  if (leader_lane_id == reference_line_info->reference_line().id()) {
+  if (cur_refrence_line_info &&
+      leader_lane_id == cur_refrence_line_info->reference_line().id()) {
     ADEBUG << "leader and ego in same lane, and have the same lane id";
     is_in_same_lane = true;
-  } else {
+  } else if (!cur_refrence_line_info) {
     if (ego_sl.l() > -ego_right_lane_width &&
-        ego_sl.l() < ego_left_lane_width &&
-        leader_sl.l() > -leader_right_lane_width &&
-        leader_sl.l() < leader_left_lane_width) {
+        ego_sl.l() < ego_left_lane_width) {
       ADEBUG << "leader and ego in same lane, checked by sl";
       is_in_same_lane = true;
+    } else {
+      ADEBUG << "leader and ego not in same lane";
     }
+  } else {
+    ADEBUG << "leader and ego not in same lane";
   }
 
   SLBoundary leader_sl_boundary;
@@ -144,6 +143,7 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
   double leader_speed = LeadVehicle::Instance()->speed();
   double speed_difference = (leader_speed - ego_speed) * 3.6;
   double front_bumper_distance = leader_end_s - ego_end_s;
+  double inter_distance = leader_start_s - ego_end_s;
 
   double time_headway = 0.0;
   if (ego_speed >= pnc::TruckConfigProvider::GetConfig()
@@ -158,7 +158,7 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
   // ADEBUG << "ego_end_s: " << ego_end_s << ", leader_start_s: " << leader_start_s
   //        << ", leader_end_s: " << leader_end_s
   //        << ", leader_s: " << leader_sl.s();
-  // ADEBUG << "leader, x: " << leader_xy.x() << ", y: " << leader_xy.y();
+
   bool has_blocking_obstacles = false;
   if (is_in_same_lane) {
     for (const auto* iter : frame->obstacles()) {
@@ -188,6 +188,7 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
          << ", speed_difference: " << speed_difference
          << ", heading_difference: " << heading_difference
          << ", front_bumper_distance: " << front_bumper_distance
+         << ", inter_distance: " << inter_distance
          << ", is_in_same_lane: " << is_in_same_lane
          << ", has_blocking_obstacles: " << has_blocking_obstacles;
 
@@ -197,7 +198,7 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
   join_platoon_status->set_time_headway(time_headway);
   join_platoon_status->set_speed_difference(speed_difference);
   join_platoon_status->set_heading_difference(heading_difference);
-  join_platoon_status->set_front_bumper_distance(front_bumper_distance);
+  join_platoon_status->set_front_bumper_distance(inter_distance);
   join_platoon_status->set_is_in_same_lane(is_in_same_lane);
   join_platoon_status->set_has_blocking_obstacles(has_blocking_obstacles);
 

@@ -1014,6 +1014,17 @@ void Frame::TrafficLightDecider() {
             right_reference_line_info_);
       }
     }
+    if (platoon_leader_reference_line_info_ != nullptr) {
+      pnc::SLPoint platoon_stop_line_center_sl;
+      if (!platoon_leader_reference_line_info_->reference_line().XYToSL(
+              std::get<2>(nearest_stop_line_), &platoon_stop_line_center_sl)) {
+        ADEBUG << "XYToSL in platoon reference line failed.";
+      } else {
+        planning::util::BuildStopDecision(
+            obstacle, platoon_stop_line_center_sl.s(), stop_distance,
+            platoon_leader_reference_line_info_);
+      }
+    }
   }
 }
 
