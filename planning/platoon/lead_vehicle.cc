@@ -164,7 +164,15 @@ void LeadVehicle::set_history_trajectory() {
   if (IsLeadVehicleLegal() == false) {
     histroy_trajectory_.clear();
     maneuver_types_.clear();
+    accumulate_s_.clear();
     return;
+  }
+
+  if (accumulate_s_.size() != histroy_trajectory_.size() ||
+      accumulate_s_.size() != maneuver_types_.size()) {
+    histroy_trajectory_.clear();
+    maneuver_types_.clear();
+    accumulate_s_.clear();
   }
 
   if (accumulate_s_.empty()) {
@@ -250,7 +258,7 @@ bool LeadVehicle::GenerateReferenceLine(
 
   if (IsOvertakeLeadVehicle(*reference_lines)) {
     AERROR << "Ego is overtake Lead vehicle.";
-    return false;
+    // return false;
   }
 
   double nearest_s = 0.0;
