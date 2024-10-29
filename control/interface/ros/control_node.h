@@ -22,8 +22,7 @@
 #include "rosbag2_cpp/writer.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "tf2_ros/transform_broadcaster.h"
-#include "visualization_msgs/msg/marker.hpp"
-#include "visualization_msgs/msg/marker_array.hpp"
+#include "control_msgs/msg/control_debug.hpp"
 
 class ControlNode : public rclcpp::Node {
  public:
@@ -47,10 +46,9 @@ class ControlNode : public rclcpp::Node {
   void GetVehicleBodyInfo(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
 
-  void ControlTrajectoriesVisualization(
+  void PublishControlDebug(
+      const deepway::control::LocalView& local_view,
       const deepway::control::ControlCommand& control_command);
-  void PlanningTrajectoriesVisualization(
-      const deepway::control::LocalView& local_view);
 
   void CreateReaders();
 
@@ -66,9 +64,7 @@ class ControlNode : public rclcpp::Node {
 //   rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
 //       trailer_angle_reader_;
 
-  // marker for predicted trajectory debug
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      marker_writer_;
+  rclcpp::Publisher<control_msgs::msg::ControlDebug>::SharedPtr control_debug_pub_;
 
   rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr control_writer_;
   rclcpp::TimerBase::SharedPtr control_timer_;
@@ -88,8 +84,6 @@ class ControlNode : public rclcpp::Node {
   std::shared_ptr<deepway::planning::ADCTrajectory> trajectory_ptr_;
   std::shared_ptr<deepway::pnc::Localization> localization_;
   std::shared_ptr<deepway::pnc::ChassisInfo> chassis_info_;
-
-  visualization_msgs::msg::MarkerArray marker_array_;
 
   bool fist_time_cal_ = true;
   double data_recorder_time_ = 0.0;
