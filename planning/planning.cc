@@ -545,21 +545,23 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   auto turn_signal =
       internal_->planning_status().lane_change_status().turn_signal();
 
+  pnc::ScenarioType scenario_type =
+      internal_->planning_status().scenario_status().scenario_type();
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
-  if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+  if (scenario_type == pnc::ScenarioType::PLATOON) {
     if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
         planning::PlatoonCommand::LEFT) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
-    } else if (PlatoonInstruction::Instance()
-                   ->command()
-                   .lane_change_direction() ==
+    } else if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
                planning::PlatoonCommand::RIGHT) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
     } else {
       turn_signal = pnc::TurnSignal::TURN_NONE;
     }
-  } else if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
+  }
+  
+  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
              stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
     turn_signal = pnc::TurnSignal::TURN_RIGHT;
   }
@@ -609,13 +611,11 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
 
   // emergency signal
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(false);
-  pnc::ScenarioType scenario_status =
-      internal_->planning_status().scenario_status().scenario_type();
   if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
-      scenario_status == pnc::ScenarioType::EMERGENCY_STOP) {
+      scenario_type == pnc::ScenarioType::EMERGENCY_STOP) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
         true);
-  } else if (scenario_status == pnc::ScenarioType::PLATOON) {
+  } else if (scenario_type == pnc::ScenarioType::PLATOON) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
         PlatoonInstruction::Instance()->command().emergency_light());
   } else {

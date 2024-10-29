@@ -176,9 +176,8 @@ void VehicleBodyInfoConversion(
 
   proto_ptr->set_hnp_work_status(static_cast<int>(msg.hnp_work_status));
   proto_ptr->set_sim_traffic_light(msg.sim_traffic_light);
-
   proto_ptr->set_left_turn_signal(msg.light_info.left_turnlight_status);
-  proto_ptr->set_left_turn_signal(msg.light_info.right_turnlight_status);
+  proto_ptr->set_right_turn_signal(msg.light_info.right_turnlight_status);
   proto_ptr->set_emergency_light_signal(msg.light_info.emergency_light);
 }
 
