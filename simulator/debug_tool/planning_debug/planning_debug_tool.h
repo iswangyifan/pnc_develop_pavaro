@@ -40,6 +40,7 @@
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
 #include "platoon_control_msgs/msg/platoon_state.hpp"
+#include "planning_msgs/msg/reference_lines.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -58,6 +59,12 @@ class DebugTool : public rclcpp::Node {
         this->create_subscription<planning_msgs::msg::Planning>(
             "/pnc/planning", 10,
             std::bind(&DebugTool::PlanningTrajCallback, this,
+                      std::placeholders::_1));
+
+    ref_lines_sub_ =
+        this->create_subscription<planning_msgs::msg::ReferenceLines>(
+            "/pnc/ref_lines", 10,
+            std::bind(&DebugTool::ReferenceLinesCallback, this,
                       std::placeholders::_1));
 
     origin_planning_traj_sub_ =
@@ -135,6 +142,10 @@ class DebugTool : public rclcpp::Node {
     lead_vehicle_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/lead_vehicle_model", 1);
+    
+    pub_debug_marker_ =
+      this->create_publisher<visualization_msgs::msg::MarkerArray>(
+          "/pnc/debug_marker", 10);
 
     planning_debug_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -236,6 +247,9 @@ class DebugTool : public rclcpp::Node {
   void LeadVehLocCallback(
       const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
 
+  void ReferenceLinesCallback(
+      const planning_msgs::msg::ReferenceLines::SharedPtr msg);
+
   std::string ToColorKeyWord(const float r, const float g, const float b);
 
   std::string ToLineTypeKeyWord(const uint val);
@@ -260,6 +274,10 @@ class DebugTool : public rclcpp::Node {
                   const std::string& lane_order,
                   const std::vector<deepway::pnc::Vec2d>& center_pts,
                   visualization_msgs::msg::MarkerArray* const marker_array);
+
+  void CalculateOverlapPoints(
+    const planning_msgs::msg::ReferenceLine& reference_line,
+    visualization_msgs::msg::MarkerArray* const marker_array);
 
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
@@ -290,6 +308,8 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr v2v_lead_loc_sub_;
 
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
+  rclcpp::Subscription<planning_msgs::msg::ReferenceLines>::SharedPtr ref_lines_sub_;
+
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_, lead_vehicle_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
@@ -300,6 +320,8 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
       planning_overlay_pub_,
       chassis_overlay_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      pub_debug_marker_;
 
   bool figure_has_opened = false;
   int row_num = 0;

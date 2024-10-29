@@ -24,6 +24,8 @@
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "perception_nn_msgs/msg/objects.hpp"
 #include "platoon_control_msgs/msg/platoon_state.hpp"
+#include "planning_msgs/msg/reference_lines.hpp"
+#include "common_msgs/msg/vehicle_signal.hpp"
 
 class PlanningNode : public rclcpp::Node {
  public:
@@ -67,13 +69,13 @@ class PlanningNode : public rclcpp::Node {
   void platoon_state_callback(
       const platoon_control_msgs::msg::PlatoonState::SharedPtr msg);
 
-  void PublishDebugMarker();
+  void PublishReferenceLins();
 
   void GetDestinationFromConfigs();
 
   void CalculateOverlapPoints(
       const deepway::planning::ReferenceLine& reference_line,
-      visualization_msgs::msg::MarkerArray* const marker_array);
+      planning_msgs::msg::ReferenceLine* const ref_line);
 
  private:
   // Subscription
@@ -106,8 +108,7 @@ class PlanningNode : public rclcpp::Node {
 
   // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      pub_debug_marker_;
+  rclcpp::Publisher<planning_msgs::msg::ReferenceLines>::SharedPtr pub_ref_lines_;
 
   // Timer
   rclcpp::TimerBase::SharedPtr timer_;

@@ -136,11 +136,11 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
   std::string planning_topic = "/pnc/planning";
   pub_planning_ =
       this->create_publisher<planning_msgs::msg::Planning>(planning_topic, 10);
-
-  std::string debug_marker_topic = "/pnc/debug_marker";
-  pub_debug_marker_ =
-      this->create_publisher<visualization_msgs::msg::MarkerArray>(
-          debug_marker_topic, 10);
+  
+  std::string ref_lines_topic = "/pnc/ref_lines";
+  pub_ref_lines_=
+      this->create_publisher<planning_msgs::msg::ReferenceLines>(
+          ref_lines_topic, 10);
 
   // Create Timer
   int cycle_time = static_cast<int>(1.0 / deepway::planning::FLAGS_planning_loop_rate * 1000.0);
@@ -390,76 +390,71 @@ void PlanningNode::traffic_lights_callback(
          << local_view_.traffic_lights->ShortDebugString();
 }
 
-void PlanningNode::PublishDebugMarker() {
-  auto pnc_loc = deepway::pnc::TruckStateProvider::localize_pose();
-  visualization_msgs::msg::MarkerArray debug_marker;
-  visualization_msgs::msg::Marker clear_marker;
-  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
-  debug_marker.markers.push_back(clear_marker);
-
-  //(2)refline marker
+void PlanningNode::PublishReferenceLins() {
+  static uint32_t sequence_num = 0;
+  planning_msgs::msg::ReferenceLines reference_lines;
+  reference_lines.common_header.timestamp_sec = deepway::pnc::Time::NowInSeconds();
+  reference_lines.common_header.module_name = "planning";
+  reference_lines.common_header.sequence_num = sequence_num++;
   auto reflines = deepway::planning::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
-    visualization_msgs::msg::Marker ref_marker;
-    ref_marker.header.frame_id = "vehicle";
-    if (FLAGS_use_utm_coordinate) {
-      ref_marker.header.frame_id = "local";
-    }
-    // ref_marker.header.stamp = this->get_clock()->now();
-    ref_marker.ns = "refline";
-    if (debug_marker.markers.empty()) {
-      ref_marker.id = 0;
-    } else {
-      ref_marker.id = debug_marker.markers.back().id + 1;
-    }
-    ref_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
-    ref_marker.action = visualization_msgs::msg::Marker::ADD;
-    ref_marker.scale.x = 0.1;
-    ref_marker.scale.y = 0.1;
-    ref_marker.scale.z = 0.1;
-    ref_marker.color.r = 0.5;
-    ref_marker.color.g = 1.0;
-    ref_marker.color.b = 0.0;
-    ref_marker.color.a = 0.3f;
+    planning_msgs::msg::ReferenceLine reference_line;
+    reference_line.id = std::stoi(iter->id());
     if (iter->platoon_property().type == 
           deepway::planning::PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
         iter->platoon_property().type == 
           deepway::planning::PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH) {
-      ref_marker.scale.x = 0.2f;
-      ref_marker.scale.y = 0.2f;
-      ref_marker.scale.z = 0.2f;
-      ref_marker.color.r = 1.0f;
-      ref_marker.color.g = 0.65f;
-      ref_marker.color.b = 0.0f;
-      ref_marker.color.a = 1.0f;
+      reference_line.type = planning_msgs::msg::ReferenceLine::LEAD_VEHICLE;
+      if (deepway::planning::LeadVehicle::Instance()->is_valided() &&
+          deepway::planning::LeadVehicle::Instance()->is_lane_change()) {
+        if (deepway::planning::LeadVehicle::Instance()->lane_change_direction() ==
+            deepway::pnc::TurnSignal::TURN_LEFT) {
+          reference_line.turn_signal = common_msgs::msg::VehicleSignal::TURN_LEFT;
+          reference_line.turn_point.x = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().x();
+          reference_line.turn_point.y = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().y();
+          reference_line.turn_theta = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().theta();
+        } else if (deepway::planning::LeadVehicle::Instance()->lane_change_direction() ==
+                   deepway::pnc::TurnSignal::TURN_RIGHT) {
+          reference_line.turn_signal = common_msgs::msg::VehicleSignal::TURN_RIGHT;
+          reference_line.turn_point.x = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().x();
+          reference_line.turn_point.y = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().y();
+          reference_line.turn_theta = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().theta();
+        } else {
+          reference_line.turn_signal = common_msgs::msg::VehicleSignal::TURN_NONE;
+        }
+      }
+    } else {
+      reference_line.type = planning_msgs::msg::ReferenceLine::LANE;
     }
 
     const auto& ref_points = iter->reference_points();
-    for (int i = 0; i < ref_points.size(); i++) {
-      geometry_msgs::msg::Point point;
-      point.x = ref_points[i].x() - pnc_loc.x;
-      point.y = ref_points[i].y() - pnc_loc.y;
-      // deepway::pnc::TransformVehicleToLocalCoord(
-      //     local_view_.localization->gloal_localize().x(),
-      //     local_view_.localization->gloal_localize().y(),
-      //     local_view_.localization->gloal_localize().theta(), &point.x,
-      //     &point.y);
-      ref_marker.points.emplace_back(std::move(point));
+    if (ref_points.empty()) {
+      reference_line.length = 0.0;
+    } else {
+      reference_line.length = ref_points.back().s() - ref_points.front().s();
     }
-    debug_marker.markers.push_back(ref_marker);
-    CalculateOverlapPoints(*iter, &debug_marker);
+    common_msgs::msg::Point2D point;
+    for (int i = 0; i < ref_points.size(); i++) {
+      point.x = ref_points[i].x();
+      point.y = ref_points[i].y();
+      reference_line.reference_points.emplace_back(point);
+    }
+
+    CalculateOverlapPoints(*iter, &reference_line);
+    reference_lines.reference_lines.emplace_back(std::move(reference_line));
   }
 
-  pub_debug_marker_->publish(debug_marker);
+  pub_ref_lines_->publish(reference_lines);
   deepway::planning::DataPool::Instance()->clear();
 }
 
 void PlanningNode::CalculateOverlapPoints(
     const deepway::planning::ReferenceLine& reference_line,
-    visualization_msgs::msg::MarkerArray* const marker_array) {
-  if (!marker_array) {
+    planning_msgs::msg::ReferenceLine* const ref_line) {
+  if (!ref_line) {
     return;
   }
+
   std::string id = reference_line.id();
   std::vector<double> overlaps = 
       deepway::planning::RoadTopologyHelper::Instance()->OverlapInfoRange(id);
@@ -468,36 +463,13 @@ void PlanningNode::CalculateOverlapPoints(
     return;
   }
 
-  visualization_msgs::msg::Marker marker;
-  marker.header.frame_id = "vehicle";
-  if (FLAGS_use_utm_coordinate) {
-    marker.header.frame_id = "local";
-  }
-  //marker.header.stamp = this->get_clock()->now();
-  marker.ns = "refline";
-  if (marker_array->markers.empty()) {
-    marker.id = 0;
-  } else {
-    marker.id = marker_array->markers.back().id + 1;
-  }
-  marker.type = visualization_msgs::msg::Marker::POINTS;
-  marker.action = visualization_msgs::msg::Marker::ADD;
-  marker.scale.x = 1.0;
-  marker.scale.y = 1.0;
-  marker.scale.z = 0.1;
-  marker.color.r = 0.8f;
-  marker.color.g = 1.0;
-  marker.color.b = 0.0;
-  marker.color.a = 0.8f;
-  
   for (const auto s : overlaps) {
     deepway::pnc::PathPoint point = reference_line.GetReferencePoint(s);
-    geometry_msgs::msg::Point pt;
+    common_msgs::msg::Point2D pt;
     pt.x = point.x();
     pt.y = point.y();
-    marker.points.emplace_back(std::move(pt));
+    ref_line->overlape_points.emplace_back(std::move(pt));
   }
-  marker_array->markers.push_back(marker);
 }
 
 void PlanningNode::GetDestinationFromConfigs() {
@@ -520,7 +492,7 @@ int PlanningNode::Run() {
   planning_msgs::msg::Planning planning_msg;
   deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
   pub_planning_->publish(planning_msg);
-  PublishDebugMarker();
+  PublishReferenceLins();
 
   // TODO(liuzhenhuan):Temp lane_change_trigger function
   if (lane_change_by_paddle_flag_) {
