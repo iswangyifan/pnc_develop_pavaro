@@ -8,6 +8,7 @@
 #include "common/frame/frame.h"
 #include "common/reference_line_info/reference_line_info.h"
 #include "common/speed/speed_limit.h"
+#include "common/planning_internal/planning_internal.h"
 
 namespace deepway {
 namespace planning {
@@ -16,7 +17,8 @@ class SpeedLimitDecider {
   SpeedLimitDecider(
       const StGraphDeciderConfig& st_graph_config,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info, 
-      Frame* const frame);
+      Frame* const frame,
+      const std::shared_ptr<PlanningInternal>& internal);
 
   bool GetSpeedLimit(SpeedLimit* const speed_limit);
 
@@ -35,6 +37,7 @@ class SpeedLimitDecider {
   std::deque<int> index_q_;
   int sliding_window_size_;
   double mean_filter_sum_ = 0.0;
+  std::shared_ptr<PlanningInternal> internal_;
 };
 
 } // namespace planning    

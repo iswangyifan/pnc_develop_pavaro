@@ -16,10 +16,12 @@ namespace planning {
 
 SpeedLimitDecider::SpeedLimitDecider(
     const StGraphDeciderConfig& st_graph_config,
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame)
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame,
+    const std::shared_ptr<PlanningInternal>& internal)
     : st_graph_config_(st_graph_config),
       reference_line_info_(reference_line_info),
-      frame_(frame) {}
+      frame_(frame),
+      internal_(internal) {}
 
 bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   const auto& reference_line = reference_line_info_->reference_line();
@@ -47,7 +49,9 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     double frenet_point_s = frenet_points.at(i).s();
     // speed limit from map
     double speed_limit_from_reference_line = 120.0 / 3.6;
-    if (FLAGS_enable_map_speed_limit) {
+    if (FLAGS_enable_map_speed_limit &&
+      (internal_->planning_status().platooning_status().pattern_type() != PatternType::PLATOON ||
+      internal_->planning_status().platooning_status().platoon_mode() != PlatoonMode::FOLLOW_MODE)) {
       if (!reference_line.GetSpeedLimitFromS(frenet_point_s,
                                            &speed_limit_from_reference_line)) {
         AERROR << "Error in get frenet points speed limit";

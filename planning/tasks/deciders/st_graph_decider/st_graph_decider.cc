@@ -91,7 +91,7 @@ bool StGraphDecider::Process(
 
   //2. Create speed limit along path
   SpeedLimitDecider speed_limit_decider(
-      st_graph_decider_config_, reference_line_info, frame);
+      st_graph_decider_config_, reference_line_info, frame, internal_);
   SpeedLimit speed_limit;
   if(!speed_limit_decider.GetSpeedLimit(&speed_limit)) {
     AERROR << "Failed to get speed limit";
