@@ -1624,12 +1624,12 @@ void DebugTool::PublishPlanningOverlayText() {
               << "\n";
   if (is_platoon) {
     planning_ss
-      << std::fixed << std::setprecision(2)
-      << "time headway: "
+      << std::fixed << std::setprecision(1)
+      << "THW: "
       << planning_traj_->join_platoon_status.time_headway << "s , "
       << "speed diff: "
       << planning_traj_->join_platoon_status.speed_difference << "kph , "
-      << "bumper dis: "
+      << "inter dist: "
       << planning_traj_->join_platoon_status.front_bumper_distance << "m \n"
       << (planning_traj_->join_platoon_status.is_in_same_lane ? "In Same Lane" : "Not In Same Lane")
       << " , "

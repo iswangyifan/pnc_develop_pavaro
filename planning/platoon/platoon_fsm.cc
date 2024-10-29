@@ -77,7 +77,9 @@ bool PatternFsm::Update(const pnc::PlatoonState& platoon_state) {
     }
   } else if (pattern_type_ == PatternType::PLATOON) {
     if (platoon_state.state() == pnc::PlatoonState::READY ||
-        platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_FAILURE) {
+        platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_OPERATION ||
+        platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_FAILURE ||
+        platoon_state.state() == pnc::PlatoonState::FAILURE) {
       pattern_type_ = PatternType::AUTONOMY;
     }
   }
