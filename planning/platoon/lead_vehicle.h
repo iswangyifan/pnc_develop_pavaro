@@ -77,9 +77,13 @@ class LeadVehicle {
     return is_lane_change_;
   }
 
-  TurnSignal lane_change_direction() const;
+  TurnSignal lane_change_direction() const {
+    return lane_change_direction_;
+  }
 
-  PathPoint& lane_change_start_point() const;
+  PathPoint lane_change_start_point() const {
+    return lane_change_start_point_;
+  }
 
   // ReferenceLine reference_line() const {
   //   return reference_line_;

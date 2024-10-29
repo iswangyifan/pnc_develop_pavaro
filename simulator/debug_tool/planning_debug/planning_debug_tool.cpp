@@ -569,6 +569,97 @@ void DebugTool::ChassisInfoCallback(
   }
 }
 
+void DebugTool::ReferenceLinesCallback(
+      const planning_msgs::msg::ReferenceLines::SharedPtr msg) {
+  visualization_msgs::msg::MarkerArray debug_marker;
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  debug_marker.markers.push_back(clear_marker);
+
+  for (auto iter = msg->reference_lines.begin(); iter != msg->reference_lines.end(); iter++) {
+    visualization_msgs::msg::Marker ref_marker;
+    ref_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      ref_marker.header.frame_id = "local";
+    }
+    // ref_marker.header.stamp = this->get_clock()->now();
+    ref_marker.ns = "refline";
+    if (debug_marker.markers.empty()) {
+      ref_marker.id = 0;
+    } else {
+      ref_marker.id = debug_marker.markers.back().id + 1;
+    }
+    ref_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    ref_marker.action = visualization_msgs::msg::Marker::ADD;
+    ref_marker.scale.x = 0.1;
+    ref_marker.scale.y = 0.1;
+    ref_marker.scale.z = 0.1;
+    ref_marker.color.r = 0.5;
+    ref_marker.color.g = 1.0;
+    ref_marker.color.b = 0.0;
+    ref_marker.color.a = 0.3f;
+    if (iter->type == planning_msgs::msg::ReferenceLine::LEAD_VEHICLE) {
+      ref_marker.scale.x = 0.2f;
+      ref_marker.scale.y = 0.2f;
+      ref_marker.scale.z = 0.2f;
+      ref_marker.color.r = 1.0f;
+      ref_marker.color.g = 0.65f;
+      ref_marker.color.b = 0.0f;
+      ref_marker.color.a = 1.0f;
+    }
+
+    const auto& ref_points = iter->reference_points;
+    for (int i = 0; i < ref_points.size(); i++) {
+      geometry_msgs::msg::Point point;
+      point.x = ref_points[i].x- x_1_;
+      point.y = ref_points[i].y - y_1_;
+      ref_marker.points.emplace_back(std::move(point));
+    }
+    debug_marker.markers.push_back(ref_marker);
+    CalculateOverlapPoints(*iter, &debug_marker);
+  }
+
+  pub_debug_marker_->publish(debug_marker);
+}
+
+void DebugTool::CalculateOverlapPoints(
+    const planning_msgs::msg::ReferenceLine& reference_line,
+    visualization_msgs::msg::MarkerArray* const marker_array) {
+  if (!marker_array) {
+    return;
+  }
+ 
+  visualization_msgs::msg::Marker marker;
+  marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    marker.header.frame_id = "local";
+  }
+  //marker.header.stamp = this->get_clock()->now();
+  marker.ns = "refline";
+  if (marker_array->markers.empty()) {
+    marker.id = 0;
+  } else {
+    marker.id = marker_array->markers.back().id + 1;
+  }
+  marker.type = visualization_msgs::msg::Marker::POINTS;
+  marker.action = visualization_msgs::msg::Marker::ADD;
+  marker.scale.x = 1.0;
+  marker.scale.y = 1.0;
+  marker.scale.z = 0.1;
+  marker.color.r = 0.8f;
+  marker.color.g = 1.0;
+  marker.color.b = 0.0;
+  marker.color.a = 0.8f;
+  
+  for (const auto point : reference_line.overlape_points) {
+    geometry_msgs::msg::Point pt;
+    pt.x = point.x - x_1_;
+    pt.y = point.y - y_1_;
+    marker.points.emplace_back(std::move(pt));
+  }
+  marker_array->markers.push_back(marker);
+}
+
 void DebugTool::PredictionObstaclesCallback(
     const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg) {
   visualization_msgs::msg::MarkerArray marker_array;
