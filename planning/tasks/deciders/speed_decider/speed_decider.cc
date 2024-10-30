@@ -1010,54 +1010,102 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     v += + acc_desired * unit_t;
     v = std::fmax(v, 0.0);
 
-    ADEBUG << "t, s_obs, v_obs, a_obs: " 
-           << t << ", " 
-           << s_obs << ", " 
-           << v_obs << ", " 
-           << a_obs;
-    if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
-      v_obs = leading_vehicle->GetPointAtTime(t).v();
-      a_obs = leading_vehicle->GetPointAtTime(t).a();
-      s_obs += std::fmax(v_obs * unit_t + 0.5 * a_obs * unit_t * unit_t, 0.0);
-    } else {
-      s_obs += v_obs * unit_t;
-    }
+    if (i != dimension_t) {
+      ADEBUG << "t, s_obs, v_obs, a_obs: " 
+            << t << ", " 
+            << s_obs << ", " 
+            << v_obs << ", " 
+            << a_obs;
+      if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
+        v_obs = leading_vehicle->GetPointAtTime(t).v();
+        a_obs = leading_vehicle->GetPointAtTime(t).a();
+        s_obs += std::fmax(v_obs * unit_t + 0.5 * a_obs * unit_t * unit_t, 0.0);
+      } else {
+        s_obs += v_obs * unit_t;
+      }
 
-    bool s_obs_is_changed = false;
-    if (LeadVehicle::Instance()->is_valided() && target_obstacle_ &&
-      target_obstacle_->id() != LeadVehicle::Instance()->obstacle_ptr()->id()){
-      // ADEBUG << "目标障碍物与领航车不同";
-      auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
-      SLBoundary leader_sl_boundary;
-      double s_obs_leader, v_obs_leader, a_obs_leader;
-      if(reference_line_info_->reference_line().GetSLBoundary(
-          obstacle_ptr->bounding_box(), &leader_sl_boundary)) {
-        s_obs_leader = leader_sl_boundary.start_s() - 
-            reference_line_info_->tractor_sl_boundary().end_s();
-        v_obs_leader = obstacle_ptr->GetPointAtTime(t).v();
-        a_obs_leader = obstacle_ptr->GetPointAtTime(t).a();
-        s_obs_leader += 
-            std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
-        // ADEBUG << "s_obs_leader, s_obs: " << s_obs_leader << ", " << s_obs;
-        if (s_obs_leader <= s_obs) {
-          // ADEBUG << t + unit_t << "秒, 替换为V2V领航车";
-          s_obs = s_obs_leader;
-          v_obs = v_obs_leader;
-          a_obs = a_obs_leader;
-          s_obs_is_changed = true;
+      
+      bool s_obs_is_changed = false;
+      if (LeadVehicle::Instance()->is_valided() && target_obstacle_) {
+        if (target_obstacle_->id() != LeadVehicle::Instance()->obstacle_ptr()->id()) {
+          // 目标障碍物与V2V头车重叠，目标障碍物非头车
+          auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
+          SLBoundary leader_sl_boundary;
+          double s_obs_leader, v_obs_leader, a_obs_leader;
+          if(reference_line_info_->reference_line().GetSLBoundary(
+              obstacle_ptr->bounding_box(), &leader_sl_boundary)) {
+            s_obs_leader = leader_sl_boundary.start_s() - 
+                reference_line_info_->tractor_sl_boundary().end_s();
+            v_obs_leader = obstacle_ptr->GetPointAtTime(t).v();
+            a_obs_leader = obstacle_ptr->GetPointAtTime(t).a();
+            s_obs_leader += 
+                std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
+            // ADEBUG << "s_obs_leader, s_obs: " << s_obs_leader << ", " << s_obs;
+            if (s_obs_leader <= s_obs) {
+              // ADEBUG << t + unit_t << "秒, 替换为V2V领航车";
+              s_obs = s_obs_leader;
+              v_obs = v_obs_leader;
+              a_obs = a_obs_leader;
+              s_obs_is_changed = true;
+            }
+          }
+        } else {
+          // 障碍物与V2V头车重叠，目标障碍物是头车
+          double longitudinal_acc_upper_bound = pnc::TruckStateProvider::GetMaxAcceleration();
+          double s_upper_bound = 
+              frame_->planning_start_point().v() * FLAGS_trajectory_time_length +
+              0.5 * longitudinal_acc_upper_bound * FLAGS_trajectory_time_length * 
+              FLAGS_trajectory_time_length;
+          double v_with_s_upper_bound = 0.0;
+          bool s_upper_bound_is_changed = false;
+          for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+            const auto& st_boundary = obstacle_ptr->st_boundary();
+            const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+            if (lon_decision.has_stop() || lon_decision.has_follow()) {
+              double s_lower = 0.0;
+              double s_upper = 0.0;
+              if (!st_boundary.GetUnblockSRange(t + unit_t, s_lower, s_upper, lon_decision)) {
+                continue;
+              }
+              if (s_upper <= s_upper_bound) {
+                s_upper_bound_is_changed = true;
+                s_upper_bound = s_upper;
+                if (FLAGS_use_utm_coordinate) {
+                  auto localize_pose = pnc::TruckStateProvider::localize_pose();
+                  double heading_diff = obstacle_ptr->perception_obstacle().heading() - localize_pose.heading;
+                  v_with_s_upper_bound = obstacle_ptr->speed() * std::cos(heading_diff);
+                } else {
+                  v_with_s_upper_bound = obstacle_ptr->speed() * 
+                      std::cos(obstacle_ptr->perception_obstacle().heading());
+                }
+                // ADEBUG << "id, s_upper_bound, v_with_s_upper_bound: " 
+                //       << obstacle_ptr->id() << ", "
+                //       << s_upper_bound << ", "
+                //       << v_with_s_upper_bound;
+              }
+            }
+          }
+          if (s_upper_bound_is_changed && s_upper_bound <= s_obs) {
+            // ADEBUG << t + unit_t << "秒, 替换为感知领航车";
+            s_obs = s_upper_bound;
+            v_obs = v_with_s_upper_bound;
+            a_obs = 0;
+            s_obs_is_changed = true;
+          }
         }
       }
-    }
 
-    if (!s_obs_is_changed && 
-        leading_vehicle_st_boundary != nullptr && 
-        !leading_vehicle_st_boundary->is_leading_vehicle() &&
-        t > leading_vehicle_st_boundary->max_t()) {
-      s_obs = 300.0;
-      v_obs = reference_line_info_->cruise_speed();
-      obs_id = "";
-      leading_vehicle_st_boundary = nullptr;
-      ADEBUG << t << "秒前方车辆消失, 替换为虚拟领航车";
+      // 障碍物消失的处理
+      if (!s_obs_is_changed && 
+          leading_vehicle_st_boundary != nullptr && 
+          !leading_vehicle_st_boundary->is_leading_vehicle() &&
+          t > leading_vehicle_st_boundary->max_t()) {
+        s_obs = 300.0;
+        v_obs = reference_line_info_->cruise_speed();
+        obs_id = "";
+        leading_vehicle_st_boundary = nullptr;
+        ADEBUG << t << "秒前方车辆消失, 替换为虚拟领航车";
+      }
     }
   }
   // 更新速度数据
