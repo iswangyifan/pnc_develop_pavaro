@@ -75,8 +75,7 @@ void LeadVehicle::set_current_localize() {
 
 void LeadVehicle::IsValied() {
   if (std::fabs(current_path_point_.x()) < pnc::kMathEpsilon &&
-      std::fabs(current_path_point_.y()) < pnc::kMathEpsilon &&
-      std::fabs(current_path_point_.theta()) < pnc::kMathEpsilon) {
+      std::fabs(current_path_point_.y()) < pnc::kMathEpsilon) {
     is_valided_ = false;
   }
 }
@@ -452,18 +451,33 @@ void LeadVehicle::PolynomialPathFromCartesian() {
       histroy_trajectory_.front().y() - origin_.y(),
       std::tan(histroy_trajectory_.front().theta()));
 
-  SXYPoint pt;
   double streight_line_k = std::tan(ego_heading_);
-  for (double x = -kRetainLength; x < 0.0; x += 0.2) {
-    pt.x = x + origin_.x();
-    pt.y = streight_line_k * x + origin_.y();
-    if (supplement_points_.empty()) {
-      pt.s = 0.0;
-    } else {
-      pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
-                                                      pt.y - supplement_points_.back().y);
+  if (streight_line_k >= 0.0) {
+    SXYPoint pt;
+    for (double x = -kRetainLength; x < 0.0; x += 0.2) {
+      pt.x = x + origin_.x();
+      pt.y = streight_line_k * x + origin_.y();
+      if (supplement_points_.empty()) {
+        pt.s = 0.0;
+      } else {
+        pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
+                                                        pt.y - supplement_points_.back().y);
+      }
+      supplement_points_.emplace_back(pt);
     }
-    supplement_points_.emplace_back(pt);
+  } else {
+    SXYPoint pt;
+    for (double x = kRetainLength; x > 0.0; x -= 0.2) {
+      pt.x = x + origin_.x();
+      pt.y = streight_line_k * x + origin_.y();
+      if (supplement_points_.empty()) {
+        pt.s = 0.0;
+      } else {
+        pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
+                                                        pt.y - supplement_points_.back().y);
+      }
+      supplement_points_.emplace_back(pt);
+    }
   }
 
   if (!supplement_points_.empty() && (supplement_points_.back().s > kRetainLength)) {
@@ -483,16 +497,32 @@ void LeadVehicle::PolynomialPathFromCartesian() {
   }
 
   double max_x = histroy_trajectory_.front().x() - origin_.x();
-  for (double x = 0.0; x < max_x; x += 0.2) {
-    pt.x = x + origin_.x();
-    pt.y = x * (x * (x * coeffs(3) + coeffs(2)) + coeffs(1)) + coeffs(0) + origin_.y();
-    if (supplement_points_.empty()) {
-      pt.s = 0.0;
-    } else {
-      pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
-                                                      pt.y - supplement_points_.back().y);
+  if (max_x >= 0.0) {
+    SXYPoint pt;
+    for (double x = 0.0; x < max_x; x += 0.2) {
+      pt.x = x + origin_.x();
+      pt.y = x * (x * (x * coeffs(3) + coeffs(2)) + coeffs(1)) + coeffs(0) + origin_.y();
+      if (supplement_points_.empty()) {
+        pt.s = 0.0;
+      } else {
+        pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
+                                                        pt.y - supplement_points_.back().y);
+      }
+      supplement_points_.emplace_back(pt);
     }
-    supplement_points_.emplace_back(pt);
+  } else {
+    SXYPoint pt;
+    for (double x = 0.0; x > max_x; x -= 0.2) {
+      pt.x = x + origin_.x();
+      pt.y = x * (x * (x * coeffs(3) + coeffs(2)) + coeffs(1)) + coeffs(0) + origin_.y();
+      if (supplement_points_.empty()) {
+        pt.s = 0.0;
+      } else {
+        pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
+                                                        pt.y - supplement_points_.back().y);
+      }
+      supplement_points_.emplace_back(pt);
+    }
   }
 }
 
