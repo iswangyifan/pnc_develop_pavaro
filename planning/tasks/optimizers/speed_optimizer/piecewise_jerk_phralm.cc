@@ -268,12 +268,22 @@ double PiecewiseJerkPhrAlm::CostGradOfStateVariables(const int k,
   // 1. primal object function cost and gradient
   //  s- s_ref
   double s_error = x(0) / scale_factor_[0]  - s_ref_[k];
-  cost += weight_s_ref_ * s_error * s_error;
-  grad_x(0) = 2 * weight_s_ref_ * s_error / scale_factor_[0];
+  if (k != num_of_knots_ - 1) {
+    cost += weight_s_ref_ * s_error * s_error;
+    grad_x(0) = 2 * weight_s_ref_ * s_error / scale_factor_[0];
+  } else {
+    cost += weight_s_ref_ * 1e4 * s_error * s_error;
+    grad_x(0) = 2 * weight_s_ref_ * 1e4 * s_error / scale_factor_[0];
+  }
   // v - v_ref
   double ds_error = x(1) / scale_factor_[1] - ds_ref_[k];
-  cost += weight_ds_ref_ * ds_error * ds_error;
-  grad_x(1) = 2 * weight_ds_ref_ * ds_error / scale_factor_[1];
+  if (k != num_of_knots_ - 1) {
+    cost += weight_ds_ref_ * ds_error * ds_error;
+    grad_x(1) = 2 * weight_ds_ref_ * ds_error / scale_factor_[1];
+  } else {
+    cost += weight_ds_ref_ * 1e4 * ds_error * ds_error;
+    grad_x(1) = 2 * weight_ds_ref_ * 1e4 * ds_error / scale_factor_[1];
+  }
   // ac
   cost += weight_a_c_ * x(1) * x(1) / scale_factor_[1] / scale_factor_[1] *
           std::fabs(kappa_ref_[k]);
