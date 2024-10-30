@@ -1970,9 +1970,9 @@ void DebugTool::PublishChassisOverlayText() {
     double speed = std::hypot(pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x, 
                               pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.y);
     double acceleration = pre_lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x;
-    if (v2v_lead_veh_loc_) {
-      acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
-    }
+    // if (v2v_lead_veh_loc_) {
+    //   acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
+    // }
     std::string maneuver;
     for (const auto& traj : pre_lead_vehicle_->prediction_obstacle.prediction_trajectory) {
       if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::UNKNOWN) {
