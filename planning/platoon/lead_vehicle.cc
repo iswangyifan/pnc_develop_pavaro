@@ -452,7 +452,8 @@ void LeadVehicle::PolynomialPathFromCartesian() {
       std::tan(histroy_trajectory_.front().theta()));
 
   double streight_line_k = std::tan(ego_heading_);
-  if (streight_line_k >= 0.0) {
+  double max_x = histroy_trajectory_.front().x() - origin_.x();
+  if (max_x >= 0.0) {
     SXYPoint pt;
     for (double x = -kRetainLength; x < 0.0; x += 0.2) {
       pt.x = x + origin_.x();
@@ -496,7 +497,7 @@ void LeadVehicle::PolynomialPathFromCartesian() {
     }
   }
 
-  double max_x = histroy_trajectory_.front().x() - origin_.x();
+  
   if (max_x >= 0.0) {
     SXYPoint pt;
     for (double x = 0.0; x < max_x; x += 0.2) {
