@@ -27,6 +27,7 @@
 #include "common/math/smoothness/cubic_spline_smoother.h"
 #include "common/obstacle/obstacle.h"
 #include "common/math/box2d.h"
+#include "common/truck_config/truck_config_provider.h"
 
 
 namespace deepway {
@@ -48,6 +49,7 @@ class LeadVehicle {
   using Vec2d = pnc::Vec2d;
   using TruckStateProvider = pnc::TruckStateProvider;
   using TurnSignal = pnc::TurnSignal;
+  using TruckConfigProvider = pnc::TruckConfigProvider;
 
   struct LaneChangeProperty {
     bool is_lane_change = false;
@@ -177,7 +179,8 @@ class LeadVehicle {
       double* const sampled_end_s);
 
   void SetReferenceLineProperties(
-      ReferenceLine* const reference_line);
+      ReferenceLine* const reference_line,
+      const bool has_map);
 
   void RemoveLastSupplementPoints(const double s);
 

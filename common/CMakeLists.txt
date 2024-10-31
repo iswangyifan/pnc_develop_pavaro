@@ -57,8 +57,11 @@ set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
 file(GLOB PNC_COMMON_FILES
      */*.c
      */*.cc
+     */*/*.c
      */*/*.cc
+     */*/*/*.c
      */*/*/*.cc
+     */*/*/*/*.c
      */*/*/*/*.cc 
      #${proto_gen_folder}/*.pb.cc
 )

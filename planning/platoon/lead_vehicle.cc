@@ -9,6 +9,7 @@
 #include "common/util/coordinate.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include "pnc_map/pure_pursuite_controller.h"
+#include "common/third_party/dubins/dubins.h"
 
 namespace deepway {
 namespace planning {
@@ -288,7 +289,9 @@ bool LeadVehicle::GenerateReferenceLine(
 
   CalculateLaneChangeProperty(*reference_lines, path_points);
   reference_line_.set_path_points(path_points);
-  SetReferenceLineProperties(&reference_line_);
+
+  bool has_map = reference_lines->empty() ? false : true;
+  SetReferenceLineProperties(&reference_line_, has_map);
 
   reference_lines->push_back(reference_line_);
   return true;
@@ -444,16 +447,23 @@ void LeadVehicle::FindLaneOfLeadVehicle(
 
 void LeadVehicle::PolynomialPathFromCartesian() {
   supplement_points_.clear();
-
-  auto coeffs = CalculateCubicPolyCurve(
-      0.0, 0.0, std::tan(ego_heading_),
-      histroy_trajectory_.front().x() - origin_.x(),
-      histroy_trajectory_.front().y() - origin_.y(),
-      std::tan(histroy_trajectory_.front().theta()));
+  double turn_radius = TruckConfigProvider::GetConfig().tractor_config().wheel_base() / 
+                          std::tan(TruckConfigProvider::GetConfig().tractor_config().max_steer_angle() / 
+                              TruckConfigProvider::GetConfig().tractor_config().steer_ratio() / 180.0 * M_PI);
+  
+  double ego_theta = pnc::NormalizeAngle(ego_heading_);
+  double lead_theta = pnc::NormalizeAngle(histroy_trajectory_.front().theta());
+  double q0[] = {0, 0, ego_theta};
+  double q1[] = {histroy_trajectory_.front().x() - origin_.x(), 
+                 histroy_trajectory_.front().y() - origin_.y(),
+                 lead_theta};
+  pnc::dubins::DubinsPath path;
+  pnc::dubins::dubins_shortest_path(&path, q0, q1, turn_radius * 2.0);
+  std::vector<pnc::dubins::DubinsPathPoint> dubins_path;
+  pnc::dubins::dubins_path_sample_many(&path, 0.2, &dubins_path);
 
   double streight_line_k = std::tan(ego_heading_);
-  double max_x = histroy_trajectory_.front().x() - origin_.x();
-  if (max_x >= 0.0) {
+  if (-M_PI_2 < ego_theta &&  ego_theta < M_PI_2) {
     SXYPoint pt;
     for (double x = -kRetainLength; x < 0.0; x += 0.2) {
       pt.x = x + origin_.x();
@@ -497,33 +507,17 @@ void LeadVehicle::PolynomialPathFromCartesian() {
     }
   }
 
-  
-  if (max_x >= 0.0) {
-    SXYPoint pt;
-    for (double x = 0.0; x < max_x; x += 0.2) {
-      pt.x = x + origin_.x();
-      pt.y = x * (x * (x * coeffs(3) + coeffs(2)) + coeffs(1)) + coeffs(0) + origin_.y();
-      if (supplement_points_.empty()) {
-        pt.s = 0.0;
-      } else {
-        pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
-                                                        pt.y - supplement_points_.back().y);
-      }
-      supplement_points_.emplace_back(pt);
+  SXYPoint pt;
+  for (const auto& point : dubins_path) {
+    pt.x = point.x + origin_.x();
+    pt.y = point.y + origin_.y();
+    if (supplement_points_.empty()) {
+      pt.s = 0.0;
+    } else {
+      pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
+                                                      pt.y - supplement_points_.back().y);
     }
-  } else {
-    SXYPoint pt;
-    for (double x = 0.0; x > max_x; x -= 0.2) {
-      pt.x = x + origin_.x();
-      pt.y = x * (x * (x * coeffs(3) + coeffs(2)) + coeffs(1)) + coeffs(0) + origin_.y();
-      if (supplement_points_.empty()) {
-        pt.s = 0.0;
-      } else {
-        pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
-                                                        pt.y - supplement_points_.back().y);
-      }
-      supplement_points_.emplace_back(pt);
-    }
+    supplement_points_.emplace_back(pt);
   }
 }
 
@@ -779,14 +773,19 @@ void LeadVehicle::SmoothPointsSample(
 }
 
 void LeadVehicle::SetReferenceLineProperties(
-    ReferenceLine* const reference_line) {
+    ReferenceLine* const reference_line,
+    const bool has_map) {
   // ID
   reference_line->set_id(std::to_string(virtual_lane_id_));
   reference_line->set_left_lane_id("");
   reference_line->set_right_lane_id("");
 
   // Width infos
-  reference_line->set_lane_width(3.75);
+  if (has_map) {
+    reference_line->set_lane_width(4.5);
+  } else {
+    reference_line->set_lane_width(10.0);
+  }
 
   // speed infos
   reference_line->set_min_speed_limit(0.0 / 3.6);
