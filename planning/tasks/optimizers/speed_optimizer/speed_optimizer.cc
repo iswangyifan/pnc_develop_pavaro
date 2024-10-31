@@ -295,7 +295,7 @@ bool SpeedOptimizer::Process(
     if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
       double obs_v = target_obstacle_->speed();
       upper_bound = std::fmax(upper_bound, obs_v * 1.5);
-      // ADEBUG << "编队模式-速度优化-速度不进行限制";
+      // ADEBUG << "platoon-speed optimizer-no speed limit";
     }
     ds_bounds_.emplace_back(0.0, upper_bound);
   }
@@ -460,7 +460,7 @@ SpeedOptimizerWeights SpeedOptimizer::LookupOptimizerWights() {
   if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
     thw = PlatoonInstruction::Instance()->command().time_headway();
     safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
-    ADEBUG << "编队模式-速度规划-时距和最小跟车距离: " << thw << ", " << safe_distance;
+    ADEBUG << "platoon-speed optimizer-thw and s0: " << thw << ", " << safe_distance;
   }
   double desired_distance = init_v * thw + safe_distance;
   double delta_s = obs_distance - desired_distance;

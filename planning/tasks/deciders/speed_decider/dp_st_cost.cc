@@ -94,13 +94,12 @@ bool DpStCost::InKeepClearRange(double s) const {
   return false;
 }
 
-// 障碍物cost
 double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
 
   // double thw = FLAGS_longitudinal_follow_time_gap;
   double safe_distance = FLAGS_longitudinal_safe_distance;
 
-  // TODO：参数需要从proto读取
+  // TODO： get for proto
   static constexpr double obstalce_weight = 1.0;
   static constexpr double default_obstacle_cost = 1e4;
 
@@ -118,11 +117,10 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
   // thw_ratio = pnc::Clamp(thw_ratio, 0.0, 1.0);
 
   for (const auto* obstacle : obstacles_.Items()) {
-    // 交通灯
     if (obstacle->is_virtual()) {
       safe_distance = 1.0;
     }
-    // TODO: 这个stop的是否放开
+    // TODO: 
     // if (obstacle->longitudinal_decision().has_stop()) {
     //   ADEBUG << "id " << obstacle->id() << " has stop";
     //   continue;
@@ -163,7 +161,6 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
     if (obstacle->is_virtual() && 
         t == FLAGS_trajectory_time_length && 
         curr_speed > obs_speed + 1.0) {
-      // ADEBUG << "终端速度超过静止障碍物速度，发生碰撞";
       return kInf;
     }
     if (s < s_lower) {
@@ -198,28 +195,25 @@ double DpStCost::GetObstacleCost(const StGraphPoint& st_graph_point) {
   return cost * unit_t_;
 }
 
-// 空间潜在cost
 double DpStCost::GetSpatialPotentialCost(const StGraphPoint& st_graph_point) {
-  // TODO：参数需要从proto读取
+  // TODO： get for proto
   static constexpr double spatial_potential_penalty = 0.0; // 1.0e2
   return (total_s_ - st_graph_point.point().s()) * spatial_potential_penalty;
 }
 
-// 参考cost
 double DpStCost::GetReferenceCost(const STPoint& point,
                                   const STPoint& reference_point) const {
-  // TODO：参数需要从proto读取
+  // TODO： get for proto
   static constexpr double reference_weight = 0.0;
   return reference_weight * (point.s() - reference_point.s()) * 
          (point.s() - reference_point.s()) * unit_t_;
 }
 
-// 速度cost
 double DpStCost::GetSpeedCost(const STPoint& first, 
                               const STPoint& second,
                               const double speed_limit,
                               const double cruise_speed) const {
-  // TODO：参数需要从proto读取
+  // TODO： get for proto
   static constexpr double keep_clear_low_speed_penalty = 10.0;
   static constexpr double default_speed_cost = 1.0e3;
   static constexpr double exceed_speed_penalty = 1.0e3;
@@ -232,7 +226,7 @@ double DpStCost::GetSpeedCost(const STPoint& first,
     return kInf;
   }
 
-  // 大于速度限制的要进行剪枝，否则会导致优化与粗解的差别过大
+  // speed limit
   if (init_point_.v() < (speed_limit + 1 / 3.6) && 
       speed > (speed_limit + 1 / 3.6)) {
     return kInf;
@@ -267,7 +261,6 @@ double DpStCost::GetSpeedCost(const STPoint& first,
 
 }
 
-// 加速度cost
 double DpStCost::GetAccelCost(const double accel) {
   double cost = 0.0;
   static constexpr double kEpsilon = 0.1;
@@ -318,7 +311,7 @@ double DpStCost::GetAccelCostByThreePoints(const STPoint& first,
 
 // jerk cost
 double DpStCost::GetJerkCost(const double jerk) {
-  // TODO：参数需要从proto读取
+  // TODO： get for proto
   static constexpr double positive_jerk_coeff = 1.0;
   static constexpr double negative_jerk_coeff = 1.0;
 
