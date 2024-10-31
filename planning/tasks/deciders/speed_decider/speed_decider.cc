@@ -72,7 +72,7 @@ bool SpeedDecider::Process(
   //   return false;
   // }
 
-  // 参数初始化
+  // parameter initialization
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
   PathDecision* path_decision = reference_line_info_->path_decision();
   const pnc::TrajectoryPoint& planning_start_point = frame_->planning_start_point();
@@ -85,7 +85,7 @@ bool SpeedDecider::Process(
   stop_obstacle_ = nullptr;
   is_simulation_completed_ = false;
 
-  // 编队信息
+  // platoon information
   if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
       internal_->planning_status().platooning_status().platoon_mode() == PlatoonMode::FOLLOW_MODE) {
     auto command = PlatoonInstruction::Instance()->command();
@@ -98,7 +98,7 @@ bool SpeedDecider::Process(
   }
 
 
-  // DP搜索
+  // DP search
   SpeedData* speed_data = reference_line_info_->mutable_speed_data();
   if (!st_graph.Search(speed_data)) {
     AERROR << "failed to solve with DP.";
@@ -108,20 +108,20 @@ bool SpeedDecider::Process(
     }
   }
 
-  // 速度决策
+  // speed decision
   if (!MakeObjectsDecision(speed_data)) {
     AERROR << "Make Objects Decision failed";
     return false;
   }
 
-  // IDM模型仿真优化
+  // IDM model
   FindTargetObstacle();
   if (!OnLaneForwardSimulation(speed_data)) {
       AERROR << "failed to solve with on lane forward simulation.";
       return false;
   }
 
-  // 重采样
+  // resample
   if (!ResampleSpeedData(speed_data)) {
     AERROR << "Resample speed data failed";
     return false;
@@ -248,19 +248,19 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
           mutable_obstacle->mutable_longitudinal_decision();
       UpdateObjectStopDecision(st_boundary, stop_decision);
     } else {
-      // ADEBUG << "领航车纵向决策";
+      // ADEBUG << "leading vehicle longitudinal decision";
       if (IsFollowTooClose(*mutable_obstacle)) {
         ObjectDecisionType stop_decision;
         *stop_decision.mutable_stop() =
             GenerateObjectStopDecision(st_boundary, *mutable_obstacle);
         mutable_obstacle->set_longitudinal_decision(stop_decision);
-        ADEBUG << "领航车纵向决策-sotp";
+        ADEBUG << "leading vehicle longitudinal decision: sotp";
       } else {
         ObjectDecisionType follow_decision;
         *follow_decision.mutable_follow() =
             GenerateObjectFollowDecision(st_boundary);
         mutable_obstacle->set_longitudinal_decision(follow_decision);
-        ADEBUG << "领航车纵向决策-follow";
+        ADEBUG << "leading vehicle longitudinal decision: follow";
       }
     }
 
@@ -672,7 +672,7 @@ bool SpeedDecider::FindTargetObstacle() {
 
   if (LeadVehicle::Instance()->is_valided()) {
     auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
-    ADEBUG << "领航车可用, id: " << obstacle_ptr->id();
+    ADEBUG << "leading vehicle is valid, id: " << obstacle_ptr->id();
     const auto& st_boundary = obstacle_ptr->st_boundary();
     if (!st_boundary.IsEmpty()) {
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
@@ -686,10 +686,10 @@ bool SpeedDecider::FindTargetObstacle() {
           target_obstacle_ = obstacle_ptr;
         }
       } else {
-        AERROR << "领航车无纵向决策";
+        AERROR << "leading vehicle has not longitudinal decision";
       }
     } else {
-      AERROR << "领航车st_boundary为空";
+      AERROR << "leading vehicle' st_boundary is empty";
     }
   }
 
@@ -733,7 +733,7 @@ double SpeedDecider::CalThwRatio(std::string obs_id) {
 }
 
 bool SpeedDecider::HasKmerge() {
-  // 合并车道距离多远
+  // merge distance
   pnc::SLPoint truck_sl;
   pnc::Vec2d truck_xy{frame_->planning_start_point().path_point().x(),
                       frame_->planning_start_point().path_point().y()};
@@ -745,10 +745,9 @@ bool SpeedDecider::HasKmerge() {
       current_id, truck_sl.s(), &dist_backward, &dist_forward);
   ADEBUG << "dist_forward: " << dist_forward;
   if (dist_forward > 50.0) {
-    ADEBUG << "距离合并点超过50m, 非合并场景";
     return false;
   }
-  // 左合并还是右合并，更新左右考虑的障碍物范围（合并车道场景）
+  // merge on the left or right
   auto left_reference_line_info = frame_->GetLeftReferenceLineInfo();
   auto right_reference_line_info = frame_->GetRightReferenceLineInfo();
   std::string ego_lane_id = reference_line_info_->path_id();
@@ -779,11 +778,6 @@ bool SpeedDecider::HasKmerge() {
   return false;
 }
 
-/******
- * 交互推演求解：
- * 1.IDM模型计算加速度
- * 2.更新状态
- ******/
 bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   if (is_simulation_completed_) {
     return true;
@@ -799,12 +793,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
   ego_front_edge_to_center = ego_front_edge_to_center + truck_sl.s();
 
-  // 确定领航车
+  // get leading vehicle
   Obstacle* leading_vehicle = nullptr;
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
   const auto& speed_limit = st_graph_data.speed_limit();
   if (target_obstacle_ == nullptr) {
-    // DP求解失败，没有纵向决策，需要筛选领航车
     for (const auto* boundary : st_graph_data.st_boundaries()) {
       Obstacle* obstacle = nullptr;
       if (boundary->is_leading_vehicle()) { 
@@ -812,10 +805,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       } else {
         obstacle = path_decision->Find(boundary->id());
       }
-      // ADEBUG << "交互障碍物-id, maneuver_type: " 
-      //       << boundary->id() << ", "
-      //       << path_decision->Find(boundary->id())->maneuver_type();
-      
       if (leading_vehicle == nullptr && 
           obstacle != nullptr &&
           obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
@@ -826,11 +815,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
     }
   } else {
-    // DP求解成功，有纵向决策，可确定领航车
     leading_vehicle = target_obstacle_;
   }
 
-  // 有领航车则获取位置和速度，无则虚拟出距离很远的巡航车速障碍物
+  // get leading vehicle's position and speed
   double s_obs = 0.0;
   double v_obs = 0.0;
   double a_obs = 0.0;
@@ -838,11 +826,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   static constexpr bool kEnableStBoundary = true;
   STBoundary* leading_vehicle_st_boundary = nullptr;
   if (leading_vehicle != nullptr) {
-    // 障碍物实际位置
+    // obstacle position
     if (kEnableStBoundary) {
       for (const auto* boundary : st_graph_data.st_boundaries()) {
         if (boundary->id() == leading_vehicle->id()) {
-          ADEBUG << "找到领航车st_boundary";
+          ADEBUG << "find leading vehicle's st_boundary";
           leading_vehicle_st_boundary = const_cast<STBoundary*>(boundary);
           if (leading_vehicle->is_lead_vehicle()) {
             SLBoundary leader_sl_boundary;
@@ -879,58 +867,59 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
     }
     obs_id = leading_vehicle->id();
-    ADEBUG << "领航车(id, s, v, a): " 
+    ADEBUG << "leading vehicle(id, s, v, a): " 
            << leading_vehicle->id() << ", "
            << s_obs << ", "
            << v_obs << ", "
            << a_obs;
     static constexpr double kConsiderRange = 100;
     if (s_obs > kConsiderRange) {
-      // 虚拟障碍物，速度为巡航速度
       s_obs = 300.0;
       v_obs = reference_line_info_->cruise_speed();
       obs_id = "";
-      ADEBUG << "纵向距离过远";
-      ADEBUG << "领航车id: 虚拟";
+      ADEBUG << "longitudinal distance is too far, leading vehicle is virtual";
     }
   } else {
-    // 虚拟障碍物，速度为巡航速度
     s_obs = 300.0;
     v_obs = reference_line_info_->cruise_speed();
     obs_id = "";
-    ADEBUG << "领航车id: 虚拟";
+    ADEBUG << "leading vehicle is virtual";
   }
 
-  // IDM参数设置
+  // IDM parameters
   double unit_t = 1.0;
   size_t dimension_t = static_cast<size_t>(FLAGS_trajectory_time_length / unit_t);
-  // 车辆状态
+
+  // vehicle state
   double v = frame_->planning_start_point().v();
   double v_ref = reference_line_info_->cruise_speed();
-  // 时距和安全距离
+
+  // time headway and safety distance
   double thw = FLAGS_longitudinal_follow_time_gap;
   double safe_distance = FLAGS_longitudinal_safe_distance;
   if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
     thw = PlatoonInstruction::Instance()->command().time_headway();
     safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
-    ADEBUG << "编队模式-速度决策-时距和最小跟车距离: " << thw << ", " << safe_distance;
+    ADEBUG << "platoon-speed_decider-thw and s0: " << thw << ", " << safe_distance;
   }
   if (leading_vehicle != nullptr && leading_vehicle->is_virtual()) {
-    // 虚拟障碍物不需要保持较大的时距和安全距离
-    ADEBUG << "领航车是虚拟障碍物";
+    ADEBUG << "leading vehicle is virtual";
     thw = 1.0;
     safe_distance = 5.0;
   }
   // double thw_ratio = CalThwRatio(obs_id);
   // thw = thw * thw_ratio;
-  // 最大加速度和舒适减速度
+
+  // max aceceleration and deceleration
   const double max_acceleration = 
       FLAGS_comfortable_longitudinal_acceleration_upper_bound;
   const double soft_deceleration = 2.0;
-  // IDM参数
+
+  // IDM parameters
   const int kDelta = 4; 
   const double kEpsilon = 1.0e-6;
-  // 仿真
+
+  // simulation
   std::vector<double> s_vec;
   std::vector<double> v_vec;
   std::vector<double> a_vec;
@@ -944,7 +933,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   for (int i = 0; i <= dimension_t; i++) {
     double t = i * unit_t;
     if (i > 0) {
-      // 计算参考车速
+      // reference speed
       speed_limit.GetSpeedLimitByS(s_current, &v_limit); // map speed limit
       v_ref = std::fmin(v_limit, reference_line_info_->cruise_speed());
       if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
@@ -955,9 +944,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         } else {
           v_ref = v_obs;
         }
-        // ADEBUG << "编队模式-速度决策-速度不进行限制";
       }
-      // 计算期望跟车距离
+
+      // reference distance
       double s_desired;
       if (std::fabs(v - v_obs) > 1.0) {
         s_desired = safe_distance + std::fmax(0.0,
@@ -971,7 +960,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // double s_brake = v * (v - v_obs) / (2 * 
       //     std::sqrt(max_acceleration * soft_deceleration) + kEpsilon);
       // ADEBUG << "s_follow, s_brake: " << s_follow << ", " << s_brake;
-      // 计算加速度
+
+      // desired acceleration
       double v_ratio = v / (v_ref + kEpsilon);
       double s_ratio = s_desired / (s + kEpsilon);
       double s_factor = 1.0;
@@ -1000,11 +990,13 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     } else {
       acc_desired = frame_->planning_start_point().a();
     }
-    // 更新数组
+
+    // update vector
     s_vec.push_back(s_current);
     v_vec.push_back(v);
     a_vec.push_back(acc_desired);
-    // 更新下一时刻状态
+
+    // update next state
     s_current += std::fmax(v * unit_t + 0.5 * acc_desired * unit_t * unit_t, 0.0);
     s_current = std::fmax(s_current, 0.0);
     v += + acc_desired * unit_t;
@@ -1028,7 +1020,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       bool s_obs_is_changed = false;
       if (LeadVehicle::Instance()->is_valided() && target_obstacle_) {
         if (target_obstacle_->id() != LeadVehicle::Instance()->obstacle_ptr()->id()) {
-          // 目标障碍物与V2V头车重叠，目标障碍物非头车
+          // target obstacle is not leading vehicle
           auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
           SLBoundary leader_sl_boundary;
           double s_obs_leader, v_obs_leader, a_obs_leader;
@@ -1042,7 +1034,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                 std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
             // ADEBUG << "s_obs_leader, s_obs: " << s_obs_leader << ", " << s_obs;
             if (s_obs_leader <= s_obs) {
-              // ADEBUG << t + unit_t << "秒, 替换为V2V领航车";
+              // ADEBUG << t + unit_t << "s, target obstacle is changed to V2V leading vehicle";
               s_obs = s_obs_leader;
               v_obs = v_obs_leader;
               a_obs = a_obs_leader;
@@ -1050,7 +1042,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             }
           }
         } else {
-          // 障碍物与V2V头车重叠，目标障碍物是头车
+          // target obstacle is leading vehicle
           double longitudinal_acc_upper_bound = pnc::TruckStateProvider::GetMaxAcceleration();
           double s_upper_bound = 
               frame_->planning_start_point().v() * FLAGS_trajectory_time_length +
@@ -1086,7 +1078,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             }
           }
           if (s_upper_bound_is_changed && s_upper_bound <= s_obs) {
-            // ADEBUG << t + unit_t << "秒, 替换为感知领航车";
+            // ADEBUG << t + unit_t << "s, target obstacle is changed to em leading vehicle";
             s_obs = s_upper_bound;
             v_obs = v_with_s_upper_bound;
             a_obs = 0;
@@ -1095,7 +1087,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         }
       }
 
-      // 障碍物消失的处理
+      // if the obstacle disappears
       if (!s_obs_is_changed && 
           leading_vehicle_st_boundary != nullptr && 
           !leading_vehicle_st_boundary->is_leading_vehicle() &&
@@ -1104,14 +1096,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         v_obs = reference_line_info_->cruise_speed();
         obs_id = "";
         leading_vehicle_st_boundary = nullptr;
-        ADEBUG << t << "秒前方车辆消失, 替换为虚拟领航车";
+        ADEBUG << t << "s, target obstacle is changed to virtual leading vehicle";
       }
     }
   }
-  // 更新速度数据
+
+  // update speed data
   std::vector<pnc::SpeedPoint> speed_profile;
   for (int i = 0; i <= dimension_t; i++) {
-    // 需要用s进行插值，更加平滑
     pnc::SpeedPoint speed_point;
     speed_point.set_t(i * unit_t);
     speed_point.set_s(s_vec[i]);
@@ -1120,7 +1112,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     speed_point.set_da(0.0);
     speed_profile.push_back(speed_point);
   }
-  // 返回
+
+  // return
   *speed_data = SpeedData(speed_profile);
 
   for (size_t i = 0; i < speed_profile.size(); ++i) {
@@ -1131,7 +1124,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             << speed_profile[i].a() << ", ";
   }
   is_simulation_completed_ = true;
-  ADEBUG << "车道前向仿真成功";
+  ADEBUG << "On lane forward simulation successful";
   return true;
 }
 
