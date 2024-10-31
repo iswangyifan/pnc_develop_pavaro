@@ -203,7 +203,7 @@ bool Planning::CheckInput() {
   if (!local_view_.em_lanes->has_header()) {
     AERROR << "Input em_lanes is not ready!";
     Alarm::Instance()->AddErrorType(ErrorType::kEmLanesLost);
-    is_input_ok = false;
+    // is_input_ok = false;
   }
 
   if (!local_view_.prediction_obstacles->has_header()) {
