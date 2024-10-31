@@ -41,6 +41,24 @@ stage_config: {
       virtual_obstacle_stop_distance: 0.0
     }
   }
+
+  task_config: {
+    task_type: ST_GRAPH_DECIDER
+      st_graph_decider_config {
+      enabled: true
+      boundary_buffer_l: 0.6
+      max_centric_acceleration_limit: 1.0
+      minimal_kappa: 0.00001
+      lowest_speed: 0.0
+      static_obs_nudge_speed_ratio: 1.0
+      dynamic_obs_nudge_speed_ratio: 1.0
+      enable_nudge_slow_down: true
+      enable_preview_speed_limit: true
+      preveiw_speed_limit_delta_s: 30
+      ignore_back_obstacle: true
+      ignore_back_obstacle_distance: 10
+    }
+  }  
 }
 
 stage_config: {
@@ -81,5 +99,23 @@ stage_config: {
       virtual_obstacle_stop_distance: 0.0
     }
   }
+
+  task_config: {
+    task_type: ST_GRAPH_DECIDER
+      st_graph_decider_config {
+      enabled: true
+      boundary_buffer_l: 0.6
+      max_centric_acceleration_limit: 1.0
+      minimal_kappa: 0.00001
+      lowest_speed: 0.0
+      static_obs_nudge_speed_ratio: 0.8
+      dynamic_obs_nudge_speed_ratio: 1.0
+      enable_nudge_slow_down: true
+      enable_preview_speed_limit: true
+      preveiw_speed_limit_delta_s: 30
+      ignore_back_obstacle: true
+      ignore_back_obstacle_distance: 10
+    }
+  }  
 
 }
