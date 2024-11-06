@@ -10,6 +10,7 @@
 #include "simulator/common/line_marker/line_marker.h"
 #include "std_msgs/msg/color_rgba.hpp"
 #include "common/gflags/global_gflags.h"
+#include "common_msgs/msg/vehicle_signal.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -617,6 +618,86 @@ void DebugTool::ReferenceLinesCallback(
     }
     debug_marker.markers.push_back(ref_marker);
     CalculateOverlapPoints(*iter, &debug_marker);
+
+    if (iter->type != planning_msgs::msg::ReferenceLine::LEAD_VEHICLE ||
+        iter->turn_signal == common_msgs::msg::VehicleSignal::TURN_NONE || 
+        (std::fabs(iter->turn_point.x) < 1e-10 && 
+         std::fabs(iter->turn_point.y) < 1e-10)) {
+      continue;
+    }
+
+    visualization_msgs::msg::Marker turn_marker;
+    turn_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      turn_marker.header.frame_id = "local";
+    }
+    // turn_marker.header.stamp = this->get_clock()->now();
+    turn_marker.ns = "refline";
+    if (debug_marker.markers.empty()) {
+      turn_marker.id = 0;
+    } else {
+      turn_marker.id = debug_marker.markers.back().id + 1;
+    }
+
+    turn_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    turn_marker.action = visualization_msgs::msg::Marker::ADD;
+    turn_marker.pose.position.x = iter->turn_point.x - x_1_;
+    turn_marker.pose.position.y = iter->turn_point.y - y_1_;
+
+    turn_marker.pose.position.z = 0.0;
+    turn_marker.pose.orientation.x = 0.0;
+    turn_marker.pose.orientation.y = 0.0;
+    turn_marker.pose.orientation.z = 0.0;
+    turn_marker.pose.orientation.w = 1.0;
+
+    turn_marker.scale.x = 2.0f;
+    turn_marker.scale.y = 2.0f;
+    turn_marker.scale.z = 0.0;
+    turn_marker.color.r = 1.0f;
+    turn_marker.color.g = 0.65f;
+    turn_marker.color.b = 0.0f;
+    turn_marker.color.a = 1.0f;
+
+    debug_marker.markers.push_back(turn_marker);
+
+    visualization_msgs::msg::Marker arrow_marker;
+    arrow_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      arrow_marker.header.frame_id = "local";
+    }
+    // arrow_marker.header.stamp = this->get_clock()->now();
+    arrow_marker.ns = "refline";
+    if (debug_marker.markers.empty()) {
+      arrow_marker.id = 0;
+    } else {
+      arrow_marker.id = debug_marker.markers.back().id + 1;
+    }
+    arrow_marker.type = visualization_msgs::msg::Marker::ARROW;
+    arrow_marker.action = visualization_msgs::msg::Marker::ADD;
+    arrow_marker.pose.position.x = iter->turn_point.x - x_1_;
+    arrow_marker.pose.position.y = iter->turn_point.y - y_1_;
+    arrow_marker.pose.position.z = 0.0;
+
+    tf2::Quaternion q;
+    if (iter->turn_signal == common_msgs::msg::VehicleSignal::TURN_LEFT) {
+      q.setRPY(0, 0, iter->turn_theta + M_PI_2);
+    } else {
+      q.setRPY(0, 0, iter->turn_theta - M_PI_2);
+    }
+    
+    arrow_marker.pose.orientation.x = q.x();
+    arrow_marker.pose.orientation.y = q.y();
+    arrow_marker.pose.orientation.z = q.z();
+    arrow_marker.pose.orientation.w = q.w();
+
+    arrow_marker.scale.x = 5.0f;
+    arrow_marker.scale.y = 0.5f;
+    arrow_marker.scale.z = 0.0001f;
+    arrow_marker.color.r = 1.0f;
+    arrow_marker.color.g = 0.65f;
+    arrow_marker.color.b = 0.0f;
+    arrow_marker.color.a = 1.0f;
+    debug_marker.markers.push_back(arrow_marker);
   }
 
   pub_debug_marker_->publish(debug_marker);
@@ -1990,6 +2071,16 @@ void DebugTool::PublishChassisOverlayText() {
       } 
     }
 
+    std::string trun_signal = "None";
+    if (pre_lead_vehicle_->veh_body_info.light_info.left_turnlight_status &&
+        pre_lead_vehicle_->veh_body_info.light_info.right_turnlight_status) {
+      trun_signal = "Both";
+    } else if (pre_lead_vehicle_->veh_body_info.light_info.left_turnlight_status) {
+      trun_signal = "Left";
+    } else if (pre_lead_vehicle_->veh_body_info.light_info.right_turnlight_status) {
+      trun_signal = "Right";
+    }
+
     chassis_ss 
       << "Lead Vehicle Info (Predicition)" 
       << "\n"
@@ -2007,6 +2098,8 @@ void DebugTool::PublishChassisOverlayText() {
       << " km/h), a: " 
       << std::fixed << std::setprecision(2)
       << acceleration << " m/s2"
+      << "\n"
+      << "TurnSignal: " << trun_signal
       << "\n"
       << "Maneuver: " << maneuver
       << "\n";

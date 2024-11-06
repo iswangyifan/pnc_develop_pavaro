@@ -10,6 +10,7 @@
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include "pnc_map/pure_pursuite_controller.h"
 #include "common/third_party/dubins/dubins.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace planning {
@@ -36,6 +37,23 @@ void LeadVehicle::UpdateInfo(
   steer_angle_ = info_.steer_info().steer_angle_actual();
   is_valided_ = true;
 
+  is_high_beam_light_on_ = info_.vehicle_body_info().high_beam_signal();
+  is_low_beam_light_on_ = info_.vehicle_body_info().low_beam_signal();
+  is_emergency_light_on_ = info_.vehicle_body_info().emergency_light_signal();
+  is_horn_on_ = info_.vehicle_body_info().horn();
+  is_wiper_on_ = info_.vehicle_body_info().wiper();
+  if (info_.vehicle_body_info().left_turn_signal() && 
+      info_.vehicle_body_info().right_turn_signal()) {
+    AERROR << "Lead Vehicle turn singal error: both LEFT and RIGHT!";
+    current_turn_signal_ = TurnSignal::TURN_NONE;
+  } else if (info_.vehicle_body_info().left_turn_signal()) {
+    current_turn_signal_ = TurnSignal::TURN_LEFT;
+  } else if (info_.vehicle_body_info().right_turn_signal()) {
+    current_turn_signal_ = TurnSignal::TURN_RIGHT;
+  } else {
+    current_turn_signal_ = TurnSignal::TURN_NONE;
+  }
+
   origin_ = Vec2d(TruckStateProvider::tractor_x(), 
                   TruckStateProvider::tractor_y());
   ego_heading_ = TruckStateProvider::tractor_heading();
@@ -53,15 +71,15 @@ void LeadVehicle::reset() {
   is_valided_ = true;
 
   histroy_trajectory_.clear();
-  accumulate_s_.clear();
+  history_datas_.clear();
   prediction_trajectroy_.clear();
-  maneuver_types_.clear();
 
   supplement_points_.clear();
   last_history_s_ = 0.0;
 
   is_lane_change_ = false;
   lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
+  last_lane_change_direction_ = TurnSignal::TURN_NONE;
   reference_line_ = ReferenceLine();
 }
 
@@ -163,26 +181,25 @@ void LeadVehicle::set_prediction_trajectory() {
 void LeadVehicle::set_history_trajectory() {
   if (IsLeadVehicleLegal() == false) {
     histroy_trajectory_.clear();
-    maneuver_types_.clear();
-    accumulate_s_.clear();
+    history_datas_.clear();
     return;
   }
 
-  if (accumulate_s_.size() != histroy_trajectory_.size() ||
-      accumulate_s_.size() != maneuver_types_.size()) {
+  if (history_datas_.size() != histroy_trajectory_.size()) {
     histroy_trajectory_.clear();
-    maneuver_types_.clear();
-    accumulate_s_.clear();
+    history_datas_.clear();
   }
-
-  if (accumulate_s_.empty()) {
-    accumulate_s_.push_back(0.0);
+  
+  HistoryDate current_data(
+      pnc::Time::NowInSeconds(), current_localize_.x(), current_localize_.y(), current_localize_.theta(),
+      0.0, speed_, current_turn_signal_);
+  if (history_datas_.empty()) {
+    current_data.s = 0.0;
   } else {
-    accumulate_s_.push_back(
-        accumulate_s_.back() + Distance(current_localize_, histroy_trajectory_.back()));
+    current_data.s = history_datas_.back().s + Distance(current_localize_, histroy_trajectory_.back());
   }
   histroy_trajectory_.push_back(current_localize_);
-  maneuver_types_.push_back(TransManeuverType(info_.maneuver_type()));
+  history_datas_.push_back(current_data);
   
   // Remove points that are too far from the ego vehicle
   int num = static_cast<int>(histroy_trajectory_.size());
@@ -196,48 +213,41 @@ void LeadVehicle::set_history_trajectory() {
     }
   }
 
-  double nearest_s = accumulate_s_[nearest_index];
+  double nearest_s = history_datas_[nearest_index].s;
   if (nearest_s > kRetainLength) {
     double deleted_length = nearest_s - kRetainLength;
-    auto it_1 = accumulate_s_.begin(); 
+    auto it_1 = history_datas_.begin(); 
     auto it_2 = histroy_trajectory_.begin();
-    auto it_3 = maneuver_types_.begin();
-    for ( ; it_1 != accumulate_s_.end() && 
-            it_2 != histroy_trajectory_.end() && 
-            it_3 != maneuver_types_.end(); ) {
-      if (*it_1 < deleted_length) {
-        it_1 = accumulate_s_.erase(it_1);
+    for ( ; it_1 != history_datas_.end() && 
+            it_2 != histroy_trajectory_.end(); ) {
+      if (it_1->s < deleted_length) {
+        it_1 = history_datas_.erase(it_1);
         it_2 = histroy_trajectory_.erase(it_2);
-        it_3 = maneuver_types_.erase(it_3);
       } else {
         break;
       }
     }
   }
 
-  if (accumulate_s_.size() > 2) {
-    auto it_1 = accumulate_s_.begin(); 
+  if (history_datas_.size() > 2) {
+    auto it_1 = history_datas_.begin(); 
     auto it_2 = histroy_trajectory_.begin();
-    auto it_3 = maneuver_types_.begin();
-    while (it_1 != accumulate_s_.end() && it_1 + 1 != accumulate_s_.end() && 
-           it_2 != histroy_trajectory_.end() && it_2 + 1 != histroy_trajectory_.end() &&
-           it_3 != maneuver_types_.end() && it_3 + 1 != maneuver_types_.end()) {
-      if (std::fabs(*(it_1 + 1) - *(it_1)) < pnc::kMathEpsilon) {
-        it_1 = accumulate_s_.erase(it_1);
-        it_2 = histroy_trajectory_.erase(it_2);
-        it_3 = maneuver_types_.erase(it_3);
+    while (it_1 != history_datas_.end() && it_1 + 1 != history_datas_.end() && 
+           it_2 != histroy_trajectory_.end() && it_2 + 1 != histroy_trajectory_.end()) {
+      if (std::fabs((it_1 + 1)->s - it_1->s) < pnc::kMathEpsilon) {
+        it_1 = history_datas_.erase(it_1);
+        it_2 = histroy_trajectory_.erase(it_2);;
       } else {
         ++it_1;
         ++it_2;
-        ++it_3;
       }
     }
   }
 
-  if (!accumulate_s_.empty()) {
-    double start_s = accumulate_s_.front();
-    for (auto& s : accumulate_s_) {
-      s -= start_s;
+  if (!history_datas_.empty()) {
+    double start_s = history_datas_.front().s;
+    for (auto& data : history_datas_) {
+      data.s -= start_s;
     }
   }
 
@@ -287,9 +297,8 @@ bool LeadVehicle::GenerateReferenceLine(
     return false;
   }
 
-  CalculateLaneChangeProperty(*reference_lines, path_points);
   reference_line_.set_path_points(path_points);
-
+  CalculateLaneChangeProperty(*reference_lines);
   bool has_map = reference_lines->empty() ? false : true;
   SetReferenceLineProperties(&reference_line_, has_map);
 
@@ -335,7 +344,7 @@ bool LeadVehicle::EgoInHistoryPath(double* const s) {
     }
   }
 
-  double current_s = accumulate_s_[nearest_index];
+  double current_s = history_datas_[nearest_index].s;
   *s = current_s - last_history_s_;
   last_history_s_ = current_s;
 
@@ -663,10 +672,10 @@ void LeadVehicle::SmoothPointsSample(
   y_vec->clear();
 
   constexpr double kSplineOrder = 3;
-  constexpr double kSplineLength = 20.0;
+  constexpr double kSplineLength = 5.0;
 
   double supplement_length = points.empty() ? 0.0 : points.back().s - points.front().s;
-  double history_length = accumulate_s_.empty() ? 0.0 : accumulate_s_.back() - accumulate_s_.front();
+  double history_length = history_datas_.empty() ? 0.0 : history_datas_.back().s - history_datas_.front().s;
   double preditction_length = (prediction_trajectroy_.empty() ? 
                                0.0 : prediction_trajectroy_.back().path_point().s() - 
                                      prediction_trajectroy_.front().path_point().s());
@@ -715,8 +724,15 @@ void LeadVehicle::SmoothPointsSample(
       x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
       y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
       sampled_his = 1;
-    } else if (accumulate_s_.at(i) + supplement_length - s_vec->back() >= spline_length) {
-      s = accumulate_s_.at(i) + supplement_length;
+    } else if (history_datas_.at(i).s + supplement_length - s_vec->back() >= spline_length) {
+      s = history_datas_.at(i).s + supplement_length;
+      s_vec->push_back(s);
+      x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
+      y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
+      sampled_his = 1;
+    } else if (i == num - 1 &&
+               history_datas_.at(i).s + supplement_length - s_vec->back() >= spline_length / 5.0) {
+      s = history_datas_.at(i).s + supplement_length;
       s_vec->push_back(s);
       x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
       y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
@@ -750,7 +766,7 @@ void LeadVehicle::SmoothPointsSample(
       sampled_pre = 1;
       // index_final = index;
     } else if (index == pre_num - 1
-               && pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length / 4.0) {
+               && pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length / 5.0) {
       s = pt.path_point().s() + supplement_length + history_length;
       s_vec->push_back(s);
       x_vec->push_back(pt.path_point().x() - origin_.x()); 
@@ -876,189 +892,6 @@ void LeadVehicle::CreateObstacle() {
       id_, speed_, accelerate_, box_, prediction_trajectroy_, maneuver_type_, true));
 }
 
-void LeadVehicle::CalculateLaneChangeProperty(
-    const std::list<ReferenceLine>& reference_lines,
-    const std::vector<PathPoint>& points) {
-  is_lane_change_ = false;
-  lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
-
-  if (reference_lines.empty() || 
-      reference_lines.size() == 1 ||
-      lane_id_ == "") {
-    ADEBUG << "No or only one lane, no lane change property.";
-    return;
-  }
-
-  
-  std::vector<std::string> lane_ids = 
-      RoadTopologyHelper::Instance()->GetOverlapLaneIds(lane_id_);
-  lane_ids.push_back(lane_id_);
-  
-  std::vector<LaneChangeProperty> lane_change_properties;
-  for (const auto& id : lane_ids) {
-    for (const auto& ref_line : reference_lines) {
-      if (ref_line.id() == id) {
-        LaneChangeProperty lane_change_property = 
-            CalculateLaneChangeProperty(ref_line, points);
-        lane_change_properties.push_back(lane_change_property);
-      }
-    }
-  }
-
-  CalculateLaneChangeProperty(lane_change_properties);
-}
-
-LeadVehicle::LaneChangeProperty LeadVehicle::CalculateLaneChangeProperty(
-    const ReferenceLine& reference_line,
-    const std::vector<PathPoint>& points) {
-  LeadVehicle::LaneChangeProperty lane_change_property;
-
-  SLPoint start_sl, end_sl;
-  if (points.empty() ||
-      !reference_line.XYToSL(Vec2d(points.front().x(), points.front().y()), &start_sl) ||
-      !reference_line.XYToSL(Vec2d(points.back().x(), points.back().y()), &end_sl)) {
-    return lane_change_property;
-  }
-
-  if (std::fabs(start_sl.l()) < 0.5 && 
-      std::fabs(end_sl.l()) < 0.5) {
-    lane_change_property.is_lane_change = false;
-    lane_change_property.lane_change_direction = TurnSignal::TURN_NONE;
-  } else if (std::fabs(start_sl.l()) < 0.5 &&
-             end_sl.l() > 2.0) {
-    lane_change_property.is_lane_change = true;
-    lane_change_property.lane_change_direction = TurnSignal::TURN_LEFT;
-  } else if (std::fabs(start_sl.l()) < 0.5 &&
-             end_sl.l() < -2.0) {
-    lane_change_property.is_lane_change = true;
-    lane_change_property.lane_change_direction = TurnSignal::TURN_RIGHT;
-  } else if (start_sl.l() < -2.0 &&
-             std::fabs(end_sl.l()) < 0.5) {
-    lane_change_property.is_lane_change = true;
-    lane_change_property.lane_change_direction = TurnSignal::TURN_LEFT;
-  } else if (start_sl.l() > 2.0 &&
-             std::fabs(end_sl.l()) < 0.5) {
-    lane_change_property.is_lane_change = true;
-    lane_change_property.lane_change_direction = TurnSignal::TURN_RIGHT;
-  } else {
-    ADEBUG << "Need To Tune Paremters.";
-    lane_change_property.is_lane_change = false;
-    lane_change_property.lane_change_direction = TurnSignal::TURN_NONE;
-  }
-  
-  CalculateLaneChangePoint(
-      reference_line, points, start_sl.l(), end_sl.l(), &lane_change_property);
-  return lane_change_property;
-}
-
-void LeadVehicle::CalculateLaneChangePoint(
-    const ReferenceLine& reference_line,
-    const std::vector<PathPoint>& points,
-    const double start_l, const double end_l,
-    LaneChangeProperty* const lane_change_property) {
-  (void)end_l;
-  if (lane_change_property == nullptr) {
-    return;
-  }
-
-  if (lane_change_property->is_lane_change == false ||
-      lane_change_property->lane_change_direction == TurnSignal::TURN_NONE) {
-    return;
-  }
-  
-  if (lane_change_property->lane_change_direction == TurnSignal::TURN_LEFT) {
-    SLPoint sl;
-    if (std::fabs(start_l) < 0.5 + pnc::kMathEpsilon) {
-      for (const auto& pt : points) {
-        if (reference_line.XYToSL(Vec2d(pt.x(), pt.y()), &sl) && 
-            sl.l() > 0.1 - pnc::kMathEpsilon) {
-          lane_change_property->lane_change_start_point = pt;
-          return;
-        }
-      }
-    } else if (start_l < -2.0 + pnc::kMathEpsilon) {
-      for (const auto& pt : points) {
-        if (reference_line.XYToSL(Vec2d(pt.x(), pt.y()), &sl) && 
-            sl.l() > 3.6 - pnc::kMathEpsilon) {
-          lane_change_property->lane_change_start_point = pt;
-          return;
-        }
-      }
-    }
-  } else {
-    SLPoint sl;
-    if (std::fabs(start_l) < 0.5 + pnc::kMathEpsilon) {
-      for (const auto& pt : points) {
-        if (reference_line.XYToSL(Vec2d(pt.x(), pt.y()), &sl) && 
-            sl.l() < -0.1 + pnc::kMathEpsilon) {
-          lane_change_property->lane_change_start_point = pt;
-          return;
-        }
-      }
-    } else if (start_l > 2.0 - pnc::kMathEpsilon) {
-      for (const auto& pt : points) {
-        if (reference_line.XYToSL(Vec2d(pt.x(), pt.y()), &sl) && 
-            sl.l() < 3.6 + pnc::kMathEpsilon) {
-          lane_change_property->lane_change_start_point = pt;
-          return;
-        }
-      }
-    }
-  }
-
-}
-
-void LeadVehicle::CalculateLaneChangeProperty(
-    const std::vector<LaneChangeProperty>& lane_change_properties) {
-  if (lane_change_properties.empty() || 
-      lane_change_properties.size() == 1 ||
-      maneuver_types_.empty()) {
-    is_lane_change_ = false;
-    lane_change_direction_ = TurnSignal::TURN_NONE;
-    lane_change_start_point_ = PathPoint(); 
-    return;   
-  } else {
-    bool is_all_turn_none = true;
-    for (const auto& property : lane_change_properties) {
-      is_all_turn_none = is_all_turn_none && (property.is_lane_change == false);
-    }
-
-    if (is_all_turn_none == true) {
-      is_lane_change_ = false;
-      lane_change_direction_ = TurnSignal::TURN_NONE;
-      lane_change_start_point_ = PathPoint(); 
-    } else {
-      for (auto it = maneuver_types_.rbegin(); 
-             it != maneuver_types_.rend(); ++it) {
-        if (*it == ManeuverType::LEFT_CHANGE) {
-          for (const auto& property : lane_change_properties) {
-            if (property.lane_change_direction == TurnSignal::TURN_LEFT) {
-              is_lane_change_ = true;
-              lane_change_direction_ = TurnSignal::TURN_LEFT;
-              lane_change_start_point_ = property.lane_change_start_point;
-              return;
-            }
-          }
-        } else if (*it == ManeuverType::RIGHT_CHANGE) {
-          for (const auto& property : lane_change_properties) {
-            if (property.lane_change_direction == TurnSignal::TURN_RIGHT) {
-              is_lane_change_ = true;
-              lane_change_direction_ = TurnSignal::TURN_RIGHT;
-              lane_change_start_point_ = property.lane_change_start_point;
-              return;
-            }
-          }
-        } 
-      }
-    }
-  }
-
-  is_lane_change_ = false;
-  lane_change_direction_ = TurnSignal::TURN_NONE;
-  lane_change_start_point_ = PathPoint(); 
-  return; 
-}
-
 bool LeadVehicle::IsOvertakeLeadVehicle(
     const std::list<ReferenceLine>& reference_lines) {
   for (const auto& ref_line : reference_lines) {
@@ -1091,6 +924,230 @@ bool LeadVehicle::IsOvertakeLeadVehicle(
     return true;
   }
 
+  return false;
+}
+
+void LeadVehicle::CalculateLaneChangeProperty(
+    const std::list<ReferenceLine>& reference_lines) {
+  if (history_datas_.empty() ||
+      reference_line_.reference_points().empty()) {
+    is_lane_change_ = false;
+    lane_change_start_point_ = PathPoint();
+    lane_change_direction_ = TurnSignal::TURN_NONE;
+    return;
+  }
+
+  if (is_lane_change_ == false) {
+    int num = static_cast<int>(history_datas_.size());
+    for (int i = 0; i < num; ) {
+      if (history_datas_[i].turn_signal != TurnSignal::TURN_NONE) {
+        SLPoint lv_sl, ego_sl;
+        if (reference_line_.XYToSL(Vec2d(history_datas_[i].x, history_datas_[i].y), &lv_sl) &&
+            reference_line_.XYToSL(origin_, &ego_sl) &&
+            lv_sl.s() - ego_sl.s() > pnc::kMathEpsilon) {
+          bool is_real_trun = CalculateLaneChangeProperty(reference_lines, history_datas_[i].turn_signal, &i);
+          if (is_real_trun) {
+            if (IsTurnAlongLane(history_datas_[i], reference_lines)) {
+              is_lane_change_ = false;
+              lane_change_start_point_ = PathPoint();
+              lane_change_direction_ = TurnSignal::TURN_NONE;
+              ++i;
+              continue;
+            }
+            if (IsContinueLastLaneChange(i)) {
+              is_lane_change_ = false;
+              lane_change_start_point_ = PathPoint();
+              lane_change_direction_ = TurnSignal::TURN_NONE;
+            } else {
+              last_lane_change_direction_ = TurnSignal::TURN_NONE;
+            }
+            return;
+          } else {
+            ++i;
+          }
+        } else {
+          ++i;
+        }
+      } else {
+        ++i;
+      }
+    }
+  } else {
+    last_lane_change_direction_ = lane_change_direction_;
+    if (IsLaneChangePointDeadth(reference_lines)) {
+      is_lane_change_ = false;
+      lane_change_start_point_ = PathPoint();
+      lane_change_direction_ = TurnSignal::TURN_NONE;
+    }
+    TransLaneChangePointToCurrent();
+  }
+}
+
+bool LeadVehicle::CalculateLaneChangeProperty(
+    const std::list<ReferenceLine>& reference_lines,
+    const TurnSignal& turn_direction,
+    int* const start_turn_index) {
+  std::list<ReferenceLine>::const_iterator ego_iter = reference_lines.end();
+  for (auto it = reference_lines.begin(); it != reference_lines.end(); ++it) {
+    if (it->id() == lane_id_) {
+      ego_iter = it;
+      break;
+    }
+  }
+  if (ego_iter == reference_lines.end()) {
+    return false;
+  }
+  
+  int num = static_cast<int>(history_datas_.size());
+  if (*start_turn_index >= num) {
+    return false;
+  }
+
+  SLPoint start_sl;
+  if (!ego_iter->XYToSL(Vec2d(history_datas_[*start_turn_index].x, 
+                              history_datas_[*start_turn_index].y), 
+                        &start_sl)) {
+    return false;
+  }
+  
+  SLPoint pt_sl;
+  for (int i = *start_turn_index + 1; i < num; ++i) {
+    if (history_datas_[i].turn_signal != turn_direction) {
+      *start_turn_index = i;
+      return false;
+    }
+
+    if (!ego_iter->XYToSL(Vec2d(history_datas_[i].x, history_datas_[i].y), &pt_sl)) {
+      continue;
+    }
+
+    if (turn_direction == TurnSignal::TURN_LEFT &&
+        pt_sl.l() - start_sl.l() > 0.5) {
+      for (int j = *start_turn_index + 1; j <= i; ++j) {
+        if (!ego_iter->XYToSL(Vec2d(history_datas_[j].x, history_datas_[j].y), &pt_sl)) {
+          continue;
+        }
+        if (pt_sl.l() - start_sl.l() > 0.1) {
+          is_lane_change_ = true;
+          lane_change_start_point_ = reference_line_.GetReferencePoint(history_datas_[j].x, history_datas_[j].y);
+          lane_change_direction_ = TurnSignal::TURN_LEFT;
+          return true;
+        }
+      }
+      
+    } else if (turn_direction == TurnSignal::TURN_RIGHT &&
+               pt_sl.l() - start_sl.l() < -0.5) {
+      for (int j = *start_turn_index + 1; j <= i; ++j) {
+        if (!ego_iter->XYToSL(Vec2d(history_datas_[j].x, history_datas_[j].y), &pt_sl)) {
+          continue;
+        }
+        if (pt_sl.l() - start_sl.l() < -0.1) {
+          is_lane_change_ = true;
+          lane_change_start_point_ = reference_line_.GetReferencePoint(history_datas_[j].x, history_datas_[j].y);
+          lane_change_direction_ = TurnSignal::TURN_RIGHT;
+          return true;
+        }
+      }
+    }
+  }
+  *start_turn_index = num;
+  return false;
+}
+
+bool LeadVehicle::IsLaneChangePointDeadth(
+    const std::list<ReferenceLine>& reference_lines) {
+  std::list<ReferenceLine>::const_iterator ego_iter = reference_lines.end();
+  for (auto it = reference_lines.begin(); it != reference_lines.end(); ++it) {
+    if (it->id() == lane_id_) {
+      ego_iter = it;
+      break;
+    }
+  }
+
+  if (ego_iter == reference_lines.end()) {
+    return true;
+  }
+
+  if (std::fabs(lane_change_start_point_.x()) < pnc::kMathEpsilon &&
+      std::fabs(lane_change_start_point_.y()) < pnc::kMathEpsilon) {
+    return true;
+  }
+
+  int num = static_cast<int>(history_datas_.size());
+  int nearest_index = 0;
+  double neareast_dis = std::numeric_limits<double>::max();
+  for (int i = 0; i < num; ++i) {
+    double dis = std::hypot(history_datas_[i].x - lane_change_start_point_.x(),
+                            history_datas_[i].y - lane_change_start_point_.y());
+    if (dis < neareast_dis) {
+      neareast_dis = dis;
+      nearest_index = i;
+    }
+  }
+
+  SLPoint lane_change_pt_sl, ego_sl;
+  if (!ego_iter->XYToSL(Vec2d(lane_change_start_point_.x(), 
+                              lane_change_start_point_.y()), 
+                        &lane_change_pt_sl) ||
+      !ego_iter->XYToSL(origin_, &ego_sl)) {
+    return true;
+  }
+
+  if (nearest_index == 0 &&
+      (ego_sl.s() - lane_change_pt_sl.s()) > pnc::kMathEpsilon) {
+    return true;
+  }
+
+  return false;
+}
+
+bool LeadVehicle::IsContinueLastLaneChange(const int index) {
+  if (last_lane_change_direction_ == TurnSignal::TURN_NONE) {
+    return false;
+  }
+
+  int num = std::min(index, static_cast<int>(history_datas_.size()));
+  num = std::max(0, num);
+  for (int i = 0; i < num; ++i) {
+    if (last_lane_change_direction_ != history_datas_[i].turn_signal) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool LeadVehicle::IsTurnAlongLane(
+    const HistoryDate& ponit, 
+    const std::list<ReferenceLine>& reference_lines) {
+  if (lane_id_ == "" || reference_lines.empty()) {
+    return false;
+  }
+
+  std::list<ReferenceLine>::const_iterator ego_iter = reference_lines.end();
+  for (auto it = reference_lines.begin(); it != reference_lines.end(); ++it) {
+    if (it->id() == lane_id_) {
+      ego_iter = it;
+      break;
+    }
+  }
+
+  if (ego_iter == reference_lines.end()) {
+    return false;
+  }
+  
+  SLPoint pt_sl;
+  if(!ego_iter->XYToSL(Vec2d(ponit.x, ponit.y), &pt_sl)) {
+    return false;
+  }
+  
+  std::vector<double> distance;
+  ego_iter->DistanceToTurn(pt_sl.s(), &distance);
+  for (const auto dis : distance) {
+    if (dis > -pnc::kMathEpsilon &&
+        dis < 30.0 + pnc::kMathEpsilon) {   
+      return true;
+    }
+  }
   return false;
 }
 
