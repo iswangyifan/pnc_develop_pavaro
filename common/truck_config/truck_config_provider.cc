@@ -21,7 +21,7 @@ void TruckConfigProvider::Init() {
   if (status) {
     is_init_ = true;
   } else {
-    AFATAL << "Truck Config File load failed!";
+    AERROR << "Truck Config File load failed!";
   }
 }
 
