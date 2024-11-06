@@ -51,14 +51,28 @@ class LeadVehicle {
   using TurnSignal = pnc::TurnSignal;
   using TruckConfigProvider = pnc::TruckConfigProvider;
 
-  struct LaneChangeProperty {
-    bool is_lane_change = false;
-    TurnSignal lane_change_direction = TurnSignal::TURN_NONE;
-    PathPoint lane_change_start_point;
+  struct HistoryDate {
+    double timestamp;
+    double x;
+    double y;
+    double theta;
+    double s;
+    double speed;
+    TurnSignal turn_signal = TurnSignal::TURN_NONE;
+
+    HistoryDate(const double time, const double _x, const double _y,
+                const double _theta, const double _s, const double _speed,
+                const TurnSignal& _turn_signal)
+        : timestamp(time)
+        , x(_x)
+        , y(_y)
+        , theta(_theta)
+        , s(_s)
+        , speed(_speed)
+        , turn_signal(_turn_signal) {}
   };
 
  public:
-
   void UpdateInfo(
       const double planning_start_time,
       const pnc::LeadVehicle& lead_vehicle);
@@ -143,6 +157,30 @@ class LeadVehicle {
     return maneuver_type_;
   }
 
+  bool is_high_beam_light_on() {
+   return is_high_beam_light_on_;
+  }
+
+  bool is_low_beam_light_on() {
+    return is_low_beam_light_on_;
+  }
+
+  bool is_emergency_light_on() {
+    return is_emergency_light_on_;
+  }
+
+  bool is_horn_on() {
+    return is_horn_on_;
+  }
+
+  bool is_wiper_on() {
+    return is_wiper_on_;
+  }
+
+  TurnSignal current_turn_signal() {
+    return current_turn_signal_;
+  }
+
  private:
   void CreateObstacle();
 
@@ -222,23 +260,6 @@ class LeadVehicle {
     const double x0, const double dx0, const double ddx0, 
     const double x1, const double dx1, const double ddx1, const double p);
 
-  void CalculateLaneChangeProperty(
-      const std::list<ReferenceLine>& reference_lines,
-      const std::vector<PathPoint>& points);
-
-  LaneChangeProperty CalculateLaneChangeProperty(
-      const ReferenceLine& reference_line,
-      const std::vector<PathPoint>& points);
-
-  void CalculateLaneChangeProperty(
-      const std::vector<LaneChangeProperty>& lane_change_properties);
-
-  void CalculateLaneChangePoint(
-      const ReferenceLine& reference_line,
-      const std::vector<PathPoint>& points,
-      const double start_l, const double end_l,
-      LaneChangeProperty* const lane_change_property);
-
   ManeuverType TransManeuverType(const uint32_t maneuver_type) {
     if (maneuver_type == ManeuverType::UNKNOWN) {
       return ManeuverType::UNKNOWN;
@@ -264,6 +285,38 @@ class LeadVehicle {
   bool IsOvertakeLeadVehicle(
       const std::list<ReferenceLine>& reference_lines);
 
+  void CalculateLaneChangeProperty(
+      const std::list<ReferenceLine>& reference_lines);
+
+  bool CalculateLaneChangeProperty(
+      const std::list<ReferenceLine>& reference_lines,
+      const TurnSignal& turn_direction,
+      int* const start_turn_index);
+
+  bool IsLaneChangePointDeadth(
+    const std::list<ReferenceLine>& reference_lines);
+
+  bool IsContinueLastLaneChange(const int index);
+
+  std::string TurnDirection(const TurnSignal& turn_direction) {
+    if (turn_direction == TurnSignal::TURN_LEFT) {
+      return "TURN_LEFT";
+    } else if (turn_direction == TurnSignal::TURN_RIGHT) {
+      return "TURN_RIGHT";
+    } else {
+      return "TURN_NONE";
+    }
+  }
+
+  void TransLaneChangePointToCurrent() {
+    lane_change_start_point_ = reference_line_.GetReferencePoint(
+        lane_change_start_point_.x(), lane_change_start_point_.y());
+  }
+
+  bool IsTurnAlongLane(
+      const HistoryDate& ponit, 
+      const std::list<ReferenceLine>& reference_lines);
+
  private:
   std::string id_;
   double width_;
@@ -280,8 +333,7 @@ class LeadVehicle {
   std::shared_ptr<Obstacle> obstacle_ptr_;
 
   std::vector<LocalizationPose> histroy_trajectory_;
-  std::vector<ManeuverType> maneuver_types_;
-  std::vector<double> accumulate_s_;
+  std::vector<HistoryDate> history_datas_;
   ManeuverType maneuver_type_;
   std::vector<TrajectoryPoint> prediction_trajectroy_;
 
@@ -290,12 +342,12 @@ class LeadVehicle {
   LocalizationPose current_localize_;
 
   std::string lane_id_;
-  std::string lane_change_target_id_;
   int virtual_lane_id_ = 9999;
   
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
   TurnSignal lane_change_direction_ = TurnSignal::TURN_NONE;
+  TurnSignal last_lane_change_direction_ = TurnSignal::TURN_NONE;
 
   ReferenceLine reference_line_;
 
@@ -304,6 +356,13 @@ class LeadVehicle {
   
   std::vector<SXYPoint> supplement_points_;
   double last_history_s_ = 0.0;
+
+  bool is_high_beam_light_on_ = false;
+  bool is_low_beam_light_on_ = false;
+  bool is_emergency_light_on_ = false;
+  bool is_horn_on_ = false;
+  bool is_wiper_on_ = false;
+  TurnSignal current_turn_signal_ = TurnSignal::TURN_NONE;
 
  private:
   LeadVehicle() {}
