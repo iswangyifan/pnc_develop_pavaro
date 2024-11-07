@@ -93,6 +93,8 @@ void DebugTool::LocalizationCallback(
       y_1_ = 0.0;
       theta_1_ = 0.0;
     }
+    v_1_ = localization_->local_localize_result.velocity_in_vehicle.x;
+    a_1_ = localization_->local_localize_result.linear_acceleration_in_vehicle.x;
   }
   // publish tf
   PublishTF();
@@ -1101,6 +1103,9 @@ void DebugTool::PlanningTrajCallback(
   PublishPlanningDebugInfo();
   // publish planning
   PublishPlanningOverlayText();
+
+  // 
+  PublishTrackMarker();
 }
 
 void DebugTool::OriginPlanningTrajCallback(
@@ -2127,6 +2132,37 @@ void DebugTool::PublishChassisOverlayText() {
       << "\n";
   }
 
+  chassis_ss
+    << "\n"
+    << "Deviation Statistics:" << "\n"
+    << "All Time:" << "\n"
+    << "....Max Pose: "
+    << std::fixed << std::setprecision(2)
+    << all_statistics_.position_error
+    << "m, (Left: "
+    << all_statistics_.left_position_error
+    << ", Right: " 
+    << all_statistics_.right_position_error
+    << "), Mean Pose: "
+    << all_statistics_.mean_position_error
+    << "m" 
+    << "\n"
+    << "....Max Speed: "
+    << all_statistics_.speed_error
+    << "m/s, Mean Speed: "
+    << all_statistics_.mean_speed_error
+    << "m/s"
+    << "\n"
+
+    << "Current Time:" << "\n"
+    << "....Pose: "
+    << std::fixed << std::setprecision(2)
+    << current_statistics_.position_error
+    << "m," 
+    << " Speed: "
+    << current_statistics_.speed_error
+    << "m/s";
+
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;
   chassis_ov_msg.fg_color.r = 0.96f;
@@ -2186,6 +2222,310 @@ void DebugTool::PublishRouting() {
 
   routing_marker_pub_->publish(text_marker);
 }
+
+void DebugTool::HandlePoseHistory() {
+  is_lead_vailed_ = true;
+  is_ego_vailed_ = true;
+  if (pre_lead_vehicle_ == nullptr) {
+    is_lead_vailed_ = false;
+  }
+
+  if (localization_ == nullptr) {
+    is_ego_vailed_ = false;
+  }
+
+  PoseInfo lv_pose(pre_lead_vehicle_->global_localize_state.x, 
+                   pre_lead_vehicle_->global_localize_state.y, 
+                   pre_lead_vehicle_->global_localize_state.theta, 0.0);
+  PoseInfo ego_pose(x_1_, y_1_, theta_1_, 0.0);
+
+  is_lead_vailed_ = is_lead_vailed_ && (std::fabs(lv_pose.x) > 1e-10 ||
+                                        std::fabs(lv_pose.y) > 1e-10);
+  is_ego_vailed_ = is_ego_vailed_ && (std::fabs(ego_pose.x) > 1e-10 ||
+                                      std::fabs(ego_pose.y) > 1e-10);
+  
+  if (is_ego_vailed_) {
+    if (ego_pose_his_.empty()) {
+      ego_pose.s = 0.0;
+    } else {
+      ego_pose.s = ego_pose_his_.back().s + std::hypot(ego_pose.x - ego_pose_his_.back().x,
+                                                       ego_pose.y - ego_pose_his_.back().y);
+    }
+
+    if (ego_pose_his_.empty() || ego_pose.s - ego_pose_his_.back().s > 0.5 - 1e-10) {
+      ego_pose_his_.push_back(ego_pose);
+    }
+
+    if (!ego_pose_his_.empty() && ego_pose_his_.back().s > 50.0 + 1e-10) {
+      double delete_s = ego_pose_his_.back().s - 50.0;
+      auto iter = ego_pose_his_.begin();
+      while (iter != ego_pose_his_.end() && 
+             iter->s < delete_s - 1e-10) {
+        ++iter;
+      }
+      ego_pose_his_.erase(ego_pose_his_.begin(), iter);
+
+      if (!ego_pose_his_.empty()) {
+        double start_s = ego_pose_his_.front().s;
+        for (auto& pt : ego_pose_his_) {
+          pt.s -= start_s;
+        }
+      }
+    }
+  }
+
+  if (is_lead_vailed_) {
+    if (lv_pose_his_.empty()) {
+      lv_pose.s = 0.0;
+    } else {
+      lv_pose.s = lv_pose_his_.back().s + 
+                      std::hypot(lv_pose.x - lv_pose_his_.back().x,
+                                 lv_pose.y - lv_pose_his_.back().y);
+    }
+    if (lv_pose_his_.empty() ||
+        lv_pose.s - lv_pose_his_.back().s > 0.5 - 1e-10) {
+      lv_pose_his_.push_back(lv_pose);
+    }
+  }
+
+  if (lv_pose_his_.empty() || !is_ego_vailed_) {
+    return;
+  }
+
+  int nearest_index = 0;
+  double nearest_dis = std::numeric_limits<double>::max();
+  int num = static_cast<int>(lv_pose_his_.size());
+  for (int i = 0; i < num; ++i) {
+    double dis = std::hypot(lv_pose_his_[i].x - ego_pose.x,
+                            lv_pose_his_[i].y - ego_pose.y);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      nearest_index = i;
+    }
+  }
+
+  if (lv_pose_his_[nearest_index].s > 50.0 + 1e-10) {
+    double delete_s = lv_pose_his_[nearest_index].s - 50.0;
+    auto iter = lv_pose_his_.begin();
+    while (iter != lv_pose_his_.end() && 
+           iter->s < delete_s - 1e-10) {
+      ++iter;
+    }
+    lv_pose_his_.erase(lv_pose_his_.begin(), iter);
+    if (!lv_pose_his_.empty()) {
+      double start_s = lv_pose_his_.front().s;
+      for (auto& pt : lv_pose_his_) {
+        pt.s -= start_s;
+      }
+    }
+  }
+}
+
+void DebugTool::HandleSpeedHistory() {
+  double time_now = this->get_clock()->now().seconds();
+  if (pre_lead_vehicle_) {
+    SpeedInfo lv_speed(pre_lead_vehicle_->common_header.timestamp_sec, 
+                       pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x,
+                       pre_lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x);
+    lv_speed_his_.push_back(lv_speed);
+  }
+
+  if (localization_) {
+    SpeedInfo ego_speed(time_now, v_1_, a_1_);
+    ego_speed_his_.push_back(ego_speed);
+  }
+  
+  if (!lv_speed_his_.empty()) {
+    auto iter = lv_speed_his_.begin();
+    while (iter != lv_speed_his_.end() && 
+           (iter->timestamp - time_now < -8.0)) {
+      ++iter;
+    }
+    lv_speed_his_.erase(lv_speed_his_.begin(), iter);
+  }
+
+  if (!ego_speed_his_.empty()) {
+    auto iter = ego_speed_his_.begin();
+    while (iter != ego_speed_his_.end() && 
+           (iter->timestamp - time_now < -8.0)) {
+      ++iter;
+    }
+    ego_speed_his_.erase(ego_speed_his_.begin(), iter);
+  }
+  
+}
+
+void DebugTool::DataStatistics() {
+  if (pre_lead_vehicle_ == nullptr || localization_ == nullptr) {
+    return;
+  }
+  // speed error
+  current_statistics_.speed_error = v_1_ - pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x;
+  all_statistics_.speed_error = 
+      std::fabs(all_statistics_.speed_error) > std::fabs(current_statistics_.speed_error) 
+          ? all_statistics_.speed_error : current_statistics_.speed_error;
+  all_statistics_.mean_speed_error = 
+      (all_statistics_.mean_speed_error * static_cast<double>(speed_sequence_num_) + 
+          std::fabs(current_statistics_.speed_error))
+              / static_cast<double>(++speed_sequence_num_);
+
+  // position error
+  if (!is_ego_vailed_ || lv_pose_his_.empty()) {
+    return;
+  }
+
+  PoseInfo match_pt = FindMatchPoint();
+  double dx = x_1_ - match_pt.x;
+  double dy = y_1_ - match_pt.y;
+  double position_error = std::hypot(dx, dy);
+  double s = match_pt.s + position_error * std::cos(theta_1_ - match_pt.theta);
+  double cross = dy * std::cos(match_pt.theta) - dx * std::sin(match_pt.theta);
+  position_error = (cross > 0.0 ? 1.0 : -1.0) * position_error;
+
+  if (s < lv_pose_his_.front().s - 0.5 ||
+      s > lv_pose_his_.back().s + 0.5) {
+    return;
+  }
+
+  if (position_error > 0.0) {
+    current_statistics_.left_position_error = position_error;
+    current_statistics_.right_position_error = 0.0;
+    all_statistics_.left_position_error = 
+        std::fabs(all_statistics_.left_position_error) > std::fabs(position_error)
+            ? all_statistics_.left_position_error : position_error;
+  } else {
+    current_statistics_.left_position_error = 0.0;
+    current_statistics_.right_position_error = position_error;
+    all_statistics_.right_position_error = 
+        std::fabs(all_statistics_.right_position_error) > std::fabs(position_error)
+            ? all_statistics_.right_position_error : position_error;
+  }
+  current_statistics_.position_error = position_error;
+  all_statistics_.position_error = 
+      std::fabs(all_statistics_.position_error) > std::fabs(position_error)
+          ? all_statistics_.position_error : position_error;
+  all_statistics_.mean_position_error = 
+      (all_statistics_.mean_position_error * static_cast<double>(position_sequence_num_) + 
+          std::fabs(position_error))
+              / static_cast<double>(++position_sequence_num_);
+}
+
+DebugTool::PoseInfo DebugTool::FindMatchPoint() {
+  std::size_t index_min = 0;
+  double nearest_dis = std::numeric_limits<double>::max();
+  std::size_t num = lv_pose_his_.size();
+  for (std::size_t i = 0; i < num; ++i) {
+    double dis = std::hypot(lv_pose_his_[i].x - x_1_,
+                            lv_pose_his_[i].y - y_1_);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      index_min = i;
+    }
+  }
+
+  std::size_t index_start = (index_min == 0) ? index_min : index_min - 1;
+  std::size_t index_end = (index_min + 1 == num) ? index_min : index_min + 1;
+
+  if (index_start == index_end) {
+    return lv_pose_his_[index_start];
+  }
+
+  double v0x = x_1_- lv_pose_his_[index_start].x;
+  double v0y = y_1_ - lv_pose_his_[index_start].y;
+
+  double v1x = lv_pose_his_[index_end].x - lv_pose_his_[index_start].x;
+  double v1y = lv_pose_his_[index_end].y - lv_pose_his_[index_start].y;
+
+  double v1_norm = std::sqrt(v1x * v1x + v1y * v1y);
+  double dot = v0x * v1x + v0y * v1y;
+
+  double delta_s = dot / v1_norm;
+
+  PoseInfo point;
+  point.x = (1 - delta_s) * lv_pose_his_[index_start].x + delta_s * lv_pose_his_[index_end].x;
+  point.y = (1 - delta_s) * lv_pose_his_[index_start].y + delta_s * lv_pose_his_[index_end].y;
+  point.theta = (1 - delta_s) * lv_pose_his_[index_start].theta + delta_s * lv_pose_his_[index_end].theta;
+  point.s = lv_pose_his_[index_start].s + delta_s;
+  return point;
+}
+
+void DebugTool::PublishTrackMarker() {
+  HandlePoseHistory();
+  HandleSpeedHistory();
+  DataStatistics();
+
+  visualization_msgs::msg::MarkerArray debug_marker;
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  debug_marker.markers.push_back(clear_marker);
+
+  if (!lv_pose_his_.empty()) {
+    visualization_msgs::msg::Marker ref_marker;
+    ref_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      ref_marker.header.frame_id = "local";
+    }
+    // ref_marker.header.stamp = this->get_clock()->now();
+    ref_marker.ns = "lead_vehiche_path";
+    if (debug_marker.markers.empty()) {
+      ref_marker.id = 0;
+    } else {
+      ref_marker.id = debug_marker.markers.back().id + 1;
+    }
+    ref_marker.type = visualization_msgs::msg::Marker::POINTS;
+    ref_marker.action = visualization_msgs::msg::Marker::ADD;
+    ref_marker.scale.x = 0.3;
+    ref_marker.scale.y = 0.3;
+    ref_marker.scale.z = 0.1;
+    ref_marker.color.r = 1.0;
+    ref_marker.color.g = 0.0;
+    ref_marker.color.b = 0.0;
+    ref_marker.color.a = 1.0f;
+
+    for (int i = 0; i < lv_pose_his_.size(); i++) {
+      geometry_msgs::msg::Point point;
+      point.x = lv_pose_his_[i].x- x_1_;
+      point.y = lv_pose_his_[i].y - y_1_;
+      ref_marker.points.emplace_back(std::move(point));
+    }
+    debug_marker.markers.push_back(ref_marker);
+  }
+
+  if (!ego_pose_his_.empty()) {
+    visualization_msgs::msg::Marker ref_marker;
+    ref_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      ref_marker.header.frame_id = "local";
+    }
+    // ref_marker.header.stamp = this->get_clock()->now();
+    ref_marker.ns = "ego_vehiche_path";
+    if (debug_marker.markers.empty()) {
+      ref_marker.id = 0;
+    } else {
+      ref_marker.id = debug_marker.markers.back().id + 1;
+    }
+    ref_marker.type = visualization_msgs::msg::Marker::POINTS;
+    ref_marker.action = visualization_msgs::msg::Marker::ADD;
+    ref_marker.scale.x = 0.3;
+    ref_marker.scale.y = 0.3;
+    ref_marker.scale.z = 0.1;
+    ref_marker.color.r = 1.0;
+    ref_marker.color.g = 1.0;
+    ref_marker.color.b = 1.0;
+    ref_marker.color.a = 1.0f;
+
+    for (int i = 0; i < ego_pose_his_.size(); i++) {
+      geometry_msgs::msg::Point point;
+      point.x = ego_pose_his_[i].x- x_1_;
+      point.y = ego_pose_his_[i].y - y_1_;
+      ref_marker.points.emplace_back(std::move(point));
+    }
+    debug_marker.markers.push_back(ref_marker);
+  }
+
+  pub_track_marker_->publish(debug_marker);
+}
+
 }  // namespace planning
 }  // namespace simulator
 }  // namespace deepway

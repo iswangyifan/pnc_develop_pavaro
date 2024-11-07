@@ -58,21 +58,68 @@ class LeadVehicle {
     double theta;
     double s;
     double speed;
+    double acc;
     TurnSignal turn_signal = TurnSignal::TURN_NONE;
+
+    HistoryDate() = default;
 
     HistoryDate(const double time, const double _x, const double _y,
                 const double _theta, const double _s, const double _speed,
-                const TurnSignal& _turn_signal)
+                const double _acc, const TurnSignal& _turn_signal = TurnSignal::TURN_NONE)
         : timestamp(time)
         , x(_x)
         , y(_y)
         , theta(_theta)
         , s(_s)
         , speed(_speed)
+        , acc(_acc)
         , turn_signal(_turn_signal) {}
   };
 
+  struct Statistics {
+    double left_position_error = 0.0;
+    double right_position_error = 0.0;
+    double position_error = 0.0;
+    double mean_position_error = 0.0;
+
+    double speed_error = 0.0;
+    double mean_speed_error = 0.0;
+  };
+
+  struct PoseInfo {
+    double x;
+    double y;
+    double theta;
+    double s;
+
+    PoseInfo() = default;
+
+    PoseInfo(const double _x, const double _y, 
+             const double _theta, const double _s)
+        : x(_x)
+        , y(_y)
+        , theta(_theta)
+        , s(_s) {}
+  };
+
+  struct SpeedInfo {
+    double timestamp;
+    double speed;
+    double acc;
+
+    SpeedInfo() = default;
+
+    SpeedInfo(const double time, const double _speed, const double _acc)
+        : timestamp(time)
+        , speed(_speed)
+        , acc(_acc) {}
+  };
+
  public:
+  void Init(const std::shared_ptr<PlanningInternal>& internal) {
+    internal_ = internal;
+  }
+
   void UpdateInfo(
       const double planning_start_time,
       const pnc::LeadVehicle& lead_vehicle);
@@ -317,7 +364,19 @@ class LeadVehicle {
       const HistoryDate& ponit, 
       const std::list<ReferenceLine>& reference_lines);
 
+  void HandlePoseHistory();
+
+  void HandleSpeedHistory();
+
+  void DataStatistics();
+
+  PoseInfo FindMatchPoint();
+
+  void DrawDebugInfo();
+
  private:
+  std::shared_ptr<PlanningInternal> internal_;
+
   std::string id_;
   double width_;
   double length_;
@@ -363,6 +422,17 @@ class LeadVehicle {
   bool is_horn_on_ = false;
   bool is_wiper_on_ = false;
   TurnSignal current_turn_signal_ = TurnSignal::TURN_NONE;
+  
+  bool is_lead_vailed_;
+  bool is_ego_vailed_;
+  std::vector<PoseInfo> lv_pose_his_;
+  std::vector<PoseInfo> ego_pose_his_;
+  std::vector<SpeedInfo> lv_speed_his_;
+  std::vector<SpeedInfo> ego_speed_his_;
+  Statistics all_statistics_;
+  Statistics current_statistics_;
+  uint64_t speed_sequence_num_ = 0;
+  uint64_t position_sequence_num_ = 0;
 
  private:
   LeadVehicle() {}

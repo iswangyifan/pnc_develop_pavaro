@@ -46,7 +46,8 @@ bool Planning::Init(const std::string& proto_config_file_path) {
   ScenarioFactory::Init();
   pattern_manager_.Init(internal_);
   reference_line_provider_ptr_->Start();
-
+  
+  LeadVehicle::Instance()->Init(internal_);
   PatternFsm::Instance()->Init(internal_);
   return true;
 }
