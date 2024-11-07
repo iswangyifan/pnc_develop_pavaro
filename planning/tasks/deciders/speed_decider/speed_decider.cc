@@ -925,7 +925,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   std::vector<double> a_vec;
   double s_current = 0.0;
   double v_limit = v_ref;
-  double acc_desired = 0.0;
+  double a_desired = 0.0;
+  double a_iidm = 0.0;
+  double a_cah = 0.0;
   ADEBUG << "start_point(v, a): "
          << frame_->planning_start_point().v() << ", " 
          << frame_->planning_start_point().a();
@@ -945,6 +947,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           v_ref = v_obs;
         }
       }
+      v_ref = std::fmax(v_ref, 1 / 3.6);
 
       // reference distance
       double s_desired;
@@ -956,10 +959,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_desired = safe_distance + std::fmax(0.0, v * thw);
       }
       double s = std::fmax(0.0, s_obs - s_current);
-      // double s_follow = safe_distance + v * thw;
-      // double s_brake = v * (v - v_obs) / (2 * 
-      //     std::sqrt(max_acceleration * soft_deceleration) + kEpsilon);
-      // ADEBUG << "s_follow, s_brake: " << s_follow << ", " << s_brake;
 
       // desired acceleration
       double v_ratio = v / (v_ref + kEpsilon);
@@ -971,13 +970,44 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_factor = -0.1 * s_diff + 1.0;
         s_ratio = s_ratio * s_factor;
       }
-      acc_desired = max_acceleration * 
+
+      // IIDM, free acceleration
+      if (v <= v_ref) {
+        a_iidm = max_acceleration * 
           (1 - std::pow(v_ratio, kDelta) - std::pow(s_ratio, 2));
-      if (leading_vehicle != nullptr) {
-        acc_desired = pnc::Clamp(acc_desired, -6.0, 1.0);
       } else {
-        acc_desired = pnc::Clamp(acc_desired, -5.0, 1.0);
+        a_iidm = soft_deceleration * 
+          (1 - std::pow(v_ratio, max_acceleration / soft_deceleration * kDelta) - 
+           std::pow(s_ratio, 2));
       }
+
+      // CAH, constant acceleration heuristic model
+      if (v_obs * (v - v_obs) <= -2 * s * a_obs &&
+          (v_obs != 0 && a_obs !=0)) {
+        a_cah = a_obs * (v * v) / (v_obs * v_obs - 2 * s * a_obs);
+      } else {
+        double v_theta = (v - v_obs < 0) ? 0 : 1;
+        a_cah = a_obs - (v - v_obs) * (v - v_obs) * v_theta / (2 * s);
+      }
+
+      // adjust acceleration
+      ADEBUG << "a_iidm, a_cah: " << a_iidm << ", " << a_cah;
+      if (a_iidm >= a_cah) {
+        a_desired = a_iidm;
+      } else {
+        double c_acc = 0.5;
+        a_desired = (1 - c_acc) * a_iidm +
+                    c_acc * (a_cah + soft_deceleration *
+                                     std::tanh((a_iidm - a_cah) / soft_deceleration));
+      }
+
+      // limit acceleration 
+      if (leading_vehicle != nullptr) {
+        a_desired = pnc::Clamp(a_desired, -6.0, 1.0);
+      } else {
+        a_desired = pnc::Clamp(a_desired, -5.0, 1.0);
+      }
+
       // ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio, s_factor: " 
       //        << i * unit_t << ", " 
       //        << s << ", " 
@@ -988,18 +1018,18 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       //        << std::pow(v_ratio, kDelta) << ", "
       //        << s_factor << ", ";
     } else {
-      acc_desired = frame_->planning_start_point().a();
+      a_desired = frame_->planning_start_point().a();
     }
 
     // update vector
     s_vec.push_back(s_current);
     v_vec.push_back(v);
-    a_vec.push_back(acc_desired);
+    a_vec.push_back(a_desired);
 
     // update next state
-    s_current += std::fmax(v * unit_t + 0.5 * acc_desired * unit_t * unit_t, 0.0);
+    s_current += std::fmax(v * unit_t + 0.5 * a_desired * unit_t * unit_t, 0.0);
     s_current = std::fmax(s_current, 0.0);
-    v += + acc_desired * unit_t;
+    v += + a_desired * unit_t;
     v = std::fmax(v, 0.0);
 
     if (i != dimension_t) {
