@@ -29,6 +29,11 @@ void LeadVehicle::UpdateInfo(
   id_ = std::to_string(lead_vehicle.id());
   lane_id_ = "";
   info_ = lead_vehicle;
+  if (!info_.has_header() || !info_.header().has_timestamp_sec()) {
+    reset();
+    return;
+  }
+
   planning_start_time_ = planning_start_time;
   width_ = info_.width();
   length_ = info_.length();
@@ -59,16 +64,19 @@ void LeadVehicle::UpdateInfo(
   ego_heading_ = TruckStateProvider::tractor_heading();
 
   set_current_localize();
+  HandlePoseHistory();
+  HandleSpeedHistory();
+  DataStatistics();
+  DrawDebugInfo();
   set_history_trajectory();  
   set_prediction_trajectory();
-
   CreateObstacle();
 }
 
 void LeadVehicle::reset() {
   id_ = "";
   lane_id_ = "";
-  is_valided_ = true;
+  is_valided_ = false;
 
   histroy_trajectory_.clear();
   history_datas_.clear();
@@ -81,6 +89,211 @@ void LeadVehicle::reset() {
   lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
   last_lane_change_direction_ = TurnSignal::TURN_NONE;
   reference_line_ = ReferenceLine();
+}
+
+void LeadVehicle::HandlePoseHistory() {
+  PoseInfo lv_pose(current_localize_.x(), current_localize_.y(), current_localize_.theta(), 0.0);
+  PoseInfo ego_pose(origin_.x(), origin_.y(), ego_heading_, 0.0);
+
+  is_lead_vailed_ = std::fabs(lv_pose.x) > pnc::kMathEpsilon ||
+                    std::fabs(lv_pose.y) > pnc::kMathEpsilon;
+  is_ego_vailed_ = std::fabs(ego_pose.x) > pnc::kMathEpsilon ||
+                   std::fabs(ego_pose.y) > pnc::kMathEpsilon;
+  
+  if (is_ego_vailed_) {
+    if (ego_pose_his_.empty()) {
+      ego_pose.s = 0.0;
+    } else {
+      ego_pose.s = ego_pose_his_.back().s + std::hypot(ego_pose.x - ego_pose_his_.back().x,
+                                                       ego_pose.y - ego_pose_his_.back().y);
+    }
+
+    if (ego_pose_his_.empty() || ego_pose.s - ego_pose_his_.back().s > 0.5 - pnc::kMathEpsilon) {
+      ego_pose_his_.push_back(ego_pose);
+    }
+
+    if (!ego_pose_his_.empty() && ego_pose_his_.back().s > 50.0 + pnc::kMathEpsilon) {
+      double delete_s = ego_pose_his_.back().s - 50.0;
+      auto iter = ego_pose_his_.begin();
+      while (iter != ego_pose_his_.end() && 
+             iter->s < delete_s - pnc::kMathEpsilon) {
+        ++iter;
+      }
+      ego_pose_his_.erase(ego_pose_his_.begin(), iter);
+
+      if (!ego_pose_his_.empty()) {
+        double start_s = ego_pose_his_.front().s;
+        for (auto& pt : ego_pose_his_) {
+          pt.s -= start_s;
+        }
+      }
+    }
+  }
+
+  if (is_lead_vailed_) {
+    if (lv_pose_his_.empty()) {
+      lv_pose.s = 0.0;
+    } else {
+      lv_pose.s = lv_pose_his_.back().s + 
+                      std::hypot(lv_pose.x - lv_pose_his_.back().x,
+                                 lv_pose.y - lv_pose_his_.back().y);
+    }
+    if (lv_pose_his_.empty() ||
+        lv_pose.s - lv_pose_his_.back().s > 0.5 - pnc::kMathEpsilon) {
+      lv_pose_his_.push_back(lv_pose);
+    }
+  }
+
+  if (lv_pose_his_.empty() || !is_ego_vailed_) {
+    return;
+  }
+
+  int nearest_index = 0;
+  double nearest_dis = std::numeric_limits<double>::max();
+  int num = static_cast<int>(lv_pose_his_.size());
+  for (int i = 0; i < num; ++i) {
+    double dis = std::hypot(lv_pose_his_[i].x - ego_pose.x,
+                            lv_pose_his_[i].y - ego_pose.y);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      nearest_index = i;
+    }
+  }
+
+  if (lv_pose_his_[nearest_index].s > 50.0 + pnc::kMathEpsilon) {
+    double delete_s = lv_pose_his_[nearest_index].s - 50.0;
+    auto iter = lv_pose_his_.begin();
+    while (iter != lv_pose_his_.end() && 
+           iter->s < delete_s - pnc::kMathEpsilon) {
+      ++iter;
+    }
+    lv_pose_his_.erase(lv_pose_his_.begin(), iter);
+    if (!lv_pose_his_.empty()) {
+      double start_s = lv_pose_his_.front().s;
+      for (auto& pt : lv_pose_his_) {
+        pt.s -= start_s;
+      }
+    }
+  }
+}
+
+void LeadVehicle::HandleSpeedHistory() {
+  SpeedInfo lv_speed(info_.header().timestamp_sec(), speed_, accelerate_);
+  SpeedInfo ego_speed(planning_start_time_, 
+                      TruckStateProvider::speed(), 
+                      TruckStateProvider::acceleration());
+  lv_speed_his_.push_back(lv_speed);
+  ego_speed_his_.push_back(ego_speed);
+  
+  if (!lv_speed_his_.empty()) {
+    auto iter = lv_speed_his_.begin();
+    while (iter != lv_speed_his_.end() && 
+           (iter->timestamp - planning_start_time_ < -8.0)) {
+      ++iter;
+    }
+    lv_speed_his_.erase(lv_speed_his_.begin(), iter);
+  }
+
+  if (!ego_speed_his_.empty()) {
+    auto iter = ego_speed_his_.begin();
+    while (iter != ego_speed_his_.end() && 
+           (iter->timestamp - planning_start_time_ < -8.0)) {
+      ++iter;
+    }
+    ego_speed_his_.erase(ego_speed_his_.begin(), iter);
+  }
+  
+}
+
+void LeadVehicle::DataStatistics() {
+  // speed error
+  current_statistics_.speed_error = TruckStateProvider::speed() - speed_;
+  all_statistics_.speed_error = 
+      std::fabs(all_statistics_.speed_error) > std::fabs(current_statistics_.speed_error) 
+          ? all_statistics_.speed_error : current_statistics_.speed_error;
+  all_statistics_.mean_speed_error = 
+      (all_statistics_.mean_speed_error * static_cast<double>(speed_sequence_num_) + 
+          std::fabs(current_statistics_.speed_error)) 
+              / static_cast<double>(++speed_sequence_num_);
+
+  // position error
+  if (!is_ego_vailed_ || lv_pose_his_.empty()) {
+    return;
+  }
+
+  PoseInfo match_pt = FindMatchPoint();
+  double dx = origin_.x() - match_pt.x;
+  double dy = origin_.y() - match_pt.y;
+  double position_error = std::hypot(dx, dy);
+  double s = match_pt.s + position_error * std::cos(ego_heading_ - match_pt.theta);
+  double cross = dy * std::cos(match_pt.theta) - dx * std::sin(match_pt.theta);
+  position_error = (cross > 0.0 ? 1.0 : -1.0) * position_error;
+
+  if (s < lv_pose_his_.front().s - 0.5 ||
+      s > lv_pose_his_.back().s + 0.5) {
+    return;
+  }
+
+  if (position_error > 0.0) {
+    current_statistics_.left_position_error = position_error;
+    current_statistics_.right_position_error = 0.0;
+    all_statistics_.left_position_error = 
+        std::fabs(all_statistics_.left_position_error) > std::fabs(position_error)
+            ? all_statistics_.left_position_error : position_error;
+  } else {
+    current_statistics_.left_position_error = 0.0;
+    current_statistics_.right_position_error = position_error;
+    all_statistics_.right_position_error = 
+        std::fabs(all_statistics_.right_position_error) > std::fabs(position_error)
+            ? all_statistics_.right_position_error : position_error;
+  }
+  current_statistics_.position_error = position_error;
+  all_statistics_.position_error = 
+      std::fabs(all_statistics_.position_error) > std::fabs(position_error)
+          ? all_statistics_.position_error : position_error;
+  all_statistics_.mean_position_error = 
+      (all_statistics_.mean_position_error * static_cast<double>(position_sequence_num_) + 
+          std::fabs(position_error))
+              / static_cast<double>(++position_sequence_num_);
+}
+
+LeadVehicle::PoseInfo LeadVehicle::FindMatchPoint() {
+  std::size_t index_min = 0;
+  double nearest_dis = std::numeric_limits<double>::max();
+  std::size_t num = lv_pose_his_.size();
+  for (std::size_t i = 0; i < num; ++i) {
+    double dis = std::hypot(lv_pose_his_[i].x - origin_.x(),
+                            lv_pose_his_[i].y - origin_.y());
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      index_min = i;
+    }
+  }
+
+  std::size_t index_start = (index_min == 0) ? index_min : index_min - 1;
+  std::size_t index_end = (index_min + 1 == num) ? index_min : index_min + 1;
+
+  if (index_start == index_end) {
+    return lv_pose_his_[index_start];
+  }
+
+  double v0x = origin_.x() - lv_pose_his_[index_start].x;
+  double v0y = origin_.y() - lv_pose_his_[index_start].y;
+
+  double v1x = lv_pose_his_[index_end].x - lv_pose_his_[index_start].x;
+  double v1y = lv_pose_his_[index_end].y - lv_pose_his_[index_start].y;
+
+  double v1_norm = std::sqrt(v1x * v1x + v1y * v1y);
+  double dot = v0x * v1x + v0y * v1y;
+
+  double delta_s = dot / v1_norm;
+
+  PoseInfo point;
+  point.x = (1 - delta_s) * lv_pose_his_[index_start].x + delta_s * lv_pose_his_[index_end].x;
+  point.y = (1 - delta_s) * lv_pose_his_[index_start].y + delta_s * lv_pose_his_[index_end].y;
+  point.theta = (1 - delta_s) * lv_pose_his_[index_start].theta + delta_s * lv_pose_his_[index_end].theta;
+  point.s = lv_pose_his_[index_start].s + delta_s;
+  return point;
 }
 
 //TODO(mpt): need to align time
@@ -192,7 +405,7 @@ void LeadVehicle::set_history_trajectory() {
   
   HistoryDate current_data(
       pnc::Time::NowInSeconds(), current_localize_.x(), current_localize_.y(), current_localize_.theta(),
-      0.0, speed_, current_turn_signal_);
+      0.0, speed_, accelerate_, current_turn_signal_);
   if (history_datas_.empty()) {
     current_data.s = 0.0;
   } else {
@@ -1149,6 +1362,152 @@ bool LeadVehicle::IsTurnAlongLane(
     }
   }
   return false;
+}
+
+void LeadVehicle::DrawDebugInfo() {
+  pnc::Debug* debug_info = internal_->mutable_debug_info();
+  std::string lead_vehicle_label = "Lead Vehicle";
+  std::string ego_label = "Ego Vehicle";
+  // add path chart
+  if (!lv_pose_his_.empty() || !ego_pose_his_.empty()) {
+    double x_min = std::numeric_limits<double>::max();
+    double x_max = -std::numeric_limits<double>::max();
+    double y_min = std::numeric_limits<double>::max();
+    double y_max = -std::numeric_limits<double>::max();
+
+    pnc::Chart* chart_x_y = debug_info->add_charts();
+
+    if (!lv_pose_his_.empty()) {
+      pnc::Line* line_1 = chart_x_y->add_line();
+      line_1->set_label(lead_vehicle_label);
+      (*line_1->mutable_properties())["color"] = "r";
+      for (const auto& pt : lv_pose_his_) {
+        pnc::Point2D* point2d = line_1->add_point();
+        point2d->set_x(pt.x);
+        point2d->set_y(pt.y);
+
+        x_min = std::fmin(x_min, pt.x);
+        x_max = std::fmax(x_max, pt.x);
+        y_min = std::fmin(y_min, pt.y);
+        y_max =std::fmax(y_max, pt.y);
+      }
+    }
+
+    if (!ego_pose_his_.empty()) {
+      pnc::Line* line_2 = chart_x_y->add_line();
+      line_2->set_label(ego_label);
+      (*line_2->mutable_properties())["color"] = "k";
+      for (const auto& pt : ego_pose_his_) {
+        pnc::Point2D* point2d = line_2->add_point();
+        point2d->set_x(pt.x);
+        point2d->set_y(pt.y);
+
+        x_min = std::fmin(x_min, pt.x);
+        x_max = std::fmax(x_max, pt.x);
+        y_min = std::fmin(y_min, pt.y);
+        y_max =std::fmax(y_max, pt.y);
+      }
+    }
+
+    chart_x_y->set_title("Lead vs. Follow Path");
+    chart_x_y->mutable_options()->mutable_x()->set_min(x_min - 10.0);
+    chart_x_y->mutable_options()->mutable_x()->set_max(x_max + 10.0);
+    chart_x_y->mutable_options()->mutable_x()->set_label_string("x(m)");
+
+    chart_x_y->mutable_options()->mutable_y()->set_min(y_min - 10.0);
+    chart_x_y->mutable_options()->mutable_y()->set_max(y_max + 10.0);
+    chart_x_y->mutable_options()->mutable_y()->set_label_string("y(m)");
+  }
+  
+  // add speed
+  if (!lv_speed_his_.empty() || !ego_speed_his_.empty()) {
+    double v_min = std::numeric_limits<double>::max();
+    double v_max = -std::numeric_limits<double>::max();
+    double a_min = std::numeric_limits<double>::max();
+    double a_max = -std::numeric_limits<double>::max();
+    double t_min = -8.5;
+    double t_max = 0.0;
+    pnc::Chart* chart_v = debug_info->add_charts();
+    pnc::Chart* chart_a = debug_info->add_charts();
+
+    if (!lv_speed_his_.empty()) {
+      pnc::Line* line_v_1 = chart_v->add_line();
+      line_v_1->set_label(lead_vehicle_label);
+      (*line_v_1->mutable_properties())["color"] = "r";
+
+      pnc::Line* line_a_1 = chart_a->add_line();
+      line_a_1->set_label(lead_vehicle_label);
+      (*line_a_1->mutable_properties())["color"] = "r";
+
+      for (const auto& pt : lv_speed_his_) {
+        pnc::Point2D* point2d_v = line_v_1->add_point();
+        pnc::Point2D* point2d_a = line_a_1->add_point();
+        double t = pt.timestamp - planning_start_time_;
+        if (t < t_min) {
+          continue;;
+        }
+        point2d_v->set_x(t);
+        point2d_v->set_y(pt.speed);
+
+        point2d_a->set_x(t);
+        point2d_a->set_y(pt.acc);
+
+        a_min = std::fmin(a_min, pt.acc);
+        a_max = std::fmax(a_max, pt.acc);
+
+        v_min = std::fmin(v_min, pt.speed);
+        v_max = std::fmax(v_max, pt.speed);
+      }
+    }
+
+    if (!ego_speed_his_.empty()) {
+      pnc::Line* line_v_2 = chart_v->add_line();
+      line_v_2->set_label(ego_label);
+      (*line_v_2->mutable_properties())["color"] = "k";
+
+      pnc::Line* line_a_2 = chart_a->add_line();
+      line_a_2->set_label(ego_label);
+      (*line_a_2->mutable_properties())["color"] = "k";
+
+      for (const auto& pt : ego_speed_his_) {
+        pnc::Point2D* point2d_v = line_v_2->add_point();
+        pnc::Point2D* point2d_a = line_a_2->add_point();
+        double t = pt.timestamp - planning_start_time_;
+        if (t < t_min) {
+          continue;
+        }
+        point2d_v->set_x(t);
+        point2d_v->set_y(pt.speed);
+
+        point2d_a->set_x(t);
+        point2d_a->set_y(pt.acc);
+
+        a_min = std::fmin(a_min, pt.acc);
+        a_max = std::fmax(a_max, pt.acc);
+
+        v_min = std::fmin(v_min, pt.speed);
+        v_max = std::fmax(v_max, pt.speed);
+      }
+    }    
+
+    chart_v->set_title("Lead vs. Follow Speed");
+    chart_v->mutable_options()->mutable_x()->set_min(t_min);
+    chart_v->mutable_options()->mutable_x()->set_max(t_max);
+    chart_v->mutable_options()->mutable_x()->set_label_string("t(s)");
+
+    chart_v->mutable_options()->mutable_y()->set_min(v_min);
+    chart_v->mutable_options()->mutable_y()->set_max(v_max);
+    chart_v->mutable_options()->mutable_y()->set_label_string("v(m/s)");
+
+    chart_a->set_title("Lead vs. Follow Acc");
+    chart_a->mutable_options()->mutable_x()->set_min(t_min);
+    chart_a->mutable_options()->mutable_x()->set_max(t_max);
+    chart_a->mutable_options()->mutable_x()->set_label_string("t(s)");
+
+    chart_a->mutable_options()->mutable_y()->set_min(a_min);
+    chart_a->mutable_options()->mutable_y()->set_max(a_max);
+    chart_a->mutable_options()->mutable_y()->set_label_string("acc(m/s2)");
+  }  
 }
 
 } // namespace planning

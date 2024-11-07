@@ -47,6 +47,46 @@ namespace simulator {
 namespace planning {
 class DebugTool : public rclcpp::Node {
  public:
+  struct Statistics {
+    double left_position_error = 0.0;
+    double right_position_error = 0.0;
+    double position_error = 0.0;
+    double mean_position_error = 0.0;
+
+    double speed_error = 0.0;
+    double mean_speed_error = 0.0;
+  };
+
+  struct PoseInfo {
+    double x;
+    double y;
+    double theta;
+    double s;
+
+    PoseInfo() = default;
+
+    PoseInfo(const double _x, const double _y, 
+             const double _theta, const double _s)
+        : x(_x)
+        , y(_y)
+        , theta(_theta)
+        , s(_s) {}
+  };
+
+  struct SpeedInfo {
+    double timestamp;
+    double speed;
+    double acc;
+
+    SpeedInfo() = default;
+
+    SpeedInfo(const double time, const double _speed, const double _acc)
+        : timestamp(time)
+        , speed(_speed)
+        , acc(_acc) {}
+  };
+
+ public:
   DebugTool(const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
       : Node("debug_tool", options) {
     InitParam();
@@ -146,6 +186,10 @@ class DebugTool : public rclcpp::Node {
     pub_debug_marker_ =
       this->create_publisher<visualization_msgs::msg::MarkerArray>(
           "/pnc/debug_marker", 10);
+
+    pub_track_marker_ = 
+      this->create_publisher<visualization_msgs::msg::MarkerArray>(
+          "/pnc/track_marker", 10);
 
     planning_debug_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -279,6 +323,16 @@ class DebugTool : public rclcpp::Node {
     const planning_msgs::msg::ReferenceLine& reference_line,
     visualization_msgs::msg::MarkerArray* const marker_array);
 
+  void HandlePoseHistory();
+
+  void HandleSpeedHistory();
+
+  void DataStatistics();
+
+  PoseInfo FindMatchPoint();
+
+  void PublishTrackMarker();
+
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -323,6 +377,9 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       pub_debug_marker_;
 
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      pub_track_marker_;
+
   bool figure_has_opened = false;
   int row_num = 0;
   int col_num = 0;
@@ -356,6 +413,8 @@ class DebugTool : public rclcpp::Node {
   double x_1_ = 0.0;
   double y_1_ = 0.0;
   double theta_1_ = 0.0;
+  double v_1_ = 0.0;
+  double a_1_ = 0.0;
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
@@ -376,6 +435,17 @@ class DebugTool : public rclcpp::Node {
   };
   std::unordered_map<std::string, Color>
       traffic_lights_map_;  // <lane_ids, color>
+
+  bool is_lead_vailed_;
+  bool is_ego_vailed_;
+  std::vector<PoseInfo> lv_pose_his_;
+  std::vector<PoseInfo> ego_pose_his_;
+  std::vector<SpeedInfo> lv_speed_his_;
+  std::vector<SpeedInfo> ego_speed_his_;
+  Statistics all_statistics_;
+  Statistics current_statistics_;
+  uint64_t speed_sequence_num_ = 0;
+  uint64_t position_sequence_num_ = 0;
 };
 
 inline std::string ToObsTypeString(int val) {
