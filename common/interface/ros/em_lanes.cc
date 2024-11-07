@@ -154,13 +154,15 @@ void EmLanesConversion(
   proto_ptr->clear_left_road_boudary();
   for (const auto& pt : msg_ptr->left_road_boudary) {
     auto *pp = proto_ptr->add_left_road_boudary();
-    Point2DConversion(pt, pp);
+    pp->set_x(pt.x);
+    pp->set_y(pt.y);
   }
 
   proto_ptr->clear_right_road_boudary();
   for (const auto& pt : msg_ptr->right_road_boudary) {
     auto *pp = proto_ptr->add_right_road_boudary();
-    Point2DConversion(pt, pp);
+    pp->set_x(pt.x);
+    pp->set_y(pt.y);
   }
 }
 
