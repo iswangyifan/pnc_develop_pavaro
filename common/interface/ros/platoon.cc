@@ -33,8 +33,7 @@ void LeadVehicleConversion(
   proto_ptr->set_length(msg_ptr->prediction_obstacle.perception_obstacle.length);
   double speed = std::hypot(msg_ptr->prediction_obstacle.perception_obstacle.velocity.x, 
                             msg_ptr->prediction_obstacle.perception_obstacle.velocity.y);
-  double acceleration = std::hypot(msg_ptr->prediction_obstacle.perception_obstacle.acceleration.x, 
-                                   msg_ptr->prediction_obstacle.perception_obstacle.acceleration.y);
+  double acceleration = msg_ptr->prediction_obstacle.perception_obstacle.acceleration.x;
 
   proto_ptr->set_speed(speed);
   proto_ptr->set_accelerate(acceleration);
