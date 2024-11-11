@@ -2228,10 +2228,12 @@ void DebugTool::HandlePoseHistory() {
   is_ego_vailed_ = true;
   if (pre_lead_vehicle_ == nullptr) {
     is_lead_vailed_ = false;
+    return;
   }
 
   if (localization_ == nullptr) {
     is_ego_vailed_ = false;
+    return;
   }
 
   PoseInfo lv_pose(pre_lead_vehicle_->global_localize_state.x, 
