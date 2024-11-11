@@ -185,7 +185,7 @@ DEFINE_bool(use_lane_level_routing, true, "use lane level routing");
 
 // platooning
 DEFINE_double(default_following_safe_distance, 10.0, "default following safe diatance, m");
-DEFINE_double(min_following_time_headway, 1.0, "min following time headway, s");
-DEFINE_double(max_following_time_headway, 5.0, "max following time headway, s");
+DEFINE_double(min_following_time_headway, 0.6, "min following time headway, s");
+DEFINE_double(max_following_time_headway, 3.0, "max following time headway, s");
 }  // namespace planning
 } // namesapce deepway
