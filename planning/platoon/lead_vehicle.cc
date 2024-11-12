@@ -287,12 +287,13 @@ LeadVehicle::PoseInfo LeadVehicle::FindMatchPoint() {
   double dot = v0x * v1x + v0y * v1y;
 
   double delta_s = dot / v1_norm;
+  double r = delta_s / (lv_pose_his_[index_end].s - lv_pose_his_[index_start].s);
 
   PoseInfo point;
-  point.x = (1 - delta_s) * lv_pose_his_[index_start].x + delta_s * lv_pose_his_[index_end].x;
-  point.y = (1 - delta_s) * lv_pose_his_[index_start].y + delta_s * lv_pose_his_[index_end].y;
-  point.theta = (1 - delta_s) * lv_pose_his_[index_start].theta + delta_s * lv_pose_his_[index_end].theta;
-  point.s = lv_pose_his_[index_start].s + delta_s;
+  point.x = (1 - r) * lv_pose_his_[index_start].x + r * lv_pose_his_[index_end].x;
+  point.y = (1 - r) * lv_pose_his_[index_start].y + r * lv_pose_his_[index_end].y;
+  point.theta = (1 - r) * lv_pose_his_[index_start].theta + r * lv_pose_his_[index_end].theta;
+  point.s = (1 - r) * lv_pose_his_[index_start].s + r * lv_pose_his_[index_end].s;
   return point;
 }
 
