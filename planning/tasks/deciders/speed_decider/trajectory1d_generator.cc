@@ -9,6 +9,7 @@
 #include "common/math/math_utils.h"
 #include "common/math/path_matcher.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "common/planning_gflags/planning_gflags.h"
 
 namespace {
@@ -682,7 +683,7 @@ Trajectory1dGenerator::ComputeGuideVelocity() {
     double acc = (cruising_speed_ - init_s_[1]) / FLAGS_trajectory_time_length;
     acc =
         pnc::Clamp(acc, FLAGS_comfortable_longitudinal_acceleration_lower_bound,
-                   FLAGS_comfortable_longitudinal_acceleration_upper_bound);
+                   pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded));
     ADEBUG << "ego cruising motion init, v = " << init_s_[1] << " ,a = " << acc;
     motion->Init(0.0, init_s_[1], acc);
     piecewise_motions.emplace_back(0.0, FLAGS_trajectory_time_length, motion);
@@ -827,7 +828,7 @@ void Trajectory1dGenerator::GenerateStopPiecewisMotions(
         start_dec_t, FLAGS_trajectory_time_length, dec_motion);
     return;
   } else {
-    double a_comfort = FLAGS_comfortable_longitudinal_acceleration_upper_bound;
+    double a_comfort = pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded);
     double dec_dist = (2 * a_comfort * stop_s + init_s_[1] * init_s_[1]) /
                       (2 * a_comfort - 2 * d_comfort + kDoubleEpsilon);
 

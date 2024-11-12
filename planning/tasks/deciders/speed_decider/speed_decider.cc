@@ -912,8 +912,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
   // max aceceleration and deceleration
   const double max_acceleration = 
-      FLAGS_comfortable_longitudinal_acceleration_upper_bound;
+      pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded);
   const double soft_deceleration = 2.0;
+  ADEBUG << "confortable_acceleration: " << max_acceleration;
 
   // IDM parameters
   const int kDelta = 4; 
