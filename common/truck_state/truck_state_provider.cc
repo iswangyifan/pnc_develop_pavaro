@@ -196,6 +196,21 @@ const double TruckStateProvider::trailer_heading() {
   return truck_state_.trailer_state().heading();
 }
 
+const double TruckStateProvider::GetComfortableAcceleration(const bool is_fully_loaded) {
+  double speed_kph = speed() * 3.6;
+
+  double weight_t = 0.0;
+  if (is_fully_loaded) {
+    weight_t = 49;
+  } else {
+    weight_t = 17.3;
+  }
+  double confortable_acceleration_capacity = 0.8 * acceleration_capacity_scheduler_.Interpolate(
+      std::pair<double, double>(speed_kph, weight_t));
+  ADEBUG << "confortable acceletation capacity : " << confortable_acceleration_capacity;
+  return confortable_acceleration_capacity;
+}
+
 const double TruckStateProvider::GetMaxAcceleration() {
   bool use_default_weight = true;
   double weight_t = 0.0;
