@@ -89,6 +89,9 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
     ADEBUG << "leader_refence_line_info and cur_refrence_line_info are empty";
     return false;
   }
+  if (!LeadVehicle::Instance()->is_valided()) {
+    return false;
+  }
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   double ego_heading = truck_state.tractor_state().heading();
   pnc::Vec2d ego_xy{truck_state.tractor_state().x(), truck_state.tractor_state().y()};
