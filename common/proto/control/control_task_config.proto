@@ -163,6 +163,12 @@ message MpcSlOptimizerConfig {
   optional GainScheduler kappa_lateral_gain_scheduler = 45;
   optional GainScheduler kappa_steer_gain_scheduler = 46;
   optional GainScheduler acceleration_weight_gain_scheduler = 47;
+
+  optional bool enable_ref_acc_low_pass = 51;
+  optional bool enable_ref_acc_mean = 52;
+  optional bool enable_ref_acc_limit = 53;
+  optional double ref_acc_low_pass_cutoff_freq = 54;
+  optional int32 ref_acc_mean_window = 55;
 }
 
 message MassIdentificationConfig {

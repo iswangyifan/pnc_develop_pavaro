@@ -8,6 +8,7 @@
 #include "Eigen/Core"
 #include "common/dependency_injector.h"
 #include "common/math/interpolation_1d_linear.h"
+#include "common/filter/second_order_lowpass_filter.h"
 #include "common/mpc_simple_solver.h"
 #include "common/mpc_sl_solver.h"
 #include "common/mpc_solver.h"
@@ -149,6 +150,9 @@ class MpcSlOptimizer : public Task {
   double pre_lateral_acceleration_ = 0.0;
   double previous_acceleration_reference_ = 0.0;
   double previous_lon_acceleration_ = 0.0;
+
+  pnc::SecondOrderLowPassFilter ref_acc_low_pass_filter_;
+  pnc::MeanFilter ref_acc_mean_filter_;
 };
 
 }  // namespace control

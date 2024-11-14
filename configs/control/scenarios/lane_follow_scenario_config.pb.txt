@@ -177,9 +177,7 @@ stage_config: {
           ratio: 1.0
         }
       }
-
-      steer_weight_gain_scheduler: 
-      {
+      steer_weight_gain_scheduler: {
         scheduler {
           speed: 0.1
           ratio: 0.5
@@ -213,8 +211,7 @@ stage_config: {
           ratio: 1.3
         }
       }
-      steer_rate_weight_gain_scheduler: 
-      {
+      steer_rate_weight_gain_scheduler: {
         scheduler {
           speed: 0.1
           ratio: 0.5
@@ -248,9 +245,7 @@ stage_config: {
           ratio: 1.0
         }
       }
-
-      preview_time_gain_scheduler: 
-      {
+      preview_time_gain_scheduler: {
         scheduler {
           speed: 5.55
           ratio: 0.0
@@ -284,8 +279,6 @@ stage_config: {
           ratio: 0.0
         }
       }
-
-
     }
   }
 
@@ -669,7 +662,6 @@ stage_config: {
       }
       enable_leadlag_controller: false
       enable_steer_angle_filter: false
-
     }
   }
 
@@ -723,7 +715,7 @@ stage_config: {
       decelerate_threshold: -3.0
       decelerate_station_gain: 5.0
       
-       lat_err_gain_scheduler: {
+      lat_err_gain_scheduler: {
         scheduler {
           speed: 1.5
           ratio: 5.0
@@ -847,9 +839,7 @@ stage_config: {
           ratio: 10.0
         }
       }
-
-      steer_weight_gain_scheduler: 
-      {
+      steer_weight_gain_scheduler: {
         scheduler {
           speed: 0.25
           ratio: 500.0
@@ -883,8 +873,7 @@ stage_config: {
           ratio: 150.0
         }
       }
-      steer_rate_weight_gain_scheduler: 
-      {
+      steer_rate_weight_gain_scheduler: {
         scheduler {
           speed: 0.1
           ratio: 10.0
@@ -918,8 +907,7 @@ stage_config: {
           ratio: 100.0
         }
       }
-      acceleration_weight_gain_scheduler: 
-      {
+      acceleration_weight_gain_scheduler: {
         scheduler {
           speed: 0.25
           ratio: 1.0
@@ -953,9 +941,7 @@ stage_config: {
           ratio: 5.0
         }
       }
-
-      mpc_ts_gain_scheduler: 
-      {
+      mpc_ts_gain_scheduler: {
         scheduler {
           speed: 0.1
           ratio: 2.0
@@ -985,8 +971,7 @@ stage_config: {
           ratio: 1.0
         }
       }
-      steer_bound_gain_scheduler:
-      {
+      steer_bound_gain_scheduler: {
         scheduler {
           speed: 10.0
           ratio: 1.0
@@ -1028,8 +1013,7 @@ stage_config: {
           ratio: 0.0375
         }      
       }
-      steer_rate_bound_gain_scheduler:
-      {
+      steer_rate_bound_gain_scheduler: {
         scheduler {
           speed: 2.5
           ratio: 1.2
@@ -1055,8 +1039,7 @@ stage_config: {
           ratio: 0.3
         }     
       }
-      kappa_lateral_gain_scheduler:
-      {
+      kappa_lateral_gain_scheduler: {
         scheduler {
           speed: 0.001
           ratio: 1.0
@@ -1082,8 +1065,7 @@ stage_config: {
           ratio: 1.0
         }         
       }
-      kappa_steer_gain_scheduler:
-      {
+      kappa_steer_gain_scheduler: {
         scheduler {
           speed: 0.001
           ratio: 1.0
@@ -1108,8 +1090,13 @@ stage_config: {
           speed: 0.08
           ratio: 1.0
         }       
-      }      
-
+      }
+      
+      enable_ref_acc_low_pass: false
+      enable_ref_acc_mean: false
+      enable_ref_acc_limit: false
+      ref_acc_low_pass_cutoff_freq: 10.0
+      ref_acc_mean_window: 5
     }
   }
 }

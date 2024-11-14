@@ -102,6 +102,16 @@ bool MpcSlOptimizer::Init(const pnc::TaskConfig& config) {
                                lower_control_rate_bound_,
                                upper_control_rate_bound_);
 
+  if (config_.enable_ref_acc_low_pass()) {
+    ref_acc_low_pass_filter_ = pnc::SecondOrderLowPassFilter(
+        FLAGS_control_period, config_.ref_acc_low_pass_cutoff_freq());
+  }
+
+  if (config_.enable_ref_acc_mean()) {
+    ref_acc_mean_filter_ = pnc::MeanFilter(static_cast<std::uint_fast8_t>(
+        config_.ref_acc_mean_window()));
+  }
+
   return true;
 }
 
@@ -643,6 +653,18 @@ void MpcSlOptimizer::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   auto result = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
       find_matched_point_time);
   matched_point_ = result.second;
+
+  if (config_.enable_ref_acc_low_pass()) {
+    double acc = ref_acc_low_pass_filter_.Filter(matched_point_.a());
+    matched_point_.set_a(acc);
+    debug->set_matched_point_acc_after_low_pass(acc);
+  }
+
+  if (config_.enable_ref_acc_mean()) {
+    double acc = ref_acc_mean_filter_.Update(matched_point_.a());
+    matched_point_.set_a(acc);
+    debug->set_matched_point_acc_after_mean(acc);
+  }
 
   debug->mutable_matched_point()->CopyFrom(matched_point_);
   AINFO << "matched_point: " << matched_point_.ShortDebugString();
@@ -1271,7 +1293,14 @@ void MpcSlOptimizer::PerformanceAnalysis(
   debug->set_control_rate_cost_precept(control_rate_cost_precept);
 }
 
-void MpcSlOptimizer::Reset() { InitControlBound(); }
+void MpcSlOptimizer::Reset() {
+  InitControlBound();
+
+  ref_acc_low_pass_filter_.Reset();
+  if (config_.enable_ref_acc_mean()) {
+    ref_acc_mean_filter_.Clear();
+  }
+}
 
 }  // namespace control
 }  // namespace deepway
