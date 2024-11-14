@@ -938,14 +938,14 @@ void LeadVehicle::SmoothPointsSample(
       x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
       y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
       sampled_his = 1;
-    } else if (history_datas_.at(i).s + supplement_length - s_vec->back() >= spline_length) {
+    } else if (history_datas_.at(i).s + supplement_length - s_vec->back() >= spline_length / 5.0) {
       s = history_datas_.at(i).s + supplement_length;
       s_vec->push_back(s);
       x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
       y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
       sampled_his = 1;
     } else if (i == num - 1 &&
-               history_datas_.at(i).s + supplement_length - s_vec->back() >= spline_length / 5.0) {
+               history_datas_.at(i).s + supplement_length - s_vec->back() >= spline_length / 10.0) {
       s = history_datas_.at(i).s + supplement_length;
       s_vec->push_back(s);
       x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 

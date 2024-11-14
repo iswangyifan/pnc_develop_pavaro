@@ -24,6 +24,6 @@ pp_config: {
   intergrate_n: 5
   dt: 0.1
   max_rollout_time: 100.0
-  lookahead_distance: 8.0
+  lookahead_distance: 5.0
   mean_filter_window: 10
 }
