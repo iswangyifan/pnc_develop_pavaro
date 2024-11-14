@@ -280,6 +280,13 @@ void ControlConversion(const control::ControlCommand& proto,
     msg->debug.mpc_sl_debug.predicted_trajectory.emplace_back(point);
   }
 
+  msg->debug.mpc_sl_debug.matched_point_acc_after_low_pass =
+      proto.debug().mpc_sl_debug().matched_point_acc_after_low_pass();
+  msg->debug.mpc_sl_debug.matched_point_acc_after_mean =
+      proto.debug().mpc_sl_debug().matched_point_acc_after_mean();
+  msg->debug.mpc_sl_debug.matched_point_acc_after_limit =
+      proto.debug().mpc_sl_debug().matched_point_acc_after_limit();
+
   msg->debug.mpc_sl_debug.mpc_s_error =
       proto.debug().mpc_sl_debug().mpc_s_error();
   msg->debug.mpc_sl_debug.mpc_l_error =

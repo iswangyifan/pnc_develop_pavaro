@@ -147,15 +147,18 @@ message MpcSlDebug {
   repeated deepway.pnc.TrajectoryPoint predicted_trajectory = 3;
 
   optional deepway.pnc.TrajectoryPoint matched_point = 4;
-  optional double mpc_s_error = 5;
-  optional double mpc_l_error = 6;
-  optional double s_matched = 7;
-  optional double s_dot_matched = 8;
-  optional deepway.pnc.TrajectoryPoint matched_position_point = 9;
-  optional double speed_error = 11;
+  optional double matched_point_acc_after_low_pass = 5;
+  optional double matched_point_acc_after_mean = 6;
+  optional double matched_point_acc_after_limit = 7;
+  optional double mpc_s_error = 8;
+  optional double mpc_l_error = 9;
+  optional double s_matched = 10;
+  optional double s_dot_matched = 11;
+  optional deepway.pnc.TrajectoryPoint matched_position_point = 12;
+  optional double speed_error = 13;
 
-  optional double acceleration_feedback = 13;
-  optional double acceleration_error = 14;
+  optional double acceleration_feedback = 14;
+  optional double acceleration_error = 15;
   optional double heading_error = 16;
 
   optional double slmpc_cost_time = 17;  //[ms]
