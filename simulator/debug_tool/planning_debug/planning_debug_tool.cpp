@@ -874,7 +874,6 @@ void DebugTool::PredictionObstaclesCallback(
        << "\n"
        << "heading:" << std::fixed << std::setprecision(3) << obstacle.theta
        << " v:" << std::fixed << std::setprecision(3) << obstacle_speed << "\n"
-       << "yaw_rate: " << 0.1 << " acc: " << 0.1 << "\n"
        << "length:" << std::fixed << std::setprecision(3) << obstacle.length
        << " width:" << std::fixed << std::setprecision(3) << obstacle.width
        << "\n";
