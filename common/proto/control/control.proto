@@ -93,13 +93,25 @@ message PreDebug {
 }
 
 message LongitudinalDebug {
-  optional bool is_full_stop = 1;
-  optional double path_remain = 2;
-  optional double vehicle_mass = 3;
-  optional deepway.pnc.TrajectoryPoint preview_point = 4;
-  optional double cost_time = 5;
-  optional double vehicle_pitch_angle = 6;
-  optional double force_grade_resistance = 7;
+  optional deepway.pnc.TrajectoryPoint preview_point = 1;
+  optional bool is_full_stop = 2;
+  optional double path_remain = 3;
+  optional double acc_after_path_remain = 4;
+  optional double acc_after_clamp = 5;
+  optional double acc_kinematic = 6;
+  optional double acc_kinematic_after_clamp = 7;
+  optional double acc_after_phase_one = 8;
+  optional double acc_after_phase_two = 9;
+  optional double acc_after_phase_three = 10;
+  optional double acc_after_min_fixed_value = 11;
+  optional double acc_after_limited_rate = 12;
+  optional double acc_after_low_pass_filter = 13;
+  optional double acc_after_mean_filter = 14;
+  optional double vehicle_mass = 15;
+  optional double vehicle_pitch_angle = 16;
+  optional double force_grade_resistance = 17;
+  optional double acc_after_slope_compensation = 18;
+  optional double cost_time = 19;
 }
 
 message LateralDebug {

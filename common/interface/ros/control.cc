@@ -187,14 +187,38 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().longitudinal_debug().is_full_stop();
   msg->debug.longitudinal_debug.path_remain =
       proto.debug().longitudinal_debug().path_remain();
+  msg->debug.longitudinal_debug.acc_after_path_remain =
+      proto.debug().longitudinal_debug().acc_after_path_remain();
+  msg->debug.longitudinal_debug.acc_after_clamp =
+      proto.debug().longitudinal_debug().acc_after_clamp();
+  msg->debug.longitudinal_debug.acc_kinematic =
+      proto.debug().longitudinal_debug().acc_kinematic();
+  msg->debug.longitudinal_debug.acc_kinematic_after_clamp =
+      proto.debug().longitudinal_debug().acc_kinematic_after_clamp();
+  msg->debug.longitudinal_debug.acc_after_phase_one =
+      proto.debug().longitudinal_debug().acc_after_phase_one();
+  msg->debug.longitudinal_debug.acc_after_phase_two =
+      proto.debug().longitudinal_debug().acc_after_phase_two();
+  msg->debug.longitudinal_debug.acc_after_phase_three =
+      proto.debug().longitudinal_debug().acc_after_phase_three();
+  msg->debug.longitudinal_debug.acc_after_min_fixed_value =
+      proto.debug().longitudinal_debug().acc_after_min_fixed_value();
+  msg->debug.longitudinal_debug.acc_after_limited_rate =
+      proto.debug().longitudinal_debug().acc_after_limited_rate();
+  msg->debug.longitudinal_debug.acc_after_low_pass_filter =
+      proto.debug().longitudinal_debug().acc_after_low_pass_filter();
+  msg->debug.longitudinal_debug.acc_after_mean_filter =
+      proto.debug().longitudinal_debug().acc_after_mean_filter();
   msg->debug.longitudinal_debug.vehicle_mass =
       proto.debug().longitudinal_debug().vehicle_mass();
-  msg->debug.longitudinal_debug.cost_time =
-      proto.debug().longitudinal_debug().cost_time();
   msg->debug.longitudinal_debug.vehicle_pitch_angle =
       proto.debug().longitudinal_debug().vehicle_pitch_angle();
   msg->debug.longitudinal_debug.force_grade_resistance =
       proto.debug().longitudinal_debug().force_grade_resistance();
+  msg->debug.longitudinal_debug.acc_after_slope_compensation =
+      proto.debug().longitudinal_debug().acc_after_slope_compensation();
+  msg->debug.longitudinal_debug.cost_time =
+      proto.debug().longitudinal_debug().cost_time();
   // lateral debug
   msg->debug.lateral_debug.real_steer_wheel_angle =
       proto.debug().lateral_debug().real_steer_wheel_angle();

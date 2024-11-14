@@ -115,27 +115,32 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   CalculateCommandByPathRemain(debug, &acceleration_cmd);
   // ADEBUG << "after PathRemain:"
   //        << acceleration_cmd;
+  debug->set_acc_after_path_remain(acceleration_cmd);
 
   // 3. acceleration physics limit
   acceleration_cmd = pnc::Clamp(
       acceleration_cmd, -1 * truck_param_.tractor_config().max_deceleration(),
       truck_param_.tractor_config().max_acceleration());
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
+  debug->set_acc_after_clamp(acceleration_cmd);
 
   // // 4. vehicle stop logic
   acceleration_cmd_kinematic_ = -std::fabs(
       pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() /
       (2 * std::max(path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error(),
                     1.0)));
+  debug->set_acc_kinematic(acceleration_cmd_kinematic_);
 
   acceleration_cmd_kinematic_ =
       pnc::Clamp(acceleration_cmd_kinematic_, -2.5, 0.0);
   ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_
          << ", path_remain_: " << path_remain_;
+  debug->set_acc_kinematic_after_clamp(acceleration_cmd_kinematic_);
 
   if (pnc::TruckStateProvider::speed() > 0.1 &&
       path_remain_ < config_.phase_one_path_threshold()) {
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
+    debug->set_acc_after_phase_one(acceleration_cmd);
     ADEBUG << "enter path remain, acc: " << acceleration_cmd;
     if (acceleration_cmd > -0.01) {
       acceleration_cmd = -0.2;
@@ -145,6 +150,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   if (path_remain_ < config_.phase_two_path_threshold()) {
     acceleration_cmd =
         std::min(config_.phase_two_decelerate(), acceleration_cmd);
+    debug->set_acc_after_phase_two(acceleration_cmd);
     ADEBUG << "path_remain_ < 3.0 acc: " << acceleration_cmd;
   }
 
@@ -153,11 +159,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       config_.phase_three_path_threshold()) {
     acceleration_cmd =
         std::min(acceleration_cmd, config_.phase_three_decelerate());
+    debug->set_acc_after_phase_three(acceleration_cmd);
     ADEBUG << "path_remain_ < 1.5 acc: " << acceleration_cmd;
   }
 
   if (path_remain_ < -1.5) {
     acceleration_cmd = std::min(acceleration_cmd, -2.0);
+    debug->set_acc_after_min_fixed_value(acceleration_cmd);
     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
   }
 
@@ -176,17 +184,20 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                previous_acceleration_cmd_ +
                    config_.vehicle_jerk_limit() * FLAGS_control_period * 2.0);
   }
-
   ADEBUG << "cmd after rate limit: " << acceleration_cmd
          << ", previous_acceleration_cmd_: " << previous_acceleration_cmd_;
   previous_acceleration_cmd_ = acceleration_cmd;
+  debug->set_acc_after_limited_rate(acceleration_cmd);
 
   if (config_.enable_acceleration_filter()) {
     acceleration_cmd = acceleration_filter_.Filter(acceleration_cmd);
+    debug->set_acc_after_low_pass_filter(acceleration_cmd);
     ADEBUG << "cmd after second low pass filter: " << acceleration_cmd;
   }
+
   if (config_.enable_acceleration_mean_filter()) {
     acceleration_cmd = acceleration_mean_filter_.Update(acceleration_cmd);
+    debug->set_acc_after_mean_filter(acceleration_cmd);
     ADEBUG << "cmd after mean filter: " << acceleration_cmd;
   }
 
@@ -214,6 +225,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
     }
     acceleration_cmd += (-0.5 * GRA_ACC * vehicle_pitch_angle);
+    debug->set_acc_after_slope_compensation(acceleration_cmd);
     ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
   }
 
