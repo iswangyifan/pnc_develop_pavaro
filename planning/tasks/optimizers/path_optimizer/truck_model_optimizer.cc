@@ -343,6 +343,12 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
 }
 
 void TruckModelOptimizer::TrickLocalizeError() {
+  if (last_pattern_type_ != PatternFsm::Instance()->pattern_type()) {
+    last_init_l_ = init_state_(0);
+    last_pattern_type_ = PatternFsm::Instance()->pattern_type();
+    return;
+  }
+
   if (!is_replan_ &&
       lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW &&
       path_boundary_->is_path_boundary_clear() &&

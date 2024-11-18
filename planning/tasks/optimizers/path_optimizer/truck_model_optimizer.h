@@ -19,6 +19,7 @@
 #include "truck_config.pb.h"
 #include "planning_status.pb.h"
 #include "common/planning_internal/planning_internal.h"
+#include "platoon/platoon_fsm.h"
 
 namespace deepway {
 namespace planning {
@@ -225,6 +226,8 @@ class TruckModelOptimizer {
   std::vector<pnc::FrenetFramePoint> frenet_points_;
   // truck
   std::vector<pnc::hpipm::OcpQp> truck_ocp_qps_;
+
+  PatternType last_pattern_type_ = PatternType::AUTONOMY;
 
   Eigen::MatrixXd truck_sys_ = Eigen::MatrixXd::Zero(4, 4);
   Eigen::MatrixXd truck_control_ = Eigen::MatrixXd::Zero(4, 1);
