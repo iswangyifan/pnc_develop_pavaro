@@ -27,6 +27,7 @@ class PlatoonFollowStage : public Stage {
   void UpdateStatus(const LaneChangeStatus::Status status_code,
                     const double timestamp,
                     const std::string& path_id);
+  Stage::Status FinishStage();
 
  private:
   std::unique_ptr<LaneDecider> lane_decider_ptr_;

@@ -152,6 +152,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              StageType::PLATOON_FOLLOW_STAGE) {
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
@@ -495,10 +499,14 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_PULL_OVER_STANDBY);
-  }else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type ==
              planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::PLATOON_FOLLOW_STAGE);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE);
   }
 
   switch (msg_ptr->turn_signal) {

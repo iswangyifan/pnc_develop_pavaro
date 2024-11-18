@@ -1213,7 +1213,7 @@ bool Frame::CheckGreenLightBlinking(const bool& has_valid_nearest_traffic_light,
   } else {
     light_color_queue_.push_back(false);
   }
-  if (light_color_queue_.size() > 25) {
+  if (light_color_queue_.size() > 15) {
     light_color_queue_.pop_front();
   }
   if (!light_color_queue_.empty()) {
@@ -1237,7 +1237,7 @@ bool Frame::CheckGreenLightBlinking(const bool& has_valid_nearest_traffic_light,
         break;
       }
     }
-    if (j > i && k - j > 2 && k < size) {
+    if (j > i && k - j > 5 && k < size) {
       is_blinking = true;
     }
     ADEBUG << "is_blinking: " << (is_blinking ? "true" : "false")

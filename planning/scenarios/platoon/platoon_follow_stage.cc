@@ -29,26 +29,36 @@ Stage::Status PlatoonFollowStage::Process(Frame* frame) {
     return Stage::Status::ERROR;
   }
   auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
-  const double now_time = frame->planning_start_time();
-  for (auto& reference_line_info : reference_line_infos) {
-    bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
-    if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
-        !status) {
-      ADEBUG << "update status lane_change to lane_follow";
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
-      continue;
-    }
-    if (status) {
-      bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
-      if(!lane_break_decider_status) {
-        return Stage::Status::ERROR;
-      }
-      return Stage::Status::PROCESSING;
-    } else {
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
+  if (reference_line_infos.empty()) {
+    return Stage::Status::ERROR;
+  }
+  auto reference_line_info = reference_line_infos.front();
+  if (!reference_line_info) {
+    return Stage::Status::ERROR;
+  }
+
+  bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
+
+  if (status) {
+    bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
+    if (!lane_break_decider_status) {
       return Stage::Status::ERROR;
     }
+
+    auto cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+    auto leader_refence_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (leader_refence_line_info &&
+        cur_refrence_line_info->reference_line().id() ==
+            reference_line_info->reference_line().id() &&
+        LeadVehicle::Instance()->is_lane_change()) {
+      return FinishStage();
+    }
+
+    return Stage::Status::PROCESSING;
+  } else {
+    return Stage::Status::ERROR;
   }
+
   return Stage::Status::ERROR;
 }
 
@@ -62,6 +72,12 @@ void PlatoonFollowStage::UpdateStatus(
   lane_change_status->set_path_id(path_id);
   lane_change_status->set_status(status_code);
   lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
+}
+
+Stage::Status PlatoonFollowStage::FinishStage() {
+  ADEBUG << "PlatoonFollowStage --> PlatoonAutonomousFollowStage";
+  next_stage_type_ = pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+  return Stage::Status::FINISHED;
 }
 
 } // namespace planning
