@@ -1772,6 +1772,9 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE) {
       planning_ss << "PLATOON_FOLLOW_STAGE";
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
+      planning_ss << "PLATOON_AUTONOMOUS_FOLLOW_STAGE";
     }
     planning_ss << "\n";
 
@@ -1969,7 +1972,7 @@ void DebugTool::PublishChassisOverlayText() {
         << "\n"
         // << "lane_id: "
         // << localization_->global_localize_result.lane_level.lane_id << "\n"
-        << std::fixed << std::setprecision(5)
+        << std::fixed << std::setprecision(6)
         << "lon: "
         << localization_->global_localize_result.global_level.longitude << ", "
         << "lat: "

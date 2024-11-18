@@ -6,6 +6,7 @@
 
 #include "common/time/time.h"
 #include "common/logger/logger.h"
+#include "pnc_map/topology_cognition/road_topology_helper.h"
 
 namespace deepway {
 namespace planning {
@@ -40,12 +41,17 @@ Stage::Status PlatoonAutonomousFollowStage::Process(Frame* frame) {
     }
     if (status) {
       bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
-      if(!lane_break_decider_status) {
+      if (!lane_break_decider_status) {
         return Stage::Status::ERROR;
+      }
+      if (internal_->planning_status().lane_change_status().status() ==
+              LaneChangeStatus::LANE_FOLLOW && CheckPlatoonInSameLane(frame)) {
+        return FinishStage();
       }
       return Stage::Status::PROCESSING;
     } else {
-      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
+                   reference_line_info->path_id());
       return Stage::Status::ERROR;
     }
   }
@@ -62,6 +68,31 @@ void PlatoonAutonomousFollowStage::UpdateStatus(
   lane_change_status->set_path_id(path_id);
   lane_change_status->set_status(status_code);
   lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
+}
+
+bool PlatoonAutonomousFollowStage::CheckPlatoonInSameLane(Frame* const frame) {
+  bool is_in_same_lane = false;
+  std::string leader_lane_id = LeadVehicle::Instance()->is_valided()
+                                   ? LeadVehicle::Instance()->lane_id()
+                                   : "";
+  const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+  if (cur_refrence_line_info) {
+    if (leader_lane_id == cur_refrence_line_info->reference_line().id()) {
+      is_in_same_lane = true;
+    } else {
+      if (RoadTopologyHelper::Instance()->IsOverlap(
+              leader_lane_id, cur_refrence_line_info->reference_line().id())) {
+        is_in_same_lane = true;
+      }
+    }
+  }
+  return is_in_same_lane;
+}
+
+Stage::Status PlatoonAutonomousFollowStage::FinishStage() {
+  ADEBUG << "PlatoonAutonomousFollowStage --> PlatoonFollowStage";
+  next_stage_type_ = pnc::StageType::PLATOON_FOLLOW_STAGE;
+  return Stage::Status::FINISHED;
 }
 
 } // namespace planning

@@ -136,6 +136,8 @@ class LaneDecider {
 
   void SystemStatusTreatment(Frame* const frame);
 
+  bool CheckPlatoonInSameLane(Frame* const frame);
+
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
 
  private: 
