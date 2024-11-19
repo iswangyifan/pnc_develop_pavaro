@@ -45,10 +45,11 @@ Stage::Status PlatoonFollowStage::Process(Frame* frame) {
       return Stage::Status::ERROR;
     }
 
-    auto cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
-    auto leader_refence_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
-    if (leader_refence_line_info &&
-        cur_refrence_line_info->reference_line().id() ==
+    auto cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
+    auto leader_reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (leader_reference_line_info && cur_reference_line_info &&
+        LeadVehicle::Instance()->is_valided() &&
+        cur_reference_line_info->reference_line().id() ==
             reference_line_info->reference_line().id() &&
         LeadVehicle::Instance()->is_lane_change()) {
       return FinishStage();
