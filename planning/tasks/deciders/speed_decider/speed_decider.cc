@@ -1052,9 +1052,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       if (LeadVehicle::Instance()->is_valided() && target_obstacle_) {
         if (target_obstacle_->id() != LeadVehicle::Instance()->obstacle_ptr()->id()) {
           // target obstacle is not leading vehicle
-          auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
+          
           SLBoundary leader_sl_boundary;
           double s_obs_leader, v_obs_leader, a_obs_leader;
+
+          auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
           if(reference_line_info_->reference_line().GetSLBoundary(
               obstacle_ptr->bounding_box(), &leader_sl_boundary)) {
             s_obs_leader = leader_sl_boundary.start_s() - 
@@ -1072,6 +1074,28 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               s_obs_is_changed = true;
             }
           }
+
+          PathDecision* path_decision = reference_line_info_->path_decision();
+          for (const auto* obstacle : path_decision->obstacles().Items()) {
+            if(reference_line_info_->reference_line().GetSLBoundary(
+                obstacle->bounding_box(), &leader_sl_boundary)) {
+              s_obs_leader = leader_sl_boundary.start_s() - 
+                  reference_line_info_->tractor_sl_boundary().end_s();
+              v_obs_leader = obstacle->GetPointAtTime(t).v();
+              a_obs_leader = obstacle->GetPointAtTime(t).a();
+              s_obs_leader += 
+                  std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
+              // ADEBUG << "s_obs_leader, s_obs: " << s_obs_leader << ", " << s_obs;
+              if (s_obs_leader <= s_obs) {
+                // ADEBUG << t + unit_t << "s, target obstacle is changed to V2V leading vehicle";
+                s_obs = s_obs_leader;
+                v_obs = v_obs_leader;
+                a_obs = a_obs_leader;
+                s_obs_is_changed = true;
+              }
+            }
+          }
+
         } else {
           // target obstacle is leading vehicle
           double longitudinal_acc_upper_bound = pnc::TruckStateProvider::GetMaxAcceleration();
