@@ -112,7 +112,7 @@ Visualization Manager:
       hor_alignment: left
       hor_dist: 10
       line width: 4
-      text size: 12
+      text size: 10
       ver_alignment: top
       ver_dist: 10
       width: 800
@@ -138,9 +138,9 @@ Visualization Manager:
       font: Noto Mono
       height: 350
       hor_alignment: left
-      hor_dist: 600
+      hor_dist: 350
       line width: 4
-      text size: 12
+      text size: 10
       ver_alignment: top
       ver_dist: 10
       width: 800
@@ -224,7 +224,7 @@ Visualization Manager:
       hor_alignment: right
       hor_dist: 50
       line width: 4
-      text size: 12
+      text size: 10
       ver_alignment: top
       ver_dist: 10
       width: 350
