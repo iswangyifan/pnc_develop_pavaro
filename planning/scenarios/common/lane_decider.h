@@ -58,6 +58,8 @@ class LaneDecider {
   bool PreLaneChangeDesision(
       Frame* const frame, LaneChangeDirection* const direction);
 
+  bool PreLaneChangeDesisionPlatoon(Frame* const frame);
+
   bool PreDecisionForPullOver(LaneChangeDirection* const direction);
       
   bool CheckCurReferencelineShort(LaneChangeDirection* direction);
