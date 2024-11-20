@@ -297,11 +297,13 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
           *stop_decision.mutable_stop() =
               GenerateObjectStopDecision(st_boundary, *mutable_obstacle);
           mutable_obstacle->set_longitudinal_decision(stop_decision);
+          ADEBUG << "id " << mutable_obstacle->id() << " stop";
         } else {
           ObjectDecisionType follow_decision;
           *follow_decision.mutable_follow() =
               GenerateObjectFollowDecision(st_boundary);
           mutable_obstacle->set_longitudinal_decision(follow_decision);
+          ADEBUG << "id " << mutable_obstacle->id() << " follow";
         }
         break;
       }
@@ -310,6 +312,7 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
         *overtake_decision.mutable_overtake() =
             GenerateObjectOvertakeDecision(st_boundary);
         mutable_obstacle->set_longitudinal_decision(overtake_decision);
+        ADEBUG << "id " << mutable_obstacle->id() << " overtake";
         break;
       }
       default: {
@@ -962,7 +965,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       } else {
         s_desired = safe_distance + std::fmax(0.0, v * thw);
       }
-      double s = std::fmax(0.0, s_obs - s_current);
+      double s = std::fmax(kEpsilon, s_obs - s_current);
 
       // desired acceleration
       double v_ratio = v / (v_ref + kEpsilon);
@@ -974,6 +977,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_factor = -0.1 * s_diff + 1.0;
         s_ratio = s_ratio * s_factor;
       }
+      s_ratio = pnc::Clamp(s_ratio, -2.0, 2.0);
+
+      // ADEBUG << "s_obs, s_current: " << s_obs << ", " << s_current;
+      // ADEBUG << "s, s_desired: " << s << ", " << s_desired;
+      // ADEBUG << "v_ratio, s_ratio: " << v_ratio << ", " << s_ratio;
 
       // IIDM, free acceleration
       if (v <= v_ref) {
@@ -1080,12 +1088,25 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
           PathDecision* path_decision = reference_line_info_->path_decision();
           for (const auto* obstacle : path_decision->obstacles().Items()) {
-            if(reference_line_info_->reference_line().GetSLBoundary(
-                obstacle->bounding_box(), &leader_sl_boundary)) {
+            const auto& lon_decision = obstacle->longitudinal_decision();
+            if((lon_decision.has_stop() || lon_decision.has_follow()) && 
+               reference_line_info_->reference_line().GetSLBoundary(
+                  obstacle->bounding_box(), &leader_sl_boundary)) {
+              if (leader_sl_boundary.start_s() < 
+                  reference_line_info_->tractor_sl_boundary().end_s()) {
+                continue;
+              }
               s_obs_leader = leader_sl_boundary.start_s() - 
                   reference_line_info_->tractor_sl_boundary().end_s();
-              v_obs_leader = obstacle->GetPointAtTime(t).v();
-              a_obs_leader = obstacle->GetPointAtTime(t).a();
+              if (FLAGS_use_utm_coordinate) {
+                auto localize_pose = pnc::TruckStateProvider::localize_pose();
+                double heading_diff = obstacle->perception_obstacle().heading() - localize_pose.heading;
+                v_obs_leader = obstacle->speed() * std::cos(heading_diff);
+              } else {
+                v_obs_leader = obstacle->speed() * 
+                    std::cos(obstacle->perception_obstacle().heading());
+              }
+              a_obs_leader = 0.0;
               s_obs_leader += 
                   std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
               // ADEBUG << "s_obs_leader, s_obs: " << s_obs_leader << ", " << s_obs;
