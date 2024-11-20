@@ -1015,9 +1015,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
       // limit acceleration 
       if (leading_vehicle != nullptr) {
-        a_desired = pnc::Clamp(a_desired, -6.0, 1.0);
+        a_desired = pnc::Clamp(a_desired, -4.0, 1.0);
       } else {
-        a_desired = pnc::Clamp(a_desired, -5.0, 1.0);
+        a_desired = pnc::Clamp(a_desired, -3.8, 1.0);
       }
 
       // ADEBUG << "t, s, s_desired, v, v_ref, s_ratio, v_ratio, s_factor: " 
