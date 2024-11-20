@@ -241,14 +241,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       veh_max_rng_tq = std::max(veh_max_rng_tq, 0.0);
     }
     if ((wheel_torque_cmd < 0.9 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
-        acceleration_cmd < -0.6) {
+        acceleration_cmd < FLAGS_ctrl_critical_acc_for_negative_torque) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
     } else if (acceleration_cmd >= 0.0) {
       count_acc2dec_ = 0;
       ++count_dec2acc_;
     }
-    const int theshold_switching_acc_dec = 5;
+    const int theshold_switching_acc_dec =
+        FLAGS_ctrl_counter_threshold_before_using_ebs;
     count_acc2dec_ =
         pnc::Clamp(count_acc2dec_, 0, 2 * theshold_switching_acc_dec);
     count_dec2acc_ =
