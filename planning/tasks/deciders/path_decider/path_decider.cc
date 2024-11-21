@@ -229,6 +229,56 @@ bool PathDecider::MakeStaticObstacleDecision(
       }
     }
   }
+  if (!MakeLeaderStopDecision(path_data)) {
+    ADEBUG << "failed to make stop decisions for lead vehicle";
+  }
+
+  return true;
+}
+
+bool PathDecider::MakeLeaderStopDecision(const PathData& path_data) {
+  if (!LeadVehicle::Instance()->is_valided()) {
+    ADEBUG << "lead vehicle is invalid";
+    return false;
+  }
+  const auto frenet_path = path_data.frenet_points();
+  if (frenet_path.empty()) {
+    AERROR << "planned path is empty.";
+    return false;
+  }
+  ADEBUG << "lead vehicle speed: " << LeadVehicle::Instance()->speed()
+         << ", stop speed: "
+         << truck_config_.tractor_config().max_abs_speed_when_stopped();
+  if (LeadVehicle::Instance()->speed() <
+          truck_config_.tractor_config().max_abs_speed_when_stopped()) {
+    ADEBUG << "lead vehicle is stopped, speed: "
+           << LeadVehicle::Instance()->speed();
+    SLBoundary leader_sl_boundary;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+            &leader_sl_boundary)) {
+      ADEBUG << "cannot get lead vehicle sl boundary";
+      return false;
+    }
+    const auto frenet_point = GetNearestPoint(frenet_path, leader_sl_boundary);
+    const double curr_l = frenet_point.l();
+    const double half_width = truck_config_.tractor_config().width() / 2.0;
+    double min_nudge_l =
+        half_width + config_.path_decider_config().static_obstacle_buffer();
+    if (leader_sl_boundary.end_l() >= curr_l - min_nudge_l &&
+        leader_sl_boundary.start_l() <= curr_l + min_nudge_l) {
+      ADEBUG << "make lead vehicle stop decision";
+      ObjectDecisionType object_decision;
+      *object_decision.mutable_stop() =
+          GenerateObjectStopDecision(leader_sl_boundary);
+      // path_decision->AddObstacle(
+      //     *(LeadVehicle::Instance()->obstacle_ptr().get()));
+      // path_decision->SetLongitudinalDecision(
+      //     LeadVehicle::Instance()->obstacle_ptr()->id(), object_decision);
+      LeadVehicle::Instance()->obstacle_ptr()->set_longitudinal_decision(
+          object_decision);
+    }
+  }
   return true;
 }
 
@@ -239,6 +289,23 @@ ObjectStop PathDecider::GenerateObjectStopDecision(
   ADEBUG << "start_s of obstacle is: " << obstacle.sl_boundary().start_s();
   const double stop_ref_s = obstacle.sl_boundary().start_s() -
                             config_.path_decider_config().stop_distance();
+  const auto stop_ref_point =
+      reference_line_info_->reference_line().GetReferencePoint(stop_ref_s);
+  object_stop.mutable_stop_point()->set_x(stop_ref_point.x());
+  object_stop.mutable_stop_point()->set_y(stop_ref_point.y());
+  object_stop.mutable_stop_point()->set_z(0.0);
+  object_stop.set_stop_heading(stop_ref_point.theta());
+  object_stop.set_obstacle_stop_type(ObstacleStopType::BLOCK);
+  return object_stop;
+}
+
+ObjectStop PathDecider::GenerateObjectStopDecision(
+    const SLBoundary& sl_boundary) const {
+  ObjectStop object_stop;
+  object_stop.set_distance_m(-config_.path_decider_config().stop_distance());
+  ADEBUG << "start_s of obstacle is: " << sl_boundary.start_s();
+  const double stop_ref_s =
+      sl_boundary.start_s() - config_.path_decider_config().stop_distance();
   const auto stop_ref_point =
       reference_line_info_->reference_line().GetReferencePoint(stop_ref_s);
   object_stop.mutable_stop_point()->set_x(stop_ref_point.x());

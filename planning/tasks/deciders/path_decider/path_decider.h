@@ -29,7 +29,11 @@ class PathDecider : public Task {
                                   const std::string& blocking_obstacle_id,
                                   PathDecision* const path_decision);
 
+  bool MakeLeaderStopDecision(const PathData& path_data);
+
   ObjectStop GenerateObjectStopDecision(const Obstacle& obstacle) const;
+
+  ObjectStop GenerateObjectStopDecision(const SLBoundary& sl_boundary) const;
 
   pnc::FrenetFramePoint GetNearestPoint(
       const std::vector<pnc::FrenetFramePoint>& frenet_path,

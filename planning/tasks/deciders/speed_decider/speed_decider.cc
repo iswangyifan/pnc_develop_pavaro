@@ -238,21 +238,19 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
   if (LeadVehicle::Instance()->is_valided()) {
     auto mutable_obstacle = LeadVehicle::Instance()->obstacle_ptr();
     const auto& st_boundary = mutable_obstacle->st_boundary();
-    const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
 
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
         st_boundary.min_t() > FLAGS_trajectory_time_length) {
       AERROR << "leading vehicle is not available!";
     } else if (st_boundary.boundary_type() == STBoundary::BoundaryType::STOP) {
+      ADEBUG << "leading vehicle has STOP st_boundary";
       ObjectDecisionType* stop_decision =
           mutable_obstacle->mutable_longitudinal_decision();
       UpdateObjectStopDecision(st_boundary, stop_decision);
     } else {
       // ADEBUG << "leading vehicle longitudinal decision";
-      if (IsFollowTooClose(*mutable_obstacle) || 
-          LeadVehicle::Instance()->speed() <= 
-              truck_config.tractor_config().max_abs_speed_when_stopped()) {
+      if (IsFollowTooClose(*mutable_obstacle)) {
         ObjectDecisionType stop_decision;
         *stop_decision.mutable_stop() =
             GenerateObjectStopDecision(st_boundary, *mutable_obstacle);

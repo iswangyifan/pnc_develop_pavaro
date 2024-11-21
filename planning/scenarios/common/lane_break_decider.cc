@@ -51,7 +51,9 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     return false;
   }
   // 1. ego car stop flag
-  bool ego_is_stop = pnc::TruckStateProvider::speed() < 0.1;
+  bool ego_is_stop =
+      pnc::TruckStateProvider::speed() <
+      truck_config_.tractor_config().max_abs_speed_when_stopped();
   // get obstacle vector
   auto obstacles = 
       best_reference_line_info_->path_decision()->obstacles().Items();
@@ -70,9 +72,7 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     const double debounce_buffer =
         internal_->mutable_planning_status()
                     ->mutable_lane_break_decider_status()
-                    ->status() == LaneBreakDeciderStatus::FOLLOW
-            ? 5.0
-            : 10.0;
+                    ->status() == LaneBreakDeciderStatus::FOLLOW ? 5.0 : 10.0;
     lon_dis_buffer = obstacle_ptr
         ->st_boundary().longitudinal_distance_buffer() + debounce_buffer;
     if (obstacle_ptr->longitudinal_decision().has_stop() &&
@@ -84,6 +84,31 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
       }
     }
   }
+
+  if (LeadVehicle::Instance()->is_valided() &&
+      !LeadVehicle::Instance()->obstacle_ptr()->st_boundary().IsEmpty()) {
+    double delta_s =
+        LeadVehicle::Instance()->obstacle_ptr()->st_boundary().min_s();
+    ADEBUG << "[LaneBreakDecider] lead vehicle: delta_s is :" << delta_s << ","
+           << "longitudinal_distance_buffer is : "
+           << LeadVehicle::Instance()->obstacle_ptr()->st_boundary()
+                  .longitudinal_distance_buffer();
+    const double debounce_buffer =
+        internal_->mutable_planning_status()
+                    ->mutable_lane_break_decider_status()
+                    ->status() == LaneBreakDeciderStatus::FOLLOW ? 5.0 : 13.0;
+    lon_dis_buffer = LeadVehicle::Instance()->obstacle_ptr()->st_boundary()
+                         .longitudinal_distance_buffer() + debounce_buffer;
+    if (LeadVehicle::Instance()->obstacle_ptr()->longitudinal_decision().has_stop() 
+         && delta_s <= lon_dis_buffer) {
+      if (LeadVehicle::Instance()->obstacle_ptr()->st_boundary().is_accurate_stop()) {
+        has_final_stop_point = true;
+      } else {
+        has_stop_obs = true;
+      }
+    }
+  }
+
   // time counting
   if (has_stop_obs && ego_is_stop) {
     ego_start_counter_ = 0;
@@ -117,13 +142,13 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     }
   }
   ADEBUG << "[LaneBreakDecider] status is :" 
-         << status->status() << ","
-         << "truck speed is : " << pnc::TruckStateProvider::speed() << ","
-         << "ego_is_stop : " << ego_is_stop << ","
-         << "has_stop_obs : " << has_stop_obs << ","
-         << "has_final_stop_point : " << has_final_stop_point << ","
-         << "ego_start_counter_ " << ego_start_counter_ << ","
-         << "ego_stop_counter_ " << ego_stop_counter_<< ","
+         << status->status() << ", "
+         << "truck speed is : " << pnc::TruckStateProvider::speed() << ", "
+         << "ego_is_stop : " << ego_is_stop << ", "
+         << "has_stop_obs : " << has_stop_obs << ", "
+         << "has_final_stop_point : " << has_final_stop_point << ", "
+         << "ego_start_counter_ " << ego_start_counter_ << ", "
+         << "ego_stop_counter_ " << ego_stop_counter_<< ", "
          << "ego_final_point_stop_counter_ " << ego_final_point_stop_counter_;
   return true;
 }
