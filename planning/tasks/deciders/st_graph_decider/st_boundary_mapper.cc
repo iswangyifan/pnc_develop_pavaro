@@ -65,8 +65,43 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     } else {
       ComputeLVSTBoundary(obstacle_ptr);
     }
+
+    const ObjectDecisionType& leader_decision =
+        obstacle_ptr->longitudinal_decision();
+    if (leader_decision.has_stop()) {
+      // find closest stop decision obstacle
+      stop_obstacle_ids.push_back(obstacle_ptr->id());
+      const auto& stop_point = leader_decision.stop().stop_point();
+      const auto& match_point = pnc::PathMatcher::MatchToPath(
+          path_data_.planned_path(), stop_point.x(), stop_point.y());
+      ADEBUG << "stop_point x: " << stop_point.x()
+             << ", stop_point y: " << stop_point.y()
+             << ", match_point s: " << match_point.s()
+             << ", path init_point x: "
+             << path_data_.reference_points().front().x()
+             << ", path init_point y: "
+             << path_data_.reference_points().front().y() << ", obs_x: "
+             << LeadVehicle::Instance()
+                    ->obstacle_ptr()
+                    ->perception_obstacle()
+                    .position()
+                    .x()
+             << ", obs_y: "
+             << LeadVehicle::Instance()
+                    ->obstacle_ptr()
+                    ->perception_obstacle()
+                    .position()
+                    .y();
+      // double stop_s = std::fmin(match_point.s(), path_data_.TotalLength());
+      double stop_s = match_point.s();
+
+      if (stop_s < min_stop_obs_s) {
+        min_stop_obs_s = stop_s;
+        nearest_stop_obs_id = obstacle_ptr->id();
+      }
+    }
   }
-  
+
   for (const auto* obstacle_item_ptr : path_decision->obstacles().Items()) {
     Obstacle* obstacle_ptr = path_decision->Find(obstacle_item_ptr->id());
     if (obstacle_ptr == nullptr) {
@@ -119,14 +154,22 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
       ADEBUG << "obstacle no mapping for decision " ;
     }
   }
-  //generate closest stop obstacle's st_boundary
+  // generate closest stop obstacle's st_boundary
   if (!stop_obstacle_ids.empty()) {
-    for(const auto& obs_id : stop_obstacle_ids) {
+    for (const auto& obs_id : stop_obstacle_ids) {
       if (!nearest_stop_obs_id.empty() && obs_id == nearest_stop_obs_id) {
-        Obstacle* stop_obs_ptr = path_decision->Find(obs_id);
-        ADEBUG << "min stop obstacle s: " << min_stop_obs_s;
-        GenerateStopStBoundary(min_stop_obs_s, stop_obs_ptr);
-      } 
+        Obstacle* stop_obs_ptr = nullptr;
+        if (nearest_stop_obs_id ==
+            LeadVehicle::Instance()->obstacle_ptr()->id()) {
+          stop_obs_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+        } else {
+          stop_obs_ptr = path_decision->Find(obs_id);
+        }
+        if (stop_obs_ptr) {
+          ADEBUG << "min stop obstacle s: " << min_stop_obs_s;
+          GenerateStopStBoundary(min_stop_obs_s, stop_obs_ptr);
+        }
+      }
     }
   }
 
