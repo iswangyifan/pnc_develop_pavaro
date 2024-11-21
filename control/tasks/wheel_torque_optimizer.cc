@@ -360,6 +360,49 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
 
+
+  const double veh_mass = injector_->vehicle_mass();
+  if (veh_mass > 13500 && veh_mass < 19500) {
+    // if (brake_acceleration_cmd > ) {
+    //   if (speed > 25.0) {
+    //     brake_acceleration_cmd = brake_acceleration_cmd * 0.6;
+    //   } else if (speed > 20.0 && speed < 25.0) {
+    //     brake_acceleration_cmd = brake_acceleration_cmd * 0.6;
+    //   } else if (speed > 15.0 && speed < 20.0) {
+    //     brake_acceleration_cmd = brake_acceleration_cmd * 0.6;
+    //   } else if (speed > 10.0 && speed < 15.0) {
+    //     brake_acceleration_cmd = brake_acceleration_cmd * 0.6;
+    //   } else if (speed > 5.0 && speed < 10.0) {
+    //     brake_acceleration_cmd = brake_acceleration_cmd * 0.6;
+    //   } else if (speed > 2.5 && speed < 5.0) {
+    //     brake_acceleration_cmd = brake_acceleration_cmd * 0.6;
+    //   } else if (speed > 0.0 && speed < 2.5) {
+    //     brake_acceleration_cmd = brake_acceleration_cmd * 0.6;
+    //   }
+    // }
+    if (brake_acceleration_cmd > -0.8 && brake_acceleration_cmd < -0.6) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_first;
+      ADEBUG << "FLAGS_control_dec_scale_first";
+    } else if (brake_acceleration_cmd > -1.0 && brake_acceleration_cmd < -0.8) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_second;
+      ADEBUG << "FLAGS_control_dec_scale_second";
+    } else if (brake_acceleration_cmd > -1.2 && brake_acceleration_cmd < -1.0) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_third;
+      ADEBUG << "FLAGS_control_dec_scale_third";
+    } else if (brake_acceleration_cmd > -1.4 && brake_acceleration_cmd < -1.2) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_fourth;
+      ADEBUG << "FLAGS_control_dec_scale_fourth";
+    } else if (brake_acceleration_cmd < -1.4) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_fifth;
+      ADEBUG << "FLAGS_control_dec_scale_fifth";
+    }
+  }
+
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);
 
