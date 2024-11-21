@@ -228,6 +228,8 @@ class TruckModelOptimizer {
   std::vector<pnc::hpipm::OcpQp> truck_ocp_qps_;
 
   PatternType last_pattern_type_ = PatternType::AUTONOMY;
+  pnc::StageType last_stage_ = pnc::StageType::NO_STAGE;
+  std::string last_lane_id_ = "";
 
   Eigen::MatrixXd truck_sys_ = Eigen::MatrixXd::Zero(4, 4);
   Eigen::MatrixXd truck_control_ = Eigen::MatrixXd::Zero(4, 1);
