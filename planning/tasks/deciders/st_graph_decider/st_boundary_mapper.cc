@@ -159,8 +159,10 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     for (const auto& obs_id : stop_obstacle_ids) {
       if (!nearest_stop_obs_id.empty() && obs_id == nearest_stop_obs_id) {
         Obstacle* stop_obs_ptr = nullptr;
-        if (nearest_stop_obs_id ==
-            LeadVehicle::Instance()->obstacle_ptr()->id()) {
+        if (LeadVehicle::Instance()->is_valided() &&
+            LeadVehicle::Instance()->obstacle_ptr() &&
+            nearest_stop_obs_id ==
+                LeadVehicle::Instance()->obstacle_ptr()->id()) {
           stop_obs_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
         } else {
           stop_obs_ptr = path_decision->Find(obs_id);
