@@ -191,5 +191,7 @@ DEFINE_double(max_following_time_headway, 3.0, "max following time headway, s");
 // mass
 DEFINE_bool(is_fully_loaded, false, "Is the vehicle fully loaded?");
 
+// traffic light
+DEFINE_bool(drive_off_must_see_green_light, true, "if stopped at red light, vehicle must see green light before drive off");
 }  // namespace planning
 } // namesapce deepway

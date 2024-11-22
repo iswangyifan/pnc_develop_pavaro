@@ -899,13 +899,26 @@ void Frame::TrafficLightDecider() {
     ADEBUG << "has valid traffic light and nearest_light color is not GREEN";
   } else {
     if (traffic_light_red_counter_ > counter_threshold) {
-      if (has_valid_nearest_traffic_light &&
-          nearest_light.color() == pnc::TrafficLight::GREEN) {
-        traffic_light_red_counter_--;
-        traffic_light_red_counter_ =
-            traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
-        ADEBUG << "has valid traffic light and nearest_light color is GREEN";
+      if (FLAGS_drive_off_must_see_green_light) {
+        if (has_valid_nearest_traffic_light &&
+            nearest_light.color() == pnc::TrafficLight::GREEN) {
+          traffic_light_red_counter_--;
+          traffic_light_red_counter_ =
+              traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
+          ADEBUG << "drive_off_must_see_green_light = true, has valid traffic "
+                    "light and nearest_light color is GREEN";
+        }
+      } else {
+        if (!has_valid_nearest_traffic_light ||
+            nearest_light.color() == pnc::TrafficLight::GREEN) {
+          traffic_light_red_counter_--;
+          traffic_light_red_counter_ =
+              traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
+          ADEBUG << "drive_off_must_see_green_light = false, not has valid "
+                    "traffic light or nearest_light color is GREEN";
+        }
       }
+
     } else {
       if (!has_valid_nearest_traffic_light ||
           nearest_light.color() == pnc::TrafficLight::GREEN) {

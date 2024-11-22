@@ -1184,6 +1184,8 @@ bool LaneDecider::CheckAheadObsIsStatic(
                 return true;
               } else {
                 if (left_left_reference_line_info_ &&
+                    !left_left_reference_line_info_->
+                            reference_line().is_death_lane().first &&
                     left_left_lane_front_obs_index_ < 0) {
                   ADEBUG << "left left lane has no front obstacle";
                   *direction = LaneChangeDirection::LEFT;
@@ -1209,6 +1211,8 @@ bool LaneDecider::CheckAheadObsIsStatic(
                         left_reference_line_info_->reference_line().id(),
                         obst_sl_left.s())) {
                   if (left_left_reference_line_info_ &&
+                      !left_left_reference_line_info_->
+                            reference_line().is_death_lane().first &&
                       left_left_lane_front_obs_index_ < 0) {
                     ADEBUG << "obst in left lane and in cur lane is the same "
                               "one, left and cur lane are overlapped, and has "

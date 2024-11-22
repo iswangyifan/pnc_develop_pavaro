@@ -134,6 +134,8 @@ DECLARE_double(max_following_time_headway);
 // mass
 DECLARE_bool(is_fully_loaded);
 
+// traffic light
+DECLARE_bool(drive_off_must_see_green_light);
 } // namespace planning
 } // namesapce deepway
 
