@@ -235,6 +235,7 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     return false;
   }
 
+  // leading vehicle
   if (LeadVehicle::Instance()->is_valided()) {
     auto mutable_obstacle = LeadVehicle::Instance()->obstacle_ptr();
     const auto& st_boundary = mutable_obstacle->st_boundary();
@@ -269,10 +270,20 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     //        << " boundary_type is: " << st_boundary.boundary_type();
   }
 
+  // em obstacle
   PathDecision* path_decision = reference_line_info_->path_decision();
   for (const auto* obstacle : path_decision->obstacles().Items()) {
     auto* mutable_obstacle = path_decision->Find(obstacle->id());
     const auto& st_boundary = mutable_obstacle->st_boundary();
+
+    // If it's between ego vehicle and the leading vehicle
+    if (LeadVehicle::Instance()->is_valided() && 
+        internal_->planning_status().scenario_status().stage_type() == 
+            pnc::StageType::PLATOON_FOLLOW_STAGE &&
+        st_boundary.min_s() > 
+            LeadVehicle::Instance()->obstacle_ptr()->st_boundary().min_s()) {
+      continue;
+    }
 
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
