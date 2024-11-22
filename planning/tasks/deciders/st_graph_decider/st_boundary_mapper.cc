@@ -95,7 +95,7 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
       // double stop_s = std::fmin(match_point.s(), path_data_.TotalLength());
       double stop_s = match_point.s();
 
-      if (stop_s < min_stop_obs_s) {
+      if (stop_s < min_stop_obs_s && stop_s >= 0.0) {
         min_stop_obs_s = stop_s;
         nearest_stop_obs_id = obstacle_ptr->id();
       }
