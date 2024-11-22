@@ -1407,25 +1407,27 @@ void DebugTool::MarkerTimerCallback() {
     trailer_marker.color.a = 0.4;
 
     // hinge point
+    double trailer_angle = trailer_angle_ + theta_1_;
+
     double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
     double hinge_y = 0.0;
     if (FLAGS_use_utm_coordinate) {
-      double hinge_x = x_1_ - tractor_rear_axle_to_hitch_ * std::cos(theta_1_);
-      double hinge_y = y_1_ - tractor_rear_axle_to_hitch_ * std::sin(theta_1_);
+      hinge_x = x_1_ - tractor_rear_axle_to_hitch_ * std::cos(theta_1_);
+      hinge_y = y_1_ - tractor_rear_axle_to_hitch_ * std::sin(theta_1_);
     }
     // trailer point
-    double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle_);
-    double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle_);
+    double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle);
+    double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle);
 
     shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
     double trailer_box_center_x =
-        trailer_x + shift_dis * std::cos(trailer_angle_);
+        trailer_x + shift_dis * std::cos(trailer_angle);
     double trailer_box_center_y =
-        trailer_y + shift_dis * std::sin(trailer_angle_);
+        trailer_y + shift_dis * std::sin(trailer_angle);
     trailer_marker.pose.position.x = trailer_box_center_x - x_1_;
     trailer_marker.pose.position.y = trailer_box_center_y - y_1_;
     trailer_marker.pose.position.z = 0.0;
-    temp_qua.setRPY(0.0, 0.0, trailer_angle_);
+    temp_qua.setRPY(0.0, 0.0, trailer_angle);
     trailer_marker.pose.orientation.x = temp_qua.x();
     trailer_marker.pose.orientation.y = temp_qua.y();
     trailer_marker.pose.orientation.z = temp_qua.z();
