@@ -490,8 +490,14 @@ void ReferenceLine::AddLaneType(
     const double start_s,
     const double end_s,
     const pnc::LaneType& lane_type) {
-  lane_type_section_.emplace_back(
+  if (!lane_type_section_.empty() &&
+      lane_type_section_.back().second == lane_type) {
+    lane_type_section_.back().first.second = end_s;
+  } else {
+    lane_type_section_.emplace_back(
       std::make_pair(std::make_pair(start_s, end_s), lane_type));
+  }
+
   if (lane_type == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
     is_right_turn_lane_ = true;
   }
