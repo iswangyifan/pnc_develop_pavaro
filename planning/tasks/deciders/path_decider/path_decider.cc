@@ -229,16 +229,18 @@ bool PathDecider::MakeStaticObstacleDecision(
       }
     }
   }
-  if (!MakeLeaderStopDecision(path_data)) {
+  if (!MakeLeaderStopDecision(path_data, truck_front_s)) {
     ADEBUG << "failed to make stop decisions for lead vehicle";
   }
 
   return true;
 }
 
-bool PathDecider::MakeLeaderStopDecision(const PathData& path_data) {
+bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
+                                         const double& ego_front_s) {
   if (!LeadVehicle::Instance()->is_valided() ||
-      internal_->planning_status().platooning_status().pattern_type() == PatternType::AUTONOMY) {
+      internal_->planning_status().platooning_status().pattern_type() ==
+          PatternType::AUTONOMY) {
     ADEBUG << "lead vehicle is invalid";
     return false;
   }
@@ -266,7 +268,8 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data) {
     const double half_width = truck_config_.tractor_config().width() / 2.0;
     double min_nudge_l =
         half_width + config_.path_decider_config().static_obstacle_buffer();
-    if (leader_sl_boundary.end_l() >= curr_l - min_nudge_l &&
+    if (leader_sl_boundary.start_s() >= ego_front_s &&
+        leader_sl_boundary.end_l() >= curr_l - min_nudge_l &&
         leader_sl_boundary.start_l() <= curr_l + min_nudge_l) {
       ADEBUG << "make lead vehicle stop decision";
       ObjectDecisionType object_decision;
