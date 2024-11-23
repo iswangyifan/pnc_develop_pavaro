@@ -986,7 +986,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_factor = -0.1 * s_diff + 1.0;
         s_ratio = s_ratio * s_factor;
       }
-      s_ratio = pnc::Clamp(s_ratio, -2.0, 2.0);
 
       // ADEBUG << "s_obs, s_current: " << s_obs << ", " << s_current;
       // ADEBUG << "s, s_desired: " << s << ", " << s_desired;
