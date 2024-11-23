@@ -276,15 +276,6 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     auto* mutable_obstacle = path_decision->Find(obstacle->id());
     const auto& st_boundary = mutable_obstacle->st_boundary();
 
-    // If it's between ego vehicle and the leading vehicle
-    if (LeadVehicle::Instance()->is_valided() && 
-        internal_->planning_status().scenario_status().stage_type() == 
-            pnc::StageType::PLATOON_FOLLOW_STAGE &&
-        st_boundary.min_s() > 
-            LeadVehicle::Instance()->obstacle_ptr()->st_boundary().min_s()) {
-      continue;
-    }
-
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
         st_boundary.min_t() > FLAGS_trajectory_time_length) {
@@ -297,6 +288,15 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
       UpdateObjectStopDecision(st_boundary, stop_decision);
       continue;
     }
+
+    if (LeadVehicle::Instance()->is_valided() && 
+        internal_->planning_status().scenario_status().stage_type() == 
+            pnc::StageType::PLATOON_FOLLOW_STAGE &&
+        st_boundary.min_s() > 
+            LeadVehicle::Instance()->obstacle_ptr()->st_boundary().min_s()) {
+      continue;
+    }
+
     const SpeedDecider::STLocation& location = 
         GetSTLocation(st_boundary, speed_data);
     switch (location) {
