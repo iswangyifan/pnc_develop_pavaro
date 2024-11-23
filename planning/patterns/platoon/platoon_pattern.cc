@@ -18,6 +18,7 @@
 #include "common/frame/frame.h"
 #include "platoon/lead_vehicle.h"
 #include "common/math/math_utils.h"
+#include "common/util/truck_helper.h"
 
 namespace deepway {
 namespace planning {
@@ -138,7 +139,21 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
     leader_start_s = leader_sl.s() + LeadVehicle::Instance()->length() / 2;
     leader_end_s = leader_sl.s() - LeadVehicle::Instance()->length() / 2;
   }
+  ADEBUG << "leader_start_s: " << leader_start_s
+         << ", leader_end_s: " << leader_end_s;
+
+  pnc::PathPoint ego_pos;
+  ego_pos.set_x(ego_xy.x());
+  ego_pos.set_y(ego_xy.y());
+  ego_pos.set_theta(ego_heading);
+  pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
+  SLBoundary ego_tractor_sl_boundary;
   double ego_end_s = reference_line_info->tractor_sl_boundary().end_s();
+  if (reference_line_info->reference_line().GetSLBoundary(
+          ego_tractor_box, &ego_tractor_sl_boundary)) {
+    ego_end_s = ego_tractor_sl_boundary.end_s();
+  }
+  ADEBUG << "ego_end_s: " << ego_end_s;
 
   double heading_difference =
       pnc::NormalizeAngle(ego_heading - leader_heading) * 180 / M_PI;
