@@ -124,9 +124,15 @@ bool Planning::Process(const LocalView& local_view,
       *local_view_.platoon_state,
       local_view_.lead_vehicle->vehicle_body_info());
   // To enter platoon mode at any time, it is necessary to compute at all times.
-  LeadVehicle::Instance()->UpdateInfo(
-      start_timestamp, *local_view_.lead_vehicle);
-  
+  AINFO << "platoon_state->vehicle_pos: "
+        << local_view_.platoon_state->vehicle_pos();
+  if (local_view_.platoon_state->vehicle_pos() != 0) {
+    LeadVehicle::Instance()->UpdateInfo(start_timestamp,
+                                        *local_view_.lead_vehicle);
+  } else {
+    LeadVehicle::Instance()->reset();
+  }
+
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant
   std::list<ReferenceLine> reference_lines;
