@@ -1066,6 +1066,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
             }
           }
           // lower_s = std::fmin(path_data_.TotalLength(), lower_s);
+          upper_s = lower_s + obs_box.length();
           upper_s = std::fmin(path_data_.TotalLength(), upper_s);
           upper_s = std::fmax(upper_s, lower_s);
           if (find_low && find_up) {
