@@ -11,6 +11,7 @@
 #include "pnc_map/pure_pursuite_controller.h"
 #include "common/third_party/dubins/dubins.h"
 #include "common/time/time.h"
+#include "common/util/truck_helper.h"
 
 namespace deepway {
 namespace planning {
@@ -1098,12 +1099,34 @@ Eigen::VectorXd LeadVehicle::QuinticPolynomialCurve(
 }
 
 void LeadVehicle::CreateObstacle() {
+  Vec2d center;
+  if (!info_.vehicle_config().towing()) {
+    center = pnc::TruckHelper::TractorCenter(
+        current_localize_.x(), current_localize_.y(), current_localize_.theta());
+  } else {
+    Vec2d trailer_center = pnc::TruckHelper::TrailerCenter(
+        current_localize_.x(), current_localize_.y(), current_localize_.theta(), current_localize_.theta());
+    center = (center + trailer_center) / 2.0;
+  }
   box_ = pnc::Box2d(
-      current_localize_.x(), current_localize_.y(), 
-      current_localize_.theta(), length_, width_);
+      center.x(), center.y(), current_localize_.theta(), length_, width_);
+  std::vector<TrajectoryPoint> prediction_trajectroy;
   
+  for (auto pt : prediction_trajectroy_) {
+    if (!info_.vehicle_config().towing()) {
+      center = pnc::TruckHelper::TractorCenter(
+        pt.path_point().x(), pt.path_point().y(), pt.path_point().theta());
+    } else {
+      Vec2d trailer_center = pnc::TruckHelper::TrailerCenter(
+        pt.path_point().x(), pt.path_point().y(), pt.path_point().theta(), pt.path_point().theta());
+      center = (center + trailer_center) / 2.0;
+    }
+    pt.mutable_path_point()->set_x(center.x());
+    pt.mutable_path_point()->set_y(center.y());
+    prediction_trajectroy.push_back(pt);
+  }
   obstacle_ptr_ = std::move(Obstacle::CreateObstacle(
-      id_, speed_, accelerate_, box_, prediction_trajectroy_, maneuver_type_, true));
+      id_, speed_, accelerate_, box_, prediction_trajectroy, maneuver_type_, true));
 }
 
 bool LeadVehicle::IsOvertakeLeadVehicle(

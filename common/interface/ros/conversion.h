@@ -70,6 +70,8 @@
 #include "platoon_control_msgs/msg/platoon_state.hpp"
 #include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
 
+#include "hmi_msgs/msg/hmi_vehicle_config.hpp"
+
 namespace deepway {
 namespace pnc {
 
@@ -251,6 +253,10 @@ void LeadVehicleConversion(
 void PlatoonStateConversion(
     const platoon_control_msgs::msg::PlatoonState::SharedPtr msg_ptr,
     PlatoonState* const proto_ptr);
+
+void HmiVehicleConfigConversion(
+    const hmi_msgs::msg::HmiVehicleConfig& msg_ptr,
+    HmiVehicleConfig* const proto_ptr);
 
 }  // namespace pnc
 }  // namespace deepway
