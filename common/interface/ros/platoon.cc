@@ -48,6 +48,15 @@ void LeadVehicleConversion(
     }
   }
 
+  HmiVehicleConfigConversion(msg_ptr->pred_v2v_hmi_veh_conf, proto_ptr->mutable_vehicle_config());
+}
+
+void HmiVehicleConfigConversion(
+    const hmi_msgs::msg::HmiVehicleConfig& msg_ptr,
+    HmiVehicleConfig* const proto_ptr) {
+  proto_ptr->set_towing(msg_ptr.towing);
+  proto_ptr->set_weight(msg_ptr.weight);
+  proto_ptr->set_vehicle_id(msg_ptr.vehicle_id);
 }
 
 // void FollowVehiclesConversion(

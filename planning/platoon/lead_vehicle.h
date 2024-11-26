@@ -228,6 +228,18 @@ class LeadVehicle {
     return current_turn_signal_;
   }
 
+  bool is_trailer_towing() const {
+    return info_.vehicle_config().towing();
+  }
+
+  double weight() const {
+    return info_.vehicle_config().weight();
+  }
+
+  std::string vehicle_id() const {
+    return info_.vehicle_config().vehicle_id();
+  }
+
  private:
   void CreateObstacle();
 

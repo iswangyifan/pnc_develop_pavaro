@@ -29,4 +29,11 @@ message LeadVehicle {
   optional double speed = 13;
   optional double accelerate = 14;
   optional uint32 maneuver_type = 15;
+  optional HmiVehicleConfig vehicle_config = 16;
+}
+
+message HmiVehicleConfig {
+  optional bool towing = 1 [default = false];
+  optional double weight = 2 [default = 0.0];
+  optional string vehicle_id = 3;
 }

@@ -28,6 +28,28 @@ class TruckHelper {
     return {x, y};
   }
 
+  static Vec2d TractorCenter(const double _x, const double _y, const double _theta) {
+    const TruckConfig& truck_config = TruckConfigProvider::GetConfig();
+    const double rear_axle_to_center = truck_config.tractor_config().rear_axle_to_center();
+    double x = _x + rear_axle_to_center * std::cos(_theta);
+    double y = _y + rear_axle_to_center * std::sin(_theta);
+    return {x, y};
+  }
+
+  static Vec2d TrailerCenter(
+      const double _x, const double _y, 
+      const double _theta, const double trailer_theta) {
+    const TruckConfig& truck_config = TruckConfigProvider::GetConfig();
+    const double tractor_rear_axle_to_hitch = truck_config.tractor_rear_axle_to_hitch();
+    const double hitch_x = _x - tractor_rear_axle_to_hitch * std::cos(_theta);
+    const double hitch_y = _y - tractor_rear_axle_to_hitch * std::sin(_theta);
+
+    // const double front_axle_to_center = truck_config.trailer_config().front_axle_to_center();
+    double x = hitch_x - tractor_rear_axle_to_hitch * std::cos(trailer_theta);
+    double y = hitch_y - tractor_rear_axle_to_hitch * std::sin(trailer_theta);
+    return {x, y};
+  }
+
   static Vec2d TrailerCenter(const PathPoint& pt) {
     const TruckConfig& truck_config = TruckConfigProvider::GetConfig();
     const double tractor_rear_axle_to_hitch = truck_config.tractor_rear_axle_to_hitch();
