@@ -385,13 +385,12 @@ void DebugTool::PublishControlOverlayText() {
                << control_command_->debug.mpc_sl_debug.speed_error << "\n";
     control_ss << "heading err: "
                << control_command_->debug.mpc_sl_debug.heading_error << "\n";
-    control_ss << "matched kappa: "
-               << control_command_->debug.mpc_sl_debug.matched_position_point
-                      .path_point.kappa
-               << "\n";
+    control_ss
+        << "matched kappa: "
+        << control_command_->debug.mpc_sl_debug.matched_point.path_point.kappa
+        << "\n";
     control_ss << "matched acc: "
-               << control_command_->debug.mpc_sl_debug.matched_position_point.a
-               << "\n";
+               << control_command_->debug.mpc_sl_debug.matched_point.a << "\n";
     // control_ss << "solver status: " <<
     // control_command_->debug.mpc_sl_debug.solve_status
     //            << "\n";
