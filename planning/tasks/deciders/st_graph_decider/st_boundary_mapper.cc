@@ -858,10 +858,13 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
   ADEBUG << "LeadVehicle trajectroy size = " <<  LeadVehicle::Instance()->prediction_trajectroy().size();
 
   if (internal_->planning_status().platooning_status().pattern_type() == PatternType::AUTONOMY &&
-      LeadVehicle::Instance()->prediction_trajectroy().size() > 2) {
+      LeadVehicle::Instance()->prediction_trajectroy().size() > 2 &&
+      LeadVehicle::Instance()->obstacle_ptr()->HasTrajectory()) {
     ADEBUG << "pattern_type : AUTONOMY";
-    std::vector<pnc::TrajectoryPoint> lead_vehicle_trajectory = LeadVehicle::Instance()->prediction_trajectroy();
-    for (pnc::TrajectoryPoint& lead_traj_point : lead_vehicle_trajectory) {
+    pnc::Trajectory lead_vehicle_trajectory = LeadVehicle::Instance()->obstacle_ptr()->trajectory();
+    // for (pnc::TrajectoryPoint& lead_traj_point : lead_vehicle_trajectory) {
+    for (int i = 0;i < lead_vehicle_trajectory.trajectory_point_size(); ++i) {
+      const auto& lead_traj_point = lead_vehicle_trajectory.trajectory_point(i);
       double traj_point_time = lead_traj_point.relative_time();
       // double lead_traj_x = lead_traj_point.path_point().x();
       // double lead_traj_y = lead_traj_point.path_point().y();
@@ -961,12 +964,13 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
   }
 
   if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
-      LeadVehicle::Instance()->prediction_trajectroy().size() > 2) {
+      LeadVehicle::Instance()->prediction_trajectroy().size() > 2 &&
+      LeadVehicle::Instance()->obstacle_ptr()->HasTrajectory()) {
     ADEBUG << "pattern_type : PLATOON";
-    std::vector<pnc::TrajectoryPoint> lead_vehicle_trajectory = LeadVehicle::Instance()->prediction_trajectroy();
+    pnc::Trajectory lead_vehicle_trajectory = LeadVehicle::Instance()->obstacle_ptr()->trajectory();
     // for (pnc::TrajectoryPoint& lead_traj_point : lead_vehicle_trajectory) {
-    for (size_t i = 0; i < lead_vehicle_trajectory.size(); ++i) {
-      pnc::TrajectoryPoint& lead_traj_point = lead_vehicle_trajectory[i];
+    for (int i = 0; i < lead_vehicle_trajectory.trajectory_point_size(); ++i) {
+      const auto& lead_traj_point = lead_vehicle_trajectory.trajectory_point(i);
       double traj_point_time = lead_traj_point.relative_time();
       double lead_traj_x = lead_traj_point.path_point().x();
       double lead_traj_y = lead_traj_point.path_point().y();
