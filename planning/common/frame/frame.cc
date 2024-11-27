@@ -1164,11 +1164,40 @@ bool Frame::GetNearestTrafficLight(pnc::TrafficLight* const nearest_light) {
         break;
       }
     }
-    if (light.position().x() < nearest_light_distance &&
-        traffic_light_in_lane) {
-      has_valid_nearest_traffic_light = true;
-      nearest_light_distance = light.position().x();
-      *nearest_light = light;
+    if (traffic_light_in_lane) {
+      if (nearest_light->lane_ids().empty()) {
+        ADEBUG << "not has nearest light";
+        has_valid_nearest_traffic_light = true;
+        nearest_light_distance = light.position().x();
+        *nearest_light = light;
+        continue;
+      }
+      if (light.color() == nearest_light->color()) {
+        ADEBUG << "color is same, use nearer light";
+        if (light.position().x() < nearest_light_distance) {
+          has_valid_nearest_traffic_light = true;
+          nearest_light_distance = light.position().x();
+          *nearest_light = light;
+        }
+      } else {
+        ADEBUG << "color is different";
+        if (std::abs(light.position().x() - nearest_light->position().x()) <
+            10.0) {
+          ADEBUG << "distance is nearly the same, green light has priority";
+          if (light.color() == pnc::TrafficLight::GREEN) {
+            has_valid_nearest_traffic_light = true;
+            nearest_light_distance = light.position().x();
+            *nearest_light = light;
+          }
+        } else {
+          ADEBUG << "distance larger than 10 m, use nearer light";
+          if (light.position().x() < nearest_light_distance) {
+            has_valid_nearest_traffic_light = true;
+            nearest_light_distance = light.position().x();
+            *nearest_light = light;
+          }
+        }
+      }
     }
   }
   return has_valid_nearest_traffic_light;
