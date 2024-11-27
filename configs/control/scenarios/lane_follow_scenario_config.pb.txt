@@ -433,7 +433,7 @@ stage_config: {
       wheel_torque_max_limit: 20000
       wheel_torque_min_limit: -5000
       wheel_torque_filter_cutoff_freq: 5.0
-      acceleration_filter_cutoff_freq: 5.0
+      acceleration_filter_cutoff_freq: 3.5
       break_filter_cutoff_freq: 5.0
       pitch_angle_filter_cutoff_freq: 5.0
       pitch_angle_filter_threshold: 0.2
@@ -451,8 +451,8 @@ stage_config: {
       preview_window: 5
       enable_brake_filter: true
       enable_acceleration_filter: true
-      enable_acceleration_mean_filter: false
-      acceleration_mean_filter_window: 10
+      enable_acceleration_mean_filter: true
+      acceleration_mean_filter_window: 6
       enable_wheel_torque_filter: true
       enable_pitch_angle_filter: true
       phase_one_path_threshold: 8.0
