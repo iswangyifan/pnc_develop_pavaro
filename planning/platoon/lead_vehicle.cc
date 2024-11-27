@@ -397,12 +397,14 @@ void LeadVehicle::set_history_trajectory() {
   if (IsLeadVehicleLegal() == false) {
     histroy_trajectory_.clear();
     history_datas_.clear();
+    last_history_s_ = 0.0;
     return;
   }
 
   if (history_datas_.size() != histroy_trajectory_.size()) {
     histroy_trajectory_.clear();
     history_datas_.clear();
+    last_history_s_ = 0.0;
   }
   
   HistoryDate current_data(
@@ -429,6 +431,8 @@ void LeadVehicle::set_history_trajectory() {
   }
 
   double nearest_s = history_datas_[nearest_index].s;
+  forward_s_ = std::fmax(nearest_s - last_history_s_, 0.0);
+  last_history_s_ = nearest_s;
   if (nearest_s > kRetainLength) {
     double deleted_length = nearest_s - kRetainLength;
     auto it_1 = history_datas_.begin(); 
@@ -464,10 +468,13 @@ void LeadVehicle::set_history_trajectory() {
     for (auto& data : history_datas_) {
       data.s -= start_s;
     }
+    last_history_s_ -= start_s;
   }
 
   if (histroy_trajectory_.empty()) {
     AERROR << "Lead Vehicle has not history trajectory!";
+    last_history_s_ = 0.0;
+    forward_s_ = 0.0;
     is_valided_ = false;
   }
 }
@@ -486,8 +493,9 @@ bool LeadVehicle::GenerateReferenceLine(
     // return false;
   }
 
-  double nearest_s = 0.0;
-  if (!EgoInHistoryPath(&nearest_s) && !EgoInSupplementPath(&nearest_s)) {
+  bool is_in_his = EgoInHistoryPath();
+  bool is_in_sup = EgoInSupplementPath();
+  if (!is_in_his && !is_in_sup) {
     ADEBUG << "Ego NOT In History Path and Supplement Path";
     if (reference_lines->empty()) {
       PolynomialPathFromCartesian();
@@ -499,11 +507,14 @@ bool LeadVehicle::GenerateReferenceLine(
         PolynomialPathFromCartesian();
       }
     }
-  } else if (nearest_s < kRetainLength - 1.0) {
-    RemoveLastSupplementPoints(nearest_s);
-    ADEBUG << "Ego In History Path or Supplement Path";
   } else {
-    supplement_points_.clear();
+    double nearest_s = EgoSInSupplementPath();
+    double delete_s = nearest_s - kRetainLength;
+    if (!is_in_his && delete_s > 0.5 - pnc::kMathEpsilon) {
+      RemoveLastSupplementPoints(delete_s);
+    } else {
+      RemoveLastSupplementPoints(std::fmax(delete_s, forward_s_));
+    }
   }
 
   std::vector<PathPoint> path_points;
@@ -543,7 +554,7 @@ void LeadVehicle::RemoveLastSupplementPoints(const double s) {
   }
 }
 
-bool LeadVehicle::EgoInHistoryPath(double* const s) {
+bool LeadVehicle::EgoInHistoryPath() {
   int num = static_cast<int>(histroy_trajectory_.size());
   if (num == 1) {
     return false;
@@ -559,34 +570,29 @@ bool LeadVehicle::EgoInHistoryPath(double* const s) {
     }
   }
 
-  double current_s = history_datas_[nearest_index].s;
-  *s = current_s - last_history_s_;
-  last_history_s_ = current_s;
-
-  if (nearest_index > 0 || nearest_dis < 0.01) {
+  if (nearest_index > 0) {
     return true;
   }
 
-  Vec2d lv_direction(histroy_trajectory_[nearest_index + 1].x() - 
-                        histroy_trajectory_[nearest_index].x(),
-                     histroy_trajectory_[nearest_index + 1].y() - 
-                         histroy_trajectory_[nearest_index].y());
-  Vec2d ego_derection(origin_.x() - histroy_trajectory_[nearest_index].x(),
-                      origin_.y() - histroy_trajectory_[nearest_index].y());
+  // Vec2d lv_direction(histroy_trajectory_[nearest_index + 1].x() - 
+  //                       histroy_trajectory_[nearest_index].x(),
+  //                    histroy_trajectory_[nearest_index + 1].y() - 
+  //                        histroy_trajectory_[nearest_index].y());
+  // Vec2d ego_derection(origin_.x() - histroy_trajectory_[nearest_index].x(),
+  //                     origin_.y() - histroy_trajectory_[nearest_index].y());
   
-  double proj = pnc::InnerProd(lv_direction.x(), lv_direction.y(), 
-                               ego_derection.x(), ego_derection.y());
+  // double proj = pnc::InnerProd(lv_direction.x(), lv_direction.y(), 
+  //                              ego_derection.x(), ego_derection.y());
 
-  if (proj > pnc::kMathEpsilon) {
-    return true;
-  } else if (std::fabs(proj) < 0.2) {
-    return true;
-  } 
+  // if (proj > pnc::kMathEpsilon) {
+  //   return true;
+  // } else if (std::fabs(proj) < 0.2) {
+  //   return true;
+  // } 
   return false;
 }
 
-bool LeadVehicle::EgoInSupplementPath(double* const s) {
-  *s = -1.0;
+bool LeadVehicle::EgoInSupplementPath() {
   if (supplement_points_.empty()) {
     ADEBUG << "supplement path is empty.";
     return false;
@@ -594,7 +600,7 @@ bool LeadVehicle::EgoInSupplementPath(double* const s) {
   
   int num = static_cast<int>(supplement_points_.size());
   int nearest_index = 0;
-  double nearest_dis = std::numeric_limits<double>::infinity();
+  double nearest_dis = std::numeric_limits<double>::max();
   for (int i = 0; i < num; ++i) {
     double dis = Distance(origin_, supplement_points_[i]);
     if (dis < nearest_dis) {
@@ -606,12 +612,29 @@ bool LeadVehicle::EgoInSupplementPath(double* const s) {
   constexpr double kMaxDistance = 2.0;
   if (nearest_dis > kMaxDistance) {
     ADEBUG << "Ego is too far to supplement path!";
-    *s = -1.0;
     return false;
   }
   ADEBUG << "Ego is in supplement path!";
-  *s = supplement_points_[nearest_index].s - kRetainLength;
   return true;
+}
+
+double LeadVehicle::EgoSInSupplementPath() {
+  if (supplement_points_.empty()) {
+    ADEBUG << "supplement path is empty.";
+    return 0.0;
+  }
+  
+  int num = static_cast<int>(supplement_points_.size());
+  int nearest_index = 0;
+  double nearest_dis = std::numeric_limits<double>::max();
+  for (int i = 0; i < num; ++i) {
+    double dis = Distance(origin_, supplement_points_[i]);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      nearest_index = i;
+    }
+  }
+  return supplement_points_[nearest_index].s;
 }
 
 bool LeadVehicle::FindEgoReferenceLine(
