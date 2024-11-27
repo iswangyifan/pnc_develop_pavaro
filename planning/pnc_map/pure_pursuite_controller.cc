@@ -65,7 +65,7 @@ void PurePursuitController::Init(
   const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
   double steer_ratio = truck_config.tractor_config().steer_ratio();
   wheel_base_ = truck_config.tractor_config().wheel_base();
-  max_steer_angle_rate_ = truck_config.tractor_config().max_steer_angle_rate() / steer_ratio / 180.0 * M_PI;
+  max_steer_angle_rate_ = truck_config.tractor_config().max_steer_angle_rate() / steer_ratio / 180.0 * M_PI * 2.0;
   max_steer_angle_ = truck_config.tractor_config().max_steer_angle() / steer_ratio / 180.0 * M_PI;
 
   mean_filter_ = pnc::MeanFilter(

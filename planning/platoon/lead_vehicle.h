@@ -249,9 +249,11 @@ class LeadVehicle {
 
   void set_prediction_trajectory();
 
-  bool EgoInHistoryPath(double* const s);
+  bool EgoInHistoryPath();
 
-  bool EgoInSupplementPath(double* const s);
+  bool EgoInSupplementPath();
+
+  double EgoSInSupplementPath();
 
   bool FindEgoReferenceLine(
     const std::list<ReferenceLine>& reference_lines,
@@ -427,6 +429,7 @@ class LeadVehicle {
   
   std::vector<SXYPoint> supplement_points_;
   double last_history_s_ = 0.0;
+  double forward_s_ = 0.0;
 
   bool is_high_beam_light_on_ = false;
   bool is_low_beam_light_on_ = false;

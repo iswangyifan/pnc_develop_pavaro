@@ -19,10 +19,12 @@ prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction"
 pred_lead_veh_remap="/perception/em/predictionleadervehicle:=/origin/perception/em/predictionleadervehicle"
 
 planning_remap="/pnc/planning:=/origin/pnc/planning
-                /pnc/debug_marker:=/origin/pnc/debug_marker"
+                /pnc/debug_marker:=/origin/pnc/debug_marker
+                /pnc/ref_lines:=/origin/pnc/ref_lines"
 
 control_remap="/pnc/control:=/origin/pnc/control
-               /pnc/control/predicted_trajectory_topic:=origin/pnc/control/predicted_trajectory_topic"
+               /pnc/control/predicted_trajectory_topic:=/origin/pnc/control/predicted_trajectory_topic
+               /pnc/control_debug:=/origin/pnc/control_debug"
 
 debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model
                   /debug_tool/viz/em_lanes:=/origin/debug_tool/viz/em_lanes
