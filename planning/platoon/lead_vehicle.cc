@@ -1122,27 +1122,33 @@ Eigen::VectorXd LeadVehicle::QuinticPolynomialCurve(
 }
 
 void LeadVehicle::CreateObstacle() {
-  Vec2d center;
-  if (!info_.vehicle_config().towing()) {
-    center = pnc::TruckHelper::TractorCenter(
+  static const auto& truck_config = TruckConfigProvider::GetConfig();
+  Vec2d center = pnc::TruckHelper::TractorCenter(
         current_localize_.x(), current_localize_.y(), current_localize_.theta());
-  } else {
-    Vec2d trailer_center = pnc::TruckHelper::TrailerCenter(
-        current_localize_.x(), current_localize_.y(), current_localize_.theta(), current_localize_.theta());
-    center = (center + trailer_center) / 2.0;
+  if (info_.vehicle_config().towing()) {
+    double shift = length_ / 2.0 - 
+        (truck_config.tractor_config().length() - 
+            truck_config.tractor_config().back_overhang_length());
+    double center_x = current_localize_.x() - shift * std::cos(current_localize_.theta());
+    double center_y = current_localize_.y() - shift * std::sin(current_localize_.theta());
+    center.set_x(center_x);
+    center.set_y(center_y);
   }
   box_ = pnc::Box2d(
       center.x(), center.y(), current_localize_.theta(), length_, width_);
   std::vector<TrajectoryPoint> prediction_trajectroy;
   
   for (auto pt : prediction_trajectroy_) {
-    if (!info_.vehicle_config().towing()) {
-      center = pnc::TruckHelper::TractorCenter(
+    center = pnc::TruckHelper::TractorCenter(
         pt.path_point().x(), pt.path_point().y(), pt.path_point().theta());
-    } else {
-      Vec2d trailer_center = pnc::TruckHelper::TrailerCenter(
-        pt.path_point().x(), pt.path_point().y(), pt.path_point().theta(), pt.path_point().theta());
-      center = (center + trailer_center) / 2.0;
+    if (info_.vehicle_config().towing()) {
+       double shift = length_ / 2.0 - 
+        (truck_config.tractor_config().length() - 
+            truck_config.tractor_config().back_overhang_length());
+      double center_x = current_localize_.x() - shift * std::cos(current_localize_.theta());
+      double center_y = current_localize_.y() - shift * std::sin(current_localize_.theta());
+      center.set_x(center_x);
+      center.set_y(center_y);
     }
     pt.mutable_path_point()->set_x(center.x());
     pt.mutable_path_point()->set_y(center.y());
