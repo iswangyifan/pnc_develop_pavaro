@@ -902,7 +902,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
 
   // IDM parameters
-  double unit_t = 1.0;
+  double unit_t = speed_decider_config_.dense_time_resolution();
   size_t dimension_t = static_cast<size_t>(FLAGS_trajectory_time_length / unit_t);
 
   // vehicle state
@@ -948,22 +948,20 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
          << frame_->planning_start_point().v() << ", " 
          << frame_->planning_start_point().a();
   ADEBUG << "s_obs: " << s_obs;
+  double a_pre = frame_->planning_start_point().a();
   for (int i = 0; i <= dimension_t; i++) {
     double t = i * unit_t;
     if (i > 0) {
       // reference speed
-      speed_limit.GetSpeedLimitByS(s_current, &v_limit); // map speed limit
+      speed_limit.GetSpeedLimitByS(s_current + v * thw, &v_limit); // map speed limit
       v_ref = std::fmin(v_limit, reference_line_info_->cruise_speed());
       if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
         double s_buffer = 3.0;
         double s_ref = safe_distance + v * thw + s_buffer;
         if (s_obs > s_ref) {
           v_ref = std::fmax(v_ref, v_obs * 1.5);
-        } else {
-          v_ref = v_obs;
         }
       }
-      v_ref = std::fmax(v_ref, 1 / 3.6);
 
       // reference distance
       double s_desired;
@@ -1011,7 +1009,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
 
       // adjust acceleration
-      ADEBUG << "a_iidm, a_cah: " << a_iidm << ", " << a_cah;
+      // ADEBUG << "a_iidm, a_cah: " << a_iidm << ", " << a_cah;
       if (a_iidm >= a_cah) {
         a_desired = a_iidm;
       } else {
@@ -1045,6 +1043,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     s_vec.push_back(s_current);
     v_vec.push_back(v);
     a_vec.push_back(a_desired);
+    a_pre = a_desired;
 
     // update next state
     s_current += std::fmax(v * unit_t + 0.5 * a_desired * unit_t * unit_t, 0.0);
@@ -1053,11 +1052,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     v = std::fmax(v, 0.0);
 
     if (i != dimension_t) {
-      ADEBUG << "t, s_obs, v_obs, a_obs: " 
-            << t << ", " 
-            << s_obs << ", " 
-            << v_obs << ", " 
-            << a_obs;
+      // ADEBUG << "t, s_obs, v_obs, a_obs: " 
+      //       << t << ", " 
+      //       << s_obs << ", " 
+      //       << v_obs << ", " 
+      //       << a_obs;
       if (leading_vehicle != nullptr && leading_vehicle->is_lead_vehicle()) {
         v_obs = leading_vehicle->GetPointAtTime(t).v();
         a_obs = leading_vehicle->GetPointAtTime(t).a();
@@ -1203,13 +1202,13 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // return
   *speed_data = SpeedData(speed_profile);
 
-  for (size_t i = 0; i < speed_profile.size(); ++i) {
-    ADEBUG << "t, s, v, a: " 
-            << speed_profile[i].t() << ", " 
-            << speed_profile[i].s() << ", " 
-            << speed_profile[i].v() << ", "
-            << speed_profile[i].a() << ", ";
-  }
+  // for (size_t i = 0; i < speed_profile.size(); ++i) {
+  //   ADEBUG << "t, s, v, a: " 
+  //           << speed_profile[i].t() << ", " 
+  //           << speed_profile[i].s() << ", " 
+  //           << speed_profile[i].v() << ", "
+  //           << speed_profile[i].a() << ", ";
+  // }
   is_simulation_completed_ = true;
   ADEBUG << "On lane forward simulation successful";
   return true;
