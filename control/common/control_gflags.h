@@ -19,11 +19,18 @@ DECLARE_bool(enable_simulation_mode);
 DECLARE_double(ctrl_critical_acc_for_negative_torque);
 DECLARE_uint32(ctrl_counter_threshold_before_using_ebs);
 DECLARE_uint32(ctrl_counter_threshold_for_keeping_negative_torque);
+DECLARE_double(control_dec_scale_zeroth); // -0.8 ~ -0.6
 DECLARE_double(control_dec_scale_first);  // -0.8 ~ -0.6
 DECLARE_double(control_dec_scale_second); // -1.0 ~ -0.8
 DECLARE_double(control_dec_scale_third);  // -1.2 ~ -1.0
 DECLARE_double(control_dec_scale_fourth); // -1.4 ~ -1.2
 DECLARE_double(control_dec_scale_fifth);  //      ~ -1.4
+// -0.6 ~ -0.2 for full load, and v < 4.17
+DECLARE_double(control_dec_scale_zeroth_for_full_load);
+// -0.8 ~ -0.6 for full load, and v < 4.17
+DECLARE_double(control_dec_scale_first_for_full_load);
+// -1.0 ~ -0.8 for full load, and v < 4.17
+DECLARE_double(control_dec_scale_second_for_full_load);
 
 }  // namespace control
 }  // namespace deepway
