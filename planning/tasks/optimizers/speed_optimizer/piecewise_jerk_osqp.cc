@@ -61,16 +61,28 @@ void PiecewiseJerkOSQP::CalculateKernelAndOffset(
 
   // s(i)^2 * weight_s_ref_
   for (int i = 0; i < n; i++) {
-    columns[i].emplace_back(
-        i, weight_s_ref_ / (scale_factor_[0] * scale_factor_[0]));
+    if (i != n - 1) {
+      columns[i].emplace_back(
+          i, weight_s_ref_ / (scale_factor_[0] * scale_factor_[0]));
+    } else {
+      columns[i].emplace_back(
+          i, weight_s_ref_ * 1e3 / (scale_factor_[0] * scale_factor_[0]));
+    }
+
     value_index++;
   }
 
   // s(i)'^2 * (weight_a_c_ * kappa_ref_(i) + weight_ds_ref_)
   for (int i = 0; i < n; i++) {
-    columns[n + i].emplace_back(
-        n + i, (weight_a_c_ * std::fabs(kappa_ref_[i]) + weight_ds_ref_) /
-                   (scale_factor_[1] * scale_factor_[1]));
+    if (i != n - 1) {
+      columns[n + i].emplace_back(
+          n + i, (weight_a_c_ * std::fabs(kappa_ref_[i]) + weight_ds_ref_) /
+                    (scale_factor_[1] * scale_factor_[1]));
+    } else {
+      columns[n + i].emplace_back(
+          n + i, (weight_a_c_ * std::fabs(kappa_ref_[i]) + weight_ds_ref_ * 1e3) /
+                    (scale_factor_[1] * scale_factor_[1]));
+    }
     value_index++;
   }
 
@@ -131,9 +143,15 @@ void PiecewiseJerkOSQP::CalculateKernelAndOffset(
 
   q->resize(num_of_variables, 0.0);
   for (int i = 0; i < n; i++) {
-    q->at(i) = -2.0 * weight_s_ref_ * s_ref_[i] / scale_factor_[0];  // s(i)
-    q->at(n + i) =
+    if (i != n - 1) {
+      q->at(i) = -2.0 * weight_s_ref_ * s_ref_[i] / scale_factor_[0];  // s(i)
+      q->at(n + i) =
         -2.0 * weight_ds_ref_ * ds_ref_[i] / scale_factor_[1];  // s(i)'
+    } else {
+      q->at(i) = -2.0 * weight_s_ref_ * 1e3 * s_ref_[i] / scale_factor_[0];  // s(i)
+      q->at(n + i) =
+        -2.0 * weight_ds_ref_ * 1e3 * ds_ref_[i] / scale_factor_[1];  // s(i)'
+    }
   }
 }
 

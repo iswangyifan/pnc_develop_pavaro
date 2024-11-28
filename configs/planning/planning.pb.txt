@@ -410,7 +410,7 @@ default_task_config: {
       dds_slack: 2000.0
       ddds_slack: 20000.0
     }
-    using_optimization_methods: 2
+    using_optimization_methods: 0
     
   }
 }
