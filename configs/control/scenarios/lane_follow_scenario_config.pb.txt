@@ -748,11 +748,15 @@ stage_config: {
       station_gain_scheduler: {
         scheduler {
           speed: 1.5
-          ratio: 5.0
+          ratio: 3.5
         }
         scheduler {
           speed: 2.5
-          ratio: 5.0
+          ratio: 3.5
+        }
+        scheduler {
+          speed: 4.0
+          ratio: 3.0
         }
         scheduler {
           speed: 5.6
@@ -782,14 +786,18 @@ stage_config: {
       speed_gain_scheduler: {
         scheduler {
           speed: 0.1
-          ratio: 5.0
+          ratio: 3.5
         }
         scheduler {
           speed: 1.5
-          ratio: 5.0
+          ratio: 3.5
         }
         scheduler {
           speed: 2.5
+          ratio: 3.5
+        }
+        scheduler {
+          speed: 4.0
           ratio: 4.0
         }
         scheduler {
