@@ -1145,8 +1145,8 @@ void LeadVehicle::CreateObstacle() {
        double shift = length_ / 2.0 - 
         (truck_config.tractor_config().length() - 
             truck_config.tractor_config().back_overhang_length());
-      double center_x = current_localize_.x() - shift * std::cos(current_localize_.theta());
-      double center_y = current_localize_.y() - shift * std::sin(current_localize_.theta());
+      double center_x = pt.path_point().x() - shift * std::cos(pt.path_point().theta());
+      double center_y = pt.path_point().y() - shift * std::sin(pt.path_point().theta());
       center.set_x(center_x);
       center.set_y(center_y);
     }
