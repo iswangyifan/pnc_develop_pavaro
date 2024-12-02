@@ -56,6 +56,7 @@ bool LaneBorrowDecider::Process(
   }
 
   if (!task_config_.enabled()) {
+    UpdateLaneBorrowStatus(false, "", LaneBorrowStatus::NONE, 0.0, "");
     return true;
   }
   
