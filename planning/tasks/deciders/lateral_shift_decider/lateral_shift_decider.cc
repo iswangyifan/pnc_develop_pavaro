@@ -32,16 +32,19 @@ bool LateralShiftDecider::Process(
     Frame* const frame) {
   if (!task_config_.enabled()) {
     ADEBUG << "Lateral Shift is Disabled.";
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
     return true;
   }
 
   if (frame == nullptr) {
     ADEBUG << "frame is null.";
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
     return false;
   }
 
   if (reference_line_info == nullptr) {
     ADEBUG << "reference_line_info is null.";
+    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
     return false;
   }
 
