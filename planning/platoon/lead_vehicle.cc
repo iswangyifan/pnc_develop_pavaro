@@ -1241,11 +1241,67 @@ void LeadVehicle::CalculateLaneChangeProperty(
   } else {
     last_lane_change_direction_ = lane_change_direction_;
     if (IsLaneChangePointDeadth(reference_lines)) {
-      is_lane_change_ = false;
-      lane_change_start_point_ = PathPoint();
-      lane_change_direction_ = TurnSignal::TURN_NONE;
+      if (CompleteLaneChange(reference_lines)) {
+        is_lane_change_ = false;
+        lane_change_start_point_ = PathPoint();
+        lane_change_direction_ = TurnSignal::TURN_NONE;
+      }
     }
     TransLaneChangePointToCurrent();
+  }
+}
+
+bool LeadVehicle::CompleteLaneChange(
+    const std::list<ReferenceLine>& reference_lines) {
+
+  if (current_turn_signal_ != last_lane_change_direction_) {
+    return true;
+  }
+
+  std::list<ReferenceLine>::const_iterator origin_lane_iter = reference_lines.end();
+  for (auto it = reference_lines.begin(); it != reference_lines.end(); ++it) {
+    if (it->id() == lane_id_before_lane_change_) {
+      origin_lane_iter = it;
+      break;
+    }
+  }
+
+  constexpr double kKeepLaneChangeThreshold = 2.2;
+  if (origin_lane_iter == reference_lines.end()) {
+    // use lateral distance between lane_chage_point and current point
+    std::list<ReferenceLine>::const_iterator ego_iter = reference_lines.end();
+    for (auto it = reference_lines.begin(); it != reference_lines.end(); ++it) {
+      if (it->id() == lane_id_) {
+        ego_iter = it;
+        break;
+      }
+    }
+    if (ego_iter == reference_lines.end()) {
+      return true;
+    }
+
+    SLPoint lane_change_pt_sl, current_sl;
+    if (ego_iter->XYToSL(Vec2d(fist_time_lane_change_start_point_.x(), 
+                               fist_time_lane_change_start_point_.y()), 
+                         &lane_change_pt_sl) &&
+        ego_iter->XYToSL(Vec2d(current_localize_.x(), current_localize_.y()), 
+                         &current_sl) &&
+        std::fabs(current_sl.l() - lane_change_pt_sl.l()) < kKeepLaneChangeThreshold) {
+      return false;
+    } else {
+      return true;
+    }
+  } else {
+    // use lateral distance between origin lane and current point
+    SLPoint current_sl;
+    if (lane_id_before_lane_change_ == lane_id_) {
+      return false;
+    } else if (origin_lane_iter->XYToSL(Vec2d(current_localize_.x(), current_localize_.y()), &current_sl) &&
+               std::fabs(current_sl.l()) < kKeepLaneChangeThreshold) {
+      return false;
+    } else {
+      return true;
+    }
   }
 }
 
@@ -1297,6 +1353,8 @@ bool LeadVehicle::CalculateLaneChangeProperty(
           is_lane_change_ = true;
           lane_change_start_point_ = reference_line_.GetReferencePoint(history_datas_[j].x, history_datas_[j].y);
           lane_change_direction_ = TurnSignal::TURN_LEFT;
+          lane_id_before_lane_change_ = lane_id_;
+          fist_time_lane_change_start_point_ = lane_change_start_point_;
           return true;
         }
       }
@@ -1311,6 +1369,8 @@ bool LeadVehicle::CalculateLaneChangeProperty(
           is_lane_change_ = true;
           lane_change_start_point_ = reference_line_.GetReferencePoint(history_datas_[j].x, history_datas_[j].y);
           lane_change_direction_ = TurnSignal::TURN_RIGHT;
+          lane_id_before_lane_change_ = lane_id_;
+          fist_time_lane_change_start_point_ = lane_change_start_point_;
           return true;
         }
       }

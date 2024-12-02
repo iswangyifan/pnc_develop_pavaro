@@ -388,6 +388,8 @@ class LeadVehicle {
 
   void DrawDebugInfo();
 
+  bool CompleteLaneChange(const std::list<ReferenceLine>& reference_lines);
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
 
@@ -415,10 +417,12 @@ class LeadVehicle {
   LocalizationPose current_localize_;
 
   std::string lane_id_;
+  std::string lane_id_before_lane_change_;
   int virtual_lane_id_ = 9999;
   
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
+  PathPoint fist_time_lane_change_start_point_;
   TurnSignal lane_change_direction_ = TurnSignal::TURN_NONE;
   TurnSignal last_lane_change_direction_ = TurnSignal::TURN_NONE;
 
