@@ -332,13 +332,23 @@ void ReferenceLineProvider::TrimPathPoints(
   std::vector<PathPoint>::iterator ego_iter, back_trimed_iter, forward_trimed_iter;
   ego_iter = path_points->begin();
   double min_dis = std::numeric_limits<double>::infinity();
+  bool find_ego_iter = false;
   for (auto iter = path_points->begin(); iter != path_points->end(); ++iter) {
     double dis = std::hypot(iter->x() - origin_.x(), iter->y() - origin_.y());
-    if (std::fabs(iter->theta() - pnc::TruckStateProvider::tractor_heading()) < M_PI / 3.0 && 
+    if (std::fabs(pnc::NormalizeAngle(iter->theta() - pnc::TruckStateProvider::tractor_heading())) < M_PI / 3.0 && 
         dis < min_dis) {
       min_dis = dis;
       ego_iter = iter;
+      find_ego_iter = true;
     }
+  }
+
+  if (!find_ego_iter) {
+    return;
+  }
+
+  if (std::hypot(ego_iter->x() - origin_.x(), ego_iter->y() - origin_.y()) > 10.0) {
+    return;
   }
 
   for (back_trimed_iter = ego_iter; back_trimed_iter != path_points->begin(); 
