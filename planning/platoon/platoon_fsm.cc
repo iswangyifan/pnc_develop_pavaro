@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "platoon/platoon_fsm.h"
+#include "platoon/lead_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -71,15 +72,17 @@ bool PatternFsm::Init(const std::shared_ptr<PlanningInternal>& internal) {
 bool PatternFsm::Update(const pnc::PlatoonState& platoon_state) {
   ADEBUG << "platoon_state: " << platoon_state.state();
   if (pattern_type_ == PatternType::AUTONOMY) {
-    if (platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_MANOEUVRE ||
-        platoon_state.state() == pnc::PlatoonState::FOLLOW_PLATOONING) {
+    if ((platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_MANOEUVRE ||
+         platoon_state.state() == pnc::PlatoonState::FOLLOW_PLATOONING) &&
+        LeadVehicle::Instance()->is_valided()) {
       pattern_type_ = PatternType::PLATOON;
     }
   } else if (pattern_type_ == PatternType::PLATOON) {
     if (platoon_state.state() == pnc::PlatoonState::READY ||
         platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_OPERATION ||
         platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_FAILURE ||
-        platoon_state.state() == pnc::PlatoonState::FAILURE) {
+        platoon_state.state() == pnc::PlatoonState::FAILURE ||
+        !LeadVehicle::Instance()->is_valided()) {
       pattern_type_ = PatternType::AUTONOMY;
     }
   }
