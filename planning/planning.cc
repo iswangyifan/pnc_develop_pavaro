@@ -118,11 +118,6 @@ bool Planning::Process(const LocalView& local_view,
           start_timestamp, planning_cycle_time,
           internal_->mutable_publishable_trajectory(), &is_replan, &replan_reason);
 
-  // Pattern Fsm and Platton Fsm
-  PatternFsm::Instance()->Update(*local_view_.platoon_state);
-  PlatoonInstruction::Instance()->Update(
-      *local_view_.platoon_state,
-      local_view_.lead_vehicle->vehicle_body_info());
   // To enter platoon mode at any time, it is necessary to compute at all times.
   AINFO << "platoon_state->vehicle_pos: "
         << local_view_.platoon_state->vehicle_pos();
@@ -132,6 +127,12 @@ bool Planning::Process(const LocalView& local_view,
   } else {
     LeadVehicle::Instance()->reset();
   }
+
+  PlatoonInstruction::Instance()->Update(
+      *local_view_.platoon_state,
+      local_view_.lead_vehicle->vehicle_body_info());
+  // Pattern Fsm and Platton Fsm
+  PatternFsm::Instance()->Update(*local_view_.platoon_state);
 
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant
@@ -557,17 +558,19 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
   if (scenario_type == pnc::ScenarioType::PLATOON) {
-    if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
-        planning::PlatoonCommand::LEFT) {
-      turn_signal = pnc::TurnSignal::TURN_LEFT;
-    } else if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
-               planning::PlatoonCommand::RIGHT) {
-      turn_signal = pnc::TurnSignal::TURN_RIGHT;
-    } else {
-      turn_signal = pnc::TurnSignal::TURN_NONE;
+    if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+      if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
+          planning::PlatoonCommand::LEFT) {
+        turn_signal = pnc::TurnSignal::TURN_LEFT;
+      } else if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
+                 planning::PlatoonCommand::RIGHT) {
+        turn_signal = pnc::TurnSignal::TURN_RIGHT;
+      } else {
+        turn_signal = pnc::TurnSignal::TURN_NONE;
+      }
     }
   }
-  
+
   if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
              stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
     turn_signal = pnc::TurnSignal::TURN_RIGHT;
