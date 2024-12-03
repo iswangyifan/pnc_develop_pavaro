@@ -248,6 +248,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       count_acc2dec_ = 0;
       ++count_dec2acc_;
     }
+    ADEBUG << "FLAGS_ctrl_counter_threshold_before_using_ebs: "
+           << FLAGS_ctrl_counter_threshold_before_using_ebs;
     const int theshold_switching_acc_dec =
         FLAGS_ctrl_counter_threshold_before_using_ebs;
     count_acc2dec_ =
@@ -264,6 +266,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
     ADEBUG << "use_ebs_brake: " << use_ebs_brake;
     if (use_ebs_brake) {
+      ADEBUG << "dec as using ebs: " << brake_acceleration_cmd;
       brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
       wheel_torque_cmd = 0.0;
     } else {
