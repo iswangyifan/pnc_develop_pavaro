@@ -11,6 +11,7 @@
 #include "common/frame/frame.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/speed/st_point.h"
+#include "common/util/truck_helper.h"
 #include "tasks/deciders/speed_decider/gridded_path_time_graph.h"
 #include "tasks/deciders/speed_decider/trajectory1d_generator.h"
 #include "pnc_point.pb.h"
@@ -283,6 +284,7 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
       continue;
     }
     if (st_boundary.boundary_type() == STBoundary::BoundaryType::STOP) {
+      ADEBUG << "id " << st_boundary.id() << " has STOP boundary type";
       ObjectDecisionType* stop_decision =
           mutable_obstacle->mutable_longitudinal_decision();
       UpdateObjectStopDecision(st_boundary, stop_decision);
@@ -833,6 +835,21 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     leading_vehicle = target_obstacle_;
   }
 
+  // get ego vehicle position
+  pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+  pnc::PathPoint ego_pos;
+  ego_pos.set_x(truck_state.tractor_state().x());
+  ego_pos.set_y(truck_state.tractor_state().y());
+  ego_pos.set_theta(truck_state.tractor_state().heading());
+  pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
+  SLBoundary ego_tractor_sl_boundary;
+  double ego_end_s = reference_line_info_->tractor_sl_boundary().end_s();
+  if (reference_line_info_->reference_line().GetSLBoundary(
+          ego_tractor_box, &ego_tractor_sl_boundary)) {
+    ego_end_s = ego_tractor_sl_boundary.end_s();
+  }
+  ADEBUG << "ego_end_s: " << ego_end_s;
+
   // get leading vehicle's position and speed
   double s_obs = 0.0;
   double v_obs = 0.0;
@@ -852,8 +869,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             if(reference_line_info_->reference_line().GetSLBoundary(
                LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
                &leader_sl_boundary)) {
-              s_obs = leader_sl_boundary.start_s() - 
-                  reference_line_info_->tractor_sl_boundary().end_s();
+              s_obs = leader_sl_boundary.start_s() - ego_end_s;
             } else {
               s_obs = leading_vehicle_st_boundary->bottom_left_point().s();
             }
@@ -1077,8 +1093,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
           if(reference_line_info_->reference_line().GetSLBoundary(
               obstacle_ptr->bounding_box(), &leader_sl_boundary)) {
-            s_obs_leader = leader_sl_boundary.start_s() - 
-                reference_line_info_->tractor_sl_boundary().end_s();
+            s_obs_leader = leader_sl_boundary.start_s() - ego_end_s;
             v_obs_leader = obstacle_ptr->GetPointAtTime(t).v();
             a_obs_leader = obstacle_ptr->GetPointAtTime(t).a();
             s_obs_leader += 
@@ -1099,12 +1114,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             if((lon_decision.has_stop() || lon_decision.has_follow()) && 
                reference_line_info_->reference_line().GetSLBoundary(
                   obstacle->bounding_box(), &leader_sl_boundary)) {
-              if (leader_sl_boundary.start_s() < 
-                  reference_line_info_->tractor_sl_boundary().end_s()) {
+              if (leader_sl_boundary.start_s() < ego_end_s) {
                 continue;
               }
-              s_obs_leader = leader_sl_boundary.start_s() - 
-                  reference_line_info_->tractor_sl_boundary().end_s();
+              s_obs_leader = leader_sl_boundary.start_s() - ego_end_s;
               if (FLAGS_use_utm_coordinate) {
                 auto localize_pose = pnc::TruckStateProvider::localize_pose();
                 double heading_diff = obstacle->perception_obstacle().heading() - localize_pose.heading;
