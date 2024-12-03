@@ -3,7 +3,8 @@ Panels:
     Help Height: 78
     Name: Displays
     Property Tree Widget:
-      Expanded: ~
+      Expanded:
+        - /CpuResourceOverlay1
       Splitter Ratio: 0.43824702501296997
     Tree Height: 508
   - Class: rviz_common/Selection
@@ -253,6 +254,24 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /pnc/track_marker
       Value: true
+    - Class: resmon_plugins/CpuResourceOverlay
+      Enabled: true
+      Name: CpuResourceOverlay
+      Overtake Position Properties: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /cpu_resmon
+      Value: true
+      height: 128
+      hor_alignment: center
+      hor_dist: 0
+      text size: 12
+      ver_alignment: top
+      ver_dist: 0
+      width: 128
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
