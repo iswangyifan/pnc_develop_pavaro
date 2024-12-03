@@ -240,6 +240,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     if (pnc::TruckStateProvider::speed() < 4.17) {
       veh_max_rng_tq = std::max(veh_max_rng_tq, 0.0);
     }
+
+    ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
+           << " 0.9 * veh_max_rng_tq: " << 0.9 * veh_max_rng_tq;
+    ADEBUG << "acceleration_cmd: " << acceleration_cmd;
+    ADEBUG << "FLAGS_ctrl_critical_acc_for_negative_torque: "
+           << FLAGS_ctrl_critical_acc_for_negative_torque;
+
     if ((wheel_torque_cmd < 0.9 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
         acceleration_cmd < FLAGS_ctrl_critical_acc_for_negative_torque) {
       ++count_acc2dec_;
@@ -248,6 +255,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       count_acc2dec_ = 0;
       ++count_dec2acc_;
     }
+    ADEBUG << "FLAGS_ctrl_counter_threshold_before_using_ebs: "
+           << FLAGS_ctrl_counter_threshold_before_using_ebs;
     const int theshold_switching_acc_dec =
         FLAGS_ctrl_counter_threshold_before_using_ebs;
     count_acc2dec_ =
@@ -264,6 +273,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
     ADEBUG << "use_ebs_brake: " << use_ebs_brake;
     if (use_ebs_brake) {
+      ADEBUG << "dec as using ebs: " << brake_acceleration_cmd;
       brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
       wheel_torque_cmd = 0.0;
     } else {
@@ -361,31 +371,38 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   const double veh_mass = injector_->vehicle_mass();
+  ADEBUG << "veh_mass: " << veh_mass;
   if (veh_mass > 13500 && veh_mass < 19500) {
     if (brake_acceleration_cmd > -0.6 && brake_acceleration_cmd < -0.3) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_zeroth;
-      ADEBUG << "FLAGS_control_dec_scale_zeroth";
+      ADEBUG << "FLAGS_control_dec_scale_zeroth: "
+             << FLAGS_control_dec_scale_zeroth;
     } else if (brake_acceleration_cmd > -0.8 && brake_acceleration_cmd < -0.6) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_first;
-      ADEBUG << "FLAGS_control_dec_scale_first";
+      ADEBUG << "FLAGS_control_dec_scale_first: "
+             << FLAGS_control_dec_scale_first;
     } else if (brake_acceleration_cmd > -1.0 && brake_acceleration_cmd < -0.8) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_second;
-      ADEBUG << "FLAGS_control_dec_scale_second";
+      ADEBUG << "FLAGS_control_dec_scale_second: "
+             << FLAGS_control_dec_scale_second;
     } else if (brake_acceleration_cmd > -1.2 && brake_acceleration_cmd < -1.0) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_third;
-      ADEBUG << "FLAGS_control_dec_scale_third";
+      ADEBUG << "FLAGS_control_dec_scale_third: "
+             << FLAGS_control_dec_scale_third;
     } else if (brake_acceleration_cmd > -1.4 && brake_acceleration_cmd < -1.2) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_fourth;
-      ADEBUG << "FLAGS_control_dec_scale_fourth";
+      ADEBUG << "FLAGS_control_dec_scale_fourth: "
+             << FLAGS_control_dec_scale_fourth;
     } else if (brake_acceleration_cmd < -1.4) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_fifth;
-      ADEBUG << "FLAGS_control_dec_scale_fifth";
+      ADEBUG << "FLAGS_control_dec_scale_fifth: "
+             << FLAGS_control_dec_scale_fifth;
     }
   }
 
@@ -393,15 +410,18 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     if (brake_acceleration_cmd > -0.6 && brake_acceleration_cmd < -0.2) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_zeroth_for_full_load;
-      ADEBUG << "FLAGS_control_dec_scale_zeroth_for_full_load";
+      ADEBUG << "FLAGS_control_dec_scale_zeroth_for_full_load: "
+             << FLAGS_control_dec_scale_zeroth_for_full_load;
     } else if (brake_acceleration_cmd > -0.8 && brake_acceleration_cmd < -0.6) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_first_for_full_load;
-      ADEBUG << "FLAGS_control_dec_scale_first_for_full_load";
+      ADEBUG << "FLAGS_control_dec_scale_first_for_full_load: "
+             << FLAGS_control_dec_scale_first_for_full_load;
     } else if (brake_acceleration_cmd > -1.0 && brake_acceleration_cmd < -0.8) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_second_for_full_load;
-      ADEBUG << "FLAGS_control_dec_scale_second_for_full_load";
+      ADEBUG << "FLAGS_control_dec_scale_second_for_full_load: "
+             << FLAGS_control_dec_scale_second_for_full_load;
     }
   }
 
