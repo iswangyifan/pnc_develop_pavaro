@@ -218,8 +218,10 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       } else {
         reference_line_infos_priority.push_back(leader_reference_line_info);
         if (CheckPlatoonInSameLane(frame) &&
-            cur_reference_line_info_->reference_line().id() !=
-                lane_change_status->path_id()) {
+            (cur_reference_line_info_->reference_line().id() !=
+                 lane_change_status->path_id() ||
+             current_time_ - lane_change_status->timestamp() >
+                 config_.max_platoon_lane_change_time())) {
           ADEBUG << "lane change, in same lane, update status lane_change to "
                     "lane_follow";
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
