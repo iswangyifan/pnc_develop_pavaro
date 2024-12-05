@@ -169,6 +169,7 @@ stage_config: {
 
     enable_platoon_check_lane_change_space: true
     time_dist_to_leader_change_start_point_thres: 5
+    max_platoon_lane_change_time: 15.0
 
     ego_speed_lane_change_dis_scheduler: {
       scheduler {
@@ -397,6 +398,7 @@ stage_config: {
 
     enable_platoon_check_lane_change_space: true
     time_dist_to_leader_change_start_point_thres: 5
+    max_platoon_lane_change_time: 15.0
 
     ego_speed_lane_change_dis_scheduler: {
       scheduler {
