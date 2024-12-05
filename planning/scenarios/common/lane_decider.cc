@@ -119,7 +119,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       cur_reference_line_info_->reference_line().XYToSL(change_start_point_xy,
                                                         &change_start_point_sl);
       const double distance_to_leader_change_start_thres =
-          config_.distance_to_leader_change_start_point_thres();
+          frame->truck_state().tractor_state().linear_velocity() *
+          config_.time_dist_to_leader_change_start_point_thres();
       double dist_to_change_start = change_start_point_sl.s() - truck_sl_.s();
       ADEBUG << "dist_to_change_start: " << dist_to_change_start;
 

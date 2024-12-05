@@ -76,5 +76,5 @@ message LaneDeciderConfig {
   optional double front_low_speed_obst_counter_ratio = 69;
   optional double back_obst_overtake_speed_ratio = 70;
   optional bool enable_platoon_check_lane_change_space = 71;
-  optional double distance_to_leader_change_start_point_thres = 72;
+  optional double time_dist_to_leader_change_start_point_thres = 72;
  }
