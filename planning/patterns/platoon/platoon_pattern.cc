@@ -112,11 +112,18 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
   reference_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
 
   bool is_in_same_lane = false;
-  if (cur_refrence_line_info &&
-      leader_lane_id == cur_refrence_line_info->reference_line().id()) {
-    ADEBUG << "leader and ego in same lane, and have the same lane id";
-    is_in_same_lane = true;
-  } else if (!cur_refrence_line_info) {
+  if (cur_refrence_line_info) {
+    if (leader_lane_id == cur_refrence_line_info->reference_line().id()) {
+      ADEBUG << "leader and ego in same lane, and have the same lane id";
+      is_in_same_lane = true;
+    } else {
+      if (RoadTopologyHelper::Instance()->IsOverlap(
+              leader_lane_id, cur_refrence_line_info->reference_line().id())) {
+        ADEBUG << "leader and ego in same lane, lane id overlapped";
+        is_in_same_lane = true;
+      }
+    }
+  } else {
     if (ego_sl.l() > -ego_right_lane_width &&
         ego_sl.l() < ego_left_lane_width) {
       ADEBUG << "leader and ego in same lane, checked by sl";
@@ -124,8 +131,6 @@ bool PlatoonPattern::CalculatePlatoonStates(Frame* frame) {
     } else {
       ADEBUG << "leader and ego not in same lane";
     }
-  } else {
-    ADEBUG << "leader and ego not in same lane";
   }
 
   SLBoundary leader_sl_boundary;
