@@ -105,7 +105,7 @@ back_obst_overtake_speed_ratio: 1.1
 change_to_default_lane_speed_ratio: 0.9
 
 enable_platoon_check_lane_change_space: false
-distance_to_leader_change_start_point_thres: 20
+time_dist_to_leader_change_start_point_thres: 5
 
 ego_speed_lane_change_dis_scheduler: {
 	scheduler {
