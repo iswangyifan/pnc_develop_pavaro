@@ -969,6 +969,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
     ADEBUG << "pattern_type : PLATOON";
     pnc::Trajectory lead_vehicle_trajectory = LeadVehicle::Instance()->obstacle_ptr()->trajectory();
     // for (pnc::TrajectoryPoint& lead_traj_point : lead_vehicle_trajectory) {
+    static double pre_lead_vehicle_traj_point_x;
     for (int i = 0; i < lead_vehicle_trajectory.trajectory_point_size(); ++i) {
       const auto& lead_traj_point = lead_vehicle_trajectory.trajectory_point(i);
       double traj_point_time = lead_traj_point.relative_time();
@@ -979,19 +980,25 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
       // ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
       pnc::SLPoint lead_veh_traj_sl_point;
       pnc::TrajectoryPoint lead_vehicle_traj_point;
-        reference_line_info_->reference_line().XYToSL(
-          {lead_traj_x, lead_traj_y}, &lead_veh_traj_sl_point);
+      reference_line_info_->reference_line().XYToSL(
+        {lead_traj_x, lead_traj_y}, &lead_veh_traj_sl_point);
         
-        // ADEBUG << "lead_traj_x, lead_traj_y: " << lead_traj_x << ", " << lead_traj_y;
-        // ADEBUG << "lead_s=" << lead_veh_traj_sl_point.s() << " lead_l=" << lead_veh_traj_sl_point.l();
-        lead_veh_traj_sl_point.set_l(kDoubleEpsilon);
-        pnc::Vec2d xy;
-        reference_line_info_->reference_line().SLToXY(lead_veh_traj_sl_point, &xy);
+      // ADEBUG << "lead_traj_x, lead_traj_y: " << lead_traj_x << ", " << lead_traj_y;
+      // ADEBUG << "lead_s=" << lead_veh_traj_sl_point.s() << " lead_l=" << lead_veh_traj_sl_point.l();
+      lead_veh_traj_sl_point.set_l(kDoubleEpsilon);
+      pnc::Vec2d xy;
+      reference_line_info_->reference_line().SLToXY(lead_veh_traj_sl_point, &xy);
 
-        lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
-        lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
-        // ADEBUG << "lead_vehicle_traj_point.x=" << lead_vehicle_traj_point.path_point().x()
-        // << " y=" << lead_vehicle_traj_point.path_point().y();
+      lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
+      lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
+      // ADEBUG << "lead_vehicle_traj_point.x=" << lead_vehicle_traj_point.path_point().x()
+      // << " y=" << lead_vehicle_traj_point.path_point().y();
+
+      if (std::abs(lead_vehicle_traj_point.path_point().x()-pre_lead_vehicle_traj_point_x) < 5.0 &&
+          LeadVehicle::Instance()->speed() > 16.67) {
+        ADEBUG << "lead veh traj far than planned path";
+        continue;
+      }
 
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_vehicle_traj_point);
       ADEBUG << "obs_box: " << obs_box.DebugString();
@@ -1077,6 +1084,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
             ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s, lower_s: " << upper_s << ", " << lower_s;
             lower_st_points->emplace_back(STPoint(lower_s, traj_point_time));
             upper_st_points->emplace_back(STPoint(upper_s, traj_point_time));
+            pre_lead_vehicle_traj_point_x = lead_vehicle_traj_point.path_point().x();
           }
           break;
         }
