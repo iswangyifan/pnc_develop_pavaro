@@ -924,6 +924,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // bottom s limit, <t, <s, v>>
   std::map<double, std::pair<double, double>> t_s_map;
   for (const auto* boundary : st_graph_data.st_boundaries()) {
+    if (boundary->IsEmpty()) {
+      continue;
+    }
     // debug
     ADEBUG << "id " << boundary->id() 
         << " bottom_left_point(t, s): " << boundary->bottom_left_point().t()
@@ -946,7 +949,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     } else {
       const auto* obstacle = path_decision->Find(boundary->id());
       const auto& lon_decision = obstacle->longitudinal_decision();
-      if((lon_decision.has_stop() || lon_decision.has_follow()) && 
+      if(obstacle->HasLongitudinalDecision() && 
+         (lon_decision.has_stop() || lon_decision.has_follow()) && 
           reference_line_info_->reference_line().GetSLBoundary(
               obstacle->bounding_box(), &sl_boundary)) {
         obstacle_s = sl_boundary.start_s() - 
