@@ -948,6 +948,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
     } else {
       const auto* obstacle = path_decision->Find(boundary->id());
+      if (!obstacle) {
+        continue;
+      }
       const auto& lon_decision = obstacle->longitudinal_decision();
       if(obstacle->HasLongitudinalDecision() && 
          (lon_decision.has_stop() || lon_decision.has_follow()) && 
