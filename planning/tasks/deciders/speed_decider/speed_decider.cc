@@ -921,6 +921,79 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double unit_t = speed_decider_config_.dense_time_resolution();
   size_t dimension_t = static_cast<size_t>(FLAGS_trajectory_time_length / unit_t);
 
+  // bottom s limit, <t, <s, v>>
+  std::map<double, std::pair<double, double>> t_s_map;
+  for (const auto* boundary : st_graph_data.st_boundaries()) {
+    // debug
+    ADEBUG << "id " << boundary->id() 
+        << " bottom_left_point(t, s): " << boundary->bottom_left_point().t()
+        << ", " << boundary->bottom_left_point().s();
+    
+    double obstacle_s;
+    double obstacle_v;
+    double obstacle_t = boundary->bottom_left_point().t();
+    SLBoundary sl_boundary;
+    if (boundary->is_leading_vehicle()) {
+      if(reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+                &sl_boundary)) {
+        obstacle_s = sl_boundary.start_s() - 
+            reference_line_info_->tractor_sl_boundary().end_s();
+        obstacle_v = LeadVehicle::Instance()->obstacle_ptr()->speed();
+        t_s_map[0.0] = std::make_pair(obstacle_s, obstacle_v);
+        ADEBUG << "id " << boundary->id() << " bottom_left_point(s): " << obstacle_s;
+      }
+    } else {
+      const auto* obstacle = path_decision->Find(boundary->id());
+      const auto& lon_decision = obstacle->longitudinal_decision();
+      if((lon_decision.has_stop() || lon_decision.has_follow()) && 
+          reference_line_info_->reference_line().GetSLBoundary(
+              obstacle->bounding_box(), &sl_boundary)) {
+        obstacle_s = sl_boundary.start_s() - 
+                        reference_line_info_->tractor_sl_boundary().end_s();
+        if (FLAGS_use_utm_coordinate) {
+          auto localize_pose = pnc::TruckStateProvider::localize_pose();
+          double heading_diff = obstacle->perception_obstacle().heading() - localize_pose.heading;
+          obstacle_v = obstacle->speed() * std::cos(heading_diff);
+        } else {
+          obstacle_v = obstacle->speed() * 
+              std::cos(obstacle->perception_obstacle().heading());
+        }
+        obstacle_s += std::fmax(obstacle_v * obstacle_t, 0.0);
+        t_s_map[obstacle_t] = std::make_pair(obstacle_s, obstacle_v);
+        ADEBUG << "id " << obstacle->id() << " bottom_left_point(s): " << obstacle_s;
+      }
+    }
+  }
+  
+  // <t, <s, v>>
+  std::vector<std::pair<double, std::pair<double, double>>> t_s_vector(t_s_map.begin(), t_s_map.end());
+
+  // <s, v>
+  std::vector<std::pair<double, double>> s_v_limit(dimension_t + 1);
+  double s_limit_end_t = 0.0;
+  if (t_s_vector.size() > 1) {
+    s_limit_end_t = t_s_vector.back().first;
+    int index = 1;
+    for (int i = 0; i < s_v_limit.size(); i++) {
+      double t = i * unit_t;
+      if (index < t_s_vector.size() && t > t_s_vector.at(index).first) {
+        index++;
+      }
+      if (index < t_s_vector.size()) {
+        double r = (t - t_s_vector.at(index - 1).first) / 
+                  (t_s_vector.at(index).first - t_s_vector.at(index - 1).first);
+        double s_temp = (1 - r) * t_s_vector.at(index - 1).second.first + 
+                        r * t_s_vector.at(index).second.first;
+        double v_temp = (1 - r) * t_s_vector.at(index - 1).second.second + 
+                        r * t_s_vector.at(index).second.second;
+        s_v_limit.at(i) = std::make_pair(s_temp, v_temp);
+        ADEBUG << "t, s_v_limit: " << t << ", " << s_v_limit.at(i);
+      }
+    }
+  }
+  ADEBUG << "s_limit_end_t: " << s_limit_end_t;
+
   // vehicle state
   double v = frame_->planning_start_point().v();
   double v_ref = reference_line_info_->cruise_speed();
@@ -979,7 +1052,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         }
       }
 
-      // reference distance
+      // reference distance, <s, v>
+      if (t <= s_limit_end_t && i < s_v_limit.size() && 
+          s_v_limit[i].first != 0 && s_obs > s_v_limit[i].first) {
+        ADEBUG << "t = " << t 
+               << " s, change s_obs: " << s_obs << " -> " << s_v_limit[i].first
+               << " , change v_obs: " << v_obs << " -> " << s_v_limit[i].second;
+        s_obs = s_v_limit[i].first;
+        v_obs = s_v_limit[i].second;
+      }
       double s_desired;
       if (std::fabs(v - v_obs) > 1.0) {
         s_desired = safe_distance + std::fmax(0.0,
@@ -1108,7 +1189,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             }
           }
 
-          PathDecision* path_decision = reference_line_info_->path_decision();
+          // PathDecision* path_decision = reference_line_info_->path_decision();
           for (const auto* obstacle : path_decision->obstacles().Items()) {
             const auto& lon_decision = obstacle->longitudinal_decision();
             if((lon_decision.has_stop() || lon_decision.has_follow()) && 
