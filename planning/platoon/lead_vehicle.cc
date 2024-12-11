@@ -645,7 +645,7 @@ bool LeadVehicle::FindEgoReferenceLine(
   }
 
   std::string ego_lane_id = "";
-  double min_dis = std::numeric_limits<double>::infinity();
+  double min_dis = std::numeric_limits<double>::max();
 
   pnc::SLPoint truck_sl;
   for (const auto& reference_line : reference_lines) {
@@ -676,7 +676,7 @@ bool LeadVehicle::FindEgoReferenceLine(
 void LeadVehicle::FindLaneOfLeadVehicle(
     const std::list<ReferenceLine>& reference_lines) {
   lane_id_ = "";
-  double min_dis = std::numeric_limits<double>::infinity();
+  lv_dis2_nearest_lane_ = std::numeric_limits<double>::infinity();
   
   Vec2d lv(current_localize_.x(), current_localize_.y());
   pnc::SLPoint lv_sl;
@@ -685,8 +685,8 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       continue;
     }
 
-    if (std::fabs(lv_sl.l()) < min_dis) {
-      min_dis = std::fabs(lv_sl.l());
+    if (std::fabs(lv_sl.l()) < lv_dis2_nearest_lane_) {
+      lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
       lane_id_ = reference_line.id();
     }
   }
@@ -1196,12 +1196,13 @@ bool LeadVehicle::IsOvertakeLeadVehicle(
 void LeadVehicle::CalculateLaneChangeProperty(
     const std::list<ReferenceLine>& reference_lines) {
   if (history_datas_.empty() ||
-      reference_line_.reference_points().empty()) {
+      reference_line_.reference_points().empty() ||
+      lv_dis2_nearest_lane_ > 5.0) {
     is_lane_change_ = false;
     lane_change_start_point_ = PathPoint();
     lane_change_direction_ = TurnSignal::TURN_NONE;
     return;
-  }
+  } 
 
   if (is_lane_change_ == false) {
     int num = static_cast<int>(history_datas_.size());
