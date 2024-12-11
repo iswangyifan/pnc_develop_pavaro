@@ -417,6 +417,7 @@ class LeadVehicle {
   LocalizationPose current_localize_;
 
   std::string lane_id_;
+  double lv_dis2_nearest_lane_ = 0.0;
   std::string lane_id_before_lane_change_;
   int virtual_lane_id_ = 9999;
   
