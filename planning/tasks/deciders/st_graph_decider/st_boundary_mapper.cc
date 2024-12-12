@@ -991,7 +991,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
 
       lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
       lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
-      lead_vehicle_traj_point.mutable_path_point()->set_theta(LeadVehicle::Instance()->obstacle_ptr()->bounding_box().heading());
+      lead_vehicle_traj_point.mutable_path_point()->set_theta(lead_traj_point.path_point().theta());
       // ADEBUG << "lead_vehicle_traj_point.x=" << lead_vehicle_traj_point.path_point().x()
       // << " y=" << lead_vehicle_traj_point.path_point().y();
 
