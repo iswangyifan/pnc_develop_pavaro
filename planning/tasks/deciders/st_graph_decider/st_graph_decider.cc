@@ -69,7 +69,8 @@ bool StGraphDecider::Process(
   ADEBUG << "The cost time for st_boundayies mapping = " 
          << (time_2 - time_1) * 1e3 << " ms";
 
-  if (LeadVehicle::Instance()->is_valided()) {
+  if (LeadVehicle::Instance()->is_valided() &&
+      LeadVehicle::Instance()->obstacle_ptr()->HasTrajectory()) {
     const auto& st_boundary = LeadVehicle::Instance()->obstacle_ptr()->st_boundary();
     if (!st_boundary.IsEmpty()) {
       ADEBUG << st_boundary.DebugString();
