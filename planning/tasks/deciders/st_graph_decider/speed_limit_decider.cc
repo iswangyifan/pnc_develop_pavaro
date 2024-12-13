@@ -143,6 +143,10 @@ double SpeedLimitDecider::MaxKappaInSlidingWindow(
     const std::vector<pnc::PathPoint>& planned_path, const int i) {
   int k = sliding_window_size_;
   if (i > planned_path.size() - k) {
+    if (index_q_.empty()) {
+      return planned_path.at(i).kappa();
+    }
+
     return planned_path[index_q_.front()].kappa();
   }
 
@@ -151,7 +155,7 @@ double SpeedLimitDecider::MaxKappaInSlidingWindow(
   }
   if (index_q_.empty()) {
     for (int j = i; j < i + k; ++j) {
-      if (j > planned_path.size()) {
+      if (j >= planned_path.size()) {
         break;
       }
       while (!index_q_.empty() &&
@@ -162,10 +166,16 @@ double SpeedLimitDecider::MaxKappaInSlidingWindow(
       index_q_.push_back(j);
     }
 
-  } else if (std::fabs(planned_path[i + k - 1].kappa()) >=
+  } else if ((i + k - 1) < static_cast<int>(planned_path.size()) &&
+             std::fabs(planned_path[i + k - 1].kappa()) >=
              std::fabs(planned_path[index_q_.front()].kappa())) {
     index_q_.push_front(i + k - 1);
   }
+
+  if (index_q_.empty()) {
+    return planned_path.at(i).kappa();
+  }
+
   return planned_path[index_q_.front()].kappa();
 }
 
