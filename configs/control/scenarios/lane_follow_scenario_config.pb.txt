@@ -455,12 +455,12 @@ stage_config: {
       acceleration_mean_filter_window: 6
       enable_wheel_torque_filter: true
       enable_pitch_angle_filter: true
-      phase_one_path_threshold: 8.0
-      phase_two_path_threshold: 3.0
-      phase_three_path_threshold: 2.0
-      phase_one_decelerate: -0.8
-      phase_two_decelerate: -0.8
-      phase_three_decelerate: -0.8
+      phase_one_path_threshold: 17.0
+      phase_two_path_threshold: 9.0
+      phase_three_path_threshold: 5.0
+      phase_one_decelerate: -1.8
+      phase_two_decelerate: -1.8
+      phase_three_decelerate: -1.8
       brake_acceleration_rate_limit: 8.0;
       enable_slope_compensation: false
       enable_resistance_force_table: false
