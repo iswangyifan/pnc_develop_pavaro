@@ -42,8 +42,16 @@ DECLARE_double(control_dec_scale_fourth_for_full_load);
 DECLARE_double(control_dec_scale_fifth_for_full_load);
 // -2.0 ~ -1.6 for full load
 DECLARE_double(control_dec_scale_sixth_for_full_load);
-//      ~ -2.0 for full load
+// -2.5 ~ -2.0 for full load
 DECLARE_double(control_dec_scale_seventh_for_full_load);
+// -3.0 ~ -2.5 for full load
+DECLARE_double(control_dec_scale_eighth_for_full_load);
+// -3.5 ~ -3.0 for full load
+DECLARE_double(control_dec_scale_ninth_for_full_load);
+//      ~ -3.5 for full load
+DECLARE_double(control_dec_scale_tenth_for_full_load);
+
+
 
 }  // namespace control
 }  // namespace deepway
