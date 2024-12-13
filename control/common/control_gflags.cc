@@ -51,7 +51,13 @@ DEFINE_double(control_dec_scale_fifth_for_full_load, 1.0,
 DEFINE_double(control_dec_scale_sixth_for_full_load, 1.0,
               "for dec -2.0 ~ -1.6, full load");
 DEFINE_double(control_dec_scale_seventh_for_full_load, 1.0,
-              "for dec      ~ -2.0, full load");
+              "for dec -2.5 ~ -2.0, full load");
+DEFINE_double(control_dec_scale_eighth_for_full_load, 1.0,
+              "for dec -3.0 ~ -2.5, full load");
+DEFINE_double(control_dec_scale_ninth_for_full_load, 1.0,
+              "for dec -3.5 ~ -3.0, full load");
+DEFINE_double(control_dec_scale_tenth_for_full_load, 1.0,
+              "for dec      ~ -3.5, full load");
 
 }  // namespace control
 }  // namespace deepway
