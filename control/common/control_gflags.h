@@ -26,13 +26,24 @@ DECLARE_double(control_dec_scale_third);    // -0.8 ~ -0.6
 DECLARE_double(control_dec_scale_fourth);   // -1.0 ~ -0.8
 DECLARE_double(control_dec_scale_fifth);    // -1.2 ~ -1.0
 DECLARE_double(control_dec_scale_sixth);    // -1.4 ~ -1.2
-DECLARE_double(control_dec_scale_seventh);  //    ~ -1.4
-// -0.6 ~ -0.2 for full load, and v < 4.17
+DECLARE_double(control_dec_scale_seventh);  //      ~ -1.4
+
+// -0.2 ~  0 for full load
 DECLARE_double(control_dec_scale_zeroth_for_full_load);
-// -0.8 ~ -0.6 for full load, and v < 4.17
+// -0.6 ~ -0.2 for full load
 DECLARE_double(control_dec_scale_first_for_full_load);
-// -1.0 ~ -0.8 for full load, and v < 4.17
+// -0.8 ~ -0.6 for full load
 DECLARE_double(control_dec_scale_second_for_full_load);
+// -1.0 ~ -0.8 for full load
+DECLARE_double(control_dec_scale_third_for_full_load);
+// -1.3 ~ -1.0 for full load
+DECLARE_double(control_dec_scale_fourth_for_full_load);
+// -1.6 ~ -1.3 for full load
+DECLARE_double(control_dec_scale_fifth_for_full_load);
+// -2.0 ~ -1.6 for full load
+DECLARE_double(control_dec_scale_sixth_for_full_load);
+//      ~ -2.0 for full load
+DECLARE_double(control_dec_scale_seventh_for_full_load);
 
 }  // namespace control
 }  // namespace deepway

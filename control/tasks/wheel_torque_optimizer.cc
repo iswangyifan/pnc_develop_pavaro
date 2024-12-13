@@ -423,22 +423,54 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
   }
 
-  if (veh_mass > 33000 && pnc::TruckStateProvider::speed() < 4.17) {
-    if (brake_acceleration_cmd > -0.6 && brake_acceleration_cmd < -0.2) {
+  if (veh_mass > 33000) {
+    if (brake_acceleration_cmd > -0.200000 &&
+        brake_acceleration_cmd < 0.000000) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_zeroth_for_full_load;
       ADEBUG << "FLAGS_control_dec_scale_zeroth_for_full_load: "
              << FLAGS_control_dec_scale_zeroth_for_full_load;
-    } else if (brake_acceleration_cmd > -0.8 && brake_acceleration_cmd < -0.6) {
+    } else if (brake_acceleration_cmd > -0.600000 &&
+               brake_acceleration_cmd < -0.200000) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_first_for_full_load;
       ADEBUG << "FLAGS_control_dec_scale_first_for_full_load: "
              << FLAGS_control_dec_scale_first_for_full_load;
-    } else if (brake_acceleration_cmd > -1.0 && brake_acceleration_cmd < -0.8) {
+    } else if (brake_acceleration_cmd > -0.800000 &&
+               brake_acceleration_cmd < -0.600000) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_control_dec_scale_second_for_full_load;
       ADEBUG << "FLAGS_control_dec_scale_second_for_full_load: "
              << FLAGS_control_dec_scale_second_for_full_load;
+    } else if (brake_acceleration_cmd > -1.000000 &&
+               brake_acceleration_cmd < -0.800000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_third_for_full_load;
+      ADEBUG << "FLAGS_control_dec_scale_third_for_full_load: "
+             << FLAGS_control_dec_scale_third_for_full_load;
+    } else if (brake_acceleration_cmd > -1.30000 &&
+               brake_acceleration_cmd < -1.000000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_fourth_for_full_load;
+      ADEBUG << "FLAGS_control_dec_scale_fourth_for_full_load: "
+             << FLAGS_control_dec_scale_fourth_for_full_load;
+    } else if (brake_acceleration_cmd > -1.600000 &&
+               brake_acceleration_cmd < -1.300000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_fifth_for_full_load;
+      ADEBUG << "FLAGS_control_dec_scale_fifth_for_full_load: "
+             << FLAGS_control_dec_scale_fifth_for_full_load;
+    } else if (brake_acceleration_cmd > -2.000000 &&
+               brake_acceleration_cmd < -1.600000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_control_dec_scale_sixth_for_full_load;
+      ADEBUG << "FLAGS_control_dec_scale_sixth_for_full_load: "
+             << FLAGS_control_dec_scale_sixth_for_full_load;
+    } else {
+      brake_acceleration_cmd = brake_acceleration_cmd *
+                               FLAGS_control_dec_scale_seventh_for_full_load;
+      ADEBUG << "FLAGS_control_dec_scale_seventh_for_full_load: "
+             << FLAGS_control_dec_scale_seventh_for_full_load;
     }
   }
 
