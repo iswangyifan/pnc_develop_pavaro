@@ -27,36 +27,36 @@ DEFINE_uint32(ctrl_counter_threshold_before_using_ebs, 5,
 DEFINE_uint32(ctrl_counter_threshold_for_keeping_negative_torque, 15,
               "ctrl_counter_threshold_for_keeping_negative_torque");
 
-DEFINE_double(control_dec_scale_zeroth, 0.0, "for dec -0.18 ~ 0");
-DEFINE_double(control_dec_scale_first, 0.85, "for dec -0.3 ~ -0.18");
-DEFINE_double(control_dec_scale_second, 0.85, "for dec -0.6 ~ -0.3");
-DEFINE_double(control_dec_scale_third, 0.85, "for dec -0.8 ~ -0.6");
-DEFINE_double(control_dec_scale_fourth, 0.8, "for dec -1.0 ~ -0.8");
-DEFINE_double(control_dec_scale_fifth, 0.75, "for dec -1.2 ~ -1.0");
-DEFINE_double(control_dec_scale_sixth, 0.7, "for dec -1.4 ~ -1.2");
-DEFINE_double(control_dec_scale_seventh, 0.66, "for dec      ~ -1.4");
+DEFINE_double(ctrl_dec_scale_zeroth_for_empty, 0.0, "for dec -0.18 ~ 0");
+DEFINE_double(ctrl_dec_scale_first_for_empty, 0.85, "for dec -0.3 ~ -0.18");
+DEFINE_double(ctrl_dec_scale_second_for_empty, 0.85, "for dec -0.6 ~ -0.3");
+DEFINE_double(ctrl_dec_scale_third_for_empty, 0.85, "for dec -0.8 ~ -0.6");
+DEFINE_double(ctrl_dec_scale_fourth_for_empty, 0.8, "for dec -1.0 ~ -0.8");
+DEFINE_double(ctrl_dec_scale_fifth_for_empty, 0.75, "for dec -1.2 ~ -1.0");
+DEFINE_double(ctrl_dec_scale_sixth_for_empty, 0.7, "for dec -1.4 ~ -1.2");
+DEFINE_double(ctrl_dec_scale_seventh_for_empty, 0.66, "for dec      ~ -1.4");
 
-DEFINE_double(control_dec_scale_zeroth_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_zeroth_for_full, 1.0,
               "for dec -0.2 ~ 0, full load");
-DEFINE_double(control_dec_scale_first_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_first_for_full, 1.0,
               "for dec -0.6 ~ -0.2, full load");
-DEFINE_double(control_dec_scale_second_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_second_for_full, 1.0,
               "for dec -0.8 ~ -0.6, full load");
-DEFINE_double(control_dec_scale_third_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_third_for_full, 1.0,
               "for dec -1.0 ~ -0.8, full load");
-DEFINE_double(control_dec_scale_fourth_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_fourth_for_full, 1.0,
               "for dec -1.3 ~ -1.0, full load");
-DEFINE_double(control_dec_scale_fifth_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_fifth_for_full, 1.0,
               "for dec -1.6 ~ -1.3, full load");
-DEFINE_double(control_dec_scale_sixth_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_sixth_for_full, 1.0,
               "for dec -2.0 ~ -1.6, full load");
-DEFINE_double(control_dec_scale_seventh_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_seventh_for_full, 1.0,
               "for dec -2.5 ~ -2.0, full load");
-DEFINE_double(control_dec_scale_eighth_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_eighth_for_full, 1.0,
               "for dec -3.0 ~ -2.5, full load");
-DEFINE_double(control_dec_scale_ninth_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_ninth_for_full, 1.0,
               "for dec -3.5 ~ -3.0, full load");
-DEFINE_double(control_dec_scale_tenth_for_full_load, 1.0,
+DEFINE_double(ctrl_dec_scale_tenth_for_full, 1.0,
               "for dec      ~ -3.5, full load");
 
 }  // namespace control
