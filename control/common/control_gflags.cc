@@ -34,30 +34,23 @@ DEFINE_double(ctrl_dec_scale_third_for_empty, 0.85, "for dec -0.8 ~ -0.6");
 DEFINE_double(ctrl_dec_scale_fourth_for_empty, 0.8, "for dec -1.0 ~ -0.8");
 DEFINE_double(ctrl_dec_scale_fifth_for_empty, 0.75, "for dec -1.2 ~ -1.0");
 DEFINE_double(ctrl_dec_scale_sixth_for_empty, 0.7, "for dec -1.4 ~ -1.2");
-DEFINE_double(ctrl_dec_scale_seventh_for_empty, 0.66, "for dec      ~ -1.4");
+DEFINE_double(ctrl_dec_scale_seventh_for_empty, 0.65, "for dec -2.0 ~ -1.4");
+DEFINE_double(ctrl_dec_scale_eighth_for_empty, 0.65, "for dec -2.5 ~ -2.0");
+DEFINE_double(ctrl_dec_scale_ninth_for_empty, 0.65, "for dec -3.0 ~ -2.5");
+DEFINE_double(ctrl_dec_scale_tenth_for_empty, 0.65, "for dec -4.0 ~ -3.0");
+DEFINE_double(ctrl_dec_scale_eleventh_for_empty, 0.65, "for dec      ~ -4.0");
 
-DEFINE_double(ctrl_dec_scale_zeroth_for_full, 1.0,
-              "for dec -0.2 ~ 0, full load");
-DEFINE_double(ctrl_dec_scale_first_for_full, 1.0,
-              "for dec -0.6 ~ -0.2, full load");
-DEFINE_double(ctrl_dec_scale_second_for_full, 1.0,
-              "for dec -0.8 ~ -0.6, full load");
-DEFINE_double(ctrl_dec_scale_third_for_full, 1.0,
-              "for dec -1.0 ~ -0.8, full load");
-DEFINE_double(ctrl_dec_scale_fourth_for_full, 1.0,
-              "for dec -1.3 ~ -1.0, full load");
-DEFINE_double(ctrl_dec_scale_fifth_for_full, 1.0,
-              "for dec -1.6 ~ -1.3, full load");
-DEFINE_double(ctrl_dec_scale_sixth_for_full, 1.0,
-              "for dec -2.0 ~ -1.6, full load");
-DEFINE_double(ctrl_dec_scale_seventh_for_full, 1.0,
-              "for dec -2.5 ~ -2.0, full load");
-DEFINE_double(ctrl_dec_scale_eighth_for_full, 1.0,
-              "for dec -3.0 ~ -2.5, full load");
-DEFINE_double(ctrl_dec_scale_ninth_for_full, 1.0,
-              "for dec -3.5 ~ -3.0, full load");
-DEFINE_double(ctrl_dec_scale_tenth_for_full, 1.0,
-              "for dec      ~ -3.5, full load");
+DEFINE_double(ctrl_dec_scale_zeroth_for_full, 1.0, "for dec -0.2 ~ 0");
+DEFINE_double(ctrl_dec_scale_first_for_full, 1.0, "for dec -0.6 ~ -0.2");
+DEFINE_double(ctrl_dec_scale_second_for_full, 1.0, "for dec -0.8 ~ -0.6");
+DEFINE_double(ctrl_dec_scale_third_for_full, 1.0, "for dec -1.0 ~ -0.8");
+DEFINE_double(ctrl_dec_scale_fourth_for_full, 1.0, "for dec -1.3 ~ -1.0");
+DEFINE_double(ctrl_dec_scale_fifth_for_full, 1.0, "for dec -1.6 ~ -1.3");
+DEFINE_double(ctrl_dec_scale_sixth_for_full, 1.0, "for dec -2.0 ~ -1.6");
+DEFINE_double(ctrl_dec_scale_seventh_for_full, 1.0, "for dec -2.5 ~ -2.0");
+DEFINE_double(ctrl_dec_scale_eighth_for_full, 1.0, "for dec -3.0 ~ -2.5");
+DEFINE_double(ctrl_dec_scale_ninth_for_full, 1.0, "for dec -3.5 ~ -3.0");
+DEFINE_double(ctrl_dec_scale_tenth_for_full, 1.0, "for dec      ~ -3.5");
 
 }  // namespace control
 }  // namespace deepway

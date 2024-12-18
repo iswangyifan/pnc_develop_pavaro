@@ -27,19 +27,23 @@ DECLARE_double(ctrl_dec_scale_third_for_empty);    // -0.8 ~ -0.6
 DECLARE_double(ctrl_dec_scale_fourth_for_empty);   // -1.0 ~ -0.8
 DECLARE_double(ctrl_dec_scale_fifth_for_empty);    // -1.2 ~ -1.0
 DECLARE_double(ctrl_dec_scale_sixth_for_empty);    // -1.4 ~ -1.2
-DECLARE_double(ctrl_dec_scale_seventh_for_empty);  //      ~ -1.4
+DECLARE_double(ctrl_dec_scale_seventh_for_empty);  // -2.0 ~ -1.4
+DECLARE_double(ctrl_dec_scale_eighth_for_empty);   // -2.5 ~ -2.0
+DECLARE_double(ctrl_dec_scale_ninth_for_empty);    // -3.0 ~ -2.5
+DECLARE_double(ctrl_dec_scale_tenth_for_empty);    // -4.0 ~ -3.0
+DECLARE_double(ctrl_dec_scale_eleventh_for_empty); //      ~ -4.0
 
-DECLARE_double(ctrl_dec_scale_zeroth_for_full);    // -0.2 ~  0   for full load
-DECLARE_double(ctrl_dec_scale_first_for_full);     // -0.6 ~ -0.2 for full load
-DECLARE_double(ctrl_dec_scale_second_for_full);    // -0.8 ~ -0.6 for full load
-DECLARE_double(ctrl_dec_scale_third_for_full);     // -1.0 ~ -0.8 for full load
-DECLARE_double(ctrl_dec_scale_fourth_for_full);    // -1.3 ~ -1.0 for full load
-DECLARE_double(ctrl_dec_scale_fifth_for_full);     // -1.6 ~ -1.3 for full load
-DECLARE_double(ctrl_dec_scale_sixth_for_full);     // -2.0 ~ -1.6 for full load
-DECLARE_double(ctrl_dec_scale_seventh_for_full);   // -2.5 ~ -2.0 for full load
-DECLARE_double(ctrl_dec_scale_eighth_for_full);    // -3.0 ~ -2.5 for full load
-DECLARE_double(ctrl_dec_scale_ninth_for_full);     // -3.5 ~ -3.0 for full load
-DECLARE_double(ctrl_dec_scale_tenth_for_full);     //      ~ -3.5 for full load
+DECLARE_double(ctrl_dec_scale_zeroth_for_full);    // -0.2 ~  0  
+DECLARE_double(ctrl_dec_scale_first_for_full);     // -0.6 ~ -0.2
+DECLARE_double(ctrl_dec_scale_second_for_full);    // -0.8 ~ -0.6
+DECLARE_double(ctrl_dec_scale_third_for_full);     // -1.0 ~ -0.8
+DECLARE_double(ctrl_dec_scale_fourth_for_full);    // -1.3 ~ -1.0
+DECLARE_double(ctrl_dec_scale_fifth_for_full);     // -1.6 ~ -1.3
+DECLARE_double(ctrl_dec_scale_sixth_for_full);     // -2.0 ~ -1.6
+DECLARE_double(ctrl_dec_scale_seventh_for_full);   // -2.5 ~ -2.0
+DECLARE_double(ctrl_dec_scale_eighth_for_full);    // -3.0 ~ -2.5
+DECLARE_double(ctrl_dec_scale_ninth_for_full);     // -3.5 ~ -3.0
+DECLARE_double(ctrl_dec_scale_tenth_for_full);     //      ~ -3.5
 
 }  // namespace control
 }  // namespace deepway

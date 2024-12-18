@@ -408,10 +408,31 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_empty;
       ADEBUG << "sixth_for_empty: " << FLAGS_ctrl_dec_scale_sixth_for_empty;
-    } else if (brake_acceleration_cmd < -1.400000) {
+    } else if (brake_acceleration_cmd > -2.000000 &&
+               brake_acceleration_cmd < -1.400000) {
       brake_acceleration_cmd =
           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_empty;
       ADEBUG << "seventh_for_empty: " << FLAGS_ctrl_dec_scale_seventh_for_empty;
+    } else if (brake_acceleration_cmd > -2.500000 &&
+               brake_acceleration_cmd < -2.000000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_empty;
+      ADEBUG << "eighth_for_empty: " << FLAGS_ctrl_dec_scale_eighth_for_empty;
+    } else if (brake_acceleration_cmd > -3.000000 &&
+               brake_acceleration_cmd < -2.500000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_empty;
+      ADEBUG << "ninth_for_empty: " << FLAGS_ctrl_dec_scale_ninth_for_empty;
+    } else if (brake_acceleration_cmd > -4.000000 &&
+               brake_acceleration_cmd < -3.000000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_empty;
+      ADEBUG << "tenth_for_empty: " << FLAGS_ctrl_dec_scale_tenth_for_empty;
+    } else {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eleventh_for_empty;
+      ADEBUG << "eleventh_for_empty: "
+             << FLAGS_ctrl_dec_scale_eleventh_for_empty;
     }
   }
 
