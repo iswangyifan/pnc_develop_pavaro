@@ -137,8 +137,32 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
          << ", path_remain_: " << path_remain_;
   debug->set_acc_kinematic_after_clamp(acceleration_cmd_kinematic_);
 
+  const double veh_mass = injector_->vehicle_mass();
+  ADEBUG << "veh_mass: " << veh_mass;
+  double phase_one_path_threshold = 0.0;
+  double phase_two_path_threshold = 0.0;
+  double phase_three_path_threshold = 0.0;
+  double phase_one_decelerate = 0.0;
+  double phase_two_decelerate = 0.0;
+  double phase_three_decelerate = 0.0;
+  if (veh_mass > 13500 && veh_mass < 19500) {
+    phase_one_path_threshold = config_.phase_one_path_threshold();
+    phase_two_path_threshold = config_.phase_two_path_threshold();
+    phase_three_path_threshold = config_.phase_three_path_threshold();
+    phase_one_decelerate = config_.phase_one_decelerate();
+    phase_two_decelerate = config_.phase_two_decelerate();
+    phase_three_decelerate = config_.phase_three_decelerate();
+  } else if (veh_mass > 33000) {
+    phase_one_path_threshold = config_.phase_one_path_threshold_for_full();
+    phase_two_path_threshold = config_.phase_two_path_threshold_for_full();
+    phase_three_path_threshold = config_.phase_three_path_threshold_for_full();
+    phase_one_decelerate = config_.phase_one_dec_for_full();
+    phase_two_decelerate = config_.phase_two_dec_for_full();
+    phase_three_decelerate = config_.phase_three_dec_for_full();
+  }
+
   if (pnc::TruckStateProvider::speed() > 0.1 &&
-      path_remain_ < config_.phase_one_path_threshold()) {
+      path_remain_ < phase_one_path_threshold) {
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
     debug->set_acc_after_phase_one(acceleration_cmd);
     ADEBUG << "enter path remain, acc: " << acceleration_cmd;
@@ -147,18 +171,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
   }
 
-  if (path_remain_ < config_.phase_two_path_threshold()) {
-    acceleration_cmd =
-        std::min(config_.phase_two_decelerate(), acceleration_cmd);
+  if (path_remain_ < phase_two_path_threshold) {
+    acceleration_cmd = std::min(phase_two_decelerate, acceleration_cmd);
     debug->set_acc_after_phase_two(acceleration_cmd);
     ADEBUG << "path_remain_ < 3.0 acc: " << acceleration_cmd;
   }
 
   // if the vehicle pass stop point, take more brake
   if (path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error() <
-      config_.phase_three_path_threshold()) {
-    acceleration_cmd =
-        std::min(acceleration_cmd, config_.phase_three_decelerate());
+      phase_three_path_threshold) {
+    acceleration_cmd = std::min(acceleration_cmd, phase_three_decelerate);
     debug->set_acc_after_phase_three(acceleration_cmd);
     ADEBUG << "path_remain_ < 1.5 acc: " << acceleration_cmd;
   }
@@ -370,8 +392,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
 
-  const double veh_mass = injector_->vehicle_mass();
-  ADEBUG << "veh_mass: " << veh_mass;
   if (veh_mass > 13500 && veh_mass < 19500) {
     if (brake_acceleration_cmd > -0.180000 &&
         brake_acceleration_cmd < 0.000000) {
