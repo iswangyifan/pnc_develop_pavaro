@@ -161,7 +161,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     phase_three_decelerate = config_.phase_three_dec_for_full();
   }
 
-  if (pnc::TruckStateProvider::speed() > 0.1 &&
+  if (pnc::TruckStateProvider::speed() > 0.001 &&
       path_remain_ < phase_one_path_threshold) {
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
     debug->set_acc_after_phase_one(acceleration_cmd);
