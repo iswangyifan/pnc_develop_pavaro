@@ -16,7 +16,8 @@ DECLARE_string(scenario_algin_config_file);
 DECLARE_bool(enable_control_test);
 DECLARE_bool(enable_simulation_mode);
 
-DECLARE_double(ctrl_critical_acc_for_negative_torque);
+DECLARE_double(ctrl_critical_acc_using_negative_torque_for_empty);
+DECLARE_double(ctrl_critical_acc_using_negative_torque_for_full);
 DECLARE_uint32(ctrl_counter_threshold_before_using_ebs);
 DECLARE_uint32(ctrl_counter_threshold_for_keeping_negative_torque);
 

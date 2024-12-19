@@ -251,6 +251,21 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
   }
 
+  double critical_acc_using_negative_torque = 0.0;
+  if (veh_mass > 13500 && veh_mass < 19500) {
+    critical_acc_using_negative_torque =
+        FLAGS_ctrl_critical_acc_using_negative_torque_for_empty;
+  } else if (veh_mass > 33000) {
+    critical_acc_using_negative_torque =
+        FLAGS_ctrl_critical_acc_using_negative_torque_for_full;
+  } else {
+    AWARN << "veh mass is neither empty nor full! use default critical acc";
+    critical_acc_using_negative_torque =
+        FLAGS_ctrl_critical_acc_using_negative_torque_for_full;
+  }
+  ADEBUG << "critical_acc_using_negative_torque: "
+         << critical_acc_using_negative_torque;
+
   double brake_acceleration_cmd = 0.0;
   if (config_.enable_negative_torque_dec()) {
     double veh_max_rng_tq = std::max(
@@ -266,11 +281,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
            << " 0.9 * veh_max_rng_tq: " << 0.9 * veh_max_rng_tq;
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
-    ADEBUG << "FLAGS_ctrl_critical_acc_for_negative_torque: "
-           << FLAGS_ctrl_critical_acc_for_negative_torque;
 
     if ((wheel_torque_cmd < 0.9 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
-        acceleration_cmd < FLAGS_ctrl_critical_acc_for_negative_torque) {
+        acceleration_cmd < critical_acc_using_negative_torque) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
     } else if (acceleration_cmd >= 0.0) {
