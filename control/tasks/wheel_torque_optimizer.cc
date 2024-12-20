@@ -124,11 +124,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
   debug->set_acc_after_clamp(acceleration_cmd);
 
-  // // 4. vehicle stop logic
-  acceleration_cmd_kinematic_ = -std::fabs(
-      pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() /
-      (2 * std::max(path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error(),
-                    1.0)));
+  // 4. vehicle stop logic
+  acceleration_cmd_kinematic_ = -std::fabs(pnc::TruckStateProvider::speed() *
+                                           pnc::TruckStateProvider::speed() /
+                                           (2 * std::max(path_remain_, 1.0)));
   debug->set_acc_kinematic(acceleration_cmd_kinematic_);
 
   acceleration_cmd_kinematic_ =
@@ -165,7 +164,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       path_remain_ < phase_one_path_threshold) {
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
     debug->set_acc_after_phase_one(acceleration_cmd);
-    ADEBUG << "enter path remain, acc: " << acceleration_cmd;
+    ADEBUG << "enter phase_one_path_threshold, acc: " << acceleration_cmd;
     if (acceleration_cmd > -0.01) {
       acceleration_cmd = -0.2;
     }
@@ -174,22 +173,21 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   if (path_remain_ < phase_two_path_threshold) {
     acceleration_cmd = std::min(phase_two_decelerate, acceleration_cmd);
     debug->set_acc_after_phase_two(acceleration_cmd);
-    ADEBUG << "path_remain_ < 3.0 acc: " << acceleration_cmd;
+    ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
   }
 
   // if the vehicle pass stop point, take more brake
-  if (path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error() <
-      phase_three_path_threshold) {
+  if (path_remain_ < phase_three_path_threshold) {
     acceleration_cmd = std::min(acceleration_cmd, phase_three_decelerate);
     debug->set_acc_after_phase_three(acceleration_cmd);
-    ADEBUG << "path_remain_ < 1.5 acc: " << acceleration_cmd;
+    ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
   }
 
-  if (path_remain_ < -1.5) {
-    acceleration_cmd = std::min(acceleration_cmd, -2.0);
-    debug->set_acc_after_min_fixed_value(acceleration_cmd);
-    ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
-  }
+//   if (path_remain_ < -1.5) {
+//     acceleration_cmd = std::min(acceleration_cmd, -2.0);
+//     debug->set_acc_after_min_fixed_value(acceleration_cmd);
+//     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
+//   }
 
   // 5. acceleration rate limit
   if (previous_acceleration_cmd_ > 0.0) {
