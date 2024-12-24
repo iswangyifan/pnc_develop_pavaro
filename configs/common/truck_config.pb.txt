@@ -32,7 +32,7 @@ tractor_config {
   chassis_height: 0.4
   min_turn_radius: 9.7
   max_acceleration: 2.0
-  max_deceleration: 5.0
+  max_deceleration: 6.0
   max_torque: 1600.0
   max_steer_angle: 800.0
   max_steer_angle_rate: 200.0
