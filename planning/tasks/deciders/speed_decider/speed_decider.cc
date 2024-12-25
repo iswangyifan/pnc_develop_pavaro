@@ -865,7 +865,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
 
       SLBoundary sl_boundary;
-      if (reference_line_info_->reference_line().GetSLBoundary(
+      if (obstacle != nullptr && 
+          reference_line_info_->reference_line().GetSLBoundary(
                             obstacle->bounding_box(), &sl_boundary)) {
         if (leading_vehicle == nullptr && 
           obstacle != nullptr &&
