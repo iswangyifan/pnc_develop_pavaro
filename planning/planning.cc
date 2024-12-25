@@ -222,7 +222,7 @@ bool Planning::CheckInput() {
 
   const double now = pnc::Time::NowInSeconds();
 
-  if (now - local_view_.localization->header().timestamp_sec() >
+  if (std::fabs(now - local_view_.localization->header().timestamp_sec()) >
        FLAGS_localize_msg_delay_threshold) {
     AERROR << "Input localization is delay! delay time: "
            << now - local_view_.localization->header().timestamp_sec();
@@ -232,7 +232,7 @@ bool Planning::CheckInput() {
     }
   }
 
-  if (now - local_view_.chassis_info->brake_info().header().timestamp_sec() >
+  if (std::fabs(now - local_view_.chassis_info->brake_info().header().timestamp_sec()) >
         FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input brake_info is delay! delay time: "
            << now - local_view_.chassis_info->brake_info().header().timestamp_sec();
@@ -242,7 +242,7 @@ bool Planning::CheckInput() {
     }
   } 
   
-  if (now - local_view_.chassis_info->gear_info().header().timestamp_sec() >
+  if (std::fabs(now - local_view_.chassis_info->gear_info().header().timestamp_sec()) >
         FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input gear_info is delay! delay time: "
            << now - local_view_.chassis_info->gear_info().header().timestamp_sec();
@@ -252,7 +252,7 @@ bool Planning::CheckInput() {
     }
   } 
   
-  if (now - local_view_.chassis_info->steer_info().header().timestamp_sec() >
+  if (std::fabs(now - local_view_.chassis_info->steer_info().header().timestamp_sec()) >
         FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input steer_info is delay! delay time: "
            << now - local_view_.chassis_info->steer_info().header().timestamp_sec();
@@ -262,7 +262,7 @@ bool Planning::CheckInput() {
     }
   } 
   
-  if (now - local_view_.chassis_info->throttle_info().header().timestamp_sec() >
+  if (std::fabs(now - local_view_.chassis_info->throttle_info().header().timestamp_sec()) >
         FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input throttle_info is delay! delay time: "
            << now - local_view_.chassis_info->throttle_info().header().timestamp_sec();
@@ -272,7 +272,7 @@ bool Planning::CheckInput() {
     } 
   } 
   
-  if (now - local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec() >
+  if (std::fabs(now - local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec()) >
         FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input vehicle_speed_info is delay! delay time: "
            << now - local_view_.chassis_info->vehicle_speed_info().header().timestamp_sec();
@@ -282,7 +282,7 @@ bool Planning::CheckInput() {
     }  
   } 
   
-  if (now - local_view_.chassis_info->vehicle_body_info().header() .timestamp_sec() >
+  if (std::fabs(now - local_view_.chassis_info->vehicle_body_info().header() .timestamp_sec()) >
         FLAGS_chassis_msg_delay_threshold) {
     AERROR << "Input vehicle_body_info is delay! delay time: "
            << now - local_view_.chassis_info->vehicle_body_info().header().timestamp_sec();
@@ -293,7 +293,7 @@ bool Planning::CheckInput() {
   }
 
 
-  if (now - local_view_.prediction_obstacles->header().timestamp_sec() >
+  if (std::fabs(now - local_view_.prediction_obstacles->header().timestamp_sec()) >
        FLAGS_prediction_msg_delay_threshold) {
     AERROR << "Input prediction_obstacles is delay! delay time: "
            << now - local_view_.prediction_obstacles->header().timestamp_sec();
@@ -303,7 +303,7 @@ bool Planning::CheckInput() {
     }
   }
 
-  if (now - local_view_.em_lanes->header().timestamp_sec() >
+  if (std::fabs(now - local_view_.em_lanes->header().timestamp_sec()) >
        FLAGS_emlanes_msg_delay_threshold) {
     AERROR << "Input em_lanes is delay! delay time: "
            << now - local_view_.em_lanes->header().timestamp_sec();
@@ -321,7 +321,7 @@ bool Planning::CheckInput() {
     }
   }
 
-  if (now - local_view_.trailer_detection->header().timestamp_sec() >
+  if (std::fabs(now - local_view_.trailer_detection->header().timestamp_sec()) >
          FLAGS_trailer_msg_delay_threshold) {
     AERROR << "Input trailer_detection is delay! delay time: "
            << now - local_view_.trailer_detection->header().timestamp_sec();
@@ -339,7 +339,7 @@ bool Planning::CheckInput() {
     }
   }
   
-  if (now - local_view_.routing->header().timestamp_sec() > 
+  if (std::fabs(now - local_view_.routing->header().timestamp_sec()) > 
           FLAGS_routing_msg_delay_threshold) {
     AERROR << "Input routing is delay! delay time: "
            << now - local_view_.routing->header().timestamp_sec();

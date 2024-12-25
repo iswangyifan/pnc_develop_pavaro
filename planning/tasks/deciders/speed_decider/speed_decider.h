@@ -59,6 +59,8 @@ class SpeedDecider : public Task {
 
   bool HasKmerge();
 
+  double MinVelocity(const double t, const double init_v, const double init_a);
+
   bool OnLaneForwardSimulation(SpeedData* const speed_data);
 
   ObjectFollow GenerateObjectFollowDecision(const STBoundary& st_boundary) const;

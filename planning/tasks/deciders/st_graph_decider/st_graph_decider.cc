@@ -73,7 +73,7 @@ bool StGraphDecider::Process(
       LeadVehicle::Instance()->obstacle_ptr()->HasTrajectory()) {
     const auto& st_boundary = LeadVehicle::Instance()->obstacle_ptr()->st_boundary();
     if (!st_boundary.IsEmpty()) {
-      ADEBUG << st_boundary.DebugString();
+      // ADEBUG << st_boundary.DebugString();
       boundaries.push_back(&st_boundary);
       obstacles_id_set.push_back(LeadVehicle::Instance()->obstacle_ptr()->id());
     }
