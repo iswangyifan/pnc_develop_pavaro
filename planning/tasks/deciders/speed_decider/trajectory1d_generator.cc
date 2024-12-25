@@ -369,7 +369,7 @@ bool Trajectory1dGenerator::TrajectoryEvaluate(
 void Trajectory1dGenerator::CalculateLongitudinalConstraints() {
   constexpr static double kBoundayScaleFactor = 1.1;
   acceleration_lower_bound_ =
-      std::fmin(FLAGS_longitudinal_acceleration_lower_bound, init_s_[2]) *
+      std::fmin(pnc::TruckStateProvider::GetMaxDeceleration(), init_s_[2]) *
       kBoundayScaleFactor;
   acceleration_upper_bound_ =
       std::fmax(FLAGS_longitudinal_acceleration_upper_bound, init_s_[2]) *
@@ -626,11 +626,11 @@ double Trajectory1dGenerator::CalculateTrajectoryCost(
 }
 
 double Trajectory1dGenerator::MinVelocityInKinematicConstraints(double t, double init_v, double init_a) {
-  if (init_a <= FLAGS_longitudinal_acceleration_lower_bound) {
-    double v = init_v + FLAGS_longitudinal_acceleration_lower_bound * t;
+  if (init_a <= pnc::TruckStateProvider::GetMaxDeceleration()) {
+    double v = init_v + pnc::TruckStateProvider::GetMaxDeceleration() * t;
     return v >= 0 ? v : 0.0;
   }
-  double temp_t = (init_a - FLAGS_longitudinal_acceleration_lower_bound) /
+  double temp_t = (init_a - pnc::TruckStateProvider::GetMaxDeceleration()) /
                   (-FLAGS_longitudinal_jerk_lower_bound);
   if (temp_t >= t) {
     double v =
@@ -640,7 +640,7 @@ double Trajectory1dGenerator::MinVelocityInKinematicConstraints(double t, double
 
   double v = init_v + init_a * temp_t +
              0.5 * FLAGS_longitudinal_jerk_lower_bound * temp_t * temp_t;
-  v = v + FLAGS_longitudinal_acceleration_lower_bound * (t - temp_t);
+  v = v + pnc::TruckStateProvider::GetMaxDeceleration() * (t - temp_t);
   return v >= 0 ? v : 0.0;
 }
 

@@ -28,6 +28,7 @@ bool TruckStateProvider::is_first_compute_ = true;
 LocalizePose TruckStateProvider::localize_pose_;
 LocalizePose TruckStateProvider::last_localize_pose_;
 Interpolation2D TruckStateProvider::acceleration_capacity_scheduler_;
+double TruckStateProvider::max_deceleration_ = -4.0;
 
 void TruckStateProvider::Init(const TruckStateConfig& config) {
   // AINFO << config.ShortDebugString();
@@ -231,6 +232,19 @@ const double TruckStateProvider::GetMaxAcceleration() {
       std::pair<double, double>(speed_kph, weight_t));
   ADEBUG << "max acceletation capacity : " << max_acceleration_capacity;
   return max_acceleration_capacity;
+}
+
+const double TruckStateProvider::GetMaxDeceleration() {
+  return max_deceleration_;
+}
+
+bool TruckStateProvider::UpdateMaxDeceleration(const double value) {
+  max_deceleration_ = value;
+  max_deceleration_ = 
+      pnc::Clamp(max_deceleration_,
+                 -1 * truck_config_.tractor_config().max_deceleration(), 
+                 -4.0);
+  return true;
 }
 
 bool TruckStateProvider::ConstructFromLocalization(

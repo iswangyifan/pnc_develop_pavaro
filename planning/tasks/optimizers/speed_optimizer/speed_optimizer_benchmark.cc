@@ -152,7 +152,7 @@ class SpeedOptimizerBM : public benchmark::Fixture {
 
     // dds_bounds
     ql_speed_optimizer_->set_dds_bounds(
-        FLAGS_longitudinal_acceleration_lower_bound,
+        pnc::TruckStateProvider::GetMaxDeceleration(),
         FLAGS_longitudinal_acceleration_upper_bound);
 
     // ddds_bounds
@@ -175,7 +175,7 @@ class SpeedOptimizerBM : public benchmark::Fixture {
 
     // // dds_bounds
     // piecewise_jerk_speed_optimizer_->set_dds_bounds(
-    //     FLAGS_longitudinal_acceleration_lower_bound,
+    //     pnc::TruckStateProvider::GetMaxDeceleration(),
     //     FLAGS_longitudinal_acceleration_upper_bound);
 
     // // ddds_bounds

@@ -62,6 +62,7 @@ DECLARE_double(speed_upper_bound);
 DECLARE_double(longitudinal_acceleration_lower_bound);
 DECLARE_double(longitudinal_acceleration_upper_bound);
 DECLARE_double(comfortable_longitudinal_acceleration_lower_bound);
+DECLARE_double(comfortable_longitudinal_acceleration_lower_bound_by_speed_limit);
 DECLARE_double(comfortable_longitudinal_acceleration_upper_bound);
 DECLARE_double(longitudinal_acceleration_upper_bound);
 

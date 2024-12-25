@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "common/planning_gflags/planning_gflags.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace {
 static constexpr double kDoubleEpsilon = 1e-6;
@@ -21,7 +22,7 @@ FeasibleRegion::FeasibleRegion(const std::array<double, 3>& init_s) {
   v_max_ = std::fmax(v_max_, init_v);
 
   const double max_acceleration = FLAGS_longitudinal_acceleration_upper_bound;
-  const double min_acceleration = FLAGS_longitudinal_acceleration_lower_bound;
+  const double min_acceleration = pnc::TruckStateProvider::GetMaxDeceleration();
 
   t_at_zero_speed_ = -init_v / (min_acceleration - kDoubleEpsilon);
   // ADEBUG << "t_at_zero_speed_" << t_at_zero_speed_;
@@ -43,7 +44,7 @@ double FeasibleRegion::SUpper(const double t) const {
 double FeasibleRegion::SLower(const double t) const {
   if (t < t_at_zero_speed_) {
     return init_s_[0] + init_s_[1] * t +
-           0.5 * FLAGS_longitudinal_acceleration_lower_bound * t * t;
+           0.5 * pnc::TruckStateProvider::GetMaxDeceleration() * t * t;
   }
   return s_at_zero_speed_;
 }
@@ -56,7 +57,7 @@ double FeasibleRegion::VUpper(const double t) const {
 
 double FeasibleRegion::VLower(const double t) const {
   return t < t_at_zero_speed_
-             ? init_s_[1] + FLAGS_longitudinal_acceleration_lower_bound * t
+             ? init_s_[1] + pnc::TruckStateProvider::GetMaxDeceleration() * t
              : 0.0;
 }
 

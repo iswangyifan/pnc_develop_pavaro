@@ -1002,7 +1002,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
       }
 
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_vehicle_traj_point);
-      ADEBUG << "obs_box: " << obs_box.DebugString();
+      // ADEBUG << "obs_box: " << obs_box.DebugString();
       if (!CheckOverlap(match_point, obs_box)) {
         ADEBUG << "obstacle trajectory point is out of range";
         continue;
