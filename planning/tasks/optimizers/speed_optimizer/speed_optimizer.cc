@@ -86,7 +86,7 @@ bool SpeedOptimizer::Process(
   const double total_time = FLAGS_trajectory_time_length;  // 8.0
   const int num_of_knots = static_cast<int>(total_time / kDeltaT) + 1;
   double longitudinal_acc_lower_bound =
-      std::fmin(FLAGS_longitudinal_acceleration_lower_bound, init_s[2]);
+      std::fmin(pnc::TruckStateProvider::GetMaxDeceleration(), init_s[2]);
   
   double longitudinal_acc_upper_bound = pnc::TruckStateProvider::GetMaxAcceleration();
   longitudinal_acc_upper_bound = std::fmax(longitudinal_acc_upper_bound, init_s[2]);
@@ -290,6 +290,8 @@ bool SpeedOptimizer::Process(
     }
     speed_limit = std::fmin(speed_limit, reference_line_info_->cruise_speed());
     const double min_speed = MinVelocity(i * 0.1, init_s[1], init_s[2]);
+    // ADEBUG << "t, speed_limit, min_speed: " << i * kDeltaT << ", " 
+    //        << speed_limit << ", " << min_speed;
     double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
     if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
@@ -482,6 +484,12 @@ SpeedOptimizerWeights SpeedOptimizer::LookupOptimizerWights() {
   weights.set_ds_ref(weights_ds_ref);
   weights.set_dds(weights_dds);
   weights.set_ddds(weights_ddds);
+
+  // emergency brake
+  if (pnc::TruckStateProvider::GetMaxDeceleration() != FLAGS_longitudinal_acceleration_lower_bound) {
+    weights.set_ddds(weights_ddds * 0.1);
+  }
+
   return weights;
 }
 
@@ -603,14 +611,16 @@ bool SpeedOptimizer::AddEndConstraints(double* const end_s,
 
 double SpeedOptimizer::MinVelocity(const double t, const double init_v,
                                    const double init_a) {
-  if (init_a <= FLAGS_comfortable_longitudinal_acceleration_lower_bound) {
+  if (init_a <= FLAGS_comfortable_longitudinal_acceleration_lower_bound_by_speed_limit) {
     double v =
-        init_v + FLAGS_comfortable_longitudinal_acceleration_lower_bound * t;
+        init_v + FLAGS_comfortable_longitudinal_acceleration_lower_bound_by_speed_limit * t;
     return v >= 0 ? v : 0.0;
   }
+
   double temp_t =
-      (init_a - FLAGS_comfortable_longitudinal_acceleration_lower_bound) /
+      (init_a - FLAGS_comfortable_longitudinal_acceleration_lower_bound_by_speed_limit) /
       (-FLAGS_comfortable_longitudinal_jerk_lower_bound);
+  
   if (temp_t >= t) {
     double v = init_v + init_a * t +
                0.5 * FLAGS_comfortable_longitudinal_jerk_lower_bound * t * t;
@@ -621,7 +631,7 @@ double SpeedOptimizer::MinVelocity(const double t, const double init_v,
       init_v + init_a * temp_t +
       0.5 * FLAGS_comfortable_longitudinal_jerk_lower_bound * temp_t * temp_t;
   v = v +
-      FLAGS_comfortable_longitudinal_acceleration_lower_bound * (t - temp_t);
+      FLAGS_comfortable_longitudinal_acceleration_lower_bound_by_speed_limit * (t - temp_t);
   return v >= 0 ? v : 0.0;
 }
 
@@ -629,7 +639,7 @@ double SpeedOptimizer::MinVelocity(const double t, const double init_v,
 std::string SpeedOptimizer::DebugString() const {
   std::stringstream ss;
   ss << "SpeedOptimizer Task DebugString:\n";
-  ss << "a bound: [" << FLAGS_longitudinal_acceleration_lower_bound << " , "
+  ss << "a bound: [" << pnc::TruckStateProvider::GetMaxDeceleration() << " , "
      << FLAGS_longitudinal_acceleration_upper_bound << "]";
   ss << "  a comfortable bound: ["
      << FLAGS_comfortable_longitudinal_acceleration_lower_bound << " , "
@@ -640,7 +650,7 @@ std::string SpeedOptimizer::DebugString() const {
      << FLAGS_comfortable_longitudinal_jerk_lower_bound << " , "
      << FLAGS_comfortable_longitudinal_jerk_upper_bound << "]\n";
   ss << "a slack bound: ["
-     << FLAGS_longitudinal_acceleration_lower_bound -
+     << pnc::TruckStateProvider::GetMaxDeceleration() -
             FLAGS_comfortable_longitudinal_acceleration_lower_bound
      << " , "
      << FLAGS_longitudinal_acceleration_upper_bound -
@@ -797,7 +807,7 @@ void SpeedOptimizer::DrawDebugInfo(const bool res) {
       // for (int j = 0; j < 81; j++) {
       //   pnc::Point2D* point2d = acc_lower_line_ptr->add_point();
       //   point2d->set_x(j * 0.1);
-      //   point2d->set_y(FLAGS_longitudinal_acceleration_lower_bound);
+      //   point2d->set_y(pnc::TruckStateProvider::GetMaxDeceleration());
       // }
     }
   }

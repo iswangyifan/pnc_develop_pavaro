@@ -94,6 +94,8 @@ DEFINE_double(longitudinal_acceleration_upper_bound, 3.0,
               "The highest longitudinal acceleration allowed.");
 DEFINE_double(comfortable_longitudinal_acceleration_lower_bound, -3.0,
               "The comfortable longitudinal acceleration.");
+DEFINE_double(comfortable_longitudinal_acceleration_lower_bound_by_speed_limit, -1.0,
+              "The comfortable longitudinal acceleration by speed limit.");
 DEFINE_double(comfortable_longitudinal_acceleration_upper_bound, 1.5,
               "The comfortable longitudinal acceleration.");
 DEFINE_double(lateral_acceleration_bound, 4.0,

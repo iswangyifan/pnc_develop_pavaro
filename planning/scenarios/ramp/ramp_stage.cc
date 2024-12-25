@@ -213,7 +213,7 @@ DiscretizedTrajectory RampStage::GenerateStopTrajectory(
   const double kSparseTimeReso = FLAGS_trajectory_time_max_interval;
   const double kDenseTimeSec = FLAGS_trajectory_time_high_density_period;
   const double kTotalTimeSec = FLAGS_trajectory_time_length;
-  const double kAcc = FLAGS_longitudinal_acceleration_lower_bound;
+  const double kAcc = pnc::TruckStateProvider::GetMaxDeceleration();
   if (kAcc > 0.0) {
     AERROR << "Ramp : kAcc error: " << kAcc;
   }

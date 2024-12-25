@@ -34,11 +34,11 @@ bool ConstraintChecker::ValidTrajectroy(const DiscretizedTrajectory& trajectory)
     }
 
     // double lon_a = p.a();
-    // if (!WithinRange(lon_a, FLAGS_longitudinal_acceleration_lower_bound,
+    // if (!WithinRange(lon_a, pnc::TruckStateProvider::GetMaxDeceleration(),
     //                  FLAGS_longitudinal_acceleration_upper_bound)) {
     //   ADEBUG << "Longitudinal acceleration at relative time " << t
     //          << " exceeds bound, value: " << lon_a << ", bound ["
-    //          << FLAGS_longitudinal_acceleration_lower_bound << ", "
+    //          << pnc::TruckStateProvider::GetMaxDeceleration() << ", "
     //          << FLAGS_longitudinal_acceleration_upper_bound << "].";
     //   return false;
     // }
