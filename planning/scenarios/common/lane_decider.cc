@@ -161,6 +161,13 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
                  << distance_to_leader_change_start_thres << "]";
           reference_line_infos_priority.push_back(cur_reference_line_info_);
         }
+        if (internal_->planning_status().lane_change_status().status() ==
+            LaneChangeStatus::LANE_CHANGE) {
+          ADEBUG << "leader lane change, change space satisfied, update status "
+                    "lane_follow to lane change";
+          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                       frame->ego_lane_id());
+        }
       }
     }
     frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
@@ -207,7 +214,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                      cur_reference_line_info_->reference_line().id());
       } else {
-        if (is_leader_lane_change || !CheckPlatoonInSameLane(frame)) {
+        if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
           ADEBUG << "lane change prepare, leader lane change";
           if (CheckSpaceByDirection(frame)) {
             ADEBUG << "lane change prepare, change space satisfied";
@@ -220,7 +227,11 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           }
         } else {
           ADEBUG << "lane change prepare, leader not lane change";
-          reference_line_infos_priority.push_back(leader_reference_line_info);
+          if (CheckPlatoonInSameLane(frame)) {
+            reference_line_infos_priority.push_back(leader_reference_line_info);
+          } else {
+            reference_line_infos_priority.push_back(cur_reference_line_info_);
+          }
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        cur_reference_line_info_->reference_line().id());
         }
