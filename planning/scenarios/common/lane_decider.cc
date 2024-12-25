@@ -77,8 +77,11 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
     }
 
     frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
-    UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                 frame->ego_lane_id());
+    if (internal_->planning_status().lane_change_status().status() !=
+        LaneChangeStatus::LANE_FOLLOW) {
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                   frame->ego_lane_id());
+    }
     return true;
   }
 
@@ -98,6 +101,15 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         AERROR
             << "not has leader_reference_line_info and cur_reference_line_info";
         return false;
+      }
+      if (internal_->planning_status().lane_change_status().status() ==
+              LaneChangeStatus::LANE_CHANGE && CheckPlatoonInSameLane(frame) &&
+          frame->ego_lane_id() != internal_->planning_status().
+                                             lane_change_status().path_id()) {
+        ADEBUG << "leader not lane change, platoon in same lane, update "
+                  "status lane change to lane follow";
+        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                     frame->ego_lane_id());
       }
     } else {
       if (reference_line_infos.empty() || !cur_reference_line_info) {
@@ -129,6 +141,13 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       if (CheckSpaceByDirection(frame)) {
         ADEBUG << "leader lane change, change space satisfied";
         reference_line_infos_priority.push_back(leader_reference_line_info);
+        if (internal_->planning_status().lane_change_status().status() !=
+            LaneChangeStatus::LANE_CHANGE) {
+          ADEBUG << "leader lane change, change space satisfied, update status "
+                    "lane_follow to lane change";
+          UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
+                       frame->ego_lane_id());
+        }
       } else {
         ADEBUG << "leader lane change, change space not satisfied";
         if (dist_to_change_start > distance_to_leader_change_start_thres) {
@@ -144,10 +163,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         }
       }
     }
-
     frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
-    UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                 frame->ego_lane_id());
   } else if (stage_type == pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
     auto* lane_change_status =
         internal_->mutable_planning_status()->mutable_lane_change_status();
@@ -1499,8 +1515,14 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
       is_on_highway_ ? config_.lane_change_prepare_keep_time().highway()
                      : config_.lane_change_prepare_keep_time().city();
   if (internal_->planning_status().lane_change_status().status() ==
-      LaneChangeStatus::LANE_CHANGE) {
-    prepare_remain_time = 0.0;
+      LaneChangeStatus::LANE_CHANGE) {    
+    double lane_change_duration =  current_time_ -
+         internal_->planning_status().lane_change_status().timestamp();
+    lane_change_duration =
+        std::max(0.0, std::min(predicted_time, lane_change_duration));
+    predicted_time = predicted_time - lane_change_duration;
+    ADEBUG << "lane_change_duration: " << lane_change_duration
+           << ", predicted_time: " << predicted_time;
   } else if (internal_->planning_status().lane_change_status().status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     prepare_remain_time =
@@ -1508,8 +1530,10 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
         (current_time_ -
          internal_->planning_status().lane_change_status().timestamp());
     prepare_remain_time = std::max(0.0, prepare_remain_time);
+    predicted_time = predicted_time + prepare_remain_time;
+    ADEBUG << "prepare_remain_time: " << prepare_remain_time
+           << ", predicted_time: " << predicted_time;
   }
-  ADEBUG << "prepare_remain_time: " << prepare_remain_time;
 
   ADEBUG << "on target lane, distance between ego and nearest front obstacle: "
          << closest_obs_dist_front;
@@ -1530,25 +1554,13 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     double speed_diff = front_obstacle_ptr->speed() - ego_speed;
     double distance_threshold = judge_speed * time_headway + min_safe_dist -
                                 speed_diff * predicted_time;
-    double distance_threshold_prepare_over =
-        judge_speed * time_headway + min_safe_dist -
-        speed_diff * predicted_time - speed_diff * prepare_remain_time;
     distance_threshold =
         std::max(distance_threshold, min_safe_dist) + dist_buffer;
-    distance_threshold_prepare_over =
-        std::max(distance_threshold_prepare_over, min_safe_dist) + dist_buffer;
-    ADEBUG << "front distance_threshold: " << distance_threshold
-           << ", distance_threshold_prepare_over: "
-           << distance_threshold_prepare_over;
+    ADEBUG << "front distance_threshold: " << distance_threshold;
     if (closest_obs_dist_front < min_safe_dist ||
         closest_obs_dist_front < distance_threshold) {
       ADEBUG << "closest_obs_dist_front: " << closest_obs_dist_front
              << " is smaller than distance_threshold";
-      return false;
-    }
-    if (closest_obs_dist_front < distance_threshold_prepare_over) {
-      ADEBUG << "closest_obs_dist_front: " << closest_obs_dist_front
-             << " is smaller than distance_threshold_prepare_over";
       return false;
     }
   }
@@ -1566,26 +1578,14 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
            << ", judge_speed: " << judge_speed; 
     double speed_diff = ego_speed - back_obstacle_ptr->speed();
     double distance_threshold = judge_speed * time_headway + min_safe_dist -
-                                speed_diff * predicted_time;
-    double distance_threshold_prepare_over =
-        judge_speed * time_headway + min_safe_dist -
-        speed_diff * predicted_time - speed_diff * prepare_remain_time;                                
+                                speed_diff * predicted_time;                               
     distance_threshold =
         std::max(distance_threshold, min_safe_dist) + dist_buffer;
-    distance_threshold_prepare_over =
-        std::max(distance_threshold_prepare_over, min_safe_dist) + dist_buffer;
-    ADEBUG << "back distance_threshold: " << distance_threshold
-           << ", distance_threshold_prepare_over: "
-           << distance_threshold_prepare_over;
+    ADEBUG << "back distance_threshold: " << distance_threshold;
     if (closest_obs_dist_back < min_safe_dist ||
         closest_obs_dist_back < distance_threshold) {
       ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
              << " is smaller than distance_threshold";
-      return false;
-    }
-    if (closest_obs_dist_back < distance_threshold_prepare_over) {
-      ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
-             << " is smaller than distance_threshold_prepare_over";
       return false;
     }
   }
@@ -1697,12 +1697,35 @@ bool LaneDecider::PreLaneChangeDesision(
 }
 
 bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
+  std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
+  std::string ego_lane_id = cur_reference_line_info_->reference_line().id();
+  pnc::LaneOrder ego_lane_order =
+      cur_reference_line_info_->reference_line().lane_order();
+  pnc::LaneOrder leader_lane_order = ego_lane_order;
+  auto reference_line_infos = frame->GetReferenceLineInfos();
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator leader_iter =
+      std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                     return ref->reference_line().id() == leader_lane_id;
+                   });
+  if (leader_iter != reference_line_infos.end()) {
+    leader_lane_order = (*leader_iter)->reference_line().lane_order();
+  }
+
   if (LeadVehicle::Instance()->is_lane_change()) {
     pnc::TurnSignal leader_change_direction =
         LeadVehicle::Instance()->lane_change_direction();
-    if (leader_change_direction == pnc::TurnSignal::TURN_LEFT) {
+    bool is_overlap =
+        RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id,
+                                                  leader_lane_id) &&
+        RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id, truck_sl_.s());
+    if (leader_change_direction == pnc::TurnSignal::TURN_LEFT &&
+        (static_cast<int>(leader_lane_order) >=
+            static_cast<int>(ego_lane_order) || is_overlap)) {
       pre_desision_direction_ = LaneChangeDirection::LEFT;
-    } else if (leader_change_direction == pnc::TurnSignal::TURN_RIGHT) {
+    } else if (leader_change_direction == pnc::TurnSignal::TURN_RIGHT &&
+               (static_cast<int>(leader_lane_order) <=
+                   static_cast<int>(ego_lane_order) || is_overlap)) {
       pre_desision_direction_ = LaneChangeDirection::RIGHT;
     } else {
       pre_desision_direction_ = LaneChangeDirection::FORWARD;
@@ -1711,22 +1734,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     DirectionDebugLog(pre_desision_direction_);
   } else {
     if (!CheckPlatoonInSameLane(frame)) {
-      std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
-      std::string ego_lane_id = cur_reference_line_info_->reference_line().id();
-      pnc::LaneOrder ego_lane_order =
-          cur_reference_line_info_->reference_line().lane_order();
-      pnc::LaneOrder leader_lane_order = ego_lane_order;
-      auto reference_line_infos = frame->GetReferenceLineInfos();
-      std::list<std::shared_ptr<ReferenceLineInfo>>::iterator leader_iter =
-          std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
-                       [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-                         return ref->reference_line().id() == leader_lane_id;
-                       });
-      if (leader_iter != reference_line_infos.end()) {
-        leader_lane_order = (*leader_iter)->reference_line().lane_order();
-      }
-      bool is_overlap = RoadTopologyHelper::Instance()->IsOverlap(
-          ego_lane_id, leader_lane_id);
+      bool is_overlap =
+      RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, leader_lane_id);
       if (!is_overlap && static_cast<int>(leader_lane_order) >
                              static_cast<int>(ego_lane_order)) {
         pre_desision_direction_ = LaneChangeDirection::LEFT;
