@@ -159,8 +159,8 @@ stage_config: {
       highway: 5.0
       city: 5.0
     }
-    space_predicted_time_prepare: 6.0
-    space_predicted_time_lane_change: 6.0
+    space_predicted_time_prepare: 5.0
+    space_predicted_time_lane_change: 5.0
     highway_speed_threshold_kph: 52.0 
     highway_speed_hysteresis_buffer_kph: 10.0
     back_obst_overtake_speed_ratio: 1.1
@@ -388,8 +388,8 @@ stage_config: {
       highway: 5.0
       city: 5.0
     }
-    space_predicted_time_prepare: 6.0
-    space_predicted_time_lane_change: 6.0
+    space_predicted_time_prepare: 5.0
+    space_predicted_time_lane_change: 5.0
     highway_speed_threshold_kph: 52.0 
     highway_speed_hysteresis_buffer_kph: 10.0
     back_obst_overtake_speed_ratio: 1.1
