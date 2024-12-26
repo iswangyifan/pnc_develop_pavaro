@@ -619,6 +619,9 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
   path_remain_ =
       trajectory_message_->trajectory_point(stop_index).path_point().s() -
       s_matched;
+  ADEBUG << "stop_index: " << stop_index << " stop_location_s: "
+         << trajectory_message_->trajectory_point(stop_index).path_point().s()
+         << " s_matched: " << s_matched;
 }
 
 double WheelTorqueOptimizer::InverseLongitudinalModel(
