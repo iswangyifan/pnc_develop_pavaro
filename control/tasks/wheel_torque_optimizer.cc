@@ -124,11 +124,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
   debug->set_acc_after_clamp(acceleration_cmd);
 
-  // // 4. vehicle stop logic
-  acceleration_cmd_kinematic_ = -std::fabs(
-      pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() /
-      (2 * std::max(path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error(),
-                    1.0)));
+  // 4. vehicle stop logic
+  acceleration_cmd_kinematic_ = -std::fabs(pnc::TruckStateProvider::speed() *
+                                           pnc::TruckStateProvider::speed() /
+                                           (2 * std::max(path_remain_, 1.0)));
   debug->set_acc_kinematic(acceleration_cmd_kinematic_);
 
   acceleration_cmd_kinematic_ =
@@ -137,37 +136,58 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
          << ", path_remain_: " << path_remain_;
   debug->set_acc_kinematic_after_clamp(acceleration_cmd_kinematic_);
 
-  if (pnc::TruckStateProvider::speed() > 0.1 &&
-      path_remain_ < config_.phase_one_path_threshold()) {
+  const double veh_mass = injector_->vehicle_mass();
+  ADEBUG << "veh_mass: " << veh_mass;
+  double phase_one_path_threshold = 0.0;
+  double phase_two_path_threshold = 0.0;
+  double phase_three_path_threshold = 0.0;
+  double phase_one_decelerate = 0.0;
+  double phase_two_decelerate = 0.0;
+  double phase_three_decelerate = 0.0;
+  if (veh_mass > 13500 && veh_mass < 19500) {
+    phase_one_path_threshold = config_.phase_one_path_threshold();
+    phase_two_path_threshold = config_.phase_two_path_threshold();
+    phase_three_path_threshold = config_.phase_three_path_threshold();
+    phase_one_decelerate = config_.phase_one_decelerate();
+    phase_two_decelerate = config_.phase_two_decelerate();
+    phase_three_decelerate = config_.phase_three_decelerate();
+  } else if (veh_mass > 33000) {
+    phase_one_path_threshold = config_.phase_one_path_threshold_for_full();
+    phase_two_path_threshold = config_.phase_two_path_threshold_for_full();
+    phase_three_path_threshold = config_.phase_three_path_threshold_for_full();
+    phase_one_decelerate = config_.phase_one_dec_for_full();
+    phase_two_decelerate = config_.phase_two_dec_for_full();
+    phase_three_decelerate = config_.phase_three_dec_for_full();
+  }
+
+  if (pnc::TruckStateProvider::speed() > 0.001 &&
+      path_remain_ < phase_one_path_threshold) {
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
     debug->set_acc_after_phase_one(acceleration_cmd);
-    ADEBUG << "enter path remain, acc: " << acceleration_cmd;
+    ADEBUG << "enter phase_one_path_threshold, acc: " << acceleration_cmd;
     if (acceleration_cmd > -0.01) {
       acceleration_cmd = -0.2;
     }
   }
 
-  if (path_remain_ < config_.phase_two_path_threshold()) {
-    acceleration_cmd =
-        std::min(config_.phase_two_decelerate(), acceleration_cmd);
+  if (path_remain_ < phase_two_path_threshold) {
+    acceleration_cmd = std::min(phase_two_decelerate, acceleration_cmd);
     debug->set_acc_after_phase_two(acceleration_cmd);
-    ADEBUG << "path_remain_ < 3.0 acc: " << acceleration_cmd;
+    ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
   }
 
   // if the vehicle pass stop point, take more brake
-  if (path_remain_ + cmd->debug().mpc_sl_debug().mpc_s_error() <
-      config_.phase_three_path_threshold()) {
-    acceleration_cmd =
-        std::min(acceleration_cmd, config_.phase_three_decelerate());
+  if (path_remain_ < phase_three_path_threshold) {
+    acceleration_cmd = std::min(acceleration_cmd, phase_three_decelerate);
     debug->set_acc_after_phase_three(acceleration_cmd);
-    ADEBUG << "path_remain_ < 1.5 acc: " << acceleration_cmd;
+    ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
   }
 
-  if (path_remain_ < -1.5) {
-    acceleration_cmd = std::min(acceleration_cmd, -2.0);
-    debug->set_acc_after_min_fixed_value(acceleration_cmd);
-    ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
-  }
+//   if (path_remain_ < -1.5) {
+//     acceleration_cmd = std::min(acceleration_cmd, -2.0);
+//     debug->set_acc_after_min_fixed_value(acceleration_cmd);
+//     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
+//   }
 
   // 5. acceleration rate limit
   if (previous_acceleration_cmd_ > 0.0) {
@@ -229,6 +249,21 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
   }
 
+  double critical_acc_using_negative_torque = 0.0;
+  if (veh_mass > 13500 && veh_mass < 19500) {
+    critical_acc_using_negative_torque =
+        FLAGS_ctrl_critical_acc_using_negative_torque_for_empty;
+  } else if (veh_mass > 33000) {
+    critical_acc_using_negative_torque =
+        FLAGS_ctrl_critical_acc_using_negative_torque_for_full;
+  } else {
+    AWARN << "veh mass is neither empty nor full! use default critical acc";
+    critical_acc_using_negative_torque =
+        FLAGS_ctrl_critical_acc_using_negative_torque_for_full;
+  }
+  ADEBUG << "critical_acc_using_negative_torque: "
+         << critical_acc_using_negative_torque;
+
   double brake_acceleration_cmd = 0.0;
   if (config_.enable_negative_torque_dec()) {
     double veh_max_rng_tq = std::max(
@@ -244,11 +279,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
            << " 0.9 * veh_max_rng_tq: " << 0.9 * veh_max_rng_tq;
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
-    ADEBUG << "FLAGS_ctrl_critical_acc_for_negative_torque: "
-           << FLAGS_ctrl_critical_acc_for_negative_torque;
 
     if ((wheel_torque_cmd < 0.9 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
-        acceleration_cmd < FLAGS_ctrl_critical_acc_for_negative_torque) {
+        acceleration_cmd < critical_acc_using_negative_torque) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
     } else if (acceleration_cmd >= 0.0) {
@@ -370,58 +403,125 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
 
-  const double veh_mass = injector_->vehicle_mass();
-  ADEBUG << "veh_mass: " << veh_mass;
   if (veh_mass > 13500 && veh_mass < 19500) {
-    if (brake_acceleration_cmd > -0.6 && brake_acceleration_cmd < -0.3) {
+    if (brake_acceleration_cmd > -0.180000 &&
+        brake_acceleration_cmd < 0.000000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_zeroth;
-      ADEBUG << "FLAGS_control_dec_scale_zeroth: "
-             << FLAGS_control_dec_scale_zeroth;
-    } else if (brake_acceleration_cmd > -0.8 && brake_acceleration_cmd < -0.6) {
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_empty;
+      ADEBUG << "zeroth_for_empty: " << FLAGS_ctrl_dec_scale_zeroth_for_empty;
+    } else if (brake_acceleration_cmd > -0.300000 &&
+               brake_acceleration_cmd < -0.180000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_first;
-      ADEBUG << "FLAGS_control_dec_scale_first: "
-             << FLAGS_control_dec_scale_first;
-    } else if (brake_acceleration_cmd > -1.0 && brake_acceleration_cmd < -0.8) {
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_empty;
+      ADEBUG << "first_for_empty: " << FLAGS_ctrl_dec_scale_first_for_empty;
+    } else if (brake_acceleration_cmd > -0.600000 &&
+               brake_acceleration_cmd < -0.300000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_second;
-      ADEBUG << "FLAGS_control_dec_scale_second: "
-             << FLAGS_control_dec_scale_second;
-    } else if (brake_acceleration_cmd > -1.2 && brake_acceleration_cmd < -1.0) {
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_empty;
+      ADEBUG << "second_for_empty: " << FLAGS_ctrl_dec_scale_second_for_empty;
+    } else if (brake_acceleration_cmd > -0.800000 &&
+               brake_acceleration_cmd < -0.600000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_third;
-      ADEBUG << "FLAGS_control_dec_scale_third: "
-             << FLAGS_control_dec_scale_third;
-    } else if (brake_acceleration_cmd > -1.4 && brake_acceleration_cmd < -1.2) {
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_empty;
+      ADEBUG << "third_for_empty: " << FLAGS_ctrl_dec_scale_third_for_empty;
+    } else if (brake_acceleration_cmd > -1.000000 &&
+               brake_acceleration_cmd < -0.800000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_fourth;
-      ADEBUG << "FLAGS_control_dec_scale_fourth: "
-             << FLAGS_control_dec_scale_fourth;
-    } else if (brake_acceleration_cmd < -1.4) {
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_empty;
+      ADEBUG << "fourth_for_empty: " << FLAGS_ctrl_dec_scale_fourth_for_empty;
+    } else if (brake_acceleration_cmd > -1.200000 &&
+               brake_acceleration_cmd < -1.000000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_fifth;
-      ADEBUG << "FLAGS_control_dec_scale_fifth: "
-             << FLAGS_control_dec_scale_fifth;
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_empty;
+      ADEBUG << "fifth_for_empty: " << FLAGS_ctrl_dec_scale_fifth_for_empty;
+    } else if (brake_acceleration_cmd > -1.400000 &&
+               brake_acceleration_cmd < -1.200000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_empty;
+      ADEBUG << "sixth_for_empty: " << FLAGS_ctrl_dec_scale_sixth_for_empty;
+    } else if (brake_acceleration_cmd > -2.000000 &&
+               brake_acceleration_cmd < -1.400000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_empty;
+      ADEBUG << "seventh_for_empty: " << FLAGS_ctrl_dec_scale_seventh_for_empty;
+    } else if (brake_acceleration_cmd > -2.500000 &&
+               brake_acceleration_cmd < -2.000000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_empty;
+      ADEBUG << "eighth_for_empty: " << FLAGS_ctrl_dec_scale_eighth_for_empty;
+    } else if (brake_acceleration_cmd > -3.000000 &&
+               brake_acceleration_cmd < -2.500000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_empty;
+      ADEBUG << "ninth_for_empty: " << FLAGS_ctrl_dec_scale_ninth_for_empty;
+    } else if (brake_acceleration_cmd > -4.000000 &&
+               brake_acceleration_cmd < -3.000000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_empty;
+      ADEBUG << "tenth_for_empty: " << FLAGS_ctrl_dec_scale_tenth_for_empty;
+    } else {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eleventh_for_empty;
+      ADEBUG << "eleventh_for_empty: "
+             << FLAGS_ctrl_dec_scale_eleventh_for_empty;
     }
   }
 
-  if (veh_mass > 33000 && pnc::TruckStateProvider::speed() < 4.17) {
-    if (brake_acceleration_cmd > -0.6 && brake_acceleration_cmd < -0.2) {
+  if (veh_mass > 33000) {
+    if (brake_acceleration_cmd > -0.200000 &&
+        brake_acceleration_cmd < 0.000000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_zeroth_for_full_load;
-      ADEBUG << "FLAGS_control_dec_scale_zeroth_for_full_load: "
-             << FLAGS_control_dec_scale_zeroth_for_full_load;
-    } else if (brake_acceleration_cmd > -0.8 && brake_acceleration_cmd < -0.6) {
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_full;
+      ADEBUG << "zeroth_for_full: " << FLAGS_ctrl_dec_scale_zeroth_for_full;
+    } else if (brake_acceleration_cmd > -0.600000 &&
+               brake_acceleration_cmd < -0.200000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_first_for_full_load;
-      ADEBUG << "FLAGS_control_dec_scale_first_for_full_load: "
-             << FLAGS_control_dec_scale_first_for_full_load;
-    } else if (brake_acceleration_cmd > -1.0 && brake_acceleration_cmd < -0.8) {
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_full;
+      ADEBUG << "first_for_full: " << FLAGS_ctrl_dec_scale_first_for_full;
+    } else if (brake_acceleration_cmd > -0.800000 &&
+               brake_acceleration_cmd < -0.600000) {
       brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_control_dec_scale_second_for_full_load;
-      ADEBUG << "FLAGS_control_dec_scale_second_for_full_load: "
-             << FLAGS_control_dec_scale_second_for_full_load;
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_full;
+      ADEBUG << "second_for_full: " << FLAGS_ctrl_dec_scale_second_for_full;
+    } else if (brake_acceleration_cmd > -1.000000 &&
+               brake_acceleration_cmd < -0.800000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_full;
+      ADEBUG << "third_for_full: " << FLAGS_ctrl_dec_scale_third_for_full;
+    } else if (brake_acceleration_cmd > -1.30000 &&
+               brake_acceleration_cmd < -1.000000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_full;
+      ADEBUG << "fourth_for_full: " << FLAGS_ctrl_dec_scale_fourth_for_full;
+    } else if (brake_acceleration_cmd > -1.600000 &&
+               brake_acceleration_cmd < -1.300000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_full;
+      ADEBUG << "fifth_for_full: " << FLAGS_ctrl_dec_scale_fifth_for_full;
+    } else if (brake_acceleration_cmd > -2.000000 &&
+               brake_acceleration_cmd < -1.600000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_full;
+      ADEBUG << "sixth_for_full: " << FLAGS_ctrl_dec_scale_sixth_for_full;
+    } else if (brake_acceleration_cmd > -2.500000 &&
+               brake_acceleration_cmd < -2.000000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_full;
+      ADEBUG << "seventh_for_full: " << FLAGS_ctrl_dec_scale_seventh_for_full;
+    } else if (brake_acceleration_cmd > -3.000000 &&
+               brake_acceleration_cmd < -2.500000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_full;
+      ADEBUG << "eighth_for_full: " << FLAGS_ctrl_dec_scale_eighth_for_full;
+    } else if (brake_acceleration_cmd > -3.500000 &&
+               brake_acceleration_cmd < -3.000000) {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_full;
+      ADEBUG << "ninth_for_full: " << FLAGS_ctrl_dec_scale_ninth_for_full;
+    } else {
+      brake_acceleration_cmd =
+          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_full;
+      ADEBUG << "tenth_for_full: " << FLAGS_ctrl_dec_scale_tenth_for_full;
     }
   }
 
@@ -519,6 +619,9 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
   path_remain_ =
       trajectory_message_->trajectory_point(stop_index).path_point().s() -
       s_matched;
+  ADEBUG << "stop_index: " << stop_index << " stop_location_s: "
+         << trajectory_message_->trajectory_point(stop_index).path_point().s()
+         << " s_matched: " << s_matched;
 }
 
 double WheelTorqueOptimizer::InverseLongitudinalModel(

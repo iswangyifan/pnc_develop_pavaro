@@ -85,10 +85,18 @@ message WheelTorqueOptimizerConfig {
   optional double phase_one_decelerate = 35;
   optional double phase_two_decelerate = 36;
   optional double phase_three_decelerate = 37;
-  optional bool enable_slope_compensation = 38;
-  optional double brake_acceleration_rate_limit = 39;
-  optional bool enable_resistance_force_table = 40 [default = false];
-  optional bool enable_negative_torque_dec = 41 [default = false];
+
+  optional double phase_one_path_threshold_for_full = 38;
+  optional double phase_two_path_threshold_for_full = 39;
+  optional double phase_three_path_threshold_for_full = 40;
+  optional double phase_one_dec_for_full = 41;
+  optional double phase_two_dec_for_full = 42;
+  optional double phase_three_dec_for_full = 43;
+
+  optional bool enable_slope_compensation = 44;
+  optional double brake_acceleration_rate_limit = 45;
+  optional bool enable_resistance_force_table = 46 [default = false];
+  optional bool enable_negative_torque_dec = 47 [default = false];
 }
 
 message SteerAngleOptimizerConfig {

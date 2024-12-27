@@ -51,7 +51,7 @@ stage_config: {
       endpoint_lat_speed_threshold: 3.33
       enable_endpoint_lat_path_threshold: 11.0
 
-      vehicle_jerk_limit: 4.0
+      vehicle_jerk_limit: 3.0
       enable_gain_scheduler: true
       lat_err_gain_scheduler: {
         scheduler {
@@ -445,7 +445,7 @@ stage_config: {
       stop_acceleration: -4
       max_abs_acceleration_when_stopped: 0.01
       max_path_when_prepared_for_stop: 0.5
-      vehicle_jerk_limit: 5.0
+      vehicle_jerk_limit: 3.0
       quit_full_stop_threshold: 10
       enter_full_stop_threshold: 10
       preview_window: 5
@@ -455,13 +455,21 @@ stage_config: {
       acceleration_mean_filter_window: 6
       enable_wheel_torque_filter: true
       enable_pitch_angle_filter: true
-      phase_one_path_threshold: 8.0
-      phase_two_path_threshold: 3.0
-      phase_three_path_threshold: 2.0
-      phase_one_decelerate: -0.8
-      phase_two_decelerate: -0.8
-      phase_three_decelerate: -0.8
-      brake_acceleration_rate_limit: 8.0;
+      phase_one_path_threshold: 17.5
+      phase_two_path_threshold: 17.5
+      phase_three_path_threshold: 0.0
+      phase_one_decelerate: -1.6
+      phase_two_decelerate: -1.6
+      phase_three_decelerate: -1.6
+
+      phase_one_path_threshold_for_full: 18.0
+      phase_two_path_threshold_for_full: 18.0
+      phase_three_path_threshold_for_full: 0.0
+      phase_one_dec_for_full: -1.8
+      phase_two_dec_for_full: -1.8
+      phase_three_dec_for_full: -1.8
+
+      brake_acceleration_rate_limit: 8.0
       enable_slope_compensation: false
       enable_resistance_force_table: false
       enable_negative_torque_dec: true
@@ -698,7 +706,7 @@ stage_config: {
       delta_speed: 10.0
       delta_heading: 1.57
       delta_steer:0.6
-      vehicle_jerk_limit: 4.0
+      vehicle_jerk_limit: 3.0
       steering_input_delay:0.24
       acceleration_input_delay:0.2
       steering_tau:0.2
