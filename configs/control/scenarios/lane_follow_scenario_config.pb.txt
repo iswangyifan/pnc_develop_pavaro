@@ -462,12 +462,12 @@ stage_config: {
       phase_two_decelerate: -2.1
       phase_three_decelerate: -2.0
 
-      phase_one_path_threshold_for_full: 17.0
-      phase_two_path_threshold_for_full: 9.0
-      phase_three_path_threshold_for_full: 5.0
-      phase_one_dec_for_full: -2.0
-      phase_two_dec_for_full: -2.0
-      phase_three_dec_for_full: -2.0
+      phase_one_path_threshold_for_full: 14.0
+      phase_two_path_threshold_for_full: 11.0
+      phase_three_path_threshold_for_full: 0.0
+      phase_one_dec_for_full: -1.5
+      phase_two_dec_for_full: -1.5
+      phase_three_dec_for_full: -1.5
 
       brake_acceleration_rate_limit: 8.0
       enable_slope_compensation: false
