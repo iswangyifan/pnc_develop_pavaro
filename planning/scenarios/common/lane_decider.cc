@@ -90,6 +90,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+    SystemStatusTreatment(frame);
     if (!is_leader_lane_change) {
       if (leader_reference_line_info) {
         ADEBUG << "reference line: leader path";
