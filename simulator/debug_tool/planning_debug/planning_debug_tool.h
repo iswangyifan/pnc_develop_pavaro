@@ -41,6 +41,8 @@
 #include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
 #include "platoon_control_msgs/msg/platoon_state.hpp"
 #include "planning_msgs/msg/reference_lines.hpp"
+#include "control_msgs/msg/control.hpp"
+#include "control_msgs/msg/control_debug.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -100,6 +102,21 @@ class DebugTool : public rclcpp::Node {
             "/pnc/planning", 10,
             std::bind(&DebugTool::PlanningTrajCallback, this,
                       std::placeholders::_1));
+
+    control_info_sub_ = this->create_subscription<control_msgs::msg::Control>(
+        "/pnc/control", 10,
+        std::bind(&DebugTool::ControlInfoCallback, this, std::placeholders::_1));
+
+    control_debug_info_sub_ = this->create_subscription<control_msgs::msg::ControlDebug>(
+        "/pnc/control_debug", 10,
+        std::bind(&DebugTool::ControlDebugInfoCallback, this, std::placeholders::_1));
+
+    control_debug_marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
+        "/pnc/control/predicted_trajectory_topic", 10);
+    
+    control_overlay_pub_ =
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/control_overlay", 1);
 
     ref_lines_sub_ =
         this->create_subscription<planning_msgs::msg::ReferenceLines>(
@@ -333,6 +350,12 @@ class DebugTool : public rclcpp::Node {
 
   void PublishTrackMarker();
 
+  void ControlInfoCallback(const control_msgs::msg::Control::SharedPtr msg);
+
+  void ControlDebugInfoCallback(const control_msgs::msg::ControlDebug::SharedPtr msg);
+
+  void PublishControlOverlayText();
+
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -379,6 +402,14 @@ class DebugTool : public rclcpp::Node {
 
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       pub_track_marker_;
+
+  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr control_info_sub_;
+  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+      control_overlay_pub_;
+  rclcpp::Subscription<control_msgs::msg::ControlDebug>::SharedPtr control_debug_info_sub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr control_debug_marker_pub_;
+
+  std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
 
   bool figure_has_opened = false;
   int row_num = 0;
