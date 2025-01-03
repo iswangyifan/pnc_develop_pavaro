@@ -144,7 +144,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   double phase_one_decelerate = 0.0;
   double phase_two_decelerate = 0.0;
   double phase_three_decelerate = 0.0;
-  if (veh_mass > 13500 && veh_mass < 19500) {
+  if (veh_mass > 12000 && veh_mass < 19500) {
     phase_one_path_threshold = config_.phase_one_path_threshold();
     phase_two_path_threshold = config_.phase_two_path_threshold();
     phase_three_path_threshold = config_.phase_three_path_threshold();
@@ -250,7 +250,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   double critical_acc_using_negative_torque = 0.0;
-  if (veh_mass > 13500 && veh_mass < 19500) {
+  if (veh_mass > 12000 && veh_mass < 19500) {
     critical_acc_using_negative_torque =
         FLAGS_ctrl_critical_acc_using_negative_torque_for_empty;
   } else if (veh_mass > 33000) {
@@ -403,7 +403,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
 
-  if (veh_mass > 13500 && veh_mass < 19500) {
+  if (veh_mass > 12000 && veh_mass < 19500) {
     if (brake_acceleration_cmd > -0.180000 &&
         brake_acceleration_cmd < 0.000000) {
       brake_acceleration_cmd =
