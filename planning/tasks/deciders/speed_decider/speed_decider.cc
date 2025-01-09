@@ -1364,7 +1364,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               a_obs_leader = 0.0;
               s_obs_leader += 
                   std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
-              // ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
+              ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
               if (s_obs_leader <= s_obs) {
                 // ADEBUG << t + unit_t << "s, target obstacle is changed to V2V leading vehicle";
                 s_obs = s_obs_leader;
