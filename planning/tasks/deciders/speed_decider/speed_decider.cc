@@ -1153,15 +1153,20 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_factor = -0.1 * s_diff + 1.0;
         s_ratio = s_ratio * s_factor;
       }
+      if (v_obs > v) {
+        s_ratio = std::fmin(s_ratio, 1.0);
+      }
 
-      // ADEBUG << "t: " << i * unit_t
-      //        << ", s_obs, s_current: " << s_obs << ", " << s_current
-      //        << ", s, s_desired: " << s << ", " << s_desired
-      //        << ", v, v_ref, v_obs: " << v << ", " << v_ref << "," << v_obs
-      //        << ", v_ratio, s_ratio: " << v_ratio << ", " << s_ratio
-      //        << ", v_factor: " << v_factor
-      //        << ", s_thw, v * (v - v_obs), ab: " << v * thw << ", " 
-      //        << v * (v - v_obs) << ", " << (2 * std::sqrt(max_acceleration * soft_deceleration) + kEpsilon);
+      if (i % 10 == 0) {
+        ADEBUG << "t: " << i * unit_t
+             << ", s_obs, s_current: " << s_obs << ", " << s_current
+             << ", s, s_desired: " << s << ", " << s_desired
+             << ", v, v_ref, v_obs: " << v << ", " << v_ref << "," << v_obs
+             << ", v_ratio, s_ratio: " << v_ratio << ", " << s_ratio
+             << ", v_factor: " << v_factor
+             << ", s_thw, v * (v - v_obs), ab: " << v * thw << ", " 
+             << v * (v - v_obs) << ", " << (2 * std::sqrt(max_acceleration * soft_deceleration) + kEpsilon);
+      }
 
       // IIDM, free acceleration
       if (v <= v_ref) {
@@ -1263,13 +1268,13 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         if (target_obstacle_->id() != LeadVehicle::Instance()->obstacle_ptr()->id()) {
           // target obstacle is not leading vehicle
           
-          SLBoundary leader_sl_boundary;
           double s_obs_leader, v_obs_leader, a_obs_leader;
-
+          SLBoundary leader_sl_boundary;
           auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
           if(reference_line_info_->reference_line().GetSLBoundary(
               obstacle_ptr->bounding_box(), &leader_sl_boundary)) {
             // ADEBUG << "obs_start_s: " << leader_sl_boundary.start_s();
+            
             s_obs_leader = leader_sl_boundary.start_s() - ego_end_s;
             v_obs_leader = obstacle_ptr->GetPointAtTime(t).v();
             a_obs_leader = obstacle_ptr->GetPointAtTime(t).a();
@@ -1287,16 +1292,16 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
           // PathDecision* path_decision = reference_line_info_->path_decision();
           for (const auto* obstacle : path_decision->obstacles().Items()) {
-            leader_sl_boundary.Clear();
+            SLBoundary obs_sl_boundary;
 
             const auto& lon_decision = obstacle->longitudinal_decision();
             if((lon_decision.has_stop() || lon_decision.has_follow()) && 
                reference_line_info_->reference_line().GetSLBoundary(
-                  obstacle->bounding_box(), &leader_sl_boundary)) {
-              if (leader_sl_boundary.start_s() < ego_end_s) {
+                  obstacle->bounding_box(), &obs_sl_boundary)) {
+              if (obs_sl_boundary.start_s() < ego_end_s) {
                 continue;
               }
-              s_obs_leader = leader_sl_boundary.start_s() - ego_end_s;
+              s_obs_leader = obs_sl_boundary.start_s() - ego_end_s;
               if (FLAGS_use_utm_coordinate) {
                 auto localize_pose = pnc::TruckStateProvider::localize_pose();
                 double heading_diff = obstacle->perception_obstacle().heading() - localize_pose.heading;
@@ -1308,7 +1313,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               a_obs_leader = 0.0;
               s_obs_leader += 
                   std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
-              // ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
+              ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
               if (s_obs_leader <= s_obs) {
                 // ADEBUG << t + unit_t << "s, target obstacle is changed to V2V leading vehicle";
                 s_obs = s_obs_leader;
@@ -1318,7 +1323,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               }
             }
           }
-          // ADEBUG << t << "s, target obstacle is changed to other vehicle, v_obs = " << v_obs;
+          ADEBUG << t << "s, target obstacle is changed to other vehicle, (s_obs, v_obs) = " << s_obs << ", " << v_obs;
         } else {
           // target obstacle is leading vehicle
           double longitudinal_acc_upper_bound = pnc::TruckStateProvider::GetMaxAcceleration();
@@ -1431,7 +1436,11 @@ void SpeedDecider::DrawDebugInfo() {
   for (const auto* st_boundary : st_boundaries) {
     pnc::Polygon* polygon = chart_1->add_polygon();
     polygon->set_label("st " + st_boundary->id());
-    (*polygon->mutable_properties())["color"] = "b";
+    if (st_boundary->is_leading_vehicle()) {
+      (*polygon->mutable_properties())["color"] = "g";
+    } else {
+      (*polygon->mutable_properties())["color"] = "b";
+    }
     const std::vector<STPoint>& lower_points = st_boundary->lower_points();
     const std::vector<STPoint>& upper_points = st_boundary->upper_points();
     for (auto it = lower_points.begin(); it != lower_points.end(); ++it) {
