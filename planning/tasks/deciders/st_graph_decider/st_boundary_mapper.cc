@@ -719,16 +719,33 @@ void StBoundaryMapper::PostProcess() {
   // front st_boundary 
   auto front_boundary = st_boundarys_.front();
   double start_t = front_boundary->bottom_left_point().t();
+  int start_index = 0;
+  for (const auto boundary : st_boundarys_) {
+    if (boundary->is_leading_vehicle()) {
+      start_index++;
+      continue;
+    } else {
+      front_boundary = boundary;
+      start_t = boundary->bottom_left_point().t();
+      break;
+    }
+  }
+  ADEBUG << "id: " << front_boundary->id() 
+         << "start_t: " << start_t
+         << "start_index: " << start_index;
 
   if (start_t > 0.5) {
     return;
   }
-  for (int i = 1; i < st_boundarys_.size(); ++i) {
+  for (int i = start_index + 1; i < st_boundarys_.size(); ++i) {
     ADEBUG << "i: " << i << "st_boundary: id " << st_boundarys_.at(i)->id()
            << " start_t: " << st_boundarys_.at(i)->bottom_left_point().t()
            << " start_s: " << st_boundarys_.at(i)->bottom_left_point().s()
            << " end_t: " << st_boundarys_.at(i)->bottom_right_point().t()
            << " end_s: " << st_boundarys_.at(i)->bottom_right_point().s();
+    if (st_boundarys_[i]->is_leading_vehicle()) {
+      continue;
+    }
 
     if (st_boundarys_[i]->bottom_left_point().s() < front_boundary->bottom_left_point().s() ||
         st_boundarys_[i]->bottom_right_point().s() < front_boundary->bottom_right_point().s()) {
