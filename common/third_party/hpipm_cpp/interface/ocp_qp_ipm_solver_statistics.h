@@ -9,7 +9,6 @@
 #include <string>
 #include <iostream>
 #include <limits>
-
 namespace deepway {
 namespace pnc {
 namespace hpipm {
