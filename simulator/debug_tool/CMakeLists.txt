@@ -101,7 +101,7 @@ add_executable(planning_debug_tool_node
 target_link_libraries(planning_debug_tool_node
         ${Protobuf_LIBRARIES}
         glog::glog
-        python3.10
+        Python3::Python
         ${logutility_LIBRARIES}
 )
 
@@ -133,7 +133,7 @@ add_library(planning_debug_tool_component SHARED
 target_link_libraries(planning_debug_tool_component
         ${Protobuf_LIBRARIES}
         glog::glog
-        python3.10
+        Python3::Python
         ${logutility_LIBRARIES}
 )
 
@@ -167,7 +167,7 @@ add_executable(control_debug_tool_node
 target_link_libraries(control_debug_tool_node
         ${Protobuf_LIBRARIES}
         glog::glog
-        python3.10
+        Python3::Python
         ${logutility_LIBRARIES}
 )
 
@@ -200,7 +200,7 @@ target_link_libraries(control_debug_tool_component
 
         ${Protobuf_LIBRARIES}
         glog::glog
-        python3.10
+        Python3::Python
         ${logutility_LIBRARIES}
 )
 
