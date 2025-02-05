@@ -743,6 +743,184 @@ void DebugTool::CalculateOverlapPoints(
   marker_array->markers.push_back(marker);
 }
 
+// prls
+void DebugTool::CalculateOverlapPoints(
+    const perception_em_msgs::msg::PredictionReferenceLine& reference_line,
+    visualization_msgs::msg::MarkerArray* const marker_array) {
+  if (!marker_array) {
+    return;
+  }
+
+  visualization_msgs::msg::Marker marker;
+  marker.header.frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    marker.header.frame_id = "local";
+  }
+  //marker.header.stamp = this->get_clock()->now();
+  marker.ns = "refline";
+  if (marker_array->markers.empty()) {
+    marker.id = 0;
+  } else {
+    marker.id = marker_array->markers.back().id + 1;
+  }
+  marker.type = visualization_msgs::msg::Marker::POINTS;
+  marker.action = visualization_msgs::msg::Marker::ADD;
+  marker.scale.x = 1.0;
+  marker.scale.y = 1.0;
+  marker.scale.z = 0.1;
+  marker.color.r = 0.8f;
+  marker.color.g = 1.0;
+  marker.color.b = 0.0;
+  marker.color.a = 0.8f;
+
+  for (const auto point : reference_line.overlap_points) {
+    geometry_msgs::msg::Point pt;
+    pt.x = point.x - x_1_;
+    pt.y = point.y - y_1_;
+    marker.points.emplace_back(std::move(pt));
+  }
+  marker_array->markers.push_back(marker);
+}
+
+void DebugTool::PRLsCallback(
+      const perception_em_msgs::msg::PredictionReferenceLines::SharedPtr msg) {
+  visualization_msgs::msg::MarkerArray debug_marker;
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  debug_marker.markers.push_back(clear_marker);
+
+  for (auto iter = msg->prls.begin();
+       iter != msg->prls.end(); iter++) {
+    visualization_msgs::msg::Marker ref_marker;
+    ref_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      ref_marker.header.frame_id = "local";
+    }
+    // ref_marker.header.stamp = this->get_clock()->now();
+    ref_marker.ns = "refline";
+    if (debug_marker.markers.empty()) {
+      ref_marker.id = 0;
+    } else {
+      ref_marker.id = debug_marker.markers.back().id + 1;
+    }
+    ref_marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    ref_marker.action = visualization_msgs::msg::Marker::ADD;
+    ref_marker.scale.x = 0.1;
+    ref_marker.scale.y = 0.1;
+    ref_marker.scale.z = 0.1;
+    ref_marker.color.r = 1.0;
+    ref_marker.color.g = 1.0;
+    ref_marker.color.b = 0.0;
+    ref_marker.color.a = 0.3f;
+    ADEBUG << "PRL type: " << iter->type;
+    if (iter->type ==
+        perception_em_msgs::msg::PredictionReferenceLine::LEAD_VEHICLE) {
+      ref_marker.scale.x = 0.3f;
+      ref_marker.scale.y = 0.3f;
+      ref_marker.scale.z = 0.3f;
+      ref_marker.color.r = 1.0f;
+      ref_marker.color.g = 1.0f;
+      ref_marker.color.b = 0.0f;
+      ref_marker.color.a = 1.0f;
+    }
+
+    const auto& ref_points = iter->reference_points;
+    for (int i = 0; i < ref_points.size(); i++) {
+      geometry_msgs::msg::Point point;
+      point.x = ref_points[i].x- x_1_;
+      point.y = ref_points[i].y - y_1_;
+      ref_marker.points.emplace_back(std::move(point));
+    }
+    debug_marker.markers.push_back(ref_marker);
+    CalculateOverlapPoints(*iter, &debug_marker);
+
+    // if (iter->type !=
+    //         perception_em_msgs::msg::PredictionReferenceLine::LEAD_VEHICLE ||
+    //     iter->turn_signal == common_msgs::msg::VehicleSignal::TURN_NONE ||
+    //     (std::fabs(iter->turn_point.x) < 1e-10 &&
+    //      std::fabs(iter->turn_point.y) < 1e-10)) {
+    //   continue;
+    // }
+
+    // visualization_msgs::msg::Marker turn_marker;
+    // turn_marker.header.frame_id = "vehicle";
+    // if (FLAGS_use_utm_coordinate) {
+    //   turn_marker.header.frame_id = "local";
+    // }
+    // // turn_marker.header.stamp = this->get_clock()->now();
+    // turn_marker.ns = "refline";
+    // if (debug_marker.markers.empty()) {
+    //   turn_marker.id = 0;
+    // } else {
+    //   turn_marker.id = debug_marker.markers.back().id + 1;
+    // }
+
+    // turn_marker.type = visualization_msgs::msg::Marker::SPHERE;
+    // turn_marker.action = visualization_msgs::msg::Marker::ADD;
+    // turn_marker.pose.position.x = iter->turn_point.x - x_1_;
+    // turn_marker.pose.position.y = iter->turn_point.y - y_1_;
+
+    // turn_marker.pose.position.z = 0.0;
+    // turn_marker.pose.orientation.x = 0.0;
+    // turn_marker.pose.orientation.y = 0.0;
+    // turn_marker.pose.orientation.z = 0.0;
+    // turn_marker.pose.orientation.w = 1.0;
+
+    // turn_marker.scale.x = 2.0f;
+    // turn_marker.scale.y = 2.0f;
+    // turn_marker.scale.z = 0.0;
+    // turn_marker.color.r = 1.0f;
+    // turn_marker.color.g = 0.65f;
+    // turn_marker.color.b = 0.0f;
+    // turn_marker.color.a = 1.0f;
+
+    // debug_marker.markers.push_back(turn_marker);
+
+    // visualization_msgs::msg::Marker arrow_marker;
+    // arrow_marker.header.frame_id = "vehicle";
+    // if (FLAGS_use_utm_coordinate) {
+    //   arrow_marker.header.frame_id = "local";
+    // }
+    // // arrow_marker.header.stamp = this->get_clock()->now();
+    // arrow_marker.ns = "refline";
+    // if (debug_marker.markers.empty()) {
+    //   arrow_marker.id = 0;
+    // } else {
+    //   arrow_marker.id = debug_marker.markers.back().id + 1;
+    // }
+    // arrow_marker.type = visualization_msgs::msg::Marker::ARROW;
+    // arrow_marker.action = visualization_msgs::msg::Marker::ADD;
+    // arrow_marker.pose.position.x = iter->turn_point.x - x_1_;
+    // arrow_marker.pose.position.y = iter->turn_point.y - y_1_;
+    // arrow_marker.pose.position.z = 0.0;
+
+    // tf2::Quaternion q;
+    // if (iter->turn_signal == common_msgs::msg::VehicleSignal::TURN_LEFT) {
+    //   q.setRPY(0, 0, iter->turn_theta + M_PI_2);
+    // } else {
+    //   q.setRPY(0, 0, iter->turn_theta - M_PI_2);
+    // }
+
+    // arrow_marker.pose.orientation.x = q.x();
+    // arrow_marker.pose.orientation.y = q.y();
+    // arrow_marker.pose.orientation.z = q.z();
+    // arrow_marker.pose.orientation.w = q.w();
+
+    // arrow_marker.scale.x = 5.0f;
+    // arrow_marker.scale.y = 0.5f;
+    // arrow_marker.scale.z = 0.0001f;
+    // arrow_marker.color.r = 1.0f;
+    // arrow_marker.color.g = 0.65f;
+    // arrow_marker.color.b = 0.0f;
+    // arrow_marker.color.a = 1.0f;
+    // debug_marker.markers.push_back(arrow_marker);
+  }
+
+  ADEBUG << "PRLs to rviz!";
+  pub_prediction_debug_marker_->publish(debug_marker);
+}
+// prls
+
 void DebugTool::PredictionObstaclesCallback(
     const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg) {
   visualization_msgs::msg::MarkerArray marker_array;
