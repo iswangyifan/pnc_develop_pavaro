@@ -19,8 +19,9 @@ EmergencyPullOverStageSlowDown::EmergencyPullOverStageSlowDown(
   lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
 }
 
-Stage::Status EmergencyPullOverStageSlowDown::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status EmergencyPullOverStageSlowDown::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
 
   const double target_slow_down_speed =
@@ -30,6 +31,11 @@ Stage::Status EmergencyPullOverStageSlowDown::Process(Frame* frame) {
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
   if (!status) {
     AERROR << "EmergencyPullOverStageSlowDown planning error";
+  }
+
+  if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
+    AERROR << "Counld not get planned trajectory";
+    return Stage::Status::ERROR;
   }
 
   if (status) {

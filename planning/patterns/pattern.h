@@ -47,7 +47,8 @@ class Pattern : public ScenarioManager {
     return name_;
   }
 
-  virtual Status Process(Frame* frame);
+  virtual Status Process(
+      Frame* frame, DiscretizedTrajectory* const adc_trajectory);
 
   static bool LoadConfig(
       const std::string& config_file, PatternConfig* config);

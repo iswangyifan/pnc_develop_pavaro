@@ -381,17 +381,18 @@ bool Planning::Plan(
     ADCTrajectory* const ptr_trajectory_pb) {
   pattern_manager_.Update(*frame_);
   auto pattern = pattern_manager_.current_pattern();
-  Pattern::Status status = pattern->Process(frame_.get());
+  DiscretizedTrajectory trajectory;
+  Pattern::Status status = pattern->Process(frame_.get(), &trajectory);
   if (status == Pattern::Status::UNKNOWN) {
     AERROR << "Pattern Process ERROR!";
     return false;
   }
-  auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
-  if (!best_reference_line_info) {
-    AERROR << "Do not find best reference line info!";
-    return false;
-  }
-  DiscretizedTrajectory trajectory = best_reference_line_info->trajectory();
+  // auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
+  // if (!best_reference_line_info) {
+  //   AERROR << "Do not find best reference line info!";
+  //   return false;
+  // }
+  // DiscretizedTrajectory trajectory = best_reference_line_info->trajectory();
   trajectory.PrependTrajectoryPoints(std::vector<TrajectoryPoint>(
       stitching_trajectory.begin(), stitching_trajectory.end() - 1));
 
