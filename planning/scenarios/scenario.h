@@ -51,7 +51,7 @@ class Scenario {
     return name_;
   }
 
-  virtual Status Process(Frame* frame);
+  virtual Status Process(Frame* frame, DiscretizedTrajectory* const adc_trajectory);
 
  protected:
   virtual std::unique_ptr<Stage> CreateStage(

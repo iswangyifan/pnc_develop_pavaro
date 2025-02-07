@@ -42,7 +42,8 @@ bool PlatoonPattern::Init(
   return true;
 }
 
-Pattern::Status PlatoonPattern::Process(Frame* frame) {
+Pattern::Status PlatoonPattern::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   internal_->mutable_planning_status()->mutable_platooning_status()
                                      ->set_pattern_type(config_.pattern_type());
   internal_->mutable_planning_status()->mutable_platooning_status()
@@ -66,7 +67,7 @@ Pattern::Status PlatoonPattern::Process(Frame* frame) {
         ScenarioFactory::CreateScenario(scenario_type, internal_);
   }
 
-  Scenario::Status status = current_scenario_->Process(frame);
+  Scenario::Status status = current_scenario_->Process(frame, adc_trajectory);
   return StatusTrans(status);
 }
 

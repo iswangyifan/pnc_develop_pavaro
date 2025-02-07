@@ -25,8 +25,9 @@ EmergencyPullOverStageLaneChange::EmergencyPullOverStageLaneChange(
   lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
 }
 
-Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status EmergencyPullOverStageLaneChange::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   auto* pull_over_status = internal_->mutable_planning_status()
                                ->mutable_emergency_pull_over_status();
   pull_over_status->set_lane_change_right(true);
@@ -61,6 +62,11 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(Frame* frame) {
       if (!lane_break_decider_status) {
         return Stage::Status::ERROR;
       }
+    }
+
+    if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
+      AERROR << "Counld not get planned trajectory";
+      continue;
     }
 
     if (reference_line_info->path_id() == frame->ego_lane_id() &&

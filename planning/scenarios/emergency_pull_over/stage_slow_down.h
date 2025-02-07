@@ -18,7 +18,7 @@ class EmergencyPullOverStageSlowDown : public Stage {
   EmergencyPullOverStageSlowDown(const pnc::StageConfig& config,
                              std::shared_ptr<PlanningInternal>& internal);
 
-  Status Process(Frame* frame) override;
+  Status Process(Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
  
  private:
   Stage::Status FinishStage();

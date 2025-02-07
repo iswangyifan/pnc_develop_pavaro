@@ -20,8 +20,9 @@ EmergencyStopStageStandby::EmergencyStopStageStandby(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
     : Stage(config, internal) {}
 
-Stage::Status EmergencyStopStageStandby::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status EmergencyStopStageStandby::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
   const auto& reference_line = reference_line_info->reference_line();
   const double ego_speed =
@@ -128,6 +129,11 @@ Stage::Status EmergencyStopStageStandby::Process(Frame* frame) {
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
   if (!status) {
     AERROR << "EmergencyStopStageApproach planning error";
+  }
+
+  if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
+    AERROR << "Counld not get planned trajectory";
+    return Stage::Status::ERROR;
   }
 
   return Stage::Status::PROCESSING;

@@ -22,8 +22,9 @@ PlatoonFollowStage::PlatoonFollowStage(
   lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
 }
 
-Stage::Status PlatoonFollowStage::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status PlatoonFollowStage::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   bool lane_decider_status = lane_decider_ptr_->PlatooningProcess(frame);
   if(!lane_decider_status) {
     return Stage::Status::ERROR;
@@ -38,6 +39,11 @@ Stage::Status PlatoonFollowStage::Process(Frame* frame) {
   }
 
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
+
+  if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
+    AERROR << "Counld not get planned trajectory";
+    return Stage::Status::ERROR;
+  }
 
   if (status) {
     bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);

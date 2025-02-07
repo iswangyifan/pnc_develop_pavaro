@@ -21,7 +21,7 @@ class LaneFollowStage : public Stage {
   LaneFollowStage(const pnc::StageConfig& config,
                   std::shared_ptr<PlanningInternal>& internal);
   
-  Status Process(Frame* frame) override;
+  Status Process(Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
 
  private:
   void UpdateStatus(const LaneChangeStatus::Status status_code,

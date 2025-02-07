@@ -19,7 +19,7 @@ class EmergencyPullOverStageLaneChange : public Stage {
   EmergencyPullOverStageLaneChange(const pnc::StageConfig& config,
                              std::shared_ptr<PlanningInternal>& internal);
 
-  Stage::Status Process(Frame* frame) override;
+  Stage::Status Process(Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
 
  private:
   Stage::Status FinishStage();
