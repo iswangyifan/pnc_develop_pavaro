@@ -91,6 +91,16 @@ bool Stage::ProcessTaskOnReferenceLine(
   return true;
 }
 
+bool Stage::ProcessTaskOnInteractive(Frame* frame) {
+  for (const auto& task_ptr : task_list_) {
+    bool status = task_ptr->Process(frame);
+    if (status == false) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
   for (const auto& task_ptr : task_list_) {
     bool status = task_ptr->Process(frame);

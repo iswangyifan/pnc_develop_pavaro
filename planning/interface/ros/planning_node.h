@@ -109,6 +109,7 @@ class PlanningNode : public apollo::os::computing::Component<> {
   std::string scenario_platoon_config_file_;
   std::string scenario_emergency_pull_over_config_file_;
   std::string scenario_emergency_stop_config_file_;
+  std::string scenario_interactive_stop_config_file_;
   std::string lane_decider_default_config_file_;
   std::string truck_config_file_;
   std::string log_dir_;

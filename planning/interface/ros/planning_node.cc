@@ -182,6 +182,7 @@ void PlanningNode::DeclareParameter() {
       "scenario_emergency_pull_over_config_file", "");
   this->declare_parameter<std::string>("scenario_emergency_stop_config_file",
                                        "");
+  this->declare_parameter<std::string>("scenario_interactive_stop_config_file", "");                                  
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
@@ -231,6 +232,8 @@ void PlanningNode::ResetFilePath() {
       scenario_emergency_pull_over_config_file_;
   deepway::planning::FLAGS_scenario_emergency_stop_config_file =
       scenario_emergency_stop_config_file_;
+  deepway::planning::FLAGS_scenario_interactive_config_file =    
+      scenario_interactive_stop_config_file_;
   deepway::planning::FLAGS_lane_decider_default_config_file =
       lane_decider_default_config_file_;
   FLAGS_truck_config_file = truck_config_file_;

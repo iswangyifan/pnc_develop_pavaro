@@ -79,6 +79,8 @@ class Stage {
       std::shared_ptr<ReferenceLineInfo> const reference_line_info, 
       Frame* frame);
 
+  bool ProcessTaskOnInteractive(Frame* frame);
+
   bool ProcessTaskOnOpenSpace(Frame* frame);
 
   void RecordDebugInfo(

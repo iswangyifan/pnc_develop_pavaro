@@ -415,6 +415,22 @@ default_task_config: {
   }
 }
 
+default_task_config: {
+  task_type: EUDM
+  eudm_config {
+    enabled: true
+    test: 1.0
+  }
+}
+
+default_task_config: {
+  task_type: TRAJECTORY_OPTIMIZER
+  trajectory_optimizer_config {
+    enabled: true
+    test: 1.0
+  }
+}
+
 truck_state_config {
   mean_filter_window: 10
   process_nosie_covariance: 0.2
