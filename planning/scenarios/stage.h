@@ -42,7 +42,8 @@ class Stage {
   Stage(const pnc::StageConfig& config, 
         const std::shared_ptr<PlanningInternal>& internal);
 
-  virtual Status Process(Frame* frame) {
+  virtual Status Process(Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+    (void)adc_trajectory;
     if (frame == nullptr) {
       return Status::ERROR;
     }
@@ -85,7 +86,11 @@ class Stage {
       const std::string& name, 
       const double time_diff_ms);
 
-  virtual Stage::Status FinishScenario();
+  virtual Status FinishScenario();
+  
+  // must be override when eudm planning, return error if not
+  virtual bool SelectPlannedTrajectory(
+      Frame* frame, DiscretizedTrajectory* const adc_trajectory);
 
  protected:
   std::string name_;

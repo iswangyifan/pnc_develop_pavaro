@@ -21,8 +21,9 @@ EmergencyStopStageApproach::EmergencyStopStageApproach(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
     : Stage(config, internal) {}
 
-Stage::Status EmergencyStopStageApproach::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status EmergencyStopStageApproach::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
   ADEBUG << "Current ref line id:" << reference_line_info->path_id();
   const auto& reference_line = reference_line_info->reference_line();
@@ -126,6 +127,11 @@ Stage::Status EmergencyStopStageApproach::Process(Frame* frame) {
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
   if (!status) {
     AERROR << "EmergencyStopStageApproach planning error";
+  }
+  
+  if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
+    AERROR << "Counld not get planned trajectory";
+    return Stage::Status::ERROR;
   }
 
   double standstill_speed = pnc::TruckConfigProvider::GetConfig()

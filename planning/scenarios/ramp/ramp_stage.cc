@@ -24,8 +24,9 @@ RampStage::RampStage(
   }
 }
 
-Stage::Status RampStage::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status RampStage::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   internal_->mutable_planning_status()->clear_path_point_to_pass_through();
   auto lane_ids = frame->LanesToChangePoint();
   auto change_point_dist = frame->DistToChangePoint();
@@ -173,7 +174,11 @@ Stage::Status RampStage::Process(Frame* frame) {
       continue;
     }
     if (status) {
-      return Stage::Status::PROCESSING;
+      if (SelectPlannedTrajectory(frame, adc_trajectory)) {
+        return Stage::Status::PROCESSING;
+      } else {
+        continue;
+      }
     } else {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
                    reference_line_info->path_id());
@@ -184,7 +189,11 @@ Stage::Status RampStage::Process(Frame* frame) {
         special_ref->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
         special_ref->set_drivable(true);
         special_ref->set_cost(0.0);
-        return Stage::Status::PROCESSING;
+        if (SelectPlannedTrajectory(frame, adc_trajectory)) {
+          return Stage::Status::PROCESSING;
+        } else {
+          continue;
+        }
       }
       return Stage::Status::ERROR;
     }

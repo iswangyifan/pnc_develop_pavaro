@@ -116,5 +116,16 @@ Stage::Status Stage::FinishScenario() {
   return Stage::Status::FINISHED;
 }
 
+bool Stage::SelectPlannedTrajectory(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  auto best_reference_line_info = frame->FindDriveReferenceLineInfo();
+  if (!best_reference_line_info) {
+    AERROR << "Do not find best reference line info!";
+    return false;
+  }
+  *adc_trajectory = best_reference_line_info->trajectory();
+  return true;
+}
+
 }  // namespace planning
 }  // namespace deepway

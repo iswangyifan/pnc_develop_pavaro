@@ -15,8 +15,9 @@ EmergencyStopStageRecenter::EmergencyStopStageRecenter(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
     : Stage(config, internal) {}
 
-Stage::Status EmergencyStopStageRecenter::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status EmergencyStopStageRecenter::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   
   auto reference_line_info = frame->GetCurrentReferenceLineInfo();
   ADEBUG << "Current ref line id:" << reference_line_info->path_id();
@@ -26,6 +27,11 @@ Stage::Status EmergencyStopStageRecenter::Process(Frame* frame) {
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
   if (!status) {
     AERROR << "EmergencyStopStageRecenter planning error";
+  }
+
+  if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
+    AERROR << "Counld not get planned trajectory";
+    return Stage::Status::ERROR;
   }
 
   pnc::SLPoint truck_sl;

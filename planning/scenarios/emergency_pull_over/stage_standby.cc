@@ -23,8 +23,9 @@ EmergencyPullOverStageStandby::EmergencyPullOverStageStandby(
   lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
 }
 
-Stage::Status EmergencyPullOverStageStandby::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status EmergencyPullOverStageStandby::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
   const auto& emergency_pull_over_status =
       internal_->planning_status().emergency_pull_over_status();
@@ -88,6 +89,11 @@ Stage::Status EmergencyPullOverStageStandby::Process(Frame* frame) {
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
   if (!status) {
     AERROR << "EmergencyPullOverStageApproach planning error";
+  }
+
+  if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
+    AERROR << "Counld not get planned trajectory";
+    return Stage::Status::ERROR;
   }
 
   if (status) {

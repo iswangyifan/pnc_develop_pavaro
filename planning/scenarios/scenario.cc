@@ -37,7 +37,7 @@ bool Scenario::LoadConfig(
   }
 }
 
-Scenario::Status Scenario::Process(Frame* frame) {
+Scenario::Status Scenario::Process(Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   internal_->mutable_planning_status()->mutable_scenario_status()
       ->set_scenario_type(config_.scenario_type());
   if (current_stage_ == nullptr) {
@@ -50,7 +50,7 @@ Scenario::Status Scenario::Process(Frame* frame) {
     return scenario_status_;
   }
   ADEBUG << "Current stage: " << pnc::StageType_Name(current_stage_->stage_type());
-  Stage::Status stage_status = current_stage_->Process(frame);
+  Stage::Status stage_status = current_stage_->Process(frame, adc_trajectory);
 
   while (stage_status == Stage::Status::NEXT) {
     pnc::StageType next_stage_type = current_stage_->next_stage_type();
@@ -63,7 +63,7 @@ Scenario::Status Scenario::Process(Frame* frame) {
       scenario_status_ = Status::UNKNOWN;
       return scenario_status_;
     }
-    stage_status = current_stage_->Process(frame);
+    stage_status = current_stage_->Process(frame, adc_trajectory);
   }
 
   switch (stage_status) {

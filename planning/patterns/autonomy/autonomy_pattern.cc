@@ -34,7 +34,8 @@ bool AutonomyPattern::Init(
   return true;
 }
 
-Pattern::Status AutonomyPattern::Process(Frame* frame){
+Pattern::Status AutonomyPattern::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory){
   internal_->mutable_planning_status()->mutable_platooning_status()
                                       ->set_pattern_type(config_.pattern_type());
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
@@ -89,7 +90,7 @@ Pattern::Status AutonomyPattern::Process(Frame* frame){
     current_scenario_ = ScenarioFactory::CreateScenario(scenario_type, internal_);
   }
 
-  Scenario::Status status = current_scenario_->Process(frame);
+  Scenario::Status status = current_scenario_->Process(frame, adc_trajectory);
   return StatusTrans(status);
 }
 
