@@ -55,6 +55,8 @@ class Planning {
 
   void DrawEmLanes();
 
+  bool IsHNPStatuReady();
+
  private:
   uint32_t sequence_num_ = 0;
   PlanningConfig config_;

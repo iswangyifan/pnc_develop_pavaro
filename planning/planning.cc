@@ -121,6 +121,9 @@ bool Planning::Process(const LocalView& local_view,
   // To enter platoon mode at any time, it is necessary to compute at all times.
   AINFO << "platoon_state->vehicle_pos: "
         << local_view_.platoon_state->vehicle_pos();
+  if (!IsHNPStatuReady()) {
+    LeadVehicle::Instance()->reset();
+  }
   if (local_view_.platoon_state->vehicle_pos() != 0) {
     LeadVehicle::Instance()->UpdateInfo(start_timestamp,
                                         *local_view_.lead_vehicle);
@@ -160,6 +163,19 @@ bool Planning::Process(const LocalView& local_view,
     GenerateFallbackTrajectory(ptr_trajectory_pb);
   }
   AERROR << "LOG ERROR: " << Alarm::Instance()->GetErrorString();
+  return true;
+}
+
+bool Planning::IsHNPStatuReady() {
+  if (!local_view_.HNP_status->has_status()) {
+    return false;
+  }
+  if (local_view_.HNP_status->status() == pnc::HNPStatus::HNP_OFF ||
+      local_view_.HNP_status->status() == pnc::HNPStatus::HNP_REJECT ||
+      local_view_.HNP_status->status() == pnc::HNPStatus::HNP_READY ||
+      local_view_.HNP_status->status() == pnc::HNPStatus::HNP_FAILURE) {
+    return false;
+  } 
   return true;
 }
 
