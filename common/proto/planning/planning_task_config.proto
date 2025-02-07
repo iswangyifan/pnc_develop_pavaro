@@ -186,3 +186,13 @@ message SpeedOptimizerWeightsSchedulerInfo {
   optional SpeedOptimizerWeights weights = 3;
 }
 
+message EUDMConfig {
+  optional bool enabled = 1;
+  optional double test = 2 [default = 0.0];
+}
+
+message TrajectoryOptimizerConfig {
+  optional bool enabled = 1;
+  optional double test = 2 [default = 0.0];
+}
+

@@ -38,6 +38,9 @@ DEFINE_string(scenario_ramp_config_file,
 DEFINE_string(scenario_platoon_config_file, 
     "configs/planning/scenarios/platoon_scenario_config.pb.txt", 
     "platoon scenario config file.");
+DEFINE_string(scenario_interactive_config_file, 
+    "configs/planning/scenarios/interactive_scenario_config.pb.txt", 
+    "interactive scenario config file.");
 
 // scenario condition
 DEFINE_double(ramp_in_distance_threshold, 1500.0, 

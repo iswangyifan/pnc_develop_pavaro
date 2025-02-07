@@ -1,0 +1,22 @@
+scenario_type: INTERACTIVE
+stage_type: INTERACTIVE_DEFAULT_STAGE
+stage_config: {
+  stage_type: INTERACTIVE_DEFAULT_STAGE
+  enabled: true
+  task_type: EUDM
+  task_type: TRAJECTORY_OPTIMIZER
+
+  task_config: {
+    task_type: EUDM
+    eudm_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: TRAJECTORY_OPTIMIZER
+    trajectory_optimizer_config {
+      enabled: true
+    }
+  }
+}

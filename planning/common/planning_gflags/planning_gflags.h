@@ -29,6 +29,7 @@ DECLARE_string(scenario_emergency_pull_over_config_file);
 DECLARE_string(scenario_emergency_stop_config_file);
 DECLARE_string(scenario_ramp_config_file);
 DECLARE_string(scenario_platoon_config_file);
+DECLARE_string(scenario_interactive_config_file);
 
 // scenario condition
 DECLARE_double(ramp_in_distance_threshold);

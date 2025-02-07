@@ -18,6 +18,9 @@ message TaskConfig {
     planning.SpeedDeciderConfig speed_decider_config = 8;
     planning.SpeedOptimizerConfig speed_optimizer_config = 9;
 
+    planning.EUDMConfig eudm_config = 20;
+    planning.TrajectoryOptimizerConfig trajectory_optimizer_config = 21;
+
     // control
     control.MpcOptimizerConfig mpc_optimizer_config = 10;
     control.WheelTorqueOptimizerConfig wheel_torque_optimizer_config = 11;
@@ -37,6 +40,8 @@ enum TaskType {
   ST_GRAPH_DECIDER = 6;
   SPEED_DECIDER = 7;
   SPEED_OPTIMIZER = 8;
+  EUDM = 20;
+  TRAJECTORY_OPTIMIZER = 21;
 
   // control
   MPC_OPTIMIZER = 10;
