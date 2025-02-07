@@ -24,3 +24,7 @@ message EmergencyStopScenarioConfig {
 message RampScenarioConfig {
   
 }
+
+message InteractiveScenarioConfig {
+
+}

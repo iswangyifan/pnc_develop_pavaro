@@ -51,6 +51,8 @@ Pattern::Status PlatoonPattern::Process(
 
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
 
+  // pnc::ScenarioType scenario_type = pnc::ScenarioType::INTERACTIVE;
+
   // calculate join platoon status
   if (!CalculatePlatoonStates(frame)) {
     AERROR << "calculate platoon states error";

@@ -12,6 +12,8 @@
 #include "tasks/deciders/st_graph_decider/st_graph_decider.h"
 #include "tasks/deciders/speed_decider/speed_decider.h"
 #include "tasks/optimizers/speed_optimizer/speed_optimizer.h"
+#include "tasks/deciders/eudm/eudm.h"
+#include "tasks/optimizers/trajectory_optimizer/trajectory_optimizer.h"
 #include "common/logger/logger.h"
 
 namespace deepway {
@@ -77,6 +79,10 @@ void TaskFactory::RegisterTasks(const std::shared_ptr<PlanningInternal>& interna
       default_task_coinfig_map_[pnc::TaskType::SPEED_DECIDER], internal);
   task_map_[pnc::TaskType::SPEED_OPTIMIZER] = std::make_shared<SpeedOptimizer>(
       default_task_coinfig_map_[pnc::TaskType::SPEED_OPTIMIZER], internal);
+  task_map_[pnc::TaskType::EUDM] = std::make_shared<EUDM>(
+      default_task_coinfig_map_[pnc::TaskType::EUDM], internal);
+  task_map_[pnc::TaskType::TRAJECTORY_OPTIMIZER] = std::make_shared<TrajectoryOptimizer>(
+      default_task_coinfig_map_[pnc::TaskType::TRAJECTORY_OPTIMIZER], internal);
 
   for (auto task : task_map_) {
     AINFO << "RegisterTask: " << pnc::TaskType_Name(task.first);
