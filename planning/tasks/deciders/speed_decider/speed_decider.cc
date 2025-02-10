@@ -1110,6 +1110,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       double s_ref = safe_distance + v * thw;
       if (leading_vehicle != nullptr && 
           leading_vehicle->is_lead_vehicle() && 
+          frame_->planning_start_point().v() >= 
+              (reference_line_info_->cruise_speed() - 10 / 3.6) &&
           s_obs > s_ref + s_buffer) {
         v_ref = std::fmax(v_ref, v_obs * 1.5);
       }
