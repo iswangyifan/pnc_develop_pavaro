@@ -76,10 +76,17 @@ bool PostProcessor::Proc(const LocalView &local_view,
     control_command->set_decelerate_isvalid(true);
     control_command->set_wheel_torque_isvalid(true);
     control_command->set_steering_isvalid(true);
+    if (control_command->decelerate() < -4.000000 &&
+        control_command->decelerate() > -8.000000) {
+      control_command->set_emergency_brake_flag(true);
+      ADEBUG << "emergency brake flag: "
+             << control_command->emergency_brake_flag();
+    }
   } else {
     control_command->set_decelerate_isvalid(false);
     control_command->set_wheel_torque_isvalid(false);
     control_command->set_steering_isvalid(false);
+    control_command->set_emergency_brake_flag(false);
   }
 
   // directly transmission signal from planning module
