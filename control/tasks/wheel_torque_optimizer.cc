@@ -528,11 +528,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);
 
-  if (brake_acceleration_cmd < -4.000000 &&
-      brake_acceleration_cmd > -8.000000) {
-        cmd->set_emergency_brake_flag(true);
-  }
-
   previous_brake_acceleration_cmd_ = brake_acceleration_cmd;
   previous_wheel_torque_cmd_ = wheel_torque_cmd;
 
