@@ -101,7 +101,8 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->emergency_light = proto.vehicle_body_control().emergency_light();
   msg->standstill_brake = proto.vehicle_body_control().temporary_stop_request();
   msg->parking_brake = proto.vehicle_body_control().epb_request();
-  // wiper, collision_risk
+
+  msg->emergency_brake_flag = proto.emergency_brake_flag();
 
   // gear
   switch (proto.gear()) {
