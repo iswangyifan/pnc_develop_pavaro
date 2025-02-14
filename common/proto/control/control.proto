@@ -40,6 +40,7 @@ message ControlCommand {
   optional bool wheel_torque_isvalid = 16;
   optional bool decelerate_isvalid = 17;
   optional bool steering_isvalid = 18;
+  optional bool emergency_brake_flag = 19;
 }
 
 message Debug {
