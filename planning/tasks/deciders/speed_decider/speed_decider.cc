@@ -1155,8 +1155,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_factor = -0.1 * s_diff + 1.0;
         s_ratio = s_ratio * s_factor;
       }
+      // deceleration for high speed vehicle
+      static constexpr double kSRatioHighSpeed = 1.5;
       if (v_obs > v) {
-        s_ratio = std::fmin(s_ratio, 1.0);
+        s_ratio = std::fmin(s_ratio, kSRatioHighSpeed);
       }
 
       if (i % 10 == 0) {
