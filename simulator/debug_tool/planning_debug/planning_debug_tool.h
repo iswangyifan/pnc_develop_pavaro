@@ -43,6 +43,8 @@
 #include "planning_msgs/msg/reference_lines.hpp"
 #include "control_msgs/msg/control.hpp"
 #include "control_msgs/msg/control_debug.hpp"
+#include "perception_em_msgs/msg/prediction_reference_lines.hpp"
+#include "perception_em_msgs/msg/prediction_reference_line.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -179,6 +181,17 @@ class DebugTool : public rclcpp::Node {
             "/perception/em/predictionleadervehicle", 1,
             std::bind(&DebugTool::PredictionLeadVehicleCallback, this,
                       std::placeholders::_1));
+
+    // prls
+    prls_sub_ = this->create_subscription<
+        perception_em_msgs::msg::PredictionReferenceLines>(
+        "/prediction/ref_lines", 10,
+        std::bind(&DebugTool::PRLsCallback, this, std::placeholders::_1));
+
+    pub_prediction_debug_marker_ =
+        this->create_publisher<visualization_msgs::msg::MarkerArray>(
+            "/prediction/debug_marker", 10);
+    // prls
 
     routing_sub_ = this->create_subscription<routing_msgs::msg::RoutingInfo>(
         "/map/routing", 1,
@@ -340,6 +353,15 @@ class DebugTool : public rclcpp::Node {
     const planning_msgs::msg::ReferenceLine& reference_line,
     visualization_msgs::msg::MarkerArray* const marker_array);
 
+  // prls
+  void CalculateOverlapPoints(
+      const perception_em_msgs::msg::PredictionReferenceLine& reference_line,
+      visualization_msgs::msg::MarkerArray* const marker_array);
+
+  void PRLsCallback(
+      const perception_em_msgs::msg::PredictionReferenceLines::SharedPtr msg);
+  // prls
+
   void HandlePoseHistory();
 
   void HandleSpeedHistory();
@@ -386,6 +408,13 @@ class DebugTool : public rclcpp::Node {
 
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
   rclcpp::Subscription<planning_msgs::msg::ReferenceLines>::SharedPtr ref_lines_sub_;
+
+ // prls
+  rclcpp::Subscription<
+      perception_em_msgs::msg::PredictionReferenceLines>::SharedPtr prls_sub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      pub_prediction_debug_marker_;
+  // prls
 
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_, lead_vehicle_marker_pub_,
