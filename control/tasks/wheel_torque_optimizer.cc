@@ -525,6 +525,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
   }
 
+  if (pnc::TruckStateProvider::speed() <
+          cmd->debug().mpc_sl_debug().matched_point().v() + 0.2 &&
+      path_remain_ > 8.0) {
+    if (acceleration_cmd < -0.2 || wheel_torque_cmd < -500) {
+      acceleration_cmd = 0.0;
+      brake_acceleration_cmd = 0.0;
+      wheel_torque_cmd = 0.0;
+    }
+  }
+
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);
 
