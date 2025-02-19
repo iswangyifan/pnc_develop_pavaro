@@ -28,7 +28,8 @@
   <build_depend>platoon_control_msgs</build_depend>
   
   <depend>logutility</depend>
-   <depend>rclcpp_components</depend>
+  <depend>rclcpp_components</depend>
+  <depend>calibration_msgs</depend>
   <exec_depend>rclcpp</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
