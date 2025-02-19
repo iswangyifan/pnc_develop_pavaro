@@ -69,6 +69,8 @@ find_package(rviz_2d_overlay_msgs REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(rclcpp_components REQUIRED)
 
+find_package(calibration_msgs REQUIRED)
+
 include_directories(${Python3_INCLUDE_DIRS})
 
 include_directories(${pnc_common_package_INCLUDE_DIRS})
@@ -124,6 +126,7 @@ ament_target_dependencies(planning_debug_tool_node
         rviz_2d_overlay_msgs
         tf2_geometry_msgs
         rclcpp_components
+        calibration_msgs
 )
 
 add_library(planning_debug_tool_component SHARED
@@ -156,6 +159,7 @@ ament_target_dependencies(planning_debug_tool_component
         rviz_2d_overlay_msgs
         tf2_geometry_msgs
         rclcpp_components
+        calibration_msgs
 )
 rclcpp_components_register_nodes(planning_debug_tool_component "deepway::simulator::planning::DebugTool")
 
@@ -190,6 +194,7 @@ ament_target_dependencies(control_debug_tool_node
         rviz_2d_overlay_msgs
         tf2_geometry_msgs
         rclcpp_components
+        calibration_msgs
 )
 
 add_library(control_debug_tool_component SHARED
@@ -223,6 +228,7 @@ ament_target_dependencies(control_debug_tool_component
         rviz_2d_overlay_msgs
         tf2_geometry_msgs
         rclcpp_components
+        calibration_msgs
 )
 rclcpp_components_register_nodes(control_debug_tool_component "deepway::simulator::control::DebugTool")
 ament_package()

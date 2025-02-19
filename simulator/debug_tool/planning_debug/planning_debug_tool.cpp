@@ -572,6 +572,15 @@ void DebugTool::ChassisInfoCallback(
   }
 }
 
+void DebugTool::SensorparamCallback(
+    const calibration_msgs::msg::TransForms::SharedPtr msg) {
+  if (!sensorparam_) {
+    sensorparam_ = std::make_unique<calibration_msgs::msg::TransForms>(*msg);
+  } else {
+    *sensorparam_ = *msg;
+  }
+}
+
 void DebugTool::ReferenceLinesCallback(
       const planning_msgs::msg::ReferenceLines::SharedPtr msg) {
   visualization_msgs::msg::MarkerArray debug_marker;
@@ -2395,6 +2404,13 @@ void DebugTool::PublishChassisOverlayText() {
     << current_statistics_.speed_error
     << "m/s";
 
+  chassis_ss 
+    << "\n"
+    << "\n"
+    << "\n"
+    << "Sensorparam: "
+    << HandleSensorParamsTopic();
+
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;
   chassis_ov_msg.fg_color.r = 0.96f;
@@ -2404,6 +2420,16 @@ void DebugTool::PublishChassisOverlayText() {
   chassis_ov_msg.height = 40;
   chassis_ov_msg.text_size = 13;
   chassis_overlay_pub_->publish(chassis_ov_msg);
+}
+
+std::string DebugTool::HandleSensorParamsTopic() {
+  if (!sensorparam_) {
+    return "Lost!";
+  } else {
+    double delay = pnc::Time::NowInSeconds() - sensorparam_->header.timestamp_sec;
+    std::string res = sensorparam_->car_id + ", DelayTime: " + std::to_string(delay) + "s.";
+    return res;
+  }
 }
 
 void DebugTool::RoutingCallback(const routing_msgs::msg::RoutingInfo msg) {
