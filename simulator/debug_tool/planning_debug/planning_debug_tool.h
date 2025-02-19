@@ -43,6 +43,7 @@
 #include "planning_msgs/msg/reference_lines.hpp"
 #include "control_msgs/msg/control.hpp"
 #include "control_msgs/msg/control_debug.hpp"
+#include "calibration_msgs/msg/trans_forms.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -192,6 +193,10 @@ class DebugTool : public rclcpp::Node {
         "/v2v/localization/output", 1,
         std::bind(&DebugTool::LeadVehLocCallback, this, std::placeholders::_1));
 
+    sensorparam_sub_ = this->create_subscription<calibration_msgs::msg::TransForms>(
+        "/sensorparam", 1,
+        std::bind(&DebugTool::SensorparamCallback, this, std::placeholders::_1));
+
     ego_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model", 1);
@@ -311,6 +316,9 @@ class DebugTool : public rclcpp::Node {
   void ReferenceLinesCallback(
       const planning_msgs::msg::ReferenceLines::SharedPtr msg);
 
+  void SensorparamCallback(
+      const calibration_msgs::msg::TransForms::SharedPtr msg);
+
   std::string ToColorKeyWord(const float r, const float g, const float b);
 
   std::string ToLineTypeKeyWord(const uint val);
@@ -356,6 +364,8 @@ class DebugTool : public rclcpp::Node {
 
   void PublishControlOverlayText();
 
+  std::string HandleSensorParamsTopic();
+
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -386,6 +396,8 @@ class DebugTool : public rclcpp::Node {
 
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
   rclcpp::Subscription<planning_msgs::msg::ReferenceLines>::SharedPtr ref_lines_sub_;
+
+  rclcpp::Subscription<calibration_msgs::msg::TransForms>::SharedPtr sensorparam_sub_;
 
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_, lead_vehicle_marker_pub_,
@@ -419,6 +431,7 @@ class DebugTool : public rclcpp::Node {
   std::unique_ptr<planning_msgs::msg::Planning> planning_traj_ = nullptr;
   std::unique_ptr<localization_msgs::msg::LocalizeOutput> localization_ =
       nullptr;
+  std::unique_ptr<calibration_msgs::msg::TransForms> sensorparam_ = nullptr;
   bool is_trailer_ = false;
   double trailer_angle_ = 0.0;
   double trailer_rec_time_ = 0.0;
