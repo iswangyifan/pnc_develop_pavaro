@@ -294,7 +294,10 @@ bool SpeedOptimizer::Process(
     //        << speed_limit << ", " << min_speed;
     double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
-    if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
+    if (target_obstacle_ != nullptr && 
+        target_obstacle_->is_lead_vehicle() &&
+        st_graph_data.init_point().v() >= 
+            (reference_line_info_->cruise_speed() - 10 / 3.6)) {
       double obs_v = target_obstacle_->speed();
       upper_bound = std::fmax(upper_bound, obs_v * 1.5);
       // ADEBUG << "platoon-speed optimizer-no speed limit";

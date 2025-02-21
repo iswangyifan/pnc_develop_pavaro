@@ -90,7 +90,6 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
-    SystemStatusTreatment(frame);
     if (!is_leader_lane_change) {
       if (leader_reference_line_info) {
         ADEBUG << "reference line: leader path";
@@ -103,10 +102,21 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
             << "not has leader_reference_line_info and cur_reference_line_info";
         return false;
       }
+
+      if (cur_reference_line_info) {
+        if (!LaneDeciderInit(frame)) {
+          AERROR << "Lane_Decider inits with failure";
+          return false;
+        }
+        SystemStatusTreatment(frame);
+      }
       if (internal_->planning_status().lane_change_status().status() ==
-              LaneChangeStatus::LANE_CHANGE && CheckPlatoonInSameLane(frame) &&
-          frame->ego_lane_id() != internal_->planning_status().
-                                             lane_change_status().path_id()) {
+              LaneChangeStatus::LANE_CHANGE &&
+          CheckPlatoonInSameLane(frame) &&
+          (frame->ego_lane_id() !=
+               internal_->planning_status().lane_change_status().path_id() ||
+           current_time_ - internal_->planning_status().lane_change_status()
+                      .timestamp() > config_.max_platoon_lane_change_time())) {
         ADEBUG << "leader not lane change, platoon in same lane, update "
                   "status lane change to lane follow";
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
@@ -164,8 +174,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         }
         if (internal_->planning_status().lane_change_status().status() ==
             LaneChangeStatus::LANE_CHANGE) {
-          ADEBUG << "leader lane change, change space satisfied, update status "
-                    "lane_follow to lane change";
+          ADEBUG << "leader lane change, change space not satisfied, update status "
+                    "lane_change to lane_follow";
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
         }
@@ -2730,6 +2740,9 @@ void LaneDecider::CheckLaneOrder() {
 }
 
 void LaneDecider::CheckIsOnHighway() {
+  if (!cur_reference_line_info_) {
+    return;
+  }
   double ego_speed =
       cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
   if (is_on_highway_ &&
