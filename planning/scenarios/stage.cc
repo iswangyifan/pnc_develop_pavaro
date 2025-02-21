@@ -91,6 +91,16 @@ bool Stage::ProcessTaskOnReferenceLine(
   return true;
 }
 
+bool Stage::ProcessTaskOnInteractive(Frame* frame) {
+  for (const auto& task_ptr : task_list_) {
+    bool status = task_ptr->Process(frame);
+    if (status == false) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool Stage::ProcessTaskOnOpenSpace(Frame* frame) {
   for (const auto& task_ptr : task_list_) {
     bool status = task_ptr->Process(frame);
@@ -114,6 +124,17 @@ void Stage::RecordDebugInfo(
 Stage::Status Stage::FinishScenario() {
   next_stage_type_ = pnc::StageType::NO_STAGE;
   return Stage::Status::FINISHED;
+}
+
+bool Stage::SelectPlannedTrajectory(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  auto best_reference_line_info = frame->FindDriveReferenceLineInfo();
+  if (!best_reference_line_info) {
+    AERROR << "Do not find best reference line info!";
+    return false;
+  }
+  *adc_trajectory = best_reference_line_info->trajectory();
+  return true;
 }
 
 }  // namespace planning

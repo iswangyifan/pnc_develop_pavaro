@@ -23,8 +23,9 @@ LaneFollowStage::LaneFollowStage(
 }
 
 // TODO(mpt): refine
-Stage::Status LaneFollowStage::Process(Frame* frame) {
-  Stage::Process(frame);
+Stage::Status LaneFollowStage::Process(
+    Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Stage::Process(frame, adc_trajectory);
   bool lane_decider_status = lane_decider_ptr_->Process(frame);
   if(!lane_decider_status) {
     return Stage::Status::ERROR;
@@ -44,7 +45,12 @@ Stage::Status LaneFollowStage::Process(Frame* frame) {
       if(!lane_break_decider_status) {
         return Stage::Status::ERROR;
       }
-      return Stage::Status::PROCESSING;
+      // coudle execute when calculate all reference lines
+      if (SelectPlannedTrajectory(frame, adc_trajectory)) {
+        return Stage::Status::PROCESSING;
+      } else {
+        continue;
+      }
     } else {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time, reference_line_info->path_id());
       return Stage::Status::ERROR;

@@ -27,7 +27,8 @@ class AutonomyPattern : public Pattern {
 
   bool Init(std::shared_ptr<PlanningInternal>& internal);
 
-  Status Process(Frame* frame) override;
+  Status Process(
+      Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
 };
 
 } // namespace planning
