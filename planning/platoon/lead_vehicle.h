@@ -222,6 +222,10 @@ class LeadVehicle {
 
   bool is_wiper_on() {
     return is_wiper_on_;
+  } 
+
+  const pnc::BrakeInfo& brake_info() const {
+    return info_.brake_info();
   }
 
   TurnSignal current_turn_signal() {
