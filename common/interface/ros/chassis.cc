@@ -20,7 +20,7 @@ void BrakeInfoConversion(
   proto_ptr->set_epb_override(msg_ptr->epb_override);
   proto_ptr->set_ebs_fault(msg_ptr->ebs_fault);
   proto_ptr->set_epb_fault(msg_ptr->epb_fault);
-  if (msg_ptr->epb_status < 0 || msg_ptr->epb_status > 4) {
+  if (msg_ptr->epb_status < 0 || msg_ptr->epb_status > 3) {
     AERROR << "msg_ptr->epb_status is out of range!";
   } else {
     proto_ptr->set_epb_status(
@@ -118,7 +118,7 @@ void BrakeInfoConversion(
   proto_ptr->set_epb_override(msg.epb_override);
   proto_ptr->set_ebs_fault(msg.ebs_fault);
   proto_ptr->set_epb_fault(msg.epb_fault);
-  if (msg.epb_status < 0 || msg.epb_status > 4) {
+  if (msg.epb_status < 0 || msg.epb_status > 3) {
     AERROR << "msg.epb_status is out of range!";
   } else {
     proto_ptr->set_epb_status(static_cast<BrakeInfo_EpbStatus>(msg.epb_status));

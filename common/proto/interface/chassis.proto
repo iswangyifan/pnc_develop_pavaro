@@ -33,11 +33,10 @@ message Chassis {
 
 message BrakeInfo {
   enum EpbStatus {
-    EPB_UNKNOWN = 0;
-    RELEASE = 1;
-    APPLY = 2;
-    APPLYING = 3;
-    RELEASING = 4;
+    PROPORTIONAL_BRAKING = 0;
+    APPLIED = 1;
+    RELEASED = 2;
+    ERROR = 3;
   };
 
   optional Header header = 1;

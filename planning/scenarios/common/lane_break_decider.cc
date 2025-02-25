@@ -5,6 +5,7 @@
 #include "scenarios/common/lane_break_decider.h"
 
 #include "common/truck_state/truck_state_provider.h"
+#include "platoon/platoon_fsm.h"
 
 namespace deepway {
 namespace planning {
@@ -99,9 +100,15 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
                     ->status() == LaneBreakDeciderStatus::FOLLOW ? 5.0 : 13.0;
     lon_dis_buffer = LeadVehicle::Instance()->obstacle_ptr()->st_boundary()
                          .longitudinal_distance_buffer() + debounce_buffer;
+    ADEBUG << "lon_dis_buffer: " << lon_dis_buffer;
     if (LeadVehicle::Instance()->obstacle_ptr()->longitudinal_decision().has_stop() 
          && delta_s <= lon_dis_buffer) {
-      if (LeadVehicle::Instance()->obstacle_ptr()->st_boundary().is_accurate_stop()) {
+      ADEBUG << "LeadVehicle epb_status: "
+             << LeadVehicle::Instance()->brake_info().epb_status();
+      if (LeadVehicle::Instance()->brake_info().epb_status() ==
+              pnc::BrakeInfo::APPLIED ||
+          PatternFsm::Instance()->platoon_mode() ==
+              PlatoonMode::TAIL_DEPARTURE) {
         has_final_stop_point = true;
       } else {
         has_stop_obs = true;
