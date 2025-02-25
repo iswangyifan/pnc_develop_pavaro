@@ -57,6 +57,8 @@ class SpeedDecider : public Task {
 
   double CalThwRatio(std::string obs_id);
 
+  double GetObsTime(std::string obs_id);
+
   bool HasKmerge();
 
   double MinVelocity(const double t, const double init_v, const double init_a);

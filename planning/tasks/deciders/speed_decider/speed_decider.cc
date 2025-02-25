@@ -749,6 +749,17 @@ double SpeedDecider::CalThwRatio(std::string obs_id) {
   return thw_ratio;
 }
 
+double SpeedDecider::GetObsTime(std::string obs_id) {
+  if (obs_id != pre_obs_id_) {
+    obs_start_time_ = pnc::Time::NowInSeconds();
+  }
+  pre_obs_id_ = obs_id;
+  double obs_time = (pnc::Time::NowInSeconds() - obs_start_time_);
+  constexpr double kMaxObstacleTime = 5.0;
+  obs_time = pnc::Clamp(obs_time, 0.0, kMaxObstacleTime);
+  return obs_time;
+}
+
 bool SpeedDecider::HasKmerge() {
   // merge distance
   pnc::SLPoint truck_sl;
@@ -1055,6 +1066,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // double thw_ratio = CalThwRatio(obs_id);
   // thw = thw * thw_ratio;
 
+  double obs_time = GetObsTime(obs_id);
+  ADEBUG << "obs_time: " << obs_time;
+
   // max aceceleration and deceleration
   const double max_acceleration = 
       pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded);
@@ -1157,7 +1171,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
       // deceleration for high speed vehicle
       static constexpr double kSRatioHighSpeed = 1.5;
-      if (v_obs > v) {
+      if (obs_time <= 2.0 && v_obs > v) {
         s_ratio = std::fmin(s_ratio, kSRatioHighSpeed);
       }
 
@@ -1317,7 +1331,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               a_obs_leader = 0.0;
               s_obs_leader += 
                   std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
-              ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
+              // ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
               if (s_obs_leader <= s_obs) {
                 // ADEBUG << t + unit_t << "s, target obstacle is changed to V2V leading vehicle";
                 s_obs = s_obs_leader;
@@ -1327,7 +1341,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               }
             }
           }
-          ADEBUG << t << "s, target obstacle is changed to other vehicle, (s_obs, v_obs) = " << s_obs << ", " << v_obs;
+          // ADEBUG << t << "s, target obstacle is changed to other vehicle, (s_obs, v_obs) = " << s_obs << ", " << v_obs;
         } else {
           // target obstacle is leading vehicle
           double longitudinal_acc_upper_bound = pnc::TruckStateProvider::GetMaxAcceleration();
