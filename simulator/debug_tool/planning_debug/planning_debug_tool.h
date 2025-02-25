@@ -425,6 +425,13 @@ class DebugTool : public rclcpp::Node {
       pub_prediction_debug_marker_;
   // prls
 
+   // prls
+  rclcpp::Subscription<
+      perception_em_msgs::msg::PredictionReferenceLines>::SharedPtr prls_sub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      pub_prediction_debug_marker_;
+  // prls
+
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_, lead_vehicle_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
