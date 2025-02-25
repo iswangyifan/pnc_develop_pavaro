@@ -44,6 +44,8 @@
 #include "control_msgs/msg/control.hpp"
 #include "control_msgs/msg/control_debug.hpp"
 #include "calibration_msgs/msg/trans_forms.hpp"
+#include "perception_em_msgs/msg/prediction_reference_lines.hpp"
+#include "perception_em_msgs/msg/prediction_reference_line.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -418,6 +420,13 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Subscription<planning_msgs::msg::ReferenceLines>::SharedPtr ref_lines_sub_;
 
   rclcpp::Subscription<calibration_msgs::msg::TransForms>::SharedPtr sensorparam_sub_;
+
+   // prls
+  rclcpp::Subscription<
+      perception_em_msgs::msg::PredictionReferenceLines>::SharedPtr prls_sub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      pub_prediction_debug_marker_;
+  // prls
 
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_, lead_vehicle_marker_pub_,
