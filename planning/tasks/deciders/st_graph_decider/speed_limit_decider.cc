@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 
+#include "common/math/math_utils.h"
 #include "common/math/vec2d.h"
 #include "common/filter/mean_filter.h"
 #include "common/truck_config/truck_config_provider.h"
@@ -45,6 +46,17 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     index_q_.clear();
     mean_filter_sum_ = 0.0;
   }
+
+  double max_kappa = 0.0;
+  for (size_t i = 0; i < frenet_points.size(); ++i) {
+    max_kappa = std::max(std::fabs(planned_path.at(i).kappa()), max_kappa);
+  }
+  max_kappa = std::max(max_kappa, st_graph_config_.minimal_kappa());
+  double min_radius = 1 / max_kappa;
+  min_radius = std::max(min_radius, 33.3);
+  double max_centric_acceleration_limit = CalMaxCentricAccelerationLimit(min_radius);
+  ADEBUG << "max_centric_acceleration_limit: " << max_centric_acceleration_limit;
+
   for (size_t i = 0; i < frenet_points.size(); ++i) {
     double frenet_point_s = frenet_points.at(i).s();
     // speed limit from map
@@ -68,7 +80,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     }
     if (std::fabs(cal_kappa) > st_graph_config_.minimal_kappa()) {
         speed_limit_from_centripetal_acc =
-            std::sqrt(st_graph_config_.max_centric_acceleration_limit() /
+            std::sqrt(max_centric_acceleration_limit /
                       std::fabs(cal_kappa));
         speed_limit_from_centripetal_acc =
             std::max(7.2 / 3.6, speed_limit_from_centripetal_acc);
@@ -198,6 +210,19 @@ double SpeedLimitDecider::MeanKappaInSlidingWindow(
   return mean_filter_sum_ / k;
   
 
+}
+
+double SpeedLimitDecider::CalMaxCentricAccelerationLimit(const double min_radius) {
+  double max_lat_acc = st_graph_config_.max_centric_acceleration_limit();  // 1.0
+  if (min_radius >= 250.0) {
+    max_lat_acc = max_lat_acc * 1.0;
+  } else if (min_radius >= 50.0 && min_radius < 250.0) {
+    max_lat_acc = max_lat_acc * (1.0 - ((250 - min_radius) / 100) * 0.1);
+  } else {
+    max_lat_acc = max_lat_acc * 0.8;
+  }
+  max_lat_acc = pnc::Clamp(max_lat_acc, 0.8, 1.0);
+  return max_lat_acc;
 }
 
 } // namespace planning

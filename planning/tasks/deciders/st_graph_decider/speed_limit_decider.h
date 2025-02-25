@@ -29,6 +29,7 @@ class SpeedLimitDecider {
       const std::vector<pnc::PathPoint>& planned_path, const int i);
   double MeanKappaInSlidingWindow(
       const std::vector<pnc::PathPoint>& planned_path, const int i);
+  double CalMaxCentricAccelerationLimit(const double min_radius);
 
  private:
   const StGraphDeciderConfig& st_graph_config_;
