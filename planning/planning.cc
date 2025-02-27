@@ -678,8 +678,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   }
 
   if (break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
-        true);
+    // ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+    //     true);
     ptr_trajectory_pb->set_reach_destination_stop(true);
   }
   if (frame_->is_near_destination()) {
@@ -688,7 +688,7 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
          break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
         break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
       ptr_trajectory_pb->set_reach_destination_stop(true);
-      ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
+      // ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
     }
   }
 
