@@ -861,6 +861,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
   ADEBUG << "ego_end_s: " << ego_end_s;
 
+<<<<<<< HEAD
   // get platoon leadding vechile position
   SLBoundary platoon_leader_sl_boundary;
   double platoon_obs_start_s = 300.0;
@@ -874,6 +875,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double platoon_s_obs = platoon_obs_start_s - ego_end_s;
   ADEBUG << "platoon_s_obs: " << platoon_s_obs;
 
+=======
+>>>>>>> Fix/emergency light
   // get leading vehicle
   Obstacle* leading_vehicle = nullptr;
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
@@ -1052,7 +1055,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         double v_temp = (1 - r) * t_s_vector.at(index - 1).second.second + 
                         r * t_s_vector.at(index).second.second;
         s_v_limit.at(i) = std::make_pair(s_temp, v_temp);
+<<<<<<< HEAD
         ADEBUG << "t, s_v_limit: " << t << ", first: " << s_v_limit.at(i).first << ", second: " << s_v_limit.at(i).second;
+=======
+        ADEBUG << "t, s_v_limit: " << t << ", " << s_v_limit.at(i);
+>>>>>>> Fix/emergency light
       }
     }
   }
@@ -1121,6 +1128,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs_t0 = s_obs;
   double s_ref_t0 = safe_distance + v * thw;
 
+<<<<<<< HEAD
   double max_speed_limit = 120 / 3.6;
   if (frame_->GetCurrentReferenceLineInfo() != nullptr) {
     max_speed_limit = frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
@@ -1128,6 +1136,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     max_speed_limit = reference_line_info_->reference_line().max_speed_limit();
   }
 
+=======
+>>>>>>> Fix/emergency light
   for (int i = 0; i <= dimension_t; i++) {
     double t = i * unit_t;
     if (i > 0) {
@@ -1138,6 +1148,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                                            frame_->planning_start_point().v(), 
                                            frame_->planning_start_point().a());
       // ADEBUG << "t, speed_limit, min_speed: " << i * unit_t << ", " << v_limit << ", " << min_speed;
+<<<<<<< HEAD
       v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0); // target_speed
       if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
           leading_vehicle != nullptr && 
@@ -1162,6 +1173,18 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         // if (i % 10 == 0) ADEBUG << "编队模式特殊处理";
       }
       if (i % 10 == 0) ADEBUG << "v_ref: " << v_ref;
+=======
+      v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0);
+      const double s_buffer = 3.0;
+      double s_ref = safe_distance + v * thw;
+      if (leading_vehicle != nullptr && 
+          leading_vehicle->is_lead_vehicle() && 
+          frame_->planning_start_point().v() >= 
+              (reference_line_info_->cruise_speed() - 10 / 3.6) &&
+          s_obs > s_ref + s_buffer) {
+        v_ref = std::fmax(v_ref, v_obs * 1.5);
+      }
+>>>>>>> Fix/emergency light
 
       // reference distance, <s, v>
       if (t <= s_limit_end_t && i < s_v_limit.size() && 
@@ -1364,7 +1387,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               a_obs_leader = 0.0;
               s_obs_leader += 
                   std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
+<<<<<<< HEAD
               ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
+=======
+              // ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
+>>>>>>> Fix/emergency light
               if (s_obs_leader <= s_obs) {
                 // ADEBUG << t + unit_t << "s, target obstacle is changed to V2V leading vehicle";
                 s_obs = s_obs_leader;
