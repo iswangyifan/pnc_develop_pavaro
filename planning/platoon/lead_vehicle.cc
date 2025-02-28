@@ -325,12 +325,12 @@ bool LeadVehicle::IsLeadVehicleLegal() {
     return false;
   }
   
-  if (!histroy_trajectory_.empty() && 
-      Distance(histroy_trajectory_.back(),
-               current_localize_) > 120.0 / 3.6 * 0.2) {
-    AERROR << "Lead vehicle current pose far away from last frame.";
-    return false;
-  }
+  // if (!histroy_trajectory_.empty() && 
+  //     Distance(histroy_trajectory_.back(),
+  //              current_localize_) > 120.0 / 3.6 * 0.2) {
+  //   AERROR << "Lead vehicle current pose far away from last frame.";
+  //   return false;
+  // }
 
   return true;
 }
