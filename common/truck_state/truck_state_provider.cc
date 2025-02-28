@@ -222,7 +222,7 @@ const double TruckStateProvider::GetMaxAcceleration() {
   double weight_t = 0.0;
 
   double speed_kph = speed() * 3.6;
-  ADEBUG << "speed: " << speed_kph;
+  // ADEBUG << "speed: " << speed_kph;
   if (use_default_weight) {
     weight_t = truck_config_.default_mass();
   } else {
@@ -230,7 +230,7 @@ const double TruckStateProvider::GetMaxAcceleration() {
   }
   double max_acceleration_capacity = acceleration_capacity_scheduler_.Interpolate(
       std::pair<double, double>(speed_kph, weight_t));
-  ADEBUG << "max acceletation capacity : " << max_acceleration_capacity;
+  // ADEBUG << "max acceletation capacity : " << max_acceleration_capacity;
   return max_acceleration_capacity;
 }
 
