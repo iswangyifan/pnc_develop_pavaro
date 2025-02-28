@@ -140,8 +140,16 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
   if (status->status() == LaneBreakDeciderStatus::FOLLOW) {
     if (ego_stop_counter_ >= 5) {
       UpdateStatus(LaneBreakDeciderStatus::BREAK);
-    } else if (ego_final_point_stop_counter_ >= 5) {
+    }
+    if (ego_final_point_stop_counter_ >= 5) {
       UpdateStatus(LaneBreakDeciderStatus::FINALPOINTBREAK);
+    }
+  } else if (status->status() == LaneBreakDeciderStatus::BREAK) {
+    if (ego_final_point_stop_counter_ >= 5) {
+      UpdateStatus(LaneBreakDeciderStatus::FINALPOINTBREAK);
+    }
+    if (ego_start_counter_ >= 3) {
+      UpdateStatus(LaneBreakDeciderStatus::FOLLOW);
     }
   } else {
     if (ego_start_counter_ >= 3) {
