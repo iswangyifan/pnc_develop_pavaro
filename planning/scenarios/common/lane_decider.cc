@@ -108,8 +108,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           AERROR << "Lane_Decider inits with failure";
           return false;
         }
-        SystemStatusTreatment(frame);
       }
+      SystemStatusTreatment(frame);
       if (internal_->planning_status().lane_change_status().status() ==
               LaneChangeStatus::LANE_CHANGE &&
           CheckPlatoonInSameLane(frame) &&
