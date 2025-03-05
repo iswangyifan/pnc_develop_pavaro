@@ -22,13 +22,15 @@ class PatternManager {
   PatternManager() = default;
   ~PatternManager() = default;
 
-  bool Init(const std::shared_ptr<PlanningInternal>& interval);
+  bool Init(const std::shared_ptr<PlanningInternal>& internal);
 
-  void Update(const Frame& frame);
+  void Update(Frame& frame);
 
   Pattern* current_pattern() {
     return current_pattern_.get();
   }
+
+  bool CalculatePlatoonStates(Frame& frame);
   
  private:
   bool RegisterPatterns();

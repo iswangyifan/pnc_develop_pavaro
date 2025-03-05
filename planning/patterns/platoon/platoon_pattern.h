@@ -19,8 +19,6 @@ class PlatoonPattern : public Pattern {
 
   Status Process(
       Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
-
-  bool CalculatePlatoonStates(Frame* frame);
 };
 
 } // namespace planning
