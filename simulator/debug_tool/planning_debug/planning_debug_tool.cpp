@@ -1083,16 +1083,41 @@ void DebugTool::PredictionObstaclesCallback(
 }
 
 void DebugTool::PredictionLeadVehicleCallback(
-    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
+    const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr) {
   if (!pre_lead_vehicle_) {
-    pre_lead_vehicle_ = std::make_unique<perception_em_msgs::msg::PredictionLeadVehicle>(*msg);
+    pre_lead_vehicle_ = std::make_unique<perception_em_msgs::msg::PredictionLeadVehicles>(*msg_ptr);
   } else {
-    *pre_lead_vehicle_ = *msg;
+    *pre_lead_vehicle_ = *msg_ptr;
   }
 
-  double x = msg->global_localize_state.x;
-  double y = msg->global_localize_state.y;
-  double theta = msg->global_localize_state.theta;
+  if (!psm_state_) {
+    return;
+  }
+
+  int lead_vehicle_id = 99990;
+  lead_vehicle_id = int(99990) + psm_state_->self_state.vehicle_pos - 1;
+  
+  perception_em_msgs::msg::PredictionLeadVehicle msg;
+  bool find = false;
+  for (const auto& lead_vehicle : msg_ptr->prediction_lead_vehicle) {
+    if (lead_vehicle_id == lead_vehicle.id) {
+      msg = lead_vehicle;
+      find = true;
+    }
+  }
+  if (!find) {
+    return;
+  }
+
+  if (!lead_vehicle_) {
+    lead_vehicle_ = std::make_unique<perception_em_msgs::msg::PredictionLeadVehicle>(msg);
+  } else {
+    *lead_vehicle_ = msg;
+  }
+
+  double x = msg.global_localize_state.x;
+  double y = msg.global_localize_state.y;
+  double theta = msg.global_localize_state.theta;
 
   visualization_msgs::msg::MarkerArray marker_array;
   // display tractor model
@@ -1147,7 +1172,7 @@ void DebugTool::PredictionLeadVehicleCallback(
   marker_array.markers.push_back(tractor_marker);
 
   // display trailer model
-  if (msg->pred_v2v_hmi_veh_conf.towing) {
+  if (msg.pred_v2v_hmi_veh_conf.towing) {
     visualization_msgs::msg::Marker trailer_marker;
     trailer_marker.header.frame_id = "vehicle";
     if (FLAGS_use_utm_coordinate) {
@@ -1216,7 +1241,7 @@ void DebugTool::PredictionLeadVehicleCallback(
   marker.color.a = 0.6;
 
   marker.points.clear();
-  for (const auto& traj : msg->prediction_obstacle.prediction_trajectory) {
+  for (const auto& traj : msg.prediction_obstacle.prediction_trajectory) {
     for (const auto& traj_point : traj.trajectory) {
       geometry_msgs::msg::Point point;
       point.x = traj_point.path_point.x - x_1_;
@@ -2293,15 +2318,17 @@ void DebugTool::PublishChassisOverlayText() {
   }
 
   chassis_ss << "\n";
-  if (pre_lead_vehicle_) {
-    double speed = std::hypot(pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x, 
-                              pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.y);
-    double acceleration = pre_lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x;
+  if (lead_vehicle_) {
+    double speed = std::hypot(lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x, 
+                              lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.y);
+    double acceleration = lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x;
     // if (v2v_lead_veh_loc_) {
     //   acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
     // }
     std::string maneuver;
-    for (const auto& traj : pre_lead_vehicle_->prediction_obstacle.prediction_trajectory) {
+    double x, y, theta;
+    int i = 0;
+    for (const auto& traj : lead_vehicle_->prediction_obstacle.prediction_trajectory) {
       if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::UNKNOWN) {
         maneuver = "UNKNOWN";
       } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::STATIONARY) {
@@ -2315,15 +2342,24 @@ void DebugTool::PublishChassisOverlayText() {
       } else if (traj.maneuver_type == perception_em_msgs::msg::PredictionTrajectory::RIGHT_CHANGE) {
         maneuver = "RIGHT_CHANGE";
       } 
+
+      for (const auto& pt : traj.trajectory) {
+        if (i == 0) {
+          x = pt.path_point.x;
+          y = pt.path_point.y;
+          theta = pt.path_point.theta;
+        }
+        i++;
+      }
     }
 
     std::string trun_signal = "None";
-    if (pre_lead_vehicle_->veh_body_info.light_info.left_turnlight_status &&
-        pre_lead_vehicle_->veh_body_info.light_info.right_turnlight_status) {
+    if (lead_vehicle_->veh_body_info.light_info.left_turnlight_status &&
+        lead_vehicle_->veh_body_info.light_info.right_turnlight_status) {
       trun_signal = "Both";
-    } else if (pre_lead_vehicle_->veh_body_info.light_info.left_turnlight_status) {
+    } else if (lead_vehicle_->veh_body_info.light_info.left_turnlight_status) {
       trun_signal = "Left";
-    } else if (pre_lead_vehicle_->veh_body_info.light_info.right_turnlight_status) {
+    } else if (lead_vehicle_->veh_body_info.light_info.right_turnlight_status) {
       trun_signal = "Right";
     }
 
@@ -2334,9 +2370,9 @@ void DebugTool::PublishChassisOverlayText() {
       << "\n"
       << std::fixed << std::setprecision(2)
       << "UTM ( " 
-      << pre_lead_vehicle_->global_localize_state.x << ", "
-      << pre_lead_vehicle_->global_localize_state.y << ", "
-      << pre_lead_vehicle_->global_localize_state.theta << " )"  
+      << x << ", "
+      << y << ", "
+      << theta << " )"  
       << "\n"
       << "v: " << speed << " m/s ("
       << std::fixed << std::setprecision(0)
@@ -2484,7 +2520,7 @@ void DebugTool::PublishRouting() {
 void DebugTool::HandlePoseHistory() {
   is_lead_vailed_ = true;
   is_ego_vailed_ = true;
-  if (pre_lead_vehicle_ == nullptr) {
+  if (lead_vehicle_ == nullptr) {
     is_lead_vailed_ = false;
     return;
   }
@@ -2493,10 +2529,15 @@ void DebugTool::HandlePoseHistory() {
     is_ego_vailed_ = false;
     return;
   }
+  
+  if (lead_vehicle_->prediction_obstacle.prediction_trajectory.empty() ||
+      lead_vehicle_->prediction_obstacle.prediction_trajectory.front().trajectory.empty()) {
+    return;
+  }
 
-  PoseInfo lv_pose(pre_lead_vehicle_->global_localize_state.x, 
-                   pre_lead_vehicle_->global_localize_state.y, 
-                   pre_lead_vehicle_->global_localize_state.theta, 0.0);
+  PoseInfo lv_pose(lead_vehicle_->prediction_obstacle.prediction_trajectory.front().trajectory.front().path_point.x, 
+                   lead_vehicle_->prediction_obstacle.prediction_trajectory.front().trajectory.front().path_point.y, 
+                   lead_vehicle_->prediction_obstacle.prediction_trajectory.front().trajectory.front().path_point.theta, 0.0);
   PoseInfo ego_pose(x_1_, y_1_, theta_1_, 0.0);
 
   is_lead_vailed_ = is_lead_vailed_ && (std::fabs(lv_pose.x) > 1e-10 ||
@@ -2583,10 +2624,10 @@ void DebugTool::HandlePoseHistory() {
 
 void DebugTool::HandleSpeedHistory() {
   double time_now = this->get_clock()->now().seconds();
-  if (pre_lead_vehicle_) {
+  if (lead_vehicle_) {
     SpeedInfo lv_speed(pre_lead_vehicle_->common_header.timestamp_sec, 
-                       pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x,
-                       pre_lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x);
+                       lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x,
+                       lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x);
     lv_speed_his_.push_back(lv_speed);
   }
 
@@ -2616,11 +2657,11 @@ void DebugTool::HandleSpeedHistory() {
 }
 
 void DebugTool::DataStatistics() {
-  if (pre_lead_vehicle_ == nullptr || localization_ == nullptr) {
+  if (lead_vehicle_ == nullptr || localization_ == nullptr) {
     return;
   }
   // speed error
-  current_statistics_.speed_error = v_1_ - pre_lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x;
+  current_statistics_.speed_error = v_1_ - lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x;
   all_statistics_.speed_error = 
       std::fabs(all_statistics_.speed_error) > std::fabs(current_statistics_.speed_error) 
           ? all_statistics_.speed_error : current_statistics_.speed_error;

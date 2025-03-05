@@ -10,6 +10,18 @@
 namespace deepway {
 namespace pnc {
 
+void LeadVehiclesConversion(
+    const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr,
+    LeadVehicles* const proto_ptr) {
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
+  
+  proto_ptr->clear_lead_vehicles();
+  for (const auto& lv : msg_ptr->prediction_lead_vehicle) {
+    auto itr = proto_ptr->add_lead_vehicles();
+    LeadVehicleConversion(lv, itr);
+  }
+  HmiVehicleConfigConversion(msg_ptr->pred_hmi_veh_conf, proto_ptr->mutable_vehicle_config());
+}
 
 void LeadVehicleConversion(
     const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg_ptr,
@@ -55,6 +67,13 @@ void LeadVehicleConversion(
     for (const auto& pt : traj.trajectory()) {
       auto proto_obj = proto_ptr->add_prediction_trajectory();
       TrajectoryPointConversion(pt, proto_obj);
+
+      if (i == 0) {
+        proto_ptr->mutable_global_localize_state()->set_x(pt.path_point.x);
+        proto_ptr->mutable_global_localize_state()->set_y(pt.path_point.y);
+        proto_ptr->mutable_global_localize_state()->set_theta(pt.path_point.theta);
+      }
+      ++i;
     }
   }
 

@@ -246,8 +246,12 @@ void HNPStatusConversion(
     HNPStatus* const proto_ptr);
 
 // platoon message conversion
+void LeadVehiclesConversion(
+    const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr,
+    LeadVehicles* const proto_ptr);
+
 void LeadVehicleConversion(
-    const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg_ptr,
+    const perception_em_msgs::msg::PredictionLeadVehicle& msg,
     LeadVehicle* const proto_ptr);
 
 // void FollowVehiclesConversion(

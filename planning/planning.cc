@@ -127,14 +127,15 @@ bool Planning::Process(const LocalView& local_view,
   }
   if (local_view_.platoon_state->vehicle_pos() != 0) {
     LeadVehicle::Instance()->UpdateInfo(start_timestamp,
-                                        *local_view_.lead_vehicle);
+                                        *local_view_.lead_vehicles,
+                                        *local_view_.platoon_state);
   } else {
     LeadVehicle::Instance()->reset();
   }
 
   PlatoonInstruction::Instance()->Update(
       *local_view_.platoon_state,
-      local_view_.lead_vehicle->vehicle_body_info());
+      *local_view_.lead_vehicles);
   // Pattern Fsm and Platton Fsm
   PatternFsm::Instance()->Update(*local_view_.platoon_state);
 
