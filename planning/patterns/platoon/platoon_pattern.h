@@ -18,8 +18,6 @@ class PlatoonPattern : public Pattern {
   bool Init(std::shared_ptr<PlanningInternal>& internal);
 
   Status Process(Frame* frame) override;
-
-  bool CalculatePlatoonStates(Frame* frame);
 };
 
 } // namespace planning
