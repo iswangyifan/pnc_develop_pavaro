@@ -119,9 +119,9 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
 
   // 9. Subscripte lead vehicle
   std::string lead_vehicle_topic = "/perception/em/predictionleadervehicle";
-  sub_lead_vehicle_ = this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicle>(
+  sub_lead_vehicles_ = this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicles>(
     lead_vehicle_topic, 10, 
-    std::bind(&PlanningNode::lead_vehilce_callback, this, std::placeholders::_1),
+    std::bind(&PlanningNode::lead_vehilces_callback, this, std::placeholders::_1),
       GenerateSubOpt());
 
   // 10. Subscribe platoon state
@@ -167,7 +167,7 @@ void PlanningNode::InitLocalView() {
   local_view_.lane_change_by_paddle =
       std::make_shared<deepway::planning::LaneChangeByPaddle>();
   local_view_.traffic_lights = std::make_shared<deepway::pnc::TrafficLights>();
-  local_view_.lead_vehicle = std::make_shared<deepway::pnc::LeadVehicle>();
+  local_view_.lead_vehicles = std::make_shared<deepway::pnc::LeadVehicles>();
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
 }
@@ -259,12 +259,12 @@ void PlanningNode::prediction_callback(
                                      local_view_.prediction_obstacles.get());
 }
 
-void PlanningNode::lead_vehilce_callback(
-    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
+void PlanningNode::lead_vehilces_callback(
+    const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::LocalView::lead_vehicle_mutex);
-  deepway::pnc::LeadVehicleConversion(
-      msg, local_view_.lead_vehicle.get());
+      deepway::planning::LocalView::lead_vehicles_mutex);
+  deepway::pnc::LeadVehiclesConversion(
+      msg, local_view_.lead_vehicles.get());
 }
 
 // void PlanningNode::follow_vehicle_callback() {

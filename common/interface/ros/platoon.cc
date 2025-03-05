@@ -10,45 +10,65 @@
 namespace deepway {
 namespace pnc {
 
+void LeadVehiclesConversion(
+    const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr,
+    LeadVehicles* const proto_ptr) {
+  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
+  
+  proto_ptr->clear_lead_vehicles();
+  for (const auto& lv : msg_ptr->prediction_lead_vehicle) {
+    auto itr = proto_ptr->add_lead_vehicles();
+    LeadVehicleConversion(lv, itr);
+  }
+  HmiVehicleConfigConversion(msg_ptr->pred_hmi_veh_conf, proto_ptr->mutable_vehicle_config());
+}
 
 void LeadVehicleConversion(
-    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg_ptr,
+    const perception_em_msgs::msg::PredictionLeadVehicle& msg,
     LeadVehicle* const proto_ptr) {
-  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
-  proto_ptr->set_id(msg_ptr->id);
-
-  proto_ptr->mutable_global_localize_state()->set_x(msg_ptr->global_localize_state.x);
-  proto_ptr->mutable_global_localize_state()->set_y(msg_ptr->global_localize_state.y);
-  proto_ptr->mutable_global_localize_state()->set_theta(msg_ptr->global_localize_state.theta);
-
-  ControlConversion(msg_ptr->control_command, proto_ptr->mutable_control_command());
-
-  BrakeInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_brake_info());
-  ThrottleInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_throttle_info());
-  SteerInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_steer_info());
-  VehicleSpeedInfoConversion(msg_ptr->chassis_info, proto_ptr->mutable_vehicle_speed_info());
-  VehicleBodyInfoConversion(msg_ptr->veh_body_info, proto_ptr->mutable_vehicle_body_info());
   
-  proto_ptr->set_width(msg_ptr->prediction_obstacle.perception_obstacle.width);
-  proto_ptr->set_length(msg_ptr->prediction_obstacle.perception_obstacle.length);
-  double speed = std::hypot(msg_ptr->prediction_obstacle.perception_obstacle.velocity.x, 
-                            msg_ptr->prediction_obstacle.perception_obstacle.velocity.y);
-  double acceleration = msg_ptr->prediction_obstacle.perception_obstacle.acceleration.x;
+  proto_ptr->set_id(msg.id);
+
+  proto_ptr->mutable_global_localize_state()->set_x(msg.global_localize_state.x);
+  proto_ptr->mutable_global_localize_state()->set_y(msg.global_localize_state.y);
+  proto_ptr->mutable_global_localize_state()->set_theta(msg.global_localize_state.theta);
+
+  ControlConversion(msg.control_command, proto_ptr->mutable_control_command());
+
+  BrakeInfoConversion(msg.chassis_info, proto_ptr->mutable_brake_info());
+  ThrottleInfoConversion(msg.chassis_info, proto_ptr->mutable_throttle_info());
+  SteerInfoConversion(msg.chassis_info, proto_ptr->mutable_steer_info());
+  VehicleSpeedInfoConversion(msg.chassis_info, proto_ptr->mutable_vehicle_speed_info());
+  VehicleBodyInfoConversion(msg.veh_body_info, proto_ptr->mutable_vehicle_body_info());
+  
+  proto_ptr->set_width(msg.prediction_obstacle.perception_obstacle.width);
+  proto_ptr->set_length(msg.prediction_obstacle.perception_obstacle.length);
+  double speed = std::hypot(msg.prediction_obstacle.perception_obstacle.velocity.x, 
+                            msg.prediction_obstacle.perception_obstacle.velocity.y);
+  double acceleration = msg.prediction_obstacle.perception_obstacle.acceleration.x;
 
   proto_ptr->set_speed(speed);
   proto_ptr->set_accelerate(acceleration);
 
   proto_ptr->clear_prediction_trajectory();
   
-  for (const auto& traj : msg_ptr->prediction_obstacle.prediction_trajectory) {
+  int i = 0;
+  for (const auto& traj : msg.prediction_obstacle.prediction_trajectory) {
     proto_ptr->set_maneuver_type(traj.maneuver_type);
     for (const auto& pt : traj.trajectory) {
       auto proto_obj = proto_ptr->add_prediction_trajectory();
       TrajectoryPointConversion(pt, proto_obj);
+
+      if (i == 0) {
+        proto_ptr->mutable_global_localize_state()->set_x(pt.path_point.x);
+        proto_ptr->mutable_global_localize_state()->set_y(pt.path_point.y);
+        proto_ptr->mutable_global_localize_state()->set_theta(pt.path_point.theta);
+      }
+      ++i;
     }
   }
 
-  HmiVehicleConfigConversion(msg_ptr->pred_v2v_hmi_veh_conf, proto_ptr->mutable_vehicle_config());
+  HmiVehicleConfigConversion(msg.pred_v2v_hmi_veh_conf, proto_ptr->mutable_vehicle_config());
 }
 
 void HmiVehicleConfigConversion(

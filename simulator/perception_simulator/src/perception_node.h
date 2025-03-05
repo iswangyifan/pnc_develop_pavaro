@@ -17,6 +17,7 @@
 #include "perception_em_msgs/msg/em_obstacles.hpp"
 #include "perception_em_msgs/msg/prediction_obstacles.hpp"
 #include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
+#include "perception_em_msgs/msg/prediction_lead_vehicles.hpp"
 #include "platoon_control_msgs/msg/platoon_state.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "simulator/common/hdmap_interface/hdmap_interface.h"
@@ -68,7 +69,7 @@ class PerceptionNode : public rclcpp::Node {
   void UpdateLeadVehicleInitState(
       double* const x, double* const y, double* const theta);
 
-  void PublishPredicitonLeadVehicle();
+  void PublishPredicitonLeadVehicles();
 
   void PublishPSMState();
 
@@ -82,8 +83,8 @@ class PerceptionNode : public rclcpp::Node {
   rclcpp::Publisher<perception_em_msgs::msg::EmObstacles>::SharedPtr
       em_object_pub_;
 
-  rclcpp::Publisher<perception_em_msgs::msg::PredictionLeadVehicle>::SharedPtr
-      pre_lead_vehicle_pub_;
+  rclcpp::Publisher<perception_em_msgs::msg::PredictionLeadVehicles>::SharedPtr
+      pre_lead_vehicles_pub_;
 
   rclcpp::Publisher<platoon_control_msgs::msg::PlatoonState>::SharedPtr
       psc_pub_;
