@@ -137,7 +137,8 @@ bool Planning::Process(const LocalView& local_view,
       *local_view_.platoon_state,
       *local_view_.lead_vehicles);
   // Pattern Fsm and Platton Fsm
-  PatternFsm::Instance()->Update(*local_view_.platoon_state);
+  PatternFsm::Instance()->Update(*local_view_.platoon_state,
+                                 *local_view_.lead_vehicles);
 
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant

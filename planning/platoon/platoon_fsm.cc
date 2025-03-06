@@ -4,6 +4,7 @@
 
 #include "platoon/platoon_fsm.h"
 #include "platoon/lead_vehicle.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace planning {
@@ -69,7 +70,8 @@ bool PatternFsm::Init(const std::shared_ptr<PlanningInternal>& internal) {
   return true;
 }
 
-bool PatternFsm::Update(const pnc::PlatoonState& platoon_state) {
+bool PatternFsm::Update(const pnc::PlatoonState& platoon_state,
+                        const pnc::LeadVehicles& lead_vehicles) {
   ADEBUG << "platoon_state: " << platoon_state.state();
   if (pattern_type_ == PatternType::AUTONOMY) {
     if ((platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_MANOEUVRE ||
@@ -92,6 +94,8 @@ bool PatternFsm::Update(const pnc::PlatoonState& platoon_state) {
     platoon_fsm_.Update(platoon_state);
   }
 
+  CalculateDistanceToFirstLeader(lead_vehicles);
+
   return true;
 }
 
@@ -103,6 +107,29 @@ PlatoonMode PatternFsm::platoon_mode() const {
   return platoon_fsm_.platoon_mode();
 }
 
+void PatternFsm::CalculateDistanceToFirstLeader(
+    const pnc::LeadVehicles& lead_vehicles) {
+  pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+  double ego_x = truck_state.tractor_state().x();
+  double ego_y = truck_state.tractor_state().y();
+  double distance = 0.0;
+
+  int leader_id = 99990;
+  double leader_x = ego_x;
+  double leader_y = ego_y;
+  for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
+    if (lead_vehicle.id() == leader_id) {
+      leader_x = lead_vehicle.global_localize_state().x();
+      leader_y = lead_vehicle.global_localize_state().y();
+    }
+  }
+  distance = std::hypot(ego_x - leader_x, ego_y - leader_y);
+  ADEBUG << "distance_to_leader: " << distance;
+  internal_->mutable_planning_status()
+      ->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_distance_to_leader(distance);
+}
 
 } // namespace planning
 } // namespace deepway

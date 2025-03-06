@@ -12,6 +12,7 @@
 #include "pattern.pb.h"
 #include "platoon.pb.h"
 #include "platoon_state.pb.h"
+#include "lead_vehicle.pb.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/file/file.h"
 #include "common/logger/logger.h"
@@ -46,11 +47,14 @@ class PatternFsm {
 
   bool Init(const std::shared_ptr<PlanningInternal>& internal);
 
-  bool Update(const pnc::PlatoonState& platoon_state);
+  bool Update(const pnc::PlatoonState& platoon_state,
+              const pnc::LeadVehicles& lead_vehicles);
 
   PatternType pattern_type() const;
 
   PlatoonMode platoon_mode() const;
+
+  void CalculateDistanceToFirstLeader(const pnc::LeadVehicles& lead_vehicles);
 
  private:
   std::shared_ptr<PlanningInternal> internal_;
