@@ -100,7 +100,8 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
                     ->status() == LaneBreakDeciderStatus::FOLLOW ? 5.0 : 13.0;
     lon_dis_buffer = LeadVehicle::Instance()->obstacle_ptr()->st_boundary()
                          .longitudinal_distance_buffer() + debounce_buffer;
-    ADEBUG << "lon_dis_buffer: " << lon_dis_buffer;
+    ADEBUG << "delta_s: " << delta_s << ", lon_dis_buffer: " << lon_dis_buffer;
+    ADEBUG << "has_stop: " << LeadVehicle::Instance()->obstacle_ptr()->longitudinal_decision().has_stop();
     if (LeadVehicle::Instance()->obstacle_ptr()->longitudinal_decision().has_stop() 
          && delta_s <= lon_dis_buffer) {
       ADEBUG << "LeadVehicle epb_status: "
@@ -108,7 +109,8 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
       if (LeadVehicle::Instance()->brake_info().epb_status() ==
               pnc::BrakeInfo::APPLIED ||
           PatternFsm::Instance()->platoon_mode() ==
-              PlatoonMode::TAIL_DEPARTURE) {
+              PlatoonMode::TAIL_DEPARTURE ||
+          PatternFsm::Instance()->platoon_mode() == PlatoonMode::TAIL_JOINING) {
         has_final_stop_point = true;
       } else {
         has_stop_obs = true;
