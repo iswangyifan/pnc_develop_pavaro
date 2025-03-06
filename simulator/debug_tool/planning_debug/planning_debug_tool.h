@@ -38,7 +38,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 #include "visualization_msgs/msg/marker_array.hpp"
-#include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
+#include "perception_em_msgs/msg/prediction_lead_vehicles.hpp"
 #include "platoon_control_msgs/msg/platoon_state.hpp"
 #include "planning_msgs/msg/reference_lines.hpp"
 #include "control_msgs/msg/control.hpp"
@@ -178,7 +178,7 @@ class DebugTool : public rclcpp::Node {
                       std::placeholders::_1));
 
     prediction_lead_vehicle_sub_ =
-        this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicle>(
+        this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicles>(
             "/perception/em/predictionleadervehicle", 1,
             std::bind(&DebugTool::PredictionLeadVehicleCallback, this,
                       std::placeholders::_1));
@@ -316,7 +316,7 @@ class DebugTool : public rclcpp::Node {
       const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg);
 
   void PredictionLeadVehicleCallback(
-      const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg);
+      const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg);
 
   void RoutingCallback(const routing_msgs::msg::RoutingInfo msg);
 
@@ -411,7 +411,7 @@ class DebugTool : public rclcpp::Node {
       em_obstacles_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
       prediction_obstacles_sub_;
-  rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicle>::SharedPtr
+  rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicles>::SharedPtr
   prediction_lead_vehicle_sub_;
   rclcpp::Subscription<platoon_control_msgs::msg::PlatoonState>::SharedPtr psm_sub_;
   rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr v2v_lead_loc_sub_;
@@ -493,7 +493,8 @@ class DebugTool : public rclcpp::Node {
   std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
 
-  std::unique_ptr<perception_em_msgs::msg::PredictionLeadVehicle> pre_lead_vehicle_ = nullptr;
+  std::unique_ptr<perception_em_msgs::msg::PredictionLeadVehicles> pre_lead_vehicle_ = nullptr;
+  std::unique_ptr<perception_em_msgs::msg::PredictionLeadVehicle> lead_vehicle_ = nullptr;
   std::unique_ptr<platoon_control_msgs::msg::PlatoonState> psm_state_ = nullptr;
   std::unique_ptr<localization_msgs::msg::LocalizeOutput> v2v_lead_veh_loc_ = nullptr;
 

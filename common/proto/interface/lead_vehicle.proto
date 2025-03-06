@@ -11,7 +11,6 @@ import "prediction_obstacle.proto";
 import "control.proto";
 
 message LeadVehicle {
-  optional Header header = 1;
   optional int32 id = 2;
   optional LocalizationPose global_localize_state = 3;
   
@@ -36,4 +35,10 @@ message HmiVehicleConfig {
   optional bool towing = 1 [default = false];
   optional double weight = 2 [default = 0.0];
   optional string vehicle_id = 3;
+}
+
+message LeadVehicles {
+  optional Header header = 1;
+  repeated LeadVehicle lead_vehicles = 2;
+  optional HmiVehicleConfig vehicle_config = 3;
 }

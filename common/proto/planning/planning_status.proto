@@ -48,6 +48,7 @@ message JoinPlatoonStatus {
   optional double front_bumper_distance = 4; // front bumper distance between leading vehicel and ego vehicle, m
   optional bool is_in_same_lane = 5; // if leading vehicel and ego vehicle are in the same lane
   optional bool has_blocking_obstacles = 6; // if there are obstacles between leading vehicel and ego vehicle
+  optional double distance_to_leader = 7; // distance to platoon leader
 }
 
 message LaneChangeStatus {

@@ -69,6 +69,7 @@
 #include "platoon_state.pb.h"
 #include "platoon_control_msgs/msg/platoon_state.hpp"
 #include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
+#include "perception_em_msgs/msg/prediction_lead_vehicles.hpp"
 
 #include "hmi_msgs/msg/hmi_vehicle_config.hpp"
 
@@ -243,8 +244,12 @@ void HNPStatusConversion(
     HNPStatus* const proto_ptr);
 
 // platoon message conversion
+void LeadVehiclesConversion(
+    const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr,
+    LeadVehicles* const proto_ptr);
+
 void LeadVehicleConversion(
-    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg_ptr,
+    const perception_em_msgs::msg::PredictionLeadVehicle& msg,
     LeadVehicle* const proto_ptr);
 
 // void FollowVehiclesConversion(

@@ -93,6 +93,8 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
         proto.platooning_status()
             .join_platoon_status()
             .has_blocking_obstacles();
+    msg_ptr->join_platoon_status.distance_to_leader =
+        proto.platooning_status().join_platoon_status().distance_to_leader();
   }
 
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {

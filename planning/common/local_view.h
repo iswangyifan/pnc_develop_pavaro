@@ -40,7 +40,7 @@ struct LocalView {
   static inline std::shared_mutex hnp_status_mutex = {};
   static inline std::shared_mutex lane_change_by_panel_mutex = {};
   static inline std::shared_mutex traffic_lights_mutex = {};
-  static inline std::shared_mutex lead_vehicle_mutex = {};
+  static inline std::shared_mutex lead_vehicles_mutex = {};
   static inline std::shared_mutex follow_vehicle_mutex = {};
   static inline std::shared_mutex platoon_state_mutex = {};
 
@@ -53,7 +53,7 @@ struct LocalView {
   std::shared_ptr<pnc::HNPStatus> HNP_status;
   std::shared_ptr<LaneChangeByPaddle> lane_change_by_paddle;
   std::shared_ptr<pnc::TrafficLights> traffic_lights;
-  std::shared_ptr<pnc::LeadVehicle> lead_vehicle;
+  std::shared_ptr<pnc::LeadVehicles> lead_vehicles;
   std::shared_ptr<pnc::FollowVehicle> follow_vehicle;
   std::shared_ptr<pnc::PlatoonState> platoon_state;
   
@@ -138,13 +138,13 @@ struct LocalView {
             std::make_shared<pnc::TrafficLights>(*(local_view.traffic_lights));
       }
     }
-    if (local_view.lead_vehicle) {
-      std::shared_lock<std::shared_mutex> lock(lead_vehicle_mutex);
-      if (this->lead_vehicle) {
-        *(this->lead_vehicle) = *(local_view.lead_vehicle);
+    if (local_view.lead_vehicles) {
+      std::shared_lock<std::shared_mutex> lock(lead_vehicles_mutex);
+      if (this->lead_vehicles) {
+        *(this->lead_vehicles) = *(local_view.lead_vehicles);
       } else {
-        this->lead_vehicle =
-            std::make_shared<pnc::LeadVehicle>(*(local_view.lead_vehicle));
+        this->lead_vehicles =
+            std::make_shared<pnc::LeadVehicles>(*(local_view.lead_vehicles));
       }
     }
     if (local_view.follow_vehicle) {

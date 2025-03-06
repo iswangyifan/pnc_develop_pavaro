@@ -12,6 +12,7 @@
 #include "common/third_party/dubins/dubins.h"
 #include "common/time/time.h"
 #include "common/util/truck_helper.h"
+#include "common/alarm.h"
 
 namespace deepway {
 namespace planning {
@@ -23,17 +24,45 @@ namespace {
   using SLPoint = pnc::SLPoint;
 }
 
+pnc::LeadVehicle LeadVehicle::ChooseLeadVehicle(
+    const pnc::LeadVehicles& lead_vehicles,
+    const pnc::PlatoonState& platoon_state) {
+  int lead_vehicle_id = 99990;
+  if (platoon_state.has_vehicle_pos()) {
+    lead_vehicle_id = int(99990) + platoon_state.vehicle_pos() - 1;
+  }
+
+  for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
+    if (lead_vehicle_id == lead_vehicle.id()) {
+      return lead_vehicle;
+    }
+  }
+
+  for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
+    if (int(99990) == lead_vehicle.id()) {
+      Alarm::Instance()->AddErrorType(ErrorType::kLeadVehiclesError);
+      return lead_vehicle;
+    }
+  }
+
+  pnc::LeadVehicle res;
+  return res;
+}
+
 void LeadVehicle::UpdateInfo(
     const double planning_start_time,
-    const pnc::LeadVehicle& lead_vehicle) {
-  reference_line_ = ReferenceLine();
-  id_ = std::to_string(lead_vehicle.id());
-  lane_id_ = "";
-  info_ = lead_vehicle;
-  if (!info_.has_header() || !info_.header().has_timestamp_sec()) {
+    const pnc::LeadVehicles& lead_vehicles,
+    const pnc::PlatoonState& platoon_state) {
+  if (!lead_vehicles.has_header() || !lead_vehicles.header().has_timestamp_sec()) {
     reset();
     return;
   }
+  lead_vehicle_timestamp_ = lead_vehicles.header().timestamp_sec();
+
+  info_ = ChooseLeadVehicle(lead_vehicles, platoon_state);
+  reference_line_ = ReferenceLine();
+  id_ = std::to_string(info_.id());
+  lane_id_ = "";
 
   planning_start_time_ = planning_start_time;
   width_ = info_.width();
@@ -179,7 +208,7 @@ void LeadVehicle::HandlePoseHistory() {
 }
 
 void LeadVehicle::HandleSpeedHistory() {
-  SpeedInfo lv_speed(info_.header().timestamp_sec(), speed_, accelerate_);
+  SpeedInfo lv_speed(lead_vehicle_timestamp_, speed_, accelerate_);
   SpeedInfo ego_speed(planning_start_time_, 
                       TruckStateProvider::speed(), 
                       TruckStateProvider::acceleration());
@@ -336,12 +365,6 @@ bool LeadVehicle::IsLeadVehicleLegal() {
 }
 
 void LeadVehicle::set_prediction_trajectory() {
-  if (!info_.has_header() || !info_.header().has_timestamp_sec()) {
-    prediction_trajectroy_.clear();
-    is_valided_ = false;
-    return;
-  }
-
   if (IsLeadVehicleLegal() == false) {
     prediction_trajectroy_.clear();
     is_valided_ = false;
@@ -349,11 +372,10 @@ void LeadVehicle::set_prediction_trajectory() {
   }
 
   // AlignPredictionTime
-  double lead_vehicle_header_time = info_.header().timestamp_sec();
   int i = 0;
   double last_x, last_y, last_s;
   for (auto& point : *info_.mutable_prediction_trajectory()) {
-    point.set_relative_time(lead_vehicle_header_time + point.relative_time() -
+    point.set_relative_time(lead_vehicle_timestamp_ + point.relative_time() -
                             planning_start_time_);
     if (i == 0) {
       point.mutable_path_point()->set_s(0.0);

@@ -9,6 +9,7 @@
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 #include "platoon.pb.h"
+#include "lead_vehicle.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -16,7 +17,7 @@ namespace planning {
 class PlatoonInstruction {
  public:
   void Update(const pnc::PlatoonState& platoon_state,
-              const pnc::VehicleBodyInfo& vehicle_body_info) {
+              const pnc::LeadVehicles& lead_vehicles) {
     double target_speed = platoon_state.target_speed() > 0
                               ? platoon_state.target_speed() / 3.6
                               : FLAGS_default_cruise_speed;
@@ -29,6 +30,13 @@ class PlatoonInstruction {
     command_.set_time_headway(time_headway);
     command_.set_ego_vehicle_id(platoon_state.vehicle_id());
     command_.set_ego_position_in_platoon(platoon_state.vehicle_pos());
+
+    pnc::LeadVehicle lead_vehicle = ChooseLeadVehicle(lead_vehicles, platoon_state);
+    if (!lead_vehicle.has_vehicle_body_info()) {
+      command_.set_lane_change_direction(planning::PlatoonCommand::FORWARD);
+    }
+
+    auto vehicle_body_info = lead_vehicle.vehicle_body_info();
 
     if (!vehicle_body_info.left_turn_signal() &&
         !vehicle_body_info.right_turn_signal()) {
@@ -53,6 +61,31 @@ class PlatoonInstruction {
 
   PlatoonCommand command() {
     return command_;
+  }
+
+ private:
+  pnc::LeadVehicle ChooseLeadVehicle(
+      const pnc::LeadVehicles& lead_vehicles,
+      const pnc::PlatoonState& platoon_state) {
+    int lead_vehicle_id = 99990;
+    if (platoon_state.has_vehicle_pos()) {
+      lead_vehicle_id = int(99990) + platoon_state.vehicle_pos() - 1;
+    }
+
+    for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
+      if (lead_vehicle_id == lead_vehicle.id()) {
+        return lead_vehicle;
+      }
+    }
+
+    for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
+      if (int(99990) == lead_vehicle.id()) {
+        return lead_vehicle;
+      }
+    }
+
+    pnc::LeadVehicle res;
+    return res;
   }
   
  private:

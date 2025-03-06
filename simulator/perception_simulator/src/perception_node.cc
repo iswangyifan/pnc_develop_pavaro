@@ -175,8 +175,8 @@ void PerceptionNode::InitParam() {
 
   // for platton
   if (platoon_mode_) {
-    pre_lead_vehicle_pub_ = 
-      this->create_publisher<perception_em_msgs::msg::PredictionLeadVehicle>(
+    pre_lead_vehicles_pub_ = 
+      this->create_publisher<perception_em_msgs::msg::PredictionLeadVehicles>(
         "/perception/em/predictionleadervehicle", 1);
 
     psc_pub_ = 
@@ -217,7 +217,7 @@ void PerceptionNode::ObjectTimerCallback() {
 
   if (platoon_mode_) {
     UpdateLeadVehicle();
-    PublishPredicitonLeadVehicle();
+    PublishPredicitonLeadVehicles();
     PublishPSMState();
   }
 
@@ -912,16 +912,17 @@ void PerceptionNode::UpdateLeadVehicle() {
   lead_vehicle_sim_.Update();
 }
 
-void PerceptionNode::PublishPredicitonLeadVehicle() {
+void PerceptionNode::PublishPredicitonLeadVehicles() {
   if (publish_pred_traj_) {
     auto lead_vehicle_ptr = lead_vehicle_sim_.object();
 
-    perception_em_msgs::msg::PredictionLeadVehicle pre_lead_vehicle;
-    pre_lead_vehicle.common_header.timestamp_sec = pnc::Time::NowInSeconds();
+    perception_em_msgs::msg::PredictionLeadVehicles pre_lead_vehicles;
+    pre_lead_vehicles.common_header.timestamp_sec = pnc::Time::NowInSeconds();
     static int pre_lead_vehicle_seq_num = 1;
-    pre_lead_vehicle.common_header.sequence_num = pre_lead_vehicle_seq_num++;
-    pre_lead_vehicle.common_header.module_name = "prediction";
+    pre_lead_vehicles.common_header.sequence_num = pre_lead_vehicle_seq_num++;
+    pre_lead_vehicles.common_header.module_name = "prediction";
 
+    perception_em_msgs::msg::PredictionLeadVehicle pre_lead_vehicle;
     pre_lead_vehicle.id = lead_vehicle_ptr->id;
     pre_lead_vehicle.global_localize_state.x = lead_vehicle_ptr->local_x;
     pre_lead_vehicle.global_localize_state.y = lead_vehicle_ptr->local_y;
@@ -1001,7 +1002,10 @@ void PerceptionNode::PublishPredicitonLeadVehicle() {
 
     pre_lead_vehicle.prediction_obstacle = po;
 
-    pre_lead_vehicle_pub_->publish(std::move(pre_lead_vehicle));
+    pre_lead_vehicles.pred_hmi_veh_conf = pre_lead_vehicle.pred_v2v_hmi_veh_conf;
+    pre_lead_vehicles.prediction_lead_vehicle.push_back(pre_lead_vehicle);
+
+    pre_lead_vehicles_pub_->publish(std::move(pre_lead_vehicles));
   } 
 }
 

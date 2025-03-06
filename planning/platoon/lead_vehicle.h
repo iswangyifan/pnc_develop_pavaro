@@ -28,6 +28,7 @@
 #include "common/obstacle/obstacle.h"
 #include "common/math/box2d.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "platoon_state.pb.h"
 
 
 namespace deepway {
@@ -122,7 +123,8 @@ class LeadVehicle {
 
   void UpdateInfo(
       const double planning_start_time,
-      const pnc::LeadVehicle& lead_vehicle);
+      const pnc::LeadVehicles& lead_vehicles,
+      const pnc::PlatoonState& platoon_state);
   
   // lane of lead vehicle
   std::string lane_id() const {
@@ -245,6 +247,10 @@ class LeadVehicle {
   }
 
  private:
+  pnc::LeadVehicle ChooseLeadVehicle(
+      const pnc::LeadVehicles& lead_vehicles,
+      const pnc::PlatoonState& platoon_state);
+
   void CreateObstacle();
 
   void set_current_localize();
@@ -406,6 +412,7 @@ class LeadVehicle {
   double planning_start_time_;
   bool is_valided_ = true;
   pnc::LeadVehicle info_;
+  double lead_vehicle_timestamp_ = 0.0;
 
   pnc::Box2d box_;
   // Obstacle obstacle_;
