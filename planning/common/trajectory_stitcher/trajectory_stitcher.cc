@@ -58,8 +58,9 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     return ComputeReinitStitchingTrajectory(truck_state);
   }
 
+  constexpr double time_buffer = -0.03;
   if (time_matched_index == 0 &&
-      veh_relative_time < prev_trajectory->StartPoint().relative_time()) {
+      veh_relative_time - prev_trajectory->StartPoint().relative_time() < time_buffer) {
     AINFO << "current time smaller than the previous trajectory's first time";
     *replan = true;
     *replan_reason = "current_time_smaller";
