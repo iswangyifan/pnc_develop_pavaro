@@ -238,9 +238,9 @@ bool PathDecider::MakeStaticObstacleDecision(
 
 bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
                                          const double& ego_front_s) {
-  if (!LeadVehicle::Instance()->is_valided() ||
+  if (!LeadVehicle::Instance()->is_valided() /* ||
       internal_->planning_status().platooning_status().pattern_type() ==
-          PatternType::AUTONOMY) {
+          PatternType::AUTONOMY*/) {
     ADEBUG << "lead vehicle is invalid";
     return false;
   }
