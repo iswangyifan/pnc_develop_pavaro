@@ -2321,7 +2321,7 @@ void DebugTool::PublishChassisOverlayText() {
   if (lead_vehicle_) {
     double speed = std::hypot(lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.x, 
                               lead_vehicle_->prediction_obstacle.perception_obstacle.velocity.y);
-    double acceleration = lead_vehicle_->prediction_obstacle.perception_obstacle.acceleration.x;
+    double acceleration = lead_vehicle_->chassis_info.acceleration;
     // if (v2v_lead_veh_loc_) {
     //   acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
     // }
