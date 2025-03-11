@@ -212,7 +212,7 @@ const double TruckStateProvider::GetComfortableAcceleration(const bool is_fully_
   if (is_fully_loaded) {
     confortable_acceleration_capacity = 0.4;
   } else {
-    confortable_acceleration_capacity = 0.8;
+    confortable_acceleration_capacity = 1.5;
   }
   return confortable_acceleration_capacity;
 }
