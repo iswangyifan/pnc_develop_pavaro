@@ -210,7 +210,7 @@ const double TruckStateProvider::GetComfortableAcceleration(const bool is_fully_
       std::pair<double, double>(speed_kph, weight_t));
   ADEBUG << "confortable acceletation capacity : " << confortable_acceleration_capacity;
   if (is_fully_loaded) {
-    confortable_acceleration_capacity = 0.4;
+    confortable_acceleration_capacity = 0.8;
   } else {
     confortable_acceleration_capacity = 1.5;
   }
