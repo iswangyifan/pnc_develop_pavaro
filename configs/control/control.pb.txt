@@ -29,62 +29,62 @@ truck_state_config {
     scheduler {
       speed_kph: 30
       weight_t: 11.4
-      max_acceleration: 1.0
+      max_acceleration: 1.5
     }
     scheduler {
       speed_kph: 30
       weight_t: 17.3
-      max_acceleration: 1.0
+      max_acceleration: 1.5
     }
     scheduler {
       speed_kph: 30
       weight_t: 33.1
-      max_acceleration: 1.0
+      max_acceleration: 1.5
     }
     scheduler {
       speed_kph: 30
       weight_t: 49
-      max_acceleration: 1.0
+      max_acceleration: 1.5
     }
     scheduler {
       speed_kph: 34
       weight_t: 11.4
-      max_acceleration: 0.6
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 34
       weight_t: 17.3
-      max_acceleration: 0.6
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 34
       weight_t: 33.1
-      max_acceleration: 0.6
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 34
       weight_t: 49
-      max_acceleration: 0.6
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 38
       weight_t: 11.4
-      max_acceleration: 0.6
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 38
       weight_t: 17.3
-      max_acceleration: 0.6
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 38
       weight_t: 33.1
-      max_acceleration: 0.6
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 38
       weight_t: 49
-      max_acceleration: 0.6
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 42
