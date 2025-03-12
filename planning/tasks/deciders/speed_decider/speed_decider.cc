@@ -1121,8 +1121,12 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs_t0 = s_obs;
   double s_ref_t0 = safe_distance + v * thw;
 
-  double max_speed_limit = 
-      frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
+  double max_speed_limit = 120 / 3.6;
+  if (frame_->GetCurrentReferenceLineInfo() != nullptr) {
+    max_speed_limit = frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
+  } else {
+    max_speed_limit = reference_line_info_->reference_line().max_speed_limit();
+  }
 
   for (int i = 0; i <= dimension_t; i++) {
     double t = i * unit_t;
