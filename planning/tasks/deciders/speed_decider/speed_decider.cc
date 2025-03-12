@@ -87,8 +87,7 @@ bool SpeedDecider::Process(
   is_simulation_completed_ = false;
 
   // platoon information
-  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
-      internal_->planning_status().platooning_status().platoon_mode() == PlatoonMode::FOLLOW_MODE) {
+  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
     auto command = PlatoonInstruction::Instance()->command();
     ADEBUG << "target_speed, s0, thw: " << command.target_speed()
           << ", " << command.min_safe_following_distance()
@@ -862,6 +861,19 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
   ADEBUG << "ego_end_s: " << ego_end_s;
 
+  // get platoon leadding vechile position
+  SLBoundary platoon_leader_sl_boundary;
+  double platoon_obs_start_s = 300.0;
+  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
+    if(reference_line_info_->reference_line().GetSLBoundary(
+        LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+        &platoon_leader_sl_boundary)) {
+      platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
+    }
+  }
+  double platoon_s_obs = platoon_obs_start_s - ego_end_s;
+  ADEBUG << "platoon_s_obs: " << platoon_s_obs;
+
   // get leading vehicle
   Obstacle* leading_vehicle = nullptr;
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
@@ -1109,6 +1121,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs_t0 = s_obs;
   double s_ref_t0 = safe_distance + v * thw;
 
+  double max_speed_limit = 
+      frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
+
   for (int i = 0; i <= dimension_t; i++) {
     double t = i * unit_t;
     if (i > 0) {
@@ -1119,16 +1134,30 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                                            frame_->planning_start_point().v(), 
                                            frame_->planning_start_point().a());
       // ADEBUG << "t, speed_limit, min_speed: " << i * unit_t << ", " << v_limit << ", " << min_speed;
-      v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0);
-      const double s_buffer = 3.0;
-      double s_ref = safe_distance + v * thw;
-      if (leading_vehicle != nullptr && 
-          leading_vehicle->is_lead_vehicle() && 
-          frame_->planning_start_point().v() >= 
-              (reference_line_info_->cruise_speed() - 10 / 3.6) &&
-          s_obs > s_ref + s_buffer) {
-        v_ref = std::fmax(v_ref, v_obs * 1.5);
+      v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0); // target_speed
+      if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
+          leading_vehicle != nullptr && 
+          frame_->planning_start_point().v() >= 30 / 3.6) {
+        // if (leading_vehicle->is_lead_vehicle()) {
+        //   double s_ref = safe_distance + v * thw;
+        //   double v_temp = v_obs + (s_obs - s_ref) * 0.1;
+        //   v_ref = std::fmax(v_ref, v_temp);
+        //   ADEBUG << "领航车模式";
+        // } else {
+        //   double s_ref = PlatoonInstruction::Instance()->command().min_safe_following_distance() +
+        //       v * PlatoonInstruction::Instance()->command().time_headway();
+        //   double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() + (platoon_s_obs - s_ref) * 0.1;
+        //   v_ref = std::fmax(v_ref, v_temp);
+        //   ADEBUG << "非领航车模式";
+        // }
+        double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() * 1.5;
+        if (LeadVehicle::Instance()->obstacle_ptr()->speed() <= max_speed_limit) {
+          v_temp = std::fmin(v_temp, max_speed_limit);
+        }
+        v_ref = std::fmax(v_ref, v_temp);
+        // if (i % 10 == 0) ADEBUG << "编队模式特殊处理";
       }
+      if (i % 10 == 0) ADEBUG << "v_ref: " << v_ref;
 
       // reference distance, <s, v>
       if (t <= s_limit_end_t && i < s_v_limit.size() && 

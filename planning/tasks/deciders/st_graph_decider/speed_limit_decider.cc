@@ -63,7 +63,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
     double speed_limit_from_reference_line = 120.0 / 3.6;
     if (FLAGS_enable_map_speed_limit &&
       (internal_->planning_status().platooning_status().pattern_type() != PatternType::PLATOON ||
-      internal_->planning_status().platooning_status().platoon_mode() != PlatoonMode::FOLLOW_MODE)) {
+       internal_->planning_status().platooning_status().platoon_mode() != PlatoonMode::FOLLOW_MODE)) {
       if (!reference_line.GetSpeedLimitFromS(frenet_point_s,
                                            &speed_limit_from_reference_line)) {
         AERROR << "Error in get frenet points speed limit";

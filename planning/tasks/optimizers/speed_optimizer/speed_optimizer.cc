@@ -282,6 +282,8 @@ bool SpeedOptimizer::Process(
 
   // ds_bounds
   // static std::vector<std::pair<double, double>> ds_bounds;
+  double max_speed_limit = 
+      frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
   ds_bounds_.clear();
   double speed_limit;
   for (int i = 0; i < num_of_knots; i++) {
@@ -294,12 +296,14 @@ bool SpeedOptimizer::Process(
     //        << speed_limit << ", " << min_speed;
     double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
-    if (target_obstacle_ != nullptr && 
-        target_obstacle_->is_lead_vehicle() &&
-        st_graph_data.init_point().v() >= 
-            (reference_line_info_->cruise_speed() - 10 / 3.6)) {
-      double obs_v = target_obstacle_->speed();
-      upper_bound = std::fmax(upper_bound, obs_v * 1.5);
+    if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
+        target_obstacle_ != nullptr && 
+        st_graph_data.init_point().v() >= 30 / 3.6) {
+      double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() * 1.5;
+      if (LeadVehicle::Instance()->obstacle_ptr()->speed() <= max_speed_limit) {
+          v_temp = std::fmin(v_temp, max_speed_limit);
+      }
+      upper_bound = std::fmax(upper_bound, v_temp);
       // ADEBUG << "platoon-speed optimizer-no speed limit";
     }
     ds_bounds_.emplace_back(0.0, upper_bound);
