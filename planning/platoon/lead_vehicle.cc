@@ -405,10 +405,11 @@ void LeadVehicle::set_prediction_trajectory() {
   
   // setter
   int num = static_cast<int>(info_.prediction_trajectory().size());
+  num = std::max(0, num - 1);
   prediction_trajectroy_.resize(num);
   // double start_s = prediction_trajectroy_.empty() ? 0.0 : prediction_trajectroy_.front().path_point().s();
   for (int i = 0; i < num; ++i) {
-    prediction_trajectroy_[i] = info_.prediction_trajectory()[i];
+    prediction_trajectroy_[i] = info_.prediction_trajectory()[i + 1];
     // Do not do this!
     // prediction_trajectroy_[i].mutable_path_point()->set_s(
     //     prediction_trajectroy_[i].path_point().s() - start_s);
