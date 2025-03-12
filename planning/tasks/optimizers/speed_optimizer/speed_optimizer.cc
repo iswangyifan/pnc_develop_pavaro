@@ -282,8 +282,12 @@ bool SpeedOptimizer::Process(
 
   // ds_bounds
   // static std::vector<std::pair<double, double>> ds_bounds;
-  double max_speed_limit = 
-      frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
+  double max_speed_limit = 120 / 3.6;
+  if (frame_->GetCurrentReferenceLineInfo() != nullptr) {
+    max_speed_limit = frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
+  } else {
+    max_speed_limit = reference_line_info_->reference_line().max_speed_limit();
+  }
   ds_bounds_.clear();
   double speed_limit;
   for (int i = 0; i < num_of_knots; i++) {
