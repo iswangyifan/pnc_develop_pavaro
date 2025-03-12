@@ -247,9 +247,10 @@ class LeadVehicle {
   }
 
  private:
-  pnc::LeadVehicle ChooseLeadVehicle(
+  bool ChooseLeadVehicle(
       const pnc::LeadVehicles& lead_vehicles,
-      const pnc::PlatoonState& platoon_state);
+      const pnc::PlatoonState& platoon_state,
+      pnc::LeadVehicle* const lead_vehicle_ptr);
 
   void CreateObstacle();
 

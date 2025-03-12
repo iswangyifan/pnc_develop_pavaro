@@ -24,9 +24,14 @@ namespace {
   using SLPoint = pnc::SLPoint;
 }
 
-pnc::LeadVehicle LeadVehicle::ChooseLeadVehicle(
+bool LeadVehicle::ChooseLeadVehicle(
     const pnc::LeadVehicles& lead_vehicles,
-    const pnc::PlatoonState& platoon_state) {
+    const pnc::PlatoonState& platoon_state,
+    pnc::LeadVehicle* const lead_vehicle_ptr) {
+  if (lead_vehicle_ptr == nullptr) {
+    return false;
+  }
+
   int lead_vehicle_id = 99990;
   if (platoon_state.has_vehicle_pos()) {
     lead_vehicle_id = int(99990) + platoon_state.vehicle_pos() - 1;
@@ -34,19 +39,12 @@ pnc::LeadVehicle LeadVehicle::ChooseLeadVehicle(
 
   for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
     if (lead_vehicle_id == lead_vehicle.id()) {
-      return lead_vehicle;
+      *lead_vehicle_ptr = lead_vehicle;
+      return true;
     }
   }
 
-  for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
-    if (int(99990) == lead_vehicle.id()) {
-      Alarm::Instance()->AddErrorType(ErrorType::kLeadVehiclesError);
-      return lead_vehicle;
-    }
-  }
-
-  pnc::LeadVehicle res;
-  return res;
+  return false;
 }
 
 void LeadVehicle::UpdateInfo(
@@ -59,7 +57,11 @@ void LeadVehicle::UpdateInfo(
   }
   lead_vehicle_timestamp_ = lead_vehicles.header().timestamp_sec();
 
-  info_ = ChooseLeadVehicle(lead_vehicles, platoon_state);
+  if (!ChooseLeadVehicle(lead_vehicles, platoon_state, &info_)) {
+    reset();
+    return;
+  }
+
   reference_line_ = ReferenceLine();
   id_ = std::to_string(info_.id());
   lane_id_ = "";
