@@ -97,7 +97,7 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     const double debounce_buffer =
         internal_->mutable_planning_status()
                     ->mutable_lane_break_decider_status()
-                    ->status() == LaneBreakDeciderStatus::FOLLOW ? 5.0 : 13.0;
+                    ->status() == LaneBreakDeciderStatus::FOLLOW ? 10.0 : 18.0;
     lon_dis_buffer = LeadVehicle::Instance()->obstacle_ptr()->st_boundary()
                          .longitudinal_distance_buffer() + debounce_buffer;
     ADEBUG << "delta_s: " << delta_s << ", lon_dis_buffer: " << lon_dis_buffer;
