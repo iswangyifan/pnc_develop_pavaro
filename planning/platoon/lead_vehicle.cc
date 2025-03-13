@@ -33,7 +33,7 @@ bool LeadVehicle::ChooseLeadVehicle(
   }
 
   int lead_vehicle_id = 99990;
-  if (platoon_state.has_vehicle_pos()) {
+  if (platoon_state.has_vehicle_pos() && platoon_state.vehicle_pos() != -1) {
     lead_vehicle_id = int(99990) + platoon_state.vehicle_pos() - 1;
   }
 
@@ -43,6 +43,7 @@ bool LeadVehicle::ChooseLeadVehicle(
       return true;
     }
   }
+  AWARN << "cannot find lead vehicle by ego's order";
 
   return false;
 }
