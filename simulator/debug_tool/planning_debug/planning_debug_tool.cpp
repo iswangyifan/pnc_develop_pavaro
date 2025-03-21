@@ -2126,6 +2126,13 @@ void DebugTool::PublishPlanningOverlayText() {
       planning_ss << "FALSE";
     }
     planning_ss << "\n";
+    planning_ss << "epb_request: ";
+    if (planning_traj_->epb_request == true) {
+      planning_ss << "TRUE";
+    } else {
+      planning_ss << "FALSE";
+    }
+    planning_ss << "\n";
     planning_ss << std::setprecision(2)
                 << "target_speed: " << planning_traj_->target_speed << " ("
                 << std::fixed << std::setprecision(0) << planning_traj_->target_speed * 3.6
