@@ -70,6 +70,10 @@ class PiecewiseJerkSpeedOptimizer {
   inline const double weight_dds_slack() const { return weight_dds_slack_; }
   inline const double weight_ddds_slack() const { return weight_ddds_slack_; }
 
+  void set_terminal_constraints_flag(bool flag) {
+    terminal_constraints_flag_ = flag;
+  }
+
  protected:
   int num_of_knots_;
   double delta_t_;
@@ -101,6 +105,7 @@ class PiecewiseJerkSpeedOptimizer {
   double end_s_;
   double end_v_;
   bool has_end_constraint_ = false;
+  bool terminal_constraints_flag_ = false;
   double objectove_value_ = 0.0;
   double time_consumed_ = 0.0;
   

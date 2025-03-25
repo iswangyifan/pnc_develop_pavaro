@@ -5,6 +5,7 @@
 #ifndef PLANNING_TASKS_DECIDERS_SPEED_DECIDER_SPEED_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_SPEED_DECIDER_SPEED_DECIDER_H_
 
+#include "common/cybernetics/continuous_system.h"
 #include "common/math/polynomial_x_order.h"
 #include "object_decision.pb.h"
 #include "common/obstacle/obstacle.h"
@@ -89,6 +90,9 @@ class SpeedDecider : public Task {
 
   std::string pre_obs_id_ = "";
   double obs_start_time_ = 0.0;
+
+  std::shared_ptr<pnc::SystemModel> longitudinal_dynamics_model_;
+
 };
 
 }  // namespace planning
