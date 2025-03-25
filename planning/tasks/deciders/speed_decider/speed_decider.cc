@@ -1146,6 +1146,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   init_states << s_current, v, init_a, init_da;
   longitudinal_dynamics_model_->init_states(init_states);
 
+  double pre_s_state = 0.0;
+
   double max_speed_limit = 120 / 3.6;
   if (frame_->GetCurrentReferenceLineInfo() != nullptr) {
     max_speed_limit = frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
@@ -1336,13 +1338,18 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     Eigen::VectorXd acc_command = (Eigen::VectorXd(1) << a_desired).finished();
     longitudinal_dynamics_model_->do_step(acc_command, unit_t);
     Eigen::VectorXd states = longitudinal_dynamics_model_->get_states();
-    s_current = states(0);
-    v = states(1);
+    double s_state = states(0);
+    double v_state = states(1);
 
     // s_current += std::fmax(v * unit_t + 0.5 * a_desired * unit_t * unit_t, 0.0);
-    s_current = std::fmax(s_current, 0.0);
     // v += a_desired * unit_t;
-    v = std::fmax(v, 0.0);
+
+    double s_delta_state = s_state - pre_s_state;
+    s_delta_state = std::fmax(s_delta_state, 0.0);
+    s_current = std::fmax(pre_s_state + s_delta_state, 0.0);
+    pre_s_state = s_current;
+
+    v = std::fmax(v_state, 0.0);
 
     if (i != dimension_t) {
       // ADEBUG << "t, s_obs, v_obs, a_obs: " 
@@ -1486,13 +1493,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     pnc::SpeedPoint speed_point;
     speed_point.set_t(i * unit_t);
     speed_point.set_s(s_vec[i]);
-    if (i == 0) {
-      speed_point.set_v(v_vec[i]);
-      speed_point.set_a(a_vec[i]);
-    } else {
-      speed_point.set_v((s_vec[i] - s_vec[i-1]) / unit_t);
-      speed_point.set_a((v_vec[i] - v_vec[i-1]) / unit_t);
-    }
+    speed_point.set_v(v_vec[i]);
+    speed_point.set_a(a_vec[i]);
+    // if (i == 0) {
+    //   speed_point.set_v(v_vec[i]);
+    //   speed_point.set_a(a_vec[i]);
+    // } else {
+    //   speed_point.set_v((s_vec[i] - s_vec[i-1]) / unit_t);
+    //   speed_point.set_a((v_vec[i] - v_vec[i-1]) / unit_t);
+    // }
     speed_point.set_da(0.0);
     speed_profile.push_back(speed_point);
   }
