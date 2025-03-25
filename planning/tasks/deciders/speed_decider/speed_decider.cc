@@ -1126,26 +1126,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs_t0 = s_obs;
   double s_ref_t0 = safe_distance + v * thw;
 
-<<<<<<< HEAD
-<<<<<<< HEAD
-=======
-  // dynamic model
-  Eigen::VectorXd init_states(4);
-  double init_a = frame_->planning_start_point().a();
-  double init_da = frame_->planning_start_point().da();
-  init_states << s_current, v, init_a, init_da;
-  longitudinal_dynamics_model_->init_states(init_states);
+  double pre_s_state = 0.0;
 
->>>>>>> fix: 1.修复前车跑编队最大速度80跟车距离远问题 2.修复切入缓慢刹停后车无法刹停问题
   double max_speed_limit = 120 / 3.6;
   if (frame_->GetCurrentReferenceLineInfo() != nullptr) {
     max_speed_limit = frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
   } else {
     max_speed_limit = reference_line_info_->reference_line().max_speed_limit();
   }
-
-=======
->>>>>>> Fix/emergency light
   for (int i = 0; i <= dimension_t; i++) {
     double t = i * unit_t;
     if (i > 0) {
@@ -1156,32 +1144,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                                            frame_->planning_start_point().v(), 
                                            frame_->planning_start_point().a());
       // ADEBUG << "t, speed_limit, min_speed: " << i * unit_t << ", " << v_limit << ", " << min_speed;
-<<<<<<< HEAD
-      v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0); // target_speed
-      if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
-          leading_vehicle != nullptr && 
-          frame_->planning_start_point().v() >= 30 / 3.6) {
-        // if (leading_vehicle->is_lead_vehicle()) {
-        //   double s_ref = safe_distance + v * thw;
-        //   double v_temp = v_obs + (s_obs - s_ref) * 0.1;
-        //   v_ref = std::fmax(v_ref, v_temp);
-        //   ADEBUG << "领航车模式";
-        // } else {
-        //   double s_ref = PlatoonInstruction::Instance()->command().min_safe_following_distance() +
-        //       v * PlatoonInstruction::Instance()->command().time_headway();
-        //   double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() + (platoon_s_obs - s_ref) * 0.1;
-        //   v_ref = std::fmax(v_ref, v_temp);
-        //   ADEBUG << "非领航车模式";
-        // }
-        double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() * 1.5;
-        if (LeadVehicle::Instance()->obstacle_ptr()->speed() <= max_speed_limit) {
-          v_temp = std::fmin(v_temp, max_speed_limit);
-        }
-        v_ref = std::fmax(v_ref, v_temp);
-        // if (i % 10 == 0) ADEBUG << "编队模式特殊处理";
-      }
-      if (i % 10 == 0) ADEBUG << "v_ref: " << v_ref;
-=======
       v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0);
       const double s_buffer = 3.0;
       double s_ref = safe_distance + v * thw;
@@ -1192,7 +1154,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           s_obs > s_ref + s_buffer) {
         v_ref = std::fmax(v_ref, v_obs * 1.5);
       }
->>>>>>> Fix/emergency light
 
       // reference distance, <s, v>
       if (t <= s_limit_end_t && i < s_v_limit.size() && 
@@ -1342,13 +1303,18 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     Eigen::VectorXd acc_command = (Eigen::VectorXd(1) << a_desired).finished();
     longitudinal_dynamics_model_->do_step(acc_command, unit_t);
     Eigen::VectorXd states = longitudinal_dynamics_model_->get_states();
-    s_current = states(0);
-    v = states(1);
+    double s_state = states(0);
+    double v_state = states(1);
 
     // s_current += std::fmax(v * unit_t + 0.5 * a_desired * unit_t * unit_t, 0.0);
-    s_current = std::fmax(s_current, 0.0);
     // v += a_desired * unit_t;
-    v = std::fmax(v, 0.0);
+
+    double s_delta_state = s_state - pre_s_state;
+    s_delta_state = std::fmax(s_delta_state, 0.0);
+    s_current = std::fmax(pre_s_state + s_delta_state, 0.0);
+    pre_s_state = s_current;
+
+    v = std::fmax(v_state, 0.0);
 
     if (i != dimension_t) {
       // ADEBUG << "t, s_obs, v_obs, a_obs: " 
@@ -1415,11 +1381,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               a_obs_leader = 0.0;
               s_obs_leader += 
                   std::fmax(v_obs_leader * (t + unit_t) + 0.5 * a_obs_leader * (t + unit_t) * (t + unit_t), 0.0);
-<<<<<<< HEAD
-              ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
-=======
               // ADEBUG << "id, s_obs_leader, s_obs: " << obstacle->id() << ", " << s_obs_leader << ", " << s_obs;
->>>>>>> Fix/emergency light
               if (s_obs_leader <= s_obs) {
                 // ADEBUG << t + unit_t << "s, target obstacle is changed to V2V leading vehicle";
                 s_obs = s_obs_leader;
@@ -1496,13 +1458,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     pnc::SpeedPoint speed_point;
     speed_point.set_t(i * unit_t);
     speed_point.set_s(s_vec[i]);
-    if (i == 0) {
-      speed_point.set_v(v_vec[i]);
-      speed_point.set_a(a_vec[i]);
-    } else {
-      speed_point.set_v((s_vec[i] - s_vec[i-1]) / unit_t);
-      speed_point.set_a((v_vec[i] - v_vec[i-1]) / unit_t);
-    }
+    speed_point.set_v(v_vec[i]);
+    speed_point.set_a(a_vec[i]);
+    // if (i == 0) {
+    //   speed_point.set_v(v_vec[i]);
+    //   speed_point.set_a(a_vec[i]);
+    // } else {
+    //   speed_point.set_v((s_vec[i] - s_vec[i-1]) / unit_t);
+    //   speed_point.set_a((v_vec[i] - v_vec[i-1]) / unit_t);
+    // }
     speed_point.set_da(0.0);
     speed_profile.push_back(speed_point);
   }
