@@ -134,7 +134,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       pnc::Clamp(acceleration_cmd_kinematic_, -2.5, 0.0);
   ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_
          << ", path_remain_: " << path_remain_;
-  debug->set_acc_kinematic_after_clamp(acceleratilimit_second_start_thresholdon_cmd_kinematic_);
+  debug->set_acc_kinematic_after_clamp(acceleration_cmd_kinematic_);
 
   const double veh_mass = injector_->vehicle_mass();
   ADEBUG << "veh_mass: " << veh_mass;
