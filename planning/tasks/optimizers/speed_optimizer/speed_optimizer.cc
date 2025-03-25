@@ -328,6 +328,12 @@ bool SpeedOptimizer::Process(
   }
   // AERROR << st_graph_data.speed_limit().DebugString();
 
+  if (frame_->planning_start_point().v() <= 10 / 3.6) {
+    piecewise_jerk_speed_optimizer->set_terminal_constraints_flag(true);
+  } else if (frame_->planning_start_point().v() >= 20 / 3.6) {
+    piecewise_jerk_speed_optimizer->set_terminal_constraints_flag(false);
+  }
+
   // optimize and get speed data
   std::vector<double> opt_s;
   std::vector<double> opt_ds;

@@ -34,6 +34,24 @@ SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
   } else {
     AERROR << "Loaded config has not speed_decider_config.";
   }
+
+  pnc::ContinuousTimeSystem longitudinal_dynamics_model;
+  pnc::StateSpace state_space;
+  int n = 4;
+  state_space.A = Eigen::MatrixXd::Zero(n, n);
+  state_space.B = Eigen::MatrixXd::Zero(n, 1);
+  state_space.C = Eigen::MatrixXd::Identity(n, n);
+  state_space.D = Eigen::MatrixXd::Zero(n, 1);
+
+  double cut_freq = 2.5;
+  double damp_ratio = 0.6;
+  state_space.A.block(0, 1, 3, 3).setIdentity();
+  state_space.A.row(3) << 0.0, 0.0, -cut_freq * cut_freq, -2.0 * damp_ratio * cut_freq;
+  state_space.B(3) = cut_freq * cut_freq;
+  longitudinal_dynamics_model.init_model(state_space);
+  longitudinal_dynamics_model_ = 
+      std::make_shared<pnc::ContinuousTimeSystem>(longitudinal_dynamics_model);
+
 }
 
 void SpeedDecider::Init(const pnc::TaskConfig& config) {
@@ -1121,6 +1139,13 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs_t0 = s_obs;
   double s_ref_t0 = safe_distance + v * thw;
 
+  // dynamic model
+  Eigen::VectorXd init_states(4);
+  double init_a = frame_->planning_start_point().a();
+  double init_da = frame_->planning_start_point().da();
+  init_states << s_current, v, init_a, init_da;
+  longitudinal_dynamics_model_->init_states(init_states);
+
   double max_speed_limit = 120 / 3.6;
   if (frame_->GetCurrentReferenceLineInfo() != nullptr) {
     max_speed_limit = frame_->GetCurrentReferenceLineInfo()->reference_line().max_speed_limit();
@@ -1203,7 +1228,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_ratio = s_ratio * s_factor;
       }
       // deceleration for high speed vehicle
-      static constexpr double kSRatioHighSpeed = 1.5;
+      static constexpr double kSRatioHighSpeed = 1.0;
       if (obs_time <= 2.0 && v_obs > v) {
         s_ratio = std::fmin(s_ratio, kSRatioHighSpeed);
       }
@@ -1262,6 +1287,20 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         a_desired = std::fmin(a_desired, a_obs);
       }
 
+      // other vehicle
+      // if (leading_vehicle != nullptr && !leading_vehicle->is_lead_vehicle()) {
+      //   if (a_desired <= -0.1) {
+      //     a_desired *= 1.5;
+      //   }
+      // }
+      double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
+      double s_max_approach = std::max(s_obs - (safe_distance + v * thw), 0.1); // 20 - 40 = -20
+      double dec_safe = v_approach_positive * v_approach_positive / (2 * s_max_approach);
+      if (dec_safe < -2.0) {
+        a_desired = std::fmin(a_desired, dec_safe);
+      }
+      
+
       // acceleration limit  
       a_desired = pnc::Clamp(a_desired, 
                              max_deceleration,
@@ -1294,9 +1333,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     a_pre = a_desired;
 
     // update next state
-    s_current += std::fmax(v * unit_t + 0.5 * a_desired * unit_t * unit_t, 0.0);
+    Eigen::VectorXd acc_command = (Eigen::VectorXd(1) << a_desired).finished();
+    longitudinal_dynamics_model_->do_step(acc_command, unit_t);
+    Eigen::VectorXd states = longitudinal_dynamics_model_->get_states();
+    s_current = states(0);
+    v = states(1);
+
+    // s_current += std::fmax(v * unit_t + 0.5 * a_desired * unit_t * unit_t, 0.0);
     s_current = std::fmax(s_current, 0.0);
-    v += a_desired * unit_t;
+    // v += a_desired * unit_t;
     v = std::fmax(v, 0.0);
 
     if (i != dimension_t) {
