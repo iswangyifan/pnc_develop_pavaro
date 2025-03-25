@@ -368,7 +368,9 @@ bool Planning::CheckInput() {
   }
 
   if (local_view_.localization->global_state() !=
-      pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) {
+      pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD && 
+      local_view_.localization->global_state() !=
+      pnc::GlobalLocalizeState::AHRS_FUSE_GPS_POS_CONVERGED) {
     AERROR << "Global localization is not ready!";
     Alarm::Instance()->AddErrorType(ErrorType::kLocalizationNotReady);
     is_input_ok = false;
