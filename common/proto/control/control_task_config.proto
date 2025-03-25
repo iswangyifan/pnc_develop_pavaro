@@ -97,6 +97,7 @@ message WheelTorqueOptimizerConfig {
   optional double brake_acceleration_rate_limit = 45;
   optional bool enable_resistance_force_table = 46 [default = false];
   optional bool enable_negative_torque_dec = 47 [default = false];
+  optional double limit_second_start_threshold = 48;
 }
 
 message SteerAngleOptimizerConfig {
