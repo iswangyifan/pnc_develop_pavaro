@@ -134,7 +134,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       pnc::Clamp(acceleration_cmd_kinematic_, -2.5, 0.0);
   ADEBUG << "acceleration_cmd_kinematic_: " << acceleration_cmd_kinematic_
          << ", path_remain_: " << path_remain_;
-  debug->set_acc_kinematic_after_clamp(acceleration_cmd_kinematic_);
+  debug->set_acc_kinematic_after_clamp(acceleratilimit_second_start_thresholdon_cmd_kinematic_);
 
   const double veh_mass = injector_->vehicle_mass();
   ADEBUG << "veh_mass: " << veh_mass;
@@ -160,7 +160,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     phase_three_decelerate = config_.phase_three_dec_for_full();
   }
 
-  if (pnc::TruckStateProvider::speed() > 0.001 &&
+  if (pnc::TruckStateProvider::speed() > 0.01 &&
       path_remain_ < phase_one_path_threshold) {
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
     debug->set_acc_after_phase_one(acceleration_cmd);
@@ -181,6 +181,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     acceleration_cmd = std::min(acceleration_cmd, phase_three_decelerate);
     debug->set_acc_after_phase_three(acceleration_cmd);
     ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
+  }
+
+  // limit second start
+  double limit_second_start = 6.0;
+  limit_second_start = config_.limit_second_start_threshold();
+  if (path_remain_ <= limit_second_start && pnc::TruckStateProvider::speed() < 0.1 && previous_acceleration_cmd_ < 0.01) {
+    acceleration_cmd = -1.0;
+    // debug->set_acc_after_phase_two(acceleration_cmd);
+    // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
   }
 
 //   if (path_remain_ < -1.5) {
@@ -392,6 +401,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       wheel_torque_cmd = 0.0;
     }
   } else {
+    wheel_torque_cmd = pnc::Clamp(
+      wheel_torque_cmd,
+      previous_wheel_torque_cmd_ -
+          config_.wheel_torque_rate_limit() * FLAGS_control_period,
+      previous_wheel_torque_cmd_ +
+          config_.wheel_torque_rate_limit() * FLAGS_control_period);
+    ADEBUG << "torque_cmd after rate limit else: " << wheel_torque_cmd;
     wheel_torque_cmd =
         std::min(wheel_torque_cmd, config_.wheel_torque_max_limit());
   }
