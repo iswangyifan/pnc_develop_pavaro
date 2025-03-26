@@ -136,6 +136,10 @@ class Frame {
     return last_hnp_work_status_;
   }
 
+  const pnc::SteerInfo GetSteerInfo() const {
+    return local_view_.chassis_info->steer_info();
+  }
+
   void SystemStatusTreatment(Frame* const frame);
 
  private:

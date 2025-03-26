@@ -23,10 +23,10 @@ tractor_config {
   right_edge_to_center: 1.3785
   rear_axle_to_center: 2.675
   front_overhang_length: 1.20
-  wheel_base: 5.00
+  wheel_base: 5.90 # 18系列5m,25系列5.9m
   back_overhang_length: 0.85 
   length: 7.05
-  width:2.757
+  width: 2.757
 
   height: 3.35
   chassis_height: 0.4
