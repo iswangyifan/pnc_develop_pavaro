@@ -32,6 +32,13 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
       reference_line_info_->path_data().frenet_points();
   const pnc::TruckConfig& truck_config = pnc::TruckConfigProvider::GetConfig();
 
+  const auto& steer_info = frame_->GetSteerInfo();
+  double steer_ratio = truck_config.tractor_config().steer_ratio();
+  double wheel_base = truck_config.tractor_config().wheel_base();
+  double steer_angle = steer_info.steer_angle_actual() / steer_ratio;
+  double steer_radius = wheel_base / (std::fabs(steer_angle) + 1e-6);
+  steer_radius = pnc::Clamp(steer_radius, 10.0, 1e4);
+
   if (planned_path.empty() || frenet_points.empty()) {
     AERROR << "planned_path or frenet_points empty";
     return false;
@@ -55,7 +62,13 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   double min_radius = 1 / max_kappa;
   min_radius = std::max(min_radius, 33.3);
   double max_centric_acceleration_limit = CalMaxCentricAccelerationLimit(min_radius);
-  ADEBUG << "max_centric_acceleration_limit: " << max_centric_acceleration_limit;
+  double max_centric_acceleration_limit_by_steer_angle = CalMaxCentricAccelerationLimit(steer_radius);
+  ADEBUG << "max_centric_acceleration_limit, max_centric_acceleration_limit_by_steer_angle: " 
+         << max_centric_acceleration_limit << ", "
+         << max_centric_acceleration_limit_by_steer_angle;
+  
+  max_centric_acceleration_limit = std::fmin(max_centric_acceleration_limit, 
+                                             max_centric_acceleration_limit_by_steer_angle);
 
   for (size_t i = 0; i < frenet_points.size(); ++i) {
     double frenet_point_s = frenet_points.at(i).s();
