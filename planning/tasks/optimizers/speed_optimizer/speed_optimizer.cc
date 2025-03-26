@@ -302,7 +302,7 @@ bool SpeedOptimizer::Process(
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
     if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
         target_obstacle_ != nullptr && 
-        st_graph_data.init_point().v() >= 30 / 3.6) {
+        st_graph_data.init_point().v() >= 40 / 3.6) {
       double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() * 1.5;
       if (LeadVehicle::Instance()->obstacle_ptr()->speed() <= max_speed_limit) {
           v_temp = std::fmin(v_temp, max_speed_limit);
@@ -328,9 +328,9 @@ bool SpeedOptimizer::Process(
   }
   // AERROR << st_graph_data.speed_limit().DebugString();
 
-  if (frame_->planning_start_point().v() <= 10 / 3.6) {
+  if (frame_->planning_start_point().v() <= 30 / 3.6) {
     piecewise_jerk_speed_optimizer->set_terminal_constraints_flag(true);
-  } else if (frame_->planning_start_point().v() >= 20 / 3.6) {
+  } else if (frame_->planning_start_point().v() >= 40 / 3.6) {
     piecewise_jerk_speed_optimizer->set_terminal_constraints_flag(false);
   }
 
