@@ -1151,7 +1151,7 @@ void LeadVehicle::CreateObstacle() {
   static const auto& truck_config = TruckConfigProvider::GetConfig();
   Vec2d center = pnc::TruckHelper::TractorCenter(
         current_localize_.x(), current_localize_.y(), current_localize_.theta());
-  if (info_.vehicle_config().towing()) {
+  if (info_.vehicle_config().towing() != 2) {
     double shift = length_ / 2.0 - 
         (truck_config.tractor_config().length() - 
             truck_config.tractor_config().back_overhang_length());
@@ -1167,7 +1167,7 @@ void LeadVehicle::CreateObstacle() {
   for (auto pt : prediction_trajectroy_) {
     center = pnc::TruckHelper::TractorCenter(
         pt.path_point().x(), pt.path_point().y(), pt.path_point().theta());
-    if (info_.vehicle_config().towing()) {
+    if (info_.vehicle_config().towing() != 2) {
        double shift = length_ / 2.0 - 
         (truck_config.tractor_config().length() - 
             truck_config.tractor_config().back_overhang_length());
