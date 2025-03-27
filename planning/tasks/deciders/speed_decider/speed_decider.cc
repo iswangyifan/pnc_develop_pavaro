@@ -1298,7 +1298,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // }
       double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
       double s_max_approach = std::max(s_obs - (safe_distance + v * thw), 0.1); // 20 - 40 = -20
-      double dec_safe = v_approach_positive * v_approach_positive / (2 * s_max_approach);
+      double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
       if (dec_safe < -2.0) {
         a_desired = std::fmin(a_desired, dec_safe);
       }
