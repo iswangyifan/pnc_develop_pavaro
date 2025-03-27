@@ -1172,7 +1172,7 @@ void DebugTool::PredictionLeadVehicleCallback(
   marker_array.markers.push_back(tractor_marker);
 
   // display trailer model
-  if (msg.pred_v2v_hmi_veh_conf.towing) {
+  if (msg.pred_v2v_hmi_veh_conf.towing != 2) {
     visualization_msgs::msg::Marker trailer_marker;
     trailer_marker.header.frame_id = "vehicle";
     if (FLAGS_use_utm_coordinate) {

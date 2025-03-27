@@ -235,7 +235,7 @@ class LeadVehicle {
   }
 
   bool is_trailer_towing() const {
-    return info_.vehicle_config().towing();
+    return info_.vehicle_config().towing() != 2;
   }
 
   double weight() const {

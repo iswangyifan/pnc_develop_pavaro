@@ -32,7 +32,7 @@ message LeadVehicle {
 }
 
 message HmiVehicleConfig {
-  optional bool towing = 1 [default = false];
+  optional uint32 towing = 1 [default = 1];
   optional double weight = 2 [default = 0.0];
   optional string vehicle_id = 3;
 }
