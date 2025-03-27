@@ -1166,28 +1166,29 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                                            frame_->planning_start_point().a());
       // ADEBUG << "t, speed_limit, min_speed: " << i * unit_t << ", " << v_limit << ", " << min_speed;
       v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0); // target_speed
-      if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
-          leading_vehicle != nullptr && 
-          frame_->planning_start_point().v() >= 30 / 3.6) {
-        // if (leading_vehicle->is_lead_vehicle()) {
-        //   double s_ref = safe_distance + v * thw;
-        //   double v_temp = v_obs + (s_obs - s_ref) * 0.1;
-        //   v_ref = std::fmax(v_ref, v_temp);
-        //   ADEBUG << "领航车模式";
-        // } else {
-        //   double s_ref = PlatoonInstruction::Instance()->command().min_safe_following_distance() +
-        //       v * PlatoonInstruction::Instance()->command().time_headway();
-        //   double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() + (platoon_s_obs - s_ref) * 0.1;
-        //   v_ref = std::fmax(v_ref, v_temp);
-        //   ADEBUG << "非领航车模式";
-        // }
-        double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() * 1.5;
-        if (LeadVehicle::Instance()->obstacle_ptr()->speed() <= max_speed_limit) {
-          v_temp = std::fmin(v_temp, max_speed_limit);
-        }
-        v_ref = std::fmax(v_ref, v_temp);
-        // if (i % 10 == 0) ADEBUG << "编队模式特殊处理";
-      }
+      // // 参考速度随前车速度变化
+      // if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
+      //     leading_vehicle != nullptr && 
+      //     frame_->planning_start_point().v() >= 30 / 3.6) {
+      //   // if (leading_vehicle->is_lead_vehicle()) {
+      //   //   double s_ref = safe_distance + v * thw;
+      //   //   double v_temp = v_obs + (s_obs - s_ref) * 0.1;
+      //   //   v_ref = std::fmax(v_ref, v_temp);
+      //   //   ADEBUG << "领航车模式";
+      //   // } else {
+      //   //   double s_ref = PlatoonInstruction::Instance()->command().min_safe_following_distance() +
+      //   //       v * PlatoonInstruction::Instance()->command().time_headway();
+      //   //   double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() + (platoon_s_obs - s_ref) * 0.1;
+      //   //   v_ref = std::fmax(v_ref, v_temp);
+      //   //   ADEBUG << "非领航车模式";
+      //   // }
+      //   double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() * 1.5;
+      //   if (LeadVehicle::Instance()->obstacle_ptr()->speed() <= max_speed_limit) {
+      //     v_temp = std::fmin(v_temp, max_speed_limit);
+      //   }
+      //   v_ref = std::fmax(v_ref, v_temp);
+      //   // if (i % 10 == 0) ADEBUG << "编队模式特殊处理";
+      // }
       if (i % 10 == 0) ADEBUG << "v_ref: " << v_ref;
 
       // reference distance, <s, v>
