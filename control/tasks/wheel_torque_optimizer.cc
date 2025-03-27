@@ -205,13 +205,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                    previous_acceleration_cmd_ -
                        config_.vehicle_jerk_limit() * FLAGS_control_period,
                    previous_acceleration_cmd_ + config_.vehicle_jerk_limit() *
-                                                    FLAGS_control_period * 0.3);
+                                                    FLAGS_control_period * 0.1);
   } else {
     pnc::Clamp(acceleration_cmd,
                previous_acceleration_cmd_ -
                    config_.vehicle_jerk_limit() * FLAGS_control_period,
                previous_acceleration_cmd_ +
-                   config_.vehicle_jerk_limit() * FLAGS_control_period * 2.0);
+                   config_.vehicle_jerk_limit() * FLAGS_control_period * 1.0);
   }
   ADEBUG << "cmd after rate limit: " << acceleration_cmd
          << ", previous_acceleration_cmd_: " << previous_acceleration_cmd_;
