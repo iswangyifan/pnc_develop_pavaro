@@ -335,11 +335,46 @@ bool SpeedOptimizer::Process(
     piecewise_jerk_speed_optimizer->set_terminal_constraints_flag(false);
   }
 
+  // dangerous
+  double is_dangerous = false;
+  if (target_obstacle_) {
+    for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+      if (obstacle_ptr->id() == target_obstacle_->id()) {
+        const auto& st_boundary = obstacle_ptr->st_boundary();
+        if (st_boundary.IsEmpty()) {
+          continue;
+        }
+        const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+        if (lon_decision.has_follow() || lon_decision.has_stop()) {
+          double thw = FLAGS_longitudinal_follow_time_gap;
+          double safe_distance = FLAGS_longitudinal_safe_distance;
+          double v_obs = obstacle_ptr->speed();
+          double v = reference_line_info_->planning_start_point().v();
+          double s_obs =
+              st_boundary.bottom_left_point().s() - st_boundary.longitudinal_distance_buffer();
+          double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
+          double s_max_approach = std::max(s_obs - (safe_distance + v * thw), 0.1); // 20 - 40 = -20
+          double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
+          ADEBUG << "dec_safe: " << dec_safe;
+          if (dec_safe < -2.0) {
+            AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
+            is_dangerous = true;
+          }
+        }
+      }
+    }
+  }
+  
+
   // optimize and get speed data
   std::vector<double> opt_s;
   std::vector<double> opt_ds;
   std::vector<double> opt_dds;
-  if (!piecewise_jerk_speed_optimizer->Optimize(&opt_s, &opt_ds, &opt_dds)) {
+  if (is_dangerous || !piecewise_jerk_speed_optimizer->Optimize(&opt_s, &opt_ds, &opt_dds)) {
+    if (is_dangerous) {
+      AERROR << "Is dangerous. use speed decider data...";
+      return true;
+    }
     AERROR << "Optimize of PiecewiseJerkSpeedOptimizer Failed.";
     if (config_.speed_optimizer_config().enbale_log_csv_when_failed()) {
       std::fstream speed_opt_input;
