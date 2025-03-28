@@ -15,20 +15,30 @@ tractor_config {
   # back_overhang_length: 1.40
   # length: 7.871
   # width: 2.55 
+  front_edge_to_center: 3.9875
+  back_edge_to_center: 3.9875
+  left_edge_to_center: 1.275
+  right_edge_to_center: 1.275
+  rear_axle_to_center: 2.5335
+  front_overhang_length: 1.296
+  wheel_base: 5.225
+  back_overhang_length: 1.454
+  length: 7.975
+  width: 2.55
 
   # blew config is for 1801(4*2)
-  front_edge_to_center: 3.525
-  back_edge_to_center: 3.525
-  left_edge_to_center: 1.3785
-  right_edge_to_center: 1.3785
-  rear_axle_to_center: 2.675
-  front_overhang_length: 1.20
-  wheel_base: 5.90 # 18系列5m,25系列5.9m
-  back_overhang_length: 0.85 
-  length: 7.05
-  width: 2.757
+  # front_edge_to_center: 3.525
+  # back_edge_to_center: 3.525
+  # left_edge_to_center: 1.3785
+  # right_edge_to_center: 1.3785
+  # rear_axle_to_center: 2.675
+  # front_overhang_length: 1.20
+  # wheel_base: 5.0 # 18系列5m,25系列5.9m
+  # back_overhang_length: 0.85 
+  # length: 7.05
+  # width: 2.757
 
-  height: 3.35
+  height: 3.95
   chassis_height: 0.4
   min_turn_radius: 9.7
   max_acceleration: 1.5
