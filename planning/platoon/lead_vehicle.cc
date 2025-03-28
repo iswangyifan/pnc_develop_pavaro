@@ -1148,34 +1148,38 @@ Eigen::VectorXd LeadVehicle::QuinticPolynomialCurve(
 }
 
 void LeadVehicle::CreateObstacle() {
-  static const auto& truck_config = TruckConfigProvider::GetConfig();
-  Vec2d center = pnc::TruckHelper::TractorCenter(
-        current_localize_.x(), current_localize_.y(), current_localize_.theta());
-  if (info_.vehicle_config().towing() != 2) {
-    double shift = length_ / 2.0 - 
-        (truck_config.tractor_config().length() - 
-            truck_config.tractor_config().back_overhang_length());
-    double center_x = current_localize_.x() - shift * std::cos(current_localize_.theta());
-    double center_y = current_localize_.y() - shift * std::sin(current_localize_.theta());
-    center.set_x(center_x);
-    center.set_y(center_y);
-  }
+  // static const auto& truck_config = TruckConfigProvider::GetConfig();
+  // Vec2d center = pnc::TruckHelper::TractorCenter(
+  //       current_localize_.x(), current_localize_.y(), current_localize_.theta());
+  // if (info_.vehicle_config().towing() != 2) {
+  //   double shift = length_ / 2.0 - 
+  //       (truck_config.tractor_config().length() - 
+  //           truck_config.tractor_config().back_overhang_length());
+  //   double center_x = current_localize_.x() - shift * std::cos(current_localize_.theta());
+  //   double center_y = current_localize_.y() - shift * std::sin(current_localize_.theta());
+  //   center.set_x(center_x);
+  //   center.set_y(center_y);
+  // }
+
+  Vec2d center(current_localize_.x(), current_localize_.y());
   box_ = pnc::Box2d(
       center.x(), center.y(), current_localize_.theta(), length_, width_);
   std::vector<TrajectoryPoint> prediction_trajectroy;
   
   for (auto pt : prediction_trajectroy_) {
-    center = pnc::TruckHelper::TractorCenter(
-        pt.path_point().x(), pt.path_point().y(), pt.path_point().theta());
-    if (info_.vehicle_config().towing() != 2) {
-       double shift = length_ / 2.0 - 
-        (truck_config.tractor_config().length() - 
-            truck_config.tractor_config().back_overhang_length());
-      double center_x = pt.path_point().x() - shift * std::cos(pt.path_point().theta());
-      double center_y = pt.path_point().y() - shift * std::sin(pt.path_point().theta());
-      center.set_x(center_x);
-      center.set_y(center_y);
-    }
+    // center = pnc::TruckHelper::TractorCenter(
+    //     pt.path_point().x(), pt.path_point().y(), pt.path_point().theta());
+    // if (info_.vehicle_config().towing() != 2) {
+    //    double shift = length_ / 2.0 - 
+    //     (truck_config.tractor_config().length() - 
+    //         truck_config.tractor_config().back_overhang_length());
+    //   double center_x = pt.path_point().x() - shift * std::cos(pt.path_point().theta());
+    //   double center_y = pt.path_point().y() - shift * std::sin(pt.path_point().theta());
+    //   center.set_x(center_x);
+    //   center.set_y(center_y);
+    // }
+    center.set_x(pt.path_point().x());
+    center.set_y(pt.path_point().y());
     pt.mutable_path_point()->set_x(center.x());
     pt.mutable_path_point()->set_y(center.y());
     prediction_trajectroy.push_back(pt);
