@@ -27,6 +27,16 @@ truck_state_config {
   go_straight_distance: 100
   max_acceleration_capacity_scheduler{
     scheduler {
+      speed_kph: 10
+      weight_t: 11.4
+      max_acceleration: 0.5
+    }
+    scheduler {
+      speed_kph: 10
+      weight_t: 49
+      max_acceleration: 0.5
+    }
+    scheduler {
       speed_kph: 30
       weight_t: 11.4
       max_acceleration: 1.5
