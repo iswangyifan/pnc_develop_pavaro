@@ -636,9 +636,9 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   const auto& steer_info = frame_->GetSteerInfo();
   double steer_angle = steer_info.steer_angle_actual() * 180 / M_PI;
   if (turn_signal == pnc::TurnSignal::TURN_NONE) {
-    if (steer_angle > 240) {
+    if (steer_angle > 180) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
-    } else if (steer_angle < -240) {
+    } else if (steer_angle < -180) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
     } else {
       turn_signal = pnc::TurnSignal::TURN_NONE;
