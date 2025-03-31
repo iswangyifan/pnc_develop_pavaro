@@ -21,7 +21,7 @@ tractor_config {
   right_edge_to_center: 1.275
   rear_axle_to_center: 2.5335
   front_overhang_length: 1.296
-  wheel_base: 5.225
+  wheel_base: 5.9
   back_overhang_length: 1.454
   length: 7.975
   width: 2.55

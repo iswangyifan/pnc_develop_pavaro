@@ -440,12 +440,12 @@ truck_state_config {
     scheduler {
       speed_kph: 10
       weight_t: 11.4
-      max_acceleration: 0.5
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 10
       weight_t: 49
-      max_acceleration: 0.5
+      max_acceleration: 1.0
     }
     scheduler {
       speed_kph: 30
