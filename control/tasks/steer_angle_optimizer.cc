@@ -153,7 +153,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       (local_view.chassis_info->gear_info().gearbox_actual() ==
            pnc::GearPosition::GEAR_D ||
        local_view.chassis_info->gear_info().gearbox_actual() ==
-           pnc::GearPosition::GEAR_R)) {
+           pnc::GearPosition::GEAR_R || local_view.chassis_info->gear_info().gearbox_actual() ==
+           pnc::GearPosition::GEAR_N)) {
     // how to judge the first frame
     if (!first_frame_) {
       steer_angle = pre_steering_angle_;
