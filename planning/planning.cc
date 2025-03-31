@@ -24,6 +24,7 @@
 #include "platoon/lead_vehicle.h"
 #include "platoon/platoon_instruction.h"
 #include "common/gflags/global_gflags.h"
+#include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
 namespace planning {
@@ -632,6 +633,19 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
     }
   }
+
+  const auto& steer_info = frame_->GetSteerInfo();
+  double steer_angle = steer_info.steer_angle_actual() * 180 / M_PI;
+  if (turn_signal == pnc::TurnSignal::TURN_NONE) {
+    if (steer_angle > 240) {
+      turn_signal = pnc::TurnSignal::TURN_LEFT;
+    } else if (steer_angle < -240) {
+      turn_signal = pnc::TurnSignal::TURN_RIGHT;
+    } else {
+      turn_signal = pnc::TurnSignal::TURN_NONE;
+    }
+  }
+
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(turn_signal);
 
   // beam_lamp
