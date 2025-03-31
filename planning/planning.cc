@@ -580,7 +580,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
   if (scenario_type == pnc::ScenarioType::PLATOON) {
-    if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+    if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE &&
+        turn_signal == pnc::TurnSignal::TURN_NONE) {
       if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
           planning::PlatoonCommand::LEFT) {
         turn_signal = pnc::TurnSignal::TURN_LEFT;
@@ -598,32 +599,35 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     turn_signal = pnc::TurnSignal::TURN_RIGHT;
   }
 
-  auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
-  if (best_reference_line_info && turn_signal == pnc::TurnSignal::TURN_NONE) {
+  auto cur_reference_line_info = frame_->GetCurrentReferenceLineInfo();
+  if (cur_reference_line_info && turn_signal == pnc::TurnSignal::TURN_NONE) {
     // trick for open turn light
-    pnc::RestrictedLaneType type;
-    double preview_s =
-        best_reference_line_info->tractor_sl_boundary().end_s() + 15.0;
-    if (best_reference_line_info->reference_line().GetRestrictedLaneType(
-            preview_s, &type)) {
-      if (type == 0) {
-        turn_signal = pnc::TurnSignal::TURN_NONE;
-      } else if (type == 2) {
-        turn_signal = pnc::TurnSignal::TURN_LEFT;
-      } else if (type == 4) {
-        turn_signal = pnc::TurnSignal::TURN_RIGHT;
-      } else {
-        turn_signal = pnc::TurnSignal::TURN_NONE;
-      }
-    }
+    // pnc::RestrictedLaneType type;
+    // double preview_s =
+    //     cur_reference_line_info->tractor_sl_boundary().end_s() + 15.0;
+    // if (cur_reference_line_info->reference_line().GetRestrictedLaneType(
+    //         preview_s, &type)) {
+    //   if (type == 0) {
+    //     turn_signal = pnc::TurnSignal::TURN_NONE;
+    //   } else if (type == 2) {
+    //     turn_signal = pnc::TurnSignal::TURN_LEFT;
+    //   } else if (type == 4) {
+    //     turn_signal = pnc::TurnSignal::TURN_RIGHT;
+    //   } else {
+    //     turn_signal = pnc::TurnSignal::TURN_NONE;
+    //   }
+    // }
 
-    if (best_reference_line_info->reference_line().lane_type() ==
+    if (cur_reference_line_info->reference_line().lane_type() ==
         pnc::LaneType::LAT_RIGHT_TURN_LANE) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
-    } else if (best_reference_line_info->reference_line().lane_type() ==
+    } else if (cur_reference_line_info->reference_line().lane_type() ==
+               pnc::LaneType::LAT_LEFT_TURN_AREA) {
+      turn_signal = pnc::TurnSignal::TURN_LEFT;
+    } else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_ON_RAMP) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
-    } else if (best_reference_line_info->reference_line().lane_type() ==
+    } else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_OFF_RAMP) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
     }
