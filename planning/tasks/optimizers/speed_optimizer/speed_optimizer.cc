@@ -290,8 +290,10 @@ bool SpeedOptimizer::Process(
   }
   ds_bounds_.clear();
   double speed_limit;
+  double thw = FLAGS_longitudinal_follow_time_gap;
+  // double safe_distance = FLAGS_longitudinal_safe_distance;
   for (int i = 0; i < num_of_knots; i++) {
-    if (!st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i], &speed_limit)) {
+    if (!st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i] + ds_ref[i] * thw, &speed_limit)) {
       return false;
     }
     speed_limit = std::fmin(speed_limit, reference_line_info_->cruise_speed());
