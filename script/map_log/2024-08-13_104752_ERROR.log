@@ -1,0 +1,9 @@
+[WARNING 2024-08-13 10:47:51.782837 pipe_element.hpp:89] Task map_manager using default priority
+[WARNING 2024-08-13 10:47:51.783272 pipe_element.hpp:89] Task RelationManager using default priority
+[WARNING 2024-08-13 10:47:51.783463 pipe_element.hpp:89] Task noa_main_ctl using default priority
+[WARNING 2024-08-13 10:47:51.783570 pipe_element.hpp:89] Task ImeLogTrigger using default priority
+[ERROR 2024-08-13 10:47:52.779769 map_manager.cpp:461] Initialize map manager failed.Itatus is 1011
+[ERROR 2024-08-13 10:47:53.817057 bidb_base_impl.cpp:628] engine has not initialized successfully.
+[FATAL 2024-08-13 10:47:55.683367 map_manager.cpp:1245] not find map buff in product_buff and product_buff_vice
+[FATAL 2024-08-13 10:47:55.683410 map_manager.cpp:1245] not find map buff in product_buff and product_buff_vice
+[ERROR 2024-08-13 10:47:55.824871 bidb_base_impl.cpp:628] engine has not initialized successfully.

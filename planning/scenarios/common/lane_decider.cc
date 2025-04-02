@@ -13,6 +13,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "platoon/platoon_fsm.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
+#include <iomanip>
 
 namespace deepway {
 namespace planning {

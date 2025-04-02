@@ -1,0 +1,257 @@
+[INFO 2024-08-13 10:48:41.456656 ime_config.h:113] didn`t find hdmap.demo_expired_time from ini and keystore, use default value2023-07-13 12:00:00
+[DIRECT 2024-08-13 10:48:41.456900 pipe_element.hpp:27] Task License loaded!
+[INFO 2024-08-13 10:48:41.456926 license.cpp:12] License loaded
+[INFO 2024-08-13 10:48:41.457025 license.cpp:22] License init
+[INFO 2024-08-13 10:48:41.459901 license_manager.cpp:168] server_left_days: 929
+[INFO 2024-08-13 10:48:41.459949 license_manager.cpp:257] start date is 2024-01-26 12:49:18
+[INFO 2024-08-13 10:48:41.459955 license_manager.cpp:258] end date is 2026-01-26 23:59:59
+[INFO 2024-08-13 10:48:41.459971 license_manager.cpp:261] current_timestamp is 1723517321
+[INFO 2024-08-13 10:48:41.459976 license_manager.cpp:262] start_timestamp is 1706244558
+[INFO 2024-08-13 10:48:41.459980 license_manager.cpp:263] end_timestamp is 1769443199
+[INFO 2024-08-13 10:48:41.459984 license_manager.cpp:265] ================== actived ============
+[INFO 2024-08-13 10:48:41.459988 license_manager.cpp:420] =====>> _license_online_check is:  0 0
+[INFO 2024-08-13 10:48:41.459993 license_manager.cpp:430] =====================================>_actived_online_checked 0
+[INFO 2024-08-13 10:48:41.460024 license.cpp:134] license auth succ 10473729
+[INFO 2024-08-13 10:48:41.460044 bidb_base_impl.cpp:382] receive license_authentication : success
+[DIRECT 2024-08-13 10:48:42.457137 pipe_element.hpp:27] Task map_manager loaded!
+[DIRECT 2024-08-13 10:48:42.457173 pipe_element.hpp:27] Task HdmapOta loaded!
+[INFO 2024-08-13 10:48:42.457186 hdmap_ota.cpp:16] HdmapOta loaded
+[DIRECT 2024-08-13 10:48:42.457235 pipe_element.hpp:27] Task Pcs loaded!
+[INFO 2024-08-13 10:48:42.457245 pcs.cpp:17] Pcs loaded
+[DIRECT 2024-08-13 10:48:42.457257 pipe_element.hpp:27] Task l2_cache loaded!
+[INFO 2024-08-13 10:48:42.457347 hdmap_ota.cpp:88] ----------------------CHANGAN NOT DEFINED
+[INFO 2024-08-13 10:48:42.457790 map_update_manager.cpp:465] ----------------------CHANGAN NOT DEFINED
+[INFO 2024-08-13 10:48:42.458700 map_update_interface.cpp:855] start mu_set_configuration
+[INFO 2024-08-13 10:48:42.458936 map_update_interface.cpp:855] start mu_set_configuration
+[INFO 2024-08-13 10:48:42.458984 map_update_interface.cpp:855] start mu_set_configuration
+[INFO 2024-08-13 10:48:42.459029 map_update_interface.cpp:855] start mu_set_configuration
+[INFO 2024-08-13 10:48:42.459043 map_update_interface.cpp:855] start mu_set_configuration
+[INFO 2024-08-13 10:48:42.459210 map_update_manager.cpp:530] _is_delete_usleep_time is 1
+[DIRECT 2024-08-13 10:48:42.459288 map_update_manager.cpp:559] root_path:/deepway/integration/install_x86/map_package/share/map/bd/bd_l4_tj/
+[DIRECT 2024-08-13 10:48:42.459294 map_update_manager.cpp:560] endpoint:https://intelligentmap-api.baidu.com/v2/ota-pre/deepway
+[DIRECT 2024-08-13 10:48:42.459297 map_update_manager.cpp:561] vendor:deepway
+[DIRECT 2024-08-13 10:48:42.459302 map_update_manager.cpp:562] car_model:XT01
+[DIRECT 2024-08-13 10:48:42.459306 map_update_manager.cpp:563] vid:LJ1ER4DU2P3303673
+[DIRECT 2024-08-13 10:48:42.459310 map_update_manager.cpp:564] uuid: 1d604540-4c51-4ac4-8082-5475eb4ef4a5
+[DIRECT 2024-08-13 10:48:42.459314 map_update_manager.cpp:565] token: 7311e4d7defa922daae7786667f7e936
+[INFO 2024-08-13 10:48:42.459321 map_update_interface.cpp:791] start mu_initialize
+[INFO 2024-08-13 10:48:42.459357 map_update_client.cpp:2123] error: open file /deepway/integration/install_x86/map_package/share/map/bd/bd_l4_tj/config/city_map fail
+[INFO 2024-08-13 10:48:42.459362 map_update_client.cpp:91] error: load version map failed
+[INFO 2024-08-13 10:48:42.459642 map_update_client.cpp:133] ------------start to add_server_func get_ur_by_coor
+[INFO 2024-08-13 10:48:42.459675 map_update_interface.cpp:835] start mu_set_update_callback
+[INFO 2024-08-13 10:48:42.459700 map_update_manager.cpp:1573] /deepway/integration/install_x86/map_package/share/map/bd/bd_l4_tj/cache/switch_cache file is not exists
+[INFO 2024-08-13 10:48:42.459710 bidb_base_impl.cpp:248] switch cache data succ
+[DIRECT 2024-08-13 10:48:42.459826 bidb_base_impl.cpp:287] use relation manager
+[DIRECT 2024-08-13 10:48:42.459841 pipe_element.hpp:27] Task RelationManager loaded!
+[INFO 2024-08-13 10:48:42.459967 map_manager.cpp:299] inner_message topic has 1subcriber
+[INFO 2024-08-13 10:48:42.460035 map_manager.cpp:312] wm5 interaction_strategy_on is 0
+[INFO 2024-08-13 10:48:42.460141 ime_config.h:113] didn`t find relation_manager.relation_client_url from ini and keystore, use default valuehttps://intelligentmap-api.baidu.com/StreamingMapService/QueryTileData
+[INFO 2024-08-13 10:48:42.460153 link_relation_client.cpp:42] [Relation Client]: 
+_uuid: 1d604540-4c51-4ac4-8082-5475eb4ef4a5
+_token: 7311e4d7defa922daae7786667f7e936
+[DIRECT 2024-08-13 10:48:42.460265 link_relation_manager.cpp:94] LinkRelationManager init
+[DIRECT 2024-08-13 10:48:42.460282 pipe_element.hpp:27] Task noa_main_ctl loaded!
+[INFO 2024-08-13 10:48:43.456649 map_manager.cpp:307] map_dtc_no: 1048580	message: map not load
+[DIRECT 2024-08-13 10:48:43.456617 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[DIRECT 2024-08-13 10:48:44.460692 bidb_impl.cpp:103] **********VERSION INFO***************
+[DIRECT 2024-08-13 10:48:44.460727 bidb_impl.cpp:104] EHP_VERSION:3200420
+[DIRECT 2024-08-13 10:48:44.460742 bidb_impl.cpp:107] ENGINE_VERSION:3.20.4.20
+[DIRECT 2024-08-13 10:48:44.460753 bidb_impl.cpp:110] MAP_DATE:
+[DIRECT 2024-08-13 10:48:44.460760 bidb_impl.cpp:113] MAP_VERSION:
+[DIRECT 2024-08-13 10:48:44.460764 bidb_impl.cpp:115] COMPILE_TIME:2022-09-08 10:59:28
+[DIRECT 2024-08-13 10:48:44.460776 bidb_impl.cpp:117] **********VERSION INFO***************
+[DIRECT 2024-08-13 10:48:44.460780 bidb_impl.cpp:118] 
+************EHPMESSAGEGENCONFIG***********
+DATAID:3000028: 0
+DATAID:3000027: 0
+DATAID:3000025: 0
+DATAID:3000024: 0
+DATAID:3000023: 0
+DATAID:3000026: 0
+ODD REGION SET: 
+************EHPMESSAGEGENCONFIG***********
+
+[DIRECT 2024-08-13 10:48:45.459151 noa_main_control.cpp:150] [NOA MAIN CONTROL] buffered info are not updated
+[INFO 2024-08-13 10:48:46.362107 map_manager.cpp:220] MapManager init
+[DIRECT 2024-08-13 10:48:46.362111 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:48:46.362830 map_manager.cpp:575] the product db is updated, now reload the product db..
+[INFO 2024-08-13 10:48:46.362929 product_loader.cpp:228] ---load_tilecontentindex_data---
+[INFO 2024-08-13 10:48:46.362998 product_loader.cpp:230] ---load_urversion_data---
+[INFO 2024-08-13 10:48:46.363041 product_loader.cpp:232] ---load_buildingblock_data---
+[INFO 2024-08-13 10:48:46.363111 map_manager.cpp:584] Product loaded: 1 contentingindex,	2 ur version,	2 building block.
+[DIRECT 2024-08-13 10:48:46.363143 map_manager.cpp:596] Manager get_buff is empty!
+[INFO 2024-08-13 10:48:46.363153 map_manager.cpp:616] begin load new buff at 117.2040853, 31.68867145
+[INFO 2024-08-13 10:48:46.363189 map_manager.cpp:649] Tiles_set size: 30	include: 556980485, 556980487, 556980493, 556980495, 556980496, 556980497, 556980498, 556980499, 556980500, 556980501, 556980502, 556980503, 556980504, 556980505, 556980506, 556980507, 556980508, 556980509, 556980510, 556980511, 556980517, 556980528, 556980529, 556980532, 556980533, 556980544, 556980546, 556980552, 556980554, 556980576, 
+[INFO 2024-08-13 10:48:46.363207 product_data_group.cpp:327] invaild db path input
+[INFO 2024-08-13 10:48:46.363213 product_data_group.cpp:347] invaild db path input
+[INFO 2024-08-13 10:48:46.363228 map_manager.cpp:657] Not found any data when load buff at 117.2040853, 31.68867145
+[INFO 2024-08-13 10:48:46.363296 map_manager.cpp:757] fini load new buff at 117.2040853, 31.68867145
+[INFO 2024-08-13 10:48:46.363333 map_update_interface.cpp:211] start mu_check_map_by_position
+[DIRECT 2024-08-13 10:48:47.362957 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:48:47.363440 spatial.cpp:36] start loading tile_id => ur_id map from /deepway/integration/install_x86/map_package/share/map/bd/bd_l4_tj/map/PRODUCT.BPF
+[INFO 2024-08-13 10:48:47.363564 spatial.cpp:50] ur_tile_map_query_usleep_val is : 0
+[INFO 2024-08-13 10:48:47.364005 map_update_interface.cpp:224] get ur info of coord(117.204,31.6887) failed
+[INFO 2024-08-13 10:48:47.364041 map_manager.cpp:197] START init check version , regions size: 0
+[INFO 2024-08-13 10:48:47.364061 product_data_group.cpp:327] invaild db path input
+[INFO 2024-08-13 10:48:47.364068 product_data_group.cpp:347] invaild db path input
+[INFO 2024-08-13 10:48:47.364085 map_manager.cpp:199]  END  init check version , regions size: 0
+[INFO 2024-08-13 10:48:47.364136 map_manager.cpp:616] begin load new buff at 117.2040853, 31.68867145
+[INFO 2024-08-13 10:48:47.364173 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[INFO 2024-08-13 10:48:47.364184 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:47.460697 ehp_noa_generator.cpp:325] 
+Navigation Info: 
+Last recv time :
+ 1. NavigationStatus: 0
+ 2. MatchingTableStatus: 0
+ 3. RemainDistance: 0
+Navigation links:
+Last recv time :
+ 1. HDMapVersion: 0
+ 2. LinkIDs:
+
+[DIRECT 2024-08-13 10:48:47.563117 noa_main_control.cpp:150] [NOA MAIN CONTROL] buffered info are not updated
+[INFO 2024-08-13 10:48:48.363830 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:48.363846 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:48:49.364750 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:49.364746 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[DIRECT 2024-08-13 10:48:49.664977 noa_main_control.cpp:150] [NOA MAIN CONTROL] buffered info are not updated
+[INFO 2024-08-13 10:48:50.368895 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:50.368868 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:48:51.369668 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:51.369713 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[DIRECT 2024-08-13 10:48:51.769983 noa_main_control.cpp:150] [NOA MAIN CONTROL] buffered info are not updated
+[INFO 2024-08-13 10:48:52.370489 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:52.370485 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[DIRECT 2024-08-13 10:48:52.460884 ehp_noa_generator.cpp:325] 
+Navigation Info: 
+Last recv time :
+ 1. NavigationStatus: 0
+ 2. MatchingTableStatus: 0
+ 3. RemainDistance: 0
+Navigation links:
+Last recv time :
+ 1. HDMapVersion: 0
+ 2. LinkIDs:
+
+[INFO 2024-08-13 10:48:53.371446 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:53.371446 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:48:53.371448 license.cpp:152] license start timer func
+[INFO 2024-08-13 10:48:53.371500 license_manager.cpp:420] =====>> _license_online_check is:  1 1
+[INFO 2024-08-13 10:48:53.371513 license_manager.cpp:423] ===============================>> start check-activation!
+[INFO 2024-08-13 10:48:53.371761 license_config.cpp:47] ----------------------CHANGAN NOT DEFINED
+[INFO 2024-08-13 10:48:53.372201 license_config.cpp:77] get conf item[uuid] from keystore , value 1d604540-4c51-4ac4-8082-5475eb4ef4a5
+[INFO 2024-08-13 10:48:53.372241 license_config.cpp:77] get conf item[token] from keystore , value 7311e4d7defa922daae7786667f7e936
+[INFO 2024-08-13 10:48:53.373400 http_base.cpp:44] curl global init!!!!
+[INFO 2024-08-13 10:48:53.373577 license_manager.cpp:377] activecheck url: 
+
+[INFO 2024-08-13 10:48:53.373844 http_base.cpp:214] ca cert length: 201623
+[INFO 2024-08-13 10:48:53.373856 http_base.cpp:215] client cert length: 1785
+[INFO 2024-08-13 10:48:53.373862 http_base.cpp:216] client key length: 1675
+[INFO 2024-08-13 10:48:53.373881 http_base.cpp:152] curl: https://intelligentmap-api.baidu.com/v2/license-pre/deepway/activecheck?mu_auth=mu_auth_v1/1d604540-4c51-4ac4-8082-5475eb4ef4a5/cb05956014591148a59bd30f298d7847/1723517333/992e24b11ea832df944a53950688b77f
+[INFO 2024-08-13 10:48:53.384116 http_base.cpp:323] enter ssl_ctx_function
+[INFO 2024-08-13 10:48:53.384138 http_base.cpp:327] use ca cert
+[INFO 2024-08-13 10:48:53.389380 http_base.cpp:377] sk_X509_INFO_num(inf): 127
+[INFO 2024-08-13 10:48:53.389882 http_base.cpp:338] use client cert and client key
+[DIRECT 2024-08-13 10:48:53.471493 noa_main_control.cpp:115] [NOA MAIN CONTROL] location info missed too long times, first time
+[INFO 2024-08-13 10:48:53.572261 http_base.cpp:155] the result value is: 0
+[INFO 2024-08-13 10:48:53.572284 http_base.cpp:160] ----------CURLINFO_HTTP_VERSION is:   2
+[INFO 2024-08-13 10:48:53.572294 http_base.cpp:169] the Http Connect Time is: 0.009738
+[INFO 2024-08-13 10:48:53.572307 http_base.cpp:173] the Http StartTransfer Time is: 0.198028
+[INFO 2024-08-13 10:48:53.572315 http_base.cpp:177] the Total Download Time is : 0.198105
+[INFO 2024-08-13 10:48:53.572339 license_manager.cpp:403] activecheck response is {"code":0,"message":"","data":{"sn":"AAAATAAABGAAAAAABD7U2VAGO","activity_code":"2TAAEZYFRRIDMINBAA","extend_data":"{\"name\":\"license\",\"version\":\"1.0\",\"uuid\":\"LJ1ER4DU2P3303673\",\"active_status\":\"actived\",\"start_date\":\"2024-01-26 12:49:18\",\"end_date\":\"2026-01-26 23:59:59\",\"remaining_days\":531,\"module_items\":[{\"module_id\":10002,\"module_name\":\"Localization\",\"module_onoff\":\"on\"},{\"module_id\":10003,\"module_name\":\"MapUpdateMaster\",\"module_onoff\":\"on\"},{\"module_id\":10004,\"module_name\":\"FOTA\",\"module_onoff\":\"on\"}]}"}}
+[INFO 2024-08-13 10:48:53.572453 license_manager.cpp:168] server_left_days: 929
+[INFO 2024-08-13 10:48:53.572972 license_manager.cpp:168] server_left_days: 929
+[INFO 2024-08-13 10:48:53.573028 license_manager.cpp:257] start date is 2024-01-26 12:49:18
+[INFO 2024-08-13 10:48:53.573039 license_manager.cpp:258] end date is 2026-01-26 23:59:59
+[INFO 2024-08-13 10:48:53.573054 license_manager.cpp:261] current_timestamp is 1723517333
+[INFO 2024-08-13 10:48:53.573062 license_manager.cpp:262] start_timestamp is 1706244558
+[INFO 2024-08-13 10:48:53.573070 license_manager.cpp:263] end_timestamp is 1769443199
+[INFO 2024-08-13 10:48:53.573078 license_manager.cpp:265] ================== actived ============
+[INFO 2024-08-13 10:48:53.573099 license_manager.cpp:428] ===============================>> end check-activation!
+[INFO 2024-08-13 10:48:53.573107 license_manager.cpp:430] =====================================>_actived_online_checked 1
+[DIRECT 2024-08-13 10:48:53.871900 noa_main_control.cpp:118] [NOA MAIN CONTROL] location info missed too long times, periodicity
+[INFO 2024-08-13 10:48:54.372392 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:54.372369 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:48:55.373258 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:55.373254 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[DIRECT 2024-08-13 10:48:55.973827 noa_main_control.cpp:118] [NOA MAIN CONTROL] location info missed too long times, periodicity
+[INFO 2024-08-13 10:48:56.374110 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:56.374112 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:48:57.374912 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:57.374909 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[DIRECT 2024-08-13 10:48:57.461041 ehp_noa_generator.cpp:325] 
+Navigation Info: 
+Last recv time :
+ 1. NavigationStatus: 0
+ 2. MatchingTableStatus: 0
+ 3. RemainDistance: 0
+Navigation links:
+Last recv time :
+ 1. HDMapVersion: 0
+ 2. LinkIDs:
+
+[DIRECT 2024-08-13 10:48:58.075457 noa_main_control.cpp:118] [NOA MAIN CONTROL] location info missed too long times, periodicity
+[INFO 2024-08-13 10:48:58.375690 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:58.375692 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:48:59.376504 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:48:59.376502 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[DIRECT 2024-08-13 10:49:00.177372 noa_main_control.cpp:118] [NOA MAIN CONTROL] location info missed too long times, periodicity
+[DIRECT 2024-08-13 10:49:00.377442 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:00.377473 map_manager.cpp:616] begin load new buff at 117.2040474, 31.68932034
+[INFO 2024-08-13 10:49:00.377510 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:01.378275 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:01.378304 map_manager.cpp:616] begin load new buff at 117.2040474, 31.68932034
+[INFO 2024-08-13 10:49:01.378344 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:02.279093 noa_main_control.cpp:118] [NOA MAIN CONTROL] location info missed too long times, periodicity
+[DIRECT 2024-08-13 10:49:02.379217 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:02.379245 map_manager.cpp:616] begin load new buff at 117.2040474, 31.68932034
+[INFO 2024-08-13 10:49:02.379293 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:02.461187 ehp_noa_generator.cpp:325] 
+Navigation Info: 
+Last recv time :
+ 1. NavigationStatus: 0
+ 2. MatchingTableStatus: 0
+ 3. RemainDistance: 0
+Navigation links:
+Last recv time :
+ 1. HDMapVersion: 0
+ 2. LinkIDs:
+
+[DIRECT 2024-08-13 10:49:03.382846 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:03.382849 map_manager.cpp:616] begin load new buff at 117.204049, 31.68955321
+[INFO 2024-08-13 10:49:03.382877 license.cpp:152] license start timer func
+[INFO 2024-08-13 10:49:03.382899 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:04.383681 noa_main_control.cpp:118] [NOA MAIN CONTROL] location info missed too long times, periodicity
+[DIRECT 2024-08-13 10:49:04.383683 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:04.383712 map_manager.cpp:616] begin load new buff at 117.204049, 31.68955321
+[INFO 2024-08-13 10:49:04.383768 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:05.384533 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:05.384579 map_manager.cpp:616] begin load new buff at 117.204052, 31.6897994
+[INFO 2024-08-13 10:49:05.384620 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:06.388388 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:06.388441 map_manager.cpp:616] begin load new buff at 117.204052, 31.6897994
+[INFO 2024-08-13 10:49:06.388494 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:06.488500 noa_main_control.cpp:118] [NOA MAIN CONTROL] location info missed too long times, periodicity
+[DIRECT 2024-08-13 10:49:07.389276 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:07.389306 map_manager.cpp:616] begin load new buff at 117.204052, 31.6897994
+[INFO 2024-08-13 10:49:07.389360 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:07.461309 ehp_noa_generator.cpp:325] 
+Navigation Info: 
+Last recv time :
+ 1. NavigationStatus: 0
+ 2. MatchingTableStatus: 0
+ 3. RemainDistance: 0
+Navigation links:
+Last recv time :
+ 1. HDMapVersion: 0
+ 2. LinkIDs:
+
+[DIRECT 2024-08-13 10:49:08.390054 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:08.390091 map_manager.cpp:616] begin load new buff at 117.2040559, 31.69004835
+[INFO 2024-08-13 10:49:08.390136 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:08.590206 noa_main_control.cpp:118] [NOA MAIN CONTROL] location info missed too long times, periodicity
+[DIRECT 2024-08-13 10:49:09.390852 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+[INFO 2024-08-13 10:49:09.390878 map_manager.cpp:616] begin load new buff at 117.2040559, 31.69004835
+[INFO 2024-08-13 10:49:09.390914 map_manager.cpp:307] map_dtc_no: 1048581	message: map load succ
+[DIRECT 2024-08-13 10:49:10.391678 link_relation_manager.cpp:33] [Relation Manager]: enter timer_func ...
+anager.cpp:307] map_dtc_no: 1048581	message: map load succ

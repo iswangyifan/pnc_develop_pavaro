@@ -4,6 +4,8 @@
 
 #include "tasks/mass_identification.h"
 
+#include <numeric>  
+
 #include "Eigen/Dense"
 #include "common/control_gflags.h"
 

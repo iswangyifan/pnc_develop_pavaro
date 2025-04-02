@@ -13,6 +13,7 @@ set(CMAKE_BUILD_TYPE "Relese")
 
 # find dependencies
 find_package(Protobuf REQUIRED)
+#include(${CMAKE_LOCALIZATION_CONFIG_DIR}/Protobuf.cmake)
 # find_package(ament_cmake REQUIRED)
 # copy from FindProtobuf.cmake
 function(PROTOBUF_GENERATE_CPP OUTPUT_DIR SRCS HDRS)

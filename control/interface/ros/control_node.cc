@@ -12,62 +12,73 @@
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
-#include "tf2/utils.h"
+#include "param_config.pb.h"
+//#include "tf2/utils.h"
+#include "pavaro/executor/timer.h"
+#include "pavaro/lib/module_loader.h"
 
 void ControlNode::DeclareParameter() {
+  /*
   this->declare_parameter<std::string>("proto_config_file_path", "");
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("scenario_lane_follow_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
+  */
 }
 
 void ControlNode::LoadYamlConfig() {
+/*
   this->get_parameter("proto_config_file_path", proto_config_file_path_);
   this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
   this->get_parameter("scenario_lane_follow_config_file",
                       scenario_lane_follow_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
   this->get_parameter("log_dir", log_dir_);
+*/
+  std::string config_path = _node->config() + "common/param_config.conf";
+  ::apollo::os::computing::ModuleLoader module_loader;
+  deepway::pnc::ParamConf config;
+  bool res = module_loader.ReadConfig(config_path.c_str(), &config);
+  if (!res) {
+    AERROR << "read pnc config error." << config_path;
+    return;
+  }
+  std::string control_config_base_path = _node->config();
+  proto_config_file_path_ = control_config_base_path + config.proto_config_file_path();
+  gflag_config_file_path_ = control_config_base_path + config.gflag_config_file_path();
+  scenario_lane_follow_config_file_ = control_config_base_path + config.scenario_lane_follow_config_file();
+  truck_config_file_ = control_config_base_path + config.truck_config_file();
+  log_dir_ = config.log_dir();
+  FLAGS_use_sim_time = config.use_sim_time();
 }
 
 void ControlNode::ResetFilePath() {
+
   deepway::control::FLAGS_control_scenario_lane_follow_config_file =
       scenario_lane_follow_config_file_;
   FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
-  this->get_parameter("use_sim_time", FLAGS_use_sim_time);
+  //this->get_parameter("use_sim_time", FLAGS_use_sim_time);
 }
 
-ControlNode::ControlNode(const rclcpp::NodeOptions& options)
-    : Node("control", options) {
-  DeclareParameter();
-  LoadYamlConfig();
+ControlNode::ControlNode() {
+}
 
-  deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
-  deepway::pnc::File::LogGflagConfig(gflag_config_file_path_);
-  ResetFilePath();
-
-  // static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
-  //     new deepway::pnc::GlogHelper{"Control"}};
-
-  ADEBUG << "control Node Created!";
-
-  // add time for logger
-  // ADEBUG << std::fixed << "logger start time: "
-  //        << deepway::pnc::Time::NowInDateWithSec(
-  //               deepway::pnc::Time::NowInSeconds());
-
-  Init();
+ControlNode::~ControlNode() {
+  if (run_timer_id_ > 0) {
+    apollo::os::computing::Timer::Instance()->RemoveTask(run_timer_id_);
+    run_timer_id_ = 0;
+  }
 }
 
 void ControlNode::GetTrajectory(
-    const planning_msgs::msg::Planning::SharedPtr msg) {
+    const std::shared_ptr<planning_msgs::msg::Planning>& msg) {
   ADEBUG << "Trajectory message received, num: "
-         << msg->common_header.sequence_num
-         << ", path total time: " << msg->total_path_time << " s, "
-         << ", is replan: " << msg->is_replan
-         << ", trajectory type: " << (int)(msg->trajectory_type);
+         << msg->common_header().sequence_num()
+         << ", path total time: " << msg->total_path_time() << " s, "
+         << ", is replan: " << msg->is_replan()
+         << ", trajectory type: " << (int)(msg->trajectory_type());
   // ADEBUG << "Trajectory message received, sent time: "
   //        << std::fixed << std::setprecision(10) <<
   //        msg->common_header.timestamp_sec;
@@ -94,7 +105,7 @@ void ControlNode::GetTrajectory(
 }
 
 void ControlNode::GetLocalization(
-    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+    const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg) {
   // ADEBUG << "Localization message received, sent time: " << std::fixed
   //        << std::setprecision(10) << msg->common_header.timestamp_sec;
   // ADEBUG << " receive time : " << std::fixed
@@ -114,7 +125,7 @@ void ControlNode::GetLocalization(
 }
 
 void ControlNode::GetChassisInfo(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg) {
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg) {
   // ADEBUG << "ChassisInfo message received, num: "
   //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
@@ -130,7 +141,7 @@ void ControlNode::GetChassisInfo(
 }
 
 void ControlNode::GetVehicleBodyInfo(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+    const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg) {
   // ADEBUG << "VehicleBodyInfo message received, num: "
   //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
@@ -157,32 +168,30 @@ void ControlNode::GetVehicleBodyInfo(
 
 void ControlNode::CreateReaders() {
   const std::string trajectory_topic = "/pnc/planning";
-  int trajectory_qos = 10;
-  trajectory_reader_ = this->create_subscription<planning_msgs::msg::Planning>(
-      trajectory_topic, trajectory_qos,
-      std::bind(&ControlNode::GetTrajectory, this, std::placeholders::_1));
+  trajectory_reader_ = _node->CreateSubscriber<planning_msgs::msg::Planning>(
+      trajectory_topic, [this](const std::shared_ptr<planning_msgs::msg::Planning>& msg) {
+          this->GetTrajectory(msg);
+      });
 
   const std::string localization_topic = "/localization/output";
-  int localization_qos = 10;
   localization_reader_ =
-      this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-          localization_topic, localization_qos,
-          std::bind(&ControlNode::GetLocalization, this,
-                    std::placeholders::_1));
+      _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
+          localization_topic, [this](const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg){
+              this->GetLocalization(msg);
+          });
 
   const std::string chassis_topic = "/data_interface/chassis/chassis_info";
-  int chassis_qos = 10;
-  chassis_reader_ = this->create_subscription<chassis_msgs::msg::ChassisInfo>(
-      chassis_topic, chassis_qos,
-      std::bind(&ControlNode::GetChassisInfo, this, std::placeholders::_1));
+  chassis_reader_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
+      chassis_topic, [this](const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg){
+          this->GetChassisInfo(msg);
+      });
 
   const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
-  int vehicle_body_qos = 10;
   vehicle_body_reader_ =
-      this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
-          vehicle_body_topic, vehicle_body_qos,
-          std::bind(&ControlNode::GetVehicleBodyInfo, this,
-                    std::placeholders::_1));
+  _node->CreateSubscriber<chassis_msgs::msg::VehicleBodyInfo>(
+          vehicle_body_topic, [this](const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg){
+              this->GetVehicleBodyInfo(msg);
+          });
 
   // const std::string trailer_angle_topic =
   // "/perception/em/inner/lidar_trailer_detection"; int trailer_angle_qos = 10;
@@ -193,7 +202,25 @@ void ControlNode::CreateReaders() {
   //                   std::placeholders::_1));
 }
 
-bool ControlNode::Init() {
+bool ControlNode::Init(const std::string& mode) {
+  (void) mode;
+  DeclareParameter();
+  LoadYamlConfig();
+
+  deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
+  deepway::pnc::File::LogGflagConfig(gflag_config_file_path_);
+  ResetFilePath();
+
+  // static std::shared_ptr<deepway::pnc::GlogHelper> control_log_ptr{
+  //     new deepway::pnc::GlogHelper{"Control"}};
+
+  ADEBUG << "control Node Created!";
+
+  // add time for logger
+  // ADEBUG << std::fixed << "logger start time: "
+  //        << deepway::pnc::Time::NowInDateWithSec(
+  //               deepway::pnc::Time::NowInSeconds());
+
   // init local view
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
@@ -214,11 +241,12 @@ bool ControlNode::Init() {
 
   // Create Publisher
   const std::string control_topic = "/pnc/control";
-  int control_topic_queue_length = 10;
-  control_writer_ = this->create_publisher<control_msgs::msg::Control>(
-      control_topic, control_topic_queue_length);
-  control_debug_pub_ = this->create_publisher<control_msgs::msg::ControlDebug>(
-      "/pnc/control_debug", 10);
+  //int control_topic_queue_length = 10;
+  //control_writer_ = this->create_publisher<control_msgs::msg::Control>(
+  //    control_topic, control_topic_queue_length);
+  control_writer_ = _node->CreatePublisher<control_msgs::msg::Control>(control_topic);
+  control_debug_pub_ = _node->CreatePublisher<control_msgs::msg::ControlDebug>(
+      "/pnc/control_debug");
 
   if (!control_.Init(proto_config_file_path_)) {
     AERROR << "Init() Failed!";
@@ -253,10 +281,15 @@ bool ControlNode::Init() {
 
   int cycle_time =
       static_cast<int>(deepway::control::FLAGS_control_period * 1000.0);
-  control_timer_ = rclcpp::create_timer(this, this->get_clock(),
-                                        std::chrono::milliseconds(cycle_time),
-                                        std::bind(&ControlNode::Run, this));
-
+  //control_timer_ = rclcpp::create_timer(this, this->get_clock(),
+  //                                      std::chrono::milliseconds(cycle_time),
+  //                                      std::bind(&ControlNode::Run, this));
+  auto timer_task = ::apollo::os::computing::Timer::Instance()->AddTask(
+        [this] {this->Run();}, nullptr, std::chrono::milliseconds(cycle_time));
+  if (timer_task != nullptr) {
+      timer_task->set_name("run");
+      run_timer_id_ = timer_task->id();
+  }
   return true;
 }
 
@@ -290,9 +323,9 @@ void ControlNode::Run() {
 
   control_.Proc(local_view_, &control_command);
 
-  control_msgs::msg::Control msg;
-  deepway::pnc::ControlConversion(control_command, &msg);
-  control_writer_->publish(std::move(msg));
+  auto msg = std::make_shared<control_msgs::msg::Control>();
+  deepway::pnc::ControlConversion(control_command, msg);
+  control_writer_->Publish(msg);
   ADEBUG << "ControlCommand has sent, wheel_torque :"
          << control_command.wheel_torque()
          << ", steering: " << control_command.steering()
@@ -313,10 +346,11 @@ void ControlNode::PublishControlDebug(
     const deepway::control::LocalView& local_view,
     const deepway::control::ControlCommand& control_command) {
   static uint32_t sequence_num = 0;
-  control_msgs::msg::ControlDebug control_debug;
-  control_debug.common_header.timestamp_sec = deepway::pnc::Time::NowInSeconds();
-  control_debug.common_header.module_name = "control";
-  control_debug.common_header.sequence_num = sequence_num++;
+  //control_msgs::msg::ControlDebug control_debug;
+  auto control_debug = std::make_shared<control_msgs::msg::ControlDebug>();
+  control_debug->mutable_common_header()->set_timestamp_sec(deepway::pnc::Time::NowInSeconds());
+  control_debug->mutable_common_header()->set_module_name("control");
+  control_debug->mutable_common_header()->set_sequence_num(sequence_num++);
 
   if (!local_view.trajectory->trajectory_point().empty()) {
     const size_t index = control_.Injector()->matched_point_index();
@@ -327,79 +361,82 @@ void ControlNode::PublishControlDebug(
                 : local_view.trajectory->trajectory_point().size() - 1;
 
     for (size_t i = start_index; i < end_index; ++i) {
-      common_msgs::msg::Point2D pt;
-      pt.x = local_view.trajectory->trajectory_point()[static_cast<int>(i)].path_point().x();
-      pt.y = local_view.trajectory->trajectory_point()[static_cast<int>(i)].path_point().y();
-      control_debug.planning_trajectory.push_back(std::move(pt));
+      //common_msgs::msg::Point2D pt;
+      auto* pt = control_debug->add_planning_trajectory();
+      pt->set_x(local_view.trajectory->trajectory_point()[static_cast<int>(i)].path_point().x());
+      pt->set_y(local_view.trajectory->trajectory_point()[static_cast<int>(i)].path_point().y());
+      //control_debug.planning_trajectory.push_back(std::move(pt));
     }
   }
 
   if (control_command.debug().mpc_sl_debug().has_matched_position_point()) {
-    control_debug.position_match_point.x = control_command.debug()
+    control_debug->mutable_position_match_point()->set_x(control_command.debug()
                                    .mpc_sl_debug()
                                    .matched_position_point()
-                                   .path_point().x();
-    control_debug.position_match_point.y = control_command.debug()
+                                   .path_point().x());
+    control_debug->mutable_position_match_point()->set_y(control_command.debug()
                                    .mpc_sl_debug()
                                    .matched_position_point()
-                                   .path_point().y();
+                                   .path_point().y());
   }
 
   if (control_command.debug().mpc_sl_debug().has_matched_point()) {
-    control_debug.time_match_point.x =
-        control_command.debug().mpc_sl_debug().matched_point().path_point().x();
-    control_debug.time_match_point.y =
-        control_command.debug().mpc_sl_debug().matched_point().path_point().y();
+    control_debug->mutable_time_match_point()->set_x(
+        control_command.debug().mpc_sl_debug().matched_point().path_point().x());
+    control_debug->mutable_time_match_point()->set_y(
+        control_command.debug().mpc_sl_debug().matched_point().path_point().y());
   }
 
   if (!control_command.debug().mpc_debug().resample_trajectory().empty()) {
     for (int i = 0; i < control_command.debug().mpc_debug().predicted_trajectory().size(); ++i) {
-      common_msgs::msg::Point2D pt;
-      pt.x = control_command.debug().mpc_debug()
+      //common_msgs::msg::Point2D pt;
+      auto* pt = control_debug->add_predicted_trajectory();
+      pt->set_x(control_command.debug().mpc_debug()
                                         .predicted_trajectory()[i]
-                                        .path_point().x();
-      pt.y = control_command.debug().mpc_debug()
+                                        .path_point().x());
+      pt->set_y(control_command.debug().mpc_debug()
                                         .predicted_trajectory()[i]
-                                        .path_point().y();
+                                        .path_point().y());
 
-      control_debug.predicted_trajectory.push_back(std::move(pt));
+      //control_debug.predicted_trajectory.push_back(std::move(pt));
     }
 
     for (int i = 0; i < control_command.debug().mpc_debug().resample_trajectory().size(); ++i) {
-      common_msgs::msg::Point2D pt;
-      pt.x = control_command.debug().mpc_debug().resample_trajectory()[i]
-                                    .path_point().x();
-      pt.y = control_command.debug().mpc_debug().resample_trajectory()[i]
-                                    .path_point().y();
+      //common_msgs::msg::Point2D pt;
+      auto* pt = control_debug->add_resample_trajectory();
+      pt->set_x(control_command.debug().mpc_debug().resample_trajectory()[i]
+                                    .path_point().x());
+      pt->set_y(control_command.debug().mpc_debug().resample_trajectory()[i]
+                                    .path_point().y());
 
-      control_debug.resample_trajectory.push_back(std::move(pt));
+      //control_debug.resample_trajectory.push_back(std::move(pt));
     }
   }
 
   if (!control_command.debug().mpc_sl_debug().resample_trajectory().empty()) {
     for (int i = 0; i < control_command.debug().mpc_sl_debug().predicted_trajectory().size(); ++i) {
-      common_msgs::msg::Point2D pt;
-      pt.x = control_command.debug().mpc_sl_debug().predicted_trajectory()[i]
-                                    .path_point().x();
-      pt.y = control_command.debug().mpc_sl_debug().predicted_trajectory()[i]
-                                    .path_point().y();
+      //common_msgs::msg::Point2D pt;
+      auto* pt = control_debug->add_predicted_trajectory();
+      pt->set_x(control_command.debug().mpc_sl_debug().predicted_trajectory()[i]
+                                    .path_point().x());
+      pt->set_y(control_command.debug().mpc_sl_debug().predicted_trajectory()[i]
+                                    .path_point().y());
 
-      control_debug.predicted_trajectory.push_back(std::move(pt));
+      //control_debug.predicted_trajectory.push_back(std::move(pt));
     }
 
     for (int i = 0; i < control_command.debug().mpc_sl_debug().resample_trajectory().size(); ++i) {
-      common_msgs::msg::Point2D pt;
-      pt.x = control_command.debug().mpc_sl_debug() .resample_trajectory()[i]
-                                    .path_point().x();
-      pt.y = control_command.debug().mpc_sl_debug().resample_trajectory()[i]
-                                    .path_point().y();
+      //common_msgs::msg::Point2D pt;
+      auto* pt = control_debug->add_resample_trajectory();
+      pt->set_x(control_command.debug().mpc_sl_debug() .resample_trajectory()[i]
+                                    .path_point().x());
+      pt->set_y(control_command.debug().mpc_sl_debug().resample_trajectory()[i]
+                                    .path_point().y());
 
-      control_debug.resample_trajectory.push_back(std::move(pt));
+      //control_debug.resample_trajectory.push_back(std::move(pt));
     }
   }
-  control_debug_pub_->publish(std::move(control_debug));
+  control_debug_pub_->Publish(control_debug);
 }
 
-#include <rclcpp_components/register_node_macro.hpp>
-
-RCLCPP_COMPONENTS_REGISTER_NODE(ControlNode)
+APOLLO_REGISTER_COMPONENT(ControlNode)

@@ -10,7 +10,7 @@
 
 #include "common/logger/logger.h"
 #include "common/gflags/global_gflags.h"
-#include "rclcpp/rclcpp.hpp"
+#include "pavaro/time/time.h"
 
 namespace deepway {
 namespace pnc {
@@ -53,9 +53,12 @@ std::string Time::NowInDateWithSec(const double sec) {
 
 uint64_t Time::Now() {
   if (FLAGS_use_sim_time) {
+    /*
     static std::shared_ptr<rclcpp::Node> time_node = 
         std::make_shared<rclcpp::Node>("time");
     return time_node->get_clock()->now().nanoseconds();
+    */
+    return apollo::os::computing::time::NowRealUs();
   }
   auto now = high_resolution_clock::now();
   auto nano_time_point =

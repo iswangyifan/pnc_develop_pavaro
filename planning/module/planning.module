@@ -1,0 +1,15 @@
+library : "libplanning_component.so"
+
+component {
+    name : "planning"
+    class_name : "PlanningNode"
+    config : "conf/pnc/"
+    log {
+        name : "pnc"
+        level : DEBUG
+        filesink : true
+    }
+    sched : {
+      group : "planning"
+    }
+}

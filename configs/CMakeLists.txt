@@ -1,17 +1,13 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.8)
 
 project(pnc_configs_package)
 
-find_package(ament_cmake REQUIRED)
-
 # install to default directory using colcon
-install(TARGETS ${PROJECT_NAME_NODE}
-        DESTINATION
-        ARCHIVE DESTINATION lib/${PROJECT_NAME}
-        LIBRARY DESTINATION lib/${PROJECT_NAME}
-        RUNTIME DESTINATION lib/${PROJECT_NAME})
+#file(GLOB CONFIG_FILES
+#    ${CMAKE_CURRENT_SOURCE_DIR}/*
+#)
+#install(FILES ${CONFIG_FILES} DESTINATION conf/pnc/)
+install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/ DESTINATION conf/pnc/
+        FILES_MATCHING PATTERN "*.txt"  PATTERN "*.conf"
+        PATTERN "CMakeLists.txt" EXCLUDE)
 
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/
-        DESTINATION share/${PROJECT_NAME}/)
-
-ament_package()

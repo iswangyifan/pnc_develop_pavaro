@@ -9,29 +9,30 @@
 
 #include "common/local_view.h"
 #include "planning.h"
-#include "rclcpp/rclcpp.hpp"
+//#include "rclcpp/rclcpp.hpp"
 // ros interface msgs
-#include "chassis_msgs/msg/chassis_info.hpp"
-#include "chassis_msgs/msg/vehicle_body_info.hpp"
-#include "geometry_msgs/msg/pose_stamped.hpp"
-#include "localization_msgs/msg/localize_output.hpp"
-#include "perception_em_msgs/msg/em_lanes.hpp"
-#include "perception_em_msgs/msg/prediction_obstacles.hpp"
-#include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
-#include "perception_em_msgs/msg/trailer_detection.hpp"
-#include "routing_msgs/msg/routing_info.hpp"
-#include "planning_msgs/msg/planning.hpp"
-#include "visualization_msgs/msg/marker_array.hpp"
-#include "perception_nn_msgs/msg/objects.hpp"
-#include "platoon_control_msgs/msg/platoon_state.hpp"
-#include "planning_msgs/msg/reference_lines.hpp"
-#include "common_msgs/msg/vehicle_signal.hpp"
+#include "chassis_msgs/proto/ChassisInfo.pb.h"
+#include "chassis_msgs/proto/VehicleBodyInfo.pb.h"
+#include "geometry_msgs/proto/PoseStamped.pb.h"
+#include "localization_msgs/proto/LocalizeOutput.pb.h"
+#include "perception_em_msgs/proto/EmLanes.pb.h"
+#include "perception_em_msgs/proto/PredictionObstacles.pb.h"
+#include "perception_em_msgs/proto/PredictionLeadVehicle.pb.h"
+#include "perception_em_msgs/proto/TrailerDetection.pb.h"
+#include "routing_msgs/proto/RoutingInfo.pb.h"
+#include "planning_msgs/proto/Planning.pb.h"
+#include "visualization_msgs/proto/MarkerArray.pb.h"
+#include "perception_nn_msgs/proto/Objects.pb.h"
+#include "platoon_control_msgs/proto/PlatoonState.pb.h"
+#include "planning_msgs/proto/ReferenceLines.pb.h"
+#include "common_msgs/proto/VehicleSignal.pb.h"
+#include "pavaro/component/component.h"
 
-class PlanningNode : public rclcpp::Node {
+class PlanningNode : public apollo::os::computing::Component<> {
  public:
-  PlanningNode(const rclcpp::NodeOptions& options = rclcpp::NodeOptions());
+  PlanningNode();
   ~PlanningNode() = default;
-
+  bool Init(const std::string& mode);
  private:
   void DeclareParameter();
   void LoadYamlConfig();
@@ -41,33 +42,33 @@ class PlanningNode : public rclcpp::Node {
 
  private:
   void prediction_callback(
-      const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg);
+      const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg);
   void trailer_detection_callback(
-      const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
-  void emlanes_callback(const perception_em_msgs::msg::EmLanes::SharedPtr msg);
+      const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
+  void emlanes_callback(const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg);
 
   void localization_callback(
-      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+      const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg);
 
   void chassis_info_callback(
-      const chassis_msgs::msg::ChassisInfo::SharedPtr msg);
+      const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg);
   void vehicle_body_callback(
-      const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
+      const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg);
 
-  void panel_cmd_callback(const geometry_msgs::msg::PoseStamped msg);
+  void panel_cmd_callback(const std::shared_ptr<geometry_msgs::msg::PoseStamped>& msg);
 
-  void routing_callback(const routing_msgs::msg::RoutingInfo::SharedPtr msg);
+  void routing_callback(const std::shared_ptr<routing_msgs::msg::RoutingInfo>& msg);
 
   void traffic_lights_callback(
-      const perception_nn_msgs::msg::Objects::SharedPtr msg);
+      const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
 
   void lead_vehilce_callback(
-      const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg);
+      const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg);
 
   //   void follow_vehicle_callback();
 
   void platoon_state_callback(
-      const platoon_control_msgs::msg::PlatoonState::SharedPtr msg);
+      const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg);
 
   void PublishReferenceLins();
 
@@ -79,39 +80,24 @@ class PlanningNode : public rclcpp::Node {
 
  private:
   // Subscription
-  rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
-      sub_prediction_;
-  rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
-      sub_trailer_detection_;
-  rclcpp::Subscription<perception_em_msgs::msg::EmLanes>::SharedPtr
-      sub_emlanes_;
-  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
-      sub_localization_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::PredictionObstacles>> sub_prediction_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>> sub_trailer_detection_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::EmLanes>> sub_emlanes_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>> sub_localization_;
   // chassis info
-  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
-      sub_vehicle_body_;
-  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
-      sub_chassis_info_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<chassis_msgs::msg::VehicleBodyInfo>> sub_vehicle_body_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<chassis_msgs::msg::ChassisInfo>> sub_chassis_info_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<geometry_msgs::msg::PoseStamped>> sub_panel_cmd_;
 
-  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
-      sub_panel_cmd_;
-  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr sub_routing_;
-
-  rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
-      sub_traffic_lights_;
-
-  rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicle>::SharedPtr
-      sub_lead_vehicle_;
-
-  rclcpp::Subscription<platoon_control_msgs::msg::PlatoonState>::SharedPtr
-      sub_platoon_state_;
-
+  std::shared_ptr<::apollo::os::computing::Subscriber<routing_msgs::msg::RoutingInfo>> sub_routing_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> sub_traffic_lights_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::PredictionLeadVehicle>> sub_lead_vehicle_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<platoon_control_msgs::msg::PlatoonState>> sub_platoon_state_;
   // Publisher
-  rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;
-  rclcpp::Publisher<planning_msgs::msg::ReferenceLines>::SharedPtr pub_ref_lines_;
-
+  std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::Planning>> pub_planning_;
+  std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::ReferenceLines>> pub_ref_lines_;
   // Timer
-  rclcpp::TimerBase::SharedPtr timer_;
+  //rclcpp::TimerBase::SharedPtr timer_;
 
   deepway::planning::Planning planning_;
   deepway::planning::LocalView local_view_;
@@ -130,6 +116,7 @@ class PlanningNode : public rclcpp::Node {
   std::string pattern_autonomy_config_file_;
   std::string pattern_platoon_config_file_;
   std::string pattern_fsm_config_file_;
+  uint64_t planning_timer_id{0};
 };
 
 #endif  // PLANNING_INTERFACE_ROS_PLANNING_NODE_H_

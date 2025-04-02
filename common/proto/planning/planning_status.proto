@@ -5,7 +5,7 @@ package deepway.planning;
 import "pnc_point.proto";
 import "scenario_config.proto";
 import "stage_config.proto";
-import "object_decision.proto";
+//import "object_decision.proto";
 import "vehicle_signal.proto";
 import "parking_space.proto";
 import "pattern.proto";

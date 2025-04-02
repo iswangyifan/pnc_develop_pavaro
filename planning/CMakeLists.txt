@@ -7,7 +7,7 @@ if(NOT CMAKE_C_STANDARD)
   set(CMAKE_C_STANDARD 99)
 endif()
 
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 17)
 
 if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
   # add_compile_options(-std=c++11 -g -Wall -Wextra -Wpedantic)
@@ -20,22 +20,24 @@ set(CMAKE_BUILD_TYPE "Relese")
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=uninitialized")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=conversion")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=conversion")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-variable")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-result") 
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=undefined -fno-sanitize-recover=all")
 # set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=undefined")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-parameter")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-parameter")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-local-addr")
+
+include(${CMAKE_PNC_CONFIG_DIR}/Pavaro.cmake)
 
 find_package(Protobuf REQUIRED)
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(osqp REQUIRED)
-find_package(ament_cmake REQUIRED)
-find_package(ament_cmake_ros REQUIRED)
-find_package(rclcpp REQUIRED)
+#find_package(ament_cmake REQUIRED)
+#find_package(ament_cmake_ros REQUIRED)
+#find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(absl REQUIRED)
 find_package(Boost REQUIRED COMPONENTS
@@ -44,22 +46,22 @@ find_package(Boost REQUIRED COMPONENTS
   program_options)
 
 # interface
-find_package(geometry_msgs REQUIRED)
-find_package(visualization_msgs REQUIRED)
-find_package(common_msgs REQUIRED)
-find_package(chart_msgs REQUIRED)
-find_package(chassis_msgs REQUIRED)
-find_package(control_msgs REQUIRED)
-find_package(localization_msgs REQUIRED)
-find_package(perception_em_msgs REQUIRED)
-find_package(platoon_control_msgs REQUIRED)
-find_package(planning_msgs REQUIRED)
-find_package(routing_msgs REQUIRED)
-find_package(logutility REQUIRED)
-find_package(tf2 REQUIRED)
-find_package(perception_nn_msgs REQUIRED)
-find_package(rclcpp_components REQUIRED)
-find_package(pnc_common_package REQUIRED)
+#find_package(geometry_msgs REQUIRED)
+#find_package(visualization_msgs REQUIRED)
+#find_package(common_msgs REQUIRED)
+#find_package(chart_msgs REQUIRED)
+#find_package(chassis_msgs REQUIRED)
+#find_package(control_msgs REQUIRED)
+#find_package(localization_msgs REQUIRED)
+#find_package(perception_em_msgs REQUIRED)
+#find_package(platoon_control_msgs REQUIRED)
+#find_package(planning_msgs REQUIRED)
+#find_package(routing_msgs REQUIRED)
+#find_package(logutility REQUIRED)
+#find_package(tf2 REQUIRED)
+#find_package(perception_nn_msgs REQUIRED)
+#find_package(rclcpp_components REQUIRED)
+#find_package(pnc_common_package REQUIRED)
 
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
@@ -115,31 +117,37 @@ LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main[.]+cc") #remove *_test.cc
 
 include_directories(${CMAKE_CURRENT_LIST_DIR})
 include_directories(${Boost_INCLUDE_DIRS})
+include_directories(
+    ${ROS2_PROTO_MSG}
+    ${TOP_PNC_CMAKE_SOURCE_DIR}
+    ${TOP_PNC_CMAKE_SOURCE_DIR}/build-special/proto
+)
 # include_directories(${logutility_INCLUDE_DIRS})
-include_directories(${pnc_common_package_INCLUDE_DIRS})
+#include_directories(${pnc_common_package_INCLUDE_DIRS})
 
 # add_library(${PROJECT_NAME} SHARED
 #             ${PLANNING_FILES})
 
-set(PROJECT_NAME_NODE planning_node)
-add_executable(${PROJECT_NAME_NODE} interface/ros/main.cc
-               ${PLANNING_FILES})
+link_directories(
+  ${ROS2_PROTO_MSG}/map_package
+  ${ROS2_PROTO_MSG}/canbus_sensor_msgs
+  ${ROS2_PROTO_MSG}/localization_msgs
+  ${ROS2_PROTO_MSG}/chassis_msgs
+  ${ROS2_PROTO_MSG}/perception_nn_msgs
+  ${ROS2_PROTO_MSG}/common_msgs
+  ${ROS2_PROTO_MSG}/control_msgs
+  ${ROS2_PROTO_MSG}/geometry_msgs
+  ${ROS2_PROTO_MSG}/visualization_msgs
+  ${ROS2_PROTO_MSG}/chart_msgs
+  ${ROS2_PROTO_MSG}/perception_em_msgs
+  ${ROS2_PROTO_MSG}/platoon_control_msgs
+  ${ROS2_PROTO_MSG}/planning_msgs
+  ${ROS2_PROTO_MSG}/routing_msgs
+  ${CURRENT_ROOT_INSTALL_DIR}/lib
+  ${ALGORITHM_LIB}/pnc/common
+)
 
-target_link_libraries(${PROJECT_NAME_NODE} gflags
-                      Eigen3::Eigen
-                      ${Boost_LIBRARIES}
-                      osqp::osqp
-                      glog::glog
-                      ${Protobuf_LIBRARIES}
-                      hpipm
-                      blasfeo
-                      absl::strings
-                      ${logutility_LIBRARIES}
-                #       ${pnc_common_package_LIBRARIES}
-                      )
-
-ament_target_dependencies(${PROJECT_NAME_NODE}
-        rclcpp
+set(dependencies
         geometry_msgs
         visualization_msgs
         common_msgs
@@ -147,14 +155,48 @@ ament_target_dependencies(${PROJECT_NAME_NODE}
         chassis_msgs
         control_msgs
         localization_msgs
-        tf2
+        #tf2
         perception_em_msgs
         perception_nn_msgs
         platoon_control_msgs
         planning_msgs
         routing_msgs
-        pnc_common_package
-        rclcpp_components)
+        pnc_common
+)
+set(PROJECT_NAME_NODE planning_node)
+#add_executable(${PROJECT_NAME_NODE} interface/ros/main.cc
+#               ${PLANNING_FILES})
+
+#target_link_libraries(${PROJECT_NAME_NODE} gflags
+#                      Eigen3::Eigen
+#                      ${Boost_LIBRARIES}
+#                      osqp::osqp
+#                      glog::glog
+#                      ${Protobuf_LIBRARIES}
+#                      hpipm
+#                      blasfeo
+#                      absl::strings
+#                      ${logutility_LIBRARIES}
+                #       ${pnc_common_package_LIBRARIES}
+#                      )
+
+#ament_target_dependencies(${PROJECT_NAME_NODE}
+#        rclcpp
+#        geometry_msgs
+#        visualization_msgs
+#        common_msgs
+#        chart_msgs
+#        chassis_msgs
+#        control_msgs
+#        localization_msgs
+#        tf2
+#        perception_em_msgs
+#        perception_nn_msgs
+#        platoon_control_msgs
+#        planning_msgs
+#        routing_msgs
+#        pnc_common_package
+#        rclcpp_components)
 
 set(PROJECT_NAME_LIB planning_component)
 add_library(${PROJECT_NAME_LIB} SHARED
@@ -169,173 +211,21 @@ target_link_libraries(${PROJECT_NAME_LIB} gflags
         hpipm
         blasfeo
         absl::strings
-        ${logutility_LIBRARIES}
+        #${logutility_LIBRARIES}
+        ${dependencies}
         # ${pnc_common_package_LIBRARIES}
 )
-ament_target_dependencies(${PROJECT_NAME_LIB}
-        rclcpp
-        geometry_msgs
-        visualization_msgs
-        common_msgs
-        chart_msgs
-        chassis_msgs
-        control_msgs
-        localization_msgs
-        tf2
-        perception_em_msgs
-        perception_nn_msgs
-        platoon_control_msgs
-        planning_msgs
-        routing_msgs
-        pnc_common_package
-        rclcpp_components)
-
-rclcpp_components_register_nodes(${PROJECT_NAME_LIB} "PlanningNode")
-# install configs
-# set(PLANNIG_PACKAGE_SAVED_FOLDER ${CMAKE_CURRENT_LIST_DIR}/../output)
-# install(TARGETS ${PROJECT_NAME_NODE} DESTINATION ${PLANNIG_PACKAGE_SAVED_FOLDER}/node)
-# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/planning DESTINATION lib/${PLANNIG_PACKAGE_SAVED_FOLDER}/configs)
-
-
-
 
 # install to default directory using colcon
-install(TARGETS ${PROJECT_NAME_NODE}
-        DESTINATION
-        ARCHIVE DESTINATION lib/${PROJECT_NAME}
-        LIBRARY DESTINATION lib/${PROJECT_NAME}
-        RUNTIME DESTINATION lib/${PROJECT_NAME})
+#install(TARGETS ${PROJECT_NAME_NODE}
+#        DESTINATION
+#        ARCHIVE DESTINATION lib/${PROJECT_NAME}
+#        LIBRARY DESTINATION lib/${PROJECT_NAME}
+#        RUNTIME DESTINATION lib/${PROJECT_NAME})
         
 install(TARGETS ${PROJECT_NAME_LIB}
-        DESTINATION
-        ARCHIVE DESTINATION lib
-        LIBRARY DESTINATION lib
-        RUNTIME DESTINATION lib)
-
-# Install launch files.
-install(DIRECTORY
-        ${CMAKE_CURRENT_LIST_DIR}/interface/ros/launch 
-        DESTINATION share/${PROJECT_NAME}/)
-
-# install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../configs/
-#         DESTINATION share/${PROJECT_NAME}/configs/)
-
-# add_executable(speed_optimizer_debug_node
-# tasks/optimizers/speed_optimizer/speed_optimizer_debug_test.cc
-# ${PLANNING_FILES})
-
-# target_link_libraries(speed_optimizer_debug_node
-# gflags
-# Eigen3::Eigen
-# ${Boost_LIBRARIES}
-# osqp::osqp
-# glog::glog
-# ${Protobuf_LIBRARIES}
-# hpipm
-# blasfeo
-# absl::strings
-# ${logutility_LIBRARIES}
-# )
-
-# ament_target_dependencies(speed_optimizer_debug_node
-# rclcpp
-# geometry_msgs
-# visualization_msgs
-# common_msgs
-# chart_msgs
-# chassis_msgs
-# control_msgs
-# localization_msgs
-# tf2
-# perception_em_msgs
-# planning_msgs
-# routing_msgs)
-
-ament_package()
- 
-# find_package(GTest REQUIRED)
-
-# LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main.cc") 
-# LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_benchmark[.]+cc") #remove *_benchmark.cc
-# add_executable(planning_test 
-#               #  common/speed/speed_data_test.cc 
-#               #  common/speed/st_boundary_test.cc 
-#               #  scenarios/common/lane_decider_test/lane_decider_test.cc 
-#               #  tasks/deciders/path_bound_decider/path_bound_decider_test.cc 
-#               #  tasks/deciders/lateral_shift_decider/lateral_shift_decider_test.cc 
-#               #  tasks/deciders/path_decider/path_decider_test/path_decider_test.cc 
-#         #       tasks/deciders/st_graph_decider/speed_limit_decider_test.cc
-#         #        tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
-#         #        tasks/optimizers/speed_optimizer/speed_optimizer_test.cc
-#         #        tasks/optimizers/path_optimizer/path_optimizer_file_test.cc
-#                 # ../common/thread_pool/thread_pool_test.cc
-#                 ../pnc_map/topology_cognition/road_topology_helper_test.cc
-#                ${PLANNING_FILES})
-# target_link_libraries(planning_test 
-#                       gflags
-#                       glog::glog
-#                       Eigen3::Eigen
-#                       ${Boost_LIBRARIES}
-#                       osqp::osqp
-#                       ${PROTOBUF_LIBRARIES}
-#                       GTest::GTest
-#                       GTest::Main
-#                       ${GTEST_MAIN_LIBRARIES}
-#                       hpipm
-#                       blasfeo
-#                       absl::strings
-#                       ${logutility_LIBRARIES})
-# ament_target_dependencies(planning_test rclcpp geometry_msgs 
-#                           visualization_msgs
-#                           planning_msgs
-#                           perception_em_msgs
-#                           localization_msgs
-#                           control_msgs
-#                           common_msgs
-#                           chassis_msgs
-#                           chart_msgs
-#                           routing_msgs
-#                           tf2) 
-
-
-# find_package(benchmark REQUIRED) 
-
-# LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main.cc")   
-# LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
-# LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc 
-# # LIST(APPEND PLANNING_FILES benchmark::benchmark)                  
-# add_executable(speed_optimizer_benchmark 
-#         #        tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer_test.cc
-#         tasks/optimizers/speed_optimizer/speed_optimizer_benchmark.cc
-
-#                ${PLANNING_FILES})
-
-# target_link_libraries(speed_optimizer_benchmark 
-#                       gflags
-#                       glog::glog
-#                       Eigen3::Eigen
-#                       ${Boost_LIBRARIES}
-#                       osqp::osqp
-#                       ${PROTOBUF_LIBRARIES}
-#                       ${GTEST_MAIN_LIBRARIES}
-#                       hpipm
-#                       blasfeo
-#                       absl::strings
-#                       benchmark::benchmark
-#                       benchmark::benchmark_main
-#                       ${logutility_LIBRARIES})
-
-# ament_target_dependencies(speed_optimizer_benchmark 
-#                         rclcpp 
-#                         geometry_msgs 
-#                         visualization_msgs 
-#                         common_msgs
-#                         chart_msgs
-#                         chassis_msgs
-#                         control_msgs
-#                         localization_msgs
-#                         tf2
-#                         perception_em_msgs
-#                         perception_nn_msgs
-#                         planning_msgs
-#                         routing_msgs) 
+        DESTINATION lib/ )
+file(GLOB MODULE_FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/module/*.module
+    )
+install(FILES ${MODULE_FILES} DESTINATION module/)

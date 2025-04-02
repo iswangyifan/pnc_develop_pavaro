@@ -1,0 +1,21 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+message PlanningParamConf {
+  optional string gflag_config_file_path = 1 [default = "planning/planning.conf"];
+  optional string proto_config_file_path = 2 [default = "planning/planning.pb.txt"];
+  optional string scenario_lane_follow_config_file = 3 [default = "planning/scenarios/lane_follow_scenario_config.pb.txt"];
+  optional string scenario_platoon_config_file = 4 [default = "planning/scenarios/platoon_scenario_config.pb.txt"];
+  optional string scenario_ramp_config_file = 5 [default = "planning/scenarios/ramp_scenario_config.pb.txt"];
+  optional string scenario_emergency_pull_over_config_file = 6 [default = "planning/scenarios/emergency_pull_over_config.pb.txt"];
+  optional string scenario_emergency_stop_config_file = 7 [default = "planning/scenarios/emergency_stop_config.pb.txt"];
+  optional string lane_decider_default_config_file = 8 [default = "planning/lane_decider_default_config.pb.txt"];
+  optional string pnc_map_config_file = 9 [default = "planning/pnc_map_config.pb.txt"];
+  optional string truck_config_file = 10 [default = "common/truck_config.pb.txt"];
+  optional string pattern_autonomy_config_file = 11 [default = "planning/patterns/autonomy_pattern_config.pb.txt"];
+  optional string pattern_platoon_config_file = 12 [default = "planning/patterns/platoon_pattern_config.pb.txt"];
+  optional string pattern_fsm_config_file = 13 [default = "planning/patterns/pattern_fsm_config.pb.txt"];
+  optional string log_dir = 14 [default = "/deepway/log"];
+  optional bool use_sim_time = 15 [default = false];
+}

@@ -8,13 +8,19 @@
 #include "glog/logging.h"
 #include "glog/raw_logging.h"
 #include "common/gflags/global_gflags.h"
+#include "pavaro/mlog/log.h"
 
-#include "logutility/deepway_log_common_api.hpp"
-
+//#include "logutility/deepway_log_common_api.hpp"
+/*
 #define ADEBUG DEEPWAY_DEBUG
 #define AINFO DEEPWAY_INFO
 #define AWARN DEEPWAY_WARN
 #define AERROR AWARN
+*/
+#define ADEBUG MLOG(planning, DEBUG)
+#define AINFO MLOG(planning, INFO)
+#define AWARN MLOG(planning, WARNING)
+#define AERROR MLOG(planning, ERROR)
 // #define AERROR DEEPWAY_ERROR
 // #define AFATAL DEEPWAY_FATAL
 

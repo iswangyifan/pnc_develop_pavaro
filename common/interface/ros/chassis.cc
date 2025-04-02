@@ -9,198 +9,198 @@ namespace deepway {
 namespace pnc {
 
 void BrakeInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     BrakeInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
-  proto_ptr->set_deceleration_command(msg_ptr->deceleration_command);
-  proto_ptr->set_deceleration_actual(msg_ptr->deceleration_actual);
-  proto_ptr->set_pedal_command(msg_ptr->brake_pedal_command);
-  proto_ptr->set_pedal_actual(msg_ptr->pedal_actual);
-  proto_ptr->set_ebs_override(msg_ptr->ebs_override);
-  proto_ptr->set_epb_override(msg_ptr->epb_override);
-  proto_ptr->set_ebs_fault(msg_ptr->ebs_fault);
-  proto_ptr->set_epb_fault(msg_ptr->epb_fault);
-  if (msg_ptr->epb_status < 0 || msg_ptr->epb_status > 3) {
+  HeaderConversion(msg_ptr->common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_deceleration_command(msg_ptr->deceleration_command());
+  proto_ptr->set_deceleration_actual(msg_ptr->deceleration_actual());
+  proto_ptr->set_pedal_command(msg_ptr->brake_pedal_command());
+  proto_ptr->set_pedal_actual(msg_ptr->pedal_actual());
+  proto_ptr->set_ebs_override(msg_ptr->ebs_override());
+  proto_ptr->set_epb_override(msg_ptr->epb_override());
+  proto_ptr->set_ebs_fault(msg_ptr->ebs_fault());
+  proto_ptr->set_epb_fault(msg_ptr->epb_fault());
+  if (msg_ptr->epb_status() < 0 || msg_ptr->epb_status() > 3) {
     AERROR << "msg_ptr->epb_status is out of range!";
   } else {
     proto_ptr->set_epb_status(
-        static_cast<BrakeInfo_EpbStatus>(msg_ptr->epb_status));
+        static_cast<BrakeInfo_EpbStatus>(msg_ptr->epb_status()));
   }
 }
 
 void ThrottleInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     ThrottleInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
-  proto_ptr->set_pedal_output(msg_ptr->pedal_output);
-  proto_ptr->set_pedal_command(msg_ptr->pedal_command);
-  proto_ptr->set_motor_torque_vaild(msg_ptr->motor_torque_vaild);
-  proto_ptr->set_motor_torque_command(msg_ptr->motor_torque_command);
-  proto_ptr->set_motor_torque_actual(msg_ptr->motor_torque_actual);
-  proto_ptr->set_throttle_override(msg_ptr->throttle_override);
-  proto_ptr->set_throttle_fault(msg_ptr->throttle_fault);
-  proto_ptr->set_motor_speed(msg_ptr->motor_speed);
-  proto_ptr->set_veh_max_drv_tq(msg_ptr->veh_max_drv_tq);
-  proto_ptr->set_veh_max_rgn_tq(msg_ptr->veh_max_rgn_tq);
+  HeaderConversion(msg_ptr->common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_pedal_output(msg_ptr->pedal_output());
+  proto_ptr->set_pedal_command(msg_ptr->pedal_command());
+  proto_ptr->set_motor_torque_vaild(msg_ptr->motor_torque_vaild());
+  proto_ptr->set_motor_torque_command(msg_ptr->motor_torque_command());
+  proto_ptr->set_motor_torque_actual(msg_ptr->motor_torque_actual());
+  proto_ptr->set_throttle_override(msg_ptr->throttle_override());
+  proto_ptr->set_throttle_fault(msg_ptr->throttle_fault());
+  proto_ptr->set_motor_speed(msg_ptr->motor_speed());
+  proto_ptr->set_veh_max_drv_tq(msg_ptr->veh_max_drv_tq());
+  proto_ptr->set_veh_max_rgn_tq(msg_ptr->veh_max_rgn_tq());
 }
 
 void SteerInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     SteerInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
-  proto_ptr->set_steer_angle_isvalid(msg_ptr->steer_angle_isvalid);
-  proto_ptr->set_steer_angle_command(msg_ptr->steer_angle_command);
-  proto_ptr->set_steer_angle_actual(msg_ptr->steer_angle_actual);
-  proto_ptr->set_steer_angle_speed_isvalid(msg_ptr->steer_angle_speed_isvalid);
-  proto_ptr->set_steer_angle_speed(msg_ptr->steer_angle_speed);
-  proto_ptr->set_steer_torque(msg_ptr->steer_torque);
-  proto_ptr->set_steer_override(msg_ptr->steer_override);
-  proto_ptr->set_steer_fault(msg_ptr->steer_fault);
+  HeaderConversion(msg_ptr->common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_steer_angle_isvalid(msg_ptr->steer_angle_isvalid());
+  proto_ptr->set_steer_angle_command(msg_ptr->steer_angle_command());
+  proto_ptr->set_steer_angle_actual(msg_ptr->steer_angle_actual());
+  proto_ptr->set_steer_angle_speed_isvalid(msg_ptr->steer_angle_speed_isvalid());
+  proto_ptr->set_steer_angle_speed(msg_ptr->steer_angle_speed());
+  proto_ptr->set_steer_torque(msg_ptr->steer_torque());
+  proto_ptr->set_steer_override(msg_ptr->steer_override());
+  proto_ptr->set_steer_fault(msg_ptr->steer_fault());
 }
 
 void VehicleSpeedInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     VehicleSpeedInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
-  proto_ptr->set_isvalid(msg_ptr->isvalid);
-  proto_ptr->set_speed(msg_ptr->speed);
-  proto_ptr->set_acceleration(msg_ptr->acceleration);
+  HeaderConversion(msg_ptr->common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_isvalid(msg_ptr->isvalid());
+  proto_ptr->set_speed(msg_ptr->speed());
+  proto_ptr->set_acceleration(msg_ptr->acceleration());
 }
 
 void VehicleBodyInfoConversion(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg_ptr,
     VehicleBodyInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
-  proto_ptr->set_vehicle_mass(msg_ptr->vehicle_mass);
-  proto_ptr->set_is_trailer_jointed(msg_ptr->is_trailer_jointed);
+  HeaderConversion(msg_ptr->common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_vehicle_mass(msg_ptr->vehicle_mass());
+  proto_ptr->set_is_trailer_jointed(msg_ptr->is_trailer_jointed());
 
   // trick, 20240718
   // proto_ptr->set_is_trailer_jointed(false);
 
-  proto_ptr->set_hnp_work_status(static_cast<int>(msg_ptr->hnp_work_status));
-  proto_ptr->set_sim_traffic_light(msg_ptr->sim_traffic_light);
-  proto_ptr->set_left_turn_signal(msg_ptr->light_info.left_turnlight_status);
-  proto_ptr->set_right_turn_signal(msg_ptr->light_info.right_turnlight_status);
-  proto_ptr->set_emergency_light_signal(msg_ptr->light_info.emergency_light);
+  proto_ptr->set_hnp_work_status(static_cast<int>(msg_ptr->hnp_work_status()));
+  proto_ptr->set_sim_traffic_light(msg_ptr->sim_traffic_light());
+  proto_ptr->set_left_turn_signal(msg_ptr->light_info().left_turnlight_status());
+  proto_ptr->set_right_turn_signal(msg_ptr->light_info().right_turnlight_status());
+  proto_ptr->set_emergency_light_signal(msg_ptr->light_info().emergency_light());
 }
 
 void GearBoxInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     GearBoxInfo* const proto_ptr) {
-  HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
+  HeaderConversion(msg_ptr->common_header(), proto_ptr->mutable_header());
 
-  if (msg_ptr->gearbox_command < 0 || msg_ptr->gearbox_command > 4) {
+  if (msg_ptr->gearbox_command() < 0 || msg_ptr->gearbox_command() > 4) {
     AERROR << "msg_ptr->gearbox_command is out of range!";
   } else {
     proto_ptr->set_gearbox_command(
-        static_cast<GearPosition>(msg_ptr->gearbox_command));
+        static_cast<GearPosition>(msg_ptr->gearbox_command()));
   }
 
-  if (msg_ptr->gearbox_actual < 0 || msg_ptr->gearbox_actual > 4) {
+  if (msg_ptr->gearbox_actual() < 0 || msg_ptr->gearbox_actual() > 4) {
     AERROR << "msg_ptr->gearbox_actual is out of range!";
   } else {
     proto_ptr->set_gearbox_actual(
-        static_cast<GearPosition>(msg_ptr->gearbox_actual));
+        static_cast<GearPosition>(msg_ptr->gearbox_actual()));
   }
 
-  proto_ptr->set_gearbox_fault(msg_ptr->gearbox_fault);
+  proto_ptr->set_gearbox_fault(msg_ptr->gearbox_fault());
 }
 
 void BrakeInfoConversion(
     const chassis_msgs::msg::ChassisInfo& msg,
     BrakeInfo* const proto_ptr) {
-  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
-  proto_ptr->set_deceleration_command(msg.deceleration_command);
-  proto_ptr->set_deceleration_actual(msg.deceleration_actual);
-  proto_ptr->set_pedal_command(msg.brake_pedal_command);
-  proto_ptr->set_pedal_actual(msg.pedal_actual);
-  proto_ptr->set_ebs_override(msg.ebs_override);
-  proto_ptr->set_epb_override(msg.epb_override);
-  proto_ptr->set_ebs_fault(msg.ebs_fault);
-  proto_ptr->set_epb_fault(msg.epb_fault);
-  if (msg.epb_status < 0 || msg.epb_status > 3) {
+  HeaderConversion(msg.common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_deceleration_command(msg.deceleration_command());
+  proto_ptr->set_deceleration_actual(msg.deceleration_actual());
+  proto_ptr->set_pedal_command(msg.brake_pedal_command());
+  proto_ptr->set_pedal_actual(msg.pedal_actual());
+  proto_ptr->set_ebs_override(msg.ebs_override());
+  proto_ptr->set_epb_override(msg.epb_override());
+  proto_ptr->set_ebs_fault(msg.ebs_fault());
+  proto_ptr->set_epb_fault(msg.epb_fault());
+  if (msg.epb_status() < 0 || msg.epb_status() > 3) {
     AERROR << "msg.epb_status is out of range!";
   } else {
-    proto_ptr->set_epb_status(static_cast<BrakeInfo_EpbStatus>(msg.epb_status));
+    proto_ptr->set_epb_status(static_cast<BrakeInfo_EpbStatus>(msg.epb_status()));
   }
 }
 
 void ThrottleInfoConversion(
     const chassis_msgs::msg::ChassisInfo& msg,
     ThrottleInfo* const proto_ptr) {
-  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
-  proto_ptr->set_pedal_output(msg.pedal_output);
-  proto_ptr->set_pedal_command(msg.pedal_command);
-  proto_ptr->set_motor_torque_vaild(msg.motor_torque_vaild);
-  proto_ptr->set_motor_torque_command(msg.motor_torque_command);
-  proto_ptr->set_motor_torque_actual(msg.motor_torque_actual);
-  proto_ptr->set_throttle_override(msg.throttle_override);
-  proto_ptr->set_throttle_fault(msg.throttle_fault);
-  proto_ptr->set_motor_speed(msg.motor_speed);
-  proto_ptr->set_veh_max_drv_tq(msg.veh_max_drv_tq);
-  proto_ptr->set_veh_max_rgn_tq(msg.veh_max_rgn_tq);
+  HeaderConversion(msg.common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_pedal_output(msg.pedal_output());
+  proto_ptr->set_pedal_command(msg.pedal_command());
+  proto_ptr->set_motor_torque_vaild(msg.motor_torque_vaild());
+  proto_ptr->set_motor_torque_command(msg.motor_torque_command());
+  proto_ptr->set_motor_torque_actual(msg.motor_torque_actual());
+  proto_ptr->set_throttle_override(msg.throttle_override());
+  proto_ptr->set_throttle_fault(msg.throttle_fault());
+  proto_ptr->set_motor_speed(msg.motor_speed());
+  proto_ptr->set_veh_max_drv_tq(msg.veh_max_drv_tq());
+  proto_ptr->set_veh_max_rgn_tq(msg.veh_max_rgn_tq());
 }
 
 void SteerInfoConversion(
     const chassis_msgs::msg::ChassisInfo& msg,
     SteerInfo* const proto_ptr) {
-  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
-  proto_ptr->set_steer_angle_isvalid(msg.steer_angle_isvalid);
-  proto_ptr->set_steer_angle_command(msg.steer_angle_command);
-  proto_ptr->set_steer_angle_actual(msg.steer_angle_actual);
-  proto_ptr->set_steer_angle_speed_isvalid(msg.steer_angle_speed_isvalid);
-  proto_ptr->set_steer_angle_speed(msg.steer_angle_speed);
-  proto_ptr->set_steer_torque(msg.steer_torque);
-  proto_ptr->set_steer_override(msg.steer_override);
-  proto_ptr->set_steer_fault(msg.steer_fault);
+  HeaderConversion(msg.common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_steer_angle_isvalid(msg.steer_angle_isvalid());
+  proto_ptr->set_steer_angle_command(msg.steer_angle_command());
+  proto_ptr->set_steer_angle_actual(msg.steer_angle_actual());
+  proto_ptr->set_steer_angle_speed_isvalid(msg.steer_angle_speed_isvalid());
+  proto_ptr->set_steer_angle_speed(msg.steer_angle_speed());
+  proto_ptr->set_steer_torque(msg.steer_torque());
+  proto_ptr->set_steer_override(msg.steer_override());
+  proto_ptr->set_steer_fault(msg.steer_fault());
 }
 
 void VehicleSpeedInfoConversion(
     const chassis_msgs::msg::ChassisInfo& msg,
     VehicleSpeedInfo* const proto_ptr) {
-  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
-  proto_ptr->set_isvalid(msg.isvalid);
-  proto_ptr->set_speed(msg.speed);
-  proto_ptr->set_acceleration(msg.acceleration);
+  HeaderConversion(msg.common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_isvalid(msg.isvalid());
+  proto_ptr->set_speed(msg.speed());
+  proto_ptr->set_acceleration(msg.acceleration());
 }
 
 void VehicleBodyInfoConversion(
     const chassis_msgs::msg::VehicleBodyInfo& msg,
     VehicleBodyInfo* const proto_ptr) {
-  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
-  proto_ptr->set_vehicle_mass(msg.vehicle_mass);
-  proto_ptr->set_is_trailer_jointed(msg.is_trailer_jointed);
+  HeaderConversion(msg.common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_vehicle_mass(msg.vehicle_mass());
+  proto_ptr->set_is_trailer_jointed(msg.is_trailer_jointed());
 
   // trick, 20240718
   // proto_ptr->set_is_trailer_jointed(false);
 
-  proto_ptr->set_hnp_work_status(static_cast<int>(msg.hnp_work_status));
-  proto_ptr->set_sim_traffic_light(msg.sim_traffic_light);
-  proto_ptr->set_left_turn_signal(msg.light_info.left_turnlight_status);
-  proto_ptr->set_right_turn_signal(msg.light_info.right_turnlight_status);
-  proto_ptr->set_emergency_light_signal(msg.light_info.emergency_light);
+  proto_ptr->set_hnp_work_status(static_cast<int>(msg.hnp_work_status()));
+  proto_ptr->set_sim_traffic_light(msg.sim_traffic_light());
+  proto_ptr->set_left_turn_signal(msg.light_info().left_turnlight_status());
+  proto_ptr->set_right_turn_signal(msg.light_info().right_turnlight_status());
+  proto_ptr->set_emergency_light_signal(msg.light_info().emergency_light());
 }
 
 void GearBoxInfoConversion(
     const chassis_msgs::msg::ChassisInfo& msg,
     GearBoxInfo* const proto_ptr) {
-  HeaderConversion(msg.common_header, proto_ptr->mutable_header());
+  HeaderConversion(msg.common_header(), proto_ptr->mutable_header());
 
-  if (msg.gearbox_command < 0 || msg.gearbox_command > 4) {
+  if (msg.gearbox_command() < 0 || msg.gearbox_command() > 4) {
     AERROR << "msg.gearbox_command is out of range!";
   } else {
     proto_ptr->set_gearbox_command(
-        static_cast<GearPosition>(msg.gearbox_command));
+        static_cast<GearPosition>(msg.gearbox_command()));
   }
 
-  if (msg.gearbox_actual < 0 || msg.gearbox_actual > 4) {
+  if (msg.gearbox_actual() < 0 || msg.gearbox_actual() > 4) {
     AERROR << "msg.gearbox_actual is out of range!";
   } else {
     proto_ptr->set_gearbox_actual(
-        static_cast<GearPosition>(msg.gearbox_actual));
+        static_cast<GearPosition>(msg.gearbox_actual()));
   }
 
-  proto_ptr->set_gearbox_fault(msg.gearbox_fault);
+  proto_ptr->set_gearbox_fault(msg.gearbox_fault());
 }
 
 }  // namespace pnc

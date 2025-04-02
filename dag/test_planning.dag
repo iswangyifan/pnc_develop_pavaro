@@ -1,0 +1,20 @@
+modules {
+    module : "module/planning.module"
+    module : "module/control.module"
+}
+
+executor {
+    thread_pool_size : 5
+}
+time_type : TIMESTAMP_US
+topology {
+    enable_remote : true
+}
+log {
+    dir : "/opt/log/HAVP/"
+    prefix : "debug_tool"
+    level : DEBUG
+    console : true
+    size : 10
+    number : 300
+}

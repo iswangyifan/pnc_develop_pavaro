@@ -1,0 +1,15 @@
+library : "libcontrol_component.so"
+
+component {
+    name : "control"
+    class_name : "ControlNode"
+    config : "conf/pnc/"
+    log {
+        name : "pnc"
+        level : DEBUG
+        filesink : true
+    }
+    sched : {
+      group : "planning"
+    }
+}

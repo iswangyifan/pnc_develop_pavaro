@@ -6,58 +6,58 @@
 #define COMMON_INTERFACE_ROS_CONVERSION_H_
 
 // common message
-#include "common_msgs/msg/header.hpp"
-#include "common_msgs/msg/path_point.hpp"
-#include "common_msgs/msg/point2_d.hpp"
-#include "common_msgs/msg/point3_d.hpp"
-#include "common_msgs/msg/trajectory_point.hpp"
-#include "common_msgs/msg/vector3_d.hpp"
+#include "common_msgs/proto/Header.pb.h"
+#include "common_msgs/proto/PathPoint.pb.h"
+#include "common_msgs/proto/Point2D.pb.h"
+#include "common_msgs/proto/Point3D.pb.h"
+#include "common_msgs/proto/TrajectoryPoint.pb.h"
+#include "common_msgs/proto/Vector3D.pb.h"
 #include "header.pb.h"
 #include "pnc_point.pb.h"
 
 // chassis message
 #include "chassis.pb.h"
-#include "chassis_msgs/msg/chassis_info.hpp"
-#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "chassis_msgs/proto/ChassisInfo.pb.h"
+#include "chassis_msgs/proto/VehicleBodyInfo.pb.h"
 
 // control message
 #include "control.pb.h"
-#include "control_msgs/msg/control.hpp"
+#include "control_msgs/proto/Control.pb.h"
 
 // localization message
 #include "localization.pb.h"
-#include "localization_msgs/msg/localize_output.hpp"
+#include "localization_msgs/proto/LocalizeOutput.pb.h"
 
 // prediction message
-#include "perception_em_msgs/msg/prediction_obstacles.hpp"
+#include "perception_em_msgs/proto/PredictionObstacles.pb.h"
 #include "prediction_obstacle.pb.h"
 
 // planning message
 #include "planning.pb.h"
-#include "planning_msgs/msg/planning.hpp"
+#include "planning_msgs/proto/Planning.pb.h"
 
 // trailer detection message
-#include "perception_em_msgs/msg/trailer_detection.hpp"
+#include "perception_em_msgs/proto/TrailerDetection.pb.h"
 #include "trailer_detection.pb.h"
 
 // emlanes message
 #include "em_lane.pb.h"
-#include "perception_em_msgs/msg/em_lanes.hpp"
+#include "perception_em_msgs/proto/EmLanes.pb.h"
 
 // traffic lights mesage
 #include "traffic_lights.pb.h"
-#include "perception_nn_msgs/msg/objects.hpp"
+#include "perception_nn_msgs/proto/Objects.pb.h"
 
 // chart message
-#include "chart_msgs/msg/axis.hpp"
-#include "chart_msgs/msg/chart.hpp"
-#include "chart_msgs/msg/color_rgba.hpp"
-#include "chart_msgs/msg/debug.hpp"
-#include "chart_msgs/msg/double_variable_pari.hpp"
-#include "chart_msgs/msg/line.hpp"
-#include "chart_msgs/msg/options.hpp"
-#include "chart_msgs/msg/polygon.hpp"
-#include "chart_msgs/msg/string_variable_pari.hpp"
+#include "chart_msgs/proto/Axis.pb.h"
+#include "chart_msgs/proto/Chart.pb.h"
+#include "chart_msgs/proto/ColorRGBA.pb.h"
+#include "chart_msgs/proto/Debug.pb.h"
+#include "chart_msgs/proto/DoubleVariablePari.pb.h"
+#include "chart_msgs/proto/Line.pb.h"
+#include "chart_msgs/proto/Options.pb.h"
+#include "chart_msgs/proto/Polygon.pb.h"
+#include "chart_msgs/proto/StringVariablePari.pb.h"
 #include "debug.pb.h"
 
 // HNPStatus message
@@ -67,10 +67,10 @@
 #include "lead_vehicle.pb.h"
 #include "follow_vehicle.pb.h"
 #include "platoon_state.pb.h"
-#include "platoon_control_msgs/msg/platoon_state.hpp"
-#include "perception_em_msgs/msg/prediction_lead_vehicle.hpp"
+#include "platoon_control_msgs/proto/PlatoonState.pb.h"
+#include "perception_em_msgs/proto/PredictionLeadVehicle.pb.h"
 
-#include "hmi_msgs/msg/hmi_vehicle_config.hpp"
+#include "hmi_msgs/proto/HmiVehicleConfig.pb.h"
 
 namespace deepway {
 namespace pnc {
@@ -111,31 +111,31 @@ void TrajectoryPointConversion(const TrajectoryPoint& proto,
 
 // chassis info message conversion
 void BrakeInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     BrakeInfo* const proto_ptr);
 
 void ThrottleInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     ThrottleInfo* const proto_ptr);
 
 void SteerInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     SteerInfo* const proto_ptr);
 
 void VehicleSpeedInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     VehicleSpeedInfo* const proto_ptr);
 
 void VehicleBodyInfoConversion(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg_ptr,
     VehicleBodyInfo* const proto_ptr);
 
 void GearBoxInfoConversion(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     GearBoxInfo* const proto_ptr);
 
 void BrakeInfoConversion(
-    const chassis_msgs::msg::ChassisInfo& msg,
+    const chassis_msgs::msg::ChassisInfo msg,
     BrakeInfo* const proto_ptr);
 
 void ThrottleInfoConversion(
@@ -159,25 +159,28 @@ void GearBoxInfoConversion(
     GearBoxInfo* const proto_ptr);
 
 // control message conversion
-void ControlConversion(const control_msgs::msg::Control::SharedPtr msg,
+void ControlConversion(const std::shared_ptr<control_msgs::msg::Control>& msg,
                        control::ControlCommand* const proto);
 
 void ControlConversion(const control_msgs::msg::Control& msg,
                        control::ControlCommand* const proto);
 
+//void ControlConversion(const std::shared_ptr<control::ControlCommand>& proto,
+//                       std::shared_ptr<control_msgs::msg::Control>& msg);
+
 void ControlConversion(const control::ControlCommand& proto,
-                       control_msgs::msg::Control* const msg);
+    std::shared_ptr<control_msgs::msg::Control>& msg);
 
 // localization message conversion
-void QuaternionConversion(const common_msgs::msg::Quaternion& msg,
+void QuaternionConversion(const std::shared_ptr<common_msgs::msg::Quaternion>& msg,
                           Quaternion* const proto);
 
 void LocalizationConversion(
-    const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
+    const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg_ptr,
     Localization* const proto_ptr);
 
 void GlobalLocalizationConversion(
-    const localization_msgs::msg::LocalizeOutput::SharedPtr msg_ptr,
+    const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg_ptr,
     Localization* const proto_ptr);
 
 // prediction message conversion
@@ -185,36 +188,36 @@ void PerceptionObstacleConversion(const perception_em_msgs::msg::EmObstacle& msg
                                   PerceptionObstacle* const proto_ptr);
 
 void PredicitonTrajectoryConversion(
-    const perception_em_msgs::msg::PredictionTrajectory& msg,
+    const std::shared_ptr<perception_em_msgs::msg::PredictionTrajectory>& msg,
     PredictionTrajectory* const proto_ptr);
 
 void PredictionObstacleConversion(
-    const perception_em_msgs::msg::PredictionObstacle& msg,
+    const std::shared_ptr<perception_em_msgs::msg::PredictionObstacle>& msg,
     PredictionObstacle* const proto_ptr);
 
 void PredictionConversion(
-    const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg_ptr,
+    const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg_ptr,
     PredictionObstacles* const proto_ptr);
 
 // planning message conversion
 void PlanningConversion(const planning::ADCTrajectory& proto,
                         planning_msgs::msg::Planning* const msg_ptr);
 
-void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
+void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg_ptr,
                         planning::ADCTrajectory* const proto);
 
 // trailer detection message conversion
 void TrailerDetectionConversion(
-    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg_ptr,
+    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg_ptr,
     TrailerDetection* const proto_ptr);
 
 // emlanes message conversion
-void EmLanesConversion(const perception_em_msgs::msg::EmLanes::SharedPtr msg_ptr,
+void EmLanesConversion(const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg_ptr,
                        EmLanes* proto_ptr);
 
 // traffic lights message conversion
 void TrafficLightsConversion(
-    const perception_nn_msgs::msg::Objects::SharedPtr msg_ptr,
+    const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg_ptr,
     TrafficLights* proto_ptr);
 
 // debug and chart message conversion
@@ -236,22 +239,22 @@ void RGBAConverison(const std::string& color,
                     chart_msgs::msg::ColorRGBA* const msg);
 
 void LineStyleConversion(const std::string& style, uint8_t* msg);
-
+uint8_t LineStyleConversion(const std::string& style);
 // HNPStatus message conversion
 void HNPStatusConversion(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg_ptr,
+    const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg_ptr,
     HNPStatus* const proto_ptr);
 
 // platoon message conversion
 void LeadVehicleConversion(
-    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg_ptr,
+    const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg_ptr,
     LeadVehicle* const proto_ptr);
 
 // void FollowVehiclesConversion(
 //     FollowVehicle* const proto_ptr);
 
 void PlatoonStateConversion(
-    const platoon_control_msgs::msg::PlatoonState::SharedPtr msg_ptr,
+    const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg_ptr,
     PlatoonState* const proto_ptr);
 
 void HmiVehicleConfigConversion(

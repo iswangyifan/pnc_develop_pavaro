@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <iostream>
+#include <iomanip>
 
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
@@ -16,14 +17,22 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 #include "pnc_map/data_pool.h"
-#include "tf2/LinearMath/Quaternion.h"
+//#include "tf2/LinearMath/Quaternion.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
+#include "pavaro/executor/timer.h"
+#include "pavaro/lib/module_loader.h"
+#include "planning_param_config.pb.h"
 
 #ifndef VERSION
 #define VERSION "UNKNOWN"
 #endif
 
-PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning",options) {
+PlanningNode::PlanningNode() {
+
+}
+
+bool PlanningNode::Init(const std::string& mode) {
+  (void) mode;
   DeclareParameter();
   // First Load Yaml file!
   LoadYamlConfig();
@@ -35,123 +44,107 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
   //     new deepway::pnc::GlogHelper{"planning"}};
   AINFO << "planning Node Created!";
 
-  auto GenerateCallbackGroup = [this]() {
-    return this->create_callback_group(
-        rclcpp::CallbackGroupType::MutuallyExclusive);
-  };
-
-  auto GenerateSubOpt = [=]() {
-    auto sub_opt_prediction = rclcpp::SubscriptionOptions();
-    sub_opt_prediction.callback_group = GenerateCallbackGroup();
-    return sub_opt_prediction;
-  };
-
   // Create Subscriptions
   // 1. Subscripte prediction
   std::string prediction_topic = "/perception/em/prediction";
   sub_prediction_ =
-      this->create_subscription<perception_em_msgs::msg::PredictionObstacles>(
-          prediction_topic, 10,
-          std::bind(&PlanningNode::prediction_callback, this,
-                    std::placeholders::_1),
-          GenerateSubOpt());
+      _node->CreateSubscriber<perception_em_msgs::msg::PredictionObstacles>(
+          prediction_topic, [this](const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg) {
+               this->prediction_callback(msg);
+          });
 
   // 2. Subscripte trailer detection
   std::string trailer_detection_topic =
       "/perception/em/inner/lidar_trailer_detection";
   sub_trailer_detection_ =
-      this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
-          trailer_detection_topic, 10,
-          std::bind(&PlanningNode::trailer_detection_callback, this,
-                    std::placeholders::_1),
-          GenerateSubOpt());
+      _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
+          trailer_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
+               this->trailer_detection_callback(msg);
+          });
 
   // 3. Subscripte em lanes
   std::string emlanes_topic = "/perception/em/lanes";
-  sub_emlanes_ = this->create_subscription<perception_em_msgs::msg::EmLanes>(
-      emlanes_topic, 10,
-      std::bind(&PlanningNode::emlanes_callback, this, std::placeholders::_1),
-      GenerateSubOpt());
+  sub_emlanes_ = _node->CreateSubscriber<perception_em_msgs::msg::EmLanes>(
+      emlanes_topic, [this](const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg) {
+           this->emlanes_callback(msg);
+      });
 
   // 4. Subscripte localization
   std::string localization_topic = "/localization/output";
   sub_localization_ =
-      this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-          localization_topic, 10,
-          std::bind(&PlanningNode::localization_callback, this,
-                    std::placeholders::_1),
-          GenerateSubOpt());
+      _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
+          localization_topic, [this](const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg) {
+              this->localization_callback(msg);
+          });
 
   // 5. Subscripte chassis
   std::string chassis_info_topic = "data_interface/chassis/chassis_info";
-  sub_chassis_info_ = this->create_subscription<chassis_msgs::msg::ChassisInfo>(
-      chassis_info_topic, 10,
-      std::bind(&PlanningNode::chassis_info_callback, this,
-                std::placeholders::_1),
-      GenerateSubOpt());
+  sub_chassis_info_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
+      chassis_info_topic, [this](const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg) {
+           this->chassis_info_callback(msg);
+      });
 
   std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   sub_vehicle_body_ =
-      this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
-          vehicle_body_topic, 10,
-          std::bind(&PlanningNode::vehicle_body_callback, this,
-                    std::placeholders::_1),
-          GenerateSubOpt());
+      _node->CreateSubscriber<chassis_msgs::msg::VehicleBodyInfo>(
+          vehicle_body_topic, [this](const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg) {
+              this->vehicle_body_callback(msg);
+          });
   // 6. Subscripte panel cmd
   std::string panel_cmd_topic = "/pnc/panel_cmd";
-  sub_panel_cmd_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
-      panel_cmd_topic, 10,
-      std::bind(&PlanningNode::panel_cmd_callback, this, std::placeholders::_1),
-      GenerateSubOpt());
+  sub_panel_cmd_ = _node->CreateSubscriber<geometry_msgs::msg::PoseStamped>(
+      panel_cmd_topic, [this](const std::shared_ptr<geometry_msgs::msg::PoseStamped>& msg) {
+          this->panel_cmd_callback(msg);
+      });
   // 7. Subscripte destination
   std::string routing_topic = "/map/routing";
-  sub_routing_ = this->create_subscription<routing_msgs::msg::RoutingInfo>(
-      routing_topic, 10,
-      std::bind(&PlanningNode::routing_callback, this, std::placeholders::_1),
-      GenerateSubOpt());
+  sub_routing_ = _node->CreateSubscriber<routing_msgs::msg::RoutingInfo>(
+      routing_topic, [this](const std::shared_ptr<routing_msgs::msg::RoutingInfo>& msg) {
+          this->routing_callback(msg);
+      });
   
   // 8. Subscripte traffic lights
   std::string traffic_lights_topic = "/perception/nn/tlr";
-  sub_traffic_lights_ = this->create_subscription<perception_nn_msgs::msg::Objects>(
-    traffic_lights_topic, 10, 
-    std::bind(&PlanningNode::traffic_lights_callback, this, std::placeholders::_1),
-      GenerateSubOpt());
+  sub_traffic_lights_ = _node->CreateSubscriber<perception_nn_msgs::msg::Objects>(
+    traffic_lights_topic, [this](const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg) {
+         this->traffic_lights_callback(msg);
+    });
 
   // 9. Subscripte lead vehicle
   std::string lead_vehicle_topic = "/perception/em/predictionleadervehicle";
-  sub_lead_vehicle_ = this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicle>(
-    lead_vehicle_topic, 10, 
-    std::bind(&PlanningNode::lead_vehilce_callback, this, std::placeholders::_1),
-      GenerateSubOpt());
+  sub_lead_vehicle_ = _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicle>(
+    lead_vehicle_topic, [this](const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg) {
+         this->lead_vehilce_callback(msg);
+    });
 
   // 10. Subscribe platoon state
   std::string platoon_state_topic = "/psc/state_output";
-  sub_platoon_state_ = this->create_subscription<platoon_control_msgs::msg::PlatoonState>(
-          platoon_state_topic, 10,
-          std::bind(&PlanningNode::platoon_state_callback, this,
-                    std::placeholders::_1),
-          GenerateSubOpt());
+  sub_platoon_state_ = _node->CreateSubscriber<platoon_control_msgs::msg::PlatoonState>(
+          platoon_state_topic, [this](const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg) {
+               this->platoon_state_callback(msg);
+          });
 
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
   pub_planning_ =
-      this->create_publisher<planning_msgs::msg::Planning>(planning_topic, 10);
+      _node->CreatePublisher<planning_msgs::msg::Planning>(planning_topic);
   
   std::string ref_lines_topic = "/pnc/ref_lines";
   pub_ref_lines_=
-      this->create_publisher<planning_msgs::msg::ReferenceLines>(
-          ref_lines_topic, 10);
+      _node->CreatePublisher<planning_msgs::msg::ReferenceLines>(ref_lines_topic);
 
   // Create Timer
   int cycle_time = static_cast<int>(1.0 / deepway::planning::FLAGS_planning_loop_rate * 1000.0);
-  static auto timer_callback_group = GenerateCallbackGroup();
-  timer_ = rclcpp::create_timer(
-      this, this->get_clock(), std::chrono::milliseconds(cycle_time),
-      std::bind(&PlanningNode::Run, this), timer_callback_group);
-
+  auto timer_task = ::apollo::os::computing::Timer::Instance()->AddTask(
+        [this] {this->Run();}, nullptr, std::chrono::milliseconds(cycle_time));
+  if (timer_task != nullptr) {
+      timer_task->set_name("run");
+      planning_timer_id = timer_task->id();
+  }
   InitLocalView();
   // Init planner
   planning_.Init(proto_config_file_path_);
+  return true;
 }
 
 void PlanningNode::InitLocalView() {
@@ -173,6 +166,7 @@ void PlanningNode::InitLocalView() {
 }
 
 void PlanningNode::DeclareParameter() {
+/*
   this->declare_parameter<std::string>("proto_config_file_path", "");
   this->declare_parameter<std::string>("gflag_config_file_path", "");
   this->declare_parameter<std::string>("scenario_lane_follow_config_file", "");
@@ -190,33 +184,34 @@ void PlanningNode::DeclareParameter() {
   this->declare_parameter<std::string>("pattern_autonomy_config_file", "");
   this->declare_parameter<std::string>("pattern_platoon_config_file", "");
   this->declare_parameter<std::string>("pattern_fsm_config_file", "");
+*/
 }
 
 void PlanningNode::LoadYamlConfig() {
-  this->get_parameter("proto_config_file_path", proto_config_file_path_);
-  this->get_parameter("gflag_config_file_path", gflag_config_file_path_);
-  this->get_parameter("scenario_lane_follow_config_file",
-                      scenario_lane_follow_config_file_);
-  this->get_parameter("scenario_ramp_config_file", scenario_ramp_config_file_);
-  this->get_parameter("scenario_platoon_config_file",
-                      scenario_platoon_config_file_);
-  this->get_parameter("scenario_emergency_pull_over_config_file",
-                      scenario_emergency_pull_over_config_file_);
-  this->get_parameter("scenario_emergency_stop_config_file",
-                      scenario_emergency_stop_config_file_);
-  this->get_parameter("lane_decider_default_config_file",
-                      lane_decider_default_config_file_);
-  this->get_parameter("truck_config_file", truck_config_file_);
-  this->get_parameter("log_dir", log_dir_);
-  this->get_parameter<std::string>("pnc_map_config_file", 
-      deepway::planning::FLAGS_pnc_map_config_file);
-
-  this->get_parameter("pattern_autonomy_config_file",
-                      pattern_autonomy_config_file_);
-  this->get_parameter("pattern_platoon_config_file",
-                      pattern_platoon_config_file_);
-  this->get_parameter("pattern_fsm_config_file",
-                      pattern_fsm_config_file_);
+  std::string config_path = _node->config() + "/common/planning_param.conf";
+  ::apollo::os::computing::ModuleLoader module_loader;
+  deepway::pnc::PlanningParamConf config;
+  bool res = module_loader.ReadConfig(config_path.c_str(), &config);
+  if (!res) {
+    AERROR << "read pnc planning config error." << config_path;
+    return;
+  }
+  std::string planning_base_path = _node->config();
+  proto_config_file_path_ = planning_base_path + config.proto_config_file_path();
+  gflag_config_file_path_ = planning_base_path + config.gflag_config_file_path();
+  scenario_lane_follow_config_file_ = planning_base_path + config.scenario_lane_follow_config_file();
+  scenario_ramp_config_file_ = planning_base_path + config.scenario_ramp_config_file();
+  scenario_platoon_config_file_ = planning_base_path + config.scenario_platoon_config_file();
+  scenario_emergency_pull_over_config_file_ = planning_base_path + config.scenario_emergency_pull_over_config_file();
+  scenario_emergency_stop_config_file_ = planning_base_path + config.scenario_emergency_stop_config_file();
+  lane_decider_default_config_file_ = planning_base_path + config.lane_decider_default_config_file();
+  truck_config_file_ = planning_base_path + config.truck_config_file();
+  log_dir_ = config.log_dir();
+  deepway::planning::FLAGS_pnc_map_config_file = planning_base_path + config.pnc_map_config_file();
+  pattern_autonomy_config_file_ = planning_base_path + config.pattern_autonomy_config_file();
+  pattern_platoon_config_file_ = planning_base_path + config.pattern_platoon_config_file();
+  pattern_fsm_config_file_ = planning_base_path + config.pattern_fsm_config_file();
+  FLAGS_use_sim_time = config.use_sim_time();
 }
 
 void PlanningNode::ResetFilePath() {
@@ -234,9 +229,9 @@ void PlanningNode::ResetFilePath() {
       lane_decider_default_config_file_;
   FLAGS_truck_config_file = truck_config_file_;
   FLAGS_log_dir = log_dir_;
-  this->get_parameter("use_sim_time", FLAGS_use_sim_time);
-  this->get_parameter<std::string>("pnc_map_config_file", 
-      deepway::planning::FLAGS_pnc_map_config_file);
+  //this->get_parameter("use_sim_time", FLAGS_use_sim_time);
+  //this->get_parameter<std::string>("pnc_map_config_file", 
+  //    deepway::planning::FLAGS_pnc_map_config_file);
 
   deepway::planning::FLAGS_pattern_autonomy_config_file =
       pattern_autonomy_config_file_;
@@ -247,7 +242,7 @@ void PlanningNode::ResetFilePath() {
 }
 
 void PlanningNode::prediction_callback(
-    const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg) {
+    const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::prediction_obstacles_mutex);
   deepway::pnc::PredictionConversion(msg,
@@ -255,7 +250,7 @@ void PlanningNode::prediction_callback(
 }
 
 void PlanningNode::lead_vehilce_callback(
-    const perception_em_msgs::msg::PredictionLeadVehicle::SharedPtr msg) {
+    const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::lead_vehicle_mutex);
   deepway::pnc::LeadVehicleConversion(
@@ -267,14 +262,14 @@ void PlanningNode::lead_vehilce_callback(
 // }
 
 void PlanningNode::platoon_state_callback(
-    const platoon_control_msgs::msg::PlatoonState::SharedPtr msg) {
+    const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::platoon_state_mutex);
   deepway::pnc::PlatoonStateConversion(msg, local_view_.platoon_state.get());
 }
 
 void PlanningNode::trailer_detection_callback(
-    const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
+    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::trailer_detection_mutex);
   deepway::pnc::TrailerDetectionConversion(msg,
@@ -282,14 +277,14 @@ void PlanningNode::trailer_detection_callback(
 }
 
 void PlanningNode::emlanes_callback(
-    const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
+    const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::em_lanes_mutex);
   deepway::pnc::EmLanesConversion(msg, local_view_.em_lanes.get());
 }
 
 void PlanningNode::localization_callback(
-    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+    const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg) {
   // loc in vehicle coodinate
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::localization_mutex);
@@ -297,7 +292,7 @@ void PlanningNode::localization_callback(
 }
 
 void PlanningNode::chassis_info_callback(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg) {
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::chassis_info_mutex);
   deepway::pnc::BrakeInfoConversion(
@@ -313,7 +308,7 @@ void PlanningNode::chassis_info_callback(
 }
 
 void PlanningNode::vehicle_body_callback(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+    const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg) {
   std::unique_lock<std::shared_mutex> lock_veh_body(
       deepway::planning::LocalView::chassis_info_vehiclebody_mutex);
   deepway::pnc::VehicleBodyInfoConversion(
@@ -325,56 +320,56 @@ void PlanningNode::vehicle_body_callback(
 }
 
 void PlanningNode::panel_cmd_callback(
-    const geometry_msgs::msg::PoseStamped msg) {
+    const std::shared_ptr<geometry_msgs::msg::PoseStamped>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::routing_mutex);
-  if (msg.header.frame_id == "destination") {
+  if (msg->header().frame_id() == "destination") {
     common_msgs::msg::Point2D destination;
-    destination.x = msg.pose.position.x;
-    destination.y = msg.pose.position.y;
+    destination.set_x(msg->pose().position().x());
+    destination.set_y(msg->pose().position().y());
     deepway::pnc::Point2DConversion(destination,
                                     local_view_.routing->mutable_destination());
     local_view_.routing->set_valid(true);
-  } else if (msg.header.frame_id == "lane_change") {
+  } else if (msg->header().frame_id() == "lane_change") {
     // TODO(liuzhenhuan):temp function
     std::unique_lock<std::shared_mutex> lock_hnp_status(
         deepway::planning::LocalView::lane_change_by_panel_mutex);
     local_view_.lane_change_by_paddle->lane_change_trigger = true;
     local_view_.lane_change_by_paddle->lane_change_command_from_panel =
-        static_cast<int>(msg.pose.position.x);
+        static_cast<int>(msg->pose().position().x());
   }
 }
 
-void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo::SharedPtr msg) {
+void PlanningNode::routing_callback(const std::shared_ptr<routing_msgs::msg::RoutingInfo>& msg) {
   ADEBUG << "Receive routing message...";
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::routing_mutex);
-  HeaderConversion(msg->header, local_view_.routing->mutable_header());
-  if (msg->e_mercator_x != 0 || msg->e_mercator_y != 0) {
+  HeaderConversion(msg->common_header(), local_view_.routing->mutable_header());
+  if (msg->e_mercator_x() != 0 || msg->e_mercator_y() != 0) {
     common_msgs::msg::Point2D destination;
-    destination.x = msg->e_mercator_x;
-    destination.y = msg->e_mercator_y;
+    destination.set_x(msg->e_mercator_x());
+    destination.set_y(msg->e_mercator_y());
     deepway::pnc::Point2DConversion(destination,
                                     local_view_.routing->mutable_destination());
     local_view_.routing->set_valid(true);
   }
-  if (msg->mercator_x != 0 || msg->mercator_y != 0) {
+  if (msg->mercator_x() != 0 || msg->mercator_y() != 0) {
     common_msgs::msg::Point2D change_point;
-    change_point.x = msg->mercator_x;
-    change_point.y = msg->mercator_y;
+    change_point.set_x(msg->mercator_x());
+    change_point.set_y(msg->mercator_y());
     deepway::pnc::Point2DConversion(
         change_point, local_view_.routing->mutable_change_point());
   }
   local_view_.routing->set_direction(
-      static_cast<deepway::pnc::Routing::DirectionType>(msg->direction));
+      static_cast<deepway::pnc::Routing::DirectionType>(msg->direction()));
   local_view_.routing->mutable_header()->set_timestamp_sec(
       deepway::pnc::Time::NowInSeconds());
   local_view_.routing->mutable_link_ids()->Clear();
-  for (const auto& link_id : msg->link_ids) {
+  for (const auto& link_id : msg->link_ids()) {
     local_view_.routing->add_link_ids(std::to_string(link_id));
   }
   local_view_.routing->mutable_lane_ids()->Clear();
-  for (const auto& lane_id : msg->lane_ids) {
+  for (const auto& lane_id : msg->lane_ids()) {
     local_view_.routing->add_lane_ids(std::to_string(lane_id));
   }
   // ADEBUG << "Receive routing message: "
@@ -382,7 +377,7 @@ void PlanningNode::routing_callback(const routing_msgs::msg::RoutingInfo::Shared
 }
 
 void PlanningNode::traffic_lights_callback(
-    const perception_nn_msgs::msg::Objects::SharedPtr msg) {
+    const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::traffic_lights_mutex);
   deepway::pnc::TrafficLightsConversion(msg, local_view_.traffic_lights.get());
@@ -392,62 +387,62 @@ void PlanningNode::traffic_lights_callback(
 
 void PlanningNode::PublishReferenceLins() {
   static uint32_t sequence_num = 0;
-  planning_msgs::msg::ReferenceLines reference_lines;
-  reference_lines.common_header.timestamp_sec = deepway::pnc::Time::NowInSeconds();
-  reference_lines.common_header.module_name = "planning";
-  reference_lines.common_header.sequence_num = sequence_num++;
+  auto reference_lines = std::make_shared<planning_msgs::msg::ReferenceLines>();
+  reference_lines->mutable_common_header()->set_timestamp_sec(deepway::pnc::Time::NowInSeconds());
+  reference_lines->mutable_common_header()->set_module_name("planning");
+  reference_lines->mutable_common_header()->set_sequence_num(sequence_num++);
   auto reflines = deepway::planning::DataPool::Instance()->reference_lines();
   for (auto iter = reflines.begin(); iter != reflines.end(); iter++) {
-    planning_msgs::msg::ReferenceLine reference_line;
-    reference_line.id = std::stoi(iter->id());
+    planning_msgs::msg::ReferenceLine* reference_line = reference_lines->add_reference_lines();
+    reference_line->set_id(std::stoi(iter->id()));
     if (iter->platoon_property().type == 
           deepway::planning::PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
         iter->platoon_property().type == 
           deepway::planning::PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH) {
-      reference_line.type = planning_msgs::msg::ReferenceLine::LEAD_VEHICLE;
+      reference_line->set_type(planning_msgs::msg::ReferenceLine::LEAD_VEHICLE);
       if (deepway::planning::LeadVehicle::Instance()->is_valided() &&
           deepway::planning::LeadVehicle::Instance()->is_lane_change()) {
         if (deepway::planning::LeadVehicle::Instance()->lane_change_direction() ==
             deepway::pnc::TurnSignal::TURN_LEFT) {
-          reference_line.turn_signal = common_msgs::msg::VehicleSignal::TURN_LEFT;
-          reference_line.turn_point.x = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().x();
-          reference_line.turn_point.y = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().y();
-          reference_line.turn_theta = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().theta();
+          reference_line->set_turn_signal(common_msgs::msg::VehicleSignal::TURN_LEFT);
+          reference_line->mutable_turn_point()->set_x(deepway::planning::LeadVehicle::Instance()->lane_change_start_point().x());
+          reference_line->mutable_turn_point()->set_y(deepway::planning::LeadVehicle::Instance()->lane_change_start_point().y());
+          reference_line->set_turn_theta(deepway::planning::LeadVehicle::Instance()->lane_change_start_point().theta());
           AERROR << "TurnSignal::TURN_LEFT";
         } else if (deepway::planning::LeadVehicle::Instance()->lane_change_direction() ==
                    deepway::pnc::TurnSignal::TURN_RIGHT) {
-          reference_line.turn_signal = common_msgs::msg::VehicleSignal::TURN_RIGHT;
-          reference_line.turn_point.x = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().x();
-          reference_line.turn_point.y = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().y();
-          reference_line.turn_theta = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().theta();
+          reference_line->set_turn_signal(common_msgs::msg::VehicleSignal::TURN_RIGHT);
+          reference_line->mutable_turn_point()->set_x(deepway::planning::LeadVehicle::Instance()->lane_change_start_point().x());
+          reference_line->mutable_turn_point()->set_y(deepway::planning::LeadVehicle::Instance()->lane_change_start_point().y());
+          reference_line->set_turn_theta(deepway::planning::LeadVehicle::Instance()->lane_change_start_point().theta());
           AERROR << "TurnSignal::TURN_RIGHT";
         } else {
-          reference_line.turn_signal = common_msgs::msg::VehicleSignal::TURN_NONE;
+          reference_line->set_turn_signal(common_msgs::msg::VehicleSignal::TURN_NONE);
           AERROR << "TurnSignal::TURN_NONE";
         }
       }
     } else {
-      reference_line.type = planning_msgs::msg::ReferenceLine::LANE;
+      reference_line->set_type(planning_msgs::msg::ReferenceLine::LANE);
     }
 
     const auto& ref_points = iter->reference_points();
     if (ref_points.empty()) {
-      reference_line.length = 0.0;
+      reference_line->set_length(0.0);
     } else {
-      reference_line.length = ref_points.back().s() - ref_points.front().s();
+      reference_line->set_length(ref_points.back().s() - ref_points.front().s());
     }
-    common_msgs::msg::Point2D point;
+    common_msgs::msg::Point2D* point = reference_line->add_reference_points();
     for (int i = 0; i < ref_points.size(); i++) {
-      point.x = ref_points[i].x();
-      point.y = ref_points[i].y();
-      reference_line.reference_points.emplace_back(point);
+      point->set_x(ref_points[i].x());
+      point->set_y(ref_points[i].y());
+      //reference_line.reference_points.emplace_back(point);
     }
 
-    CalculateOverlapPoints(*iter, &reference_line);
-    reference_lines.reference_lines.emplace_back(std::move(reference_line));
+    CalculateOverlapPoints(*iter, reference_line);
+    //reference_lines.reference_lines.emplace_back(std::move(reference_line));
   }
 
-  pub_ref_lines_->publish(reference_lines);
+  pub_ref_lines_->Publish(reference_lines);
   deepway::planning::DataPool::Instance()->clear();
 }
 
@@ -468,18 +463,18 @@ void PlanningNode::CalculateOverlapPoints(
 
   for (const auto s : overlaps) {
     deepway::pnc::PathPoint point = reference_line.GetReferencePoint(s);
-    common_msgs::msg::Point2D pt;
-    pt.x = point.x();
-    pt.y = point.y();
-    ref_line->overlape_points.emplace_back(std::move(pt));
+    common_msgs::msg::Point2D* pt = ref_line->add_overlape_points();
+    pt->set_x(point.x());
+    pt->set_y(point.y());
+    //ref_line->overlape_points.emplace_back(std::move(pt));
   }
 }
 
 void PlanningNode::GetDestinationFromConfigs() {
   if (deepway::planning::FLAGS_enable_destination_configs) {
     common_msgs::msg::Point2D destination;
-    destination.x = deepway::planning::FLAGS_destination_x;
-    destination.y = deepway::planning::FLAGS_destination_y;
+    destination.set_x(deepway::planning::FLAGS_destination_x);
+    destination.set_y(deepway::planning::FLAGS_destination_y);
     deepway::pnc::Point2DConversion(destination,
                                     local_view_.routing->mutable_destination());
     local_view_.routing->set_valid(true);
@@ -492,9 +487,9 @@ int PlanningNode::Run() {
   deepway::planning::ADCTrajectory trajectory_pb;
   trajectory_pb.mutable_header()->set_version(VERSION);
   planning_.Process(local_view_, &trajectory_pb);
-  planning_msgs::msg::Planning planning_msg;
-  deepway::pnc::PlanningConversion(trajectory_pb, &planning_msg);
-  pub_planning_->publish(planning_msg);
+  auto planning_msg = std::make_shared<planning_msgs::msg::Planning>();
+  deepway::pnc::PlanningConversion(trajectory_pb, planning_msg.get());
+  pub_planning_->Publish(planning_msg);
   PublishReferenceLins();
 
   // TODO(liuzhenhuan):Temp lane_change_trigger function
@@ -508,11 +503,8 @@ int PlanningNode::Run() {
 
   ADEBUG << std::fixed << "traj_timestamp: "
          << deepway::pnc::Time::NowInDateWithSec(
-                planning_msg.common_header.timestamp_sec);
+                planning_msg->common_header().timestamp_sec());
   return 0;
 }
 
-
-#include <rclcpp_components/register_node_macro.hpp>
-
-RCLCPP_COMPONENTS_REGISTER_NODE(PlanningNode)
+APOLLO_REGISTER_COMPONENT(PlanningNode)

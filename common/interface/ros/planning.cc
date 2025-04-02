@@ -9,104 +9,105 @@ namespace pnc {
 
 void PlanningConversion(const planning::ADCTrajectory& proto,
                         planning_msgs::msg::Planning* const msg_ptr) {
-  HeaderConversion(proto.header(), &msg_ptr->common_header);
-  msg_ptr->total_path_length = proto.total_path_length();
-  msg_ptr->total_path_time = proto.total_path_time();
-  msg_ptr->estop.is_estop = proto.estop().is_estop();
-  msg_ptr->estop.reason = proto.estop().reason();
-  msg_ptr->is_replan = proto.is_replan();
-  msg_ptr->replan_reason = proto.replan_reason();
-  msg_ptr->pull_over_hold_req = proto.pull_over_hold_req();
-  msg_ptr->hnp_exit_req = proto.hnp_exit_req();
-  msg_ptr->reach_destination_stop = proto.reach_destination_stop();
+  HeaderConversion(proto.header(), msg_ptr->mutable_common_header());
+  msg_ptr->set_total_path_length(proto.total_path_length());
+  msg_ptr->set_total_path_time(proto.total_path_time());
+  msg_ptr->mutable_estop()->set_is_estop(proto.estop().is_estop());
+  msg_ptr->mutable_estop()->set_reason(proto.estop().reason());
+  msg_ptr->set_is_replan(proto.is_replan());
+  msg_ptr->set_replan_reason(proto.replan_reason());
+  msg_ptr->set_pull_over_hold_req(proto.pull_over_hold_req());
+  msg_ptr->set_hnp_exit_req(proto.hnp_exit_req());
+  msg_ptr->set_reach_destination_stop(proto.reach_destination_stop());
 
-  common_msgs::msg::TrajectoryPoint point_temp;
-  msg_ptr->trajectory_point.clear();
+  common_msgs::msg::TrajectoryPoint* point_temp;
+  msg_ptr->clear_trajectory_point();
   for (const auto& trajectory_point : proto.trajectory_point()) {
-    TrajectoryPointConversion(trajectory_point, &point_temp);
-    msg_ptr->trajectory_point.emplace_back(point_temp);
+    point_temp = msg_ptr->add_trajectory_point();
+    TrajectoryPointConversion(trajectory_point, point_temp);
+    //msg_ptr->trajectory_point.emplace_back(point_temp);
   }
 
   if (proto.trajectory_type() == planning::ADCTrajectory::NORMAL) {
-    msg_ptr->trajectory_type = planning_msgs::msg::Planning::NORMAL;
+    msg_ptr->set_trajectory_type(planning_msgs::msg::Planning::NORMAL);
   } else if (proto.trajectory_type() ==
              planning::ADCTrajectory::PATH_FALLBACK) {
-    msg_ptr->trajectory_type = planning_msgs::msg::Planning::PATH_FALLBACK;
+    msg_ptr->set_trajectory_type(planning_msgs::msg::Planning::PATH_FALLBACK);
   } else if (proto.trajectory_type() ==
              planning::ADCTrajectory::SPEED_FALLBACK) {
-    msg_ptr->trajectory_type = planning_msgs::msg::Planning::SPEED_FALLBACK;
+    msg_ptr->set_trajectory_type(planning_msgs::msg::Planning::SPEED_FALLBACK);
   } else if (proto.trajectory_type() ==
              planning::ADCTrajectory::TRAJECTORY_FALLBACK) {
-    msg_ptr->trajectory_type =
-        planning_msgs::msg::Planning::TRAJECTORY_FALLBACK;
+    msg_ptr->set_trajectory_type(
+        planning_msgs::msg::Planning::TRAJECTORY_FALLBACK);
   }
 
-  msg_ptr->lane_id = proto.lane_id();
-  msg_ptr->target_lane_id = proto.target_lane_id();
+  msg_ptr->set_lane_id(proto.lane_id());
+  msg_ptr->set_target_lane_id(proto.target_lane_id());
 
   if (proto.platooning_status().pattern_type() ==
       planning::PatternType::AUTONOMY) {
-    msg_ptr->pattern_type = planning_msgs::msg::Planning::AUTONOMY;
+    msg_ptr->set_pattern_type(planning_msgs::msg::Planning::AUTONOMY);
   } else if (proto.platooning_status().pattern_type() ==
              planning::PatternType::PLATOON) {
-    msg_ptr->pattern_type = planning_msgs::msg::Planning::PLATOONING;
+    msg_ptr->set_pattern_type(planning_msgs::msg::Planning::PLATOONING);
   }
 
   if (proto.platooning_status().platoon_mode() ==
       planning::PlatoonMode::FOLLOW_MODE) {
-    msg_ptr->platooning_mode = planning_msgs::msg::Planning::FOLLOW_MODE;
+    msg_ptr->set_platooning_mode(planning_msgs::msg::Planning::FOLLOW_MODE);
   } else if (proto.platooning_status().platoon_mode() ==
              planning::PlatoonMode::AUTONOMY_MODE) {
-    msg_ptr->platooning_mode = planning_msgs::msg::Planning::AUTONOMY_MODE;
+    msg_ptr->set_platooning_mode(planning_msgs::msg::Planning::AUTONOMY_MODE);
   } else if (proto.platooning_status().platoon_mode() ==
              planning::PlatoonMode::EMERGENCY_MODE) {
-    msg_ptr->platooning_mode = planning_msgs::msg::Planning::EMERGENCY_MODE;
+    msg_ptr->set_platooning_mode(planning_msgs::msg::Planning::EMERGENCY_MODE);
   } else if (proto.platooning_status().platoon_mode() ==
              planning::PlatoonMode::TAIL_JOINING) {
-    msg_ptr->platooning_mode = planning_msgs::msg::Planning::TAIL_JOINING;
+    msg_ptr->set_platooning_mode(planning_msgs::msg::Planning::TAIL_JOINING);
   } else if (proto.platooning_status().platoon_mode() ==
              planning::PlatoonMode::MID_JOINING) {
-    msg_ptr->platooning_mode = planning_msgs::msg::Planning::MID_JOINING;
+    msg_ptr->set_platooning_mode(planning_msgs::msg::Planning::MID_JOINING);
   } else if (proto.platooning_status().platoon_mode() ==
              planning::PlatoonMode::EXTERNAL_JOINING) {
-    msg_ptr->platooning_mode = planning_msgs::msg::Planning::EXTERNAL_JOINING;
+    msg_ptr->set_platooning_mode(planning_msgs::msg::Planning::EXTERNAL_JOINING);
   } else if (proto.platooning_status().platoon_mode() ==
              planning::PlatoonMode::TAIL_DEPARTURE) {
-    msg_ptr->platooning_mode = planning_msgs::msg::Planning::TAIL_DEPARTURE;
+    msg_ptr->set_platooning_mode(planning_msgs::msg::Planning::TAIL_DEPARTURE);
   } else if (proto.platooning_status().platoon_mode() ==
              planning::PlatoonMode::MID_DEPARTURE) {
-    msg_ptr->platooning_mode = planning_msgs::msg::Planning::MID_DEPARTURE;
+    msg_ptr->set_platooning_mode(planning_msgs::msg::Planning::MID_DEPARTURE);
   }
 
   if (proto.platooning_status().has_join_platoon_status()) {
-    msg_ptr->join_platoon_status.time_headway =
-        proto.platooning_status().join_platoon_status().time_headway();
-    msg_ptr->join_platoon_status.speed_difference =
-        proto.platooning_status().join_platoon_status().speed_difference();
-    msg_ptr->join_platoon_status.heading_difference =
-        proto.platooning_status().join_platoon_status().heading_difference();
-    msg_ptr->join_platoon_status.front_bumper_distance =
-        proto.platooning_status().join_platoon_status().front_bumper_distance();
-    msg_ptr->join_platoon_status.is_in_same_lane =
-        proto.platooning_status().join_platoon_status().is_in_same_lane();
-    msg_ptr->join_platoon_status.has_blocking_obstacles =
+    msg_ptr->mutable_join_platoon_status()->set_time_headway(
+        proto.platooning_status().join_platoon_status().time_headway());
+    msg_ptr->mutable_join_platoon_status()->set_speed_difference(
+        proto.platooning_status().join_platoon_status().speed_difference());
+    msg_ptr->mutable_join_platoon_status()->set_heading_difference(
+        proto.platooning_status().join_platoon_status().heading_difference());
+    msg_ptr->mutable_join_platoon_status()->set_front_bumper_distance(
+        proto.platooning_status().join_platoon_status().front_bumper_distance());
+    msg_ptr->mutable_join_platoon_status()->set_is_in_same_lane(
+        proto.platooning_status().join_platoon_status().is_in_same_lane());
+    msg_ptr->mutable_join_platoon_status()->set_has_blocking_obstacles(
         proto.platooning_status()
             .join_platoon_status()
-            .has_blocking_obstacles();
+            .has_blocking_obstacles());
   }
 
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
-    msg_ptr->scenario_type = planning_msgs::msg::Planning::LANE_FOLLOW;
+    msg_ptr->set_scenario_type(planning_msgs::msg::Planning::LANE_FOLLOW);
   } else if (proto.scenario_status().scenario_type() == ScenarioType::RAMP) {
-    msg_ptr->scenario_type = planning_msgs::msg::Planning::RAMP;
+    msg_ptr->set_scenario_type(planning_msgs::msg::Planning::RAMP);
   } else if (proto.scenario_status().scenario_type() == ScenarioType::PLATOON) {
-    msg_ptr->scenario_type = planning_msgs::msg::Planning::PLATOON;
+    msg_ptr->set_scenario_type(planning_msgs::msg::Planning::PLATOON);
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::EMERGENCY_STOP) {
-    msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_STOP;
+    msg_ptr->set_scenario_type(planning_msgs::msg::Planning::EMERGENCY_STOP);
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::EMERGENCY_PULL_OVER) {
-    msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_PULL_OVER;
+    msg_ptr->set_scenario_type(planning_msgs::msg::Planning::EMERGENCY_PULL_OVER);
   } else if (proto.scenario_status().scenario_type() ==
            ScenarioType::CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
@@ -114,146 +115,147 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   }
 
   if (proto.scenario_status().stage_type() == StageType::NO_STAGE) {
-    msg_ptr->stage_type = planning_msgs::msg::Planning::NO_STAGE;
+    msg_ptr->set_stage_type(planning_msgs::msg::Planning::NO_STAGE);
   } else if (proto.scenario_status().stage_type() ==
              StageType::LANE_FOLLOW_DEFAULT_STAGE) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE);
   } else if (proto.scenario_status().stage_type() ==
              StageType::EMERGENCY_STOP_RECENTER) {
-    msg_ptr->stage_type = planning_msgs::msg::Planning::EMERGENCY_STOP_RECENTER;
+    msg_ptr->set_stage_type(planning_msgs::msg::Planning::EMERGENCY_STOP_RECENTER);
   } else if (proto.scenario_status().stage_type() ==
              StageType::EMERGENCY_STOP_APPROACH) {
-    msg_ptr->stage_type = planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH;
+    msg_ptr->set_stage_type(planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH);
   } else if (proto.scenario_status().stage_type() ==
              StageType::EMERGENCY_STOP_STANDBY) {
-    msg_ptr->stage_type = planning_msgs::msg::Planning::EMERGENCY_STOP_STANDBY;
+    msg_ptr->set_stage_type(planning_msgs::msg::Planning::EMERGENCY_STOP_STANDBY);
   } else if (proto.scenario_status().stage_type() ==
              StageType::EMERGENCY_PULL_OVER_LANE_CHANGE) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_LANE_CHANGE;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_LANE_CHANGE);
   } else if (proto.scenario_status().stage_type() ==
              StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_SLOW_DOWN;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_SLOW_DOWN);
   } else if (proto.scenario_status().stage_type() ==
              StageType::EMERGENCY_PULL_OVER_APPROACH) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_APPROACH;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_APPROACH);
   } else if (proto.scenario_status().stage_type() ==
              StageType::EMERGENCY_PULL_OVER_STANDBY) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY);
   } else if (proto.scenario_status().stage_type() ==
              StageType::RAMP_DEFAULT_STAGE) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::RAMP_DEFAULT_STAGE;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::RAMP_DEFAULT_STAGE);
   } else if (proto.scenario_status().stage_type() ==
              StageType::PLATOON_FOLLOW_STAGE) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE);
   } else if (proto.scenario_status().stage_type() ==
              StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE);
   }
 
-  planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
-  msg_ptr->obstalce_decision.clear();
+  planning_msgs::msg::ObstacleDecision* obstacle_decision_temp;
+  msg_ptr->clear_obstalce_decision();
   for (const auto& obstacle : proto.object_decision()) {
     // TODO:skip the id conversion from proto and wait for assurance about it
     // later.
+    obstacle_decision_temp = msg_ptr->add_obstalce_decision();
     if (obstacle.decision().has_ignore()) {
-      obstacle_decision_temp.decision_type =
-          planning_msgs::msg::ObstacleDecision::IGNORE;
+      obstacle_decision_temp->set_decision_type(
+          planning_msgs::msg::ObstacleDecision::IGNORE);
       if (obstacle.decision().ignore().has_fence_point() &&
           obstacle.decision().ignore().has_fence_heading()) {
-        obstacle_decision_temp.fence_point.x =
-            obstacle.decision().ignore().fence_point().x();
-        obstacle_decision_temp.fence_point.y =
-            obstacle.decision().ignore().fence_point().y();
-        obstacle_decision_temp.fence_heading =
-            obstacle.decision().ignore().fence_heading();
+        obstacle_decision_temp->mutable_fence_point()->set_x(
+            obstacle.decision().ignore().fence_point().x());
+        obstacle_decision_temp->mutable_fence_point()->set_y(
+            obstacle.decision().ignore().fence_point().y());
+        obstacle_decision_temp->set_fence_heading(
+            obstacle.decision().ignore().fence_heading());
       }
     } else if (obstacle.decision().has_stop()) {
-      obstacle_decision_temp.decision_type =
-          planning_msgs::msg::ObstacleDecision::STOP;
+      obstacle_decision_temp->set_decision_type(
+          planning_msgs::msg::ObstacleDecision::STOP);
       if (obstacle.decision().stop().has_fence_point() && 
           obstacle.decision().stop().has_fence_heading()) {
-        obstacle_decision_temp.fence_point.x = 
-            obstacle.decision().stop().fence_point().x();
-        obstacle_decision_temp.fence_point.y = 
-            obstacle.decision().stop().fence_point().y();
-        obstacle_decision_temp.fence_heading = 
-            obstacle.decision().stop().fence_heading();
+        obstacle_decision_temp->mutable_fence_point()->set_x( 
+            obstacle.decision().stop().fence_point().x());
+        obstacle_decision_temp->mutable_fence_point()->set_y( 
+            obstacle.decision().stop().fence_point().y());
+        obstacle_decision_temp->set_fence_heading( 
+            obstacle.decision().stop().fence_heading());
       }
     } else if (obstacle.decision().has_follow()) {
-      obstacle_decision_temp.decision_type =
-          planning_msgs::msg::ObstacleDecision::FOLLOW;
+      obstacle_decision_temp->set_decision_type(
+          planning_msgs::msg::ObstacleDecision::FOLLOW);
       if (obstacle.decision().follow().has_fence_point() && 
           obstacle.decision().follow().has_fence_heading()) {
-        obstacle_decision_temp.fence_point.x = 
-            obstacle.decision().follow().fence_point().x();
-        obstacle_decision_temp.fence_point.y = 
-            obstacle.decision().follow().fence_point().y();
-        obstacle_decision_temp.fence_heading = 
-            obstacle.decision().follow().fence_heading();
+        obstacle_decision_temp->mutable_fence_point()->set_x( 
+            obstacle.decision().follow().fence_point().x());
+        obstacle_decision_temp->mutable_fence_point()->set_y( 
+            obstacle.decision().follow().fence_point().y());
+        obstacle_decision_temp->set_fence_heading( 
+            obstacle.decision().follow().fence_heading());
       }
     } else if (obstacle.decision().has_yield()) {
-      obstacle_decision_temp.decision_type =
-          planning_msgs::msg::ObstacleDecision::YIELD;
+      obstacle_decision_temp->set_decision_type(
+          planning_msgs::msg::ObstacleDecision::YIELD);
       if (obstacle.decision().yield().has_fence_point() && 
           obstacle.decision().yield().has_fence_heading()) {
-        obstacle_decision_temp.fence_point.x = 
-            obstacle.decision().yield().fence_point().x();
-        obstacle_decision_temp.fence_point.y = 
-            obstacle.decision().yield().fence_point().y();
-        obstacle_decision_temp.fence_heading = 
-            obstacle.decision().yield().fence_heading();
+        obstacle_decision_temp->mutable_fence_point()->set_x( 
+            obstacle.decision().yield().fence_point().x());
+        obstacle_decision_temp->mutable_fence_point()->set_y( 
+            obstacle.decision().yield().fence_point().y());
+        obstacle_decision_temp->set_fence_heading( 
+            obstacle.decision().yield().fence_heading());
       }
     } else if (obstacle.decision().has_overtake()) {
-      obstacle_decision_temp.decision_type =
-          planning_msgs::msg::ObstacleDecision::OVERTAKE;
+      obstacle_decision_temp->set_decision_type(
+          planning_msgs::msg::ObstacleDecision::OVERTAKE);
       if (obstacle.decision().overtake().has_fence_point() && 
           obstacle.decision().overtake().has_fence_heading()) {
-        obstacle_decision_temp.fence_point.x = 
-            obstacle.decision().overtake().fence_point().x();
-        obstacle_decision_temp.fence_point.y = 
-            obstacle.decision().overtake().fence_point().y();
-        obstacle_decision_temp.fence_heading = 
-            obstacle.decision().overtake().fence_heading();
+        obstacle_decision_temp->mutable_fence_point()->set_x( 
+            obstacle.decision().overtake().fence_point().x());
+        obstacle_decision_temp->mutable_fence_point()->set_y( 
+            obstacle.decision().overtake().fence_point().y());
+        obstacle_decision_temp->set_fence_heading( 
+            obstacle.decision().overtake().fence_heading());
       }
     } else if (obstacle.decision().has_nudge()) {
-      obstacle_decision_temp.decision_type =
-          planning_msgs::msg::ObstacleDecision::NUDGE;
+      obstacle_decision_temp->set_decision_type(
+          planning_msgs::msg::ObstacleDecision::NUDGE);
       if (obstacle.decision().nudge().has_fence_point() &&
           obstacle.decision().nudge().has_fence_heading()) {
-        obstacle_decision_temp.fence_point.x =
-            obstacle.decision().nudge().fence_point().x();
-        obstacle_decision_temp.fence_point.y =
-            obstacle.decision().nudge().fence_point().y();
-        obstacle_decision_temp.fence_heading =
-            obstacle.decision().nudge().fence_heading();
+        obstacle_decision_temp->mutable_fence_point()->set_x(
+            obstacle.decision().nudge().fence_point().x());
+        obstacle_decision_temp->mutable_fence_point()->set_y(
+            obstacle.decision().nudge().fence_point().y());
+        obstacle_decision_temp->set_fence_heading(
+            obstacle.decision().nudge().fence_heading());
       }
     }
     if (obstacle.id().empty()) {
       continue;
     }
-    obstacle_decision_temp.id = obstacle.id();
-    obstacle_decision_temp.obstacle_id = obstacle.obstacle_id();
-    msg_ptr->obstalce_decision.emplace_back(obstacle_decision_temp);
+    obstacle_decision_temp->set_id(obstacle.id());
+    obstacle_decision_temp->set_obstacle_id(obstacle.obstacle_id());
+    //msg_ptr->obstalce_decision.emplace_back(obstacle_decision_temp);
   }
 
-  msg_ptr->lateral_shift_obstacle.id =
-      proto.lateral_shift_status().obstacle_id();
-  msg_ptr->lateral_shift_obstacle.direction =
-      static_cast<uint8_t>(proto.lateral_shift_status().type());
-  msg_ptr->lateral_shift_obstacle.distance =
-      proto.lateral_shift_status().distance_m();
+  msg_ptr->mutable_lateral_shift_obstacle()->set_id(
+      proto.lateral_shift_status().obstacle_id());
+  msg_ptr->mutable_lateral_shift_obstacle()->set_direction(
+      static_cast<uint8_t>(proto.lateral_shift_status().type()));
+  msg_ptr->mutable_lateral_shift_obstacle()->set_distance(
+      proto.lateral_shift_status().distance_m());
 
-  msg_ptr->error_code = static_cast<uint64_t>(proto.error_code());
+  msg_ptr->set_error_code(static_cast<uint64_t>(proto.error_code()));
 
-  msg_ptr->target_speed = proto.target_speed();
+  msg_ptr->set_target_speed(proto.target_speed());
 
   if (proto.has_lane_change_status()) {
     if (proto.lane_change_status().status() ==
@@ -262,24 +264,24 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
       ADEBUG << "LaneChangeStatus = "
              << static_cast<int>(
                     planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW);
-      msg_ptr->lane_change_status.status =
-          planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW;
+      msg_ptr->mutable_lane_change_status()->set_status(
+          planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW);
     } else if (proto.lane_change_status().status() ==
                planning::LaneChangeStatus::LANE_CHANGE_PREPARE) {
-      msg_ptr->lane_change_status.status =
-          planning_msgs::msg::LaneChangeStatus::LANE_CHANGE_PREPARE;
+      msg_ptr->mutable_lane_change_status()->set_status(
+          planning_msgs::msg::LaneChangeStatus::LANE_CHANGE_PREPARE);
     } else if (proto.lane_change_status().status() ==
                planning::LaneChangeStatus::LANE_CHANGE) {
-      msg_ptr->lane_change_status.status =
-          planning_msgs::msg::LaneChangeStatus::LANE_CHANGE;
+      msg_ptr->mutable_lane_change_status()->set_status(
+          planning_msgs::msg::LaneChangeStatus::LANE_CHANGE);
     } else {
     }
     if (!proto.lane_change_status().path_id().empty()) {
-      msg_ptr->lane_change_status.path_id =
-        std::stoi(proto.lane_change_status().path_id());
+      msg_ptr->mutable_lane_change_status()->set_path_id(
+        std::stoi(proto.lane_change_status().path_id()));
     }
-    msg_ptr->lane_change_status.timestamp =
-        proto.lane_change_status().timestamp();
+    msg_ptr->mutable_lane_change_status()->set_timestamp(
+        proto.lane_change_status().timestamp());
 
 
     // msg_ptr->lane_change_status.turn_signal =
@@ -289,227 +291,228 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
 
   if (proto.has_lane_borrow_status()) {
     if (proto.lane_borrow_status().is_in_lane_borrow_scenario()) {
-      msg_ptr->lane_borrow_status.is_in_lane_borrow_scenario = true;
+      msg_ptr->mutable_lane_borrow_status()->set_is_in_lane_borrow_scenario(true);
     } else {
-      msg_ptr->lane_borrow_status.is_in_lane_borrow_scenario = false;
+      msg_ptr->mutable_lane_borrow_status()->set_is_in_lane_borrow_scenario(false);
     }
 
     if (proto.lane_borrow_status().side_pass_direction() == planning::LaneBorrowStatus::NONE) {
-      msg_ptr->lane_borrow_status.side_pass_direction = planning_msgs::msg::LaneBorrowStatus::NONE;
+      msg_ptr->mutable_lane_borrow_status()->set_side_pass_direction(planning_msgs::msg::LaneBorrowStatus::NONE);
     } else if (proto.lane_borrow_status().side_pass_direction() == planning::LaneBorrowStatus::LEFT_BORROW) {
-      msg_ptr->lane_borrow_status.side_pass_direction = planning_msgs::msg::LaneBorrowStatus::LEFT_BORROW;
+      msg_ptr->mutable_lane_borrow_status()->set_side_pass_direction(planning_msgs::msg::LaneBorrowStatus::LEFT_BORROW);
     } else if (proto.lane_borrow_status().side_pass_direction() == planning::LaneBorrowStatus::RIGHT_BORROW) {
-      msg_ptr->lane_borrow_status.side_pass_direction = planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW;
+      msg_ptr->mutable_lane_borrow_status()->set_side_pass_direction(planning_msgs::msg::LaneBorrowStatus::RIGHT_BORROW);
     }
     if (proto.lane_borrow_status().front_static_obstacle_id() != "") {
-      msg_ptr->lane_borrow_status.front_static_obstacle_id =
-        std::stoi(proto.lane_borrow_status().front_static_obstacle_id());
+      msg_ptr->mutable_lane_borrow_status()->set_front_static_obstacle_id(
+        std::stoi(proto.lane_borrow_status().front_static_obstacle_id()));
     }
   }
 
   if (proto.has_debug()) {
-    DebugConversion(proto.debug(), &(msg_ptr->debug));
+    DebugConversion(proto.debug(), (msg_ptr->mutable_debug()));
   }
 
   if (proto.has_latency_stats()) {
-    msg_ptr->latency_stats.total_time_ms =
-        proto.latency_stats().total_time_ms();
-    msg_ptr->latency_stats.refline_info_build =
-        proto.latency_stats().refline_info_build();
+    msg_ptr->mutable_latency_stats()->set_total_time_ms(
+        proto.latency_stats().total_time_ms());
+    msg_ptr->mutable_latency_stats()->set_refline_info_build(
+        proto.latency_stats().refline_info_build());
     for (const auto& task_stats : proto.latency_stats().task_stats()) {
       if (task_stats.name() == "pnc_map") {
-        msg_ptr->latency_stats.pnc_map = task_stats.time_ms();
+        msg_ptr->mutable_latency_stats()->set_pnc_map(task_stats.time_ms());
       } else if (task_stats.name() == "LATERAL_SHIFT_DECIDER") {
-        msg_ptr->latency_stats.lateral_shift_decider = task_stats.time_ms();
+        msg_ptr->mutable_latency_stats()->set_lateral_shift_decider(task_stats.time_ms());
       } else if (task_stats.name() == "PATH_BOUND_DECIDER") {
-        msg_ptr->latency_stats.path_bound_decider = task_stats.time_ms();
+        msg_ptr->mutable_latency_stats()->set_path_bound_decider(task_stats.time_ms());
       } else if (task_stats.name() == "PATH_OPTIMIZER") {
-        msg_ptr->latency_stats.path_optimizer = task_stats.time_ms();
+        msg_ptr->mutable_latency_stats()->set_path_optimizer(task_stats.time_ms());
       } else if (task_stats.name() == "PATH_DECIDER") {
-        msg_ptr->latency_stats.path_decider = task_stats.time_ms();
+        msg_ptr->mutable_latency_stats()->set_path_decider(task_stats.time_ms());
       } else if (task_stats.name() == "ST_GRAPH_DECIDER") {
-        msg_ptr->latency_stats.st_graph_decider = task_stats.time_ms();
+        msg_ptr->mutable_latency_stats()->set_st_graph_decider(task_stats.time_ms());
       } else if (task_stats.name() == "SPEED_DECIDER") {
-        msg_ptr->latency_stats.speed_decider = task_stats.time_ms();
+        msg_ptr->mutable_latency_stats()->set_speed_decider(task_stats.time_ms());
       } else if (task_stats.name() == "SPEED_OPTIMIZER") {
-        msg_ptr->latency_stats.speed_optimizer = task_stats.time_ms();
+        msg_ptr->mutable_latency_stats()->set_speed_optimizer(task_stats.time_ms());
       }
     }
   }
 
   if (proto.has_localize_pose()) {
-    msg_ptr->localize_state.x = proto.localize_pose().x();
-    msg_ptr->localize_state.y = proto.localize_pose().y();
-    msg_ptr->localize_state.theta = proto.localize_pose().theta();
+    msg_ptr->mutable_localize_state()->set_x(proto.localize_pose().x());
+    msg_ptr->mutable_localize_state()->set_y(proto.localize_pose().y());
+    msg_ptr->mutable_localize_state()->set_theta(proto.localize_pose().theta());
   }
 
   if (proto.has_estop()) {
-    msg_ptr->estop.is_estop = proto.estop().is_estop();
-    msg_ptr->estop.reason = proto.estop().reason();
+    msg_ptr->mutable_estop()->set_is_estop(proto.estop().is_estop());
+    msg_ptr->mutable_estop()->set_reason(proto.estop().reason());
   } else {
-    msg_ptr->estop.is_estop = false;
-    msg_ptr->estop.reason = "";
+    msg_ptr->mutable_estop()->set_is_estop(false);
+    msg_ptr->mutable_estop()->set_reason("");
   }
 
   if(proto.has_vehicle_body_control()) {
     if(proto.vehicle_body_control().turn_signal() == TurnSignal::TURN_LEFT) {
-      msg_ptr->turn_signal = 1;
+      msg_ptr->set_turn_signal(1);
     } else if(proto.vehicle_body_control().turn_signal() == TurnSignal::TURN_RIGHT) {
-      msg_ptr->turn_signal = 2;
+      msg_ptr->set_turn_signal(2);
     } else {
-      msg_ptr->turn_signal = 0;
+      msg_ptr->set_turn_signal(0);
     }
     if(proto.vehicle_body_control().turn_signal() == TurnSignal::TURN_LEFT) {
-      msg_ptr->turn_signal = 1;
+      msg_ptr->set_turn_signal(1);
     } else if(proto.vehicle_body_control().turn_signal() == TurnSignal::TURN_RIGHT) {
-      msg_ptr->turn_signal = 2;
+      msg_ptr->set_turn_signal(2);
     } else {
-      msg_ptr->turn_signal = 0;
+      msg_ptr->set_turn_signal(0);
     }
 
-    msg_ptr->temporary_stop_request = proto.vehicle_body_control().temporary_stop_request();
-    msg_ptr->epb_request = proto.vehicle_body_control().epb_request();
-    msg_ptr->emergency_light = proto.vehicle_body_control().emergency_light();
+    msg_ptr->set_temporary_stop_request(proto.vehicle_body_control().temporary_stop_request());
+    msg_ptr->set_epb_request(proto.vehicle_body_control().epb_request());
+    msg_ptr->set_emergency_light(proto.vehicle_body_control().emergency_light());
     if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_OFF) {
-       msg_ptr->low_light = false;
-       msg_ptr->high_light = false;
-       msg_ptr->overtake_light = false;
+       msg_ptr->set_low_light(false);
+       msg_ptr->set_high_light(false);
+       msg_ptr->set_overtake_light(false);
     } else if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_HIGH) {
-      msg_ptr->low_light = false;
-      msg_ptr->high_light = true;
-      msg_ptr->overtake_light = false;
+      msg_ptr->set_low_light(false);
+      msg_ptr->set_high_light(true);
+      msg_ptr->set_overtake_light(false);
     } else if (proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_LOW) {
-      msg_ptr->low_light = true;
-      msg_ptr->high_light = false;
-      msg_ptr->overtake_light = false;
+      msg_ptr->set_low_light(true);
+      msg_ptr->set_high_light(false);
+      msg_ptr->set_overtake_light(false);
     } else if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_FLASH){
-      msg_ptr->low_light = false;
-      msg_ptr->high_light = false;
-      msg_ptr->overtake_light = true;
+      msg_ptr->set_low_light(false);
+      msg_ptr->set_high_light(false);
+      msg_ptr->set_overtake_light(true);
     }
-    msg_ptr->horn_request = proto.vehicle_body_control().horn();
+    msg_ptr->set_horn_request(proto.vehicle_body_control().horn());
     //TODO(liuzhenhuan):need fill for collision_risk
-    msg_ptr->collision_risk = false;
+    msg_ptr->set_collision_risk(false);
   }
   
   if (proto.has_parking_space()) {
-    msg_ptr->parking_space.id = proto.parking_space().id(); 
-    common_msgs::msg::Point3D point_msg;
+    msg_ptr->mutable_parking_space()->set_id(proto.parking_space().id()); 
+    common_msgs::msg::Point3D* point_msg;
     for (const auto& point_proto : proto.parking_space().polygon()) {
-      Point3DConversion(point_proto, &point_msg);
-      msg_ptr->parking_space.polygon.emplace_back(point_msg);
+      point_msg = msg_ptr->mutable_parking_space()->add_polygon();
+      Point3DConversion(point_proto, point_msg);
+      //msg_ptr->parking_space.polygon.emplace_back(point_msg);
     }
   }
 }
 
 // msg to proto
-void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
+void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg_ptr,
                         planning::ADCTrajectory* const proto) {
-  HeaderConversion(msg_ptr->common_header, proto->mutable_header());
+  HeaderConversion(msg_ptr->common_header(), proto->mutable_header());
 
-  proto->set_total_path_length(msg_ptr->total_path_length);
-  proto->set_total_path_time(msg_ptr->total_path_time);
-  proto->mutable_estop()->set_is_estop(msg_ptr->estop.is_estop);
-  proto->mutable_estop()->set_reason(msg_ptr->estop.reason);
-  proto->set_is_replan(msg_ptr->is_replan);
-  proto->set_replan_reason(msg_ptr->replan_reason);
-  proto->set_pull_over_hold_req(msg_ptr->pull_over_hold_req);
-  proto->set_hnp_exit_req(msg_ptr->hnp_exit_req);
-  proto->set_reach_destination_stop(msg_ptr->reach_destination_stop);
+  proto->set_total_path_length(msg_ptr->total_path_length());
+  proto->set_total_path_time(msg_ptr->total_path_time());
+  proto->mutable_estop()->set_is_estop(msg_ptr->estop().is_estop());
+  proto->mutable_estop()->set_reason(msg_ptr->estop().reason());
+  proto->set_is_replan(msg_ptr->is_replan());
+  proto->set_replan_reason(msg_ptr->replan_reason());
+  proto->set_pull_over_hold_req(msg_ptr->pull_over_hold_req());
+  proto->set_hnp_exit_req(msg_ptr->hnp_exit_req());
+  proto->set_reach_destination_stop(msg_ptr->reach_destination_stop());
 
   pnc::TrajectoryPoint point_temp;
   std::vector<pnc::TrajectoryPoint> point_temp_vec;
-  for (const auto& trajectory_point : msg_ptr->trajectory_point) {
+  for (const auto& trajectory_point : msg_ptr->trajectory_point()) {
     TrajectoryPointConversion(trajectory_point, &point_temp);
     point_temp_vec.emplace_back(point_temp);
   }
   proto->mutable_trajectory_point()->CopyFrom(
       {point_temp_vec.begin(), point_temp_vec.end()});
 
-  if (msg_ptr->trajectory_type == planning_msgs::msg::Planning::NORMAL) {
+  if (msg_ptr->trajectory_type() == planning_msgs::msg::Planning::NORMAL) {
     proto->set_trajectory_type(planning::ADCTrajectory::NORMAL);
-  } else if (msg_ptr->trajectory_type ==
+  } else if (msg_ptr->trajectory_type() ==
              planning_msgs::msg::Planning::PATH_FALLBACK) {
     proto->set_trajectory_type(planning::ADCTrajectory::PATH_FALLBACK);
-  } else if (msg_ptr->trajectory_type ==
+  } else if (msg_ptr->trajectory_type() ==
              planning::ADCTrajectory::SPEED_FALLBACK) {
     proto->set_trajectory_type(planning::ADCTrajectory::SPEED_FALLBACK);
-  } else if (msg_ptr->trajectory_type ==
+  } else if (msg_ptr->trajectory_type() ==
              planning_msgs::msg::Planning::TRAJECTORY_FALLBACK) {
     proto->set_trajectory_type(planning::ADCTrajectory::TRAJECTORY_FALLBACK);
   }
 
-  proto->set_lane_id(msg_ptr->lane_id);
-  proto->set_target_lane_id(msg_ptr->target_lane_id);
+  proto->set_lane_id(msg_ptr->lane_id());
+  proto->set_target_lane_id(msg_ptr->target_lane_id());
 
-  if (msg_ptr->scenario_type == planning_msgs::msg::Planning::LANE_FOLLOW) {
+  if (msg_ptr->scenario_type() == planning_msgs::msg::Planning::LANE_FOLLOW) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::LANE_FOLLOW);
-  } else if (msg_ptr->scenario_type ==
+  } else if (msg_ptr->scenario_type() ==
              planning_msgs::msg::Planning::EMERGENCY_STOP) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::EMERGENCY_STOP);
-  } else if (msg_ptr->scenario_type ==
+  } else if (msg_ptr->scenario_type() ==
              planning_msgs::msg::Planning::EMERGENCY_PULL_OVER) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::EMERGENCY_PULL_OVER);
-  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::RAMP) {
+  } else if (msg_ptr->scenario_type() == planning_msgs::msg::Planning::RAMP) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::RAMP);
-  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::PLATOON) {
+  } else if (msg_ptr->scenario_type() == planning_msgs::msg::Planning::PLATOON) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::PLATOON);
   }
 
-  if (msg_ptr->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
+  if (msg_ptr->stage_type() == planning_msgs::msg::Planning::NO_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(StageType::NO_STAGE);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::LANE_FOLLOW_DEFAULT_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::LANE_FOLLOW_DEFAULT_STAGE);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::RAMP_DEFAULT_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::RAMP_DEFAULT_STAGE);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::EMERGENCY_STOP_RECENTER) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_STOP_RECENTER);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_STOP_APPROACH);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::EMERGENCY_STOP_STANDBY) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_STOP_STANDBY);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_LANE_CHANGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_PULL_OVER_LANE_CHANGE);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_SLOW_DOWN) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_PULL_OVER_SLOW_DOWN);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_APPROACH) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_PULL_OVER_APPROACH);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::EMERGENCY_PULL_OVER_STANDBY);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::PLATOON_FOLLOW_STAGE);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE);
   }
 
-  switch (msg_ptr->turn_signal) {
+  switch (msg_ptr->turn_signal()) {
     case 1:
       proto->mutable_vehicle_body_control()->set_turn_signal(TurnSignal::TURN_LEFT);
       break;
@@ -521,31 +524,31 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
       break;
   }
 
-  proto->set_error_code(static_cast<uint64_t>(msg_ptr->error_code));
+  proto->set_error_code(static_cast<uint64_t>(msg_ptr->error_code()));
 
-  proto->set_target_speed(msg_ptr->target_speed);
+  proto->set_target_speed(msg_ptr->target_speed());
 
-  if (msg_ptr->lane_change_status.status ==
+  if (msg_ptr->lane_change_status().status() ==
       planning_msgs::msg::LaneChangeStatus::LANE_FOLLOW) {
     proto->mutable_lane_change_status()->set_status(
         planning::LaneChangeStatus::LANE_FOLLOW);
-  } else if (msg_ptr->lane_change_status.status ==
+  } else if (msg_ptr->lane_change_status().status() ==
              planning_msgs::msg::LaneChangeStatus::LANE_CHANGE_PREPARE) {
     proto->mutable_lane_change_status()->set_status(
         planning::LaneChangeStatus::LANE_CHANGE_PREPARE);
-  } else if (msg_ptr->lane_change_status.status ==
+  } else if (msg_ptr->lane_change_status().status() ==
                  planning_msgs::msg::LaneChangeStatus::LANE_CHANGE) {
     proto->mutable_lane_change_status()->set_status(
         planning::LaneChangeStatus::LANE_CHANGE);
   } else {
   }
-  std::string path_id = std::to_string(msg_ptr->lane_change_status.path_id);
+  std::string path_id = std::to_string(msg_ptr->lane_change_status().path_id());
   proto->mutable_lane_change_status()->set_path_id(path_id);
 
   proto->mutable_lane_change_status()->set_timestamp(
-      msg_ptr->lane_change_status.timestamp);
+      msg_ptr->lane_change_status().timestamp());
 
-  switch (msg_ptr->lane_change_status.turn_signal) {
+  switch (msg_ptr->lane_change_status().turn_signal()) {
     case 1:
       proto->mutable_lane_change_status()->set_turn_signal(
           TurnSignal::TURN_LEFT);
@@ -561,34 +564,34 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   }
 
   auto* localize_pose = proto->mutable_localize_pose();
-  localize_pose->set_x(msg_ptr->localize_state.x);
-  localize_pose->set_y(msg_ptr->localize_state.y);
-  localize_pose->set_theta(msg_ptr->localize_state.theta);
+  localize_pose->set_x(msg_ptr->localize_state().x());
+  localize_pose->set_y(msg_ptr->localize_state().y());
+  localize_pose->set_theta(msg_ptr->localize_state().theta());
 
   proto->mutable_latency_stats()->set_total_time_ms(
-      msg_ptr->latency_stats.total_time_ms);
+      msg_ptr->latency_stats().total_time_ms());
   proto->mutable_latency_stats()->set_refline_info_build(
-      msg_ptr->latency_stats.refline_info_build);
+      msg_ptr->latency_stats().refline_info_build());
   // if (proto.has_debug()) {
   //   DebugConversion(proto.debug(), &(msg_ptr->debug));
   // }
-  proto->mutable_estop()->set_is_estop(msg_ptr->estop.is_estop);
-  proto->mutable_estop()->set_reason(msg_ptr->estop.reason);
+  proto->mutable_estop()->set_is_estop(msg_ptr->estop().is_estop());
+  proto->mutable_estop()->set_reason(msg_ptr->estop().reason());
 
   //vehicle_body_control
-  proto->mutable_vehicle_body_control()->set_temporary_stop_request(msg_ptr->temporary_stop_request);
-  proto->mutable_vehicle_body_control()->set_epb_request(msg_ptr->epb_request);
-  proto->mutable_vehicle_body_control()->set_emergency_light(msg_ptr->emergency_light);
-  if(msg_ptr->low_light) {
+  proto->mutable_vehicle_body_control()->set_temporary_stop_request(msg_ptr->temporary_stop_request());
+  proto->mutable_vehicle_body_control()->set_epb_request(msg_ptr->epb_request());
+  proto->mutable_vehicle_body_control()->set_emergency_light(msg_ptr->emergency_light());
+  if(msg_ptr->low_light()) {
     proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_LOW);
-  } else if(msg_ptr->high_light) {
+  } else if(msg_ptr->high_light()) {
     proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_HIGH);
-  } else if(msg_ptr->overtake_light){
+  } else if(msg_ptr->overtake_light()){
     proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_FLASH);
   } else {
     proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_OFF);
   }
-  proto->mutable_vehicle_body_control()->set_horn(msg_ptr->horn_request);
+  proto->mutable_vehicle_body_control()->set_horn(msg_ptr->horn_request());
 
 }
 

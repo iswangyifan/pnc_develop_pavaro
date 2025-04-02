@@ -1,0 +1,11 @@
+[WARNING 2024-08-13 10:48:41.456514 pipe_element.hpp:89] Task ServerLog using default priority
+[WARNING 2024-08-13 10:48:41.457020 pipe_element.hpp:89] Task License using default priority
+[WARNING 2024-08-13 10:48:42.459814 pipe_element.hpp:89] Task map_manager using default priority
+[WARNING 2024-08-13 10:48:42.460256 pipe_element.hpp:89] Task RelationManager using default priority
+[WARNING 2024-08-13 10:48:42.460449 pipe_element.hpp:89] Task noa_main_ctl using default priority
+[WARNING 2024-08-13 10:48:42.460519 pipe_element.hpp:89] Task ImeLogTrigger using default priority
+[ERROR 2024-08-13 10:48:43.456703 map_manager.cpp:461] Initialize map manager failed.Itatus is 1011
+[ERROR 2024-08-13 10:48:44.961829 map_manager.cpp:982] Engine status is not OK
+[ERROR 2024-08-13 10[FATAL 2024-08-13 10:48:46.337798 map_manager.cpp:1245] not find map buff in pr[FATAL 2024-08-13 10:48:46.363131 map_manager.cpp:1245] not find map buff in product_buff and product_buff_vice
+[FATAL 2024-08-13 10:48:46.363177 map_manager.cpp:1245] not find map buff in product_buff and product_buff_vice
+lized successfully.

@@ -1052,7 +1052,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         double v_temp = (1 - r) * t_s_vector.at(index - 1).second.second + 
                         r * t_s_vector.at(index).second.second;
         s_v_limit.at(i) = std::make_pair(s_temp, v_temp);
-        ADEBUG << "t, s_v_limit: " << t << ", " << s_v_limit.at(i);
+        ADEBUG << "t, s_v_limit: " << t << ", first: " << s_v_limit.at(i).first << ", second: " << s_v_limit.at(i).second;
       }
     }
   }
