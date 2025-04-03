@@ -94,6 +94,17 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   const auto& cur_refrence_line_info = frame.GetCurrentReferenceLineInfo();
   const auto& leader_refence_line_info =
       frame.GetPlatoonLeaderReferenceLineInfo();
+  
+
+  auto* join_platoon_status = internal_->mutable_planning_status()
+                                  ->mutable_platooning_status()
+                                  ->mutable_join_platoon_status();
+  join_platoon_status->set_time_headway(0.0);
+  join_platoon_status->set_speed_difference(0.0);
+  join_platoon_status->set_heading_difference(0.0);
+  join_platoon_status->set_front_bumper_distance(0.0);
+  join_platoon_status->set_is_in_same_lane(true);
+  join_platoon_status->set_has_blocking_obstacles(false);
 
   if (leader_refence_line_info) {
     reference_line_info = leader_refence_line_info;
@@ -231,9 +242,6 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
          << ", is_in_same_lane: " << is_in_same_lane
          << ", has_blocking_obstacles: " << has_blocking_obstacles;
 
-  auto* join_platoon_status = internal_->mutable_planning_status()
-                                  ->mutable_platooning_status()
-                                  ->mutable_join_platoon_status();
   join_platoon_status->set_time_headway(time_headway);
   join_platoon_status->set_speed_difference(speed_difference);
   join_platoon_status->set_heading_difference(heading_difference);

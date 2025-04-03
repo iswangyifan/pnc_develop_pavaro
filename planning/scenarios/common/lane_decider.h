@@ -64,6 +64,8 @@ class LaneDecider {
       
   bool CheckCurReferencelineShort(LaneChangeDirection* direction);
 
+  bool CheckCurReferencelineShort();
+
   bool CheckCurrentLaneDeath(LaneChangeDirection* const direction);
 
   bool CheckCurrentLaneEmergency(LaneChangeDirection* const direction);
