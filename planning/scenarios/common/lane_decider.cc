@@ -212,11 +212,26 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           return false;
         }
       } else {
-        reference_line_infos_priority.push_back(cur_reference_line_info_);
-        UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
-                     cur_reference_line_info_->reference_line().id());
-        ADEBUG << "leader in lane change, update status lane_follow to "
-                  "lane_change_prepare";
+        if (!CheckCurReferencelineShort()) {
+          reference_line_infos_priority.push_back(cur_reference_line_info_);
+          UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
+                       cur_reference_line_info_->reference_line().id());
+          ADEBUG << "leader in lane change, update status lane_follow to "
+                    "lane_change_prepare";
+        } else {
+          ADEBUG << "Cur reference line short";
+          if (leader_reference_line_info) {
+            ADEBUG << "reference line: leader path";
+            reference_line_infos_priority.push_back(leader_reference_line_info);
+            UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
+                         cur_reference_line_info_->reference_line().id());
+          } else {
+            ADEBUG << "reference line: ego lane";
+            reference_line_infos_priority.push_back(cur_reference_line_info);
+            UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
+                         cur_reference_line_info_->reference_line().id());
+          }
+        }
       }
     } else if (lane_change_status->status() ==
                LaneChangeStatus::LANE_CHANGE_PREPARE) {
@@ -234,8 +249,16 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
             UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
                          cur_reference_line_info_->reference_line().id());
           } else {
-            ADEBUG << "lane change prepare, change space not satisfied";
-            reference_line_infos_priority.push_back(cur_reference_line_info_);
+            if (!CheckCurReferencelineShort()) {
+              ADEBUG << "lane change prepare, change space not satisfied";
+              reference_line_infos_priority.push_back(cur_reference_line_info_);
+            } else {
+              ADEBUG << "lane change prepare, cur ref line short";
+              reference_line_infos_priority.push_back(
+                  leader_reference_line_info);
+              UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
+                           cur_reference_line_info_->reference_line().id());
+            }
           }
         } else {
           ADEBUG << "lane change prepare, leader not lane change";
@@ -1047,6 +1070,20 @@ bool LaneDecider::CheckCurReferencelineShort(LaneChangeDirection* direction) {
       reckless_lane_change_ = true;
       return true;
     }
+  }
+  return false;
+}
+
+bool LaneDecider::CheckCurReferencelineShort() {
+  if (cur_reference_line_info_->reference_line().reference_points().empty()) {
+    return true;
+  }
+  double cur_reference_line_length =
+      cur_reference_line_info_->reference_line().reference_points().back().s() -
+      cur_reference_line_info_->tractor_sl_boundary().end_s();
+  constexpr double kRefLineLengthThres = 50.0;
+  if (cur_reference_line_length < kRefLineLengthThres) {
+    return true;
   }
   return false;
 }
