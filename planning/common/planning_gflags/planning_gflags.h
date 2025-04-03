@@ -132,6 +132,7 @@ DECLARE_bool(use_lane_level_routing);
 DECLARE_double(default_following_safe_distance);
 DECLARE_double(min_following_time_headway);
 DECLARE_double(max_following_time_headway);
+DECLARE_bool(use_leader_history_data);
 
 // mass
 DECLARE_bool(is_fully_loaded);
