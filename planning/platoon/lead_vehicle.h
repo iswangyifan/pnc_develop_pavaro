@@ -116,6 +116,14 @@ class LeadVehicle {
         , acc(_acc) {}
   };
 
+  enum Method {
+    NO_METHOD = 0,
+    LV_HISTORY = 1,
+    QUINTIC_POLYNOMIAL = 2,
+    DUBINS = 3,
+    CUBIC_POLYNOMIAL = 4,
+  };
+
  public:
   void Init(const std::shared_ptr<PlanningInternal>& internal) {
     internal_ = internal;
@@ -266,6 +274,12 @@ class LeadVehicle {
 
   double EgoSInSupplementPath();
 
+  SXYPoint MatchPointInSupplementPath();
+
+  bool ConditionSatisfiedForPolyPathOnFrenet(
+      std::list<ReferenceLine>* const reference_lines,
+      ReferenceLine* const ego_ref_line);
+
   bool FindEgoReferenceLine(
     const std::list<ReferenceLine>& reference_lines,
     ReferenceLine* const ego_ref_line);
@@ -274,6 +288,11 @@ class LeadVehicle {
       const std::list<ReferenceLine>& reference_lines);
 
   void PolynomialPathFromCartesian();
+
+  void PolynomialPathByDubins();
+
+  void PolynomialPathByCubicCurve(const double& lead_x, const double& lead_y,
+                                  const double& lead_theta);
 
   void PolynomialPathFromFrenet(
       const ReferenceLine& reference_line);
@@ -328,9 +347,16 @@ class LeadVehicle {
       const double x_0, const double y_0, const double dy_0,
       const double x_1, const double y_1, const double dy_1);
 
+  Eigen::VectorXd CubicPolynomialCurve(const double x0, const double dx0,
+                                       const double x1, const double dx1,
+                                       const double p);
+
   Eigen::VectorXd QuinticPolynomialCurve(
     const double x0, const double dx0, const double ddx0, 
     const double x1, const double dx1, const double ddx1, const double p);
+
+  double QuinticPolynomialEvaluate(const int& order, const double& p,
+                                   const Eigen::VectorXd& coef);
 
   ManeuverType TransManeuverType(const uint32_t maneuver_type) {
     if (maneuver_type == ManeuverType::UNKNOWN) {
@@ -397,6 +423,9 @@ class LeadVehicle {
 
   PoseInfo FindMatchPoint();
 
+  PoseInfo FindMatchPoint(const Vec2d& pos,
+                          const std::vector<PoseInfo>& ref_points);
+
   void DrawDebugInfo();
 
   bool CompleteLaneChange(const std::list<ReferenceLine>& reference_lines);
@@ -432,6 +461,7 @@ class LeadVehicle {
   double lv_dis2_nearest_lane_ = 0.0;
   std::string lane_id_before_lane_change_;
   int virtual_lane_id_ = 9999;
+  std::string last_ego_ref_line_id_;
   
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
@@ -443,10 +473,15 @@ class LeadVehicle {
 
   Vec2d origin_;
   double ego_heading_;
+  double ego_speed_;
   
   std::vector<SXYPoint> supplement_points_;
   double last_history_s_ = 0.0;
   double forward_s_ = 0.0;
+  Eigen::VectorXd last_supplement_coeffs_;
+  Method last_supplement_method_;
+  std::vector<PoseInfo> last_ref_line_pts_;
+  double last_retain_s_;
 
   bool is_high_beam_light_on_ = false;
   bool is_low_beam_light_on_ = false;

@@ -13,6 +13,9 @@
 #include "common/time/time.h"
 #include "common/util/truck_helper.h"
 #include "common/alarm.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "pnc_map/topology_cognition/road_topology_helper.h"
+#include "common/util/coordinate.h"
 
 namespace deepway {
 namespace planning {
@@ -330,6 +333,48 @@ LeadVehicle::PoseInfo LeadVehicle::FindMatchPoint() {
   return point;
 }
 
+LeadVehicle::PoseInfo LeadVehicle::FindMatchPoint(
+    const Vec2d& pos, const std::vector<PoseInfo>& ref_points) {
+  std::size_t index_min = 0;
+  double nearest_dis = std::numeric_limits<double>::max();
+  std::size_t num = ref_points.size();
+  for (std::size_t i = 0; i < num; ++i) {
+    double dis =
+        std::hypot(ref_points[i].x - pos.x(), ref_points[i].y - pos.y());
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      index_min = i;
+    }
+  }
+
+  std::size_t index_start = (index_min == 0) ? index_min : index_min - 1;
+  std::size_t index_end = (index_min + 1 == num) ? index_min : index_min + 1;
+
+  if (index_start == index_end) {
+    return ref_points[index_start];
+  }
+
+  double v0x = pos.x() - ref_points[index_start].x;
+  double v0y = pos.y() - ref_points[index_start].y;
+
+  double v1x = ref_points[index_end].x - ref_points[index_start].x;
+  double v1y = ref_points[index_end].y - ref_points[index_start].y;
+
+  double v1_norm = std::sqrt(v1x * v1x + v1y * v1y);
+  double dot = v0x * v1x + v0y * v1y;
+
+  double delta_s = dot / v1_norm;
+  double r = delta_s / (ref_points[index_end].s - ref_points[index_start].s);
+
+  PoseInfo point;
+  point.x = (1 - r) * ref_points[index_start].x + r * ref_points[index_end].x;
+  point.y = (1 - r) * ref_points[index_start].y + r * ref_points[index_end].y;
+  point.theta =
+      (1 - r) * ref_points[index_start].theta + r * ref_points[index_end].theta;
+  point.s = (1 - r) * ref_points[index_start].s + r * ref_points[index_end].s;
+  return point;
+}
+
 //TODO(mpt): need to align time
 void LeadVehicle::set_current_localize() {
   current_localize_ = info_.global_localize_state(); 
@@ -523,25 +568,38 @@ bool LeadVehicle::GenerateReferenceLine(
   bool is_in_sup = EgoInSupplementPath();
   if (!is_in_his && !is_in_sup) {
     ADEBUG << "Ego NOT In History Path and Supplement Path";
-    if (reference_lines->empty()) {
+    ReferenceLine ego_ref_line;
+    if (!ConditionSatisfiedForPolyPathOnFrenet(reference_lines,
+                                               &ego_ref_line)) {
+      ADEBUG << "Generate poly path from Caresian";
       PolynomialPathFromCartesian();
     } else {
-      ReferenceLine ego_ref_line;
-      if (FindEgoReferenceLine(*reference_lines, &ego_ref_line)) {
-        PolynomialPathFromFrenet(ego_ref_line);
-      } else {
-        PolynomialPathFromCartesian();
-      }
+      last_supplement_coeffs_.resize(0);
+      PolynomialPathFromFrenet(ego_ref_line);
     }
   } else {
-    double nearest_s = EgoSInSupplementPath();
-    double delete_s = nearest_s - kRetainLength;
-    if (!is_in_his && delete_s > 0.5 - pnc::kMathEpsilon) {
-      RemoveLastSupplementPoints(delete_s);
+    if (FLAGS_use_leader_history_data) {
+      double nearest_s = EgoSInSupplementPath();
+      double delta_s = nearest_s - kRetainLength;
+      ADEBUG << "nearest_s: " << nearest_s << ", delta_s: " << delta_s;
+      if (!is_in_his && delta_s > 0.5 - pnc::kMathEpsilon) {
+        RemoveLastSupplementPoints(delta_s);
+      } else {
+        RemoveLastSupplementPoints(std::fmax(delta_s, forward_s_));
+      }
+      last_supplement_method_ = Method::LV_HISTORY;
     } else {
-      RemoveLastSupplementPoints(std::fmax(delete_s, forward_s_));
+      ReferenceLine ego_ref_line;
+      if (!ConditionSatisfiedForPolyPathOnFrenet(reference_lines,
+                                                 &ego_ref_line)) {
+        ADEBUG << "Generate poly path from Caresian";
+        PolynomialPathFromCartesian();
+      } else {
+        PolynomialPathFromFrenet(ego_ref_line);
+      }
     }
   }
+  ADEBUG << "supplement path method: " << last_supplement_method_;
 
   std::vector<PathPoint> path_points;
   if(!GenerateReferencePoints(&path_points)) {
@@ -555,6 +613,80 @@ bool LeadVehicle::GenerateReferenceLine(
   SetReferenceLineProperties(&reference_line_, has_map);
 
   reference_lines->push_back(reference_line_);
+  return true;
+}
+
+bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
+    std::list<ReferenceLine>* const reference_lines,
+    ReferenceLine* const ego_ref_line) {
+  if (reference_lines->empty()) {
+    ADEBUG << "reference_lines is empty";
+    return false;
+  }
+
+  double heading_diff =
+      std::abs(pnc::NormalizeAngle(current_localize_.theta() - ego_heading_)) *
+      180 / M_PI;
+  constexpr double kHeadingDiffLimit = 100.0;
+  if (heading_diff > kHeadingDiffLimit) {
+    ADEBUG << "Condition not satisfied, heading_diff: " << heading_diff
+           << ", larger than " << kHeadingDiffLimit;
+    return false;
+  }
+
+  if (!FindEgoReferenceLine(*reference_lines, ego_ref_line)) {
+    ADEBUG << "Condition not satisfied, cannot find ego ref line";
+    return false;
+  }
+
+  if (ego_ref_line->reference_points().size() < 2) {
+    ADEBUG << "Condition not satisfied, ego_ref_line points num less than 2";
+    return false;
+  }
+  
+  ADEBUG << "ego ref line id: " << ego_ref_line->id();
+  SLPoint ego_sl, lv_sl;
+  ego_ref_line->XYToSL(origin_, &ego_sl);
+  ego_ref_line->XYToSL(Vec2d(current_localize_.x(), current_localize_.y()),
+                       &lv_sl);
+  if (ego_sl.s() < ego_ref_line->reference_points().front().s() ||
+      ego_sl.s() > ego_ref_line->reference_points().back().s()) {
+    ADEBUG << "Condition not satisfied, ego s out of range of ref line s";
+    return false;
+  }
+  if (lv_sl.s() < ego_ref_line->reference_points().front().s() ||
+      lv_sl.s() > ego_ref_line->reference_points().back().s()) {
+    ADEBUG << "Condition not satisfied, lv s out of range of ref line s";
+    return false;
+  }
+  constexpr double kLateralThres = 6.0;
+  ADEBUG << "ego_l: " << ego_sl.l() << ", lv_l: " << lv_sl.l();
+  if (std::abs(ego_sl.l() - lv_sl.l()) > kLateralThres ||
+      std::abs(ego_sl.l()) > kLateralThres ||
+      std::abs(lv_sl.l()) > kLateralThres) {
+    ADEBUG << "Condition not satisfied, lateral offset too large";
+    return false;
+  }
+
+  auto lv_ref_point = ego_ref_line->GetReferencePoint(lv_sl.s());
+  auto ego_ref_point = ego_ref_line->GetReferencePoint(ego_sl.s());
+  double lv_theta_diff_to_ref =
+      std::abs(pnc::NormalizeAngle(lv_ref_point.theta() -
+                                   current_localize_.theta())) *
+      180 / M_PI;
+  double ego_theta_diff_to_ref =
+      std::abs(pnc::NormalizeAngle(ego_ref_point.theta() - ego_heading_)) *
+      180 / M_PI;
+  constexpr double kHeadingDiffToRefLineLimit = 12.0;
+  if (lv_theta_diff_to_ref > kHeadingDiffToRefLineLimit ||
+      ego_theta_diff_to_ref > kHeadingDiffToRefLineLimit) {
+    ADEBUG << "Condition not satisfied, lv_theta_diff_to_ref: "
+           << lv_theta_diff_to_ref
+           << ", ego_theta_diff_to_ref: " << ego_theta_diff_to_ref
+           << ", larger than " << kHeadingDiffToRefLineLimit;
+    return false;
+  }
+
   return true;
 }
 
@@ -582,6 +714,7 @@ void LeadVehicle::RemoveLastSupplementPoints(const double s) {
 
 bool LeadVehicle::EgoInHistoryPath() {
   int num = static_cast<int>(histroy_trajectory_.size());
+  ADEBUG << "histroy_trajectory_.size: " << histroy_trajectory_.size();
   if (num == 1) {
     return false;
   }
@@ -619,6 +752,7 @@ bool LeadVehicle::EgoInHistoryPath() {
 }
 
 bool LeadVehicle::EgoInSupplementPath() {
+  ADEBUG << "supplement_points_.size: " << supplement_points_.size();
   if (supplement_points_.empty()) {
     ADEBUG << "supplement path is empty.";
     return false;
@@ -663,6 +797,50 @@ double LeadVehicle::EgoSInSupplementPath() {
   return supplement_points_[nearest_index].s;
 }
 
+SXYPoint LeadVehicle::MatchPointInSupplementPath() {
+  if (supplement_points_.empty()) {
+    ADEBUG << "supplement path is empty.";
+    SXYPoint point{origin_.x(), origin_.y(), 0.0};
+    return point;
+  }
+
+  std::size_t index_min = 0;
+  double nearest_dis = std::numeric_limits<double>::max();
+  std::size_t num = supplement_points_.size();
+  for (int i = 0; i < num; ++i) {
+    double dis = Distance(origin_, supplement_points_[i]);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      index_min = i;
+    }
+  }
+
+  std::size_t index_start = (index_min == 0) ? index_min : index_min - 1;
+  std::size_t index_end = (index_min + 1 == num) ? index_min : index_min + 1;
+
+  if (index_start == index_end) {
+    return supplement_points_[index_start];
+  }
+
+  double v0x = origin_.x() - supplement_points_[index_start].x;
+  double v0y = origin_.y() - supplement_points_[index_start].y;
+
+  double v1x = supplement_points_[index_end].x - supplement_points_[index_start].x;
+  double v1y = supplement_points_[index_end].y - supplement_points_[index_start].y;
+
+  double v1_norm = std::sqrt(v1x * v1x + v1y * v1y);
+  double dot = v0x * v1x + v0y * v1y;
+
+  double delta_s = dot / v1_norm;
+  double r = delta_s / (supplement_points_[index_end].s - supplement_points_[index_start].s);
+
+  SXYPoint point;
+  point.x = (1 - r) * supplement_points_[index_start].x + r * supplement_points_[index_end].x;
+  point.y = (1 - r) * supplement_points_[index_start].y + r * supplement_points_[index_end].y;
+  point.s = (1 - r) * supplement_points_[index_start].s + r * supplement_points_[index_end].s;
+  return point;
+}
+
 bool LeadVehicle::FindEgoReferenceLine(
     const std::list<ReferenceLine>& reference_lines,
     ReferenceLine* const ego_ref_line) {
@@ -678,8 +856,13 @@ bool LeadVehicle::FindEgoReferenceLine(
     if (!reference_line.XYToSL(origin_, &truck_sl)) {
       continue;
     }
+    if (truck_sl.s() < reference_line.reference_points().front().s() ||
+        truck_sl.s() > reference_line.reference_points().back().s()) {
+      continue;
+    }
 
-    if (std::fabs(truck_sl.l()) < min_dis) {
+    if (std::fabs(truck_sl.l()) < min_dis &&
+        std::fabs(std::fabs(truck_sl.l()) - min_dis) > 0.1) {
       min_dis = std::fabs(truck_sl.l());
       ego_lane_id = reference_line.id();
     }
@@ -720,23 +903,69 @@ void LeadVehicle::FindLaneOfLeadVehicle(
 
 void LeadVehicle::PolynomialPathFromCartesian() {
   supplement_points_.clear();
-  double turn_radius = TruckConfigProvider::GetConfig().tractor_config().wheel_base() / 
-                          std::tan(TruckConfigProvider::GetConfig().tractor_config().max_steer_angle() / 
-                              TruckConfigProvider::GetConfig().tractor_config().steer_ratio() / 180.0 * M_PI);
-  
+
+  double lead_x_in_ego = current_localize_.x();
+  double lead_y_in_ego = current_localize_.y();
+  double lead_theta_in_ego = pnc::NormalizeAngle(current_localize_.theta());
+  if (FLAGS_use_leader_history_data) {
+    lead_x_in_ego = histroy_trajectory_.front().x();
+    lead_y_in_ego = histroy_trajectory_.front().y();
+    lead_theta_in_ego = histroy_trajectory_.front().theta();
+  }
+  pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
+                                    &lead_x_in_ego, &lead_y_in_ego,
+                                    &lead_theta_in_ego);
+  ADEBUG << "lead_x_in_ego: " << lead_x_in_ego
+         << ", lead_y_in_ego: " << lead_y_in_ego
+         << ", lead_theta_in_ego: " << lead_theta_in_ego;
+
+  if (lead_x_in_ego > 10.0 && std::fabs(lead_theta_in_ego) < M_PI / 4.0 &&
+      std::fabs(lead_y_in_ego / lead_x_in_ego) < 1.0) {
+    PolynomialPathByCubicCurve(lead_x_in_ego, lead_y_in_ego, lead_theta_in_ego);
+  } else {
+    PolynomialPathByDubins();
+  }
+}
+
+void LeadVehicle::PolynomialPathByDubins() {
+  double turn_radius =
+      TruckConfigProvider::GetConfig().tractor_config().wheel_base() /
+      std::tan(
+          TruckConfigProvider::GetConfig().tractor_config().max_steer_angle() /
+          TruckConfigProvider::GetConfig().tractor_config().steer_ratio() /
+          180.0 * M_PI);
+
+  double ego_x = 0.0;
+  double ego_y = 0.0;
   double ego_theta = pnc::NormalizeAngle(ego_heading_);
-  double lead_theta = pnc::NormalizeAngle(histroy_trajectory_.front().theta());
-  double q0[] = {0, 0, ego_theta};
-  double q1[] = {histroy_trajectory_.front().x() - origin_.x(), 
-                 histroy_trajectory_.front().y() - origin_.y(),
-                 lead_theta};
+  // if (last_supplement_method_ == Method::DUBINS &&
+  //     last_ref_line_pts_.size() > 1) {
+  //   PoseInfo match_pt = FindMatchPoint(origin_, last_ref_line_pts_);
+  //   if (match_pt.s >
+  //           last_ref_line_pts_.front().s + kRetainLength - pnc::kMathEpsilon &&
+  //       match_pt.s < last_ref_line_pts_.back().s + pnc::kMathEpsilon) {
+  //     ego_x = match_pt.x - origin_.x();
+  //     ego_y = match_pt.y - origin_.y();
+  //     ego_theta = pnc::NormalizeAngle(match_pt.theta);
+  //   }
+  // }
+
+  double lead_theta = pnc::NormalizeAngle(current_localize_.theta());
+  double q0[] = {ego_x, ego_y, ego_theta};
+  double q1[] = {current_localize_.x() - origin_.x(),
+                 current_localize_.y() - origin_.y(), lead_theta};
+  if (FLAGS_use_leader_history_data) {
+    q1[0] = histroy_trajectory_.front().x() - origin_.x();
+    q1[1] = histroy_trajectory_.front().y() - origin_.y();
+    q1[2] = histroy_trajectory_.front().theta();
+  }
   pnc::dubins::DubinsPath path;
-  pnc::dubins::dubins_shortest_path(&path, q0, q1, turn_radius * 2.0);
+  pnc::dubins::dubins_shortest_path(&path, q0, q1, turn_radius * 1.4);
   std::vector<pnc::dubins::DubinsPathPoint> dubins_path;
   pnc::dubins::dubins_path_sample_many(&path, 0.2, &dubins_path);
 
-  double streight_line_k = std::tan(ego_heading_);
-  if (-M_PI_2 < ego_theta &&  ego_theta < M_PI_2) {
+  double streight_line_k = std::tan(ego_theta);
+  if (-M_PI_2 < ego_theta && ego_theta < M_PI_2) {
     SXYPoint pt;
     for (double x = -kRetainLength; x < 0.0; x += 0.2) {
       pt.x = x + origin_.x();
@@ -744,8 +973,9 @@ void LeadVehicle::PolynomialPathFromCartesian() {
       if (supplement_points_.empty()) {
         pt.s = 0.0;
       } else {
-        pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
-                                                        pt.y - supplement_points_.back().y);
+        pt.s = supplement_points_.back().s +
+               std::hypot(pt.x - supplement_points_.back().x,
+                          pt.y - supplement_points_.back().y);
       }
       supplement_points_.emplace_back(pt);
     }
@@ -757,14 +987,16 @@ void LeadVehicle::PolynomialPathFromCartesian() {
       if (supplement_points_.empty()) {
         pt.s = 0.0;
       } else {
-        pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
-                                                        pt.y - supplement_points_.back().y);
+        pt.s = supplement_points_.back().s +
+               std::hypot(pt.x - supplement_points_.back().x,
+                          pt.y - supplement_points_.back().y);
       }
       supplement_points_.emplace_back(pt);
     }
   }
 
-  if (!supplement_points_.empty() && (supplement_points_.back().s > kRetainLength)) {
+  if (!supplement_points_.empty() &&
+      (supplement_points_.back().s > kRetainLength)) {
     double delete_s = supplement_points_.back().s - kRetainLength;
     auto it = supplement_points_.begin();
     while (it != supplement_points_.end() && it->s < delete_s) {
@@ -787,44 +1019,144 @@ void LeadVehicle::PolynomialPathFromCartesian() {
     if (supplement_points_.empty()) {
       pt.s = 0.0;
     } else {
-      pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
-                                                      pt.y - supplement_points_.back().y);
+      pt.s = supplement_points_.back().s +
+             std::hypot(pt.x - supplement_points_.back().x,
+                        pt.y - supplement_points_.back().y);
     }
     supplement_points_.emplace_back(pt);
   }
+  last_supplement_method_ = Method::DUBINS;
 }
 
-void LeadVehicle::PolynomialPathFromFrenet(
-    const ReferenceLine& reference_line) {
-  supplement_points_.clear();
+void LeadVehicle::PolynomialPathByCubicCurve(const double& lead_x,
+                                             const double& lead_y,
+                                             const double& lead_theta) {
+  SLPoint start;
+  SLPoint end;
+  end.set_s(lead_x);
+  end.set_l(lead_y);
+  end.set_dl(std::tan(lead_theta));
+  auto coeffs = CubicPolynomialCurve(start.l(), start.dl(), end.l(), end.dl(),
+                                     end.s() - start.s());
 
-  SLPoint ego_sl, lv_sl;
-  reference_line.XYToSL(origin_, &ego_sl);
-  if (std::fabs(ego_sl.l()) < 2.0) {
-    ego_sl.set_l(0.0);
-  }
-  reference_line.XYToSL(Vec2d(histroy_trajectory_.front().x(),
-                              histroy_trajectory_.front().y()), 
-                        &lv_sl);
-  
-  auto coeffs = QuinticPolynomialCurve(ego_sl.l(), 0.0, 0.0, 
-                                       lv_sl.l(), 0.0, 0.0,
-                                       lv_sl.s() - ego_sl.s());
+  last_supplement_coeffs_ = coeffs;
+  ADEBUG << "coeffs: " << coeffs(3) << ", " << coeffs(2) << ", " << coeffs(1)
+         << ", " << coeffs(0);
 
   auto func = [](const Eigen::VectorXd& coeffs, const double s) {
-    return s * (s * (s * (s * (s * coeffs(5) + coeffs(4)) + coeffs(3)) + coeffs(2)) + coeffs(1)) + coeffs(0);
+    return s * (s * (s * coeffs(3) + coeffs(2)) + coeffs(1)) + coeffs(0);
   };
 
   SLPoint sample_sl_pt;
   Vec2d sample_xy_pt;
   SXYPoint pt;
-  double start_s = std::max(0.0, ego_sl.s() - kRetainLength);
-  for (double s = start_s; s < lv_sl.s(); s += 0.5) {
+  double start_s = start.s() - kRetainLength;
+  last_retain_s_ = kRetainLength;
+  for (double s = start_s; s < end.s(); s += 0.5) {
     sample_sl_pt.set_s(s);
-    double delat_s = s - ego_sl.s();
+    double delat_s = s - start.s();
     sample_sl_pt.set_l(func(coeffs, delat_s));
     if (delat_s < 0.0) {
-      sample_sl_pt.set_l(ego_sl.l());
+      sample_sl_pt.set_l(start.l());
+    }
+
+    double pt_x = sample_sl_pt.s();
+    double pt_y = sample_sl_pt.l();
+    pnc::TransformVehicleToLocalCoord(origin_.x(), origin_.y(), ego_heading_,
+                                      &pt_x, &pt_y);
+    pt.x = pt_x;
+    pt.y = pt_y;
+    if (supplement_points_.empty()) {
+      pt.s = 0.0;
+    } else {
+      pt.s = supplement_points_.back().s +
+             std::hypot(pt.x - supplement_points_.back().x,
+                        pt.y - supplement_points_.back().y);
+    }
+    supplement_points_.emplace_back(pt);
+  }
+  last_retain_s_ = MatchPointInSupplementPath().s;
+  last_supplement_method_ = Method::CUBIC_POLYNOMIAL;
+}
+
+void LeadVehicle::PolynomialPathFromFrenet(const ReferenceLine& reference_line) {
+  SLPoint start_sl;
+  if (last_ego_ref_line_id_ != reference_line.id() ||
+      last_supplement_coeffs_.size() != 6) {
+    pnc::PathPoint ego_path_point;
+    ego_path_point.set_x(origin_.x());
+    ego_path_point.set_y(origin_.y());
+    ego_path_point.set_theta(ego_heading_);
+    pnc::FrenetFramePoint ego_sl =
+        reference_line.GetFrenetPoint(ego_path_point);
+    start_sl.set_s(ego_sl.s());
+    start_sl.set_l(std::abs(ego_sl.l()) > 0.5 ? ego_sl.l() : 0.0);
+    start_sl.set_dl(std::abs(ego_sl.l()) > 1.5 ? ego_sl.dl() : 0.0);
+    // start_sl.set_l(ego_sl.l());
+    // start_sl.set_dl(ego_sl.dl());
+    start_sl.set_ddl(0.0);
+    last_ego_ref_line_id_ = reference_line.id();
+    ADEBUG << "PolynomialPathFromFrenet, start_s: " << start_sl.s()
+           << ", start_l: " << start_sl.l() << ", start_dl: " << start_sl.dl()
+           << ", start_ddl: " << start_sl.ddl();
+  } else {
+    SXYPoint nearest_point = MatchPointInSupplementPath();
+    reference_line.XYToSL({nearest_point.x, nearest_point.y}, &start_sl);
+    ADEBUG << "nearest_point.s: " << nearest_point.s
+           << ", start_sl.s: " << start_sl.s()
+           << ", start_sl.l: " << start_sl.l();
+    double s = std::max(0.0, nearest_point.s - last_retain_s_);
+    double l = QuinticPolynomialEvaluate(0, s, last_supplement_coeffs_);
+    double dl = QuinticPolynomialEvaluate(1, s, last_supplement_coeffs_);
+    double ddl = QuinticPolynomialEvaluate(2, s, last_supplement_coeffs_);
+    start_sl.set_l(l);
+    start_sl.set_dl(dl);
+    start_sl.set_ddl(ddl);
+    ADEBUG << "PolynomialPathFromFrenet, start_s: " << start_sl.s()
+           << ", start_l: " << start_sl.l() << ", start_dl: " << start_sl.dl()
+           << ", start_ddl: " << start_sl.ddl();
+  }
+
+  supplement_points_.clear();
+  last_supplement_coeffs_.resize(0);
+
+  pnc::PathPoint lv_path_point;
+  lv_path_point.set_x(current_localize_.x());
+  lv_path_point.set_y(current_localize_.y());
+  lv_path_point.set_theta(current_localize_.theta());
+  if (FLAGS_use_leader_history_data) {
+    lv_path_point.set_x(histroy_trajectory_.front().x());
+    lv_path_point.set_y(histroy_trajectory_.front().y());
+    lv_path_point.set_theta(histroy_trajectory_.front().theta());
+  }
+
+  pnc::FrenetFramePoint lv_sl = reference_line.GetFrenetPoint(lv_path_point);
+
+  ADEBUG << "lv_s: " << lv_sl.s() << ", lv_l: " << lv_sl.l() << ", lv_dl: " << lv_sl.dl();
+
+  auto coeffs = QuinticPolynomialCurve(start_sl.l(), start_sl.dl(),
+                                       start_sl.ddl(), lv_sl.l(), lv_sl.dl(),
+                                       0.0, lv_sl.s() - start_sl.s());
+  last_supplement_coeffs_ = coeffs;
+  ADEBUG << "coeffs: " << coeffs(5) << ", " << coeffs(4) << ", " << coeffs(3)
+         << ", " << coeffs(2) << ", " << coeffs(1) << ", " << coeffs(0);
+
+  auto func = [](const Eigen::VectorXd& coeffs, const double s) {
+    return s * (s * (s * (s * (s * coeffs(5) + coeffs(4)) + coeffs(3)) +
+                     coeffs(2)) + coeffs(1)) + coeffs(0);
+  };
+
+  SLPoint sample_sl_pt;
+  Vec2d sample_xy_pt;
+  SXYPoint pt;
+  double start_s = std::max(0.0, start_sl.s() - kRetainLength);
+  last_retain_s_ = kRetainLength;
+  for (double s = start_s; s < lv_sl.s(); s += 0.5) {
+    sample_sl_pt.set_s(s);
+    double delat_s = s - start_sl.s();
+    sample_sl_pt.set_l(func(coeffs, delat_s));
+    if (delat_s < 0.0) {
+      sample_sl_pt.set_l(start_sl.l());
     }
     reference_line.SLToXY(sample_sl_pt, &sample_xy_pt);
 
@@ -833,11 +1165,14 @@ void LeadVehicle::PolynomialPathFromFrenet(
     if (supplement_points_.empty()) {
       pt.s = 0.0;
     } else {
-      pt.s = supplement_points_.back().s + std::hypot(pt.x - supplement_points_.back().x, 
-                                                      pt.y - supplement_points_.back().y);
+      pt.s = supplement_points_.back().s +
+             std::hypot(pt.x - supplement_points_.back().x,
+                        pt.y - supplement_points_.back().y);
     }
     supplement_points_.emplace_back(pt);
   }
+  last_retain_s_ = MatchPointInSupplementPath().s;
+  last_supplement_method_ = Method::QUINTIC_POLYNOMIAL;
 }
 
 bool LeadVehicle::GenerateReferencePoints(
@@ -887,6 +1222,16 @@ bool LeadVehicle::GenerateReferencePoints(
   if (!status) {
     AERROR << "PP controller smoother failed!";
     return false;
+  }
+  
+  last_ref_line_pts_.clear();
+  PoseInfo ref_pose;
+  for (const auto& point : *smoothed_path_points) {
+    ref_pose.x = point.x();
+    ref_pose.y = point.y();
+    ref_pose.theta = point.theta();
+    ref_pose.s = point.s();
+    last_ref_line_pts_.emplace_back(ref_pose);
   }
 
   return true;
@@ -939,7 +1284,10 @@ void LeadVehicle::SmoothPointsSample(
   constexpr double kSplineLength = 5.0;
 
   double supplement_length = points.empty() ? 0.0 : points.back().s - points.front().s;
-  double history_length = history_datas_.empty() ? 0.0 : history_datas_.back().s - history_datas_.front().s;
+  double history_length =
+      (history_datas_.empty() || !FLAGS_use_leader_history_data)
+          ? 0.0
+          : history_datas_.back().s - history_datas_.front().s;
   double preditction_length = (prediction_trajectroy_.empty() ? 
                                0.0 : prediction_trajectroy_.back().path_point().s() - 
                                      prediction_trajectroy_.front().path_point().s());
@@ -978,37 +1326,42 @@ void LeadVehicle::SmoothPointsSample(
     // }
   }
   ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
-  
-  int sampled_his = 0;
-  int num = static_cast<int>(histroy_trajectory_.size());
-  for (int i = 0; i < num; ++i) {
-    if (s_vec->empty()) {
-      s = 0.0;
-      s_vec->push_back(s);
-      x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
-      y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
-      sampled_his = 1;
-    } else if (history_datas_.at(i).s + supplement_length - s_vec->back() >= spline_length / 5.0) {
-      s = history_datas_.at(i).s + supplement_length;
-      s_vec->push_back(s);
-      x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
-      y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
-      sampled_his = 1;
-    } else if (i == num - 1 &&
-               history_datas_.at(i).s + supplement_length - s_vec->back() >= spline_length / 10.0) {
-      s = history_datas_.at(i).s + supplement_length;
-      s_vec->push_back(s);
-      x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x()); 
-      y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
-      sampled_his = 1;
-    }
 
-    // if (s_vec->back() > kReferenceLineMaxLength) {
-    //   // *sampled_end_s = s_vec->back();
-    //   return;
-    // }
+  if (FLAGS_use_leader_history_data) {
+    int sampled_his = 0;
+    int num = static_cast<int>(histroy_trajectory_.size());
+    for (int i = 0; i < num; ++i) {
+      if (s_vec->empty()) {
+        s = 0.0;
+        s_vec->push_back(s);
+        x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
+        y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
+        sampled_his = 1;
+      } else if (history_datas_.at(i).s + supplement_length - s_vec->back() >=
+                 spline_length / 5.0) {
+        s = history_datas_.at(i).s + supplement_length;
+        s_vec->push_back(s);
+        x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
+        y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
+        sampled_his = 1;
+      } else if (i == num - 1 &&
+                 history_datas_.at(i).s + supplement_length - s_vec->back() >=
+                     spline_length / 10.0) {
+        s = history_datas_.at(i).s + supplement_length;
+        s_vec->push_back(s);
+        x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
+        y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
+        sampled_his = 1;
+      }
+
+      // if (s_vec->back() > kReferenceLineMaxLength) {
+      //   // *sampled_end_s = s_vec->back();
+      //   return;
+      // }
+    }
+    ADEBUG << (sampled_his == 1 ? "sample history points"
+                                : "NOT sample history points");
   }
-  ADEBUG << (sampled_his == 1 ? "sample history points" : "NOT sample history points");
 
   int sampled_pre = 0;
   int index = 0;
@@ -1122,6 +1475,21 @@ Eigen::VectorXd LeadVehicle::CalculateCubicPolyCurve(
   return coeffs;
 }
 
+Eigen::VectorXd LeadVehicle::CubicPolynomialCurve(const double x0,
+                                                  const double dx0,
+                                                  const double x1,
+                                                  const double dx1,
+                                                  const double p) {
+  Eigen::VectorXd coeffs(4);
+  coeffs(0) = x0;
+  coeffs(1) = dx0;
+  const double p2 = p * p;
+  const double p3 = p * p2;
+  coeffs(2) = (3 * x1 - p * dx1 - 3 * x0 - 2 * p * dx0) / p2;
+  coeffs(3) = (p * dx1 - 2 * x1 + p * dx0 + 2 * x0) / p3;
+  return coeffs;
+}
+
 Eigen::VectorXd LeadVehicle::QuinticPolynomialCurve(
     const double x0, const double dx0, const double ddx0, 
     const double x1, const double dx1, const double ddx1, const double p) {
@@ -1145,6 +1513,35 @@ Eigen::VectorXd LeadVehicle::QuinticPolynomialCurve(
   coeffs(5) = (6.0 * c0 - 3.0 * c1 + 0.5 * c2) / p2;
 
   return coeffs;
+}
+
+double LeadVehicle::QuinticPolynomialEvaluate(const int& order, const double& p,
+                                              const Eigen::VectorXd& coef) {
+  switch (order) {
+    case 0: {
+      return ((((coef(5) * p + coef(4)) * p + coef(3)) * p + coef(2)) * p +
+              coef(1)) * p + coef(0);
+    }
+    case 1: {
+      return (((5.0 * coef(5) * p + 4.0 * coef(4)) * p + 3.0 * coef(3)) * p +
+              2.0 * coef(2)) * p + coef(1);
+    }
+    case 2: {
+      return (((20.0 * coef(5) * p + 12.0 * coef(4)) * p) + 6.0 * coef(3)) * p +
+             2.0 * coef(2);
+    }
+    case 3: {
+      return (60.0 * coef(5) * p + 24.0 * coef(4)) * p + 6.0 * coef(3);
+    }
+    case 4: {
+      return 120.0 * coef(5) * p + 24.0 * coef(4);
+    }
+    case 5: {
+      return 120.0 * coef(5);
+    }
+    default:
+      return 0.0;
+  }
 }
 
 void LeadVehicle::CreateObstacle() {
