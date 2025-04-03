@@ -171,14 +171,25 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           ADEBUG << "dist_to_change_start[" << dist_to_change_start << "] <= "
                  << "distance_to_leader_change_start_thres["
                  << distance_to_leader_change_start_thres << "]";
-          reference_line_infos_priority.push_back(cur_reference_line_info_);
-        }
-        if (internal_->planning_status().lane_change_status().status() ==
-            LaneChangeStatus::LANE_CHANGE) {
-          ADEBUG << "leader lane change, change space not satisfied, update status "
-                    "lane_change to lane_follow";
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                       frame->ego_lane_id());
+          if (internal_->planning_status().lane_change_status().status() ==
+              LaneChangeStatus::LANE_CHANGE) {
+            if (!IsChangeSuccessByFrontBumperPos(pre_desision_direction_)) {
+              reference_line_infos_priority.push_back(cur_reference_line_info_);
+              ADEBUG << "leader lane change, change space not satisfied, front "
+                        "bumper not cross lane, update status "
+                        "lane_change to lane_follow";
+              UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                           frame->ego_lane_id());
+            } else {
+              ADEBUG << "leader lane change, change space not satisfied, front "
+                        "bumper cross lane";
+              reference_line_infos_priority.push_back(
+                  leader_reference_line_info);
+            }
+          } else {
+            reference_line_infos_priority.push_back(cur_reference_line_info_);
+            ADEBUG << "leader lane change, change space not satisfied";
+          }
         }
       }
     }
@@ -301,6 +312,10 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
     frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
   }
 
+  // status storage
+  last_left_lane_width_ = left_lane_width_;
+  last_right_lane_width_ = right_lane_width_;
+  last_front_bumper_sl_.set_l(front_bumper_sl_.l());
   return true;
 }
 
@@ -408,18 +423,7 @@ bool LaneDecider::Process(Frame* const frame) {
     PreDecisionForPullOver(&change_direction_);
     ADEBUG << "lane change status, derection is : ";
     DirectionDebugLog(change_direction_);
-    double lane_change_sucess_judge_dis = last_left_lane_width_;
-    if (change_direction_ == LaneChangeDirection::LEFT) {
-      lane_change_sucess_judge_dis =
-          last_left_lane_width_ - config_.lane_change_sucess_judge_buffer();
-    } else if (change_direction_ == LaneChangeDirection::RIGHT) {
-      lane_change_sucess_judge_dis =
-          last_right_lane_width_ - config_.lane_change_sucess_judge_buffer();
-    }
-    ADEBUG << "last bumper l = " << last_front_bumper_sl_.l();
-    ADEBUG << "lane change sucess judge distance = "
-           << lane_change_sucess_judge_dis;
-    if (std::fabs(last_front_bumper_sl_.l()) < lane_change_sucess_judge_dis) {
+    if (!IsChangeSuccessByFrontBumperPos(change_direction_)) {
       if (last_change_direction_enable_ && !change_direction_enable_) {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
@@ -3051,6 +3055,25 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
     }
   }
   return is_in_same_lane;
+}
+
+bool LaneDecider::IsChangeSuccessByFrontBumperPos(
+    const LaneChangeDirection& direction) {
+  double lane_change_sucess_judge_dis = last_left_lane_width_;
+  if (direction == LaneChangeDirection::LEFT) {
+    lane_change_sucess_judge_dis =
+        last_left_lane_width_ - config_.lane_change_sucess_judge_buffer();
+  } else if (direction == LaneChangeDirection::RIGHT) {
+    lane_change_sucess_judge_dis =
+        last_right_lane_width_ - config_.lane_change_sucess_judge_buffer();
+  }
+  ADEBUG << "last bumper l = " << last_front_bumper_sl_.l();
+  ADEBUG << "lane change sucess judge distance = "
+         << lane_change_sucess_judge_dis;
+  if (std::fabs(last_front_bumper_sl_.l()) < lane_change_sucess_judge_dis) {
+    return false;
+  }
+  return true;
 }
 
 void LaneDecider::DirectionDebugLog(
