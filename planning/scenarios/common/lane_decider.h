@@ -142,6 +142,8 @@ class LaneDecider {
 
   bool CheckPlatoonInSameLane(Frame* const frame);
 
+  bool IsChangeSuccessByFrontBumperPos(const LaneChangeDirection& direction);
+
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
 
  private: 
