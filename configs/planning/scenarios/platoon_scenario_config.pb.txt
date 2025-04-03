@@ -117,7 +117,7 @@ stage_config: {
     select_space_failure_counter: 5
     enable_lane_change_speed_decider: true
     space_hysteresis_buffer: 2.0
-    lane_change_sucess_judge_buffer: 0.8
+    lane_change_sucess_judge_buffer: 0.3
     front_low_speed_obst_dis_thr: 300.0
     front_low_speed_ratio_level_one: {
       highway: 0.9
@@ -346,7 +346,7 @@ stage_config: {
     select_space_failure_counter: 5
     enable_lane_change_speed_decider: true
     space_hysteresis_buffer: 2.0
-    lane_change_sucess_judge_buffer: 0.8
+    lane_change_sucess_judge_buffer: 0.3
     front_low_speed_obst_dis_thr: 300.0
     front_low_speed_ratio_level_one: {
       highway: 0.9
