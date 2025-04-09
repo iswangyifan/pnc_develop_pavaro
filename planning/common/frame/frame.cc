@@ -17,6 +17,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/projection_tool/projection_tool.h"
 #include "common/gflags/global_gflags.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -32,7 +33,7 @@ bool Frame::start_hnp_near_destination_ = false;
 
 bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
-                 const std::list<ReferenceLine>& reference_lines,
+                 std::list<ReferenceLine>& reference_lines,
                  const LocalView& local_view,
                  const std::shared_ptr<PlanningInternal> internal,
                  const bool is_replan,
@@ -50,6 +51,9 @@ bool Frame::Init(const double current_timestamp,
   if (!InitFrameData()) {
     return false;
   }
+
+  TargetVehicle::Instance()->UpdateInfo(reference_lines, obstacles_.Items());
+
   if (!BuildReferenceLineInfo(reference_lines)) {
     return false;
   }

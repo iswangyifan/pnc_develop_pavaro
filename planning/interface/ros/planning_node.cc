@@ -431,6 +431,9 @@ void PlanningNode::PublishReferenceLins() {
           AERROR << "TurnSignal::TURN_NONE";
         }
       }
+    } else if (iter->platoon_property().type ==
+               deepway::planning::PlatooningRefLineProperty::Type::SOCIAL_VEHICLE_CRUISE_PATH) {
+      reference_line.type = planning_msgs::msg::ReferenceLine::LEAD_VEHICLE;
     } else {
       reference_line.type = planning_msgs::msg::ReferenceLine::LANE;
     }

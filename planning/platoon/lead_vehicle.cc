@@ -1439,12 +1439,12 @@ void LeadVehicle::SetReferenceLineProperties(
   SLPoint history_path_start_sl, history_path_end_sl;
   reference_line->XYToSL(
       Vec2d(histroy_trajectory_.front().x(), 
-            histroy_trajectory_.front().x()),
+            histroy_trajectory_.front().y()),
       &history_path_start_sl);
 
   reference_line->XYToSL(
       Vec2d(histroy_trajectory_.back().x(), 
-            histroy_trajectory_.back().x()),
+            histroy_trajectory_.back().y()),
       &history_path_end_sl);
 
   reference_line->set_platooning_property(

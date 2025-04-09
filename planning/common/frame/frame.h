@@ -38,7 +38,7 @@ class Frame {
 
   bool Init(const double current_timestamp,
             const pnc::TruckState& truck_state,
-            const std::list<ReferenceLine>& reference_lines,
+            std::list<ReferenceLine>& reference_lines,
             const LocalView& local_view,
             const std::shared_ptr<PlanningInternal> internal,
             const bool is_replan,
