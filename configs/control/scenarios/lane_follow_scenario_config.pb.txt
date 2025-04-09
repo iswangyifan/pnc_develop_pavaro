@@ -6,6 +6,7 @@ stage_config: {
   enabled: true
   task_type: MPC_OPTIMIZER
   task_type: MPC_SL_OPTIMIZER
+  task_type: LON_CONTROLLER
   task_type: MASS_IDENTIFICATION
   task_type: WHEEL_TORQUE_OPTIMIZER
   task_type: STEER_ANGLE_OPTIMIZER
@@ -1114,6 +1115,90 @@ stage_config: {
       enable_ref_acc_limit: false
       ref_acc_low_pass_cutoff_freq: 10.0
       ref_acc_mean_window: 5
+    }
+  }
+
+  task_config: {
+    task_type: LON_CONTROLLER
+    lon_controller_config: {
+      ts: 0.02
+      brake_deadzone: 0.0
+      throttle_deadzone: 0.0
+      speed_controller_input_limit: 2.0
+      station_error_limit: 2.0
+      preview_window: 5.0 # 20.0
+      standstill_acceleration: -2.0
+      fullstop_out_count_threshold: 10
+      fullstop_in_count_threshold: 10
+      acceleration_observer_damp_ratio: 4.707
+      acceleration_observer_cut_freq: 2.77
+      station_pid_conf {
+        integrator_enable: true
+        integrator_saturation_level: 0.3
+        kp: 0.3
+        ki: 0.0 # 0.1
+        kd: 0.0
+      }
+      low_speed_pid_conf {
+        integrator_enable: true
+        integrator_saturation_level: 0.2  
+        kp: 0.5
+        ki: 0.1
+        kd: 0.0
+      }
+      high_speed_pid_conf {
+        integrator_enable: true
+        integrator_saturation_level: 0.2
+        kp: 0.5
+        ki: 0.1
+        kd: 0.0
+      }
+      switch_speed: 2.0
+      reverse_station_pid_conf {
+        integrator_enable: false
+        integrator_saturation_level: 0.3
+        kp: 0.2
+        ki: 0.0
+        kd: 0.0
+      }
+      reverse_speed_pid_conf {
+        integrator_enable: true
+        integrator_saturation_level: 0.1
+        kp: 0.05
+        ki: 0.0
+        kd: 0.0
+      }
+      pitch_angle_filter_cutoff_freq: 5
+      speed_kp_vel_scheduler {
+        scheduler {
+          speed: 1.0
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 5.0
+          ratio: 1.1
+        }
+        scheduler {
+          speed: 10.0
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15.0
+          ratio: 0.9
+        }
+        scheduler {
+          speed: 20.0
+          ratio: 0.8
+        }
+        scheduler {
+          speed: 25.0
+          ratio: 0.7
+        }
+        scheduler {
+          speed: 30.0
+          ratio: 0.6
+        }
+      }
     }
   }
 }

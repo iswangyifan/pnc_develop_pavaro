@@ -7,6 +7,7 @@
 #include "tasks/mass_identification.h"
 #include "tasks/mpc_optimizer.h"
 #include "tasks/mpc_sl_optimizer.h"
+#include "tasks/lon_controller.h"
 #include "tasks/steer_angle_optimizer.h"
 #include "tasks/wheel_torque_optimizer.h"
 
@@ -39,6 +40,9 @@ void TaskFactory::RegisterTasks(
 
   task_map_[pnc::TaskType::MPC_SL_OPTIMIZER] = std::make_shared<MpcSlOptimizer>(
       default_task_config_map_[pnc::TaskType::MPC_SL_OPTIMIZER], injector);
+
+  task_map_[pnc::TaskType::LON_CONTROLLER] = std::make_shared<LonController>(
+      default_task_config_map_[pnc::TaskType::LON_CONTROLLER], injector);
 
   // other task...
 }
