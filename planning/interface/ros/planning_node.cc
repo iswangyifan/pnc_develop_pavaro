@@ -30,6 +30,12 @@
 PlanningNode::PlanningNode() {
 
 }
+PlanningNode::~PlanningNode() {
+  if (planning_timer_id > 0) {
+    apollo::os::computing::Timer::Instance()->RemoveTask(planning_timer_id);
+    planning_timer_id = 0;
+  }
+}
 
 bool PlanningNode::Init(const std::string& mode) {
   (void) mode;

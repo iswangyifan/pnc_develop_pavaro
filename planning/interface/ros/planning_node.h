@@ -31,7 +31,7 @@
 class PlanningNode : public apollo::os::computing::Component<> {
  public:
   PlanningNode();
-  ~PlanningNode() = default;
+  ~PlanningNode();
   bool Init(const std::string& mode);
  private:
   void DeclareParameter();
