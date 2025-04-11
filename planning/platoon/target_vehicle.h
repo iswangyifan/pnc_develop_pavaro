@@ -137,7 +137,6 @@ class TargetVehicle {
 
  private:
   std::shared_ptr<PlanningInternal> internal_;
-  double planning_start_time_;
   std::vector<const Obstacle*> obstacles_;
   
   pnc::Vec2d ego_pos_;  // ego position

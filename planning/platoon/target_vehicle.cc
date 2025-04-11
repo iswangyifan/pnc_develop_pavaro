@@ -947,6 +947,11 @@ void TargetVehicle::Reset() {
   has_target_vehicle_ = false;
   target_id_ = "";
 
+  supplement_points_.clear();
+  last_supplement_coeffs_.resize(0);
+  last_retain_s_ = 0.0;
+  last_supplement_method_ = Method::NO_METHOD;
+  last_ego_ref_line_id_ = "";
 }
 
   
