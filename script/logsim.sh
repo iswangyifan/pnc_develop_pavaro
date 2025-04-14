@@ -157,6 +157,7 @@ fi
 if [ $control_cmd == true ]
   then
     terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml use_sim_time:=true" &
+    echo "control!"
 fi
 
 if [ $planning_cmd == true ]

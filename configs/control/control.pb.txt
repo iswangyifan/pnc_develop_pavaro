@@ -22,6 +22,10 @@ default_task_config: {
 }
 
 default_task_config: {  
+  task_type: LAT_CONTROLLER
+}
+
+default_task_config: {  
   task_type: LON_CONTROLLER
 }
 

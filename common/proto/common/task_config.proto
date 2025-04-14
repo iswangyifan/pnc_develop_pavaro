@@ -28,6 +28,7 @@ message TaskConfig {
     control.MassIdentificationConfig mass_identification_config = 13; 
     control.MpcSlOptimizerConfig mpc_sl_optimizer_config = 14; 
     control.LonControllerConfig lon_controller_config = 15; 
+    control.LatControllerConfig lat_controller_config = 16; 
   }
 }
 
@@ -51,4 +52,5 @@ enum TaskType {
   MASS_IDENTIFICATION = 13;
   MPC_SL_OPTIMIZER = 14;
   LON_CONTROLLER = 15;
+  LAT_CONTROLLER = 16;
 };

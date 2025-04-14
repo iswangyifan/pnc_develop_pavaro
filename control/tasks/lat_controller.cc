@@ -1,0 +1,888 @@
+/******************************************************************************
+ * Copyright 2025 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "tasks/lat_controller.h"
+
+#include <iostream>
+
+#include "common/control_gflags.h"
+#include "common/logger/logger.h"
+#include "common/math/linear_interpolation.h"
+#include "common/math/math_utils.h"
+#include "common/truck_state/truck_state_provider.h"
+
+namespace deepway {
+namespace control {
+
+LatController::LatController(
+    const pnc::TaskConfig& config,
+    const std::shared_ptr<DependencyInjector>& injector) 
+    : Task(config, injector) {}
+
+LatController::~LatController() {}
+
+bool LatController::Init(const pnc::TaskConfig& config) {
+  config_ = config.lat_controller_config();
+
+  loadTruckParameter();
+
+  // mpc solver config
+  mpc_ts_ = config_.solver_config().mpc_ts();
+  prediction_horizon_ = config_.solver_config().prediction_horizon();
+  control_horizon_ = config_.solver_config().control_horizon();
+
+  // state:e_d, e_theta, control:delta
+  state_size_ = 2;
+  control_size_ = 1;
+  matrix_ad_ = Eigen::MatrixXd::Identity(state_size_, state_size_);
+  matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
+  matrix_wd_ = Eigen::VectorXd::Zero(state_size_);
+
+  // init value
+  matrix_state_ = Eigen::VectorXd::Zero(state_size_);
+
+  resample_trajectory_.resize(prediction_horizon_ + 1);
+  predicted_trajectory_.resize(prediction_horizon_ + 1);
+  matrix_a_vec_.resize(prediction_horizon_ + 1, matrix_ad_);
+  matrix_b_vec_.resize(prediction_horizon_ + 1, matrix_bd_);
+  matrix_wd_vec_.resize(prediction_horizon_ + 1, matrix_wd_);
+
+  // load Initial Q R State
+  LoadInitialQRState();
+
+  // gainscheduler
+  if (!LoadMpcGainScheduler()) {
+    return false;
+  }
+
+  // mpc solver init, config may change by time
+  mpc_solver_ = std::make_shared<MpcLatSolver>();
+  mpc_solver_->Init(config_.solver_config(), matrix_q_, matrix_qf_, matrix_r_,
+                    matrix_rd_, config_.delta_lat(), config_.delta_heading(),
+                    config_.delta_lon(), config_.delta_speed(),
+                    config_.delta_steer());
+  
+  InitControlBound(); // bound may change by time
+
+  mpc_solver_->SetControlBound(lower_control_bound_, 
+                               upper_control_bound_,
+                               lower_control_rate_bound_,
+                               upper_control_rate_bound_);  
+  
+  return true;
+}
+
+void LatController::Reset() {
+
+}
+
+void LatController::loadTruckParameter() {
+  truck_param_ = pnc::TruckConfigProvider::GetConfig();
+  wheel_base_ = truck_param_.tractor_config().wheel_base();
+  // ADEBUG << "wheel_base: " << wheel_base_;
+
+  steer_ratio_ = truck_param_.tractor_config().steer_ratio();
+  // 850 to rads
+  steer_single_direction_max_degree_ =
+      truck_param_.tractor_config().max_steer_angle() / 180.0 * M_PI;
+  max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
+
+  max_steer_rate_ = truck_param_.tractor_config().max_steer_angle_rate() /
+                    steer_ratio_ / 180.0 * M_PI;
+  // ADEBUG << "max_steer_degree: " << max_steer_degree_;
+}
+
+void LatController::LoadInitialQRState() {
+  matrix_r_ = Eigen::MatrixXd::Identity(control_size_, control_size_);
+  matrix_rd_ = matrix_r_;
+  matrix_q_ = Eigen::MatrixXd::Zero(state_size_, state_size_);
+  matrix_qf_ = matrix_q_;
+
+  matrix_q_(0, 0) = config_.weight_lat_error();
+  matrix_q_(1, 1) = config_.weight_heading_error();
+  matrix_qf_(0, 0) = config_.weight_lat_f();
+  matrix_qf_(1, 1) = config_.weight_heading_f();
+  matrix_q_updated_ = matrix_q_;
+  matrix_qf_updated_ = matrix_qf_;
+
+  matrix_r_(0, 0) = config_.weight_steer();
+  matrix_rd_(0, 0) = config_.weight_steer_rate();
+  matrix_r_updated_ = matrix_r_;
+  matrix_rd_updated_ = matrix_rd_;
+}
+
+bool LatController::LoadMpcGainScheduler() {
+  const auto& lat_err_scheduler = config_.lat_err_gain_scheduler();
+  const auto& heading_scheduler = config_.heading_gain_scheduler();
+  const auto& station_scheduler = config_.station_gain_scheduler();
+  const auto& speed_scheduler = config_.speed_gain_scheduler();
+  const auto& steering_scheduler = config_.steer_weight_gain_scheduler();
+  const auto& steering_rate_scheduler =
+      config_.steer_rate_weight_gain_scheduler();
+  const auto& mpc_ts_scheduler = config_.mpc_ts_gain_scheduler();
+  const auto& steer_bound_scheduler = config_.steer_bound_gain_scheduler();
+  const auto& steer_rate_bound_scheduler =
+      config_.steer_rate_bound_gain_scheduler();
+
+  const auto& kappa_lateral_gain_scheduler =
+      config_.kappa_lateral_gain_scheduler();
+  const auto& kappa_steer_gain_scheduler = config_.kappa_steer_gain_scheduler();
+
+  const auto& acceleration_weight_gain_scheduler =
+      config_.acceleration_weight_gain_scheduler();
+
+  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8,
+      xy9, xy10, xy11, xy12;
+
+  for (const auto& scheduler : lat_err_scheduler.scheduler()) {
+    xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : heading_scheduler.scheduler()) {
+    xy1.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : station_scheduler.scheduler()) {
+    xy4.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : speed_scheduler.scheduler()) {
+    xy6.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : steering_scheduler.scheduler()) {
+    xy2.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : steering_rate_scheduler.scheduler()) {
+    xy5.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : mpc_ts_scheduler.scheduler()) {
+    xy7.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : steer_bound_scheduler.scheduler()) {
+    xy8.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : steer_rate_bound_scheduler.scheduler()) {
+    xy9.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : kappa_lateral_gain_scheduler.scheduler()) {
+    xy10.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  for (const auto& scheduler : kappa_steer_gain_scheduler.scheduler()) {
+    xy11.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : acceleration_weight_gain_scheduler.scheduler()) {
+    xy12.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+
+  lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!lat_err_interpolation_table_->Init(xy3)) {
+    AERROR << "lat_err_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  heading_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!heading_interpolation_table_->Init(xy1)) {
+    AERROR << "heading_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  steer_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_interpolation_table_->Init(xy2)) {
+    AERROR << "steer_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  station_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!station_interpolation_table_->Init(xy4)) {
+    AERROR << "lon_err_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  steer_rate_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_rate_interpolation_table_->Init(xy5)) {
+    AERROR << "steer_rate_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  speed_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!speed_interpolation_table_->Init(xy6)) {
+    AERROR << "v_err_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  mpc_ts_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!mpc_ts_interpolation_table_->Init(xy7)) {
+    AERROR << "mpc_ts_interpolation_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  steer_bound_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_bound_interpolation_table_->Init(xy8)) {
+    AERROR << "steer_bound_interpolation_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  steer_rate_bound_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_rate_bound_table_->Init(xy9)) {
+    AERROR << "steer_rate_bound_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  kappa_lateral_table_.reset(new pnc::Interpolation1DLinear);
+  if (!kappa_lateral_table_->Init(xy10)) {
+    AERROR << "kappa_lateral_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  kappa_steer_table_.reset(new pnc::Interpolation1DLinear);
+  if (!kappa_steer_table_->Init(xy11)) {
+    AERROR << "kappa_steer_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  acceleration_weight_table_.reset(new pnc::Interpolation1DLinear);
+  if (!acceleration_weight_table_->Init(xy12)) {
+    AERROR << "acceleration_weight_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+
+  pnc::Interpolation1DLinear::DataType k_delta_table{
+      {17000, 0.001},  // empty tailer
+      {49000, 0.003}   // fuller tailer
+  };
+  k_delta_table_.reset(new pnc::Interpolation1DLinear);
+  if (!k_delta_table_->Init(k_delta_table)) {
+    AERROR << "Fail to load k_delta schedule";
+  }
+
+  return true;
+}
+
+void LatController::InitControlBound() {
+  // control lower and upper bound, need change by model
+  lower_control_bound_ = Eigen::VectorXd::Zero(control_size_);
+  lower_control_bound_ << -1.0 * max_steer_degree_;
+  upper_control_bound_ = Eigen::VectorXd::Zero(control_size_);
+  upper_control_bound_ << max_steer_degree_;
+
+  // control rate bound
+  lower_control_rate_bound_ = Eigen::VectorXd::Zero(control_size_);
+  lower_control_rate_bound_ << -1.0 * max_steer_rate_;
+  upper_control_rate_bound_ = Eigen::VectorXd::Zero(control_size_);
+  upper_control_rate_bound_ << max_steer_rate_;
+
+  // ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_;
+  // ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_;
+}
+
+bool LatController::Execute(const LocalView& local_view,
+                            ControlCommand* const cmd) {
+  auto status = ComputeControlCommand(local_view, cmd);
+  return status;
+}
+
+bool LatController::ComputeControlCommand(const LocalView& local_view,
+                                          ControlCommand* const cmd) {
+  // time
+  const double task_start_time = pnc::Time::NowInMilliSeconds();
+
+  // trajectory analyzer
+  trajectory_analyzer_.Update(local_view.trajectory.get());
+  if (trajectory_analyzer_.trajectory_points().empty()) {
+    AERROR << "planning is empty!";
+    return false;
+  }
+
+  // wheel base
+  wheel_base_ = truck_param_.tractor_config().wheel_base();
+  wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
+      pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed());
+  
+  // update control bound
+  UpdateControlBound();
+
+  // update state
+  auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
+  UpdateState(debug);
+  UpdateMpcTs();
+
+  // resample reference trajectory with mpc sampling time
+  if(!RsampleTrajectory(debug)) {
+    AERROR << "resample trajectory failed";
+    return false;
+  }
+  // ADEBUG << "before resample time = "
+  //     << pnc::Time::NowInMilliSeconds() - task_start_time << " ms. ";
+
+  // Updata state bound
+  UpdateStateBound(resample_trajectory_);
+
+  // update QR matrix
+  UpdateQRMatrix();
+
+  // warm start
+  if (config_.solver_config().enable_warm_start() && mpc_failure_count_ == 0) {
+    mpc_solver_->SetWarmStart(pre_predicted_state_, pre_control_cmd_);
+  }
+
+  // solve
+  ADEBUG << "------Mpc Update And Solve------";
+  auto start_time = pnc::Time::NowInMilliSeconds();
+  std::vector<double> predicted_state;
+  std::vector<double> control_cmd;
+  mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
+                      matrix_state_, reference_state_vec_,
+                      reference_control_vec_);
+  if (!mpc_solver_->Solve(&predicted_state, &control_cmd)) {
+    mpc_failure_count_++;
+    AERROR << "MPC solver failed, count: " << mpc_failure_count_;
+    debug->set_solve_status(mpc_solver_->SolveStatus());
+    debug->set_iteration_number(static_cast<double>(mpc_solver_->IterationNumber()));
+
+    // calculate failure at first time
+    if (pre_control_cmd_.empty()) {
+      AERROR << "MPC solver failed at first time!";
+      return false;
+    }
+
+    // use the command of last cycle
+    predicted_state = pre_predicted_state_;
+    control_cmd = pre_control_cmd_;
+
+    // mpc calculate failure too many times
+    if (mpc_failure_count_ > prediction_horizon_) {
+      AERROR << "MPC solver failed too many times !";
+      return false;
+    }
+  } else {
+    debug->set_solve_status(mpc_solver_->SolveStatus());
+    debug->set_iteration_number(static_cast<double>(mpc_solver_->IterationNumber()));
+    mpc_failure_count_ = 0;
+    ADEBUG << "MPC solver success !";
+  }
+
+  auto end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_slmpc_cost_time(end_time - start_time);
+  ADEBUG << "MPC calculating time = " << end_time - start_time << " ms. ";
+
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+    mpc_solver_->ResetFirstControlBound();
+  }
+
+  // mpc calculation result
+  ADEBUG << "------Command Update------";
+  const double steer_angle_raw = control_cmd[0];
+  injector_->set_steering(steer_angle_raw);
+  debug->set_steering(steer_angle_raw);
+  AINFO << "raw steering: " << steer_angle_raw;
+
+  // performance analysis
+  PerformanceAnalysis(predicted_state, control_cmd, debug);
+
+  // update previous result
+  pre_predicted_state_ = std::move(predicted_state);
+  pre_control_cmd_ = std::move(control_cmd);
+
+  // mpc cost time
+  const double task_end_time = pnc::Time::NowInMilliSeconds();
+  debug->set_cost_time(task_end_time - task_start_time);
+  ADEBUG << "after cost time = " << pnc::Time::NowInMilliSeconds() - end_time
+        << " ms. ";
+
+  return true;
+}
+
+void LatController::UpdateControlBound() {
+  ADEBUG << "------Update Control Bound------";
+  // control lower and upper bound, need change by model
+  lower_control_bound_ << -1.0 * max_steer_degree_ *
+                              steer_bound_interpolation_table_->Interpolate(
+                                  pnc::TruckStateProvider::speed() * 3.6);
+  upper_control_bound_ << max_steer_degree_ *
+                              steer_bound_interpolation_table_->Interpolate(
+                                  pnc::TruckStateProvider::speed() * 3.6);
+
+  // control rate bound
+  lower_control_rate_bound_ << -1.0 * max_steer_rate_ *
+                                   steer_rate_bound_table_->Interpolate(
+                                       pnc::TruckStateProvider::speed());
+  upper_control_rate_bound_
+      << max_steer_rate_ * steer_rate_bound_table_->Interpolate(
+                               pnc::TruckStateProvider::speed());
+
+  mpc_solver_->SetControlBound(lower_control_bound_, 
+                               upper_control_bound_,
+                               lower_control_rate_bound_,
+                               upper_control_rate_bound_);
+
+  ADEBUG << "lower_control_bound_: " << lower_control_bound_.transpose();
+  ADEBUG << "upper_control_bound_: " << upper_control_bound_.transpose();
+  ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_.transpose();
+  ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_.transpose();
+}
+
+void LatController::UpdateState(MpcSlDebug* const debug) {
+  // TODO: 这里逻辑混乱
+  ComputeLongitudinalLateralErrors(debug);
+
+  const double delta_theta =
+      pnc::NormalizeAngle(pnc::TruckStateProvider::tractor_heading() - 
+                          matched_position_point_.path_point().theta());
+
+  debug->set_heading_error(delta_theta);
+
+  matrix_state_(0, 0) = debug->mpc_l_error();
+  matrix_state_(1, 0) = delta_theta;
+
+  // ADEBUG << "init matrix_state_: " << matrix_state_;
+}
+
+void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
+  ADEBUG << "------Compute Longitudinal and Lateral Errors------";
+  const double find_matched_point_time = pnc::Time::NowInSeconds();
+  // ADEBUG << " matched point time: = " << std::fixed << std::setprecision(10)
+  //        << find_matched_point_time << " s. ";
+  auto result = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
+      find_matched_point_time);
+  matched_point_ = result.second;
+
+  debug->mutable_matched_point()->CopyFrom(matched_point_);
+  AINFO << "matched_point: " << matched_point_.ShortDebugString();
+
+  double s_matched = 0.0;
+  double s_dot_matched = 0.0;
+  double d_matched = 0.0;
+  double d_dot_matched = 0.0;
+
+  // matched_position_point_ =
+  //     std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(0.0, 0.0));
+  // if (FLAGS_use_utm_coordinate) {
+  //   matched_position_point_ =
+  //     std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+  //       pnc::TruckStateProvider::tractor_x(), 
+  //       pnc::TruckStateProvider::tractor_y()));
+  // }
+  // debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
+  ADEBUG << "config_.kappa_lateral_gain(): " << config_.kappa_lateral_gain();
+  matched_position_point_ =
+      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+          config_.kappa_lateral_gain(), 0.0));
+  if (FLAGS_use_utm_coordinate) {
+    double pre_x = pnc::TruckStateProvider::tractor_x() + 
+        config_.kappa_lateral_gain() * std::cos(pnc::TruckStateProvider::tractor_heading());
+    double pre_y = pnc::TruckStateProvider::tractor_y() + 
+        config_.kappa_lateral_gain() * std::sin(pnc::TruckStateProvider::tractor_heading());
+    matched_position_point_ =
+      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(pre_x, pre_y));
+  }
+  debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
+
+  AINFO << "matched_position_point_: "
+        << matched_position_point_.ShortDebugString();
+
+  size_t index = trajectory_analyzer_.IndexStart();
+  injector_->set_matched_point_index(index);
+
+  trajectory_analyzer_.ToTrajectoryFrame(
+      pnc::TruckStateProvider::tractor_x(),
+      pnc::TruckStateProvider::tractor_y(),
+      pnc::TruckStateProvider::tractor_heading(), 
+      pnc::TruckStateProvider::speed(),
+      matched_position_point_.path_point(), &s_matched, &s_dot_matched,
+      &d_matched, &d_dot_matched);
+
+  injector_->set_s_matched(s_matched);
+  injector_->set_s_dot_matched(s_dot_matched);
+  debug->set_s_matched(s_matched);
+  debug->set_s_dot_matched(s_dot_matched);
+  ADEBUG << "s_matched: " << s_matched << ", s_dot_matched: " << s_dot_matched;
+
+  const double linear_v = pnc::TruckStateProvider::speed();
+  const double linear_a = pnc::TruckStateProvider::acceleration();
+  double heading_error =
+      pnc::NormalizeAngle(pnc::TruckStateProvider::tractor_heading() - 
+                          matched_position_point_.path_point().theta());
+
+  double lon_acceleration = linear_a * std::cos(heading_error);
+  double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
+                                             linear_v * std::sin(heading_error);
+
+  debug->set_mpc_s_error(matched_point_.path_point().s() - s_matched);
+  debug->set_speed_error(matched_point_.v() - s_dot_matched);
+
+  debug->set_acceleration_feedback(lon_acceleration);
+  debug->set_acceleration_error(matched_point_.a() -
+                                lon_acceleration / one_minus_kappa_lat_error);
+
+  // longitudinal performance analysis
+  double jerk_reference =
+      (matched_point_.a() - previous_acceleration_reference_) /
+      FLAGS_control_period;
+  previous_acceleration_reference_ = matched_point_.a();
+  double lon_jerk =
+      (lon_acceleration - previous_lon_acceleration_) / FLAGS_control_period;
+  previous_lon_acceleration_ = lon_acceleration;
+  double jerk_error = (jerk_reference - lon_jerk / one_minus_kappa_lat_error);
+  debug->set_jerk_reference(jerk_reference);
+  debug->set_lon_jerk(lon_jerk);
+  debug->set_jerk_error(jerk_error);
+
+  const double dx = pnc::TruckStateProvider::tractor_x() - 
+      matched_position_point_.path_point().x();
+  const double dy = pnc::TruckStateProvider::tractor_y() - 
+      matched_position_point_.path_point().y();
+
+  if ((dx * dx + dy * dy) > config_.admissible_position_error()) {
+    AERROR << "too large postion error between matched position point and real "
+              "point, square distance : "
+           << dx * dx + dy * dy;
+  }
+
+  const double cos_matched_theta =
+      std::cos(matched_position_point_.path_point().theta());
+  const double sin_matched_theta =
+      std::sin(matched_position_point_.path_point().theta());
+
+  const double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
+  debug->set_mpc_l_error(lateral_error);
+
+  ADEBUG << "s, v, l, theta: " 
+         << debug->mpc_s_error() << "m, "
+         << debug->speed_error() << "m/s, "
+         << lateral_error << "m, "
+         << -matched_position_point_.path_point().theta() * 180 / M_PI << "deg";
+
+  // lateral performance analysis
+  double lateral_error_rate =
+      pnc::TruckStateProvider::speed() *
+      std::sin(-matched_position_point_.path_point().theta());
+  double lateral_acceleration =
+      pnc::TruckStateProvider::acceleration() *
+      std::sin(-matched_position_point_.path_point().theta());
+  double lateral_jerk =
+      (lateral_acceleration - pre_lateral_acceleration_) / FLAGS_control_period;
+  pre_lateral_acceleration_ = lateral_acceleration;
+  debug->set_lateral_error_rate(lateral_error_rate);
+  debug->set_lateral_acceleration(lateral_acceleration);
+  debug->set_lateral_jerk(lateral_jerk);
+}
+
+void LatController::UpdateMpcTs() {
+  ADEBUG << "------Update Mpc Ts------";
+  // increase ts in low speed
+  mpc_ts_ = config_.solver_config().mpc_ts() *
+            mpc_ts_interpolation_table_->Interpolate(
+                pnc::TruckStateProvider::speed());
+
+  ADEBUG << "mpc_ts_:" << mpc_ts_;
+}
+
+bool LatController::RsampleTrajectory(MpcSlDebug* const debug) {
+  double mpc_init_start_time = matched_position_point_.relative_time();
+  std::vector<double> mpc_sample_time;
+  for (int i = 0; i <= prediction_horizon_; ++i) {
+    mpc_sample_time.emplace_back(mpc_init_start_time + i * mpc_ts_);
+  }
+  
+  resample_trajectory_.clear();
+  if (!trajectory_analyzer_.ResampleTrajectory(mpc_sample_time,
+                                               &resample_trajectory_)) {
+    AERROR << "ResampleTrajectory failed. ";
+    return false;
+  }
+  
+  debug->mutable_resample_trajectory()->CopyFrom(
+    {resample_trajectory_.begin(), resample_trajectory_.end()});
+  return true;
+}
+
+void LatController::UpdateStateBound(
+    const std::vector<pnc::TrajectoryPoint>& resample_trajectory) {
+  // set reference value
+  Eigen::VectorXd reference_state = Eigen::VectorXd::Zero(state_size_);
+  reference_state_vec_.resize(prediction_horizon_ + 1, reference_state);
+
+  Eigen::VectorXd control_value = Eigen::VectorXd::Zero(control_size_);
+  reference_control_vec_.resize(prediction_horizon_ + 1, control_value);
+  reference_acceleration_sum_ = 0;
+
+  // update matrix, A B C. based on reference point
+  for (int i = 0; i < prediction_horizon_ + 1; ++i) {
+    const double velocity =
+        std::max(2.0, resample_trajectory[i].v());
+    double kappa =
+        resample_trajectory[i].path_point().kappa();
+    // kappa = pnc::Clamp(kappa, -0.03, 0.03);
+
+    reference_acceleration_sum_ += resample_trajectory[i].a();
+
+    auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
+    double delta_r = std::atan(wheel_base_ * kappa);
+    // ADEBUG << "delta_r :" << delta_r;
+
+    if (std::fabs(delta_r) >= max_steer_degree_) {
+      delta_r = max_steer_degree_ * static_cast<double>(sign(delta_r));
+    }
+
+    const double cos_delta_r_squared_inv =
+        1 / (std::cos(delta_r) * std::cos(delta_r));
+
+    matrix_bd_(1, 0) =
+          velocity / wheel_base_ * cos_delta_r_squared_inv * mpc_ts_;
+
+    matrix_ad_(0, 1) = velocity * mpc_ts_;
+    matrix_wd_(1) = -1 * velocity / wheel_base_ * delta_r *
+                    cos_delta_r_squared_inv * mpc_ts_;
+
+    // for debug
+    // ADEBUG << "matrix_ad_: " << matrix_ad_;
+    // ADEBUG << "matrix_bd_: " << matrix_bd_;
+    // ADEBUG << "matrix_wd_: " << matrix_wd_;
+
+    matrix_a_vec_[i] = matrix_ad_;
+    matrix_b_vec_[i] = matrix_bd_;
+    matrix_wd_vec_[i] = matrix_wd_;
+
+    reference_state(0) = 0.0;
+    reference_state(1) = 0.0;
+
+    size_t resample_station_index = i;
+    if (resample_station_index < 0) {
+      resample_station_index = 0;
+    }
+    if (resample_station_index >= resample_trajectory.size()) {
+      resample_station_index = resample_trajectory.size() - 1;
+    }
+
+    control_value(0) = delta_r;
+
+    reference_state_vec_[i] = reference_state;
+    // ADEBUG << "reference_state: " << reference_state;
+
+    if (config_.enable_control_reference()) {
+      reference_control_vec_[i] = control_value;
+      // ADEBUG << "reference_control: " << control_value;
+    }
+  }
+
+  // ADEBUG << "matrix_a_vec_: " << matrix_a_vec_.size();
+  // ADEBUG << "matrix_b_vec_: " << matrix_b_vec_.size();
+  // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
+}
+
+void LatController::UpdateQRMatrix() {
+  matrix_q_updated_(0, 0) =
+      matrix_q_(0, 0) * lat_err_interpolation_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
+  matrix_qf_updated_(0, 0) =
+      matrix_qf_(0, 0) * lat_err_interpolation_table_->Interpolate(
+                             pnc::TruckStateProvider::speed());
+  matrix_q_updated_(1, 1) =
+      matrix_q_(1, 1) * heading_interpolation_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
+  matrix_qf_updated_(1, 1) =
+      matrix_qf_(1, 1) * heading_interpolation_table_->Interpolate(
+                             pnc::TruckStateProvider::speed());
+
+  matrix_r_updated_(0, 0) =
+      matrix_r_(0, 0) *
+      steer_interpolation_table_->Interpolate(pnc::TruckStateProvider::speed());
+  matrix_rd_updated_(0, 0) =
+      matrix_rd_(0, 0) * steer_rate_interpolation_table_->Interpolate(
+                             pnc::TruckStateProvider::speed());
+
+  const double reference_acceleration_average =
+      reference_acceleration_sum_ / (prediction_horizon_ + 1);
+  ADEBUG << "reference_acceleration_average: "
+         << reference_acceleration_average;
+
+
+  matrix_q_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
+      std::fabs(matched_position_point_.path_point().kappa()));
+  matrix_qf_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
+      std::fabs(matched_position_point_.path_point().kappa()));
+
+  matrix_r_updated_(0, 0) *= kappa_steer_table_->Interpolate(
+      std::fabs(matched_position_point_.path_point().kappa()));
+  matrix_rd_updated_(0, 0) *= kappa_steer_table_->Interpolate(
+      std::fabs(matched_position_point_.path_point().kappa()));
+
+  mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
+                            matrix_r_updated_, matrix_rd_updated_);
+}
+
+void LatController::PerformanceAnalysis(
+    const std::vector<double>& predicted_state,
+    const std::vector<double>& control_cmd, MpcSlDebug* const debug) {
+  cost_of_state_lat_ = 0.0;
+  cost_of_state_heading_ = 0.0;
+
+  PredictedTrajectoryCalculation(&predicted_state, debug);
+
+  // calculate control cost
+  double cost_of_control_acc = 0.0;
+  double cost_of_control_steer = 0.0;
+  double cost_of_control_rate_acc = 0.0;
+  double cost_of_control_rate_steer = 0.0;
+
+  for (size_t i = 0; i < control_horizon_; i++) {
+    cost_of_control_steer += matrix_r_updated_(0, 0) * control_cmd[i * 2 + 0] *
+                             control_cmd[i * 2 + 0];
+
+    if (i < control_horizon_ - 1) {
+      cost_of_control_rate_steer +=
+          matrix_rd_updated_(0, 0) *
+          (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]) *
+          (control_cmd[i * 2 + 2] - control_cmd[i * 2 + 0]);
+    }
+  }
+
+  double total_cost = cost_of_state_lat_ +
+                      cost_of_state_heading_ +
+                      cost_of_control_steer +
+                      cost_of_control_rate_steer;
+  if (total_cost < 0.001) {
+    total_cost = 0.001;
+  }
+
+  cost_of_state_lat_ /= total_cost;
+  cost_of_state_heading_ /= total_cost;
+  double state_cost_precept = (cost_of_state_lat_ +
+                               cost_of_state_heading_) *
+                              100.0;
+  debug->set_cost_of_lateral(cost_of_state_lat_ * 100.0);
+  debug->set_cost_of_heading(cost_of_state_heading_ * 100.0);
+  debug->set_state_cost_precept(state_cost_precept);
+
+  ADEBUG << "(cost)lat, heading = " 
+         << cost_of_state_lat_ * 100.0 << "%, "
+         << cost_of_state_heading_ * 100.0 << "%";
+
+  cost_of_control_steer /= total_cost;
+  double control_cost_precept =
+      (cost_of_control_steer) * 100.0;
+
+  debug->set_steer_cost_precept(cost_of_control_steer * 100.0);
+  debug->set_control_cost_precept(control_cost_precept);
+
+  cost_of_control_rate_steer /= total_cost;
+  double control_rate_cost_precept =
+      (cost_of_control_rate_steer) * 100.0;
+  ADEBUG << "(cost)steer, steer_rate = " 
+         << cost_of_control_steer << "%, "
+         << cost_of_control_rate_steer << "%";
+  debug->set_control_rate_cost_precept(control_rate_cost_precept);
+}
+
+// need double confirm
+void LatController::PredictedTrajectoryCalculation(
+    const std::vector<double>* const predicted_state, MpcSlDebug* const debug) {
+  double previous_speed = 0.0;
+
+  double lateral_error_average = 0.0;
+  double heading_error_average = 0.0;
+
+  for (int i = 0; i <= prediction_horizon_; i++) {
+    size_t resample_station_index = i;
+    if (resample_station_index < 0) {
+      resample_station_index = 0;
+    }
+    if (resample_station_index >= resample_trajectory_.size()) {
+      resample_station_index = resample_trajectory_.size() - 1;
+    }
+
+    predicted_trajectory_[i].mutable_path_point()->set_theta(
+        pnc::NormalizeAngle(
+            resample_trajectory_[i].path_point().theta() +
+            1 * predicted_state->at(i * state_size_ + 1)));
+    if (i == 0) {
+      predicted_sum_x_ = 0.0;
+      predicted_sum_y_ = 0.0;
+    } else {
+      // predicted_sum_x_ +=
+      //     resample_trajectory_[resample_station_index].v() *
+      //     std::cos(predicted_trajectory_[i].path_point().theta()) *
+      //     mpc_ts_;
+      // predicted_sum_y_ +=
+      //     resample_trajectory_[resample_station_index].v() *
+      //     std::sin(predicted_trajectory_[i].path_point().theta()) *
+      //     mpc_ts_;
+      predicted_sum_x_ +=
+          pnc::TruckStateProvider::speed() *
+          std::cos(predicted_trajectory_[i].path_point().theta()) * mpc_ts_;
+      predicted_sum_y_ +=
+          pnc::TruckStateProvider::speed() *
+          std::sin(predicted_trajectory_[i].path_point().theta()) * mpc_ts_;
+    }
+    predicted_trajectory_[i].mutable_path_point()->set_x(
+        pnc::TruckStateProvider::tractor_x() + predicted_sum_x_);
+
+    predicted_trajectory_[i].mutable_path_point()->set_y(
+        pnc::TruckStateProvider::tractor_y() + predicted_sum_y_);
+
+    predicted_trajectory_[i].set_relative_time(
+        resample_trajectory_[i].relative_time());
+
+    // AINFO << "i: " << i
+    //       << ",predicted_state:" <<
+    //       predicted_trajectory_[i].ShortDebugString();
+
+    // compare reference and predicted
+
+    lateral_error_average += std::fabs(
+        reference_state_vec_[i](0) - predicted_state->at(i * state_size_ + 0));
+    heading_error_average += std::fabs(
+        reference_state_vec_[i](1) - predicted_state->at(i * state_size_ + 1));
+
+    // calculate state cost
+    if (i != predicted_state->size() - 1) {
+      cost_of_state_lat_ += matrix_q_updated_(0, 0) *
+                            (reference_state_vec_[i](0) -
+                             predicted_state->at(i * state_size_ + 0)) *
+                            (reference_state_vec_[i](0) -
+                             predicted_state->at(i * state_size_ + 0));
+      cost_of_state_heading_ += matrix_q_updated_(1, 1) *
+                                (reference_state_vec_[i](1) -
+                                 predicted_state->at(i * state_size_ + 1)) *
+                                (reference_state_vec_[i](1) -
+                                 predicted_state->at(i * state_size_ + 1));
+    } else {
+      cost_of_state_lat_ += matrix_qf_updated_(0, 0) *
+                            (reference_state_vec_[i](0) -
+                             predicted_state->at(i * state_size_ + 0)) *
+                            (reference_state_vec_[i](0) -
+                             predicted_state->at(i * state_size_ + 0));
+      cost_of_state_heading_ += matrix_qf_updated_(1, 1) *
+                                (reference_state_vec_[i](1) -
+                                 predicted_state->at(i * state_size_ + 1)) *
+                                (reference_state_vec_[i](1) -
+                                 predicted_state->at(i * state_size_ + 1));
+    }
+  }
+
+  lateral_error_average /= (prediction_horizon_ + 1);
+  heading_error_average /= (prediction_horizon_ + 1);
+
+  ADEBUG << "(optimization)l, theta: " 
+         << lateral_error_average << "m, "
+         << heading_error_average * 180 / M_PI << "deg";
+
+  debug->set_lateral_error_average(lateral_error_average);
+  debug->set_heading_error_average(heading_error_average);
+
+  debug->mutable_predicted_trajectory()->CopyFrom(
+      {predicted_trajectory_.begin(), predicted_trajectory_.end()});
+}
+
+}  // namespace control
+}  // namespace deepway
