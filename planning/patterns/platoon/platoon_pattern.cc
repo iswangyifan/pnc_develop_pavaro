@@ -64,6 +64,11 @@ Pattern::Status PlatoonPattern::Process(
     }
   }
 
+  if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
+      FLAGS_force_follow_social_vehicle) {
+    scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+  }
+
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ =
         ScenarioFactory::CreateScenario(scenario_type, internal_);

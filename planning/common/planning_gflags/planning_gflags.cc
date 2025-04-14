@@ -41,6 +41,15 @@ DEFINE_string(scenario_platoon_config_file,
 DEFINE_string(scenario_interactive_config_file, 
     "configs/planning/scenarios/interactive_scenario_config.pb.txt", 
     "interactive scenario config file.");
+DEFINE_string(scenario_emergency_pull_over_config_file,
+              "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
+              "emergency pull over scenario config file.");
+DEFINE_string(scenario_emergency_stop_config_file,
+              "configs/planning/scenarios/emergency_stop_config.pb.txt",
+              "emergency stop scenario config file.");
+DEFINE_string(scenario_vehicle_follow_config_file,
+              "configs/planning/scenarios/vehicle_follow_scenario_config.pb.txt",
+              "vehicle follow scenario config file.");
 
 // scenario condition
 DEFINE_double(ramp_in_distance_threshold, 1500.0, 
@@ -49,12 +58,6 @@ DEFINE_double(ramp_out_distance_threshold, 1700.0,
     "Distance when out from RoadChange scenario.");
 DEFINE_double(ramp_near_distance_threshold, 500.0, 
     "Distance when judge extremely close to change point in RoadChange scenario.");
-DEFINE_string(scenario_emergency_pull_over_config_file,
-              "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
-              "emergency pull over scenario config file.");
-DEFINE_string(scenario_emergency_stop_config_file,
-              "configs/planning/scenarios/emergency_stop_config.pb.txt",
-              "emergency stop scenario config file.");
 
 // lane decider default config file
 DEFINE_string(lane_decider_default_config_file,
@@ -193,6 +196,8 @@ DEFINE_double(default_following_safe_distance, 10.0, "default following safe dia
 DEFINE_double(min_following_time_headway, 0.6, "min following time headway, s");
 DEFINE_double(max_following_time_headway, 3.0, "max following time headway, s");
 DEFINE_bool(use_leader_history_data, false, "use leader history trajectory");
+
+DEFINE_bool(force_follow_social_vehicle, false, "foece follow social vehicle");
 
 // mass
 DEFINE_bool(is_fully_loaded, false, "Is the vehicle fully loaded?");

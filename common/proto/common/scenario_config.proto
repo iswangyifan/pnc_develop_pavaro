@@ -17,7 +17,8 @@ message ScenarioConfig {
     planning.EmergencyStopScenarioConfig emergency_stop_config = 4;
     planning.RampScenarioConfig ramp_scenario_config = 5;
     planning.PlatoonScenarioConfig platoon_scenario_config = 6;
-    planning.InteractiveScenarioConfig interactive_scenario_config = 7;
+    planning.VehicleFollowScenarioConfig vehicle_follow_scenario_config = 7;
+    planning.InteractiveScenarioConfig interactive_scenario_config = 8;
 
     // control
     control.LaneFollowScenarioConfig control_lane_follow_config = 10;
@@ -39,7 +40,9 @@ enum ScenarioType {
 
   PLATOON = 4;
 
-  INTERACTIVE = 5;
+  VEHICLE_FOLLOW = 5;
+
+  INTERACTIVE = 6;
 
   // control
   CONTROL_LANE_FOLLOW = 10; // default Control Scenario

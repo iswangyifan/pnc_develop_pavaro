@@ -318,6 +318,11 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   return true;
 }
 
+// bool LaneDecider::VehicleFollowProcess(Frame* const frame) {
+
+
+// }
+
 bool LaneDecider::Process(Frame* const frame) {
   ADEBUG << "reckless_lane_change_ = " << reckless_lane_change_;
   auto* lane_change_status =

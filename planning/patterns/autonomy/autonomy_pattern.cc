@@ -8,6 +8,7 @@
 #include "scenarios/ramp/ramp_scenario.h"
 #include "scenarios/emergency_stop/emergency_stop_scenario.h"
 #include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
+#include "scenarios/vehicle_follow/vehicle_follow_scenario.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "planning_scenario_config.pb.h"
 #include "common/logger/logger.h"
@@ -52,6 +53,11 @@ Pattern::Status AutonomyPattern::Process(
   //   scenario_type = pnc::ScenarioType::LANE_FOLLOW;
   //   transit_to_emergency_pull_over = false;
   // }
+
+  if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
+      FLAGS_force_follow_social_vehicle) {
+    scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+  }
 
   if (current_scenario_->scenario_type() !=
       pnc::ScenarioType::EMERGENCY_PULL_OVER) {
