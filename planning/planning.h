@@ -44,6 +44,9 @@ class Planning {
                       ADCTrajectory* const ptr_trajectory_pb);
   
 	void FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb);
+
+  void FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb);
+  
   void FillHeader(ADCTrajectory* const ptr_trajectory_pb);
 
   void GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb);
