@@ -830,12 +830,23 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   } else {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(false);
   }
-} 
+}
+
+void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {
+  if (internal_->planning_status().has_platooning_status()) {
+    ptr_trajectory_pb->mutable_platooning_status()->CopyFrom(
+        internal_->planning_status().platooning_status());
+  }
+}
 
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
+
+  auto platoon_status = internal_->planning_status().platooning_status();
   internal_->mutable_planning_status()->CopyFrom(
       internal_->last_planning_status());
+  internal_->mutable_planning_status()->mutable_platooning_status()->CopyFrom(
+      platoon_status);
 
   PublishableTrajectory* last_trajectory_ptr =
       internal_->mutable_publishable_trajectory();
@@ -849,6 +860,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
+    FillPlatooningStatus(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, last trajectory is empty, estop.";
@@ -866,6 +878,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
+    FillPlatooningStatus(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";
