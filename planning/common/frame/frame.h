@@ -137,7 +137,13 @@ class Frame {
   }
 
   const pnc::SteerInfo GetSteerInfo() const {
-    return local_view_.chassis_info->steer_info();
+    if (local_view_.chassis_info != nullptr &&
+        local_view_.chassis_info->has_steer_info()) {
+      return local_view_.chassis_info->steer_info();
+    } else {
+      pnc::SteerInfo steer_info;
+      return steer_info;
+    }
   }
 
   void SystemStatusTreatment(Frame* const frame);

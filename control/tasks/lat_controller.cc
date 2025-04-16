@@ -74,7 +74,8 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 }
 
 void LatController::Reset() {
-
+  lateral_error_mean_filter_.Clear();
+  heading_error_mean_filter_.Clear();
 }
 
 void LatController::loadTruckParameter() {
@@ -307,6 +308,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   wheel_base_ = truck_param_.tractor_config().wheel_base();
   wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
       pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed());
+
+  // real steer angle
+  real_steering_angle_ =
+      local_view.chassis_info->steer_info().steer_angle_actual() / steer_ratio_;
   
   // update control bound
   UpdateControlBound();
@@ -381,7 +386,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // mpc calculation result
   ADEBUG << "------Command Update------";
-  const double steer_angle_raw = control_cmd[0];
+  const double steer_angle_raw = 0.64 * control_cmd[0] + 0.36 * real_steering_angle_;
   injector_->set_steering(steer_angle_raw);
   debug->set_steering(steer_angle_raw);
   AINFO << "raw steering: " << steer_angle_raw;
@@ -435,10 +440,11 @@ void LatController::UpdateState(MpcSlDebug* const debug) {
   // TODO: 这里逻辑混乱
   ComputeLongitudinalLateralErrors(debug);
 
-  const double delta_theta =
+  double delta_theta =
       pnc::NormalizeAngle(pnc::TruckStateProvider::tractor_heading() - 
                           matched_position_point_.path_point().theta());
 
+  delta_theta = heading_error_mean_filter_.Update(delta_theta);
   debug->set_heading_error(delta_theta);
 
   matrix_state_(0, 0) = debug->mpc_l_error();
@@ -553,7 +559,8 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   const double sin_matched_theta =
       std::sin(matched_position_point_.path_point().theta());
 
-  const double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
+  double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
+  lateral_error = lateral_error_mean_filter_.Update(lateral_error);
   debug->set_mpc_l_error(lateral_error);
 
   ADEBUG << "s, v, l, theta: " 
@@ -707,15 +714,15 @@ void LatController::UpdateQRMatrix() {
          << reference_acceleration_average;
 
 
-  matrix_q_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
-      std::fabs(matched_position_point_.path_point().kappa()));
-  matrix_qf_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
-      std::fabs(matched_position_point_.path_point().kappa()));
+  // matrix_q_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
+  //     std::fabs(matched_position_point_.path_point().kappa()));
+  // matrix_qf_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
+  //     std::fabs(matched_position_point_.path_point().kappa()));
 
-  matrix_r_updated_(0, 0) *= kappa_steer_table_->Interpolate(
-      std::fabs(matched_position_point_.path_point().kappa()));
-  matrix_rd_updated_(0, 0) *= kappa_steer_table_->Interpolate(
-      std::fabs(matched_position_point_.path_point().kappa()));
+  // matrix_r_updated_(0, 0) *= kappa_steer_table_->Interpolate(
+  //     std::fabs(matched_position_point_.path_point().kappa()));
+  // matrix_rd_updated_(0, 0) *= kappa_steer_table_->Interpolate(
+  //     std::fabs(matched_position_point_.path_point().kappa()));
 
   mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
                             matrix_r_updated_, matrix_rd_updated_);

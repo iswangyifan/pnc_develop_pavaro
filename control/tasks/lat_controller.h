@@ -8,6 +8,7 @@
 #include "Eigen/Core"
 #include "common/dependency_injector.h"
 #include "common/math/interpolation_1d_linear.h"
+#include "common/filter/mean_filter.h"
 #include "common/filter/second_order_lowpass_filter.h"
 #include "common/mpc_lat_solver.h"
 #include "common/trajectory_analyzer.h"
@@ -150,6 +151,9 @@ class LatController : public Task {
   double cost_of_state_speed_ = 0.0;
   double cost_of_state_heading_ = 0.0;
 
+  pnc::MeanFilter lateral_error_mean_filter_ = pnc::MeanFilter(10);
+  pnc::MeanFilter heading_error_mean_filter_ = pnc::MeanFilter(10);
+  double real_steering_angle_ = 0.0;
 };
 
 }  // namespace control
