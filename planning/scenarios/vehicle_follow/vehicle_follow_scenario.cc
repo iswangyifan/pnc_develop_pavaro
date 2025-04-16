@@ -29,8 +29,5 @@ std::unique_ptr<Stage> VehicleFollowScenario::CreateStage(
   return stage_ptr;
 }
 
-
-
-
 }  // namespace planning
 }  // namespace deepway

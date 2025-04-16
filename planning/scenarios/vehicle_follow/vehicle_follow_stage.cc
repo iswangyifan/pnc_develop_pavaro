@@ -25,7 +25,7 @@ VehicleFollowStage::VehicleFollowStage(
 Stage::Status VehicleFollowStage::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  bool lane_decider_status = lane_decider_ptr_->Process(frame);
+  bool lane_decider_status = lane_decider_ptr_->VehicleFollowProcess(frame);
   if (!lane_decider_status) {
     return Stage::Status::ERROR;
   }

@@ -135,7 +135,9 @@ DECLARE_double(min_following_time_headway);
 DECLARE_double(max_following_time_headway);
 DECLARE_bool(use_leader_history_data);
 
+// social vehicle following
 DECLARE_bool(force_follow_social_vehicle);
+DECLARE_bool(use_lane_center_line_follow_social_vehicle);
 
 // mass
 DECLARE_bool(is_fully_loaded);

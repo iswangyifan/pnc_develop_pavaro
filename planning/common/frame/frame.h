@@ -103,6 +103,10 @@ class Frame {
     return platoon_leader_reference_line_info_;
   }
 
+  std::shared_ptr<ReferenceLineInfo> GetSocialTargetVehicleReferenceLineInfo() {
+    return social_target_vehicle_reference_line_info_;
+  }
+
   const std::shared_ptr<ReferenceLineInfo> FindDriveReferenceLineInfo();
 
   const std::vector<const Obstacle*> obstacles() const;
@@ -195,6 +199,7 @@ class Frame {
   std::shared_ptr<ReferenceLineInfo> left_left_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> right_right_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> platoon_leader_reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> social_target_vehicle_reference_line_info_ = nullptr;
 
   std::list<std::shared_ptr<ReferenceLineInfo>>
       prioritized_reference_line_info_ptrs_;

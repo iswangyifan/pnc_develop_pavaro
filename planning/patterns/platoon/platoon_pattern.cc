@@ -64,10 +64,12 @@ Pattern::Status PlatoonPattern::Process(
     }
   }
 
-  if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
-      FLAGS_force_follow_social_vehicle) {
+  if (FLAGS_force_follow_social_vehicle) {
     scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
   }
+
+  ADEBUG << "Current scenario: "
+         << pnc::ScenarioType_Name(current_scenario_->scenario_type());
 
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ =

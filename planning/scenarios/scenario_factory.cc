@@ -52,7 +52,7 @@ std::unique_ptr<Scenario> ScenarioFactory::CreateScenario(
       break;
     case pnc::ScenarioType::VEHICLE_FOLLOW:
       ptr.reset(
-          new PlatoonScenario(scenario_config_map_[scenario_type], internal));
+          new VehicleFollowScenario(scenario_config_map_[scenario_type], internal));
       break;
     case pnc::ScenarioType::INTERACTIVE:
       ptr.reset(new InteractivaScenario(scenario_config_map_[scenario_type],

@@ -118,7 +118,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              ScenarioType::EMERGENCY_PULL_OVER) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_PULL_OVER;
   } else if (proto.scenario_status().scenario_type() ==
-           ScenarioType::CONTROL_LANE_FOLLOW) {
+             ScenarioType::VEHICLE_FOLLOW) {
+    msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_STOP;
+  } else if (proto.scenario_status().scenario_type() ==
+             ScenarioType::CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::CONTROL_ALIGN) {
   }
@@ -166,6 +169,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::VEHICLE_FOLLOW_STAGE) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::EMERGENCY_STOP_STANDBY;
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;

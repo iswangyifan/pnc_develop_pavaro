@@ -71,8 +71,7 @@ class TargetVehicle {
 
   bool GenerateReferenceLine(std::list<ReferenceLine>* const reference_lines);
 
-  bool ConditionSatisfiedForPolyPathOnFrenet(
-      std::list<ReferenceLine>* const reference_lines);
+  bool ConditionSatisfiedForPolyPathOnFrenet();
 
   void PolynomialPathFromCartesian();
 

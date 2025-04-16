@@ -2003,7 +2003,11 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->scenario_type ==
                planning_msgs::msg::Planning::PLATOON) {
       planning_ss << "PLATOON";
-    }
+    } 
+    // else if (planning_traj_->scenario_type ==
+    //            planning_msgs::msg::Planning::VEHICLE_FOLLOW) {
+    //   planning_ss << "VEHICLE_FOLLOW";
+    // }
     planning_ss << "\n";
 
     planning_ss << "stage_type: ";
@@ -2039,7 +2043,11 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
       planning_ss << "PLATOON_AUTONOMOUS_FOLLOW_STAGE";
-    }
+    } 
+    // else if (planning_traj_->stage_type ==
+    //            planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE) {
+    //   planning_ss << "VEHICLE_FOLLOW_STAGE";
+    // }
     planning_ss << "\n";
 
     planning_ss << "trajectory_type: ";

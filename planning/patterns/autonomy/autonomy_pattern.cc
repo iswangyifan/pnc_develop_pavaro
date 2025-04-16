@@ -54,11 +54,6 @@ Pattern::Status AutonomyPattern::Process(
   //   transit_to_emergency_pull_over = false;
   // }
 
-  if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
-      FLAGS_force_follow_social_vehicle) {
-    scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
-  }
-
   if (current_scenario_->scenario_type() !=
       pnc::ScenarioType::EMERGENCY_PULL_OVER) {
     if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 ||
@@ -87,6 +82,10 @@ Pattern::Status AutonomyPattern::Process(
     internal_->mutable_planning_status()
         ->mutable_lane_change_status()
         ->set_turn_signal(pnc::TurnSignal::TURN_NONE);
+  }
+
+  if (FLAGS_force_follow_social_vehicle) {
+    scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
   }
 
   ADEBUG << "Current scenario: "

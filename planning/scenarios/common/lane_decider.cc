@@ -10,6 +10,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "platoon/platoon_fsm.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
@@ -318,10 +319,28 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   return true;
 }
 
-// bool LaneDecider::VehicleFollowProcess(Frame* const frame) {
-
-
-// }
+bool LaneDecider::VehicleFollowProcess(Frame* const frame) {
+  auto cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto target_vehicle_reference_line_info =
+      frame->GetSocialTargetVehicleReferenceLineInfo();
+  std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
+  if (TargetVehicle::Instance()->has_target_vehicle() &&
+      target_vehicle_reference_line_info) {
+    ADEBUG << "reference line: target vehicle path";
+    reference_line_infos_priority.push_back(target_vehicle_reference_line_info);
+  } else if (cur_reference_line_info) {
+    ADEBUG << "reference line: ego lane";
+    reference_line_infos_priority.push_back(cur_reference_line_info);
+  } else {
+    AERROR << "not has target_vehicle_reference_line_info and "
+              "cur_reference_line_info";
+    return false;
+  }
+  frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
+  UpdateStatus(LaneChangeStatus::LANE_FOLLOW, pnc::Time::NowInSeconds(),
+               frame->ego_lane_id());
+  return true;
+}
 
 bool LaneDecider::Process(Frame* const frame) {
   ADEBUG << "reckless_lane_change_ = " << reckless_lane_change_;

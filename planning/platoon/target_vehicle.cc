@@ -8,6 +8,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "pnc_map/pure_pursuite_controller.h"
 #include "pnc_map/data_pool.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 
 namespace deepway {
@@ -24,6 +25,9 @@ void TargetVehicle::UpdateInfo(std::list<ReferenceLine>& reference_lines,
     Reset();
     return;
   }
+
+  reference_line_ = ReferenceLine();
+  ego_ref_line_ = nullptr;
 
   obstacles_.assign(obstacles.begin(), obstacles.end());
   ego_pos_ = pnc::Vec2d(pnc::TruckStateProvider::tractor_x(),
@@ -45,7 +49,8 @@ void TargetVehicle::UpdateInfo(std::list<ReferenceLine>& reference_lines,
 
 bool TargetVehicle::ChooseTargetVehicle(
     const std::list<ReferenceLine>& reference_lines) {
-  if (!FindEgoReferenceLine(reference_lines)) {
+  if (!FLAGS_use_lane_center_line_follow_social_vehicle ||
+      !FindEgoReferenceLine(reference_lines)) {
     FindTargetVehicleByPosition();
   } else {
     FindTargetVehicleByLane();
@@ -69,6 +74,14 @@ bool TargetVehicle::FindEgoReferenceLine(
 
   pnc::SLPoint truck_sl;
   for (const auto& reference_line : reference_lines) {
+    if (reference_line.platoon_property().type ==
+            planning::PlatooningRefLineProperty::Type::
+                LEADING_VEHICLE_CRUISE_PATH ||
+        reference_line.platoon_property().type ==
+            planning::PlatooningRefLineProperty::Type::
+                LEADING_VEHICLE_LANE_CHANGE_PATH) {
+      continue;
+    }
     if (!reference_line.XYToSL(ego_pos_, &truck_sl)) {
       continue;
     }
@@ -83,7 +96,7 @@ bool TargetVehicle::FindEgoReferenceLine(
     }
   }
 
-  if (ego_lane_id == "") {
+  if (ego_lane_id == "" || min_dis > 1.8) {
     return false;
   }
 
@@ -102,13 +115,17 @@ void TargetVehicle::FindTargetVehicleByPosition() {
   target_vehicle_ = nullptr;
 
   constexpr double kWeightLonDistance = 1.0;
-  constexpr double kWeightLatDistance = 5.0;
+  constexpr double kWeightLatDistance = 30.0;
   constexpr double kWeightHeading = 1.0;
   constexpr double kLonDistanceThres = 10.0;
-  constexpr double kLatDistanceThres = 20.0;
+  constexpr double kLatDistanceThres = 8.0;
   constexpr double kHeadingThres = 100.0;
 
   for (const auto& obstacle : obstacles_) {
+    if (obstacle->perception_obstacle().type() !=
+        pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE) {
+      continue;
+    }
     double obs_x = obstacle->perception_obstacle().position().x();
     double obs_y = obstacle->perception_obstacle().position().y();
     double obs_heading = obstacle->perception_obstacle().heading();
@@ -138,8 +155,10 @@ void TargetVehicle::FindTargetVehicleByPosition() {
       target_vehicle_ = obstacle;
     }
   }
-  ADEBUG << "nearest obs id: " << target_vehicle_->id()
-         << ", min_cost: " << min_cost;
+  if (target_vehicle_) {
+    ADEBUG << "found target vehicle, obs id: " << target_vehicle_->id()
+           << ", min_cost: " << min_cost;
+  }
 }
 
 void TargetVehicle::FindTargetVehicleByLane() {
@@ -150,12 +169,17 @@ void TargetVehicle::FindTargetVehicleByLane() {
   target_vehicle_ = nullptr;
 
   constexpr double kLonDistanceThres = 10.0;
-  constexpr double kLatDistanceThres = 1.8;
+  constexpr double kLatDistanceThres = 1.2;
   constexpr double kHeadingThres = 45.0;
+  constexpr double kLatEnterThres = 0.6;
 
   pnc::SLPoint ego_sl, obs_sl;
   ego_ref_line_->XYToSL(ego_pos_, &ego_sl);
   for (const auto& obstacle : obstacles_) {
+    if (obstacle->perception_obstacle().type() !=
+        pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE) {
+      continue;
+    }
     double obs_x = obstacle->perception_obstacle().position().x();
     double obs_y = obstacle->perception_obstacle().position().y();
     double obs_heading = obstacle->perception_obstacle().heading();
@@ -179,6 +203,10 @@ void TargetVehicle::FindTargetVehicleByLane() {
     if (std::fabs(lat_dist_to_ref_line) > kLatDistanceThres ||
         lon_dist_to_ego < kLonDistanceThres ||
         std::fabs(heading_diff_to_ref_line) > kHeadingThres) {
+      continue;
+    }
+    if (obstacle->id() != target_id_ &&
+        std::fabs(lat_dist_to_ref_line) > kLatEnterThres) {
       continue;
     }
     if (lon_dist_to_ego < min_dist) {
@@ -251,7 +279,7 @@ bool TargetVehicle::GenerateReferenceLine(
     return false;
   }
 
-  if (!ConditionSatisfiedForPolyPathOnFrenet(reference_lines)) {
+  if (!ConditionSatisfiedForPolyPathOnFrenet()) {
     ADEBUG << "Generate poly path from Caresian";
     PolynomialPathFromCartesian();
   } else {
@@ -262,7 +290,7 @@ bool TargetVehicle::GenerateReferenceLine(
 
   std::vector<pnc::PathPoint> path_points;
   if (!GenerateReferencePoints(&path_points)) {
-    AERROR << "Failed to generate path point of lead vehicle!";
+    AERROR << "Failed to generate path point of target vehicle!";
     return false;
   }
 
@@ -276,10 +304,13 @@ bool TargetVehicle::GenerateReferenceLine(
   return true;
 }
 
-bool TargetVehicle::ConditionSatisfiedForPolyPathOnFrenet(
-    std::list<ReferenceLine>* const reference_lines) {
-  if (reference_lines->empty()) {
-    ADEBUG << "reference_lines is empty";
+bool TargetVehicle::ConditionSatisfiedForPolyPathOnFrenet() {
+  if (!FLAGS_use_lane_center_line_follow_social_vehicle) {
+    return false;
+  }
+  
+  if (ego_ref_line_ == nullptr) {
+    ADEBUG << "ego_ref_line_ is nullptr";
     return false;
   }
 
@@ -313,7 +344,7 @@ bool TargetVehicle::ConditionSatisfiedForPolyPathOnFrenet(
     ADEBUG << "Condition not satisfied, tv s out of range of ref line s";
     return false;
   }
-  constexpr double kLateralThres = 6.0;
+  constexpr double kLateralThres = 3.0;
   ADEBUG << "ego_l: " << ego_sl.l() << ", tv_l: " << tv_sl.l();
   if (std::abs(ego_sl.l() - tv_sl.l()) > kLateralThres ||
       std::abs(ego_sl.l()) > kLateralThres ||
@@ -781,9 +812,9 @@ void TargetVehicle::SetReferenceLineProperties(
 
   // Width infos
   if (has_map) {
-    reference_line->set_lane_width(4.5);
+    reference_line->set_lane_width(3.8);
   } else {
-    reference_line->set_lane_width(10.0);
+    reference_line->set_lane_width(4.0);
   }
 
   // speed infos
@@ -814,10 +845,11 @@ void TargetVehicle::SetReferenceLineProperties(
       pnc::Vec2d(supplement_points_.back().x, supplement_points_.back().y),
       &supplement_end_sl);
 
+  std::string lane_id = ego_ref_line_ ? ego_ref_line_->id() : "";
   reference_line->set_platooning_property(
       PlatooningRefLineProperty::Type::SOCIAL_VEHICLE_CRUISE_PATH,
-      std::to_string(virtual_lane_id_), ego_ref_line_->id(),
-      supplement_start_sl.s(), supplement_end_sl.s());
+      std::to_string(virtual_lane_id_), lane_id, supplement_start_sl.s(),
+      supplement_end_sl.s());
 }
 
 Eigen::VectorXd TargetVehicle::CubicPolynomialCurve(const double x0,
