@@ -306,8 +306,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // wheel base
   wheel_base_ = truck_param_.tractor_config().wheel_base();
-  wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
-      pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed());
+  // wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
+  //     pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed());
 
   // real steer angle
   real_steering_angle_ =
@@ -443,6 +443,9 @@ void LatController::UpdateState(MpcSlDebug* const debug) {
   double delta_theta =
       pnc::NormalizeAngle(pnc::TruckStateProvider::tractor_heading() - 
                           matched_position_point_.path_point().theta());
+
+  double theta_bias = 0.0;
+  delta_theta = delta_theta - theta_bias;
 
   delta_theta = heading_error_mean_filter_.Update(delta_theta);
   debug->set_heading_error(delta_theta);
