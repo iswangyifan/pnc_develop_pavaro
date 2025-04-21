@@ -30,6 +30,7 @@ bool Frame::can_see_traffic_light_ = false;
 bool Frame::set_cruise_speed_for_traffic_light_ = false;
 pnc::HNPStatus::Status Frame::last_hnp_work_status_;
 bool Frame::start_hnp_near_destination_ = false;
+pnc::GlobalLocalizeState Frame::last_global_localization_state_;
 
 bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
@@ -52,7 +53,13 @@ bool Frame::Init(const double current_timestamp,
     return false;
   }
 
-  TargetVehicle::Instance()->UpdateInfo(reference_lines, obstacles_.Items());
+  if (local_view_.localization->global_state() !=
+          pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD ||
+      FLAGS_force_follow_social_vehicle) {
+    TargetVehicle::Instance()->UpdateInfo(reference_lines, obstacles_.Items());
+  } else {
+    TargetVehicle::Instance()->Reset();
+  }
 
   if (!BuildReferenceLineInfo(reference_lines)) {
     return false;
@@ -63,6 +70,7 @@ bool Frame::Init(const double current_timestamp,
   BuildRoadChangeInfo();
   const double time_2 = pnc::Time::NowInSeconds();
   last_hnp_work_status_ = local_view_.HNP_status->status();
+  last_global_localization_state_ = local_view_.localization->global_state();
   ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
   return true;
 }

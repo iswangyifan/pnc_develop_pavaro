@@ -64,12 +64,15 @@ Pattern::Status PlatoonPattern::Process(
     }
   }
 
-  if (FLAGS_force_follow_social_vehicle) {
+  if (FLAGS_force_follow_social_vehicle ||
+      frame->GetGobalLocalizationState() !=
+          pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) {
     scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
   }
 
   ADEBUG << "Current scenario: "
-         << pnc::ScenarioType_Name(current_scenario_->scenario_type());
+         << pnc::ScenarioType_Name(current_scenario_->scenario_type())
+         << ", new scenario: " << pnc::ScenarioType_Name(scenario_type);
 
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ =

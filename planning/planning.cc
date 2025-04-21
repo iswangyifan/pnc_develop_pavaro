@@ -105,6 +105,16 @@ bool Planning::Process(const LocalView& local_view,
     TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
                                      internal_->mutable_publishable_trajectory());
   }
+  if (frame_->GetLastGobalLocalizationState() !=
+      local_view_.localization->global_state()) {
+    AINFO << "global localize state changed, last: "
+          << frame_->GetLastGobalLocalizationState()
+          << ", current: " << local_view_.localization->global_state()
+          << ", transform last trajectory";
+    TransformLastPublishedTrajectory(
+        last_localize_pose_, localize_pose,
+        internal_->mutable_publishable_trajectory());
+  }
 
   last_localize_pose_ = localize_pose;
 
@@ -116,8 +126,9 @@ bool Planning::Process(const LocalView& local_view,
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, local_view_.HNP_status.get(),
-          start_timestamp, planning_cycle_time,
-          internal_->mutable_publishable_trajectory(), &is_replan, &replan_reason);
+          local_view_.localization->global_state(), start_timestamp,
+          planning_cycle_time, internal_->mutable_publishable_trajectory(),
+          &is_replan, &replan_reason);
 
   // To enter platoon mode at any time, it is necessary to compute at all times.
   AINFO << "platoon_state->vehicle_pos: "
@@ -368,13 +379,19 @@ bool Planning::CheckInput() {
     }
   }
 
-  if (local_view_.localization->global_state() !=
-      pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD && 
-      local_view_.localization->global_state() !=
-      pnc::GlobalLocalizeState::AHRS_FUSE_GPS_POS_CONVERGED) {
+  if (local_view_.localization->global_state() ==
+      pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT) {
     AERROR << "Global localization is not ready!";
     Alarm::Instance()->AddErrorType(ErrorType::kLocalizationNotReady);
     is_input_ok = false;
+  } else if (local_view_.localization->global_state() ==
+             pnc::GlobalLocalizeState::AHRS_WAIT_GPS) {
+    AERROR << "Global localization losing GPS!";
+    Alarm::Instance()->AddErrorType(ErrorType::kLocalizationGpsLost);
+  } else if (local_view_.localization->global_state() ==
+             pnc::GlobalLocalizeState::AHRS_INITIALIZING) {
+    AERROR << "Global localization initializing!";
+    Alarm::Instance()->AddErrorType(ErrorType::kLocalizationInitializing);
   }
 
   return is_input_ok;

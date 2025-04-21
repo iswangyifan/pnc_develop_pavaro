@@ -618,6 +618,15 @@ void DebugTool::ReferenceLinesCallback(
       ref_marker.color.g = 1.0f;
       ref_marker.color.b = 0.0f;
       ref_marker.color.a = 1.0f;
+    } else if (iter->type ==
+               planning_msgs::msg::ReferenceLine::SOCIAL_VEHICLE) {
+      ref_marker.scale.x = 0.2f;
+      ref_marker.scale.y = 0.2f;
+      ref_marker.scale.z = 0.2f;
+      ref_marker.color.r = 1.0f;
+      ref_marker.color.g = 1.0f;
+      ref_marker.color.b = 0.0f;
+      ref_marker.color.a = 1.0f;
     }
 
     const auto& ref_points = iter->reference_points;
@@ -2003,11 +2012,10 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->scenario_type ==
                planning_msgs::msg::Planning::PLATOON) {
       planning_ss << "PLATOON";
-    } 
-    // else if (planning_traj_->scenario_type ==
-    //            planning_msgs::msg::Planning::VEHICLE_FOLLOW) {
-    //   planning_ss << "VEHICLE_FOLLOW";
-    // }
+    } else if (planning_traj_->scenario_type ==
+               planning_msgs::msg::Planning::VEHICLE_FOLLOW) {
+      planning_ss << "VEHICLE_FOLLOW";
+    }
     planning_ss << "\n";
 
     planning_ss << "stage_type: ";
@@ -2043,11 +2051,10 @@ void DebugTool::PublishPlanningOverlayText() {
     } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
       planning_ss << "PLATOON_AUTONOMOUS_FOLLOW_STAGE";
-    } 
-    // else if (planning_traj_->stage_type ==
-    //            planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE) {
-    //   planning_ss << "VEHICLE_FOLLOW_STAGE";
-    // }
+    } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE) {
+      planning_ss << "VEHICLE_FOLLOW_STAGE";
+    }
     planning_ss << "\n";
 
     planning_ss << "trajectory_type: ";

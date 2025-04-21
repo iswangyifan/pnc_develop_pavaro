@@ -140,6 +140,14 @@ class Frame {
     return last_hnp_work_status_;
   }
 
+  const pnc::GlobalLocalizeState GetGobalLocalizationState() const {
+    return local_view_.localization->global_state();
+  }
+
+  const pnc::GlobalLocalizeState GetLastGobalLocalizationState() const {
+    return last_global_localization_state_;
+  }
+
   const pnc::SteerInfo GetSteerInfo() const {
     if (local_view_.chassis_info != nullptr && 
         local_view_.chassis_info->has_steer_info()) {
@@ -223,6 +231,7 @@ class Frame {
   static pnc::HNPStatus::Status last_hnp_work_status_;
   static bool start_hnp_near_destination_;
   bool is_near_destination_ = false;
+  static pnc::GlobalLocalizeState last_global_localization_state_;
 
   IndexedFollowVehicles follow_vehicles_;
 };

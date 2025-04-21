@@ -115,7 +115,7 @@ void TargetVehicle::FindTargetVehicleByPosition() {
   target_vehicle_ = nullptr;
 
   constexpr double kWeightLonDistance = 1.0;
-  constexpr double kWeightLatDistance = 30.0;
+  constexpr double kWeightLatDistance = 60.0;
   constexpr double kWeightHeading = 1.0;
   constexpr double kLonDistanceThres = 10.0;
   constexpr double kLatDistanceThres = 8.0;
@@ -264,7 +264,7 @@ bool TargetVehicle::IsTargetVehicleLegal() {
     AERROR << "not has valid target vehicle";
     return false;
   }
-  constexpr double kMaxDistance = 150.0;
+  constexpr double kMaxDistance = 200.0;
   if (Distance(ego_pos_, target_localize_) > kMaxDistance) {
     AERROR << "target vehicle is too far away from ego";
     return false;
@@ -276,6 +276,11 @@ bool TargetVehicle::GenerateReferenceLine(
     std::list<ReferenceLine>* const reference_lines) {
   if (reference_lines == nullptr) {
     AERROR << "Reference lines ptr is null!";
+    return false;
+  }
+
+  if (!IsTargetVehicleLegal()) {
+    AERROR << "target vehicle is not legal!";
     return false;
   }
 
