@@ -33,7 +33,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   control_horizon_ = config_.solver_config().control_horizon();
 
   // state:e_d, e_theta, control:delta
-  state_size_ = 2;
+  state_size_ = 3;
   control_size_ = 1;
   matrix_ad_ = Eigen::MatrixXd::Identity(state_size_, state_size_);
   matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
@@ -75,7 +75,8 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 
 void LatController::Reset() {
   lateral_error_mean_filter_.Clear();
-  heading_error_mean_filter_.Clear();
+  heading_error_mean_filter_.Clear();  
+  InitControlBound();
 }
 
 void LatController::loadTruckParameter() {
@@ -102,8 +103,11 @@ void LatController::LoadInitialQRState() {
 
   matrix_q_(0, 0) = config_.weight_lat_error();
   matrix_q_(1, 1) = config_.weight_heading_error();
+  matrix_q_(2, 2) = config_.weight_steer_real();
+
   matrix_qf_(0, 0) = config_.weight_lat_f();
   matrix_qf_(1, 1) = config_.weight_heading_f();
+  matrix_qf_(2, 2) = config_.weight_steer_real_f();
   matrix_q_updated_ = matrix_q_;
   matrix_qf_updated_ = matrix_qf_;
 
@@ -116,6 +120,7 @@ void LatController::LoadInitialQRState() {
 bool LatController::LoadMpcGainScheduler() {
   const auto& lat_err_scheduler = config_.lat_err_gain_scheduler();
   const auto& heading_scheduler = config_.heading_gain_scheduler();
+  const auto& steer_real_scheduler = config_.steer_real_gain_scheduler();
   const auto& station_scheduler = config_.station_gain_scheduler();
   const auto& speed_scheduler = config_.speed_gain_scheduler();
   const auto& steering_scheduler = config_.steer_weight_gain_scheduler();
@@ -134,7 +139,7 @@ bool LatController::LoadMpcGainScheduler() {
       config_.acceleration_weight_gain_scheduler();
 
   pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8,
-      xy9, xy10, xy11, xy12;
+      xy9, xy10, xy11, xy12, xy13;
 
   for (const auto& scheduler : lat_err_scheduler.scheduler()) {
     xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
@@ -178,6 +183,9 @@ bool LatController::LoadMpcGainScheduler() {
   for (const auto& scheduler : acceleration_weight_gain_scheduler.scheduler()) {
     xy12.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
+  for (const auto& scheduler : steer_real_scheduler.scheduler()) {
+    xy13.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
 
   lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
   if (!lat_err_interpolation_table_->Init(xy3)) {
@@ -187,6 +195,12 @@ bool LatController::LoadMpcGainScheduler() {
   }
   heading_interpolation_table_.reset(new pnc::Interpolation1DLinear);
   if (!heading_interpolation_table_->Init(xy1)) {
+    AERROR << "heading_interpolation_table Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  steer_real_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_real_interpolation_table_->Init(xy13)) {
     AERROR << "heading_interpolation_table Fail to load gain "
               "scheduler.";
     return false;
@@ -392,7 +406,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   AINFO << "raw steering: " << steer_angle_raw;
 
   // performance analysis
-  PerformanceAnalysis(predicted_state, control_cmd, debug);
+  // PerformanceAnalysis(predicted_state, control_cmd, debug);
+  // CsvAnalysis(&predicted_state, &control_cmd, debug);
 
   // update previous result
   pre_predicted_state_ = std::move(predicted_state);
@@ -452,6 +467,7 @@ void LatController::UpdateState(MpcSlDebug* const debug) {
 
   matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = delta_theta;
+  matrix_state_(2, 0) = real_steering_angle_;
 
   // ADEBUG << "init matrix_state_: " << matrix_state_;
 }
@@ -647,10 +663,13 @@ void LatController::UpdateStateBound(
     const double cos_delta_r_squared_inv =
         1 / (std::cos(delta_r) * std::cos(delta_r));
 
-    matrix_bd_(1, 0) =
-          velocity / wheel_base_ * cos_delta_r_squared_inv * mpc_ts_;
+    matrix_bd_(2, 0) =
+          mpc_ts_ / config_.steering_tau();
 
     matrix_ad_(0, 1) = velocity * mpc_ts_;
+    matrix_ad_(1, 2) = velocity / wheel_base_ * cos_delta_r_squared_inv * mpc_ts_;
+    matrix_ad_(2, 2) = 1 - mpc_ts_ / config_.steering_tau();
+
     matrix_wd_(1) = -1 * velocity / wheel_base_ * delta_r *
                     cos_delta_r_squared_inv * mpc_ts_;
 
@@ -665,6 +684,7 @@ void LatController::UpdateStateBound(
 
     reference_state(0) = 0.0;
     reference_state(1) = 0.0;
+    reference_state(2) = delta_r;
 
     size_t resample_station_index = i;
     if (resample_station_index < 0) {
@@ -703,6 +723,12 @@ void LatController::UpdateQRMatrix() {
   matrix_qf_updated_(1, 1) =
       matrix_qf_(1, 1) * heading_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
+  matrix_q_updated_(2, 2) =
+      matrix_q_(2, 2) * steer_real_interpolation_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
+  matrix_qf_updated_(2, 2) =
+      matrix_qf_(2, 2) * steer_real_interpolation_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
 
   matrix_r_updated_(0, 0) =
       matrix_r_(0, 0) *
@@ -893,6 +919,35 @@ void LatController::PredictedTrajectoryCalculation(
   debug->mutable_predicted_trajectory()->CopyFrom(
       {predicted_trajectory_.begin(), predicted_trajectory_.end()});
 }
+
+void LatController::CsvAnalysis(
+    const std::vector<double>* predicted_state,
+    const std::vector<double>* control_cmd,
+    MpcSlDebug* const debug) {
+  mpc_log_file_.close();
+  mpc_log_file_.open("/deepway/log/mpc_log.csv", std::ios::trunc);
+  mpc_log_file_ << "e_y(m),"
+                << "e_theta(deg),"
+                << "delta_real(deg),"
+                << "delta_cmd(deg)," 
+                << std::endl;
+  for (int i = 0; i <= prediction_horizon_; i++) {
+    if (i != prediction_horizon_) {
+      mpc_log_file_ << predicted_state->at(i * state_size_ + 0) << ", "
+                    << predicted_state->at(i * state_size_ + 1) * 57.3 << ", "
+                    << predicted_state->at(i * state_size_ + 2) * 57.3 * 24.8 << ", "
+                    << control_cmd->at(i * control_size_ + 0) * 57.3 * 24.8 << ", "
+                    << std::endl;
+    } else {
+      mpc_log_file_ << predicted_state->at(i * state_size_ + 0) << ", "
+                    << predicted_state->at(i * state_size_ + 1) * 57.3 << ", "
+                    << predicted_state->at(i * state_size_ + 2) * 57.3 * 24.8 << ", "
+                    << control_cmd->at((i - 1) * control_size_ + 0) * 57.3 * 24.8 << ", "
+                    << std::endl;
+    }
+  }
+}
+
 
 }  // namespace control
 }  // namespace deepway

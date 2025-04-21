@@ -267,6 +267,11 @@ message LatControllerConfig {
   optional bool enable_ref_acc_limit = 53;
   optional double ref_acc_low_pass_cutoff_freq = 54;
   optional int32 ref_acc_mean_window = 55;
+
+  optional double weight_steer_real = 56;
+  optional double weight_steer_real_f = 57;
+
+  optional GainScheduler steer_real_gain_scheduler = 58;
 }
 
 message MassIdentificationConfig {

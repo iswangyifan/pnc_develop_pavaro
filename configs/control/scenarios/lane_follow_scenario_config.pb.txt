@@ -1215,8 +1215,8 @@ stage_config: {
           time_limit: 1
           polish:true
           enable_print_log: false
-          prediction_horizon: 20
-          control_horizon: 20
+          prediction_horizon: 30
+          control_horizon: 30
           enable_warm_start: true
         }
       weight_lon_error: 1
@@ -1228,8 +1228,10 @@ stage_config: {
 
       weight_lat_error: 3 # 70
       weight_heading_error: 5 # 200  
+      weight_steer_real: 7
       weight_lat_f: 3e4 # 2000
       weight_heading_f: 5e4 # 6000
+      weight_steer_real_f: 0
       weight_steer: 800
       weight_steer_rate: 8e4
 
@@ -1420,6 +1422,36 @@ stage_config: {
         scheduler {
           speed: 25
           ratio: 1.0 # 10.0
+        }
+      }
+      steer_real_gain_scheduler: {
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 8.33
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
         }
       }
       steer_weight_gain_scheduler: {

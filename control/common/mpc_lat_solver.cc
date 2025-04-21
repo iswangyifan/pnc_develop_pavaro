@@ -28,7 +28,7 @@ void MpcLatSolver::Init(const MpcSolverConfig &config,
   control_dim_ = matrix_r.rows();
 
   delta_state_ = Eigen::VectorXd::Zero(state_dim_);
-  delta_state_ << delta_lat, delta_heading;
+  delta_state_ << delta_lat, delta_heading, delta_steer;
 
   state_num_ = state_dim_ * (prediction_horizon_ + 1);
   control_num_ = control_dim_ * control_horizon_;
@@ -165,6 +165,9 @@ void MpcLatSolver::CalculateMatrixAc(
       if (j == 1) {
         Ac_columns[i * state_dim_ + j].emplace_back(
             i * state_dim_ + j + state_dim_ - 1, matrix_a[i, i](j - 1, j));
+      } else if (j == 2) {
+        Ac_columns[i * state_dim_ + j].emplace_back(
+            i * state_dim_ + j + state_dim_ - 1, matrix_a[i, i](j - 1, j));
       }
     }
 
@@ -174,7 +177,7 @@ void MpcLatSolver::CalculateMatrixAc(
         // matrix B Top
         if (j == 0) {
           Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
-              i * state_dim_ + j + state_dim_ + 1, matrix_b[i, i](j + 1, j));
+              i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
         }
         ++value_index;
       }
@@ -183,7 +186,7 @@ void MpcLatSolver::CalculateMatrixAc(
       for (size_t j = 0; j < control_dim_; j++) {
         if (j == 0) {
           Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
-              i * state_dim_ + j + state_dim_ + 1, matrix_b[i, i](j + 1, j));
+              i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
         }
       }
     }

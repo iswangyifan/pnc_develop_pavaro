@@ -16,6 +16,9 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "tasks/task.h"
 
+#include <fstream>
+#include <memory>
+
 namespace deepway {
 namespace control {
 class LatController : public Task {
@@ -63,6 +66,10 @@ class LatController : public Task {
   void PredictedTrajectoryCalculation(
       const std::vector<double>* const predicted_state,
       MpcSlDebug* const debug);
+    
+  void CsvAnalysis(const std::vector<double>* predicted_state,
+                   const std::vector<double>* control_cmd,
+                   MpcSlDebug* const debug);
 
  private:
   LatControllerConfig config_;
@@ -74,8 +81,8 @@ class LatController : public Task {
   double max_steer_rate_ = 0.0;
 
   // state: e_d, e_theta, s, v, delta, a
-  int state_size_ = 0;
-  int control_size_ = 0;
+  int state_size_ = 3;
+  int control_size_ = 1;
   Eigen::VectorXd matrix_state_;
 
   double mpc_ts_ = 0.0;
@@ -84,6 +91,7 @@ class LatController : public Task {
 
   std::unique_ptr<pnc::Interpolation1DLinear> lat_err_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_real_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> station_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_interpolation_table_;
@@ -154,6 +162,8 @@ class LatController : public Task {
   pnc::MeanFilter lateral_error_mean_filter_ = pnc::MeanFilter(10);
   pnc::MeanFilter heading_error_mean_filter_ = pnc::MeanFilter(10);
   double real_steering_angle_ = 0.0;
+
+  std::ofstream mpc_log_file_;
 };
 
 }  // namespace control
