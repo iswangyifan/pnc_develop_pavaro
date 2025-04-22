@@ -70,6 +70,8 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                                lower_control_rate_bound_,
                                upper_control_rate_bound_);  
   
+  InitKalmanFilter();
+
   return true;
 }
 
@@ -77,6 +79,7 @@ void LatController::Reset() {
   lateral_error_mean_filter_.Clear();
   heading_error_mean_filter_.Clear();  
   InitControlBound();
+  is_observer_initialized_ = false;
 }
 
 void LatController::loadTruckParameter() {
@@ -300,6 +303,30 @@ void LatController::InitControlBound() {
   // ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_;
 }
 
+void LatController::InitKalmanFilter() {
+  // kalman filter
+  int n = 1;  // Number of states
+  int m = 1;  // Number of measurements
+  double dt = FLAGS_control_period;  // Time step, 0.02s
+  double gamma = 1.0; // error covariance value
+  double x0 = 0;
+  MatrixXd A(n, n);          // System dynamics matrix
+  MatrixXd B(n, 1);          // System dynamics matrix
+  MatrixXd C(m, n);          // Output matrix
+  MatrixXd D(m, 1);          // Output matrix
+  MatrixXd Q(n + 1, n + 1);  // Process noise covariance
+  MatrixXd R(m, m);          // Measurement noise covariance
+  MatrixXd P(n + 1, n + 1);  // Estimate error covariance
+  A << 0;
+  B << 1;
+  C << 1;
+  D << 0;
+  Q << 5e-2, 0, 0, 2e-2;
+  R << 1e-1;
+  P << gamma, 0, 0, gamma;
+  heading_angle_kalman_filter_.Init(x0, dt, A, B, C, D, Q, R, P);
+}
+
 bool LatController::Execute(const LocalView& local_view,
                             ControlCommand* const cmd) {
   auto status = ComputeControlCommand(local_view, cmd);
@@ -400,7 +427,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // mpc calculation result
   ADEBUG << "------Command Update------";
-  const double steer_angle_raw = 0.64 * control_cmd[0] + 0.36 * real_steering_angle_;
+  const double steer_angle_raw = control_cmd[0];
   injector_->set_steering(steer_angle_raw);
   debug->set_steering(steer_angle_raw);
   AINFO << "raw steering: " << steer_angle_raw;
@@ -460,7 +487,23 @@ void LatController::UpdateState(MpcSlDebug* const debug) {
                           matched_position_point_.path_point().theta());
 
   double theta_bias = 0.0;
-  delta_theta = delta_theta - theta_bias;
+  if (!is_observer_initialized_) {
+    heading_angle_kalman_filter_.Reset(debug->mpc_l_error());
+    is_observer_initialized_ = true;
+  } else {
+    VectorXd in_lat_err(1);
+    VectorXd in_v_sin_heading_err(1);
+    in_lat_err << debug->mpc_l_error();
+    in_v_sin_heading_err << pnc::TruckStateProvider::speed() * std::sin(delta_theta);
+    double out_v_sin_heading_err =
+        -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
+    theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
+    double theta_bias_limit = 1.5 / 180 * M_PI;
+    theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
+  }
+  debug->set_lateral_error_rate(theta_bias);
+
+  delta_theta = delta_theta + theta_bias;
 
   delta_theta = heading_error_mean_filter_.Update(delta_theta);
   debug->set_heading_error(delta_theta);
