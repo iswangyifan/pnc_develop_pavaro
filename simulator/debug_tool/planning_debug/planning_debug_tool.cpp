@@ -2272,6 +2272,8 @@ void DebugTool::PublishChassisOverlayText() {
         << localization_->global_localize_result.global_level.mercator_x << ", "
         << localization_->global_localize_result.global_level.mercator_y << ", "
         << (localization_->global_localize_result.global_level.yaw + M_PI_2) << " )"  << "\n"
+        << "global state: "
+        << int(localization_->global_localize_state) << "\n"
         << std::fixed << std::setprecision(2)
         << "v: " << localization_->local_localize_result.velocity_in_vehicle.x
         << " m/s ("

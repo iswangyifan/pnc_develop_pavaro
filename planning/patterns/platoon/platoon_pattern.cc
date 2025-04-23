@@ -64,6 +64,7 @@ Pattern::Status PlatoonPattern::Process(
     }
   }
 
+  ADEBUG << "global local state: " << frame->GetGobalLocalizationState();
   if (FLAGS_force_follow_social_vehicle ||
       frame->GetGobalLocalizationState() !=
           pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) {
