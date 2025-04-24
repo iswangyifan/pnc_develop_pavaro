@@ -946,6 +946,8 @@ void DebugTool::PredictionObstaclesCallback(
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
   marker_array.markers.push_back(clear_marker);
 
+  prediction_error_code_ = msg->error_code;
+
   // traj
   for (auto const& pre_obstacle : msg->prediction_obstacle) {
     visualization_msgs::msg::Marker marker;
@@ -2279,6 +2281,7 @@ void DebugTool::PublishChassisOverlayText() {
         << (localization_->global_localize_result.global_level.yaw + M_PI_2) << " )"  << "\n"
         << "global state: "
         << int(localization_->global_localize_state) << "\n"
+        << "prediction error_code: " << (int)prediction_error_code_ << "\n"
         << std::fixed << std::setprecision(2)
         << "v: " << localization_->local_localize_result.velocity_in_vehicle.x
         << " m/s ("
