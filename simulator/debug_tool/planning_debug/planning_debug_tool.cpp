@@ -714,6 +714,63 @@ void DebugTool::ReferenceLinesCallback(
   pub_debug_marker_->publish(debug_marker);
 }
 
+void DebugTool::OriginReferenceLinesCallback(
+      const planning_msgs::msg::ReferenceLines::SharedPtr msg) {
+  visualization_msgs::msg::MarkerArray debug_marker;
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  debug_marker.markers.push_back(clear_marker);
+
+  for (auto iter = msg->reference_lines.begin(); iter != msg->reference_lines.end(); iter++) {
+    visualization_msgs::msg::Marker ref_marker;
+    ref_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      ref_marker.header.frame_id = "local";
+    }
+    // ref_marker.header.stamp = this->get_clock()->now();
+    ref_marker.ns = "refline";
+    if (debug_marker.markers.empty()) {
+      ref_marker.id = 0;
+    } else {
+      ref_marker.id = debug_marker.markers.back().id + 1;
+    }
+    ref_marker.type = visualization_msgs::msg::Marker::LINE_LIST;
+    ref_marker.action = visualization_msgs::msg::Marker::ADD;
+    ref_marker.scale.x = 0.1;
+    ref_marker.scale.y = 0.1;
+    ref_marker.scale.z = 0.1;
+    ref_marker.color.r = 0.5;
+    ref_marker.color.g = 1.0;
+    ref_marker.color.b = 0.0;
+    ref_marker.color.a = 0.3f;
+    if (iter->type == planning_msgs::msg::ReferenceLine::LEAD_VEHICLE) {
+      ref_marker.scale.x = 0.2f;
+      ref_marker.scale.y = 0.2f;
+      ref_marker.scale.z = 0.2f;
+      ref_marker.color.r = 0.5f;
+      ref_marker.color.g = 1.0f;
+      ref_marker.color.b = 0.0f;
+      ref_marker.color.a = 1.0f;
+    }
+
+    const auto& ref_points = iter->reference_points;
+    for (int i = 0; i + 5 < ref_points.size(); i += 10) {
+      // 每隔10个点画一条线（5个空隙 + 5个画线）
+      geometry_msgs::msg::Point p_start, p_end;
+      p_start.x = ref_points[i].x - x_1_;
+      p_start.y = ref_points[i].y - y_1_;
+      p_end.x = ref_points[i + 5].x - x_1_;
+      p_end.y = ref_points[i + 5].y - y_1_;
+
+      ref_marker.points.emplace_back(p_start);
+      ref_marker.points.emplace_back(p_end);
+    }
+    debug_marker.markers.push_back(ref_marker);
+  }
+
+  pub_origin_debug_marker_->publish(debug_marker);
+}
+
 void DebugTool::CalculateOverlapPoints(
     const planning_msgs::msg::ReferenceLine& reference_line,
     visualization_msgs::msg::MarkerArray* const marker_array) {

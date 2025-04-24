@@ -19,7 +19,7 @@ prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction"
 pred_lead_veh_remap="/perception/em/predictionleadervehicle:=/origin/perception/em/predictionleadervehicle"
 
 planning_remap="/pnc/planning:=/origin/pnc/planning
-                /pnc/debug_marker:=/origin/pnc/debug_marker
+                /pnc/debug_marker:=/origin/pnc/debug_marker_drop
                 /pnc/ref_lines:=/origin/pnc/ref_lines"
 
 control_remap="/pnc/control:=/origin/pnc/control
