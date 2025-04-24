@@ -55,7 +55,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
       global_loc_state == pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT) {
     AINFO << "replan for bad localization";
     *replan = true;
-    *replan_reason = "localiztion_initializing";
+    *replan_reason = "bad_localiztion";
     return ComputeReinitStitchingTrajectory(truck_state);
   }
 

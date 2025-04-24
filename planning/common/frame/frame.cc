@@ -60,6 +60,7 @@ bool Frame::Init(const double current_timestamp,
   } else {
     TargetVehicle::Instance()->Reset();
   }
+  last_global_localization_state_ = local_view_.localization->global_state();
 
   if (!BuildReferenceLineInfo(reference_lines)) {
     return false;
@@ -70,7 +71,6 @@ bool Frame::Init(const double current_timestamp,
   BuildRoadChangeInfo();
   const double time_2 = pnc::Time::NowInSeconds();
   last_hnp_work_status_ = local_view_.HNP_status->status();
-  last_global_localization_state_ = local_view_.localization->global_state();
   ADEBUG << "cost time for frame init is: " << (time_2 - time_1) * 1e3 << " ms";
   return true;
 }

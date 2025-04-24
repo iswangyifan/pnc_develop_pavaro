@@ -107,11 +107,7 @@ bool Planning::Process(const LocalView& local_view,
   }
   if (frame_->GetLastGobalLocalizationState() !=
       local_view_.localization->global_state()) {
-    AINFO << "global localize state changed, last: "
-          << frame_->GetLastGobalLocalizationState()
-          << ", current: " << local_view_.localization->global_state()
-          << ", transform last trajectory";
-    TransformLastPublishedTrajectory(
+    TransformLastTrajForLocalStateChange(
         last_localize_pose_, localize_pose,
         internal_->mutable_publishable_trajectory());
   }
@@ -947,6 +943,64 @@ void Planning::TransformLastPublishedTrajectory(
 
   TrajectoryStitcher::TransformLastPublishedTrajectory(
       x_diff_veh, y_diff_veh, heading_diff, prev_trajectory);
+}
+
+void Planning::TransformLastTrajForLocalStateChange(
+    const pnc::LocalizePose& last_localize_pose,
+    const pnc::LocalizePose& current_localize_pose,
+    PublishableTrajectory* const prev_trajectory) {
+  if (!prev_trajectory) {
+    return;
+  }
+  if ((frame_->GetLastGobalLocalizationState() !=
+           pnc::GlobalLocalizeState::AHRS_INITIALIZING &&
+       local_view_.localization->global_state() ==
+           pnc::GlobalLocalizeState::AHRS_INITIALIZING)) {
+    AINFO << "global localize state changed, last: "
+          << frame_->GetLastGobalLocalizationState()
+          << ", current: " << local_view_.localization->global_state()
+          << ", transform last trajectory";
+    ADEBUG << "last_localize_pose: " << last_localize_pose.x << ", "
+           << last_localize_pose.y << ", " << last_localize_pose.heading;
+    ADEBUG << "current_localize_pose: " << current_localize_pose.x << ", "
+           << current_localize_pose.y << ", " << current_localize_pose.heading;
+    for (auto iter = prev_trajectory->begin(); iter < prev_trajectory->end();
+         ++iter) {
+      double x = iter->path_point().x();
+      double y = iter->path_point().y();
+      double theta = iter->path_point().theta();
+      pnc::TransformLocalToVehicleCoord(
+          last_localize_pose.x, last_localize_pose.y,
+          last_localize_pose.heading - M_PI / 2, &x, &y, &theta);
+      iter->mutable_path_point()->set_x(x);
+      iter->mutable_path_point()->set_y(y);
+      iter->mutable_path_point()->set_theta(theta);
+    }
+  } else if ((frame_->GetLastGobalLocalizationState() ==
+                  pnc::GlobalLocalizeState::AHRS_INITIALIZING &&
+              local_view_.localization->global_state() !=
+                  pnc::GlobalLocalizeState::AHRS_INITIALIZING)) {
+    AINFO << "global localize state changed, last: "
+          << frame_->GetLastGobalLocalizationState()
+          << ", current: " << local_view_.localization->global_state()
+          << ", transform last trajectory";
+    ADEBUG << "last_localize_pose: " << last_localize_pose.x << ", "
+           << last_localize_pose.y << ", " << last_localize_pose.heading;
+    ADEBUG << "current_localize_pose: " << current_localize_pose.x << ", "
+           << current_localize_pose.y << ", " << current_localize_pose.heading;
+    for (auto iter = prev_trajectory->begin(); iter < prev_trajectory->end();
+         ++iter) {
+      double x = iter->path_point().x();
+      double y = iter->path_point().y();
+      double theta = iter->path_point().theta();
+      pnc::TransformVehicleToLocalCoord(
+          current_localize_pose.x, current_localize_pose.y,
+          current_localize_pose.heading - M_PI / 2, &x, &y, &theta);
+      iter->mutable_path_point()->set_x(x);
+      iter->mutable_path_point()->set_y(y);
+      iter->mutable_path_point()->set_theta(theta);
+    }
+  }
 }
 
 void Planning::DrawEmLanes() {
