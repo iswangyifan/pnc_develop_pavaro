@@ -50,7 +50,11 @@ void PredictionConversion(
     auto proto_obj = proto_ptr->add_prediction_obstacle();
     PredictionObstacleConversion(msg_obj, proto_obj);
   }
-  // proto_ptr->set_error_code();
+  if (msg_ptr->error_code == 5001) {
+    proto_ptr->set_error_code(pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW);
+  } else {
+    proto_ptr->set_error_code(pnc::ErrorCode::OK);
+  }
 }
 
 }  // namespace pnc

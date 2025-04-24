@@ -84,17 +84,18 @@ Pattern::Status AutonomyPattern::Process(
         ->set_turn_signal(pnc::TurnSignal::TURN_NONE);
   }
 
-  ADEBUG << "global local state: " << frame->GetGobalLocalizationState();
+  ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
+         << ", predcition error_code: " << frame->GetPredictionErrorCode();
   if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
       (FLAGS_force_follow_social_vehicle ||
-       frame->GetGobalLocalizationState() !=
-           pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD)) {
+       frame->GetPredictionErrorCode() ==
+           pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
     scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
   }
   if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW &&
       (!FLAGS_force_follow_social_vehicle &&
-       frame->GetGobalLocalizationState() ==
-           pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD)) {
+       frame->GetGobalLocalizationState() !=
+           pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
   }
 

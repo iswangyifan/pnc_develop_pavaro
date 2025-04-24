@@ -148,6 +148,10 @@ class Frame {
     return last_global_localization_state_;
   }
 
+  const pnc::ErrorCode GetPredictionErrorCode() const {
+    return local_view_.prediction_obstacles->error_code();
+  }
+
   const pnc::SteerInfo GetSteerInfo() const {
     if (local_view_.chassis_info != nullptr && 
         local_view_.chassis_info->has_steer_info()) {
