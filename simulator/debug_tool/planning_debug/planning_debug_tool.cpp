@@ -1093,13 +1093,21 @@ void DebugTool::PredictionObstaclesCallback(
 
 void DebugTool::PredictionLeadVehicleCallback(
     const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr) {
+  visualization_msgs::msg::MarkerArray marker_array;
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  marker_array.markers.push_back(clear_marker);
+
   if (!pre_lead_vehicle_) {
-    pre_lead_vehicle_ = std::make_unique<perception_em_msgs::msg::PredictionLeadVehicles>(*msg_ptr);
+    pre_lead_vehicle_ =
+        std::make_unique<perception_em_msgs::msg::PredictionLeadVehicles>(
+            *msg_ptr);
   } else {
     *pre_lead_vehicle_ = *msg_ptr;
   }
 
   if (!psm_state_) {
+    lead_vehicle_marker_pub_->publish(marker_array);
     return;
   }
 
@@ -1115,6 +1123,7 @@ void DebugTool::PredictionLeadVehicleCallback(
     }
   }
   if (!find) {
+    lead_vehicle_marker_pub_->publish(marker_array);
     return;
   }
 
@@ -1128,12 +1137,8 @@ void DebugTool::PredictionLeadVehicleCallback(
   double y = msg.global_localize_state.y;
   double theta = msg.global_localize_state.theta;
 
-  visualization_msgs::msg::MarkerArray marker_array;
-  // display tractor model
-  visualization_msgs::msg::Marker clear_marker;
-  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
-  marker_array.markers.push_back(clear_marker);
 
+  // display tractor model
   visualization_msgs::msg::Marker tractor_marker;
   // tractor_marker.header.frame_id = "local";
   tractor_marker.header.frame_id = "vehicle";
