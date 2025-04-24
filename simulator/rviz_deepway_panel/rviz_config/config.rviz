@@ -31,7 +31,6 @@ Visualization Manager:
       Name: EgoModel
       Namespaces:
         tractor: true
-        trailer: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -238,6 +237,7 @@ Visualization Manager:
       Namespaces:
         lead_vehicle: true
         lead_vehicle_trajectory: true
+        trailer: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -287,6 +287,18 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /prediction/debug_marker
+      Value: false
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: false
+      Name: OriginPlanningReflines
+      Namespaces:
+        {}
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /origin/pnc/debug_marker
       Value: false
   Enabled: true
   Global Options:
@@ -407,5 +419,5 @@ Window Geometry:
   Views:
     collapsed: true
   Width: 1848
-  X: 131
-  Y: 115
+  X: 325
+  Y: 157
