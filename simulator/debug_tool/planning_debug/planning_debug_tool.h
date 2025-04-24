@@ -126,6 +126,12 @@ class DebugTool : public rclcpp::Node {
             std::bind(&DebugTool::ReferenceLinesCallback, this,
                       std::placeholders::_1));
 
+    origin_ref_lines_sub_ =
+        this->create_subscription<planning_msgs::msg::ReferenceLines>(
+            "/origin/pnc/ref_lines", 10,
+            std::bind(&DebugTool::OriginReferenceLinesCallback, this,
+                      std::placeholders::_1));
+
     origin_planning_traj_sub_ =
         this->create_subscription<planning_msgs::msg::Planning>(
             "/origin/pnc/planning", 10,
@@ -220,6 +226,10 @@ class DebugTool : public rclcpp::Node {
     pub_debug_marker_ =
       this->create_publisher<visualization_msgs::msg::MarkerArray>(
           "/pnc/debug_marker", 10);
+
+    pub_origin_debug_marker_ =
+      this->create_publisher<visualization_msgs::msg::MarkerArray>(
+          "/origin/pnc/debug_marker", 10);
 
     pub_track_marker_ = 
       this->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -328,6 +338,9 @@ class DebugTool : public rclcpp::Node {
   void ReferenceLinesCallback(
       const planning_msgs::msg::ReferenceLines::SharedPtr msg);
 
+  void OriginReferenceLinesCallback(
+      const planning_msgs::msg::ReferenceLines::SharedPtr msg);
+
   void SensorparamCallback(
       const calibration_msgs::msg::TransForms::SharedPtr msg);
 
@@ -417,6 +430,7 @@ class DebugTool : public rclcpp::Node {
 
   rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
   rclcpp::Subscription<planning_msgs::msg::ReferenceLines>::SharedPtr ref_lines_sub_;
+  rclcpp::Subscription<planning_msgs::msg::ReferenceLines>::SharedPtr origin_ref_lines_sub_;
 
  // prls
   rclcpp::Subscription<
@@ -444,6 +458,9 @@ class DebugTool : public rclcpp::Node {
       chassis_overlay_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       pub_debug_marker_;
+
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      pub_origin_debug_marker_;
 
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       pub_track_marker_;
