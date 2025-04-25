@@ -138,6 +138,7 @@ DECLARE_bool(use_leader_history_data);
 // social vehicle following
 DECLARE_bool(force_follow_social_vehicle);
 DECLARE_bool(use_lane_center_line_follow_social_vehicle);
+DECLARE_bool(enable_trajectory_stitcher_for_vehicle_follow);
 
 // mass
 DECLARE_bool(is_fully_loaded);

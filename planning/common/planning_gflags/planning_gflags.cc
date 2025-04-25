@@ -200,6 +200,7 @@ DEFINE_bool(use_leader_history_data, true, "use leader history trajectory");
 // social vehicle following
 DEFINE_bool(force_follow_social_vehicle, false, "force follow social vehicle");
 DEFINE_bool(use_lane_center_line_follow_social_vehicle, false, "use lane center line to generate target vehicle following reference line");
+DEFINE_bool(enable_trajectory_stitcher_for_vehicle_follow, true, "enable trajectory stitcher for vehicle follow");
 
 // mass
 DEFINE_bool(is_fully_loaded, false, "Is the vehicle fully loaded?");
