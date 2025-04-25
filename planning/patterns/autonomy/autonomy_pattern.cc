@@ -94,7 +94,7 @@ Pattern::Status AutonomyPattern::Process(
   }
   if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW &&
       (!FLAGS_force_follow_social_vehicle &&
-       frame->GetGobalLocalizationState() !=
+       frame->GetPredictionErrorCode() !=
            pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
   }
