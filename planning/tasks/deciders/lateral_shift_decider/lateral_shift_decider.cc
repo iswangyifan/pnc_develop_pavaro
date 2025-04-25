@@ -159,6 +159,9 @@ void LateralShiftDecider::ShiftArbitration(
              << candidate_shift_distance << "), shift direction("
              << LateralShiftDirection(candidate_type) << ")";
       warnning_count_ = 0;
+    } else {
+      // reset target id
+      target_id_ = "";
     }
     return;
   } else if (lateral_shift_status.type() != LateralShiftStatus::NONE &&
