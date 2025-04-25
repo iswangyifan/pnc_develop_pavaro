@@ -487,19 +487,23 @@ void LatController::UpdateState(MpcSlDebug* const debug) {
                           matched_position_point_.path_point().theta());
 
   double theta_bias = 0.0;
-  if (!is_observer_initialized_) {
-    heading_angle_kalman_filter_.Reset(debug->mpc_l_error());
-    is_observer_initialized_ = true;
+  if (std::fabs(matched_position_point_.path_point().kappa()) <= 0.005) {
+    if (!is_observer_initialized_) {
+      heading_angle_kalman_filter_.Reset(debug->mpc_l_error());
+      is_observer_initialized_ = true;
+    } else {
+      VectorXd in_lat_err(1);
+      VectorXd in_v_sin_heading_err(1);
+      in_lat_err << debug->mpc_l_error();
+      in_v_sin_heading_err << pnc::TruckStateProvider::speed() * std::sin(delta_theta);
+      double out_v_sin_heading_err =
+          -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
+      theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
+      double theta_bias_limit = 1.5 / 180 * M_PI;
+      theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
+    }
   } else {
-    VectorXd in_lat_err(1);
-    VectorXd in_v_sin_heading_err(1);
-    in_lat_err << debug->mpc_l_error();
-    in_v_sin_heading_err << pnc::TruckStateProvider::speed() * std::sin(delta_theta);
-    double out_v_sin_heading_err =
-        -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
-    theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
-    double theta_bias_limit = 1.5 / 180 * M_PI;
-    theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
+    is_observer_initialized_ = false;
   }
   debug->set_lateral_error_rate(theta_bias);
 
