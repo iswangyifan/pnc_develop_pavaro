@@ -1014,7 +1014,7 @@ void DebugTool::PredictionObstaclesCallback(
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.pose.position.x = obstacle.position.x - x_1_;
     marker.pose.position.y = obstacle.position.y - y_1_;
-    marker.pose.position.z = obstacle.position.z;
+    marker.pose.position.z = 0.0;
     tf2::Quaternion temp_qua;
     temp_qua.setRPY(0.0, 0.0, obstacle.theta);
     marker.pose.orientation.x = temp_qua.x();
@@ -1023,7 +1023,7 @@ void DebugTool::PredictionObstaclesCallback(
     marker.pose.orientation.w = temp_qua.w();
     marker.scale.x = obstacle.length;  // obstacle.length;
     marker.scale.y = obstacle.width;   // obstacle.width;
-    marker.scale.z = obstacle.height;
+    marker.scale.z = 0.5;
     marker.color.a = 0.7;
     marker.color.r = 0.0;
     marker.color.g = 1.0;
@@ -1204,7 +1204,7 @@ void DebugTool::PredictionLeadVehicleCallback(
     trailer_marker.action = 0;
     trailer_marker.scale.x = trailer_length_;
     trailer_marker.scale.y = trailer_width_;
-    trailer_marker.scale.z = trailer_height_;
+    trailer_marker.scale.z = 0.5;
     trailer_marker.color.b = 1.0;
     trailer_marker.color.g = 1.0;
     trailer_marker.color.r = 0.0;
@@ -1316,7 +1316,7 @@ void DebugTool::EmObstaclesCallback(
     marker.pose.orientation.w = temp_qua.w();
     marker.scale.x = obstacle.length;  // obstacle.length;
     marker.scale.y = obstacle.width;   // obstacle.width;
-    marker.scale.z = obstacle.height;
+    marker.scale.z = 0.0;
     marker.color.a = 0.2;
     marker.color.r = 1.0;
     marker.color.g = 1.0;
