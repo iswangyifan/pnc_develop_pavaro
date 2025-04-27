@@ -129,13 +129,6 @@ void TargetVehicle::FindTargetVehicleByPosition() {
     double obs_x = obstacle->perception_obstacle().position().x();
     double obs_y = obstacle->perception_obstacle().position().y();
     double obs_heading = obstacle->perception_obstacle().heading();
-    if (obstacle->HasTrajectory() &&
-        obstacle->trajectory().trajectory_point_size() > 0) {
-      obs_x = obstacle->trajectory().trajectory_point(0).path_point().x();
-      obs_y = obstacle->trajectory().trajectory_point(0).path_point().y();
-      obs_heading =
-          obstacle->trajectory().trajectory_point(0).path_point().theta();
-    }
 
     pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
                                       &obs_x, &obs_y, &obs_heading);
@@ -183,13 +176,6 @@ void TargetVehicle::FindTargetVehicleByLane() {
     double obs_x = obstacle->perception_obstacle().position().x();
     double obs_y = obstacle->perception_obstacle().position().y();
     double obs_heading = obstacle->perception_obstacle().heading();
-    if (obstacle->HasTrajectory() &&
-        obstacle->trajectory().trajectory_point_size() > 0) {
-      obs_x = obstacle->trajectory().trajectory_point(0).path_point().x();
-      obs_y = obstacle->trajectory().trajectory_point(0).path_point().y();
-      obs_heading =
-          obstacle->trajectory().trajectory_point(0).path_point().theta();
-    }
     ego_ref_line_->XYToSL({obs_x, obs_y}, &obs_sl);
     auto ref_point = ego_ref_line_->GetReferencePoint(obs_sl.s());
     double heading_diff_to_ref_line =
