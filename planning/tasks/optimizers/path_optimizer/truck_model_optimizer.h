@@ -20,6 +20,7 @@
 #include "planning_status.pb.h"
 #include "common/planning_internal/planning_internal.h"
 #include "platoon/platoon_fsm.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace planning {
@@ -173,7 +174,12 @@ class TruckModelOptimizer {
 
   void CalculatePathBoundClear();
 
+  bool IsSlowLateralConvergenceRate();
+
  private:
+  bool is_slow_lateral_con_ = false;
+  double slow_lateral_con_start_time_ = 0.0;
+  pnc::ScenarioType last_scenario_type_ = pnc::ScenarioType::LANE_FOLLOW;
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
   LaneChangeStatus lane_change_status_;

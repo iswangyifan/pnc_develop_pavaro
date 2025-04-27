@@ -339,7 +339,30 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   ADEBUG << "Start Point: " << start_point.DebugString();
   ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
-  TrickLocalizeError();
+  is_slow_lateral_con_ = IsSlowLateralConvergenceRate();
+  if (!is_slow_lateral_con_) {
+    TrickLocalizeError();
+  }
+  last_init_l_ = init_state_(0);
+  last_scenario_type_ = internal_->planning_status().scenario_status().scenario_type();
+}
+
+bool TruckModelOptimizer::IsSlowLateralConvergenceRate() {
+  if ((last_scenario_type_ == pnc::ScenarioType::VEHICLE_FOLLOW &&
+           internal_->planning_status().scenario_status().scenario_type() == 
+              pnc::ScenarioType::PLATOON) || 
+      (last_scenario_type_ == pnc::ScenarioType::PLATOON &&
+           internal_->planning_status().scenario_status().scenario_type() == 
+               pnc::ScenarioType::VEHICLE_FOLLOW)) {
+    slow_lateral_con_start_time_ = pnc::Time::NowInSeconds();
+    AERROR << "start slow lateral convergence rate";
+    return true;
+  }
+  if (pnc::Time::NowInSeconds() -  slow_lateral_con_start_time_ < 5.0) {
+    AERROR << "Still slow lateral convergence rate. ";
+    return true;
+  }
+  return false;
 }
 
 void TruckModelOptimizer::TrickLocalizeError() {
@@ -405,8 +428,6 @@ void TruckModelOptimizer::TrickLocalizeError() {
       init_state_(0) = l;
     }
   }
-
-  last_init_l_ = init_state_(0);
 }
 
 double TruckModelOptimizer::CalculateLateralConvergenceRate() {
@@ -847,7 +868,11 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     tractor_ocp_qps_[i].b = tractor_dis_;
   }
 
-  double l_convergence_rate = CalculateLateralConvergenceRate();
+  double l_convergence_rate = 1.0;
+  if (is_slow_lateral_con_) {
+    l_convergence_rate = 0.1;
+  }
+  AERROR << "l_convergence_rate = " << l_convergence_rate;
 
   // cost function
   tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
