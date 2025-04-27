@@ -80,8 +80,7 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   }
   set_cruise_speed(FLAGS_default_cruise_speed);
 
-  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
-      internal_->planning_status().platooning_status().platoon_mode() == PlatoonMode::FOLLOW_MODE) {
+  if (PlatoonInstruction::Instance()->is_valid()) {
     double cruise_speed = PlatoonInstruction::Instance()->command().target_speed();
     set_cruise_speed(cruise_speed);
     AINFO << "编队模式-设置巡航车速: " << cruise_speed;
