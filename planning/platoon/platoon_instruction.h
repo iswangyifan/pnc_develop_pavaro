@@ -102,7 +102,7 @@ class PlatoonInstruction {
   
  private:
   PlatoonCommand command_;
-  bool is_valid_ = false;;
+  bool is_valid_ = false;
  private:
   PlatoonInstruction() {}
   DECLARE_SINGLETON(PlatoonInstruction)

@@ -54,6 +54,10 @@ class TargetVehicle {
 
   bool has_target_vehicle() { return has_target_vehicle_; }
 
+  const Obstacle* target_vehicle_obstacle() const {
+    return target_vehicle_;
+  }
+
  private:
   bool ChooseTargetVehicle(const std::list<ReferenceLine>& reference_lines);
 
