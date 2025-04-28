@@ -44,5 +44,5 @@ stage_config: {
       min_reference_line_remain_length: 20
       virtual_obstacle_stop_distance: 0.0
     }
-  }
+  }  
 }
