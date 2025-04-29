@@ -33,6 +33,10 @@ void LeadVehicleConversion(
   proto_ptr->mutable_global_localize_state()->set_y(msg.global_localize_state.y);
   proto_ptr->mutable_global_localize_state()->set_theta(msg.global_localize_state.theta);
 
+  proto_ptr->mutable_position()->set_x(msg.prediction_obstacle.perception_obstacle.position.x);
+  proto_ptr->mutable_position()->set_y(msg.prediction_obstacle.perception_obstacle.position.y);
+  proto_ptr->mutable_position()->set_theta(msg.prediction_obstacle.perception_obstacle.theta);
+
   ControlConversion(msg.control_command, proto_ptr->mutable_control_command());
 
   BrakeInfoConversion(msg.chassis_info, proto_ptr->mutable_brake_info());
