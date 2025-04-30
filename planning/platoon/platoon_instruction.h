@@ -18,6 +18,14 @@ class PlatoonInstruction {
  public:
   void Update(const pnc::PlatoonState& platoon_state,
               const pnc::LeadVehicles& lead_vehicles) {
+    if (platoon_state.state() == pnc::PlatoonState::OFF ||
+        platoon_state.state() == pnc::PlatoonState::REJECT ||
+        platoon_state.state() == pnc::PlatoonState::READY ||
+        platoon_state.state() == pnc::PlatoonState::FAILURE) {
+      is_valid_ = false;
+    } else {
+      is_valid_ = true;
+    }
     double target_speed = platoon_state.target_speed() > 0
                               ? platoon_state.target_speed() / 3.6
                               : FLAGS_default_cruise_speed;
@@ -59,8 +67,12 @@ class PlatoonInstruction {
            << ", emergency_light: " << command_.emergency_light();
   }
 
-  PlatoonCommand command() {
+  const PlatoonCommand command() const {
     return command_;
+  }
+
+  const bool is_valid() const {
+    return is_valid_;
   }
 
  private:
@@ -90,6 +102,7 @@ class PlatoonInstruction {
   
  private:
   PlatoonCommand command_;
+  bool is_valid_ = false;;
  private:
   PlatoonInstruction() {}
   DECLARE_SINGLETON(PlatoonInstruction)

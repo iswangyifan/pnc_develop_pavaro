@@ -261,7 +261,7 @@ default_task_config: {
   st_graph_decider_config {
     enabled: true
     boundary_buffer_l: 0.6
-    max_centric_acceleration_limit: 1.0
+    max_centric_acceleration_limit: 1.5
     minimal_kappa: 0.00001
     lowest_speed: 0.0
     static_obs_nudge_speed_ratio: 0.8

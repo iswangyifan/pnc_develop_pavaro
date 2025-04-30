@@ -1009,14 +1009,15 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
       lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
       lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
       lead_vehicle_traj_point.mutable_path_point()->set_theta(lead_traj_point.path_point().theta());
-      // ADEBUG << "lead_vehicle_traj_point.x=" << lead_vehicle_traj_point.path_point().x()
-      // << " y=" << lead_vehicle_traj_point.path_point().y();
+      // ADEBUG << "lead_vehicle_traj_point.x, pre_lead_vehicle_traj_point_x: " 
+      //        << lead_vehicle_traj_point.path_point().x() << ", "
+      //        << pre_lead_vehicle_traj_point_x;
 
-      if (std::abs(lead_vehicle_traj_point.path_point().x()-pre_lead_vehicle_traj_point_x) < 5.0 &&
-          LeadVehicle::Instance()->speed() > 16.67) {
-        ADEBUG << "lead veh traj far than planned path";
-        continue;
-      }
+      // if (std::abs(lead_vehicle_traj_point.path_point().x()-pre_lead_vehicle_traj_point_x) < 5.0 &&
+      //     LeadVehicle::Instance()->speed() > 16.67) {
+      //   ADEBUG << "lead veh traj far than planned path";
+      //   continue;
+      // }
 
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_vehicle_traj_point);
       // ADEBUG << "obs_box: " << obs_box.DebugString();
@@ -1098,6 +1099,9 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
           upper_s = lower_s + obs_box.length();
           upper_s = std::fmin(path_data_.TotalLength(), upper_s);
           upper_s = std::fmax(upper_s, lower_s);
+          if (upper_s >= path_data_.TotalLength()) {
+            break;
+          }
           if (find_low && find_up) {
             ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s, lower_s: " << upper_s << ", " << lower_s;
             lower_st_points->emplace_back(STPoint(lower_s, traj_point_time));

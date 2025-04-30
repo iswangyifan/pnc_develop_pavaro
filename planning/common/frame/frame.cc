@@ -17,6 +17,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/projection_tool/projection_tool.h"
 #include "common/gflags/global_gflags.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -29,10 +30,11 @@ bool Frame::can_see_traffic_light_ = false;
 bool Frame::set_cruise_speed_for_traffic_light_ = false;
 pnc::HNPStatus::Status Frame::last_hnp_work_status_;
 bool Frame::start_hnp_near_destination_ = false;
+pnc::GlobalLocalizeState Frame::last_global_localization_state_;
 
 bool Frame::Init(const double current_timestamp,
                  const pnc::TruckState& truck_state,
-                 const std::list<ReferenceLine>& reference_lines,
+                 std::list<ReferenceLine>& reference_lines,
                  const LocalView& local_view,
                  const std::shared_ptr<PlanningInternal> internal,
                  const bool is_replan,
@@ -50,6 +52,16 @@ bool Frame::Init(const double current_timestamp,
   if (!InitFrameData()) {
     return false;
   }
+
+  if (local_view_.prediction_obstacles->error_code() ==
+          pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW ||
+      FLAGS_force_follow_social_vehicle) {
+    TargetVehicle::Instance()->UpdateInfo(reference_lines, obstacles_.Items());
+  } else {
+    TargetVehicle::Instance()->Reset();
+  }
+  last_global_localization_state_ = local_view_.localization->global_state();
+
   if (!BuildReferenceLineInfo(reference_lines)) {
     return false;
   }
@@ -171,14 +183,21 @@ bool Frame::BuildReferenceLineInfo(
   double ego_lane_length = 0.0;
   pnc::SLPoint truck_sl;
   bool has_lead_vehicle_ref_line = false;
+  bool has_target_vehicle_ref_line = false;
   for (const auto& reference_line_info : reference_line_infos_) {
-    if (reference_line_info->reference_line().platoon_property().type ==
-            planning::PlatooningRefLineProperty::Type::
-                LEADING_VEHICLE_CRUISE_PATH ||
-        reference_line_info->reference_line().platoon_property().type ==
-            planning::PlatooningRefLineProperty::Type::
-                LEADING_VEHICLE_LANE_CHANGE_PATH) {
-      has_lead_vehicle_ref_line = true;
+    auto type = reference_line_info->reference_line().platoon_property().type;
+    if (type == planning::PlatooningRefLineProperty::Type::
+                    LEADING_VEHICLE_CRUISE_PATH ||
+        type == planning::PlatooningRefLineProperty::Type::
+                    LEADING_VEHICLE_LANE_CHANGE_PATH ||
+        type == planning::PlatooningRefLineProperty::Type::
+                    SOCIAL_VEHICLE_CRUISE_PATH) {
+      if (type == planning::PlatooningRefLineProperty::Type::
+                      SOCIAL_VEHICLE_CRUISE_PATH) {
+        has_target_vehicle_ref_line = true;
+      } else {
+        has_lead_vehicle_ref_line = true;
+      }
       continue;
     }
     if (!reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl)) {
@@ -305,7 +324,8 @@ bool Frame::BuildReferenceLineInfo(
 
   ADEBUG << "Ego lane id: " << ego_lane_id_;
 
-  return !ego_lane_id_.empty() || has_lead_vehicle_ref_line;
+  return !ego_lane_id_.empty() || has_lead_vehicle_ref_line ||
+         has_target_vehicle_ref_line;
 }
 
 const std::shared_ptr<ReferenceLineInfo> Frame::FindDriveReferenceLineInfo() {
@@ -405,15 +425,17 @@ void Frame::CalculationReferenceLineInfo() {
   if (ego_lane_id_.empty()) {
     ADEBUG << "cannot find ego lane id";
     for (auto const& reference_line_info : reference_line_infos_) {
-      if (reference_line_info->reference_line().platoon_property().type ==
-              planning::PlatooningRefLineProperty::Type::
-                  LEADING_VEHICLE_CRUISE_PATH ||
-          reference_line_info->reference_line().platoon_property().type ==
-              planning::PlatooningRefLineProperty::Type::
-                  LEADING_VEHICLE_LANE_CHANGE_PATH) {
+      auto type = reference_line_info->reference_line().platoon_property().type;
+      if (type == planning::PlatooningRefLineProperty::Type::
+                      LEADING_VEHICLE_CRUISE_PATH ||
+          type == planning::PlatooningRefLineProperty::Type::
+                      LEADING_VEHICLE_LANE_CHANGE_PATH) {
         ADEBUG << "found leading vehicle reference line";
         platoon_leader_reference_line_info_ = reference_line_info;
-        break;
+      } else if (type == planning::PlatooningRefLineProperty::Type::
+                             SOCIAL_VEHICLE_CRUISE_PATH) {
+        ADEBUG << "found social target vehicle reference line";
+        social_target_vehicle_reference_line_info_ = reference_line_info;
       }
     }
     return;
@@ -466,13 +488,16 @@ void Frame::CalculationReferenceLineInfo() {
   left_left_reference_line_info_ = nullptr;
   right_right_reference_line_info_ = nullptr;
   for (auto const& reference_line_info : reference_line_infos_) {
-    if (reference_line_info->reference_line().platoon_property().type ==
-            planning::PlatooningRefLineProperty::Type::
-                LEADING_VEHICLE_CRUISE_PATH ||
-        reference_line_info->reference_line().platoon_property().type ==
-            planning::PlatooningRefLineProperty::Type::
-                LEADING_VEHICLE_LANE_CHANGE_PATH) {
+    auto type = reference_line_info->reference_line().platoon_property().type;
+    if (type == planning::PlatooningRefLineProperty::Type::
+                    LEADING_VEHICLE_CRUISE_PATH ||
+        type == planning::PlatooningRefLineProperty::Type::
+                    LEADING_VEHICLE_LANE_CHANGE_PATH) {
       platoon_leader_reference_line_info_ = reference_line_info;
+    }
+    if (type ==
+        planning::PlatooningRefLineProperty::Type::SOCIAL_VEHICLE_CRUISE_PATH) {
+      social_target_vehicle_reference_line_info_ = reference_line_info;
     }
     if (reference_line_info->reference_line().id() == left_lane_id) {
       left_reference_line_info_ = reference_line_info;
@@ -1036,6 +1061,18 @@ void Frame::TrafficLightDecider() {
         planning::util::BuildStopDecision(
             obstacle, platoon_stop_line_center_sl.s(), stop_distance,
             platoon_leader_reference_line_info_);
+      }
+    }
+    if (social_target_vehicle_reference_line_info_ != nullptr) {
+      pnc::SLPoint target_vehicel_stop_line_center_sl;
+      if (!social_target_vehicle_reference_line_info_->reference_line().XYToSL(
+              std::get<2>(nearest_stop_line_),
+              &target_vehicel_stop_line_center_sl)) {
+        ADEBUG << "XYToSL in target vehicel reference line failed.";
+      } else {
+        planning::util::BuildStopDecision(
+            obstacle, target_vehicel_stop_line_center_sl.s(), stop_distance,
+            social_target_vehicle_reference_line_info_);
       }
     }
   }

@@ -30,6 +30,7 @@ DECLARE_string(scenario_emergency_stop_config_file);
 DECLARE_string(scenario_ramp_config_file);
 DECLARE_string(scenario_platoon_config_file);
 DECLARE_string(scenario_interactive_config_file);
+DECLARE_string(scenario_vehicle_follow_config_file);
 
 // scenario condition
 DECLARE_double(ramp_in_distance_threshold);
@@ -133,6 +134,11 @@ DECLARE_double(default_following_safe_distance);
 DECLARE_double(min_following_time_headway);
 DECLARE_double(max_following_time_headway);
 DECLARE_bool(use_leader_history_data);
+
+// social vehicle following
+DECLARE_bool(force_follow_social_vehicle);
+DECLARE_bool(use_lane_center_line_follow_social_vehicle);
+DECLARE_bool(enable_trajectory_stitcher_for_vehicle_follow);
 
 // mass
 DECLARE_bool(is_fully_loaded);

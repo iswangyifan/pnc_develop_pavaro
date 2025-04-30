@@ -489,6 +489,8 @@ class DebugTool : public rclcpp::Node {
   double v_1_ = 0.0;
   double a_1_ = 0.0;
 
+  int prediction_error_code_ = 0;
+
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;

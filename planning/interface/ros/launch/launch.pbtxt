@@ -46,6 +46,13 @@
     {
         base_location: "find-pkg-share"
         package: "pnc_configs_package"
+        param_name: "scenario_vehicle_follow_config_file"
+        param_value: "planning/scenarios/vehicle_follow_scenario_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
         param_name: "scenario_interactive_stop_config_file"
         param_value: "planning/scenarios/interactive_scenario_config.pb.txt" 
     },

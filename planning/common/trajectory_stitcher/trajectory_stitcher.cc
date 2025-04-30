@@ -17,6 +17,7 @@ namespace planning {
 std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory (
     const pnc::TruckState& truck_state, 
     const pnc::HNPStatus* const hnp_status,
+    const pnc::GlobalLocalizeState& global_loc_state,
     const double current_timestamp,
     const double planning_cycle_time, 
     const PublishableTrajectory* prev_trajectory,
@@ -48,7 +49,17 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   //   AINFO << "replan for nor not in auto driving mode.";
   //   return ComputeReinitStitchingTrajectory(truck_state);
   // }
-  
+
+  if ((!FLAGS_enable_trajectory_stitcher_for_vehicle_follow &&
+       global_loc_state == pnc::GlobalLocalizeState::AHRS_WAIT_GPS) ||
+      global_loc_state == pnc::GlobalLocalizeState::AHRS_INITIALIZING ||
+      global_loc_state == pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT) {
+    AINFO << "replan for bad localization";
+    *replan = true;
+    *replan_reason = "bad_localiztion";
+    return ComputeReinitStitchingTrajectory(truck_state);
+  }
+
   const double veh_relative_time = 
       current_timestamp - prev_trajectory->header_time();
   // size_t prev_trajectory_size = prev_trajectory->NumOfPoints();

@@ -38,7 +38,7 @@ class Frame {
 
   bool Init(const double current_timestamp,
             const pnc::TruckState& truck_state,
-            const std::list<ReferenceLine>& reference_lines,
+            std::list<ReferenceLine>& reference_lines,
             const LocalView& local_view,
             const std::shared_ptr<PlanningInternal> internal,
             const bool is_replan,
@@ -103,6 +103,10 @@ class Frame {
     return platoon_leader_reference_line_info_;
   }
 
+  std::shared_ptr<ReferenceLineInfo> GetSocialTargetVehicleReferenceLineInfo() {
+    return social_target_vehicle_reference_line_info_;
+  }
+
   const std::shared_ptr<ReferenceLineInfo> FindDriveReferenceLineInfo();
 
   const std::vector<const Obstacle*> obstacles() const;
@@ -136,8 +140,20 @@ class Frame {
     return last_hnp_work_status_;
   }
 
+  const pnc::GlobalLocalizeState GetGobalLocalizationState() const {
+    return local_view_.localization->global_state();
+  }
+
+  const pnc::GlobalLocalizeState GetLastGobalLocalizationState() const {
+    return last_global_localization_state_;
+  }
+
+  const pnc::ErrorCode GetPredictionErrorCode() const {
+    return local_view_.prediction_obstacles->error_code();
+  }
+
   const pnc::SteerInfo GetSteerInfo() const {
-    if (local_view_.chassis_info != nullptr &&
+    if (local_view_.chassis_info != nullptr && 
         local_view_.chassis_info->has_steer_info()) {
       return local_view_.chassis_info->steer_info();
     } else {
@@ -195,6 +211,7 @@ class Frame {
   std::shared_ptr<ReferenceLineInfo> left_left_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> right_right_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> platoon_leader_reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> social_target_vehicle_reference_line_info_ = nullptr;
 
   std::list<std::shared_ptr<ReferenceLineInfo>>
       prioritized_reference_line_info_ptrs_;
@@ -218,6 +235,7 @@ class Frame {
   static pnc::HNPStatus::Status last_hnp_work_status_;
   static bool start_hnp_near_destination_;
   bool is_near_destination_ = false;
+  static pnc::GlobalLocalizeState last_global_localization_state_;
 
   IndexedFollowVehicles follow_vehicles_;
 };

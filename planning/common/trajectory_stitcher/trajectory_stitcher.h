@@ -10,6 +10,7 @@
 #include "common/trajectory/publishable_trajectory.h"
 #include "truck_state.pb.h"
 #include "hnp_status.pb.h"
+#include "localization.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -20,6 +21,7 @@ class TrajectoryStitcher {
   static std::vector<pnc::TrajectoryPoint> ComputeStitchingTrajectory (
       const pnc::TruckState& truck_state, 
       const pnc::HNPStatus* const hnp_status,
+      const pnc::GlobalLocalizeState& global_loc_state,
       const double current_timestamp,
       const double planning_cycle_time, 
       const PublishableTrajectory* prev_trajectory,
