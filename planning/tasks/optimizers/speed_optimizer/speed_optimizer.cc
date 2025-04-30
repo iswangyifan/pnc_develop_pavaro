@@ -355,10 +355,12 @@ bool SpeedOptimizer::Process(
           double s_obs =
               st_boundary.bottom_left_point().s() - st_boundary.longitudinal_distance_buffer();
           double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
-          double s_max_approach = std::max(s_obs - (safe_distance + v * thw), 0.1); // 20 - 40 = -20
+          double s_max_approach = std::max(s_obs - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
           double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
+          ADEBUG << "v, v_obs, s_obs, safe_distance + v * thw: " 
+                 << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance + v * thw;
           ADEBUG << "dec_safe: " << dec_safe;
-          if (dec_safe < -2.0) {
+          if (dec_safe < -3.0) {
             AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
             is_dangerous = true;
           }

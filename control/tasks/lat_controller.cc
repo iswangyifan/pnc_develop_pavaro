@@ -347,8 +347,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // wheel base
   wheel_base_ = truck_param_.tractor_config().wheel_base();
-  // wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
-  //     pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed());
+  double v_temp = pnc::TruckStateProvider::speed();
+  v_temp = pnc::Clamp(v_temp, 1.0, 20.0);
+  wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
+      v_temp * v_temp);
 
   // real steer angle
   real_steering_angle_ =
@@ -487,36 +489,37 @@ void LatController::UpdateState(MpcSlDebug* const debug) {
                           matched_position_point_.path_point().theta());
 
   double theta_bias = 0.0;
-  if (std::fabs(matched_position_point_.path_point().kappa()) <= 0.005) {
-    if (!is_observer_initialized_) {
-      heading_angle_kalman_filter_.Reset(debug->mpc_l_error());
-      is_observer_initialized_ = true;
-    } else {
-      VectorXd in_lat_err(1);
-      VectorXd in_v_sin_heading_err(1);
-      in_lat_err << debug->mpc_l_error();
-      in_v_sin_heading_err << pnc::TruckStateProvider::speed() * std::sin(delta_theta);
-      double out_v_sin_heading_err =
-          -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
-      theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
-      double theta_bias_limit = 1.5 / 180 * M_PI;
-      theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
-    }
-  } else {
-    is_observer_initialized_ = false;
-  }
+  // if (std::fabs(matched_position_point_.path_point().kappa()) <= 0.005) {
+  //   if (!is_observer_initialized_) {
+  //     heading_angle_kalman_filter_.Reset(debug->mpc_l_error());
+  //     is_observer_initialized_ = true;
+  //   } else {
+  //     VectorXd in_lat_err(1);
+  //     VectorXd in_v_sin_heading_err(1);
+  //     in_lat_err << debug->mpc_l_error();
+  //     in_v_sin_heading_err << pnc::TruckStateProvider::speed() * std::sin(delta_theta);
+  //     double out_v_sin_heading_err =
+  //         -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
+  //     theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
+  //     double theta_bias_limit = 1.5 / 180 * M_PI;
+  //     theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
+  //   }
+  // } else {
+  //   is_observer_initialized_ = false;
+  // }
   debug->set_lateral_error_rate(theta_bias);
 
   delta_theta = delta_theta + theta_bias;
 
-  delta_theta = heading_error_mean_filter_.Update(delta_theta);
+  // delta_theta = heading_error_mean_filter_.Update(delta_theta);
   debug->set_heading_error(delta_theta);
 
   matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = delta_theta;
   matrix_state_(2, 0) = real_steering_angle_;
 
-  // ADEBUG << "init matrix_state_: " << matrix_state_;
+  ADEBUG << "l, theta, delta_real: " 
+         << debug->mpc_l_error() << ", " << delta_theta * 180 / M_PI << ", " << real_steering_angle_;
 }
 
 void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
@@ -626,22 +629,22 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
       std::sin(matched_position_point_.path_point().theta());
 
   double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
-  lateral_error = lateral_error_mean_filter_.Update(lateral_error);
+  // lateral_error = lateral_error_mean_filter_.Update(lateral_error);
   debug->set_mpc_l_error(lateral_error);
 
   ADEBUG << "s, v, l, theta: " 
          << debug->mpc_s_error() << "m, "
          << debug->speed_error() << "m/s, "
          << lateral_error << "m, "
-         << -matched_position_point_.path_point().theta() * 180 / M_PI << "deg";
+         << heading_error * 180 / M_PI << "deg";
 
   // lateral performance analysis
   double lateral_error_rate =
       pnc::TruckStateProvider::speed() *
-      std::sin(-matched_position_point_.path_point().theta());
+      std::sin(heading_error);
   double lateral_acceleration =
       pnc::TruckStateProvider::acceleration() *
-      std::sin(-matched_position_point_.path_point().theta());
+      std::sin(heading_error);
   double lateral_jerk =
       (lateral_acceleration - pre_lateral_acceleration_) / FLAGS_control_period;
   pre_lateral_acceleration_ = lateral_acceleration;
