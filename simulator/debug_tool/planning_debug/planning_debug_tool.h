@@ -522,6 +522,9 @@ class DebugTool : public rclcpp::Node {
   Statistics current_statistics_;
   uint64_t speed_sequence_num_ = 0;
   uint64_t position_sequence_num_ = 0;
+  double ego_local_loc_x_ = 0.0;
+  double ego_local_loc_y_ = 0.0;
+  double ego_local_loc_theta_ = 0.0;
 };
 
 inline std::string ToObsTypeString(int val) {
