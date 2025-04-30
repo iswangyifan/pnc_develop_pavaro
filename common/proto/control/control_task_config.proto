@@ -5,6 +5,7 @@ package deepway.control;
 import "gain_scheduler_config.proto";
 import "leadlag_config.proto";
 import "mpc_solver_config.proto";
+import "pid_conf.proto";
 
 message MpcOptimizerConfig {
   optional double weight_x = 1;
@@ -178,6 +179,99 @@ message MpcSlOptimizerConfig {
   optional bool enable_ref_acc_limit = 53;
   optional double ref_acc_low_pass_cutoff_freq = 54;
   optional int32 ref_acc_mean_window = 55;
+}
+
+message LonControllerConfig {
+  optional double ts = 1;  // longitudinal controller sampling time
+
+  optional double brake_deadzone = 2;
+  optional double throttle_deadzone = 3;
+  optional double speed_controller_input_limit = 4;
+  optional double station_error_limit = 5;
+  optional double preview_window = 6;
+  optional double standstill_acceleration = 7;
+  optional int32 fullstop_in_count_threshold = 8;
+  optional int32 fullstop_out_count_threshold = 9;
+  optional double acceleration_observer_damp_ratio = 19;
+  optional double acceleration_observer_cut_freq = 20;
+
+  optional PidConf station_pid_conf = 10;
+  optional PidConf low_speed_pid_conf = 11;
+  optional PidConf high_speed_pid_conf = 12;
+  optional double switch_speed = 13;  // low/high speed controller switch speed
+  optional PidConf reverse_station_pid_conf = 14;
+  optional PidConf reverse_speed_pid_conf = 15;
+  optional int32 pitch_angle_filter_cutoff_freq = 16;
+
+  optional GainScheduler speed_kp_vel_scheduler = 17;
+}
+
+message LatControllerConfig {
+  optional bool enable_mpc_sl_optimizer_task = 1;
+  optional MpcSolverConfig solver_config = 2;
+
+  optional double weight_lat_error = 3;
+  optional double weight_heading_error = 4;
+  optional double weight_lon_error = 5;
+  optional double weight_speed_error = 6;
+  optional double weight_lat_f = 7;
+  optional double weight_heading_f = 8;
+  optional double weight_lon_f = 9;
+  optional double weight_speed_f = 10;
+
+  optional double weight_a = 11;
+  optional double weight_steer = 12;
+  optional double weight_jerk = 13;
+  optional double weight_steer_rate = 14;
+
+  optional double delta_lat = 15;
+  optional double delta_heading = 16;
+  optional double delta_lon = 17;
+  optional double delta_speed = 18;
+  optional double delta_steer = 19;
+  optional bool enable_delayed_model = 20;
+  optional double vehicle_jerk_limit = 21;
+
+  optional GainScheduler lat_err_gain_scheduler = 22;
+  optional GainScheduler heading_gain_scheduler = 23;
+  optional GainScheduler station_gain_scheduler = 24;
+  optional GainScheduler speed_gain_scheduler = 25;
+
+  optional GainScheduler steer_weight_gain_scheduler = 26;
+  optional GainScheduler steer_rate_weight_gain_scheduler = 27;
+
+  optional double steering_input_delay = 28;
+  optional double acceleration_input_delay = 29;
+  optional double steering_tau = 30;
+  optional GainScheduler mpc_ts_gain_scheduler = 31;
+  optional double admissible_position_error = 32;
+  optional double admissible_yaw_error = 33;
+  optional bool enable_control_reference = 34;
+  optional bool enable_steering_input_delay_compensation = 35;
+
+  optional double reference_acc_threshold = 36;
+  optional double reference_acc_gain = 37;
+  optional double kappa_threshold = 38;
+  optional double kappa_steer_gain = 39;
+  optional double kappa_lateral_gain = 40;
+  optional double decelerate_threshold = 41;
+  optional double decelerate_station_gain = 42;
+  optional GainScheduler steer_bound_gain_scheduler = 43;
+  optional GainScheduler steer_rate_bound_gain_scheduler = 44;
+  optional GainScheduler kappa_lateral_gain_scheduler = 45;
+  optional GainScheduler kappa_steer_gain_scheduler = 46;
+  optional GainScheduler acceleration_weight_gain_scheduler = 47;
+
+  optional bool enable_ref_acc_low_pass = 51;
+  optional bool enable_ref_acc_mean = 52;
+  optional bool enable_ref_acc_limit = 53;
+  optional double ref_acc_low_pass_cutoff_freq = 54;
+  optional int32 ref_acc_mean_window = 55;
+
+  optional double weight_steer_real = 56;
+  optional double weight_steer_real_f = 57;
+
+  optional GainScheduler steer_real_gain_scheduler = 58;
 }
 
 message MassIdentificationConfig {

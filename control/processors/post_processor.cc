@@ -10,6 +10,8 @@
 #include "common/time/time.h"
 #include "math.h"
 
+#include "common/gflags/global_gflags.h"
+
 namespace deepway {
 namespace control {
 
@@ -125,20 +127,21 @@ bool PostProcessor::Proc(const LocalView &local_view,
 void PostProcessor::ControlVisualization(
     ControlCommand *const control_command) {
   auto resample_trajectory =
-      control_command->debug().mpc_debug().resample_trajectory();
+      control_command->debug().mpc_sl_debug().resample_trajectory();
   auto predicted_trajectory =
-      control_command->debug().mpc_debug().predicted_trajectory();
+      control_command->debug().mpc_sl_debug().predicted_trajectory();
   if (predicted_trajectory.size() < 1) {
     return;
   }
 
   control_command->mutable_visualization_debug()->Clear();
   // x and y position
+  ADEBUG << "xy plot";
   pnc::Chart *chart_x_y =
       control_command->mutable_visualization_debug()->add_charts();
   chart_x_y->set_title("x_y_resample_vs_predicted");
-  chart_x_y->mutable_options()->mutable_x()->set_min(-1.0);
-  chart_x_y->mutable_options()->mutable_x()->set_max(15.0);
+  chart_x_y->mutable_options()->mutable_x()->set_min(-10.0);
+  chart_x_y->mutable_options()->mutable_x()->set_max(50.0);
   chart_x_y->mutable_options()->mutable_x()->set_label_string("x(m)");
   chart_x_y->mutable_options()->mutable_y()->set_min(-1.0);
   chart_x_y->mutable_options()->mutable_y()->set_max(1.0);
@@ -149,28 +152,49 @@ void PostProcessor::ControlVisualization(
   (*line_resample->mutable_properties())["color"] = "k";
   for (const auto &pt : resample_trajectory) {
     pnc::Point2D *point2d = line_resample->add_point();
-    point2d->set_x(pt.path_point().x());
-    point2d->set_y(pt.path_point().y());
+    if (FLAGS_use_utm_coordinate) {
+      double dx = pt.path_point().x() - pnc::TruckStateProvider::tractor_x();
+      double dy = pt.path_point().y() - pnc::TruckStateProvider::tractor_y();
+      double theta = - pnc::TruckStateProvider::tractor_heading();
+      double rotated_dx = dx * std::cos(theta) - dy * std::sin(theta);
+      double rotated_dy = dx * std::sin(theta) + dy * std::cos(theta);
+      point2d->set_x(rotated_dx);
+      point2d->set_y(rotated_dy);
+    } else {
+      point2d->set_x(pt.path_point().x());
+      point2d->set_y(pt.path_point().y());
+    }
   }
   pnc::Line *line_predicted = chart_x_y->add_line();
   line_predicted->set_label("predicted");
   (*line_predicted->mutable_properties())["color"] = "r";
   for (const auto &pt : predicted_trajectory) {
     pnc::Point2D *point2d = line_predicted->add_point();
-    point2d->set_x(pt.path_point().x());
-    point2d->set_y(pt.path_point().y());
+    if (FLAGS_use_utm_coordinate) {
+      double dx = pt.path_point().x() - pnc::TruckStateProvider::tractor_x();
+      double dy = pt.path_point().y() - pnc::TruckStateProvider::tractor_y();
+      double theta = - pnc::TruckStateProvider::tractor_heading();
+      double rotated_dx = dx * std::cos(theta) - dy * std::sin(theta);
+      double rotated_dy = dx * std::sin(theta) + dy * std::cos(theta);
+      point2d->set_x(rotated_dx);
+      point2d->set_y(rotated_dy);
+    } else {
+      point2d->set_x(pt.path_point().x());
+      point2d->set_y(pt.path_point().y());
+    }
   }
 
   // theta
+  ADEBUG << "theta plot";
   pnc::Chart *chart_theta =
       control_command->mutable_visualization_debug()->add_charts();
   chart_theta->set_title("theta_resample_vs_predicted");
   chart_theta->mutable_options()->mutable_x()->set_min(-0.3);
-  chart_theta->mutable_options()->mutable_x()->set_max(2.1);
+  chart_theta->mutable_options()->mutable_x()->set_max(3.1);
   chart_theta->mutable_options()->mutable_x()->set_label_string("t(s)");
-  chart_theta->mutable_options()->mutable_y()->set_label_string("heading(rad)");
-  chart_theta->mutable_options()->mutable_y()->set_min(-1.0);
-  chart_theta->mutable_options()->mutable_y()->set_max(1.0);
+  chart_theta->mutable_options()->mutable_y()->set_label_string("heading(deg)");
+  chart_theta->mutable_options()->mutable_y()->set_min(-180.0);
+  chart_theta->mutable_options()->mutable_y()->set_max(180.0);
 
   pnc::Line *line_resample_theta = chart_theta->add_line();
   line_resample_theta->set_label("resample");
@@ -180,122 +204,142 @@ void PostProcessor::ControlVisualization(
   (*line_predicted_theta->mutable_properties())["color"] = "r";
 
   for (int i = 0; i < predicted_trajectory.size(); i++) {
+    if (i == 0) {
+      chart_theta->mutable_options()->mutable_y()->set_min(
+          resample_trajectory[i].path_point().theta() * 180 / M_PI - 3);
+      chart_theta->mutable_options()->mutable_y()->set_max(
+          predicted_trajectory[i].path_point().theta() * 180 / M_PI + 3);
+    }
     pnc::Point2D *point2d = line_resample_theta->add_point();
     point2d->set_x(predicted_trajectory[i].relative_time());
-    point2d->set_y(resample_trajectory[i].path_point().theta());
+    point2d->set_y(resample_trajectory[i].path_point().theta() * 180 / M_PI);
 
     pnc::Point2D *point = line_predicted_theta->add_point();
     point->set_x(predicted_trajectory[i].relative_time());
-    point->set_y(predicted_trajectory[i].path_point().theta());
+    point->set_y(predicted_trajectory[i].path_point().theta() * 180 / M_PI);
   }
 
-  // speed
-  pnc::Chart *chart_speed =
+  // steer
+  double wheel_base = truck_param_.tractor_config().wheel_base();
+  wheel_base *= (1 + 0.001 *
+      pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed());
+
+  pnc::Chart *chart_steer =
       control_command->mutable_visualization_debug()->add_charts();
-  chart_speed->set_title("speed_resample_vs_predicted");
-  chart_speed->mutable_options()->mutable_x()->set_min(-0.3);
-  chart_speed->mutable_options()->mutable_x()->set_max(2.1);
-  chart_speed->mutable_options()->mutable_x()->set_label_string("t(s)");
-  chart_speed->mutable_options()->mutable_y()->set_label_string("speed(m/s)");
-  const double max_speed =
-      resample_trajectory[0].v() >
-              resample_trajectory[resample_trajectory.size() - 1].v()
-          ? resample_trajectory[0].v()
-          : resample_trajectory[resample_trajectory.size() - 1].v();
-  const double min_speed =
-      resample_trajectory[0].v() <
-              resample_trajectory[resample_trajectory.size() - 1].v()
-          ? resample_trajectory[0].v()
-          : resample_trajectory[resample_trajectory.size() - 1].v();
-  chart_speed->mutable_options()->mutable_y()->set_min(min_speed - 2.0);
-  chart_speed->mutable_options()->mutable_y()->set_max(max_speed + 2.0);
+  chart_steer->set_title("steer_resample_vs_predicted");
+  chart_steer->mutable_options()->mutable_x()->set_min(0);
+  chart_steer->mutable_options()->mutable_x()->set_max(3.1);
+  chart_steer->mutable_options()->mutable_x()->set_label_string("t(s)");
+  chart_steer->mutable_options()->mutable_y()->set_label_string("steer(deg)");
+  chart_steer->mutable_options()->mutable_y()->set_min(-800.0);
+  chart_steer->mutable_options()->mutable_y()->set_max(800.0);
 
-  pnc::Line *line_resample_speed = chart_speed->add_line();
-  line_resample_speed->set_label("resample");
-  (*line_resample_speed->mutable_properties())["color"] = "k";
-
-  pnc::Line *line_predicted_speed = chart_speed->add_line();
-  line_predicted_speed->set_label("predicted");
-  (*line_predicted_speed->mutable_properties())["color"] = "r";
+  pnc::Line *line_resample_steer = chart_steer->add_line();
+  line_resample_steer->set_label("resample");
+  (*line_resample_steer->mutable_properties())["color"] = "k";
+  pnc::Line *line_predicted_steer = chart_steer->add_line();
+  line_predicted_steer->set_label("predicted");
+  (*line_predicted_steer->mutable_properties())["color"] = "r";
 
   for (int i = 0; i < predicted_trajectory.size(); i++) {
-    pnc::Point2D *point2d = line_resample_speed->add_point();
+    if (i == 0) {
+      chart_steer->mutable_options()->mutable_y()->set_min(
+          std::atan(wheel_base * resample_trajectory[i].path_point().kappa()) * 
+        180 / M_PI * truck_param_.tractor_config().steer_ratio() - 3);
+      chart_steer->mutable_options()->mutable_y()->set_max(
+          std::atan(wheel_base * resample_trajectory[i].path_point().kappa()) * 
+        180 / M_PI * truck_param_.tractor_config().steer_ratio() + 3);
+    }
+    pnc::Point2D *point2d = line_resample_steer->add_point();
     point2d->set_x(predicted_trajectory[i].relative_time());
-    point2d->set_y(resample_trajectory[i].v());
+    point2d->set_y(std::atan(wheel_base * resample_trajectory[i].path_point().kappa()) * 
+        180 / M_PI * truck_param_.tractor_config().steer_ratio());
 
-    pnc::Point2D *point = line_predicted_speed->add_point();
+    pnc::Point2D *point = line_predicted_steer->add_point();
     point->set_x(predicted_trajectory[i].relative_time());
-    point->set_y(predicted_trajectory[i].v());
+    point->set_y(std::atan(wheel_base * predicted_trajectory[i].path_point().kappa()) * 
+        180 / M_PI * truck_param_.tractor_config().steer_ratio());
   }
 
-  // acceleration
-  pnc::Chart *chart_acceleration =
-      control_command->mutable_visualization_debug()->add_charts();
-  chart_acceleration->set_title("acceleration_resample_vs_predicted");
-  chart_acceleration->mutable_options()->mutable_x()->set_min(-0.3);
-  chart_acceleration->mutable_options()->mutable_x()->set_max(2.1);
-  chart_acceleration->mutable_options()->mutable_x()->set_label_string("t(s)");
-  chart_acceleration->mutable_options()->mutable_y()->set_label_string(
-      "acceleration(m/s2)");
-  const double max_acc =
-      resample_trajectory[1].a() >
-              resample_trajectory[resample_trajectory.size() - 1].a()
-          ? resample_trajectory[1].a()
-          : resample_trajectory[resample_trajectory.size() - 1].a();
-  const double min_acc =
-      resample_trajectory[1].a() <
-              resample_trajectory[resample_trajectory.size() - 1].a()
-          ? resample_trajectory[1].a()
-          : resample_trajectory[resample_trajectory.size() - 1].a();
-  chart_acceleration->mutable_options()->mutable_y()->set_min(min_acc - 0.5);
-  chart_acceleration->mutable_options()->mutable_y()->set_max(max_acc + 0.5);
+  // // speed
+  // pnc::Chart *chart_speed =
+  //     control_command->mutable_visualization_debug()->add_charts();
+  // chart_speed->set_title("speed_resample_vs_predicted");
+  // chart_speed->mutable_options()->mutable_x()->set_min(-0.3);
+  // chart_speed->mutable_options()->mutable_x()->set_max(2.1);
+  // chart_speed->mutable_options()->mutable_x()->set_label_string("t(s)");
+  // chart_speed->mutable_options()->mutable_y()->set_label_string("speed(m/s)");
+  // const double max_speed =
+  //     resample_trajectory[0].v() >
+  //             resample_trajectory[resample_trajectory.size() - 1].v()
+  //         ? resample_trajectory[0].v()
+  //         : resample_trajectory[resample_trajectory.size() - 1].v();
+  // const double min_speed =
+  //     resample_trajectory[0].v() <
+  //             resample_trajectory[resample_trajectory.size() - 1].v()
+  //         ? resample_trajectory[0].v()
+  //         : resample_trajectory[resample_trajectory.size() - 1].v();
+  // chart_speed->mutable_options()->mutable_y()->set_min(min_speed - 2.0);
+  // chart_speed->mutable_options()->mutable_y()->set_max(max_speed + 2.0);
 
-  pnc::Line *line_resample_acc = chart_acceleration->add_line();
-  line_resample_acc->set_label("resample");
-  (*line_resample_acc->mutable_properties())["color"] = "k";
+  // pnc::Line *line_resample_speed = chart_speed->add_line();
+  // line_resample_speed->set_label("resample");
+  // (*line_resample_speed->mutable_properties())["color"] = "k";
 
-  pnc::Line *line_predicted_acc = chart_acceleration->add_line();
-  line_predicted_acc->set_label("predicted");
-  (*line_predicted_acc->mutable_properties())["color"] = "r";
+  // pnc::Line *line_predicted_speed = chart_speed->add_line();
+  // line_predicted_speed->set_label("predicted");
+  // (*line_predicted_speed->mutable_properties())["color"] = "r";
 
-  for (int i = 1; i < predicted_trajectory.size(); i++) {
-    pnc::Point2D *point2d = line_resample_acc->add_point();
-    point2d->set_x(predicted_trajectory[i].relative_time());
-    point2d->set_y(resample_trajectory[i].a());
+  // for (int i = 0; i < predicted_trajectory.size(); i++) {
+  //   pnc::Point2D *point2d = line_resample_speed->add_point();
+  //   point2d->set_x(predicted_trajectory[i].relative_time());
+  //   point2d->set_y(resample_trajectory[i].v());
 
-    pnc::Point2D *point = line_predicted_acc->add_point();
-    point->set_x(predicted_trajectory[i].relative_time());
-    point->set_y(predicted_trajectory[i].a());
-  }
+  //   pnc::Point2D *point = line_predicted_speed->add_point();
+  //   point->set_x(predicted_trajectory[i].relative_time());
+  //   point->set_y(predicted_trajectory[i].v());
+  // }
+
+  // // acceleration
+  // pnc::Chart *chart_acceleration =
+  //     control_command->mutable_visualization_debug()->add_charts();
+  // chart_acceleration->set_title("acceleration_resample_vs_predicted");
+  // chart_acceleration->mutable_options()->mutable_x()->set_min(-0.3);
+  // chart_acceleration->mutable_options()->mutable_x()->set_max(2.1);
+  // chart_acceleration->mutable_options()->mutable_x()->set_label_string("t(s)");
+  // chart_acceleration->mutable_options()->mutable_y()->set_label_string(
+  //     "acceleration(m/s2)");
+  // const double max_acc =
+  //     resample_trajectory[1].a() >
+  //             resample_trajectory[resample_trajectory.size() - 1].a()
+  //         ? resample_trajectory[1].a()
+  //         : resample_trajectory[resample_trajectory.size() - 1].a();
+  // const double min_acc =
+  //     resample_trajectory[1].a() <
+  //             resample_trajectory[resample_trajectory.size() - 1].a()
+  //         ? resample_trajectory[1].a()
+  //         : resample_trajectory[resample_trajectory.size() - 1].a();
+  // chart_acceleration->mutable_options()->mutable_y()->set_min(min_acc - 0.5);
+  // chart_acceleration->mutable_options()->mutable_y()->set_max(max_acc + 0.5);
+
+  // pnc::Line *line_resample_acc = chart_acceleration->add_line();
+  // line_resample_acc->set_label("resample");
+  // (*line_resample_acc->mutable_properties())["color"] = "k";
+
+  // pnc::Line *line_predicted_acc = chart_acceleration->add_line();
+  // line_predicted_acc->set_label("predicted");
+  // (*line_predicted_acc->mutable_properties())["color"] = "r";
+
+  // for (int i = 1; i < predicted_trajectory.size(); i++) {
+  //   pnc::Point2D *point2d = line_resample_acc->add_point();
+  //   point2d->set_x(predicted_trajectory[i].relative_time());
+  //   point2d->set_y(resample_trajectory[i].a());
+
+  //   pnc::Point2D *point = line_predicted_acc->add_point();
+  //   point->set_x(predicted_trajectory[i].relative_time());
+  //   point->set_y(predicted_trajectory[i].a());
+  // }
 }
-
-// steer
-// pnc::Chart *chart_steer =
-//     control_command->mutable_visualization_debug()->add_charts();
-// chart_steer->set_title("steer_resample_vs_predicted");
-// chart_steer->mutable_options()->mutable_x()->set_min(0);
-// chart_steer->mutable_options()->mutable_x()->set_max(2.1);
-// chart_steer->mutable_options()->mutable_x()->set_label_string("t(s)");
-// chart_steer->mutable_options()->mutable_y()->set_label_string("steer(rad)");
-// chart_steer->mutable_options()->mutable_y()->set_min(-1.0);
-// chart_steer->mutable_options()->mutable_y()->set_max(1.0);
-
-// pnc::Line *line_resample_steer = chart_steer->add_line();
-// line_resample_steer->set_label("resample");
-// (*line_resample_steer->mutable_properties())["color"] = "k";
-// pnc::Line *line_predicted_steer = chart_steer->add_line();
-// line_predicted_steer->set_label("predicted");
-// (*line_predicted_steer->mutable_properties())["color"] = "r";
-
-// for (int i = 0; i < predicted_trajectory.size(); i++) {
-//   pnc::Point2D *point2d = line_resample_steer->add_point();
-//   point2d->set_x(predicted_trajectory[i].relative_time());
-//   point2d->set_y(resample_trajectory[i].path_point().theta());
-
-//   pnc::Point2D *point = line_predicted_steer->add_point();
-//   point->set_x(predicted_trajectory[i].relative_time());
-//   point->set_y(predicted_trajectory[i].path_point().theta());
-// }
 
 }  // namespace control
 }  // namespace deepway

@@ -12,7 +12,7 @@
     <param name="publish_clock" value="$(var publish_clock)"/>
   </node>
 
-  <!-- <node pkg="debug_tool_package" exec="control_debug_tool_node" name="control_debug_tool">
+  <node pkg="debug_tool_package" exec="control_debug_tool_node" name="control_debug_tool">
     <param name="gflag_config_file_path" value="$(var gflag_config_file_path)"/>
-  </node> -->
+  </node>
 </launch>

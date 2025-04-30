@@ -1,6 +1,6 @@
 #!/bin/bash
 
-source /deepway/integration/install/setup.bash
+source /deepway/integration/install_x86/setup.bash
 
 rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_config/config.rviz &
 

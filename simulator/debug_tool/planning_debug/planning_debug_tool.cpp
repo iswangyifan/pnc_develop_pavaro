@@ -1135,9 +1135,12 @@ void DebugTool::PredictionLeadVehicleCallback(
     *lead_vehicle_ = msg;
   }
 
-  double x = msg.global_localize_state.x;
-  double y = msg.global_localize_state.y;
-  double theta = msg.global_localize_state.theta;
+  // double x = msg.global_localize_state.x;
+  // double y = msg.global_localize_state.y;
+  // double theta = msg.global_localize_state.theta;
+  double x = msg.prediction_obstacle.perception_obstacle.position.x;
+  double y = msg.prediction_obstacle.perception_obstacle.position.y;
+  double theta = msg.prediction_obstacle.perception_obstacle.theta;
 
 
   // display tractor model
