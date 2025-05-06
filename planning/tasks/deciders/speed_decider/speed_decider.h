@@ -8,6 +8,7 @@
 #include "common/cybernetics/continuous_system.h"
 #include "common/math/polynomial_x_order.h"
 #include "object_decision.pb.h"
+#include "common/filter/mean_filter.h"
 #include "common/obstacle/obstacle.h"
 #include "common/speed/st_boundary.h"
 #include "tasks/task.h"
@@ -93,6 +94,8 @@ class SpeedDecider : public Task {
 
   std::shared_ptr<pnc::SystemModel> longitudinal_dynamics_model_;
 
+  pnc::MeanFilter s_obs_mean_filter_ = pnc::MeanFilter(10);
+  pnc::MeanFilter v_obs_mean_filter_ = pnc::MeanFilter(10);
 };
 
 }  // namespace planning
