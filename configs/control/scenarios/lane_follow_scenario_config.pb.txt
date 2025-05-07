@@ -722,7 +722,7 @@ stage_config: {
       reference_acc_gain:1.0
       kappa_threshold: 0.03
       kappa_steer_gain: 10.0
-      kappa_lateral_gain: 0.8 # -5用2.25，-2用0.8
+      kappa_lateral_gain: 0.0 # -5用2.25，-2用0.8
       decelerate_threshold: -3.0
       decelerate_station_gain: 5.0
       

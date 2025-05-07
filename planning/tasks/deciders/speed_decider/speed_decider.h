@@ -19,6 +19,29 @@ namespace deepway {
 namespace planning {
 
 class SpeedDecider : public Task {
+  struct ProblemParams {
+    int time_index = 0;
+    int kDelta = 4;
+    double unit_t = 0.1;
+    int dimension_t = 80;
+    double max_acceleration = 1.0;
+    double max_deceleration = -3.0;
+    double soft_deceleration = 2.0;
+    double kDeltaDeceleration = 3.0;
+    Obstacle* leading_vehicle = nullptr;
+    double s_obs_t0 = 0.0;
+    double s_ref_t0 = 0.0;
+
+    double kPosition = 0.4;
+    double kVelocity = 0.3;
+    double speed_offset_lower = -4.0;
+    double speed_offset_upper = 35.0;
+
+    std::string obs_id = "";
+    double thw = 1.5;
+    double safe_distance = 10.0;
+  };
+
  public:
   SpeedDecider(const pnc::TaskConfig& config,
                const std::shared_ptr<PlanningInternal>& internal);
@@ -57,6 +80,8 @@ class SpeedDecider : public Task {
   
   bool FindTargetObstacle();
 
+  void GetTargetObstacleAcc();
+
   double CalThwRatio(std::string obs_id);
 
   double GetObsTime(std::string obs_id);
@@ -64,6 +89,22 @@ class SpeedDecider : public Task {
   bool HasKmerge();
 
   double MinVelocity(const double t, const double init_v, const double init_a);
+
+  double CalAccelerationWithIDM(double v,
+                                   double v_obs,
+                                   double s,
+                                   double s_desired,
+                                   double a_obs,
+                                   double v_ref,
+                                   const ProblemParams &params);
+
+  double CalAccelerationWithPID(double v,
+                                   double v_obs,
+                                   double s,
+                                   double s_desired,
+                                   double a_obs,
+                                   double v_ref,
+                                   const ProblemParams &params);
 
   bool OnLaneForwardSimulation(SpeedData* const speed_data);
 
@@ -94,8 +135,18 @@ class SpeedDecider : public Task {
 
   std::shared_ptr<pnc::SystemModel> longitudinal_dynamics_model_;
 
+  double pre_obs_v_ = 0.0;
+  double target_obstacle_acceleration_ = 0.0;
+  pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(10);
+
   pnc::MeanFilter s_obs_mean_filter_ = pnc::MeanFilter(10);
   pnc::MeanFilter v_obs_mean_filter_ = pnc::MeanFilter(10);
+
+  double pre_s_obs_ = 0.0;
+  double pre_v_obs_ = 0.0;
+  double pre_a_obs_ = 0.0;
+
+  bool allow_cruising_without_deceleration_ = true;
 };
 
 }  // namespace planning
