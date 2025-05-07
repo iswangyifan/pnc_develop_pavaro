@@ -396,7 +396,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     wheel_torque_cmd = pnc::Clamp(
         wheel_torque_cmd,
         previous_wheel_torque_cmd_ -
-            config_.wheel_torque_rate_limit() * FLAGS_control_period,
+            config_.wheel_torque_rate_limit() * 4 * FLAGS_control_period,
         previous_wheel_torque_cmd_ +
             config_.wheel_torque_rate_limit() * FLAGS_control_period);
     ADEBUG << "torque_cmd after rate limit: " << wheel_torque_cmd;
@@ -418,7 +418,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     wheel_torque_cmd = pnc::Clamp(
       wheel_torque_cmd,
       previous_wheel_torque_cmd_ -
-          config_.wheel_torque_rate_limit() * FLAGS_control_period,
+          config_.wheel_torque_rate_limit() * 4 * FLAGS_control_period,
       previous_wheel_torque_cmd_ +
           config_.wheel_torque_rate_limit() * FLAGS_control_period);
     ADEBUG << "torque_cmd after rate limit else: " << wheel_torque_cmd;
