@@ -360,7 +360,7 @@ bool SpeedOptimizer::Process(
           ADEBUG << "v, v_obs, s_obs, safe_distance + v * thw: " 
                  << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance + v * thw;
           ADEBUG << "dec_safe: " << dec_safe;
-          if (dec_safe < -3.0) {
+          if (dec_safe < -2.0) {
             AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
             is_dangerous = true;
           }
