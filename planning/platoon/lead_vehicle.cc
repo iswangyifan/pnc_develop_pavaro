@@ -385,7 +385,7 @@ void LeadVehicle::set_current_localize() {
     current_path_point_.set_theta(current_localize_.theta());
   } else {
     double x = info_.position().x();
-    double y = info_.position().x();
+    double y = info_.position().y();
     double theta = info_.position().theta();
     current_path_point_.set_x(x);
     current_path_point_.set_y(y);
