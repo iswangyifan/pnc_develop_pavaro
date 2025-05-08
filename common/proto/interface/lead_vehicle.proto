@@ -41,6 +41,7 @@ message HmiVehicleConfig {
 
 message LeadVehicles {
   optional Header header = 1;
-  repeated LeadVehicle lead_vehicles = 2;
-  optional HmiVehicleConfig vehicle_config = 3;
+  optional LocalizationPose localization_pose = 2;
+  repeated LeadVehicle lead_vehicles = 3;
+  optional HmiVehicleConfig vehicle_config = 4;
 }
