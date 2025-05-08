@@ -9,7 +9,7 @@
 #include "pnc_map/pure_pursuite_controller.h"
 #include "pnc_map/data_pool.h"
 #include "common/planning_gflags/planning_gflags.h"
-
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -130,8 +130,11 @@ void TargetVehicle::FindTargetVehicleByPosition() {
     double obs_y = obstacle->perception_obstacle().position().y();
     double obs_heading = obstacle->perception_obstacle().heading();
 
-    pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
-                                      &obs_x, &obs_y, &obs_heading);
+    if (FLAGS_use_utm_coordinate) {
+      pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(),
+                                        ego_heading_, &obs_x, &obs_y,
+                                        &obs_heading);
+    }
     obs_heading = obs_heading * 180 / M_PI;
     ADEBUG << "obs[" << obstacle->id() << "], obs_x: " << obs_x
            << ", obs_y: " << obs_y << ", obs_heading: " << obs_heading;
@@ -371,9 +374,10 @@ void TargetVehicle::PolynomialPathFromCartesian() {
   double target_x = target_localize_.x();
   double target_y = target_localize_.y();
   double target_heading = pnc::NormalizeAngle(target_localize_.theta());
-  pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
-                                    &target_x, &target_y,
-                                    &target_heading);
+  if (FLAGS_use_utm_coordinate) {
+    pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
+                                      &target_x, &target_y, &target_heading);
+  }
   ADEBUG << "target_x: " << target_x
          << ", target_y: " << target_y
          << ", target_heading: " << target_heading;
@@ -505,8 +509,10 @@ void TargetVehicle::PolynomialPathByCubicCurve(const double& target_x,
 
     double pt_x = sample_sl_pt.s();
     double pt_y = sample_sl_pt.l();
-    pnc::TransformVehicleToLocalCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
-                                      &pt_x, &pt_y);
+    if (FLAGS_use_utm_coordinate) {
+      pnc::TransformVehicleToLocalCoord(ego_pos_.x(), ego_pos_.y(),
+                                        ego_heading_, &pt_x, &pt_y);
+    }
     pt.x = pt_x;
     pt.y = pt_y;
     if (supplement_points_.empty()) {
