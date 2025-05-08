@@ -1174,8 +1174,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
   params.obs_id = obs_id;
 
-  s_obs = s_obs_mean_filter_.Update(s_obs); // 需要均值滤波，每帧之间跳变比较大
-  v_obs = v_obs_mean_filter_.Update(v_obs); // 需要均值滤波，每帧之间跳变比较大
+  // s_obs = s_obs_mean_filter_.Update(s_obs); // 需要均值滤波，每帧之间跳变比较大
+  // v_obs = v_obs_mean_filter_.Update(v_obs); // 需要均值滤波，每帧之间跳变比较大
   // a_obs = a_obs_mean_filter_.Update(a_obs); // 不需要，该值需要及时性
   AERROR << "mean_filter(s, v): " << s_obs << ", " << v_obs;
 
@@ -1492,7 +1492,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       a_desired = std::min(a_desired, a_cruise);
 
       // safe check
-      if (dec_safe < -2.5) {
+      if (dec_safe < -2.0) {
         a_desired = std::fmin(a_desired, dec_safe);
       }
 
