@@ -6,6 +6,8 @@
 
 #include "common/time/time.h"
 
+#include "common/math/math_utils.h"
+
 namespace deepway {
 namespace simulator {
 namespace control {
@@ -240,9 +242,11 @@ void DebugTool::LocalizationCallback(
     if (FLAGS_use_utm_coordinate) {
       x_ = localization_->global_localize_result.global_level.mercator_x;
       y_ = localization_->global_localize_result.global_level.mercator_y;
+      theta_ = pnc::NormalizeAngle(localization_->global_localize_result.global_level.yaw + M_PI_2);
     } else {
       x_ = 0.0;
       y_ = 0.0;
+      theta_ = 0.0;
     }
   }
 }
@@ -282,7 +286,7 @@ void DebugTool::PublishControlDebugInfo() {
     }
   }
   if (!flag) {
-    plt::figure_size("Control Debug Charts", 400 * col_num, 400 * row_num);
+    plt::figure_size("Control Debug Charts", 800 * col_num, 400 * row_num);
     flag = true;
   }
   plt::clf();

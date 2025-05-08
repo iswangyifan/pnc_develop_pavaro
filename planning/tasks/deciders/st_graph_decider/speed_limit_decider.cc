@@ -83,6 +83,8 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
         return false;
       }
     }
+    // ADEBUG << "final speed limit in " << planned_path.at(i).s() <<" m";
+    // ADEBUG << "speed_limit_from_reference_line: " << speed_limit_from_reference_line;
 
     // speed limit from centripetal acc
     double speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
@@ -159,6 +161,8 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
                              speed_limit_from_reference_line}));
     }
     speed_limit->AppendSpeedLimit(planned_path.at(i).s(), current_speed_limit);
+    // ADEBUG << "speed_limit_from_nudge: " << speed_limit_from_nudge;
+
     // ADEBUG << "final speed limit in " << planned_path.at(i).s() <<" m, is " << current_speed_limit;
   }
   return true;

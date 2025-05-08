@@ -50,16 +50,6 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   //   return ComputeReinitStitchingTrajectory(truck_state);
   // }
 
-  if ((!FLAGS_enable_trajectory_stitcher_for_vehicle_follow &&
-       global_loc_state == pnc::GlobalLocalizeState::AHRS_WAIT_GPS) ||
-      global_loc_state == pnc::GlobalLocalizeState::AHRS_INITIALIZING ||
-      global_loc_state == pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT) {
-    AINFO << "replan for bad localization";
-    *replan = true;
-    *replan_reason = "bad_localiztion";
-    return ComputeReinitStitchingTrajectory(truck_state);
-  }
-
   const double veh_relative_time = 
       current_timestamp - prev_trajectory->header_time();
   // size_t prev_trajectory_size = prev_trajectory->NumOfPoints();
@@ -99,7 +89,23 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
 
   AINFO << "Control lateral diff: " << lat_diff
         << ", longitudinal diff: " << lon_diff;
-  
+
+  if ((!FLAGS_enable_trajectory_stitcher_for_vehicle_follow &&
+       global_loc_state == pnc::GlobalLocalizeState::AHRS_WAIT_GPS) ||
+      global_loc_state == pnc::GlobalLocalizeState::AHRS_INITIALIZING ||
+      global_loc_state == pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT) {
+    AINFO << "replan for bad localization";
+    *replan = true;
+    if (std::fabs(lon_diff) <= FLAGS_replan_longitudinal_distance_threshold) {
+      *replan_reason = "laterally_for_bad_localiztion";
+      return ComputeLateralReinitStitchingTrajectory(truck_state,
+                                                     time_matched_point);
+    } else {
+      *replan_reason = "bad_localiztion";
+      return ComputeReinitStitchingTrajectory(truck_state);
+    }
+  }
+
   if (std::fabs(lat_diff) > FLAGS_replan_lateral_distance_threshold) {
     AINFO << "replan for lat_diff";
     *replan = true;
@@ -196,6 +202,34 @@ TrajectoryStitcher::ComputeTrajectoryPointFromVehicleState(
     reinit_point.mutable_path_point()->set_theta_sub(truck_state.tractor_state().heading());
   }
   return reinit_point;
+}
+
+std::vector<pnc::TrajectoryPoint>
+TrajectoryStitcher::ComputeLateralReinitStitchingTrajectory(
+    const pnc::TruckState& truck_state,
+    pnc::TrajectoryPoint& time_matched_point) {
+  pnc::TrajectoryPoint reinit_point;
+  reinit_point.mutable_path_point()->set_s(0.0);
+  reinit_point.mutable_path_point()->set_x(truck_state.tractor_state().x());
+  reinit_point.mutable_path_point()->set_y(truck_state.tractor_state().y());
+  reinit_point.mutable_path_point()->set_z(truck_state.tractor_state().z());
+  reinit_point.mutable_path_point()->set_theta(
+      truck_state.tractor_state().heading());
+  reinit_point.mutable_path_point()->set_kappa(
+      truck_state.tractor_state().kappa());
+  ADEBUG << "time_matched_point, v: " << time_matched_point.v() << ", a: " << time_matched_point.a();
+  reinit_point.set_v(time_matched_point.v());
+  reinit_point.set_a(time_matched_point.a());
+  reinit_point.set_relative_time(0.0);
+  if (truck_state.trailer_state_valid()) {
+    reinit_point.mutable_path_point()->set_theta_sub(
+        truck_state.trailer_state().heading());
+  } else {
+    reinit_point.mutable_path_point()->set_theta_sub(
+        truck_state.tractor_state().heading());
+  }
+
+  return std::vector<pnc::TrajectoryPoint>(1, reinit_point);
 }
 
 std::pair<double, double> TrajectoryStitcher::ComputePositionProjection(

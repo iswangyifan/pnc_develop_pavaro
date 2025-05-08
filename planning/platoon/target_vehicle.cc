@@ -213,15 +213,6 @@ void TargetVehicle::set_target_vehicle() {
   double target_x = target_vehicle_->perception_obstacle().position().x();
   double target_y = target_vehicle_->perception_obstacle().position().y();
   double target_heading = target_vehicle_->perception_obstacle().heading();
-  if (target_vehicle_->HasTrajectory() &&
-      target_vehicle_->trajectory().trajectory_point_size() > 0) {
-    target_x =
-        target_vehicle_->trajectory().trajectory_point(0).path_point().x();
-    target_y =
-        target_vehicle_->trajectory().trajectory_point(0).path_point().y();
-    target_heading =
-        target_vehicle_->trajectory().trajectory_point(0).path_point().theta();
-  }
   target_localize_.set_x(target_x);
   target_localize_.set_y(target_y);
   target_localize_.set_theta(target_heading);
