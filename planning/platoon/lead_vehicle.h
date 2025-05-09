@@ -301,6 +301,7 @@ class LeadVehicle {
      std::vector<pnc::PathPoint>* const smoothed_path_points);
 
   void SmoothPointsSample(
+      const double seg_length,
       const std::vector<SXYPoint>& points,
       std::vector<double>* const s_vec,
       std::vector<double>* const x_vec,
@@ -429,6 +430,8 @@ class LeadVehicle {
   void DrawDebugInfo();
 
   bool CompleteLaneChange(const std::list<ReferenceLine>& reference_lines);
+
+  void ChangeFitParams(double* const weight, double* const seg_length);
 
  private:
   std::shared_ptr<PlanningInternal> internal_;

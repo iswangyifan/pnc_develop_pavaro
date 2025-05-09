@@ -1175,6 +1175,22 @@ void LeadVehicle::PolynomialPathFromFrenet(const ReferenceLine& reference_line) 
   last_supplement_method_ = Method::QUINTIC_POLYNOMIAL;
 }
 
+void LeadVehicle::ChangeFitParams(
+    double* const weight, double* const seg_length) {
+  constexpr double kSpeedMin = 40.0; // kph
+  constexpr double kSpeedMax = 85.0; // kph
+  constexpr double kWeightMin = 0.0001; 
+  constexpr double kWeightMax = 0.01; 
+  constexpr double kLengthMin = 5.0; 
+  constexpr double kLengthMax = 30.0; 
+  double v = pnc::TruckStateProvider::speed();
+  double ratio = (v * 3.6 - kSpeedMin) / (kSpeedMax - kSpeedMin);
+  double w = kWeightMax * (1 - ratio) + kWeightMin * ratio;
+  double l = kLengthMin * (1 - ratio) + kLengthMax * ratio;
+  *weight = std::fmin(kWeightMax, std::fmax(kWeightMin, w));
+  *seg_length = std::fmin(kLengthMax, std::fmax(kLengthMin, l));
+}
+
 bool LeadVehicle::GenerateReferencePoints(
   std::vector<pnc::PathPoint>* const smoothed_path_points) {
   if (smoothed_path_points == nullptr) {
@@ -1185,7 +1201,11 @@ bool LeadVehicle::GenerateReferencePoints(
   smoothed_path_points->clear();
   std::vector<double> s_vec, x_vec, y_vec;
   double sampled_end_s;
-  SmoothPointsSample(supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
+  double seg_length = 5.0;
+  double weight_position = 0.01;
+  ChangeFitParams(&weight_position, &seg_length);
+  AERROR << "seg_length, weight_position: " << seg_length << ", " << weight_position;
+  SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
 
   if (s_vec.size() < 4) {
     AERROR << "Sample points is not enought.";
@@ -1207,7 +1227,6 @@ bool LeadVehicle::GenerateReferencePoints(
   Eigen::Map<Eigen::VectorXd> x_data(x_vec.data(), x_vec.size());
   Eigen::Map<Eigen::VectorXd> y_data(y_vec.data(), y_vec.size());
   
-  double weight_position = 0.01;
   pnc::CubicSplineSmoother spline_xs, spline_ys;
   spline_xs.Init(s_data, x_data, weight_position);
   spline_ys.Init(s_data, y_data, weight_position);
@@ -1271,6 +1290,7 @@ void LeadVehicle::ConstructPointFromSpline(
 }
 
 void LeadVehicle::SmoothPointsSample(
+    const double seg_length,
     const std::vector<SXYPoint>& points,
     std::vector<double>* const s_vec,
     std::vector<double>* const x_vec,
@@ -1281,7 +1301,6 @@ void LeadVehicle::SmoothPointsSample(
   y_vec->clear();
 
   constexpr double kSplineOrder = 3;
-  constexpr double kSplineLength = 5.0;
 
   double supplement_length = points.empty() ? 0.0 : points.back().s - points.front().s;
   double history_length =
@@ -1300,8 +1319,7 @@ void LeadVehicle::SmoothPointsSample(
   ADEBUG << "preditction_length: " << preditction_length;
   ADEBUG << "total_length: " << total_length;
 
-  const double spline_length = std::fmin(total_length / kSplineOrder, 
-                                         kSplineLength);
+  const double spline_length = std::fmin(total_length / kSplineOrder, seg_length);
 
   int sampled_sum = 0;
   double s = 0.0;
@@ -1338,7 +1356,7 @@ void LeadVehicle::SmoothPointsSample(
         y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
         sampled_his = 1;
       } else if (history_datas_.at(i).s + supplement_length - s_vec->back() >=
-                 spline_length / 5.0) {
+                 spline_length) {
         s = history_datas_.at(i).s + supplement_length;
         s_vec->push_back(s);
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
