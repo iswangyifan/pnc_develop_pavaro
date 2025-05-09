@@ -1136,12 +1136,14 @@ void DebugTool::PredictionLeadVehicleCallback(
     *lead_vehicle_ = msg;
   }
 
-  // double x = msg.global_localize_state.x;
-  // double y = msg.global_localize_state.y;
-  // double theta = msg.global_localize_state.theta;
-  double x = msg.prediction_obstacle.perception_obstacle.position.x;
-  double y = msg.prediction_obstacle.perception_obstacle.position.y;
-  double theta = msg.prediction_obstacle.perception_obstacle.theta;
+  double x = msg.global_localize_state.x;
+  double y = msg.global_localize_state.y;
+  double theta = msg.global_localize_state.theta;
+  if (!FLAGS_use_utm_coordinate) {
+    x = msg.prediction_obstacle.perception_obstacle.position.x;
+    y = msg.prediction_obstacle.perception_obstacle.position.y;
+    theta = msg.prediction_obstacle.perception_obstacle.theta;
+  }
 
 
   // display tractor model
@@ -1170,8 +1172,8 @@ void DebugTool::PredictionLeadVehicleCallback(
   tractor_marker.color.a = 0.5;
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
-  double tractor_box_center_x = shift_dis;
-  double tractor_box_center_y = 0.0;
+  double tractor_box_center_x = x;
+  double tractor_box_center_y = y;
   if (FLAGS_use_utm_coordinate) {
     tractor_box_center_x = x + shift_dis * std::cos(theta);
     tractor_box_center_y = y + shift_dis * std::sin(theta);
@@ -1216,12 +1218,11 @@ void DebugTool::PredictionLeadVehicleCallback(
 
     // hinge point
     double trailer_angle = theta;
-    double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
-    double hinge_y = 0.0;
-    if (FLAGS_use_utm_coordinate) {
-      hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
-      hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
-    }
+    // double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
+    // double hinge_y = 0.0;
+
+    double hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
+    double hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
     // trailer point
     double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle);
     double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle);
@@ -2577,7 +2578,7 @@ void DebugTool::HandlePoseHistory() {
   PoseInfo ego_pose(x_1_, y_1_, theta_1_, 0.0);
 
   ego_local_loc_x_ = localization_->local_localize_result.position.x;
-  ego_local_loc_y_ = localization_->local_localize_result.position.x;
+  ego_local_loc_y_ = localization_->local_localize_result.position.y;
   ego_local_loc_theta_ = localization_->local_localize_result.euler_ypr.x;
 
   if (!FLAGS_use_utm_coordinate) {
