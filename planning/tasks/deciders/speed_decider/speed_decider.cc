@@ -1429,7 +1429,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           s_desired_economical = s_desired;
         }
         // v_ref, IDM need v_obs_temp * 1.5
-        v_ref = v_obs_temp; // PID
+        v_ref = std::fmin(v_obs_temp, v_ref); // target_speed
       }
 
       /* select algorithm */
