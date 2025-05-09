@@ -69,7 +69,7 @@
 #include "platoon_state.pb.h"
 #include "platoon_control_msgs/proto/PlatoonState.pb.h"
 #include "perception_em_msgs/proto/PredictionLeadVehicle.pb.h"
-
+#include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
 #include "hmi_msgs/proto/HmiVehicleConfig.pb.h"
 
 namespace deepway {
@@ -247,7 +247,7 @@ void HNPStatusConversion(
 
 // platoon message conversion
 void LeadVehiclesConversion(
-    const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr,
+    const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg_ptr,
     LeadVehicles* const proto_ptr);
 
 void LeadVehicleConversion(

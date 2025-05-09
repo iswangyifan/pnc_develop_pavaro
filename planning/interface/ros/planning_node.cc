@@ -118,10 +118,9 @@ bool PlanningNode::Init(const std::string& mode) {
 
   // 9. Subscripte lead vehicle
   std::string lead_vehicle_topic = "/perception/em/predictionleadervehicle";
-  sub_lead_vehicle_ = _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicle>(
-    lead_vehicle_topic, [this](const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg) {
-         this->lead_vehilce_callback(msg);
-    });
+  sub_lead_vehicles_ = _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicles>(
+    lead_vehicle_topic, 
+    std::bind(&PlanningNode::lead_vehilces_callback, this, std::placeholders::_1));
 
   // 10. Subscribe platoon state
   std::string platoon_state_topic = "/psc/state_output";
@@ -259,11 +258,19 @@ void PlanningNode::prediction_callback(
 }
 
 void PlanningNode::lead_vehilce_callback(
-    const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg) {
+    const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::lead_vehicles_mutex);
   deepway::pnc::LeadVehiclesConversion(
       msg, local_view_.lead_vehicles.get());
+}
+
+void PlanningNode::lead_vehilces_callback(
+  const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg) {
+std::unique_lock<std::shared_mutex> lock(
+    deepway::planning::LocalView::lead_vehicles_mutex);
+deepway::pnc::LeadVehiclesConversion(
+    msg, local_view_.lead_vehicles.get());
 }
 
 // void PlanningNode::follow_vehicle_callback() {

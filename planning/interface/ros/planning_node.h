@@ -26,6 +26,8 @@
 #include "platoon_control_msgs/proto/PlatoonState.pb.h"
 #include "planning_msgs/proto/ReferenceLines.pb.h"
 #include "common_msgs/proto/VehicleSignal.pb.h"
+#include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
+
 #include "pavaro/component/component.h"
 
 class PlanningNode : public apollo::os::computing::Component<> {
@@ -61,9 +63,11 @@ class PlanningNode : public apollo::os::computing::Component<> {
 
   void traffic_lights_callback(
       const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
-
+  void lead_vehilces_callback(
+        const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg);
+  
   void lead_vehilce_callback(
-      const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicle>& msg);
+      const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg);
 
   //   void follow_vehicle_callback();
 
@@ -96,6 +100,8 @@ class PlanningNode : public apollo::os::computing::Component<> {
   // Publisher
   std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::Planning>> pub_planning_;
   std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::ReferenceLines>> pub_ref_lines_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::PredictionLeadVehicles>> sub_lead_vehicles_;
+
   // Timer
   //rclcpp::TimerBase::SharedPtr timer_;
 

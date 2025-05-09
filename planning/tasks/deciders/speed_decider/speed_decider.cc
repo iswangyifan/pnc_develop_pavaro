@@ -879,6 +879,19 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
   ADEBUG << "ego_end_s: " << ego_end_s;
 
+  // get platoon leadding vechile position
+  SLBoundary platoon_leader_sl_boundary;
+  double platoon_obs_start_s = 300.0;
+  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
+    if(reference_line_info_->reference_line().GetSLBoundary(
+        LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+        &platoon_leader_sl_boundary)) {
+      platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
+    }
+  }
+  double platoon_s_obs = platoon_obs_start_s - ego_end_s;
+  ADEBUG << "platoon_s_obs: " << platoon_s_obs;
+
   // get leading vehicle
   Obstacle* leading_vehicle = nullptr;
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
@@ -1057,7 +1070,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         double v_temp = (1 - r) * t_s_vector.at(index - 1).second.second + 
                         r * t_s_vector.at(index).second.second;
         s_v_limit.at(i) = std::make_pair(s_temp, v_temp);
-        ADEBUG << "t, s_v_limit: " << t << ", " << s_v_limit.at(i);
+        ADEBUG << "t, s_v_limit: " << t << ", " << s_v_limit.at(i).first;
       }
     }
   }
@@ -1126,6 +1139,13 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs_t0 = s_obs;
   double s_ref_t0 = safe_distance + v * thw;
 
+  // dynamic model
+  Eigen::VectorXd init_states(4);
+  double init_a = frame_->planning_start_point().a();
+  double init_da = frame_->planning_start_point().da();
+  init_states << s_current, v, init_a, init_da;
+  longitudinal_dynamics_model_->init_states(init_states);
+
   double pre_s_state = 0.0;
 
   double max_speed_limit = 120 / 3.6;
@@ -1134,6 +1154,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   } else {
     max_speed_limit = reference_line_info_->reference_line().max_speed_limit();
   }
+
   for (int i = 0; i <= dimension_t; i++) {
     double t = i * unit_t;
     if (i > 0) {
