@@ -118,7 +118,7 @@ void TargetVehicle::FindTargetVehicleByPosition() {
   constexpr double kWeightLatDistance = 60.0;
   constexpr double kWeightHeading = 1.0;
   constexpr double kLonDistanceThres = 10.0;
-  constexpr double kLatDistanceThres = 8.0;
+  constexpr double kLatDistanceThres = 20.0;
   constexpr double kHeadingThres = 100.0;
 
   for (const auto& obstacle : obstacles_) {
