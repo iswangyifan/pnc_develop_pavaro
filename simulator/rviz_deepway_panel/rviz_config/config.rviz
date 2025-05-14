@@ -164,6 +164,23 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /debug_tool/viz/em_lanes
       Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Vld
+      Namespaces:
+        center_line: true
+        emergency_lane: true
+        lane_id: true
+        left_road_boundary: true
+        other_lane: true
+        right_road_boundary: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /debug_tool/viz/vld
+      Value: true
     - Class: rviz_default_plugins/Marker
       Enabled: true
       Name: Routing

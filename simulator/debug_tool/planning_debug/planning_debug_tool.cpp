@@ -75,6 +75,14 @@ void DebugTool::SimCmdCallback(
     ADEBUG << "Receive SimCmd msg: " << msg->header.frame_id
            << "  sim_rate:" << msg->pose.covariance[0];
     sim_rate_ = msg->pose.covariance[0];
+  } else if (msg->header.frame_id == "vld") {
+    ADEBUG << "Receive SimCmd msg: " << msg->header.frame_id
+           << "  use_vld:" << msg->pose.covariance[0];
+    if (msg->pose.covariance[0] > 0) {
+      use_vld_ = true;
+    } else {
+      use_vld_ = false;
+    }
   }
 }
 
@@ -495,6 +503,91 @@ void DebugTool::EmlanesCallback(
   }
 
   em_lanes_marker_pub_->publish(marker_array);
+}
+
+void DebugTool::VldCallback(
+    const perception_nn_msgs::msg::LaneLines::SharedPtr msg) {
+  visualization_msgs::msg::MarkerArray marker_array;
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+  marker_array.markers.push_back(clear_marker);
+
+  if (!use_vld_) {
+    vld_marker_pub_->publish(marker_array);
+    return;
+  }
+
+  for (const auto& laneline : msg->lanelines) {
+    ADEBUG << "laneline id: " << laneline.id;
+
+    std::vector<deepway::pnc::Vec2d> points;
+    for (const auto& point : laneline.line3d[0].points) {
+      double x_rotated = point.x * cos(theta_1_) - point.y * sin(theta_1_);
+      double y_rotated = point.x * sin(theta_1_) + point.y * cos(theta_1_);
+      points.emplace_back(x_rotated, y_rotated);
+    }
+    
+    int new_id = 0;
+    if (marker_array.markers.empty()) {
+      new_id = 0;
+    } else {
+      new_id = marker_array.markers.back().id + 1;
+    }
+
+    // 实线: 1、3、5、7，虚线: 2、4、6、8，路沿: 9
+    ADEBUG << "line3d type: " << laneline.line3d[0].type.laneline_type;
+    if (laneline.line3d[0].type.laneline_type == 1 ||
+        laneline.line3d[0].type.laneline_type == 3 ||
+        laneline.line3d[0].type.laneline_type == 5 ||
+        laneline.line3d[0].type.laneline_type == 7) {
+      // sigle dash line
+      SingleDashLine sdl(3, 3);
+      sdl.set_frame_id("vehicle");
+      if (FLAGS_use_utm_coordinate) {
+        sdl.set_frame_id("local");
+      }
+      // sdl.set_lifetime_in_seconds(0.2);
+      sdl.set_scale(0.15, 0.15, 0.15);
+      sdl.set_points(points);
+      sdl.set_rgba(0.0, 0.361, 1.0, 1.0);
+      sdl.set_ns("other_lane");
+      const auto& markers = sdl.GetMarkers(new_id);
+      for (const auto& marker : markers) {
+        marker_array.markers.push_back(marker);
+      }
+    } else if (laneline.line3d[0].type.laneline_type == 2 ||
+               laneline.line3d[0].type.laneline_type == 4 ||
+               laneline.line3d[0].type.laneline_type == 6 ||
+               laneline.line3d[0].type.laneline_type == 8) {
+      // single solid line
+      SingleSolidLine ssl;
+      ssl.set_frame_id("vehicle");
+      if (FLAGS_use_utm_coordinate) {
+        ssl.set_frame_id("local");
+      }
+      // ssl.set_lifetime_in_seconds(0.2);
+      ssl.set_scale(0.15, 0.15, 0.15);
+      ssl.set_points(points);
+      ssl.set_rgba(0.0, 0.361, 1.0, 1.0);
+      ssl.set_ns("other_lane");
+      marker_array.markers.push_back(ssl.GetMarker(new_id));          
+    } else {
+      // gurb line
+      SingleSolidLine ssl;
+      ssl.set_frame_id("vehicle");
+      if (FLAGS_use_utm_coordinate) {
+        ssl.set_frame_id("local");
+      }
+      // ssl.set_lifetime_in_seconds(0.2);
+      ssl.set_scale(0.15, 0.15, 0.15);
+      ssl.set_points(points);
+      ssl.set_rgba(1, 0.624, 0, 1.0);
+      ssl.set_ns("other_lane");
+      marker_array.markers.push_back(ssl.GetMarker(new_id));   
+    }
+  }
+
+  vld_marker_pub_->publish(marker_array);
 }
 
 void DebugTool::ShowLaneID(
