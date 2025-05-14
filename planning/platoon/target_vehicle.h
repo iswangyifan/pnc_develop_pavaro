@@ -40,6 +40,7 @@ class TargetVehicle {
     QUINTIC_POLYNOMIAL = 2,
     DUBINS = 3,
     CUBIC_POLYNOMIAL = 4,
+    MAX_RADIUS_DUBINS = 5,
   };
 
  public:
@@ -78,6 +79,8 @@ class TargetVehicle {
   bool ConditionSatisfiedForPolyPathOnFrenet();
 
   void PolynomialPathFromCartesian();
+
+  bool PolynomialPathByMaxRadiusDubins();
 
   void PolynomialPathByDubins();
 
@@ -136,7 +139,7 @@ class TargetVehicle {
 
   SXYPoint MatchPointInSupplementPath();
 
-
+  void CheckIsOnHighway();
 
  private:
   std::shared_ptr<PlanningInternal> internal_;
@@ -161,11 +164,7 @@ class TargetVehicle {
   Method last_supplement_method_;
   std::string last_ego_ref_line_id_;
 
-
-
-
-
-
+  bool is_on_highway_;
 
 
  private:
