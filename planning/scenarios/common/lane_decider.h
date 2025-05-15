@@ -146,6 +146,12 @@ class LaneDecider {
 
   bool IsChangeSuccessByFrontBumperPos(const LaneChangeDirection& direction);
 
+  void SelectPlatoonCruisingRefLine(
+      const std::shared_ptr<ReferenceLineInfo>& cur_ref_line,
+      const std::shared_ptr<ReferenceLineInfo>& leader_ref_line,
+      const bool& prioritize_follow_leader,
+      std::list<std::shared_ptr<ReferenceLineInfo>>* ref_line_list);
+
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
 
  private: 
