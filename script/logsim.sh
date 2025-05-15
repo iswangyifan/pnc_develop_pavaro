@@ -28,6 +28,7 @@ control_remap="/pnc/control:=/origin/pnc/control
 
 debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model
                   /debug_tool/viz/em_lanes:=/origin/debug_tool/viz/em_lanes
+                  /debug_tool/viz/vld:=/origin/debug_tool/viz/vld
                   /debug_tool/chassis_overlay:=/origin/debug_tool/chassis_overlay
                   /debug_tool/planning_overlay:=/origin/debug_tool/planning_overlay
                   /debug_tool/control_overlay:=/origin/debug_tool/control_overlay

@@ -90,6 +90,7 @@ class SimulationPanel : public rviz_common::Panel {
   void ClickCheckPlanningChart();
   void ClickCheckControlChart();
   void ClickCheckIDM();
+  void ClickCheckVld();
   void SetSimRate(const QString &label);
   void ClickLeftLaneChangeButton();
   void ClickRightLaneChangeButton();
@@ -129,6 +130,8 @@ class SimulationPanel : public rviz_common::Panel {
   QComboBox *box_sim_rate_;
 
   QCheckBox *checkbox_idm_;
+
+  QCheckBox *checkbox_vld_;
 
   QGroupBox *lane_change_group_;
   QPushButton *left_lane_change_but_;
