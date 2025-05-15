@@ -24,6 +24,7 @@ struct PlatooningRefLineProperty {
     LEADING_VEHICLE_LANE_CHANGE_PATH,
     PRECEDING_VEHICLE_CRUISE_PATH,
     PRECEDING_VEHICLE_LANE_CHANGE_PATH,
+    SOCIAL_VEHICLE_CRUISE_PATH,
   };
   PlatooningRefLineProperty() = default;
   PlatooningRefLineProperty(const Type& _type, const std::string& _virtual_id,

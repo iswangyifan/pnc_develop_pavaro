@@ -1128,9 +1128,9 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
   static int pred_obs_seq_num = 1;
   pred_obs.common_header.sequence_num = pred_obs_seq_num++;
   pred_obs.common_header.module_name = "prediction";
-  pred_obs.localize_state.x = loc_x_;
-  pred_obs.localize_state.y = loc_y_;
-  pred_obs.localize_state.theta = loc_heading_;
+  pred_obs.local_localize_state.x = loc_x_;
+  pred_obs.local_localize_state.y = loc_y_;
+  pred_obs.local_localize_state.theta = loc_heading_;
   for (const auto& object : object_map_) {
     auto obj = object.second;
     if (obj->is_lead_vehicle) {

@@ -35,6 +35,8 @@ class LaneDecider {
 
   bool PlatooningProcess(Frame* const frame);
 
+  bool VehicleFollowProcess(Frame* const frame);
+
  private:
   bool LaneDeciderInit(Frame* const frame);
 

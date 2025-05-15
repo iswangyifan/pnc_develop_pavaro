@@ -41,16 +41,20 @@ void PredictionConversion(
     PredictionObstacles* const proto_ptr) {
   HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
 
-  proto_ptr->mutable_localization_pose()->set_x(msg_ptr->localize_state.x);
-  proto_ptr->mutable_localization_pose()->set_y(msg_ptr->localize_state.y);
-  proto_ptr->mutable_localization_pose()->set_theta(msg_ptr->localize_state.theta);
+  proto_ptr->mutable_localization_pose()->set_x(msg_ptr->local_localize_state.x);
+  proto_ptr->mutable_localization_pose()->set_y(msg_ptr->local_localize_state.y);
+  proto_ptr->mutable_localization_pose()->set_theta(msg_ptr->local_localize_state.theta);
   
   proto_ptr->clear_prediction_obstacle();
   for (const auto& msg_obj : msg_ptr->prediction_obstacle) {
     auto proto_obj = proto_ptr->add_prediction_obstacle();
     PredictionObstacleConversion(msg_obj, proto_obj);
   }
-  // proto_ptr->set_error_code();
+  if (msg_ptr->error_code == 5001) {
+    proto_ptr->set_error_code(pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW);
+  } else {
+    proto_ptr->set_error_code(pnc::ErrorCode::OK);
+  }
 }
 
 }  // namespace pnc

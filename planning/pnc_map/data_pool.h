@@ -23,6 +23,10 @@ class DataPool {
     reference_lines_ = ref_lines;
   }
 
+  void add_reference_line(const ReferenceLine& ref_line) {
+    reference_lines_.push_back(ref_line);
+  }
+
   std::list<ReferenceLine>& reference_lines() {
     return reference_lines_;
   }

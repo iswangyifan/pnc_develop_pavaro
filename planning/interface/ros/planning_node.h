@@ -123,6 +123,7 @@ class PlanningNode : public rclcpp::Node {
   std::string scenario_platoon_config_file_;
   std::string scenario_emergency_pull_over_config_file_;
   std::string scenario_emergency_stop_config_file_;
+  std::string scenario_vehicle_follow_config_file_;
   std::string scenario_interactive_stop_config_file_;
   std::string lane_decider_default_config_file_;
   std::string truck_config_file_;

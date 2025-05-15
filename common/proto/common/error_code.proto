@@ -45,6 +45,7 @@ enum ErrorCode {
 
   // Prediction module error codes start from here.
   PREDICTION_ERROR = 5000;
+  PREDICTION_HINT_VEHICLE_FOLLOW = 5001;
 
   // Planning module error codes start from here
   PLANNING_ERROR = 6000;

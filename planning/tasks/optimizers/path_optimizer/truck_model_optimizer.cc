@@ -339,7 +339,7 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   ADEBUG << "Start Point: " << start_point.DebugString();
   ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
-  TrickLocalizeError();
+  // TrickLocalizeError();
 }
 
 void TruckModelOptimizer::TrickLocalizeError() {

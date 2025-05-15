@@ -11,24 +11,26 @@ import "prediction_obstacle.proto";
 import "control.proto";
 
 message LeadVehicle {
-  optional int32 id = 2;
-  optional LocalizationPose global_localize_state = 3;
+  optional int32 id = 1;
+  optional LocalizationPose global_localize_state = 2;
+  optional LocalizationPose local_localize = 3;
+  optional LocalizationPose position = 4;
   
-  optional ThrottleInfo throttle_info = 4;
-  optional BrakeInfo brake_info = 5;
-  optional VehicleSpeedInfo vehicle_speed_info = 6;
-  optional SteerInfo steer_info = 7;
-  optional VehicleBodyInfo vehicle_body_info = 8;
+  optional ThrottleInfo throttle_info = 5;
+  optional BrakeInfo brake_info = 6;
+  optional VehicleSpeedInfo vehicle_speed_info = 7;
+  optional SteerInfo steer_info = 8;
+  optional VehicleBodyInfo vehicle_body_info = 9;
 
-  repeated TrajectoryPoint prediction_trajectory = 9;
-  optional control.ControlCommand control_command = 10;
+  repeated TrajectoryPoint prediction_trajectory = 10;
+  optional control.ControlCommand control_command = 11;
   
-  optional double width = 11;
-  optional double length = 12;
-  optional double speed = 13;
-  optional double accelerate = 14;
-  optional uint32 maneuver_type = 15;
-  optional HmiVehicleConfig vehicle_config = 16;
+  optional double width = 12;
+  optional double length = 13;
+  optional double speed = 14;
+  optional double accelerate = 15;
+  optional uint32 maneuver_type = 16;
+  optional HmiVehicleConfig vehicle_config = 17;
 }
 
 message HmiVehicleConfig {
@@ -39,6 +41,7 @@ message HmiVehicleConfig {
 
 message LeadVehicles {
   optional Header header = 1;
-  repeated LeadVehicle lead_vehicles = 2;
-  optional HmiVehicleConfig vehicle_config = 3;
+  optional LocalizationPose localization_pose = 2;
+  repeated LeadVehicle lead_vehicles = 3;
+  optional HmiVehicleConfig vehicle_config = 4;
 }

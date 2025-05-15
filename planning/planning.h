@@ -56,6 +56,11 @@ class Planning {
       const pnc::LocalizePose& current_localize_pose,
       PublishableTrajectory* const prev_trajectory);
 
+  void TransformLastTrajForLocalStateChange(
+      const pnc::LocalizePose& last_localize_pose,
+      const pnc::LocalizePose& current_localize_pose,
+      PublishableTrajectory* const prev_trajectory);
+
   void DrawEmLanes();
 
   bool IsHNPStatuReady();

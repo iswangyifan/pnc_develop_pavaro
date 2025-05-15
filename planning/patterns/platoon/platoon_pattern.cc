@@ -64,6 +64,19 @@ Pattern::Status PlatoonPattern::Process(
     }
   }
 
+
+  ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
+         << ", predcition error_code: " << frame->GetPredictionErrorCode();
+  if (FLAGS_force_follow_social_vehicle ||
+      frame->GetPredictionErrorCode() ==
+          pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW) {
+    scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+  }
+
+  ADEBUG << "Current scenario: "
+         << pnc::ScenarioType_Name(current_scenario_->scenario_type())
+         << ", new scenario: " << pnc::ScenarioType_Name(scenario_type);
+
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ =
         ScenarioFactory::CreateScenario(scenario_type, internal_);

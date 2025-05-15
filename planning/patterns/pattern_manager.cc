@@ -9,6 +9,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "platoon/platoon_fsm.h"
 #include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 #include "common/math/math_utils.h"
 #include "common/util/truck_helper.h"
 
@@ -94,7 +95,8 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   const auto& cur_refrence_line_info = frame.GetCurrentReferenceLineInfo();
   const auto& leader_refence_line_info =
       frame.GetPlatoonLeaderReferenceLineInfo();
-  
+  const auto& social_vehicle_reference_line_info =
+      frame.GetSocialTargetVehicleReferenceLineInfo();
 
   auto* join_platoon_status = internal_->mutable_planning_status()
                                   ->mutable_platooning_status()
@@ -105,6 +107,60 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   join_platoon_status->set_front_bumper_distance(0.0);
   join_platoon_status->set_is_in_same_lane(true);
   join_platoon_status->set_has_blocking_obstacles(false);
+
+  if (frame.GetPredictionErrorCode() ==
+          pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW &&
+      TargetVehicle::Instance()->has_target_vehicle()) {
+    ADEBUG << "follow social target vehicle";
+    if (!social_vehicle_reference_line_info) {
+      ADEBUG << "social_vehicle_reference_line_info is empty";
+      return false;
+    }
+    pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+    pnc::PathPoint ego_pos;
+    ego_pos.set_x(truck_state.tractor_state().x());
+    ego_pos.set_y(truck_state.tractor_state().y());
+    ego_pos.set_theta(truck_state.tractor_state().heading());
+    pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
+    SLBoundary ego_tractor_sl_boundary;
+    double ego_end_s =
+        social_vehicle_reference_line_info->tractor_sl_boundary().end_s();
+    if (social_vehicle_reference_line_info->reference_line().GetSLBoundary(
+            ego_tractor_box, &ego_tractor_sl_boundary)) {
+      ego_end_s = ego_tractor_sl_boundary.end_s();
+    }
+    ADEBUG << "ego_end_s: " << ego_end_s;
+
+    auto target_obstacle = TargetVehicle::Instance()->target_vehicle_obstacle();
+    double target_start_s, target_end_s;
+    if (target_obstacle) {
+      pnc::Vec2d target_xy{
+          target_obstacle->perception_obstacle().position().x(),
+          target_obstacle->perception_obstacle().position().y()};
+      pnc::SLPoint target_sl;
+      social_vehicle_reference_line_info->reference_line().XYToSL(target_xy,
+                                                                  &target_sl);
+
+      SLBoundary target_sl_boundary;
+
+      if (social_vehicle_reference_line_info->reference_line().GetSLBoundary(
+              target_obstacle->bounding_box(), &target_sl_boundary)) {
+        target_start_s = target_sl_boundary.start_s();
+        target_end_s = target_sl_boundary.end_s();
+      } else {
+        double length = target_obstacle->perception_obstacle().length();
+        target_start_s = target_sl.s() + length / 2;
+        target_end_s = target_sl.s() - length / 2;
+      }
+    }
+    ADEBUG << "target_start_s: " << target_start_s
+           << ", target_end_s: " << target_end_s;
+    double inter_distance = target_start_s - ego_end_s;
+
+    join_platoon_status->set_front_bumper_distance(inter_distance);
+
+    return false;
+  }
 
   if (leader_refence_line_info) {
     reference_line_info = leader_refence_line_info;

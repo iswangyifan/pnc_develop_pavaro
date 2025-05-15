@@ -8,6 +8,7 @@
 #include "scenarios/ramp/ramp_scenario.h"
 #include "scenarios/emergency_stop/emergency_stop_scenario.h"
 #include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
+#include "scenarios/vehicle_follow/vehicle_follow_scenario.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "planning_scenario_config.pb.h"
 #include "common/logger/logger.h"
@@ -83,8 +84,24 @@ Pattern::Status AutonomyPattern::Process(
         ->set_turn_signal(pnc::TurnSignal::TURN_NONE);
   }
 
+  ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
+         << ", predcition error_code: " << frame->GetPredictionErrorCode();
+  if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
+      (FLAGS_force_follow_social_vehicle ||
+       frame->GetPredictionErrorCode() ==
+           pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
+    scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+  }
+  if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW &&
+      (!FLAGS_force_follow_social_vehicle &&
+       frame->GetPredictionErrorCode() !=
+           pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
+    scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  }
+
   ADEBUG << "Current scenario: "
-         << pnc::ScenarioType_Name(current_scenario_->scenario_type());
+         << pnc::ScenarioType_Name(current_scenario_->scenario_type())
+         << ", new scenario: " << pnc::ScenarioType_Name(scenario_type);
   UpdatePlanningInternal(scenario_type);
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ = ScenarioFactory::CreateScenario(scenario_type, internal_);

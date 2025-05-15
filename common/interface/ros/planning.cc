@@ -118,7 +118,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              ScenarioType::EMERGENCY_PULL_OVER) {
     msg_ptr->scenario_type = planning_msgs::msg::Planning::EMERGENCY_PULL_OVER;
   } else if (proto.scenario_status().scenario_type() ==
-           ScenarioType::CONTROL_LANE_FOLLOW) {
+             ScenarioType::VEHICLE_FOLLOW) {
+    msg_ptr->scenario_type = planning_msgs::msg::Planning::VEHICLE_FOLLOW;
+  } else if (proto.scenario_status().scenario_type() ==
+             ScenarioType::CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::CONTROL_ALIGN) {
   }
@@ -166,6 +169,10 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
     msg_ptr->stage_type =
         planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::VEHICLE_FOLLOW_STAGE) {
+    msg_ptr->stage_type =
+        planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE;
   }
 
   planning_msgs::msg::ObstacleDecision obstacle_decision_temp;
@@ -469,6 +476,9 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
   } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::PLATOON) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::PLATOON);
+  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::VEHICLE_FOLLOW) {
+    proto->mutable_scenario_status()->set_scenario_type(
+        ScenarioType::VEHICLE_FOLLOW);
   }
 
   if (msg_ptr->stage_type == planning_msgs::msg::Planning::NO_STAGE) {
@@ -517,6 +527,10 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE);
+  } else if (msg_ptr->stage_type ==
+             planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE) {
+    proto->mutable_scenario_status()->set_stage_type(
+        StageType::VEHICLE_FOLLOW_STAGE);
   }
 
   switch (msg_ptr->turn_signal) {

@@ -182,6 +182,8 @@ void PlanningNode::DeclareParameter() {
       "scenario_emergency_pull_over_config_file", "");
   this->declare_parameter<std::string>("scenario_emergency_stop_config_file",
                                        "");
+  this->declare_parameter<std::string>("scenario_vehicle_follow_config_file",
+                                       "");
   this->declare_parameter<std::string>("scenario_interactive_stop_config_file", "");                                  
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
@@ -205,6 +207,8 @@ void PlanningNode::LoadYamlConfig() {
                       scenario_emergency_pull_over_config_file_);
   this->get_parameter("scenario_emergency_stop_config_file",
                       scenario_emergency_stop_config_file_);
+  this->get_parameter("scenario_vehicle_follow_config_file",
+                      scenario_vehicle_follow_config_file_);
   this->get_parameter("scenario_interactive_stop_config_file",
                       scenario_interactive_stop_config_file_);
   this->get_parameter("lane_decider_default_config_file",
@@ -233,6 +237,8 @@ void PlanningNode::ResetFilePath() {
       scenario_emergency_pull_over_config_file_;
   deepway::planning::FLAGS_scenario_emergency_stop_config_file =
       scenario_emergency_stop_config_file_;
+  deepway::planning::FLAGS_scenario_vehicle_follow_config_file =
+      scenario_vehicle_follow_config_file_;
   deepway::planning::FLAGS_scenario_interactive_config_file =    
       scenario_interactive_stop_config_file_;
   deepway::planning::FLAGS_lane_decider_default_config_file =
@@ -431,6 +437,9 @@ void PlanningNode::PublishReferenceLins() {
           AERROR << "TurnSignal::TURN_NONE";
         }
       }
+    } else if (iter->platoon_property().type ==
+               deepway::planning::PlatooningRefLineProperty::Type::SOCIAL_VEHICLE_CRUISE_PATH) {
+      reference_line.type = planning_msgs::msg::ReferenceLine::SOCIAL_VEHICLE;
     } else {
       reference_line.type = planning_msgs::msg::ReferenceLine::LANE;
     }

@@ -41,6 +41,15 @@ DEFINE_string(scenario_platoon_config_file,
 DEFINE_string(scenario_interactive_config_file, 
     "configs/planning/scenarios/interactive_scenario_config.pb.txt", 
     "interactive scenario config file.");
+DEFINE_string(scenario_emergency_pull_over_config_file,
+              "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
+              "emergency pull over scenario config file.");
+DEFINE_string(scenario_emergency_stop_config_file,
+              "configs/planning/scenarios/emergency_stop_config.pb.txt",
+              "emergency stop scenario config file.");
+DEFINE_string(scenario_vehicle_follow_config_file,
+              "configs/planning/scenarios/vehicle_follow_scenario_config.pb.txt",
+              "vehicle follow scenario config file.");
 
 // scenario condition
 DEFINE_double(ramp_in_distance_threshold, 1500.0, 
@@ -49,12 +58,6 @@ DEFINE_double(ramp_out_distance_threshold, 1700.0,
     "Distance when out from RoadChange scenario.");
 DEFINE_double(ramp_near_distance_threshold, 500.0, 
     "Distance when judge extremely close to change point in RoadChange scenario.");
-DEFINE_string(scenario_emergency_pull_over_config_file,
-              "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
-              "emergency pull over scenario config file.");
-DEFINE_string(scenario_emergency_stop_config_file,
-              "configs/planning/scenarios/emergency_stop_config.pb.txt",
-              "emergency stop scenario config file.");
 
 // lane decider default config file
 DEFINE_string(lane_decider_default_config_file,
@@ -192,7 +195,12 @@ DEFINE_bool(use_lane_level_routing, true, "use lane level routing");
 DEFINE_double(default_following_safe_distance, 10.0, "default following safe diatance, m");
 DEFINE_double(min_following_time_headway, 0.6, "min following time headway, s");
 DEFINE_double(max_following_time_headway, 3.0, "max following time headway, s");
-DEFINE_bool(use_leader_history_data, false, "use leader history trajectory");
+DEFINE_bool(use_leader_history_data, true, "use leader history trajectory");
+
+// social vehicle following
+DEFINE_bool(force_follow_social_vehicle, false, "force follow social vehicle");
+DEFINE_bool(use_lane_center_line_follow_social_vehicle, false, "use lane center line to generate target vehicle following reference line");
+DEFINE_bool(enable_trajectory_stitcher_for_vehicle_follow, true, "enable trajectory stitcher for vehicle follow");
 
 // mass
 DEFINE_bool(is_fully_loaded, false, "Is the vehicle fully loaded?");

@@ -108,8 +108,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   preview_acceleration_reference_ = preview_point_.a();
   // 1. get raw acceleration
   double acceleration_cmd = injector_->acceleration();
-  // ADEBUG << "raw cmd after PathRemain: "
-  //  << acceleration_cmd;
+  ADEBUG << "raw cmd after lon_controller: " << acceleration_cmd;
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(debug, &acceleration_cmd);

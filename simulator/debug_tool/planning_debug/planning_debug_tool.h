@@ -46,6 +46,11 @@
 #include "calibration_msgs/msg/trans_forms.hpp"
 #include "perception_em_msgs/msg/prediction_reference_lines.hpp"
 #include "perception_em_msgs/msg/prediction_reference_line.hpp"
+#include "perception_nn_msgs/msg/lane_lines.hpp"
+#include "perception_nn_msgs/msg/lane_line.hpp"
+#include "perception_nn_msgs/msg/split_line3_f.hpp"
+#include "perception_nn_msgs/msg/point_xyz.hpp"
+#include "perception_nn_msgs/msg/lane_line_type.hpp"
 
 namespace deepway {
 namespace simulator {
@@ -161,6 +166,10 @@ class DebugTool : public rclcpp::Node {
         "/perception/em/lanes", 1,
         std::bind(&DebugTool::EmlanesCallback, this, std::placeholders::_1));
 
+    vld_sub_ = this->create_subscription<perception_nn_msgs::msg::LaneLines>(
+        "/perception/nn/vld", 1,
+         std::bind(&DebugTool::VldCallback, this, std::placeholders::_1));
+
     vehicle_body_sub_ =
         this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
             "/data_interface/chassis/vehicle_body", 1,
@@ -248,6 +257,10 @@ class DebugTool : public rclcpp::Node {
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/em_lanes", 1);
 
+    vld_marker_pub_ =
+        this->create_publisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/vld", 1);
+
     planning_overlay_pub_ =
         this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
             "/debug_tool/planning_overlay", 1);
@@ -313,6 +326,8 @@ class DebugTool : public rclcpp::Node {
       const perception_nn_msgs::msg::Objects::SharedPtr msg);
 
   void EmlanesCallback(const perception_em_msgs::msg::EmLanes::SharedPtr msg);
+
+  void VldCallback(const perception_nn_msgs::msg::LaneLines::SharedPtr msg);
 
   void VehicleBodyCallback(
       const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
@@ -414,6 +429,8 @@ class DebugTool : public rclcpp::Node {
       trailer_sub_;
   rclcpp::Subscription<perception_em_msgs::msg::EmLanes>::SharedPtr
       em_lanes_sub_;
+  rclcpp::Subscription<perception_nn_msgs::msg::LaneLines>::SharedPtr
+      vld_sub_;
   rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
       traffic_lights_sub_;
   rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
@@ -445,7 +462,7 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       ego_marker_pub_, lead_vehicle_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
-      em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
+      em_lanes_marker_pub_, vld_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
       traffic_lights_;
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr
       routing_marker_pub_;
@@ -485,6 +502,7 @@ class DebugTool : public rclcpp::Node {
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_pub_;
   bool publish_clock_ = false;
   double sim_rate_ = 1.0;
+  bool use_vld_ = false;
   rclcpp::Time real_time_;
   rosgraph_msgs::msg::Clock msg_;
 
@@ -505,6 +523,8 @@ class DebugTool : public rclcpp::Node {
   double theta_1_ = 0.0;
   double v_1_ = 0.0;
   double a_1_ = 0.0;
+
+  int prediction_error_code_ = 0;
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
@@ -537,6 +557,9 @@ class DebugTool : public rclcpp::Node {
   Statistics current_statistics_;
   uint64_t speed_sequence_num_ = 0;
   uint64_t position_sequence_num_ = 0;
+  double ego_local_loc_x_ = 0.0;
+  double ego_local_loc_y_ = 0.0;
+  double ego_local_loc_theta_ = 0.0;
 };
 
 inline std::string ToObsTypeString(int val) {
