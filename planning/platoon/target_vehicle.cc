@@ -9,7 +9,8 @@
 #include "pnc_map/pure_pursuite_controller.h"
 #include "pnc_map/data_pool.h"
 #include "common/planning_gflags/planning_gflags.h"
-
+#include "common/gflags/global_gflags.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace planning {
@@ -33,6 +34,8 @@ void TargetVehicle::UpdateInfo(std::list<ReferenceLine>& reference_lines,
   ego_pos_ = pnc::Vec2d(pnc::TruckStateProvider::tractor_x(),
                         pnc::TruckStateProvider::tractor_y());
   ego_heading_ = pnc::TruckStateProvider::tractor_heading();
+
+  CheckIsOnHighway();
   
   if (!ChooseTargetVehicle(reference_lines)) {
     ADEBUG << "Cannot find target vehicle";
@@ -130,8 +133,11 @@ void TargetVehicle::FindTargetVehicleByPosition() {
     double obs_y = obstacle->perception_obstacle().position().y();
     double obs_heading = obstacle->perception_obstacle().heading();
 
-    pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
-                                      &obs_x, &obs_y, &obs_heading);
+    if (FLAGS_use_utm_coordinate) {
+      pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(),
+                                        ego_heading_, &obs_x, &obs_y,
+                                        &obs_heading);
+    }
     obs_heading = obs_heading * 180 / M_PI;
     ADEBUG << "obs[" << obstacle->id() << "], obs_x: " << obs_x
            << ", obs_y: " << obs_y << ", obs_heading: " << obs_heading;
@@ -362,19 +368,136 @@ void TargetVehicle::PolynomialPathFromCartesian() {
   double target_x = target_localize_.x();
   double target_y = target_localize_.y();
   double target_heading = pnc::NormalizeAngle(target_localize_.theta());
-  pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
-                                    &target_x, &target_y,
-                                    &target_heading);
-  ADEBUG << "target_x: " << target_x
-         << ", target_y: " << target_y
+  if (FLAGS_use_utm_coordinate) {
+    pnc::TransformLocalToVehicleCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
+                                      &target_x, &target_y, &target_heading);
+  }
+  ADEBUG << "target_x: " << target_x << ", target_y: " << target_y
          << ", target_heading: " << target_heading;
 
   if (target_x > 10.0 && std::fabs(target_heading) < M_PI / 4.0 &&
       std::fabs(target_y / target_x) < 1.0) {
-    PolynomialPathByCubicCurve(target_x, target_y, target_heading);
+    if (is_on_highway_) {
+      PolynomialPathByCubicCurve(target_x, target_y, target_heading);
+    } else {
+      if (!PolynomialPathByMaxRadiusDubins()) {
+        PolynomialPathByCubicCurve(target_x, target_y, target_heading);
+      }
+    }
   } else {
-    PolynomialPathByDubins();
+    if (!PolynomialPathByMaxRadiusDubins()) {
+      PolynomialPathByDubins();
+    }
   }
+}
+
+bool TargetVehicle::PolynomialPathByMaxRadiusDubins() {
+  constexpr double r_min = 10.0;
+  constexpr double r_max = 200.0;
+  constexpr int max_iteration = 5;
+
+  double ego_x = 0.0;
+  double ego_y = 0.0;
+  double ego_theta = pnc::NormalizeAngle(ego_heading_);
+  double target_theta = pnc::NormalizeAngle(target_localize_.theta());
+  double q0[] = {ego_x, ego_y, ego_theta};
+  double q1[] = {target_localize_.x() - ego_pos_.x(),
+                 target_localize_.y() - ego_pos_.y(), target_theta};
+
+  pnc::dubins::DubinsPath best_path;
+  double lo = r_min, hi = r_max, r_mid = 0;
+  int ret = 0;
+  for (int i = 0; i < max_iteration; ++i) {
+    r_mid = 0.5 * (lo + hi);
+    pnc::dubins::DubinsPath path;
+    ret = pnc::dubins::dubins_shortest_path(&path, q0, q1, r_mid);
+    ADEBUG << "dubins curve radius: " << r_mid
+           << ", type: " << static_cast<int>(path.type);
+    if (ret != 0 ||
+        (path.type != pnc::dubins::LSL && path.type != pnc::dubins::RSR)) {
+      ADEBUG << "fail, type: " << static_cast<int>(path.type)
+             << ", r: " << r_mid;
+      hi = r_mid;
+    } else {
+      best_path = path;
+      lo = r_mid;
+      ADEBUG << "success, type: " << static_cast<int>(best_path.type)
+             << ", r: " << r_mid;
+    }
+  }
+
+  if (best_path.type != pnc::dubins::LSL &&
+      best_path.type != pnc::dubins::RSR) {
+    ADEBUG << "calculate dubins curve with max radius failed";
+    return false;
+  }
+  std::vector<pnc::dubins::DubinsPathPoint> dubins_path;
+  pnc::dubins::dubins_path_sample_many(&best_path, 0.2, &dubins_path);
+
+  double streight_line_k = std::tan(ego_theta);
+  if (-M_PI_2 < ego_theta && ego_theta < M_PI_2) {
+    SXYPoint pt;
+    for (double x = -kRetainLength; x < 0.0; x += 0.2) {
+      pt.x = x + ego_pos_.x();
+      pt.y = streight_line_k * x + ego_pos_.y();
+      if (supplement_points_.empty()) {
+        pt.s = 0.0;
+      } else {
+        pt.s = supplement_points_.back().s +
+               std::hypot(pt.x - supplement_points_.back().x,
+                          pt.y - supplement_points_.back().y);
+      }
+      supplement_points_.emplace_back(pt);
+    }
+  } else {
+    SXYPoint pt;
+    for (double x = kRetainLength; x > 0.0; x -= 0.2) {
+      pt.x = x + ego_pos_.x();
+      pt.y = streight_line_k * x + ego_pos_.y();
+      if (supplement_points_.empty()) {
+        pt.s = 0.0;
+      } else {
+        pt.s = supplement_points_.back().s +
+               std::hypot(pt.x - supplement_points_.back().x,
+                          pt.y - supplement_points_.back().y);
+      }
+      supplement_points_.emplace_back(pt);
+    }
+  }
+
+  if (!supplement_points_.empty() &&
+      (supplement_points_.back().s > kRetainLength)) {
+    double delete_s = supplement_points_.back().s - kRetainLength;
+    auto it = supplement_points_.begin();
+    while (it != supplement_points_.end() && it->s < delete_s) {
+      ++it;
+    }
+    supplement_points_.erase(supplement_points_.begin(), it);
+  }
+
+  if (!supplement_points_.empty()) {
+    double start_s = supplement_points_.front().s;
+    for (auto& pt : supplement_points_) {
+      pt.s -= start_s;
+    }
+  }
+
+  SXYPoint pt;
+  for (const auto& point : dubins_path) {
+    pt.x = point.x + ego_pos_.x();
+    pt.y = point.y + ego_pos_.y();
+    if (supplement_points_.empty()) {
+      pt.s = 0.0;
+    } else {
+      pt.s = supplement_points_.back().s +
+             std::hypot(pt.x - supplement_points_.back().x,
+                        pt.y - supplement_points_.back().y);
+    }
+    supplement_points_.emplace_back(pt);
+  }
+  last_supplement_method_ = Method::MAX_RADIUS_DUBINS;
+
+  return true;
 }
 
 void TargetVehicle::PolynomialPathByDubins() {
@@ -496,8 +619,10 @@ void TargetVehicle::PolynomialPathByCubicCurve(const double& target_x,
 
     double pt_x = sample_sl_pt.s();
     double pt_y = sample_sl_pt.l();
-    pnc::TransformVehicleToLocalCoord(ego_pos_.x(), ego_pos_.y(), ego_heading_,
-                                      &pt_x, &pt_y);
+    if (FLAGS_use_utm_coordinate) {
+      pnc::TransformVehicleToLocalCoord(ego_pos_.x(), ego_pos_.y(),
+                                        ego_heading_, &pt_x, &pt_y);
+    }
     pt.x = pt_x;
     pt.y = pt_y;
     if (supplement_points_.empty()) {
@@ -952,6 +1077,23 @@ SXYPoint TargetVehicle::MatchPointInSupplementPath() {
   point.s = (1 - r) * supplement_points_[index_start].s +
             r * supplement_points_[index_end].s;
   return point;
+}
+
+void TargetVehicle::CheckIsOnHighway() {
+  constexpr double highway_speed_threshold_kph = 30.0;
+  constexpr double highway_speed_hysteresis_buffer_kph = 5.0;
+  double ego_speed = pnc::TruckStateProvider::speed();
+  if (is_on_highway_ && ego_speed < (highway_speed_threshold_kph -
+                                     highway_speed_hysteresis_buffer_kph) /
+                                        3.6) {
+    is_on_highway_ = false;
+  }
+  if (!is_on_highway_ && ego_speed > (highway_speed_threshold_kph +
+                                      highway_speed_hysteresis_buffer_kph) /
+                                         3.6) {
+    is_on_highway_ = true;
+  }
+  ADEBUG << "TargetVehicle, is_on_highway_: " << is_on_highway_;
 }
 
 void TargetVehicle::Reset() {

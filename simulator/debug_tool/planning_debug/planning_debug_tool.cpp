@@ -11,6 +11,7 @@
 #include "std_msgs/msg/color_rgba.hpp"
 #include "common/gflags/global_gflags.h"
 #include "common_msgs/msg/vehicle_signal.hpp"
+#include "common/util/coordinate.h"
 
 namespace deepway {
 namespace simulator {
@@ -1228,12 +1229,14 @@ void DebugTool::PredictionLeadVehicleCallback(
     *lead_vehicle_ = msg;
   }
 
-  // double x = msg.global_localize_state.x;
-  // double y = msg.global_localize_state.y;
-  // double theta = msg.global_localize_state.theta;
-  double x = msg.prediction_obstacle.perception_obstacle.position.x;
-  double y = msg.prediction_obstacle.perception_obstacle.position.y;
-  double theta = msg.prediction_obstacle.perception_obstacle.theta;
+  double x = msg.global_localize_state.x;
+  double y = msg.global_localize_state.y;
+  double theta = msg.global_localize_state.theta;
+  if (!FLAGS_use_utm_coordinate) {
+    x = msg.prediction_obstacle.perception_obstacle.position.x;
+    y = msg.prediction_obstacle.perception_obstacle.position.y;
+    theta = msg.prediction_obstacle.perception_obstacle.theta;
+  }
 
 
   // display tractor model
@@ -1262,8 +1265,8 @@ void DebugTool::PredictionLeadVehicleCallback(
   tractor_marker.color.a = 0.5;
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
-  double tractor_box_center_x = shift_dis;
-  double tractor_box_center_y = 0.0;
+  double tractor_box_center_x = x;
+  double tractor_box_center_y = y;
   if (FLAGS_use_utm_coordinate) {
     tractor_box_center_x = x + shift_dis * std::cos(theta);
     tractor_box_center_y = y + shift_dis * std::sin(theta);
@@ -1308,12 +1311,11 @@ void DebugTool::PredictionLeadVehicleCallback(
 
     // hinge point
     double trailer_angle = theta;
-    double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
-    double hinge_y = 0.0;
-    if (FLAGS_use_utm_coordinate) {
-      hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
-      hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
-    }
+    // double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
+    // double hinge_y = 0.0;
+
+    double hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
+    double hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
     // trailer point
     double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle);
     double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle);
@@ -2668,6 +2670,20 @@ void DebugTool::HandlePoseHistory() {
                    lead_vehicle_->prediction_obstacle.prediction_trajectory.front().trajectory.front().path_point.theta, 0.0);
   PoseInfo ego_pose(x_1_, y_1_, theta_1_, 0.0);
 
+  ego_local_loc_x_ = localization_->local_localize_result.position.x;
+  ego_local_loc_y_ = localization_->local_localize_result.position.y;
+  ego_local_loc_theta_ = localization_->local_localize_result.euler_ypr.x;
+
+  if (!FLAGS_use_utm_coordinate) {
+    ego_pose.x = ego_local_loc_x_;
+    ego_pose.y = ego_local_loc_y_;
+    ego_pose.theta = ego_local_loc_theta_;
+    
+    pnc::TransformVehicleToLocalCoord(
+        ego_local_loc_x_, ego_local_loc_y_, ego_local_loc_theta_,
+        &lv_pose.x, &lv_pose.y, &lv_pose.theta);
+  }
+
   is_lead_vailed_ = is_lead_vailed_ && (std::fabs(lv_pose.x) > 1e-10 ||
                                         std::fabs(lv_pose.y) > 1e-10);
   is_ego_vailed_ = is_ego_vailed_ && (std::fabs(ego_pose.x) > 1e-10 ||
@@ -2803,9 +2819,16 @@ void DebugTool::DataStatistics() {
     return;
   }
 
+  double ego_x = x_1_;
+  double ego_y = y_1_;
+  if (!FLAGS_use_utm_coordinate) {
+    ego_x = ego_local_loc_x_;
+    ego_y = ego_local_loc_y_;
+  }
+
   PoseInfo match_pt = FindMatchPoint();
-  double dx = x_1_ - match_pt.x;
-  double dy = y_1_ - match_pt.y;
+  double dx = ego_x - match_pt.x;
+  double dy = ego_y - match_pt.y;
   double position_error = std::hypot(dx, dy);
   double s = match_pt.s + position_error * std::cos(theta_1_ - match_pt.theta);
   double cross = dy * std::cos(match_pt.theta) - dx * std::sin(match_pt.theta);
@@ -2843,9 +2866,15 @@ DebugTool::PoseInfo DebugTool::FindMatchPoint() {
   std::size_t index_min = 0;
   double nearest_dis = std::numeric_limits<double>::max();
   std::size_t num = lv_pose_his_.size();
+  double ego_x = x_1_;
+  double ego_y = y_1_;
+  if (!FLAGS_use_utm_coordinate) {
+    ego_x = ego_local_loc_x_;
+    ego_y = ego_local_loc_y_;
+  }
   for (std::size_t i = 0; i < num; ++i) {
-    double dis = std::hypot(lv_pose_his_[i].x - x_1_,
-                            lv_pose_his_[i].y - y_1_);
+    double dis = std::hypot(lv_pose_his_[i].x - ego_x,
+                            lv_pose_his_[i].y - ego_y);
     if (dis < nearest_dis) {
       nearest_dis = dis;
       index_min = i;
@@ -2859,8 +2888,8 @@ DebugTool::PoseInfo DebugTool::FindMatchPoint() {
     return lv_pose_his_[index_start];
   }
 
-  double v0x = x_1_- lv_pose_his_[index_start].x;
-  double v0y = y_1_ - lv_pose_his_[index_start].y;
+  double v0x = ego_x- lv_pose_his_[index_start].x;
+  double v0y = ego_y - lv_pose_his_[index_start].y;
 
   double v1x = lv_pose_his_[index_end].x - lv_pose_his_[index_start].x;
   double v1y = lv_pose_his_[index_end].y - lv_pose_his_[index_start].y;
@@ -2912,12 +2941,25 @@ void DebugTool::PublishTrackMarker() {
     ref_marker.color.b = 0.0;
     ref_marker.color.a = 1.0f;
 
-    for (int i = 0; i < lv_pose_his_.size(); i++) {
-      geometry_msgs::msg::Point point;
-      point.x = lv_pose_his_[i].x- x_1_;
-      point.y = lv_pose_his_[i].y - y_1_;
-      ref_marker.points.emplace_back(std::move(point));
+    if (FLAGS_use_utm_coordinate) {
+      for (int i = 0; i < lv_pose_his_.size(); i++) {
+        geometry_msgs::msg::Point point;
+        point.x = lv_pose_his_[i].x- x_1_;
+        point.y = lv_pose_his_[i].y - y_1_;
+        ref_marker.points.emplace_back(std::move(point));
+      }
+    } else {
+      for (int i = 0; i < lv_pose_his_.size(); i++) {
+        geometry_msgs::msg::Point point;
+        point.x = lv_pose_his_[i].x;
+        point.y = lv_pose_his_[i].y;
+        pnc::TransformLocalToVehicleCoord(
+            ego_local_loc_x_, ego_local_loc_y_, ego_local_loc_theta_,
+            &point.x, &point.y);
+        ref_marker.points.emplace_back(std::move(point));
+      }
     }
+    
     debug_marker.markers.push_back(ref_marker);
   }
 
@@ -2943,13 +2985,26 @@ void DebugTool::PublishTrackMarker() {
     ref_marker.color.g = 1.0;
     ref_marker.color.b = 1.0;
     ref_marker.color.a = 1.0f;
-
-    for (int i = 0; i < ego_pose_his_.size(); i++) {
-      geometry_msgs::msg::Point point;
-      point.x = ego_pose_his_[i].x- x_1_;
-      point.y = ego_pose_his_[i].y - y_1_;
-      ref_marker.points.emplace_back(std::move(point));
+    
+    if (FLAGS_use_utm_coordinate) {
+      for (int i = 0; i < ego_pose_his_.size(); i++) {
+        geometry_msgs::msg::Point point;
+        point.x = ego_pose_his_[i].x- x_1_;
+        point.y = ego_pose_his_[i].y - y_1_;
+        ref_marker.points.emplace_back(std::move(point));
+      }
+    } else {
+      for (int i = 0; i < ego_pose_his_.size(); i++) {
+        geometry_msgs::msg::Point point;
+        point.x = ego_pose_his_[i].x;
+        point.y = ego_pose_his_[i].y;
+        pnc::TransformLocalToVehicleCoord(
+            ego_local_loc_x_, ego_local_loc_y_, ego_local_loc_theta_,
+            &point.x, &point.y);
+        ref_marker.points.emplace_back(std::move(point));
+      }
     }
+    
     debug_marker.markers.push_back(ref_marker);
   }
 

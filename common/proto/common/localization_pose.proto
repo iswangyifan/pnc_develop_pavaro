@@ -6,4 +6,8 @@ message LocalizationPose {
   optional double x = 1;
   optional double y = 2;
   optional double theta = 3;
+  optional double longitude = 4;
+  optional double latitude = 5;
+  optional double altitude = 6;
+  optional uint32 localize_state = 7;
 }

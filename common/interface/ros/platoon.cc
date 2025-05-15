@@ -14,6 +14,10 @@ void LeadVehiclesConversion(
     const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr,
     LeadVehicles* const proto_ptr) {
   HeaderConversion(msg_ptr->common_header, proto_ptr->mutable_header());
+
+  proto_ptr->mutable_localization_pose()->set_x(msg_ptr->local_localize_state.x);
+  proto_ptr->mutable_localization_pose()->set_y(msg_ptr->local_localize_state.y);
+  proto_ptr->mutable_localization_pose()->set_theta(msg_ptr->local_localize_state.theta);
   
   proto_ptr->clear_lead_vehicles();
   for (const auto& lv : msg_ptr->prediction_lead_vehicle) {
@@ -32,6 +36,16 @@ void LeadVehicleConversion(
   proto_ptr->mutable_global_localize_state()->set_x(msg.global_localize_state.x);
   proto_ptr->mutable_global_localize_state()->set_y(msg.global_localize_state.y);
   proto_ptr->mutable_global_localize_state()->set_theta(msg.global_localize_state.theta);
+  proto_ptr->mutable_global_localize_state()->set_localize_state(msg.global_localize_state.localize_state);
+
+  proto_ptr->mutable_local_localize()->set_x(msg.local_localize_state.x);
+  proto_ptr->mutable_local_localize()->set_y(msg.local_localize_state.y);
+  proto_ptr->mutable_local_localize()->set_theta(msg.local_localize_state.theta);
+  proto_ptr->mutable_local_localize()->set_localize_state(msg.local_localize_state.localize_state);
+
+  proto_ptr->mutable_position()->set_x(msg.prediction_obstacle.perception_obstacle.position.x);
+  proto_ptr->mutable_position()->set_y(msg.prediction_obstacle.perception_obstacle.position.y);
+  proto_ptr->mutable_position()->set_theta(msg.prediction_obstacle.perception_obstacle.theta);
 
   ControlConversion(msg.control_command, proto_ptr->mutable_control_command());
 

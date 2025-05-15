@@ -105,7 +105,8 @@ bool Planning::Process(const LocalView& local_view,
     TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
                                      internal_->mutable_publishable_trajectory());
   }
-  if (frame_->GetLastGobalLocalizationState() !=
+
+  if (FLAGS_use_utm_coordinate && frame_->GetLastGobalLocalizationState() !=
       local_view_.localization->global_state()) {
     TransformLastTrajForLocalStateChange(
         last_localize_pose_, localize_pose,
