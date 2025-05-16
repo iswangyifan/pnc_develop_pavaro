@@ -118,7 +118,7 @@ void TargetVehicle::FindTargetVehicleByPosition() {
   target_vehicle_ = nullptr;
 
   constexpr double kWeightLonDistance = 1.0;
-  constexpr double kWeightLatDistance = 60.0;
+  constexpr double kWeightLatDistance = 40.0;
   constexpr double kWeightHeading = 1.0;
   constexpr double kLonDistanceThres = 10.0;
   constexpr double kLatDistanceThres = 20.0;
