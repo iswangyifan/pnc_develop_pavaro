@@ -496,6 +496,12 @@ void LeadVehicle::set_history_trajectory() {
     history_datas_.clear();
     last_history_s_ = 0.0;
   }
+
+  if (speed_ < 0.5 / 3.6) {
+    histroy_trajectory_.clear();
+    history_datas_.clear();
+    last_history_s_ = 0.0;
+  }
   
   HistoryDate current_data(
       pnc::Time::NowInSeconds(), current_localize_.x(), current_localize_.y(), current_localize_.theta(),
