@@ -238,7 +238,9 @@ double SpeedLimitDecider::CalMaxCentricAccelerationLimit(const double min_radius
   } else {
     max_lat_acc = max_lat_acc * 0.8;
   }
-  max_lat_acc = pnc::Clamp(max_lat_acc, 0.8, 1.0);
+  max_lat_acc = pnc::Clamp(max_lat_acc, 
+                           0.8 * st_graph_config_.max_centric_acceleration_limit(), 
+                           st_graph_config_.max_centric_acceleration_limit());
   return max_lat_acc;
 }
 
