@@ -125,8 +125,14 @@ void TargetVehicle::FindTargetVehicleByPosition() {
   constexpr double kHeadingThres = 100.0;
 
   for (const auto& obstacle : obstacles_) {
+    ADEBUG << "obs[" << obstacle->id()
+           << "], type: " << obstacle->perception_obstacle().type()
+           << ", sub_type: " << obstacle->perception_obstacle().sub_type();
     if (obstacle->perception_obstacle().type() !=
-        pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE) {
+            pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE ||
+        obstacle->perception_obstacle().sub_type() !=
+            pnc::PerceptionObstacle::SubType::
+                PerceptionObstacle_SubType_ST_TRUCK) {
       continue;
     }
     double obs_x = obstacle->perception_obstacle().position().x();
