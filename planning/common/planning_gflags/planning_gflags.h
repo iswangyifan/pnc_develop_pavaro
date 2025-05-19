@@ -140,6 +140,7 @@ DECLARE_bool(prioritize_follow_leader_reference_line);
 DECLARE_bool(force_follow_social_vehicle);
 DECLARE_bool(use_lane_center_line_follow_social_vehicle);
 DECLARE_bool(enable_trajectory_stitcher_for_vehicle_follow);
+DECLARE_bool(enable_vehicle_follow_scenario);
 
 // mass
 DECLARE_bool(is_fully_loaded);
