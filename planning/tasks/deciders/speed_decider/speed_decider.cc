@@ -1252,6 +1252,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
     }
   }
+
+  // for (const auto& t_s : t_s_map) {
+  //   ADEBUG << "t, s, v: " << t_s.first << ", " << t_s.second.first << ", " << t_s.second.second;
+  // }
   
   // <t, <s, v>>
   std::vector<std::pair<double, std::pair<double, double>>> t_s_vector(t_s_map.begin(), t_s_map.end());
@@ -1268,13 +1272,26 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         index++;
       }
       if (index < t_s_vector.size()) {
+        if ((t_s_vector.at(index - 1).first < t_s_vector.at(index).first && 
+             t_s_vector.at(index - 1).second.first < t_s_vector.at(index).second.first) ||
+            (t_s_vector.at(index - 1).first > t_s_vector.at(index).first && 
+             t_s_vector.at(index - 1).second.first > t_s_vector.at(index).second.first)) {
+          continue;
+        }
+
         double r = (t - t_s_vector.at(index - 1).first) / 
                   (t_s_vector.at(index).first - t_s_vector.at(index - 1).first);
+        if (r < 0 || r > 1) {
+          continue;
+        }
+
         double s_temp = (1 - r) * t_s_vector.at(index - 1).second.first + 
                         r * t_s_vector.at(index).second.first;
         double v_temp = (1 - r) * t_s_vector.at(index - 1).second.second + 
                         r * t_s_vector.at(index).second.second;
         s_v_limit.at(i) = std::make_pair(s_temp, v_temp);
+        // ADEBUG << "t, r, index, s0, s1: " << t << ", " << r << ", " << index << ", " 
+        //        << t_s_vector.at(index - 1).second.first << ", " << t_s_vector.at(index).second.first;
         ADEBUG << "t, s_v_limit: " << t << ", " << s_v_limit.at(i);
       }
     }
