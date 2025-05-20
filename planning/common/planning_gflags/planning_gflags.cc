@@ -196,11 +196,13 @@ DEFINE_double(default_following_safe_distance, 10.0, "default following safe dia
 DEFINE_double(min_following_time_headway, 0.6, "min following time headway, s");
 DEFINE_double(max_following_time_headway, 3.0, "max following time headway, s");
 DEFINE_bool(use_leader_history_data, true, "use leader history trajectory");
+DEFINE_bool(prioritize_follow_leader_reference_line, true, "prioritize following leader vehicle reference line");
 
 // social vehicle following
 DEFINE_bool(force_follow_social_vehicle, false, "force follow social vehicle");
 DEFINE_bool(use_lane_center_line_follow_social_vehicle, false, "use lane center line to generate target vehicle following reference line");
 DEFINE_bool(enable_trajectory_stitcher_for_vehicle_follow, true, "enable trajectory stitcher for vehicle follow");
+DEFINE_bool(enable_vehicle_follow_scenario, true, "enable vehicle follow scenario");
 
 // mass
 DEFINE_bool(is_fully_loaded, false, "Is the vehicle fully loaded?");

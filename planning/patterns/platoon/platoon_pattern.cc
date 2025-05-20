@@ -67,10 +67,11 @@ Pattern::Status PlatoonPattern::Process(
 
   ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
          << ", predcition error_code: " << frame->GetPredictionErrorCode();
-  if (FLAGS_force_follow_social_vehicle ||
-      frame->GetPredictionErrorCode() ==
-          pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW) {
-    scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+  if (FLAGS_enable_vehicle_follow_scenario) {
+    if (FLAGS_force_follow_social_vehicle || frame->GetPredictionErrorCode() ==
+            pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW) {
+      scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+    }
   }
 
   ADEBUG << "Current scenario: "

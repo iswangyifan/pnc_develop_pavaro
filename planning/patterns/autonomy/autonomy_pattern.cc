@@ -86,17 +86,17 @@ Pattern::Status AutonomyPattern::Process(
 
   ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
          << ", predcition error_code: " << frame->GetPredictionErrorCode();
-  if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
-      (FLAGS_force_follow_social_vehicle ||
-       frame->GetPredictionErrorCode() ==
-           pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
-    scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
-  }
-  if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW &&
-      (!FLAGS_force_follow_social_vehicle &&
-       frame->GetPredictionErrorCode() !=
-           pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
-    scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  if (FLAGS_enable_vehicle_follow_scenario) {
+    if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
+        (FLAGS_force_follow_social_vehicle || frame->GetPredictionErrorCode() ==
+             pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
+      scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+    }
+    if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW &&
+        (!FLAGS_force_follow_social_vehicle && frame->GetPredictionErrorCode() !=
+             pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
+      scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+    }
   }
 
   ADEBUG << "Current scenario: "

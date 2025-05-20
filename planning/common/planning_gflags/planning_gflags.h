@@ -134,11 +134,13 @@ DECLARE_double(default_following_safe_distance);
 DECLARE_double(min_following_time_headway);
 DECLARE_double(max_following_time_headway);
 DECLARE_bool(use_leader_history_data);
+DECLARE_bool(prioritize_follow_leader_reference_line);
 
 // social vehicle following
 DECLARE_bool(force_follow_social_vehicle);
 DECLARE_bool(use_lane_center_line_follow_social_vehicle);
 DECLARE_bool(enable_trajectory_stitcher_for_vehicle_follow);
+DECLARE_bool(enable_vehicle_follow_scenario);
 
 // mass
 DECLARE_bool(is_fully_loaded);

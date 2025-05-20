@@ -52,6 +52,30 @@ LaneDecider::LaneDecider(const LaneDeciderConfig& config,
   }
 }
 
+void LaneDecider::SelectPlatoonCruisingRefLine(
+    const std::shared_ptr<ReferenceLineInfo>& cur_ref_line,
+    const std::shared_ptr<ReferenceLineInfo>& leader_ref_line,
+    const bool& prioritize_follow_leader,
+    std::list<std::shared_ptr<ReferenceLineInfo>>* ref_line_list) {
+  if (prioritize_follow_leader) {
+    if (leader_ref_line) {
+      ADEBUG << "reference line: leader path";
+      ref_line_list->push_back(leader_ref_line);
+    } else if (cur_ref_line) {
+      ADEBUG << "reference line: ego lane";
+      ref_line_list->push_back(cur_ref_line);
+    }
+  } else {
+    if (cur_ref_line) {
+      ADEBUG << "reference line: ego lane";
+      ref_line_list->push_back(cur_ref_line);
+    } else if (leader_ref_line) {
+      ADEBUG << "reference line: leader path";
+      ref_line_list->push_back(leader_ref_line);
+    }
+  }
+}
+
 bool LaneDecider::PlatooningProcess(Frame* const frame) {
   // auto reference_line_infos = frame->GetReferenceLineInfos();
   // ADEBUG << "reference_line_infos.size() = " << reference_line_infos.size();
@@ -60,22 +84,20 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   auto reference_line_infos = frame->GetReferenceLineInfos();
   std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
 
-  if (!LeadVehicle::Instance()->is_valided()) {
-    ADEBUG << "leader vehicle is not valid";
+  // if (!LeadVehicle::Instance()->is_valided()) {
+  //   ADEBUG << "leader vehicle is not valid";
+  //   return false;
+  // }
+  if (!leader_reference_line_info && !cur_reference_line_info) {
+    AERROR << "not has leader_reference_line_info and cur_reference_line_info";
     return false;
   }
 
   if (!config_.enable_platoon_check_lane_change_space()) {
-    if (leader_reference_line_info) {
-      ADEBUG << "reference line: leader path";
-      reference_line_infos_priority.push_back(leader_reference_line_info);
-    } else if (cur_reference_line_info) {
-      ADEBUG << "reference line: ego lane";
-      reference_line_infos_priority.push_back(cur_reference_line_info);
-    } else {
-      AERROR << "not has leader_reference_line_info and cur_reference_line_info";
-      return false;
-    }
+    SelectPlatoonCruisingRefLine(cur_reference_line_info,
+                                 leader_reference_line_info,
+                                 FLAGS_prioritize_follow_leader_reference_line,
+                                 &reference_line_infos_priority);
 
     frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
     if (internal_->planning_status().lane_change_status().status() !=
@@ -92,18 +114,10 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       internal_->planning_status().scenario_status().stage_type();
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
     if (!is_leader_lane_change) {
-      if (leader_reference_line_info) {
-        ADEBUG << "reference line: leader path";
-        reference_line_infos_priority.push_back(leader_reference_line_info);
-      } else if (cur_reference_line_info) {
-        ADEBUG << "reference line: ego lane";
-        reference_line_infos_priority.push_back(cur_reference_line_info);
-      } else {
-        AERROR
-            << "not has leader_reference_line_info and cur_reference_line_info";
-        return false;
-      }
-
+      SelectPlatoonCruisingRefLine(
+          cur_reference_line_info, leader_reference_line_info,
+          FLAGS_prioritize_follow_leader_reference_line,
+          &reference_line_infos_priority);
       if (cur_reference_line_info) {
         if (!LaneDeciderInit(frame)) {
           AERROR << "Lane_Decider inits with failure";
@@ -128,13 +142,18 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       if (reference_line_infos.empty() || !cur_reference_line_info) {
         AERROR << "Reference_infos empty or cur_reference_line_info is not "
                   "existed.";
+        SelectPlatoonCruisingRefLine(
+            cur_reference_line_info, leader_reference_line_info,
+            FLAGS_prioritize_follow_leader_reference_line,
+            &reference_line_infos_priority);
+        frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
         if (internal_->planning_status().lane_change_status().status() ==
             LaneChangeStatus::LANE_CHANGE) {
           ADEBUG << "leader lane change, reference line is empty";
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        frame->ego_lane_id());
         }
-        return false;
+        return true;
       }
       if (!LaneDeciderInit(frame)) {
         AERROR << "Lane_Decider inits with failure";
@@ -173,7 +192,10 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           ADEBUG << "dist_to_change_start[" << dist_to_change_start << "] > "
                  << "distance_to_leader_change_start_thres["
                  << distance_to_leader_change_start_thres << "]";
-          reference_line_infos_priority.push_back(leader_reference_line_info);
+          SelectPlatoonCruisingRefLine(
+              cur_reference_line_info, leader_reference_line_info,
+              FLAGS_prioritize_follow_leader_reference_line,
+              &reference_line_infos_priority);
         } else {
           ADEBUG << "dist_to_change_start[" << dist_to_change_start << "] <= "
                  << "distance_to_leader_change_start_thres["
@@ -218,17 +240,10 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
     // std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
     if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
       if (!is_leader_lane_change && CheckPlatoonInSameLane(frame)) {
-        if (leader_reference_line_info) {
-          ADEBUG << "reference line: leader path";
-          reference_line_infos_priority.push_back(leader_reference_line_info);
-        } else if (cur_reference_line_info) {
-          ADEBUG << "reference line: ego lane";
-          reference_line_infos_priority.push_back(cur_reference_line_info);
-        } else {
-          AERROR << "not has leader_reference_line_info and "
-                    "cur_reference_line_info";
-          return false;
-        }
+        SelectPlatoonCruisingRefLine(
+            cur_reference_line_info, leader_reference_line_info,
+            FLAGS_prioritize_follow_leader_reference_line,
+            &reference_line_infos_priority);
       } else {
         if (!CheckCurReferencelineShort()) {
           reference_line_infos_priority.push_back(cur_reference_line_info_);

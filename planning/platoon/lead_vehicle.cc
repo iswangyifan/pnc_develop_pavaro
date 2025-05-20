@@ -37,7 +37,7 @@ bool LeadVehicle::ChooseLeadVehicle(
   }
 
   int lead_vehicle_id = 99990;
-  if (platoon_state.has_vehicle_pos() && platoon_state.vehicle_pos() != -1) {
+  if (platoon_state.has_vehicle_pos()) {
     lead_vehicle_id = int(99990) + platoon_state.vehicle_pos() - 1;
   }
 

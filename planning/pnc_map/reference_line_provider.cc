@@ -418,7 +418,11 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
 
   std::vector<PathPoint> smoothed_path_points;
   pnc::PathPoint path_point;
-  for (double s = s_vec.front(); s <= s_vec.back(); s += config_.resolution()) {
+  double s_max = s_vec.back();
+  if (config_.pp_config().enable()) {
+    s_max += config_.pp_config().lookahead_distance();
+  }
+  for (double s = s_vec.front(); s <= s_max; s += config_.resolution()) {
     ConstructPointFromSpline(s, &spline_xs, &spline_ys, &path_point);
     smoothed_path_points.push_back(path_point);
   }
@@ -455,6 +459,13 @@ void ReferenceLineProvider::SmoothPointsSample(
       s_vec->push_back(path_points.at(i).s());
       x_vec->push_back(path_points.at(i).x() - origin_.x()); 
       y_vec->push_back(path_points.at(i).y() - origin_.y());
+    } else if (i == num - 1 && num > 1) {
+      s += std::hypot(path_points.at(i).x() - x_vec->back(),
+                      path_points.at(i).y() - y_vec->back());
+
+      s_vec->push_back(s);
+      x_vec->push_back(path_points.at(i).x() - origin_.x()); 
+      y_vec->push_back(path_points.at(i).y() - origin_.y()); 
     } else if (path_points.at(i).s() -  s_vec->back() >= spline_length) {
       s += spline_length;
       double s0 = path_points.at(i - 1).s();

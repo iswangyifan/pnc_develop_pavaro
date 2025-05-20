@@ -3,7 +3,7 @@ look_forward_time_sec: 8.0
 look_forward_short_distance: 180.0
 look_forward_long_distance: 250.0
   
-enable_pose_correction: true
+enable_pose_correction: false
 enable_smooth: true
 
 spline_length: 10.0
