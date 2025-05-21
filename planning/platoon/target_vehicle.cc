@@ -129,10 +129,7 @@ void TargetVehicle::FindTargetVehicleByPosition() {
            << "], type: " << obstacle->perception_obstacle().type()
            << ", sub_type: " << obstacle->perception_obstacle().sub_type();
     if (obstacle->perception_obstacle().type() !=
-            pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE ||
-        obstacle->perception_obstacle().sub_type() !=
-            pnc::PerceptionObstacle::SubType::
-                PerceptionObstacle_SubType_ST_TRUCK) {
+            pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE) {
       continue;
     }
     double obs_x = obstacle->perception_obstacle().position().x();
@@ -151,9 +148,14 @@ void TargetVehicle::FindTargetVehicleByPosition() {
         std::fabs(obs_heading) > kHeadingThres) {
       continue;
     }
+    double type_cost = 0.0;
+    if (obstacle->perception_obstacle().sub_type() !=
+        pnc::PerceptionObstacle::SubType::PerceptionObstacle_SubType_ST_TRUCK) {
+      type_cost = 1e6;
+    }
     double cost = kWeightLonDistance * obs_x +
                   kWeightLatDistance * std::fabs(obs_y) +
-                  kWeightHeading * std::fabs(obs_heading);
+                  kWeightHeading * std::fabs(obs_heading) + type_cost;
     ADEBUG << "cost: " << cost;
     if (cost < min_cost) {
       min_cost = cost;
