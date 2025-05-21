@@ -52,11 +52,12 @@ bool LeadVehicle::ChooseLeadVehicle(
   return false;
 }
 
-void LeadVehicle::UpdateInfo(
-    const double planning_start_time,
-    const pnc::LeadVehicles& lead_vehicles,
-    const pnc::PlatoonState& platoon_state) {
-  if (!lead_vehicles.has_header() || !lead_vehicles.header().has_timestamp_sec()) {
+void LeadVehicle::UpdateInfo(const double planning_start_time,
+                             const pnc::LeadVehicles& lead_vehicles,
+                             const pnc::PlatoonState& platoon_state,
+                             const pnc::GlobalLocalizeState& global_loc_state) {
+  if (!lead_vehicles.has_header() ||
+      !lead_vehicles.header().has_timestamp_sec()) {
     reset();
     return;
   }
@@ -95,7 +96,10 @@ void LeadVehicle::UpdateInfo(
   } else {
     current_turn_signal_ = TurnSignal::TURN_NONE;
   }
-  
+
+  is_global_localize_ready_ =
+      (global_loc_state == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
+
   origin_ = Vec2d(TruckStateProvider::localize_pose().x, 
                   TruckStateProvider::localize_pose().y);
   ego_heading_ = TruckStateProvider::localize_pose().heading;
@@ -656,9 +660,11 @@ bool LeadVehicle::GenerateReferenceLine(
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
     std::list<ReferenceLine>* const reference_lines,
     ReferenceLine* const ego_ref_line) {
-  if (!FLAGS_use_lane_center_line_follow_social_vehicle) {
+  if (!is_global_localize_ready_) {
+    ADEBUG << "global localize not ready";
     return false;
   }
+
   if (reference_lines->empty()) {
     ADEBUG << "reference_lines is empty";
     return false;
@@ -1234,12 +1240,13 @@ void LeadVehicle::PolynomialPathFromFrenet(
              std::hypot(pt.x - supplement_points_.back().x,
                         pt.y - supplement_points_.back().y);
     }
-    if (!FLAGS_use_utm_coordinate) {
-      pnc::TransformVehicleToLocalCoord(
-        origin_.x(), origin_.y(), ego_heading_,
-        &pt.x, &pt.y);
-    }
     supplement_points_.emplace_back(pt);
+  }
+  if (!FLAGS_use_utm_coordinate) {
+    for (auto& pt : supplement_points_) {
+      pnc::TransformVehicleToLocalCoord(origin_.x(), origin_.y(), ego_heading_,
+                                        &pt.x, &pt.y);
+    }
   }
   last_retain_s_ = MatchPointInSupplementPath().s;
   last_supplement_method_ = Method::QUINTIC_POLYNOMIAL;
