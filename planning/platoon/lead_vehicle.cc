@@ -656,6 +656,9 @@ bool LeadVehicle::GenerateReferenceLine(
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
     std::list<ReferenceLine>* const reference_lines,
     ReferenceLine* const ego_ref_line) {
+  if (!FLAGS_use_lane_center_line_follow_social_vehicle) {
+    return false;
+  }
   if (reference_lines->empty()) {
     ADEBUG << "reference_lines is empty";
     return false;
