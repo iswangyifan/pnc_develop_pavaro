@@ -68,6 +68,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     return;
   }
 
+  CheckIsOnHighway();
 
   is_global_localize_ready_ =
       (localization.global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
@@ -618,7 +619,7 @@ bool LeadVehicle::GenerateReferenceLine(
       PolynomialPathFromFrenet(ego_ref_line);
     }
   } else {
-    if (FLAGS_use_leader_history_data && is_global_localize_ready_) {
+    if (IsNeedUseHistoryData(*reference_lines)) {
       double nearest_s = EgoSInSupplementPath();
       double delta_s = nearest_s - kRetainLength;
       ADEBUG << "nearest_s: " << nearest_s << ", delta_s: " << delta_s;
@@ -666,6 +667,36 @@ bool LeadVehicle::GenerateReferenceLine(
 
   reference_lines->push_back(reference_line_);
   return true;
+}
+
+bool LeadVehicle::IsNeedUseHistoryData(
+    const std::list<ReferenceLine>& reference_lines) {
+  if (!is_global_localize_ready_) {
+    return false;
+  }
+
+  if (FLAGS_use_leader_history_data) {
+    return true;
+  }
+
+  if (!is_on_highway_) {
+    return true;
+  }
+
+  bool is_on_ramp = false;
+  for (const auto& reference_line : reference_lines) {
+    auto lane_type = reference_line.lane_type();
+    if (lane_type == pnc::LaneType::LAT_OFF_RAMP ||
+        lane_type == pnc::LaneType::LAT_ON_RAMP ||
+        lane_type == pnc::LaneType::LAT_CONNECT_RAMP) {
+      is_on_ramp = true;
+      break;
+    }
+  }
+  if (is_on_ramp) {
+    return true;
+  }
+  return false;
 }
 
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
@@ -2221,6 +2252,23 @@ void LeadVehicle::DrawDebugInfo() {
     chart_a->mutable_options()->mutable_y()->set_max(a_max);
     chart_a->mutable_options()->mutable_y()->set_label_string("acc(m/s2)");
   }  
+}
+
+void LeadVehicle::CheckIsOnHighway() {
+  constexpr double highway_speed_threshold_kph = 30.0;
+  constexpr double highway_speed_hysteresis_buffer_kph = 5.0;
+  double ego_speed = pnc::TruckStateProvider::speed();
+  if (is_on_highway_ && ego_speed < (highway_speed_threshold_kph -
+                                     highway_speed_hysteresis_buffer_kph) /
+                                        3.6) {
+    is_on_highway_ = false;
+  }
+  if (!is_on_highway_ && ego_speed > (highway_speed_threshold_kph +
+                                      highway_speed_hysteresis_buffer_kph) /
+                                         3.6) {
+    is_on_highway_ = true;
+  }
+  ADEBUG << "TargetVehicle, is_on_highway_: " << is_on_highway_;
 }
 
 } // namespace planning

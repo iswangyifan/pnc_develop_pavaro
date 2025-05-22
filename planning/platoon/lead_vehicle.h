@@ -467,6 +467,10 @@ class LeadVehicle {
 
   void ChangeFitParams(double* const weight, double* const seg_length);
 
+  bool IsNeedUseHistoryData(const std::list<ReferenceLine>& reference_lines);
+
+  void CheckIsOnHighway();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
 
@@ -544,6 +548,7 @@ class LeadVehicle {
   uint64_t position_sequence_num_ = 0;
 
   bool is_global_localize_ready_ = false;
+  bool is_on_highway_;
 
  private:
   LeadVehicle() {}
