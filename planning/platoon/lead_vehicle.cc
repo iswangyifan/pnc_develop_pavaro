@@ -684,11 +684,25 @@ bool LeadVehicle::IsNeedUseHistoryData(
   }
 
   bool is_on_ramp = false;
+  pnc::SLPoint truck_sl;
+  pnc::Vec2d ego_xy;
+  if (FLAGS_use_utm_coordinate) {
+    ego_xy.set_x(origin_.x());
+    ego_xy.set_y(origin_.y());
+  }
   for (const auto& reference_line : reference_lines) {
+    if (!(reference_line.XYToSL(ego_xy, &truck_sl))) {
+      continue;
+    }
+    if (truck_sl.s() < reference_line.reference_points().front().s() ||
+        truck_sl.s() > reference_line.reference_points().back().s()) {
+      continue;
+    }
     auto lane_type = reference_line.lane_type();
-    if (lane_type == pnc::LaneType::LAT_OFF_RAMP ||
-        lane_type == pnc::LaneType::LAT_ON_RAMP ||
-        lane_type == pnc::LaneType::LAT_CONNECT_RAMP) {
+    if (std::fabs(truck_sl.l()) < 2.0 &&
+        (lane_type == pnc::LaneType::LAT_OFF_RAMP ||
+         lane_type == pnc::LaneType::LAT_ON_RAMP ||
+         lane_type == pnc::LaneType::LAT_CONNECT_RAMP)) {
       is_on_ramp = true;
       break;
     }
