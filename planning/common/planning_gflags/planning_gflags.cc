@@ -196,6 +196,7 @@ DEFINE_double(default_following_safe_distance, 10.0, "default following safe dia
 DEFINE_double(min_following_time_headway, 0.6, "min following time headway, s");
 DEFINE_double(max_following_time_headway, 3.0, "max following time headway, s");
 DEFINE_bool(use_leader_history_data, true, "use leader history trajectory");
+DEFINE_bool(use_quintic_curve_for_leader_vehicle, true, "use quintic curve for leader vehicle");
 DEFINE_bool(prioritize_follow_leader_reference_line, true, "prioritize following leader vehicle reference line");
 
 // social vehicle following

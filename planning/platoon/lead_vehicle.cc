@@ -68,6 +68,14 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     return;
   }
 
+
+  is_global_localize_ready_ =
+      (global_loc_state == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
+  if (!is_global_localize_ready_) {
+    ADEBUG << "global localization not ready, reset";
+    reset();
+  }
+
   reference_line_ = ReferenceLine();
   id_ = std::to_string(info_.id());
   lane_id_ = "";
@@ -97,12 +105,15 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     current_turn_signal_ = TurnSignal::TURN_NONE;
   }
 
-  is_global_localize_ready_ =
-      (global_loc_state == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
-
-  origin_ = Vec2d(TruckStateProvider::localize_pose().x, 
-                  TruckStateProvider::localize_pose().y);
-  ego_heading_ = TruckStateProvider::localize_pose().heading;
+  if (is_global_localize_ready_) {
+    origin_ =
+        Vec2d(TruckStateProvider::tractor_x(), TruckStateProvider::tractor_y());
+    ego_heading_ = TruckStateProvider::tractor_heading();
+  } else {
+    origin_ = Vec2d(TruckStateProvider::localize_pose().x,
+                    TruckStateProvider::localize_pose().y);
+    ego_heading_ = TruckStateProvider::localize_pose().heading;
+  }
 
   set_current_localize();
   HandlePoseHistory();
@@ -607,7 +618,7 @@ bool LeadVehicle::GenerateReferenceLine(
       PolynomialPathFromFrenet(ego_ref_line);
     }
   } else {
-    if (FLAGS_use_leader_history_data) {
+    if (FLAGS_use_leader_history_data && is_global_localize_ready_) {
       double nearest_s = EgoSInSupplementPath();
       double delta_s = nearest_s - kRetainLength;
       ADEBUG << "nearest_s: " << nearest_s << ", delta_s: " << delta_s;
@@ -660,6 +671,9 @@ bool LeadVehicle::GenerateReferenceLine(
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
     std::list<ReferenceLine>* const reference_lines,
     ReferenceLine* const ego_ref_line) {
+  if (!FLAGS_use_quintic_curve_for_leader_vehicle) {
+    return false;
+  }
   if (!is_global_localize_ready_) {
     ADEBUG << "global localize not ready";
     return false;
