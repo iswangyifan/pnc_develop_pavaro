@@ -55,7 +55,7 @@ bool LeadVehicle::ChooseLeadVehicle(
 void LeadVehicle::UpdateInfo(const double planning_start_time,
                              const pnc::LeadVehicles& lead_vehicles,
                              const pnc::PlatoonState& platoon_state,
-                             const pnc::GlobalLocalizeState& global_loc_state) {
+                             const pnc::Localization& localization) {
   if (!lead_vehicles.has_header() ||
       !lead_vehicles.header().has_timestamp_sec()) {
     reset();
@@ -70,7 +70,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 
 
   is_global_localize_ready_ =
-      (global_loc_state == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
+      (localization.global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
   if (!is_global_localize_ready_) {
     ADEBUG << "global localization not ready, reset";
     reset();
@@ -107,8 +107,8 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 
   if (is_global_localize_ready_) {
     origin_ =
-        Vec2d(TruckStateProvider::tractor_x(), TruckStateProvider::tractor_y());
-    ego_heading_ = TruckStateProvider::tractor_heading();
+        Vec2d(localization.gloal_localize().x(), localization.gloal_localize().y());
+    ego_heading_ = localization.gloal_localize().theta();
   } else {
     origin_ = Vec2d(TruckStateProvider::localize_pose().x,
                     TruckStateProvider::localize_pose().y);
