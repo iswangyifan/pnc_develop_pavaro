@@ -135,7 +135,8 @@ DECLARE_double(min_following_time_headway);
 DECLARE_double(max_following_time_headway);
 DECLARE_bool(use_leader_history_data);
 DECLARE_bool(use_quintic_curve_for_leader_vehicle);
-DECLARE_bool(prioritize_follow_leader_reference_line);
+DECLARE_bool(prioritize_follow_leader_reference_line_in_platoon);
+DECLARE_bool(prioritize_follow_social_vehicle_in_autonomy);
 
 // social vehicle following
 DECLARE_bool(force_follow_social_vehicle);

@@ -53,8 +53,7 @@ bool Frame::Init(const double current_timestamp,
     return false;
   }
 
-  if (local_view_.prediction_obstacles->error_code() ==
-          pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW ||
+  if (!LeadVehicle::Instance()->is_valided() ||
       FLAGS_force_follow_social_vehicle) {
     TargetVehicle::Instance()->UpdateInfo(reference_lines, obstacles_.Items());
   } else {

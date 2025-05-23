@@ -108,8 +108,7 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   join_platoon_status->set_is_in_same_lane(true);
   join_platoon_status->set_has_blocking_obstacles(false);
 
-  if (frame.GetPredictionErrorCode() ==
-          pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW &&
+  if (LeadVehicle::Instance()->is_valided() &&
       TargetVehicle::Instance()->has_target_vehicle()) {
     ADEBUG << "follow social target vehicle";
     if (!social_vehicle_reference_line_info) {
