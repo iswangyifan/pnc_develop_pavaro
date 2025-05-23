@@ -385,7 +385,15 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     }
 
     msg_ptr->temporary_stop_request = proto.vehicle_body_control().temporary_stop_request();
-    msg_ptr->epb_request = proto.vehicle_body_control().epb_request();
+
+    if (proto.vehicle_body_control().epb_request() == pnc::EpbRequest::APPLY) {
+      msg_ptr->epb_request = 1;
+    } else if (proto.vehicle_body_control().epb_request() == pnc::EpbRequest::RELEASE) {
+      msg_ptr->epb_request = 2;
+    } else {
+      msg_ptr->epb_request = 0;
+    }
+
     msg_ptr->emergency_light = proto.vehicle_body_control().emergency_light();
     if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_OFF) {
        msg_ptr->low_light = false;
@@ -601,7 +609,22 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
 
   //vehicle_body_control
   proto->mutable_vehicle_body_control()->set_temporary_stop_request(msg_ptr->temporary_stop_request);
-  proto->mutable_vehicle_body_control()->set_epb_request(msg_ptr->epb_request);
+
+  switch (msg_ptr->epb_request) {
+    case 1:
+      proto->mutable_vehicle_body_control()->set_epb_request(
+          pnc::EpbRequest::APPLY);
+      break;
+    case 2:
+      proto->mutable_vehicle_body_control()->set_epb_request(
+          pnc::EpbRequest::RELEASE);
+      break;
+    default:
+      proto->mutable_vehicle_body_control()->set_epb_request(
+          pnc::EpbRequest::INVALID);
+      break;
+  }
+
   proto->mutable_vehicle_body_control()->set_emergency_light(msg_ptr->emergency_light);
   if(msg_ptr->low_light) {
     proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_LOW);
