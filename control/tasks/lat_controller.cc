@@ -72,12 +72,39 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   
   InitKalmanFilter();
 
+  PidConf yaw_rate_pid_conf;
+  yaw_rate_pid_conf.set_integrator_enable(true);
+  yaw_rate_pid_conf.set_integrator_saturation_level(0.006);
+  yaw_rate_pid_conf.set_kp(0.0);
+  yaw_rate_pid_conf.set_ki(0.05);
+  yaw_rate_pid_conf.set_kd(0.0);
+
+  yaw_rate_pid_controller_.Init(yaw_rate_pid_conf);
+
+  // csv
+  if (enable_csv_) {
+    lat_control_log_file_.close();
+    lat_control_log_file_.open("/deepway/log/lat_control_log.csv", std::ios::app);
+    lat_control_log_file_ << "e_y(m),"
+                          << "e_theta(deg),"
+                          << "kappa,"
+                          << "delta_real(deg),"
+                          << "delta_cmd(deg)," 
+                          << "yaw_rate,"
+                          << "cal_yaw_rate,"
+                          << "e_yaw_rate,"
+                          << "delta_yaw_rate(deg),"
+                          << "delta_yaw_e2_ss(deg),"
+                          << std::endl;
+  }
+
   return true;
 }
 
 void LatController::Reset() {
   lateral_error_mean_filter_.Clear();
   heading_error_mean_filter_.Clear();  
+  kappa_mean_filter_.Clear();
   InitControlBound();
   is_observer_initialized_ = false;
 }
@@ -351,6 +378,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   v_temp = pnc::Clamp(v_temp, 1.0, 20.0);
   wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
       v_temp * v_temp);
+  ADEBUG << "wheel_base_: " << wheel_base_;
 
   // real steer angle
   real_steering_angle_ =
@@ -427,9 +455,47 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     mpc_solver_->ResetFirstControlBound();
   }
 
+  // yaw_rate i control
+  double yaw_rate = local_view.localization->angular_velocity().z();
+  double yaw_rate_ref = control_cmd[0] * pnc::TruckStateProvider::speed() / wheel_base_;
+  double yaw_rate_error = yaw_rate - yaw_rate_ref;
+  double steer_angle_yaw_rate = yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
+  debug->set_lateral_error_rate(steer_angle_yaw_rate * 57.3 * 24.8);
+
+  // dead control
+  double dead_threshold = 2.5 / 57.3 / 24.8;
+  if (fabs(control_cmd[0]) <= dead_threshold) {
+    control_cmd[0] = 0.0;
+  } else {
+    if (control_cmd[0] > 0) {
+      control_cmd[0] = control_cmd[0] - dead_threshold;
+    } else {
+      control_cmd[0] = control_cmd[0] + dead_threshold;
+    }
+  }
+
+  // steady heading error
+  double kappa = debug->matched_position_point().path_point().kappa();
+  double Cr = 5e6;
+  double lf = wheel_base_ * 0.5;
+  double lr = wheel_base_ * 0.5;
+  double e2_ss = kappa * lr - lf / (2 * Cr) * injector_->vehicle_mass() * 
+      pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() * 
+      kappa / wheel_base_;
+  double steer_angle_e2_ss = -1 * e2_ss;
+  double e2_ss_factor = -200 * std::fabs(kappa) + 2;
+  e2_ss_factor = pnc::Clamp(e2_ss_factor, 0.0, 1.0);
+  steer_angle_e2_ss = e2_ss_factor * steer_angle_e2_ss;
+  debug->set_lateral_jerk(steer_angle_e2_ss * 57.3 * 24.8);
+
   // mpc calculation result
   ADEBUG << "------Command Update------";
-  const double steer_angle_raw = control_cmd[0];
+  double steer_angle_raw = control_cmd[0] + steer_angle_e2_ss;
+  if (control_cmd[0] > 0) {
+    steer_angle_raw = 0.9 * steer_angle_raw;
+  } else {
+    steer_angle_raw = 1.0 * steer_angle_raw;
+  }
   injector_->set_steering(steer_angle_raw);
   debug->set_steering(steer_angle_raw);
   AINFO << "raw steering: " << steer_angle_raw;
@@ -448,6 +514,21 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "after cost time = " << pnc::Time::NowInMilliSeconds() - end_time
         << " ms. ";
 
+  // csv
+  if (enable_csv_) {
+    lat_control_log_file_ << debug->mpc_l_error() << ", "
+                          << debug->heading_error() * 57.3 << ", "
+                          << debug->matched_position_point().path_point().kappa() << ", "
+                          << real_steering_angle_ * 57.3 * 24.8 << ", "
+                          << steer_angle_raw * 57.3 * 24.8 << ", "
+                          << yaw_rate << ", "
+                          << yaw_rate_ref << ", "
+                          << yaw_rate_error << ", "
+                          << steer_angle_yaw_rate * 57.3 * 24.8 << ", "
+                          << steer_angle_e2_ss * 57.3 * 24.8 << ", "
+                          << std::endl;
+  }
+  
   return true;
 }
 
@@ -484,45 +565,12 @@ void LatController::UpdateState(MpcSlDebug* const debug) {
   // TODO: 这里逻辑混乱
   ComputeLongitudinalLateralErrors(debug);
 
-  double delta_theta = pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
-  if (FLAGS_use_utm_coordinate) {
-    delta_theta =
-      pnc::NormalizeAngle(pnc::TruckStateProvider::tractor_heading() - 
-                          matched_position_point_.path_point().theta());
-  }
-
-  double theta_bias = 0.0;
-  // if (std::fabs(matched_position_point_.path_point().kappa()) <= 0.005) {
-  //   if (!is_observer_initialized_) {
-  //     heading_angle_kalman_filter_.Reset(debug->mpc_l_error());
-  //     is_observer_initialized_ = true;
-  //   } else {
-  //     VectorXd in_lat_err(1);
-  //     VectorXd in_v_sin_heading_err(1);
-  //     in_lat_err << debug->mpc_l_error();
-  //     in_v_sin_heading_err << pnc::TruckStateProvider::speed() * std::sin(delta_theta);
-  //     double out_v_sin_heading_err =
-  //         -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
-  //     theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
-  //     double theta_bias_limit = 1.5 / 180 * M_PI;
-  //     theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
-  //   }
-  // } else {
-  //   is_observer_initialized_ = false;
-  // }
-  debug->set_lateral_error_rate(theta_bias);
-
-  delta_theta = delta_theta + theta_bias;
-
-  // delta_theta = heading_error_mean_filter_.Update(delta_theta);
-  debug->set_heading_error(delta_theta);
-
   matrix_state_(0, 0) = debug->mpc_l_error();
-  matrix_state_(1, 0) = delta_theta;
+  matrix_state_(1, 0) = debug->heading_error();
   matrix_state_(2, 0) = real_steering_angle_;
 
   ADEBUG << "l, theta, delta_real: " 
-         << debug->mpc_l_error() << ", " << delta_theta * 180 / M_PI << ", " << real_steering_angle_;
+         << debug->mpc_l_error() << ", " << debug->heading_error() * 180 / M_PI << ", " << real_steering_angle_;
 }
 
 void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
@@ -530,6 +578,8 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   const double find_matched_point_time = pnc::Time::NowInSeconds();
   // ADEBUG << " matched point time: = " << std::fixed << std::setprecision(10)
   //        << find_matched_point_time << " s. ";
+
+  // 时间匹配点和位置匹配点
   auto result = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(
       find_matched_point_time);
   matched_point_ = result.second;
@@ -571,6 +621,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   size_t index = trajectory_analyzer_.IndexStart();
   injector_->set_matched_point_index(index);
 
+  // 纵向匹配点
   trajectory_analyzer_.ToTrajectoryFrame(
       0.0, 0.0, 0.0, 
       pnc::TruckStateProvider::speed(),
@@ -594,6 +645,8 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
 
   const double linear_v = pnc::TruckStateProvider::speed();
   const double linear_a = pnc::TruckStateProvider::acceleration();
+
+  // 航向角误差
   double heading_error = pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
   if (FLAGS_use_utm_coordinate) {
     heading_error =
@@ -601,6 +654,31 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
                           matched_position_point_.path_point().theta());
   }
 
+  double theta_bias = 0.0;
+  // if (std::fabs(matched_position_point_.path_point().kappa()) <= 0.005) {
+  //   if (!is_observer_initialized_) {
+  //     heading_angle_kalman_filter_.Reset(debug->mpc_l_error());
+  //     is_observer_initialized_ = true;
+  //   } else {
+  //     VectorXd in_lat_err(1);
+  //     VectorXd in_v_sin_heading_err(1);
+  //     in_lat_err << debug->mpc_l_error();
+  //     in_v_sin_heading_err << pnc::TruckStateProvider::speed() * std::sin(delta_theta);
+  //     double out_v_sin_heading_err =
+  //         -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
+  //     theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
+  //     double theta_bias_limit = 1.5 / 180 * M_PI;
+  //     theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
+  //   }
+  // } else {
+  //   is_observer_initialized_ = false;
+  // }
+  heading_error = heading_error + theta_bias;
+  // heading_error = heading_error_mean_filter_.Update(heading_error);
+  debug->set_heading_error(heading_error);
+  // debug->set_lateral_error_rate(theta_bias);
+
+  // 计算纵向误差
   double lon_acceleration = linear_a * std::cos(heading_error);
   double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
                                              linear_v * std::sin(heading_error);
@@ -625,6 +703,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   debug->set_lon_jerk(lon_jerk);
   debug->set_jerk_error(jerk_error);
 
+  // 计算横向误差
   double dx = 0.0 - matched_position_point_.path_point().x();
   double dy = 0.0 - matched_position_point_.path_point().y();
   if (FLAGS_use_utm_coordinate) {
@@ -710,11 +789,13 @@ void LatController::UpdateStateBound(
   reference_acceleration_sum_ = 0;
 
   // update matrix, A B C. based on reference point
+  // double mean_kappa = kappa_mean_filter_.Update(matched_position_point_.path_point().kappa());
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity =
         std::max(2.0, resample_trajectory[i].v());
     double kappa =
         resample_trajectory[i].path_point().kappa();
+    // double kappa = mean_kappa;
     // kappa = pnc::Clamp(kappa, -0.03, 0.03);
 
     reference_acceleration_sum_ += resample_trajectory[i].a();

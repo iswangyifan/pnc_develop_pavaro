@@ -12,6 +12,7 @@
 #include "common/filter/second_order_lowpass_filter.h"
 #include "common/mpc_lat_solver.h"
 #include "common/kalman_filter.h"
+#include "common/pid_controller.h"
 #include "common/trajectory_analyzer.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -164,14 +165,22 @@ class LatController : public Task {
 
   pnc::MeanFilter lateral_error_mean_filter_ = pnc::MeanFilter(10);
   pnc::MeanFilter heading_error_mean_filter_ = pnc::MeanFilter(10);
+  pnc::MeanFilter kappa_mean_filter_ = pnc::MeanFilter(10);
   double real_steering_angle_ = 0.0;
 
   // csv
   std::ofstream mpc_log_file_;
+  std::ofstream lat_control_log_file_;
 
   // kalman filter
   KalmanFilter heading_angle_kalman_filter_;
   bool is_observer_initialized_ = false;
+
+  // csv
+  bool enable_csv_ = false;
+
+  // yaw rate
+  PIDController yaw_rate_pid_controller_;
 };
 
 }  // namespace control
