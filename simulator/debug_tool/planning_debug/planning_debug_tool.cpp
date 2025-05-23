@@ -2304,10 +2304,12 @@ void DebugTool::PublishPlanningOverlayText() {
     }
     planning_ss << "\n";
     planning_ss << "epb_request: ";
-    if (planning_traj_->epb_request == true) {
+    if (planning_traj_->epb_request == 1) {
       planning_ss << "TRUE";
-    } else {
+    } else if (planning_traj_->epb_request == 2) {
       planning_ss << "FALSE";
+    } else {
+      planning_ss << "INVALID";
     }
     planning_ss << "\n";
     planning_ss << std::setprecision(2)

@@ -581,8 +581,11 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   if (hnp_status == pnc::HNPStatus::HNP_OFF ||
       hnp_status == pnc::HNPStatus::HNP_REJECT ||
       hnp_status == pnc::HNPStatus::HNP_READY) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::INVALID);
     return;
   }
+
+  ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::RELEASE);
 
   // turn signal
   auto turn_signal =
@@ -839,9 +842,9 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   if ((now - temporary_stop_request_start_time) >= 
     FLAGS_temparory_stop_time_for_epb_threshold ||
     break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(true);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::APPLY);
   } else {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(false);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::RELEASE);
   }
 }
 

@@ -58,6 +58,12 @@ enum WiperType {
   WIPER_NO_DATA = 15;
 }
 
+enum EpbRequest {
+  INVALID = 0;
+  APPLY = 1;
+  RELEASE = 2;
+}
+
 message VehicleBodyControl {
   optional TurnSignal turn_signal = 1;
   optional BeamLampType beam_lamp = 2;
@@ -67,5 +73,5 @@ message VehicleBodyControl {
   optional bool emergency_light = 5 [default = false];
 
   optional bool temporary_stop_request = 6 [default = false];
-  optional bool epb_request = 7 [default = false];
+  optional EpbRequest epb_request = 7;
 }
