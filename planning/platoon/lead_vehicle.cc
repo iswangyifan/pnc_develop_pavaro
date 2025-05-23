@@ -54,8 +54,7 @@ bool LeadVehicle::ChooseLeadVehicle(
 
 void LeadVehicle::UpdateInfo(const double planning_start_time,
                              const pnc::LeadVehicles& lead_vehicles,
-                             const pnc::PlatoonState& platoon_state,
-                             const pnc::Localization& localization) {
+                             const pnc::PlatoonState& platoon_state) {
   if (!lead_vehicles.has_header() ||
       !lead_vehicles.header().has_timestamp_sec()) {
     reset();
@@ -66,15 +65,6 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   if (!ChooseLeadVehicle(lead_vehicles, platoon_state, &info_)) {
     reset();
     return;
-  }
-
-  CheckIsOnHighway();
-
-  is_global_localize_ready_ =
-      (localization.global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
-  if (!is_global_localize_ready_) {
-    ADEBUG << "global localization not ready, reset";
-    reset();
   }
 
   reference_line_ = ReferenceLine();
@@ -106,22 +96,16 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     current_turn_signal_ = TurnSignal::TURN_NONE;
   }
 
-  if (is_global_localize_ready_) {
-    origin_ =
-        Vec2d(localization.gloal_localize().x(), localization.gloal_localize().y());
-    ego_heading_ = localization.gloal_localize().theta();
-  } else {
-    origin_ = Vec2d(TruckStateProvider::localize_pose().x,
-                    TruckStateProvider::localize_pose().y);
-    ego_heading_ = TruckStateProvider::localize_pose().heading;
-  }
+  origin_ = Vec2d(TruckStateProvider::localize_pose().x,
+                  TruckStateProvider::localize_pose().y);
+  ego_heading_ = TruckStateProvider::localize_pose().heading;
 
   set_current_localize();
   HandlePoseHistory();
   HandleSpeedHistory();
   DataStatistics();
   DrawDebugInfo();
-  set_history_trajectory();  
+  set_history_trajectory();
   set_prediction_trajectory();
   CreateObstacle();
 }
@@ -619,7 +603,7 @@ bool LeadVehicle::GenerateReferenceLine(
       PolynomialPathFromFrenet(ego_ref_line);
     }
   } else {
-    if (IsNeedUseHistoryData(*reference_lines)) {
+    if (FLAGS_use_leader_history_data) {
       double nearest_s = EgoSInSupplementPath();
       double delta_s = nearest_s - kRetainLength;
       ADEBUG << "nearest_s: " << nearest_s << ", delta_s: " << delta_s;
@@ -669,58 +653,10 @@ bool LeadVehicle::GenerateReferenceLine(
   return true;
 }
 
-bool LeadVehicle::IsNeedUseHistoryData(
-    const std::list<ReferenceLine>& reference_lines) {
-  if (!is_global_localize_ready_) {
-    return false;
-  }
-
-  if (FLAGS_use_leader_history_data) {
-    return true;
-  }
-
-  if (!is_on_highway_) {
-    return true;
-  }
-
-  bool is_on_ramp = false;
-  pnc::SLPoint truck_sl;
-  pnc::Vec2d ego_xy;
-  if (FLAGS_use_utm_coordinate) {
-    ego_xy.set_x(origin_.x());
-    ego_xy.set_y(origin_.y());
-  }
-  for (const auto& reference_line : reference_lines) {
-    if (!(reference_line.XYToSL(ego_xy, &truck_sl))) {
-      continue;
-    }
-    if (truck_sl.s() < reference_line.reference_points().front().s() ||
-        truck_sl.s() > reference_line.reference_points().back().s()) {
-      continue;
-    }
-    auto lane_type = reference_line.lane_type();
-    if (std::fabs(truck_sl.l()) < 2.0 &&
-        (lane_type == pnc::LaneType::LAT_OFF_RAMP ||
-         lane_type == pnc::LaneType::LAT_ON_RAMP ||
-         lane_type == pnc::LaneType::LAT_CONNECT_RAMP)) {
-      is_on_ramp = true;
-      break;
-    }
-  }
-  if (is_on_ramp) {
-    return true;
-  }
-  return false;
-}
-
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
     std::list<ReferenceLine>* const reference_lines,
     ReferenceLine* const ego_ref_line) {
   if (!FLAGS_use_quintic_curve_for_leader_vehicle) {
-    return false;
-  }
-  if (!is_global_localize_ready_) {
-    ADEBUG << "global localize not ready";
     return false;
   }
 
@@ -2052,15 +1988,15 @@ bool LeadVehicle::IsLaneChangePointDeadth(
 
   SLPoint lane_change_pt_sl, ego_sl;
   double x = lane_change_start_point_.x();
-  double y = lane_change_start_point_.x();
+  double y = lane_change_start_point_.y();
   if (!FLAGS_use_utm_coordinate) {
-    pnc::TransformVehicleToLocalCoord(
-        origin_.x(), origin_.y(), ego_heading_,
-        &x, &y);
+    pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
+                                      &x, &y);
   }
-  if (!ego_iter->XYToSL(Vec2d(x, y), 
-                        &lane_change_pt_sl) ||
-      !ego_iter->XYToSL(origin_, &ego_sl)) {
+  if (!ego_iter->XYToSL(Vec2d(x, y), &lane_change_pt_sl) ||
+      !(FLAGS_use_utm_coordinate && ego_iter->XYToSL(origin_, &ego_sl) ||
+        !FLAGS_use_utm_coordinate &&
+            ego_iter->XYToSL(Vec2d(0.0, 0.0), &ego_sl))) {
     return true;
   }
 
@@ -2266,23 +2202,6 @@ void LeadVehicle::DrawDebugInfo() {
     chart_a->mutable_options()->mutable_y()->set_max(a_max);
     chart_a->mutable_options()->mutable_y()->set_label_string("acc(m/s2)");
   }  
-}
-
-void LeadVehicle::CheckIsOnHighway() {
-  constexpr double highway_speed_threshold_kph = 30.0;
-  constexpr double highway_speed_hysteresis_buffer_kph = 5.0;
-  double ego_speed = pnc::TruckStateProvider::speed();
-  if (is_on_highway_ && ego_speed < (highway_speed_threshold_kph -
-                                     highway_speed_hysteresis_buffer_kph) /
-                                        3.6) {
-    is_on_highway_ = false;
-  }
-  if (!is_on_highway_ && ego_speed > (highway_speed_threshold_kph +
-                                      highway_speed_hysteresis_buffer_kph) /
-                                         3.6) {
-    is_on_highway_ = true;
-  }
-  ADEBUG << "TargetVehicle, is_on_highway_: " << is_on_highway_;
 }
 
 } // namespace planning

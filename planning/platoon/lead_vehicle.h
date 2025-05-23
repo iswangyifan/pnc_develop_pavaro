@@ -133,8 +133,7 @@ class LeadVehicle {
   void UpdateInfo(
       const double planning_start_time,
       const pnc::LeadVehicles& lead_vehicles,
-      const pnc::PlatoonState& platoon_state,
-      const pnc::Localization& localization);
+      const pnc::PlatoonState& platoon_state);
   
   // lane of lead vehicle
   std::string lane_id() const {
@@ -467,10 +466,6 @@ class LeadVehicle {
 
   void ChangeFitParams(double* const weight, double* const seg_length);
 
-  bool IsNeedUseHistoryData(const std::list<ReferenceLine>& reference_lines);
-
-  void CheckIsOnHighway();
-
  private:
   std::shared_ptr<PlanningInternal> internal_;
 
@@ -546,9 +541,6 @@ class LeadVehicle {
   Statistics current_statistics_;
   uint64_t speed_sequence_num_ = 0;
   uint64_t position_sequence_num_ = 0;
-
-  bool is_global_localize_ready_ = false;
-  bool is_on_highway_;
 
  private:
   LeadVehicle() {}
