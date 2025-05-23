@@ -52,11 +52,11 @@ bool LeadVehicle::ChooseLeadVehicle(
   return false;
 }
 
-void LeadVehicle::UpdateInfo(
-    const double planning_start_time,
-    const pnc::LeadVehicles& lead_vehicles,
-    const pnc::PlatoonState& platoon_state) {
-  if (!lead_vehicles.has_header() || !lead_vehicles.header().has_timestamp_sec()) {
+void LeadVehicle::UpdateInfo(const double planning_start_time,
+                             const pnc::LeadVehicles& lead_vehicles,
+                             const pnc::PlatoonState& platoon_state) {
+  if (!lead_vehicles.has_header() ||
+      !lead_vehicles.header().has_timestamp_sec()) {
     reset();
     return;
   }
@@ -95,8 +95,8 @@ void LeadVehicle::UpdateInfo(
   } else {
     current_turn_signal_ = TurnSignal::TURN_NONE;
   }
-  
-  origin_ = Vec2d(TruckStateProvider::localize_pose().x, 
+
+  origin_ = Vec2d(TruckStateProvider::localize_pose().x,
                   TruckStateProvider::localize_pose().y);
   ego_heading_ = TruckStateProvider::localize_pose().heading;
 
@@ -105,7 +105,7 @@ void LeadVehicle::UpdateInfo(
   HandleSpeedHistory();
   DataStatistics();
   DrawDebugInfo();
-  set_history_trajectory();  
+  set_history_trajectory();
   set_prediction_trajectory();
   CreateObstacle();
 }
@@ -656,6 +656,10 @@ bool LeadVehicle::GenerateReferenceLine(
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
     std::list<ReferenceLine>* const reference_lines,
     ReferenceLine* const ego_ref_line) {
+  if (!FLAGS_use_quintic_curve_for_leader_vehicle) {
+    return false;
+  }
+
   if (reference_lines->empty()) {
     ADEBUG << "reference_lines is empty";
     return false;
@@ -1231,12 +1235,13 @@ void LeadVehicle::PolynomialPathFromFrenet(
              std::hypot(pt.x - supplement_points_.back().x,
                         pt.y - supplement_points_.back().y);
     }
-    if (!FLAGS_use_utm_coordinate) {
-      pnc::TransformVehicleToLocalCoord(
-        origin_.x(), origin_.y(), ego_heading_,
-        &pt.x, &pt.y);
-    }
     supplement_points_.emplace_back(pt);
+  }
+  if (!FLAGS_use_utm_coordinate) {
+    for (auto& pt : supplement_points_) {
+      pnc::TransformVehicleToLocalCoord(origin_.x(), origin_.y(), ego_heading_,
+                                        &pt.x, &pt.y);
+    }
   }
   last_retain_s_ = MatchPointInSupplementPath().s;
   last_supplement_method_ = Method::QUINTIC_POLYNOMIAL;
@@ -1983,15 +1988,15 @@ bool LeadVehicle::IsLaneChangePointDeadth(
 
   SLPoint lane_change_pt_sl, ego_sl;
   double x = lane_change_start_point_.x();
-  double y = lane_change_start_point_.x();
+  double y = lane_change_start_point_.y();
   if (!FLAGS_use_utm_coordinate) {
-    pnc::TransformVehicleToLocalCoord(
-        origin_.x(), origin_.y(), ego_heading_,
-        &x, &y);
+    pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
+                                      &x, &y);
   }
-  if (!ego_iter->XYToSL(Vec2d(x, y), 
-                        &lane_change_pt_sl) ||
-      !ego_iter->XYToSL(origin_, &ego_sl)) {
+  if (!ego_iter->XYToSL(Vec2d(x, y), &lane_change_pt_sl) ||
+      !(FLAGS_use_utm_coordinate && ego_iter->XYToSL(origin_, &ego_sl) ||
+        !FLAGS_use_utm_coordinate &&
+            ego_iter->XYToSL(Vec2d(0.0, 0.0), &ego_sl))) {
     return true;
   }
 

@@ -14,6 +14,7 @@
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "scenarios/scenario_factory.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -87,15 +88,18 @@ Pattern::Status AutonomyPattern::Process(
   ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
          << ", predcition error_code: " << frame->GetPredictionErrorCode();
   if (FLAGS_enable_vehicle_follow_scenario) {
-    if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW &&
-        (FLAGS_force_follow_social_vehicle || frame->GetPredictionErrorCode() ==
-             pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
-      scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+    if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW) {
+      if (FLAGS_force_follow_social_vehicle ||
+          (FLAGS_prioritize_follow_social_vehicle_in_autonomy &&
+           TargetVehicle::Instance()->has_target_vehicle())) {
+        scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+      }
     }
-    if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW &&
-        (!FLAGS_force_follow_social_vehicle && frame->GetPredictionErrorCode() !=
-             pnc::ErrorCode::PREDICTION_HINT_VEHICLE_FOLLOW)) {
-      scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+    if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW ) {
+      if (!FLAGS_force_follow_social_vehicle &&
+          !TargetVehicle::Instance()->has_target_vehicle()) {
+        scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+      }
     }
   }
 

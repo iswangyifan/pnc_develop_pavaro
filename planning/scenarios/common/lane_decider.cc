@@ -96,7 +96,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   if (!config_.enable_platoon_check_lane_change_space()) {
     SelectPlatoonCruisingRefLine(cur_reference_line_info,
                                  leader_reference_line_info,
-                                 FLAGS_prioritize_follow_leader_reference_line,
+                                 FLAGS_prioritize_follow_leader_reference_line_in_platoon,
                                  &reference_line_infos_priority);
 
     frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
@@ -116,7 +116,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
     if (!is_leader_lane_change) {
       SelectPlatoonCruisingRefLine(
           cur_reference_line_info, leader_reference_line_info,
-          FLAGS_prioritize_follow_leader_reference_line,
+          FLAGS_prioritize_follow_leader_reference_line_in_platoon,
           &reference_line_infos_priority);
       if (cur_reference_line_info) {
         if (!LaneDeciderInit(frame)) {
@@ -144,7 +144,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
                   "existed.";
         SelectPlatoonCruisingRefLine(
             cur_reference_line_info, leader_reference_line_info,
-            FLAGS_prioritize_follow_leader_reference_line,
+            FLAGS_prioritize_follow_leader_reference_line_in_platoon,
             &reference_line_infos_priority);
         frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
         if (internal_->planning_status().lane_change_status().status() ==
@@ -194,7 +194,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
                  << distance_to_leader_change_start_thres << "]";
           SelectPlatoonCruisingRefLine(
               cur_reference_line_info, leader_reference_line_info,
-              FLAGS_prioritize_follow_leader_reference_line,
+              FLAGS_prioritize_follow_leader_reference_line_in_platoon,
               &reference_line_infos_priority);
         } else {
           ADEBUG << "dist_to_change_start[" << dist_to_change_start << "] <= "
@@ -242,7 +242,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       if (!is_leader_lane_change && CheckPlatoonInSameLane(frame)) {
         SelectPlatoonCruisingRefLine(
             cur_reference_line_info, leader_reference_line_info,
-            FLAGS_prioritize_follow_leader_reference_line,
+            FLAGS_prioritize_follow_leader_reference_line_in_platoon,
             &reference_line_infos_priority);
       } else {
         if (!CheckCurReferencelineShort()) {
