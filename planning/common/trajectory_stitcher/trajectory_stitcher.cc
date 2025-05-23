@@ -90,21 +90,22 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   AINFO << "Control lateral diff: " << lat_diff
         << ", longitudinal diff: " << lon_diff;
 
-  if ((!FLAGS_enable_trajectory_stitcher_for_vehicle_follow &&
-       global_loc_state == pnc::GlobalLocalizeState::AHRS_WAIT_GPS) ||
-      global_loc_state == pnc::GlobalLocalizeState::AHRS_INITIALIZING ||
-      global_loc_state == pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT) {
-    AINFO << "replan for bad localization";
-    *replan = true;
-    if (std::fabs(lon_diff) <= FLAGS_replan_longitudinal_distance_threshold) {
-      *replan_reason = "laterally_for_bad_localiztion";
-      return ComputeLateralReinitStitchingTrajectory(truck_state,
-                                                     time_matched_point);
-    } else {
-      *replan_reason = "bad_localiztion";
-      return ComputeReinitStitchingTrajectory(truck_state);
-    }
-  }
+  (void)global_loc_state;
+  // if ((!FLAGS_enable_trajectory_stitcher_for_vehicle_follow &&
+  //      global_loc_state == pnc::GlobalLocalizeState::AHRS_WAIT_GPS) ||
+  //     global_loc_state == pnc::GlobalLocalizeState::AHRS_INITIALIZING ||
+  //     global_loc_state == pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT) {
+  //   AINFO << "replan for bad localization";
+  //   *replan = true;
+  //   if (std::fabs(lon_diff) <= FLAGS_replan_longitudinal_distance_threshold) {
+  //     *replan_reason = "laterally_for_bad_localiztion";
+  //     return ComputeLateralReinitStitchingTrajectory(truck_state,
+  //                                                    time_matched_point);
+  //   } else {
+  //     *replan_reason = "bad_localiztion";
+  //     return ComputeReinitStitchingTrajectory(truck_state);
+  //   }
+  // }
 
   if (std::fabs(lat_diff) > FLAGS_replan_lateral_distance_threshold) {
     AINFO << "replan for lat_diff";
