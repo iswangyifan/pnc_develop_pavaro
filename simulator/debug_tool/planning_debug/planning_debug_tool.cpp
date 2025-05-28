@@ -1312,14 +1312,17 @@ void DebugTool::PredictionLeadVehicleCallback(
   }
   tractor_marker.type = 1;
   tractor_marker.action = 0;
-  tractor_marker.scale.x = tractor_length_;
-  tractor_marker.scale.y = tractor_width_;
-  tractor_marker.scale.z = tractor_height_;
+  // tractor_marker.scale.x = tractor_length_;
+  // tractor_marker.scale.y = tractor_width_;
+  // tractor_marker.scale.z = tractor_height_;
+  tractor_marker.scale.x = msg.prediction_obstacle.perception_obstacle.length;
+  tractor_marker.scale.y = msg.prediction_obstacle.perception_obstacle.width;
+  tractor_marker.scale.z = msg.prediction_obstacle.perception_obstacle.height;
   // Orange
   tractor_marker.color.b = 0;
   tractor_marker.color.g = 0.65;
   tractor_marker.color.r = 1.0;
-  tractor_marker.color.a = 0.5;
+  tractor_marker.color.a = 0.4;
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
   double tractor_box_center_x = x;
@@ -1344,54 +1347,54 @@ void DebugTool::PredictionLeadVehicleCallback(
   marker_array.markers.push_back(tractor_marker);
 
   // display trailer model
-  if (msg.pred_v2v_hmi_veh_conf.towing != 2) {
-    visualization_msgs::msg::Marker trailer_marker;
-    trailer_marker.header.frame_id = "vehicle";
-    if (FLAGS_use_utm_coordinate) {
-      trailer_marker.header.frame_id = "local";
-    }
-    trailer_marker.ns = "trailer";
-    if (marker_array.markers.empty()) {
-      trailer_marker.id = 0;
-    } else {
-      trailer_marker.id = marker_array.markers.back().id + 1;
-    }
-    trailer_marker.type = 1;
-    trailer_marker.action = 0;
-    trailer_marker.scale.x = trailer_length_;
-    trailer_marker.scale.y = trailer_width_;
-    trailer_marker.scale.z = 0.5;
-    trailer_marker.color.b = 1.0;
-    trailer_marker.color.g = 1.0;
-    trailer_marker.color.r = 0.0;
-    trailer_marker.color.a = 0.3;
+  // if (msg.pred_v2v_hmi_veh_conf.towing != 2) {
+  //   visualization_msgs::msg::Marker trailer_marker;
+  //   trailer_marker.header.frame_id = "vehicle";
+  //   if (FLAGS_use_utm_coordinate) {
+  //     trailer_marker.header.frame_id = "local";
+  //   }
+  //   trailer_marker.ns = "trailer";
+  //   if (marker_array.markers.empty()) {
+  //     trailer_marker.id = 0;
+  //   } else {
+  //     trailer_marker.id = marker_array.markers.back().id + 1;
+  //   }
+  //   trailer_marker.type = 1;
+  //   trailer_marker.action = 0;
+  //   trailer_marker.scale.x = trailer_length_;
+  //   trailer_marker.scale.y = trailer_width_;
+  //   trailer_marker.scale.z = 0.5;
+  //   trailer_marker.color.b = 1.0;
+  //   trailer_marker.color.g = 1.0;
+  //   trailer_marker.color.r = 0.0;
+  //   trailer_marker.color.a = 0.3;
 
-    // hinge point
-    double trailer_angle = theta;
-    // double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
-    // double hinge_y = 0.0;
+  //   // hinge point
+  //   double trailer_angle = theta;
+  //   // double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
+  //   // double hinge_y = 0.0;
 
-    double hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
-    double hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
-    // trailer point
-    double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle);
-    double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle);
+  //   double hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
+  //   double hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
+  //   // trailer point
+  //   double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle);
+  //   double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle);
 
-    shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
-    double trailer_box_center_x =
-        trailer_x + shift_dis * std::cos(trailer_angle);
-    double trailer_box_center_y =
-        trailer_y + shift_dis * std::sin(trailer_angle);
-    trailer_marker.pose.position.x = trailer_box_center_x - x_1_;
-    trailer_marker.pose.position.y = trailer_box_center_y - y_1_;
-    trailer_marker.pose.position.z = 0.0;
-    temp_qua.setRPY(0.0, 0.0, trailer_angle);
-    trailer_marker.pose.orientation.x = temp_qua.x();
-    trailer_marker.pose.orientation.y = temp_qua.y();
-    trailer_marker.pose.orientation.z = temp_qua.z();
-    trailer_marker.pose.orientation.w = temp_qua.w();
-    marker_array.markers.push_back(trailer_marker);
-  }
+  //   shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
+  //   double trailer_box_center_x =
+  //       trailer_x + shift_dis * std::cos(trailer_angle);
+  //   double trailer_box_center_y =
+  //       trailer_y + shift_dis * std::sin(trailer_angle);
+  //   trailer_marker.pose.position.x = trailer_box_center_x - x_1_;
+  //   trailer_marker.pose.position.y = trailer_box_center_y - y_1_;
+  //   trailer_marker.pose.position.z = 0.0;
+  //   temp_qua.setRPY(0.0, 0.0, trailer_angle);
+  //   trailer_marker.pose.orientation.x = temp_qua.x();
+  //   trailer_marker.pose.orientation.y = temp_qua.y();
+  //   trailer_marker.pose.orientation.z = temp_qua.z();
+  //   trailer_marker.pose.orientation.w = temp_qua.w();
+  //   marker_array.markers.push_back(trailer_marker);
+  // }
 
   // prediction traj
   visualization_msgs::msg::Marker marker;
@@ -1471,7 +1474,7 @@ void DebugTool::EmObstaclesCallback(
     marker.pose.orientation.w = temp_qua.w();
     marker.scale.x = obstacle.length;  // obstacle.length;
     marker.scale.y = obstacle.width;   // obstacle.width;
-    marker.scale.z = 0.0;
+    marker.scale.z = obstacle.height;
     marker.color.a = 0.2;
     marker.color.r = 1.0;
     marker.color.g = 1.0;
