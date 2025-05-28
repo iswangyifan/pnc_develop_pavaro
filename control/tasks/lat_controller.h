@@ -50,9 +50,9 @@ class LatController : public Task {
 
   void UpdateControlBound();
 
-  void UpdateState(MpcSlDebug* const debug);
+  void UpdateState(MpcSlDebug* const debug, const LocalView& local_view);
 
-  void ComputeLongitudinalLateralErrors(MpcSlDebug* const debug);
+  void ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, const LocalView& local_view);
 
   void UpdateMpcTs();
 
@@ -181,6 +181,10 @@ class LatController : public Task {
 
   // yaw rate
   PIDController yaw_rate_pid_controller_;
+
+  double kappa_lateral_gain_ = 0.0;
+  bool is_first_lane_change_ = true;
+  planning::LaneChangeStatus_Status pre_lane_change_status_ = planning::LaneChangeStatus::LANE_FOLLOW;
 };
 
 }  // namespace control

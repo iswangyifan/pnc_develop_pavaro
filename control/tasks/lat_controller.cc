@@ -389,7 +389,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // update state
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
-  UpdateState(debug);
+  UpdateState(debug, local_view);
   UpdateMpcTs();
 
   // resample reference trajectory with mpc sampling time
@@ -488,9 +488,20 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   steer_angle_e2_ss = e2_ss_factor * steer_angle_e2_ss;
   debug->set_lateral_jerk(steer_angle_e2_ss * 57.3 * 24.8);
 
+  bool is_use_e2_ss = false;
+  if (local_view.trajectory->lane_change_status().status() == 
+      deepway::planning::LaneChangeStatus::LANE_CHANGE) {
+    ADEBUG << "lane change";
+    is_use_e2_ss = false;
+  } else {
+    ADEBUG << "lane follow";
+    is_use_e2_ss = true;
+  }
+  ADEBUG << "steer_angle_e2_ss: " << is_use_e2_ss * steer_angle_e2_ss * 1421;
+
   // mpc calculation result
   ADEBUG << "------Command Update------";
-  double steer_angle_raw = control_cmd[0] + steer_angle_e2_ss;
+  double steer_angle_raw = control_cmd[0] + is_use_e2_ss * steer_angle_e2_ss;
   if (control_cmd[0] > 0) {
     steer_angle_raw = 0.9 * steer_angle_raw;
   } else {
@@ -561,9 +572,9 @@ void LatController::UpdateControlBound() {
   ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_.transpose();
 }
 
-void LatController::UpdateState(MpcSlDebug* const debug) {
+void LatController::UpdateState(MpcSlDebug* const debug, const LocalView& local_view) {
   // TODO: 这里逻辑混乱
-  ComputeLongitudinalLateralErrors(debug);
+  ComputeLongitudinalLateralErrors(debug, local_view);
 
   matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = debug->heading_error();
@@ -573,7 +584,7 @@ void LatController::UpdateState(MpcSlDebug* const debug) {
          << debug->mpc_l_error() << ", " << debug->heading_error() * 180 / M_PI << ", " << real_steering_angle_;
 }
 
-void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
+void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, const LocalView& local_view) {
   ADEBUG << "------Compute Longitudinal and Lateral Errors------";
   const double find_matched_point_time = pnc::Time::NowInSeconds();
   // ADEBUG << " matched point time: = " << std::fixed << std::setprecision(10)
@@ -602,6 +613,34 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug) {
   // }
   // debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
   ADEBUG << "config_.kappa_lateral_gain(): " << config_.kappa_lateral_gain();
+
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+    is_first_lane_change_ = true;
+  }
+  if (pre_lane_change_status_ == planning::LaneChangeStatus::LANE_CHANGE &&
+      local_view.trajectory->lane_change_status().status() == 
+          planning::LaneChangeStatus::LANE_FOLLOW) {
+    is_first_lane_change_ = false;
+  }
+  if ((local_view.trajectory->lane_change_status().status() == 
+          planning::LaneChangeStatus::LANE_CHANGE) &&
+      !is_first_lane_change_) {
+    AERROR << "In lane change, ignore lateral gain";
+    kappa_lateral_gain_ += FLAGS_control_period * 0.5;
+    kappa_lateral_gain_ = std::fmin(kappa_lateral_gain_, config_.kappa_lateral_gain());
+    double lon_diff = matched_point_.path_point().s() - s_matched;
+    lon_diff = std::fmax(lon_diff, 0.0);
+    matched_position_point_ =
+        std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+            kappa_lateral_gain_ - lon_diff, 0.0));
+  } else {
+    kappa_lateral_gain_ = config_.kappa_lateral_gain();
+    matched_position_point_ =
+      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+          kappa_lateral_gain_, 0.0));
+  }
+  pre_lane_change_status_ = local_view.trajectory->lane_change_status().status();
+
   matched_position_point_ =
       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
           config_.kappa_lateral_gain(), 0.0));
