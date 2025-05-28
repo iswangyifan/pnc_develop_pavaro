@@ -70,6 +70,8 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   reference_line_ = ReferenceLine();
   id_ = std::to_string(info_.id());
   lane_id_ = "";
+  message_source_ = info_.message_source();
+  ADEBUG << "message_source_: " << message_source_;
 
   planning_start_time_ = planning_start_time;
   width_ = info_.width();
@@ -390,6 +392,14 @@ void LeadVehicle::set_current_localize() {
     current_path_point_.set_x(x);
     current_path_point_.set_y(y);
     current_path_point_.set_theta(theta);
+
+    // shift position from center to tractor back axle
+    constexpr double shift_dis = 2.535;
+    if (message_source_ == 2) {
+      x = x + shift_dis * cos(theta);
+      y = y + shift_dis * sin(theta);
+    }
+
     pnc::TransformVehicleToLocalCoord(
       origin_.x(), origin_.y(), ego_heading_,
       &x, &y, &theta);

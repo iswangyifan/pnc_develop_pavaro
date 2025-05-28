@@ -479,6 +479,7 @@ class LeadVehicle {
   bool is_valided_ = true;
   pnc::LeadVehicle info_;
   double lead_vehicle_timestamp_ = 0.0;
+  uint32_t message_source_ = 2;
 
   pnc::Box2d box_;
   // Obstacle obstacle_;

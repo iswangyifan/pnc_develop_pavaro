@@ -31,6 +31,9 @@ message LeadVehicle {
   optional double accelerate = 15;
   optional uint32 maneuver_type = 16;
   optional HmiVehicleConfig vehicle_config = 17;
+
+  // 0: ego perception， 1: only V2V or ego perception + V2V tracking， 2: both perception and V2V
+  optional uint32 message_source = 18; 
 }
 
 message HmiVehicleConfig {
