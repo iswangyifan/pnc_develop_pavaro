@@ -37,7 +37,7 @@ find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_ros REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(absl REQUIRED)
+# find_package(absl REQUIRED)
 find_package(Boost REQUIRED COMPONENTS
   system
   thread
@@ -133,7 +133,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Protobuf_LIBRARIES}
                       hpipm
                       blasfeo
-                      absl::strings
+                #       absl::strings
                       ${logutility_LIBRARIES}
                 #       ${pnc_common_package_LIBRARIES}
                       )
@@ -168,7 +168,7 @@ target_link_libraries(${PROJECT_NAME_LIB} gflags
         ${Protobuf_LIBRARIES}
         hpipm
         blasfeo
-        absl::strings
+        # absl::strings
         ${logutility_LIBRARIES}
         # ${pnc_common_package_LIBRARIES}
 )

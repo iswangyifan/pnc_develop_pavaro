@@ -11,7 +11,7 @@ find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(osqp REQUIRED)
-find_package(absl REQUIRED)
+# find_package(absl REQUIRED)
 find_package(perception_em_msgs REQUIRED)
 find_package(localization_msgs REQUIRED)
 find_package(logutility REQUIRED)
@@ -25,7 +25,7 @@ find_package(glog REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(Boost REQUIRED)
 find_package(osqp REQUIRED)
-find_package(absl REQUIRED)
+# find_package(absl REQUIRED)
 find_package(logutility REQUIRED) 
 find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
@@ -87,7 +87,7 @@ target_link_libraries(perception_simulator_node
                       ${Protobuf_LIBRARIES}
                       osqp::osqp
                       hpipm
-                      absl::strings
+                #       absl::strings
                       ${logutility_LIBRARIES}
                       ${map_package_LIBRARIES}
                       )
