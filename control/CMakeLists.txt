@@ -57,7 +57,7 @@ find_package(perception_nn_msgs REQUIRED)
 find_package(platoon_control_msgs REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(pnc_common_package REQUIRED) 
-find_package(absl REQUIRED)
+# find_package(absl REQUIRED)
 # if(BUILD_TESTING)
 #   find_package(ament_lint_auto REQUIRED)
 #   # the following line skips the linter which checks for copyrights
@@ -142,7 +142,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
-                      absl::strings
+                #       absl::strings
                       ${Protobuf_LIBRARIES}
                       ${logutility_LIBRARIES}
                       )
@@ -175,7 +175,7 @@ target_link_libraries(${PROJECT_NAME_LIB} gflags
                       ${Boost_LIBRARIES}
                       osqp::osqp
                       glog::glog
-                      absl::strings
+                #       absl::strings
                       ${Protobuf_LIBRARIES}
                       ${logutility_LIBRARIES}
                       )

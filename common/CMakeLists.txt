@@ -36,7 +36,7 @@ find_package(glog REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(Boost REQUIRED)
 find_package(osqp REQUIRED)
-find_package(absl REQUIRED)
+# find_package(absl REQUIRED)
 find_package(logutility REQUIRED) 
 find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
@@ -107,7 +107,8 @@ target_link_libraries(pnc_common
   hpipm
   blasfeo 
   pnc_proto
-  absl::strings)
+  # absl::strings
+  )
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)
 # install(TARGETS ${PROJECT_NAME} DESTINATION ${lib_file})
