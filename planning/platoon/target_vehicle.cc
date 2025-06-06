@@ -153,9 +153,14 @@ void TargetVehicle::FindTargetVehicleByPosition() {
         pnc::PerceptionObstacle::SubType::PerceptionObstacle_SubType_ST_TRUCK) {
       type_cost = 1e6;
     }
+    double target_change_cost = 0.0;
+    if (target_id_ != "" && obstacle->id() != target_id_) {
+      target_change_cost = 1e3;
+    }
     double cost = kWeightLonDistance * obs_x +
                   kWeightLatDistance * std::fabs(obs_y) +
-                  kWeightHeading * std::fabs(obs_heading) + type_cost;
+                  kWeightHeading * std::fabs(obs_heading) + type_cost +
+                  target_change_cost;
     ADEBUG << "cost: " << cost;
     if (cost < min_cost) {
       min_cost = cost;
@@ -383,129 +388,12 @@ void TargetVehicle::PolynomialPathFromCartesian() {
   ADEBUG << "target_x: " << target_x << ", target_y: " << target_y
          << ", target_heading: " << target_heading;
 
-  if (target_x > 10.0 && std::fabs(target_heading) < M_PI / 4.0 &&
+  if (target_x > 10.0 && std::fabs(target_heading) < M_PI / 3.0 &&
       std::fabs(target_y / target_x) < 1.0) {
-    if (is_on_highway_) {
-      PolynomialPathByCubicCurve(target_x, target_y, target_heading);
-    } else {
-      if (!PolynomialPathByMaxRadiusDubins()) {
-        PolynomialPathByCubicCurve(target_x, target_y, target_heading);
-      }
-    }
+    PolynomialPathByCubicCurve(target_x, target_y, target_heading);
   } else {
-    if (!PolynomialPathByMaxRadiusDubins()) {
-      PolynomialPathByDubins();
-    }
+    PolynomialPathByDubins();
   }
-}
-
-bool TargetVehicle::PolynomialPathByMaxRadiusDubins() {
-  constexpr double r_min = 10.0;
-  constexpr double r_max = 200.0;
-  constexpr int max_iteration = 5;
-
-  double ego_x = 0.0;
-  double ego_y = 0.0;
-  double ego_theta = pnc::NormalizeAngle(ego_heading_);
-  double target_theta = pnc::NormalizeAngle(target_localize_.theta());
-  double q0[] = {ego_x, ego_y, ego_theta};
-  double q1[] = {target_localize_.x() - ego_pos_.x(),
-                 target_localize_.y() - ego_pos_.y(), target_theta};
-
-  pnc::dubins::DubinsPath best_path;
-  double lo = r_min, hi = r_max, r_mid = 0;
-  int ret = 0;
-  for (int i = 0; i < max_iteration; ++i) {
-    r_mid = 0.5 * (lo + hi);
-    pnc::dubins::DubinsPath path;
-    ret = pnc::dubins::dubins_shortest_path(&path, q0, q1, r_mid);
-    ADEBUG << "dubins curve radius: " << r_mid
-           << ", type: " << static_cast<int>(path.type);
-    if (ret != 0 ||
-        (path.type != pnc::dubins::LSL && path.type != pnc::dubins::RSR)) {
-      ADEBUG << "fail, type: " << static_cast<int>(path.type)
-             << ", r: " << r_mid;
-      hi = r_mid;
-    } else {
-      best_path = path;
-      lo = r_mid;
-      ADEBUG << "success, type: " << static_cast<int>(best_path.type)
-             << ", r: " << r_mid;
-    }
-  }
-
-  if (best_path.type != pnc::dubins::LSL &&
-      best_path.type != pnc::dubins::RSR) {
-    ADEBUG << "calculate dubins curve with max radius failed";
-    return false;
-  }
-  std::vector<pnc::dubins::DubinsPathPoint> dubins_path;
-  pnc::dubins::dubins_path_sample_many(&best_path, 0.2, &dubins_path);
-
-  double streight_line_k = std::tan(ego_theta);
-  if (-M_PI_2 < ego_theta && ego_theta < M_PI_2) {
-    SXYPoint pt;
-    for (double x = -kRetainLength; x < 0.0; x += 0.2) {
-      pt.x = x + ego_pos_.x();
-      pt.y = streight_line_k * x + ego_pos_.y();
-      if (supplement_points_.empty()) {
-        pt.s = 0.0;
-      } else {
-        pt.s = supplement_points_.back().s +
-               std::hypot(pt.x - supplement_points_.back().x,
-                          pt.y - supplement_points_.back().y);
-      }
-      supplement_points_.emplace_back(pt);
-    }
-  } else {
-    SXYPoint pt;
-    for (double x = kRetainLength; x > 0.0; x -= 0.2) {
-      pt.x = x + ego_pos_.x();
-      pt.y = streight_line_k * x + ego_pos_.y();
-      if (supplement_points_.empty()) {
-        pt.s = 0.0;
-      } else {
-        pt.s = supplement_points_.back().s +
-               std::hypot(pt.x - supplement_points_.back().x,
-                          pt.y - supplement_points_.back().y);
-      }
-      supplement_points_.emplace_back(pt);
-    }
-  }
-
-  if (!supplement_points_.empty() &&
-      (supplement_points_.back().s > kRetainLength)) {
-    double delete_s = supplement_points_.back().s - kRetainLength;
-    auto it = supplement_points_.begin();
-    while (it != supplement_points_.end() && it->s < delete_s) {
-      ++it;
-    }
-    supplement_points_.erase(supplement_points_.begin(), it);
-  }
-
-  if (!supplement_points_.empty()) {
-    double start_s = supplement_points_.front().s;
-    for (auto& pt : supplement_points_) {
-      pt.s -= start_s;
-    }
-  }
-
-  SXYPoint pt;
-  for (const auto& point : dubins_path) {
-    pt.x = point.x + ego_pos_.x();
-    pt.y = point.y + ego_pos_.y();
-    if (supplement_points_.empty()) {
-      pt.s = 0.0;
-    } else {
-      pt.s = supplement_points_.back().s +
-             std::hypot(pt.x - supplement_points_.back().x,
-                        pt.y - supplement_points_.back().y);
-    }
-    supplement_points_.emplace_back(pt);
-  }
-  last_supplement_method_ = Method::MAX_RADIUS_DUBINS;
-
-  return true;
 }
 
 void TargetVehicle::PolynomialPathByDubins() {

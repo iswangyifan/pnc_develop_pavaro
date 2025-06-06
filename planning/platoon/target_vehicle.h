@@ -80,8 +80,6 @@ class TargetVehicle {
 
   void PolynomialPathFromCartesian();
 
-  bool PolynomialPathByMaxRadiusDubins();
-
   void PolynomialPathByDubins();
 
   void PolynomialPathByCubicCurve(const double& target_x,
