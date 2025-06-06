@@ -466,6 +466,12 @@ class LeadVehicle {
 
   void ChangeFitParams(double* const weight, double* const seg_length);
 
+  bool IsNeedUseHistoryData(const std::list<ReferenceLine>& reference_lines);
+
+  void CheckIsOnHighway();
+
+  double CalculaterTimeHeadway();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
 
@@ -492,7 +498,6 @@ class LeadVehicle {
   std::vector<pnc::PathPoint> prediction_trajectroy_;
   std::vector<pnc::TrajectoryPoint> prediction_;
 
-
   // need to align time, vehicle coord
   PathPoint current_path_point_;
   // local coord
@@ -503,7 +508,7 @@ class LeadVehicle {
   std::string lane_id_before_lane_change_;
   int virtual_lane_id_ = 9999;
   std::string last_ego_ref_line_id_;
-  
+
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
   PathPoint fist_time_lane_change_start_point_;
@@ -511,12 +516,12 @@ class LeadVehicle {
   TurnSignal last_lane_change_direction_ = TurnSignal::TURN_NONE;
 
   ReferenceLine reference_line_;
-  
+
   // local loc, do not be origin of vehicle coord
   Vec2d origin_;
   double ego_heading_;
   double ego_speed_;
-  // local coord 
+  // local coord
   std::vector<SXYPoint> supplement_points_;
   double last_history_s_ = 0.0;
   double forward_s_ = 0.0;
@@ -531,7 +536,7 @@ class LeadVehicle {
   bool is_horn_on_ = false;
   bool is_wiper_on_ = false;
   TurnSignal current_turn_signal_ = TurnSignal::TURN_NONE;
-  
+
   bool is_lead_vailed_;
   bool is_ego_vailed_;
   std::vector<PoseInfo> lv_pose_his_;
@@ -542,6 +547,9 @@ class LeadVehicle {
   Statistics current_statistics_;
   uint64_t speed_sequence_num_ = 0;
   uint64_t position_sequence_num_ = 0;
+
+  bool is_on_highway_ = false;
+  bool use_history_data_ = false;
 
  private:
   LeadVehicle() {}

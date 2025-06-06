@@ -67,6 +67,8 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     return;
   }
 
+  CheckIsOnHighway();
+
   reference_line_ = ReferenceLine();
   id_ = std::to_string(info_.id());
   lane_id_ = "";
@@ -594,6 +596,14 @@ bool LeadVehicle::GenerateReferenceLine(
 
   FindLaneOfLeadVehicle(*reference_lines);
 
+  use_history_data_ = IsNeedUseHistoryData(*reference_lines);
+  ADEBUG << "use_history_data_: " << use_history_data_;
+  if (!use_history_data_) {
+    histroy_trajectory_.clear();
+    history_datas_.clear();
+    last_history_s_ = 0.0;
+  }
+
   if (IsOvertakeLeadVehicle(*reference_lines)) {
     AERROR << "Ego is overtake Lead vehicle.";
     // return false;
@@ -613,10 +623,11 @@ bool LeadVehicle::GenerateReferenceLine(
       PolynomialPathFromFrenet(ego_ref_line);
     }
   } else {
-    if (FLAGS_use_leader_history_data) {
+    if (use_history_data_) {
       double nearest_s = EgoSInSupplementPath();
       double delta_s = nearest_s - kRetainLength;
-      ADEBUG << "nearest_s: " << nearest_s << ", delta_s: " << delta_s;
+      ADEBUG << "nearest_s: " << nearest_s << ", delta_s: " << delta_s
+             << ", forward_s_: " << forward_s_;
       if (!is_in_his && delta_s > 0.5 - pnc::kMathEpsilon) {
         RemoveLastSupplementPoints(delta_s);
       } else {
@@ -967,7 +978,7 @@ void LeadVehicle::PolynomialPathFromCartesian() {
   double lead_x_in_ego = current_localize_.x();
   double lead_y_in_ego = current_localize_.y();
   double lead_theta_in_ego = pnc::NormalizeAngle(current_localize_.theta());
-  if (FLAGS_use_leader_history_data) {
+  if (use_history_data_) {
     lead_x_in_ego = histroy_trajectory_.front().x();
     lead_y_in_ego = histroy_trajectory_.front().y();
     lead_theta_in_ego = histroy_trajectory_.front().theta();
@@ -979,7 +990,7 @@ void LeadVehicle::PolynomialPathFromCartesian() {
          << ", lead_y_in_ego: " << lead_y_in_ego
          << ", lead_theta_in_ego: " << lead_theta_in_ego;
 
-  if (lead_x_in_ego > 10.0 && std::fabs(lead_theta_in_ego) < M_PI / 4.0 &&
+  if (lead_x_in_ego > 10.0 && std::fabs(lead_theta_in_ego) < M_PI / 3.0 &&
       std::fabs(lead_y_in_ego / lead_x_in_ego) < 1.0) {
     PolynomialPathByCubicCurve(lead_x_in_ego, lead_y_in_ego, lead_theta_in_ego);
   } else {
@@ -1003,7 +1014,7 @@ void LeadVehicle::PolynomialPathByDubins() {
   double q0[] = {ego_x, ego_y, ego_theta};
   double q1[] = {current_localize_.x() - origin_.x(),
                  current_localize_.y() - origin_.y(), lead_theta};
-  if (FLAGS_use_leader_history_data) {
+  if (use_history_data_) {
     q1[0] = histroy_trajectory_.front().x() - origin_.x();
     q1[1] = histroy_trajectory_.front().y() - origin_.y();
     q1[2] = histroy_trajectory_.front().theta();
@@ -1188,7 +1199,7 @@ void LeadVehicle::PolynomialPathFromFrenet(
   lv_path_point.set_x(current_localize_.x());
   lv_path_point.set_y(current_localize_.y());
   lv_path_point.set_theta(current_localize_.theta());
-  if (FLAGS_use_leader_history_data) {
+  if (use_history_data_) {
     lv_path_point.set_x(histroy_trajectory_.front().x());
     lv_path_point.set_y(histroy_trajectory_.front().y());
     lv_path_point.set_theta(histroy_trajectory_.front().theta());
@@ -1386,7 +1397,7 @@ void LeadVehicle::SmoothPointsSample(
 
   double supplement_length = points.empty() ? 0.0 : points.back().s - points.front().s;
   double history_length =
-      (history_datas_.empty() || !FLAGS_use_leader_history_data)
+      (history_datas_.empty() || !use_history_data_)
           ? 0.0
           : history_datas_.back().s - history_datas_.front().s;
   double preditction_length = (prediction_trajectroy_.empty() ? 
@@ -1427,7 +1438,7 @@ void LeadVehicle::SmoothPointsSample(
   }
   ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
 
-  if (FLAGS_use_leader_history_data) {
+  if (use_history_data_) {
     int sampled_his = 0;
     int num = static_cast<int>(histroy_trajectory_.size());
     for (int i = 0; i < num; ++i) {
@@ -2212,6 +2223,76 @@ void LeadVehicle::DrawDebugInfo() {
     chart_a->mutable_options()->mutable_y()->set_max(a_max);
     chart_a->mutable_options()->mutable_y()->set_label_string("acc(m/s2)");
   }  
+}
+
+void LeadVehicle::CheckIsOnHighway() {
+  constexpr double highway_speed_threshold_kph = 25.0;
+  constexpr double highway_speed_hysteresis_buffer_kph = 3.0;
+  double ego_speed = pnc::TruckStateProvider::speed();
+  if (is_on_highway_ && ego_speed < (highway_speed_threshold_kph -
+                                     highway_speed_hysteresis_buffer_kph) /
+                                        3.6) {
+    is_on_highway_ = false;
+  }
+  if (!is_on_highway_ && ego_speed > (highway_speed_threshold_kph +
+                                      highway_speed_hysteresis_buffer_kph) /
+                                         3.6) {
+    is_on_highway_ = true;
+  }
+  ADEBUG << "LeadVehicle, is_on_highway_: " << is_on_highway_;
+}
+
+bool LeadVehicle::IsNeedUseHistoryData(
+    const std::list<ReferenceLine>& reference_lines) {
+  if (FLAGS_use_leader_history_data) {
+    return true;
+  }
+
+  if (is_on_highway_) {
+    return false;
+  }
+
+  double time_headway = CalculaterTimeHeadway();
+  if (time_headway > 0.0 && time_headway < 10.0 ) {
+    return true;
+  }
+
+  (void)reference_lines;
+  // bool is_on_ramp = false;
+  // for (const auto& reference_line : reference_lines) {
+  //   auto lane_type = reference_line.lane_type();
+  //   if (lane_type == pnc::LaneType::LAT_OFF_RAMP ||
+  //       lane_type == pnc::LaneType::LAT_ON_RAMP ||
+  //       lane_type == pnc::LaneType::LAT_CONNECT_RAMP) {
+  //     is_on_ramp = true;
+  //     break;
+  //   }
+  // }
+  // if (is_on_ramp) {
+  //   return true;
+  // }
+  return false;
+}
+
+double LeadVehicle::CalculaterTimeHeadway() {
+  double time_headway = 0.0;
+  double ego_speed = TruckStateProvider::speed();
+  double distance = 0.0;
+  if (!is_valided_ || ego_speed < pnc::kMathEpsilon) {
+    return time_headway;
+  }
+  double leader_x = current_localize_.x();
+  double leader_y = current_localize_.y();
+  double leader_heading = pnc::NormalizeAngle(current_localize_.theta());
+  pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
+                                      &leader_x, &leader_y, &leader_heading);
+  if (leader_x > 10.0 && std::fabs(leader_heading) < M_PI / 2.0) {
+    auto tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
+    distance = std::hypot(leader_x, leader_y) - length_ / 2.0 - tractor_config.wheel_base() - tractor_config.front_overhang_length();
+    time_headway = distance / ego_speed;
+  }
+   ADEBUG << "distance: " << distance << ", time_headway: " << time_headway;
+  return time_headway;
 }
 
 } // namespace planning
