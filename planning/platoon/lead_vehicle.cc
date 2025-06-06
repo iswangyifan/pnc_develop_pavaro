@@ -1526,9 +1526,9 @@ void LeadVehicle::SetReferenceLineProperties(
 
   // Width infos
   if (has_map) {
-    reference_line->set_lane_width(4.5);
+    reference_line->set_lane_width(3.8);
   } else {
-    reference_line->set_lane_width(10.0);
+    reference_line->set_lane_width(4.0);
   }
 
   // speed infos
