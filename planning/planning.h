@@ -73,7 +73,10 @@ class Planning {
   std::shared_ptr<PlanningInternal> internal_;
   std::unique_ptr<ReferenceLineProvider> reference_line_provider_ptr_;
   pnc::LocalizePose last_localize_pose_;
+  pnc::LocalizePose last_localize_pose_global_;
   PatternManager pattern_manager_;
+
+  pnc::GlobalLocalizeState prev_global_state = pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT;
 };
 
 } // namespace planning
