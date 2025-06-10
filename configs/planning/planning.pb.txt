@@ -419,7 +419,9 @@ default_task_config: {
   task_type: EUDM
   eudm_config {
     enabled: true
-    test: 1.0
+    action_duration: 2.0
+    tree_height: 5
+    sim_time_step: 0.2
   }
 }
 
@@ -427,7 +429,77 @@ default_task_config: {
   task_type: TRAJECTORY_OPTIMIZER
   trajectory_optimizer_config {
     enabled: true
-    test: 1.0
+    corridor_config {
+      sample_multiple: 5.0
+      max_diff_x: 50.0
+      max_diff_y: 50.0
+      max_axis_x: 30.0
+      max_axis_y: 30.0
+      radius: 150.0
+      lane_segment_length: 5.0
+    }
+    handle_lane_constraints: false
+    num_of_disc: 5
+    safe_margin: 0.2
+    lqr_weight {
+      x: 0.001
+      y: 0.001
+      theta: 0.001
+      v: 0.001
+      a: 0.01
+      delta: 0.005
+      jerk: 0.2
+      omega: 0.05
+    }
+    ilqr_weight {
+      x: 0.5
+      y: 0.5
+      theta: 0.001
+      v: 0.0
+      a: 0.0
+      delta: 0.0
+      jerk: 1.0
+      omega: 1.0
+    }
+    ilqr_slover_config {
+      max_iter_num: 200
+      abs_cost_tol: 0.001
+      rel_cost_tol: 0.001
+      rho_max: 1e11
+      rho_min: 1e-8
+      rho_rate: 1.0
+      rho_factor: 1.6
+      dynamic_barrier_func {
+        param: 5.0
+        epsilon: 0.01
+      }
+      control_barrier_func {
+        param: 5.0
+        epsilon: 0.01
+      }
+      corridor_barrier_func {
+        param: 5.0
+        epsilon: 0.01
+      }
+      lane_boundary_barrier_func {
+        param: 5.0
+        epsilon: 0.01
+      }
+      dynamic_constraint {
+        v_max: 30.0
+        acc_min: -5.0
+        acc_max: 5.0
+        centripetal_acc_max: 2.0
+        delta_min: -30.0
+        delta_max: 30.0
+        jerk_min: -10.0
+        jerk_max: 10.0
+        omega_min: -8.0
+        omega_max: 8.0
+      }
+    }
+    dt: 0.2
+    horizon: 8.0
   }
 }
 

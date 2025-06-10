@@ -14,6 +14,10 @@
 namespace deepway {
 namespace pnc {
 
+double Deg2Rad(const double degrees) {
+  return degrees * M_PI / 180.0;
+}
+
 double NormalizeAngle(const double angle) {
   double a = std::fmod(angle + M_PI, 2.0 * M_PI);
   if (a < 0.0) {

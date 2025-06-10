@@ -13,6 +13,8 @@
 namespace deepway {
 namespace pnc {
 
+double Deg2Rad(const double degrees);
+
 double NormalizeAngle(const double angle);
 
 double AngleDiff(const double from, const double to);
