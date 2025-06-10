@@ -20,6 +20,10 @@ Stage::Status EmergencyStopStageRecenter::Process(
   Stage::Process(frame, adc_trajectory);
   
   auto reference_line_info = frame->GetCurrentReferenceLineInfo();
+  if (reference_line_info == nullptr) {
+    AERROR << "Current ref line is nullptr";
+    return Stage::Status::ERROR;
+  }
   ADEBUG << "Current ref line id:" << reference_line_info->path_id();
   const double now_time = frame->planning_start_time();
   UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,

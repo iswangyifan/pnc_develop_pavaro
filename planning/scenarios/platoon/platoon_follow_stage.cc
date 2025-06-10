@@ -26,15 +26,24 @@ Stage::Status PlatoonFollowStage::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
   bool lane_decider_status = lane_decider_ptr_->PlatooningProcess(frame);
-  if(!lane_decider_status) {
+  if (!lane_decider_status) {
+    if (IsCurrentStageFinished(frame)) {
+      return FinishStage();
+    }
     return Stage::Status::ERROR;
   }
   auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   if (reference_line_infos.empty()) {
+    if (IsCurrentStageFinished(frame)) {
+      return FinishStage();
+    }
     return Stage::Status::ERROR;
   }
   auto reference_line_info = reference_line_infos.front();
   if (!reference_line_info) {
+    if (IsCurrentStageFinished(frame)) {
+      return FinishStage();
+    }
     return Stage::Status::ERROR;
   }
 
@@ -45,21 +54,25 @@ Stage::Status PlatoonFollowStage::Process(
     return Stage::Status::ERROR;
   }
 
+  if (IsCurrentStageFinished(frame)) {
+    return FinishStage();
+  }
+
   if (status) {
     bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
     if (!lane_break_decider_status) {
       return Stage::Status::ERROR;
     }
 
-    auto cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
-    auto leader_reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
-    if (leader_reference_line_info && cur_reference_line_info &&
-        LeadVehicle::Instance()->is_valided() &&
-        cur_reference_line_info->reference_line().id() ==
-            reference_line_info->reference_line().id() &&
-        LeadVehicle::Instance()->is_lane_change()) {
-      return FinishStage();
-    }
+    // auto cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
+    // auto leader_reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+    // if (leader_reference_line_info && cur_reference_line_info &&
+    //     LeadVehicle::Instance()->is_valided() &&
+    //     cur_reference_line_info->reference_line().id() ==
+    //         reference_line_info->reference_line().id() &&
+    //     LeadVehicle::Instance()->is_lane_change()) {
+    //   return FinishStage();
+    // }
 
     return Stage::Status::PROCESSING;
   } else {
@@ -79,6 +92,71 @@ void PlatoonFollowStage::UpdateStatus(
   lane_change_status->set_path_id(path_id);
   lane_change_status->set_status(status_code);
   lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
+}
+
+bool PlatoonFollowStage::CheckPlatoonInSameLane(Frame* const frame) {
+  bool is_in_same_lane = false;
+  std::string leader_lane_id = LeadVehicle::Instance()->is_valided()
+                                   ? LeadVehicle::Instance()->lane_id()
+                                   : "";
+  const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+  if (cur_refrence_line_info) {
+    if (leader_lane_id == cur_refrence_line_info->reference_line().id()) {
+      is_in_same_lane = true;
+    } else {
+      if (RoadTopologyHelper::Instance()->IsOverlap(
+              leader_lane_id, cur_refrence_line_info->reference_line().id())) {
+        is_in_same_lane = true;
+      }
+    }
+  }
+  return is_in_same_lane;
+}
+
+bool PlatoonFollowStage::IsCurrentStageFinished(Frame* const frame) {
+  bool is_current_lane_valid = frame->IsCurrentLaneMarkingValid();
+  ADEBUG << "is_current_lane_valid: " << is_current_lane_valid;
+  if (!is_current_lane_valid) {
+    return false;
+  }
+
+  auto cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
+  if (cur_ref_line_info == nullptr) {
+    return false;
+  }
+
+  auto planning_start_point = frame->planning_start_point();
+  pnc::SLPoint start_sl;
+  cur_ref_line_info->reference_line().XYToSL(
+      pnc::Vec2d(planning_start_point.path_point().x(),
+            planning_start_point.path_point().y()),
+      &start_sl);
+  if (cur_ref_line_info->reference_line().reference_points().back().s() -
+          start_sl.s() < 50.0) {
+    return false;
+  }
+
+  if (frame->GetIptsFuncModeReq() ==
+      pnc::VehicleBodyInfo::IptsFuncModeReq::
+          VehicleBodyInfo_IptsFuncModeReq_TRAJ_FOLLOW) {;
+    return false;
+  }
+
+  if (LeadVehicle::Instance()->current_turn_signal() !=
+      pnc::TurnSignal::TURN_NONE) {
+    return false;
+  }
+
+  if (!CheckPlatoonInSameLane(frame)) {
+    return false;
+  }
+
+  if (internal_->planning_status().lane_change_status().status() !=
+      LaneChangeStatus::LANE_FOLLOW) {
+    return false;
+  }
+
+  return true;
 }
 
 Stage::Status PlatoonFollowStage::FinishStage() {

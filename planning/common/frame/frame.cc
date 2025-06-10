@@ -738,6 +738,19 @@ bool Frame::PulloverSignalByPanel() const {
          2.0;
 }
 
+bool Frame::IsCurrentLaneMarkingValid() const {
+  if (cur_reference_line_info_ == nullptr) {
+    return false;
+  }
+  if (cur_reference_line_info_->reference_line().left_lane_marking_quality() ==
+          pnc::LaneMarkingQuality::MARKING_VALID &&
+      cur_reference_line_info_->reference_line().right_lane_marking_quality() ==
+          pnc::LaneMarkingQuality::MARKING_VALID) {
+    return true;
+  }
+  return false;
+}
+
 const pnc::Vec2d& Frame::destination() const { return destination_xy_; }
 
 void Frame::BuildRoadChangeInfo() {

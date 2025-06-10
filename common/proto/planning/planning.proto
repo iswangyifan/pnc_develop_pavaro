@@ -12,6 +12,7 @@ import "error_code.proto";
 import "object_decision.proto";
 import "latency_stats.proto";
 import "parking_space.proto";
+import "platoon.proto";
 
 message ADCTrajectory {
   optional pnc.Header header = 1;
@@ -74,4 +75,6 @@ message ADCTrajectory {
   optional bool reach_destination_stop = 26 [default = false];
 
   optional PlatooningStatus platooning_status = 27;
+
+  optional IptsFunctionMode ipts_function_mode = 28;
 }

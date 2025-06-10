@@ -544,6 +544,8 @@ void Planning::FillPlanningPb(const bool replan,
 
   FillVehicleSignal(ptr_trajectory_pb);
 
+  FillIptsFunctionMode(ptr_trajectory_pb);
+
   if (internal_->planning_status().has_parking_space()) {
     ptr_trajectory_pb->mutable_parking_space()->CopyFrom(
         internal_->planning_status().parking_space());
@@ -853,6 +855,29 @@ void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {
     ptr_trajectory_pb->mutable_platooning_status()->CopyFrom(
         internal_->planning_status().platooning_status());
   }
+}
+
+void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajactory_pb) {
+  if (!internal_->planning_status().has_scenario_status()) {
+    return;
+  }
+  auto scenario_status = internal_->planning_status().scenario_status();
+  if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON) {
+    if (scenario_status.stage_type() == pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
+      ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+    } else if (scenario_status.stage_type() == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+      ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
+    }
+  } else if (scenario_status.scenario_type() == pnc::ScenarioType::LANE_FOLLOW) {
+    if (scenario_status.stage_type() == pnc::StageType::LANE_FOLLOW_DEFAULT_STAGE) {
+      ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+    } else if (scenario_status.stage_type() == pnc::StageType::VEHICLE_FOLLOW_STAGE) {
+      ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
+    }
+  } else if (scenario_status.scenario_type() == pnc::ScenarioType::EMERGENCY_STOP) {
+    ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_MRC_MODE);
+  }
+  return;
 }
 
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {

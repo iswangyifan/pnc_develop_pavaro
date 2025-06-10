@@ -69,14 +69,13 @@ enum LaneMarkingColor {
 
 // Lane boundary marking quality 
 enum LaneMarkingQuality {
-  // 没有车道线情况下，虚拟出的车道线 
-  LOW0 = 0; 
-  // 模型漏检或准确率不高的情况下, 依据历史信息及相邻车道线信息推理出车道线 
-  LOW1 = 1;
-  // 现有评测集上准确率达到90%  
-  HIGH0 = 2; 
-  // 现有评测集上准确率达到99% 
-  HIGH1 = 3; 
+  MARKING_INVALID = 0; 
+  MARKING_VALID = 1;
+  RESERVED_1 = 2;
+  RESERVED_2 = 3;
+  RESERVED_3 = 4;
+  RESERVED_4 = 5;
+  RESERVED_5 = 6;
 }
 
 enum LaneMarkingSourceType {
@@ -169,7 +168,7 @@ message LaneMark {
 
   optional LaneMarkingType type = 2 [default = LBR_MARKING_UNKNOWN];
   optional LaneMarkingColor color = 3 [default = COLOR_NONE]; 
-  optional LaneMarkingQuality quality = 4 [default = HIGH0]; 
+  optional LaneMarkingQuality quality = 4 [default = MARKING_VALID]; 
   
   optional CubicCurve curve_vehicle_coord = 5; 
   repeated pnc.Point3D pts_vehicle_coord = 6; 

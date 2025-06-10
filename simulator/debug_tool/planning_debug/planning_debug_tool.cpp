@@ -2135,9 +2135,22 @@ void DebugTool::PublishPlanningOverlayText() {
     platoon_mode = "MID_DEPARTURE";
   }
 
+  std::string ipts_func_mode = "";
+  if (planning_traj_->ipts_function_mode == planning_msgs::msg::Planning::IPTS_NULL_MODE) {
+    ipts_func_mode = "NULL";
+  } else if (planning_traj_->ipts_function_mode == planning_msgs::msg::Planning::IPTS_LANE_CRUISE_MODE) {
+    ipts_func_mode = "LANE_CRUISE";
+  } else if (planning_traj_->ipts_function_mode == planning_msgs::msg::Planning::IPTS_PLATOON_FOLLOW_MODE) {
+    ipts_func_mode = "PLATOON_FOLLOW";
+  } else if (planning_traj_->ipts_function_mode == planning_msgs::msg::Planning::IPTS_VEHICLE_FOLLOW_MODE) {
+    ipts_func_mode = "VEHICLE_FOLLOW";
+  } else if (planning_traj_->ipts_function_mode == planning_msgs::msg::Planning::IPTS_MRC_MODE) {
+    ipts_func_mode = "MRC";
+  } 
 
   rviz_2d_overlay_msgs::msg::OverlayText planning_ov_msg;
   std::stringstream planning_ss;
+  planning_ss << "IPTS_function_mode: " << ipts_func_mode << "\n";
   planning_ss << "Planning: " 
               << (is_platoon ? "Platoon - " : "Autonomy ") 
               << (is_platoon ? platoon_mode : "")
@@ -2459,6 +2472,16 @@ void DebugTool::PublishChassisOverlayText() {
     chassis_ss << "trailer status: "
                << (vehicle_body_->is_trailer_jointed ? "jointed" : "no jointed") << "\n";
     chassis_ss << "HNP status: " << int(vehicle_body_->hnp_work_status) << "\n";
+    
+    std::string ipts_func_mode_req = "";
+    if (vehicle_body_->leader_vehicle_mode_req == 0) {
+      ipts_func_mode_req = "0-NULL";
+    } else if (vehicle_body_->leader_vehicle_mode_req == 1) {
+      ipts_func_mode_req = "1-LANE_CRUISE";
+    } else if (vehicle_body_->leader_vehicle_mode_req == 2) {
+      ipts_func_mode_req = "2-TRAJECTORY_FOLLOW";
+    }
+    chassis_ss << "IptsFuncModeReq: " << ipts_func_mode_req << "\n";
   }
   
   chassis_ss << "\n";

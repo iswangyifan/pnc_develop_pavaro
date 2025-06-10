@@ -74,6 +74,14 @@ const pnc::LaneType ReferenceLine::lane_type() const {
   return lane_type_;
 }
 
+const pnc::LaneMarkingQuality ReferenceLine::left_lane_marking_quality() const {
+  return left_lane_marking_quality_;
+}
+
+const pnc::LaneMarkingQuality ReferenceLine::right_lane_marking_quality() const {
+  return right_lane_marking_quality_;
+}
+
 const bool ReferenceLine::is_right_turn_lane() const {
   return is_right_turn_lane_;
 }
@@ -740,6 +748,16 @@ void ReferenceLine::set_left_lane_marking_type(
 void ReferenceLine::set_right_lane_marking_type(
     const pnc::LaneMarkingType& type) {
   right_lane_marking_type_ = type;
+}
+
+void ReferenceLine::set_left_lane_marking_quality(
+    const pnc::LaneMarkingQuality& quality) {
+  left_lane_marking_quality_ = quality;
+}
+
+void ReferenceLine::set_right_lane_marking_quality(
+    const pnc::LaneMarkingQuality& quality) {
+  right_lane_marking_quality_ = quality;
 }
 
 void ReferenceLine::set_restricted_lane_type(

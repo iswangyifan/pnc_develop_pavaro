@@ -2291,7 +2291,7 @@ double LeadVehicle::CalculaterTimeHeadway() {
     distance = std::hypot(leader_x, leader_y) - length_ / 2.0 - tractor_config.wheel_base() - tractor_config.front_overhang_length();
     time_headway = distance / ego_speed;
   }
-   ADEBUG << "distance: " << distance << ", time_headway: " << time_headway;
+  ADEBUG << "distance: " << distance << ", time_headway: " << time_headway;
   return time_headway;
 }
 

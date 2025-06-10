@@ -78,6 +78,26 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->platooning_mode = planning_msgs::msg::Planning::MID_DEPARTURE;
   }
 
+  if (proto.ipts_function_mode() ==
+      planning::IptsFunctionMode::IPTS_NULL_MODE) {
+    msg_ptr->ipts_function_mode = planning_msgs::msg::Planning::IPTS_NULL_MODE;
+  } else if (proto.ipts_function_mode() ==
+             planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE) {
+    msg_ptr->ipts_function_mode =
+        planning_msgs::msg::Planning::IPTS_LANE_CRUISE_MODE;
+  } else if (proto.ipts_function_mode() ==
+             planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE) {
+    msg_ptr->ipts_function_mode =
+        planning_msgs::msg::Planning::IPTS_PLATOON_FOLLOW_MODE;
+  } else if (proto.ipts_function_mode() ==
+             planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE) {
+    msg_ptr->ipts_function_mode =
+        planning_msgs::msg::Planning::IPTS_VEHICLE_FOLLOW_MODE;
+  } else if (proto.ipts_function_mode() ==
+             planning::IptsFunctionMode::IPTS_MRC_MODE) {
+    msg_ptr->ipts_function_mode = planning_msgs::msg::Planning::IPTS_MRC_MODE;
+  }
+
   if (proto.platooning_status().has_join_platoon_status()) {
     msg_ptr->join_platoon_status.time_headway =
         proto.platooning_status().join_platoon_status().time_headway();
@@ -539,6 +559,26 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
              planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::VEHICLE_FOLLOW_STAGE);
+  }
+
+  if (msg_ptr->ipts_function_mode ==
+      planning_msgs::msg::Planning::IPTS_NULL_MODE) {
+    proto->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_NULL_MODE);
+  } else if (msg_ptr->ipts_function_mode ==
+             planning_msgs::msg::Planning::IPTS_LANE_CRUISE_MODE) {
+    proto->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+  } else if (msg_ptr->ipts_function_mode ==
+             planning_msgs::msg::Planning::IPTS_PLATOON_FOLLOW_MODE) {
+    proto->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
+  } else if (msg_ptr->ipts_function_mode ==
+             planning_msgs::msg::Planning::IPTS_VEHICLE_FOLLOW_MODE) {
+    proto->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
+  } else if (msg_ptr->ipts_function_mode ==
+             planning_msgs::msg::Planning::IPTS_MRC_MODE) {
+    proto->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_MRC_MODE);
   }
 
   switch (msg_ptr->turn_signal) {
