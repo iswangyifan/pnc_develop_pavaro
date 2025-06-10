@@ -10,6 +10,7 @@ import "vehicle_signal.proto";
 import "parking_space.proto";
 import "pattern.proto";
 import "platoon.proto";
+import "eudm.proto";
 
 message PlanningStatus {
   optional ScenarioStatus scenario_status = 1;
@@ -22,7 +23,8 @@ message PlanningStatus {
   optional LaneBreakDeciderStatus lane_break_decider_status = 8;
   optional LaneBorrowStatus lane_borrow_status = 9;
   optional PlatooningStatus platooning_status = 10;
-  optional VehicleFollowStatus vehicle_follow_status = 11;
+  optional ActionSequence eudm_action_sequence = 11;
+  optional VehicleFollowStatus vehicle_follow_status = 12;
 }
 
 message PathPointToPassThrough {

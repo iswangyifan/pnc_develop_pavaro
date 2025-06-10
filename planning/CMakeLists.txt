@@ -43,6 +43,8 @@ find_package(Boost REQUIRED COMPONENTS
   thread
   program_options)
 
+find_package(OpenCV REQUIRED)
+
 # interface
 find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
@@ -135,6 +137,7 @@ target_link_libraries(${PROJECT_NAME_NODE} gflags
                       blasfeo
                 #       absl::strings
                       ${logutility_LIBRARIES}
+                      ${OpenCV_LIBS}
                 #       ${pnc_common_package_LIBRARIES}
                       )
 
@@ -170,6 +173,7 @@ target_link_libraries(${PROJECT_NAME_LIB} gflags
         blasfeo
         # absl::strings
         ${logutility_LIBRARIES}
+        ${OpenCV_LIBS}
         # ${pnc_common_package_LIBRARIES}
 )
 ament_target_dependencies(${PROJECT_NAME_LIB}
@@ -235,6 +239,7 @@ install(DIRECTORY
 # blasfeo
 # absl::strings
 # ${logutility_LIBRARIES}
+# ${OpenCV_LIBS}
 # )
 
 # ament_target_dependencies(speed_optimizer_debug_node
@@ -284,6 +289,7 @@ ament_package()
 #                       hpipm
 #                       blasfeo
 #                       absl::strings
+#                       ${OpenCV_LIBS}
 #                       ${logutility_LIBRARIES})
 # ament_target_dependencies(planning_test rclcpp geometry_msgs 
 #                           visualization_msgs
@@ -323,6 +329,7 @@ ament_package()
 #                       absl::strings
 #                       benchmark::benchmark
 #                       benchmark::benchmark_main
+#                       ${OpenCV_LIBS}
 #                       ${logutility_LIBRARIES})
 
 # ament_target_dependencies(speed_optimizer_benchmark 

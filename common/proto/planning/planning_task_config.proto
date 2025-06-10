@@ -188,11 +188,99 @@ message SpeedOptimizerWeightsSchedulerInfo {
 
 message EUDMConfig {
   optional bool enabled = 1;
-  optional double test = 2 [default = 0.0];
+  optional DCPTreeConfig dcp_tree_config = 2;
+  optional KeyScenariosConfig key_scenarios_config = 3;
+  optional ForwardSimulationConfig forward_simulation_config = 4;
+  optional EvaluationConfig evaluation_config = 5;
+  optional SafetyCheckerConfig safety_checker_config = 6;
+}
+
+message DCPTreeConfig {
+  optional double action_duration = 1 [default = 2.0];
+  optional int32 tree_height = 2 [default = 5];
+}
+
+message KeyScenariosConfig {
+  optional double lon_min = 1;
+  optional double horizon = 2;
+}
+
+message ForwardSimulationConfig {
+  optional double sim_time_step = 1 [default = 0.2];
+}
+
+message EvaluationConfig {
+  optional double test = 1;
+}
+
+message SafetyCheckerConfig {
+  optional double test = 1;
 }
 
 message TrajectoryOptimizerConfig {
   optional bool enabled = 1;
-  optional double test = 2 [default = 0.0];
+  optional CorridorConfig corridor_config = 2;
+  optional bool handle_lane_constraints = 3 [default = false];
+  optional int32 num_of_disc = 4 [default = 5];
+  optional double safe_margin = 5 [default = 0.2];
+  optional TrajectoryWeight lqr_weight = 6;
+  optional TrajectoryWeight ilqr_weight = 7;
+  optional IlqrSolverConfig ilqr_slover_config = 8;
+  optional double dt = 9 [default = 0.2];
+  optional double horizon = 10 [default = 8.0];
+}
+
+message CorridorConfig {
+  optional double sample_multiple = 1 [default = 1.0];
+  optional double max_diff_x = 2 [default = 25.0];
+  optional double max_diff_y = 3 [default = 25.0];
+  optional double max_axis_x = 4 [default = 10.0];
+  optional double max_axis_y = 5 [default = 10.0];
+  optional double radius = 6 [default = 150.0];
+  optional double lane_segment_length = 7 [default = 5.0];
+}
+
+message IlqrSolverConfig {
+  optional int32 max_iter_num = 1 [default = 200];
+  optional double abs_cost_tol = 2 [default = 1e-3];
+  optional double rel_cost_tol = 3 [default = 1e-3];
+  optional double rho_max = 4 [default = 1e11];
+  optional double rho_min = 5 [default = 1e-8];
+  optional double rho_rate = 6 [default = 1.0];
+  optional double rho_factor = 7 [default = 1.6];
+  optional BarrierFunctionConfig dynamic_barrier_func = 8;
+  optional BarrierFunctionConfig control_barrier_func = 9;
+  optional BarrierFunctionConfig corridor_barrier_func = 10;
+  optional BarrierFunctionConfig lane_boundary_barrier_func = 11;
+  optional DynamicConstraint dynamic_constraint = 12;
+}
+
+message BarrierFunctionConfig {
+  optional double param = 1 [default = 5.0];
+  optional double epsilon = 2 [default = 0.01];
+}
+
+message TrajectoryWeight {
+  optional double x = 1 [default = 1.0];
+  optional double y = 2 [default = 1.0];
+  optional double theta = 3 [default = 1.0];
+  optional double v = 4 [default = 1.0];
+  optional double a = 5 [default = 1.0];
+  optional double delta = 6 [default = 1.0];
+  optional double jerk = 7 [default = 1.0];
+  optional double omega = 8 [default = 1.0];
+}
+
+message DynamicConstraint {
+  optional double v_max = 1 [default = 30.0];
+  optional double acc_min = 2 [default = -5.0];
+  optional double acc_max = 3 [default = 5.0];
+  optional double centripetal_acc_max = 4 [default = 2.0];
+  optional double delta_min = 5 [default = -30.0];
+  optional double delta_max = 6 [default = 30.0];
+  optional double jerk_min = 7 [default = -10.0];
+  optional double jerk_max = 8 [default = 10.0];
+  optional double omega_min = 9 [default = -8.0];
+  optional double omega_max = 10 [default = 8.0];
 }
 
