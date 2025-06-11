@@ -130,7 +130,7 @@ bool PlatoonAutonomousFollowStage::CheckPlatoonInSameLane(Frame* const frame) {
                                    : "";
   const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
   if (cur_refrence_line_info) {
-    if (leader_lane_id == cur_refrence_line_info->reference_line().id()) {
+    if (leader_lane_id == "" || leader_lane_id == cur_refrence_line_info->reference_line().id()) {
       is_in_same_lane = true;
     } else {
       if (RoadTopologyHelper::Instance()->IsOverlap(

@@ -239,7 +239,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
     PreLaneChangeDesisionPlatoon(frame);
     // std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
     if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
-      if (!is_leader_lane_change && CheckPlatoonInSameLane(frame)) {
+      if (pre_desision_direction_ == LaneChangeDirection::FORWARD) {
         SelectPlatoonCruisingRefLine(
             cur_reference_line_info, leader_reference_line_info,
             false,
@@ -249,7 +249,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           reference_line_infos_priority.push_back(cur_reference_line_info_);
           UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
                        cur_reference_line_info_->reference_line().id());
-          ADEBUG << "leader in lane change, update status lane_follow to "
+          ADEBUG << "leader in lane change or not in same lane, update status lane_follow to "
                     "lane_change_prepare";
         } else {
           ADEBUG << "Cur reference line short";
@@ -1808,6 +1808,8 @@ bool LaneDecider::PreLaneChangeDesision(
 bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
   std::string ego_lane_id = cur_reference_line_info_->reference_line().id();
+  ADEBUG << "leader_lane_id: " << leader_lane_id
+         << ", ego_lane_id: " << ego_lane_id;
   pnc::LaneOrder ego_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
   pnc::LaneOrder leader_lane_order = ego_lane_order;
@@ -1820,6 +1822,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   if (leader_iter != reference_line_infos.end()) {
     leader_lane_order = (*leader_iter)->reference_line().lane_order();
   }
+  ADEBUG << "leader_lane_order: " << leader_lane_order
+         << ", ego_lane_order: " << ego_lane_order;
 
   if (LeadVehicle::Instance()->is_lane_change()) {
     pnc::TurnSignal leader_change_direction =
@@ -1845,6 +1849,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     if (!CheckPlatoonInSameLane(frame)) {
       bool is_overlap =
       RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, leader_lane_id);
+      ADEBUG << "is_overlap: " << is_overlap;
       if (!is_overlap && static_cast<int>(leader_lane_order) >
                              static_cast<int>(ego_lane_order)) {
         pre_desision_direction_ = LaneChangeDirection::LEFT;
@@ -3090,7 +3095,7 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
                                    : "";
   const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
   if (cur_refrence_line_info) {
-    if (leader_lane_id == cur_refrence_line_info->reference_line().id()) {
+    if (leader_lane_id == "" || leader_lane_id == cur_refrence_line_info->reference_line().id()) {
       is_in_same_lane = true;
     } else {
       if (RoadTopologyHelper::Instance()->IsOverlap(
