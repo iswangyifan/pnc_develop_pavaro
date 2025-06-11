@@ -902,6 +902,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
     FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, last trajectory is empty, estop.";
@@ -920,6 +921,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
     FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";

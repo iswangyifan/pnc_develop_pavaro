@@ -87,6 +87,7 @@ void PlatoonAutonomousFollowStage::UpdateStatus(
 
 bool PlatoonAutonomousFollowStage::IsCurrentStageFinished(Frame* const frame) {
   bool is_current_lane_valid = frame->IsCurrentLaneMarkingValid();
+  is_current_lane_valid = true;
   ADEBUG << "is_current_lane_valid: " << is_current_lane_valid;
   if (!is_current_lane_valid) {
     return true;

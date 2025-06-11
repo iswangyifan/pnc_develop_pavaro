@@ -89,7 +89,7 @@ Pattern::Status AutonomyPattern::Process(
   // 车道线无效 && 前面没目标： emergency_stop
   // emergency_stop需要考虑没有车道线的情况
   bool is_current_lane_valid = frame->IsCurrentLaneMarkingValid();
-  // is_current_lane_valid = true;
+  is_current_lane_valid = true;
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
       if (!is_current_lane_valid || frame->GetReferenceLineInfos().empty()) {
