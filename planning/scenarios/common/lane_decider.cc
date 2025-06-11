@@ -277,7 +277,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
           ADEBUG << "lane change prepare, leader lane change";
           if (CheckSpaceByDirection(frame)) {
-            ADEBUG << "lane change prepare, change space satisfied";
+            ADEBUG << "lane change prepare, change space satisfied, update "
+                      "status lane_change_prepare to lane_change";
             reference_line_infos_priority.push_back(leader_reference_line_info);
             UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
                          cur_reference_line_info_->reference_line().id());
@@ -286,7 +287,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
               ADEBUG << "lane change prepare, change space not satisfied";
               reference_line_infos_priority.push_back(cur_reference_line_info_);
             } else {
-              ADEBUG << "lane change prepare, cur ref line short";
+              ADEBUG << "lane change prepare, cur ref line short, update "
+                        "status lane_change_prepare to lane_change";
               reference_line_infos_priority.push_back(
                   leader_reference_line_info);
               UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
