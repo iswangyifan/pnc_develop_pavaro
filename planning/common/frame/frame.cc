@@ -1327,38 +1327,6 @@ bool Frame::CheckGreenLightBlinking(const bool& has_valid_nearest_traffic_light,
 void Frame::Reset() {
   ego_lane_id_.clear();
   recommended_lane_ids_.clear();
-  eudm_data_.Clear();
-}
-
-void Frame::AssignObstaclesToLane() {
-  for(auto& obstacle_pair : *(obstacles_.mutable_dict())) {
-    double min_dis_to_lane = std::numeric_limits<double>::max();
-    std::string lane_id = "";
-    double nearest_s = std::numeric_limits<double>::max();
-    for (const auto& reference_line_info : reference_line_infos_) {
-      SLBoundary perception_sl;
-      if (!reference_line_info->reference_line().GetSLBoundary(
-               obstacle_pair.second.bounding_box(), &perception_sl)) {
-        continue;
-      }
-      std::string id = reference_line_info->reference_line().id();
-      double s = (perception_sl.start_s() + perception_sl.end_s()) / 2.0;
-      double l = (perception_sl.start_l() + perception_sl.end_l()) / 2.0;
-      if (reference_line_info->reference_line().IsOnLane(perception_sl)) {
-        obstacle_pair.second.InsertProjectInfo(ProjectInfo(id, s, l));
-      }
-
-      if (std::fabs(l) < std::fabs(min_dis_to_lane)) {
-        nearest_s = s;
-        min_dis_to_lane = l;
-        lane_id = id;
-      }
-    }
-    if (std::fabs(min_dis_to_lane) < 2.0) {
-      obstacle_pair.second.set_nearest_project_info(
-          ProjectInfo(lane_id, nearest_s, min_dis_to_lane));
-    }
-  }
 }
 
 }  // namespace planning

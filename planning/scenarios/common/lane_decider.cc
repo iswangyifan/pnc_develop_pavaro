@@ -2933,7 +2933,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   cur_reference_line_info_ = frame->GetCurrentReferenceLineInfo();
   left_reference_line_info_ = frame->GetLeftReferenceLineInfo();
   right_reference_line_info_ = frame->GetRightReferenceLineInfo();
-  left_left_reference_line_info_ = frame->GetLeftLeftReferenceLineInfo();
+  left_left_reference_line_info_ = frame->GetLefLefttReferenceLineInfo();
   right_right_reference_line_info_ = frame->GetRightRightReferenceLineInfo();
 
   CheckIsOnHighway();

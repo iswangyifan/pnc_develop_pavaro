@@ -125,8 +125,6 @@ void PatternFsm::CalculateDistanceToFirstLeader(
   }
   distance = std::hypot(ego_x - leader_x, ego_y - leader_y);
   ADEBUG << "distance_to_leader: " << distance;
-  // std::cout << "lllllllllllllllllllllllllllllllllllllllllllllllllllllllll" << std::endl;
-  // return;
   internal_->mutable_planning_status()
       ->mutable_platooning_status()
       ->mutable_join_platoon_status()

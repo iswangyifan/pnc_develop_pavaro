@@ -51,8 +51,6 @@ class IndexedList {
 
   const std::unordered_map<I, T>& Dict() const { return object_dict_; }
 
-  std::unordered_map<I, T>* mutable_dict() { return &object_dict_; }
-
   IndexedList& operator=(const IndexedList& other) {
     this->object_list_.clear();
     this->object_dict_.clear();

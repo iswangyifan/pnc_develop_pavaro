@@ -22,7 +22,6 @@
 #include "em_lane.pb.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/follow_vehicle.h"
-#include "eudm.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -88,7 +87,7 @@ class Frame {
     return right_reference_line_info_;
   }
 
-  std::shared_ptr<ReferenceLineInfo> GetLeftLeftReferenceLineInfo() {
+  std::shared_ptr<ReferenceLineInfo> GetLefLefttReferenceLineInfo() {
     return left_left_reference_line_info_;
   }
 
@@ -111,18 +110,6 @@ class Frame {
   const std::shared_ptr<ReferenceLineInfo> FindDriveReferenceLineInfo();
 
   const std::vector<const Obstacle*> obstacles() const;
-
-  const planning::EudmData* eudm_data() const {
-    return &eudm_data_;
-  }
-
-  planning::EudmData* const mutable_eudm_data() {
-    return &eudm_data_;
-  }
-
-  void clear_eudm_data() {
-    eudm_data_.Clear();
-  }
 
   const double planning_start_time() const;
   const bool is_replan() const;
@@ -177,8 +164,6 @@ class Frame {
 
   void SystemStatusTreatment(Frame* const frame);
 
-  void AssignObstaclesToLane();
-
  private:
   void Reset();
   bool BuildReferenceLineInfo(
@@ -226,7 +211,6 @@ class Frame {
   std::shared_ptr<ReferenceLineInfo> left_left_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> right_right_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> platoon_leader_reference_line_info_ = nullptr;
-  planning::EudmData eudm_data_;
   std::shared_ptr<ReferenceLineInfo> social_target_vehicle_reference_line_info_ = nullptr;
 
   std::list<std::shared_ptr<ReferenceLineInfo>>
