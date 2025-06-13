@@ -298,9 +298,9 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         } else {
           ADEBUG << "lane change prepare, leader not lane change";
           if (CheckPlatoonInSameLane(frame)) {
-            reference_line_infos_priority.push_back(leader_reference_line_info);
-          } else {
-            reference_line_infos_priority.push_back(cur_reference_line_info_);
+            SelectPlatoonCruisingRefLine(cur_reference_line_info,
+                                         leader_reference_line_info, false,
+                                         &reference_line_infos_priority);
           }
           UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                        cur_reference_line_info_->reference_line().id());

@@ -598,11 +598,6 @@ bool LeadVehicle::GenerateReferenceLine(
 
   use_history_data_ = IsNeedUseHistoryData(*reference_lines);
   ADEBUG << "use_history_data_: " << use_history_data_;
-  if (!use_history_data_) {
-    histroy_trajectory_.clear();
-    history_datas_.clear();
-    last_history_s_ = 0.0;
-  }
 
   if (IsOvertakeLeadVehicle(*reference_lines)) {
     AERROR << "Ego is overtake Lead vehicle.";
@@ -633,6 +628,7 @@ bool LeadVehicle::GenerateReferenceLine(
       } else {
         RemoveLastSupplementPoints(std::fmax(delta_s, forward_s_));
       }
+      RemoveOverlappedSegment();
       last_supplement_method_ = Method::LV_HISTORY;
     } else {
       ReferenceLine ego_ref_line;
@@ -791,6 +787,24 @@ void LeadVehicle::RemoveLastSupplementPoints(const double s) {
       supplement_points_.clear();
     }
   }
+}
+
+void LeadVehicle::RemoveOverlappedSegment() {
+  if (supplement_points_.empty() || history_datas_.empty()) {
+    return;
+  }
+  HistoryDate history_front = history_datas_.front();
+  auto nearest_iter = supplement_points_.begin();
+  double nearest_dis = std::numeric_limits<double>::max();
+  for (auto iter = supplement_points_.begin(); iter != supplement_points_.end(); ++iter)  {
+    double dis = Distance(Vec2d(history_front.x, history_front.y),
+                          *iter);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      nearest_iter = iter;
+    }
+  }
+  supplement_points_.erase(nearest_iter, supplement_points_.end());
 }
 
 bool LeadVehicle::EgoInHistoryPath() {
@@ -1438,8 +1452,8 @@ void LeadVehicle::SmoothPointsSample(
   }
   ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
 
+  int sampled_his = 0;
   if (use_history_data_) {
-    int sampled_his = 0;
     int num = static_cast<int>(histroy_trajectory_.size());
     for (int i = 0; i < num; ++i) {
       if (s_vec->empty()) {
@@ -1470,9 +1484,9 @@ void LeadVehicle::SmoothPointsSample(
       //   return;
       // }
     }
-    ADEBUG << (sampled_his == 1 ? "sample history points"
-                                : "NOT sample history points");
   }
+  ADEBUG << (sampled_his == 1 ? "sample history points"
+                              : "NOT sample history points");
 
   int sampled_pre = 0;
   int index = 0;

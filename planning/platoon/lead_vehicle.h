@@ -281,6 +281,8 @@ class LeadVehicle {
 
   void set_prediction_trajectory();
 
+  void RemoveOverlappedSegment();
+
   bool EgoInHistoryPath();
 
   bool EgoInSupplementPath();
