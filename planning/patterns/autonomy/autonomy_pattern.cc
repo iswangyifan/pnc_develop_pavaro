@@ -92,7 +92,8 @@ Pattern::Status AutonomyPattern::Process(
   is_current_lane_valid = true;
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
-      if (!is_current_lane_valid || frame->GetReferenceLineInfos().empty()) {
+      if (!is_current_lane_valid ||
+          frame->GetCurrentReferenceLineInfo() == nullptr) {
         if (TargetVehicle::Instance()->has_target_vehicle()) {
           scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
         } else {
@@ -101,14 +102,16 @@ Pattern::Status AutonomyPattern::Process(
       }
       break;
     case pnc::ScenarioType::VEHICLE_FOLLOW:
-      if (is_current_lane_valid && !frame->GetReferenceLineInfos().empty()) {
+      if (is_current_lane_valid &&
+          frame->GetCurrentReferenceLineInfo() != nullptr) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       } else if (!TargetVehicle::Instance()->has_target_vehicle()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_STOP:
-      if (is_current_lane_valid && !frame->GetReferenceLineInfos().empty()) {
+      if (is_current_lane_valid &&
+          frame->GetCurrentReferenceLineInfo() != nullptr) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       } else if (TargetVehicle::Instance()->has_target_vehicle()) {
         scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;

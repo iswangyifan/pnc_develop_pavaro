@@ -863,19 +863,27 @@ void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajactory_pb) {
   }
   auto scenario_status = internal_->planning_status().scenario_status();
   if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON) {
-    if (scenario_status.stage_type() == pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
-      ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
-    } else if (scenario_status.stage_type() == pnc::StageType::PLATOON_FOLLOW_STAGE) {
-      ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
+    if (scenario_status.stage_type() ==
+        pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
+      ptr_trajactory_pb->set_ipts_function_mode(
+          planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+    } else if (scenario_status.stage_type() ==
+               pnc::StageType::PLATOON_FOLLOW_STAGE) {
+      ptr_trajactory_pb->set_ipts_function_mode(
+          planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
     }
-  } else if (scenario_status.scenario_type() == pnc::ScenarioType::LANE_FOLLOW) {
-    if (scenario_status.stage_type() == pnc::StageType::LANE_FOLLOW_DEFAULT_STAGE) {
-      ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
-    } else if (scenario_status.stage_type() == pnc::StageType::VEHICLE_FOLLOW_STAGE) {
-      ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
-    }
-  } else if (scenario_status.scenario_type() == pnc::ScenarioType::EMERGENCY_STOP) {
-    ptr_trajactory_pb->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_MRC_MODE);
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::LANE_FOLLOW) {
+    ptr_trajactory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::VEHICLE_FOLLOW) {
+    ptr_trajactory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::EMERGENCY_STOP) {
+    ptr_trajactory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_MRC_MODE);
   }
   return;
 }

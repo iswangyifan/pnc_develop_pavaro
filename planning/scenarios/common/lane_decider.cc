@@ -194,7 +194,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
                  << distance_to_leader_change_start_thres << "]";
           SelectPlatoonCruisingRefLine(
               cur_reference_line_info, leader_reference_line_info,
-              true,
+              false,
               &reference_line_infos_priority);
         } else {
           ADEBUG << "dist_to_change_start[" << dist_to_change_start << "] <= "
