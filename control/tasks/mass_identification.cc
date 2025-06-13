@@ -6,6 +6,7 @@
 
 #include "Eigen/Dense"
 #include "common/control_gflags.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace control {
@@ -121,6 +122,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
   }
 
   cmd->set_vehicle_mass(injector_->vehicle_mass());
+  pnc::TruckStateProvider::UpdateVehicleMass(injector_->vehicle_mass());
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
   return true;

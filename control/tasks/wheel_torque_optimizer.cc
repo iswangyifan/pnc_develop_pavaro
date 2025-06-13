@@ -118,8 +118,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 3. acceleration physics limit
   acceleration_cmd = pnc::Clamp(
-      acceleration_cmd, -1 * truck_param_.tractor_config().max_deceleration(),
-      truck_param_.tractor_config().max_acceleration());
+      acceleration_cmd, pnc::TruckStateProvider::GetMaxDeceleration(),
+      pnc::TruckStateProvider::GetMaxAcceleration());
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
   debug->set_acc_after_clamp(acceleration_cmd);
 
