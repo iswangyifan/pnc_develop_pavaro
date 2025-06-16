@@ -83,258 +83,93 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   auto leader_reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
   auto reference_line_infos = frame->GetReferenceLineInfos();
   std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
-
-  // if (!LeadVehicle::Instance()->is_valided()) {
-  //   ADEBUG << "leader vehicle is not valid";
-  //   return false;
-  // }
-  if (!leader_reference_line_info && !cur_reference_line_info) {
+  if (leader_reference_line_info && !cur_reference_line_info) {
     AERROR << "not has leader_reference_line_info and cur_reference_line_info";
     return false;
   }
 
-  // if (!config_.enable_platoon_check_lane_change_space()) {
-  //   SelectPlatoonCruisingRefLine(cur_reference_line_info,
-  //                                leader_reference_line_info,
-  //                                FLAGS_prioritize_follow_leader_reference_line_in_platoon,
-  //                                &reference_line_infos_priority);
-
-  //   frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
-  //   if (internal_->planning_status().lane_change_status().status() !=
-  //       LaneChangeStatus::LANE_FOLLOW) {
-  //     UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-  //                  frame->ego_lane_id());
-  //   }
-  //   return true;
-  // }
-
   bool is_leader_lane_change = LeadVehicle::Instance()->is_lane_change();
   ADEBUG << "is_leader_lane_change: " << is_leader_lane_change;
+  auto* lane_change_status =
+      internal_->mutable_planning_status()->mutable_lane_change_status();
+
+  if (reference_line_infos.empty() || !cur_reference_line_info) {
+    ADEBUG << "Reference_infos empty or cur_reference_line_info is not "
+              "existed.";
+    reference_line_infos_priority.push_back(leader_reference_line_info);
+    UpdateStatus(LaneChangeStatus::LANE_FOLLOW, pnc::Time::NowInSeconds(),
+                 cur_reference_line_info_->reference_line().id());
+  }
+
+  if (!LaneDeciderInit(frame)) {
+    AERROR << "Lane_Decider inits with failure";
+    return false;
+  }
+  SystemStatusTreatment(frame);
+  PreLaneChangeDesisionPlatoon(frame);
+
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
-  if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
-    if (!is_leader_lane_change) {
+  bool prioritize_follow_leader = false;
+  if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
+      CheckCurReferencelineShort()) {
+    prioritize_follow_leader = true;
+  }
+  ADEBUG << "prioritize_follow_leader: " << prioritize_follow_leader;
+
+  if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
+    ADEBUG << "Lane follow, select platoon cruise ref line";
+    SelectPlatoonCruisingRefLine(
+        cur_reference_line_info, leader_reference_line_info,
+        prioritize_follow_leader, &reference_line_infos_priority);
+    if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
+      UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
+                   cur_reference_line_info_->reference_line().id());
+      ADEBUG << "update status lane_follow to lane_change_prepare";
+    }
+  } else if (lane_change_status->status() ==
+             LaneChangeStatus::LANE_CHANGE_PREPARE) {
+    if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
+      if (CheckSpaceByDirection(frame)) {
+        ADEBUG << "lane change prepare, change space satisfied, update "
+                  "status lane_change_prepare to lane_change";
+        reference_line_infos_priority.push_back(leader_reference_line_info);
+        UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
+                     cur_reference_line_info_->reference_line().id());
+      } else {
+        ADEBUG << "lane change prepare, change space not satisfied";
+        reference_line_infos_priority.push_back(cur_reference_line_info_);
+      }
+    } else {
+      ADEBUG << "lane change prepare, lane change direction is forward";
       SelectPlatoonCruisingRefLine(
           cur_reference_line_info, leader_reference_line_info,
-          true,
-          &reference_line_infos_priority);
-      if (cur_reference_line_info) {
-        if (!LaneDeciderInit(frame)) {
-          AERROR << "Lane_Decider inits with failure";
-          return false;
-        }
-      }
-      SystemStatusTreatment(frame);
-      if (internal_->planning_status().lane_change_status().status() ==
-          LaneChangeStatus::LANE_CHANGE) {
-        if ((CheckPlatoonInSameLane(frame) &&
-             (frame->ego_lane_id() != internal_->planning_status().lane_change_status().path_id() ||
-              current_time_ - internal_->planning_status().lane_change_status().timestamp() > 
-                                                        config_.max_platoon_lane_change_time())) ||
-            (reference_line_infos.empty() || !cur_reference_line_info)) {
-          ADEBUG << "leader not lane change, platoon in same lane, update "
-                    "status lane change to lane follow";
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                       frame->ego_lane_id());
-        }
-      }
+          prioritize_follow_leader, &reference_line_infos_priority);
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                   cur_reference_line_info_->reference_line().id());
+    }
+  } else if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
+    reference_line_infos_priority.push_back(leader_reference_line_info);
+    if (CheckPlatoonInSameLane(frame) &&
+        (cur_reference_line_info_->reference_line().id() !=
+             lane_change_status->path_id() ||
+         current_time_ - lane_change_status->timestamp() >
+             config_.max_platoon_lane_change_time())) {
+      ADEBUG << "lane change finished, update status lane_change to "
+                "lane_follow";
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
+                   cur_reference_line_info_->reference_line().id());
     } else {
-      if (reference_line_infos.empty() || !cur_reference_line_info) {
-        AERROR << "Reference_infos empty or cur_reference_line_info is not "
-                  "existed.";
-        SelectPlatoonCruisingRefLine(
-            cur_reference_line_info, leader_reference_line_info,
-            true,
-            &reference_line_infos_priority);
-        frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
-        if (internal_->planning_status().lane_change_status().status() ==
-            LaneChangeStatus::LANE_CHANGE) {
-          ADEBUG << "leader lane change, reference line is empty";
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                       frame->ego_lane_id());
-        }
-        return true;
-      }
-      if (!LaneDeciderInit(frame)) {
-        AERROR << "Lane_Decider inits with failure";
-        return false;
-      }
-      SystemStatusTreatment(frame);
-      pnc::PathPoint change_start_point =
-          LeadVehicle::Instance()->lane_change_start_point();
-
-      pnc::SLPoint change_start_point_sl;
-      pnc::Vec2d change_start_point_xy{change_start_point.x(),
-                                       change_start_point.y()};
-      cur_reference_line_info_->reference_line().XYToSL(change_start_point_xy,
-                                                        &change_start_point_sl);
-      const double distance_to_leader_change_start_thres =
-          frame->truck_state().tractor_state().linear_velocity() *
-          config_.time_dist_to_leader_change_start_point_thres();
-      double dist_to_change_start = change_start_point_sl.s() - truck_sl_.s();
-      ADEBUG << "dist_to_change_start: " << dist_to_change_start;
-
-      PreLaneChangeDesisionPlatoon(frame);
-
-      if (CheckSpaceByDirection(frame)) {
-        ADEBUG << "leader lane change, change space satisfied";
-        reference_line_infos_priority.push_back(leader_reference_line_info);
-        if (internal_->planning_status().lane_change_status().status() !=
-            LaneChangeStatus::LANE_CHANGE) {
-          ADEBUG << "leader lane change, change space satisfied, update status "
-                    "lane_follow to lane change";
-          UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
-                       frame->ego_lane_id());
-        }
-      } else {
-        ADEBUG << "leader lane change, change space not satisfied";
-        if (dist_to_change_start > distance_to_leader_change_start_thres) {
-          ADEBUG << "dist_to_change_start[" << dist_to_change_start << "] > "
-                 << "distance_to_leader_change_start_thres["
-                 << distance_to_leader_change_start_thres << "]";
-          SelectPlatoonCruisingRefLine(
-              cur_reference_line_info, leader_reference_line_info,
-              false,
-              &reference_line_infos_priority);
-        } else {
-          ADEBUG << "dist_to_change_start[" << dist_to_change_start << "] <= "
-                 << "distance_to_leader_change_start_thres["
-                 << distance_to_leader_change_start_thres << "]";
-          if (internal_->planning_status().lane_change_status().status() ==
-              LaneChangeStatus::LANE_CHANGE) {
-            if (!IsChangeSuccessByFrontBumperPos(pre_desision_direction_)) {
-              reference_line_infos_priority.push_back(cur_reference_line_info_);
-              ADEBUG << "leader lane change, change space not satisfied, front "
-                        "bumper not cross lane, update status "
-                        "lane_change to lane_follow";
-              UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                           frame->ego_lane_id());
-            } else {
-              ADEBUG << "leader lane change, change space not satisfied, front "
-                        "bumper cross lane";
-              reference_line_infos_priority.push_back(
-                  leader_reference_line_info);
-            }
-          } else {
-            reference_line_infos_priority.push_back(cur_reference_line_info_);
-            ADEBUG << "leader lane change, change space not satisfied";
-          }
-        }
-      }
-    }
-    frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
-  } else if (stage_type == pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
-    auto* lane_change_status =
-        internal_->mutable_planning_status()->mutable_lane_change_status();
-    if (reference_line_infos.empty() || !cur_reference_line_info) {
-      AERROR << "Reference_infos empty or cur_reference_line_info is not "
-                "existed.";
-      return false;
-    }
-    if (!LaneDeciderInit(frame)) {
-      AERROR << "Lane_Decider inits with failure";
-      return false;
-    }
-    SystemStatusTreatment(frame);
-    PreLaneChangeDesisionPlatoon(frame);
-    // std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
-    if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
-      if (pre_desision_direction_ == LaneChangeDirection::FORWARD) {
-        SelectPlatoonCruisingRefLine(
-            cur_reference_line_info, leader_reference_line_info,
-            false,
-            &reference_line_infos_priority);
-      } else {
-        if (!CheckCurReferencelineShort()) {
-          reference_line_infos_priority.push_back(cur_reference_line_info_);
-          UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
-                       cur_reference_line_info_->reference_line().id());
-          ADEBUG << "leader in lane change or not in same lane, update status lane_follow to "
-                    "lane_change_prepare";
-        } else {
-          ADEBUG << "Cur reference line short";
-          if (leader_reference_line_info) {
-            ADEBUG << "reference line: leader path";
-            reference_line_infos_priority.push_back(leader_reference_line_info);
-            UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
-                         cur_reference_line_info_->reference_line().id());
-          } else {
-            ADEBUG << "reference line: ego lane";
-            reference_line_infos_priority.push_back(cur_reference_line_info);
-            UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
-                         cur_reference_line_info_->reference_line().id());
-          }
-        }
-      }
-    } else if (lane_change_status->status() ==
-               LaneChangeStatus::LANE_CHANGE_PREPARE) {
-      if (!leader_reference_line_info) {
-        ADEBUG << "lane change prepare, leader ref line is null";
-        reference_line_infos_priority.push_back(cur_reference_line_info_);
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                     cur_reference_line_info_->reference_line().id());
-      } else {
-        if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
-          ADEBUG << "lane change prepare, leader lane change";
-          if (CheckSpaceByDirection(frame)) {
-            ADEBUG << "lane change prepare, change space satisfied, update "
-                      "status lane_change_prepare to lane_change";
-            reference_line_infos_priority.push_back(leader_reference_line_info);
-            UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
-                         cur_reference_line_info_->reference_line().id());
-          } else {
-            if (!CheckCurReferencelineShort()) {
-              ADEBUG << "lane change prepare, change space not satisfied";
-              reference_line_infos_priority.push_back(cur_reference_line_info_);
-            } else {
-              ADEBUG << "lane change prepare, cur ref line short, update "
-                        "status lane_change_prepare to lane_change";
-              reference_line_infos_priority.push_back(
-                  leader_reference_line_info);
-              UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
-                           cur_reference_line_info_->reference_line().id());
-            }
-          }
-        } else {
-          ADEBUG << "lane change prepare, leader not lane change";
-          if (CheckPlatoonInSameLane(frame)) {
-            SelectPlatoonCruisingRefLine(cur_reference_line_info,
-                                         leader_reference_line_info, false,
-                                         &reference_line_infos_priority);
-          }
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                       cur_reference_line_info_->reference_line().id());
-        }
-      }
-    } else if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
-      if (!leader_reference_line_info) {
-        ADEBUG << "lane change, leader ref line is null";
-        reference_line_infos_priority.push_back(cur_reference_line_info_);
-        UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                     cur_reference_line_info_->reference_line().id());
-      } else {
-        reference_line_infos_priority.push_back(leader_reference_line_info);
-        if (CheckPlatoonInSameLane(frame) &&
-            (cur_reference_line_info_->reference_line().id() !=
-                 lane_change_status->path_id() ||
-             current_time_ - lane_change_status->timestamp() >
-                 config_.max_platoon_lane_change_time())) {
-          ADEBUG << "lane change, in same lane, update status lane_change to "
-                    "lane_follow";
-          UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
-                       cur_reference_line_info_->reference_line().id());
-        } else {
-          ADEBUG << "lane changing ......";
-          reference_line_infos_priority.push_back(cur_reference_line_info_);
-        }
-      }
-    } else {
-      ADEBUG << "lane change status unknown";
+      ADEBUG << "lane changing ......";
       reference_line_infos_priority.push_back(cur_reference_line_info_);
     }
-
-    frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
+  } else {
+    AERROR << "lane change status unknown";
+    SelectPlatoonCruisingRefLine(
+        cur_reference_line_info, leader_reference_line_info,
+        prioritize_follow_leader, &reference_line_infos_priority);
   }
+  frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
 
   // status storage
   last_left_lane_width_ = left_lane_width_;
@@ -1132,7 +967,7 @@ bool LaneDecider::CheckCurReferencelineShort() {
   double cur_reference_line_length =
       cur_reference_line_info_->reference_line().reference_points().back().s() -
       cur_reference_line_info_->tractor_sl_boundary().end_s();
-  constexpr double kRefLineLengthThres = 50.0;
+  constexpr double kRefLineLengthThres = 30.0;
   if (cur_reference_line_length < kRefLineLengthThres) {
     return true;
   }
