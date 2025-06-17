@@ -76,11 +76,11 @@ bool LateralShiftDecider::Process(
     return true;
   }
 
-  if (IsADCInRightTurn()) {
-    AINFO << "In Right turn. Not Lateral Shift.";
-    UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
-    return true;
-  }
+  // if (IsADCInRightTurn()) {
+  //   AINFO << "In Right turn. Not Lateral Shift.";
+  //   UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
+  //   return true;
+  // }
   
   //TODO(mpt): The ego car is out of current lane, the car should shift.
   // if (IsOutOfLane(*reference_line_info)) {
@@ -97,10 +97,10 @@ bool LateralShiftDecider::Process(
                                        &right_distance_to_boundary);
 
   // 4. Calculate left and right shift distances
-  double left_candidate_shift_distance =
-      CalculateShiftDistances(left_distance_to_boundary);
-  double right_candidate_shift_distance =
-      CalculateShiftDistances(right_distance_to_boundary);
+  double left_candidate_shift_distance = CalculateShiftDistances(
+      LateralShiftStatus::RIGHT, left_distance_to_boundary);
+  double right_candidate_shift_distance = CalculateShiftDistances(
+      LateralShiftStatus::LEFT, right_distance_to_boundary);
   ADEBUG << "left_candidate_shift_distance = " 
          << left_candidate_shift_distance
          << ", right_candidate_shift_distance = "
@@ -248,9 +248,9 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
   right_candidate_obstacles.insert(std::pair<double, std::string>(
       std::numeric_limits<double>::max(), ""));
 
-  bool is_right_trun_before_adc = IsRightTurnBeforeADC();
-  ADEBUG << (is_right_trun_before_adc ? "Right Turn Before ADC." 
-                                      : "No Right Turn Before ADC.");
+  // bool is_right_trun_before_adc = IsRightTurnBeforeADC();
+  // ADEBUG << (is_right_trun_before_adc ? "Right Turn Before ADC." 
+  //                                     : "No Right Turn Before ADC.");
 
   double lane_width_left = task_config_.default_lane_width() / 2.0;
   double lane_width_right = task_config_.default_lane_width() / 2.0;
@@ -283,13 +283,13 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       continue;
     }
 
-    bool is_obstacle_after_right_turn = IsObstacleAfterRightTurn(obj_sl_boundary);
-    ADEBUG << (is_obstacle_after_right_turn ? "Obstacle In or After Right Turn." 
-                                            : "Obstacle Not In or After Right Turn.");
+    // bool is_obstacle_after_right_turn = IsObstacleAfterRightTurn(obj_sl_boundary);
+    // ADEBUG << (is_obstacle_after_right_turn ? "Obstacle In or After Right Turn." 
+    //                                         : "Obstacle Not In or After Right Turn.");
     
-    if (is_right_trun_before_adc && is_obstacle_after_right_turn) {
-      continue;
-    }
+    // if (is_right_trun_before_adc && is_obstacle_after_right_turn) {
+    //   continue;
+    // }
 
     double mid_s = (obj_sl_boundary.start_s() + obj_sl_boundary.end_s()) / 2.0;
     if (!reference_line_info.reference_line().GetLaneWidth(
@@ -440,6 +440,7 @@ bool LateralShiftDecider::IsNeedPayAttention(
 }
 
 double LateralShiftDecider::CalculateShiftDistances(
+    const LateralShiftStatus::Type& type,
     const double distance_to_bound) const {
   double shift_distance = task_config_.lat_safe_buff() - distance_to_bound;
   shift_distance =
@@ -449,7 +450,14 @@ double LateralShiftDecider::CalculateShiftDistances(
   
   const double lane_width = reference_line_info_->reference_line().lane_width() / 2.0;
   double adc_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
-  shift_distance = std::fmin(shift_distance, lane_width - adc_width - 0.05);
+
+  // TODO: need to check road boundary type
+  double buffer = 0.0;
+  buffer = ((type == LateralShiftStatus::RIGHT && IsADCInRightMostLane()) ||
+            (type == LateralShiftStatus::LEFT && IsADCInLeftMostLane()))
+               ? (lane_width - adc_width - 0.1)
+               : 0.05;
+  shift_distance = std::fmin(shift_distance, lane_width - adc_width - buffer);
 
   return shift_distance;
 }
@@ -513,10 +521,10 @@ bool LateralShiftDecider::UpdateADCState(
     adc_frenet_start_s_ = adc_frenet_start_s_ - 
         pnc::TruckConfigProvider::GetConfig().tractor_config().length() + 
         pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
-    if (std::fabs(trailer_heading - tractor_heading) > M_PI / 6.0) {
-      AERROR << "Trailer and tractor heading error is too large.";
-      return false;
-    }
+    // if (std::fabs(trailer_heading - tractor_heading) > M_PI / 6.0) {
+    //   AERROR << "Trailer and tractor heading error is too large.";
+    //   return false;
+    // }
   } else {
     ADEBUG << "Trailer state is invalid.";
   }
@@ -594,6 +602,20 @@ bool LateralShiftDecider::IsObstacleAfterRightTurn(
     return true;
   }
 
+  return false;
+}
+
+bool LateralShiftDecider::IsADCInRightMostLane() const {
+  if (frame_->GetRightReferenceLineInfo() == nullptr) {
+    return true;
+  }
+  return false;
+}
+
+bool LateralShiftDecider::IsADCInLeftMostLane() const {
+  if (frame_->GetLeftReferenceLineInfo() == nullptr) {
+    return true;
+  }
   return false;
 }
 
