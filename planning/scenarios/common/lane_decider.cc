@@ -2993,7 +2993,7 @@ void LaneDecider::FindLeaderTargetLaneId() {
       right_reference_line_info_ != nullptr ? right_reference_line_info_->reference_line().id() : "",
       cur_reference_line_info_ != nullptr ? cur_reference_line_info_->reference_line().id() : "",
       left_reference_line_info_ != nullptr ? left_reference_line_info_->reference_line().id() : "",
-      left_reference_line_info_ != nullptr ? left_left_reference_line_info_->reference_line().id() : ""};
+      left_left_reference_line_info_ != nullptr ? left_left_reference_line_info_->reference_line().id() : ""};
   auto iter = std::find(lane_ids.begin(), lane_ids.end(), leader_lane_id);
   if (iter == lane_ids.end()) {
     leader_target_lane_id_ = "";
