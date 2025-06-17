@@ -19,6 +19,7 @@ namespace deepway {
 namespace planning {
 
 std::deque<uint8_t> LaneDecider::has_low_speed_obst_queue_;
+std::string LaneDecider::leader_target_lane_id_;
 
 LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal)
     : internal_(internal) {
@@ -108,20 +109,13 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   SystemStatusTreatment(frame);
   PreLaneChangeDesisionPlatoon(frame);
 
-  pnc::StageType stage_type =
-      internal_->planning_status().scenario_status().stage_type();
-  bool prioritize_follow_leader = false;
-  if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
-      CheckCurReferencelineShort()) {
-    prioritize_follow_leader = true;
-  }
-  ADEBUG << "prioritize_follow_leader: " << prioritize_follow_leader;
+  ADEBUG << "prioritize_follow_leader_: " << prioritize_follow_leader_;
 
   if (lane_change_status->status() == LaneChangeStatus::LANE_FOLLOW) {
     ADEBUG << "Lane follow, select platoon cruise ref line";
     SelectPlatoonCruisingRefLine(
         cur_reference_line_info, leader_reference_line_info,
-        prioritize_follow_leader, &reference_line_infos_priority);
+        prioritize_follow_leader_, &reference_line_infos_priority);
     if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
       UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
                    cur_reference_line_info_->reference_line().id());
@@ -144,7 +138,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       ADEBUG << "lane change prepare, lane change direction is forward";
       SelectPlatoonCruisingRefLine(
           cur_reference_line_info, leader_reference_line_info,
-          prioritize_follow_leader, &reference_line_infos_priority);
+          prioritize_follow_leader_, &reference_line_infos_priority);
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                    cur_reference_line_info_->reference_line().id());
     }
@@ -167,7 +161,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
     AERROR << "lane change status unknown";
     SelectPlatoonCruisingRefLine(
         cur_reference_line_info, leader_reference_line_info,
-        prioritize_follow_leader, &reference_line_infos_priority);
+        prioritize_follow_leader_, &reference_line_infos_priority);
   }
   frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
 
@@ -1643,6 +1637,15 @@ bool LaneDecider::PreLaneChangeDesision(
 }
 
 bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
+  pnc::StageType stage_type =
+      internal_->planning_status().scenario_status().stage_type();
+  if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
+      CheckCurReferencelineShort()) {
+    prioritize_follow_leader_ = true;
+  }
+
+  FindLeaderTargetLaneId();
+  ADEBUG << "leader_target_lane_id_: " << leader_target_lane_id_;
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
   std::string ego_lane_id = cur_reference_line_info_->reference_line().id();
   ADEBUG << "leader_lane_id: " << leader_lane_id
@@ -1671,18 +1674,22 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
         RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id, truck_sl_.s());
     if (leader_change_direction == pnc::TurnSignal::TURN_LEFT &&
         (static_cast<int>(leader_lane_order) >=
-            static_cast<int>(ego_lane_order) || is_overlap)) {
+             static_cast<int>(ego_lane_order) || is_overlap) &&
+        leader_target_lane_id_ != ego_lane_id) {
       pre_desision_direction_ = LaneChangeDirection::LEFT;
     } else if (leader_change_direction == pnc::TurnSignal::TURN_RIGHT &&
                (static_cast<int>(leader_lane_order) <=
-                   static_cast<int>(ego_lane_order) || is_overlap)) {
+                    static_cast<int>(ego_lane_order) ||is_overlap) &&
+        leader_target_lane_id_ != ego_lane_id) {
       pre_desision_direction_ = LaneChangeDirection::RIGHT;
     } else {
+      prioritize_follow_leader_ = false;
       pre_desision_direction_ = LaneChangeDirection::FORWARD;
     }
     ADEBUG << "leader lane change, pre_desision_direction_ = ";
     DirectionDebugLog(pre_desision_direction_);
   } else {
+    leader_target_lane_id_ = "";
     if (!CheckPlatoonInSameLane(frame)) {
       bool is_overlap =
       RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, leader_lane_id);
@@ -1694,6 +1701,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
                                     static_cast<int>(ego_lane_order)) {
         pre_desision_direction_ = LaneChangeDirection::RIGHT;
       } else {
+        prioritize_follow_leader_ = false;
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
       }
       ADEBUG << "leader not lane change, not in same lane, "
@@ -2961,6 +2969,47 @@ bool LaneDecider::IsChangeSuccessByFrontBumperPos(
     return false;
   }
   return true;
+}
+
+void LaneDecider::FindLeaderTargetLaneId() {
+  if (!LeadVehicle::Instance()->is_valided() ||
+      !LeadVehicle::Instance()->is_lane_change()) {
+    ADEBUG << "leader is invalid or leader is not lane-changing";
+    leader_target_lane_id_ = "";
+    return;
+  }
+  std::string leader_lane_id =  LeadVehicle::Instance()->lane_id();
+  if (leader_lane_id.empty()) {
+    ADEBUG << "leader lane id is empty";
+    leader_target_lane_id_ = "";
+    return;
+  }
+  if (!leader_target_lane_id_.empty()) {
+    ADEBUG << "leader already has target lane id: " << leader_target_lane_id_;
+    return;
+  }
+  std::vector<std::string> lane_ids{
+      right_right_reference_line_info_ != nullptr ? right_right_reference_line_info_->reference_line().id() : "",
+      right_reference_line_info_ != nullptr ? right_reference_line_info_->reference_line().id() : "",
+      cur_reference_line_info_ != nullptr ? cur_reference_line_info_->reference_line().id() : "",
+      left_reference_line_info_ != nullptr ? left_reference_line_info_->reference_line().id() : "",
+      left_reference_line_info_ != nullptr ? left_left_reference_line_info_->reference_line().id() : ""};
+  auto iter = std::find(lane_ids.begin(), lane_ids.end(), leader_lane_id);
+  if (iter == lane_ids.end()) {
+    leader_target_lane_id_ = "";
+    return;
+  }
+  pnc::TurnSignal leader_change_direction =
+        LeadVehicle::Instance()->lane_change_direction();
+  if (leader_change_direction == pnc::TurnSignal::TURN_LEFT) {
+    if (iter + 1 != lane_ids.end()) {
+      leader_target_lane_id_ = *(iter + 1);
+    }
+  } else if (leader_change_direction == pnc::TurnSignal::TURN_RIGHT) {
+    if (iter != lane_ids.begin()) {
+      leader_target_lane_id_ = *(iter - 1);
+    }
+  }
 }
 
 void LaneDecider::DirectionDebugLog(

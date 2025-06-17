@@ -117,6 +117,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 void LeadVehicle::reset() {
   id_ = "";
   lane_id_ = "";
+  last_lane_id_ = "";
   is_valided_ = false;
 
   histroy_trajectory_.clear();
@@ -979,11 +980,20 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       continue;
     }
 
+    if (!last_lane_id_.empty() && std::fabs(lv_sl.l()) < 2.7 &&
+        last_lane_id_ == reference_line.id()) {
+      lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
+      lane_id_ = reference_line.id();
+      break;
+    }
+
     if (std::fabs(lv_sl.l()) < lv_dis2_nearest_lane_) {
       lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
       lane_id_ = reference_line.id();
     }
   }
+  last_lane_id_ = lane_id_;
+  ADEBUG << "lane_id_: " << lane_id_;
 }
 
 void LeadVehicle::PolynomialPathFromCartesian() {
