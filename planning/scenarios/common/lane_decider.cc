@@ -19,7 +19,6 @@ namespace deepway {
 namespace planning {
 
 std::deque<uint8_t> LaneDecider::has_low_speed_obst_queue_;
-std::string LaneDecider::leader_target_lane_id_;
 
 LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal)
     : internal_(internal) {
@@ -120,11 +119,19 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
                    cur_reference_line_info_->reference_line().id());
       ADEBUG << "update status lane_follow to lane_change_prepare";
+      space_satisfied_counter_ = 0;
     }
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
       if (CheckSpaceByDirection(frame)) {
+        space_satisfied_counter_++;
+      } else {
+        space_satisfied_counter_ = 0;
+      }
+      ADEBUG << "space_satisfied_counter_: " << space_satisfied_counter_;
+      if (space_satisfied_counter_ > 10) {
+        space_satisfied_counter_ = 0;
         ADEBUG << "lane change prepare, change space satisfied, update "
                   "status lane_change_prepare to lane_change";
         reference_line_infos_priority.push_back(leader_reference_line_info);
@@ -135,6 +142,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         reference_line_infos_priority.push_back(cur_reference_line_info_);
       }
     } else {
+      space_satisfied_counter_ = 0;
       ADEBUG << "lane change prepare, lane change direction is forward";
       SelectPlatoonCruisingRefLine(
           cur_reference_line_info, leader_reference_line_info,
@@ -2974,7 +2982,7 @@ bool LaneDecider::IsChangeSuccessByFrontBumperPos(
 void LaneDecider::FindLeaderTargetLaneId() {
   if (!LeadVehicle::Instance()->is_valided() ||
       !LeadVehicle::Instance()->is_lane_change()) {
-    ADEBUG << "leader is invalid or leader is not lane-changing";
+    ADEBUG << "leader is invalid or not lane-changing";
     leader_target_lane_id_ = "";
     return;
   }

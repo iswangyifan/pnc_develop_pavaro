@@ -2263,7 +2263,6 @@ void LeadVehicle::CheckIsOnHighway() {
                                          3.6) {
     is_on_highway_ = true;
   }
-  is_on_highway_ = true;
   ADEBUG << "LeadVehicle, is_on_highway_: " << is_on_highway_;
 }
 

@@ -231,7 +231,8 @@ class LaneDecider {
   static std::deque<uint8_t> has_low_speed_obst_queue_;
 
   bool prioritize_follow_leader_ = false;
-  static std::string leader_target_lane_id_;
+  std::string leader_target_lane_id_ = "";
+  int space_satisfied_counter_ = 0;
 };
 
 }  // namespace planning
