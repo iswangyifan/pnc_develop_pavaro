@@ -90,6 +90,10 @@ bool Planning::Process(const LocalView& local_view,
       *(local_view_.localization), *(local_view_.chassis_info),
       *(local_view_.trailer_detection));
 
+  if (local_view_.control_command) {
+    pnc::TruckStateProvider::UpdateVehicleMass(local_view_.control_command->vehicle_mass());
+  }
+
   if (!status) {
     AERROR << "Truck State Provider Update Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);

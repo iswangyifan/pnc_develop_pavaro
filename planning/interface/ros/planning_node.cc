@@ -132,6 +132,14 @@ PlanningNode::PlanningNode(const rclcpp::NodeOptions& options) : Node("planning"
                     std::placeholders::_1),
           GenerateSubOpt());
 
+  // 11. Subscribe vehicle mass
+  std::string control_topic = "/pnc/control";
+  sub_control_ = this->create_subscription<control_msgs::msg::Control>(
+          control_topic, 10,
+          std::bind(&PlanningNode::control_callback, this,
+                    std::placeholders::_1),
+          GenerateSubOpt());
+
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
   pub_planning_ =
@@ -170,6 +178,7 @@ void PlanningNode::InitLocalView() {
   local_view_.lead_vehicles = std::make_shared<deepway::pnc::LeadVehicles>();
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
+  local_view_.control_command = std::make_shared<deepway::control::ControlCommand>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -282,6 +291,13 @@ void PlanningNode::platoon_state_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::platoon_state_mutex);
   deepway::pnc::PlatoonStateConversion(msg, local_view_.platoon_state.get());
+}
+
+void PlanningNode::control_callback(
+    const control_msgs::msg::Control::SharedPtr msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::control_mutex);
+  deepway::pnc::ControlConversion(msg, local_view_.control_command.get());
 }
 
 void PlanningNode::trailer_detection_callback(

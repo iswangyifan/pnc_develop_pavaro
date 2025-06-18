@@ -217,7 +217,7 @@ bool SpeedOptimizer::Process(
   // dds bounds
   piecewise_jerk_speed_optimizer->set_dds_bounds(
       FLAGS_comfortable_longitudinal_acceleration_lower_bound,
-      std::min(longitudinal_acc_upper_bound, pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded)));
+      std::min(longitudinal_acc_upper_bound, pnc::TruckStateProvider::GetComfortableAcceleration()));
 
   // ddds_bounds //jerk
   piecewise_jerk_speed_optimizer->set_ddds_bounds(
@@ -230,7 +230,7 @@ bool SpeedOptimizer::Process(
       FLAGS_comfortable_longitudinal_acceleration_lower_bound;
   const double dds_slack_upper_bound = std::fmax(
       0.0, longitudinal_acc_upper_bound -
-               pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded));
+               pnc::TruckStateProvider::GetComfortableAcceleration());
   const double ddds_slack_lower_bound =
       FLAGS_longitudinal_jerk_lower_bound -
       FLAGS_comfortable_longitudinal_jerk_lower_bound;
@@ -700,7 +700,7 @@ std::string SpeedOptimizer::DebugString() const {
      << FLAGS_longitudinal_acceleration_upper_bound << "]";
   ss << "  a comfortable bound: ["
      << FLAGS_comfortable_longitudinal_acceleration_lower_bound << " , "
-     << pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded) << "]\n";
+     << pnc::TruckStateProvider::GetComfortableAcceleration() << "]\n";
   ss << "jerk bound: [" << FLAGS_longitudinal_jerk_lower_bound << " , "
      << FLAGS_longitudinal_jerk_upper_bound << "]";
   ss << "  jerk comfortable bound: ["
@@ -711,7 +711,7 @@ std::string SpeedOptimizer::DebugString() const {
             FLAGS_comfortable_longitudinal_acceleration_lower_bound
      << " , "
      << FLAGS_longitudinal_acceleration_upper_bound -
-            pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded)
+            pnc::TruckStateProvider::GetComfortableAcceleration()
      << "]\n";
   ss << "jerk slack bound: ["
      << FLAGS_longitudinal_jerk_lower_bound -
