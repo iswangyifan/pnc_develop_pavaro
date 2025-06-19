@@ -2272,14 +2272,14 @@ bool LeadVehicle::IsNeedUseHistoryData(
     return true;
   }
 
-  if (is_on_highway_) {
-    return false;
-  }
-
-  double time_headway = CalculaterTimeHeadway();
-  if (time_headway > 0.0 && time_headway < 10.0 ) {
+  if (!is_on_highway_) {
     return true;
   }
+
+  // double time_headway = CalculaterTimeHeadway();
+  // if (time_headway > 0.0 && time_headway < 10.0 ) {
+  //   return true;
+  // }
 
   (void)reference_lines;
   // bool is_on_ramp = false;
