@@ -83,7 +83,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   auto leader_reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
   auto reference_line_infos = frame->GetReferenceLineInfos();
   std::list<std::shared_ptr<ReferenceLineInfo>> reference_line_infos_priority;
-  if (leader_reference_line_info && !cur_reference_line_info) {
+  if (!leader_reference_line_info && !cur_reference_line_info) {
     AERROR << "not has leader_reference_line_info and cur_reference_line_info";
     return false;
   }
@@ -98,13 +98,26 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
               "existed.";
     reference_line_infos_priority.push_back(leader_reference_line_info);
     UpdateStatus(LaneChangeStatus::LANE_FOLLOW, pnc::Time::NowInSeconds(),
-                 cur_reference_line_info_->reference_line().id());
+                 leader_reference_line_info->reference_line().id());
+    frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
+    return true;
   }
 
   if (!LaneDeciderInit(frame)) {
     AERROR << "Lane_Decider inits with failure";
-    return false;
+    if (leader_reference_line_info) {
+      ADEBUG << "use leader reference line";
+      reference_line_infos_priority.push_back(leader_reference_line_info);
+      UpdateStatus(LaneChangeStatus::LANE_FOLLOW, pnc::Time::NowInSeconds(),
+                   leader_reference_line_info->reference_line().id());
+      frame->SetPrioritizedReferenceLineInfos(reference_line_infos_priority);
+      return true;
+    } else {
+      ADEBUG << "not has valid reference line"; 
+      return false;
+    }
   }
+
   SystemStatusTreatment(frame);
   PreLaneChangeDesisionPlatoon(frame);
 
@@ -130,7 +143,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         space_satisfied_counter_ = 0;
       }
       ADEBUG << "space_satisfied_counter_: " << space_satisfied_counter_;
-      if (space_satisfied_counter_ > 10) {
+      if (space_satisfied_counter_ > 3) {
         space_satisfied_counter_ = 0;
         ADEBUG << "lane change prepare, change space satisfied, update "
                   "status lane_change_prepare to lane_change";
@@ -2800,6 +2813,25 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
                       frame->planning_start_point().path_point().y()};
   cur_reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl_);
+
+  ADEBUG << "truck_sl_, s: " << truck_sl_.s() << ", l: " << truck_sl_.l();
+
+  constexpr double lateral_offset_thres = 2.0;
+  if (std::fabs(truck_sl_.l()) > lateral_offset_thres) {
+    ADEBUG << "Lateral offset to cur ref line is " << truck_sl_.l() << ", larger than "
+           << lateral_offset_thres;
+    return false;
+  }
+  constexpr double longi_offset_thres = 5.0;
+  if (truck_sl_.s() < cur_reference_line_info_->reference_line()
+                       .reference_points().front().s() -longi_offset_thres ||
+      truck_sl_.s() > cur_reference_line_info_->reference_line()
+                       .reference_points().back().s() +longi_offset_thres) {
+    ADEBUG << "Longi offset to cur ref line is larger than "
+           << longi_offset_thres;
+    return false;
+  }
+
   truck_state_ = {truck_sl_.s(), frame->planning_start_point().v(),
                   frame->planning_start_point().a()};
 
@@ -2992,16 +3024,23 @@ void LaneDecider::FindLeaderTargetLaneId() {
     leader_target_lane_id_ = "";
     return;
   }
-  if (!leader_target_lane_id_.empty()) {
-    ADEBUG << "leader already has target lane id: " << leader_target_lane_id_;
-    return;
-  }
+
   std::vector<std::string> lane_ids{
       right_right_reference_line_info_ != nullptr ? right_right_reference_line_info_->reference_line().id() : "",
       right_reference_line_info_ != nullptr ? right_reference_line_info_->reference_line().id() : "",
       cur_reference_line_info_ != nullptr ? cur_reference_line_info_->reference_line().id() : "",
       left_reference_line_info_ != nullptr ? left_reference_line_info_->reference_line().id() : "",
       left_left_reference_line_info_ != nullptr ? left_left_reference_line_info_->reference_line().id() : ""};
+
+  if (!leader_target_lane_id_.empty()) {
+    auto it =
+        std::find(lane_ids.begin(), lane_ids.end(), leader_target_lane_id_);
+    if (it != lane_ids.end()) {
+      ADEBUG << "leader already has target lane id: " << leader_target_lane_id_;
+      return;
+    }
+  }
+
   auto iter = std::find(lane_ids.begin(), lane_ids.end(), leader_lane_id);
   if (iter == lane_ids.end()) {
     leader_target_lane_id_ = "";

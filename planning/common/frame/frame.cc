@@ -920,8 +920,8 @@ void Frame::TrafficLightDecider() {
 
   pnc::TrafficLight nearest_light;
   bool has_valid_nearest_traffic_light = GetNearestTrafficLight(&nearest_light);
-  AdjustCruiseSpeedForTrafficLight(has_valid_nearest_traffic_light,
-                                   nearest_light, front_end_to_stop_line);
+  // AdjustCruiseSpeedForTrafficLight(has_valid_nearest_traffic_light,
+  //                                  nearest_light, front_end_to_stop_line);
   bool is_blinking =
       CheckGreenLightBlinking(has_valid_nearest_traffic_light, nearest_light);
 
