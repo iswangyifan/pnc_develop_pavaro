@@ -98,6 +98,21 @@ bool Planning::Process(const LocalView& local_view,
 
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
+
+  // if (local_view_.localization->global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) {
+  //   localize_pose.x = local_view.localization->gloal_localize().x();
+  //   localize_pose.y = local_view.localization->gloal_localize().y();
+  //   localize_pose.heading = local_view.localization->gloal_localize().theta();
+  //   localize_pose.is_valid = true;
+  // }
+
+  // if ((prev_global_state == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD &&
+  //      local_view_.localization->global_state() != pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) || 
+  //     (prev_global_state != pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD &&
+  //      local_view_.localization->global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD)) {
+  //   last_localize_pose_global_ = localize_pose;
+  // }
+
   ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y
          << " " << localize_pose.heading;
   if (!FLAGS_use_utm_coordinate) {
@@ -112,6 +127,10 @@ bool Planning::Process(const LocalView& local_view,
         internal_->mutable_publishable_trajectory());
   }
 
+  // last_localize_pose_global_ = localize_pose;
+  // prev_global_state = local_view_.localization->global_state();
+
+  // localize_pose = pnc::TruckStateProvider::localize_pose();
   last_localize_pose_ = localize_pose;
 
   const double planning_cycle_time =
