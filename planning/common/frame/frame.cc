@@ -869,7 +869,10 @@ const pnc::Routing::DirectionType& Frame::DirectionToChangePoint() const {
 void Frame::TrafficRuleDecider() {
   CalculateNearestStopLine();
   TrafficLightDecider();
-  RightTurnYieldDecider();
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::LANE_FOLLOW) {
+    RightTurnYieldDecider();
+  }
 }
 
 void Frame::TrafficLightDecider() {
@@ -920,8 +923,11 @@ void Frame::TrafficLightDecider() {
 
   pnc::TrafficLight nearest_light;
   bool has_valid_nearest_traffic_light = GetNearestTrafficLight(&nearest_light);
-  // AdjustCruiseSpeedForTrafficLight(has_valid_nearest_traffic_light,
-  //                                  nearest_light, front_end_to_stop_line);
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::LANE_FOLLOW) {
+    AdjustCruiseSpeedForTrafficLight(has_valid_nearest_traffic_light,
+                                     nearest_light, front_end_to_stop_line);
+  }
   bool is_blinking =
       CheckGreenLightBlinking(has_valid_nearest_traffic_light, nearest_light);
 
