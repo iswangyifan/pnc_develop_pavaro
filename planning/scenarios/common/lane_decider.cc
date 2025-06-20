@@ -2287,11 +2287,11 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
 }
 
 bool LaneDecider::CheckSpaceByDirection(Frame* const frame) {
-  if (!CheckCurrentLaneBackSpace(*frame, current_lane_back_obs_index_,
-                                current_lane_closest_obs_dist_back_)) {
-    ADEBUG << "current lane back space is not content for lane change";
-    return false;
-  }
+  // if (!CheckCurrentLaneBackSpace(*frame, current_lane_back_obs_index_,
+  //                               current_lane_closest_obs_dist_back_)) {
+  //   ADEBUG << "current lane back space is not content for lane change";
+  //   return false;
+  // }
   if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
     if (CheckNearLaneFrontAndBackSpace(*frame, left_lane_front_obs_index_,
                                        left_lane_back_obs_index_,
