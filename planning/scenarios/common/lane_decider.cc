@@ -129,6 +129,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         cur_reference_line_info, leader_reference_line_info,
         prioritize_follow_leader_, &reference_line_infos_priority);
     if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
+      last_lane_change_status_ = LaneChangeStatus::LANE_FOLLOW;
       UpdateStatus(LaneChangeStatus::LANE_CHANGE_PREPARE, current_time_,
                    cur_reference_line_info_->reference_line().id());
       ADEBUG << "update status lane_follow to lane_change_prepare";
@@ -148,6 +149,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         ADEBUG << "lane change prepare, change space satisfied, update "
                   "status lane_change_prepare to lane_change";
         reference_line_infos_priority.push_back(leader_reference_line_info);
+        last_lane_change_status_ = LaneChangeStatus::LANE_CHANGE_PREPARE;
         UpdateStatus(LaneChangeStatus::LANE_CHANGE, current_time_,
                      cur_reference_line_info_->reference_line().id());
       } else {
@@ -160,6 +162,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
       SelectPlatoonCruisingRefLine(
           cur_reference_line_info, leader_reference_line_info,
           prioritize_follow_leader_, &reference_line_infos_priority);
+      last_lane_change_status_ = LaneChangeStatus::LANE_CHANGE_PREPARE;
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                    cur_reference_line_info_->reference_line().id());
     }
@@ -172,6 +175,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
              config_.max_platoon_lane_change_time())) {
       ADEBUG << "lane change finished, update status lane_change to "
                 "lane_follow";
+      last_lane_change_status_ = LaneChangeStatus::LANE_CHANGE;
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                    cur_reference_line_info_->reference_line().id());
     } else {
@@ -1696,15 +1700,18 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     if (leader_change_direction == pnc::TurnSignal::TURN_LEFT &&
         (static_cast<int>(leader_lane_order) >=
              static_cast<int>(ego_lane_order) || is_overlap) &&
+        !leader_target_lane_id_.empty() &&
         leader_target_lane_id_ != ego_lane_id) {
       pre_desision_direction_ = LaneChangeDirection::LEFT;
     } else if (leader_change_direction == pnc::TurnSignal::TURN_RIGHT &&
                (static_cast<int>(leader_lane_order) <=
                     static_cast<int>(ego_lane_order) ||is_overlap) &&
+        !leader_target_lane_id_.empty() &&
         leader_target_lane_id_ != ego_lane_id) {
       pre_desision_direction_ = LaneChangeDirection::RIGHT;
     } else {
-      if (leader_iter == reference_line_infos.end()) {
+      if (last_lane_change_status_ == LaneChangeStatus::LANE_CHANGE ||
+          leader_iter == reference_line_infos.end()) {
         prioritize_follow_leader_ = true;
       } else {
         prioritize_follow_leader_ = false;
@@ -2822,7 +2829,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
          << ", cur ref line id: "
          << cur_reference_line_info_->reference_line().id();
 
-  constexpr double lateral_offset_thres = 2.0;
+  constexpr double lateral_offset_thres = 3.0;
   if (std::fabs(truck_sl_.l()) > lateral_offset_thres) {
     ADEBUG << "Lateral offset to cur ref line is " << truck_sl_.l() << ", larger than "
            << lateral_offset_thres;

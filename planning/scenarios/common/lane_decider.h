@@ -233,6 +233,7 @@ class LaneDecider {
   bool prioritize_follow_leader_ = false;
   std::string leader_target_lane_id_ = "";
   int space_satisfied_counter_ = 0;
+  LaneChangeStatus::Status last_lane_change_status_ = LaneChangeStatus::LANE_FOLLOW;
 };
 
 }  // namespace planning
