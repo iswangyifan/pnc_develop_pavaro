@@ -1704,7 +1704,11 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
         leader_target_lane_id_ != ego_lane_id) {
       pre_desision_direction_ = LaneChangeDirection::RIGHT;
     } else {
-      prioritize_follow_leader_ = false;
+      if (leader_iter == reference_line_infos.end()) {
+        prioritize_follow_leader_ = true;
+      } else {
+        prioritize_follow_leader_ = false;
+      }
       pre_desision_direction_ = LaneChangeDirection::FORWARD;
     }
     ADEBUG << "leader lane change, pre_desision_direction_ = ";
@@ -2814,7 +2818,9 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
                       frame->planning_start_point().path_point().y()};
   cur_reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl_);
 
-  ADEBUG << "truck_sl_, s: " << truck_sl_.s() << ", l: " << truck_sl_.l();
+  ADEBUG << "truck_sl_, s: " << truck_sl_.s() << ", l: " << truck_sl_.l()
+         << ", cur ref line id: "
+         << cur_reference_line_info_->reference_line().id();
 
   constexpr double lateral_offset_thres = 2.0;
   if (std::fabs(truck_sl_.l()) > lateral_offset_thres) {
@@ -2974,22 +2980,31 @@ void LaneDecider::SystemStatusTreatment(Frame* const frame) {
 }
 
 bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
-  bool is_in_same_lane = false;
   std::string leader_lane_id = LeadVehicle::Instance()->is_valided()
                                    ? LeadVehicle::Instance()->lane_id()
                                    : "";
   const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+  auto reference_line_infos = frame->GetReferenceLineInfos();
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator leader_iter =
+      std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                     return ref->reference_line().id() == leader_lane_id;
+                   });
+  if (leader_iter == reference_line_infos.end()) {
+    return true;
+  }
   if (cur_refrence_line_info) {
-    if (leader_lane_id == "" || leader_lane_id == cur_refrence_line_info->reference_line().id()) {
-      is_in_same_lane = true;
+    if (leader_lane_id == "" ||
+        leader_lane_id == cur_refrence_line_info->reference_line().id()) {
+      return true;
     } else {
       if (RoadTopologyHelper::Instance()->IsOverlap(
               leader_lane_id, cur_refrence_line_info->reference_line().id())) {
-        is_in_same_lane = true;
+        return true;
       }
     }
   }
-  return is_in_same_lane;
+  return false;
 }
 
 bool LaneDecider::IsChangeSuccessByFrontBumperPos(
