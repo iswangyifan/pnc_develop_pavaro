@@ -229,7 +229,8 @@ class LaneDecider {
   bool reckless_lane_change_ = false;
   bool is_on_highway_ = false;
   static std::deque<uint8_t> has_low_speed_obst_queue_;
-
+  
+  bool is_leader_lane_change_ = false;
   bool prioritize_follow_leader_ = false;
   std::string leader_target_lane_id_ = "";
   int space_satisfied_counter_ = 0;

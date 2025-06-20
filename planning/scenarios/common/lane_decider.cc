@@ -88,8 +88,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
     return false;
   }
 
-  bool is_leader_lane_change = LeadVehicle::Instance()->is_lane_change();
-  ADEBUG << "is_leader_lane_change: " << is_leader_lane_change;
+  is_leader_lane_change_ = LeadVehicle::Instance()->is_lane_change();
+  ADEBUG << "is_leader_lane_change_: " << is_leader_lane_change_;
   auto* lane_change_status =
       internal_->mutable_planning_status()->mutable_lane_change_status();
 
@@ -1669,8 +1669,6 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     prioritize_follow_leader_ = true;
   }
 
-  FindLeaderTargetLaneId();
-  ADEBUG << "leader_target_lane_id_: " << leader_target_lane_id_;
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
   std::string ego_lane_id = cur_reference_line_info_->reference_line().id();
   ADEBUG << "leader_lane_id: " << leader_lane_id
@@ -1690,7 +1688,23 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   ADEBUG << "leader_lane_order: " << leader_lane_order
          << ", ego_lane_order: " << ego_lane_order;
 
-  if (LeadVehicle::Instance()->is_lane_change()) {
+  bool has_right_turn_lane = false;
+  for (const auto& line_info : reference_line_infos) {
+    if (line_info->reference_line().lane_type() ==
+        pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+      has_right_turn_lane = true;
+      break;
+    }
+  }
+  if (has_right_turn_lane && LeadVehicle::Instance()->lane_change_direction() ==
+                                 pnc::TurnSignal::TURN_RIGHT) {
+    is_leader_lane_change_ = false;
+  }
+  ADEBUG << "is_leader_lane_change_: " << is_leader_lane_change_;
+
+  FindLeaderTargetLaneId();
+  ADEBUG << "leader_target_lane_id_: " << leader_target_lane_id_;
+  if (is_leader_lane_change_) {
     pnc::TurnSignal leader_change_direction =
         LeadVehicle::Instance()->lane_change_direction();
     bool is_overlap =
@@ -3035,7 +3049,7 @@ bool LaneDecider::IsChangeSuccessByFrontBumperPos(
 
 void LaneDecider::FindLeaderTargetLaneId() {
   if (!LeadVehicle::Instance()->is_valided() ||
-      !LeadVehicle::Instance()->is_lane_change()) {
+      is_leader_lane_change_) {
     ADEBUG << "leader is invalid or not lane-changing";
     leader_target_lane_id_ = "";
     return;
