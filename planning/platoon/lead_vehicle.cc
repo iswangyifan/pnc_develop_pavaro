@@ -805,7 +805,9 @@ void LeadVehicle::RemoveOverlappedSegment() {
       nearest_iter = iter;
     }
   }
-  supplement_points_.erase(nearest_iter, supplement_points_.end());
+  if (nearest_iter != supplement_points_.end() - 1) {
+    supplement_points_.erase(nearest_iter, supplement_points_.end());
+  }
 }
 
 bool LeadVehicle::EgoInHistoryPath() {
@@ -827,6 +829,11 @@ bool LeadVehicle::EgoInHistoryPath() {
 
   if (nearest_index > 0) {
     return true;
+  } else {
+    constexpr double kMaxDistance = 8.0;
+    if (nearest_dis < kMaxDistance) {
+      return true;
+    }
   }
 
   return false;

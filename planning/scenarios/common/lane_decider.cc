@@ -3049,7 +3049,7 @@ bool LaneDecider::IsChangeSuccessByFrontBumperPos(
 
 void LaneDecider::FindLeaderTargetLaneId() {
   if (!LeadVehicle::Instance()->is_valided() ||
-      is_leader_lane_change_) {
+      !is_leader_lane_change_) {
     ADEBUG << "leader is invalid or not lane-changing";
     leader_target_lane_id_ = "";
     return;
