@@ -143,7 +143,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
         space_satisfied_counter_ = 0;
       }
       ADEBUG << "space_satisfied_counter_: " << space_satisfied_counter_;
-      if (space_satisfied_counter_ > 3) {
+      if (space_satisfied_counter_ > 0) {
         space_satisfied_counter_ = 0;
         ADEBUG << "lane change prepare, change space satisfied, update "
                   "status lane_change_prepare to lane_change";
