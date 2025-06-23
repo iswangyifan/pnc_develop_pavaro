@@ -17,6 +17,7 @@ namespace planning {
 std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory (
     const pnc::TruckState& truck_state, 
     const pnc::HNPStatus* const hnp_status,
+    const planning::LaneBreakDeciderStatus& lane_break_status,
     const pnc::GlobalLocalizeState& global_loc_state,
     const double current_timestamp,
     const double planning_cycle_time, 
@@ -49,6 +50,14 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   //   AINFO << "replan for nor not in auto driving mode.";
   //   return ComputeReinitStitchingTrajectory(truck_state);
   // }
+
+  if (lane_break_status.status() == LaneBreakDeciderStatus::BREAK ||
+      lane_break_status.status() == LaneBreakDeciderStatus::FINALPOINTBREAK) {
+    AINFO << "replan for lane break";
+    *replan = true;
+    *replan_reason = "lane_break";
+    return ComputeReinitStitchingTrajectory(truck_state);
+  }
 
   const double veh_relative_time = 
       current_timestamp - prev_trajectory->header_time();

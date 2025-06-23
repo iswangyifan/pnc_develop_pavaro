@@ -127,6 +127,7 @@ bool Planning::Process(const LocalView& local_view,
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, local_view_.HNP_status.get(),
+          internal_->planning_status().lane_break_decider_status(),
           local_view_.localization->global_state(), start_timestamp,
           planning_cycle_time, internal_->mutable_publishable_trajectory(),
           &is_replan, &replan_reason);
