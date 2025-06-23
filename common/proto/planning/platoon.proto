@@ -9,6 +9,14 @@ import "chassis.proto";
 import "prediction_obstacle.proto";
 import "control.proto";
 
+enum IptsFunctionMode {
+  IPTS_NULL_MODE = 0;
+  IPTS_LANE_CRUISE_MODE = 1;
+  IPTS_PLATOON_FOLLOW_MODE = 2;
+  IPTS_VEHICLE_FOLLOW_MODE = 3;
+  IPTS_MRC_MODE = 4;
+}
+
 enum PlatoonMode {
   FOLLOW_MODE = 0;
   AUTONOMY_MODE = 1;

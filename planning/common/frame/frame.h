@@ -130,6 +130,8 @@ class Frame {
   bool LaneChangeByPanelTriggerStatus() const;
   bool PulloverSignalByPanel() const;
 
+  bool IsCurrentLaneMarkingValid() const;
+
   double GetReflineInfoBuildTime() {
     return refline_info_build_time_;
   }
@@ -138,6 +140,11 @@ class Frame {
   }
   const pnc::HNPStatus::Status GetLastHNPStatus() const {
     return last_hnp_work_status_;
+  }
+
+  const pnc::VehicleBodyInfo::IptsFuncModeReq GetIptsFuncModeReq() const {
+    return local_view_.chassis_info->vehicle_body_info()
+        .ipts_function_mode_req();
   }
 
   const pnc::GlobalLocalizeState GetGobalLocalizationState() const {

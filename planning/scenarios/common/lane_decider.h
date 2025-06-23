@@ -152,6 +152,8 @@ class LaneDecider {
       const bool& prioritize_follow_leader,
       std::list<std::shared_ptr<ReferenceLineInfo>>* ref_line_list);
 
+  void FindLeaderTargetLaneId();
+
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
 
  private: 
@@ -227,6 +229,12 @@ class LaneDecider {
   bool reckless_lane_change_ = false;
   bool is_on_highway_ = false;
   static std::deque<uint8_t> has_low_speed_obst_queue_;
+  
+  bool is_leader_lane_change_ = false;
+  bool prioritize_follow_leader_ = false;
+  std::string leader_target_lane_id_ = "";
+  int space_satisfied_counter_ = 0;
+  LaneChangeStatus::Status last_lane_change_status_ = LaneChangeStatus::LANE_FOLLOW;
 };
 
 }  // namespace planning

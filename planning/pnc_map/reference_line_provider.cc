@@ -545,6 +545,8 @@ void ReferenceLineProvider::SetLaneProperties(
   // lane marking infos
   reference_line->set_left_lane_marking_type(left_lane_mark_.type());
   reference_line->set_right_lane_marking_type(right_lane_mark_.type());
+  reference_line->set_left_lane_marking_quality(left_lane_mark_.quality());
+  reference_line->set_right_lane_marking_quality(right_lane_mark_.quality());
 
   // lane property infos
   reference_line->set_lane_order(lane_order);

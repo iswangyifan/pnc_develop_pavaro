@@ -82,6 +82,16 @@ void VehicleBodyInfoConversion(
   proto_ptr->set_left_turn_signal(msg_ptr->light_info.left_turnlight_status);
   proto_ptr->set_right_turn_signal(msg_ptr->light_info.right_turnlight_status);
   proto_ptr->set_emergency_light_signal(msg_ptr->light_info.emergency_light);
+
+  if (msg_ptr->leader_vehicle_mode_req < 1 ||
+      msg_ptr->leader_vehicle_mode_req > 2) {
+    proto_ptr->set_ipts_function_mode_req(
+        VehicleBodyInfo_IptsFuncModeReq_MODE_NULL);
+  } else {
+    proto_ptr->set_ipts_function_mode_req(
+        static_cast<VehicleBodyInfo_IptsFuncModeReq>(
+            msg_ptr->leader_vehicle_mode_req));
+  }
 }
 
 void GearBoxInfoConversion(
@@ -179,6 +189,15 @@ void VehicleBodyInfoConversion(
   proto_ptr->set_left_turn_signal(msg.light_info.left_turnlight_status);
   proto_ptr->set_right_turn_signal(msg.light_info.right_turnlight_status);
   proto_ptr->set_emergency_light_signal(msg.light_info.emergency_light);
+
+  if (msg.leader_vehicle_mode_req < 1 || msg.leader_vehicle_mode_req > 2) {
+    proto_ptr->set_ipts_function_mode_req(
+        VehicleBodyInfo_IptsFuncModeReq_MODE_NULL);
+  } else {
+    proto_ptr->set_ipts_function_mode_req(
+        static_cast<VehicleBodyInfo_IptsFuncModeReq>(
+            msg.leader_vehicle_mode_req));
+  }
 }
 
 void GearBoxInfoConversion(

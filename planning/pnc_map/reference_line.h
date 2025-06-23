@@ -69,6 +69,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   const bool is_right_turn_lane() const;
   bool is_from_platooning_member() const;
   PlatooningRefLineProperty platoon_property() const;
+  const pnc::LaneMarkingQuality left_lane_marking_quality() const;
+  const pnc::LaneMarkingQuality right_lane_marking_quality() const;
 
   const std::vector<pnc::PathPoint>& reference_points() const;
   
@@ -188,6 +190,10 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   void set_right_lane_marking_type(const pnc::LaneMarkingType& type);
 
+  void set_left_lane_marking_quality(const pnc::LaneMarkingQuality& quality);
+
+  void set_right_lane_marking_quality(const pnc::LaneMarkingQuality& quality);
+
   void set_restricted_lane_type(const pnc::RestrictedLaneType& type);
 
   void set_lane_order(const pnc::LaneOrder& order);
@@ -244,6 +250,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   pnc::LaneMarkingType left_lane_marking_type_;
   pnc::LaneMarkingType right_lane_marking_type_;
+  pnc::LaneMarkingQuality left_lane_marking_quality_;
+  pnc::LaneMarkingQuality right_lane_marking_quality_;
   pnc::RestrictedLaneType restricted_lane_type_;
   pnc::LaneOrder lane_order_;
   pnc::LaneType lane_type_;

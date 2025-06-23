@@ -24,6 +24,10 @@ Stage::Status EmergencyStopStageStandby::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
   const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
+  if (reference_line_info == nullptr) {
+    AERROR << "Current ref line is nullptr";
+    return Stage::Status::ERROR;
+  }
   const auto& reference_line = reference_line_info->reference_line();
   const double ego_speed =
       reference_line_info->truck_state().tractor_state().linear_velocity();

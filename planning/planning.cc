@@ -103,19 +103,19 @@ bool Planning::Process(const LocalView& local_view,
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
 
-  if (local_view_.localization->global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) {
-    localize_pose.x = local_view.localization->gloal_localize().x();
-    localize_pose.y = local_view.localization->gloal_localize().y();
-    localize_pose.heading = local_view.localization->gloal_localize().theta();
-    localize_pose.is_valid = true;
-  }
+  // if (local_view_.localization->global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) {
+  //   localize_pose.x = local_view.localization->gloal_localize().x();
+  //   localize_pose.y = local_view.localization->gloal_localize().y();
+  //   localize_pose.heading = local_view.localization->gloal_localize().theta();
+  //   localize_pose.is_valid = true;
+  // }
 
-  if ((prev_global_state == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD &&
-       local_view_.localization->global_state() != pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) || 
-      (prev_global_state != pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD &&
-       local_view_.localization->global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD)) {
-    last_localize_pose_global_ = localize_pose;
-  }
+  // if ((prev_global_state == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD &&
+  //      local_view_.localization->global_state() != pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD) || 
+  //     (prev_global_state != pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD &&
+  //      local_view_.localization->global_state() == pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD)) {
+  //   last_localize_pose_global_ = localize_pose;
+  // }
 
   ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y
          << " " << localize_pose.heading;
@@ -131,10 +131,10 @@ bool Planning::Process(const LocalView& local_view,
         internal_->mutable_publishable_trajectory());
   }
 
-  last_localize_pose_global_ = localize_pose;
-  prev_global_state = local_view_.localization->global_state();
+  // last_localize_pose_global_ = localize_pose;
+  // prev_global_state = local_view_.localization->global_state();
 
-  localize_pose = pnc::TruckStateProvider::localize_pose();
+  // localize_pose = pnc::TruckStateProvider::localize_pose();
   last_localize_pose_ = localize_pose;
 
   const double planning_cycle_time =
@@ -567,6 +567,8 @@ void Planning::FillPlanningPb(const bool replan,
 
   FillVehicleSignal(ptr_trajectory_pb);
 
+  FillIptsFunctionMode(ptr_trajectory_pb);
+
   if (internal_->planning_status().has_parking_space()) {
     ptr_trajectory_pb->mutable_parking_space()->CopyFrom(
         internal_->planning_status().parking_space());
@@ -878,6 +880,37 @@ void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {
   }
 }
 
+void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajactory_pb) {
+  if (!internal_->planning_status().has_scenario_status()) {
+    return;
+  }
+  auto scenario_status = internal_->planning_status().scenario_status();
+  if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON) {
+    if (scenario_status.stage_type() ==
+        pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
+      ptr_trajactory_pb->set_ipts_function_mode(
+          planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+    } else if (scenario_status.stage_type() ==
+               pnc::StageType::PLATOON_FOLLOW_STAGE) {
+      ptr_trajactory_pb->set_ipts_function_mode(
+          planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
+    }
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::LANE_FOLLOW) {
+    ptr_trajactory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::VEHICLE_FOLLOW) {
+    ptr_trajactory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::EMERGENCY_STOP) {
+    ptr_trajactory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_MRC_MODE);
+  }
+  return;
+}
+
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
 
@@ -900,6 +933,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
     FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, last trajectory is empty, estop.";
@@ -918,6 +952,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
     FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";

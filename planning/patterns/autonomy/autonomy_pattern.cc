@@ -85,23 +85,58 @@ Pattern::Status AutonomyPattern::Process(
         ->set_turn_signal(pnc::TurnSignal::TURN_NONE);
   }
 
-  ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
-         << ", predcition error_code: " << frame->GetPredictionErrorCode();
-  if (FLAGS_enable_vehicle_follow_scenario) {
-    if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW) {
-      if (FLAGS_force_follow_social_vehicle ||
-          (FLAGS_prioritize_follow_social_vehicle_in_autonomy &&
-           TargetVehicle::Instance()->has_target_vehicle())) {
+  // 车道线有效： lane_follow;  车道线无效 && 前面有目标：vehicle_follow
+  // 车道线无效 && 前面没目标： emergency_stop
+  // emergency_stop需要考虑没有车道线的情况
+  bool is_current_lane_valid = frame->IsCurrentLaneMarkingValid();
+  is_current_lane_valid = true;
+  switch (current_scenario_->scenario_type()) {
+    case pnc::ScenarioType::LANE_FOLLOW:
+      if (!is_current_lane_valid ||
+          frame->GetCurrentReferenceLineInfo() == nullptr) {
+        if (TargetVehicle::Instance()->has_target_vehicle()) {
+          scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+        } else {
+          scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
+        }
+      }
+      break;
+    case pnc::ScenarioType::VEHICLE_FOLLOW:
+      if (is_current_lane_valid &&
+          frame->GetCurrentReferenceLineInfo() != nullptr) {
+        scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+      } else if (!TargetVehicle::Instance()->has_target_vehicle()) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
+      }
+      break;
+    case pnc::ScenarioType::EMERGENCY_STOP:
+      if (is_current_lane_valid &&
+          frame->GetCurrentReferenceLineInfo() != nullptr) {
+        scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+      } else if (TargetVehicle::Instance()->has_target_vehicle()) {
         scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
       }
-    }
-    if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW ) {
-      if (!FLAGS_force_follow_social_vehicle &&
-          !TargetVehicle::Instance()->has_target_vehicle()) {
-        scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-      }
-    }
+    default:
+      break;
   }
+
+  // ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
+  //        << ", predcition error_code: " << frame->GetPredictionErrorCode();
+  // if (FLAGS_enable_vehicle_follow_scenario) {
+  //   if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW) {
+  //     if (FLAGS_force_follow_social_vehicle ||
+  //         (FLAGS_prioritize_follow_social_vehicle_in_autonomy &&
+  //          TargetVehicle::Instance()->has_target_vehicle())) {
+  //       scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+  //     }
+  //   }
+  //   if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW ) {
+  //     if (!FLAGS_force_follow_social_vehicle &&
+  //         !TargetVehicle::Instance()->has_target_vehicle()) {
+  //       scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  //     }
+  //   }
+  // }
 
   ADEBUG << "Current scenario: "
          << pnc::ScenarioType_Name(current_scenario_->scenario_type())

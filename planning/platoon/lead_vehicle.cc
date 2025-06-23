@@ -117,6 +117,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 void LeadVehicle::reset() {
   id_ = "";
   lane_id_ = "";
+  last_lane_id_ = "";
   is_valided_ = false;
 
   histroy_trajectory_.clear();
@@ -598,11 +599,6 @@ bool LeadVehicle::GenerateReferenceLine(
 
   use_history_data_ = IsNeedUseHistoryData(*reference_lines);
   ADEBUG << "use_history_data_: " << use_history_data_;
-  if (!use_history_data_) {
-    histroy_trajectory_.clear();
-    history_datas_.clear();
-    last_history_s_ = 0.0;
-  }
 
   if (IsOvertakeLeadVehicle(*reference_lines)) {
     AERROR << "Ego is overtake Lead vehicle.";
@@ -633,6 +629,7 @@ bool LeadVehicle::GenerateReferenceLine(
       } else {
         RemoveLastSupplementPoints(std::fmax(delta_s, forward_s_));
       }
+      RemoveOverlappedSegment();
       last_supplement_method_ = Method::LV_HISTORY;
     } else {
       ReferenceLine ego_ref_line;
@@ -793,6 +790,26 @@ void LeadVehicle::RemoveLastSupplementPoints(const double s) {
   }
 }
 
+void LeadVehicle::RemoveOverlappedSegment() {
+  if (supplement_points_.empty() || history_datas_.empty()) {
+    return;
+  }
+  HistoryDate history_front = history_datas_.front();
+  auto nearest_iter = supplement_points_.begin();
+  double nearest_dis = std::numeric_limits<double>::max();
+  for (auto iter = supplement_points_.begin(); iter != supplement_points_.end(); ++iter)  {
+    double dis = Distance(Vec2d(history_front.x, history_front.y),
+                          *iter);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      nearest_iter = iter;
+    }
+  }
+  if (nearest_iter != supplement_points_.end() - 1) {
+    supplement_points_.erase(nearest_iter, supplement_points_.end());
+  }
+}
+
 bool LeadVehicle::EgoInHistoryPath() {
   int num = static_cast<int>(histroy_trajectory_.size());
   ADEBUG << "histroy_trajectory_.size: " << histroy_trajectory_.size();
@@ -812,6 +829,11 @@ bool LeadVehicle::EgoInHistoryPath() {
 
   if (nearest_index > 0) {
     return true;
+  } else {
+    constexpr double kMaxDistance = 8.0;
+    if (nearest_dis < kMaxDistance) {
+      return true;
+    }
   }
 
   return false;
@@ -965,11 +987,20 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       continue;
     }
 
+    if (!last_lane_id_.empty() && std::fabs(lv_sl.l()) < 2.7 &&
+        last_lane_id_ == reference_line.id()) {
+      lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
+      lane_id_ = reference_line.id();
+      break;
+    }
+
     if (std::fabs(lv_sl.l()) < lv_dis2_nearest_lane_) {
       lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
       lane_id_ = reference_line.id();
     }
   }
+  last_lane_id_ = lane_id_;
+  ADEBUG << "lane_id_: " << lane_id_;
 }
 
 void LeadVehicle::PolynomialPathFromCartesian() {
@@ -1438,8 +1469,8 @@ void LeadVehicle::SmoothPointsSample(
   }
   ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
 
+  int sampled_his = 0;
   if (use_history_data_) {
-    int sampled_his = 0;
     int num = static_cast<int>(histroy_trajectory_.size());
     for (int i = 0; i < num; ++i) {
       if (s_vec->empty()) {
@@ -1470,9 +1501,9 @@ void LeadVehicle::SmoothPointsSample(
       //   return;
       // }
     }
-    ADEBUG << (sampled_his == 1 ? "sample history points"
-                                : "NOT sample history points");
   }
+  ADEBUG << (sampled_his == 1 ? "sample history points"
+                              : "NOT sample history points");
 
   int sampled_pre = 0;
   int index = 0;
@@ -2248,14 +2279,14 @@ bool LeadVehicle::IsNeedUseHistoryData(
     return true;
   }
 
-  if (is_on_highway_) {
-    return false;
-  }
-
-  double time_headway = CalculaterTimeHeadway();
-  if (time_headway > 0.0 && time_headway < 10.0 ) {
+  if (!is_on_highway_) {
     return true;
   }
+
+  // double time_headway = CalculaterTimeHeadway();
+  // if (time_headway > 0.0 && time_headway < 10.0 ) {
+  //   return true;
+  // }
 
   (void)reference_lines;
   // bool is_on_ramp = false;
@@ -2291,7 +2322,7 @@ double LeadVehicle::CalculaterTimeHeadway() {
     distance = std::hypot(leader_x, leader_y) - length_ / 2.0 - tractor_config.wheel_base() - tractor_config.front_overhang_length();
     time_headway = distance / ego_speed;
   }
-   ADEBUG << "distance: " << distance << ", time_headway: " << time_headway;
+  ADEBUG << "distance: " << distance << ", time_headway: " << time_headway;
   return time_headway;
 }
 
