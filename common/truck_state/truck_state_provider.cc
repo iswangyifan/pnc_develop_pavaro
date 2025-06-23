@@ -197,40 +197,21 @@ const double TruckStateProvider::trailer_heading() {
   return truck_state_.trailer_state().heading();
 }
 
-const double TruckStateProvider::GetComfortableAcceleration(const bool is_fully_loaded) {
+const double TruckStateProvider::GetComfortableAcceleration() {
   double speed_kph = speed() * 3.6;
-
-  double weight_t = 0.0;
-  if (is_fully_loaded) {
-    weight_t = 49;
-  } else {
-    weight_t = 17.3;
-  }
+  double weight_t = mass();
   double confortable_acceleration_capacity = 0.8 * acceleration_capacity_scheduler_.Interpolate(
       std::pair<double, double>(speed_kph, weight_t));
-  ADEBUG << "confortable acceletation capacity : " << confortable_acceleration_capacity;
-  // if (is_fully_loaded) {
-  //   confortable_acceleration_capacity = 0.8;
-  // } else {
-  //   confortable_acceleration_capacity = 1.5;
-  // }
+  ADEBUG << "speed, mass, confortable_acceleration_capacity: " << speed_kph << ", " << weight_t << ", " << confortable_acceleration_capacity;
   return confortable_acceleration_capacity;
 }
 
 const double TruckStateProvider::GetMaxAcceleration() {
-  bool use_default_weight = true;
-  double weight_t = 0.0;
-
   double speed_kph = speed() * 3.6;
-  // ADEBUG << "speed: " << speed_kph;
-  if (use_default_weight) {
-    weight_t = truck_config_.default_mass();
-  } else {
-    weight_t = mass();
-  }
+  double weight_t = mass();
   double max_acceleration_capacity = acceleration_capacity_scheduler_.Interpolate(
       std::pair<double, double>(speed_kph, weight_t));
-  // ADEBUG << "max acceletation capacity : " << max_acceleration_capacity;
+  ADEBUG << "speed, mass, max acceletation capacity: " << speed_kph << ", " << weight_t << ", " << max_acceleration_capacity;
   return max_acceleration_capacity;
 }
 
@@ -244,6 +225,13 @@ bool TruckStateProvider::UpdateMaxDeceleration(const double value) {
       pnc::Clamp(max_deceleration_,
                  -1 * truck_config_.tractor_config().max_deceleration(), 
                  -4.0);
+  return true;
+}
+
+bool TruckStateProvider::UpdateVehicleMass(const double mass) {
+  double mass_temp = pnc::Clamp(mass, 11000.0, 50000.0); // [11, 57]t
+  truck_state_.set_mass(mass_temp);
+  ADEBUG << "mass: " << mass;
   return true;
 }
 
@@ -428,13 +416,13 @@ bool TruckStateProvider::ConstructFromChassis(const ChassisInfo& chassis_info) {
     return false;
   }
 
-  if (chassis_info.has_vehicle_body_info() &&
-      chassis_info.vehicle_body_info().has_vehicle_mass()) {
-    truck_state_.set_mass(chassis_info.vehicle_body_info().vehicle_mass());
-  } else {
-    AERROR << "Invalid chassis input. chassis mass is empty.";
-    return false;
-  }
+  // if (chassis_info.has_vehicle_body_info() &&
+  //     chassis_info.vehicle_body_info().has_vehicle_mass()) {
+  //   truck_state_.set_mass(chassis_info.vehicle_body_info().vehicle_mass());
+  // } else {
+  //   AERROR << "Invalid chassis input. chassis mass is empty.";
+  //   return false;
+  // }
   return true;
 }
 

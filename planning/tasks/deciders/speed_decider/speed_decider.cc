@@ -1325,7 +1325,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
   // max aceceleration and deceleration
   params.max_acceleration = 
-      pnc::TruckStateProvider::GetComfortableAcceleration(FLAGS_is_fully_loaded);
+      pnc::TruckStateProvider::GetComfortableAcceleration();
   params.soft_deceleration = 2.0;
   ADEBUG << "confortable_acceleration, soft_deceleration: " << params.max_acceleration << ", " << params.soft_deceleration;
   params.kDeltaDeceleration = 3.0;

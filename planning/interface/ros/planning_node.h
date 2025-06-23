@@ -69,6 +69,9 @@ class PlanningNode : public rclcpp::Node {
   void platoon_state_callback(
       const platoon_control_msgs::msg::PlatoonState::SharedPtr msg);
 
+  void control_callback(
+      const control_msgs::msg::Control::SharedPtr msg);
+
   void PublishReferenceLins();
 
   void GetDestinationFromConfigs();
@@ -105,6 +108,9 @@ class PlanningNode : public rclcpp::Node {
 
   rclcpp::Subscription<platoon_control_msgs::msg::PlatoonState>::SharedPtr
       sub_platoon_state_;
+  
+  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr
+      sub_control_;
 
   // Publisher
   rclcpp::Publisher<planning_msgs::msg::Planning>::SharedPtr pub_planning_;

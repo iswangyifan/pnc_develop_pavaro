@@ -90,6 +90,10 @@ bool Planning::Process(const LocalView& local_view,
       *(local_view_.localization), *(local_view_.chassis_info),
       *(local_view_.trailer_detection));
 
+  if (local_view_.control_command) {
+    pnc::TruckStateProvider::UpdateVehicleMass(local_view_.control_command->vehicle_mass());
+  }
+
   if (!status) {
     AERROR << "Truck State Provider Update Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
@@ -116,7 +120,7 @@ bool Planning::Process(const LocalView& local_view,
   ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y
          << " " << localize_pose.heading;
   if (!FLAGS_use_utm_coordinate) {
-    TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
+    TransformLastPublishedTrajectory(last_localize_pose_global_, localize_pose,
                                      internal_->mutable_publishable_trajectory());
   }
 
@@ -997,6 +1001,11 @@ void Planning::TransformLastPublishedTrajectory(
 
   double heading_diff =
       current_localize_pose.heading - last_localize_pose.heading;
+
+  ADEBUG << "x_diff_veh, y_diff_veh, heading_diff: " 
+         << x_diff_veh << ", "
+         << y_diff_veh << ", "
+         << heading_diff * 57.3;
 
   TrajectoryStitcher::TransformLastPublishedTrajectory(
       x_diff_veh, y_diff_veh, heading_diff, prev_trajectory);
