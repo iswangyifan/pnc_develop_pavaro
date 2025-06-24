@@ -2218,6 +2218,9 @@ void DebugTool::PublishPlanningOverlayText() {
                planning_msgs::msg::Planning::EMERGENCY_PULL_OVER_STANDBY) {
       planning_ss << "EMERGENCY_PULL_OVER_STANDBY";
     } else if (planning_traj_->stage_type ==
+               planning_msgs::msg::Planning::EMERGENCY_STOP_RECENTER) {
+      planning_ss << "EMERGENCY_STOP_RECENTER";
+    } else if (planning_traj_->stage_type ==
                planning_msgs::msg::Planning::EMERGENCY_STOP_APPROACH) {
       planning_ss << "EMERGENCY_STOP_APPROACH";
     } else if (planning_traj_->stage_type ==

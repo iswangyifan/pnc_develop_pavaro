@@ -1063,14 +1063,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
                 find_low = true;
                 // ADEBUG << "lower path_point: "
                 //        << " traj_point_time: " << traj_point_time
-                //        << " x: " << path_point.x() << "  y: " << path_point.y()
-                //        << "  z: " << path_point.z()
-                //        << "  theta: " << path_point.theta()
-                //        << "  k: " << path_point.kappa()
-                //        << "  dk: " << path_point.dkappa()
-                //        << "  ddk: " << path_point.ddkappa()
-                //        << "  s: " << path_point.s()
-                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
+                //        << "  s: " << path_point.s();
               }
             }
             if (!find_up) {
@@ -1084,14 +1077,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
                 find_up = true;
                 // ADEBUG << "upper path_point: "
                 //        << " traj_point_time: " << traj_point_time
-                //        << " x: " << path_point.x() << "  y: " << path_point.y()
-                //        << "  z: " << path_point.z()
-                //        << "  theta: " << path_point.theta()
-                //        << "  k: " << path_point.kappa()
-                //        << "  dk: " << path_point.dkappa()
-                //        << "  ddk: " << path_point.ddkappa()
-                //        << "  s: " << path_point.s()
-                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
+                //        << "  s: " << path_point.s();
               }
             }
           }
@@ -1099,11 +1085,12 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
           upper_s = lower_s + obs_box.length();
           upper_s = std::fmin(path_data_.TotalLength(), upper_s);
           upper_s = std::fmax(upper_s, lower_s);
-          if (upper_s >= path_data_.TotalLength()) {
+          if (upper_s > path_data_.TotalLength() + kDoubleEpsilon) {
             break;
           }
           if (find_low && find_up) {
-            ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s, lower_s: " << upper_s << ", " << lower_s;
+            ADEBUG << "traj_point_time: " << traj_point_time
+                   << ", and upper_s, lower_s: " << upper_s << ", " << lower_s;
             lower_st_points->emplace_back(STPoint(lower_s, traj_point_time));
             upper_st_points->emplace_back(STPoint(upper_s, traj_point_time));
             pre_lead_vehicle_traj_point_x = lead_vehicle_traj_point.path_point().x();

@@ -127,6 +127,7 @@ bool Planning::Process(const LocalView& local_view,
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, local_view_.HNP_status.get(),
+          internal_->planning_status().lane_break_decider_status(),
           local_view_.localization->global_state(), start_timestamp,
           planning_cycle_time, internal_->mutable_publishable_trajectory(),
           &is_replan, &replan_reason);
@@ -862,7 +863,7 @@ void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {
   }
 }
 
-void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajactory_pb) {
+void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajectory_pb) {
   if (!internal_->planning_status().has_scenario_status()) {
     return;
   }
@@ -870,37 +871,49 @@ void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajactory_pb) {
   if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON) {
     if (scenario_status.stage_type() ==
         pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
-      ptr_trajactory_pb->set_ipts_function_mode(
+      ptr_trajectory_pb->set_ipts_function_mode(
           planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
     } else if (scenario_status.stage_type() ==
                pnc::StageType::PLATOON_FOLLOW_STAGE) {
-      ptr_trajactory_pb->set_ipts_function_mode(
+      ptr_trajectory_pb->set_ipts_function_mode(
           planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
     }
   } else if (scenario_status.scenario_type() ==
              pnc::ScenarioType::LANE_FOLLOW) {
-    ptr_trajactory_pb->set_ipts_function_mode(
+    ptr_trajectory_pb->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
   } else if (scenario_status.scenario_type() ==
              pnc::ScenarioType::VEHICLE_FOLLOW) {
-    ptr_trajactory_pb->set_ipts_function_mode(
+    ptr_trajectory_pb->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
   } else if (scenario_status.scenario_type() ==
              pnc::ScenarioType::EMERGENCY_STOP) {
-    ptr_trajactory_pb->set_ipts_function_mode(
+    ptr_trajectory_pb->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_MRC_MODE);
   }
   return;
+}
+
+void Planning::FillScenarioStatus(ADCTrajectory* const ptr_trajectory_pb) {
+  if (!internal_->planning_status().has_scenario_status()) {
+    return;
+  }
+  ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
+      internal_->planning_status().scenario_status());
 }
 
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
 
   auto platoon_status = internal_->planning_status().platooning_status();
+  auto scenario_status = internal_->planning_status().scenario_status();
+
   internal_->mutable_planning_status()->CopyFrom(
       internal_->last_planning_status());
   internal_->mutable_planning_status()->mutable_platooning_status()->CopyFrom(
       platoon_status);
+  internal_->mutable_planning_status()->mutable_scenario_status()->CopyFrom(
+      scenario_status);
 
   PublishableTrajectory* last_trajectory_ptr =
       internal_->mutable_publishable_trajectory();
@@ -916,9 +929,29 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     FillVehicleSignal(ptr_trajectory_pb);
     FillPlatooningStatus(ptr_trajectory_pb);
     FillIptsFunctionMode(ptr_trajectory_pb);
+    FillScenarioStatus(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, last trajectory is empty, estop.";
+    return;
+  }
+
+  if (scenario_status.scenario_type() == pnc::ScenarioType::EMERGENCY_STOP) {
+    ptr_trajectory_pb->clear_trajectory_point();
+    pnc::EStop estop;
+    estop.set_is_estop(true);
+    estop.set_reason("emergency_stop");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
+    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+    ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+    // internal_->Clear();
+    FillVehicleSignal(ptr_trajectory_pb);
+    FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
+    FillScenarioStatus(ptr_trajectory_pb);
+    ptr_trajectory_pb->set_error_code(
+    static_cast<uint64_t>(Alarm::Instance()->error_code()));
+    AERROR << "Generate fallback trajectory in EMERGENCY_STOP scenario, estop.";
     return;
   }
 
@@ -935,6 +968,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     FillVehicleSignal(ptr_trajectory_pb);
     FillPlatooningStatus(ptr_trajectory_pb);
     FillIptsFunctionMode(ptr_trajectory_pb);
+    FillScenarioStatus(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";

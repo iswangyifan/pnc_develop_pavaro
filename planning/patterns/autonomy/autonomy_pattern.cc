@@ -89,11 +89,10 @@ Pattern::Status AutonomyPattern::Process(
   // 车道线无效 && 前面没目标： emergency_stop
   // emergency_stop需要考虑没有车道线的情况
   bool is_current_lane_valid = frame->IsCurrentLaneMarkingValid();
-  is_current_lane_valid = true;
+  bool is_current_ref_line_short = IsCurReferenceLineShort(frame);
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
-      if (!is_current_lane_valid ||
-          frame->GetCurrentReferenceLineInfo() == nullptr) {
+      if (!is_current_lane_valid || is_current_ref_line_short) {
         if (TargetVehicle::Instance()->has_target_vehicle()) {
           scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
         } else {
@@ -102,16 +101,14 @@ Pattern::Status AutonomyPattern::Process(
       }
       break;
     case pnc::ScenarioType::VEHICLE_FOLLOW:
-      if (is_current_lane_valid &&
-          frame->GetCurrentReferenceLineInfo() != nullptr) {
+      if (is_current_lane_valid && !is_current_ref_line_short) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       } else if (!TargetVehicle::Instance()->has_target_vehicle()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_STOP:
-      if (is_current_lane_valid &&
-          frame->GetCurrentReferenceLineInfo() != nullptr) {
+      if (is_current_lane_valid && !is_current_ref_line_short) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       } else if (TargetVehicle::Instance()->has_target_vehicle()) {
         scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
@@ -148,6 +145,24 @@ Pattern::Status AutonomyPattern::Process(
 
   Scenario::Status status = current_scenario_->Process(frame, adc_trajectory);
   return StatusTrans(status);
+}
+
+bool AutonomyPattern::IsCurReferenceLineShort(Frame* const frame) {
+  auto planning_start_point = frame->planning_start_point();
+  auto cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
+  if (!cur_ref_line_info) {
+    return true;
+  }
+  pnc::SLPoint start_sl;
+  cur_ref_line_info->reference_line().XYToSL(
+      pnc::Vec2d(planning_start_point.path_point().x(),
+                 planning_start_point.path_point().y()),
+      &start_sl);
+  if (cur_ref_line_info->reference_line().reference_points().back().s() -
+          start_sl.s() < 50.0) {
+    return true;
+  }
+  return false;
 }
 
 } // namespace planning
