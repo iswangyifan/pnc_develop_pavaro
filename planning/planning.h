@@ -47,7 +47,9 @@ class Planning {
 
   void FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb);
 
-  void FillIptsFunctionMode(ADCTrajectory* const ptr_trajactory_pb);
+  void FillIptsFunctionMode(ADCTrajectory* const ptr_trajectory_pb);
+
+  void FillScenarioStatus(ADCTrajectory* const ptr_trajectory_pb);
   
   void FillHeader(ADCTrajectory* const ptr_trajectory_pb);
 
