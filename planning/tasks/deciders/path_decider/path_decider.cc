@@ -268,7 +268,8 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
     const double half_width = truck_config_.tractor_config().width() / 2.0;
     double min_nudge_l =
         half_width + config_.path_decider_config().static_obstacle_buffer();
-    if (leader_sl_boundary.start_s() >= ego_front_s &&
+    constexpr double buffer = -5.0;
+    if (leader_sl_boundary.start_s() >= ego_front_s + buffer &&
         leader_sl_boundary.end_l() >= curr_l - min_nudge_l &&
         leader_sl_boundary.start_l() <= curr_l + min_nudge_l) {
       ADEBUG << "make lead vehicle stop decision";
