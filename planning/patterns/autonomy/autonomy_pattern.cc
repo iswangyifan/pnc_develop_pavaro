@@ -89,10 +89,12 @@ Pattern::Status AutonomyPattern::Process(
   // 车道线无效 && 前面没目标： emergency_stop
   // emergency_stop需要考虑没有车道线的情况
   bool is_current_lane_valid = frame->IsCurrentLaneMarkingValid();
-  bool is_current_ref_line_short = IsCurReferenceLineShort(frame);
+  bool is_current_ref_line_usable = IsCurReferenceLineUsable(frame);
+  ADEBUG << "is_current_lane_valid: " << is_current_lane_valid
+         << ", is_current_ref_line_usable: " << is_current_ref_line_usable;
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
-      if (!is_current_lane_valid || is_current_ref_line_short) {
+      if (!is_current_lane_valid || !is_current_ref_line_usable) {
         if (TargetVehicle::Instance()->has_target_vehicle()) {
           scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
         } else {
@@ -101,14 +103,14 @@ Pattern::Status AutonomyPattern::Process(
       }
       break;
     case pnc::ScenarioType::VEHICLE_FOLLOW:
-      if (is_current_lane_valid && !is_current_ref_line_short) {
+      if (is_current_lane_valid && is_current_ref_line_usable) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       } else if (!TargetVehicle::Instance()->has_target_vehicle()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_STOP:
-      if (is_current_lane_valid && !is_current_ref_line_short) {
+      if (is_current_lane_valid && is_current_ref_line_usable) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       } else if (TargetVehicle::Instance()->has_target_vehicle()) {
         scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
@@ -147,22 +149,45 @@ Pattern::Status AutonomyPattern::Process(
   return StatusTrans(status);
 }
 
-bool AutonomyPattern::IsCurReferenceLineShort(Frame* const frame) {
+bool AutonomyPattern::IsCurReferenceLineUsable(Frame* const frame) {
   auto planning_start_point = frame->planning_start_point();
   auto cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
   if (!cur_ref_line_info) {
-    return true;
+    return false;
   }
   pnc::SLPoint start_sl;
   cur_ref_line_info->reference_line().XYToSL(
       pnc::Vec2d(planning_start_point.path_point().x(),
                  planning_start_point.path_point().y()),
       &start_sl);
-  if (cur_ref_line_info->reference_line().reference_points().back().s() -
-          start_sl.s() < 50.0) {
-    return true;
+
+  constexpr double front_length_thres = 50.0;
+  double front_length =
+      cur_ref_line_info->reference_line().reference_points().back().s() -
+      start_sl.s();
+  if (front_length < front_length_thres) {
+    ADEBUG << "Cur ref line is short, front_length is " << front_length
+           << ", shorter than " << front_length_thres;
+    return false;
   }
-  return false;
+
+constexpr double lateral_offset_thres = 3.0;
+  if (std::fabs(start_sl.l()) > lateral_offset_thres) {
+    ADEBUG << "Lateral offset to cur ref line is " << start_sl.l()
+           << ", larger than " << lateral_offset_thres;
+    return false;
+  }
+  constexpr double longi_offset_thres = 5.0;
+  if (start_sl.s() < cur_ref_line_info->reference_line()
+                       .reference_points().front().s() - longi_offset_thres ||
+      start_sl.s() > cur_ref_line_info->reference_line()
+                       .reference_points().back().s() + longi_offset_thres) {
+    ADEBUG << "Longi offset to cur ref line is larger than "
+           << longi_offset_thres;
+    return false;
+  }
+
+  return true;
 }
 
 } // namespace planning

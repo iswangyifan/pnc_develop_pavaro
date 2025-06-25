@@ -32,6 +32,8 @@ class PlatoonFollowStage : public Stage {
 
   bool CheckPlatoonInSameLane(Frame* const frame);
 
+  bool IsCurReferenceLineUsable(Frame* const frame);
+
   Stage::Status FinishStage();
 
  private:

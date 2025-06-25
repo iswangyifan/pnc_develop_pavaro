@@ -120,19 +120,7 @@ bool PlatoonFollowStage::IsCurrentStageFinished(Frame* const frame) {
     return false;
   }
 
-  auto cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
-  if (cur_ref_line_info == nullptr) {
-    return false;
-  }
-
-  auto planning_start_point = frame->planning_start_point();
-  pnc::SLPoint start_sl;
-  cur_ref_line_info->reference_line().XYToSL(
-      pnc::Vec2d(planning_start_point.path_point().x(),
-            planning_start_point.path_point().y()),
-      &start_sl);
-  if (cur_ref_line_info->reference_line().reference_points().back().s() -
-          start_sl.s() < 50.0) {
+  if (!IsCurReferenceLineUsable(frame)) {
     return false;
   }
 
@@ -153,6 +141,47 @@ bool PlatoonFollowStage::IsCurrentStageFinished(Frame* const frame) {
 
   if (internal_->planning_status().lane_change_status().status() !=
       LaneChangeStatus::LANE_FOLLOW) {
+    return false;
+  }
+
+  return true;
+}
+
+bool PlatoonFollowStage::IsCurReferenceLineUsable(Frame* const frame) {
+  auto planning_start_point = frame->planning_start_point();
+  auto cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
+  if (!cur_ref_line_info) {
+    return false;
+  }
+  pnc::SLPoint start_sl;
+  cur_ref_line_info->reference_line().XYToSL(
+      pnc::Vec2d(planning_start_point.path_point().x(),
+                 planning_start_point.path_point().y()),
+      &start_sl);
+
+  constexpr double front_length_thres = 50.0;
+  double front_length =
+      cur_ref_line_info->reference_line().reference_points().back().s() -
+      start_sl.s();
+  if (front_length < front_length_thres) {
+    ADEBUG << "Cur ref line is short, front_length is " << front_length
+           << ", shorter than " << front_length_thres;
+    return false;
+  }
+
+constexpr double lateral_offset_thres = 3.0;
+  if (std::fabs(start_sl.l()) > lateral_offset_thres) {
+    ADEBUG << "Lateral offset to cur ref line is " << start_sl.l()
+           << ", larger than " << lateral_offset_thres;
+    return false;
+  }
+  constexpr double longi_offset_thres = 5.0;
+  if (start_sl.s() < cur_ref_line_info->reference_line()
+                       .reference_points().front().s() - longi_offset_thres ||
+      start_sl.s() > cur_ref_line_info->reference_line()
+                       .reference_points().back().s() + longi_offset_thres) {
+    ADEBUG << "Longi offset to cur ref line is larger than "
+           << longi_offset_thres;
     return false;
   }
 

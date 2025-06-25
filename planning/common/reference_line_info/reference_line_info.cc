@@ -36,6 +36,15 @@ ReferenceLineInfo::ReferenceLineInfo(const pnc::TruckState& truck_state,
       internal_(internal) {}
 
 bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
+  if (reference_line_.left_lane_marking_quality() !=
+          pnc::LaneMarkingQuality::MARKING_VALID ||
+      reference_line_.right_lane_marking_quality() !=
+          pnc::LaneMarkingQuality::MARKING_VALID) {
+    AINFO << "Ref line id: " << reference_line_.id()
+          << ", lane marking quality invalid";
+    return false;
+  }
+
   const auto& path_point = planning_start_point_.path_point();
   Box2d tractor_box = pnc::TruckHelper::TractorBox(path_point);
   
@@ -55,7 +64,8 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
 
   if (adc_sl_boundary_.start_l() > kOutOfReferenceLineL ||
       adc_sl_boundary_.end_l() < -kOutOfReferenceLineL) {
-    AERROR << "Truck is too far away from reference line.";
+    AERROR << "Truck is too far away from reference line. Ref line id: "
+           << reference_line_.id();
     return false;
   }
 
