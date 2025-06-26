@@ -830,6 +830,11 @@ void TargetVehicle::SetReferenceLineProperties(
   reference_line->set_right_lane_marking_type(
       pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE);
 
+  reference_line->set_left_lane_marking_quality(
+      pnc::LaneMarkingQuality::MARKING_VALID);
+  reference_line->set_right_lane_marking_quality(
+      pnc::LaneMarkingQuality::MARKING_VALID);
+
   // lane property infos
   reference_line->set_lane_order(pnc::LaneOrder::FIRST_LANE);
   reference_line->set_lane_type(pnc::LaneType::LAT_NORMA);

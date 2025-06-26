@@ -31,6 +31,8 @@ class PlatoonAutonomousFollowStage : public Stage {
   bool IsCurrentStageFinished(Frame* const frame);
 
   bool CheckPlatoonInSameLane(Frame* const frame);
+
+  bool IsCurReferenceLineUsable(Frame* const frame);
   
   Stage::Status FinishStage();
 

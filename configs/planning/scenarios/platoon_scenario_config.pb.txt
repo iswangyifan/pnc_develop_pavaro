@@ -250,7 +250,7 @@ stage_config: {
     task_type: LATERAL_SHIFT_DECIDER
     lateral_shift_decider_config {
       enabled: true
-      lateral_shift_distance_max: 0.3
+      lateral_shift_distance_max: 0.5
     }
   }
 

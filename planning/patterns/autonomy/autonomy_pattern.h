@@ -31,7 +31,7 @@ class AutonomyPattern : public Pattern {
       Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
 
  private:
-  bool IsCurReferenceLineShort(Frame* const frame);
+  bool IsCurReferenceLineUsable(Frame* const frame);
 };
 
 } // namespace planning
