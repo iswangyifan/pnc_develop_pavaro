@@ -505,6 +505,8 @@ class LeadVehicle {
   // local coord
   LocalizationPose current_localize_;
 
+  LocalizationPose prediction_localize_;
+
   std::string lane_id_;
   std::string last_lane_id_;
   double lv_dis2_nearest_lane_ = 0.0;
