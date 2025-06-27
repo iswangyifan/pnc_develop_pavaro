@@ -62,6 +62,14 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   }
   lead_vehicle_timestamp_ = lead_vehicles.header().timestamp_sec();
 
+  if (lead_vehicles.has_localization_pose() && lead_vehicles.localization_pose().x() != 0.0) {
+    prediction_localize_ = lead_vehicles.localization_pose();
+  } else {
+    prediction_localize_.set_x(TruckStateProvider::localize_pose().x);
+    prediction_localize_.set_y(TruckStateProvider::localize_pose().y);
+    prediction_localize_.set_theta(TruckStateProvider::localize_pose().heading);
+  }
+
   if (!ChooseLeadVehicle(lead_vehicles, platoon_state, &info_)) {
     reset();
     return;
@@ -404,8 +412,8 @@ void LeadVehicle::set_current_localize() {
     }
 
     pnc::TransformVehicleToLocalCoord(
-      origin_.x(), origin_.y(), ego_heading_,
-      &x, &y, &theta);
+        prediction_localize_.x(), prediction_localize_.y(),
+        prediction_localize_.theta(), &x, &y, &theta);
     current_localize_.set_x(x); 
     current_localize_.set_y(y); 
     current_localize_.set_theta(theta); 

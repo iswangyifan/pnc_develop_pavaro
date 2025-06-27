@@ -12,6 +12,7 @@
 #include "common/gflags/global_gflags.h"
 #include "common_msgs/msg/vehicle_signal.hpp"
 #include "common/util/coordinate.h"
+#include "localization_pose.pb.h"
 
 namespace deepway {
 namespace simulator {
@@ -2762,14 +2763,19 @@ void DebugTool::HandlePoseHistory() {
   ego_local_loc_y_ = localization_->local_localize_result.position.y;
   ego_local_loc_theta_ = localization_->local_localize_result.euler_ypr.x;
 
+  pnc::LocalizationPose prediciton_localize;
+  prediciton_localize.set_x(pre_lead_vehicle_->local_localize_state.x);
+  prediciton_localize.set_y(pre_lead_vehicle_->local_localize_state.y);
+  prediciton_localize.set_theta(pre_lead_vehicle_->local_localize_state.theta);
+
   if (!FLAGS_use_utm_coordinate) {
     ego_pose.x = ego_local_loc_x_;
     ego_pose.y = ego_local_loc_y_;
     ego_pose.theta = ego_local_loc_theta_;
-    
+
     pnc::TransformVehicleToLocalCoord(
-        ego_local_loc_x_, ego_local_loc_y_, ego_local_loc_theta_,
-        &lv_pose.x, &lv_pose.y, &lv_pose.theta);
+        prediciton_localize.x(), prediciton_localize.y(),
+        prediciton_localize.theta(), &lv_pose.x, &lv_pose.y, &lv_pose.theta);
   }
 
   is_lead_vailed_ = is_lead_vailed_ && (std::fabs(lv_pose.x) > 1e-10 ||
