@@ -453,10 +453,14 @@ double LateralShiftDecider::CalculateShiftDistances(
 
   // TODO: need to check road boundary type
   double buffer = 0.0;
-  buffer = ((type == LateralShiftStatus::RIGHT && IsADCInRightMostLane()) ||
-            (type == LateralShiftStatus::LEFT && IsADCInLeftMostLane()))
-               ? (lane_width - adc_width - 0.1)
-               : 0.05;
+  auto stage_type = internal_->planning_status().scenario_status().stage_type();
+  if (stage_type != pnc::StageType::PLATOON_FOLLOW_STAGE &&
+      stage_type != pnc::StageType::VEHICLE_FOLLOW_STAGE) {
+    buffer = ((type == LateralShiftStatus::RIGHT && IsADCInRightMostLane()) ||
+              (type == LateralShiftStatus::LEFT && IsADCInLeftMostLane()))
+                 ? (lane_width - adc_width - 0.1)
+                 : 0.05;
+  }
   shift_distance = std::fmin(shift_distance, lane_width - adc_width - buffer);
 
   return shift_distance;
