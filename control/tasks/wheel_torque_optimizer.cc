@@ -432,127 +432,136 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
 
-  if (veh_mass > 12000 && veh_mass < 19500) {
-    if (brake_acceleration_cmd > -0.180000 &&
-        brake_acceleration_cmd < 0.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_empty;
-      ADEBUG << "zeroth_for_empty: " << FLAGS_ctrl_dec_scale_zeroth_for_empty;
-    } else if (brake_acceleration_cmd > -0.300000 &&
-               brake_acceleration_cmd < -0.180000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_empty;
-      ADEBUG << "first_for_empty: " << FLAGS_ctrl_dec_scale_first_for_empty;
-    } else if (brake_acceleration_cmd > -0.600000 &&
-               brake_acceleration_cmd < -0.300000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_empty;
-      ADEBUG << "second_for_empty: " << FLAGS_ctrl_dec_scale_second_for_empty;
-    } else if (brake_acceleration_cmd > -0.800000 &&
-               brake_acceleration_cmd < -0.600000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_empty;
-      ADEBUG << "third_for_empty: " << FLAGS_ctrl_dec_scale_third_for_empty;
-    } else if (brake_acceleration_cmd > -1.000000 &&
-               brake_acceleration_cmd < -0.800000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_empty;
-      ADEBUG << "fourth_for_empty: " << FLAGS_ctrl_dec_scale_fourth_for_empty;
-    } else if (brake_acceleration_cmd > -1.200000 &&
-               brake_acceleration_cmd < -1.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_empty;
-      ADEBUG << "fifth_for_empty: " << FLAGS_ctrl_dec_scale_fifth_for_empty;
-    } else if (brake_acceleration_cmd > -1.400000 &&
-               brake_acceleration_cmd < -1.200000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_empty;
-      ADEBUG << "sixth_for_empty: " << FLAGS_ctrl_dec_scale_sixth_for_empty;
-    } else if (brake_acceleration_cmd > -2.000000 &&
-               brake_acceleration_cmd < -1.400000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_empty;
-      ADEBUG << "seventh_for_empty: " << FLAGS_ctrl_dec_scale_seventh_for_empty;
-    } else if (brake_acceleration_cmd > -2.500000 &&
-               brake_acceleration_cmd < -2.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_empty;
-      ADEBUG << "eighth_for_empty: " << FLAGS_ctrl_dec_scale_eighth_for_empty;
-    } else if (brake_acceleration_cmd > -3.000000 &&
-               brake_acceleration_cmd < -2.500000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_empty;
-      ADEBUG << "ninth_for_empty: " << FLAGS_ctrl_dec_scale_ninth_for_empty;
-    } else if (brake_acceleration_cmd > -4.000000 &&
-               brake_acceleration_cmd < -3.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_empty;
-      ADEBUG << "tenth_for_empty: " << FLAGS_ctrl_dec_scale_tenth_for_empty;
-    } else {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eleventh_for_empty;
-      ADEBUG << "eleventh_for_empty: "
-             << FLAGS_ctrl_dec_scale_eleventh_for_empty;
+  if (path_remain_ > 5) {
+    if (veh_mass > 12000 && veh_mass < 19500) {
+      if (brake_acceleration_cmd > -0.180000 &&
+          brake_acceleration_cmd < 0.000000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_empty;
+        ADEBUG << "zeroth_for_empty: " << FLAGS_ctrl_dec_scale_zeroth_for_empty;
+      } else if (brake_acceleration_cmd > -0.300000 &&
+                brake_acceleration_cmd < -0.180000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_empty;
+        ADEBUG << "first_for_empty: " << FLAGS_ctrl_dec_scale_first_for_empty;
+      } else if (brake_acceleration_cmd > -0.600000 &&
+                brake_acceleration_cmd < -0.300000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_empty;
+        ADEBUG << "second_for_empty: " << FLAGS_ctrl_dec_scale_second_for_empty;
+      } else if (brake_acceleration_cmd > -0.800000 &&
+                brake_acceleration_cmd < -0.600000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_empty;
+        ADEBUG << "third_for_empty: " << FLAGS_ctrl_dec_scale_third_for_empty;
+      } else if (brake_acceleration_cmd > -1.000000 &&
+                brake_acceleration_cmd < -0.800000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_empty;
+        ADEBUG << "fourth_for_empty: " << FLAGS_ctrl_dec_scale_fourth_for_empty;
+      } else if (brake_acceleration_cmd > -1.200000 &&
+                brake_acceleration_cmd < -1.000000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_empty;
+        ADEBUG << "fifth_for_empty: " << FLAGS_ctrl_dec_scale_fifth_for_empty;
+      } else if (brake_acceleration_cmd > -1.400000 &&
+                brake_acceleration_cmd < -1.200000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_empty;
+        ADEBUG << "sixth_for_empty: " << FLAGS_ctrl_dec_scale_sixth_for_empty;
+      } else if (brake_acceleration_cmd > -2.000000 &&
+                brake_acceleration_cmd < -1.400000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_empty;
+        ADEBUG << "seventh_for_empty: " << FLAGS_ctrl_dec_scale_seventh_for_empty;
+      } else if (brake_acceleration_cmd > -2.500000 &&
+                brake_acceleration_cmd < -2.000000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_empty;
+        ADEBUG << "eighth_for_empty: " << FLAGS_ctrl_dec_scale_eighth_for_empty;
+      } else if (brake_acceleration_cmd > -3.000000 &&
+                brake_acceleration_cmd < -2.500000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_empty;
+        ADEBUG << "ninth_for_empty: " << FLAGS_ctrl_dec_scale_ninth_for_empty;
+      } else if (brake_acceleration_cmd > -4.000000 &&
+                brake_acceleration_cmd < -3.000000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_empty;
+        ADEBUG << "tenth_for_empty: " << FLAGS_ctrl_dec_scale_tenth_for_empty;
+      } else {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eleventh_for_empty;
+        ADEBUG << "eleventh_for_empty: "
+              << FLAGS_ctrl_dec_scale_eleventh_for_empty;
+      }
+    }
+
+    if (veh_mass > 33000) {
+      if (brake_acceleration_cmd > -0.200000 &&
+          brake_acceleration_cmd < 0.000000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_full;
+        ADEBUG << "zeroth_for_full: " << FLAGS_ctrl_dec_scale_zeroth_for_full;
+      } else if (brake_acceleration_cmd > -0.600000 &&
+                brake_acceleration_cmd < -0.200000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_full;
+        ADEBUG << "first_for_full: " << FLAGS_ctrl_dec_scale_first_for_full;
+      } else if (brake_acceleration_cmd > -0.800000 &&
+                brake_acceleration_cmd < -0.600000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_full;
+        ADEBUG << "second_for_full: " << FLAGS_ctrl_dec_scale_second_for_full;
+      } else if (brake_acceleration_cmd > -1.000000 &&
+                brake_acceleration_cmd < -0.800000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_full;
+        ADEBUG << "third_for_full: " << FLAGS_ctrl_dec_scale_third_for_full;
+      } else if (brake_acceleration_cmd > -1.30000 &&
+                brake_acceleration_cmd < -1.000000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_full;
+        ADEBUG << "fourth_for_full: " << FLAGS_ctrl_dec_scale_fourth_for_full;
+      } else if (brake_acceleration_cmd > -1.600000 &&
+                brake_acceleration_cmd < -1.300000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_full;
+        ADEBUG << "fifth_for_full: " << FLAGS_ctrl_dec_scale_fifth_for_full;
+      } else if (brake_acceleration_cmd > -2.000000 &&
+                brake_acceleration_cmd < -1.600000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_full;
+        ADEBUG << "sixth_for_full: " << FLAGS_ctrl_dec_scale_sixth_for_full;
+      } else if (brake_acceleration_cmd > -2.500000 &&
+                brake_acceleration_cmd < -2.000000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_full;
+        ADEBUG << "seventh_for_full: " << FLAGS_ctrl_dec_scale_seventh_for_full;
+      } else if (brake_acceleration_cmd > -3.000000 &&
+                brake_acceleration_cmd < -2.500000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_full;
+        ADEBUG << "eighth_for_full: " << FLAGS_ctrl_dec_scale_eighth_for_full;
+      } else if (brake_acceleration_cmd > -3.500000 &&
+                brake_acceleration_cmd < -3.000000) {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_full;
+        ADEBUG << "ninth_for_full: " << FLAGS_ctrl_dec_scale_ninth_for_full;
+      } else {
+        brake_acceleration_cmd =
+            brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_full;
+        ADEBUG << "tenth_for_full: " << FLAGS_ctrl_dec_scale_tenth_for_full;
+      }
     }
   }
 
-  if (veh_mass > 33000) {
-    if (brake_acceleration_cmd > -0.200000 &&
-        brake_acceleration_cmd < 0.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_full;
-      ADEBUG << "zeroth_for_full: " << FLAGS_ctrl_dec_scale_zeroth_for_full;
-    } else if (brake_acceleration_cmd > -0.600000 &&
-               brake_acceleration_cmd < -0.200000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_full;
-      ADEBUG << "first_for_full: " << FLAGS_ctrl_dec_scale_first_for_full;
-    } else if (brake_acceleration_cmd > -0.800000 &&
-               brake_acceleration_cmd < -0.600000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_full;
-      ADEBUG << "second_for_full: " << FLAGS_ctrl_dec_scale_second_for_full;
-    } else if (brake_acceleration_cmd > -1.000000 &&
-               brake_acceleration_cmd < -0.800000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_full;
-      ADEBUG << "third_for_full: " << FLAGS_ctrl_dec_scale_third_for_full;
-    } else if (brake_acceleration_cmd > -1.30000 &&
-               brake_acceleration_cmd < -1.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_full;
-      ADEBUG << "fourth_for_full: " << FLAGS_ctrl_dec_scale_fourth_for_full;
-    } else if (brake_acceleration_cmd > -1.600000 &&
-               brake_acceleration_cmd < -1.300000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_full;
-      ADEBUG << "fifth_for_full: " << FLAGS_ctrl_dec_scale_fifth_for_full;
-    } else if (brake_acceleration_cmd > -2.000000 &&
-               brake_acceleration_cmd < -1.600000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_full;
-      ADEBUG << "sixth_for_full: " << FLAGS_ctrl_dec_scale_sixth_for_full;
-    } else if (brake_acceleration_cmd > -2.500000 &&
-               brake_acceleration_cmd < -2.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_full;
-      ADEBUG << "seventh_for_full: " << FLAGS_ctrl_dec_scale_seventh_for_full;
-    } else if (brake_acceleration_cmd > -3.000000 &&
-               brake_acceleration_cmd < -2.500000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_full;
-      ADEBUG << "eighth_for_full: " << FLAGS_ctrl_dec_scale_eighth_for_full;
-    } else if (brake_acceleration_cmd > -3.500000 &&
-               brake_acceleration_cmd < -3.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_full;
-      ADEBUG << "ninth_for_full: " << FLAGS_ctrl_dec_scale_ninth_for_full;
-    } else {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_full;
-      ADEBUG << "tenth_for_full: " << FLAGS_ctrl_dec_scale_tenth_for_full;
-    }
-  }
+  brake_acceleration_cmd = pnc::Clamp(
+    brake_acceleration_cmd,
+    previous_brake_acceleration_cmd_ -
+        config_.brake_acceleration_rate_limit() * 6 * FLAGS_control_period,
+    previous_brake_acceleration_cmd_ +
+        config_.brake_acceleration_rate_limit() * FLAGS_control_period);
 
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);
