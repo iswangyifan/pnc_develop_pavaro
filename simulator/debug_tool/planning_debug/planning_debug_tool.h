@@ -526,6 +526,9 @@ class DebugTool : public rclcpp::Node {
 
   int prediction_error_code_ = 0;
 
+  int em_lane_quality_ = 0;
+  std::string em_lane_source_;
+
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;

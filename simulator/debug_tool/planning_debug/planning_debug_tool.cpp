@@ -181,6 +181,9 @@ void DebugTool::TrafficLightsCallback(
 
 void DebugTool::EmlanesCallback(
     const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
+  em_lane_quality_ = msg->common_header.sequence_num;
+  em_lane_source_ = msg->common_header.common_frame_id;
+  
   visualization_msgs::msg::MarkerArray marker_array;
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
@@ -2665,6 +2668,8 @@ void DebugTool::PublishChassisOverlayText() {
     << "\n"
     << "Sensorparam: "
     << HandleSensorParamsTopic();
+
+  chassis_ss << "\n" << "\n" << "Emlane source: " << em_lane_source_ << ", quality: " << em_lane_quality_;
 
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;
