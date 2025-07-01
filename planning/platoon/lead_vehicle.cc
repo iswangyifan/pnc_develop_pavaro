@@ -1481,6 +1481,13 @@ void LeadVehicle::SmoothPointsSample(
   }
   ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
 
+  double sampled_points_length = s_vec->back();
+  if (!histroy_trajectory_.empty()) {
+    sampled_points_length +=
+        std::hypot(histroy_trajectory_.at(0).x() - origin_.x() - x_vec->back(),
+                   histroy_trajectory_.at(0).y() - origin_.y() - y_vec->back());
+  }
+  ADEBUG << "Supplement path, sampled_points_length: " << sampled_points_length;
   int sampled_his = 0;
   if (use_history_data_) {
     int num = static_cast<int>(histroy_trajectory_.size());
@@ -1491,17 +1498,17 @@ void LeadVehicle::SmoothPointsSample(
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
         y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
         sampled_his = 1;
-      } else if (history_datas_.at(i).s + supplement_length - s_vec->back() >=
+      } else if (history_datas_.at(i).s + sampled_points_length - s_vec->back() >=
                  spline_length) {
-        s = history_datas_.at(i).s + supplement_length;
+        s = history_datas_.at(i).s + sampled_points_length;
         s_vec->push_back(s);
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
         y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
         sampled_his = 1;
       } else if (i == num - 1 &&
-                 history_datas_.at(i).s + supplement_length - s_vec->back() >=
+                 history_datas_.at(i).s + sampled_points_length - s_vec->back() >=
                      spline_length / 10.0) {
-        s = history_datas_.at(i).s + supplement_length;
+        s = history_datas_.at(i).s + sampled_points_length;
         s_vec->push_back(s);
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
         y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
@@ -1517,6 +1524,12 @@ void LeadVehicle::SmoothPointsSample(
   ADEBUG << (sampled_his == 1 ? "sample history points"
                               : "NOT sample history points");
 
+  if (!prediction_trajectroy_.empty()) {
+    sampled_points_length = s_vec->back() + std::hypot(
+        prediction_trajectroy_.at(0).x() - origin_.x() - x_vec->back(),
+        prediction_trajectroy_.at(0).y() - origin_.y() - y_vec->back());
+  }
+  ADEBUG << "Supplement + history path, sampled_points_length: " << sampled_points_length;
   int sampled_pre = 0;
   int index = 0;
   // int index_final = 0;
@@ -1529,16 +1542,16 @@ void LeadVehicle::SmoothPointsSample(
       y_vec->push_back(pt.y() - origin_.y());
       sampled_pre = 1;
       // index_final = index;
-    } else if (pt.s() + supplement_length + history_length - s_vec->back() >= spline_length) {
-      s = pt.s() + supplement_length + history_length;
+    } else if (pt.s() + sampled_points_length - s_vec->back() >= spline_length) {
+      s = pt.s() + sampled_points_length;
       s_vec->push_back(s);
       x_vec->push_back(pt.x() - origin_.x()); 
       y_vec->push_back(pt.y() - origin_.y());
       sampled_pre = 1;
       // index_final = index;
     } else if (index == pre_num - 1
-               && pt.s() + supplement_length + history_length - s_vec->back() >= spline_length / 5.0) {
-      s = pt.s() + supplement_length + history_length;
+               && pt.s() + sampled_points_length - s_vec->back() >= spline_length / 5.0) {
+      s = pt.s() + sampled_points_length;
       s_vec->push_back(s);
       x_vec->push_back(pt.x() - origin_.x()); 
       y_vec->push_back(pt.y() - origin_.y());
