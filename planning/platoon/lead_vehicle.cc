@@ -1481,8 +1481,12 @@ void LeadVehicle::SmoothPointsSample(
   }
   ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
 
-  double sampled_points_length = s_vec->back();
-  if (!histroy_trajectory_.empty()) {
+  double sampled_points_length = 0.0;
+  if (!s_vec->empty()) {
+    sampled_points_length = s_vec->back();
+  }
+
+  if (!histroy_trajectory_.empty() && !x_vec->empty() && !y_vec->empty()) {
     sampled_points_length +=
         std::hypot(histroy_trajectory_.at(0).x() - origin_.x() - x_vec->back(),
                    histroy_trajectory_.at(0).y() - origin_.y() - y_vec->back());
