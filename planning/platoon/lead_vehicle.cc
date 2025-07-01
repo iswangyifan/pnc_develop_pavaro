@@ -1007,6 +1007,10 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       lane_id_ = reference_line.id();
     }
   }
+  if (lv_dis2_nearest_lane_ > 2.8) {
+    lane_id_ = "";
+    lv_dis2_nearest_lane_ = std::numeric_limits<double>::infinity();
+  }
   last_lane_id_ = lane_id_;
   ADEBUG << "lane_id_: " << lane_id_;
 }

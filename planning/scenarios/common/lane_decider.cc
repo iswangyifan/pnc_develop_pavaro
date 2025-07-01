@@ -3023,6 +3023,13 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
               leader_lane_id, cur_refrence_line_info->reference_line().id())) {
         return true;
       }
+      pnc::Vec2d leader_xy(LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle().position().x(),
+        LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle().position().y());
+      pnc::SLPoint leader_sl;
+      cur_refrence_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
+      if (std::fabs(truck_sl_.l() - leader_sl.l()) < 2.0) {
+        return true;
+      }
     }
   }
   return false;
