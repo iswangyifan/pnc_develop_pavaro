@@ -1211,7 +1211,7 @@ stage_config: {
           mpc_ts: 0.1
           eps_abs: 0.001     
           eps_rel: 0.001     
-          max_iteration: 500
+          max_iteration: 5000
           time_limit: 1
           polish:true
           enable_print_log: false
