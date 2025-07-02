@@ -331,6 +331,10 @@ class PathBoundDecider : public Task {
 
   bool IsADCInRightTurn();
 
+  void PostProcessBound(
+      std::vector<std::pair<double, double>>* const lane_bounds,
+      std::vector<std::pair<double, double>>* const obstacle_bounds);
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;

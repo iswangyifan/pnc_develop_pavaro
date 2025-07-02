@@ -141,6 +141,29 @@ void PathBoundDecider::Reset() {
   bound_filter_.Clear();
 }
 
+void PathBoundDecider::PostProcessBound(
+    std::vector<std::pair<double, double>>* const lane_bounds,
+    std::vector<std::pair<double, double>>* const obstacle_bounds) {
+  double lane_bounds_right = std::numeric_limits<double>::lowest();
+  double lane_bounds_left = std::numeric_limits<double>::infinity();
+  double obs_bounds_right = std::numeric_limits<double>::lowest();
+  double obs_bounds_left = std::numeric_limits<double>::infinity();
+
+  for (int i = 0; i < 7; ++i) {
+    lane_bounds_right = std::fmax(lane_bounds_right, lane_bounds->at(i).first);
+    lane_bounds_left = std::fmin(lane_bounds_left, lane_bounds->at(i).second);
+    obs_bounds_right = std::fmax(obs_bounds_right, obstacle_bounds->at(i).first);
+    obs_bounds_left = std::fmin(obs_bounds_left, obstacle_bounds->at(i).second);
+  }
+
+  for (int i = 0; i < 7; ++i) {
+    lane_bounds->at(i).first = lane_bounds_right;
+    lane_bounds->at(i).second = lane_bounds_left;
+    obstacle_bounds->at(i).first = obs_bounds_right;
+    obstacle_bounds->at(i).second = obs_bounds_left;
+  }
+}
+
 bool PathBoundDecider::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     Frame* const frame) {
@@ -355,6 +378,7 @@ bool PathBoundDecider::Process(
     obstacles_bound_pair.emplace_back(std::get<1>(obstacles_bound[i]),
                                       std::get<2>(obstacles_bound[i]));
   }
+  PostProcessBound(&lane_bound_pair, &obstacles_bound_pair);
   GeneratePathBoundary(lane_bound_pair, obstacles_bound_pair, &path_bound_pair);
   
   regular_boundary.set_start_s(std::get<0>(lane_bound[0]));
