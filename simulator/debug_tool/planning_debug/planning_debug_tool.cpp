@@ -3145,9 +3145,8 @@ void DebugTool::PublishControlOverlayText() {
         << "\n";
     control_ss << "matched acc: "
                << control_command_->debug.mpc_sl_debug.matched_point.a << "\n";
-    // control_ss << "solver status: " <<
-    // control_command_->debug.mpc_sl_debug.solve_status
-    //            << "\n";
+    control_ss << "solver status: " << std::fixed << std::setprecision(0)
+               << control_command_->debug.mpc_sl_debug.solve_status << "\n";
     control_ss << "sequence number: "
                << control_command_->common_header.sequence_num << "\n";
     // control_ss << "record_time: "
