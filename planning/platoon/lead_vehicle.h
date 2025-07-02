@@ -474,6 +474,14 @@ class LeadVehicle {
 
   double CalculaterTimeHeadway();
 
+  bool IsMoveBack(
+      const pnc::Vec2d& origin_xy,
+      const double origin_theta,
+      const pnc::Vec2d& pt0, 
+      const pnc::Vec2d& pt1);
+
+  bool IsMoveBack(const HistoryDate& current_data);
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
 

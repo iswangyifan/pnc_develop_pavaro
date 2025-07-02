@@ -504,6 +504,25 @@ void LeadVehicle::set_prediction_trajectory() {
   }
 }
 
+bool LeadVehicle::IsMoveBack(const HistoryDate& current_data) {
+  if (history_datas_.empty()) {
+    return false;
+  }
+  if (static_cast<int>(history_datas_.size()) == 1) {
+    return IsMoveBack(origin_, ego_heading_,
+                      pnc::Vec2d(history_datas_.back().x,
+                                 history_datas_.back().y),
+                      pnc::Vec2d(current_data.x,
+                                 current_data.y));
+  }
+
+  int size = static_cast<int>(history_datas_.size());
+  return IsMoveBack(pnc::Vec2d(history_datas_[size - 2].x, history_datas_[size - 2].y),
+                    history_datas_[size - 2].theta,
+                    pnc::Vec2d(history_datas_.back().x, history_datas_.back().y),
+                    pnc::Vec2d(current_data.x, current_data.y));
+}
+
 void LeadVehicle::set_history_trajectory() {
   if (IsLeadVehicleLegal() == false) {
     histroy_trajectory_.clear();
@@ -532,6 +551,11 @@ void LeadVehicle::set_history_trajectory() {
   } else {
     current_data.s = history_datas_.back().s + Distance(current_localize_, histroy_trajectory_.back());
   }
+
+  if (IsMoveBack(current_data)) {
+    return;
+  }
+
   histroy_trajectory_.push_back(current_localize_);
   history_datas_.push_back(current_data);
   
@@ -1574,6 +1598,30 @@ void LeadVehicle::SmoothPointsSample(
   //                                    prediction_trajectroy_[index_final].s();
   // }
   ADEBUG << (sampled_pre == 1 ? "sample prediction points" : "NOT sample prediction points");
+}
+
+bool LeadVehicle::IsMoveBack(
+    const pnc::Vec2d& origin_xy,
+    const double origin_theta,
+    const pnc::Vec2d& pt0, 
+    const pnc::Vec2d& pt1) {
+  double x0 = pt0.x();
+  double y0 = pt0.y();
+  pnc::TransformLocalToVehicleCoord(
+      origin_xy.x(), origin_xy.y(), origin_theta,
+      &x0, &y0);
+
+  double x1 = pt1.x();
+  double y1 = pt1.y();
+  pnc::TransformLocalToVehicleCoord(
+      origin_xy.x(), origin_xy.y(), origin_theta,
+      &x1, &y1);
+
+  double delta_x = x1 - x0;
+  if (delta_x > pnc::kMathEpsilon) {
+    return false;
+  }
+  return true;
 }
 
 void LeadVehicle::SetReferenceLineProperties(
