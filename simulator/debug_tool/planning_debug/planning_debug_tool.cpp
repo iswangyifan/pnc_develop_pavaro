@@ -2781,6 +2781,13 @@ void DebugTool::HandlePoseHistory() {
     pnc::TransformVehicleToLocalCoord(
         prediciton_localize.x(), prediciton_localize.y(),
         prediciton_localize.theta(), &lv_pose.x, &lv_pose.y, &lv_pose.theta);
+
+    constexpr double shift_dis = 2.535;
+    if (lead_vehicle_->prediction_obstacle.perception_obstacle.message_source ==
+        2) {
+      lv_pose.x = lv_pose.x + shift_dis * cos(lv_pose.theta);
+      lv_pose.y = lv_pose.y + shift_dis * sin(lv_pose.theta);
+    }
   }
 
   is_lead_vailed_ = is_lead_vailed_ && (std::fabs(lv_pose.x) > 1e-10 ||
