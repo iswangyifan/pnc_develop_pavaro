@@ -1528,7 +1528,8 @@ void LeadVehicle::SmoothPointsSample(
   ADEBUG << (sampled_his == 1 ? "sample history points"
                               : "NOT sample history points");
 
-  if (!prediction_trajectroy_.empty()) {
+  if (!prediction_trajectroy_.empty() && !s_vec->empty() && !x_vec->empty() &&
+      !y_vec->empty()) {
     sampled_points_length = s_vec->back() + std::hypot(
         prediction_trajectroy_.at(0).x() - origin_.x() - x_vec->back(),
         prediction_trajectroy_.at(0).y() - origin_.y() - y_vec->back());
@@ -2291,8 +2292,8 @@ void LeadVehicle::DrawDebugInfo() {
 }
 
 void LeadVehicle::CheckIsOnHighway() {
-  constexpr double highway_speed_threshold_kph = 25.0;
-  constexpr double highway_speed_hysteresis_buffer_kph = 3.0;
+  constexpr double highway_speed_threshold_kph = 60.0;
+  constexpr double highway_speed_hysteresis_buffer_kph = 5.0;
   double ego_speed = pnc::TruckStateProvider::speed();
   if (is_on_highway_ && ego_speed < (highway_speed_threshold_kph -
                                      highway_speed_hysteresis_buffer_kph) /
