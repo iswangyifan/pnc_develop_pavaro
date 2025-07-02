@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "common/truck_config/truck_config_provider.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 #include "common/math/linear_interpolation.h"
@@ -146,21 +147,29 @@ void PurePursuitController::ImprovedController(
                cur_state_.theta();
   double delta = std::atan2(2.0 * wheel_base_ * std::sin(eta) / lookahead_distance, 1.0);
   double dt = dt_ / intergrate_n_;
+  
+  double max_steer_angle_rate = max_steer_angle_rate_;
+  double max_steer_angle = max_steer_angle_;
+  double current_speed = pnc::TruckStateProvider::speed();
+  if (current_speed < 36.0 / 3.6) {
+    max_steer_angle_rate = max_steer_angle_rate_ * 5.0;
+    max_steer_angle = max_steer_angle_ * 1.2;
+  }
 
   double steer_angle_rate = pnc::NormalizeAngle(delta - pre_delta_) / dt_;
   // ADEBUG << "lookahead_index_: " << lookahead_index_;
   double used_steer_angle_rate = steer_angle_rate;
-  if (std::fabs(used_steer_angle_rate) > max_steer_angle_rate_) {
+  if (std::fabs(used_steer_angle_rate) > max_steer_angle_rate) {
     used_steer_angle_rate =
-      used_steer_angle_rate > 0 ? max_steer_angle_rate_ : -max_steer_angle_rate_;
+      used_steer_angle_rate > 0 ? max_steer_angle_rate : -max_steer_angle_rate;
   }
 
   PathPoint pt = cur_state_;
   double input_delta = 0.0;
   for (int i = 1; i <= intergrate_n_; ++i) {
     input_delta = pre_delta_ + used_steer_angle_rate * dt * i;
-    if (std::fabs(input_delta) > max_steer_angle_) {
-      input_delta = input_delta > 0 ? max_steer_angle_ : -max_steer_angle_;
+    if (std::fabs(input_delta) > max_steer_angle) {
+      input_delta = input_delta > 0 ? max_steer_angle : -max_steer_angle;
     }
     // input_delta = mean_filter_.Update(input_delta);
     UpdateVehicleState(input_delta, dt, &pt);
