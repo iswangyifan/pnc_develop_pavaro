@@ -149,14 +149,17 @@ void PathBoundDecider::PostProcessBound(
   double obs_bounds_right = std::numeric_limits<double>::lowest();
   double obs_bounds_left = std::numeric_limits<double>::infinity();
 
-  for (int i = 0; i < 7; ++i) {
+  int max_size = std::min(7, static_cast<int>(lane_bounds->size()));
+  max_size = std::min(max_size, static_cast<int>(obstacle_bounds->size()));
+
+  for (int i = 0; i < max_size; ++i) {
     lane_bounds_right = std::fmax(lane_bounds_right, lane_bounds->at(i).first);
     lane_bounds_left = std::fmin(lane_bounds_left, lane_bounds->at(i).second);
     obs_bounds_right = std::fmax(obs_bounds_right, obstacle_bounds->at(i).first);
     obs_bounds_left = std::fmin(obs_bounds_left, obstacle_bounds->at(i).second);
   }
 
-  for (int i = 0; i < 7; ++i) {
+  for (int i = 0; i < max_size; ++i) {
     lane_bounds->at(i).first = lane_bounds_right;
     lane_bounds->at(i).second = lane_bounds_left;
     obstacle_bounds->at(i).first = obs_bounds_right;
