@@ -291,7 +291,13 @@ bool SpeedOptimizer::Process(
   ds_bounds_.clear();
   double speed_limit;
   double thw = FLAGS_longitudinal_follow_time_gap;
-  // double safe_distance = FLAGS_longitudinal_safe_distance;
+  double safe_distance = FLAGS_longitudinal_safe_distance;
+  if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
+    thw = PlatoonInstruction::Instance()->command().time_headway();
+    safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
+    // ADEBUG << "platoon-speed_decider-thw and s0: " << thw << ", " << safe_distance;
+  }
+  ADEBUG << "thw and s0: " << thw << ", " << safe_distance;
   for (int i = 0; i < num_of_knots; i++) {
     if (!st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i] + ds_ref[i] * thw, &speed_limit)) {
       return false;
@@ -340,29 +346,49 @@ bool SpeedOptimizer::Process(
   // dangerous
   double is_dangerous = false;
   if (target_obstacle_) {
-    for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
-      if (obstacle_ptr->id() == target_obstacle_->id()) {
-        const auto& st_boundary = obstacle_ptr->st_boundary();
-        if (st_boundary.IsEmpty()) {
-          continue;
-        }
+    if (target_obstacle_->is_lead_vehicle()) { // leading vehicle
+      auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
+      const auto& st_boundary = obstacle_ptr->st_boundary();
+      if (!st_boundary.IsEmpty()) {
         const auto& lon_decision = obstacle_ptr->longitudinal_decision();
         if (lon_decision.has_follow() || lon_decision.has_stop()) {
-          double thw = FLAGS_longitudinal_follow_time_gap;
-          double safe_distance = FLAGS_longitudinal_safe_distance;
           double v_obs = obstacle_ptr->speed();
           double v = reference_line_info_->planning_start_point().v();
-          double s_obs =
-              st_boundary.bottom_left_point().s() - st_boundary.longitudinal_distance_buffer();
+          double s_obs = st_boundary.bottom_left_point().s();
           double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
-          double s_max_approach = std::max(s_obs - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
+          double s_max_approach = std::max(s_obs - safe_distance, 1.0); // 20 - 40 = -20
           double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
-          ADEBUG << "v, v_obs, s_obs, safe_distance + v * thw: " 
-                 << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance + v * thw;
-          ADEBUG << "dec_safe: " << dec_safe;
+          ADEBUG << "v, v_obs, s_obs, safe_distance, v * thw: " 
+                << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance << ", " << v * thw;
+          ADEBUG << "leading vehicle, dec_safe: " << dec_safe;
           if (dec_safe < -2.0) {
             AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
             is_dangerous = true;
+          }
+        }
+      }
+    } else { // em vehicle
+      for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+        if (obstacle_ptr->id() == target_obstacle_->id()) {
+          const auto& st_boundary = obstacle_ptr->st_boundary();
+          if (st_boundary.IsEmpty()) {
+            continue;
+          }
+          const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+          if (lon_decision.has_follow() || lon_decision.has_stop()) {
+            double v_obs = obstacle_ptr->speed();
+            double v = reference_line_info_->planning_start_point().v();
+            double s_obs = st_boundary.bottom_left_point().s();
+            double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
+            double s_max_approach = std::max(s_obs - safe_distance, 1.0); // 20 - 40 = -20
+            double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
+            ADEBUG << "v, v_obs, s_obs, safe_distance, v * thw: " 
+                  << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance << ", " << v * thw;
+            ADEBUG << "em vehicle, dec_safe: " << dec_safe;
+            if (dec_safe < -2.0) {
+              AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
+              is_dangerous = true;
+            }
           }
         }
       }
