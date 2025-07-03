@@ -854,6 +854,15 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   tractor_Q_(1, 1) = weights_.theta();
   // tractor_Q_(2, 2) = weights_.kappa();
   tractor_R_(0, 0) = weights_.dkappa();
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON &&
+      internal_->planning_status().lane_change_status().status() == 
+          LaneChangeStatus::LANE_CHANGE &&
+      internal_->planning_status().lane_change_status().turn_signal() != 
+          pnc::TurnSignal::TURN_NONE) {
+    tractor_Q_(2, 2) = weights_.kappa();
+    tractor_R_(0, 0) = weights_.dkappa() * 10.0;
+  }
   // tractor_q_[1] = -weights_.theta() * target_theta_error_;
   // AERROR << "weight l: " << weights_.l() * l_convergence_rate 
   //        << ", weight theta: " << weights_.theta()
@@ -894,8 +903,13 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   tractor_ocp_qps_[0].idxbx = {0, 1, 2};
   tractor_ocp_qps_[0].lbx = init_state_;
   tractor_ocp_qps_[0].ubx = init_state_;
-
-  if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE ) {
+  
+  if ((internal_->planning_status().scenario_status().scenario_type() !=
+           pnc::ScenarioType::PLATOON  && 
+       lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) ||
+      (internal_->planning_status().scenario_status().scenario_type() ==
+           pnc::ScenarioType::PLATOON &&
+       lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE)) {
     for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
       std::pair<double, double> bound = 
           CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());

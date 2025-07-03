@@ -400,6 +400,39 @@ bool PathBoundDecider::Process(
   return true;
 }
 
+void PathBoundDecider::AddLaneBoundBufferWhenLaneChangeFollowLeadVehicle(
+    double* const left_buffer, double* const right_buffer) {
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON) {
+    *left_buffer = 0.0;
+    *right_buffer = 0.0;
+    return;
+  }
+
+  if (internal_->planning_status().lane_change_status().status() != 
+          LaneChangeStatus::LANE_CHANGE) {
+    *left_buffer = 0.0;
+    *right_buffer = 0.0;
+    return;
+  }
+
+  if (internal_->planning_status().lane_change_status().turn_signal() 
+          == pnc::TurnSignal::TURN_LEFT) {
+    *left_buffer = 0.0;
+    *right_buffer = 3.0;
+    return;
+  } else if (internal_->planning_status().lane_change_status().turn_signal() 
+                 == pnc::TurnSignal::TURN_RIGHT) {
+    *left_buffer = 3.0;
+    *right_buffer = 0.0;
+    return;
+  }
+
+  *left_buffer = 0.0;
+  *right_buffer = 0.0;
+  return;
+}
+
 bool PathBoundDecider::UpdatePullOverPosition(
     const ReferenceLineInfo& reference_line_info, 
     PathBound* const path_bound, PathBound* const lane_bound) const {
@@ -2269,6 +2302,11 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     return false;
   }
 
+  double platoon_left_buffer = 0.0;
+  double platoon_right_buffer = 0.0;
+  AddLaneBoundBufferWhenLaneChangeFollowLeadVehicle(
+       &platoon_left_buffer, &platoon_right_buffer);
+
   for (size_t i = 0; i < path_bound->size(); ++i) {
     double curr_s = std::get<0>((*path_bound)[i]);
     // 1. Get the current lane width at current point.
@@ -2303,11 +2341,11 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     double curr_left_bound =
         std::fmax(std::fmax(curr_left_bound_lane + expand_lane_width[i].first, 
                             std::get<0>(convergent_abc_bound[i])),
-                  convergent_abc_start_bound[i].first);
+                  convergent_abc_start_bound[i].first) + platoon_left_buffer;
     double curr_right_bound =
         std::fmin(std::fmin(curr_right_bound_lane - expand_lane_width[i].second, 
                             std::get<1>(convergent_abc_bound[i])),
-                  convergent_abc_start_bound[i].second);
+                  convergent_abc_start_bound[i].second) - platoon_right_buffer;
 
     // 3. Update the boundary by adc bound.
     double width_limited_by_kappa = GetWidthAccordingKappa(

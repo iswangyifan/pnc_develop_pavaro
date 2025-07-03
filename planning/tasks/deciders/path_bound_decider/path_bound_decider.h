@@ -335,6 +335,9 @@ class PathBoundDecider : public Task {
       std::vector<std::pair<double, double>>* const lane_bounds,
       std::vector<std::pair<double, double>>* const obstacle_bounds);
 
+  void AddLaneBoundBufferWhenLaneChangeFollowLeadVehicle(
+      double* const left_buffer, double* const right_buffer);
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
