@@ -545,7 +545,7 @@ void LeadVehicle::set_history_trajectory() {
   
   HistoryDate current_data(
       pnc::Time::NowInSeconds(), current_localize_.x(), current_localize_.y(), current_localize_.theta(),
-      0.0, speed_, accelerate_, current_turn_signal_);
+      0.0, speed_, accelerate_, "", current_turn_signal_);
   if (history_datas_.empty()) {
     current_data.s = 0.0;
   } else {
@@ -1036,6 +1036,9 @@ void LeadVehicle::FindLaneOfLeadVehicle(
     lv_dis2_nearest_lane_ = std::numeric_limits<double>::infinity();
   }
   last_lane_id_ = lane_id_;
+  if (!history_datas_.empty()) {
+    history_datas_.back().lane_id = lane_id_;
+  }
   ADEBUG << "lane_id_: " << lane_id_;
 }
 
@@ -2046,7 +2049,7 @@ bool LeadVehicle::CalculateLaneChangeProperty(
             lane_change_start_point_.set_theta(theta);
           }
           lane_change_direction_ = TurnSignal::TURN_LEFT;
-          lane_id_before_lane_change_ = lane_id_;
+          lane_id_before_lane_change_ = ddata.lane_id;
           fist_time_lane_change_start_point_ = lane_change_start_point_;
           return true;
         }
@@ -2079,7 +2082,7 @@ bool LeadVehicle::CalculateLaneChangeProperty(
             lane_change_start_point_.set_theta(theta);
           }
           lane_change_direction_ = TurnSignal::TURN_RIGHT;
-          lane_id_before_lane_change_ = lane_id_;
+          lane_id_before_lane_change_ = ddata.lane_id;
           fist_time_lane_change_start_point_ = lane_change_start_point_;
           return true;
         }
