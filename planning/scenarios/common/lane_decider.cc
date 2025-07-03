@@ -1670,8 +1670,10 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   }
 
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
+  std::string leader_lane_id_before_lane_change = LeadVehicle::Instance()->lane_id_before_lane_change();
   std::string ego_lane_id = cur_reference_line_info_->reference_line().id();
   ADEBUG << "leader_lane_id: " << leader_lane_id
+         << ", leader_lane_id_before_lane_change: " << leader_lane_id_before_lane_change
          << ", ego_lane_id: " << ego_lane_id;
   pnc::LaneOrder ego_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
@@ -1680,7 +1682,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   std::list<std::shared_ptr<ReferenceLineInfo>>::iterator leader_iter =
       std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
                    [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-                     return ref->reference_line().id() == leader_lane_id;
+                     return ref->reference_line().id() == leader_lane_id_before_lane_change;
                    });
   if (leader_iter != reference_line_infos.end()) {
     leader_lane_order = (*leader_iter)->reference_line().lane_order();
@@ -1708,8 +1710,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     pnc::TurnSignal leader_change_direction =
         LeadVehicle::Instance()->lane_change_direction();
     bool is_overlap =
-        RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id,
-                                                  leader_lane_id) &&
+        RoadTopologyHelper::Instance()->IsOverlap(
+            ego_lane_id, leader_lane_id_before_lane_change) &&
         RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id, truck_sl_.s());
     if (leader_change_direction == pnc::TurnSignal::TURN_LEFT &&
         (static_cast<int>(leader_lane_order) >=
@@ -3061,8 +3063,9 @@ void LaneDecider::FindLeaderTargetLaneId() {
     leader_target_lane_id_ = "";
     return;
   }
-  std::string leader_lane_id =  LeadVehicle::Instance()->lane_id();
-  if (leader_lane_id.empty()) {
+  std::string leader_lane_id_before_lane_change =
+      LeadVehicle::Instance()->lane_id_before_lane_change();
+  if (leader_lane_id_before_lane_change.empty()) {
     ADEBUG << "leader lane id is empty";
     leader_target_lane_id_ = "";
     return;
@@ -3084,7 +3087,8 @@ void LaneDecider::FindLeaderTargetLaneId() {
     }
   }
 
-  auto iter = std::find(lane_ids.begin(), lane_ids.end(), leader_lane_id);
+  auto iter = std::find(lane_ids.begin(), lane_ids.end(),
+                        leader_lane_id_before_lane_change);
   if (iter == lane_ids.end()) {
     leader_target_lane_id_ = "";
     return;

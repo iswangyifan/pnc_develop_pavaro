@@ -61,21 +61,24 @@ class LeadVehicle {
     double s;
     double speed;
     double acc;
+    std::string lane_id;
     TurnSignal turn_signal = TurnSignal::TURN_NONE;
 
     HistoryDate() = default;
 
     HistoryDate(const double time, const double _x, const double _y,
                 const double _theta, const double _s, const double _speed,
-                const double _acc, const TurnSignal& _turn_signal = TurnSignal::TURN_NONE)
-        : timestamp(time)
-        , x(_x)
-        , y(_y)
-        , theta(_theta)
-        , s(_s)
-        , speed(_speed)
-        , acc(_acc)
-        , turn_signal(_turn_signal) {}
+                const double _acc, const std::string _lane_id = "",
+                const TurnSignal& _turn_signal = TurnSignal::TURN_NONE)
+        : timestamp(time),
+          x(_x),
+          y(_y),
+          theta(_theta),
+          s(_s),
+          speed(_speed),
+          acc(_acc),
+          lane_id(_lane_id),
+          turn_signal(_turn_signal) {}
   };
 
   struct Statistics {
@@ -138,6 +141,10 @@ class LeadVehicle {
   // lane of lead vehicle
   std::string lane_id() const {
     return lane_id_;
+  }
+
+  std::string lane_id_before_lane_change() const {
+    return lane_id_before_lane_change_;
   }
 
   PathPoint current_path_point() const {
