@@ -15,6 +15,7 @@
 #include "common/logger/logger.h"
 #include "common/math/path_matcher.h"
 #include "common/math/linear_interpolation.h"
+#include "platoon/lead_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -430,7 +431,7 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       l_convergence_rate = 1000.0;
     }
   }
-  if (IsRightTurnBeforeADC() && 
+  if ((IsRightTurnBeforeADC() || IsLeadVehicleInTurn()) && 
       init_speed_ < 50.0 / 3.6 &&
       lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
     if (l_convergence_rate < 100.0) {
@@ -448,6 +449,46 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
   }
   ADEBUG << "l_convergence_rate: " << l_convergence_rate;
   return l_convergence_rate;
+}
+
+bool TruckModelOptimizer::IsLeadVehicleInTurn() {
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON &&
+      internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::VEHICLE_FOLLOW) {
+    return false;
+  }
+  double ego_speed = pnc::TruckStateProvider::speed();
+  if (ego_speed > 35.0 / 3.6) {
+    return false;
+  }
+
+  pnc::LocalizationPose lv_pose = LeadVehicle::Instance()->current_localize();
+
+  pnc::SLPoint  ego_sl_point, lv_sl_point;
+  reference_line_.XYToSL(pnc::Vec2d(planning_start_point_.x(), 
+                                    planning_start_point_.y()),
+                         &ego_sl_point);
+  reference_line_.XYToSL(pnc::Vec2d(lv_pose.x(), 
+                                    lv_pose.y()),
+                         &lv_sl_point);
+  double preview = 50.0;
+  preview = std::fmin(ego_sl_point.s() + preview, lv_sl_point.s());
+  
+  constexpr double max_kappa = 0.045;
+  for (const auto& pt : reference_line_.reference_points()) {
+    if (pt.s() < ego_sl_point.s()) {
+      continue;
+    } 
+    if (pt.s() > preview) {
+      break;;
+    }
+    if (std::fabs(pt.kappa()) > max_kappa + pnc::kMathEpsilon) {
+      return true;
+    }
+  }
+
+  return false;  
 }
 
 bool TruckModelOptimizer::SmoothKappa(

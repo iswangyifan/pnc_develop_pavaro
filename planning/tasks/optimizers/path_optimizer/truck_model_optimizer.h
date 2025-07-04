@@ -173,6 +173,8 @@ class TruckModelOptimizer {
 
   void CalculatePathBoundClear();
 
+  bool IsLeadVehicleInTurn();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
