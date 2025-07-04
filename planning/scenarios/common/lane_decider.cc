@@ -1670,24 +1670,40 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   }
 
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
-  std::string leader_lane_id_before_lane_change = LeadVehicle::Instance()->lane_id_before_lane_change();
+  std::string leader_lane_id_before_lane_change =
+      LeadVehicle::Instance()->lane_id_before_lane_change();
   std::string ego_lane_id = cur_reference_line_info_->reference_line().id();
   ADEBUG << "leader_lane_id: " << leader_lane_id
-         << ", leader_lane_id_before_lane_change: " << leader_lane_id_before_lane_change
+         << ", leader_lane_id_before_lane_change: "
+         << leader_lane_id_before_lane_change
          << ", ego_lane_id: " << ego_lane_id;
   pnc::LaneOrder ego_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
   pnc::LaneOrder leader_lane_order = ego_lane_order;
+  pnc::LaneOrder leader_lane_order_before_lane_change = ego_lane_order;
   auto reference_line_infos = frame->GetReferenceLineInfos();
   std::list<std::shared_ptr<ReferenceLineInfo>>::iterator leader_iter =
       std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
                    [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-                     return ref->reference_line().id() == leader_lane_id_before_lane_change;
+                     return ref->reference_line().id() == leader_lane_id;
                    });
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator
+      leader_iter_before_lane_change =
+          std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                       [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                         return ref->reference_line().id() ==
+                                leader_lane_id_before_lane_change;
+                       });
   if (leader_iter != reference_line_infos.end()) {
     leader_lane_order = (*leader_iter)->reference_line().lane_order();
   }
+  if (leader_iter_before_lane_change != reference_line_infos.end()) {
+    leader_lane_order_before_lane_change =
+        (*leader_iter_before_lane_change)->reference_line().lane_order();
+  }
   ADEBUG << "leader_lane_order: " << leader_lane_order
+         << ", leader_lane_order_before_lane_change: "
+         << leader_lane_order_before_lane_change
          << ", ego_lane_order: " << ego_lane_order;
 
   bool has_right_turn_lane = false;
@@ -1714,13 +1730,13 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
             ego_lane_id, leader_lane_id_before_lane_change) &&
         RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id, truck_sl_.s());
     if (leader_change_direction == pnc::TurnSignal::TURN_LEFT &&
-        (static_cast<int>(leader_lane_order) >=
+        (static_cast<int>(leader_lane_order_before_lane_change) >=
              static_cast<int>(ego_lane_order) || is_overlap) &&
         !leader_target_lane_id_.empty() &&
         leader_target_lane_id_ != ego_lane_id) {
       pre_desision_direction_ = LaneChangeDirection::LEFT;
     } else if (leader_change_direction == pnc::TurnSignal::TURN_RIGHT &&
-               (static_cast<int>(leader_lane_order) <=
+               (static_cast<int>(leader_lane_order_before_lane_change) <=
                     static_cast<int>(ego_lane_order) ||is_overlap) &&
         !leader_target_lane_id_.empty() &&
         leader_target_lane_id_ != ego_lane_id) {
@@ -1739,14 +1755,11 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   } else {
     leader_target_lane_id_ = "";
     if (!CheckPlatoonInSameLane(frame)) {
-      bool is_overlap =
-      RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, leader_lane_id);
-      ADEBUG << "is_overlap: " << is_overlap;
-      if (!is_overlap && static_cast<int>(leader_lane_order) >
-                             static_cast<int>(ego_lane_order)) {
+      if (static_cast<int>(leader_lane_order) >
+          static_cast<int>(ego_lane_order)) {
         pre_desision_direction_ = LaneChangeDirection::LEFT;
-      } else if (!is_overlap && static_cast<int>(leader_lane_order) <
-                                    static_cast<int>(ego_lane_order)) {
+      } else if (static_cast<int>(leader_lane_order) <
+                 static_cast<int>(ego_lane_order)) {
         pre_desision_direction_ = LaneChangeDirection::RIGHT;
       } else {
         prioritize_follow_leader_ = false;
@@ -3017,13 +3030,19 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
     return true;
   }
   if (cur_refrence_line_info) {
+    std::string ego_lane_id = cur_refrence_line_info->reference_line().id();
     if (leader_lane_id == "" ||
-        leader_lane_id == cur_refrence_line_info->reference_line().id()) {
+        leader_lane_id == ego_lane_id) {
       return true;
     } else {
-      if (RoadTopologyHelper::Instance()->IsOverlap(
-              leader_lane_id, cur_refrence_line_info->reference_line().id())) {
-        return true;
+      if (RoadTopologyHelper::Instance()->IsOverlap(leader_lane_id,
+                                                    ego_lane_id)) {
+        auto overlap_type = RoadTopologyHelper::Instance()->OverlapType(
+            leader_lane_id, ego_lane_id);
+        if (overlap_type == OverlapInfo::Type::KMerge ||
+            overlap_type == OverlapInfo::Type::KCross) {
+          return true;
+        }
       }
       pnc::Vec2d leader_xy(LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle().position().x(),
         LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle().position().y());

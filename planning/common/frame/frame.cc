@@ -219,6 +219,7 @@ bool Frame::BuildReferenceLineInfo(
     }
   }
 
+  std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
   std::list<std::shared_ptr<ReferenceLineInfo>>::iterator ego_iter =
       std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
                    [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
@@ -273,6 +274,13 @@ bool Frame::BuildReferenceLineInfo(
             }
           }
         }
+      } else if (leader_lane_id != ego_lane_id_ &&
+                 leader_lane_id == overlap_id) {
+        ADEBUG << "leader lane id is overlapped with ego lane id, use leader "
+                  "lane id";
+        ego_lane_length = (*overlap_iter)->reference_line().length();
+        truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
+        ego_lane_id_ = overlap_id;
       } else {
         // find the longest one
         double ego_lane_front_length = ego_lane_length - truck_s_on_ego_lane;
