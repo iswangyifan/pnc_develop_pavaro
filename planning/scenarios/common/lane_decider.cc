@@ -1667,6 +1667,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
       CheckCurReferencelineShort()) {
     prioritize_follow_leader_ = true;
+  } else {
+    prioritize_follow_leader_ = false;
   }
 
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
@@ -1706,19 +1708,13 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
          << leader_lane_order_before_lane_change
          << ", ego_lane_order: " << ego_lane_order;
 
-  bool has_right_turn_lane = false;
-  for (const auto& line_info : reference_line_infos) {
-    if (line_info->reference_line().lane_type() ==
-        pnc::LaneType::LAT_RIGHT_TURN_LANE) {
-      has_right_turn_lane = true;
-      break;
-    }
-  }
+  bool has_right_turn_lane = IsADCInRightTurn(frame);
   if (has_right_turn_lane && LeadVehicle::Instance()->lane_change_direction() ==
                                  pnc::TurnSignal::TURN_RIGHT) {
     is_leader_lane_change_ = false;
   }
-  ADEBUG << "is_leader_lane_change_: " << is_leader_lane_change_;
+  ADEBUG << "is_leader_lane_change_: " << is_leader_lane_change_
+         << ", has_right_turn_lane: " << has_right_turn_lane;
 
   FindLeaderTargetLaneId();
   ADEBUG << "leader_target_lane_id_: " << leader_target_lane_id_;
@@ -1745,8 +1741,6 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
       if (last_lane_change_status_ == LaneChangeStatus::LANE_CHANGE ||
           leader_iter == reference_line_infos.end()) {
         prioritize_follow_leader_ = true;
-      } else {
-        prioritize_follow_leader_ = false;
       }
       pre_desision_direction_ = LaneChangeDirection::FORWARD;
     }
@@ -1754,15 +1748,18 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     DirectionDebugLog(pre_desision_direction_);
   } else {
     leader_target_lane_id_ = "";
-    if (!CheckPlatoonInSameLane(frame)) {
+    if (!CheckPlatoonInSameLane(frame) && !has_right_turn_lane) {
       if (static_cast<int>(leader_lane_order) >
-          static_cast<int>(ego_lane_order)) {
+              static_cast<int>(ego_lane_order) &&
+          LeadVehicle::Instance()->current_turn_signal() !=
+              pnc::TurnSignal::TURN_RIGHT) {
         pre_desision_direction_ = LaneChangeDirection::LEFT;
       } else if (static_cast<int>(leader_lane_order) <
-                 static_cast<int>(ego_lane_order)) {
+                     static_cast<int>(ego_lane_order) &&
+                 LeadVehicle::Instance()->current_turn_signal() !=
+                     pnc::TurnSignal::TURN_LEFT) {
         pre_desision_direction_ = LaneChangeDirection::RIGHT;
       } else {
-        prioritize_follow_leader_ = false;
         pre_desision_direction_ = LaneChangeDirection::FORWARD;
       }
       ADEBUG << "leader not lane change, not in same lane, "
@@ -3123,6 +3120,27 @@ void LaneDecider::FindLeaderTargetLaneId() {
       leader_target_lane_id_ = *(iter - 1);
     }
   }
+}
+
+bool LaneDecider::IsADCInRightTurn(Frame* const frame) {
+  bool is_in_right_turn = false;
+  for (const auto& line_info : frame->GetReferenceLineInfos()) {
+    if (!line_info) {
+      continue;
+    }
+    pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
+                        frame->planning_start_point().path_point().y()};
+    pnc::SLPoint truck_sl;
+    line_info->reference_line().XYToSL(truck_xy, &truck_sl);
+    double distance = 0.0;
+    line_info->reference_line().DistanceToTurn(truck_sl.s(), &distance);
+    constexpr double buffer = 20.0;
+    if (distance > -buffer && distance < buffer) {
+      is_in_right_turn = true;
+      break;
+    }
+  }
+  return is_in_right_turn;
 }
 
 void LaneDecider::DirectionDebugLog(

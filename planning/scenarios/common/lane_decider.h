@@ -154,6 +154,8 @@ class LaneDecider {
 
   void FindLeaderTargetLaneId();
 
+  bool IsADCInRightTurn(Frame* const frame);
+
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
 
  private: 
