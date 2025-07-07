@@ -26,7 +26,7 @@ stage_config: {
 
   task_config: {
     task_type: LANE_BORROW_DECIDER
-    lateral_shift_decider_config {
+    lane_borrow_decider_config {
       enabled: false
     }
   }
@@ -256,7 +256,7 @@ stage_config: {
 
   task_config: {
     task_type: LANE_BORROW_DECIDER
-    lateral_shift_decider_config {
+    lane_borrow_decider_config {
       enabled: true
     }
   }

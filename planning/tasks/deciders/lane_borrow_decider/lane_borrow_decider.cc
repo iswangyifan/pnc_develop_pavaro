@@ -144,21 +144,21 @@ bool LaneBorrowDecider::UpdateADCState() {
          << ", adc_frenet_l: " << adc_frenet_l_
          << ", adc_speed: " << adc_speed_;
 
-  if (reference_line_info_->truck_state().trailer_state_valid()) {
-    ADEBUG << "Trailer state is valid.";
-    double tractor_heading =
-        reference_line_info_->truck_state().tractor_state().heading();
-    double trailer_heading =
-        reference_line_info_->truck_state().trailer_state().heading();
-    ADEBUG << "Trailer heading is " << trailer_heading 
-           << ", Tractor_heading is "<< tractor_heading;
-    if (std::fabs(trailer_heading - tractor_heading) > M_PI / 6.0) {
-      AERROR << "Trailer and tractor heading error is too large.";
-      return false;
-    }
-  } else {
-    ADEBUG << "Trailer state is invalid.";
-  }
+  // if (reference_line_info_->truck_state().trailer_state_valid()) {
+  //   ADEBUG << "Trailer state is valid.";
+  //   double tractor_heading =
+  //       reference_line_info_->truck_state().tractor_state().heading();
+  //   double trailer_heading =
+  //       reference_line_info_->truck_state().trailer_state().heading();
+  //   ADEBUG << "Trailer heading is " << trailer_heading 
+  //          << ", Tractor_heading is "<< tractor_heading;
+  //   if (std::fabs(trailer_heading - tractor_heading) > M_PI / 6.0) {
+  //     AERROR << "Trailer and tractor heading error is too large.";
+  //     return false;
+  //   }
+  // } else {
+  //   ADEBUG << "Trailer state is invalid.";
+  // }
   return true;
 }
 
