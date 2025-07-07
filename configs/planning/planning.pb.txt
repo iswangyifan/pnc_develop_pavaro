@@ -266,7 +266,7 @@ default_task_config: {
     lowest_speed: 0.0
     static_obs_nudge_speed_ratio: 0.8
     dynamic_obs_nudge_speed_ratio: 1.0
-    enable_nudge_slow_down: true
+    enable_nudge_slow_down: false
     enable_preview_speed_limit: true
     preveiw_speed_limit_delta_s: 30
     ignore_back_obstacle: true
