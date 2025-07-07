@@ -1601,6 +1601,9 @@ void LeadVehicle::SmoothPointsSample(
   //   *sampled_end_s = s_vec->back() + prediction_trajectroy_[pre_num - 1].s() - 
   //                                    prediction_trajectroy_[index_final].s();
   // }
+  if (!s_vec->empty()) {
+    *sampled_end_s = s_vec->back() + 15.0;
+  }
   ADEBUG << (sampled_pre == 1 ? "sample prediction points" : "NOT sample prediction points");
 }
 
