@@ -202,7 +202,7 @@ const double TruckStateProvider::GetComfortableAcceleration() {
   double weight_t = mass();
   double confortable_acceleration_capacity = 0.8 * acceleration_capacity_scheduler_.Interpolate(
       std::pair<double, double>(speed_kph, weight_t));
-  ADEBUG << "speed, mass, confortable_acceleration_capacity: " << speed_kph << ", " << weight_t << ", " << confortable_acceleration_capacity;
+  // ADEBUG << "speed, mass, confortable_acceleration_capacity: " << speed_kph << ", " << weight_t << ", " << confortable_acceleration_capacity;
   return confortable_acceleration_capacity;
 }
 
@@ -211,7 +211,7 @@ const double TruckStateProvider::GetMaxAcceleration() {
   double weight_t = mass();
   double max_acceleration_capacity = acceleration_capacity_scheduler_.Interpolate(
       std::pair<double, double>(speed_kph, weight_t));
-  ADEBUG << "speed, mass, max acceletation capacity: " << speed_kph << ", " << weight_t << ", " << max_acceleration_capacity;
+  // ADEBUG << "speed, mass, max acceletation capacity: " << speed_kph << ", " << weight_t << ", " << max_acceleration_capacity;
   return max_acceleration_capacity;
 }
 

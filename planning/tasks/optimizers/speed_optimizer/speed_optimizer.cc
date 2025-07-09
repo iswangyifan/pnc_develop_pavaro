@@ -16,6 +16,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/speed/speed_data.h"
 #include "common/speed/st_graph_data.h"
+#include "common/time/time.h"
 #include "tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
 #include "tasks/optimizers/speed_optimizer/piecewise_jerk_phralm.h"
 #include "platoon/lead_vehicle.h"
@@ -128,6 +129,10 @@ bool SpeedOptimizer::Process(
   // }
   piecewise_jerk_speed_optimizer->set_weight(weights);
 
+  if (target_obstacle_) {
+    GetTargetObstacleAcc();
+  }
+
   // s bounds
   double max_s = init_s[1] * total_time +
                  0.5 * longitudinal_acc_upper_bound * total_time * total_time;
@@ -158,10 +163,29 @@ bool SpeedOptimizer::Process(
       if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper, lon_decision)) {
         continue;
       }
+
+      double v_lower = 100.0;
+      double v_upper = 100.0;
+      if (!obstacle_ptr->is_virtual() && i != num_of_knots - 1) {
+        st_boundary.GetBoundarySlopes(t, v_lower, v_upper);
+      }
+      
+      // ADEBUG << "t, v_lower, v_upper: " 
+      //        << i * 0.1 << ", " <<  v_lower << ", " << v_upper;
+
+      double safe_distance = FLAGS_longitudinal_safe_distance;
+      if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
+        safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
+        // ADEBUG << "platoon-speed_decider and s0: " << safe_distance;
+      }
+
       if (lon_decision.has_stop()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+        if (v_lower <= 1e-3) {
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+        }
       } else if (lon_decision.has_overtake() && s_lower > 0.1) {
         s_lower_bound = std::fmax(s_lower_bound + lon_buffer, s_lower);
       } else if (lon_decision.has_yield()) {
@@ -190,10 +214,24 @@ bool SpeedOptimizer::Process(
       if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper, lon_decision)) {
         continue;
       }
+      double v_lower = 100.0;
+      double v_upper = 100.0;
+      if (!obstacle_ptr->is_virtual() && i != num_of_knots - 1) {
+        st_boundary.GetBoundarySlopes(t, v_lower, v_upper);
+      }
+      
+      // ADEBUG << "t, v_lower, v_upper: " 
+      //        << i * 0.1 << ", " <<  v_lower << ", " << v_upper;
+
+      double safe_distance = FLAGS_longitudinal_safe_distance;
+
       if (lon_decision.has_stop()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+        s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+        if (v_lower <= 1e-3) {
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+        }
       } else if (lon_decision.has_overtake() && s_lower > 0.1) {
         s_lower_bound = std::fmax(s_lower_bound + lon_buffer, s_lower);
       } else if (lon_decision.has_yield()) {
@@ -210,6 +248,8 @@ bool SpeedOptimizer::Process(
         s_upper_bound = s_lower_bound + 1.0;
       }
     }
+    // ADEBUG << "t, s_lower_bound, s_upper_bound: " 
+    //        << i * 0.1 << ", " <<  s_lower_bound << ", " << s_upper_bound;
     s_bounds_.emplace_back(s_lower_bound, s_upper_bound);
   }
 
@@ -291,7 +331,14 @@ bool SpeedOptimizer::Process(
   ds_bounds_.clear();
   double speed_limit;
   double thw = FLAGS_longitudinal_follow_time_gap;
-  // double safe_distance = FLAGS_longitudinal_safe_distance;
+  double safe_distance = FLAGS_longitudinal_safe_distance;
+  if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
+    thw = PlatoonInstruction::Instance()->command().time_headway();
+    safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
+    // ADEBUG << "platoon-speed_decider-thw and s0: " << thw << ", " << safe_distance;
+  }
+  thw = std::max(thw, 0.0);
+  // ADEBUG << "thw and s0: " << thw << ", " << safe_distance;
   for (int i = 0; i < num_of_knots; i++) {
     if (!st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i] + ds_ref[i] * thw, &speed_limit)) {
       return false;
@@ -338,31 +385,69 @@ bool SpeedOptimizer::Process(
   }
 
   // dangerous
+  double a_obs = 0.0;
+  if (target_obstacle_ != nullptr && !target_obstacle_->is_lead_vehicle()) {
+    a_obs = target_obstacle_acceleration_;
+  } else if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
+    a_obs = target_obstacle_->acceleration();
+  }
   double is_dangerous = false;
   if (target_obstacle_) {
-    for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
-      if (obstacle_ptr->id() == target_obstacle_->id()) {
-        const auto& st_boundary = obstacle_ptr->st_boundary();
-        if (st_boundary.IsEmpty()) {
-          continue;
-        }
+    if (target_obstacle_->is_lead_vehicle()) { // leading vehicle
+      auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
+      const auto& st_boundary = obstacle_ptr->st_boundary();
+      if (!st_boundary.IsEmpty()) {
         const auto& lon_decision = obstacle_ptr->longitudinal_decision();
         if (lon_decision.has_follow() || lon_decision.has_stop()) {
-          double thw = FLAGS_longitudinal_follow_time_gap;
-          double safe_distance = FLAGS_longitudinal_safe_distance;
           double v_obs = obstacle_ptr->speed();
-          double v = reference_line_info_->planning_start_point().v();
-          double s_obs =
-              st_boundary.bottom_left_point().s() - st_boundary.longitudinal_distance_buffer();
+          double v = frame_->planning_start_point().v();
+          double s_obs = st_boundary.bottom_left_point().s();
           double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
-          double s_max_approach = std::max(s_obs - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
+          double obs_time = GetObsTime(obstacle_ptr->id());
+          double obs_factor = obs_time / 3.0;
+          obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
+          double s_max_approach = std::max(s_obs - safe_distance, 1.0); // 20 - 40 = -20
+          if (a_obs <= -0.2) {
+            s_max_approach = std::max(s_obs - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
+          }
           double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
-          ADEBUG << "v, v_obs, s_obs, safe_distance + v * thw: " 
-                 << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance + v * thw;
-          ADEBUG << "dec_safe: " << dec_safe;
+          ADEBUG << "v, v_obs, s_obs, safe_distance, v * thw: " 
+                << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance << ", " << v * thw;
+          ADEBUG << "leading vehicle, dec_safe: " << dec_safe;
           if (dec_safe < -2.0) {
             AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
             is_dangerous = true;
+          }
+        }
+      }
+    } else { // em vehicle
+      for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+        if (obstacle_ptr->id() == target_obstacle_->id()) {
+          const auto& st_boundary = obstacle_ptr->st_boundary();
+          if (st_boundary.IsEmpty()) {
+            continue;
+          }
+          const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+          if (lon_decision.has_follow() || lon_decision.has_stop()) {
+            double v_obs = obstacle_ptr->speed();
+            double v = frame_->planning_start_point().v();
+            double s_obs = st_boundary.bottom_left_point().s();
+            double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
+            double obs_time = GetObsTime(obstacle_ptr->id());
+            double obs_factor = obs_time / 3.0;
+            obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
+            double s_max_approach = std::max(s_obs - safe_distance, 1.0); // 20 - 40 = -20
+            if (a_obs <= -0.2) {
+              s_max_approach = std::max(s_obs - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
+            }
+            double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
+            ADEBUG << "v, v_obs, s_obs, safe_distance, v * thw: " 
+                  << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance << ", " << v * thw;
+            ADEBUG << "em vehicle, dec_safe: " << dec_safe;
+            if (dec_safe < -2.0) {
+              AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
+              is_dangerous = true;
+            }
           }
         }
       }
@@ -610,6 +695,49 @@ bool SpeedOptimizer::FindTargetObstacle() {
     return true;
   }
   return false;
+}
+
+void SpeedOptimizer::GetTargetObstacleAcc() {
+  std::string obs_id = "";
+  double obs_v = 0.0;
+
+  if (target_obstacle_ != nullptr) {
+    obs_id = target_obstacle_->id();
+    obs_v = target_obstacle_->speed();
+  }
+  ADEBUG << "pre_obs_id_: " << pre_obs_id_;
+  ADEBUG << "obs_id: " << obs_id;
+
+  if (obs_id == pre_obs_id_) {
+    target_obstacle_acceleration_ = (obs_v - pre_obs_v_) / (1 / FLAGS_planning_loop_rate);
+    target_obstacle_acceleration_ = acc_mean_filter_.Update(target_obstacle_acceleration_);
+  } else {
+    target_obstacle_acceleration_ = 0.0;
+    acc_mean_filter_.Clear();
+  }
+  target_obstacle_acceleration_ = pnc::Clamp(
+      target_obstacle_acceleration_, 
+      FLAGS_longitudinal_acceleration_lower_bound, 
+      FLAGS_longitudinal_acceleration_upper_bound - 1.0
+  );
+  
+  ADEBUG << "pre_obs_v_: " << pre_obs_v_;
+  ADEBUG << "obs_v: " << obs_v;
+  ADEBUG << "target_obstacle_acceleration_: " << target_obstacle_acceleration_;
+
+  pre_obs_id_ = obs_id;
+  pre_obs_v_ = obs_v;
+}
+
+double SpeedOptimizer::GetObsTime(std::string obs_id) {
+  if (obs_id != pre_obs_id_) {
+    obs_start_time_ = pnc::Time::NowInSeconds();
+  }
+  pre_obs_id_ = obs_id;
+  double obs_time = (pnc::Time::NowInSeconds() - obs_start_time_);
+  constexpr double kMaxObstacleTime = 5.0;
+  obs_time = pnc::Clamp(obs_time, 0.0, kMaxObstacleTime);
+  return obs_time;
 }
 
 bool SpeedOptimizer::AddEndConstraints(double* const end_s,
