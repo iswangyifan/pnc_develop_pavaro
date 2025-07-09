@@ -32,7 +32,8 @@ class SpeedOptimizer : public Task {
   bool OptimizationWeightsSchedulerInit();
   SpeedOptimizerWeights LookupOptimizerWights();
   bool FindTargetObstacle();
-
+  void GetTargetObstacleAcc();
+  double GetObsTime(std::string obs_id);
 
   void CreateLogFile(std::fstream& log_file, const std::string& name);
   bool AddEndConstraints(double* const end_s, double* const end_v);
@@ -53,6 +54,14 @@ class SpeedOptimizer : public Task {
   bool has_stop_obstacle_ = false;
   Obstacle* stop_obstacle_ = nullptr;
   KinematicLimit kine_limit_;
+
+  std::string pre_obs_id_ = "";
+  double obs_start_time_ = 0.0;
+
+  double pre_obs_v_ = 0.0;
+  double target_obstacle_acceleration_ = 0.0;
+  pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(10);
+
   std::shared_ptr<PiecewiseJerkSpeedOptimizer> piecewise_jerk_speed_optimizer;
 
 };

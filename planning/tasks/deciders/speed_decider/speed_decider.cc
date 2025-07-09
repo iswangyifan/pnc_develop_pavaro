@@ -974,20 +974,23 @@ double SpeedDecider::CalAccelerationWithPID(double v,
   // (void)a_obs;
   double a_desired = 0.0;
 
-  double distance_error = s - s_desired;
+  double v_delta = std::max(v - v_obs, 0.0);
+  // double s_comfort_approach = v_delta * v_delta / (2.0 * params.soft_deceleration);
+  double s_comfort_approach = 0.0;
+
+  double distance_error = s - (s_desired + s_comfort_approach);
   double speed_offset = params.kPosition * distance_error;
   speed_offset = pnc::Clamp(speed_offset, params.speed_offset_lower, params.speed_offset_upper);
 
   double v_obs_ref = v_obs + speed_offset;
   double speed_error_upper = v_obs_ref - v;
   double speed_error_limit = std::min(v_obs_ref, v_ref) - v;
-
-  double v_delta = v - v_obs;
-  // double t_delta = s / v_delta;
+  
   double dec_delta = 0;
-  if (v_delta > 0) {
+  if (v_delta > 0 && v >= 10 / 3.6) {
+    // double t_delta = s / v_delta;
     // dec_delta = - v_delta / t_delta;
-    dec_delta = a_obs + (v_delta * v_delta) / (-2 * s);
+    dec_delta = a_obs + (v_delta * v_delta) / (-2 * std::max(s, 1.0));
   }
 
   double a_offset_limit = params.kPosition * speed_error_limit;
@@ -1006,8 +1009,12 @@ double SpeedDecider::CalAccelerationWithPID(double v,
   int i = params.time_index;
   if (i % 10 == 0) {
     ADEBUG << "t: " << i * params.unit_t
-          << ", s, s_desired: " 
-          << s << ", " << s_desired << ", "
+          // << ", speed_offset, speed_error_upper, speed_error_limit: "
+          // << speed_offset << ", " << speed_error_upper << ", " << speed_error_limit << ", "
+          << ", dec_delta, a_offset_limit, a_offset_upper: "
+          << dec_delta << ", " << a_offset_limit << ", " << a_offset_upper << ", "
+          << ", s, s_desired, s_comfort_approach: " 
+          << s << ", " << s_desired << ", " << s_comfort_approach << ", "
           << ", v, v_obs, v_ref: " 
           << v << ", " << v_obs << ", " << v_ref << ", "
           << "a_obs, a_desired, a_desired_1:, a_desired_2: " 
@@ -1044,6 +1051,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   ego_pos.set_x(truck_state.tractor_state().x());
   ego_pos.set_y(truck_state.tractor_state().y());
   ego_pos.set_theta(truck_state.tractor_state().heading());
+  // ego_pos.set_x(frame_->planning_start_point().path_point().x());
+  // ego_pos.set_y(frame_->planning_start_point().path_point().y());
+  // ego_pos.set_theta(frame_->planning_start_point().path_point().theta());
   pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
   SLBoundary ego_tractor_sl_boundary;
   double ego_end_s = reference_line_info_->tractor_sl_boundary().end_s();
@@ -1220,8 +1230,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       if(reference_line_info_->reference_line().GetSLBoundary(
             LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
                 &sl_boundary)) {
-        obstacle_s = sl_boundary.start_s() - 
-            reference_line_info_->tractor_sl_boundary().end_s();
+        obstacle_s = sl_boundary.start_s() - ego_end_s;
         obstacle_v = LeadVehicle::Instance()->obstacle_ptr()->speed();
         t_s_map[0.0] = std::make_pair(obstacle_s, obstacle_v);
         ADEBUG << "id " << boundary->id() << " bottom_left_point(s): " << obstacle_s;
@@ -1236,8 +1245,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
          (lon_decision.has_stop() || lon_decision.has_follow()) && 
           reference_line_info_->reference_line().GetSLBoundary(
               obstacle->bounding_box(), &sl_boundary)) {
-        obstacle_s = sl_boundary.start_s() - 
-                        reference_line_info_->tractor_sl_boundary().end_s();
+        obstacle_s = sl_boundary.start_s() - ego_end_s;
         if (FLAGS_use_utm_coordinate) {
           auto localize_pose = pnc::TruckStateProvider::localize_pose();
           double heading_diff = obstacle->perception_obstacle().heading() - localize_pose.heading;
@@ -1315,13 +1323,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     thw = 1.0;
     safe_distance = 5.0;
   }
+  thw = std::max(thw, 0.0);
   params.thw = thw;
   params.safe_distance = safe_distance;
   // double thw_ratio = CalThwRatio(obs_id);
   // thw = thw * thw_ratio;
 
-  // double obs_time = GetObsTime(obs_id);
-  // ADEBUG << "obs_time: " << obs_time;
+  double obs_time = GetObsTime(obs_id);
+  ADEBUG << "obs_time: " << obs_time;
 
   // max aceceleration and deceleration
   params.max_acceleration = 
@@ -1354,7 +1363,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
          << frame_->planning_start_point().path_point().s() << ", " 
          << frame_->planning_start_point().v() << ", " 
          << frame_->planning_start_point().a();
-  ADEBUG << "s_obs, v_obs: " << s_obs << ", " << v_obs;
+  ADEBUG << "s_obs, v_obs, a_obs: " << s_obs << ", " << v_obs << ", " << a_obs;
 
   double a_pre = frame_->planning_start_point().a();
   double soft_jerk = -FLAGS_comfortable_longitudinal_jerk_lower_bound;
@@ -1462,14 +1471,33 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       a_cruise = std::max(a_cruise, -0.5);      
 
       // cal dec_safe
+      double obs_factor = obs_time / 3.0;
+      obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
       double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
-      double s_max_approach = std::max(s_obs - safe_distance, 1.0); // 20 - 40 = -20
-      double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
-      if (i % 10 == 0) {
-        // ADEBUG << "v, v_obs, s_obs, safe_distance + v * thw: " 
-        //           << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance + v * thw;
-        // ADEBUG << "dec_safe: " << dec_safe;
+      double s_max_approach = std::max(s - safe_distance, 1.0); // 20 - 40 = -20
+      double dec_safe = 0.0;
+      if (a_obs <= -0.2) {
+        // 匀速模型
+        s_max_approach = std::max(s - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
+        dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
+
+        // 匀加速度模型
+        // double s_obs_end = v_obs * v_obs / (2 * std::fabs(a_obs));
+        // double s_end = safe_distance + s_obs_end - s;
+        // dec_safe = v * v / (-2 * std::max(s_end, 1.0));
+        // if (i % 10 == 0) {
+        //   ADEBUG << "s_obs_end, s, s_end, dec_safe: " << s_obs_end << ", "
+        //          << s << ", " << s_end << ", " << dec_safe;
+        // }
+      } else {
+        s_max_approach = std::max(s - safe_distance, 1.0);
+        dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
       }
+      // if (i % 10 == 0) {
+      //   ADEBUG << "v, v_obs, s, safe_distance + v * thw: " 
+      //             << v << ", " << v_obs << ", " << s << ", " << safe_distance + v * thw;
+      //   ADEBUG << "dec_safe: " << dec_safe;
+      // }
 
       // 取减速意愿比较弱的
       if (s_obs > s_desired) {
@@ -1567,6 +1595,18 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     pre_s_state = s_current;
 
     v = std::fmax(v_state, 0.0);
+
+    // if (i % 10 == 0) {
+    //   ADEBUG << "t, s_obs, v_obs, a_obs: " 
+    //          << t << ", " 
+    //          << s_obs << ", " 
+    //          << v_obs << ", " 
+    //          << a_obs;
+    // }
+
+    // s_current += std::fmax(v * params.unit_t + 0.5 * a_desired * params.unit_t * params.unit_t, 0.0);
+    // v += a_desired * params.unit_t;
+    // v = std::fmax(v, 0.0);
 
     s_obs += std::fmax(v_obs * params.unit_t + 0.5 * a_obs * params.unit_t * params.unit_t, 0.0);
     v_obs += a_obs * params.unit_t;

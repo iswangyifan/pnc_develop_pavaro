@@ -2603,6 +2603,8 @@ void DebugTool::PublishChassisOverlayText() {
       << std::fixed << std::setprecision(2)
       << acceleration << " m/s2"
       << "\n"
+      << "message source: " << int(lead_vehicle_->prediction_obstacle.perception_obstacle.message_source)
+      << "\n"
       << "TurnSignal: " << trun_signal
       << "\n"
       << "Maneuver: " << maneuver
