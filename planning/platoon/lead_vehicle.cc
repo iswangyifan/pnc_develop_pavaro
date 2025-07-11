@@ -1053,9 +1053,10 @@ void LeadVehicle::PolynomialPathFromCartesian() {
     lead_y_in_ego = histroy_trajectory_.front().y();
     lead_theta_in_ego = histroy_trajectory_.front().theta();
   }
-  pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
-                                    &lead_x_in_ego, &lead_y_in_ego,
-                                    &lead_theta_in_ego);
+  pnc::TransformLocalToVehicleCoord(
+      prediction_localize_.x(), prediction_localize_.y(),
+      prediction_localize_.theta(), &lead_x_in_ego, &lead_y_in_ego,
+      &lead_theta_in_ego);
   ADEBUG << "lead_x_in_ego: " << lead_x_in_ego
          << ", lead_y_in_ego: " << lead_y_in_ego
          << ", lead_theta_in_ego: " << lead_theta_in_ego;
@@ -1078,15 +1079,15 @@ void LeadVehicle::PolynomialPathByDubins() {
 
   double ego_x = 0.0;
   double ego_y = 0.0;
-  double ego_theta = pnc::NormalizeAngle(ego_heading_);
+  double ego_theta = pnc::NormalizeAngle(prediction_localize_.theta());
 
   double lead_theta = pnc::NormalizeAngle(current_localize_.theta());
   double q0[] = {ego_x, ego_y, ego_theta};
-  double q1[] = {current_localize_.x() - origin_.x(),
-                 current_localize_.y() - origin_.y(), lead_theta};
+  double q1[] = {current_localize_.x() - prediction_localize_.x(),
+                 current_localize_.y() - prediction_localize_.y(), lead_theta};
   if (use_history_data_) {
-    q1[0] = histroy_trajectory_.front().x() - origin_.x();
-    q1[1] = histroy_trajectory_.front().y() - origin_.y();
+    q1[0] = histroy_trajectory_.front().x() - prediction_localize_.x();
+    q1[1] = histroy_trajectory_.front().y() - prediction_localize_.y();
     q1[2] = histroy_trajectory_.front().theta();
   }
   pnc::dubins::DubinsPath path;
@@ -1280,8 +1281,8 @@ void LeadVehicle::PolynomialPathFromFrenet(
     double y = lv_path_point.y();
     double theta = lv_path_point.theta();
     pnc::TransformLocalToVehicleCoord(
-        origin_.x(), origin_.y(), ego_heading_,
-        &x, &y, &theta);
+        prediction_localize_.x(), prediction_localize_.y(),
+        prediction_localize_.theta(), &x, &y, &theta);
     lv_path_point.set_x(x);
     lv_path_point.set_y(y);
     lv_path_point.set_theta(theta);
