@@ -180,7 +180,11 @@ bool SpeedOptimizer::Process(
       }
 
       if (lon_decision.has_stop()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+        if (obstacle_ptr->is_virtual()) {
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+        } else {
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+        }
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
         if (v_lower <= 1e-3) {
@@ -226,7 +230,11 @@ bool SpeedOptimizer::Process(
       double safe_distance = FLAGS_longitudinal_safe_distance;
 
       if (lon_decision.has_stop()) {
-        s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+        if (obstacle_ptr->is_virtual()) {
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+        } else {
+          s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+        }
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
         if (v_lower <= 1e-3) {

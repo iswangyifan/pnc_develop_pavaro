@@ -55,20 +55,20 @@ Pattern::Status AutonomyPattern::Process(
   //   transit_to_emergency_pull_over = false;
   // }
 
-  if (current_scenario_->scenario_type() !=
-      pnc::ScenarioType::EMERGENCY_PULL_OVER) {
-    if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 ||
-        frame->is_near_destination()) {
-      scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-    }
-  }
-  if (current_scenario_->scenario_type() ==
-      pnc::ScenarioType::EMERGENCY_PULL_OVER) {
-    if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
-        !frame->is_near_destination()) {
-      scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-    }
-  }
+  // if (current_scenario_->scenario_type() !=
+  //     pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+  //   if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 ||
+  //       frame->is_near_destination()) {
+  //     scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+  //   }
+  // }
+  // if (current_scenario_->scenario_type() ==
+  //     pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+  //   if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
+  //       !frame->is_near_destination()) {
+  //     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  //   }
+  // }
 
   if (current_scenario_->scenario_type() != pnc::ScenarioType::RAMP &&
       (frame->DistToChangePoint() > 0.0 &&
@@ -101,6 +101,11 @@ Pattern::Status AutonomyPattern::Process(
           scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
         }
       }
+      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
+      }
       break;
     case pnc::ScenarioType::VEHICLE_FOLLOW:
       if (is_current_lane_valid && is_current_ref_line_usable) {
@@ -108,13 +113,32 @@ Pattern::Status AutonomyPattern::Process(
       } else if (!TargetVehicle::Instance()->has_target_vehicle()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
+      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
+      }
+      break;
+    case pnc::ScenarioType::EMERGENCY_PULL_OVER:
+      if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
+        scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
+      }
       break;
     case pnc::ScenarioType::EMERGENCY_STOP:
-      if (is_current_lane_valid && is_current_ref_line_usable) {
-        scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-      } else if (TargetVehicle::Instance()->has_target_vehicle()) {
-        scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+      if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
+        if (is_current_lane_valid && is_current_ref_line_usable) {
+          scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+        } else if (TargetVehicle::Instance()->has_target_vehicle()) {
+          scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
+        }
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
       }
+      break;
     default:
       break;
   }

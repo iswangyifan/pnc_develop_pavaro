@@ -1646,6 +1646,8 @@ void LeadVehicle::SetReferenceLineProperties(
   } else {
     reference_line->set_lane_width(4.0);
   }
+  reference_line->set_left_road_width(reference_line->lane_width() / 2);
+  reference_line->set_right_road_width(reference_line->lane_width() / 2);
 
   // speed infos
   reference_line->set_min_speed_limit(0.0 / 3.6);

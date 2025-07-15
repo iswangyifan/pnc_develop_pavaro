@@ -11,11 +11,13 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/util.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
 
-constexpr double kDistanceBuffer = 2.0;
+constexpr double kDistanceBuffer = 10.0;
 
 EmergencyStopStageApproach::EmergencyStopStageApproach(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
@@ -24,10 +26,18 @@ EmergencyStopStageApproach::EmergencyStopStageApproach(
 Stage::Status EmergencyStopStageApproach::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto reference_line_info = frame->GetCurrentReferenceLineInfo();
   if (reference_line_info == nullptr) {
-    AERROR << "Current ref line is nullptr";
-    return Stage::Status::ERROR;
+    if (LeadVehicle::Instance()->is_valided() &&
+        frame->GetPlatoonLeaderReferenceLineInfo()) {
+      reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+    } else if (TargetVehicle::Instance()->has_target_vehicle() &&
+               frame->GetSocialTargetVehicleReferenceLineInfo()) {
+      reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
+    } else {
+      AERROR << "Current ref line is nullptr";
+      return Stage::Status::ERROR;
+    }
   }
   ADEBUG << "Current ref line id:" << reference_line_info->path_id();
   const auto& reference_line = reference_line_info->reference_line();

@@ -7,6 +7,8 @@
 #include "common/time/time.h"
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -21,8 +23,16 @@ Stage::Status EmergencyStopStageRecenter::Process(
   
   auto reference_line_info = frame->GetCurrentReferenceLineInfo();
   if (reference_line_info == nullptr) {
-    AERROR << "Current ref line is nullptr";
-    return Stage::Status::ERROR;
+    if (LeadVehicle::Instance()->is_valided() &&
+        frame->GetPlatoonLeaderReferenceLineInfo()) {
+      reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+    } else if (TargetVehicle::Instance()->has_target_vehicle() &&
+               frame->GetSocialTargetVehicleReferenceLineInfo()) {
+      reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
+    } else {
+      AERROR << "Current ref line is nullptr";
+      return Stage::Status::ERROR;
+    }
   }
   ADEBUG << "Current ref line id:" << reference_line_info->path_id();
   const double now_time = frame->planning_start_time();

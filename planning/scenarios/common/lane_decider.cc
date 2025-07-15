@@ -1576,6 +1576,11 @@ bool LaneDecider::PreDecisionForPullOver(LaneChangeDirection* const direction) {
 
 bool LaneDecider::PreLaneChangeDesision(
     Frame* const frame, LaneChangeDirection* const direction) {
+  if (PreDecisionForPullOver(direction)) {
+    change_direction_ = LaneChangeDirection::RIGHT;
+    return true;
+  }
+
   if (!config_.enable_lane_change()) {
     return false;
   }
@@ -1596,11 +1601,6 @@ bool LaneDecider::PreLaneChangeDesision(
     ADEBUG << "set reckless_lane_change_ false to avoid change left at right "
               "turn lane";
     reckless_lane_change_ = false;
-  }
-
-  if (PreDecisionForPullOver(direction)) {
-    change_direction_ = LaneChangeDirection::RIGHT;
-    return true;
   }
 
   if (config_.enable_lane_change_reference_line_short() && !is_on_highway_ &&
