@@ -11,12 +11,14 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/util.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
 
 constexpr double kStopDistanceTolerance = 5.0;
-constexpr double kStopDistanceBuffer = 3.0;
+constexpr double kStopDistanceBuffer = 6.0;
 
 EmergencyPullOverStageApproach::EmergencyPullOverStageApproach(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
@@ -27,7 +29,20 @@ EmergencyPullOverStageApproach::EmergencyPullOverStageApproach(
 Stage::Status EmergencyPullOverStageApproach::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto reference_line_info = frame->GetCurrentReferenceLineInfo();
+  if (reference_line_info == nullptr) {
+    if (LeadVehicle::Instance()->is_valided() &&
+        frame->GetPlatoonLeaderReferenceLineInfo()) {
+      reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+    } else if (TargetVehicle::Instance()->has_target_vehicle() &&
+               frame->GetSocialTargetVehicleReferenceLineInfo()) {
+      reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
+    } else {
+      AERROR << "Current ref line is nullptr";
+      return Stage::Status::ERROR;
+    }
+  }
+
   const double target_slow_down_speed =
       scenario_config_->emergency_pull_over_config().target_slow_down_speed();
   reference_line_info->set_cruise_speed(target_slow_down_speed);

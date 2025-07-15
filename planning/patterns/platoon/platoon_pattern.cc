@@ -53,15 +53,65 @@ Pattern::Status PlatoonPattern::Process(
 
   // pnc::ScenarioType scenario_type = pnc::ScenarioType::INTERACTIVE;
 
-  if (current_scenario_->scenario_type() != pnc::ScenarioType::PLATOON) {
-    if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
-      scenario_type = pnc::ScenarioType::PLATOON;
-    }
-  }
-  if (current_scenario_->scenario_type() == pnc::ScenarioType::PLATOON) {
-    if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
-      scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-    }
+  // if (current_scenario_->scenario_type() != pnc::ScenarioType::PLATOON) {
+  //   if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+  //     scenario_type = pnc::ScenarioType::PLATOON;
+  //   }
+  // }
+  // if (current_scenario_->scenario_type() == pnc::ScenarioType::PLATOON) {
+  //   if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+  //     scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  //   }
+  // }
+
+  switch (current_scenario_->scenario_type()) {
+    case pnc::ScenarioType::LANE_FOLLOW:
+    case pnc::ScenarioType::VEHICLE_FOLLOW:
+      if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+        scenario_type = pnc::ScenarioType::PLATOON;
+      }
+      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
+      }
+      break;
+    case pnc::ScenarioType::PLATOON:
+      if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+        scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+      }
+      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
+      }
+      break;
+    case pnc::ScenarioType::EMERGENCY_PULL_OVER:
+      if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
+        if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+          scenario_type = pnc::ScenarioType::PLATOON;
+        } else {
+          scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+        }
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
+      }
+      break;
+    case pnc::ScenarioType::EMERGENCY_STOP:
+      if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
+        if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+          scenario_type = pnc::ScenarioType::PLATOON;
+        } else {
+          scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+        }
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+      }
+      break;
+    default:
+      break;
   }
 
   // ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
@@ -76,7 +126,7 @@ Pattern::Status PlatoonPattern::Process(
   ADEBUG << "Current scenario: "
          << pnc::ScenarioType_Name(current_scenario_->scenario_type())
          << ", new scenario: " << pnc::ScenarioType_Name(scenario_type);
-
+  UpdatePlanningInternal(scenario_type);
   if (current_scenario_->scenario_type() != scenario_type) {
     current_scenario_ =
         ScenarioFactory::CreateScenario(scenario_type, internal_);

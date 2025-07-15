@@ -887,7 +887,9 @@ void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajectory_pb) {
     ptr_trajectory_pb->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
   } else if (scenario_status.scenario_type() ==
-             pnc::ScenarioType::EMERGENCY_STOP) {
+                 pnc::ScenarioType::EMERGENCY_STOP ||
+             scenario_status.scenario_type() ==
+                 pnc::ScenarioType::EMERGENCY_PULL_OVER) {
     ptr_trajectory_pb->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_MRC_MODE);
   }
