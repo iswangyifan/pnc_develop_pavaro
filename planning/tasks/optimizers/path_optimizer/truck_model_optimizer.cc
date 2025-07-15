@@ -944,13 +944,18 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   tractor_ocp_qps_[0].idxbx = {0, 1, 2};
   tractor_ocp_qps_[0].lbx = init_state_;
   tractor_ocp_qps_[0].ubx = init_state_;
+  bool is_lane_borrow = internal_->planning_status().has_lane_borrow_status() &&
+      internal_->planning_status().lane_borrow_status().is_in_lane_borrow_scenario();
+  bool is_lane_shift = internal_->planning_status().has_lateral_shift_status() && 
+      internal_->planning_status().lateral_shift_status().type() != LateralShiftStatus::NONE;
   
   if ((internal_->planning_status().scenario_status().scenario_type() !=
            pnc::ScenarioType::PLATOON  && 
        lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) ||
       (internal_->planning_status().scenario_status().scenario_type() ==
            pnc::ScenarioType::PLATOON &&
-       lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE)) {
+       lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) ||
+       is_lane_borrow) {
     for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
       std::pair<double, double> bound = 
           CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
@@ -981,6 +986,22 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
         l_ub = 0.01;
         lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
         lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+      }
+
+      if (is_lane_shift && internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::LEFT) {
+        if (init_state_(0) > internal_->planning_status().lateral_shift_status().distance_m()) {
+          l_lb = internal_->planning_status().lateral_shift_status().distance_m() - 0.01;
+        } else {
+          l_ub = internal_->planning_status().lateral_shift_status().distance_m() + 0.01;
+        }
+      }
+
+      if (is_lane_shift && internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::RIGHT) {
+        if (init_state_(0) > -internal_->planning_status().lateral_shift_status().distance_m()) {
+          l_lb = -internal_->planning_status().lateral_shift_status().distance_m() - 0.01;
+        } else {
+          l_ub = -internal_->planning_status().lateral_shift_status().distance_m() + 0.01;
+        }
       }
     
       tractor_ocp_qps_[i].Zl = Zl_opl_;
