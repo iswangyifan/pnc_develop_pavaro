@@ -245,15 +245,18 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   double ego_speed = truck_state.tractor_state().linear_velocity();
   double leader_speed = LeadVehicle::Instance()->speed();
   double speed_difference = (leader_speed - ego_speed) * 3.6;
-  double front_bumper_distance = leader_end_s - ego_end_s;
   double inter_distance = leader_start_s - ego_end_s;
+  if (ego_xy.x() > leader_xy.x()) {
+    inter_distance = leader_xy.x() - ego_xy.x();
+  }
+  ADEBUG << "ego_x: " << ego_xy.x() << ", leader_x: " << leader_xy.x();
 
   double time_headway = 0.0;
   if (ego_speed >= pnc::TruckConfigProvider::GetConfig()
                        .tractor_config()
                        .max_abs_speed_when_stopped()) {
     time_headway =
-        (leader_start_s - ego_end_s - FLAGS_default_following_safe_distance) /
+        (inter_distance - FLAGS_default_following_safe_distance) /
         ego_speed;
   }
   time_headway = std::max(0.0, time_headway);
@@ -292,7 +295,6 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   ADEBUG << "time_headway: " << time_headway
          << ", speed_difference: " << speed_difference
          << ", heading_difference: " << heading_difference
-         << ", front_bumper_distance: " << front_bumper_distance
          << ", inter_distance: " << inter_distance
          << ", is_in_same_lane: " << is_in_same_lane
          << ", has_blocking_obstacles: " << has_blocking_obstacles;
