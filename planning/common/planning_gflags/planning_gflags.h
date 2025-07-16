@@ -144,6 +144,8 @@ DECLARE_bool(use_lane_center_line_follow_social_vehicle);
 DECLARE_bool(enable_trajectory_stitcher_for_vehicle_follow);
 DECLARE_bool(enable_vehicle_follow_scenario);
 
+DECLARE_bool(set_current_lane_mark_invalid);
+
 // mass
 DECLARE_bool(is_fully_loaded);
 

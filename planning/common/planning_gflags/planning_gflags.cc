@@ -206,6 +206,8 @@ DEFINE_bool(use_lane_center_line_follow_social_vehicle, false, "use lane center 
 DEFINE_bool(enable_trajectory_stitcher_for_vehicle_follow, true, "enable trajectory stitcher for vehicle follow");
 DEFINE_bool(enable_vehicle_follow_scenario, true, "enable vehicle follow scenario");
 
+DEFINE_bool(set_current_lane_mark_invalid, false, "set current lane mark invalid");
+
 // mass
 DEFINE_bool(is_fully_loaded, false, "Is the vehicle fully loaded?");
 

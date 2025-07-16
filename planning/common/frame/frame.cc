@@ -747,7 +747,8 @@ bool Frame::PulloverSignalByPanel() const {
 }
 
 bool Frame::IsCurrentLaneMarkingValid() const {
-  if (cur_reference_line_info_ == nullptr) {
+  if (cur_reference_line_info_ == nullptr ||
+      FLAGS_set_current_lane_mark_invalid) {
     return false;
   }
   if (cur_reference_line_info_->reference_line().left_lane_marking_quality() ==
