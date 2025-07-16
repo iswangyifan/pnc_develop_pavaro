@@ -483,24 +483,51 @@ void LeadVehicle::set_prediction_trajectory() {
   
   // setter
   int num = static_cast<int>(info_.prediction_trajectory().size());
-  num = std::max(0, num - 1);
   prediction_trajectroy_.resize(num);
   prediction_.resize(num);
 
+  pnc::LocalizePose from;
+  pnc::LocalizePose to;
+  from.x = prediction_localize_.x();
+  from.y = prediction_localize_.y();
+  from.heading = prediction_localize_.theta();
+  to.x = origin_.x();
+  to.y = origin_.y();
+  to.heading = ego_heading_;
+  pnc::PathPoint point;
   for (int i = 0; i < num; ++i) {
-    prediction_[i] = info_.prediction_trajectory()[i + 1];
-    double x = info_.prediction_trajectory()[i + 1].path_point().x();
-    double y = info_.prediction_trajectory()[i + 1].path_point().y();
-    double theta = info_.prediction_trajectory()[i + 1].path_point().theta();
+    double x = info_.prediction_trajectory()[i].path_point().x();
+    double y = info_.prediction_trajectory()[i].path_point().y();
+    double theta = info_.prediction_trajectory()[i].path_point().theta();
     if (!FLAGS_use_utm_coordinate) {
       pnc::TransformVehicleToLocalCoord(
-          origin_.x(), origin_.y(), ego_heading_,
-          &x, &y, &theta);
+          prediction_localize_.x(), prediction_localize_.y(),
+          prediction_localize_.theta(), &x, &y, &theta);
     }
-    prediction_trajectroy_[i].set_s(info_.prediction_trajectory()[i + 1].path_point().s());
     prediction_trajectroy_[i].set_x(x);
     prediction_trajectroy_[i].set_y(y);
     prediction_trajectroy_[i].set_theta(theta);
+    if (i == 0) {
+      prediction_trajectroy_[i].set_s(0.0);
+    } else {
+      prediction_trajectroy_[i].set_s(
+          prediction_trajectroy_[i - 1].s() +
+          std::hypot(x - prediction_trajectroy_[i - 1].x(),
+                     y - prediction_trajectroy_[i - 1].y()));
+    }
+    ADEBUG << "prediction_trajectroy_ , i: " << i << ", x: " << x << ", y: " << y;
+
+    point.set_x(info_.prediction_trajectory()[i].path_point().x());
+    point.set_y(info_.prediction_trajectory()[i].path_point().y());
+    point.set_theta(info_.prediction_trajectory()[i].path_point().theta());
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::PathPointPropagate(from, to, &point);
+    }
+    prediction_[i] = info_.prediction_trajectory()[i];
+    prediction_[i].mutable_path_point()->set_s(prediction_trajectroy_[i].s());
+    prediction_[i].mutable_path_point()->set_x(point.x());
+    prediction_[i].mutable_path_point()->set_y(point.y());
+    prediction_[i].mutable_path_point()->set_theta(point.theta());
   }
 }
 
@@ -1054,8 +1081,8 @@ void LeadVehicle::PolynomialPathFromCartesian() {
     lead_theta_in_ego = histroy_trajectory_.front().theta();
   }
   pnc::TransformLocalToVehicleCoord(
-      prediction_localize_.x(), prediction_localize_.y(),
-      prediction_localize_.theta(), &lead_x_in_ego, &lead_y_in_ego,
+      origin_.x(), origin_.y(),
+      ego_heading_, &lead_x_in_ego, &lead_y_in_ego,
       &lead_theta_in_ego);
   ADEBUG << "lead_x_in_ego: " << lead_x_in_ego
          << ", lead_y_in_ego: " << lead_y_in_ego
@@ -1079,15 +1106,15 @@ void LeadVehicle::PolynomialPathByDubins() {
 
   double ego_x = 0.0;
   double ego_y = 0.0;
-  double ego_theta = pnc::NormalizeAngle(prediction_localize_.theta());
+  double ego_theta = pnc::NormalizeAngle(ego_heading_);
 
   double lead_theta = pnc::NormalizeAngle(current_localize_.theta());
   double q0[] = {ego_x, ego_y, ego_theta};
-  double q1[] = {current_localize_.x() - prediction_localize_.x(),
-                 current_localize_.y() - prediction_localize_.y(), lead_theta};
+  double q1[] = {current_localize_.x() - origin_.x(),
+                 current_localize_.y() - origin_.y(), lead_theta};
   if (use_history_data_) {
-    q1[0] = histroy_trajectory_.front().x() - prediction_localize_.x();
-    q1[1] = histroy_trajectory_.front().y() - prediction_localize_.y();
+    q1[0] = histroy_trajectory_.front().x() - origin_.x();
+    q1[1] = histroy_trajectory_.front().y() - origin_.y();
     q1[2] = histroy_trajectory_.front().theta();
   }
   pnc::dubins::DubinsPath path;
@@ -1367,7 +1394,7 @@ bool LeadVehicle::GenerateReferencePoints(
   double sampled_end_s;
   double seg_length = 5.0;
   double weight_position = 0.01;
-  ChangeFitParams(&weight_position, &seg_length);
+  // ChangeFitParams(&weight_position, &seg_length);
   AERROR << "seg_length, weight_position: " << seg_length << ", " << weight_position;
   SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
 
@@ -1514,7 +1541,7 @@ void LeadVehicle::SmoothPointsSample(
     sampled_points_length = s_vec->back();
   }
 
-  if (!histroy_trajectory_.empty() && !x_vec->empty() && !y_vec->empty()) {
+  if (!histroy_trajectory_.empty() && !x_vec->empty() && !y_vec->empty() && use_history_data_) {
     sampled_points_length +=
         std::hypot(histroy_trajectory_.at(0).x() - origin_.x() - x_vec->back(),
                    histroy_trajectory_.at(0).y() - origin_.y() - y_vec->back());
@@ -1791,20 +1818,34 @@ void LeadVehicle::CreateObstacle() {
   Vec2d center(current_localize_.x(), current_localize_.y());
   double theta = current_localize_.theta();
   if (!FLAGS_use_utm_coordinate) {
-    center.set_x(current_path_point_.x());
-    center.set_y(current_path_point_.y());
-    theta = current_path_point_.theta();
+    pnc::LocalizePose from;
+    pnc::LocalizePose to;
+    from.x = prediction_localize_.x();
+    from.y = prediction_localize_.y();
+    from.heading = prediction_localize_.theta();
+    to.x = origin_.x();
+    to.y = origin_.y();
+    to.heading = ego_heading_;
+    pnc::PathPoint point;
+    point.set_x(current_path_point_.x());
+    point.set_y(current_path_point_.y());
+    point.set_theta(current_path_point_.theta());
+    pnc::PathPointPropagate(from, to, &point);
+
+    center.set_x(point.x());
+    center.set_y(point.y());
+    theta = point.theta();
   }
   box_ = pnc::Box2d(
       center.x(), center.y(), theta, length_, width_);
   
-  int num = static_cast<int>(info_.prediction_trajectory_size());
-  std::vector<TrajectoryPoint> prediction_trajectroy;
-  for (int i = 1; i < num; ++i) {
-    prediction_trajectroy.push_back(info_.prediction_trajectory(i));
-  }
+  // int num = static_cast<int>(info_.prediction_trajectory_size());
+  // std::vector<TrajectoryPoint> prediction_trajectroy;
+  // for (int i = 1; i < num; ++i) {
+  //   prediction_trajectroy.push_back(info_.prediction_trajectory(i));
+  // }
   obstacle_ptr_ = std::move(Obstacle::CreateObstacle(
-      id_, speed_, accelerate_, box_, prediction_trajectroy, maneuver_type_, true));
+      id_, speed_, accelerate_, box_, prediction_, maneuver_type_, true));
 }
 
 bool LeadVehicle::IsOvertakeLeadVehicle(
