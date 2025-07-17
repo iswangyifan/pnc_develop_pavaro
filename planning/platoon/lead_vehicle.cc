@@ -406,7 +406,7 @@ void LeadVehicle::set_current_localize() {
 
     // shift position from center to tractor back axle
     constexpr double shift_dis = 2.535;
-    if (message_source_ == 2) {
+    if (message_source_ == 2 && is_trailer_towing()) {
       x = x + shift_dis * cos(theta);
       y = y + shift_dis * sin(theta);
     }
