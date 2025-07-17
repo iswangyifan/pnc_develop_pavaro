@@ -515,7 +515,6 @@ void LeadVehicle::set_prediction_trajectory() {
           std::hypot(x - prediction_trajectroy_[i - 1].x(),
                      y - prediction_trajectroy_[i - 1].y()));
     }
-    ADEBUG << "prediction_trajectroy_ , i: " << i << ", x: " << x << ", y: " << y;
 
     point.set_x(info_.prediction_trajectory()[i].path_point().x());
     point.set_y(info_.prediction_trajectory()[i].path_point().y());
