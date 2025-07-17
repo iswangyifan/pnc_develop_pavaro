@@ -1368,11 +1368,11 @@ void LeadVehicle::PolynomialPathFromFrenet(
 void LeadVehicle::ChangeFitParams(
     double* const weight, double* const seg_length) {
   constexpr double kSpeedMin = 40.0; // kph
-  constexpr double kSpeedMax = 85.0; // kph
+  constexpr double kSpeedMax = 90.0; // kph
   constexpr double kWeightMin = 0.0001; 
   constexpr double kWeightMax = 0.01; 
   constexpr double kLengthMin = 5.0; 
-  constexpr double kLengthMax = 30.0; 
+  constexpr double kLengthMax = 40.0; 
   double v = pnc::TruckStateProvider::speed();
   double ratio = (v * 3.6 - kSpeedMin) / (kSpeedMax - kSpeedMin);
   double w = kWeightMax * (1 - ratio) + kWeightMin * ratio;
@@ -1393,7 +1393,7 @@ bool LeadVehicle::GenerateReferencePoints(
   double sampled_end_s;
   double seg_length = 5.0;
   double weight_position = 0.01;
-  // ChangeFitParams(&weight_position, &seg_length);
+  ChangeFitParams(&weight_position, &seg_length);
   AERROR << "seg_length, weight_position: " << seg_length << ", " << weight_position;
   SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
 
