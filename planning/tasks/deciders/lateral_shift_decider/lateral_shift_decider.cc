@@ -433,7 +433,11 @@ bool LateralShiftDecider::IsNeedPayAttention(
     ADEBUG << "Obstalce is out of attention range: " << attention_distance 
            << "s, with difference direction.";
   } else if (obstacle.id() == target_id_ && 
-             adc_frenet_start_s_ - obj_sl_boundary.end_s() < task_config_.keep_shift_distance()) {
+             ((ego_v > obj_v && adc_frenet_start_s_ - obj_sl_boundary.end_s() <
+                                    task_config_.keep_shift_distance()) ||
+              (ego_v <= obj_v &&
+               adc_frenet_end_s_ > obj_sl_boundary.start_s() -
+                                       task_config_.keep_shift_distance()))) {
     return true;
   }
   return false;
