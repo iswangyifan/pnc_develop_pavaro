@@ -387,16 +387,16 @@ bool LateralShiftDecider::IsNeedPayAttention(
   }
   
   bool same_direction = true;
-  if (obstacle.HasTrajectory()) {
-    double obstacle_moving_direction =
-        obstacle.trajectory().trajectory_point(0).path_point().theta();
-    const auto vehicle_state =
-        reference_line_info.truck_state().tractor_state();
-    double vehicle_moving_direction = vehicle_state.heading();
-    double heading_difference = std::fabs(pnc::NormalizeAngle(
-        obstacle_moving_direction - vehicle_moving_direction));
-    same_direction = heading_difference < (M_PI / 2.0);
-  }
+  
+  double obstacle_moving_direction = obstacle.perception_obstacle().heading();
+  const auto vehicle_state = reference_line_info.truck_state().tractor_state();
+  double vehicle_moving_direction = vehicle_state.heading();
+  double heading_difference = std::fabs(pnc::NormalizeAngle(
+      obstacle_moving_direction - vehicle_moving_direction));
+  ADEBUG << "obstacle_moving_direction: " << obstacle_moving_direction
+         << ", vehicle_moving_direction: " << vehicle_moving_direction
+         << ", heading_difference: " << heading_difference;
+  same_direction = heading_difference < (M_PI / 2.0);
 
   const double ego_v = adc_speed_;
   const double obj_v = obstacle.speed();
