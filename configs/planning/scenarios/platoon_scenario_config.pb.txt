@@ -19,7 +19,7 @@ stage_config: {
     task_type: LATERAL_SHIFT_DECIDER
     lateral_shift_decider_config {
       enabled: true
-      safe_count: 100
+      safe_count: 30
       lateral_shift_distance_max: 0.4
     }
   }
