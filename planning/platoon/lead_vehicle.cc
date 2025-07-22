@@ -2409,9 +2409,13 @@ bool LeadVehicle::IsNeedUseHistoryData(
     return true;
   }
 
-  if (!is_on_highway_) {
+  if (message_source_ == 2) {
     return true;
   }
+
+  // if (!is_on_highway_) {
+  //   return true;
+  // }
 
   // double time_headway = CalculaterTimeHeadway();
   // if (time_headway > 0.0 && time_headway < 10.0 ) {
