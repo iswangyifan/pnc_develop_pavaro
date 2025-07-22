@@ -1667,11 +1667,9 @@ void LeadVehicle::SetReferenceLineProperties(
   reference_line->set_right_lane_id("");
 
   // Width infos
-  if (has_map) {
-    reference_line->set_lane_width(3.8);
-  } else {
-    reference_line->set_lane_width(4.0);
-  }
+  (void)has_map;
+  reference_line->set_lane_width(3.8);
+
   reference_line->set_left_road_width(reference_line->lane_width() / 2);
   reference_line->set_right_road_width(reference_line->lane_width() / 2);
 
