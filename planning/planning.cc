@@ -648,13 +648,13 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     } else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_LEFT_TURN_AREA) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
-    } else if (cur_reference_line_info->reference_line().lane_type() ==
+    } /* else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_ON_RAMP) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
     } else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_OFF_RAMP) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
-    }
+    } */
   }
 
   const auto& steer_info = frame_->GetSteerInfo();

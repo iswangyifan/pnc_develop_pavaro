@@ -464,6 +464,11 @@ double LateralShiftDecider::CalculateShiftDistances(
               (type == LateralShiftStatus::LEFT && IsADCInLeftMostLane()))
                  ? (lane_width - adc_width - 0.1)
                  : 0.05;
+  } else {
+    buffer = ((type == LateralShiftStatus::RIGHT && IsADCInRightMostLane()) ||
+              (type == LateralShiftStatus::LEFT && IsADCInLeftMostLane()))
+                 ? (lane_width - adc_width - 0.2)
+                 : 0.05;
   }
   shift_distance = std::fmin(shift_distance, lane_width - adc_width - buffer);
 

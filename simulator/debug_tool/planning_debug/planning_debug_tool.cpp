@@ -2748,6 +2748,7 @@ void DebugTool::HandlePoseHistory() {
   is_ego_vailed_ = true;
   if (lead_vehicle_ == nullptr) {
     is_lead_vailed_ = false;
+    lv_pose_his_.clear();
     return;
   }
 
