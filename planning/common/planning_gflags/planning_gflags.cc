@@ -174,6 +174,8 @@ DEFINE_double(longitudinal_safe_distance, 5,
               ", longitudinal safe distance, unit: m.");
 DEFINE_double(longitudinal_follow_time_gap, 2.5,
               "longitudinal time gap between vehicles in follow, unit: s.");
+DEFINE_double(longitudinal_follow_time_gap_tolerance, 0.5,
+              "longitudinal time gap tolerance between vehicles in follow, unit: s.");
 DEFINE_double(temparory_stop_time_for_epb_threshold, 120, 
               "temparory stop time threshold time for epb");
 DEFINE_double(temparory_stop_time_for_emergency_light_threshold, 20, 

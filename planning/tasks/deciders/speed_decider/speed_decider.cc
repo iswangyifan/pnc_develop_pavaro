@@ -1313,6 +1313,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // time headway and safety distance
   double thw = FLAGS_longitudinal_follow_time_gap;
   double safe_distance = FLAGS_longitudinal_safe_distance;
+  double thw_tolerance = FLAGS_longitudinal_follow_time_gap_tolerance;
   if (params.leading_vehicle != nullptr && params.leading_vehicle->is_lead_vehicle()) {
     thw = PlatoonInstruction::Instance()->command().time_headway();
     safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
@@ -1424,10 +1425,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           v * thw + v_factor * v * (v - v_obs) / 
           (2 * std::sqrt(params.max_acceleration * params.soft_deceleration) + kEpsilon));
       double s_desired_max = safe_distance + std::fmax(0.0,
-          v * (thw + 0.5) + v_factor * v * (v - v_obs) / 
+          v * (thw + thw_tolerance) + v_factor * v * (v - v_obs) / 
           (2 * std::sqrt(params.max_acceleration * params.soft_deceleration) + kEpsilon));
       double s_desired_min = safe_distance + std::fmax(0.0,
-          v * (thw - 0.5) + v_factor * v * (v - v_obs) / 
+          v * (thw - thw_tolerance) + v_factor * v * (v - v_obs) / 
           (2 * std::sqrt(params.max_acceleration * params.soft_deceleration) + kEpsilon));
       if (i % 10 == 0) {
         // ADEBUG << "safe_distance, v * thw, v_factor, s_other: " 
