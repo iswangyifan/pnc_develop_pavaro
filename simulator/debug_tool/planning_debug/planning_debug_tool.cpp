@@ -2609,6 +2609,9 @@ void DebugTool::PublishChassisOverlayText() {
       << "\n"
       << "Maneuver: " << maneuver
       << "\n";
+    if (v2v_lead_veh_loc_) {
+      chassis_ss << "global state: " + std::to_string(int(v2v_lead_veh_loc_->global_localize_state)) + "\n";
+    }
   } else if (v2v_lead_veh_loc_) {
     double speed = v2v_lead_veh_loc_->local_localize_result.velocity_in_vehicle.x;
     double acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
