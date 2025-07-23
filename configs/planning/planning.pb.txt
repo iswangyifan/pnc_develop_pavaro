@@ -2,7 +2,7 @@ default_task_config: {
   task_type: LATERAL_SHIFT_DECIDER
   lateral_shift_decider_config {
     enabled: true
-    lat_safe_buff: 0.8
+    lat_safe_buff: 0.6
     forward_check_distance: 150
     default_lane_width: 3.75
     forward_detection_zone_min: 20.0
