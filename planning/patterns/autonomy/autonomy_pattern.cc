@@ -92,12 +92,19 @@ Pattern::Status AutonomyPattern::Process(
   bool is_current_ref_line_usable = IsCurReferenceLineUsable(frame);
   ADEBUG << "is_current_lane_valid: " << is_current_lane_valid
          << ", is_current_ref_line_usable: " << is_current_ref_line_usable;
+  if ((!is_current_lane_valid || !is_current_ref_line_usable) && !TargetVehicle::Instance()->has_target_vehicle()) {
+    emergency_counter_++;
+  } else {
+    emergency_counter_ = 0;
+  }
+  constexpr int emergency_counter_thres = 2;
+
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
       if (!is_current_lane_valid || !is_current_ref_line_usable) {
         if (TargetVehicle::Instance()->has_target_vehicle()) {
           scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
-        } else {
+        } else if (emergency_counter_ > emergency_counter_thres) {
           scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
         }
       }
@@ -110,7 +117,7 @@ Pattern::Status AutonomyPattern::Process(
     case pnc::ScenarioType::VEHICLE_FOLLOW:
       if (is_current_lane_valid && is_current_ref_line_usable) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-      } else if (!TargetVehicle::Instance()->has_target_vehicle()) {
+      } else if (emergency_counter_ > emergency_counter_thres) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {

@@ -902,7 +902,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
       internal_->planning_status().lane_change_status().turn_signal() != 
           pnc::TurnSignal::TURN_NONE) {
     tractor_Q_(2, 2) = weights_.kappa();
-    tractor_R_(0, 0) = weights_.dkappa() * 10.0;
+    tractor_R_(0, 0) = weights_.dkappa() * 5.0;
   }
   // tractor_q_[1] = -weights_.theta() * target_theta_error_;
   // AERROR << "weight l: " << weights_.l() * l_convergence_rate 

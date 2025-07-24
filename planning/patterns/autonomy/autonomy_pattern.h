@@ -32,6 +32,7 @@ class AutonomyPattern : public Pattern {
 
  private:
   bool IsCurReferenceLineUsable(Frame* const frame);
+  int emergency_counter_ = 0;
 };
 
 } // namespace planning
