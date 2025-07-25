@@ -1272,14 +1272,14 @@ void DebugTool::PredictionLeadVehicleCallback(
   lead_vehicle_id = int(99990) + psm_state_->self_state.vehicle_pos - 1;
   
   perception_em_msgs::msg::PredictionLeadVehicle msg;
-  bool find = false;
+  find_lead_vehicle_ = false;
   for (const auto& lead_vehicle : msg_ptr->prediction_lead_vehicle) {
     if (lead_vehicle_id == lead_vehicle.id) {
       msg = lead_vehicle;
-      find = true;
+      find_lead_vehicle_ = true;
     }
   }
-  if (!find) {
+  if (!find_lead_vehicle_) {
     lead_vehicle_marker_pub_->publish(marker_array);
     return;
   }
@@ -2749,7 +2749,7 @@ void DebugTool::PublishRouting() {
 void DebugTool::HandlePoseHistory() {
   is_lead_vailed_ = true;
   is_ego_vailed_ = true;
-  if (lead_vehicle_ == nullptr) {
+  if (lead_vehicle_ == nullptr || !find_lead_vehicle_) {
     is_lead_vailed_ = false;
     lv_pose_his_.clear();
     return;

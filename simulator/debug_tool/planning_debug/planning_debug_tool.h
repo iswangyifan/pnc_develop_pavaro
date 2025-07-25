@@ -552,6 +552,7 @@ class DebugTool : public rclcpp::Node {
 
   bool is_lead_vailed_;
   bool is_ego_vailed_;
+  bool find_lead_vehicle_;
   std::vector<PoseInfo> lv_pose_his_;
   std::vector<PoseInfo> ego_pose_his_;
   std::vector<SpeedInfo> lv_speed_his_;
