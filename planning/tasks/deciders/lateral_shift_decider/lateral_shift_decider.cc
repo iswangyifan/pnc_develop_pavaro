@@ -283,6 +283,13 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       continue;
     }
 
+    if ((obstacle->is_static() || obstacle->speed() < pnc::kMathEpsilon) &&
+        internal_->planning_status().scenario_status().scenario_type() ==
+            pnc::ScenarioType::PLATOON) {
+      ADEBUG << "Skip static obstacle in platooning scenario";
+      continue;
+    }
+
     // bool is_obstacle_after_right_turn = IsObstacleAfterRightTurn(obj_sl_boundary);
     // ADEBUG << (is_obstacle_after_right_turn ? "Obstacle In or After Right Turn." 
     //                                         : "Obstacle Not In or After Right Turn.");
