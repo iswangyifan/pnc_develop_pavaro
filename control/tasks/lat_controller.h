@@ -176,11 +176,19 @@ class LatController : public Task {
   KalmanFilter heading_angle_kalman_filter_;
   bool is_observer_initialized_ = false;
 
+  double heading_error_before_ = 0.0;
+  double theta_bias_ = 0.0;
+
   // csv
   bool enable_csv_ = false;
 
   // yaw rate
+  pnc::SecondOrderLowPassFilter yaw_rate_error_filter_;
+  pnc::MeanFilter yaw_rate_error_mean_filter_;
   PIDController yaw_rate_pid_controller_;
+
+  double prev_steer_angle_raw_ = 0.0;
+  double prev_yaw_rate_error_ = 0.0;
 
   double kappa_lateral_gain_ = 0.0;
   bool is_first_lane_change_ = true;
