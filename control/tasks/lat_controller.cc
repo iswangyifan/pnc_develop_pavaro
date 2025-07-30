@@ -390,6 +390,16 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       v_temp * v_temp);
   ADEBUG << "wheel_base_: " << wheel_base_;
 
+  // yaw_rate control
+  double vehicle_mass_curr = injector_->vehicle_mass();
+  vehicle_mass_curr = std::min(vehicle_mass_curr, 40000.0);
+  double vehicle_mass_diff = vehicle_mass_curr - 17000;
+  vehicle_mass_diff = std::max(vehicle_mass_diff, 0.0);
+  double vehicle_mass_factor = vehicle_mass_diff / (40000 - 17000);
+  vehicle_mass_factor = pnc::Clamp(vehicle_mass_factor, 0.3, 1.0);
+  vehicle_mass_factor = std::round(vehicle_mass_factor * 10) / 10;
+  yaw_rate_pid_controller_.SetP(vehicle_mass_factor);
+
   // real steer angle
   real_steering_angle_ =
       local_view.chassis_info->steer_info().steer_angle_actual() / steer_ratio_;

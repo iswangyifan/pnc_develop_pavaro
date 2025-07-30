@@ -29,6 +29,10 @@ public:
 
     void SetIntegratorHold(bool hold);
 
+    void SetP(const double &kp) {
+      kp_ = kp;
+    }
+
 protected:
     double kp_ = 0.0;
     double ki_ = 0.0;
