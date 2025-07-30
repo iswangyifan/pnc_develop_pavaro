@@ -100,6 +100,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "yaw_rate,"
                           << "cal_yaw_rate,"
                           << "e_yaw_rate,"
+                          << "e_yaw_rate_diff,"
                           << "delta_yaw_rate(deg),"
                           << "delta_yaw_e2_ss(deg),"
                           << std::endl;
@@ -481,13 +482,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double yaw_rate_error = yaw_rate - yaw_rate_ref;
   // yaw_rate_error = yaw_rate_error_filter_.Filter(yaw_rate_error);
   yaw_rate_error = yaw_rate_error_mean_filter_.Update(yaw_rate_error);
-  double alpha = 0.5;
-  yaw_rate_error = alpha * yaw_rate_error + (1 - alpha) * prev_yaw_rate_error_;
+  // double alpha = 0.5;
+  // yaw_rate_error = alpha * yaw_rate_error + (1 - alpha) * prev_yaw_rate_error_;
+  yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.01, 0.01);
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
   steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -5.0, 5.0);
   debug->set_lateral_error_rate(steer_angle_yaw_rate * 57.3 * 24.8);
-  prev_yaw_rate_error_ = yaw_rate_error;
 
   // dead control
   double dead_threshold = 2.5 / 57.3 / 24.8;
@@ -569,10 +570,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << yaw_rate << ", "
                           << yaw_rate_ref << ", "
                           << yaw_rate_error << ", "
+                          << (yaw_rate_error - prev_yaw_rate_error_) / 0.01 << ", "
                           << steer_angle_yaw_rate * 57.3 * 24.8 << ", "
                           << steer_angle_e2_ss * 57.3 * 24.8 << ", "
                           << std::endl;
   }
+
+  prev_yaw_rate_error_ = yaw_rate_error;
 
   return true;
 }
