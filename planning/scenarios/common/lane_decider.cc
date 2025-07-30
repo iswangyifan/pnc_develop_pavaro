@@ -3028,8 +3028,21 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
   }
   if (cur_refrence_line_info) {
     std::string ego_lane_id = cur_refrence_line_info->reference_line().id();
-    if (leader_lane_id == "" ||
-        leader_lane_id == ego_lane_id) {
+
+    pnc::Vec2d leader_xy(LeadVehicle::Instance()
+                             ->obstacle_ptr()
+                             ->perception_obstacle()
+                             .position()
+                             .x(),
+                         LeadVehicle::Instance()
+                             ->obstacle_ptr()
+                             ->perception_obstacle()
+                             .position()
+                             .y());
+    pnc::SLPoint leader_sl;
+    cur_refrence_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
+
+    if (leader_lane_id == "" || leader_lane_id == ego_lane_id) {
       return true;
     } else {
       if (RoadTopologyHelper::Instance()->IsOverlap(leader_lane_id,
@@ -3040,11 +3053,28 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
             overlap_type == OverlapInfo::Type::KCross) {
           return true;
         }
+        if (overlap_type == OverlapInfo::Type::kSplit) {
+          auto reference_line_infos = frame->GetReferenceLineInfos();
+          std::list<std::shared_ptr<ReferenceLineInfo>>::iterator leader_iter =
+              std::find_if(
+                  reference_line_infos.begin(), reference_line_infos.end(),
+                  [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                    return ref->reference_line().id() == leader_lane_id;
+                  });
+          if (leader_iter != reference_line_infos.end()) {
+            pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
+                                frame->planning_start_point().path_point().y()};
+            pnc::SLPoint truck_sl;
+            (*leader_iter)->reference_line().XYToSL(truck_xy, &truck_sl);
+            if (RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id,
+                                                           truck_sl_.s()) &&
+                RoadTopologyHelper::Instance()->HasOverlap(leader_lane_id,
+                                                           truck_sl.s())) {                                          
+              return true;
+            }
+          }
+        }
       }
-      pnc::Vec2d leader_xy(LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle().position().x(),
-        LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle().position().y());
-      pnc::SLPoint leader_sl;
-      cur_refrence_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
       if (std::fabs(truck_sl_.l() - leader_sl.l()) < 2.0) {
         return true;
       }
