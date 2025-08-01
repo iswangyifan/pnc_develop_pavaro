@@ -138,6 +138,7 @@ DECLARE_bool(use_leader_history_data);
 DECLARE_bool(use_quintic_curve_for_leader_vehicle);
 DECLARE_bool(prioritize_follow_leader_reference_line_in_platoon);
 DECLARE_bool(prioritize_follow_social_vehicle_in_autonomy);
+DECLARE_double(leader_vehicle_center_to_tractor_back_axle_distance);
 
 // social vehicle following
 DECLARE_bool(force_follow_social_vehicle);
