@@ -3136,8 +3136,15 @@ void LaneDecider::FindLeaderTargetLaneId() {
   auto iter = std::find(lane_ids.begin(), lane_ids.end(),
                         leader_lane_id_before_lane_change);
   if (iter == lane_ids.end()) {
-    leader_target_lane_id_ = "";
-    return;
+    ADEBUG << "cannot find leader_lane_id_before_lane_change, use current "
+              "leader lane id";
+    iter = std::find(lane_ids.begin(), lane_ids.end(),
+                     LeadVehicle::Instance()->lane_id());
+    if (iter == lane_ids.end()) {
+      ADEBUG << "cannot find leader_lane_id";
+      leader_target_lane_id_ = "";
+      return;
+    }
   }
   pnc::TurnSignal leader_change_direction =
         LeadVehicle::Instance()->lane_change_direction();
