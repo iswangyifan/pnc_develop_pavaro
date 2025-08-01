@@ -201,6 +201,7 @@ DEFINE_bool(use_leader_history_data, true, "use leader history trajectory");
 DEFINE_bool(use_quintic_curve_for_leader_vehicle, true, "use quintic curve for leader vehicle");
 DEFINE_bool(prioritize_follow_leader_reference_line_in_platoon, true, "prioritize following leader vehicle reference line in platoon pattern");
 DEFINE_bool(prioritize_follow_social_vehicle_in_autonomy, true, "prioritize following social vehicle in autonomy pattern");
+DEFINE_double(leader_vehicle_center_to_tractor_back_axle_distance, 2.535, "leader vehicle's center to tractor back axle distance, m. Mainly depends on the length of its trailer");
 
 // social vehicle following
 DEFINE_bool(force_follow_social_vehicle, false, "force follow social vehicle");
