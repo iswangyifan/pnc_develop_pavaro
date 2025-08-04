@@ -2585,6 +2585,15 @@ void DebugTool::PublishChassisOverlayText() {
       trun_signal = "Right";
     }
 
+    std::string leader_trailer_status = "";
+    if (lead_vehicle_->pred_v2v_hmi_veh_conf.towing == 0) {
+      leader_trailer_status = "invalid";
+    } else if (lead_vehicle_->pred_v2v_hmi_veh_conf.towing == 1) {
+      leader_trailer_status = "joined";
+    } else if (lead_vehicle_->pred_v2v_hmi_veh_conf.towing == 2) {
+      leader_trailer_status = "not joined";
+    }
+
     chassis_ss 
       << "Lead Vehicle Info (Predicition)" 
       << "\n"
@@ -2605,7 +2614,7 @@ void DebugTool::PublishChassisOverlayText() {
       << "\n"
       << "message source: " << int(lead_vehicle_->prediction_obstacle.perception_obstacle.message_source)
       << "\n"
-      << "TurnSignal: " << trun_signal
+      << "TurnSignal: " << trun_signal << ", Trailer: " << leader_trailer_status
       << "\n"
       << "Maneuver: " << maneuver
       << "\n";
