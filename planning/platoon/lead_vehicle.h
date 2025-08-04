@@ -196,6 +196,10 @@ class LeadVehicle {
     return is_valided_;
   }
 
+  bool is_acc_invalid() const {
+    return is_acc_invalid_;
+  }
+
   LocalizationPose current_localize() const {
     return current_localize_;
   }
@@ -570,6 +574,8 @@ class LeadVehicle {
 
   bool is_on_highway_ = false;
   bool use_history_data_ = false;
+
+  bool is_acc_invalid_ = false;
 
  private:
   LeadVehicle() {}

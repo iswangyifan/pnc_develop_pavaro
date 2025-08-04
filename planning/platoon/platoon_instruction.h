@@ -10,6 +10,7 @@
 #include "common/math/math_utils.h"
 #include "platoon.pb.h"
 #include "lead_vehicle.pb.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace planning {
@@ -30,11 +31,21 @@ class PlatoonInstruction {
                               ? platoon_state.target_speed() / 3.6
                               : FLAGS_default_cruise_speed;
     command_.set_target_speed(target_speed);
+
+    double v_ego = pnc::TruckStateProvider::speed();
+    const double v_ego_min = 5;
+    const double v_ego_max = 10;
+    v_ego = pnc::Clamp(v_ego, v_ego_min, v_ego_max);
+    double v_ego_factor = 
+      (v_ego - v_ego_min) / (v_ego_max - v_ego_min);
+    v_ego_factor = pnc::Clamp(v_ego_factor, 0.0, 1.0);
+
     command_.set_min_safe_following_distance(
         FLAGS_default_following_safe_distance);
     double time_headway = pnc::Clamp(platoon_state.time_headway(),
                                      FLAGS_min_following_time_headway,
                                      FLAGS_max_following_time_headway);
+    time_headway = time_headway * v_ego_factor;
     command_.set_time_headway(time_headway);
     command_.set_ego_vehicle_id(platoon_state.vehicle_id());
     command_.set_ego_position_in_platoon(platoon_state.vehicle_pos());
@@ -64,7 +75,8 @@ class PlatoonInstruction {
            << ", ego_id: " << command_.ego_vehicle_id()
            << ", ego_pos: " << command_.ego_position_in_platoon()
            << ", lane_change_direction: " << command_.lane_change_direction()
-           << ", emergency_light: " << command_.emergency_light();
+           << ", emergency_light: " << command_.emergency_light()
+           << ", v_ego_factor: " << v_ego_factor;
   }
 
   const PlatoonCommand command() const {

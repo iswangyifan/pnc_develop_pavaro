@@ -1189,8 +1189,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // a_obs = a_obs_mean_filter_.Update(a_obs); // 不需要，该值需要及时性
   AERROR << "mean_filter(s, v): " << s_obs << ", " << v_obs;
 
-  // 估计的障碍物加速度, 编队直接用加速度，社会车辆估计加速度
-  if (params.leading_vehicle != nullptr && !params.leading_vehicle->is_lead_vehicle()) {
+  // 估计的障碍物加速度, 编队直接用加速度，社会车辆或加速度不可用时估计加速度
+  if ((params.leading_vehicle != nullptr && !params.leading_vehicle->is_lead_vehicle()) ||
+      (params.leading_vehicle != nullptr && params.leading_vehicle->is_lead_vehicle() && 
+       LeadVehicle::Instance()->is_acc_invalid())) {
     a_obs = target_obstacle_acceleration_;
   }
   ADEBUG << "s_obs, v_obs, a_obs: " << s_obs << ", " << v_obs << ", " << a_obs;

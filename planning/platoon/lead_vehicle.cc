@@ -87,7 +87,18 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   width_ = info_.width();
   length_ = info_.length();
   speed_ = info_.speed();
-  accelerate_ = info_.accelerate();
+
+  if (info_.accelerate() <= 2.0 && info_.accelerate() >= -7.0) {
+    accelerate_ = info_.accelerate();
+    is_acc_invalid_ = false;
+    ADEBUG << "accelerate is valid";
+  } else {
+    accelerate_ = 0.0;
+    is_acc_invalid_ = true;
+    ADEBUG << "accelerate is invalid !!!";
+  }
+  
+
   steer_angle_ = info_.steer_info().steer_angle_actual();
   is_valided_ = true;
 
