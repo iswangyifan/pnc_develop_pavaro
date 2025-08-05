@@ -35,6 +35,8 @@ void TargetVehicle::UpdateInfo(std::list<ReferenceLine>& reference_lines,
                         pnc::TruckStateProvider::tractor_y());
   ego_heading_ = pnc::TruckStateProvider::tractor_heading();
 
+  ego_localize_pose_ = pnc::TruckStateProvider::localize_pose();
+
   CheckIsOnHighway();
   
   if (!ChooseTargetVehicle(reference_lines)) {
@@ -44,6 +46,7 @@ void TargetVehicle::UpdateInfo(std::list<ReferenceLine>& reference_lines,
   }
   
   set_target_vehicle();
+  set_history_trajectory();
   set_prediction_trajectory();
   GenerateReferenceLine(&reference_lines);
 
@@ -234,8 +237,79 @@ void TargetVehicle::set_target_vehicle() {
   target_localize_.set_theta(target_heading);
 
   has_target_vehicle_ = true;
+  last_target_id_ = target_id_;
   target_id_ = target_vehicle_->id();
-  ADEBUG << "target vehicle id: " << target_id_;
+  ADEBUG << "target vehicle id: " << target_id_
+         << ", last_target_id_: " << last_target_id_;
+}
+
+void TargetVehicle::set_history_trajectory() {
+  if (target_id_ != last_target_id_) {
+    history_points_.clear();
+  }
+  if (pnc::TruckStateProvider::speed() < 0.5 / 3.6) {
+    history_points_.clear();
+  }
+  double x = target_localize_.x();
+  double y = target_localize_.y();
+  if (history_points_.empty()) {
+    pnc::TransformVehicleToLocalCoord(ego_localize_pose_.x,
+                                      ego_localize_pose_.y,
+                                      ego_localize_pose_.heading, &x, &y);
+    history_points_.push_back({x, y, 0.0});
+    return;
+  } else {
+    double last_x = history_points_.back().x;
+    double last_y = history_points_.back().y;
+    pnc::TransformLocalToVehicleCoord(
+        ego_localize_pose_.x, ego_localize_pose_.y, ego_localize_pose_.heading,
+        &last_x, &last_y);
+
+    double delta_x = x - last_x;
+    if (delta_x < pnc::kMathEpsilon) {
+      return;
+    }
+    pnc::TransformVehicleToLocalCoord(ego_localize_pose_.x,
+                                      ego_localize_pose_.y,
+                                      ego_localize_pose_.heading, &x, &y);
+    double s =
+        history_points_.back().s +
+        std::hypot(x - history_points_.back().x, y - history_points_.back().y);
+    history_points_.push_back({x, y, s});
+  }
+
+  // Remove points that are too far from the ego vehicle
+  int num = static_cast<int>(history_points_.size());
+  int nearest_index = 0;
+  double nearest_dis = std::numeric_limits<double>::max();
+  for (int i = 0; i < num; ++i) {
+    double dis = std::hypot(ego_localize_pose_.x - history_points_[i].x,
+                            ego_localize_pose_.y - history_points_[i].y);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      nearest_index = i;
+    }
+  }
+
+  double nearest_s = history_points_[nearest_index].s;
+  if (nearest_s > kRetainLength) {
+    double deleted_length = nearest_s - kRetainLength;
+    auto iter = history_points_.begin();
+    while (iter != history_points_.end()) {
+      if (iter->s < deleted_length) {
+        iter = history_points_.erase(iter);
+      } else {
+        break;
+      }
+    }
+  }
+
+  if (!history_points_.empty()) {
+    double start_s = history_points_.front().s;
+    for (auto& pt : history_points_) {
+      pt.s -= start_s;
+    }
+  }
 }
 
 void TargetVehicle::set_prediction_trajectory() {
@@ -280,13 +354,16 @@ bool TargetVehicle::GenerateReferenceLine(
     return false;
   }
 
-  if (!ConditionSatisfiedForPolyPathOnFrenet()) {
-    ADEBUG << "Generate poly path from Caresian";
-    PolynomialPathFromCartesian();
-  } else {
-    PolynomialPathFromFrenet(ego_ref_line_);
+  use_history_data_ = IsNeedUseHistoryData();
+  ADEBUG << "use target vehicle's history data: " << use_history_data_;
+  if (!use_history_data_) {
+    if (!ConditionSatisfiedForPolyPathOnFrenet()) {
+      ADEBUG << "Generate poly path from Caresian";
+      PolynomialPathFromCartesian();
+    } else {
+      PolynomialPathFromFrenet(ego_ref_line_);
+    }
   }
-
   ADEBUG << "supplement path method: " << last_supplement_method_;
 
   std::vector<pnc::PathPoint> path_points;
@@ -635,19 +712,24 @@ bool TargetVehicle::GenerateReferencePoints(
   smoothed_path_points->clear();
   std::vector<double> s_vec, x_vec, y_vec;
   double sampled_end_s;
-  SmoothPointsSample(supplement_points_, &s_vec, &x_vec, &y_vec,
+
+  double seg_length = 5.0;
+  double weight_position = 0.01;
+  ChangeFitParams(&weight_position, &seg_length);
+  ADEBUG << "seg_length, weight_position: " << seg_length << ", " << weight_position;
+  SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec,
                      &sampled_end_s);
 
   if (s_vec.size() < 4) {
-    AERROR << "Sample points is not enought.";
+    ADEBUG << "Sample points is not enought.";
     return false;
   } else {
     int num = static_cast<int>(s_vec.size());
     for (int i = 1; i < num; ++i) {
       if (s_vec[i] - s_vec[i - 1] <= pnc::kMathEpsilon) {
-        AERROR << "s vector is not monotonically increasing!";
+        ADEBUG << "s vector is not monotonically increasing!";
         for (const auto& s : s_vec) {
-          AERROR << s;
+          ADEBUG << s;
         }
         return false;
       }
@@ -658,7 +740,6 @@ bool TargetVehicle::GenerateReferencePoints(
   Eigen::Map<Eigen::VectorXd> x_data(x_vec.data(), x_vec.size());
   Eigen::Map<Eigen::VectorXd> y_data(y_vec.data(), y_vec.size());
 
-  double weight_position = 0.01;
   pnc::CubicSplineSmoother spline_xs, spline_ys;
   spline_xs.Init(s_data, x_data, weight_position);
   spline_ys.Init(s_data, y_data, weight_position);
@@ -678,7 +759,8 @@ bool TargetVehicle::GenerateReferencePoints(
   return true;
 }
 
-void TargetVehicle::SmoothPointsSample(const std::vector<SXYPoint>& points,
+void TargetVehicle::SmoothPointsSample(const double seg_length,
+                                       const std::vector<SXYPoint>& points,
                                        std::vector<double>* const s_vec,
                                        std::vector<double>* const x_vec,
                                        std::vector<double>* const y_vec,
@@ -688,10 +770,15 @@ void TargetVehicle::SmoothPointsSample(const std::vector<SXYPoint>& points,
   y_vec->clear();
 
   constexpr double kSplineOrder = 3;
-  constexpr double kSplineLength = 5.0;
 
-  double supplement_length =
-      points.empty() ? 0.0 : points.back().s - points.front().s;
+  double supplement_length = 0.0;
+  if (use_history_data_) {
+    supplement_length = history_points_.empty() ? 0.0
+                        : history_points_.back().s - history_points_.front().s;
+  } else {
+    supplement_length =
+        points.empty() ? 0.0 : points.back().s - points.front().s;
+  }
   double preditction_length =
       (prediction_trajectroy_.empty()
            ? 0.0
@@ -704,31 +791,76 @@ void TargetVehicle::SmoothPointsSample(const std::vector<SXYPoint>& points,
   ADEBUG << "total_length: " << total_length;
 
   const double spline_length =
-      std::fmin(total_length / kSplineOrder, kSplineLength);
+      std::fmin(total_length / kSplineOrder, seg_length);
+
   int sampled_sum = 0;
   double s = 0.0;
-  for (const auto& pt : points) {
-    if (s_vec->empty()) {
-      s = 0.0;
-      s_vec->push_back(s);
-      x_vec->push_back(pt.x - ego_pos_.x());
-      y_vec->push_back(pt.y - ego_pos_.y());
-      sampled_sum = 1;
-    } else if (pt.s - s_vec->back() >= spline_length) {
-      s += (pt.s - s_vec->back());
-      s_vec->push_back(s);
-      x_vec->push_back(pt.x - ego_pos_.x());
-      y_vec->push_back(pt.y - ego_pos_.y());
-      sampled_sum = 1;
+  if (use_history_data_) {
+    int num = static_cast<int>(history_points_.size());
+    for (int i = 0; i < num; ++i) {
+      double x = history_points_[i].x;
+      double y = history_points_[i].y;
+      pnc::TransformLocalToVehicleCoord(ego_localize_pose_.x,
+                                        ego_localize_pose_.y,
+                                        ego_localize_pose_.heading, &x, &y);
+      if (s_vec->empty()) {
+        s = 0.0;
+        s_vec->push_back(s);
+        x_vec->push_back(x);
+        y_vec->push_back(y);
+        sampled_sum = 1;
+      } else if (history_points_[i].s - s_vec->back() >= spline_length) {
+        s += (history_points_[i].s - s_vec->back());
+        s_vec->push_back(s);
+        x_vec->push_back(x);
+        y_vec->push_back(y);
+        sampled_sum = 1;
+      } else if (i == num - 1 && history_points_[i].s - s_vec->back() >=
+                                    spline_length / 10.0) {
+        s += (history_points_[i].s - s_vec->back());
+        s_vec->push_back(s);
+        x_vec->push_back(x);
+        y_vec->push_back(y);
+        sampled_sum = 1;
+      }
     }
-    // if (s_vec->back() > kReferenceLineMaxLength) {
-    //   // *sampled_end_s = s_vec->back();
-    //   return;
-    // }
+  } else {
+    int num = static_cast<int>(points.size());
+    for (int i = 0; i < num; ++i) {
+      if (s_vec->empty()) {
+        s = 0.0;
+        s_vec->push_back(s);
+        x_vec->push_back(points[i].x);
+        y_vec->push_back(points[i].y);
+        sampled_sum = 1;
+      } else if (points[i].s - s_vec->back() >= spline_length) {
+        s += (points[i].s - s_vec->back());
+        s_vec->push_back(s);
+        x_vec->push_back(points[i].x);
+        y_vec->push_back(points[i].y);
+        sampled_sum = 1;
+      } else if (i == num - 1 &&
+                     points[i].s - s_vec->back() >= spline_length / 10.0) {
+        s += (points[i].s - s_vec->back());
+        s_vec->push_back(s);
+        x_vec->push_back(points[i].x);
+        y_vec->push_back(points[i].y);
+        sampled_sum = 1;
+      }
+    }
   }
+
   ADEBUG << (sampled_sum == 1 ? "sample supplement points"
                               : "NOT sample supplement points");
 
+  double sampled_points_length = 0.0;
+  if (!prediction_trajectroy_.empty() && !s_vec->empty() && !x_vec->empty() &&
+      !y_vec->empty()) {
+    sampled_points_length =
+        s_vec->back() +
+        std::hypot(prediction_trajectroy_[0].path_point().x() - x_vec->back(),
+                   prediction_trajectroy_[0].path_point().y() - y_vec->back());
+  }
   int sampled_pre = 0;
   int index = 0;
   // int index_final = 0;
@@ -741,19 +873,18 @@ void TargetVehicle::SmoothPointsSample(const std::vector<SXYPoint>& points,
       y_vec->push_back(pt.path_point().y() - ego_pos_.y());
       sampled_pre = 1;
       // index_final = index;
-    } else if (pt.path_point().s() + supplement_length -
-                   s_vec->back() >=
-               spline_length) {
-      s = pt.path_point().s() + supplement_length;
+    } else if (pt.path_point().s() + sampled_points_length -
+                   s_vec->back() >= spline_length) {
+      s = pt.path_point().s() + sampled_points_length;
       s_vec->push_back(s);
       x_vec->push_back(pt.path_point().x() - ego_pos_.x());
       y_vec->push_back(pt.path_point().y() - ego_pos_.y());
       sampled_pre = 1;
       // index_final = index;
-    } else if (index == pre_num - 1 && pt.path_point().s() + supplement_length
-                                                - s_vec->back() >=
-                                           spline_length / 5.0) {
-      s = pt.path_point().s() + supplement_length;
+    } else if (index == pre_num - 1 &&
+               pt.path_point().s() + sampled_points_length - s_vec->back() >=
+                   spline_length / 5.0) {
+      s = pt.path_point().s() + sampled_points_length;
       s_vec->push_back(s);
       x_vec->push_back(pt.path_point().x() - ego_pos_.x());
       y_vec->push_back(pt.path_point().y() - ego_pos_.y());
@@ -996,18 +1127,80 @@ void TargetVehicle::CheckIsOnHighway() {
   ADEBUG << "TargetVehicle, is_on_highway_: " << is_on_highway_;
 }
 
+bool TargetVehicle::IsNeedUseHistoryData() {
+  if (!FLAGS_use_target_vehicle_history_data) {
+    return false;
+  }
+
+  if (!EgoInHistoryPath()) {
+    ADEBUG << "ego not in target vehicle's history path";
+    return false;
+  }
+
+  return true;
+}
+
+bool TargetVehicle::EgoInHistoryPath() {
+  int num = static_cast<int>(history_points_.size());
+  ADEBUG << "history_points_.size: " << num;
+  if (num < 2) {
+    return false;
+  }
+  int nearest_index = 0;
+  double nearest_dis = std::numeric_limits<double>::infinity();
+  for (int i = 0; i < num; ++i) {
+    double dis = Distance(pnc::Vec2d(ego_localize_pose_.x, ego_localize_pose_.y),
+                          history_points_[i]);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      nearest_index = i;
+    }
+  }
+
+  if (nearest_index > 0 && nearest_index < num - 1 &&
+      history_points_[nearest_index].s > 20.0) {
+    return true;
+  }
+  // else {
+  //   constexpr double kMaxDistance = 8.0;
+  //   if (nearest_dis < kMaxDistance) {
+  //     return true;
+  //   }
+  // }
+
+  return false;
+}
+
+void TargetVehicle::ChangeFitParams(
+    double* const weight, double* const seg_length) {
+  constexpr double kSpeedMin = 40.0; // kph
+  constexpr double kSpeedMax = 90.0; // kph
+  constexpr double kWeightMin = 0.0001; 
+  constexpr double kWeightMax = 0.01; 
+  constexpr double kLengthMin = 5.0; 
+  constexpr double kLengthMax = 40.0; 
+  double v = pnc::TruckStateProvider::speed();
+  double ratio = (v * 3.6 - kSpeedMin) / (kSpeedMax - kSpeedMin);
+  double w = kWeightMax * (1 - ratio) + kWeightMin * ratio;
+  double l = kLengthMin * (1 - ratio) + kLengthMax * ratio;
+  *weight = std::fmin(kWeightMax, std::fmax(kWeightMin, w));
+  *seg_length = std::fmin(kLengthMax, std::fmax(kLengthMin, l));
+}
+
 void TargetVehicle::Reset() {
   obstacles_.clear();
   target_vehicle_ = nullptr;
   ego_ref_line_ = nullptr;
   has_target_vehicle_ = false;
   target_id_ = "";
+  last_target_id_ = "";
 
   supplement_points_.clear();
   last_supplement_coeffs_.resize(0);
   last_retain_s_ = 0.0;
   last_supplement_method_ = Method::NO_METHOD;
   last_ego_ref_line_id_ = "";
+  history_points_.clear();
 }
 
   

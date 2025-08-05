@@ -208,6 +208,7 @@ DEFINE_bool(force_follow_social_vehicle, false, "force follow social vehicle");
 DEFINE_bool(use_lane_center_line_follow_social_vehicle, false, "use lane center line to generate target vehicle following reference line");
 DEFINE_bool(enable_trajectory_stitcher_for_vehicle_follow, true, "enable trajectory stitcher for vehicle follow");
 DEFINE_bool(enable_vehicle_follow_scenario, true, "enable vehicle follow scenario");
+DEFINE_bool(use_target_vehicle_history_data, false, "use target vehicle's history trajectory");
 
 DEFINE_bool(set_current_lane_mark_invalid, false, "set current lane mark invalid");
 
