@@ -70,6 +70,8 @@ class TargetVehicle {
 
   void set_target_vehicle();
 
+  void set_history_trajectory();
+
   void set_prediction_trajectory();
 
   bool IsTargetVehicleLegal();
@@ -91,7 +93,8 @@ class TargetVehicle {
   bool GenerateReferencePoints(
       std::vector<pnc::PathPoint>* const smoothed_path_points);
 
-  void SmoothPointsSample(const std::vector<SXYPoint>& points,
+  void SmoothPointsSample(const double seg_length,
+                          const std::vector<SXYPoint>& points,
                           std::vector<double>* const s_vec,
                           std::vector<double>* const x_vec,
                           std::vector<double>* const y_vec,
@@ -139,6 +142,12 @@ class TargetVehicle {
 
   void CheckIsOnHighway();
 
+  bool IsNeedUseHistoryData();
+
+  bool EgoInHistoryPath();
+
+  void ChangeFitParams(double* const weight, double* const seg_length);
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   std::vector<const Obstacle*> obstacles_;
@@ -146,6 +155,7 @@ class TargetVehicle {
   pnc::Vec2d ego_pos_;  // ego position
   double ego_heading_;
   const ReferenceLine* ego_ref_line_ = nullptr;
+  pnc::LocalizePose ego_localize_pose_;
 
   const Obstacle* target_vehicle_ = nullptr;
   std::string target_id_; // target obstacle id
@@ -161,6 +171,10 @@ class TargetVehicle {
   double last_retain_s_;
   Method last_supplement_method_;
   std::string last_ego_ref_line_id_;
+
+  std::string last_target_id_;
+  std::vector<SXYPoint> history_points_;
+  bool use_history_data_ = false; 
 
   bool is_on_highway_;
 

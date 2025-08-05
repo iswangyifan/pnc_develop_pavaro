@@ -1405,19 +1405,19 @@ bool LeadVehicle::GenerateReferencePoints(
   double seg_length = 5.0;
   double weight_position = 0.01;
   ChangeFitParams(&weight_position, &seg_length);
-  AERROR << "seg_length, weight_position: " << seg_length << ", " << weight_position;
+  ADEBUG << "seg_length, weight_position: " << seg_length << ", " << weight_position;
   SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
 
   if (s_vec.size() < 4) {
-    AERROR << "Sample points is not enought.";
+    ADEBUG << "Sample points is not enought.";
     return false;
   } else {
     int num = static_cast<int>(s_vec.size());
     for (int i = 1; i < num; ++i) {
       if (s_vec[i] - s_vec[i - 1] <= pnc::kMathEpsilon) {
-        AERROR << "s vector is not monotonically increasing!";
+        ADEBUG << "s vector is not monotonically increasing!";
         for (const auto& s : s_vec) {
-          AERROR << s;
+          ADEBUG << s;
         }
         return false;
       }
