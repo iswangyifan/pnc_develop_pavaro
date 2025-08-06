@@ -1056,11 +1056,13 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       continue;
     }
 
-    if (!last_lane_id_.empty() && std::fabs(lv_sl.l()) < 2.7 &&
-        last_lane_id_ == reference_line.id()) {
-      lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
-      lane_id_ = reference_line.id();
-      break;
+    if (!RoadTopologyHelper::Instance()->HasOverlap(reference_line.id())) {
+      if (!last_lane_id_.empty() && std::fabs(lv_sl.l()) < 2.7 &&
+          last_lane_id_ == reference_line.id()) {
+        lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
+        lane_id_ = reference_line.id();
+        break;
+      }
     }
 
     if (std::fabs(lv_sl.l()) < lv_dis2_nearest_lane_) {
