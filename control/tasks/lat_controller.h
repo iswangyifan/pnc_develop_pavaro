@@ -190,6 +190,8 @@ class LatController : public Task {
   double prev_steer_angle_raw_ = 0.0;
   double prev_yaw_rate_error_ = 0.0;
 
+  double prev_lateral_error_ = 0.0;
+
   double kappa_lateral_gain_ = 0.0;
   bool is_first_lane_change_ = true;
   planning::LaneChangeStatus_Status pre_lane_change_status_ = planning::LaneChangeStatus::LANE_FOLLOW;
