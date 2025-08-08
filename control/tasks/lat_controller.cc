@@ -103,6 +103,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "e_yaw_rate_diff,"
                           << "delta_yaw_rate(deg),"
                           << "delta_yaw_e2_ss(deg),"
+                          << "e_y_diff(m),"
                           << std::endl;
   }
 
@@ -117,6 +118,7 @@ void LatController::Reset() {
   is_observer_initialized_ = false;
   prev_steer_angle_raw_ = real_steering_angle_;
   prev_yaw_rate_error_ = 0.0;
+  prev_lateral_error_ = 0.0;
   yaw_rate_error_mean_filter_.Clear();
 }
 
@@ -573,10 +575,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << (yaw_rate_error - prev_yaw_rate_error_) / 0.01 << ", "
                           << steer_angle_yaw_rate * 57.3 * 24.8 << ", "
                           << steer_angle_e2_ss * 57.3 * 24.8 << ", "
+                          << (debug->mpc_l_error() - prev_lateral_error_) / FLAGS_control_period << ", "
                           << std::endl;
   }
 
   prev_yaw_rate_error_ = yaw_rate_error;
+  prev_lateral_error_ = debug->mpc_l_error();
 
   return true;
 }
@@ -748,6 +752,16 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
 
   double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
   // lateral_error = lateral_error_mean_filter_.Update(lateral_error);
+ 
+  double diff_lateral_error = 
+    (lateral_error - prev_lateral_error_) / FLAGS_control_period;
+  const double KDiffLateralERROR = 0.5;
+  if (std::fabs(diff_lateral_error) >= KDiffLateralERROR) {
+    AERROR << "Abnormal lateral error changes !!!";
+    const double kAlpha = 0.05;
+    lateral_error = kAlpha * lateral_error + (1 - kAlpha) * prev_lateral_error_;
+  }
+
   debug->set_mpc_l_error(lateral_error);
 
   // 航向角误差
