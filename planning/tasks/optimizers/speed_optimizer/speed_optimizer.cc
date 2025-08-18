@@ -142,6 +142,7 @@ bool SpeedOptimizer::Process(
     const double t = i * kDeltaT;
     double s_lower_bound = 0.0;
     double s_upper_bound = max_s;
+    const double lon_buffer = 0.5;
 
     // calculate kine_lower_s
     double kine_lower_s = 0.0;
@@ -156,7 +157,6 @@ bool SpeedOptimizer::Process(
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
       // const double lon_buffer = st_boundary.longitudinal_distance_buffer();
-      const double lon_buffer = 3.0;
 
       double s_lower = 0.0;
       double s_upper = 0.0;
@@ -164,11 +164,10 @@ bool SpeedOptimizer::Process(
         continue;
       }
 
-      double v_lower = 100.0;
-      double v_upper = 100.0;
-      if (!obstacle_ptr->is_virtual() && i != num_of_knots - 1) {
-        st_boundary.GetBoundarySlopes(t, v_lower, v_upper);
-      }
+      double v_obs = obstacle_ptr->speed();
+      double a_obs = obstacle_ptr->acceleration();
+      double v_lower = v_obs + a_obs * t;
+      v_lower = std::max(v_lower, 0.0);
       
       // ADEBUG << "t, v_lower, v_upper: " 
       //        << i * 0.1 << ", " <<  v_lower << ", " << v_upper;
@@ -211,18 +210,36 @@ bool SpeedOptimizer::Process(
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
       // const double lon_buffer = st_boundary.longitudinal_distance_buffer();
-      const double lon_buffer = 3.0;
 
       double s_lower = 0.0;
       double s_upper = 0.0;
       if (!st_boundary.GetUnblockSRange(t, s_lower, s_upper, lon_decision)) {
         continue;
       }
-      double v_lower = 100.0;
-      double v_upper = 100.0;
-      if (!obstacle_ptr->is_virtual() && i != num_of_knots - 1) {
-        st_boundary.GetBoundarySlopes(t, v_lower, v_upper);
+
+      // 目标障碍物的s修正
+      double a_obs;
+      if (target_obstacle_ && obstacle_ptr->id() == target_obstacle_->id()) {
+        a_obs = target_obstacle_acceleration_;
+        s_lower += 0.5 * a_obs * t * t;
+        s_upper += 0.5 * a_obs * t * t;
+        s_lower = std::max(s_lower, 0.0);
+        s_upper = std::max(s_upper, 0.0);
+      } else {
+        a_obs = 0.0;
       }
+
+      double v_obs;
+      if (FLAGS_use_utm_coordinate) {
+        auto localize_pose = pnc::TruckStateProvider::localize_pose();
+        double heading_diff = obstacle_ptr->perception_obstacle().heading() - localize_pose.heading;
+        v_obs = obstacle_ptr->speed() * std::cos(heading_diff);
+      } else {
+        v_obs = obstacle_ptr->speed() * 
+            std::cos(obstacle_ptr->perception_obstacle().heading());
+      }
+      double v_lower = v_obs + a_obs * t;
+      v_lower = std::max(v_lower, 0.0);
       
       // ADEBUG << "t, v_lower, v_upper: " 
       //        << i * 0.1 << ", " <<  v_lower << ", " << v_upper;

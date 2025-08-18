@@ -444,12 +444,10 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           bool find_low = false;
           bool find_up = false;
           double backward_distance = -kMinSampleDistance;
-          double forward_distance = truck_config_.tractor_config().length() +
-                                    truck_config_.tractor_config().width() + 
-                                    obs_box.length() + obs_box.width();
+          double forward_distance = truck_config_.tractor_config().length() + 
+                                    obs_box.length();
           if (frame_->truck_state().trailer_jointed()) {
-            forward_distance += truck_config_.trailer_config().length() +
-                                truck_config_.trailer_config().width();
+            forward_distance += truck_config_.trailer_config().length();
           }
           double fine_tuning_step_length = 0.1;
           double lower_s = std::fmax(0.0, pt_s + backward_distance);
