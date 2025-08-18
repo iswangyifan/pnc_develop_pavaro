@@ -1814,13 +1814,25 @@ void SpeedDecider::DrawDebugInfo() {
     const std::vector<STPoint>& upper_points = st_boundary->upper_points();
     for (auto it = lower_points.begin(); it != lower_points.end(); ++it) {
       pnc::Point2D* point2d = polygon->add_point();
+      double a_obs = 0.0;
+      if (!st_boundary->is_leading_vehicle() && 
+          target_obstacle_ && 
+          st_boundary->id() == target_obstacle_->id()) {
+        a_obs = target_obstacle_acceleration_;
+      }
       point2d->set_x(it->t());
-      point2d->set_y(it->s());
+      point2d->set_y(std::max(it->s() + 0.5 * a_obs * it->t() * it->t(), 0.0));
     }
     for (auto it = upper_points.rbegin(); it != upper_points.rend(); ++it) {
       pnc::Point2D* point2d = polygon->add_point();
+      double a_obs = 0.0;
+      if (!st_boundary->is_leading_vehicle() && 
+          target_obstacle_ && 
+          st_boundary->id() == target_obstacle_->id()) {
+        a_obs = target_obstacle_acceleration_;
+      }
       point2d->set_x(it->t());
-      point2d->set_y(it->s());
+      point2d->set_y(std::max(it->s() + 0.5 * a_obs * it->t() * it->t(), 0.0));
     }
   }
   pnc::Line* s_line = chart_1->add_line();
