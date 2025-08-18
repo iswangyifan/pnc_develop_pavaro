@@ -363,7 +363,6 @@ bool SpeedOptimizer::Process(
     // ADEBUG << "platoon-speed_decider-thw and s0: " << thw << ", " << safe_distance;
   }
   thw = std::max(thw, 0.0);
-  // ADEBUG << "thw and s0: " << thw << ", " << safe_distance;
   for (int i = 0; i < num_of_knots; i++) {
     if (!st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i] + ds_ref[i] * thw, &speed_limit)) {
       return false;
@@ -374,17 +373,18 @@ bool SpeedOptimizer::Process(
     //        << speed_limit << ", " << min_speed;
     double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
-    // // 参考速度随前车速度变化
-    // if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
-    //     target_obstacle_ != nullptr && 
-    //     st_graph_data.init_point().v() >= 40 / 3.6) {
-    //   double v_temp = LeadVehicle::Instance()->obstacle_ptr()->speed() * 1.5;
-    //   if (LeadVehicle::Instance()->obstacle_ptr()->speed() <= max_speed_limit) {
-    //       v_temp = std::fmin(v_temp, max_speed_limit);
-    //   }
-    //   upper_bound = std::fmax(upper_bound, v_temp);
-    //   // ADEBUG << "platoon-speed optimizer-no speed limit";
-    // }
+
+    // ref speed check 
+    const double t = i * kDeltaT;
+    pnc::SpeedPoint speed_point;
+    if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
+      AERROR << "EvaluateByTime error, t = " << t;
+      return false;
+    }
+    const double lon_v_buffer = 0.1;
+    double v_ref = speed_point.v() + lon_v_buffer;
+    upper_bound = std::max(v_ref, upper_bound);
+
     ds_bounds_.emplace_back(0.0, upper_bound);
   }
   piecewise_jerk_speed_optimizer->set_ds_bounds(ds_bounds_);
