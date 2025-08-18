@@ -938,25 +938,6 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     return;
   }
 
-  if (scenario_status.scenario_type() == pnc::ScenarioType::EMERGENCY_STOP) {
-    ptr_trajectory_pb->clear_trajectory_point();
-    pnc::EStop estop;
-    estop.set_is_estop(true);
-    estop.set_reason("emergency_stop");
-    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
-    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
-    ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
-    // internal_->Clear();
-    FillVehicleSignal(ptr_trajectory_pb);
-    FillPlatooningStatus(ptr_trajectory_pb);
-    FillIptsFunctionMode(ptr_trajectory_pb);
-    FillScenarioStatus(ptr_trajectory_pb);
-    ptr_trajectory_pb->set_error_code(
-    static_cast<uint64_t>(Alarm::Instance()->error_code()));
-    AERROR << "Generate fallback trajectory in EMERGENCY_STOP scenario, estop.";
-    return;
-  }
-
   // this condition occurs when no localize anytime
   if (!last_localize_pose_.is_valid) {
     ptr_trajectory_pb->clear_trajectory_point();
@@ -974,6 +955,31 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";
+    return;
+  }
+
+  if (scenario_status.scenario_type() == pnc::ScenarioType::EMERGENCY_STOP) {
+    ptr_trajectory_pb->mutable_trajectory_point()->CopyFrom(
+        {last_trajectory_ptr->begin(), last_trajectory_ptr->end()});
+    double dt = last_trajectory_ptr->header_time() -
+                ptr_trajectory_pb->header().timestamp_sec();
+    for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
+      p.set_relative_time(p.relative_time() + dt);
+    }
+    pnc::EStop estop;
+    estop.set_is_estop(true);
+    estop.set_reason("emergency_stop");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
+    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+    ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+    // internal_->Clear();
+    FillVehicleSignal(ptr_trajectory_pb);
+    FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
+    FillScenarioStatus(ptr_trajectory_pb);
+    ptr_trajectory_pb->set_error_code(
+        static_cast<uint64_t>(Alarm::Instance()->error_code()));
+    AERROR << "Generate fallback trajectory in EMERGENCY_STOP scenario, estop.";
     return;
   }
 
