@@ -273,6 +273,16 @@ bool SpeedOptimizer::Process(
         s_upper_bound = s_lower_bound + 1.0;
       }
     }
+
+    // ref s check
+    pnc::SpeedPoint speed_point;
+    if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
+      AERROR << "EvaluateByTime error, t = " << t;
+      return false;
+    }
+    double s_ref = speed_point.s() + lon_buffer;
+    s_upper_bound = std::max(s_ref, s_upper_bound);
+
     // ADEBUG << "t, s_lower_bound, s_upper_bound: " 
     //        << i * 0.1 << ", " <<  s_lower_bound << ", " << s_upper_bound;
     s_bounds_.emplace_back(s_lower_bound, s_upper_bound);
