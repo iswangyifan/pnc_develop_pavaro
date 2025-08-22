@@ -15,6 +15,8 @@ source /deepway/integration/install_x86/setup.bash
 
 source_cmd="source /deepway/integration/install_x86/setup.bash;"
 
+# ros2 bag record -a -x /clock -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
+
 prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction"
 pred_lead_veh_remap="/perception/em/predictionleadervehicle:=/origin/perception/em/predictionleadervehicle"
 
