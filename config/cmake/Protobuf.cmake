@@ -25,6 +25,42 @@ if ("x${PROTOBUF_PROTOC_EXECUTABLE}" STREQUAL "x")
     MESSAGE(FATAL_ERROR "protoc not found!!!")
 endif()
 
+function(PROTOBUF_GENERATE_CPP_ROS OUTPUT_DIR RELATIVE_PATH SRCS HDRS)
+    if(NOT ARGN)
+        message(SEND_ERROR "Error: PROTOBUF_GENERATE_CPP() ==== sixi linux called without any proto files")
+        return()
+    endif()
+    if(DEFINED PROTOBUF_IMPORT_DIRS)
+        foreach(DIR ${PROTOBUF_IMPORT_DIRS})
+            get_filename_component(ABS_PATH ${DIR} ABSOLUTE)
+            list(FIND _protobuf_include_path ${ABS_PATH} _contains_already)
+            if(${_contains_already} EQUAL -1)
+                list(APPEND _protobuf_include_path -I ${ABS_PATH})
+            endif()
+        endforeach()
+    endif()
+    message(STATUS "Error====>: _protobuf_include_path = ${OUTPUT_DIR} ---> ${_protobuf_include_path}")
+    set(${SRCS})
+    set(${HDRS})
+    foreach(FIL ${ARGN})
+        get_filename_component(ABS_FIL ${FIL} ABSOLUTE)
+        get_filename_component(FIL_WE ${FIL} NAME_WE)
+        list(APPEND ${SRCS} "${OUTPUT_DIR}/${RELATIVE_PATH}/${FIL_WE}.pb.cc")
+        list(APPEND ${HDRS} "${OUTPUT_DIR}/${RELATIVE_PATH}/${FIL_WE}.pb.h")
+        add_custom_command(
+                OUTPUT "${OUTPUT_DIR}/${RELATIVE_PATH}/${FIL_WE}.pb.cc"
+                "${OUTPUT_DIR}/${RELATIVE_PATH}/${FIL_WE}.pb.h"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${OUTPUT_DIR}"
+                COMMAND ${CMAKE_COMMAND} -E env LD_LIBRARY_PATH=${PROTOBUF_LIB_PATH}:$ENV{LD_LIBRARY_PATH} ${PROTOBUF_PROTOC_EXECUTABLE}
+                ARGS --cpp_out  ${OUTPUT_DIR} ${_protobuf_include_path} ${ABS_FIL}
+                DEPENDS ${ABS_FIL}
+                COMMENT "Running C++ protocol buffer compiler on ${FIL}"
+                VERBATIM )
+    endforeach()
+    set_source_files_properties(${${SRCS}} ${${HDRS}} PROPERTIES GENERATED TRUE)
+    set(${SRCS} ${${SRCS}} PARENT_SCOPE)
+    set(${HDRS} ${${HDRS}} PARENT_SCOPE)
+endfunction()
 
 # copy from FindProtobuf.cmake
 function(PROTOBUF_GENERATE_CPP OUTPUT_DIR SRCS HDRS)

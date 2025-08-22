@@ -6,6 +6,7 @@ add_subdirectory(configs)
 add_subdirectory(control)
 add_subdirectory(planning)
 #add_subdirectory(mapmatch_package)
+#add_subdirectory(simulator)
 file(GLOB DAG_FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/dag/*.dag
     )

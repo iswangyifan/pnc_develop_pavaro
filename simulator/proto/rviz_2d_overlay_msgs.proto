@@ -1,0 +1,33 @@
+        
+syntax = "proto2";
+
+package rviz_2d_overlay_msgs.msg;
+
+import "std_msgs/proto/ColorRGBA.proto";
+
+message OverlayText {
+    enum Operation {
+        ADD = 0;
+        DELETE = 1;
+    }
+    enum postion {
+        LEFT = 0;
+        RIGHT = 1;
+        CENTER = 2;
+        TOP = 3;
+        BOTTOM = 4;
+    }
+    optional uint32 action = 1;
+    optional int32 width = 2;
+    optional int32 height = 3;
+    optional int32 horizontal_distance = 4;
+    optional int32 vertical_distance = 5;
+    optional uint32 horizontal_alignment = 6;
+    optional uint32 vertical_alignment = 7;
+    optional std_msgs.msg.ColorRGBA bg_color = 8;
+    optional int32 line_width = 9;
+    optional double text_size = 10;
+    optional string font = 11;
+    optional std_msgs.msg.ColorRGBA fg_color = 12;
+    optional string text = 13;
+}
