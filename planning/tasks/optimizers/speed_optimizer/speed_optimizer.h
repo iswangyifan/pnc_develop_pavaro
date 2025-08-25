@@ -6,6 +6,7 @@
 #define PLANNING_TASKS_OPTIMIZERS_SPEED_OPTIMIER_SPEED_OPTIMIZER_H_
 
 #include <memory>
+#include <unordered_map>
 #include "common/math/interpolation_2d.h"
 #include "tasks/optimizers/speed_optimizer/kinematic_limit.h"
 #include "tasks/task.h"
