@@ -1483,6 +1483,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         // 匀速模型
         s_max_approach = std::max(s - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
+        // if (i % 10 == 0) {
+        //   ADEBUG << "s, safe_distance, v * thw, s_max_approach, v_approach_positive: " 
+        //          << s << ", "
+        //          << safe_distance << ", "
+        //          << v * thw << ", "
+        //          << s_max_approach << ", "
+        //          << v_approach_positive;
+        // }
 
         // 匀加速度模型
         // double s_obs_end = v_obs * v_obs / (2 * std::fabs(a_obs));
@@ -1812,27 +1820,65 @@ void SpeedDecider::DrawDebugInfo() {
     }
     const std::vector<STPoint>& lower_points = st_boundary->lower_points();
     const std::vector<STPoint>& upper_points = st_boundary->upper_points();
+    auto prev_s = 0.0;
     for (auto it = lower_points.begin(); it != lower_points.end(); ++it) {
       pnc::Point2D* point2d = polygon->add_point();
+
       double a_obs = 0.0;
       if (!st_boundary->is_leading_vehicle() && 
           target_obstacle_ && 
           st_boundary->id() == target_obstacle_->id()) {
         a_obs = target_obstacle_acceleration_;
       }
+      if (target_obstacle_ && 
+          target_obstacle_->is_lead_vehicle() && 
+          LeadVehicle::Instance()->is_acc_invalid()) {
+        a_obs = target_obstacle_acceleration_;
+      }
+
+      double s = it->s() + 0.5 * a_obs * it->t() * it->t();
+      if (it == lower_points.begin()) {
+        prev_s = lower_points.begin()->s();
+      }
+      s = std::max(s, prev_s);
+      prev_s = s;
+
       point2d->set_x(it->t());
-      point2d->set_y(std::max(it->s() + 0.5 * a_obs * it->t() * it->t(), 0.0));
+      point2d->set_y(s);
     }
-    for (auto it = upper_points.rbegin(); it != upper_points.rend(); ++it) {
-      pnc::Point2D* point2d = polygon->add_point();
+    std::vector<pnc::Point2D> point2d_vec;
+    for (auto it = upper_points.begin(); it != upper_points.end(); ++it) {
+      pnc::Point2D point2d;
       double a_obs = 0.0;
       if (!st_boundary->is_leading_vehicle() && 
           target_obstacle_ && 
           st_boundary->id() == target_obstacle_->id()) {
         a_obs = target_obstacle_acceleration_;
       }
-      point2d->set_x(it->t());
-      point2d->set_y(std::max(it->s() + 0.5 * a_obs * it->t() * it->t(), 0.0));
+      if (target_obstacle_ && 
+          target_obstacle_->is_lead_vehicle() && 
+          LeadVehicle::Instance()->is_acc_invalid()) {
+        a_obs = target_obstacle_acceleration_;
+      }
+
+      double s = it->s() + 0.5 * a_obs * it->t() * it->t();
+      if (it == upper_points.begin()) {
+        prev_s = upper_points.begin()->s();
+      }
+      s = std::max(s, prev_s);
+      prev_s = s;
+
+      point2d.set_x(it->t());
+      point2d.set_y(s);
+
+      point2d_vec.push_back(point2d);
+    }
+
+    for (auto it = point2d_vec.rbegin(); it != point2d_vec.rend(); ++it) {
+      pnc::Point2D* point2d = polygon->add_point();
+      pnc::Point2D point = *it;
+      point2d->set_x(point.x());
+      point2d->set_y(point.y());
     }
   }
   pnc::Line* s_line = chart_1->add_line();

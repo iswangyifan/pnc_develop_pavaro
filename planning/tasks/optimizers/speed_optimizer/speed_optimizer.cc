@@ -134,6 +134,11 @@ bool SpeedOptimizer::Process(
   }
 
   // s bounds
+  std::unordered_map<std::string, double> prev_s_map = {};
+  for (const auto* st_boundary : st_graph_data.st_boundaries()) {
+    prev_s_map[st_boundary->id()] = st_boundary->bottom_left_point().s();
+  }
+
   double max_s = init_s[1] * total_time +
                  0.5 * longitudinal_acc_upper_bound * total_time * total_time;
   PathDecision* path_decision = reference_line_info_->path_decision();
@@ -152,6 +157,7 @@ bool SpeedOptimizer::Process(
       kine_lower_s = lower_kine_state_[i].s;
     }
 
+    double v_lower = 0.0;
     if (LeadVehicle::Instance()->is_valided()) {
       const auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
       const auto& st_boundary = obstacle_ptr->st_boundary();
@@ -164,9 +170,24 @@ bool SpeedOptimizer::Process(
         continue;
       }
 
+      // 领航车的s修正
+      double a_obs;
+      if (target_obstacle_ && 
+          target_obstacle_->is_lead_vehicle() &&
+          LeadVehicle::Instance()->is_acc_invalid()) {
+        a_obs = target_obstacle_acceleration_;
+        if (t >= st_boundary.bottom_left_point().t()) {
+          s_upper += 0.5 * a_obs * t * t;
+          ADEBUG << "s_upper, prev_s_map: " << s_upper << ", " << prev_s_map[target_obstacle_->id()];
+          s_upper = std::max(s_upper, prev_s_map[target_obstacle_->id()]);
+          prev_s_map[target_obstacle_->id()] = s_upper;
+        }
+      } else {
+        a_obs = obstacle_ptr->acceleration();
+      }
+
       double v_obs = obstacle_ptr->speed();
-      double a_obs = obstacle_ptr->acceleration();
-      double v_lower = v_obs + a_obs * t;
+      v_lower = v_obs + a_obs * t;
       v_lower = std::max(v_lower, 0.0);
       
       // ADEBUG << "t, v_lower, v_upper: " 
@@ -221,10 +242,12 @@ bool SpeedOptimizer::Process(
       double a_obs;
       if (target_obstacle_ && obstacle_ptr->id() == target_obstacle_->id()) {
         a_obs = target_obstacle_acceleration_;
-        s_lower += 0.5 * a_obs * t * t;
-        s_upper += 0.5 * a_obs * t * t;
-        s_lower = std::max(s_lower, 0.0);
-        s_upper = std::max(s_upper, 0.0);
+        if (t >= st_boundary.bottom_left_point().t()) {
+          s_upper += 0.5 * a_obs * t * t;
+          ADEBUG << "s_upper, prev_s_map: " << s_upper << ", " << prev_s_map[target_obstacle_->id()];
+          s_upper = std::max(s_upper, prev_s_map[target_obstacle_->id()]);
+          prev_s_map[target_obstacle_->id()] = s_upper;
+        }
       } else {
         a_obs = 0.0;
       }
@@ -238,7 +261,7 @@ bool SpeedOptimizer::Process(
         v_obs = obstacle_ptr->speed() * 
             std::cos(obstacle_ptr->perception_obstacle().heading());
       }
-      double v_lower = v_obs + a_obs * t;
+      v_lower = v_obs + a_obs * t;
       v_lower = std::max(v_lower, 0.0);
       
       // ADEBUG << "t, v_lower, v_upper: " 
@@ -281,10 +304,12 @@ bool SpeedOptimizer::Process(
       return false;
     }
     double s_ref = speed_point.s() + lon_buffer;
-    s_upper_bound = std::max(s_ref, s_upper_bound);
+    if (v_lower >= 1.0) {
+      s_upper_bound = std::max(s_ref, s_upper_bound);
+    }
 
-    // ADEBUG << "t, s_lower_bound, s_upper_bound: " 
-    //        << i * 0.1 << ", " <<  s_lower_bound << ", " << s_upper_bound;
+    ADEBUG << "t, s_lower_bound, s_upper_bound: " 
+           << i * 0.1 << ", " <<  s_lower_bound << ", " << s_upper_bound;
     s_bounds_.emplace_back(s_lower_bound, s_upper_bound);
   }
 
