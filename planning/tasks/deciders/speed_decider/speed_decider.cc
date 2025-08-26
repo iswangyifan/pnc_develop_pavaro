@@ -991,14 +991,14 @@ double SpeedDecider::CalAccelerationWithPID(double v,
   if (v_delta > 0 && v >= 10 / 3.6) {
     // double t_delta = s / v_delta;
     // dec_delta = - v_delta / t_delta;
-    dec_delta = a_obs + (v_delta * v_delta) / (-2 * std::max(s, 1.0));
 
     double s_diff = s - s_desired;
     const double s_delta = 10.0;
     s_diff = pnc::Clamp(s_diff, 0.0, s_delta);
     s_factor = - 1 / s_delta * s_diff + 1;
     s_factor = pnc::Clamp(s_factor, 0.0, 1.0);
-    dec_delta = s_factor * dec_delta;
+
+    dec_delta = s_factor * a_obs + (v_delta * v_delta) / (-2 * std::max(s, 1.0));
   }
 
   double a_offset_limit = params.kPosition * speed_error_limit;
