@@ -987,10 +987,18 @@ double SpeedDecider::CalAccelerationWithPID(double v,
   double speed_error_limit = std::min(v_obs_ref, v_ref) - v;
   
   double dec_delta = 0;
+  double s_factor = 0;
   if (v_delta > 0 && v >= 10 / 3.6) {
     // double t_delta = s / v_delta;
     // dec_delta = - v_delta / t_delta;
     dec_delta = a_obs + (v_delta * v_delta) / (-2 * std::max(s, 1.0));
+
+    double s_diff = s - s_desired;
+    const double s_delta = 10.0;
+    s_diff = pnc::Clamp(s_diff, 0.0, s_delta);
+    s_factor = - 1 / s_delta * s_diff + 1;
+    s_factor = pnc::Clamp(s_factor, 0.0, 1.0);
+    dec_delta = s_factor * dec_delta;
   }
 
   double a_offset_limit = params.kPosition * speed_error_limit;
@@ -1011,8 +1019,8 @@ double SpeedDecider::CalAccelerationWithPID(double v,
     ADEBUG << "t: " << i * params.unit_t
           // << ", speed_offset, speed_error_upper, speed_error_limit: "
           // << speed_offset << ", " << speed_error_upper << ", " << speed_error_limit << ", "
-          << ", dec_delta, a_offset_limit, a_offset_upper: "
-          << dec_delta << ", " << a_offset_limit << ", " << a_offset_upper << ", "
+          << ", s_factor, dec_delta, a_offset_limit, a_offset_upper: "
+          << s_factor << ", " << dec_delta << ", " << a_offset_limit << ", " << a_offset_upper << ", "
           << ", s, s_desired, s_comfort_approach: " 
           << s << ", " << s_desired << ", " << s_comfort_approach << ", "
           << ", v, v_obs, v_ref: " 

@@ -178,7 +178,6 @@ bool SpeedOptimizer::Process(
         a_obs = target_obstacle_acceleration_;
         if (t >= st_boundary.bottom_left_point().t()) {
           s_upper += 0.5 * a_obs * t * t;
-          ADEBUG << "s_upper, prev_s_map: " << s_upper << ", " << prev_s_map[target_obstacle_->id()];
           s_upper = std::max(s_upper, prev_s_map[target_obstacle_->id()]);
           prev_s_map[target_obstacle_->id()] = s_upper;
         }
@@ -308,8 +307,8 @@ bool SpeedOptimizer::Process(
       s_upper_bound = std::max(s_ref, s_upper_bound);
     }
 
-    ADEBUG << "t, s_lower_bound, s_upper_bound: " 
-           << i * 0.1 << ", " <<  s_lower_bound << ", " << s_upper_bound;
+    // ADEBUG << "t, s_lower_bound, s_upper_bound: " 
+    //        << i * 0.1 << ", " <<  s_lower_bound << ", " << s_upper_bound;
     s_bounds_.emplace_back(s_lower_bound, s_upper_bound);
   }
 
