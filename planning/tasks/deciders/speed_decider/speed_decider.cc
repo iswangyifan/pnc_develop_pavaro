@@ -765,8 +765,12 @@ void SpeedDecider::GetTargetObstacleAcc() {
   ADEBUG << "obs_id: " << obs_id;
 
   if (obs_id == pre_obs_id_) {
-    target_obstacle_acceleration_ = (obs_v - pre_obs_v_) / (1 / FLAGS_planning_loop_rate);
-    target_obstacle_acceleration_ = acc_mean_filter_.Update(target_obstacle_acceleration_);
+    double acc = (obs_v - pre_obs_v_) / (1 / FLAGS_planning_loop_rate);
+    if (acc <= 2.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound) {
+      target_obstacle_acceleration_ = acc_mean_filter_.Update(acc);
+    } else {
+      AERROR << "Abnormal deceleration";
+    }
   } else {
     target_obstacle_acceleration_ = 0.0;
     acc_mean_filter_.Clear();
