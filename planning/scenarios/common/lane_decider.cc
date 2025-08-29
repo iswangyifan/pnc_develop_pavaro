@@ -3171,7 +3171,7 @@ bool LaneDecider::IsADCInRightTurn(Frame* const frame) {
     line_info->reference_line().XYToSL(truck_xy, &truck_sl);
     double distance = 0.0;
     line_info->reference_line().DistanceToTurn(truck_sl.s(), &distance);
-    constexpr double buffer = 20.0;
+    constexpr double buffer = 40.0;
     if (distance > -buffer && distance < buffer) {
       is_in_right_turn = true;
       break;
