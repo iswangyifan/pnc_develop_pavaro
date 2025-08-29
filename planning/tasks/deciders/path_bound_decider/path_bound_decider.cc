@@ -406,7 +406,8 @@ bool PathBoundDecider::Process(
 void PathBoundDecider::AddLaneBoundBufferWhenLaneChangeFollowLeadVehicle(
     double* const left_buffer, double* const right_buffer) {
   if (internal_->planning_status().scenario_status().scenario_type() !=
-          pnc::ScenarioType::PLATOON) {
+          pnc::ScenarioType::PLATOON ||
+      pnc::TruckStateProvider::speed() < 50 / 3.6) {
     *left_buffer = 0.0;
     *right_buffer = 0.0;
     return;
@@ -2354,7 +2355,7 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
     double width_limited_by_kappa = GetWidthAccordingKappa(
         adc_length_for_extend_bound, adc_width_, filted_kappas_.at(i),
         task_config_.adc_bound_buffer() * 2);
-    // ADEBUG << "width_limited_by_kappa " << width_limited_by_kappa;
+    ADEBUG << "width_limited_by_kappa " << width_limited_by_kappa;
 
     if (!UpdatePathBoundWithKappa(i, curr_left_bound, curr_right_bound,
                                   width_limited_by_kappa, path_bound)) {
