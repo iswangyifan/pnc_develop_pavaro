@@ -274,13 +274,38 @@ bool Frame::BuildReferenceLineInfo(
             }
           }
         }
-      } else if (leader_lane_id != ego_lane_id_ &&
-                 leader_lane_id == overlap_id) {
-        ADEBUG << "leader lane id is overlapped with ego lane id, use leader "
-                  "lane id";
-        ego_lane_length = (*overlap_iter)->reference_line().length();
-        truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
-        ego_lane_id_ = overlap_id;
+      } else if (LeadVehicle::Instance()->is_valided() &&
+                 !leader_lane_id.empty() && leader_lane_id != ego_lane_id_) {
+        if (leader_lane_id == overlap_id) {
+          ADEBUG << "leader lane id is overlapped with ego lane id, use leader "
+                    "lane id";
+          ego_lane_length = (*overlap_iter)->reference_line().length();
+          truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
+          ego_lane_id_ = overlap_id;
+        } else {
+          std::list<std::shared_ptr<ReferenceLineInfo>>::iterator leader_iter =
+              std::find_if(
+                  reference_line_infos_.begin(), reference_line_infos_.end(),
+                  [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                    return ref->reference_line().id() == leader_lane_id;
+                  });
+          if (leader_iter != reference_line_infos_.end()) {
+            int leader_lane_order =
+                static_cast<int>((*leader_iter)->reference_line().lane_order());
+            int ego_lane_order =
+                static_cast<int>((*ego_iter)->reference_line().lane_order());
+            auto overlap_lane_order = static_cast<int>(
+                (*overlap_iter)->reference_line().lane_order());
+            if (std::fabs(leader_lane_order - overlap_lane_order) <
+                std::fabs(leader_lane_order - ego_lane_order)) {
+              ADEBUG << "overlapped lane is closer to leader lane, use "
+                        "overlapped lane";
+              ego_lane_length = (*overlap_iter)->reference_line().length();
+              truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
+              ego_lane_id_ = overlap_id;
+            }
+          }
+        }
       } else {
         // find the longest one
         double ego_lane_front_length = ego_lane_length - truck_s_on_ego_lane;
