@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.8)
 project(rviz_2d_overlay_plugins)
-
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+ message(" not build in arm")
+ return()
+endif()
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -pthread -std=c++14")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
 
