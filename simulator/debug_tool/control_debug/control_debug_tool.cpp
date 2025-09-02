@@ -38,7 +38,7 @@ void DebugTool::DebugInfoCallback(
 
   PublishControlDebugInfo();
   //
-  PublishControlOverlayText();
+  // PublishControlOverlayText();
 }
 
 void DebugTool::ControlDebugInfoCallback(
@@ -375,10 +375,18 @@ void DebugTool::PublishControlOverlayText() {
   std::stringstream control_ss;
   control_ss << std::fixed;
   if (control_command_) {
-    control_ss << "wheel_torque: " << control_command_->wheel_torque << "\n";
+    auto roundAndFormat = [](double num) {
+        double rounded = std::round(num * 100) / 100;
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2) << rounded;
+        return oss.str();
+    };
+    control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << "\n";
     control_ss << "accelerate: " << control_command_->acceleration << "\n";
     control_ss << "decelerate: " << control_command_->decelerate << "\n";
     control_ss << "steering: " << control_command_->steering << "\n";
+    control_ss << "steer_offset: "
+               << control_command_->debug.lateral_debug.steering_offset << "° \n";
     control_ss << "estimated mass: " << control_command_->vehicle_mass << "\n";
 
     control_ss << "sl lon err: "

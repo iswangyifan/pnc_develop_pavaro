@@ -3147,26 +3147,34 @@ void DebugTool::PublishControlOverlayText() {
   std::stringstream control_ss;
   control_ss << std::fixed;
   if (control_command_) {
-    control_ss << "wheel_torque: " << control_command_->wheel_torque << "\n";
-    control_ss << "accelerate: " << control_command_->acceleration << "\n";
-    control_ss << "decelerate: " << control_command_->decelerate << "\n";
-    control_ss << "steering: " << control_command_->steering << "\n";
-    control_ss << "estimated mass: " << control_command_->vehicle_mass << "\n";
+     auto roundAndFormat = [](double num) {
+        double rounded = std::round(num * 100) / 100;
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2) << rounded;
+        return oss.str();
+    };
+    control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << " N·m \n";
+    control_ss << "accelerate: " << roundAndFormat(control_command_->acceleration) << " m/s2 \n";
+    control_ss << "decelerate: " << roundAndFormat(control_command_->decelerate) << " m/s2 \n";
+    control_ss << "steering: " << roundAndFormat(control_command_->steering) << " ° \n";
+    control_ss << "steering offset: "
+               << roundAndFormat(control_command_->debug.lateral_debug.steering_offset) << " ° \n";
+    control_ss << "estimated mass: " << roundAndFormat(control_command_->vehicle_mass) << " kg \n";
 
     control_ss << "sl lon err: "
-               << control_command_->debug.mpc_sl_debug.mpc_s_error << "\n";
+               << roundAndFormat(control_command_->debug.mpc_sl_debug.mpc_s_error) << " m \n";
     control_ss << "lateral err: "
-               << control_command_->debug.mpc_sl_debug.mpc_l_error << "\n";
+               << roundAndFormat(control_command_->debug.mpc_sl_debug.mpc_l_error) << " m \n";
     control_ss << "speed err: "
-               << control_command_->debug.mpc_sl_debug.speed_error << "\n";
+               << roundAndFormat(control_command_->debug.mpc_sl_debug.speed_error) << " m/s \n";
     control_ss << "heading err: "
-               << control_command_->debug.mpc_sl_debug.heading_error << "\n";
+               << roundAndFormat(control_command_->debug.mpc_sl_debug.heading_error) << " ° \n";
     control_ss
         << "matched kappa: "
         << control_command_->debug.mpc_sl_debug.matched_point.path_point.kappa
         << "\n";
     control_ss << "matched acc: "
-               << control_command_->debug.mpc_sl_debug.matched_point.a << "\n";
+               << roundAndFormat(control_command_->debug.mpc_sl_debug.matched_point.a) << " m/s2 \n";
     control_ss << "solver status: " << std::fixed << std::setprecision(0)
                << control_command_->debug.mpc_sl_debug.solve_status << "\n";
     control_ss << "sequence number: "
