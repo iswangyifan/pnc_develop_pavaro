@@ -182,35 +182,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
   }
 
-  // limit second start
-  double limit_second_start = 6.0;
-  const int stop_index = trajectory_message_->trajectory_point_size() - 1;
-  bool standstill_brake = trajectory_message_->vehicle_body_control().temporary_stop_request();
-  limit_second_start = std::min(config_.limit_second_start_threshold(), std::fabs(trajectory_message_->trajectory_point(stop_index).v()) * 4 + 8.0);
-  // if (trajectory_message_->trajectory_point(stop_index).v() < 1.2) {
-  //   if (path_remain_ <= limit_second_start && pnc::TruckStateProvider::speed() < 0.1 && previous_acceleration_cmd_ < 0.01) {
-  //     acceleration_cmd = -1.0;
-  //     // debug->set_acc_after_phase_two(acceleration_cmd);
-  //     // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
-  //   }
-  // }
-  if ((path_remain_ <= limit_second_start && pnc::TruckStateProvider::speed() < 0.5 && previous_acceleration_cmd_ < 0.01) || (pnc::TruckStateProvider::speed() < 0.2 && trajectory_message_->trajectory_point(stop_index).v() < 0.2)){
-    acceleration_cmd = -1.0;
-    // debug->set_acc_after_phase_two(acceleration_cmd);
-    // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
-  }
-  ADEBUG << "stop_index v: " << trajectory_message_->trajectory_point(stop_index).v();
-  ADEBUG << "standstill_brake: " << standstill_brake;
-  ADEBUG << "limit_second_start: " << limit_second_start;
-  ADEBUG << "path_remain_: " << path_remain_;
-
-
-//   if (path_remain_ < -1.5) {
-//     acceleration_cmd = std::min(acceleration_cmd, -2.0);
-//     debug->set_acc_after_min_fixed_value(acceleration_cmd);
-//     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
-//   }
-
   // 5. acceleration rate limit
   if (previous_acceleration_cmd_ > 0.0) {
     acceleration_cmd =
@@ -242,6 +213,47 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     debug->set_acc_after_mean_filter(acceleration_cmd);
     ADEBUG << "cmd after mean filter: " << acceleration_cmd;
   }
+  
+  // limit second start
+  double limit_second_start = 6.0;
+  const int stop_index = trajectory_message_->trajectory_point_size() - 1;
+  bool standstill_brake =
+      trajectory_message_->vehicle_body_control().temporary_stop_request();
+  limit_second_start = std::min(
+      config_.limit_second_start_threshold(),
+      std::fabs(trajectory_message_->trajectory_point(stop_index).v()) * 4 +
+          8.0);
+  // if (trajectory_message_->trajectory_point(stop_index).v() < 1.2) {
+  //   if (path_remain_ <= limit_second_start &&
+  //   pnc::TruckStateProvider::speed() < 0.1 && previous_acceleration_cmd_ <
+  //   0.01) {
+  //     acceleration_cmd = -1.0;
+  //     // debug->set_acc_after_phase_two(acceleration_cmd);
+  //     // ADEBUG << "enter phase_two_path_threshold, acc: " <<
+  //     acceleration_cmd;
+  //   }
+  // }
+  if ((path_remain_ <= limit_second_start &&
+       pnc::TruckStateProvider::speed() < 0.5 &&
+       previous_acceleration_cmd_ < 0.01) ||
+      (pnc::TruckStateProvider::speed() < 0.2 &&
+       trajectory_message_->trajectory_point(stop_index).v() < 0.2) ||
+      (pnc::TruckStateProvider::speed() < 0.5 && standstill_brake)) {
+    acceleration_cmd = -1.0;
+    // debug->set_acc_after_phase_two(acceleration_cmd);
+    // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
+  }
+  ADEBUG << "stop_index v: "
+         << trajectory_message_->trajectory_point(stop_index).v();
+  ADEBUG << "standstill_brake: " << standstill_brake;
+  ADEBUG << "limit_second_start: " << limit_second_start;
+  ADEBUG << "path_remain_: " << path_remain_;
+
+  //   if (path_remain_ < -1.5) {
+  //     acceleration_cmd = std::min(acceleration_cmd, -2.0);
+  //     debug->set_acc_after_min_fixed_value(acceleration_cmd);
+  //     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
+  //   }
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
