@@ -486,7 +486,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   yaw_rate_error = yaw_rate_error_mean_filter_.Update(yaw_rate_error);
   // double alpha = 0.5;
   // yaw_rate_error = alpha * yaw_rate_error + (1 - alpha) * prev_yaw_rate_error_;
-  yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.01, 0.01);
+  yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.025, 0.025);
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
   steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -5.0, 5.0);
