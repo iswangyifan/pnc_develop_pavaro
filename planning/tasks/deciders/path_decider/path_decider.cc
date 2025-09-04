@@ -130,17 +130,19 @@ bool PathDecider::MakeStaticObstacleDecision(
     if (obstacle->id() == blocking_obstacle_id) {
       // Add stop decision
       ADEBUG << "blocking obstacle id is: " << blocking_obstacle_id;
-      ObjectDecisionType object_decision;
-      *object_decision.mutable_stop() = GenerateObjectStopDecision(*obstacle);
-      ADEBUG << "stop distance is: "
-             << object_decision.mutable_stop()->distance_m();
-      ADEBUG << "stop point coordinate (x, y) = ("
-             << object_decision.mutable_stop()->mutable_stop_point()->x()
-             << " ,"
-             << object_decision.mutable_stop()->mutable_stop_point()->y()
-             << ")";
-      path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
-      continue;
+      if (obstacle->sl_boundary().start_s() > truck_front_s) {
+        ObjectDecisionType object_decision;
+        *object_decision.mutable_stop() = GenerateObjectStopDecision(*obstacle);
+        ADEBUG << "stop distance is: "
+               << object_decision.mutable_stop()->distance_m();
+        ADEBUG << "stop point coordinate (x, y) = ("
+               << object_decision.mutable_stop()->mutable_stop_point()->x()
+               << " ,"
+               << object_decision.mutable_stop()->mutable_stop_point()->y()
+               << ")";
+        path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
+        continue;
+      }
     }
 
     // IGNORE by default and if obstacle is not in path s at all.
