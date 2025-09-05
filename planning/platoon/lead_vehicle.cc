@@ -416,8 +416,11 @@ void LeadVehicle::set_current_localize() {
     current_path_point_.set_theta(theta);
 
     // shift position from center to tractor back axle
-    double shift_dis = FLAGS_leader_vehicle_center_to_tractor_back_axle_distance;
-    if (message_source_ == 2 && is_trailer_towing()) {
+    double shift_dis =
+        FLAGS_leader_vehicle_center_to_tractor_back_axle_distance;
+    if ((message_source_ == 2 ||
+         (message_source_ == 1 && info_.perception_id() == 0)) &&
+        is_trailer_towing()) {
       x = x + shift_dis * cos(theta);
       y = y + shift_dis * sin(theta);
     }
