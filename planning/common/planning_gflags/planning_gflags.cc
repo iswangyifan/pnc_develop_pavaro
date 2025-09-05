@@ -217,5 +217,8 @@ DEFINE_bool(is_fully_loaded, false, "Is the vehicle fully loaded?");
 
 // traffic light
 DEFINE_bool(drive_off_must_see_green_light, true, "if stopped at red light, vehicle must see green light before drive off");
+
+DEFINE_double(longitudinal_range_oncoming_vehicle, 50.0, "the longitudinal range of oncoming vehicle");
+
 }  // namespace planning
 } // namesapce deepway
