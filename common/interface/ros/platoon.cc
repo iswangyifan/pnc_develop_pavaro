@@ -32,6 +32,7 @@ void LeadVehicleConversion(
     LeadVehicle* const proto_ptr) {
   
   proto_ptr->set_id(msg.id);
+  proto_ptr->set_perception_id(msg.prediction_obstacle.perception_obstacle.id);
 
   proto_ptr->mutable_global_localize_state()->set_x(msg.global_localize_state.x);
   proto_ptr->mutable_global_localize_state()->set_y(msg.global_localize_state.y);

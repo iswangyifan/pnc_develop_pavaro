@@ -34,6 +34,7 @@ message LeadVehicle {
 
   // 0: ego perception， 1: only V2V or ego perception + V2V tracking， 2: both perception and V2V
   optional uint32 message_source = 18; 
+  optional uint32 perception_id = 19;
 }
 
 message HmiVehicleConfig {
