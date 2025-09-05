@@ -26,6 +26,12 @@ namespace {
 namespace deepway {
 namespace pnc {
 
+void LpfCoefficients(
+    const double ts,
+    const double cutoff_freq,
+    std::vector<double> *denominators,
+    std::vector<double> *numerators);
+
 class DigitalFilter {
  public:
   DigitalFilter() = default;

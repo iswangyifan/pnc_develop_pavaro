@@ -8,6 +8,7 @@
 #include "Eigen/Core"
 #include "common/dependency_injector.h"
 #include "common/math/interpolation_1d_linear.h"
+#include "common/filter/digital_filter.h"
 #include "common/filter/mean_filter.h"
 #include "common/filter/second_order_lowpass_filter.h"
 #include "common/mpc_lat_solver.h"
@@ -195,6 +196,9 @@ class LatController : public Task {
   double kappa_lateral_gain_ = 0.0;
   bool is_first_lane_change_ = true;
   planning::LaneChangeStatus_Status pre_lane_change_status_ = planning::LaneChangeStatus::LANE_FOLLOW;
+
+  // steer filter
+  pnc::DigitalFilter steer_digital_filter_;
 };
 
 }  // namespace control

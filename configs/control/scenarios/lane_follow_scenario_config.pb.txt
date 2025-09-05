@@ -1209,8 +1209,8 @@ stage_config: {
       enable_mpc_sl_optimizer_task: true
       solver_config: {
           mpc_ts: 0.1
-          eps_abs: 0.001     
-          eps_rel: 0.001     
+          eps_abs: 0.0001     
+          eps_rel: 0.0001     
           max_iteration: 5000
           time_limit: 1
           polish:true
@@ -1229,8 +1229,8 @@ stage_config: {
       weight_lat_error: 3 # 70
       weight_heading_error: 5 # 200  
       weight_steer_real: 7
-      weight_lat_f: 3e4 # 2000
-      weight_heading_f: 5e4 # 6000
+      weight_lat_f: 30000 # 2000
+      weight_heading_f: 50000 # 6000
       weight_steer_real_f: 0
       weight_steer: 800
       weight_steer_rate: 8e4
@@ -1253,7 +1253,7 @@ stage_config: {
       reference_acc_gain:1.0
       kappa_threshold: 0.03
       kappa_steer_gain: 10.0
-      kappa_lateral_gain: 0.8 # -5用2.25，-2用0.8
+      kappa_lateral_gain: 0.0 # -5用2.25，-2用0.8
       decelerate_threshold: -3.0
       decelerate_station_gain: 5.0
       
