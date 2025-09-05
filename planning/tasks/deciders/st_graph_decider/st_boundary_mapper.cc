@@ -108,13 +108,35 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
       AWARN << "obstacle ptr is nullptr.";
       continue;
     }
-    ADEBUG << "obstacle id: " << obstacle_ptr->id() 
+    ADEBUG << "obstacle id: " << obstacle_ptr->id()
            << " , x: " << obstacle_ptr->perception_obstacle().position().x()
            << " , y: " << obstacle_ptr->perception_obstacle().position().y()
            << " , v: " << obstacle_ptr->speed()
            << " , a: " << obstacle_ptr->acceleration()
-           << " , prediction trajectory size is: " 
+           << " , prediction trajectory size is: "
            << obstacle_ptr->trajectory().trajectory_point_size();
+
+    // oncoming obst
+    if (obstacle_ptr->speed() *
+            cos(obstacle_ptr->perception_obstacle().heading()) <
+        -1.0) {
+      if (obstacle_ptr->perception_obstacle().type() ==
+              pnc::PerceptionObstacle::VEHICLE &&
+          obstacle_ptr->perception_obstacle().position().x() >=
+              FLAGS_longitudinal_range_oncoming_vehicle) {
+        ADEBUG << "obstacle is oncoming vehicle, x: "
+               << obstacle_ptr->perception_obstacle().position().x();
+        continue;
+      } else if (obstacle_ptr->perception_obstacle().type() ==
+                     pnc::PerceptionObstacle::BICYCLE &&
+                 obstacle_ptr->perception_obstacle().position().x() >=
+                     (FLAGS_longitudinal_range_oncoming_vehicle / 3)) {
+        ADEBUG << "obstacle is oncoming bicycle, x: "
+               << obstacle_ptr->perception_obstacle().position().x();
+        continue;
+      }
+    }
+
     // if (st_graph_config_.ignore_back_obstacle() &&
     //     IgnoreBackObstacleInCurrentLane(obstacle_ptr)) {
     //   continue;
@@ -382,6 +404,13 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
     for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
       const auto& obs_trajectory_point = obs_trajectory.trajectory_point(i);
       double traj_point_time = obs_trajectory_point.relative_time();
+      if (obstacle.perception_obstacle().type() ==
+              pnc::PerceptionObstacle::BICYCLE &&
+          obstacle.speed() * cos(obstacle.perception_obstacle().heading()) <
+              -1.0 &&
+          traj_point_time > 2.0) {
+        break;
+      }
       if (traj_point_time < -1.0) {
         continue;
       }
@@ -419,9 +448,45 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         continue;
       }
 
+      if (obstacle.speed() * cos(obstacle.perception_obstacle().heading()) <
+          -1.0) {
+        double angle_diff =
+            pnc::AngleDiff(obstacle.perception_obstacle().heading(),
+                           frame_->planning_start_point().path_point().theta());
+        // ADEBUG << "id: " << obstacle.id() << ", angle_diff: " << angle_diff;
+
+        if (angle_diff < M_PI * 0.9) {
+          auto obstacle_cur_ref_line =
+              reference_line_info_->path_decision()->Find(obstacle.id());
+          if (obstacle_cur_ref_line &&
+              reference_line_info_->reference_line().IsOnLane(
+                  obstacle_cur_ref_line->sl_boundary())) {
+            if (traj_point_time > 2.0) {
+              break;
+            }
+          }
+        }
+
+        double ego_speed = frame_->planning_start_point().v();
+        double ego_time = std::numeric_limits<double>::infinity();
+        if (ego_speed > pnc::TruckConfigProvider::GetConfig()
+                            .tractor_config()
+                            .max_abs_speed_when_stopped()) {
+          ego_time = (match_point.s() -
+                      frame_->planning_start_point().path_point().s()) /
+                     ego_speed;
+        }
+        // ADEBUG << "id: " << obstacle.id() << ", ego_time: " << ego_time
+        //                       << ", traj_point_time: " << traj_point_time;
+        const double time_buffer = 2.0;
+        if (ego_time > traj_point_time + time_buffer) {
+          continue;
+        }
+      }
+
       pnc::SLPoint obs_traj_sl_point;
-      reference_line_info_->reference_line().XYToSL(
-          {obs_traj_x, obs_traj_y}, &obs_traj_sl_point);
+      reference_line_info_->reference_line().XYToSL({obs_traj_x, obs_traj_y},
+                                                    &obs_traj_sl_point);
       ADEBUG << "obs_traj_s = " << obs_traj_sl_point.s() << " ; obs_traj_l = " << obs_traj_sl_point.l();
       static constexpr double kObstacleLateralValue = 1.5;
       if ((obstacle.maneuver_type() == ManeuverType::LEFT_CHANGE || 

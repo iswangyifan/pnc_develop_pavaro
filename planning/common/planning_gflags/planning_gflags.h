@@ -154,6 +154,9 @@ DECLARE_bool(is_fully_loaded);
 
 // traffic light
 DECLARE_bool(drive_off_must_see_green_light);
+
+DECLARE_double(longitudinal_range_oncoming_vehicle);
+
 } // namespace planning
 } // namesapce deepway
 
