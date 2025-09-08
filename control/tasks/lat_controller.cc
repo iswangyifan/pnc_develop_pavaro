@@ -534,9 +534,20 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() * 
       kappa / wheel_base_;
   double steer_angle_e2_ss = -1 * e2_ss;
+
   double e2_ss_factor = -200 * std::fabs(max_kappa) + 2;
   e2_ss_factor = pnc::Clamp(e2_ss_factor, 0.0, 1.0);
   steer_angle_e2_ss = e2_ss_factor * steer_angle_e2_ss;
+  ADEBUG << "e2_ss_factor: " << e2_ss_factor;
+
+  double max_speed_ss = 40 /3.6; // km/h
+  double min_speed_ss = 30 /3.6; // km/h
+  double speed_ss_factor = 
+      (pnc::TruckStateProvider::speed() - min_speed_ss) / (max_speed_ss - min_speed_ss);
+  speed_ss_factor = pnc::Clamp(speed_ss_factor, 0.0, 1.0);
+  steer_angle_e2_ss = speed_ss_factor * steer_angle_e2_ss;
+  ADEBUG << "speed_ss_factor: " << speed_ss_factor;
+
   debug->set_lateral_jerk(steer_angle_e2_ss * 57.3 * 24.8);
 
   bool is_use_e2_ss = false;
@@ -553,8 +564,23 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // mpc calculation result
   ADEBUG << "------Command Update------";
   double steer_angle_raw = control_cmd[0] + 
-      0 * steer_angle_e2_ss + steer_angle_yaw_rate;
+      is_use_e2_ss * steer_angle_e2_ss + steer_angle_yaw_rate;
 
+  // limit
+  double max_steer_rate = truck_param_.tractor_config().max_steer_angle_rate() /
+                              steer_ratio_ / 180.0 * M_PI;
+  double total_time = local_view.trajectory->total_path_length() / (pnc::TruckStateProvider::speed() + 0.1);
+  const double kTotalTime = 8.0;
+  double time_factor = total_time / kTotalTime;
+  time_factor = pnc::Clamp(time_factor, 0.1, 1.0);
+  double steer_rate_limited_by_time = max_steer_rate * 2 * time_factor;
+  steer_angle_raw = pnc::Clamp(
+      steer_angle_raw,
+      prev_steer_angle_raw_ - steer_rate_limited_by_time * FLAGS_control_period,
+      prev_steer_angle_raw_ + steer_rate_limited_by_time * FLAGS_control_period);
+  ADEBUG << "total_time, steer_rate_limited_by_time: " << total_time << ", " << steer_rate_limited_by_time * 1421;
+
+  // filter
   double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
 
   prev_steer_angle_raw_ = steer_angle_raw_filter;
@@ -688,7 +714,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
       !is_first_lane_change_) {
     AERROR << "In lane change, ignore lateral gain";
     kappa_lateral_gain_ += FLAGS_control_period * 0.5;
-    kappa_lateral_gain_ = std::fmin(kappa_lateral_gain_, 0.8); // 只有变道用预瞄
+    kappa_lateral_gain_ = std::fmin(kappa_lateral_gain_, config_.kappa_lateral_gain()); // 只有变道用预瞄
     double lon_diff = matched_point_.path_point().s() - s_matched;
     lon_diff = std::fmax(lon_diff, 0.0);
     matched_position_point_ =
@@ -810,7 +836,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   heading_error = heading_error + theta_bias;
   // heading_error = heading_error_mean_filter_.Update(heading_error);
   debug->set_heading_error(heading_error);
-  // debug->set_lateral_error_rate(theta_bias);
+  debug->set_lon_jerk(theta_bias);
 
   // 计算纵向误差
   double lon_acceleration = linear_a * std::cos(heading_error);
@@ -831,7 +857,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   previous_lon_acceleration_ = lon_acceleration;
   double jerk_error = (jerk_reference - lon_jerk / one_minus_kappa_lat_error);
   debug->set_jerk_reference(jerk_reference);
-  debug->set_lon_jerk(lon_jerk);
+  // debug->set_lon_jerk(lon_jerk);
   debug->set_jerk_error(jerk_error);
 
   // Debug
