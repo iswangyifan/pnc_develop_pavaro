@@ -94,7 +94,7 @@ bool EmergencyStopStageRecenter::IsCurReferenceLineUsable(Frame* const frame) {
                  planning_start_point.path_point().y()),
       &start_sl);
 
-  constexpr double front_length_thres = 50.0;
+  constexpr double front_length_thres = 10.0;
   double front_length =
       cur_ref_line_info->reference_line().reference_points().back().s() -
       start_sl.s();
