@@ -636,6 +636,11 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
   right_right_lane_front_obs_index_ = -1;
   right_right_lane_back_obs_index_ = -1;
 
+  left_lane_obs_indexes_.clear();
+  left_left_lane_obs_indexes_.clear();
+  right_lane_obs_indexes_.clear();
+  right_right_lane_obs_indexes_.clear();
+
   // Init distance between obstacle and ego.
   current_lane_closest_obs_dist_front_ = std::numeric_limits<float>::max();
   current_lane_closest_obs_dist_back_ = std::numeric_limits<float>::max();
@@ -734,6 +739,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
     if (left_reference_line_info_ && obstacle_in_left_ref && obstacle_in_cur_ref &&
         left_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_left, lateral_buffer)) {
+      left_lane_obs_indexes_.push_back(i - 1);
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
           obstacle_sl_boundary_cur, &left_lane_closest_obs_dist_front_,
@@ -750,6 +756,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
     if (right_reference_line_info_ && obstacle_in_right_ref && obstacle_in_cur_ref &&
         right_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_right, lateral_buffer)) {
+      right_lane_obs_indexes_.push_back(i - 1);
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
           obstacle_sl_boundary_cur, &right_lane_closest_obs_dist_front_,
@@ -766,6 +773,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
         obstacle_in_cur_ref &&
         left_left_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_left_left, lateral_buffer)) {
+      left_left_lane_obs_indexes_.push_back(i - 1);
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
           obstacle_sl_boundary_cur, &left_left_lane_closest_obs_dist_front_,
@@ -776,6 +784,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
         obstacle_in_cur_ref &&
         right_right_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_right_right, lateral_buffer)) {
+      right_right_lane_obs_indexes_.push_back(i - 1);
       UpdateDecisionObsIndex(i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
                              obstacle_sl_boundary_cur,
                              &right_right_lane_closest_obs_dist_front_,
@@ -939,7 +948,8 @@ bool LaneDecider::UpdateDecisionObsIndex(
   return true;
 }
 
-bool LaneDecider::CheckCurReferencelineShort(LaneChangeDirection* direction) {
+bool LaneDecider::CheckCurReferencelineShort(Frame* const frame,
+                                             LaneChangeDirection* direction) {
   if (cur_reference_line_info_->reference_line().reference_points().empty()) {
     return false;
   }
@@ -947,35 +957,102 @@ bool LaneDecider::CheckCurReferencelineShort(LaneChangeDirection* direction) {
       cur_reference_line_info_->reference_line().reference_points().back().s() -
       cur_reference_line_info_->tractor_sl_boundary().end_s();
   ADEBUG << "cur_reference_line_length = " << cur_reference_line_length;
+  bool allow_change_right = false;
+  bool allow_change_left = false;
   if (cur_reference_line_length <
       config_.reference_line_short_for_lane_change_thr()) {
     if (right_reference_line_info_ &&
-        !right_reference_line_info_->reference_line().reference_points().empty() /*&&
-        (right_reference_line_info_->reference_line().reference_points().back().s() -
-         right_reference_line_info_->tractor_sl_boundary().end_s() >
-         cur_reference_line_length + 10.0)*/) {
-      ADEBUG << "right_reference_line_length = "
-             << right_reference_line_info_->reference_line().reference_points()
-        .back().s() - right_reference_line_info_->tractor_sl_boundary().end_s();
-      *direction = LaneChangeDirection::RIGHT;
-      ADEBUG << "enable reckless lane change due to ref line short";
-      reckless_lane_change_ = true;
-      return true;
-    } else if (left_reference_line_info_ &&
-        !left_reference_line_info_->reference_line().reference_points().empty() &&
-        (left_reference_line_info_->reference_line().reference_points().back().s() -
-         left_reference_line_info_->tractor_sl_boundary().end_s() >
+        !right_reference_line_info_->reference_line().is_emergency_lane()) {
+      if (!right_reference_line_info_->reference_line().reference_points().empty() &&
+          (right_reference_line_info_->reference_line().reference_points().back().s() -
+               right_reference_line_info_->tractor_sl_boundary().end_s() >
+           cur_reference_line_length + 10.0)) {
+        ADEBUG << "right_reference_line_length = "
+               << right_reference_line_info_->reference_line().reference_points().back().s() -
+                      right_reference_line_info_->tractor_sl_boundary().end_s();
+        if (!CheckRightLaneHasStaticObst(frame, 40.0)) {
+          allow_change_right = true;
+          ADEBUG << "enable reckless lane change due to ref line short";
+          reckless_lane_change_ = true;
+        }
+      } else if (right_right_reference_line_info_ &&
+                 !right_right_reference_line_info_->reference_line().reference_points().empty() 
+                  && (right_right_reference_line_info_->reference_line()
+                          .reference_points().back().s() -
+                      right_right_reference_line_info_->tractor_sl_boundary().end_s() >
+                  cur_reference_line_length + 10.0)) {
+        if (!CheckRightLaneHasStaticObst(frame, 40.0)) {
+          allow_change_right = true;
+          ADEBUG << "enable reckless lane change due to ref line short";
+          reckless_lane_change_ = true;
+        }
+      }
+    } 
+    if (is_left_lane_allowed_enter_ && left_reference_line_info_) {
+      if (!left_reference_line_info_->reference_line().reference_points().empty() &&
+          (left_reference_line_info_->reference_line().reference_points().back().s() -
+               left_reference_line_info_->tractor_sl_boundary().end_s() >
+           cur_reference_line_length + 10.0)) {
+        ADEBUG << "left_reference_line_length = "
+               << left_reference_line_info_->reference_line().reference_points().back().s() -
+                      cur_reference_line_info_->tractor_sl_boundary().end_s();
+        allow_change_left = true;
+        ADEBUG << "enable reckless lane change due to ref line short";
+        reckless_lane_change_ = true;
+      } else if (left_left_reference_line_info_ &&
+               !left_left_reference_line_info_->reference_line().reference_points()
+                    .empty() && (left_left_reference_line_info_->reference_line().reference_points().back().s() -
+                    left_left_reference_line_info_->tractor_sl_boundary().end_s() >
                 cur_reference_line_length + 10.0)) {
-      ADEBUG << "left_reference_line_length = "
-             << left_reference_line_info_->reference_line().reference_points()
-             .back().s() -
-              cur_reference_line_info_->tractor_sl_boundary().end_s();
-      *direction = LaneChangeDirection::LEFT;
-      ADEBUG << "enable reckless lane change due to ref line short";
-      reckless_lane_change_ = true;
-      return true;
-    }
+        ADEBUG << "left_left_reference_line_length = "
+             << left_left_reference_line_info_->reference_line().reference_points().back().s() -
+                    cur_reference_line_info_->tractor_sl_boundary().end_s();
+        allow_change_left = true;
+        ADEBUG << "enable reckless lane change due to ref line short";
+        reckless_lane_change_ = true;
+      } else if (RoadTopologyHelper::Instance()->HasOverlap(left_reference_line_info_->reference_line().id())) {
+        std::string left_id = left_reference_line_info_->reference_line().id();
+        auto overlap_ids =  RoadTopologyHelper::Instance()->GetOverlapLaneIds(left_id);
+        for (auto& overlap_id : overlap_ids) {
+          auto overlap_type = RoadTopologyHelper::Instance()->OverlapType(left_id, overlap_id);
+          if (overlap_type == OverlapInfo::Type::KMerge) {
+            continue;
+          }
+          auto reference_line_infos = frame->GetReferenceLineInfos();
+          std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
+            std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                       return ref->reference_line().id() == overlap_id;
+                     });
+          if (overlap_iter != reference_line_infos.end() && 
+              !(*overlap_iter)->reference_line().reference_points().empty() && 
+              ((*overlap_iter)->reference_line().reference_points().back().s() - 
+              (*overlap_iter)->tractor_sl_boundary().end_s() > cur_reference_line_length + 10.0)) {
+            allow_change_left = true;
+            ADEBUG << "enable reckless lane change due to ref line short";
+            reckless_lane_change_ = true;
+          }
+        }
+      }
+    } 
   }
+
+  if (allow_change_right && allow_change_left) {
+    *direction = LaneChangeDirection::RIGHT;
+    ADEBUG << "change right for ref line short";
+    return true;
+  } else if (allow_change_right && !allow_change_left) {
+    *direction = LaneChangeDirection::RIGHT;
+    ADEBUG << "change right for ref line short";
+    return true;
+  } else if (!allow_change_right && allow_change_left) {
+    *direction = LaneChangeDirection::LEFT;
+    ADEBUG << "change left for ref line short";
+    return true;
+  } else {
+    return false;
+  }
+
   return false;
 }
 
@@ -993,34 +1070,101 @@ bool LaneDecider::CheckCurReferencelineShort() {
   return false;
 }
 
-bool LaneDecider::CheckCurrentLaneDeath(
-  LaneChangeDirection* const direction) {
+bool LaneDecider::CheckCurrentLaneDeath(Frame* const frame,
+                                        LaneChangeDirection* const direction) {
   const double length_threshold = 155.0;
+  bool allow_change_right = false;
+  bool allow_change_left = false;
   if (cur_reference_line_info_->reference_line().is_death_lane().first &&
       cur_reference_line_info_->reference_line().is_death_lane().second <
           length_threshold) {
     ADEBUG << "cur_reference_line is death lane, death length: "
            << cur_reference_line_info_->reference_line().is_death_lane().second;
     if (right_reference_line_info_ &&
-        (!right_reference_line_info_->reference_line().is_death_lane().first ||
-         right_reference_line_info_->reference_line().is_death_lane().second >
-        cur_reference_line_info_->reference_line().is_death_lane().second - 30)) {
-      ADEBUG << "right_reference_line is NOT death lane, change right";
-      *direction = LaneChangeDirection::RIGHT;
-      ADEBUG << "enable reckless lane change due to lane dead";
-      reckless_lane_change_ = true;
-      return true;
-    } else if (is_left_lane_allowed_enter_ && left_reference_line_info_ &&
-       (!left_reference_line_info_->reference_line().is_death_lane().first ||
-        left_reference_line_info_->reference_line().is_death_lane().second > 
-        cur_reference_line_info_->reference_line().is_death_lane().second)) {
-      ADEBUG << "left_reference_line is NOT death lane, change left";
-      *direction = LaneChangeDirection::LEFT;
-      ADEBUG << "enable reckless lane change due to lane dead";
-      reckless_lane_change_ = true;
-      return true;
+        !right_reference_line_info_->reference_line().is_emergency_lane()) {
+      if (!right_reference_line_info_->reference_line().is_death_lane().first ||
+          right_reference_line_info_->reference_line().is_death_lane().second >
+              cur_reference_line_info_->reference_line().is_death_lane().second + 10.0) {
+        ADEBUG << "right_reference_line is NOT death lane, change right";
+        if (!CheckRightLaneHasStaticObst(frame, 40.0)) {
+          allow_change_right = true;
+          ADEBUG << "enable reckless lane change due to lane dead";
+          reckless_lane_change_ = true;
+        }
+      } else if (right_right_reference_line_info_ && 
+                 (!right_right_reference_line_info_->reference_line()
+                      .is_death_lane().first || right_right_reference_line_info_->reference_line()
+                         .is_death_lane().second > cur_reference_line_info_->reference_line()
+                         .is_death_lane().second + 10.0)) {
+        ADEBUG << "right_right_reference_line is NOT death lane, change right";
+        if (!CheckRightLaneHasStaticObst(frame, 40.0)) {
+          allow_change_right = true;
+          ADEBUG << "enable reckless lane change due to lane dead";
+          reckless_lane_change_ = true;
+        }
+      }
+    }
+    if (is_left_lane_allowed_enter_ && left_reference_line_info_) {
+      if (!left_reference_line_info_->reference_line().is_death_lane().first || 
+        left_reference_line_info_->reference_line().is_death_lane().second >
+              cur_reference_line_info_->reference_line().is_death_lane().second + 10.0) {
+        ADEBUG << "left_reference_line is NOT death lane, change left";
+        allow_change_left = true;
+        ADEBUG << "enable reckless lane change due to lane dead";
+        reckless_lane_change_ = true;
+      } else if (left_left_reference_line_info_ && 
+                 (!left_left_reference_line_info_->reference_line()
+                      .is_death_lane().first || left_left_reference_line_info_->reference_line()
+                         .is_death_lane().second > cur_reference_line_info_->reference_line()
+                         .is_death_lane().second + 10.0)) {
+        ADEBUG << "left_left_reference_line is NOT death lane, change left";
+        allow_change_left = true;
+        ADEBUG << "enable reckless lane change due to lane dead";
+        reckless_lane_change_ = true;
+      } else if (RoadTopologyHelper::Instance()->HasOverlap(left_reference_line_info_->reference_line().id())) {
+        std::string left_id = left_reference_line_info_->reference_line().id();
+        auto overlap_ids =  RoadTopologyHelper::Instance()->GetOverlapLaneIds(left_id);
+        for (auto& overlap_id : overlap_ids) {
+          auto overlap_type = RoadTopologyHelper::Instance()->OverlapType(left_id, overlap_id);
+          if (overlap_type == OverlapInfo::Type::KMerge) {
+            continue;
+          }
+          auto reference_line_infos = frame->GetReferenceLineInfos();
+          std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
+            std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                       return ref->reference_line().id() == overlap_id;
+                     });
+          if (overlap_iter != reference_line_infos.end() && 
+              (!(*overlap_iter)->reference_line()
+                      .is_death_lane().first || (*overlap_iter)->reference_line()
+                         .is_death_lane().second > cur_reference_line_info_->reference_line()
+                         .is_death_lane().second + 10.0)) {
+            allow_change_left = true;
+            ADEBUG << "enable reckless lane change due to ref line short";
+            reckless_lane_change_ = true;
+          }
+        }
+      }
     }
   }
+
+  if (allow_change_right && allow_change_left) {
+    *direction = LaneChangeDirection::RIGHT;
+    ADEBUG << "change right for lane death";
+    return true;
+  } else if (allow_change_right && !allow_change_left) {
+    *direction = LaneChangeDirection::RIGHT;
+    ADEBUG << "change right for lane death";
+    return true;
+  } else if (!allow_change_right && allow_change_left) {
+    *direction = LaneChangeDirection::LEFT;
+    ADEBUG << "change left for lane death";
+    return true;
+  } else {
+    return false;
+  }
+
   return false;
 }
 
@@ -1604,14 +1748,14 @@ bool LaneDecider::PreLaneChangeDesision(
   }
 
   if (config_.enable_lane_change_reference_line_short() && !is_on_highway_ &&
-      CheckCurReferencelineShort(direction)) {
+      CheckCurReferencelineShort(frame, direction)) {
     ADEBUG << "Cur reference_line is short, need to change lane,direction is = "
            << static_cast<int>(*direction);
     return true;
   }
 
   if (config_.enable_lane_change_away_death_lane() &&
-      CheckCurrentLaneDeath(direction)) {
+      CheckCurrentLaneDeath(frame, direction)) {
     ADEBUG << "Cur reference_line is death lane, need to change lane, "
               "direction is = "
            << static_cast<int>(*direction);
@@ -2270,6 +2414,44 @@ bool LaneDecider::CheckLaneChangeEnd(Frame* const frame) {
     }
     return true;
   }
+  return false;
+}
+
+bool LaneDecider::CheckRightLaneHasStaticObst(
+    Frame* const frame, const double obstacle_lon_position) {
+  if (!cur_reference_line_info_ || !right_reference_line_info_) {
+    return false;
+  }
+  double ego_speed =
+      cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
+  double lon_distance_thr = ego_speed * config_.front_static_obst_time_thr();
+  lon_distance_thr =
+      std::min(std::max(60.0, lon_distance_thr), obstacle_lon_position);
+  ADEBUG << "right lane static obstacle lane change distance: "
+         << lon_distance_thr
+         << ", obstacle_lon_position: " << obstacle_lon_position;
+
+  if (!right_lane_obs_indexes_.empty()) {
+    for (const auto& index : right_lane_obs_indexes_) {
+      auto* obst_ptr = frame->obstacles()[index];
+      if (obst_ptr &&
+          obst_ptr->speed() < config_.static_obstacle_speed_threshold()) {
+        SLBoundary obstacle_sl_boundary_cur;
+        Obstacle* obstacle_in_cur_ref =
+            cur_reference_line_info_->path_decision()->Find(obst_ptr->id());
+        if (obstacle_in_cur_ref) {
+          obstacle_sl_boundary_cur = obstacle_in_cur_ref->sl_boundary();
+        }
+        double lon_distance =
+            obstacle_sl_boundary_cur.end_s() - truck_sl_.s();
+        if (lon_distance < lon_distance_thr && lon_distance > -5.0) {
+          ADEBUG << "right lane has static obstacle";
+          return true;
+        }
+      }
+    }
+  }
+
   return false;
 }
 

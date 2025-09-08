@@ -64,11 +64,13 @@ class LaneDecider {
 
   bool PreDecisionForPullOver(LaneChangeDirection* const direction);
       
-  bool CheckCurReferencelineShort(LaneChangeDirection* direction);
+  bool CheckCurReferencelineShort(Frame* const frame,
+                                  LaneChangeDirection* direction);
 
   bool CheckCurReferencelineShort();
 
-  bool CheckCurrentLaneDeath(LaneChangeDirection* const direction);
+  bool CheckCurrentLaneDeath(Frame* const frame,
+                             LaneChangeDirection* const direction);
 
   bool CheckCurrentLaneEmergency(LaneChangeDirection* const direction);
 
@@ -117,6 +119,9 @@ class LaneDecider {
   bool SelectSpaceByDirection(Frame* const frame);
 
   bool CheckLaneChangeEnd(Frame* const frame);
+
+  bool CheckRightLaneHasStaticObst(Frame* const frame,
+                                   const double obstacle_lon_position);
 
   bool CheckLongTimeOnNonRightRoad(
       Frame* const frame, LaneChangeDirection* const direction);
@@ -192,6 +197,11 @@ class LaneDecider {
   int left_left_lane_back_obs_index_ = -1;
   int right_right_lane_front_obs_index_ = -1;
   int right_right_lane_back_obs_index_ = -1;
+
+  std::vector<int> left_lane_obs_indexes_;
+  std::vector<int> left_left_lane_obs_indexes_;
+  std::vector<int> right_lane_obs_indexes_;
+  std::vector<int> right_right_lane_obs_indexes_;
 
   float current_lane_closest_obs_dist_front_;
   float current_lane_closest_obs_dist_back_;
