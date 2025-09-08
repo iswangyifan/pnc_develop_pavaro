@@ -555,6 +555,21 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_angle_raw = control_cmd[0] + 
       0 * steer_angle_e2_ss + steer_angle_yaw_rate;
 
+  // limit
+  double max_steer_rate = truck_param_.tractor_config().max_steer_angle_rate() /
+                              steer_ratio_ / 180.0 * M_PI;
+  double total_time = local_view.trajectory->total_path_length() / (pnc::TruckStateProvider::speed() + 0.1);
+  const double kTotalTime = 8.0;
+  double time_factor = total_time / kTotalTime;
+  time_factor = pnc::Clamp(time_factor, 0.1, 1.0);
+  double steer_rate_limited_by_time = max_steer_rate * 2 * time_factor;
+  steer_angle_raw = pnc::Clamp(
+      steer_angle_raw,
+      prev_steer_angle_raw_ - steer_rate_limited_by_time * FLAGS_control_period,
+      prev_steer_angle_raw_ + steer_rate_limited_by_time * FLAGS_control_period);
+  ADEBUG << "total_time, steer_rate_limited_by_time: " << total_time << ", " << steer_rate_limited_by_time * 1421;
+
+  // filter
   double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
 
   prev_steer_angle_raw_ = steer_angle_raw_filter;
