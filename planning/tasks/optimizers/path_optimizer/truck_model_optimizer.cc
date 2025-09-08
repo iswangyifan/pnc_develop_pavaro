@@ -1533,24 +1533,42 @@ bool TruckModelOptimizer::IsADCInRightTurn() {
 }
 
 bool TruckModelOptimizer::IsTurnAround() {
-  if (internal_->planning_status().scenario_status().scenario_type() !=
-          pnc::ScenarioType::PLATOON) {
-    return false;
-  }
-
-  if (reference_line_.id() != std::to_string(9999)) {
+  if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
     return false;
   }
 
   if (init_speed_ > 30.0 / 3.6) {
     return false;
   }
-  
-  constexpr double KkappaThr = 0.05;
-  for (const auto kappa : origin_kappas_) {
-    if (std::fabs(kappa) > KkappaThr) {
-      return true;
+
+  if ((internal_->planning_status().scenario_status().scenario_type() ==
+             pnc::ScenarioType::PLATOON &&
+           reference_line_.id() == std::to_string(9999)) || 
+      (internal_->planning_status().scenario_status().scenario_type() ==
+             pnc::ScenarioType::VEHICLE_FOLLOW &&
+           reference_line_.id() == std::to_string(9998)) ||
+      (internal_->planning_status().scenario_status().scenario_type() ==
+             pnc::ScenarioType::LANE_FOLLOW &&
+           IsTurnAround(boundary_start_s_))) {
+
+    constexpr double KkappaThr = 0.05;
+    for (const auto kappa : origin_kappas_) {
+      if (std::fabs(kappa) > KkappaThr) {
+        return true;
+      }
     }
+  }
+  
+  return false;
+}
+
+bool TruckModelOptimizer::IsTurnAround(
+    const double s) {
+  double dis;
+  reference_line_.DistanceToUTurn(s, &dis);
+
+  if (dis < 5.0) {
+    return true;
   }
   return false;
 }

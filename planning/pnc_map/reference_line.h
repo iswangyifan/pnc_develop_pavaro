@@ -135,6 +135,12 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
       const double s, 
       std::vector<double>* const distance) const;
 
+  void DistanceToUTurn(const double s, double* const distance) const;
+
+  void DistanceToUTurn(
+      const double s, 
+      std::vector<double>* const distance) const;
+
   void AddHdMapLaneIds(const std::string& lane_id);
 
   void AddHdMapLinkIds(const std::string& link_id);
