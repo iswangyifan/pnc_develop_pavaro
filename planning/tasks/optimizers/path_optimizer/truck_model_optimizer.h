@@ -175,6 +175,8 @@ class TruckModelOptimizer {
 
   bool IsLeadVehicleInTurn();
 
+  bool IsTurnAround();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
