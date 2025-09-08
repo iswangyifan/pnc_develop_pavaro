@@ -1033,6 +1033,30 @@ bool LaneDecider::CheckCurReferencelineShort(Frame* const frame,
             reckless_lane_change_ = true;
           }
         }
+      } else if (left_left_reference_line_info_ && 
+          RoadTopologyHelper::Instance()->HasOverlap(left_left_reference_line_info_->reference_line().id())) {
+        std::string left_left_id = left_left_reference_line_info_->reference_line().id();
+        auto overlap_ids =  RoadTopologyHelper::Instance()->GetOverlapLaneIds(left_left_id);
+        for (auto& overlap_id : overlap_ids) {
+          auto overlap_type = RoadTopologyHelper::Instance()->OverlapType(left_left_id, overlap_id);
+          if (overlap_type == OverlapInfo::Type::KMerge) {
+            continue;
+          }
+          auto reference_line_infos = frame->GetReferenceLineInfos();
+          std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
+            std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                       return ref->reference_line().id() == overlap_id;
+                     });
+          if (overlap_iter != reference_line_infos.end() && 
+              !(*overlap_iter)->reference_line().reference_points().empty() && 
+              ((*overlap_iter)->reference_line().reference_points().back().s() - 
+              (*overlap_iter)->tractor_sl_boundary().end_s() > cur_reference_line_length + 10.0)) {
+            allow_change_left = true;
+            ADEBUG << "enable reckless lane change due to ref line short";
+            reckless_lane_change_ = true;
+          }
+        }
       }
     } 
   }
@@ -1072,7 +1096,7 @@ bool LaneDecider::CheckCurReferencelineShort() {
 
 bool LaneDecider::CheckCurrentLaneDeath(Frame* const frame,
                                         LaneChangeDirection* const direction) {
-  const double length_threshold = 155.0;
+  const double length_threshold = 140.0;
   bool allow_change_right = false;
   bool allow_change_left = false;
   if (cur_reference_line_info_->reference_line().is_death_lane().first &&
@@ -1126,6 +1150,30 @@ bool LaneDecider::CheckCurrentLaneDeath(Frame* const frame,
         auto overlap_ids =  RoadTopologyHelper::Instance()->GetOverlapLaneIds(left_id);
         for (auto& overlap_id : overlap_ids) {
           auto overlap_type = RoadTopologyHelper::Instance()->OverlapType(left_id, overlap_id);
+          if (overlap_type == OverlapInfo::Type::KMerge) {
+            continue;
+          }
+          auto reference_line_infos = frame->GetReferenceLineInfos();
+          std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
+            std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
+                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                       return ref->reference_line().id() == overlap_id;
+                     });
+          if (overlap_iter != reference_line_infos.end() && 
+              (!(*overlap_iter)->reference_line()
+                      .is_death_lane().first || (*overlap_iter)->reference_line()
+                         .is_death_lane().second > cur_reference_line_info_->reference_line()
+                         .is_death_lane().second + 10.0)) {
+            allow_change_left = true;
+            ADEBUG << "enable reckless lane change due to ref line short";
+            reckless_lane_change_ = true;
+          }
+        }
+      } else if (RoadTopologyHelper::Instance()->HasOverlap(left_left_reference_line_info_->reference_line().id())) {
+        std::string left_left_id = left_left_reference_line_info_->reference_line().id();
+        auto overlap_ids =  RoadTopologyHelper::Instance()->GetOverlapLaneIds(left_left_id);
+        for (auto& overlap_id : overlap_ids) {
+          auto overlap_type = RoadTopologyHelper::Instance()->OverlapType(left_left_id, overlap_id);
           if (overlap_type == OverlapInfo::Type::KMerge) {
             continue;
           }
