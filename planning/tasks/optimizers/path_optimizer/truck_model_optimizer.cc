@@ -889,7 +889,11 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   }
 
   double l_convergence_rate = CalculateLateralConvergenceRate();
-
+  double kappa_limit = kappa_limit_;
+  if (IsTurnAround()) {
+    l_convergence_rate = 2000.0;
+    kappa_limit = 2.0 * kappa_limit_;
+  }
   // cost function
   tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
   tractor_Q_(1, 1) = weights_.theta();
@@ -964,11 +968,11 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
       tractor_ocp_qps_[i].lbx = 
           (Eigen::VectorXd(3) << bound.first,
                                  -FLAGS_tractor_heading_error_bound,
-                                 -kappa_limit_).finished();
+                                 -kappa_limit).finished();
       tractor_ocp_qps_[i].ubx = 
           (Eigen::VectorXd(3) << bound.second, 
                                  FLAGS_tractor_heading_error_bound,
-                                 kappa_limit_).finished();
+                                 kappa_limit).finished();
     }
   } else {
     for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
@@ -1017,11 +1021,11 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
       tractor_ocp_qps_[i].lbx = 
           (Eigen::VectorXd(3) << l_lb, 
                                  -FLAGS_tractor_heading_error_bound,
-                                 -kappa_limit_).finished();
+                                 -kappa_limit).finished();
       tractor_ocp_qps_[i].ubx = 
           (Eigen::VectorXd(3) << l_ub, 
                                  FLAGS_tractor_heading_error_bound,
-                                 kappa_limit_).finished();
+                                 kappa_limit).finished();
     }
   }
 
@@ -1038,11 +1042,11 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     tractor_ocp_qps_[i].lbx = 
         (Eigen::VectorXd(3) << pass_through_target_l_, 
                                pass_through_target_theta_error_,
-                               -kappa_limit_).finished();
+                               -kappa_limit).finished();
     tractor_ocp_qps_[i].ubx = 
         (Eigen::VectorXd(3) << pass_through_target_l_, 
                                pass_through_target_theta_error_,
-                               kappa_limit_).finished();
+                               kappa_limit).finished();
   }
   
   // dkappa limit is error !!!
@@ -1526,6 +1530,29 @@ bool TruckModelOptimizer::IsADCInRightTurn() {
     return true;
   }
   return false;  
+}
+
+bool TruckModelOptimizer::IsTurnAround() {
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON) {
+    return false;
+  }
+
+  if (reference_line_.id() != std::to_string(9999)) {
+    return false;
+  }
+
+  if (init_speed_ > 30.0 / 3.6) {
+    return false;
+  }
+  
+  constexpr double KkappaThr = 0.05;
+  for (const auto kappa : origin_kappas_) {
+    if (std::fabs(kappa) > KkappaThr) {
+      return true;
+    }
+  }
+  return false;
 }
 
 } // namespace planning
