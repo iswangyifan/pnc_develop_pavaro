@@ -409,15 +409,17 @@ bool SpeedOptimizer::Process(
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
 
     // ref speed check 
-    const double t = i * kDeltaT;
-    pnc::SpeedPoint speed_point;
-    if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
-      AERROR << "EvaluateByTime error, t = " << t;
-      return false;
+    if (!reference_line_info_->reference_line().is_death_lane().first) {
+      const double t = i * kDeltaT;
+      pnc::SpeedPoint speed_point;
+      if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
+        AERROR << "EvaluateByTime error, t = " << t;
+        return false;
+      }
+      const double lon_v_buffer = 0.1;
+      double v_ref = speed_point.v() + lon_v_buffer;
+      upper_bound = std::max(v_ref, upper_bound);
     }
-    const double lon_v_buffer = 0.1;
-    double v_ref = speed_point.v() + lon_v_buffer;
-    upper_bound = std::max(v_ref, upper_bound);
 
     ds_bounds_.emplace_back(0.0, upper_bound);
   }
