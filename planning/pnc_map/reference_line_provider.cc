@@ -63,6 +63,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
     int right_lane_mark_id = lane_info.rightline_id();
 
     bool is_right_turn_lane = IsRightTurnLane(lane_info);
+    bool is_u_turn_lane = IsUTurnLane(lane_info);
 
     // get side lane marks
     if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
@@ -87,7 +88,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     if (config_.enable_smooth()) {
       bool status = false;
-      status = SmoothRefrenceLine(is_right_turn_lane, &path_points);
+      status = SmoothRefrenceLine(is_right_turn_lane, is_u_turn_lane, &path_points);
       if (!status) {
         AERROR << "PolynomialCurve Reference Line smoother failed.";
         continue;
@@ -389,6 +390,7 @@ void ReferenceLineProvider::TrimPathPoints(
 
 bool ReferenceLineProvider::SmoothRefrenceLine(
     const bool is_right_turn_lane,
+    const bool is_u_turn_lane,
     std::vector<PathPoint>* const path_points) {
   if (!path_points || path_points->size() < 2) {
     AERROR << "Origin reference line ptr is null or size < 2.";
@@ -396,19 +398,23 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
   }
 
   std::vector<double> s_vec, x_vec, y_vec;
-  SmoothPointsSample(*path_points, is_right_turn_lane, &s_vec, &x_vec, &y_vec);
+  SmoothPointsSample(
+      *path_points, 
+      is_right_turn_lane, 
+      is_u_turn_lane, 
+      &s_vec, &x_vec, &y_vec);
 
   Eigen::Map<Eigen::VectorXd> s_data(s_vec.data(), s_vec.size());
   Eigen::Map<Eigen::VectorXd> x_data(x_vec.data(), x_vec.size());
   Eigen::Map<Eigen::VectorXd> y_data(y_vec.data(), y_vec.size());
 
   double weight_position = config_.weight_position();
-  if (is_right_turn_lane) {
+  if (is_right_turn_lane || is_u_turn_lane) {
     weight_position *= config_.weight_position_ratio();;
   }
 
   if (pnc::TruckStateProvider::speed() > 62.0 / 3.6 &&
-      !is_right_turn_lane) {
+      !is_right_turn_lane && !is_u_turn_lane) {
     weight_position = 0.0001;
   }
 
@@ -434,6 +440,7 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
 void ReferenceLineProvider::SmoothPointsSample(
     const std::vector<PathPoint>& path_points,
     const bool is_right_turn_lane,
+    const bool is_u_turn_lane,
     std::vector<double>* const s_vec,
     std::vector<double>* const x_vec,
     std::vector<double>* const y_vec) {
@@ -444,7 +451,7 @@ void ReferenceLineProvider::SmoothPointsSample(
   constexpr double kSplineOrder = 3;
   double config_spline_length = config_.spline_length();
   if (pnc::TruckStateProvider::speed() > 62.0 / 3.6 &&
-      !is_right_turn_lane &&
+      !is_right_turn_lane && !is_u_turn_lane &&
       config_spline_length < 15.0) {
       config_spline_length = 25.0;
   }
@@ -740,6 +747,44 @@ bool ReferenceLineProvider::IsRightTurnLane (
     }
 
     if (section.lane_type() == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ReferenceLineProvider::IsUTurnLane (
+    const LaneInfo& lane_info) {
+
+  if (lane_info.hdmap_lane_data_size() == 0) {
+    return false;
+  }
+
+  for (int i = 0; i < lane_info.hdmap_lane_data().size(); ++i) {
+    auto& section = lane_info.hdmap_lane_data()[i];
+    auto& left_pts = section.left_linemarking().pts_vehicle_coord();
+    auto& right_pts = section.right_linemarking().pts_vehicle_coord();
+    if (left_pts.size() != 2 || right_pts.size() != 2) {
+      continue;
+    }
+
+    double start_x = 0.5 * (left_pts[0].x() + right_pts[0].x());
+    double start_y = 0.5 * (left_pts[0].y() + right_pts[0].y());
+
+    double end_x = 0.5 * (left_pts[1].x() + right_pts[1].x());
+    double end_y = 0.5 * (left_pts[1].y() + right_pts[1].y());
+
+    pnc::Vec2d vec_1(end_x - start_x, end_y - start_y);    
+    pnc::Vec2d vec_2(origin_.x() - start_x, origin_.y() - start_y);  
+
+    double d = vec_1.InnerProd(vec_2) / vec_1.Length();
+
+    if ((d < 0.0 && std::hypot(start_x - origin_.x(), start_y - origin_.y()) > 30.0) || 
+        (d > 1.0 && std::hypot(end_x - origin_.x(), end_y - origin_.y()) > 30.0)) {
+      continue;
+    }
+
+    if (section.lane_type() == pnc::LaneType::LAT_U_TURN_LANE) {
       return true;
     }
   }
