@@ -48,7 +48,7 @@ bool is_overlap(const ObstacleBoundSection& section_1,
 ObstacleBoundSection 
 overlap_section(const ObstacleBoundSection& section_1,
                 const ObstacleBoundSection& section_2) {
-  ObstacleBoundSection section(section_1.end_idx, section_1.start_idx, "");
+  ObstacleBoundSection section(section_1.end_idx, section_1.start_idx, "", 0.0, 0.0);
   
   if (is_overlap(section_1, section_2)) {
     section.start_idx = std::max(section_1.start_idx, section_2.start_idx);
@@ -56,6 +56,8 @@ overlap_section(const ObstacleBoundSection& section_1,
     section.obstacle_id = section_1.start_idx <= section_2.start_idx
                               ? section_1.obstacle_id
                               : section_2.obstacle_id;
+    section.start_l = std::fmax(section_1.start_l, section_2.start_l);
+    section.end_l = std::fmin(section_1.end_l, section_2.end_l);
   }
 
   return section;
@@ -959,8 +961,8 @@ void PathBoundDecider::SampleKappas(
 void PathBoundDecider::FiltKappas(
     const std::vector<double>& origin_kappas,
     std::vector<double>* const filted_kappas) const {
-  constexpr double kBackWindow = 15.0;   // m
-  constexpr double kFrontWindow = 15.0;  // m
+  constexpr double kBackWindow = 5.0;   // m
+  constexpr double kFrontWindow = 5.0;  // m
   if (origin_kappas.empty() || filted_kappas == nullptr) {
     return;
   }
@@ -1329,7 +1331,9 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
                  iter != right_section_start_idxs.end(); ++iter) {
               if (iter->first == curr_obstacle_id) {
                 right_obstacle_bound_sections->emplace_back(iter->second, i,
-                                                            curr_obstacle_id);
+                                                            curr_obstacle_id,
+                                                            curr_obstacle_l_min,
+                                                            curr_obstacle_l_max);
                 right_section_start_idxs.erase(iter->first);
                 break;
               }
@@ -1340,7 +1344,9 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
                  iter != left_section_start_idxs.end(); ++iter) {
               if (iter->first== curr_obstacle_id) {
                 left_obstacle_bound_sections->emplace_back(iter->second, i,
-                                                           curr_obstacle_id);
+                                                           curr_obstacle_id,
+                                                           curr_obstacle_l_min,
+                                                           curr_obstacle_l_max);
                 left_section_start_idxs.erase(iter->first);
                 break;
               }
@@ -1371,13 +1377,17 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
   for (auto iter = left_section_start_idxs.begin();
        iter != left_section_start_idxs.end(); ++iter) {
     left_obstacle_bound_sections->emplace_back(
-        iter->second, obstacles_bound->size() - 1, iter->first);     
+        iter->second, obstacles_bound->size() - 1, iter->first,
+        std::get<1>((*obstacles_bound).back()),
+        std::get<1>((*obstacles_bound).back()) + 1.0);     
   }
 
   for (auto iter = right_section_start_idxs.begin();
        iter != right_section_start_idxs.end(); ++iter) {
     right_obstacle_bound_sections->emplace_back(
-        iter->second, obstacles_bound->size() - 1, iter->first);     
+        iter->second, obstacles_bound->size() - 1, iter->first,
+        std::get<2>((*obstacles_bound).back()) - 1.0,
+        std::get<2>((*obstacles_bound).back()));     
   }
 
   std::sort(left_obstacle_bound_sections->begin(),
@@ -1735,7 +1745,7 @@ void PathBoundDecider::LeftObstacleRightLaneBlockInfo(
     const std::vector<std::tuple<double, double, double>>& lane_bound,
     int* const left_blocked_idx,
     std::string* const blocking_obstacle_id) const {
-
+  (void)origin_obstacles_bound;
   double adc_length =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() + 
       pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
@@ -1745,19 +1755,30 @@ void PathBoundDecider::LeftObstacleRightLaneBlockInfo(
         pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
   }
   
+  *left_blocked_idx = path_blocked_idx + 1;
+  
   for (const auto& section : externded_left_obstacle_bound_sections) {
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
-      for(const auto& obs_bound : section.obs_bounds) {
-        size_t index = obs_bound.start_idx;
-        double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
-              adc_length, adc_width_, filted_kappas_.at(index), 0.0);
-        if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(lane_bound.at(index)) <
-            obtacle_width_limited_by_kappa) {
-          *blocking_obstacle_id = obs_bound.obstacle_id;
-          *left_blocked_idx = static_cast<int>(obs_bound.start_idx); 
-          return;
-        }
+      double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
+              adc_length, adc_width_, filted_kappas_.at(path_blocked_idx), 0.0);
+      if (section.start_l - std::get<1>(lane_bound.at(path_blocked_idx)) <
+            obtacle_width_limited_by_kappa &&
+            static_cast<int>(section.start_idx) < *left_blocked_idx) {
+        *blocking_obstacle_id = section.obstacle_id;
+        *left_blocked_idx = static_cast<int>(section.start_idx); 
       }
+      // AERROR << "section.obs_bounds size: " << section.obs_bounds.size();
+      // for(const auto& obs_bound : section.obs_bounds) {
+      //   // size_t index = obs_bound.start_idx;
+      //   double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
+      //         adc_length, adc_width_, filted_kappas_.at(path_blocked_idx), 0.0);
+      //   if (std::get<2>(origin_obstacles_bound.at(path_blocked_idx)) - std::get<1>(lane_bound.at(path_blocked_idx)) <
+      //       obtacle_width_limited_by_kappa) {
+      //     *blocking_obstacle_id = obs_bound.obstacle_id;
+      //     *left_blocked_idx = static_cast<int>(obs_bound.start_idx); 
+      //     return;
+      //   }
+      // }
     }
   }
 }
