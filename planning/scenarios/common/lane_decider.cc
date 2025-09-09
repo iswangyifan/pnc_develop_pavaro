@@ -1169,7 +1169,8 @@ bool LaneDecider::CheckCurrentLaneDeath(Frame* const frame,
             reckless_lane_change_ = true;
           }
         }
-      } else if (RoadTopologyHelper::Instance()->HasOverlap(left_left_reference_line_info_->reference_line().id())) {
+      } else if (left_left_reference_line_info_ && 
+          RoadTopologyHelper::Instance()->HasOverlap(left_left_reference_line_info_->reference_line().id())) {
         std::string left_left_id = left_left_reference_line_info_->reference_line().id();
         auto overlap_ids =  RoadTopologyHelper::Instance()->GetOverlapLaneIds(left_left_id);
         for (auto& overlap_id : overlap_ids) {
