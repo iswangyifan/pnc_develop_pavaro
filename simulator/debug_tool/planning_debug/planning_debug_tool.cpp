@@ -718,13 +718,13 @@ void DebugTool::ReferenceLinesCallback(
       ref_marker.color.a = 1.0f;
     } else if (iter->type ==
                planning_msgs::msg::ReferenceLine::SOCIAL_VEHICLE) {
-      ref_marker.scale.x = 0.2f;
-      ref_marker.scale.y = 0.2f;
-      ref_marker.scale.z = 0.2f;
+      ref_marker.scale.x = 0.12f;
+      ref_marker.scale.y = 0.12f;
+      ref_marker.scale.z = 0.12f;
       ref_marker.color.r = 1.0f;
       ref_marker.color.g = 1.0f;
       ref_marker.color.b = 0.0f;
-      ref_marker.color.a = 1.0f;
+      ref_marker.color.a = 0.8f;
     }
 
     const auto& ref_points = iter->reference_points;

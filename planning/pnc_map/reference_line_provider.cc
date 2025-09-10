@@ -628,7 +628,7 @@ void ReferenceLineProvider::ExtractSectionInfo (
 bool ReferenceLineProvider::CheckLaneIdMatched(
     const std::shared_ptr<pnc::Routing>& routing,
     const std::vector<std::string>& lane_ids) {
-  // ADEBUG << "curren lane lane_ids.size = " << lane_ids.size()
+  // ADEBUG << "current lane lane_ids.size = " << lane_ids.size()
   //       << ", routing lane_ids_size= " << routing->lane_ids_size();
   // for (int k = 0; k < lane_ids.size(); ++k) {
   //   ADEBUG << "lane_ids[" << k <<"], id: " << lane_ids[k];
@@ -645,6 +645,7 @@ bool ReferenceLineProvider::CheckLaneIdMatched(
   bool lane_id_matched = false;
   if (lane_ids.size() > 0 && routing->lane_ids_size() > 0) {
     auto lane_ids_iter = routing->lane_ids().begin();
+    int j = 0;
     for (int i = 0; i < lane_ids.size(); ++i) {
       if (!lane_id_matched) {
         lane_ids_iter = std::find(routing->lane_ids().begin(),
@@ -655,10 +656,14 @@ bool ReferenceLineProvider::CheckLaneIdMatched(
         // ADEBUG << "found current lane_id: " << lane_ids[i];
         lane_id_matched = true;
       }
+      if (j > 2) {  // only check three segments
+        break;
+      }
       if (lane_ids_iter != routing->lane_ids().end() &&
           lane_ids[i] == *lane_ids_iter) {
         // ADEBUG << "lane_ids_iter => lane_id: " << *lane_ids_iter;
         lane_ids_iter = std::next(lane_ids_iter);
+        j++;
       } else {
         lane_id_matched = false;
         break;
@@ -672,7 +677,7 @@ bool ReferenceLineProvider::CheckLaneIdMatched(
 bool ReferenceLineProvider::CheckLinkIdMatched(
     const std::shared_ptr<pnc::Routing>& routing,
     const std::vector<std::string>& lane_link_ids) {
-  // ADEBUG << "curren lane_link_ids.size = " << lane_link_ids.size()
+  // ADEBUG << "current lane_link_ids.size = " << lane_link_ids.size()
   //        << ", routing link_ids_size= " << routing->link_ids_size();
   // for (int k = 0; k < lane_link_ids.size(); ++k) {
   //   ADEBUG << "lane_link_ids[" << k << "], id: " << lane_link_ids[k];
