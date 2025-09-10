@@ -966,6 +966,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
       p.set_relative_time(p.relative_time() + dt);
     }
+    std::string replan_reason = "";
+    FillPlanningPb(false, replan_reason, ptr_trajectory_pb);
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("emergency_stop");
@@ -973,13 +975,13 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
-    FillVehicleSignal(ptr_trajectory_pb);
-    FillPlatooningStatus(ptr_trajectory_pb);
-    FillIptsFunctionMode(ptr_trajectory_pb);
-    FillScenarioStatus(ptr_trajectory_pb);
+
     ptr_trajectory_pb->set_error_code(
         static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory in EMERGENCY_STOP scenario, estop.";
+    last_trajectory_ptr->set_header_time(
+        ptr_trajectory_pb->header().timestamp_sec());
+    last_trajectory_ptr->UpdateRelativeTime(dt);
     return;
   }
 

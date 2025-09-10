@@ -82,7 +82,7 @@ front_low_speed_level_three_counter_thr: {
 }
 front_low_speed_obst_counter_ratio: 0.8
 front_static_obst_time_thr: 15.0
-reference_line_short_for_lane_change_thr: 200.0
+reference_line_short_for_lane_change_thr: 120.0
 min_obst_dist_front_ego_lane: 20.0
 space_time_headway_prepare: {
   highway: 2.0

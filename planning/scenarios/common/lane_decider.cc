@@ -2739,9 +2739,9 @@ bool LaneDecider::CheckChangeToRecommendedLane(
           (*recomm_iter)->reference_line().lane_order();
       int order_diff = std::abs(static_cast<int>(recommended_lane_order) -
                                 static_cast<int>(ego_lane_order));
-      // ADEBUG << "recommended_lane_id: " << lane_id
-      //        << ", order_diff: " << order_diff << ", min_order_diff: "
-      //        << min_order_diff;
+      ADEBUG << "recommended_lane_id: " << lane_id
+             << ", order_diff: " << order_diff << ", min_order_diff: "
+             << min_order_diff;
       if (order_diff < min_order_diff) {
         target_lane_order = recommended_lane_order;
         target_lane_id = lane_id;
@@ -3086,7 +3086,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
          << ", cur ref line id: "
          << cur_reference_line_info_->reference_line().id();
 
-  constexpr double lateral_offset_thres = 3.0;
+  constexpr double lateral_offset_thres = 3.5;
   if (std::fabs(truck_sl_.l()) > lateral_offset_thres) {
     ADEBUG << "Lateral offset to cur ref line is " << truck_sl_.l() << ", larger than "
            << lateral_offset_thres;
