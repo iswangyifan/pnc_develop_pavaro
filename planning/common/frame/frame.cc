@@ -1311,8 +1311,8 @@ void Frame::AdjustCruiseSpeedForTrafficLight(
   ADEBUG << "can_see_traffic_light_: " << can_see_traffic_light_
          << ", set_cruise_speed_for_traffic_light_: "
          << set_cruise_speed_for_traffic_light_;
-  const double start_slow_down_distance = 80.0;
-  if (set_cruise_speed_for_traffic_light_ && distance_to_stop_line > 0 &&
+  const double start_slow_down_distance = 130.0;
+  if (set_cruise_speed_for_traffic_light_ && distance_to_stop_line > 15.0 &&
       distance_to_stop_line < start_slow_down_distance) {
     double target_speed = FLAGS_traffic_light_cruise_speed;
     double speed_limit = 80.0 / 3.6;
