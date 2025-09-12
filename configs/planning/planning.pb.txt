@@ -193,11 +193,11 @@ default_task_config: {
     lane_change_weights {
       speed: 11.11
       weights {
-        l: 5.0
+        l: 4.0
         theta: 12.34321
         beta: 0.0
         kappa: 888800.0
-        dkappa: 500000000.0
+        dkappa: 522200000.0
       }
     }
     lane_change_weights {
