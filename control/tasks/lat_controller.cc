@@ -454,6 +454,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // solve
   ADEBUG << "------Mpc Update And Solve------";
   auto start_time = pnc::Time::NowInMilliSeconds();
+
+  if (std::fabs(max_kappa) >= 0.01) {
+    mpc_solver_->set_settings_eps_abs(0.1 * config_.solver_config().eps_abs());
+    mpc_solver_->set_settings_eps_rel(0.1 * config_.solver_config().eps_rel());
+  }
+
   std::vector<double> predicted_state;
   std::vector<double> control_cmd;
   mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
