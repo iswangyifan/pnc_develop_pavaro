@@ -15,6 +15,8 @@
 namespace deepway {
 namespace control {
 
+static constexpr double kMinVelocity = 2.0;
+
 LatController::LatController(
     const pnc::TaskConfig& config,
     const std::shared_ptr<DependencyInjector>& injector) 
@@ -411,6 +413,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   vehicle_mass_factor = std::round(vehicle_mass_factor * 10) / 10;
   yaw_rate_pid_controller_.SetP(vehicle_mass_factor);
 
+  // time factor
+  double total_time = local_view.trajectory->total_path_length() / (pnc::TruckStateProvider::speed() + 0.1);
+  const double kTotalTime = 8.0;
+  double time_factor = total_time / kTotalTime;
+  time_factor = pnc::Clamp(time_factor, 0.1, 1.0);
+  ADEBUG << "total_time, time_factor: " << total_time << ", " << time_factor;
+
   // real steer angle
   real_steering_angle_ =
       local_view.chassis_info->steer_info().steer_angle_actual() / steer_ratio_;
@@ -444,7 +453,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // update QR matrix
-  UpdateQRMatrix();
+  UpdateQRMatrix(time_factor);
 
   // warm start
   if (config_.solver_config().enable_warm_start() && mpc_failure_count_ == 0) {
@@ -575,10 +584,6 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // limit
   double max_steer_rate = truck_param_.tractor_config().max_steer_angle_rate() /
                               steer_ratio_ / 180.0 * M_PI;
-  double total_time = local_view.trajectory->total_path_length() / (pnc::TruckStateProvider::speed() + 0.1);
-  const double kTotalTime = 8.0;
-  double time_factor = total_time / kTotalTime;
-  time_factor = pnc::Clamp(time_factor, 0.1, 1.0);
   double steer_rate_limited_by_time = max_steer_rate * 2 * time_factor;
   steer_angle_raw = pnc::Clamp(
       steer_angle_raw,
@@ -931,7 +936,7 @@ void LatController::UpdateStateBound(
   // double mean_kappa = kappa_mean_filter_.Update(matched_position_point_.path_point().kappa());
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity =
-        std::max(2.0, resample_trajectory[i].v());
+        std::max(kMinVelocity, resample_trajectory[i].v());
     double kappa =
         resample_trajectory[i].path_point().kappa();
     // double kappa = mean_kappa;
@@ -997,7 +1002,7 @@ void LatController::UpdateStateBound(
   // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
 }
 
-void LatController::UpdateQRMatrix() {
+void LatController::UpdateQRMatrix(double time_factor) {
   matrix_q_updated_(0, 0) =
       matrix_q_(0, 0) * lat_err_interpolation_table_->Interpolate(
                             pnc::TruckStateProvider::speed());
@@ -1023,6 +1028,17 @@ void LatController::UpdateQRMatrix() {
   matrix_rd_updated_(0, 0) =
       matrix_rd_(0, 0) * steer_rate_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
+  
+  // time factor
+  matrix_qf_updated_(0, 0) = matrix_qf_updated_(0, 0) * time_factor;
+  matrix_qf_updated_(1, 1) = matrix_qf_updated_(1, 1) * time_factor;
+  matrix_qf_updated_(2, 2) = matrix_qf_updated_(2, 2) * time_factor;
+
+  if (pnc::TruckStateProvider::speed() <= kMinVelocity) {
+    matrix_qf_updated_(0, 0) = 1e-3 * config_.weight_lat_f();
+    matrix_qf_updated_(1, 1) = 1e-3 * config_.weight_heading_f();
+    matrix_qf_updated_(2, 2) = 1e-3 * config_.weight_steer_real_f();
+  }
 
   const double reference_acceleration_average =
       reference_acceleration_sum_ / (prediction_horizon_ + 1);
