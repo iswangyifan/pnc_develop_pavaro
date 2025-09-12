@@ -93,6 +93,8 @@ class ControlNode : public rclcpp::Node {
 
   // for control test
   deepway::control::TrajectoryGenerator trajectory_generator_;
+
+  std::mutex mutex_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

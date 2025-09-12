@@ -53,6 +53,11 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     return;
   }
 
+  if (local_view->trajectory->trajectory_point().size() < 1) {
+    AWARN << "trajectory_point size less than 1";
+    return;
+  }
+
   // for planning fallback in none control mode
   if ((local_view->hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) &&
       (local_view->trajectory->trajectory_type() !=
@@ -151,6 +156,9 @@ bool PreProcessor::CheckTimestamp(const LocalView* local_view) {
 
   double trajectory_diff =
       current_timestamp - local_view->trajectory->header().timestamp_sec();
+  ADEBUG << "current_timestamp, trajectory timestamp: "
+         << deepway::pnc::Time::NowInDateWithSec(current_timestamp) << ", "
+         << deepway::pnc::Time::NowInDateWithSec(local_view->trajectory->header().timestamp_sec());
 
   if (trajectory_diff > (control_conf_.max_planning_miss_num() *
                          control_conf_.trajectory_period())) {

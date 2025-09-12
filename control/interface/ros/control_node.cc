@@ -63,6 +63,7 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
 
 void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
+  std::lock_guard<std::mutex> lock(mutex_);
   ADEBUG << "Trajectory message received, num: "
          << msg->common_header.sequence_num
          << ", path total time: " << msg->total_path_time << " s, "
@@ -81,6 +82,7 @@ void ControlNode::GetTrajectory(
   // convert msg to trajectory of local view
   if (!deepway::control::FLAGS_enable_control_test) {
     deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
+    ADEBUG << "planning timestamp: " << deepway::pnc::Time::NowInDateWithSec(msg->common_header.timestamp_sec);
   } else {
     ADEBUG << "get trajectory from trajectory_generator.";
     trajectory_generator_.SetHeaderTime(deepway::pnc::Time::NowInSeconds());
@@ -95,6 +97,7 @@ void ControlNode::GetTrajectory(
 
 void ControlNode::GetLocalization(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+  std::lock_guard<std::mutex> lock(mutex_);
   // ADEBUG << "Localization message received, sent time: " << std::fixed
   //        << std::setprecision(10) << msg->common_header.timestamp_sec;
   // ADEBUG << " receive time : " << std::fixed
@@ -115,6 +118,7 @@ void ControlNode::GetLocalization(
 
 void ControlNode::GetChassisInfo(
     const chassis_msgs::msg::ChassisInfo::SharedPtr msg) {
+  std::lock_guard<std::mutex> lock(mutex_);
   // ADEBUG << "ChassisInfo message received, num: "
   //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
@@ -131,6 +135,7 @@ void ControlNode::GetChassisInfo(
 
 void ControlNode::GetVehicleBodyInfo(
     const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+  std::lock_guard<std::mutex> lock(mutex_);
   // ADEBUG << "VehicleBodyInfo message received, num: "
   //        << msg->common_header.sequence_num;
   // ADEBUG << " receive time : " << std::fixed
@@ -146,6 +151,7 @@ void ControlNode::GetVehicleBodyInfo(
 
 // void ControlNode::GetTrailerDetectionInfo(
 //     const perception_em_msgs::msg::TrailerDetection::SharedPtr msg) {
+//   std::lock_guard<std::mutex> lock(mutex_);
 //   // ADEBUG << "GetTrailerDetectionInfo message received, num: "
 //   //        << msg->common_header.sequence_num;
 //   // ADEBUG << " receive time : " << std::fixed
@@ -156,41 +162,49 @@ void ControlNode::GetVehicleBodyInfo(
 // }
 
 void ControlNode::CreateReaders() {
+  // 创建 Reentrant 类型的回调组
+  rclcpp::CallbackGroup::SharedPtr cb_group =
+          this->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
+  
+  // 配置订阅选项，指定使用上面创建的回调组
+  rclcpp::SubscriptionOptions sub_options;
+  sub_options.callback_group = cb_group;
+
+  // 使用上述选项创建订阅，订阅消息
   const std::string trajectory_topic = "/pnc/planning";
   int trajectory_qos = 10;
   trajectory_reader_ = this->create_subscription<planning_msgs::msg::Planning>(
-      trajectory_topic, trajectory_qos,
-      std::bind(&ControlNode::GetTrajectory, this, std::placeholders::_1));
+      trajectory_topic, trajectory_qos, 
+      std::bind(&ControlNode::GetTrajectory, this, std::placeholders::_1), 
+      sub_options);
 
   const std::string localization_topic = "/localization/output";
   int localization_qos = 10;
-  localization_reader_ =
-      this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-          localization_topic, localization_qos,
-          std::bind(&ControlNode::GetLocalization, this,
-                    std::placeholders::_1));
+  localization_reader_ = this->create_subscription<localization_msgs::msg::LocalizeOutput>(
+      localization_topic, localization_qos,
+      std::bind(&ControlNode::GetLocalization, this, std::placeholders::_1), 
+      sub_options);
 
   const std::string chassis_topic = "/data_interface/chassis/chassis_info";
   int chassis_qos = 10;
   chassis_reader_ = this->create_subscription<chassis_msgs::msg::ChassisInfo>(
       chassis_topic, chassis_qos,
-      std::bind(&ControlNode::GetChassisInfo, this, std::placeholders::_1));
+      std::bind(&ControlNode::GetChassisInfo, this, std::placeholders::_1), 
+      sub_options);
 
   const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
   int vehicle_body_qos = 10;
-  vehicle_body_reader_ =
-      this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
-          vehicle_body_topic, vehicle_body_qos,
-          std::bind(&ControlNode::GetVehicleBodyInfo, this,
-                    std::placeholders::_1));
+  vehicle_body_reader_ = this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
+      vehicle_body_topic, vehicle_body_qos,
+      std::bind(&ControlNode::GetVehicleBodyInfo, this, std::placeholders::_1), 
+      sub_options);
 
-  // const std::string trailer_angle_topic =
-  // "/perception/em/inner/lidar_trailer_detection"; int trailer_angle_qos = 10;
-  // trailer_angle_reader_ =
-  //     this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
-  //         trailer_angle_topic, trailer_angle_qos,
-  //         std::bind(&ControlNode::GetTrailerDetectionInfo, this,
-  //                   std::placeholders::_1));
+  // const std::string trailer_angle_topic = "/perception/em/inner/lidar_trailer_detection"; 
+  // int trailer_angle_qos = 10;
+  // trailer_angle_reader_ = this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
+  //     trailer_angle_topic, trailer_angle_qos,
+  //     std::bind(&ControlNode::GetTrailerDetectionInfo, this, std::placeholders::_1), 
+  //     sub_options);
 }
 
 bool ControlNode::Init() {
@@ -262,7 +276,9 @@ bool ControlNode::Init() {
 
 void ControlNode::Run() {
   ADEBUG << "<========================Run Start========================>";
+  std::lock_guard<std::mutex> lock(mutex_);
   const double start_time = deepway::pnc::Time::NowInSeconds();
+  ADEBUG << "start_time: " << deepway::pnc::Time::NowInDateWithSec(start_time);
 
   if (fist_time_cal_) {
     control_node_start_time_ = start_time;
