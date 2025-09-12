@@ -163,7 +163,7 @@ default_task_config: {
     lane_change_weights {
       speed: 2.78
       weights {
-        l: 10.0
+        l: 4.0
         theta: 0.77284
         beta: 0.0
         kappa: 222400.0
@@ -173,37 +173,37 @@ default_task_config: {
     lane_change_weights {
       speed: 5.56
       weights {
-        l: 10.0
+        l: 4.0
         theta: 3.09136
         beta: 0.0
         kappa: 444800.0
-        dkappa: 2780000.0
+        dkappa: 8000000.0
       }
     }
     lane_change_weights {
       speed: 8.33
       weights {
-        l: 10.0
+        l: 4.0
         theta: 6.93889
         beta: 0.0
         kappa: 666400.0
-        dkappa: 55533333.0
+        dkappa: 350000000.0
       }
     }
     lane_change_weights {
       speed: 11.11
       weights {
-        l: 10.0
+        l: 5.0
         theta: 12.34321
         beta: 0.0
         kappa: 888800.0
-        dkappa: 222200000.0
+        dkappa: 500000000.0
       }
     }
     lane_change_weights {
       speed: 13.89
       weights {
-        l: 10.0
+        l: 5.0
         theta: 19.29321
         beta: 0.0
         kappa: 1111200.0
@@ -213,7 +213,7 @@ default_task_config: {
     lane_change_weights {
       speed: 16.67
       weights {
-        l: 10.0
+        l: 6.0
         theta: 485.256
         beta: 0.0
         kappa: 1333600.0
@@ -223,7 +223,7 @@ default_task_config: {
     lane_change_weights {
       speed: 19.44
       weights {
-        l: 10.0
+        l: 8.0
         theta: 734.664
         beta: 0.0
         kappa: 1555200.0
