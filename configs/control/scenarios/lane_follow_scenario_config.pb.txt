@@ -1209,8 +1209,8 @@ stage_config: {
       enable_mpc_sl_optimizer_task: true
       solver_config: {
           mpc_ts: 0.1
-          eps_abs: 0.0001     
-          eps_rel: 0.0001     
+          eps_abs: 0.001     
+          eps_rel: 0.001     
           max_iteration: 5000
           time_limit: 1
           polish:true
