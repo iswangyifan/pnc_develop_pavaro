@@ -1414,6 +1414,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                                            frame_->planning_start_point().a());
       // ADEBUG << "t, speed_limit, min_speed: " << i * unit_t << ", " << v_limit << ", " << min_speed;
       v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0); // target_speed
+      const auto& lane_change_status = internal_->planning_status().lane_change_status();
+      if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE_PREPARE) {
+        v_ref = std::fmin(v_ref, lane_change_status.prepare_speed());
+      }
+
       if (i % 10 == 0) ADEBUG << "v_ref: " << v_ref;
 
       // reference distance, <s, v>
