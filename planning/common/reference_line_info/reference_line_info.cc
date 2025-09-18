@@ -178,10 +178,13 @@ bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
     return true;
   }
   //TODO(mpt): refine
-  if (obstacle_boundary.start_l() > kOutOfReferenceLineL ||
-      obstacle_boundary.end_l() < -kOutOfReferenceLineL) {
-      ADEBUG << "obstacle_boundary.start_l: " << obstacle_boundary.start_l() 
-             << " , obstacle_boundary.end_l: " << obstacle_boundary.end_l();
+  double dis;
+  reference_line_.DistanceToUTurn(tractor_sl_boundary_.end_s(), &dis);
+  // ADEBUG << "IsIrrelevantObstacle, end_s: " << tractor_sl_boundary_.end_s() << ", dist: " << dis;
+  if (dis > 5.0 && (obstacle_boundary.start_l() > kOutOfReferenceLineL ||
+                    obstacle_boundary.end_l() < -kOutOfReferenceLineL)) {
+    ADEBUG << "obstacle_boundary.start_l: " << obstacle_boundary.start_l()
+           << " , obstacle_boundary.end_l: " << obstacle_boundary.end_l();
     return true;
   }
   return false;

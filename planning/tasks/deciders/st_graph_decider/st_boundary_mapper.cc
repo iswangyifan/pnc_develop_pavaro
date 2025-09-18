@@ -404,11 +404,12 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
     for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
       const auto& obs_trajectory_point = obs_trajectory.trajectory_point(i);
       double traj_point_time = obs_trajectory_point.relative_time();
+      // ADEBUG << "traj_point_time: " << traj_point_time;
       if (obstacle.perception_obstacle().type() ==
               pnc::PerceptionObstacle::BICYCLE &&
           obstacle.speed() * cos(obstacle.perception_obstacle().heading()) <
               -1.0 &&
-          traj_point_time > 2.0) {
+          traj_point_time > 4.0) {
         break;
       }
       if (traj_point_time < -1.0) {
@@ -461,7 +462,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           if (obstacle_cur_ref_line &&
               reference_line_info_->reference_line().IsOnLane(
                   obstacle_cur_ref_line->sl_boundary())) {
-            if (traj_point_time > 2.0) {
+            if (traj_point_time > 4.0) {
               break;
             }
           }
@@ -478,7 +479,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         }
         // ADEBUG << "id: " << obstacle.id() << ", ego_time: " << ego_time
         //                       << ", traj_point_time: " << traj_point_time;
-        const double time_buffer = 1.0;
+        const double time_buffer = 6.0;
         if (ego_time > traj_point_time + time_buffer) {
           continue;
         }
