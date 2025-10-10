@@ -60,7 +60,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   }
   max_kappa = std::max(max_kappa, st_graph_config_.minimal_kappa());
   double min_radius = 1 / max_kappa;
-  min_radius = std::max(min_radius, 10.0);
+  min_radius = std::max(min_radius, 33.3);
   double max_centric_acceleration_limit = CalMaxCentricAccelerationLimit(min_radius);
   double max_centric_acceleration_limit_by_steer_angle = CalMaxCentricAccelerationLimit(steer_radius);
   ADEBUG << "max_centric_acceleration_limit, max_centric_acceleration_limit_by_steer_angle: " 
@@ -234,14 +234,12 @@ double SpeedLimitDecider::CalMaxCentricAccelerationLimit(const double min_radius
   if (min_radius >= 250.0) {
     max_lat_acc = max_lat_acc * 1.0;
   } else if (min_radius >= 50.0 && min_radius < 250.0) {
-    max_lat_acc = max_lat_acc * (1.0 - ((250 - min_radius) / 100) * 0.1); // 1~0.8
-  } else if (min_radius >= 10.0 && min_radius < 50.0) {
-    max_lat_acc = max_lat_acc * (0.1 + 0.7 * (min_radius - 10) / (50 - 10)); // 0.8~0.1
+    max_lat_acc = max_lat_acc * (1.0 - ((250 - min_radius) / 100) * 0.1);
   } else {
-    max_lat_acc = max_lat_acc * 0.1;
+    max_lat_acc = max_lat_acc * 0.8;
   }
   max_lat_acc = pnc::Clamp(max_lat_acc, 
-                           0.2 * st_graph_config_.max_centric_acceleration_limit(), 
+                           0.8 * st_graph_config_.max_centric_acceleration_limit(), 
                            st_graph_config_.max_centric_acceleration_limit());
   return max_lat_acc;
 }

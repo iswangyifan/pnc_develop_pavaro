@@ -62,7 +62,7 @@ class LatController : public Task {
   void UpdateStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
 
-  void UpdateQRMatrix(double time_factor);
+  void UpdateQRMatrix();
 
   void PerformanceAnalysis(const std::vector<double>& predicted_state,
                            const std::vector<double>& control_cmd,
