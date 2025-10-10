@@ -635,6 +635,10 @@ const std::tuple<bool, int, pnc::Vec2d> Frame::nearest_stop_line() const {
   return nearest_stop_line_;
 }
 
+const double Frame::nearest_stop_line_distance() const {
+  return nearest_stop_line_distance_;
+}
+
 const pnc::TruckState& Frame::truck_state() const { return truck_state_; }
 
 const pnc::TrajectoryPoint& Frame::planning_start_point() const {
@@ -1233,6 +1237,16 @@ void Frame::CalculateNearestStopLine() {
       }
       break;
     }
+  }
+  if (std::get<0>(nearest_stop_line_)) {
+    pnc::SLPoint stop_line_center_sl;
+    cur_reference_line_info_->reference_line().XYToSL(
+        std::get<2>(nearest_stop_line_), &stop_line_center_sl);
+    double ego_front_end_s =
+        cur_reference_line_info_->tractor_sl_boundary().end_s();
+    nearest_stop_line_distance_ = stop_line_center_sl.s() - ego_front_end_s;
+  } else {
+    nearest_stop_line_distance_ = std::numeric_limits<double>::infinity();
   }
   return;
 }

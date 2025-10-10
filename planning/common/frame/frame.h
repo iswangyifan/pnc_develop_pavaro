@@ -117,6 +117,7 @@ class Frame {
   const std::vector<std::string>& recommended_lane_ids() const;
   const bool has_emergency_lane() const;
   const std::tuple<bool, int, pnc::Vec2d> nearest_stop_line() const;
+  const double nearest_stop_line_distance() const;
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
@@ -235,6 +236,7 @@ class Frame {
   bool has_emergency_lane_ = false;
   static int traffic_light_red_counter_;
   std::tuple<bool, int, pnc::Vec2d> nearest_stop_line_; // <is_valid, id, center>
+  double nearest_stop_line_distance_ = 0.0;
   static int stopped_stop_line_id_;
   static std::deque<bool> light_color_queue_; // true: green, false: other
   static bool can_see_traffic_light_;

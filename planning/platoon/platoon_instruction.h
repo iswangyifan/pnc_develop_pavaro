@@ -87,6 +87,10 @@ class PlatoonInstruction {
     return is_valid_;
   }
 
+  void modify_safe_following_distance(double safe_distance) {
+    command_.set_min_safe_following_distance(safe_distance);
+  }
+
  private:
   pnc::LeadVehicle ChooseLeadVehicle(
       const pnc::LeadVehicles& lead_vehicles,
