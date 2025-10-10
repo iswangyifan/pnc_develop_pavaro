@@ -564,6 +564,8 @@ class DebugTool : public rclcpp::Node {
   double ego_local_loc_x_ = 0.0;
   double ego_local_loc_y_ = 0.0;
   double ego_local_loc_theta_ = 0.0;
+
+  double trajectory_time_used_by_control_ = 0.0;
 };
 
 inline std::string ToObsTypeString(int val) {
