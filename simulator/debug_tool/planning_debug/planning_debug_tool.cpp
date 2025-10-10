@@ -3157,6 +3157,7 @@ void DebugTool::PublishControlOverlayText() {
         oss << std::fixed << std::setprecision(2) << rounded;
         return oss.str();
     };
+    control_ss << "traj time: " << pnc::Time::NowInDateWithSec(trajectory_time_used_by_control_) << "\n";
     control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << " N·m \n";
     control_ss << "accelerate: " << roundAndFormat(control_command_->acceleration) << " m/s2 \n";
     control_ss << "decelerate: " << roundAndFormat(control_command_->decelerate) << " m/s2 \n";
@@ -3202,6 +3203,9 @@ void DebugTool::PublishControlOverlayText() {
 
 void DebugTool::ControlDebugInfoCallback(
     const control_msgs::msg::ControlDebug::SharedPtr msg) {
+  
+  trajectory_time_used_by_control_ = msg->common_header.timestamp_sec;
+
   visualization_msgs::msg::MarkerArray debug_marker;
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;

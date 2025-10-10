@@ -94,6 +94,8 @@ class ControlNode : public rclcpp::Node {
   // for control test
   deepway::control::TrajectoryGenerator trajectory_generator_;
 
+  double planning_time_ = 0.0;
+
   std::mutex mutex_;
 };
 

@@ -15,7 +15,7 @@
 namespace deepway {
 namespace control {
 
-static constexpr double kMinVelocity = 2.0;
+static constexpr double kMinVelocity = 0.1;
 
 LatController::LatController(
     const pnc::TaskConfig& config,

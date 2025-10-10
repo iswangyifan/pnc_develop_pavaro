@@ -64,6 +64,7 @@ ControlNode::ControlNode(const rclcpp::NodeOptions& options)
 void ControlNode::GetTrajectory(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   std::lock_guard<std::mutex> lock(mutex_);
+  planning_time_ = msg->common_header.timestamp_sec;
   ADEBUG << "Trajectory message received, num: "
          << msg->common_header.sequence_num
          << ", path total time: " << msg->total_path_time << " s, "
@@ -330,7 +331,8 @@ void ControlNode::PublishControlDebug(
     const deepway::control::ControlCommand& control_command) {
   static uint32_t sequence_num = 0;
   control_msgs::msg::ControlDebug control_debug;
-  control_debug.common_header.timestamp_sec = deepway::pnc::Time::NowInSeconds();
+  // control_debug.common_header.timestamp_sec = deepway::pnc::Time::NowInSeconds();
+  control_debug.common_header.timestamp_sec = planning_time_;
   control_debug.common_header.module_name = "control";
   control_debug.common_header.sequence_num = sequence_num++;
 
