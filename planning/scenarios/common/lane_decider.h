@@ -161,6 +161,8 @@ class LaneDecider {
 
   bool IsADCInRightTurn(Frame* const frame);
 
+  bool IsInUTurn();
+
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
 
  private: 

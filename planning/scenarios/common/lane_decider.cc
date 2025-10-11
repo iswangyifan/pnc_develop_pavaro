@@ -1902,8 +1902,12 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
          << ", ego_lane_order: " << ego_lane_order;
 
   bool has_right_turn_lane = IsADCInRightTurn(frame);
-  if (has_right_turn_lane && LeadVehicle::Instance()->lane_change_direction() ==
-                                 pnc::TurnSignal::TURN_RIGHT) {
+  bool is_in_u_turn = IsInUTurn();
+  if ((has_right_turn_lane &&
+       LeadVehicle::Instance()->lane_change_direction() ==
+           pnc::TurnSignal::TURN_RIGHT) ||
+      (is_in_u_turn && LeadVehicle::Instance()->lane_change_direction() ==
+                           pnc::TurnSignal::TURN_LEFT)) {
     is_leader_lane_change_ = false;
   }
   ADEBUG << "is_leader_lane_change_: " << is_leader_lane_change_
@@ -3409,6 +3413,19 @@ bool LaneDecider::IsADCInRightTurn(Frame* const frame) {
     }
   }
   return is_in_right_turn;
+}
+
+bool LaneDecider::IsInUTurn() {
+  if (cur_reference_line_info_ == nullptr) {
+    return false;
+  }
+  double dis;
+  cur_reference_line_info_->reference_line().DistanceToUTurn(truck_sl_.s(),
+                                                             &dis);
+  if (dis < 20.0) {
+    return true;
+  }
+  return false;
 }
 
 void LaneDecider::DirectionDebugLog(
