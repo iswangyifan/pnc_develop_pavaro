@@ -1528,7 +1528,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // }
 
       // pull over
-      double dec_pull_over = 0.0;
+      double dec_pull_over = 2.0;
       if (internal_->planning_status().scenario_status().stage_type() ==
               pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
         dec_pull_over = -2.0;
