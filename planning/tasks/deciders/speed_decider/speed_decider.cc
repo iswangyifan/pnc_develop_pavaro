@@ -1527,6 +1527,13 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       //   ADEBUG << "dec_safe: " << dec_safe;
       // }
 
+      // pull over
+      double dec_pull_over = 0.0;
+      if (internal_->planning_status().scenario_status().stage_type() ==
+              pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
+        dec_pull_over = -2.0;
+      }
+
       // 取减速意愿比较弱的
       if (s_obs > s_desired) {
         // a_desired
@@ -1568,6 +1575,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       if (dec_safe < -2.0) {
         a_desired = std::fmin(a_desired, dec_safe);
       }
+
+      // pull over 
+      a_desired = std::fmin(a_desired, dec_pull_over);
 
       // 防止二次起步
       if (v_obs < 0.1 && s_obs < (safe_distance + 4.0)) {
