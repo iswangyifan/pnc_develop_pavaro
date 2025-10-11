@@ -98,7 +98,7 @@ space_min_safe_dist: {
 }
 space_predicted_time_prepare: 5.0
 space_predicted_time_lane_change: 5.0
-highway_speed_threshold_kph: 52.0 
+highway_speed_threshold_kph: 62.0 
 highway_speed_hysteresis_buffer_kph: 10.0
 back_obst_overtake_speed_ratio: 1.1
 

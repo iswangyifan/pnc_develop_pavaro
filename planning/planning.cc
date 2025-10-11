@@ -170,7 +170,7 @@ bool Planning::Process(const LocalView& local_view,
                reference_lines, local_view_, internal_, is_replan, &stitching_trajectory);
 
   if (frame_->nearest_stop_line_distance() < 40.0) {
-    PlatoonInstruction::Instance()->modify_safe_following_distance(4.0);
+    PlatoonInstruction::Instance()->modify_safe_following_distance(6.0);
   }
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
