@@ -775,7 +775,7 @@ int PathBoundDecider::IsPointWithinPathBound(
   pnc::SLPoint point_sl;
   reference_line_info.reference_line().XYToSL({x, y}, &point_sl);
   if (point_sl.s() > std::get<0>(path_bound.back()) ||
-      point_sl.s() < std::get<0>(path_bound.front()) - s_resolution_ * 2) {
+      point_sl.s() < std::get<0>(path_bound.front()) - 20.0) {
     ADEBUG << "Longitudinally outside the boundary.";
     return -1;
   }

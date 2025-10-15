@@ -1260,13 +1260,20 @@ bool LaneDecider::CheckAheadObsIsStatic(
           ego_speed * adjacent_lane_obst_check_thres + 10.0;
       // if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
       //     (current_lane_closest_obs_dist_front_ < distance_thr)) {
-      if (current_lane_closest_obs_dist_front_ < distance_thr) {
+      if (current_lane_closest_obs_dist_front_ < distance_thr && 
+          current_lane_closest_obs_dist_front_ > 15.0) {
         counter++;
       } else {
         counter = 0;
       }
-      if (counter > config_.static_obs_speed_counter_thr()) {
-        counter = config_.static_obs_speed_counter_thr();
+      int counter_thr = config_.static_obs_speed_counter_thr();
+      if (current_lane_closest_obs_dist_front_ < 30.0) {
+        counter_thr = 150;
+      } else if (current_lane_closest_obs_dist_front_ < 45.0) {
+        counter_thr = 80;
+      }
+      if (counter > counter_thr) {
+        counter = counter_thr;
         // for static obst, right lane change is preferred, and not consider
         // current lane order
         if (right_reference_line_info_ &&
@@ -1911,7 +1918,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     is_leader_lane_change_ = false;
   }
   ADEBUG << "is_leader_lane_change_: " << is_leader_lane_change_
-         << ", has_right_turn_lane: " << has_right_turn_lane;
+         << ", has_right_turn_lane: " << has_right_turn_lane
+         << ", is_in_u_turn: " << is_in_u_turn;
 
   FindLeaderTargetLaneId();
   ADEBUG << "leader_target_lane_id_: " << leader_target_lane_id_;
@@ -1945,7 +1953,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     DirectionDebugLog(pre_desision_direction_);
   } else {
     leader_target_lane_id_ = "";
-    if (!CheckPlatoonInSameLane(frame) && !has_right_turn_lane) {
+    if (!CheckPlatoonInSameLane(frame) && !has_right_turn_lane &&
+        !is_in_u_turn) {
       if (static_cast<int>(leader_lane_order) >
               static_cast<int>(ego_lane_order) &&
           LeadVehicle::Instance()->current_turn_signal() !=
