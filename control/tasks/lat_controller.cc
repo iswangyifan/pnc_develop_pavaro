@@ -112,6 +112,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "e_y_diff(m),"
                           << "max_kappa,"
                           << "steer_angle_raw_before_filter(deg),"
+                          << "mpc_steer_angle(deg),"
                           << std::endl;
   }
 
@@ -539,21 +540,21 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   steer_angle_e2_ss = e2_ss_factor * steer_angle_e2_ss;
   debug->set_lateral_jerk(steer_angle_e2_ss * 57.3 * 24.8);
 
-  bool is_use_e2_ss = false;
+  bool is_use_e2_ss_yawrate = false;
   if (local_view.trajectory->lane_change_status().status() == 
       deepway::planning::LaneChangeStatus::LANE_CHANGE) {
     ADEBUG << "lane change";
-    is_use_e2_ss = false;
+    is_use_e2_ss_yawrate = false;
   } else {
     ADEBUG << "lane follow";
-    is_use_e2_ss = true;
+    is_use_e2_ss_yawrate = true;
   }
-  ADEBUG << "steer_angle_e2_ss: " << is_use_e2_ss * steer_angle_e2_ss * 1421;
+  ADEBUG << "steer_angle_e2_ss: " << is_use_e2_ss_yawrate * steer_angle_e2_ss * 1421;
 
   // mpc calculation result
   ADEBUG << "------Command Update------";
   double steer_angle_raw = control_cmd[0] + 
-      0 * steer_angle_e2_ss + steer_angle_yaw_rate;
+      0 * steer_angle_e2_ss + is_use_e2_ss_yawrate * steer_angle_yaw_rate;
 
   double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
 
@@ -595,6 +596,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << (debug->mpc_l_error() - prev_lateral_error_) / FLAGS_control_period << ", "
                           << max_kappa << ", "
                           << steer_angle_raw * 57.3 * 24.8 << ", "
+                          << pre_control_cmd_[0] * 57.3 * 24.8 << ", "
                           << std::endl;
   }
 
