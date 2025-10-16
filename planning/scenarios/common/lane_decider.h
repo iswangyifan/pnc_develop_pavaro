@@ -131,6 +131,9 @@ class LaneDecider {
 
   void CheckOnRecommendedLane(Frame* const frame);
 
+  bool CheckLaneChangeForTrafficLight(Frame* const frame,
+                                      LaneChangeDirection* const direction);
+
   void CheckLaneOrder();
 
   void CheckIsOnHighway();

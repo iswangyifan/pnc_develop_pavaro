@@ -1803,6 +1803,13 @@ bool LaneDecider::PreLaneChangeDesision(
     reckless_lane_change_ = false;
   }
 
+  if (config_.enable_lane_change_traffic_light() &&
+      CheckLaneChangeForTrafficLight(frame, direction)) {
+    ADEBUG << "cur lane has red light, need to lane change, direction is "
+           << static_cast<int>(*direction);
+    return true;
+  }
+
   if (config_.enable_lane_change_reference_line_short() && !is_on_highway_ &&
       CheckCurReferencelineShort(frame, direction)) {
     ADEBUG << "Cur reference_line is short, need to change lane,direction is = "
@@ -2858,6 +2865,88 @@ void LaneDecider::CheckOnRecommendedLane(Frame* const frame) {
   } else {
     recommended_lane_direction_ = LaneChangeDirection::FORWARD;
   } 
+}
+
+bool LaneDecider::CheckLaneChangeForTrafficLight(
+    Frame* const frame, LaneChangeDirection* const direction) {
+  std::shared_ptr<pnc::TrafficLights> traffic_lights_ptr =
+      frame->GetTrafficLightsInfo();
+  if (traffic_lights_ptr == nullptr ||
+      traffic_lights_ptr->traffic_light_size() == 0) {
+    ADEBUG << "not has traffic lights";
+    return false;
+  }
+  std::pair<double, pnc::TrafficLight::Color> cur_lane_light{
+      1e6, pnc::TrafficLight::GREEN}; // (distance, color)
+  std::pair<double, pnc::TrafficLight::Color> left_lane_light{
+      1e6, pnc::TrafficLight::RED};
+  std::pair<double, pnc::TrafficLight::Color> right_lane_light{
+      1e6, pnc::TrafficLight::RED};
+  for (const auto& light : traffic_lights_ptr->traffic_light()) {
+    for (const auto lane_id :
+         cur_reference_line_info_->reference_line().GetHdMapLinkIds()) {
+      std::string current_id = lane_id;
+      current_id += ',';
+      if (light.lane_ids().find(current_id) != std::string::npos &&
+          light.position().x() < cur_lane_light.first) {
+        cur_lane_light.first = light.position().x();
+        cur_lane_light.second = light.color();
+      }
+    }
+    if (left_reference_line_info_ != nullptr) {
+      for (const auto lane_id :
+           left_reference_line_info_->reference_line().GetHdMapLinkIds()) {
+        std::string left_id = lane_id;
+        left_id += ',';
+        if (light.lane_ids().find(left_id) != std::string::npos &&
+            light.position().x() < left_lane_light.first) {
+          left_lane_light.first = light.position().x();
+          left_lane_light.second = light.color();
+        }
+      }
+    }
+    if (right_reference_line_info_ != nullptr) {
+      for (const auto lane_id :
+           right_reference_line_info_->reference_line().GetHdMapLinkIds()) {
+        std::string right_id = lane_id;
+        right_id += ',';
+        if (light.lane_ids().find(right_id) != std::string::npos &&
+            light.position().x() < right_lane_light.first) {
+          right_lane_light.first = light.position().x();
+          right_lane_light.second = light.color();
+        }
+      }
+    }
+  }
+  if (std::get<0>(frame->nearest_stop_line()) &&
+      std::get<2>(frame->nearest_stop_line()).x() < cur_lane_light.first) {
+    ADEBUG << "has stop line, not lane change for traffic lights";
+    return false;
+  }
+  ADEBUG << "current lane light: " << cur_lane_light.first <<
+      ", " << pnc::TrafficLight::Color_Name(cur_lane_light.second);
+  ADEBUG << "left lane light: " << left_lane_light.first <<
+      ", " << pnc::TrafficLight::Color_Name(left_lane_light.second);
+  ADEBUG << "right lane light: " << right_lane_light.first <<
+      ", " << pnc::TrafficLight::Color_Name(right_lane_light.second);
+
+  if (cur_lane_light.second == pnc::TrafficLight::GREEN) {
+    return false;
+  }
+
+  if (right_lane_light.second == pnc::TrafficLight::GREEN) {
+    *direction = LaneChangeDirection::RIGHT;
+    ADEBUG << "current lane has red light, change to right";
+    return true;
+  }
+
+  if (left_lane_light.second == pnc::TrafficLight::GREEN) {
+    *direction = LaneChangeDirection::LEFT;
+    ADEBUG << "current lane has red light, change to left";
+    return true;
+  }
+
+  return false;
 }
 
 void LaneDecider::CheckLaneOrder() {
