@@ -1532,6 +1532,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       if (internal_->planning_status().scenario_status().stage_type() ==
               pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
         dec_pull_over = -2.0;
+      } else if (internal_->planning_status().scenario_status().stage_type() ==
+              pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE) {
+        dec_pull_over = -1.0;
       }
 
       // 取减速意愿比较弱的
