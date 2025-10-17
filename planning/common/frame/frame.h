@@ -170,6 +170,10 @@ class Frame {
     }
   }
 
+  const std::shared_ptr<pnc::TrafficLights> GetTrafficLightsInfo() const {
+    return local_view_.traffic_lights;
+  }
+
   void SystemStatusTreatment(Frame* const frame);
 
  private:
