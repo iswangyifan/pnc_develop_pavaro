@@ -150,11 +150,11 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     if (ego_final_point_stop_counter_ >= 5) {
       UpdateStatus(LaneBreakDeciderStatus::FINALPOINTBREAK);
     }
-    if (ego_start_counter_ >= 3) {
+    if (ego_start_counter_ >= 5) {
       UpdateStatus(LaneBreakDeciderStatus::FOLLOW);
     }
   } else {
-    if (ego_start_counter_ >= 3) {
+    if (ego_start_counter_ >= 5) {
       UpdateStatus(LaneBreakDeciderStatus::FOLLOW);
     }
   }

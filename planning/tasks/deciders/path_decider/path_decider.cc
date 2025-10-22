@@ -251,11 +251,11 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
     AERROR << "planned path is empty.";
     return false;
   }
+  constexpr double lead_vehicle_stop_speed_thres = 0.4;
   ADEBUG << "lead vehicle speed: " << LeadVehicle::Instance()->speed()
          << ", stop speed: "
-         << truck_config_.tractor_config().max_abs_speed_when_stopped();
-  if (LeadVehicle::Instance()->speed() <
-          truck_config_.tractor_config().max_abs_speed_when_stopped()) {
+         << lead_vehicle_stop_speed_thres;
+  if (LeadVehicle::Instance()->speed() < lead_vehicle_stop_speed_thres) {
     ADEBUG << "lead vehicle is stopped, speed: "
            << LeadVehicle::Instance()->speed();
     SLBoundary leader_sl_boundary;
