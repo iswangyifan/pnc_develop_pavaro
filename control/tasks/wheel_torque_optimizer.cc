@@ -221,7 +221,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       trajectory_message_->vehicle_body_control().temporary_stop_request();
   limit_second_start = std::min(
       config_.limit_second_start_threshold(),
-      std::fabs(trajectory_message_->trajectory_point(stop_index).v()) * 4 +
+      std::fabs(trajectory_message_->trajectory_point(stop_index).v()) * 2 +
           8.0);
   // if (trajectory_message_->trajectory_point(stop_index).v() < 1.2) {
   //   if (path_remain_ <= limit_second_start &&
@@ -233,21 +233,38 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //     acceleration_cmd;
   //   }
   // }
-  if ((path_remain_ <= limit_second_start &&
+  // if ((path_remain_ <= limit_second_start &&
+  //      pnc::TruckStateProvider::speed() < 0.5 &&
+  //      previous_acceleration_cmd_ < 0.01) ||
+  //     (pnc::TruckStateProvider::speed() < 0.2 &&
+  //      trajectory_message_->trajectory_point(stop_index).v() < 0.2) ||
+  //     (pnc::TruckStateProvider::speed() < 0.5 && standstill_brake)) {
+  //   acceleration_cmd = -1.0;
+  //   // debug->set_acc_after_phase_two(acceleration_cmd);
+  //   // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
+  // }
+  // ADEBUG << "stop_index v: "
+  //        << trajectory_message_->trajectory_point(stop_index).v();
+  // ADEBUG << "standstill_brake: " << standstill_brake;
+  // ADEBUG << "limit_second_start: " << limit_second_start;
+  // ADEBUG << "path_remain_: " << path_remain_;
+
+  if (trajectory_message_->replan_reason() == "lane_break" &&
        pnc::TruckStateProvider::speed() < 0.5 &&
-       previous_acceleration_cmd_ < 0.01) ||
-      (pnc::TruckStateProvider::speed() < 0.2 &&
-       trajectory_message_->trajectory_point(stop_index).v() < 0.2) ||
-      (pnc::TruckStateProvider::speed() < 0.5 && standstill_brake)) {
-    acceleration_cmd = -1.0;
+       trajectory_message_->is_replan()) {
+        if (pnc::TruckStateProvider::speed() < 0.5) {
+          acceleration_cmd = -1.0;
+        } else {
+          acceleration_cmd = -2.0;
+        }   
     // debug->set_acc_after_phase_two(acceleration_cmd);
     // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
   }
-  ADEBUG << "stop_index v: "
-         << trajectory_message_->trajectory_point(stop_index).v();
-  ADEBUG << "standstill_brake: " << standstill_brake;
-  ADEBUG << "limit_second_start: " << limit_second_start;
-  ADEBUG << "path_remain_: " << path_remain_;
+
+  ADEBUG << "replan_reason: "
+         << trajectory_message_->replan_reason();
+  ADEBUG << "is_replan: " << trajectory_message_->is_replan();
+  ADEBUG << "speed: " << pnc::TruckStateProvider::speed();
 
   //   if (path_remain_ < -1.5) {
   //     acceleration_cmd = std::min(acceleration_cmd, -2.0);
@@ -282,6 +299,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     debug->set_acc_after_slope_compensation(acceleration_cmd);
     ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
   }
+
+  // previous_acceleration_cmd_ = acceleration_cmd;
 
   double critical_acc_using_negative_torque = 0.0;
   if (veh_mass > 12000 && veh_mass < 19500) {
