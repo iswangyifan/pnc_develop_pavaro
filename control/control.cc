@@ -59,7 +59,8 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
   pre_processor_.Proc(&local_view, cmd);
 
   if (!injector_->estop()) {
-    if (local_view.trajectory->is_replan()) {
+    if (local_view.trajectory->is_replan() &&
+        local_view.trajectory->replan_reason() != "lane_break") {
       AINFO << "Reset reason: trajectory is replan.";
       scenario_manager_.Update(local_view);
       scenario_ = scenario_manager_.scenario();
