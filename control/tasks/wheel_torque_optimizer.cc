@@ -250,12 +250,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // ADEBUG << "path_remain_: " << path_remain_;
 
   if (trajectory_message_->replan_reason() == "lane_break" &&
-       pnc::TruckStateProvider::speed() < 0.5 &&
        trajectory_message_->is_replan()) {
-        if (pnc::TruckStateProvider::speed() < 0.5) {
-          acceleration_cmd = -1.0;
-        } else {
+        if (pnc::TruckStateProvider::speed() < 0.1) {
           acceleration_cmd = -2.0;
+        } else if (pnc::TruckStateProvider::speed() < 0.5) {
+          acceleration_cmd = -1.0;
         }   
     // debug->set_acc_after_phase_two(acceleration_cmd);
     // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
