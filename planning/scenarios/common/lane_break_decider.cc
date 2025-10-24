@@ -52,9 +52,8 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     return false;
   }
   // 1. ego car stop flag
-  bool ego_is_stop =
-      pnc::TruckStateProvider::speed() <
-      truck_config_.tractor_config().max_abs_speed_when_stopped();
+  constexpr double ego_stop_speed_thres = 0.3;
+  bool ego_is_stop = pnc::TruckStateProvider::speed() < ego_stop_speed_thres;
   // get obstacle vector
   auto obstacles = 
       best_reference_line_info_->path_decision()->obstacles().Items();

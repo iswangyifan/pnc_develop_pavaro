@@ -455,6 +455,31 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         std::min(wheel_torque_cmd, config_.wheel_torque_max_limit());
   }
 
+  if (last_stop_flag_ == 1 && trajectory_message_->replan_reason() != "lane_break") {
+    start_control_counter_ = 60;
+  }
+
+  if (start_control_counter_ > 1) {
+    start_control_counter_ = start_control_counter_ - 1;
+  }
+  ADEBUG << "start_control_counter_: " << start_control_counter_;
+
+  if (start_control_counter_ > 1 && pnc::TruckStateProvider::speed() < 10/3.6) {
+    wheel_torque_cmd = 12000;
+    wheel_torque_cmd = pnc::Clamp(
+      wheel_torque_cmd,
+      previous_wheel_torque_cmd_ - 12000 * FLAGS_control_period,
+      previous_wheel_torque_cmd_ + 12000 * FLAGS_control_period);
+    ADEBUG << "wheel_torque_cmd_start: " << wheel_torque_cmd;
+  }
+  if (trajectory_message_->replan_reason() == "lane_break") {
+    last_stop_flag_ = 1;
+  } else {
+    last_stop_flag_ = 0;
+  }
+  ADEBUG << "last_stop_flag_: " << last_stop_flag_;
+
+
   // 13. set control command for real vehicle
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
       local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {

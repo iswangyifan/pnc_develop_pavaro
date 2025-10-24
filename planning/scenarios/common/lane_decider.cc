@@ -2871,6 +2871,17 @@ bool LaneDecider::CheckLaneChangeForTrafficLight(
     Frame* const frame, LaneChangeDirection* const direction) {
   std::shared_ptr<pnc::TrafficLights> traffic_lights_ptr =
       frame->GetTrafficLightsInfo();
+  auto lane_change_status = internal_->planning_status().lane_change_status();
+  if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE_PREPARE && lane_change_for_traffic_light_) {
+    if (lane_change_status.turn_signal() == pnc::TurnSignal::TURN_LEFT) {
+      *direction = LaneChangeDirection::LEFT;
+    } else if (lane_change_status.turn_signal() == pnc::TurnSignal::TURN_RIGHT) {
+      *direction = LaneChangeDirection::RIGHT;
+    }
+    return true;
+  } 
+  lane_change_for_traffic_light_ = false;
+  
   if (traffic_lights_ptr == nullptr ||
       traffic_lights_ptr->traffic_light_size() == 0) {
     ADEBUG << "not has traffic lights";
@@ -2879,13 +2890,15 @@ bool LaneDecider::CheckLaneChangeForTrafficLight(
   std::pair<double, pnc::TrafficLight::Color> cur_lane_light{
       1e6, pnc::TrafficLight::GREEN}; // (distance, color)
   std::pair<double, pnc::TrafficLight::Color> left_lane_light{
-      1e6, pnc::TrafficLight::RED};
+      1e6, pnc::TrafficLight::GREEN};
   std::pair<double, pnc::TrafficLight::Color> right_lane_light{
-      1e6, pnc::TrafficLight::RED};
+      1e6, pnc::TrafficLight::GREEN};
   for (const auto& light : traffic_lights_ptr->traffic_light()) {
+    // ADEBUG << "light color: " << light.color() << ", ids: " << light.lane_ids();
     for (const auto lane_id :
-         cur_reference_line_info_->reference_line().GetHdMapLinkIds()) {
+         cur_reference_line_info_->reference_line().GetHdMapLaneIds()) {
       std::string current_id = lane_id;
+      // ADEBUG << "current lane id: " << current_id;
       current_id += ',';
       if (light.lane_ids().find(current_id) != std::string::npos &&
           light.position().x() < cur_lane_light.first) {
@@ -2895,8 +2908,9 @@ bool LaneDecider::CheckLaneChangeForTrafficLight(
     }
     if (left_reference_line_info_ != nullptr) {
       for (const auto lane_id :
-           left_reference_line_info_->reference_line().GetHdMapLinkIds()) {
+           left_reference_line_info_->reference_line().GetHdMapLaneIds()) {
         std::string left_id = lane_id;
+        // ADEBUG << "left lane id: " << left_id;
         left_id += ',';
         if (light.lane_ids().find(left_id) != std::string::npos &&
             light.position().x() < left_lane_light.first) {
@@ -2907,8 +2921,9 @@ bool LaneDecider::CheckLaneChangeForTrafficLight(
     }
     if (right_reference_line_info_ != nullptr) {
       for (const auto lane_id :
-           right_reference_line_info_->reference_line().GetHdMapLinkIds()) {
+           right_reference_line_info_->reference_line().GetHdMapLaneIds()) {
         std::string right_id = lane_id;
+        // ADEBUG << "right lane id: " << right_id;
         right_id += ',';
         if (light.lane_ids().find(right_id) != std::string::npos &&
             light.position().x() < right_lane_light.first) {
@@ -2931,18 +2946,21 @@ bool LaneDecider::CheckLaneChangeForTrafficLight(
       ", " << pnc::TrafficLight::Color_Name(right_lane_light.second);
 
   if (cur_lane_light.second == pnc::TrafficLight::GREEN) {
+    lane_change_for_traffic_light_ = false;
     return false;
   }
 
-  if (right_lane_light.second == pnc::TrafficLight::GREEN) {
-    *direction = LaneChangeDirection::RIGHT;
-    ADEBUG << "current lane has red light, change to right";
+  if (left_lane_light.second == pnc::TrafficLight::GREEN) {
+    lane_change_for_traffic_light_ = true;
+    *direction = LaneChangeDirection::LEFT;
+    ADEBUG << "current lane has red light, change to left";
     return true;
   }
 
-  if (left_lane_light.second == pnc::TrafficLight::GREEN) {
-    *direction = LaneChangeDirection::LEFT;
-    ADEBUG << "current lane has red light, change to left";
+  if (right_lane_light.second == pnc::TrafficLight::GREEN) {
+    lane_change_for_traffic_light_ = true;
+    *direction = LaneChangeDirection::RIGHT;
+    ADEBUG << "current lane has red light, change to right";
     return true;
   }
 

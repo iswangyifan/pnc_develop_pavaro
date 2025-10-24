@@ -2443,8 +2443,8 @@ void DebugTool::PublishChassisOverlayText() {
         << "timestamp: "
         << pnc::Time::NowInDateWithSec(localization_->common_header.timestamp_sec)
         << "\n"
-        // << "lane_id: "
-        // << localization_->global_localize_result.lane_level.lane_id << "\n"
+        << "lane_id: "
+        << localization_->global_localize_result.lane_level.lane_id << "\n"
         << std::fixed << std::setprecision(6)
         << "lon: "
         << localization_->global_localize_result.global_level.longitude << ", "
@@ -2679,11 +2679,23 @@ void DebugTool::PublishChassisOverlayText() {
   chassis_ss 
     << "\n"
     << "\n"
-    << "\n"
     << "Sensorparam: "
     << HandleSensorParamsTopic();
 
   chassis_ss << "\n" << "\n" << "Emlane source: " << em_lane_source_ << ", quality: " << em_lane_quality_;
+
+  chassis_ss << "\n" << "\n" << "Traffic_light: ";
+  for (auto& light : traffic_lights_map_) {
+    std::string color = "UNKNOWN";
+    if (light.second == Color::RED) {
+      color = "RED";
+    } else if (light.second == Color::GREEN) {
+      color = "GREEN";
+    } else if (light.second == Color::YELLOW) {
+      color = "YELLOW";
+    }
+    chassis_ss << "\n" << "Color: " << color << ", lane_ids: " << light.first;
+  }
 
   chassis_ov_msg.text = chassis_ss.str();
   chassis_ov_msg.fg_color.a = 1.0;
