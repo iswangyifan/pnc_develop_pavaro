@@ -273,6 +273,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
+  wheel_torque_cmd = 1.4 * wheel_torque_cmd;
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
          << wheel_torque_cmd << ", real wheel torque"
@@ -329,10 +330,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
 
     ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
-           << " 0.9 * veh_max_rng_tq: " << 0.9 * veh_max_rng_tq;
+           << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
 
-    if ((wheel_torque_cmd < 0.9 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
+    if ((wheel_torque_cmd < 0.98 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
         acceleration_cmd < critical_acc_using_negative_torque) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
