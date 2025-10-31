@@ -1126,7 +1126,7 @@ stage_config: {
       brake_deadzone: 0.0
       throttle_deadzone: 0.0
       speed_controller_input_limit: 2.0
-      station_error_limit: 2.0
+      station_error_limit: 4.0
       preview_window: 5.0 # 20.0
       standstill_acceleration: -2.0
       fullstop_out_count_threshold: 10
@@ -1136,7 +1136,7 @@ stage_config: {
       station_pid_conf {
         integrator_enable: true
         integrator_saturation_level: 0.3
-        kp: 0.3
+        kp: 0.2
         ki: 0.0 # 0.1
         kd: 0.0
       }

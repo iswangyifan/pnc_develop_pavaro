@@ -84,6 +84,7 @@ bool LonController::ComputeControlCommand(
                                      station_error_limit);
   
   speed_offset_ = station_pid_controller_.Control(station_error_limited, ts);
+  // ADEBUG << "speed_offset: " << speed_offset_;
 
   // 3.2 速度环
   /* 
@@ -98,12 +99,16 @@ bool LonController::ComputeControlCommand(
 
   acc_vehicle_x_ = pnc::TruckStateProvider::acceleration();
   acc_vehicle_x_ = digital_filter_acc_vehicle_x_.Filter(acc_vehicle_x_);
+  // ADEBUG << "acc_vehicle_x_: " << acc_vehicle_x_;
 
   double speed_controller_input_limit = config_.speed_controller_input_limit();
   double speed_controller_input = speed_offset_ + debug->speed_error();
+  // ADEBUG << "speed_error: " << debug->speed_error()
+  //        << ", speed_controller_input: " << speed_controller_input;
   double speed_controller_input_limited = pnc::Clamp(speed_controller_input, 
                                                      -speed_controller_input_limit,
                                                      speed_controller_input_limit);
+  // ADEBUG << "speed_controller_input_limited: " << speed_controller_input_limited;
   double acceleration_cmd_closeloop = 
       speed_pid_controller_.Control(speed_controller_input_limited, ts);
 
