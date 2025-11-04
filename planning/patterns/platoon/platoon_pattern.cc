@@ -14,7 +14,7 @@
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "scenarios/scenario_factory.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 #include "common/frame/frame.h"
 #include "platoon/lead_vehicle.h"
 #include "common/math/math_utils.h"

@@ -2,8 +2,8 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#ifndef PLANNING_PLATOON_PLATOON_FSM_H_
-#define PLANNING_PLATOON_PLATOON_FSM_H_
+#ifndef PLANNING_PATTERNS_PATTERN_FSM_H_
+#define PLANNING_PATTERNS_PATTERN_FSM_H_
 
 #include <memory>
 
@@ -11,6 +11,7 @@
 #include "common/planning_internal/planning_internal.h"
 #include "pattern.pb.h"
 #include "platoon.pb.h"
+#include "level_two_plus.pb.h"
 #include "platoon_state.pb.h"
 #include "lead_vehicle.pb.h"
 #include "common/planning_gflags/planning_gflags.h"
@@ -41,6 +42,26 @@ class PlatoonFsm {
   PlatoonFsmConfig config_;
 };
 
+class LevelTwoPlusFsm {
+  public:
+   LevelTwoPlusFsm() = default;
+   ~LevelTwoPlusFsm() = default;
+
+   void Init(const std::shared_ptr<PlanningInternal>& internal, 
+   const LevelTwoPlusFsmConfig& config);
+
+   bool Update();
+
+   LevelTwoPlusMode level_two_plus_mode() const;
+  
+  private:
+   LevelTwoPlusMode level_two_plus_mode_ = LevelTwoPlusMode::ICA;
+
+   std::shared_ptr<PlanningInternal> internal_;
+
+   LevelTwoPlusFsmConfig config_;
+};
+
 
 class PatternFsm {
  public:
@@ -54,6 +75,8 @@ class PatternFsm {
 
   PlatoonMode platoon_mode() const;
 
+  LevelTwoPlusMode level_two_plus_mode() const;
+
   void CalculateDistanceToFirstLeader(const pnc::LeadVehicles& lead_vehicles);
 
  private:
@@ -61,6 +84,7 @@ class PatternFsm {
   PatternFsmConfig config_;
   PatternType pattern_type_ = PatternType::AUTONOMY;
   PlatoonFsm platoon_fsm_;
+  LevelTwoPlusFsm level_two_plus_fsm_;
 
  private:
   PatternFsm() {}
@@ -70,4 +94,4 @@ class PatternFsm {
 } // namespace planning
 } // namespace deepway
 
-#endif // PLANNING_PLATOON_PLATOON_FSM_H_
+#endif // PLANNING_PATTERNS_PATTERN_FSM_H_

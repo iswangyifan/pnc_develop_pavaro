@@ -5,7 +5,7 @@
 #include "scenarios/common/lane_break_decider.h"
 
 #include "common/truck_state/truck_state_provider.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 
 namespace deepway {
 namespace planning {

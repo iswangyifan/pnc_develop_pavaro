@@ -6,7 +6,7 @@
 
 #include "object_decision.pb.h"
 #include "common/planning_gflags/planning_gflags.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 
 namespace deepway {
 namespace planning {

@@ -19,7 +19,7 @@
 #include "truck_config.pb.h"
 #include "planning_status.pb.h"
 #include "common/planning_internal/planning_internal.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 
 namespace deepway {
 namespace planning {

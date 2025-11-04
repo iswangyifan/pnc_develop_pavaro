@@ -29,6 +29,14 @@ message VehicleFollowScenarioConfig {
   
 }
 
+message IntegratedCruiseScenarioConfig {
+
+}
+
+message AdaptiveCruiseScenarioConfig {
+  
+}
+
 message InteractiveScenarioConfig {
 
 }

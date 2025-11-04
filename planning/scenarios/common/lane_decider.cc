@@ -12,7 +12,7 @@
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"
 #include "common/planning_gflags/planning_gflags.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 
 namespace deepway {

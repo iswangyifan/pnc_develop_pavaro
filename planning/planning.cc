@@ -19,7 +19,7 @@
 #include "pnc_map/data_pool.h"
 #include "common/alarm.h"
 #include "common/util/coordinate.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/platoon_instruction.h"
 #include "common/gflags/global_gflags.h"

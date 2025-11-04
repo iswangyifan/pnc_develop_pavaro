@@ -104,6 +104,18 @@ bool ScenarioFactory::RegisterScenarios() {
     return false;
   }
   if (!Scenario::LoadConfig(
+          FLAGS_scenario_adaptive_cruise_config_file,
+          &scenario_config_map_[pnc::ScenarioType::ADAPTIVE_CRUISE])) {
+    AERROR << "Register Scenario ADAPTIVE_CRUISE ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(
+          FLAGS_scenario_integrated_cruise_config_file,
+          &scenario_config_map_[pnc::ScenarioType::INTEGRATED_CRUISE])) {
+    AERROR << "Register Scenario INTEGRATED_CRUISE ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(
           FLAGS_scenario_interactive_config_file,
           &scenario_config_map_[pnc::ScenarioType::INTERACTIVE])) {
     AERROR << "Register Scenario INTERACTIVE ERROR.";

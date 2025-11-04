@@ -6,8 +6,9 @@
 
 #include "patterns/autonomy/autonomy_pattern.h"
 #include "patterns/platoon/platoon_pattern.h"
+#include "patterns/l2_plus/level_two_plus_pattern.h"
 #include "common/planning_gflags/planning_gflags.h"
-#include "platoon/platoon_fsm.h"
+#include "pattern_fsm.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"
 #include "common/math/math_utils.h"
@@ -35,13 +36,42 @@ void PatternManager::Update(Frame& frame) {
     AERROR << "calculate platoon states error";
   }
 
-  if (current_pattern_->pattern_type() != PatternType::PLATOON &&
-      PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
-    pattern_type = PatternType::PLATOON;
-  }
-  if (current_pattern_->pattern_type() == PatternType::PLATOON &&
-      PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
-    pattern_type = PatternType::AUTONOMY;
+  // if (current_pattern_->pattern_type() != PatternType::PLATOON &&
+  //     PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+  //   pattern_type = PatternType::PLATOON;
+  // }
+  // if (current_pattern_->pattern_type() == PatternType::PLATOON &&
+  //     PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+  //   pattern_type = PatternType::AUTONOMY;
+  // }
+
+  switch (current_pattern_->pattern_type()) {
+    case PatternType::AUTONOMY:
+      if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+        pattern_type = PatternType::PLATOON;
+      } else if (PatternFsm::Instance()->pattern_type() ==
+                 PatternType::L2_PLUS) {
+        pattern_type = PatternType::L2_PLUS;
+      }
+      break;
+    case PatternType::PLATOON:
+      if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+        pattern_type = PatternType::AUTONOMY;
+      } else if (PatternFsm::Instance()->pattern_type() ==
+                 PatternType::L2_PLUS) {
+        pattern_type = PatternType::L2_PLUS;
+      }
+      break;
+    case PatternType::L2_PLUS:
+      if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+        pattern_type = PatternType::PLATOON;
+      } else if (PatternFsm::Instance()->pattern_type() ==
+                 PatternType::AUTONOMY) {
+        pattern_type = PatternType::AUTONOMY;
+      }
+      break;
+    default:
+      break;
   }
 
   if (current_pattern_->pattern_type() != pattern_type) {
@@ -65,6 +95,11 @@ bool PatternManager::RegisterPatterns() {
     AERROR << "Register pattern PLATOON ERROR.";
     return false;
   }
+  if (!Pattern::LoadConfig(FLAGS_pattern_level_two_plus_config_file, 
+                           &pattern_config_map_[PatternType::L2_PLUS])) {
+    AERROR << "Register pattern L2_PLUS ERROR.";
+    return false;
+  }
   return true;
 }
 
@@ -77,6 +112,9 @@ std::unique_ptr<Pattern> PatternManager::CreatePattern(
       break;
     case PatternType::PLATOON:
       ptr.reset(new PlatoonPattern(pattern_config_map_[pattern_type], internal_));
+      break;
+    case PatternType::L2_PLUS:
+      ptr.reset(new LevelTwoPlusPattern(pattern_config_map_[pattern_type], internal_));
       break;
     default:
       return nullptr;
