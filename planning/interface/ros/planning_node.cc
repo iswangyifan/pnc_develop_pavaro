@@ -193,7 +193,11 @@ void PlanningNode::DeclareParameter() {
                                        "");
   this->declare_parameter<std::string>("scenario_vehicle_follow_config_file",
                                        "");
-  this->declare_parameter<std::string>("scenario_interactive_stop_config_file", "");                                  
+  this->declare_parameter<std::string>("scenario_adaptive_cruise_config_file",
+                                       "");
+  this->declare_parameter<std::string>("scenario_integrated_cruise_config_file",
+                                       "");
+  this->declare_parameter<std::string>("scenario_interactive_config_file", "");                                  
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
@@ -201,6 +205,7 @@ void PlanningNode::DeclareParameter() {
 
   this->declare_parameter<std::string>("pattern_autonomy_config_file", "");
   this->declare_parameter<std::string>("pattern_platoon_config_file", "");
+  this->declare_parameter<std::string>("pattern_level_two_plus_config_file", "");
   this->declare_parameter<std::string>("pattern_fsm_config_file", "");
 }
 
@@ -218,8 +223,12 @@ void PlanningNode::LoadYamlConfig() {
                       scenario_emergency_stop_config_file_);
   this->get_parameter("scenario_vehicle_follow_config_file",
                       scenario_vehicle_follow_config_file_);
-  this->get_parameter("scenario_interactive_stop_config_file",
-                      scenario_interactive_stop_config_file_);
+  this->get_parameter("scenario_adaptive_cruise_config_file",
+                      scenario_adaptive_cruise_config_file_);
+  this->get_parameter("scenario_integrated_cruise_config_file",
+                      scenario_integrated_cruise_config_file_);
+  this->get_parameter("scenario_interactive_config_file",
+                      scenario_interactive_config_file_);
   this->get_parameter("lane_decider_default_config_file",
                       lane_decider_default_config_file_);
   this->get_parameter("truck_config_file", truck_config_file_);
@@ -231,6 +240,8 @@ void PlanningNode::LoadYamlConfig() {
                       pattern_autonomy_config_file_);
   this->get_parameter("pattern_platoon_config_file",
                       pattern_platoon_config_file_);
+  this->get_parameter("pattern_level_two_plus_config_file",
+                      pattern_level_two_plus_config_file_);
   this->get_parameter("pattern_fsm_config_file",
                       pattern_fsm_config_file_);
 }
@@ -248,8 +259,12 @@ void PlanningNode::ResetFilePath() {
       scenario_emergency_stop_config_file_;
   deepway::planning::FLAGS_scenario_vehicle_follow_config_file =
       scenario_vehicle_follow_config_file_;
+  deepway::planning::FLAGS_scenario_adaptive_cruise_config_file =
+      scenario_adaptive_cruise_config_file_;
+  deepway::planning::FLAGS_scenario_integrated_cruise_config_file =
+      scenario_integrated_cruise_config_file_;
   deepway::planning::FLAGS_scenario_interactive_config_file =    
-      scenario_interactive_stop_config_file_;
+      scenario_interactive_config_file_;
   deepway::planning::FLAGS_lane_decider_default_config_file =
       lane_decider_default_config_file_;
   FLAGS_truck_config_file = truck_config_file_;
@@ -262,6 +277,8 @@ void PlanningNode::ResetFilePath() {
       pattern_autonomy_config_file_;
   deepway::planning::FLAGS_pattern_platoon_config_file =
       pattern_platoon_config_file_;
+  deepway::planning::FLAGS_pattern_level_two_plus_config_file =
+      pattern_level_two_plus_config_file_;
   deepway::planning::FLAGS_pattern_fsm_config_file =
       pattern_fsm_config_file_;
 }

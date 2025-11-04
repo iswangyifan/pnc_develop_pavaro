@@ -1,0 +1,4 @@
+pattern_type: L2_PLUS
+level_two_plus_pattern_config: {
+  test: 0.0
+}

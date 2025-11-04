@@ -3,10 +3,12 @@ syntax = "proto2";
 package deepway.planning;
 
 import "platoon.proto";
+import "level_two_plus.proto";
 
 enum PatternType {
   AUTONOMY = 0;
   PLATOON = 1;
+  L2_PLUS = 2;
 };
 
 message PatternConfig {
@@ -15,6 +17,7 @@ message PatternConfig {
     // planning
     AutonomyPatternConfig autonomy_pattern_config = 2;
     PlatoonPatternConfig platoon_pattern_config = 3;
+    LevelTwoPlusPatternConfig level_two_plus_pattern_config = 4;
   }
 }
 
@@ -26,7 +29,12 @@ message PlatoonPatternConfig {
   optional double test = 1;
 }
 
+message LevelTwoPlusPatternConfig {
+  optional double test =1;
+}
+
 message PatternFsmConfig {
   optional double test = 1;
   optional PlatoonFsmConfig platoon_fsm_config = 2;
+  optional LevelTwoPlusFsmConfig level_two_plus_fms_config = 3;
 }

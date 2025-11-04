@@ -1,0 +1,13 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+enum LevelTwoPlusMode {
+  ACC = 0;
+  ICA = 1;
+  IPA = 2;
+};
+
+message LevelTwoPlusFsmConfig {
+  optional double test = 1;
+}

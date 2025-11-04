@@ -22,6 +22,7 @@ DECLARE_double(destination_y);
 DECLARE_string(pattern_fsm_config_file);
 DECLARE_string(pattern_autonomy_config_file);
 DECLARE_string(pattern_platoon_config_file);
+DECLARE_string(pattern_level_two_plus_config_file);
 
 // scenario config file
 DECLARE_string(scenario_lane_follow_config_file);
@@ -31,6 +32,8 @@ DECLARE_string(scenario_ramp_config_file);
 DECLARE_string(scenario_platoon_config_file);
 DECLARE_string(scenario_interactive_config_file);
 DECLARE_string(scenario_vehicle_follow_config_file);
+DECLARE_string(scenario_adaptive_cruise_config_file);
+DECLARE_string(scenario_integrated_cruise_config_file);
 
 // scenario condition
 DECLARE_double(ramp_in_distance_threshold);

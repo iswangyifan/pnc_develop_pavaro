@@ -53,7 +53,21 @@
     {
         base_location: "find-pkg-share"
         package: "pnc_configs_package"
-        param_name: "scenario_interactive_stop_config_file"
+        param_name: "scenario_adaptive_cruise_config_file"
+        param_value: "planning/scenarios/adaptive_cruise_scenario_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_integrated_cruise_config_file"
+        param_value: "planning/scenarios/integrated_cruise_scenario_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_interactive_config_file"
         param_value: "planning/scenarios/interactive_scenario_config.pb.txt" 
     },
     {
@@ -88,6 +102,12 @@
         package: "pnc_configs_package"
         param_name: "pattern_platoon_config_file"
         param_value: "planning/patterns/platoon_pattern_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "pattern_level_two_plus_config_file"
+        param_value: "planning/patterns/level_two_plus_pattern_config.pb.txt" 
     },
     {
         base_location: "find-pkg-share"

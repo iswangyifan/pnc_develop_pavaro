@@ -26,7 +26,10 @@ DEFINE_string(pattern_autonomy_config_file,
     "vehicle autonomy pattern config file.");
 DEFINE_string(pattern_platoon_config_file, 
     "configs/planning/patterns/platoon_pattern_config.pb.txt", 
-    "plattern pattern config file.");
+    "platoon pattern config file.");
+DEFINE_string(pattern_level_two_plus_config_file, 
+    "configs/planning/patterns/level_two_plus_pattern_config.pb.txt", 
+    "l2 plus pattern config file.");
 
 // scenario config file
 DEFINE_string(scenario_lane_follow_config_file, 
@@ -47,9 +50,18 @@ DEFINE_string(scenario_emergency_pull_over_config_file,
 DEFINE_string(scenario_emergency_stop_config_file,
               "configs/planning/scenarios/emergency_stop_config.pb.txt",
               "emergency stop scenario config file.");
-DEFINE_string(scenario_vehicle_follow_config_file,
-              "configs/planning/scenarios/vehicle_follow_scenario_config.pb.txt",
-              "vehicle follow scenario config file.");
+DEFINE_string(
+    scenario_vehicle_follow_config_file,
+    "configs/planning/scenarios/vehicle_follow_scenario_config.pb.txt",
+    "vehicle follow scenario config file.");
+DEFINE_string(
+    scenario_adaptive_cruise_config_file,
+    "configs/planning/scenarios/adaptive_cruise_scenario_config.pb.txt",
+    "adaptive cruise scenario config file.");
+DEFINE_string(
+    scenario_integrated_cruise_config_file,
+    "configs/planning/scenarios/integrated_cruise_scenario_config.pb.txt",
+    "integrated cruise scenario config file.");
 
 // scenario condition
 DEFINE_double(ramp_in_distance_threshold, 1500.0, 
