@@ -2950,17 +2950,17 @@ bool LaneDecider::CheckLaneChangeForTrafficLight(
     return false;
   }
 
-  if (left_lane_light.second == pnc::TrafficLight::GREEN) {
-    lane_change_for_traffic_light_ = true;
-    *direction = LaneChangeDirection::LEFT;
-    ADEBUG << "current lane has red light, change to left";
-    return true;
-  }
-
   if (right_lane_light.second == pnc::TrafficLight::GREEN) {
     lane_change_for_traffic_light_ = true;
     *direction = LaneChangeDirection::RIGHT;
     ADEBUG << "current lane has red light, change to right";
+    return true;
+  }
+
+  if (left_lane_light.second == pnc::TrafficLight::GREEN) {
+    lane_change_for_traffic_light_ = true;
+    *direction = LaneChangeDirection::LEFT;
+    ADEBUG << "current lane has red light, change to left";
     return true;
   }
 
