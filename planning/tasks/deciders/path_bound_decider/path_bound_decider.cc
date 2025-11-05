@@ -870,10 +870,26 @@ void PathBoundDecider::InitPathBoundDecider(
   s_range_start_ = trailer_start_s_;
   double max_speed_limit = FLAGS_enable_map_speed_limit ? 
       reference_line.max_speed_limit() : 90.0 /3.6;
+
+  double s_range_end_to_turn = std::numeric_limits<double>::max();
+  if (internal_->planning_status().lane_change_status().status() 
+          == LaneChangeStatus::LANE_CHANGE) {
+    std::vector<double> distances;
+    reference_line_info.reference_line().DistanceToTurn(s_range_start_, &distances);
+    if (!distances.empty()) {
+      double dis = distances.front();
+      if (dis > pnc::kMathEpsilon) {
+        s_range_end_to_turn = s_range_start_ + dis + 20.0;
+      }
+    }
+  }
+
   s_range_end_ =
-      std::fmin(reference_line.length(),
+      std::fmin(s_range_end_to_turn,
+          std::fmin(reference_line.length(),
                 adc_frenet_s_ + std::fmax(task_config_.s_horizon(),
-                                          max_speed_limit * FLAGS_trajectory_time_length));
+                                          max_speed_limit * FLAGS_trajectory_time_length)));
+  
   s_resolution_ = task_config_.s_resolution();
   ADEBUG << "s range of path bound: (" << s_range_start_ << " ~ " << s_range_end_ << ")";
   // ADEBUG << "s resolution is" << s_resolution_;
