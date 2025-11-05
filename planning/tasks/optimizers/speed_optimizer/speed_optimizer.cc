@@ -387,6 +387,14 @@ bool SpeedOptimizer::Process(
   } else {
     max_speed_limit = reference_line_info_->reference_line().max_speed_limit();
   }
+
+  const auto& planned_path = reference_line_info_->path_data().planned_path();
+  double max_kappa = 0.0;
+  for (size_t i = 0; i < planned_path.size(); ++i) {
+    max_kappa = std::max(std::fabs(planned_path.at(i).kappa()), max_kappa);
+  }
+  ADEBUG << "max_kappa: " << max_kappa;
+
   ds_bounds_.clear();
   double speed_limit;
   double thw = FLAGS_longitudinal_follow_time_gap;
@@ -408,8 +416,9 @@ bool SpeedOptimizer::Process(
     double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
 
-    // ref speed check 
-    if (!reference_line_info_->reference_line().is_death_lane().first) {
+    // ref speed check
+    if (!reference_line_info_->reference_line().is_death_lane().first &&
+        std::fabs(max_kappa) <= 1 / 500) { // TODO: with speed limit deicider
       const double t = i * kDeltaT;
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
