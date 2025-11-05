@@ -55,7 +55,7 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   }
 
   double max_kappa = 0.0;
-  for (size_t i = 0; i < frenet_points.size(); ++i) {
+  for (size_t i = 0; i < planned_path.size(); ++i) {
     max_kappa = std::max(std::fabs(planned_path.at(i).kappa()), max_kappa);
   }
   max_kappa = std::max(max_kappa, st_graph_config_.minimal_kappa());
