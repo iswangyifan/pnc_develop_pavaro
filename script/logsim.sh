@@ -168,7 +168,7 @@ if [ $planning_cmd == true ]
     terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml use_sim_time:=true" &
 fi
 
-ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=t publish_clock:=false &
+ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=t publish_clock:=false use_sim_time:=true&
 
 ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed --start-offset $start_offset $loop
 

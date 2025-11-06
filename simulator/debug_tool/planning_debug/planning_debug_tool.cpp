@@ -40,6 +40,7 @@ void DebugTool::InitParam() {
   }
   this->get_parameter("truck_config_file", truck_config_file);
   this->get_parameter("publish_clock", publish_clock_);
+  this->get_parameter("use_sim_time", FLAGS_use_sim_time);
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -2161,6 +2162,10 @@ void DebugTool::PublishPlanningOverlayText() {
               << "\n";
   planning_ss << "timestamp: "
               << pnc::Time::NowInDateWithSec(planning_traj_->common_header.timestamp_sec)
+              << " (pub delay: "
+              << std::fixed << std::setprecision(0)
+              << ((pnc::Time::NowInSeconds() - planning_traj_->common_header.timestamp_sec) * 1000)
+              << "ms)"
               << "\n";
   if (is_platoon) {
     planning_ss
@@ -2442,6 +2447,11 @@ void DebugTool::PublishChassisOverlayText() {
     chassis_ss
         << "timestamp: "
         << pnc::Time::NowInDateWithSec(localization_->common_header.timestamp_sec)
+        << "\n"
+        << " (pub delay: " 
+        << std::fixed << std::setprecision(0)
+        << ((pnc::Time::NowInSeconds() - localization_->common_header.timestamp_sec) * 1000)
+        << "ms)"
         << "\n"
         << "lane_id: "
         << localization_->global_localize_result.lane_level.lane_id << "\n"
@@ -3169,7 +3179,12 @@ void DebugTool::PublishControlOverlayText() {
         oss << std::fixed << std::setprecision(2) << rounded;
         return oss.str();
     };
-    control_ss << "traj time: " << pnc::Time::NowInDateWithSec(trajectory_time_used_by_control_) << "\n";
+    control_ss << "control timestamp: " << pnc::Time::NowInDateWithSec(trajectory_time_used_by_control_) 
+               << " (pub delay: " 
+               << std::fixed << std::setprecision(0)
+               << ((pnc::Time::NowInSeconds() - trajectory_time_used_by_control_) * 1000) 
+               << "ms)"
+               << "\n";
     control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << " N·m \n";
     control_ss << "accelerate: " << roundAndFormat(control_command_->acceleration) << " m/s2 \n";
     control_ss << "decelerate: " << roundAndFormat(control_command_->decelerate) << " m/s2 \n";
