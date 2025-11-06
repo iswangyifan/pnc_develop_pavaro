@@ -511,10 +511,14 @@ bool SpeedOptimizer::Process(
               s_max_approach = std::max(s_obs - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
             }
             double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
+            if (v > v_obs && s_obs < 0.8 * safe_distance) {
+              ADEBUG << "Too close!";
+              dec_safe = std::min(dec_safe, -2.0);
+            } 
             ADEBUG << "v, v_obs, s_obs, safe_distance, v * thw: " 
                   << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance << ", " << v * thw;
             ADEBUG << "em vehicle, dec_safe: " << dec_safe;
-            if (dec_safe < -2.0) {
+            if (dec_safe <= -2.0) {
               AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
               is_dangerous = true;
             }
