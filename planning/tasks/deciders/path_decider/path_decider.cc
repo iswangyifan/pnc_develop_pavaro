@@ -127,6 +127,25 @@ bool PathDecider::MakeStaticObstacleDecision(
       // STOP decision
       continue;
     }
+    if (internal_->planning_status().scenario_status().stage_type() ==
+            pnc::StageType::PLATOON_FOLLOW_STAGE &&
+        LeadVehicle::Instance()->is_valided()) {
+      pnc::Vec2d leader_xy{LeadVehicle::Instance()->current_path_point().x(),
+                           LeadVehicle::Instance()->current_path_point().y()};
+      pnc::SLPoint leader_sl;
+      reference_line_info_->reference_line().XYToSL(leader_xy, &leader_sl);
+      const double back_axel_to_front_edge =
+          pnc::TruckConfigProvider::GetConfig()
+              .tractor_config()
+              .front_overhang_length() +
+          pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+      if (obstacle->sl_boundary().start_s() >
+          leader_sl.s() + back_axel_to_front_edge) {
+        ADEBUG << "obstacle is beyond leading vehicle, ignore";
+        continue;
+      }
+    }
+
     if (obstacle->id() == blocking_obstacle_id) {
       // Add stop decision
       ADEBUG << "blocking obstacle id is: " << blocking_obstacle_id;
