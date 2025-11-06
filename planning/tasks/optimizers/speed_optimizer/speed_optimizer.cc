@@ -506,15 +506,11 @@ bool SpeedOptimizer::Process(
             double obs_time = GetObsTime(obstacle_ptr->id());
             double obs_factor = obs_time / 3.0;
             obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
-            double s_max_approach = std::max(s_obs - safe_distance, 1.0); // 20 - 40 = -20
+            double s_max_approach = std::max(s_obs - safe_distance, 0.5); // 20 - 40 = -20
             if (a_obs <= -0.2) {
-              s_max_approach = std::max(s_obs - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
+              s_max_approach = std::max(s_obs - (safe_distance + v * thw), 0.5); // 20 - 40 = -20
             }
             double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
-            if (v > v_obs && s_obs < 0.8 * safe_distance) {
-              ADEBUG << "Too close!";
-              dec_safe = std::min(dec_safe, -2.0);
-            } 
             ADEBUG << "v, v_obs, s_obs, safe_distance, v * thw: " 
                   << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance << ", " << v * thw;
             ADEBUG << "em vehicle, dec_safe: " << dec_safe;

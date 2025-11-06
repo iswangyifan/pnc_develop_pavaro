@@ -1498,15 +1498,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       double dec_safe = 0.0;
       if (a_obs <= -0.2) {
         // 匀速模型
-        s_max_approach = std::max(s - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
+        s_max_approach = std::max(s - (safe_distance + v * thw), 0.5); // 20 - 40 = -20
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
       } else {
-        s_max_approach = std::max(s - safe_distance, 1.0);
+        s_max_approach = std::max(s - safe_distance, 0.5);
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
-      }
-
-      if (v > v_obs && s < 0.8 * safe_distance) {
-        dec_safe = std::min(dec_safe, -2.0);
       }
       // if (i % 10 == 0) {
       //   ADEBUG << "v, v_obs, s, safe_distance + v * thw: " 
