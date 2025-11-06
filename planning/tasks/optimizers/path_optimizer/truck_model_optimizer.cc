@@ -475,9 +475,9 @@ bool TruckModelOptimizer::IsLeadVehicleInTurn() {
   double preview = 50.0;
   preview = std::fmin(ego_sl_point.s() + preview, lv_sl_point.s());
   
-  constexpr double max_kappa = 0.045;
+  constexpr double max_kappa = 0.02;
   for (const auto& pt : reference_line_.reference_points()) {
-    if (pt.s() < ego_sl_point.s()) {
+    if (pt.s() < ego_sl_point.s() - 10.0) {
       continue;
     } 
     if (pt.s() > preview) {
