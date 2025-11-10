@@ -506,8 +506,8 @@ double TruckStateProvider::CalculateTrailerHeadingWithTractor() {
   const double pre_tractor_y = last_localize_pose_.y;
   const double pre_tractor_heading = last_localize_pose_.heading;
   const double delta_tractor_heading = AngleDiff(pre_tractor_heading, localize_pose_.heading);
-  const double delta_length = std::hypot(tractor_x() - pre_tractor_x,
-                                         tractor_y() - pre_tractor_y);
+  const double delta_length = std::hypot(localize_pose_.x - pre_tractor_x,
+                                         localize_pose_.y - pre_tractor_y);
   
   double trailer_heading = last_trailer_heading_;
   double delta_trailer_heading = 0.0;
