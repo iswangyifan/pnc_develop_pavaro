@@ -540,21 +540,34 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   steer_angle_e2_ss = e2_ss_factor * steer_angle_e2_ss;
   debug->set_lateral_jerk(steer_angle_e2_ss * 57.3 * 24.8);
 
-  bool is_use_e2_ss_yawrate = false;
+  // 是否使用yaw_rate控制
+  double target_weight = 1.0;
   if (local_view.trajectory->lane_change_status().status() == 
       deepway::planning::LaneChangeStatus::LANE_CHANGE) {
     ADEBUG << "lane change";
-    is_use_e2_ss_yawrate = false;
+    target_weight = 0.0;
   } else {
     ADEBUG << "lane follow";
-    is_use_e2_ss_yawrate = true;
+    double target_weight = 1.0;
   }
-  ADEBUG << "steer_angle_e2_ss: " << is_use_e2_ss_yawrate * steer_angle_e2_ss * 1421;
+  ADEBUG << "steer_angle_e2_ss: " << steer_angle_e2_ss * 1421;
+
+  double dt = FLAGS_control_period;
+  double time_constant = 2.0;
+  double alpha = dt / (time_constant + dt);
+
+  steer_blend_weight_ =
+      steer_blend_weight_ + alpha * (target_weight - steer_blend_weight_);
+  steer_blend_weight_ = pnc::Clamp(steer_blend_weight_, 0.0, 1.0);
+
+  ADEBUG << "steer_blend_weight: " << steer_blend_weight_;
+  ADEBUG << "steer_angle_yaw_rate: "
+         << steer_blend_weight_ * steer_angle_yaw_rate * 1421;
 
   // mpc calculation result
   ADEBUG << "------Command Update------";
   double steer_angle_raw = control_cmd[0] + 
-      0 * steer_angle_e2_ss + is_use_e2_ss_yawrate * steer_angle_yaw_rate;
+      0 * steer_angle_e2_ss + steer_blend_weight_ * steer_angle_yaw_rate;
 
   double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
 
