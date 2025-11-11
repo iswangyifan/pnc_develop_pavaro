@@ -1171,8 +1171,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         double heading_diff = params.leading_vehicle->perception_obstacle().heading() - localize_pose.heading;
         v_obs = params.leading_vehicle->speed() * std::cos(heading_diff);
       } else {
-        v_obs = params.leading_vehicle->speed() * 
-            std::cos(params.leading_vehicle->perception_obstacle().heading());
+        // v_obs = params.leading_vehicle->speed() * 
+        //     std::cos(params.leading_vehicle->perception_obstacle().heading());
+        v_obs = params.leading_vehicle->speed();
       }
     }
     obs_id = params.leading_vehicle->id();
