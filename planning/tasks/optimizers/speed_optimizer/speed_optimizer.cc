@@ -257,9 +257,16 @@ bool SpeedOptimizer::Process(
         double heading_diff = obstacle_ptr->perception_obstacle().heading() - localize_pose.heading;
         v_obs = obstacle_ptr->speed() * std::cos(heading_diff);
       } else {
-        // v_obs = obstacle_ptr->speed() * 
-        //     std::cos(obstacle_ptr->perception_obstacle().heading());
-        v_obs = obstacle_ptr->speed();
+        pnc::PathPoint proj_pt =
+            reference_line_info_->reference_line().GetReferencePoint(
+                obstacle_ptr->perception_obstacle().position().x(),
+                obstacle_ptr->perception_obstacle().position().y());
+        v_obs = obstacle_ptr->perception_obstacle().velocity().x() *
+                    std::cos(proj_pt.theta()) +
+                obstacle_ptr->perception_obstacle().velocity().y() *
+                    std::sin(proj_pt.theta());
+        // ADEBUG << "proj_pt.theta: " << proj_pt.theta() * 57.3;
+        // ADEBUG << "v, proj_v: " << v_obs << ", " << obstacle_ptr->speed();
       }
       v_lower = v_obs + a_obs * t;
       v_lower = std::max(v_lower, 0.0);
