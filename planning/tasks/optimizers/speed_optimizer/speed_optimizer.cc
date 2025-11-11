@@ -257,8 +257,9 @@ bool SpeedOptimizer::Process(
         double heading_diff = obstacle_ptr->perception_obstacle().heading() - localize_pose.heading;
         v_obs = obstacle_ptr->speed() * std::cos(heading_diff);
       } else {
-        v_obs = obstacle_ptr->speed() * 
-            std::cos(obstacle_ptr->perception_obstacle().heading());
+        // v_obs = obstacle_ptr->speed() * 
+        //     std::cos(obstacle_ptr->perception_obstacle().heading());
+        v_obs = obstacle_ptr->speed();
       }
       v_lower = v_obs + a_obs * t;
       v_lower = std::max(v_lower, 0.0);
@@ -405,14 +406,28 @@ bool SpeedOptimizer::Process(
     // ADEBUG << "platoon-speed_decider-thw and s0: " << thw << ", " << safe_distance;
   }
   thw = std::max(thw, 0.0);
+  double current_min_speed = init_s[1];
   for (int i = 0; i < num_of_knots; i++) {
     if (!st_graph_data.speed_limit().GetSpeedLimitByS(s_ref[i] + ds_ref[i] * thw, &speed_limit)) {
       return false;
     }
     speed_limit = std::fmin(speed_limit, reference_line_info_->cruise_speed());
-    const double min_speed = MinVelocity(i * 0.1, init_s[1], init_s[2]);
-    // ADEBUG << "t, speed_limit, min_speed: " << i * kDeltaT << ", " 
-    //        << speed_limit << ", " << min_speed;
+    double min_speed = MinVelocity(i * 0.1, init_s[1], init_s[2]);
+    double v_diff = init_s[1] - speed_limit;
+    v_diff = std::max(v_diff, 0.0);
+    if (v_diff <= 10 / 3.6 && current_min_speed > speed_limit) {
+      ADEBUG << "less than speed limit";
+      double a_factor = i * 0.05;
+      a_factor = pnc::Clamp(a_factor, 0.0, 1.0);
+      min_speed =
+          current_min_speed +
+          a_factor *
+              FLAGS_comfortable_longitudinal_acceleration_lower_bound_by_speed_limit *
+              0.1;
+    }
+    current_min_speed = min_speed;
+    // ADEBUG << "t, speed_limit, min_speed, v_diff: " << i * kDeltaT << ", "
+    //        << speed_limit << ", " << min_speed << ", " << v_diff;
     double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
 
