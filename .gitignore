@@ -56,3 +56,5 @@ cmake-build-debug/
 
 # figure
 ./figure/*.png
+
+log

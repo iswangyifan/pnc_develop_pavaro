@@ -416,9 +416,10 @@ bool SpeedOptimizer::Process(
     double upper_bound =
         std::fmax(std::fmax(speed_limit, min_speed), 0.0);
 
-    // ref speed check
+    // ref speed check, only in platoon mode
     if (!reference_line_info_->reference_line().is_death_lane().first &&
-        std::fabs(max_kappa) <= 1 / 500) { // TODO: with speed limit deicider
+        internal_->planning_status().platooning_status().pattern_type() ==
+         PatternType::PLATOON) {
       const double t = i * kDeltaT;
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {

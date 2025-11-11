@@ -3203,7 +3203,7 @@ void DebugTool::PublishControlOverlayText() {
                << roundAndFormat(control_command_->debug.mpc_sl_debug.heading_error) << " ° \n";
     control_ss
         << "matched kappa: "
-        << control_command_->debug.mpc_sl_debug.matched_point.path_point.kappa
+        << std::to_string(control_command_->debug.mpc_sl_debug.matched_point.path_point.kappa)
         << "\n";
     control_ss << "matched acc: "
                << roundAndFormat(control_command_->debug.mpc_sl_debug.matched_point.a) << " m/s2 \n";
