@@ -1512,12 +1512,17 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
       // pull over
       double dec_pull_over = 2.0;
+      const double min_v_pull_over = 10 / 3.6;
       if (internal_->planning_status().scenario_status().stage_type() ==
               pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
-        dec_pull_over = -2.0;
+        dec_pull_over = 0.0;
       } else if (internal_->planning_status().scenario_status().stage_type() ==
               pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE) {
-        dec_pull_over = -1.0;
+        if (v > min_v_pull_over) {
+          dec_pull_over = -1.0;
+        } else {
+          dec_pull_over = 0.0;
+        }
       }
 
       // 取减速意愿比较弱的
