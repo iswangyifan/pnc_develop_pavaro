@@ -1171,9 +1171,19 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         double heading_diff = params.leading_vehicle->perception_obstacle().heading() - localize_pose.heading;
         v_obs = params.leading_vehicle->speed() * std::cos(heading_diff);
       } else {
-        // v_obs = params.leading_vehicle->speed() * 
+        // v_obs = params.leading_vehicle->speed() *
         //     std::cos(params.leading_vehicle->perception_obstacle().heading());
-        v_obs = params.leading_vehicle->speed();
+        pnc::PathPoint proj_pt =
+            reference_line_info_->reference_line().GetReferencePoint(
+                params.leading_vehicle->perception_obstacle().position().x(),
+                params.leading_vehicle->perception_obstacle().position().y());
+        v_obs = params.leading_vehicle->perception_obstacle().velocity().x() *
+                    std::cos(proj_pt.theta()) +
+                params.leading_vehicle->perception_obstacle().velocity().y() *
+                    std::sin(proj_pt.theta());
+        ADEBUG << "proj_pt.theta: " << proj_pt.theta() * 57.3;
+        ADEBUG << "v, proj_v: " << v_obs << ", "
+               << params.leading_vehicle->speed();
       }
     }
     obs_id = params.leading_vehicle->id();
