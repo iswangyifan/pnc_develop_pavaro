@@ -60,7 +60,8 @@ class LatController : public Task {
   bool RsampleTrajectory(MpcSlDebug* const debug);
 
   void UpdateStateBound(
-      const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
+      const std::vector<pnc::TrajectoryPoint>& resample_trajectory,
+      MpcSlDebug* const debug);
 
   void UpdateQRMatrix();
 

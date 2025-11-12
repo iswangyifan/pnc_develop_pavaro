@@ -1531,11 +1531,11 @@ stage_config: {
         }
         scheduler {
           speed: 1.5
-          ratio: 2.0
+          ratio: 1.0
         }
         scheduler {
           speed: 2.5
-          ratio: 2.0
+          ratio: 1.0
         }
         scheduler {
           speed: 5
