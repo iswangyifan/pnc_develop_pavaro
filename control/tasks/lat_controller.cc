@@ -102,7 +102,8 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "theta_bias(deg),"
                           << "kappa,"
                           << "delta_real(deg),"
-                          << "delta_cmd(deg)," 
+                          << "delta_cmd(deg),"
+                          << "steer_feedforward(deg)," 
                           << "yaw_rate,"
                           << "cal_yaw_rate,"
                           << "e_yaw_rate,"
@@ -113,6 +114,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "max_kappa,"
                           << "steer_angle_raw_before_filter(deg),"
                           << "mpc_steer_angle(deg),"
+                          << "steer_heading_error_compensation(deg)"
                           << std::endl;
   }
 
@@ -433,13 +435,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   //     << pnc::Time::NowInMilliSeconds() - task_start_time << " ms. ";
 
   // Updata state bound
-  UpdateStateBound(resample_trajectory_);
+  UpdateStateBound(resample_trajectory_, debug);
 
   double max_kappa = 0.0;
   int max_kappa_index = -1;
   for (int i = 0; i < resample_trajectory_.size(); i++) {
-    if (resample_trajectory_[i].path_point().kappa() >= max_kappa) {
-      max_kappa = resample_trajectory_[i].path_point().kappa();
+    if (std::fabs(resample_trajectory_[i].path_point().kappa()) >= max_kappa) {
+      max_kappa = std::fabs(resample_trajectory_[i].path_point().kappa());
       max_kappa_index = i;
     }
   }
@@ -540,10 +542,45 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   steer_angle_e2_ss = e2_ss_factor * steer_angle_e2_ss;
   debug->set_lateral_jerk(steer_angle_e2_ss * 57.3 * 24.8);
 
+  // heading error compensation
+  auto compute_steer_heading_comp = [](double max_kappa, double heading_error,
+                                       double velocity) -> double {
+    ADEBUG << "max_kappa, heading_error, velocity: " << max_kappa << ", "
+           << heading_error * 57.3 << ", " << velocity;
+
+    const double kHeading = 1.5;
+    const double kappa_low = 1.0 / 500.0;
+    const double kappa_high = 1.0 / 250.0;
+
+    if (velocity < 0.0) velocity = 0.0;
+
+    double abs_kappa = std::fabs(max_kappa);
+    double kappa_gain = 0.0;
+    if (abs_kappa >= kappa_high) {
+      kappa_gain = 1.0;
+    } else if (abs_kappa > kappa_low) {
+      kappa_gain = (abs_kappa - kappa_low) / (kappa_high - kappa_low);
+    }
+
+    double base_comp = -kHeading * heading_error;
+    double speed_factor = std::min(1.0, 5.0 / (velocity + 1e-3));
+    return base_comp * kappa_gain * speed_factor;
+  };
+
+  double steer_heading_error_compensation = compute_steer_heading_comp(
+      max_kappa, debug->heading_error(), pnc::TruckStateProvider::speed());
+  ADEBUG << "steer_heading_error_compensation: "
+         << steer_heading_error_compensation * 57.3 * 24.8;
+
+  // feedforward, not used
+  double matched_kappa = matched_position_point_.path_point().kappa();
+  double steer_feedforward = wheel_base_ * matched_kappa;
+
   // 是否使用yaw_rate控制
   double target_weight = 1.0;
-  if (local_view.trajectory->lane_change_status().status() == 
-      deepway::planning::LaneChangeStatus::LANE_CHANGE) {
+  if (local_view.trajectory->lane_change_status().status() ==
+          deepway::planning::LaneChangeStatus::LANE_CHANGE ||
+      std::fabs(max_kappa) >= 1 / 500) {
     ADEBUG << "lane change";
     target_weight = 0.0;
   } else {
@@ -566,8 +603,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // mpc calculation result
   ADEBUG << "------Command Update------";
-  double steer_angle_raw = control_cmd[0] + 
-      0 * steer_angle_e2_ss + steer_blend_weight_ * steer_angle_yaw_rate;
+  double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
+                           steer_blend_weight_ * steer_angle_yaw_rate +
+                           steer_heading_error_compensation;
 
   double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
 
@@ -600,6 +638,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << debug->matched_position_point().path_point().kappa() << ", "
                           << real_steering_angle_ * 57.3 * 24.8 << ", "
                           << steer_angle_raw_filter * 57.3 * 24.8 << ", "
+                          << steer_feedforward * 57.3 * 24.8 << ", "
                           << yaw_rate << ", "
                           << yaw_rate_ref << ", "
                           << yaw_rate_error << ", "
@@ -610,6 +649,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << max_kappa << ", "
                           << steer_angle_raw * 57.3 * 24.8 << ", "
                           << pre_control_cmd_[0] * 57.3 * 24.8 << ", "
+                          << steer_heading_error_compensation * 57.3 * 24.8 << ", "
                           << std::endl;
   }
 
@@ -711,6 +751,9 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
             kappa_lateral_gain_ - lon_diff, 0.0));
   } else {
     kappa_lateral_gain_ = config_.kappa_lateral_gain();
+    if (matched_position_point_.path_point().kappa() >= 1.0 / 500.0) {
+      kappa_lateral_gain_ = 0.0;
+    }
     matched_position_point_ =
       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
           kappa_lateral_gain_, 0.0));
@@ -901,7 +944,8 @@ bool LatController::RsampleTrajectory(MpcSlDebug* const debug) {
 }
 
 void LatController::UpdateStateBound(
-    const std::vector<pnc::TrajectoryPoint>& resample_trajectory) {
+    const std::vector<pnc::TrajectoryPoint>& resample_trajectory,
+    MpcSlDebug* const debug) {
   // set reference value
   Eigen::VectorXd reference_state = Eigen::VectorXd::Zero(state_size_);
   reference_state_vec_.resize(prediction_horizon_ + 1, reference_state);
@@ -912,6 +956,38 @@ void LatController::UpdateStateBound(
 
   // update matrix, A B C. based on reference point
   // double mean_kappa = kappa_mean_filter_.Update(matched_position_point_.path_point().kappa());
+  auto compute_delta_r_scale_by_lat_error = [](double kappa,
+                                               double lat_error) -> double {
+    const double k_min = 1.0 / 500.0;
+    if (std::fabs(kappa) <= k_min) {
+      return 1.0;
+    }
+
+    double desired_lat = (kappa > 0) ? 0.5 : -0.5;
+    double deviation = lat_error - desired_lat;
+
+    // 只有当车辆偏向弯道外侧时才补偿
+    if (kappa * deviation <= 0.0) {
+      return 1.0;
+    }
+
+    const double dev_low = 0.0;
+    const double dev_high = 0.4;
+    const double scale_low = 1.0;
+    const double scale_high = 1.5;
+
+    double abs_dev = std::fabs(deviation);
+
+    if (abs_dev <= dev_low) {
+      return scale_low;
+    } else if (abs_dev >= dev_high) {
+      return scale_high;
+    } else {
+      double ratio = (abs_dev - dev_low) / (dev_high - dev_low);
+      return scale_low + (scale_high - scale_low) * ratio;
+    }
+  };
+
   for (int i = 0; i < prediction_horizon_ + 1; ++i) {
     const double velocity =
         std::max(2.0, resample_trajectory[i].v());
@@ -924,6 +1000,10 @@ void LatController::UpdateStateBound(
 
     auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
     double delta_r = std::atan(wheel_base_ * kappa);
+
+    // kappa compensation
+    delta_r = delta_r *
+              compute_delta_r_scale_by_lat_error(kappa, debug->mpc_l_error());
     // ADEBUG << "delta_r :" << delta_r;
 
     if (std::fabs(delta_r) >= max_steer_degree_) {
