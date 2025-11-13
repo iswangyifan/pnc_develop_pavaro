@@ -270,8 +270,13 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
     AERROR << "planned path is empty.";
     return false;
   }
-  constexpr double lead_vehicle_stop_speed_thres = 0.4;
+  double lead_vehicle_stop_speed_thres = 0.3;
+  double leader_acc = LeadVehicle::Instance()->acceleration();
+  if (leader_acc < 0.1) {
+    lead_vehicle_stop_speed_thres = 0.8;
+  }
   ADEBUG << "lead vehicle speed: " << LeadVehicle::Instance()->speed()
+         << ", lead vehicle acc: " << LeadVehicle::Instance()->acceleration()
          << ", stop speed: "
          << lead_vehicle_stop_speed_thres;
   if (LeadVehicle::Instance()->speed() < lead_vehicle_stop_speed_thres) {
