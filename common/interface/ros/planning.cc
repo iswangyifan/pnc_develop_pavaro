@@ -581,6 +581,27 @@ void PlanningConversion(const planning_msgs::msg::Planning::SharedPtr msg_ptr,
     proto->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_MRC_MODE);
   }
 
+  proto->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_time_headway(msg_ptr->join_platoon_status.time_headway);
+  proto->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_has_blocking_obstacles(
+          msg_ptr->join_platoon_status.has_blocking_obstacles);
+  proto->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_front_bumper_distance(
+          msg_ptr->join_platoon_status.front_bumper_distance);
+  proto->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_heading_difference(msg_ptr->join_platoon_status.heading_difference);
+  proto->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_speed_difference(msg_ptr->join_platoon_status.speed_difference);
+  proto->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_distance_to_leader(msg_ptr->join_platoon_status.distance_to_leader);
+
   switch (msg_ptr->turn_signal) {
     case 1:
       proto->mutable_vehicle_body_control()->set_turn_signal(TurnSignal::TURN_LEFT);

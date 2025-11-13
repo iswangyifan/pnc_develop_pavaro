@@ -181,6 +181,29 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     debug->set_acc_after_phase_three(acceleration_cmd);
     ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
   }
+  
+  // !!!Maintain a safe distance to the leader vehicle
+  // ADEBUG << "scenario_type: "
+  //        << trajectory_message_->scenario_status().scenario_type()
+  //        << ", preview_acceleration_reference_: " << preview_acceleration_reference_
+  //        << ", preview_speed_reference_: " << preview_speed_reference_
+  //        << ", front_bumper_distance: "
+  //        << trajectory_message_->platooning_status()
+  //               .join_platoon_status()
+  //               .front_bumper_distance();
+  if (trajectory_message_->scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON) {
+    if (preview_acceleration_reference_ < -0.5 &&
+        preview_speed_reference_ < 8.0 &&
+        pnc::TruckStateProvider::speed() > 0.5 &&
+        trajectory_message_->has_platooning_status() &&
+        trajectory_message_->platooning_status()
+                .join_platoon_status()
+                .front_bumper_distance() < 6.0) {
+      ADEBUG << "Too close to leader vehicle";
+      acceleration_cmd = std::min(-1.6, acceleration_cmd);
+    }
+  }
 
   // 5. acceleration rate limit
   if (previous_acceleration_cmd_ > 0.0) {
@@ -251,7 +274,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   if (trajectory_message_->replan_reason() == "lane_break" &&
        trajectory_message_->is_replan()) {
-        if (pnc::TruckStateProvider::speed() < 0.1) {
+        if (pnc::TruckStateProvider::speed() < 0.3) {
           acceleration_cmd = -2.0;
         } else if (pnc::TruckStateProvider::speed() < 0.5) {
           acceleration_cmd = -1.0;
