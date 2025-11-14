@@ -102,7 +102,8 @@ Pattern::Status AutonomyPattern::Process(
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
       if (!is_current_lane_valid || !is_current_ref_line_usable) {
-        if (TargetVehicle::Instance()->has_target_vehicle()) {
+        if (TargetVehicle::Instance()->has_target_vehicle() &&
+            FLAGS_enable_vehicle_follow_scenario) {
           scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
         } else if (emergency_counter_ > emergency_counter_thres) {
           scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
@@ -139,7 +140,8 @@ Pattern::Status AutonomyPattern::Process(
           frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
         if (is_current_lane_valid && is_current_ref_line_usable) {
           scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-        } else if (TargetVehicle::Instance()->has_target_vehicle()) {
+        } else if (TargetVehicle::Instance()->has_target_vehicle() &&
+                   FLAGS_enable_vehicle_follow_scenario) {
           scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
         }
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
@@ -149,24 +151,6 @@ Pattern::Status AutonomyPattern::Process(
     default:
       break;
   }
-
-  // ADEBUG << "global local state: " << frame->GetGobalLocalizationState()
-  //        << ", predcition error_code: " << frame->GetPredictionErrorCode();
-  // if (FLAGS_enable_vehicle_follow_scenario) {
-  //   if (current_scenario_->scenario_type() != pnc::ScenarioType::VEHICLE_FOLLOW) {
-  //     if (FLAGS_force_follow_social_vehicle ||
-  //         (FLAGS_prioritize_follow_social_vehicle_in_autonomy &&
-  //          TargetVehicle::Instance()->has_target_vehicle())) {
-  //       scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
-  //     }
-  //   }
-  //   if (current_scenario_->scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW ) {
-  //     if (!FLAGS_force_follow_social_vehicle &&
-  //         !TargetVehicle::Instance()->has_target_vehicle()) {
-  //       scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-  //     }
-  //   }
-  // }
 
   ADEBUG << "Current scenario: "
          << pnc::ScenarioType_Name(current_scenario_->scenario_type())
