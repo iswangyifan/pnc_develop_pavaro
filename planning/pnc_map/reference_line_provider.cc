@@ -36,84 +36,88 @@ bool ReferenceLineProvider::CreateReferenceLines(
     const std::shared_ptr<pnc::Routing>& routing,
     const std::shared_ptr<pnc::EmLanes>& em_lanes,
     std::list<ReferenceLine>* const reference_lines) {
-  double start = pnc::Time::NowInSeconds();
+  double start = pnc::Time::NowInSeconds();  
+
   if (!reference_lines) {
     AERROR << "reference_lines is nullptr!";
     return false;
   }
   reference_lines->clear();
-
-  ConstrucRoadBoundary(em_lanes->left_road_boudary(),
-                       em_lanes->right_road_boudary());
-
-  em_localize_.x = em_lanes->em_pose().x();
-  em_localize_.y = em_lanes->em_pose().y();
-  em_localize_.heading = em_lanes->em_pose().theta();
-  pnc_localize_ = pnc::TruckStateProvider::localize_pose();
-
-  origin_ = Vec2d(pnc::TruckStateProvider::tractor_x(), 
-                  pnc::TruckStateProvider::tractor_y());
   
-  for (const auto& lane_info : em_lanes->lane_info()) {
-    ReferenceLine reference_line;
+  if (std::fabs(start - em_lanes->header().timestamp_sec()) <
+          FLAGS_emlanes_msg_delay_threshold) {
+    ConstrucRoadBoundary(em_lanes->left_road_boudary(),
+                        em_lanes->right_road_boudary());
 
-    // get lane id
-    int lane_id = lane_info.lane_id();
-    int left_lane_mark_id = lane_info.leftline_id();
-    int right_lane_mark_id = lane_info.rightline_id();
+    em_localize_.x = em_lanes->em_pose().x();
+    em_localize_.y = em_lanes->em_pose().y();
+    em_localize_.heading = em_lanes->em_pose().theta();
+    pnc_localize_ = pnc::TruckStateProvider::localize_pose();
 
-    bool is_right_turn_lane = IsRightTurnLane(lane_info);
-    bool is_u_turn_lane = IsUTurnLane(lane_info);
+    origin_ = Vec2d(pnc::TruckStateProvider::tractor_x(), 
+                    pnc::TruckStateProvider::tractor_y());
+    
+    for (const auto& lane_info : em_lanes->lane_info()) {
+      ReferenceLine reference_line;
 
-    // get side lane marks
-    if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
-      AERROR << "Lane " << lane_id << " get left lanemark failed.";
-      continue;
-    }
+      // get lane id
+      int lane_id = lane_info.lane_id();
+      int left_lane_mark_id = lane_info.leftline_id();
+      int right_lane_mark_id = lane_info.rightline_id();
 
-    if (!GetLaneMarkbyId(right_lane_mark_id, em_lanes->lane_mark(), &right_lane_mark_)) {
-      AERROR << "Lane " << lane_id << " get right lanemark failed.";
-      continue;
-    }
+      bool is_right_turn_lane = IsRightTurnLane(lane_info);
+      bool is_u_turn_lane = IsUTurnLane(lane_info);
 
-    std::vector<PathPoint> path_points;
-    if (!ConstructPathPoints(lane_info.pts_center(), &path_points)) {
-      AERROR << "Construct path points failed.";
-      continue;
-    }
-
-    if (config_.enable_pose_correction() && !FLAGS_use_utm_coordinate) {
-      TransformCoordinate(&path_points);
-    }
-
-    if (config_.enable_smooth()) {
-      bool status = false;
-      status = SmoothRefrenceLine(is_right_turn_lane, is_u_turn_lane, &path_points);
-      if (!status) {
-        AERROR << "PolynomialCurve Reference Line smoother failed.";
+      // get side lane marks
+      if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
+        AERROR << "Lane " << lane_id << " get left lanemark failed.";
         continue;
       }
-      
-      if (config_.pp_config().enable()) {
-        FLAGS_enable_restrict_kappa_path_optimization = false;
-        status = PurePursuitController::Instance()->Track(&path_points);
-      } else {
-        FLAGS_enable_restrict_kappa_path_optimization = true;
-      }
-      
-      if (!status) {
-        AERROR << "PP smoother failed.";
+
+      if (!GetLaneMarkbyId(right_lane_mark_id, em_lanes->lane_mark(), &right_lane_mark_)) {
+        AERROR << "Lane " << lane_id << " get right lanemark failed.";
         continue;
       }
+
+      std::vector<PathPoint> path_points;
+      if (!ConstructPathPoints(lane_info.pts_center(), &path_points)) {
+        AERROR << "Construct path points failed.";
+        continue;
+      }
+
+      if (config_.enable_pose_correction() && !FLAGS_use_utm_coordinate) {
+        TransformCoordinate(&path_points);
+      }
+
+      if (config_.enable_smooth()) {
+        bool status = false;
+        status = SmoothRefrenceLine(is_right_turn_lane, is_u_turn_lane, &path_points);
+        if (!status) {
+          AERROR << "PolynomialCurve Reference Line smoother failed.";
+          continue;
+        }
+        
+        if (config_.pp_config().enable()) {
+          FLAGS_enable_restrict_kappa_path_optimization = false;
+          status = PurePursuitController::Instance()->Track(&path_points);
+        } else {
+          FLAGS_enable_restrict_kappa_path_optimization = true;
+        }
+        
+        if (!status) {
+          AERROR << "PP smoother failed.";
+          continue;
+        }
+      }
+      reference_line.set_path_points(path_points);
+
+      SetLaneProperties(routing, lane_info, em_lanes->lane_info(),
+                        &reference_line);
+
+      reference_lines->emplace_back(reference_line);
     }
-    reference_line.set_path_points(path_points);
-
-    SetLaneProperties(routing, lane_info, em_lanes->lane_info(),
-                      &reference_line);
-
-    reference_lines->emplace_back(reference_line);
+    ADEBUG << "reference_line size: " << reference_lines->size();
   }
-  ADEBUG << "reference_line size: " << reference_lines->size();
 
   if (reference_lines->empty()) {
     Alarm::Instance()->AddErrorType(ErrorType::kReferenceLineEmpty);

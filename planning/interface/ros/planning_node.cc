@@ -457,17 +457,17 @@ void PlanningNode::PublishReferenceLins() {
           reference_line.turn_point.x = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().x();
           reference_line.turn_point.y = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().y();
           reference_line.turn_theta = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().theta();
-          AERROR << "TurnSignal::TURN_LEFT";
+          // AERROR << "TurnSignal::TURN_LEFT";
         } else if (deepway::planning::LeadVehicle::Instance()->lane_change_direction() ==
                    deepway::pnc::TurnSignal::TURN_RIGHT) {
           reference_line.turn_signal = common_msgs::msg::VehicleSignal::TURN_RIGHT;
           reference_line.turn_point.x = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().x();
           reference_line.turn_point.y = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().y();
           reference_line.turn_theta = deepway::planning::LeadVehicle::Instance()->lane_change_start_point().theta();
-          AERROR << "TurnSignal::TURN_RIGHT";
+          // AERROR << "TurnSignal::TURN_RIGHT";
         } else {
           reference_line.turn_signal = common_msgs::msg::VehicleSignal::TURN_NONE;
-          AERROR << "TurnSignal::TURN_NONE";
+          // AERROR << "TurnSignal::TURN_NONE";
         }
       }
     } else if (iter->platoon_property().type ==
