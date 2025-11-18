@@ -1132,19 +1132,27 @@ void LeadVehicle::PolynomialPathByDubins() {
     q1[1] = histroy_trajectory_.front().y() - origin_.y();
     q1[2] = histroy_trajectory_.front().theta();
   }
-  double distance = std::hypot(q1[0] - q0[0], q1[1] - q0[1]);
-  double dubins_radius = turn_radius * 1.4;
+
+  double raw_distance = std::hypot(q1[0] - q0[0], q1[1] - q0[1]);
+  double distance = std::max(raw_distance, 5.0);
+
+  double dubins_radius = turn_radius * 1.5;
+  constexpr double k_thres = 2.2;
+  constexpr double gamma = 0.9;
+  constexpr int max_iter = 8;
+
   pnc::dubins::DubinsPath path;
   pnc::dubins::dubins_shortest_path(&path, q0, q1, dubins_radius);
 
   // limit the maximum allowed Dubins path length to avoid Dubins path producing
   // a large loop, k = 1.5 ~ 2.5 is commonly used
-  constexpr double k_thres = 2.5;
-  constexpr double gamma = 0.9;
+  int iter = 0;
   while (pnc::dubins::dubins_path_length(&path) > k_thres * distance &&
-         dubins_radius > turn_radius) {
+         dubins_radius > turn_radius && iter < max_iter) {
+    // shrink radius and recompute
     dubins_radius = dubins_radius * gamma;
     pnc::dubins::dubins_shortest_path(&path, q0, q1, dubins_radius);
+    iter++;
   }
 
   std::vector<pnc::dubins::DubinsPathPoint> dubins_path;
