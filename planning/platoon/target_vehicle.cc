@@ -490,8 +490,21 @@ void TargetVehicle::PolynomialPathByDubins() {
   double q1[] = {target_localize_.x() - ego_pos_.x(),
                  target_localize_.y() - ego_pos_.y(), target_theta};
 
+  double distance = std::hypot(q1[0] - q0[0], q1[1] - q0[1]);
+  double dubins_radius = turn_radius * 1.4;
   pnc::dubins::DubinsPath path;
-  pnc::dubins::dubins_shortest_path(&path, q0, q1, turn_radius * 1.4);
+  pnc::dubins::dubins_shortest_path(&path, q0, q1, dubins_radius);
+
+  // limit the maximum allowed Dubins path length to avoid Dubins path producing
+  // a large loop, k = 1.5 ~ 2.5 is commonly used
+  constexpr double k_thres = 2.5;
+  constexpr double gamma = 0.9;
+  while (pnc::dubins::dubins_path_length(&path) > k_thres * distance &&
+         dubins_radius > turn_radius) {
+    dubins_radius = dubins_radius * gamma;
+    pnc::dubins::dubins_shortest_path(&path, q0, q1, dubins_radius);
+  }
+
   std::vector<pnc::dubins::DubinsPathPoint> dubins_path;
   pnc::dubins::dubins_path_sample_many(&path, 0.2, &dubins_path);
 
