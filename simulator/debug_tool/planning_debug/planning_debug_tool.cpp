@@ -88,6 +88,66 @@ void DebugTool::SimCmdCallback(
   }
 }
 
+void DebugTool::ClearTimeOutTopicShow() {
+  double now = pnc::Time::NowInSeconds();
+  if (now - last_planning_timestamp_ > 0.5) {
+    visualization_msgs::msg::MarkerArray marker_array;
+    visualization_msgs::msg::Marker clear_msg;
+    clear_msg.action = visualization_msgs::msg::Marker::DELETEALL;
+    marker_array.markers.push_back(clear_msg);
+    planning_debug_marker_pub_->publish(marker_array);
+  }
+
+  if (now - last_reference_lines_timestamp_ > 0.5) {
+    visualization_msgs::msg::MarkerArray marker_array;
+    visualization_msgs::msg::Marker clear_msg;
+    clear_msg.action = visualization_msgs::msg::Marker::DELETEALL;
+    marker_array.markers.push_back(clear_msg);
+    pub_debug_marker_->publish(marker_array);
+  }
+  
+  if (now - last_em_obstalces_timestamp_ > 0.5) {
+    visualization_msgs::msg::MarkerArray marker_array;
+    visualization_msgs::msg::Marker clear_msg;
+    clear_msg.action = visualization_msgs::msg::Marker::DELETEALL;
+    marker_array.markers.push_back(clear_msg);
+    em_object_marker_pub_->publish(marker_array);
+  }
+
+  if (now - last_em_lanes_timestamp_ > 0.5) {
+    visualization_msgs::msg::MarkerArray marker_array;
+    visualization_msgs::msg::Marker clear_msg;
+    clear_msg.action = visualization_msgs::msg::Marker::DELETEALL;
+    marker_array.markers.push_back(clear_msg);
+    em_lanes_marker_pub_->publish(marker_array);
+  }
+
+  if (now - last_prediction_timestamp_ > 0.5) {
+    visualization_msgs::msg::MarkerArray marker_array;
+    visualization_msgs::msg::Marker clear_msg;
+    clear_msg.action = visualization_msgs::msg::Marker::DELETEALL;
+    marker_array.markers.push_back(clear_msg);
+    pred_traj_marker_pub_->publish(marker_array);
+  }
+
+  if (now - last_lead_vehicle_tiemstamp_ > 0.5) {
+    visualization_msgs::msg::MarkerArray marker_array;
+    visualization_msgs::msg::Marker clear_msg;
+    clear_msg.action = visualization_msgs::msg::Marker::DELETEALL;
+    marker_array.markers.push_back(clear_msg);
+    lead_vehicle_marker_pub_->publish(marker_array);
+  }
+
+  if (now - last_localization_timestamp_ > 0.5) {
+    visualization_msgs::msg::MarkerArray marker_array;
+    visualization_msgs::msg::Marker clear_msg;
+    clear_msg.action = visualization_msgs::msg::Marker::DELETEALL;
+    marker_array.markers.push_back(clear_msg);
+    ego_marker_pub_->publish(marker_array);
+  }
+
+}
+
 void DebugTool::LocalizationCallback(
     const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
   if (!localization_) {
@@ -107,6 +167,7 @@ void DebugTool::LocalizationCallback(
     v_1_ = localization_->local_localize_result.velocity_in_vehicle.x;
     a_1_ = localization_->local_localize_result.linear_acceleration_in_vehicle.x;
   }
+  last_localization_timestamp_ = msg->common_header.timestamp_sec;
   // publish tf
   PublishTF();
 }
@@ -161,6 +222,8 @@ void DebugTool::TrailerDetectionCallback(
 
 void DebugTool::TrafficLightsCallback(
     const perception_nn_msgs::msg::Objects::SharedPtr msg) {
+  last_traffic_lights_timestamp_ = msg->common_header.timestamp_sec;
+
   traffic_lights_map_.clear();
   for (auto const& object : msg->objects) {
     if (traffic_lights_map_.find(object.box3d.version) !=
@@ -184,6 +247,7 @@ void DebugTool::EmlanesCallback(
     const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
   em_lane_quality_ = msg->common_header.sequence_num;
   em_lane_source_ = msg->common_header.common_frame_id;
+  last_em_lanes_timestamp_ = msg->common_header.timestamp_sec;
   
   visualization_msgs::msg::MarkerArray marker_array;
   visualization_msgs::msg::Marker clear_marker;
@@ -398,60 +462,62 @@ void DebugTool::EmlanesCallback(
       info_text.text = "STOP_LINE";
       marker_array.markers.push_back(info_text);
       // traffic light
-      for (const auto& light : traffic_lights_map_) {
-        std::string current_lane_id = std::to_string(lane_info.lane_id);
-        current_lane_id += ',';
-        bool traffic_ligth_in_lane = false;
-        for (const auto& section : lane_info.hdmap_lane_data) {
-          std::string id = std::to_string(section.lane_id);
-          id += ',';
-          if (light.first.find(id) != std::string::npos) {
-            traffic_ligth_in_lane = true;
-            break;
+      if (pnc::Time::NowInSeconds() - last_traffic_lights_timestamp_ < 0.5) {
+        for (const auto& light : traffic_lights_map_) {
+          std::string current_lane_id = std::to_string(lane_info.lane_id);
+          current_lane_id += ',';
+          bool traffic_ligth_in_lane = false;
+          for (const auto& section : lane_info.hdmap_lane_data) {
+            std::string id = std::to_string(section.lane_id);
+            id += ',';
+            if (light.first.find(id) != std::string::npos) {
+              traffic_ligth_in_lane = true;
+              break;
+            }
           }
-        }
-        if (traffic_ligth_in_lane) {
-          visualization_msgs::msg::Marker traffic_light_marker;
-          traffic_light_marker.header.frame_id = "vehicle";
-          if (FLAGS_use_utm_coordinate) {
-            traffic_light_marker.header.frame_id = "local";
-          }
-          traffic_light_marker.ns = "traffic_light";
-          if (marker_array.markers.empty()) {
-            traffic_light_marker.id = 0;
-          } else {
-            traffic_light_marker.id = marker_array.markers.back().id + 1;
-          }
-          traffic_light_marker.type = visualization_msgs::msg::Marker::CYLINDER;
-          traffic_light_marker.action = visualization_msgs::msg::Marker::ADD;
-          traffic_light_marker.scale.x = 2.0;
-          traffic_light_marker.scale.y = 2.0;
-          traffic_light_marker.scale.z = 0.01;
-          traffic_light_marker.color.r = 0.0;
-          traffic_light_marker.color.g = 0.0;
-          traffic_light_marker.color.b = 0.0;
-          traffic_light_marker.color.a = 0.0;
-          if (light.second == Color::RED) {
-            traffic_light_marker.color.r = 1.0;
+          if (traffic_ligth_in_lane) {
+            visualization_msgs::msg::Marker traffic_light_marker;
+            traffic_light_marker.header.frame_id = "vehicle";
+            if (FLAGS_use_utm_coordinate) {
+              traffic_light_marker.header.frame_id = "local";
+            }
+            traffic_light_marker.ns = "traffic_light";
+            if (marker_array.markers.empty()) {
+              traffic_light_marker.id = 0;
+            } else {
+              traffic_light_marker.id = marker_array.markers.back().id + 1;
+            }
+            traffic_light_marker.type = visualization_msgs::msg::Marker::CYLINDER;
+            traffic_light_marker.action = visualization_msgs::msg::Marker::ADD;
+            traffic_light_marker.scale.x = 2.0;
+            traffic_light_marker.scale.y = 2.0;
+            traffic_light_marker.scale.z = 0.01;
+            traffic_light_marker.color.r = 0.0;
             traffic_light_marker.color.g = 0.0;
             traffic_light_marker.color.b = 0.0;
-            traffic_light_marker.color.a = 0.5;
-          } else if (light.second == Color::GREEN) {
-            traffic_light_marker.color.r = 0.0;
-            traffic_light_marker.color.g = 1.0;
-            traffic_light_marker.color.b = 0.0;
-            traffic_light_marker.color.a = 0.5;
-          } else if (light.second == Color::YELLOW) {
-            traffic_light_marker.color.r = 1.0;
-            traffic_light_marker.color.g = 0.8;
-            traffic_light_marker.color.b = 0.0;
-            traffic_light_marker.color.a = 0.7;
+            traffic_light_marker.color.a = 0.0;
+            if (light.second == Color::RED) {
+              traffic_light_marker.color.r = 1.0;
+              traffic_light_marker.color.g = 0.0;
+              traffic_light_marker.color.b = 0.0;
+              traffic_light_marker.color.a = 0.5;
+            } else if (light.second == Color::GREEN) {
+              traffic_light_marker.color.r = 0.0;
+              traffic_light_marker.color.g = 1.0;
+              traffic_light_marker.color.b = 0.0;
+              traffic_light_marker.color.a = 0.5;
+            } else if (light.second == Color::YELLOW) {
+              traffic_light_marker.color.r = 1.0;
+              traffic_light_marker.color.g = 0.8;
+              traffic_light_marker.color.b = 0.0;
+              traffic_light_marker.color.a = 0.7;
+            }
+            traffic_light_marker.pose.position.x = project_x;
+            traffic_light_marker.pose.position.y = project_y;
+            traffic_light_marker.pose.position.z = 3.0;
+            marker_array.markers.push_back(traffic_light_marker);
+            break;
           }
-          traffic_light_marker.pose.position.x = project_x;
-          traffic_light_marker.pose.position.y = project_y;
-          traffic_light_marker.pose.position.z = 3.0;
-          marker_array.markers.push_back(traffic_light_marker);
-          break;
         }
       }
     }
@@ -682,6 +748,8 @@ void DebugTool::SensorparamCallback(
 
 void DebugTool::ReferenceLinesCallback(
       const planning_msgs::msg::ReferenceLines::SharedPtr msg) {
+  last_reference_lines_timestamp_ = msg->common_header.timestamp_sec;
+
   visualization_msgs::msg::MarkerArray debug_marker;
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
@@ -1097,6 +1165,8 @@ void DebugTool::PRLsCallback(
 
 void DebugTool::PredictionObstaclesCallback(
     const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg) {
+  last_prediction_timestamp_ = msg->common_header.timestamp_sec;
+
   visualization_msgs::msg::MarkerArray marker_array;
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
@@ -1251,6 +1321,7 @@ void DebugTool::PredictionObstaclesCallback(
 
 void DebugTool::PredictionLeadVehicleCallback(
     const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg_ptr) {
+  last_lead_vehicle_tiemstamp_ = msg_ptr->common_header.timestamp_sec;
   visualization_msgs::msg::MarkerArray marker_array;
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
@@ -1447,6 +1518,8 @@ void DebugTool::PredictionLeadVehicleCallback(
 
 void DebugTool::EmObstaclesCallback(
     const perception_em_msgs::msg::EmObstacles::SharedPtr msg) {
+  last_em_obstalces_timestamp_ = msg->common_header.timestamp_sec;
+
   visualization_msgs::msg::MarkerArray marker_array;
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
@@ -1882,12 +1955,15 @@ void DebugTool::MarkerTimerCallback() {
   PublishChassisOverlayText();
   // publish routing info
   PublishRouting();
+
+  ClearTimeOutTopicShow();
 }
 
 void DebugTool::PublishPlanningDebugInfo() {
   if (!planning_traj_) {
     return;
   }
+  last_planning_timestamp_ = planning_traj_->common_header.timestamp_sec;
   visualization_msgs::msg::MarkerArray debug_marker;
 
   //(1)clear marker
@@ -2695,16 +2771,20 @@ void DebugTool::PublishChassisOverlayText() {
   chassis_ss << "\n" << "\n" << "Emlane source: " << em_lane_source_ << ", quality: " << em_lane_quality_;
 
   chassis_ss << "\n" << "\n" << "Traffic_light: ";
-  for (auto& light : traffic_lights_map_) {
-    std::string color = "UNKNOWN";
-    if (light.second == Color::RED) {
-      color = "RED";
-    } else if (light.second == Color::GREEN) {
-      color = "GREEN";
-    } else if (light.second == Color::YELLOW) {
-      color = "YELLOW";
+  if (pnc::Time::NowInSeconds() - last_traffic_lights_timestamp_ < 0.5) {
+    for (auto& light : traffic_lights_map_) {
+      std::string color = "UNKNOWN";
+      if (light.second == Color::RED) {
+        color = "RED";
+      } else if (light.second == Color::GREEN) {
+        color = "GREEN";
+      } else if (light.second == Color::YELLOW) {
+        color = "YELLOW";
+      }
+      chassis_ss << "\n" << "Color: " << color << ", lane_ids: " << light.first;
     }
-    chassis_ss << "\n" << "Color: " << color << ", lane_ids: " << light.first;
+  } else {
+    chassis_ss << "\n" << "Color: " << "Loss";
   }
 
   chassis_ov_msg.text = chassis_ss.str();
@@ -3165,6 +3245,7 @@ void DebugTool::ControlInfoCallback(
   } else {
     *control_command_ = *msg;
   }
+  last_control_timestamp_ = msg->common_header.timestamp_sec;
   PublishControlOverlayText();
 }
 
@@ -3179,10 +3260,10 @@ void DebugTool::PublishControlOverlayText() {
         oss << std::fixed << std::setprecision(2) << rounded;
         return oss.str();
     };
-    control_ss << "control timestamp: " << pnc::Time::NowInDateWithSec(trajectory_time_used_by_control_) 
+    control_ss << "control timestamp: " << pnc::Time::NowInDateWithSec(last_control_timestamp_) 
                << " (pub delay: " 
                << std::fixed << std::setprecision(0)
-               << ((pnc::Time::NowInSeconds() - trajectory_time_used_by_control_) * 1000) 
+               << ((pnc::Time::NowInSeconds() - last_control_timestamp_) * 1000) 
                << "ms)"
                << "\n";
     control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << " N·m \n";

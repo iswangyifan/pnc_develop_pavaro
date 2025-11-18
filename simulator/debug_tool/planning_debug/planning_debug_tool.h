@@ -416,6 +416,8 @@ class DebugTool : public rclcpp::Node {
 
   std::string HandleSensorParamsTopic();
 
+  void ClearTimeOutTopicShow();
+
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -566,6 +568,16 @@ class DebugTool : public rclcpp::Node {
   double ego_local_loc_theta_ = 0.0;
 
   double trajectory_time_used_by_control_ = 0.0;
+
+  double last_planning_timestamp_ = 0.0;
+  double last_reference_lines_timestamp_ = 0.0;
+  double last_em_obstalces_timestamp_ = 0.0;
+  double last_em_lanes_timestamp_ = 0.0;
+  double last_prediction_timestamp_ = 0.0;
+  double last_traffic_lights_timestamp_ = 0.0;
+  double last_lead_vehicle_tiemstamp_ = 0.0;
+  double last_localization_timestamp_ =0.0;
+  double last_control_timestamp_ =0.0;
 };
 
 inline std::string ToObsTypeString(int val) {
