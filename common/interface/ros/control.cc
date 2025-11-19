@@ -25,7 +25,7 @@ void ControlConversion(const control_msgs::msg::Control& msg,
   proto->set_decelerate_isvalid(msg.decelerate_isvalid());
   proto->set_steering_isvalid(msg.steering_isvalid());
 
-  switch (msg->parking_brake) {
+  switch (msg.parking_brake()) {
     case 1:
       proto->set_parking_brake(pnc::EpbRequest::APPLY);
       break;
@@ -109,21 +109,21 @@ void ControlConversion(const control::ControlCommand& proto,
       break;
   }
 
-  msg->horn_request = proto.vehicle_body_control().horn();
-  msg->emergency_light = proto.vehicle_body_control().emergency_light();
-  msg->standstill_brake = proto.vehicle_body_control().temporary_stop_request();
+  msg->set_horn_request(proto.vehicle_body_control().horn());
+  msg->set_emergency_light(proto.vehicle_body_control().emergency_light());
+  msg->set_standstill_brake(proto.vehicle_body_control().temporary_stop_request());
 
   msg->set_emergency_brake_flag(proto.emergency_brake_flag());
 
   switch (proto.vehicle_body_control().epb_request()) {
     case pnc::EpbRequest::APPLY:
-      msg->parking_brake = 1;
+      msg->set_parking_brake(1);
       break;
     case pnc::EpbRequest::RELEASE:
-      msg->parking_brake = 2;
+      msg->set_parking_brake(2);
       break;
     default:
-      msg->parking_brake = 0;
+      msg->set_parking_brake(0);
       break;
   }
 
@@ -417,7 +417,7 @@ void ControlConversion(const std::shared_ptr<control_msgs::msg::Control>& msg_pt
   proto->set_decelerate_isvalid(msg_ptr->decelerate_isvalid());
   proto->set_steering_isvalid(msg_ptr->steering_isvalid());
 
-  switch (msg.parking_brake) {
+  switch (msg_ptr->parking_brake()) {
     case 1:
       proto->set_parking_brake(pnc::EpbRequest::APPLY);
       break;

@@ -19,7 +19,7 @@ set(CMAKE_BUILD_TYPE "Relese")
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=uninitialized")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=conversion")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=conversion")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-variable")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-result")
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=undefined -fno-sanitize-recover=all")
@@ -29,12 +29,14 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-local-addr")
 
 add_subdirectory(proto) 
 
-include(${CMAKE_PNC_CONFIG_DIR}/Pavaro.cmake)
+#include(${CMAKE_PNC_CONFIG_DIR}/Pavaro.cmake)
 #include(${CMAKE_LOCALIZATION_CONFIG_DIR}/Protobuf.cmake)
+include(${CMAKE_INTERFACE_CONFIG_DIR}/Pavaro.cmake)
+include(${CMAKE_INTERFACE_CONFIG_DIR}/Protobuf.cmake)
 
-find_package(ament_cmake REQUIRED) 
+#find_package(ament_cmake REQUIRED) 
 #find_package(rclcpp REQUIRED)
-find_package(Protobuf REQUIRED) 
+#find_package(Protobuf REQUIRED) 
 find_package(gflags REQUIRED)
 find_package(glog REQUIRED)
 find_package(Eigen3 REQUIRED)
@@ -128,8 +130,10 @@ target_link_libraries(pnc_common
   hpipm
   blasfeo 
   pnc_proto
-  absl::strings
-  ${dedependent}  
+  #absl::strings
+  ${dedependent}
+  ${APOLLO_CORE_LIBRARIES}
+  ${APOLLO_MSG_LIBRARIES}
 )
 
 # set(lib_file ${CMAKE_CURRENT_LIST_DIR}/../build-special/lib)

@@ -1075,19 +1075,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
   ADEBUG << "ego_end_s: " << ego_end_s;
 
-  // get platoon leadding vechile position
-  SLBoundary platoon_leader_sl_boundary;
-  double platoon_obs_start_s = 300.0;
-  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
-    if(reference_line_info_->reference_line().GetSLBoundary(
-        LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
-        &platoon_leader_sl_boundary)) {
-      platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
-    }
-  }
-  double platoon_s_obs = platoon_obs_start_s - ego_end_s;
-  ADEBUG << "platoon_s_obs: " << platoon_s_obs;
-
   // get leading vehicle
   params.leading_vehicle = nullptr;
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
@@ -1834,6 +1821,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   ADEBUG << "On lane forward simulation successful";
   return true;
 }
+
 
 void SpeedDecider::DrawDebugInfo() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();

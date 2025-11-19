@@ -35,7 +35,7 @@ void PerceptionObstacleConversion(
     proto_ptr->add_lane_ids(id);
   }
 
-  proto_ptr->set_message_source(msg.message_source);
+  proto_ptr->set_message_source(msg.message_source());
 }
 
 }  // namespace pnc

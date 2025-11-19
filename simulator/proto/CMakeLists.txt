@@ -4,9 +4,8 @@ project(rviz_2d_overlay)
 
 #find_package(std_msgs REQUIRED)
 #find_package(common_msgs REQUIRED)
-
-include(${TOP_PNC_CMAKE_SOURCE_DIR}/config/cmake/Pavaro.cmake)
-include(${TOP_PNC_CMAKE_SOURCE_DIR}/config/cmake/Protobuf.cmake)
+include(${CMAKE_INTERFACE_CONFIG_DIR}/Pavaro.cmake)
+include(${CMAKE_INTERFACE_CONFIG_DIR}/Protobuf.cmake)
 
 #file(GLOB PROTO_FILES ${CMAKE_CURRENT_SOURCE_DIR}/*.proto)
 #PROTOBUF_GENERATE_CPP(${CMAKE_CURRENT_BINARY_DIR} proto_srcs proto_hdrs "${PROTO_FILES}")

@@ -3545,25 +3545,6 @@ bool LaneDecider::IsInUTurn() {
   return false;
 }
 
-bool LaneDecider::IsChangeSuccessByFrontBumperPos(
-    const LaneChangeDirection& direction) {
-  double lane_change_sucess_judge_dis = last_left_lane_width_;
-  if (direction == LaneChangeDirection::LEFT) {
-    lane_change_sucess_judge_dis =
-        last_left_lane_width_ - config_.lane_change_sucess_judge_buffer();
-  } else if (direction == LaneChangeDirection::RIGHT) {
-    lane_change_sucess_judge_dis =
-        last_right_lane_width_ - config_.lane_change_sucess_judge_buffer();
-  }
-  ADEBUG << "last bumper l = " << last_front_bumper_sl_.l();
-  ADEBUG << "lane change sucess judge distance = "
-         << lane_change_sucess_judge_dis;
-  if (std::fabs(last_front_bumper_sl_.l()) < lane_change_sucess_judge_dis) {
-    return false;
-  }
-  return true;
-}
-
 void LaneDecider::DirectionDebugLog(
     const LaneChangeDirection& direction) const {
   switch (direction) {

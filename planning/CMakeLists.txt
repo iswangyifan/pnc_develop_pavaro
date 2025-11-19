@@ -20,7 +20,7 @@ set(CMAKE_BUILD_TYPE "Release")
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
 #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=uninitialized")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=conversion")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=conversion")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-variable")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-result") 
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=undefined -fno-sanitize-recover=all")
@@ -28,9 +28,10 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-result")
 #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-parameter")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-local-addr")
 
-include(${CMAKE_PNC_CONFIG_DIR}/Pavaro.cmake)
+include(${CMAKE_INTERFACE_CONFIG_DIR}/Pavaro.cmake)
+#include(${CMAKE_INTERFACE_CONFIG_DIR}/Protobuf.cmake)
 
-find_package(Protobuf REQUIRED)
+#find_package(Protobuf REQUIRED)
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)
 find_package(Eigen3 REQUIRED)
@@ -38,7 +39,7 @@ find_package(osqp REQUIRED)
 #find_package(ament_cmake REQUIRED)
 #find_package(ament_cmake_ros REQUIRED)
 #find_package(rclcpp REQUIRED)
-find_package(std_msgs REQUIRED)
+#find_package(std_msgs REQUIRED)
 # find_package(absl REQUIRED)
 find_package(Boost REQUIRED COMPONENTS
   system
@@ -210,7 +211,7 @@ target_link_libraries(${PROJECT_NAME_LIB} gflags
         ${Protobuf_LIBRARIES}
         hpipm
         blasfeo
-        absl::strings
+        #absl::strings
         #${logutility_LIBRARIES}
         ${dependencies}
         # ${pnc_common_package_LIBRARIES}

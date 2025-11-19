@@ -118,10 +118,9 @@ bool PlanningNode::Init(const std::string& mode) {
 
   // 9. Subscripte lead vehicle
   std::string lead_vehicle_topic = "/perception/em/predictionleadervehicle";
-  sub_lead_vehicles_ = this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicles>(
-    lead_vehicle_topic, 10, 
-    std::bind(&PlanningNode::lead_vehilces_callback, this, std::placeholders::_1),
-      GenerateSubOpt());
+  sub_lead_vehicles_ = _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicles>(
+    lead_vehicle_topic, 
+    std::bind(&PlanningNode::lead_vehilces_callback, this, std::placeholders::_1));
 
   // 10. Subscribe platoon state
   std::string platoon_state_topic = "/psc/state_output";
@@ -132,11 +131,10 @@ bool PlanningNode::Init(const std::string& mode) {
 
   // 11. Subscribe vehicle mass
   std::string control_topic = "/pnc/control";
-  sub_control_ = this->create_subscription<control_msgs::msg::Control>(
-          control_topic, 10,
+  sub_control_ = _node->CreateSubscriber<control_msgs::msg::Control>(
+          control_topic,
           std::bind(&PlanningNode::control_callback, this,
-                    std::placeholders::_1),
-          GenerateSubOpt());
+                    std::placeholders::_1));
 
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
@@ -294,6 +292,14 @@ void PlanningNode::lead_vehilce_callback(
 //   deepway::pnc::FollowVehiclesConversion(msg,local_view_.follow_vehicle.get());
 // }
 
+void PlanningNode::lead_vehilces_callback(
+    const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::lead_vehicles_mutex);
+  deepway::pnc::LeadVehiclesConversion(
+      msg, local_view_.lead_vehicles.get());
+}
+
 void PlanningNode::platoon_state_callback(
     const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg) {
   std::unique_lock<std::shared_mutex> lock(
@@ -302,7 +308,7 @@ void PlanningNode::platoon_state_callback(
 }
 
 void PlanningNode::control_callback(
-    const control_msgs::msg::Control::SharedPtr msg) {
+    const std::shared_ptr<control_msgs::msg::Control>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::control_mutex);
   deepway::pnc::ControlConversion(msg, local_view_.control_command.get());
@@ -463,7 +469,7 @@ void PlanningNode::PublishReferenceLins() {
       }
     } else if (iter->platoon_property().type ==
                deepway::planning::PlatooningRefLineProperty::Type::SOCIAL_VEHICLE_CRUISE_PATH) {
-      reference_line.type = planning_msgs::msg::ReferenceLine::SOCIAL_VEHICLE;
+      reference_line->set_type(planning_msgs::msg::ReferenceLine::SOCIAL_VEHICLE);
     } else {
       reference_line->set_type(planning_msgs::msg::ReferenceLine::LANE);
     }

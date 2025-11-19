@@ -81,10 +81,6 @@ enum class ErrorType : uint64_t {
   kLocalizationNotReady = 1UL << 35,
   kLocalizationGpsLost = 1UL << 36,
   kLocalizationInitializing = 1UL << 37,
-
-  //LeadVehicle
-  kLeadVehiclesError = 1UL << 35,
-
 };
 
 class Alarm {

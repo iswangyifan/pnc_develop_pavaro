@@ -100,7 +100,7 @@ void LocalizationConversion(
   //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT);
   // }
 
-  int global_loc_state = static_cast<int>(msg_ptr->global_localize_state);
+  int global_loc_state = static_cast<int>(msg_ptr->global_localize_state());
   if (global_loc_state >= 1 && global_loc_state <= 8) {
     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_INITIALIZING);
   } else if (global_loc_state == 9 || (global_loc_state >= 20 && global_loc_state <= 29)) {

@@ -135,8 +135,8 @@ void GearBoxInfoConversion(
     GearBoxInfo* const proto_ptr);
 
 void BrakeInfoConversion(
-    const chassis_msgs::msg::ChassisInfo msg,
-    BrakeInfo* const proto_ptr);
+    chassis_msgs::msg::ChassisInfo msg,
+    BrakeInfo* proto_ptr);
 
 void ThrottleInfoConversion(
     const chassis_msgs::msg::ChassisInfo& msg,

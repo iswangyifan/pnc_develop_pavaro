@@ -73,9 +73,9 @@ ControlNode::~ControlNode() {
 }
 
 void ControlNode::GetTrajectory(
-    const planning_msgs::msg::Planning::SharedPtr msg) {
+    const std::shared_ptr<planning_msgs::msg::Planning>& msg) {
   std::lock_guard<std::mutex> lock(mutex_);
-  planning_time_ = msg->common_header.timestamp_sec;
+  planning_time_ = msg->common_header().timestamp_sec();
   ADEBUG << "Trajectory message received, num: "
          << msg->common_header().sequence_num()
          << ", path total time: " << msg->total_path_time() << " s, "
@@ -94,7 +94,7 @@ void ControlNode::GetTrajectory(
   // convert msg to trajectory of local view
   if (!deepway::control::FLAGS_enable_control_test) {
     deepway::pnc::PlanningConversion(msg, trajectory_ptr_.get());
-    ADEBUG << "planning timestamp: " << deepway::pnc::Time::NowInDateWithSec(msg->common_header.timestamp_sec);
+    ADEBUG << "planning timestamp: " << deepway::pnc::Time::NowInDateWithSec(msg->common_header().timestamp_sec());
   } else {
     ADEBUG << "get trajectory from trajectory_generator.";
     trajectory_generator_.SetHeaderTime(deepway::pnc::Time::NowInSeconds());
@@ -108,7 +108,7 @@ void ControlNode::GetTrajectory(
 }
 
 void ControlNode::GetLocalization(
-    const localization_msgs::msg::LocalizeOutput::SharedPtr msg) {
+    const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg) {
   std::lock_guard<std::mutex> lock(mutex_);
   // ADEBUG << "Localization message received, sent time: " << std::fixed
   //        << std::setprecision(10) << msg->common_header.timestamp_sec;
@@ -129,7 +129,7 @@ void ControlNode::GetLocalization(
 }
 
 void ControlNode::GetChassisInfo(
-    const chassis_msgs::msg::ChassisInfo::SharedPtr msg) {
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg) {
   std::lock_guard<std::mutex> lock(mutex_);
   // ADEBUG << "ChassisInfo message received, num: "
   //        << msg->common_header.sequence_num;
@@ -146,7 +146,7 @@ void ControlNode::GetChassisInfo(
 }
 
 void ControlNode::GetVehicleBodyInfo(
-    const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg) {
+    const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg) {
   std::lock_guard<std::mutex> lock(mutex_);
   // ADEBUG << "VehicleBodyInfo message received, num: "
   //        << msg->common_header.sequence_num;
@@ -175,12 +175,12 @@ void ControlNode::GetVehicleBodyInfo(
 
 void ControlNode::CreateReaders() {
   // 创建 Reentrant 类型的回调组
-  rclcpp::CallbackGroup::SharedPtr cb_group =
-          this->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
+  //rclcpp::CallbackGroup::SharedPtr cb_group =
+  //        this->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
   
   // 配置订阅选项，指定使用上面创建的回调组
-  rclcpp::SubscriptionOptions sub_options;
-  sub_options.callback_group = cb_group;
+  //rclcpp::SubscriptionOptions sub_options;
+  //sub_options.callback_group = cb_group;
 
   // 使用上述选项创建订阅，订阅消息
   const std::string trajectory_topic = "/pnc/planning";
@@ -364,11 +364,11 @@ void ControlNode::PublishControlDebug(
     const deepway::control::LocalView& local_view,
     const deepway::control::ControlCommand& control_command) {
   static uint32_t sequence_num = 0;
-  control_msgs::msg::ControlDebug control_debug;
+  auto control_debug = std::make_shared<control_msgs::msg::ControlDebug>();
   // control_debug.common_header.timestamp_sec = deepway::pnc::Time::NowInSeconds();
-  control_debug.common_header.timestamp_sec = planning_time_;
-  control_debug.common_header.module_name = "control";
-  control_debug.common_header.sequence_num = sequence_num++;
+  control_debug->mutable_common_header()->set_timestamp_sec(planning_time_);
+  control_debug->mutable_common_header()->set_module_name("control");
+  control_debug->mutable_common_header()->set_sequence_num(sequence_num++);
 
   if (!local_view.trajectory->trajectory_point().empty()) {
     const size_t index = control_.Injector()->matched_point_index();

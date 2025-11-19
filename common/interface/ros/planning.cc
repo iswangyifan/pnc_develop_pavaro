@@ -81,22 +81,22 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
 
   if (proto.ipts_function_mode() ==
       planning::IptsFunctionMode::IPTS_NULL_MODE) {
-    msg_ptr->ipts_function_mode = planning_msgs::msg::Planning::IPTS_NULL_MODE;
+    msg_ptr->set_ipts_mode(planning_msgs::msg::Planning::IPTS_NULL_MODE);
   } else if (proto.ipts_function_mode() ==
              planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE) {
-    msg_ptr->ipts_function_mode =
-        planning_msgs::msg::Planning::IPTS_LANE_CRUISE_MODE;
+    msg_ptr->set_ipts_mode(
+        planning_msgs::msg::Planning::IPTS_LANE_CRUISE_MODE);
   } else if (proto.ipts_function_mode() ==
              planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE) {
-    msg_ptr->ipts_function_mode =
-        planning_msgs::msg::Planning::IPTS_PLATOON_FOLLOW_MODE;
+    msg_ptr->set_ipts_mode(
+        planning_msgs::msg::Planning::IPTS_PLATOON_FOLLOW_MODE);
   } else if (proto.ipts_function_mode() ==
              planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE) {
-    msg_ptr->ipts_function_mode =
-        planning_msgs::msg::Planning::IPTS_VEHICLE_FOLLOW_MODE;
+    msg_ptr->set_ipts_mode(
+        planning_msgs::msg::Planning::IPTS_VEHICLE_FOLLOW_MODE);
   } else if (proto.ipts_function_mode() ==
              planning::IptsFunctionMode::IPTS_MRC_MODE) {
-    msg_ptr->ipts_function_mode = planning_msgs::msg::Planning::IPTS_MRC_MODE;
+    msg_ptr->set_ipts_mode(planning_msgs::msg::Planning::IPTS_MRC_MODE);
   }
 
   if (proto.platooning_status().has_join_platoon_status()) {
@@ -140,7 +140,7 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->set_scenario_type(planning_msgs::msg::Planning::EMERGENCY_PULL_OVER);
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::VEHICLE_FOLLOW) {
-    msg_ptr->scenario_type = planning_msgs::msg::Planning::VEHICLE_FOLLOW;
+    msg_ptr->set_scenario_type(planning_msgs::msg::Planning::VEHICLE_FOLLOW);
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
@@ -188,12 +188,12 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
         planning_msgs::msg::Planning::PLATOON_FOLLOW_STAGE);
   } else if (proto.scenario_status().stage_type() ==
              StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE);
   } else if (proto.scenario_status().stage_type() ==
              StageType::VEHICLE_FOLLOW_STAGE) {
-    msg_ptr->stage_type =
-        planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE;
+    msg_ptr->set_stage_type(
+        planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE);
   }
 
   planning_msgs::msg::ObstacleDecision* obstacle_decision_temp;
@@ -406,17 +406,17 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
       msg_ptr->set_turn_signal(0);
     }
 
-    msg_ptr->temporary_stop_request = proto.vehicle_body_control().temporary_stop_request();
+    msg_ptr->set_temporary_stop_request(proto.vehicle_body_control().temporary_stop_request());
 
     if (proto.vehicle_body_control().epb_request() == pnc::EpbRequest::APPLY) {
-      msg_ptr->epb_request = 1;
+      msg_ptr->set_epb_request(1);
     } else if (proto.vehicle_body_control().epb_request() == pnc::EpbRequest::RELEASE) {
-      msg_ptr->epb_request = 2;
+      msg_ptr->set_epb_request(2);
     } else {
-      msg_ptr->epb_request = 0;
+      msg_ptr->set_epb_request(0);
     }
 
-    msg_ptr->emergency_light = proto.vehicle_body_control().emergency_light();
+    msg_ptr->set_emergency_light(proto.vehicle_body_control().emergency_light());
     if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_OFF) {
        msg_ptr->set_low_light(false);
        msg_ptr->set_high_light(false);
@@ -507,7 +507,7 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
   } else if (msg_ptr->scenario_type() == planning_msgs::msg::Planning::PLATOON) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::PLATOON);
-  } else if (msg_ptr->scenario_type == planning_msgs::msg::Planning::VEHICLE_FOLLOW) {
+  } else if (msg_ptr->scenario_type() == planning_msgs::msg::Planning::VEHICLE_FOLLOW) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::VEHICLE_FOLLOW);
   }
@@ -558,54 +558,54 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
              planning_msgs::msg::Planning::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE);
-  } else if (msg_ptr->stage_type ==
+  } else if (msg_ptr->stage_type() ==
              planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE) {
     proto->mutable_scenario_status()->set_stage_type(
         StageType::VEHICLE_FOLLOW_STAGE);
   }
 
-  if (msg_ptr->ipts_function_mode ==
+  if (msg_ptr->ipts_mode() ==
       planning_msgs::msg::Planning::IPTS_NULL_MODE) {
     proto->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_NULL_MODE);
-  } else if (msg_ptr->ipts_function_mode ==
+  } else if (msg_ptr->ipts_mode() ==
              planning_msgs::msg::Planning::IPTS_LANE_CRUISE_MODE) {
     proto->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
-  } else if (msg_ptr->ipts_function_mode ==
+  } else if (msg_ptr->ipts_mode() ==
              planning_msgs::msg::Planning::IPTS_PLATOON_FOLLOW_MODE) {
     proto->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
-  } else if (msg_ptr->ipts_function_mode ==
+  } else if (msg_ptr->ipts_mode() ==
              planning_msgs::msg::Planning::IPTS_VEHICLE_FOLLOW_MODE) {
     proto->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
-  } else if (msg_ptr->ipts_function_mode ==
+  } else if (msg_ptr->ipts_mode() ==
              planning_msgs::msg::Planning::IPTS_MRC_MODE) {
     proto->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_MRC_MODE);
   }
 
   proto->mutable_platooning_status()
       ->mutable_join_platoon_status()
-      ->set_time_headway(msg_ptr->join_platoon_status.time_headway);
+      ->set_time_headway(msg_ptr->join_platoon_status().time_headway());
   proto->mutable_platooning_status()
       ->mutable_join_platoon_status()
       ->set_has_blocking_obstacles(
-          msg_ptr->join_platoon_status.has_blocking_obstacles);
+          msg_ptr->join_platoon_status().has_blocking_obstacles());
   proto->mutable_platooning_status()
       ->mutable_join_platoon_status()
       ->set_front_bumper_distance(
-          msg_ptr->join_platoon_status.front_bumper_distance);
+          msg_ptr->join_platoon_status().front_bumper_distance());
   proto->mutable_platooning_status()
       ->mutable_join_platoon_status()
-      ->set_heading_difference(msg_ptr->join_platoon_status.heading_difference);
+      ->set_heading_difference(msg_ptr->join_platoon_status().heading_difference());
   proto->mutable_platooning_status()
       ->mutable_join_platoon_status()
-      ->set_speed_difference(msg_ptr->join_platoon_status.speed_difference);
+      ->set_speed_difference(msg_ptr->join_platoon_status().speed_difference());
   proto->mutable_platooning_status()
       ->mutable_join_platoon_status()
-      ->set_distance_to_leader(msg_ptr->join_platoon_status.distance_to_leader);
+      ->set_distance_to_leader(msg_ptr->join_platoon_status().distance_to_leader());
 
-  switch (msg_ptr->turn_signal) {
+  switch (msg_ptr->turn_signal()) {
     case 1:
       proto->mutable_vehicle_body_control()->set_turn_signal(TurnSignal::TURN_LEFT);
       break;
@@ -672,9 +672,9 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
   proto->mutable_estop()->set_reason(msg_ptr->estop().reason());
 
   //vehicle_body_control
-  proto->mutable_vehicle_body_control()->set_temporary_stop_request(msg_ptr->temporary_stop_request);
+  proto->mutable_vehicle_body_control()->set_temporary_stop_request(msg_ptr->temporary_stop_request());
 
-  switch (msg_ptr->epb_request) {
+  switch (msg_ptr->epb_request()) {
     case 1:
       proto->mutable_vehicle_body_control()->set_epb_request(
           pnc::EpbRequest::APPLY);
@@ -689,8 +689,8 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
       break;
   }
 
-  proto->mutable_vehicle_body_control()->set_emergency_light(msg_ptr->emergency_light);
-  if(msg_ptr->low_light) {
+  proto->mutable_vehicle_body_control()->set_emergency_light(msg_ptr->emergency_light());
+  if(msg_ptr->low_light()) {
     proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_LOW);
   } else if(msg_ptr->high_light()) {
     proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_HIGH);

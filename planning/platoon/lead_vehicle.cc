@@ -1875,23 +1875,6 @@ void LeadVehicle::CreateObstacle() {
     center.set_y(point.y());
     theta = point.theta();
   }
-}
-
-void LeadVehicle::CreateObstacle() {
-  // static const auto& truck_config = TruckConfigProvider::GetConfig();
-  // Vec2d center = pnc::TruckHelper::TractorCenter(
-  //       current_localize_.x(), current_localize_.y(), current_localize_.theta());
-  // if (info_.vehicle_config().towing() != 2) {
-  //   double shift = length_ / 2.0 - 
-  //       (truck_config.tractor_config().length() - 
-  //           truck_config.tractor_config().back_overhang_length());
-  //   double center_x = current_localize_.x() - shift * std::cos(current_localize_.theta());
-  //   double center_y = current_localize_.y() - shift * std::sin(current_localize_.theta());
-  //   center.set_x(center_x);
-  //   center.set_y(center_y);
-  // }
-
-  Vec2d center(current_localize_.x(), current_localize_.y());
   box_ = pnc::Box2d(
       center.x(), center.y(), theta, length_, width_);
   

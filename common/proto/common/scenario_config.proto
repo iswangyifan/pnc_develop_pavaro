@@ -48,8 +48,6 @@ enum ScenarioType {
 
   INTERACTIVE = 8;
 
-  INTERACTIVE = 5;
-
   // control
   CONTROL_LANE_FOLLOW = 10; // default Control Scenario
   CONTROL_ALIGN = 11;
