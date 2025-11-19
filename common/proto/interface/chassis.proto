@@ -114,6 +114,17 @@ message VehicleSpeedInfo {
 }
 
 message VehicleBodyInfo {
+  enum IptsFuncModeReq {
+    MODE_NULL = 0;
+    LANE_CRUISE = 1;
+    TRAJ_FOLLOW = 2;
+    RESERVED_0 = 3;
+    RESERVED_1 = 4;
+    RESERVED_2 = 5;
+    RESERVED_3 = 6;
+    RESERVED_4 = 7;
+    RESERVED_5 = 8;
+  };
   optional Header header = 1;
   optional double vehicle_mass = 3;
   optional bool is_trailer_jointed = 4;
@@ -130,6 +141,8 @@ message VehicleBodyInfo {
   optional bool emergency_light_signal = 11;
   optional bool horn = 12;
   optional bool wiper = 13;
+
+  optional IptsFuncModeReq ipts_function_mode_req = 14;
 }
 
 message ChassisInfo {

@@ -7,6 +7,8 @@
 #include "common/time/time.h"
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -33,8 +35,13 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(
   pull_over_status->set_lane_change_right(true);
 
   bool lane_decider_status = lane_decider_ptr_->Process(frame);
+  if (!lane_decider_status && LeadVehicle::Instance()->is_valided()) {
+    lane_decider_status = lane_decider_ptr_->PlatooningProcess(frame);
+  } else if (!lane_decider_status && TargetVehicle::Instance()->has_target_vehicle()) {
+    lane_decider_status = lane_decider_ptr_->VehicleFollowProcess(frame);
+  }
   if (!lane_decider_status) {
-    return Stage::Status::ERROR;
+      return Stage::Status::ERROR;
   }
   const double target_slow_down_speed =
       scenario_config_->emergency_pull_over_config().target_slow_down_speed();
@@ -69,7 +76,9 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(
       continue;
     }
 
-    if (reference_line_info->path_id() == frame->ego_lane_id() &&
+    if ((reference_line_info->path_id() == frame->ego_lane_id() ||
+         reference_line_info->path_id() == "9999" ||
+         reference_line_info->path_id() == "9998") &&
         (reference_line_info->reference_line().lane_order() ==
              pnc::LaneOrder::FIRST_LANE ||
          !frame->GetRightReferenceLineInfo())) {

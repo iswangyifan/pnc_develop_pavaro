@@ -118,9 +118,10 @@ bool PlanningNode::Init(const std::string& mode) {
 
   // 9. Subscripte lead vehicle
   std::string lead_vehicle_topic = "/perception/em/predictionleadervehicle";
-  sub_lead_vehicles_ = _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicles>(
-    lead_vehicle_topic, 
-    std::bind(&PlanningNode::lead_vehilces_callback, this, std::placeholders::_1));
+  sub_lead_vehicles_ = this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicles>(
+    lead_vehicle_topic, 10, 
+    std::bind(&PlanningNode::lead_vehilces_callback, this, std::placeholders::_1),
+      GenerateSubOpt());
 
   // 10. Subscribe platoon state
   std::string platoon_state_topic = "/psc/state_output";
@@ -128,6 +129,14 @@ bool PlanningNode::Init(const std::string& mode) {
           platoon_state_topic, [this](const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg) {
                this->platoon_state_callback(msg);
           });
+
+  // 11. Subscribe vehicle mass
+  std::string control_topic = "/pnc/control";
+  sub_control_ = this->create_subscription<control_msgs::msg::Control>(
+          control_topic, 10,
+          std::bind(&PlanningNode::control_callback, this,
+                    std::placeholders::_1),
+          GenerateSubOpt());
 
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
@@ -168,6 +177,7 @@ void PlanningNode::InitLocalView() {
   local_view_.lead_vehicles = std::make_shared<deepway::pnc::LeadVehicles>();
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
+  local_view_.control_command = std::make_shared<deepway::control::ControlCommand>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -181,7 +191,13 @@ void PlanningNode::DeclareParameter() {
       "scenario_emergency_pull_over_config_file", "");
   this->declare_parameter<std::string>("scenario_emergency_stop_config_file",
                                        "");
-  this->declare_parameter<std::string>("scenario_interactive_stop_config_file", "");                                  
+  this->declare_parameter<std::string>("scenario_vehicle_follow_config_file",
+                                       "");
+  this->declare_parameter<std::string>("scenario_adaptive_cruise_config_file",
+                                       "");
+  this->declare_parameter<std::string>("scenario_integrated_cruise_config_file",
+                                       "");
+  this->declare_parameter<std::string>("scenario_interactive_config_file", "");                                  
   this->declare_parameter<std::string>("lane_decider_default_config_file", "");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<std::string>("log_dir", "");
@@ -189,6 +205,7 @@ void PlanningNode::DeclareParameter() {
 
   this->declare_parameter<std::string>("pattern_autonomy_config_file", "");
   this->declare_parameter<std::string>("pattern_platoon_config_file", "");
+  this->declare_parameter<std::string>("pattern_level_two_plus_config_file", "");
   this->declare_parameter<std::string>("pattern_fsm_config_file", "");
 */
 }
@@ -231,8 +248,14 @@ void PlanningNode::ResetFilePath() {
       scenario_emergency_pull_over_config_file_;
   deepway::planning::FLAGS_scenario_emergency_stop_config_file =
       scenario_emergency_stop_config_file_;
+  deepway::planning::FLAGS_scenario_vehicle_follow_config_file =
+      scenario_vehicle_follow_config_file_;
+  deepway::planning::FLAGS_scenario_adaptive_cruise_config_file =
+      scenario_adaptive_cruise_config_file_;
+  deepway::planning::FLAGS_scenario_integrated_cruise_config_file =
+      scenario_integrated_cruise_config_file_;
   deepway::planning::FLAGS_scenario_interactive_config_file =    
-      scenario_interactive_stop_config_file_;
+      scenario_interactive_config_file_;
   deepway::planning::FLAGS_lane_decider_default_config_file =
       lane_decider_default_config_file_;
   FLAGS_truck_config_file = truck_config_file_;
@@ -245,6 +268,8 @@ void PlanningNode::ResetFilePath() {
       pattern_autonomy_config_file_;
   deepway::planning::FLAGS_pattern_platoon_config_file =
       pattern_platoon_config_file_;
+  deepway::planning::FLAGS_pattern_level_two_plus_config_file =
+      pattern_level_two_plus_config_file_;
   deepway::planning::FLAGS_pattern_fsm_config_file =
       pattern_fsm_config_file_;
 }
@@ -265,14 +290,6 @@ void PlanningNode::lead_vehilce_callback(
       msg, local_view_.lead_vehicles.get());
 }
 
-void PlanningNode::lead_vehilces_callback(
-  const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg) {
-std::unique_lock<std::shared_mutex> lock(
-    deepway::planning::LocalView::lead_vehicles_mutex);
-deepway::pnc::LeadVehiclesConversion(
-    msg, local_view_.lead_vehicles.get());
-}
-
 // void PlanningNode::follow_vehicle_callback() {
 //   deepway::pnc::FollowVehiclesConversion(msg,local_view_.follow_vehicle.get());
 // }
@@ -282,6 +299,13 @@ void PlanningNode::platoon_state_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::platoon_state_mutex);
   deepway::pnc::PlatoonStateConversion(msg, local_view_.platoon_state.get());
+}
+
+void PlanningNode::control_callback(
+    const control_msgs::msg::Control::SharedPtr msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::control_mutex);
+  deepway::pnc::ControlConversion(msg, local_view_.control_command.get());
 }
 
 void PlanningNode::trailer_detection_callback(
@@ -437,6 +461,9 @@ void PlanningNode::PublishReferenceLins() {
           AERROR << "TurnSignal::TURN_NONE";
         }
       }
+    } else if (iter->platoon_property().type ==
+               deepway::planning::PlatooningRefLineProperty::Type::SOCIAL_VEHICLE_CRUISE_PATH) {
+      reference_line.type = planning_msgs::msg::ReferenceLine::SOCIAL_VEHICLE;
     } else {
       reference_line->set_type(planning_msgs::msg::ReferenceLine::LANE);
     }

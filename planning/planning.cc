@@ -20,7 +20,7 @@
 #include "pnc_map/data_pool.h"
 #include "common/alarm.h"
 #include "common/util/coordinate.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/platoon_instruction.h"
 #include "common/gflags/global_gflags.h"
@@ -91,6 +91,10 @@ bool Planning::Process(const LocalView& local_view,
       *(local_view_.localization), *(local_view_.chassis_info),
       *(local_view_.trailer_detection));
 
+  if (local_view_.control_command) {
+    pnc::TruckStateProvider::UpdateVehicleMass(local_view_.control_command->vehicle_mass());
+  }
+
   if (!status) {
     AERROR << "Truck State Provider Update Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
@@ -99,12 +103,19 @@ bool Planning::Process(const LocalView& local_view,
 
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
-  ADEBUG << std::fixed << std::setprecision(10)
-         << "truck localization: " << localize_pose.x << " " << localize_pose.y
+
+  ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y
          << " " << localize_pose.heading;
   if (!FLAGS_use_utm_coordinate) {
     TransformLastPublishedTrajectory(last_localize_pose_, localize_pose,
                                      internal_->mutable_publishable_trajectory());
+  }
+
+  if (FLAGS_use_utm_coordinate && frame_->GetLastGobalLocalizationState() !=
+      local_view_.localization->global_state()) {
+    TransformLastTrajForLocalStateChange(
+        last_localize_pose_, localize_pose,
+        internal_->mutable_publishable_trajectory());
   }
 
   last_localize_pose_ = localize_pose;
@@ -117,8 +128,10 @@ bool Planning::Process(const LocalView& local_view,
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, local_view_.HNP_status.get(),
-          start_timestamp, planning_cycle_time,
-          internal_->mutable_publishable_trajectory(), &is_replan, &replan_reason);
+          internal_->planning_status().lane_break_decider_status(),
+          local_view_.localization->global_state(), start_timestamp,
+          planning_cycle_time, internal_->mutable_publishable_trajectory(),
+          &is_replan, &replan_reason);
 
   // To enter platoon mode at any time, it is necessary to compute at all times.
   AINFO << "platoon_state->vehicle_pos: "
@@ -156,6 +169,10 @@ bool Planning::Process(const LocalView& local_view,
 
   frame_->Init(start_timestamp, truck_state,
                reference_lines, local_view_, internal_, is_replan, &stitching_trajectory);
+
+  // if (frame_->nearest_stop_line_distance() < 40.0) {
+  //   PlatoonInstruction::Instance()->modify_safe_following_distance(6.0);
+  // }
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {
@@ -369,13 +386,19 @@ bool Planning::CheckInput() {
     }
   }
 
-  if (local_view_.localization->global_state() !=
-      pnc::GlobalLocalizeState::AHRS_FUSE_ALL_GOOD && 
-      local_view_.localization->global_state() !=
-      pnc::GlobalLocalizeState::AHRS_FUSE_GPS_POS_CONVERGED) {
+  if (local_view_.localization->global_state() ==
+      pnc::GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT) {
     AERROR << "Global localization is not ready!";
     Alarm::Instance()->AddErrorType(ErrorType::kLocalizationNotReady);
     is_input_ok = false;
+  } else if (local_view_.localization->global_state() ==
+             pnc::GlobalLocalizeState::AHRS_WAIT_GPS) {
+    AERROR << "Global localization losing GPS!";
+    Alarm::Instance()->AddErrorType(ErrorType::kLocalizationGpsLost);
+  } else if (local_view_.localization->global_state() ==
+             pnc::GlobalLocalizeState::AHRS_INITIALIZING) {
+    AERROR << "Global localization initializing!";
+    Alarm::Instance()->AddErrorType(ErrorType::kLocalizationInitializing);
   }
 
   return is_input_ok;
@@ -532,6 +555,8 @@ void Planning::FillPlanningPb(const bool replan,
 
   FillVehicleSignal(ptr_trajectory_pb);
 
+  FillIptsFunctionMode(ptr_trajectory_pb);
+
   if (internal_->planning_status().has_parking_space()) {
     ptr_trajectory_pb->mutable_parking_space()->CopyFrom(
         internal_->planning_status().parking_space());
@@ -569,8 +594,11 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   if (hnp_status == pnc::HNPStatus::HNP_OFF ||
       hnp_status == pnc::HNPStatus::HNP_REJECT ||
       hnp_status == pnc::HNPStatus::HNP_READY) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::INVALID);
     return;
   }
+
+  ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::RELEASE);
 
   // turn signal
   auto turn_signal =
@@ -625,13 +653,13 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     } else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_LEFT_TURN_AREA) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
-    } else if (cur_reference_line_info->reference_line().lane_type() ==
+    } /* else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_ON_RAMP) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
     } else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_OFF_RAMP) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
-    }
+    } */
   }
 
   const auto& steer_info = frame_->GetSteerInfo();
@@ -827,9 +855,9 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   if ((now - temporary_stop_request_start_time) >= 
     FLAGS_temparory_stop_time_for_epb_threshold ||
     break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(true);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::APPLY);
   } else {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(false);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::RELEASE);
   }
 }
 
@@ -840,14 +868,59 @@ void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {
   }
 }
 
+void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajectory_pb) {
+  if (!internal_->planning_status().has_scenario_status()) {
+    return;
+  }
+  auto scenario_status = internal_->planning_status().scenario_status();
+  if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON) {
+    if (scenario_status.stage_type() ==
+        pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE) {
+      ptr_trajectory_pb->set_ipts_function_mode(
+          planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+    } else if (scenario_status.stage_type() ==
+               pnc::StageType::PLATOON_FOLLOW_STAGE) {
+      ptr_trajectory_pb->set_ipts_function_mode(
+          planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
+    }
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::LANE_FOLLOW) {
+    ptr_trajectory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::VEHICLE_FOLLOW) {
+    ptr_trajectory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
+  } else if (scenario_status.scenario_type() ==
+                 pnc::ScenarioType::EMERGENCY_STOP ||
+             scenario_status.scenario_type() ==
+                 pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+    ptr_trajectory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_MRC_MODE);
+  }
+  return;
+}
+
+void Planning::FillScenarioStatus(ADCTrajectory* const ptr_trajectory_pb) {
+  if (!internal_->planning_status().has_scenario_status()) {
+    return;
+  }
+  ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
+      internal_->planning_status().scenario_status());
+}
+
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
 
   auto platoon_status = internal_->planning_status().platooning_status();
+  auto scenario_status = internal_->planning_status().scenario_status();
+
   internal_->mutable_planning_status()->CopyFrom(
       internal_->last_planning_status());
   internal_->mutable_planning_status()->mutable_platooning_status()->CopyFrom(
       platoon_status);
+  internal_->mutable_planning_status()->mutable_scenario_status()->CopyFrom(
+      scenario_status);
 
   PublishableTrajectory* last_trajectory_ptr =
       internal_->mutable_publishable_trajectory();
@@ -862,6 +935,8 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
     FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
+    FillScenarioStatus(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, last trajectory is empty, estop.";
@@ -880,9 +955,38 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
     FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
+    FillScenarioStatus(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";
+    return;
+  }
+
+  if (scenario_status.scenario_type() == pnc::ScenarioType::EMERGENCY_STOP) {
+    ptr_trajectory_pb->mutable_trajectory_point()->CopyFrom(
+        {last_trajectory_ptr->begin(), last_trajectory_ptr->end()});
+    double dt = last_trajectory_ptr->header_time() -
+                ptr_trajectory_pb->header().timestamp_sec();
+    for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
+      p.set_relative_time(p.relative_time() + dt);
+    }
+    std::string replan_reason = "";
+    FillPlanningPb(false, replan_reason, ptr_trajectory_pb);
+    pnc::EStop estop;
+    estop.set_is_estop(true);
+    estop.set_reason("emergency_stop");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
+    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+    ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
+    // internal_->Clear();
+
+    ptr_trajectory_pb->set_error_code(
+        static_cast<uint64_t>(Alarm::Instance()->error_code()));
+    AERROR << "Generate fallback trajectory in EMERGENCY_STOP scenario, estop.";
+    last_trajectory_ptr->set_header_time(
+        ptr_trajectory_pb->header().timestamp_sec());
+    last_trajectory_ptr->UpdateRelativeTime(dt);
     return;
   }
 
@@ -929,8 +1033,71 @@ void Planning::TransformLastPublishedTrajectory(
   double heading_diff =
       current_localize_pose.heading - last_localize_pose.heading;
 
+  ADEBUG << "x_diff_veh, y_diff_veh, heading_diff: " 
+         << x_diff_veh << ", "
+         << y_diff_veh << ", "
+         << heading_diff * 57.3;
+
   TrajectoryStitcher::TransformLastPublishedTrajectory(
       x_diff_veh, y_diff_veh, heading_diff, prev_trajectory);
+}
+
+void Planning::TransformLastTrajForLocalStateChange(
+    const pnc::LocalizePose& last_localize_pose,
+    const pnc::LocalizePose& current_localize_pose,
+    PublishableTrajectory* const prev_trajectory) {
+  if (!prev_trajectory) {
+    return;
+  }
+  if ((frame_->GetLastGobalLocalizationState() !=
+           pnc::GlobalLocalizeState::AHRS_INITIALIZING &&
+       local_view_.localization->global_state() ==
+           pnc::GlobalLocalizeState::AHRS_INITIALIZING)) {
+    AINFO << "global localize state changed, last: "
+          << frame_->GetLastGobalLocalizationState()
+          << ", current: " << local_view_.localization->global_state()
+          << ", transform last trajectory";
+    ADEBUG << "last_localize_pose: " << last_localize_pose.x << ", "
+           << last_localize_pose.y << ", " << last_localize_pose.heading;
+    ADEBUG << "current_localize_pose: " << current_localize_pose.x << ", "
+           << current_localize_pose.y << ", " << current_localize_pose.heading;
+    for (auto iter = prev_trajectory->begin(); iter < prev_trajectory->end();
+         ++iter) {
+      double x = iter->path_point().x();
+      double y = iter->path_point().y();
+      double theta = iter->path_point().theta();
+      pnc::TransformLocalToVehicleCoord(
+          last_localize_pose.x, last_localize_pose.y,
+          last_localize_pose.heading - M_PI / 2, &x, &y, &theta);
+      iter->mutable_path_point()->set_x(x);
+      iter->mutable_path_point()->set_y(y);
+      iter->mutable_path_point()->set_theta(theta);
+    }
+  } else if ((frame_->GetLastGobalLocalizationState() ==
+                  pnc::GlobalLocalizeState::AHRS_INITIALIZING &&
+              local_view_.localization->global_state() !=
+                  pnc::GlobalLocalizeState::AHRS_INITIALIZING)) {
+    AINFO << "global localize state changed, last: "
+          << frame_->GetLastGobalLocalizationState()
+          << ", current: " << local_view_.localization->global_state()
+          << ", transform last trajectory";
+    ADEBUG << "last_localize_pose: " << last_localize_pose.x << ", "
+           << last_localize_pose.y << ", " << last_localize_pose.heading;
+    ADEBUG << "current_localize_pose: " << current_localize_pose.x << ", "
+           << current_localize_pose.y << ", " << current_localize_pose.heading;
+    for (auto iter = prev_trajectory->begin(); iter < prev_trajectory->end();
+         ++iter) {
+      double x = iter->path_point().x();
+      double y = iter->path_point().y();
+      double theta = iter->path_point().theta();
+      pnc::TransformVehicleToLocalCoord(
+          current_localize_pose.x, current_localize_pose.y,
+          current_localize_pose.heading - M_PI / 2, &x, &y, &theta);
+      iter->mutable_path_point()->set_x(x);
+      iter->mutable_path_point()->set_y(y);
+      iter->mutable_path_point()->set_theta(theta);
+    }
+  }
 }
 
 void Planning::DrawEmLanes() {

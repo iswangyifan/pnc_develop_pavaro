@@ -4,8 +4,10 @@ stage_type: CONTROL_DEFAULT_STAGE
 stage_config: {
   stage_type: CONTROL_DEFAULT_STAGE
   enabled: true
-  task_type: MPC_OPTIMIZER
-  task_type: MPC_SL_OPTIMIZER
+  # task_type: MPC_OPTIMIZER
+  # task_type: MPC_SL_OPTIMIZER
+  task_type: LAT_CONTROLLER
+  task_type: LON_CONTROLLER
   task_type: MASS_IDENTIFICATION
   task_type: WHEEL_TORQUE_OPTIMIZER
   task_type: STEER_ANGLE_OPTIMIZER
@@ -1004,6 +1006,570 @@ stage_config: {
         scheduler {
           speed: 40.0
           ratio: 0.265 # 0.20625
+        }
+        scheduler {
+          speed: 50.0
+          ratio: 0.2 # 0.14375
+        }
+        scheduler {
+          speed: 60.0
+          ratio: 0.11875
+        }
+        scheduler {
+          speed: 70.0
+          ratio: 0.095
+        }
+        scheduler {
+          speed: 80.0
+          ratio: 0.0625
+        }
+        scheduler {
+          speed: 90.0
+          ratio: 0.05
+        }
+        scheduler {
+          speed: 100.0
+          ratio: 0.0375
+        }      
+      }
+      steer_rate_bound_gain_scheduler: {
+        scheduler {
+          speed: 2.5
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 4.17
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.56
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 8.33
+          ratio: 0.5
+        }  
+        scheduler {
+          speed: 11.11
+          ratio: 0.5
+        } 
+        scheduler {
+          speed: 13.88
+          ratio: 0.3
+        }     
+      }
+      kappa_lateral_gain_scheduler: {
+        scheduler {
+          speed: 0.001
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 0.01
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 0.02
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 0.03
+          ratio: 1.0
+        }  
+        scheduler {
+          speed: 0.05
+          ratio: 1.0
+        } 
+        scheduler {
+          speed: 0.08
+          ratio: 1.0
+        }         
+      }
+      kappa_steer_gain_scheduler: {
+        scheduler {
+          speed: 0.001
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 0.01
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 0.02
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 0.03
+          ratio: 1.0
+        }  
+        scheduler {
+          speed: 0.05
+          ratio: 1.0
+        } 
+        scheduler {
+          speed: 0.08
+          ratio: 1.0
+        }       
+      }
+      
+      enable_ref_acc_low_pass: false
+      enable_ref_acc_mean: false
+      enable_ref_acc_limit: false
+      ref_acc_low_pass_cutoff_freq: 10.0
+      ref_acc_mean_window: 5
+    }
+  }
+
+  task_config: {
+    task_type: LON_CONTROLLER
+    lon_controller_config: {
+      ts: 0.02
+      brake_deadzone: 0.0
+      throttle_deadzone: 0.0
+      speed_controller_input_limit: 2.0
+      station_error_limit: 4.0
+      preview_window: 5.0 # 20.0
+      standstill_acceleration: -2.0
+      fullstop_out_count_threshold: 10
+      fullstop_in_count_threshold: 10
+      acceleration_observer_damp_ratio: 4.707
+      acceleration_observer_cut_freq: 2.77
+      station_pid_conf {
+        integrator_enable: true
+        integrator_saturation_level: 0.3
+        kp: 0.2
+        ki: 0.0 # 0.1
+        kd: 0.0
+      }
+      low_speed_pid_conf {
+        integrator_enable: true
+        integrator_saturation_level: 0.2  
+        kp: 0.5
+        ki: 0.1
+        kd: 0.0
+      }
+      high_speed_pid_conf {
+        integrator_enable: true
+        integrator_saturation_level: 0.2
+        kp: 0.5
+        ki: 0.1
+        kd: 0.0
+      }
+      switch_speed: 2.0
+      reverse_station_pid_conf {
+        integrator_enable: false
+        integrator_saturation_level: 0.3
+        kp: 0.2
+        ki: 0.0
+        kd: 0.0
+      }
+      reverse_speed_pid_conf {
+        integrator_enable: true
+        integrator_saturation_level: 0.1
+        kp: 0.05
+        ki: 0.0
+        kd: 0.0
+      }
+      pitch_angle_filter_cutoff_freq: 5
+      speed_kp_vel_scheduler {
+        scheduler {
+          speed: 1.0
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 5.0
+          ratio: 1.1
+        }
+        scheduler {
+          speed: 10.0
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15.0
+          ratio: 0.9
+        }
+        scheduler {
+          speed: 20.0
+          ratio: 0.8
+        }
+        scheduler {
+          speed: 25.0
+          ratio: 0.7
+        }
+        scheduler {
+          speed: 30.0
+          ratio: 0.6
+        }
+      }
+    }
+  }
+
+  task_config: {
+    task_type: LAT_CONTROLLER
+    lat_controller_config: {
+      enable_mpc_sl_optimizer_task: true
+      solver_config: {
+          mpc_ts: 0.1
+          eps_abs: 0.001     
+          eps_rel: 0.001     
+          max_iteration: 5000
+          time_limit: 1
+          polish:true
+          enable_print_log: false
+          prediction_horizon: 30
+          control_horizon: 30
+          enable_warm_start: true
+        }
+      weight_lon_error: 1
+      weight_speed_error: 10
+      weight_lon_f: 30
+      weight_speed_f: 250
+      weight_a: 40
+      weight_jerk: 800
+
+      weight_lat_error: 3 # 70
+      weight_heading_error: 5 # 200  
+      weight_steer_real: 7
+      weight_lat_f: 30000 # 2000
+      weight_heading_f: 50000 # 6000
+      weight_steer_real_f: 0
+      weight_steer: 800
+      weight_steer_rate: 8e4
+
+      delta_lon:50.0
+      delta_lat: 10.0
+      delta_speed: 10.0
+      delta_heading: 1.57
+      delta_steer:0.6
+      vehicle_jerk_limit: 3.0
+      steering_input_delay:0.24
+      acceleration_input_delay:0.2
+      steering_tau:0.2
+      admissible_position_error:25
+      admissible_yaw_error: 0.5
+      enable_control_reference:false
+      enable_steering_input_delay_compensation:false
+      enable_delayed_model:false
+      reference_acc_threshold: 1.4
+      reference_acc_gain:1.0
+      kappa_threshold: 0.03
+      kappa_steer_gain: 10.0
+      kappa_lateral_gain: 0.0 # -5用2.25，-2用0.8
+      decelerate_threshold: -3.0
+      decelerate_station_gain: 5.0
+      
+      station_gain_scheduler: {
+        scheduler {
+          speed: 1.5
+          ratio: 3.5
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 3.5
+        }
+        scheduler {
+          speed: 4.0
+          ratio: 3.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 3.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 3.0
+        }
+        scheduler {
+          speed: 12.5
+          ratio: 3.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 3.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 6.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 7.2
+        }
+      }
+      speed_gain_scheduler: {
+        scheduler {
+          speed: 0.1
+          ratio: 3.5
+        }
+        scheduler {
+          speed: 1.5
+          ratio: 3.5
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 3.5
+        }
+        scheduler {
+          speed: 4.0
+          ratio: 4.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 4.5
+        }
+        scheduler {
+          speed: 10
+          ratio: 4.5
+        }
+        scheduler {
+          speed: 12.5
+          ratio: 4.5
+        }
+        scheduler {
+          speed: 15
+          ratio: 30.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 55.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 55.0
+        }
+      }
+      acceleration_weight_gain_scheduler: {
+        scheduler {
+          speed: 0.25
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 2.5
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 5.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 5.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 5.0
+        }
+      }
+
+      lat_err_gain_scheduler: {
+        scheduler {
+          speed: 1.5
+          ratio: 1.0 # 5.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0 # 10.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0 # 5.0
+        }
+        scheduler {
+          speed: 8.33
+          ratio: 1.0 # 5.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0 # 5.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0 # 20.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0 # 20.0
+        }
+      }
+      heading_gain_scheduler: {
+        scheduler {
+          speed: 2.5
+          ratio: 1.0 # 5000.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0 # 20.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0 # 10.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0 # 10.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0 # 10.0
+        }
+      }
+      steer_real_gain_scheduler: {
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 8.33
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
+      steer_weight_gain_scheduler: {
+        scheduler {
+          speed: 0.25
+          ratio: 100.0 # 500.0
+        }
+        scheduler {
+          speed: 1.5
+          ratio: 1.0 # 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0 # 1.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0 # 10.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 1.0 # 200.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0 # 150.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0 # 150.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0 # 150.0
+        }
+      }
+      steer_rate_weight_gain_scheduler: {
+        scheduler {
+          speed: 0.1
+          ratio: 10.0 # 10.0
+        }
+        scheduler {
+          speed: 1.5
+          ratio: 1.0 # 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0 # 5.0
+        }
+        scheduler {
+          speed: 5.6
+          ratio: 1.0 # 100.0
+        }
+        scheduler {
+          speed: 10
+          ratio: 0.1 # 100.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 0.01 # 100.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 0.001 # 100.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 0.001 # 100.0
+        }
+      }
+
+
+      mpc_ts_gain_scheduler: {
+        scheduler {
+          speed: 0.1
+          ratio: 2.0
+        }
+        scheduler {
+          speed: 1.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 2.5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 5
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 25
+          ratio: 1.0
+        }
+      }
+      steer_bound_gain_scheduler: {
+        scheduler {
+          speed: 10.0
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20.0
+          ratio: 0.68125
+        }
+        scheduler {
+          speed: 30.0
+          ratio: 0.3375
+        }
+        scheduler {
+          speed: 40.0
+          ratio: 0.20625
         }
         scheduler {
           speed: 50.0

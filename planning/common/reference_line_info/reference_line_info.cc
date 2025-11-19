@@ -36,6 +36,15 @@ ReferenceLineInfo::ReferenceLineInfo(const pnc::TruckState& truck_state,
       internal_(internal) {}
 
 bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
+  if (reference_line_.left_lane_marking_quality() !=
+          pnc::LaneMarkingQuality::MARKING_VALID ||
+      reference_line_.right_lane_marking_quality() !=
+          pnc::LaneMarkingQuality::MARKING_VALID) {
+    AINFO << "Ref line id: " << reference_line_.id()
+          << ", lane marking quality invalid";
+    return false;
+  }
+
   const auto& path_point = planning_start_point_.path_point();
   Box2d tractor_box = pnc::TruckHelper::TractorBox(path_point);
   
@@ -55,7 +64,8 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
 
   if (adc_sl_boundary_.start_l() > kOutOfReferenceLineL ||
       adc_sl_boundary_.end_l() < -kOutOfReferenceLineL) {
-    AERROR << "Truck is too far away from reference line.";
+    AERROR << "Truck is too far away from reference line. Ref line id: "
+           << reference_line_.id();
     return false;
   }
 
@@ -80,33 +90,32 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   }
   set_cruise_speed(FLAGS_default_cruise_speed);
 
-  if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON &&
-      internal_->planning_status().platooning_status().platoon_mode() == PlatoonMode::FOLLOW_MODE) {
+  if (PlatoonInstruction::Instance()->is_valid()) {
     double cruise_speed = PlatoonInstruction::Instance()->command().target_speed();
     set_cruise_speed(cruise_speed);
     AINFO << "编队模式-设置巡航车速: " << cruise_speed;
   }
 
   // Trick: set cruise speed according distance to death lane end
-  std::pair<bool, double> is_death_lane = reference_line_.is_death_lane();
-  if (is_death_lane.first) {
-    double speed_limit = 120.0 / 3.6;
-    if (FLAGS_enable_map_speed_limit &&
-        !reference_line_.GetSpeedLimitFromS(adc_sl_boundary_.end_s(),
-                                            &speed_limit)) {
-      AERROR << "Error in get frenet points speed limit";
-      return false;
-    }
-    double target_speed = std::min(speed_limit, FLAGS_default_cruise_speed);
-    const double speed_down_start = 155.0;
-    const double speed_down_end = 90.0;
-    double speed = (is_death_lane.second - speed_down_end) /
-                   (speed_down_start - speed_down_end) * target_speed;
-    speed = std::max(2.0, std::min(speed, target_speed));
-    set_cruise_speed(speed);
-    ADEBUG << "death lane length: " << is_death_lane.second
-           << ", set cruise speed: " << speed;
-  }
+  // std::pair<bool, double> is_death_lane = reference_line_.is_death_lane();
+  // if (is_death_lane.first) {
+  //   double speed_limit = 120.0 / 3.6;
+  //   if (FLAGS_enable_map_speed_limit &&
+  //       !reference_line_.GetSpeedLimitFromS(adc_sl_boundary_.end_s(),
+  //                                           &speed_limit)) {
+  //     AERROR << "Error in get frenet points speed limit";
+  //     return false;
+  //   }
+  //   double target_speed = std::min(speed_limit, FLAGS_default_cruise_speed);
+  //   const double speed_down_start = 155.0;
+  //   const double speed_down_end = 90.0;
+  //   double speed = (is_death_lane.second - speed_down_end) /
+  //                  (speed_down_start - speed_down_end) * target_speed;
+  //   speed = std::max(2.0, std::min(speed, target_speed));
+  //   set_cruise_speed(speed);
+  //   ADEBUG << "death lane length: " << is_death_lane.second
+  //          << ", set cruise speed: " << speed;
+  // }
   return true;
 }
 
@@ -169,10 +178,13 @@ bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
     return true;
   }
   //TODO(mpt): refine
-  if (obstacle_boundary.start_l() > kOutOfReferenceLineL ||
-      obstacle_boundary.end_l() < -kOutOfReferenceLineL) {
-      ADEBUG << "obstacle_boundary.start_l: " << obstacle_boundary.start_l() 
-             << " , obstacle_boundary.end_l: " << obstacle_boundary.end_l();
+  double dis;
+  reference_line_.DistanceToUTurn(tractor_sl_boundary_.end_s(), &dis);
+  // ADEBUG << "IsIrrelevantObstacle, end_s: " << tractor_sl_boundary_.end_s() << ", dist: " << dis;
+  if (dis > 5.0 && (obstacle_boundary.start_l() > kOutOfReferenceLineL ||
+                    obstacle_boundary.end_l() < -kOutOfReferenceLineL)) {
+    ADEBUG << "obstacle_boundary.start_l: " << obstacle_boundary.start_l()
+           << " , obstacle_boundary.end_l: " << obstacle_boundary.end_l();
     return true;
   }
   return false;

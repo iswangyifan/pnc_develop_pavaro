@@ -15,6 +15,7 @@
 #include "tasks/deciders/eudm/eudm.h"
 #include "tasks/optimizers/trajectory_optimizer/trajectory_optimizer.h"
 #include "common/logger/logger.h"
+#include "common/util/custom_merge.h"
 
 namespace deepway {
 namespace planning {
@@ -44,8 +45,10 @@ std::shared_ptr<Task> TaskFactory::CreateTask(const pnc::TaskConfig& config) {
     return nullptr;
   }
 
-  pnc::TaskConfig task_config = default_task_config_iter->second;
-  task_config.MergeFrom(config);
+  pnc::TaskConfig task_config_orin = default_task_config_iter->second;
+  pnc::TaskConfig task_config = task_config_orin;
+  // task_config.MergeFrom(config);
+  CustomMergeFrom(&task_config, config);
   auto task_ptr = task_iter->second;
   task_ptr->Reset();
   task_ptr->Init(task_config);

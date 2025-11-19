@@ -19,7 +19,7 @@
 #include "truck_config.pb.h"
 #include "planning_status.pb.h"
 #include "common/planning_internal/planning_internal.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 
 namespace deepway {
 namespace planning {
@@ -172,6 +172,12 @@ class TruckModelOptimizer {
   void TrickLocalizeError();
 
   void CalculatePathBoundClear();
+
+  bool IsLeadVehicleInTurn();
+
+  bool IsTurnAround();
+
+  bool IsTurnAround(const double s);
 
  private:
   std::shared_ptr<PlanningInternal> internal_;

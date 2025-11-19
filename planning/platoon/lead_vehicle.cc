@@ -16,6 +16,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include "common/util/coordinate.h"
+#include "common/gflags/global_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -36,7 +37,7 @@ bool LeadVehicle::ChooseLeadVehicle(
   }
 
   int lead_vehicle_id = 99990;
-  if (platoon_state.has_vehicle_pos() && platoon_state.vehicle_pos() != -1) {
+  if (platoon_state.has_vehicle_pos()) {
     lead_vehicle_id = int(99990) + platoon_state.vehicle_pos() - 1;
   }
 
@@ -51,30 +52,53 @@ bool LeadVehicle::ChooseLeadVehicle(
   return false;
 }
 
-void LeadVehicle::UpdateInfo(
-    const double planning_start_time,
-    const pnc::LeadVehicles& lead_vehicles,
-    const pnc::PlatoonState& platoon_state) {
-  if (!lead_vehicles.has_header() || !lead_vehicles.header().has_timestamp_sec()) {
+void LeadVehicle::UpdateInfo(const double planning_start_time,
+                             const pnc::LeadVehicles& lead_vehicles,
+                             const pnc::PlatoonState& platoon_state) {
+  if (!lead_vehicles.has_header() ||
+      !lead_vehicles.header().has_timestamp_sec()) {
     reset();
     return;
   }
   lead_vehicle_timestamp_ = lead_vehicles.header().timestamp_sec();
+
+  if (lead_vehicles.has_localization_pose() && lead_vehicles.localization_pose().x() != 0.0) {
+    prediction_localize_ = lead_vehicles.localization_pose();
+  } else {
+    prediction_localize_.set_x(TruckStateProvider::localize_pose().x);
+    prediction_localize_.set_y(TruckStateProvider::localize_pose().y);
+    prediction_localize_.set_theta(TruckStateProvider::localize_pose().heading);
+  }
 
   if (!ChooseLeadVehicle(lead_vehicles, platoon_state, &info_)) {
     reset();
     return;
   }
 
+  CheckIsOnHighway();
+
   reference_line_ = ReferenceLine();
   id_ = std::to_string(info_.id());
   lane_id_ = "";
+  message_source_ = info_.message_source();
+  ADEBUG << "message_source_: " << message_source_;
 
   planning_start_time_ = planning_start_time;
   width_ = info_.width();
   length_ = info_.length();
   speed_ = info_.speed();
-  accelerate_ = info_.accelerate();
+
+  if (info_.accelerate() <= 2.0 && info_.accelerate() >= -7.0) {
+    accelerate_ = info_.accelerate();
+    is_acc_invalid_ = false;
+    ADEBUG << "accelerate is valid";
+  } else {
+    accelerate_ = 0.0;
+    is_acc_invalid_ = true;
+    ADEBUG << "accelerate is invalid !!!";
+  }
+  
+
   steer_angle_ = info_.steer_info().steer_angle_actual();
   is_valided_ = true;
 
@@ -95,16 +119,16 @@ void LeadVehicle::UpdateInfo(
     current_turn_signal_ = TurnSignal::TURN_NONE;
   }
 
-  origin_ = Vec2d(TruckStateProvider::tractor_x(), 
-                  TruckStateProvider::tractor_y());
-  ego_heading_ = TruckStateProvider::tractor_heading();
+  origin_ = Vec2d(TruckStateProvider::localize_pose().x,
+                  TruckStateProvider::localize_pose().y);
+  ego_heading_ = TruckStateProvider::localize_pose().heading;
 
   set_current_localize();
   HandlePoseHistory();
   HandleSpeedHistory();
   DataStatistics();
   DrawDebugInfo();
-  set_history_trajectory();  
+  set_history_trajectory();
   set_prediction_trajectory();
   CreateObstacle();
 }
@@ -112,6 +136,7 @@ void LeadVehicle::UpdateInfo(
 void LeadVehicle::reset() {
   id_ = "";
   lane_id_ = "";
+  last_lane_id_ = "";
   is_valided_ = false;
 
   histroy_trajectory_.clear();
@@ -377,10 +402,36 @@ LeadVehicle::PoseInfo LeadVehicle::FindMatchPoint(
 
 //TODO(mpt): need to align time
 void LeadVehicle::set_current_localize() {
-  current_localize_ = info_.global_localize_state(); 
-  current_path_point_.set_x(current_localize_.x());
-  current_path_point_.set_y(current_localize_.y());
-  current_path_point_.set_theta(current_localize_.theta());
+  if (FLAGS_use_utm_coordinate) {
+    current_localize_ = info_.global_localize_state(); 
+    current_path_point_.set_x(current_localize_.x());
+    current_path_point_.set_y(current_localize_.y());
+    current_path_point_.set_theta(current_localize_.theta());
+  } else {
+    double x = info_.position().x();
+    double y = info_.position().y();
+    double theta = info_.position().theta();
+    current_path_point_.set_x(x);
+    current_path_point_.set_y(y);
+    current_path_point_.set_theta(theta);
+
+    // shift position from center to tractor back axle
+    double shift_dis =
+        FLAGS_leader_vehicle_center_to_tractor_back_axle_distance;
+    if ((message_source_ == 2 ||
+         (message_source_ == 1 && info_.perception_id() == 0)) &&
+        is_trailer_towing()) {
+      x = x + shift_dis * cos(theta);
+      y = y + shift_dis * sin(theta);
+    }
+
+    pnc::TransformVehicleToLocalCoord(
+        prediction_localize_.x(), prediction_localize_.y(),
+        prediction_localize_.theta(), &x, &y, &theta);
+    current_localize_.set_x(x); 
+    current_localize_.set_y(y); 
+    current_localize_.set_theta(theta); 
+  }
   IsValied();
 }
 
@@ -402,13 +453,6 @@ bool LeadVehicle::IsLeadVehicleLegal() {
     return false;
   }
   
-  // if (!histroy_trajectory_.empty() && 
-  //     Distance(histroy_trajectory_.back(),
-  //              current_localize_) > 120.0 / 3.6 * 0.2) {
-  //   AERROR << "Lead vehicle current pose far away from last frame.";
-  //   return false;
-  // }
-
   return true;
 }
 
@@ -455,13 +499,69 @@ void LeadVehicle::set_prediction_trajectory() {
   int num = static_cast<int>(info_.prediction_trajectory().size());
   num = std::max(0, num - 1);
   prediction_trajectroy_.resize(num);
-  // double start_s = prediction_trajectroy_.empty() ? 0.0 : prediction_trajectroy_.front().path_point().s();
+  prediction_.resize(num);
+
+  pnc::LocalizePose from;
+  pnc::LocalizePose to;
+  from.x = prediction_localize_.x();
+  from.y = prediction_localize_.y();
+  from.heading = prediction_localize_.theta();
+  to.x = origin_.x();
+  to.y = origin_.y();
+  to.heading = ego_heading_;
+  pnc::PathPoint point;
   for (int i = 0; i < num; ++i) {
-    prediction_trajectroy_[i] = info_.prediction_trajectory()[i + 1];
-    // Do not do this!
-    // prediction_trajectroy_[i].mutable_path_point()->set_s(
-    //     prediction_trajectroy_[i].path_point().s() - start_s);
+    double x = info_.prediction_trajectory()[i].path_point().x();
+    double y = info_.prediction_trajectory()[i].path_point().y();
+    double theta = info_.prediction_trajectory()[i].path_point().theta();
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformVehicleToLocalCoord(
+          prediction_localize_.x(), prediction_localize_.y(),
+          prediction_localize_.theta(), &x, &y, &theta);
+    }
+    prediction_trajectroy_[i].set_x(x);
+    prediction_trajectroy_[i].set_y(y);
+    prediction_trajectroy_[i].set_theta(theta);
+    if (i == 0) {
+      prediction_trajectroy_[i].set_s(0.0);
+    } else {
+      prediction_trajectroy_[i].set_s(
+          prediction_trajectroy_[i - 1].s() +
+          std::hypot(x - prediction_trajectroy_[i - 1].x(),
+                     y - prediction_trajectroy_[i - 1].y()));
+    }
+
+    point.set_x(info_.prediction_trajectory()[i].path_point().x());
+    point.set_y(info_.prediction_trajectory()[i].path_point().y());
+    point.set_theta(info_.prediction_trajectory()[i].path_point().theta());
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::PathPointPropagate(from, to, &point);
+    }
+    prediction_[i] = info_.prediction_trajectory()[i];
+    prediction_[i].mutable_path_point()->set_s(prediction_trajectroy_[i].s());
+    prediction_[i].mutable_path_point()->set_x(point.x());
+    prediction_[i].mutable_path_point()->set_y(point.y());
+    prediction_[i].mutable_path_point()->set_theta(point.theta());
   }
+}
+
+bool LeadVehicle::IsMoveBack(const HistoryDate& current_data) {
+  if (history_datas_.empty()) {
+    return false;
+  }
+  if (static_cast<int>(history_datas_.size()) == 1) {
+    return IsMoveBack(origin_, ego_heading_,
+                      pnc::Vec2d(history_datas_.back().x,
+                                 history_datas_.back().y),
+                      pnc::Vec2d(current_data.x,
+                                 current_data.y));
+  }
+
+  int size = static_cast<int>(history_datas_.size());
+  return IsMoveBack(pnc::Vec2d(history_datas_[size - 2].x, history_datas_[size - 2].y),
+                    history_datas_[size - 2].theta,
+                    pnc::Vec2d(history_datas_.back().x, history_datas_.back().y),
+                    pnc::Vec2d(current_data.x, current_data.y));
 }
 
 void LeadVehicle::set_history_trajectory() {
@@ -477,15 +577,26 @@ void LeadVehicle::set_history_trajectory() {
     history_datas_.clear();
     last_history_s_ = 0.0;
   }
+
+  if (speed_ < 0.5 / 3.6) {
+    histroy_trajectory_.clear();
+    history_datas_.clear();
+    last_history_s_ = 0.0;
+  }
   
   HistoryDate current_data(
       pnc::Time::NowInSeconds(), current_localize_.x(), current_localize_.y(), current_localize_.theta(),
-      0.0, speed_, accelerate_, current_turn_signal_);
+      0.0, speed_, accelerate_, "", current_turn_signal_);
   if (history_datas_.empty()) {
     current_data.s = 0.0;
   } else {
     current_data.s = history_datas_.back().s + Distance(current_localize_, histroy_trajectory_.back());
   }
+
+  if (IsMoveBack(current_data)) {
+    return;
+  }
+
   histroy_trajectory_.push_back(current_localize_);
   history_datas_.push_back(current_data);
   
@@ -559,6 +670,9 @@ bool LeadVehicle::GenerateReferenceLine(
 
   FindLaneOfLeadVehicle(*reference_lines);
 
+  use_history_data_ = IsNeedUseHistoryData(*reference_lines);
+  ADEBUG << "use_history_data_: " << use_history_data_;
+
   if (IsOvertakeLeadVehicle(*reference_lines)) {
     AERROR << "Ego is overtake Lead vehicle.";
     // return false;
@@ -578,15 +692,17 @@ bool LeadVehicle::GenerateReferenceLine(
       PolynomialPathFromFrenet(ego_ref_line);
     }
   } else {
-    if (FLAGS_use_leader_history_data) {
+    if (use_history_data_) {
       double nearest_s = EgoSInSupplementPath();
       double delta_s = nearest_s - kRetainLength;
-      ADEBUG << "nearest_s: " << nearest_s << ", delta_s: " << delta_s;
+      ADEBUG << "nearest_s: " << nearest_s << ", delta_s: " << delta_s
+             << ", forward_s_: " << forward_s_;
       if (!is_in_his && delta_s > 0.5 - pnc::kMathEpsilon) {
         RemoveLastSupplementPoints(delta_s);
       } else {
         RemoveLastSupplementPoints(std::fmax(delta_s, forward_s_));
       }
+      RemoveOverlappedSegment();
       last_supplement_method_ = Method::LV_HISTORY;
     } else {
       ReferenceLine ego_ref_line;
@@ -606,7 +722,19 @@ bool LeadVehicle::GenerateReferenceLine(
     AERROR << "Failed to generate path point of lead vehicle!";
     return false;
   }
-
+  if (!FLAGS_use_utm_coordinate) {
+    for (auto& pt : path_points) {
+      double x = pt.x();
+      double y = pt.y();
+      double theta = pt.theta();
+      pnc::TransformLocalToVehicleCoord(
+          origin_.x(), origin_.y(), ego_heading_,
+          &x, &y, &theta);
+      pt.set_x(x);
+      pt.set_y(y);
+      pt.set_theta(theta);
+    }
+  }
   reference_line_.set_path_points(path_points);
   CalculateLaneChangeProperty(*reference_lines);
   bool has_map = reference_lines->empty() ? false : true;
@@ -619,14 +747,18 @@ bool LeadVehicle::GenerateReferenceLine(
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
     std::list<ReferenceLine>* const reference_lines,
     ReferenceLine* const ego_ref_line) {
+  if (!FLAGS_use_quintic_curve_for_leader_vehicle) {
+    return false;
+  }
+
   if (reference_lines->empty()) {
     ADEBUG << "reference_lines is empty";
     return false;
   }
 
   double heading_diff =
-      std::abs(pnc::NormalizeAngle(current_localize_.theta() - ego_heading_)) *
-      180 / M_PI;
+      std::fabs(pnc::NormalizeAngle(current_localize_.theta() - ego_heading_)) *
+      180.0 / M_PI;
   constexpr double kHeadingDiffLimit = 100.0;
   if (heading_diff > kHeadingDiffLimit) {
     ADEBUG << "Condition not satisfied, heading_diff: " << heading_diff
@@ -646,9 +778,16 @@ bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
   
   ADEBUG << "ego ref line id: " << ego_ref_line->id();
   SLPoint ego_sl, lv_sl;
-  ego_ref_line->XYToSL(origin_, &ego_sl);
-  ego_ref_line->XYToSL(Vec2d(current_localize_.x(), current_localize_.y()),
-                       &lv_sl);
+  if (FLAGS_use_utm_coordinate) {
+    ego_ref_line->XYToSL(origin_, &ego_sl);
+    ego_ref_line->XYToSL(Vec2d(current_localize_.x(), current_localize_.y()),
+                         &lv_sl);
+  } else {
+    ego_ref_line->XYToSL(Vec2d(0.0, 0.0), &ego_sl);
+    ego_ref_line->XYToSL(Vec2d(current_path_point_.x(), current_path_point_.y()),
+                         &lv_sl);
+  }
+
   if (ego_sl.s() < ego_ref_line->reference_points().front().s() ||
       ego_sl.s() > ego_ref_line->reference_points().back().s()) {
     ADEBUG << "Condition not satisfied, ego s out of range of ref line s";
@@ -661,22 +800,34 @@ bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
   }
   constexpr double kLateralThres = 6.0;
   ADEBUG << "ego_l: " << ego_sl.l() << ", lv_l: " << lv_sl.l();
-  if (std::abs(ego_sl.l() - lv_sl.l()) > kLateralThres ||
-      std::abs(ego_sl.l()) > kLateralThres ||
-      std::abs(lv_sl.l()) > kLateralThres) {
+  if (std::fabs(ego_sl.l() - lv_sl.l()) > kLateralThres ||
+      std::fabs(ego_sl.l()) > kLateralThres ||
+      std::fabs(lv_sl.l()) > kLateralThres) {
     ADEBUG << "Condition not satisfied, lateral offset too large";
     return false;
   }
 
   auto lv_ref_point = ego_ref_line->GetReferencePoint(lv_sl.s());
   auto ego_ref_point = ego_ref_line->GetReferencePoint(ego_sl.s());
-  double lv_theta_diff_to_ref =
-      std::abs(pnc::NormalizeAngle(lv_ref_point.theta() -
-                                   current_localize_.theta())) *
-      180 / M_PI;
-  double ego_theta_diff_to_ref =
-      std::abs(pnc::NormalizeAngle(ego_ref_point.theta() - ego_heading_)) *
-      180 / M_PI;
+  double lv_theta_diff_to_ref = 0.0;
+  double ego_theta_diff_to_ref = 0.0;
+  if (FLAGS_use_utm_coordinate) {
+    lv_theta_diff_to_ref =
+        std::fabs(pnc::NormalizeAngle(lv_ref_point.theta() -
+                                      current_localize_.theta())) *
+        180 / M_PI;
+    ego_theta_diff_to_ref =
+        std::abs(pnc::NormalizeAngle(ego_ref_point.theta() - ego_heading_)) *
+        180 / M_PI;
+  } else {
+    lv_theta_diff_to_ref =
+        std::fabs(pnc::NormalizeAngle(lv_ref_point.theta() -
+                                      current_path_point_.theta())) *
+        180 / M_PI;
+    ego_theta_diff_to_ref =
+        std::abs(pnc::NormalizeAngle(ego_ref_point.theta())) *
+        180 / M_PI;
+  }
   constexpr double kHeadingDiffToRefLineLimit = 12.0;
   if (lv_theta_diff_to_ref > kHeadingDiffToRefLineLimit ||
       ego_theta_diff_to_ref > kHeadingDiffToRefLineLimit) {
@@ -712,6 +863,26 @@ void LeadVehicle::RemoveLastSupplementPoints(const double s) {
   }
 }
 
+void LeadVehicle::RemoveOverlappedSegment() {
+  if (supplement_points_.empty() || history_datas_.empty()) {
+    return;
+  }
+  HistoryDate history_front = history_datas_.front();
+  auto nearest_iter = supplement_points_.begin();
+  double nearest_dis = std::numeric_limits<double>::max();
+  for (auto iter = supplement_points_.begin(); iter != supplement_points_.end(); ++iter)  {
+    double dis = Distance(Vec2d(history_front.x, history_front.y),
+                          *iter);
+    if (dis < nearest_dis) {
+      nearest_dis = dis;
+      nearest_iter = iter;
+    }
+  }
+  if (nearest_iter != supplement_points_.end() - 1) {
+    supplement_points_.erase(nearest_iter, supplement_points_.end());
+  }
+}
+
 bool LeadVehicle::EgoInHistoryPath() {
   int num = static_cast<int>(histroy_trajectory_.size());
   ADEBUG << "histroy_trajectory_.size: " << histroy_trajectory_.size();
@@ -731,23 +902,13 @@ bool LeadVehicle::EgoInHistoryPath() {
 
   if (nearest_index > 0) {
     return true;
+  } else {
+    constexpr double kMaxDistance = 8.0;
+    if (nearest_dis < kMaxDistance) {
+      return true;
+    }
   }
 
-  // Vec2d lv_direction(histroy_trajectory_[nearest_index + 1].x() - 
-  //                       histroy_trajectory_[nearest_index].x(),
-  //                    histroy_trajectory_[nearest_index + 1].y() - 
-  //                        histroy_trajectory_[nearest_index].y());
-  // Vec2d ego_derection(origin_.x() - histroy_trajectory_[nearest_index].x(),
-  //                     origin_.y() - histroy_trajectory_[nearest_index].y());
-  
-  // double proj = pnc::InnerProd(lv_direction.x(), lv_direction.y(), 
-  //                              ego_derection.x(), ego_derection.y());
-
-  // if (proj > pnc::kMathEpsilon) {
-  //   return true;
-  // } else if (std::fabs(proj) < 0.2) {
-  //   return true;
-  // } 
   return false;
 }
 
@@ -853,7 +1014,12 @@ bool LeadVehicle::FindEgoReferenceLine(
 
   pnc::SLPoint truck_sl;
   for (const auto& reference_line : reference_lines) {
-    if (!reference_line.XYToSL(origin_, &truck_sl)) {
+    if (!(FLAGS_use_utm_coordinate && reference_line.XYToSL(origin_, &truck_sl) || 
+          !FLAGS_use_utm_coordinate && reference_line.XYToSL(Vec2d(0.0, 0.0), &truck_sl))) {
+      continue;
+    }
+    if (truck_sl.s() < reference_line.reference_points().front().s() ||
+        truck_sl.s() > reference_line.reference_points().back().s()) {
       continue;
     }
     if (truck_sl.s() < reference_line.reference_points().front().s() ||
@@ -888,10 +1054,23 @@ void LeadVehicle::FindLaneOfLeadVehicle(
   lv_dis2_nearest_lane_ = std::numeric_limits<double>::infinity();
   
   Vec2d lv(current_localize_.x(), current_localize_.y());
+  if (!FLAGS_use_utm_coordinate) {
+    lv.set_x(current_path_point_.x());
+    lv.set_y(current_path_point_.y());
+  }
   pnc::SLPoint lv_sl;
   for (const auto& reference_line : reference_lines) {
     if (!reference_line.XYToSL(lv, &lv_sl)) {
       continue;
+    }
+
+    if (!RoadTopologyHelper::Instance()->HasOverlap(reference_line.id())) {
+      if (!last_lane_id_.empty() && std::fabs(lv_sl.l()) < 2.7 &&
+          last_lane_id_ == reference_line.id()) {
+        lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
+        lane_id_ = reference_line.id();
+        break;
+      }
     }
 
     if (std::fabs(lv_sl.l()) < lv_dis2_nearest_lane_) {
@@ -899,6 +1078,15 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       lane_id_ = reference_line.id();
     }
   }
+  if (lv_dis2_nearest_lane_ > 2.8) {
+    lane_id_ = "";
+    lv_dis2_nearest_lane_ = std::numeric_limits<double>::infinity();
+  }
+  last_lane_id_ = lane_id_;
+  if (!history_datas_.empty()) {
+    history_datas_.back().lane_id = lane_id_;
+  }
+  ADEBUG << "lane_id_: " << lane_id_;
 }
 
 void LeadVehicle::PolynomialPathFromCartesian() {
@@ -907,19 +1095,20 @@ void LeadVehicle::PolynomialPathFromCartesian() {
   double lead_x_in_ego = current_localize_.x();
   double lead_y_in_ego = current_localize_.y();
   double lead_theta_in_ego = pnc::NormalizeAngle(current_localize_.theta());
-  if (FLAGS_use_leader_history_data) {
+  if (use_history_data_) {
     lead_x_in_ego = histroy_trajectory_.front().x();
     lead_y_in_ego = histroy_trajectory_.front().y();
     lead_theta_in_ego = histroy_trajectory_.front().theta();
   }
-  pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
-                                    &lead_x_in_ego, &lead_y_in_ego,
-                                    &lead_theta_in_ego);
+  pnc::TransformLocalToVehicleCoord(
+      origin_.x(), origin_.y(),
+      ego_heading_, &lead_x_in_ego, &lead_y_in_ego,
+      &lead_theta_in_ego);
   ADEBUG << "lead_x_in_ego: " << lead_x_in_ego
          << ", lead_y_in_ego: " << lead_y_in_ego
          << ", lead_theta_in_ego: " << lead_theta_in_ego;
 
-  if (lead_x_in_ego > 10.0 && std::fabs(lead_theta_in_ego) < M_PI / 4.0 &&
+  if (lead_x_in_ego > 10.0 && std::fabs(lead_theta_in_ego) < M_PI / 3.0 &&
       std::fabs(lead_y_in_ego / lead_x_in_ego) < 1.0) {
     PolynomialPathByCubicCurve(lead_x_in_ego, lead_y_in_ego, lead_theta_in_ego);
   } else {
@@ -938,29 +1127,39 @@ void LeadVehicle::PolynomialPathByDubins() {
   double ego_x = 0.0;
   double ego_y = 0.0;
   double ego_theta = pnc::NormalizeAngle(ego_heading_);
-  // if (last_supplement_method_ == Method::DUBINS &&
-  //     last_ref_line_pts_.size() > 1) {
-  //   PoseInfo match_pt = FindMatchPoint(origin_, last_ref_line_pts_);
-  //   if (match_pt.s >
-  //           last_ref_line_pts_.front().s + kRetainLength - pnc::kMathEpsilon &&
-  //       match_pt.s < last_ref_line_pts_.back().s + pnc::kMathEpsilon) {
-  //     ego_x = match_pt.x - origin_.x();
-  //     ego_y = match_pt.y - origin_.y();
-  //     ego_theta = pnc::NormalizeAngle(match_pt.theta);
-  //   }
-  // }
 
   double lead_theta = pnc::NormalizeAngle(current_localize_.theta());
   double q0[] = {ego_x, ego_y, ego_theta};
   double q1[] = {current_localize_.x() - origin_.x(),
                  current_localize_.y() - origin_.y(), lead_theta};
-  if (FLAGS_use_leader_history_data) {
+  if (use_history_data_) {
     q1[0] = histroy_trajectory_.front().x() - origin_.x();
     q1[1] = histroy_trajectory_.front().y() - origin_.y();
     q1[2] = histroy_trajectory_.front().theta();
   }
+
+  double raw_distance = std::hypot(q1[0] - q0[0], q1[1] - q0[1]);
+  double distance = std::max(raw_distance, 5.0);
+
+  double dubins_radius = turn_radius * 1.5;
+  constexpr double k_thres = 2.2;
+  constexpr double gamma = 0.9;
+  constexpr int max_iter = 8;
+
   pnc::dubins::DubinsPath path;
-  pnc::dubins::dubins_shortest_path(&path, q0, q1, turn_radius * 1.4);
+  pnc::dubins::dubins_shortest_path(&path, q0, q1, dubins_radius);
+
+  // limit the maximum allowed Dubins path length to avoid Dubins path producing
+  // a large loop, k = 1.5 ~ 2.5 is commonly used
+  int iter = 0;
+  while (pnc::dubins::dubins_path_length(&path) > k_thres * distance &&
+         dubins_radius > turn_radius && iter < max_iter) {
+    // shrink radius and recompute
+    dubins_radius = dubins_radius * gamma;
+    pnc::dubins::dubins_shortest_path(&path, q0, q1, dubins_radius);
+    iter++;
+  }
+
   std::vector<pnc::dubins::DubinsPathPoint> dubins_path;
   pnc::dubins::dubins_path_sample_many(&path, 0.2, &dubins_path);
 
@@ -1028,9 +1227,10 @@ void LeadVehicle::PolynomialPathByDubins() {
   last_supplement_method_ = Method::DUBINS;
 }
 
-void LeadVehicle::PolynomialPathByCubicCurve(const double& lead_x,
-                                             const double& lead_y,
-                                             const double& lead_theta) {
+void LeadVehicle::PolynomialPathByCubicCurve(
+    const double lead_x,
+    const double lead_y,
+    const double lead_theta) {
   SLPoint start;
   SLPoint end;
   end.set_s(lead_x);
@@ -1079,14 +1279,21 @@ void LeadVehicle::PolynomialPathByCubicCurve(const double& lead_x,
   last_supplement_method_ = Method::CUBIC_POLYNOMIAL;
 }
 
-void LeadVehicle::PolynomialPathFromFrenet(const ReferenceLine& reference_line) {
+void LeadVehicle::PolynomialPathFromFrenet(
+    const ReferenceLine& reference_line) {
   SLPoint start_sl;
   if (last_ego_ref_line_id_ != reference_line.id() ||
       last_supplement_coeffs_.size() != 6) {
     pnc::PathPoint ego_path_point;
-    ego_path_point.set_x(origin_.x());
-    ego_path_point.set_y(origin_.y());
-    ego_path_point.set_theta(ego_heading_);
+    if (FLAGS_use_utm_coordinate) {
+      ego_path_point.set_x(origin_.x());
+      ego_path_point.set_y(origin_.y());
+      ego_path_point.set_theta(ego_heading_);
+    } else {
+      ego_path_point.set_x(0.0);
+      ego_path_point.set_y(0.0);
+      ego_path_point.set_theta(0.0);
+    }
     pnc::FrenetFramePoint ego_sl =
         reference_line.GetFrenetPoint(ego_path_point);
     start_sl.set_s(ego_sl.s());
@@ -1101,7 +1308,14 @@ void LeadVehicle::PolynomialPathFromFrenet(const ReferenceLine& reference_line) 
            << ", start_ddl: " << start_sl.ddl();
   } else {
     SXYPoint nearest_point = MatchPointInSupplementPath();
-    reference_line.XYToSL({nearest_point.x, nearest_point.y}, &start_sl);
+    double nearest_point_x = nearest_point.x;
+    double nearest_point_y = nearest_point.y;
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformLocalToVehicleCoord(
+          origin_.x(), origin_.y(), ego_heading_,
+          &nearest_point_x, &nearest_point_y);
+    }
+    reference_line.XYToSL({nearest_point_x, nearest_point_y}, &start_sl);
     ADEBUG << "nearest_point.s: " << nearest_point.s
            << ", start_sl.s: " << start_sl.s()
            << ", start_sl.l: " << start_sl.l();
@@ -1124,10 +1338,22 @@ void LeadVehicle::PolynomialPathFromFrenet(const ReferenceLine& reference_line) 
   lv_path_point.set_x(current_localize_.x());
   lv_path_point.set_y(current_localize_.y());
   lv_path_point.set_theta(current_localize_.theta());
-  if (FLAGS_use_leader_history_data) {
+  if (use_history_data_) {
     lv_path_point.set_x(histroy_trajectory_.front().x());
     lv_path_point.set_y(histroy_trajectory_.front().y());
     lv_path_point.set_theta(histroy_trajectory_.front().theta());
+  }
+
+  if (!FLAGS_use_utm_coordinate) {
+    double x = lv_path_point.x();
+    double y = lv_path_point.y();
+    double theta = lv_path_point.theta();
+    pnc::TransformLocalToVehicleCoord(
+        prediction_localize_.x(), prediction_localize_.y(),
+        prediction_localize_.theta(), &x, &y, &theta);
+    lv_path_point.set_x(x);
+    lv_path_point.set_y(y);
+    lv_path_point.set_theta(theta);
   }
 
   pnc::FrenetFramePoint lv_sl = reference_line.GetFrenetPoint(lv_path_point);
@@ -1171,8 +1397,30 @@ void LeadVehicle::PolynomialPathFromFrenet(const ReferenceLine& reference_line) 
     }
     supplement_points_.emplace_back(pt);
   }
+  if (!FLAGS_use_utm_coordinate) {
+    for (auto& pt : supplement_points_) {
+      pnc::TransformVehicleToLocalCoord(origin_.x(), origin_.y(), ego_heading_,
+                                        &pt.x, &pt.y);
+    }
+  }
   last_retain_s_ = MatchPointInSupplementPath().s;
   last_supplement_method_ = Method::QUINTIC_POLYNOMIAL;
+}
+
+void LeadVehicle::ChangeFitParams(
+    double* const weight, double* const seg_length) {
+  constexpr double kSpeedMin = 40.0; // kph
+  constexpr double kSpeedMax = 90.0; // kph
+  constexpr double kWeightMin = 0.0001; 
+  constexpr double kWeightMax = 0.01; 
+  constexpr double kLengthMin = 5.0; 
+  constexpr double kLengthMax = 40.0; 
+  double v = pnc::TruckStateProvider::speed();
+  double ratio = (v * 3.6 - kSpeedMin) / (kSpeedMax - kSpeedMin);
+  double w = kWeightMax * (1 - ratio) + kWeightMin * ratio;
+  double l = kLengthMin * (1 - ratio) + kLengthMax * ratio;
+  *weight = std::fmin(kWeightMax, std::fmax(kWeightMin, w));
+  *seg_length = std::fmin(kLengthMax, std::fmax(kLengthMin, l));
 }
 
 bool LeadVehicle::GenerateReferencePoints(
@@ -1185,18 +1433,22 @@ bool LeadVehicle::GenerateReferencePoints(
   smoothed_path_points->clear();
   std::vector<double> s_vec, x_vec, y_vec;
   double sampled_end_s;
-  SmoothPointsSample(supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
+  double seg_length = 5.0;
+  double weight_position = 0.01;
+  ChangeFitParams(&weight_position, &seg_length);
+  ADEBUG << "seg_length, weight_position: " << seg_length << ", " << weight_position;
+  SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
 
   if (s_vec.size() < 4) {
-    AERROR << "Sample points is not enought.";
+    ADEBUG << "Sample points is not enought.";
     return false;
   } else {
     int num = static_cast<int>(s_vec.size());
     for (int i = 1; i < num; ++i) {
       if (s_vec[i] - s_vec[i - 1] <= pnc::kMathEpsilon) {
-        AERROR << "s vector is not monotonically increasing!";
+        ADEBUG << "s vector is not monotonically increasing!";
         for (const auto& s : s_vec) {
-          AERROR << s;
+          ADEBUG << s;
         }
         return false;
       }
@@ -1207,7 +1459,6 @@ bool LeadVehicle::GenerateReferencePoints(
   Eigen::Map<Eigen::VectorXd> x_data(x_vec.data(), x_vec.size());
   Eigen::Map<Eigen::VectorXd> y_data(y_vec.data(), y_vec.size());
   
-  double weight_position = 0.01;
   pnc::CubicSplineSmoother spline_xs, spline_ys;
   spline_xs.Init(s_data, x_data, weight_position);
   spline_ys.Init(s_data, y_data, weight_position);
@@ -1224,15 +1475,15 @@ bool LeadVehicle::GenerateReferencePoints(
     return false;
   }
   
-  last_ref_line_pts_.clear();
-  PoseInfo ref_pose;
-  for (const auto& point : *smoothed_path_points) {
-    ref_pose.x = point.x();
-    ref_pose.y = point.y();
-    ref_pose.theta = point.theta();
-    ref_pose.s = point.s();
-    last_ref_line_pts_.emplace_back(ref_pose);
-  }
+  // last_ref_line_pts_.clear();
+  // PoseInfo ref_pose;
+  // for (const auto& point : *smoothed_path_points) {
+  //   ref_pose.x = point.x();
+  //   ref_pose.y = point.y();
+  //   ref_pose.theta = point.theta();
+  //   ref_pose.s = point.s();
+  //   last_ref_line_pts_.emplace_back(ref_pose);
+  // }
 
   return true;
 }
@@ -1271,6 +1522,7 @@ void LeadVehicle::ConstructPointFromSpline(
 }
 
 void LeadVehicle::SmoothPointsSample(
+    const double seg_length,
     const std::vector<SXYPoint>& points,
     std::vector<double>* const s_vec,
     std::vector<double>* const x_vec,
@@ -1281,16 +1533,15 @@ void LeadVehicle::SmoothPointsSample(
   y_vec->clear();
 
   constexpr double kSplineOrder = 3;
-  constexpr double kSplineLength = 5.0;
 
   double supplement_length = points.empty() ? 0.0 : points.back().s - points.front().s;
   double history_length =
-      (history_datas_.empty() || !FLAGS_use_leader_history_data)
+      (history_datas_.empty() || !use_history_data_)
           ? 0.0
           : history_datas_.back().s - history_datas_.front().s;
   double preditction_length = (prediction_trajectroy_.empty() ? 
-                               0.0 : prediction_trajectroy_.back().path_point().s() - 
-                                     prediction_trajectroy_.front().path_point().s());
+                               0.0 : prediction_trajectroy_.back().s() - 
+                                     prediction_trajectroy_.front().s());
 
   double total_length = supplement_length + history_length + preditction_length;
   *sampled_end_s = total_length + 20.0;
@@ -1300,8 +1551,7 @@ void LeadVehicle::SmoothPointsSample(
   ADEBUG << "preditction_length: " << preditction_length;
   ADEBUG << "total_length: " << total_length;
 
-  const double spline_length = std::fmin(total_length / kSplineOrder, 
-                                         kSplineLength);
+  const double spline_length = std::fmin(total_length / kSplineOrder, seg_length);
 
   int sampled_sum = 0;
   double s = 0.0;
@@ -1327,8 +1577,19 @@ void LeadVehicle::SmoothPointsSample(
   }
   ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
 
-  if (FLAGS_use_leader_history_data) {
-    int sampled_his = 0;
+  double sampled_points_length = 0.0;
+  if (!s_vec->empty()) {
+    sampled_points_length = s_vec->back();
+  }
+
+  if (!histroy_trajectory_.empty() && !x_vec->empty() && !y_vec->empty() && use_history_data_) {
+    sampled_points_length +=
+        std::hypot(histroy_trajectory_.at(0).x() - origin_.x() - x_vec->back(),
+                   histroy_trajectory_.at(0).y() - origin_.y() - y_vec->back());
+  }
+  ADEBUG << "Supplement path, sampled_points_length: " << sampled_points_length;
+  int sampled_his = 0;
+  if (use_history_data_) {
     int num = static_cast<int>(histroy_trajectory_.size());
     for (int i = 0; i < num; ++i) {
       if (s_vec->empty()) {
@@ -1337,17 +1598,17 @@ void LeadVehicle::SmoothPointsSample(
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
         y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
         sampled_his = 1;
-      } else if (history_datas_.at(i).s + supplement_length - s_vec->back() >=
-                 spline_length / 5.0) {
-        s = history_datas_.at(i).s + supplement_length;
+      } else if (history_datas_.at(i).s + sampled_points_length - s_vec->back() >=
+                 spline_length) {
+        s = history_datas_.at(i).s + sampled_points_length;
         s_vec->push_back(s);
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
         y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
         sampled_his = 1;
       } else if (i == num - 1 &&
-                 history_datas_.at(i).s + supplement_length - s_vec->back() >=
+                 history_datas_.at(i).s + sampled_points_length - s_vec->back() >=
                      spline_length / 10.0) {
-        s = history_datas_.at(i).s + supplement_length;
+        s = history_datas_.at(i).s + sampled_points_length;
         s_vec->push_back(s);
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
         y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
@@ -1359,10 +1620,17 @@ void LeadVehicle::SmoothPointsSample(
       //   return;
       // }
     }
-    ADEBUG << (sampled_his == 1 ? "sample history points"
-                                : "NOT sample history points");
   }
+  ADEBUG << (sampled_his == 1 ? "sample history points"
+                              : "NOT sample history points");
 
+  if (!prediction_trajectroy_.empty() && !s_vec->empty() && !x_vec->empty() &&
+      !y_vec->empty()) {
+    sampled_points_length = s_vec->back() + std::hypot(
+        prediction_trajectroy_.at(0).x() - origin_.x() - x_vec->back(),
+        prediction_trajectroy_.at(0).y() - origin_.y() - y_vec->back());
+  }
+  ADEBUG << "Supplement + history path, sampled_points_length: " << sampled_points_length;
   int sampled_pre = 0;
   int index = 0;
   // int index_final = 0;
@@ -1371,23 +1639,23 @@ void LeadVehicle::SmoothPointsSample(
     if (s_vec->empty()) {
       s = 0.0;
       s_vec->push_back(s);
-      x_vec->push_back(pt.path_point().x() - origin_.x()); 
-      y_vec->push_back(pt.path_point().y() - origin_.y());
+      x_vec->push_back(pt.x() - origin_.x()); 
+      y_vec->push_back(pt.y() - origin_.y());
       sampled_pre = 1;
       // index_final = index;
-    } else if (pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length) {
-      s = pt.path_point().s() + supplement_length + history_length;
+    } else if (pt.s() + sampled_points_length - s_vec->back() >= spline_length) {
+      s = pt.s() + sampled_points_length;
       s_vec->push_back(s);
-      x_vec->push_back(pt.path_point().x() - origin_.x()); 
-      y_vec->push_back(pt.path_point().y() - origin_.y());
+      x_vec->push_back(pt.x() - origin_.x()); 
+      y_vec->push_back(pt.y() - origin_.y());
       sampled_pre = 1;
       // index_final = index;
     } else if (index == pre_num - 1
-               && pt.path_point().s() + supplement_length + history_length - s_vec->back() >= spline_length / 5.0) {
-      s = pt.path_point().s() + supplement_length + history_length;
+               && pt.s() + sampled_points_length - s_vec->back() >= spline_length / 5.0) {
+      s = pt.s() + sampled_points_length;
       s_vec->push_back(s);
-      x_vec->push_back(pt.path_point().x() - origin_.x()); 
-      y_vec->push_back(pt.path_point().y() - origin_.y());
+      x_vec->push_back(pt.x() - origin_.x()); 
+      y_vec->push_back(pt.y() - origin_.y());
       sampled_pre = 1;
       // index_final = index;
     }
@@ -1399,10 +1667,37 @@ void LeadVehicle::SmoothPointsSample(
     // }
   } 
   // if (pre_num >= 1 && index_final < pre_num) {
-  //   *sampled_end_s = s_vec->back() + prediction_trajectroy_[pre_num - 1].path_point().s() - 
-  //                                    prediction_trajectroy_[index_final].path_point().s();
+  //   *sampled_end_s = s_vec->back() + prediction_trajectroy_[pre_num - 1].s() - 
+  //                                    prediction_trajectroy_[index_final].s();
   // }
+  if (!s_vec->empty()) {
+    *sampled_end_s = s_vec->back() + 15.0;
+  }
   ADEBUG << (sampled_pre == 1 ? "sample prediction points" : "NOT sample prediction points");
+}
+
+bool LeadVehicle::IsMoveBack(
+    const pnc::Vec2d& origin_xy,
+    const double origin_theta,
+    const pnc::Vec2d& pt0, 
+    const pnc::Vec2d& pt1) {
+  double x0 = pt0.x();
+  double y0 = pt0.y();
+  pnc::TransformLocalToVehicleCoord(
+      origin_xy.x(), origin_xy.y(), origin_theta,
+      &x0, &y0);
+
+  double x1 = pt1.x();
+  double y1 = pt1.y();
+  pnc::TransformLocalToVehicleCoord(
+      origin_xy.x(), origin_xy.y(), origin_theta,
+      &x1, &y1);
+
+  double delta_x = x1 - x0;
+  if (delta_x > pnc::kMathEpsilon) {
+    return false;
+  }
+  return true;
 }
 
 void LeadVehicle::SetReferenceLineProperties(
@@ -1414,11 +1709,11 @@ void LeadVehicle::SetReferenceLineProperties(
   reference_line->set_right_lane_id("");
 
   // Width infos
-  if (has_map) {
-    reference_line->set_lane_width(4.5);
-  } else {
-    reference_line->set_lane_width(10.0);
-  }
+  (void)has_map;
+  reference_line->set_lane_width(3.8);
+
+  reference_line->set_left_road_width(reference_line->lane_width() / 2);
+  reference_line->set_right_road_width(reference_line->lane_width() / 2);
 
   // speed infos
   reference_line->set_min_speed_limit(0.0 / 3.6);
@@ -1428,7 +1723,12 @@ void LeadVehicle::SetReferenceLineProperties(
   reference_line->set_left_lane_marking_type(pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE);
   reference_line->set_right_lane_marking_type(pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE);
 
-    // lane property infos
+  reference_line->set_left_lane_marking_quality(
+      pnc::LaneMarkingQuality::MARKING_VALID);
+  reference_line->set_right_lane_marking_quality(
+      pnc::LaneMarkingQuality::MARKING_VALID);
+
+  // lane property infos
   reference_line->set_lane_order(pnc::LaneOrder::FIRST_LANE);
   reference_line->set_lane_type(pnc::LaneType::LAT_NORMA);
   reference_line->set_restricted_lane_type(pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE);
@@ -1436,16 +1736,25 @@ void LeadVehicle::SetReferenceLineProperties(
   reference_line->set_is_death_lane(false, 500.0); 
   reference_line->set_is_recommended_lane(true);
   
-  SLPoint history_path_start_sl, history_path_end_sl;
-  reference_line->XYToSL(
-      Vec2d(histroy_trajectory_.front().x(), 
-            histroy_trajectory_.front().x()),
-      &history_path_start_sl);
+  double start_x = histroy_trajectory_.front().x();
+  double start_y = histroy_trajectory_.front().y();
+  double end_x = histroy_trajectory_.back().x();
+  double end_y = histroy_trajectory_.back().y();
+  if (!FLAGS_use_utm_coordinate) {
+    pnc::TransformLocalToVehicleCoord(
+        origin_.x(), origin_.y(), ego_heading_,
+        &start_x, &start_y);
+    pnc::TransformLocalToVehicleCoord(
+        origin_.x(), origin_.y(), ego_heading_,
+        &end_x, &end_y);
+  }
 
-  reference_line->XYToSL(
-      Vec2d(histroy_trajectory_.back().x(), 
-            histroy_trajectory_.back().x()),
-      &history_path_end_sl);
+  SLPoint history_path_start_sl, history_path_end_sl;
+  reference_line->XYToSL(Vec2d(start_x, start_y),
+                         &history_path_start_sl);
+
+  reference_line->XYToSL(Vec2d(end_x, end_y),
+                         &history_path_end_sl);
 
   reference_line->set_platooning_property(
       PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH,
@@ -1545,6 +1854,30 @@ double LeadVehicle::QuinticPolynomialEvaluate(const int& order, const double& p,
 }
 
 void LeadVehicle::CreateObstacle() {
+  Vec2d center(current_localize_.x(), current_localize_.y());
+  double theta = current_localize_.theta();
+  if (!FLAGS_use_utm_coordinate) {
+    pnc::LocalizePose from;
+    pnc::LocalizePose to;
+    from.x = prediction_localize_.x();
+    from.y = prediction_localize_.y();
+    from.heading = prediction_localize_.theta();
+    to.x = origin_.x();
+    to.y = origin_.y();
+    to.heading = ego_heading_;
+    pnc::PathPoint point;
+    point.set_x(current_path_point_.x());
+    point.set_y(current_path_point_.y());
+    point.set_theta(current_path_point_.theta());
+    pnc::PathPointPropagate(from, to, &point);
+
+    center.set_x(point.x());
+    center.set_y(point.y());
+    theta = point.theta();
+  }
+}
+
+void LeadVehicle::CreateObstacle() {
   // static const auto& truck_config = TruckConfigProvider::GetConfig();
   // Vec2d center = pnc::TruckHelper::TractorCenter(
   //       current_localize_.x(), current_localize_.y(), current_localize_.theta());
@@ -1560,29 +1893,15 @@ void LeadVehicle::CreateObstacle() {
 
   Vec2d center(current_localize_.x(), current_localize_.y());
   box_ = pnc::Box2d(
-      center.x(), center.y(), current_localize_.theta(), length_, width_);
-  std::vector<TrajectoryPoint> prediction_trajectroy;
+      center.x(), center.y(), theta, length_, width_);
   
-  for (auto pt : prediction_trajectroy_) {
-    // center = pnc::TruckHelper::TractorCenter(
-    //     pt.path_point().x(), pt.path_point().y(), pt.path_point().theta());
-    // if (info_.vehicle_config().towing() != 2) {
-    //    double shift = length_ / 2.0 - 
-    //     (truck_config.tractor_config().length() - 
-    //         truck_config.tractor_config().back_overhang_length());
-    //   double center_x = pt.path_point().x() - shift * std::cos(pt.path_point().theta());
-    //   double center_y = pt.path_point().y() - shift * std::sin(pt.path_point().theta());
-    //   center.set_x(center_x);
-    //   center.set_y(center_y);
-    // }
-    center.set_x(pt.path_point().x());
-    center.set_y(pt.path_point().y());
-    pt.mutable_path_point()->set_x(center.x());
-    pt.mutable_path_point()->set_y(center.y());
-    prediction_trajectroy.push_back(pt);
-  }
+  // int num = static_cast<int>(info_.prediction_trajectory_size());
+  // std::vector<TrajectoryPoint> prediction_trajectroy;
+  // for (int i = 1; i < num; ++i) {
+  //   prediction_trajectroy.push_back(info_.prediction_trajectory(i));
+  // }
   obstacle_ptr_ = std::move(Obstacle::CreateObstacle(
-      id_, speed_, accelerate_, box_, prediction_trajectroy, maneuver_type_, true));
+      id_, speed_, accelerate_, box_, prediction_, maneuver_type_, true));
 }
 
 bool LeadVehicle::IsOvertakeLeadVehicle(
@@ -1590,9 +1909,14 @@ bool LeadVehicle::IsOvertakeLeadVehicle(
   for (const auto& ref_line : reference_lines) {
     if (ref_line.id() == lane_id_) {
         Vec2d lv(current_localize_.x(), current_localize_.y());
+        if (!FLAGS_use_utm_coordinate) {
+          lv.set_x(current_path_point_.x());
+          lv.set_y(current_path_point_.y());
+        }
         SLPoint lv_sl, ego_sl;
       if (ref_line.XYToSL(lv, &lv_sl) &&
-          ref_line.XYToSL(origin_, &ego_sl) &&
+          ((FLAGS_use_utm_coordinate && ref_line.XYToSL(origin_, &ego_sl)) || 
+           (!FLAGS_use_utm_coordinate && ref_line.XYToSL(Vec2d(0.0, 0.0), &ego_sl))) &&
           ego_sl.s() - lv_sl.s() > 50.0) {
         return true;
       }
@@ -1634,14 +1958,21 @@ void LeadVehicle::CalculateLaneChangeProperty(
   if (is_lane_change_ == false) {
     int num = static_cast<int>(history_datas_.size());
     for (int i = 0; i < num; ) {
-      if (history_datas_[i].turn_signal != TurnSignal::TURN_NONE) {
+      HistoryDate data = history_datas_[i];
+      if (!FLAGS_use_utm_coordinate) {
+        pnc::TransformLocalToVehicleCoord(
+          origin_.x(), origin_.y(), ego_heading_,
+          &data.x, &data.y, &data.theta);
+      }
+      if (data.turn_signal != TurnSignal::TURN_NONE) {
         SLPoint lv_sl, ego_sl;
-        if (reference_line_.XYToSL(Vec2d(history_datas_[i].x, history_datas_[i].y), &lv_sl) &&
-            reference_line_.XYToSL(origin_, &ego_sl) &&
+        if (reference_line_.XYToSL(Vec2d(data.x, data.y), &lv_sl) &&
+            (FLAGS_use_utm_coordinate && reference_line_.XYToSL(origin_, &ego_sl) || 
+             !FLAGS_use_utm_coordinate && reference_line_.XYToSL(Vec2d(0.0, 0.0), &ego_sl)) &&
             lv_sl.s() - ego_sl.s() > pnc::kMathEpsilon) {
-          bool is_real_trun = CalculateLaneChangeProperty(reference_lines, history_datas_[i].turn_signal, &i);
+          bool is_real_trun = CalculateLaneChangeProperty(reference_lines, data.turn_signal, &i);
           if (is_real_trun) {
-            if (IsTurnAlongLane(history_datas_[i], reference_lines)) {
+            if (IsTurnAlongLane(data, reference_lines)) {
               is_lane_change_ = false;
               lane_change_start_point_ = PathPoint();
               lane_change_direction_ = TurnSignal::TURN_NONE;
@@ -1694,6 +2025,20 @@ bool LeadVehicle::CompleteLaneChange(
     }
   }
 
+  double x = fist_time_lane_change_start_point_.x();
+  double y = fist_time_lane_change_start_point_.y();
+  double lv_x = current_localize_.x();
+  double lv_y = current_localize_.y();
+  if (!FLAGS_use_utm_coordinate) {
+    pnc::TransformLocalToVehicleCoord(
+        origin_.x(), origin_.y(), ego_heading_,
+        &x, &y);
+
+    pnc::TransformLocalToVehicleCoord(
+        origin_.x(), origin_.y(), ego_heading_,
+        &lv_x, &lv_y);
+  }
+
   constexpr double kKeepLaneChangeThreshold = 2.2;
   if (origin_lane_iter == reference_lines.end()) {
     // use lateral distance between lane_chage_point and current point
@@ -1709,11 +2054,8 @@ bool LeadVehicle::CompleteLaneChange(
     }
 
     SLPoint lane_change_pt_sl, current_sl;
-    if (ego_iter->XYToSL(Vec2d(fist_time_lane_change_start_point_.x(), 
-                               fist_time_lane_change_start_point_.y()), 
-                         &lane_change_pt_sl) &&
-        ego_iter->XYToSL(Vec2d(current_localize_.x(), current_localize_.y()), 
-                         &current_sl) &&
+    if (ego_iter->XYToSL(Vec2d(x, y), &lane_change_pt_sl) &&
+        ego_iter->XYToSL(Vec2d(lv_x, lv_y), &current_sl) &&
         std::fabs(current_sl.l() - lane_change_pt_sl.l()) < kKeepLaneChangeThreshold) {
       return false;
     } else {
@@ -1724,7 +2066,7 @@ bool LeadVehicle::CompleteLaneChange(
     SLPoint current_sl;
     if (lane_id_before_lane_change_ == lane_id_) {
       return false;
-    } else if (origin_lane_iter->XYToSL(Vec2d(current_localize_.x(), current_localize_.y()), &current_sl) &&
+    } else if (origin_lane_iter->XYToSL(Vec2d(lv_x, lv_y), &current_sl) &&
                std::fabs(current_sl.l()) < kKeepLaneChangeThreshold) {
       return false;
     } else {
@@ -1753,9 +2095,14 @@ bool LeadVehicle::CalculateLaneChangeProperty(
     return false;
   }
 
+  HistoryDate data = history_datas_[*start_turn_index];
+  if (!FLAGS_use_utm_coordinate) {
+    pnc::TransformLocalToVehicleCoord(
+        origin_.x(), origin_.y(), ego_heading_,
+        &data.x, &data.y, &data.theta);
+  }
   SLPoint start_sl;
-  if (!ego_iter->XYToSL(Vec2d(history_datas_[*start_turn_index].x, 
-                              history_datas_[*start_turn_index].y), 
+  if (!ego_iter->XYToSL(Vec2d(data.x, data.y), 
                         &start_sl)) {
     return false;
   }
@@ -1767,21 +2114,45 @@ bool LeadVehicle::CalculateLaneChangeProperty(
       return false;
     }
 
-    if (!ego_iter->XYToSL(Vec2d(history_datas_[i].x, history_datas_[i].y), &pt_sl)) {
+    HistoryDate data = history_datas_[i];
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::TransformLocalToVehicleCoord(
+          origin_.x(), origin_.y(), ego_heading_,
+          &data.x, &data.y, &data.theta);
+    }
+
+    if (!ego_iter->XYToSL(Vec2d(data.x, data.y), &pt_sl)) {
       continue;
     }
 
     if (turn_direction == TurnSignal::TURN_LEFT &&
         pt_sl.l() - start_sl.l() > 0.5) {
       for (int j = *start_turn_index + 1; j <= i; ++j) {
-        if (!ego_iter->XYToSL(Vec2d(history_datas_[j].x, history_datas_[j].y), &pt_sl)) {
+        HistoryDate ddata = history_datas_[j];
+        if (!FLAGS_use_utm_coordinate) {
+          pnc::TransformLocalToVehicleCoord(
+              origin_.x(), origin_.y(), ego_heading_,
+              &ddata.x, &ddata.y, &ddata.theta);
+        }
+        if (!ego_iter->XYToSL(Vec2d(ddata.x, ddata.y), &pt_sl)) {
           continue;
         }
         if (pt_sl.l() - start_sl.l() > 0.1) {
           is_lane_change_ = true;
-          lane_change_start_point_ = reference_line_.GetReferencePoint(history_datas_[j].x, history_datas_[j].y);
+          lane_change_start_point_ = reference_line_.GetReferencePoint(ddata.x, ddata.y);
+          if (!FLAGS_use_utm_coordinate) {
+            double x = lane_change_start_point_.x();
+            double y = lane_change_start_point_.y();
+            double theta = lane_change_start_point_.theta();
+            pnc::TransformVehicleToLocalCoord(
+                origin_.x(), origin_.y(), ego_heading_,
+                &x, &y, &theta);
+            lane_change_start_point_.set_x(x);
+            lane_change_start_point_.set_y(y);
+            lane_change_start_point_.set_theta(theta);
+          }
           lane_change_direction_ = TurnSignal::TURN_LEFT;
-          lane_id_before_lane_change_ = lane_id_;
+          lane_id_before_lane_change_ = ddata.lane_id;
           fist_time_lane_change_start_point_ = lane_change_start_point_;
           return true;
         }
@@ -1790,14 +2161,31 @@ bool LeadVehicle::CalculateLaneChangeProperty(
     } else if (turn_direction == TurnSignal::TURN_RIGHT &&
                pt_sl.l() - start_sl.l() < -0.5) {
       for (int j = *start_turn_index + 1; j <= i; ++j) {
-        if (!ego_iter->XYToSL(Vec2d(history_datas_[j].x, history_datas_[j].y), &pt_sl)) {
+        HistoryDate ddata = history_datas_[j];
+        if (!FLAGS_use_utm_coordinate) {
+          pnc::TransformLocalToVehicleCoord(
+              origin_.x(), origin_.y(), ego_heading_,
+              &ddata.x, &ddata.y, &ddata.theta);
+        }
+        if (!ego_iter->XYToSL(Vec2d(ddata.x, ddata.y), &pt_sl)) {
           continue;
         }
         if (pt_sl.l() - start_sl.l() < -0.1) {
           is_lane_change_ = true;
-          lane_change_start_point_ = reference_line_.GetReferencePoint(history_datas_[j].x, history_datas_[j].y);
+          lane_change_start_point_ = reference_line_.GetReferencePoint(ddata.x, ddata.y);
+          if (!FLAGS_use_utm_coordinate) {
+            double x = lane_change_start_point_.x();
+            double y = lane_change_start_point_.y();
+            double theta = lane_change_start_point_.theta();
+            pnc::TransformVehicleToLocalCoord(
+                origin_.x(), origin_.y(), ego_heading_,
+                &x, &y, &theta);
+            lane_change_start_point_.set_x(x);
+            lane_change_start_point_.set_y(y);
+            lane_change_start_point_.set_theta(theta);
+          }
           lane_change_direction_ = TurnSignal::TURN_RIGHT;
-          lane_id_before_lane_change_ = lane_id_;
+          lane_id_before_lane_change_ = ddata.lane_id;
           fist_time_lane_change_start_point_ = lane_change_start_point_;
           return true;
         }
@@ -1840,10 +2228,16 @@ bool LeadVehicle::IsLaneChangePointDeadth(
   }
 
   SLPoint lane_change_pt_sl, ego_sl;
-  if (!ego_iter->XYToSL(Vec2d(lane_change_start_point_.x(), 
-                              lane_change_start_point_.y()), 
-                        &lane_change_pt_sl) ||
-      !ego_iter->XYToSL(origin_, &ego_sl)) {
+  double x = lane_change_start_point_.x();
+  double y = lane_change_start_point_.y();
+  if (!FLAGS_use_utm_coordinate) {
+    pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
+                                      &x, &y);
+  }
+  if (!ego_iter->XYToSL(Vec2d(x, y), &lane_change_pt_sl) ||
+      !(FLAGS_use_utm_coordinate && ego_iter->XYToSL(origin_, &ego_sl) ||
+        !FLAGS_use_utm_coordinate &&
+            ego_iter->XYToSL(Vec2d(0.0, 0.0), &ego_sl))) {
     return true;
   }
 
@@ -2049,6 +2443,80 @@ void LeadVehicle::DrawDebugInfo() {
     chart_a->mutable_options()->mutable_y()->set_max(a_max);
     chart_a->mutable_options()->mutable_y()->set_label_string("acc(m/s2)");
   }  
+}
+
+void LeadVehicle::CheckIsOnHighway() {
+  constexpr double highway_speed_threshold_kph = 60.0;
+  constexpr double highway_speed_hysteresis_buffer_kph = 5.0;
+  double ego_speed = pnc::TruckStateProvider::speed();
+  if (is_on_highway_ && ego_speed < (highway_speed_threshold_kph -
+                                     highway_speed_hysteresis_buffer_kph) /
+                                        3.6) {
+    is_on_highway_ = false;
+  }
+  if (!is_on_highway_ && ego_speed > (highway_speed_threshold_kph +
+                                      highway_speed_hysteresis_buffer_kph) /
+                                         3.6) {
+    is_on_highway_ = true;
+  }
+  ADEBUG << "LeadVehicle, is_on_highway_: " << is_on_highway_;
+}
+
+bool LeadVehicle::IsNeedUseHistoryData(
+    const std::list<ReferenceLine>& reference_lines) {
+  if (FLAGS_use_leader_history_data) {
+    return true;
+  }
+
+  if (message_source_ == 2) {
+    return true;
+  }
+
+  // if (!is_on_highway_) {
+  //   return true;
+  // }
+
+  // double time_headway = CalculaterTimeHeadway();
+  // if (time_headway > 0.0 && time_headway < 10.0 ) {
+  //   return true;
+  // }
+
+  (void)reference_lines;
+  // bool is_on_ramp = false;
+  // for (const auto& reference_line : reference_lines) {
+  //   auto lane_type = reference_line.lane_type();
+  //   if (lane_type == pnc::LaneType::LAT_OFF_RAMP ||
+  //       lane_type == pnc::LaneType::LAT_ON_RAMP ||
+  //       lane_type == pnc::LaneType::LAT_CONNECT_RAMP) {
+  //     is_on_ramp = true;
+  //     break;
+  //   }
+  // }
+  // if (is_on_ramp) {
+  //   return true;
+  // }
+  return false;
+}
+
+double LeadVehicle::CalculaterTimeHeadway() {
+  double time_headway = 0.0;
+  double ego_speed = TruckStateProvider::speed();
+  double distance = 0.0;
+  if (!is_valided_ || ego_speed < pnc::kMathEpsilon) {
+    return time_headway;
+  }
+  double leader_x = current_localize_.x();
+  double leader_y = current_localize_.y();
+  double leader_heading = pnc::NormalizeAngle(current_localize_.theta());
+  pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
+                                      &leader_x, &leader_y, &leader_heading);
+  if (leader_x > 10.0 && std::fabs(leader_heading) < M_PI / 2.0) {
+    auto tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
+    distance = std::hypot(leader_x, leader_y) - length_ / 2.0 - tractor_config.wheel_base() - tractor_config.front_overhang_length();
+    time_headway = distance / ego_speed;
+  }
+  ADEBUG << "distance: " << distance << ", time_headway: " << time_headway;
+  return time_headway;
 }
 
 } // namespace planning

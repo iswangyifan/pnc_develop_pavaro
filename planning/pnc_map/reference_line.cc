@@ -74,6 +74,14 @@ const pnc::LaneType ReferenceLine::lane_type() const {
   return lane_type_;
 }
 
+const pnc::LaneMarkingQuality ReferenceLine::left_lane_marking_quality() const {
+  return left_lane_marking_quality_;
+}
+
+const pnc::LaneMarkingQuality ReferenceLine::right_lane_marking_quality() const {
+  return right_lane_marking_quality_;
+}
+
 const bool ReferenceLine::is_right_turn_lane() const {
   return is_right_turn_lane_;
 }
@@ -562,6 +570,66 @@ void ReferenceLine::DistanceToTurn(
   }
 }
 
+
+void ReferenceLine::DistanceToUTurn(
+    const double s, double* const distance) const {
+  *distance = std::numeric_limits<double>::max();
+  if (lane_type_section_.empty()) {
+    if (lane_type_ == pnc::LaneType::LAT_U_TURN_LANE) {
+      *distance = 0.0;
+    } else {
+      *distance = std::numeric_limits<double>::max();
+    }
+  } else {
+    for (const auto& lane_segs : lane_type_section_) {
+      if (lane_segs.second == pnc::LaneType::LAT_U_TURN_LANE) {
+        if (lane_segs.first.first + pnc::kMathEpsilon < s &&
+            lane_segs.first.second - pnc::kMathEpsilon > s) {
+          *distance = 0.0;
+        } else if (lane_segs.first.first - pnc::kMathEpsilon > s) {
+          *distance = lane_segs.first.first - s;
+        } else {
+          *distance = s - lane_segs.first.second;
+        }
+        // return;
+      }
+    }
+  }
+}
+
+void ReferenceLine::DistanceToUTurn(
+    const double s, 
+    std::vector<double>* const distance) const {
+  if (distance == nullptr) {
+    return;
+  }
+  distance->clear();
+
+  double dis = std::numeric_limits<double>::max();
+  if (lane_type_section_.empty()) {
+    if (lane_type_ == pnc::LaneType::LAT_U_TURN_LANE) {
+      dis = 0.0;
+    } else {
+      dis = std::numeric_limits<double>::max();
+    }
+    distance->push_back(dis);
+  } else {
+    for (const auto& lane_segs : lane_type_section_) {
+      if (lane_segs.second == pnc::LaneType::LAT_U_TURN_LANE) {
+        if (lane_segs.first.first + pnc::kMathEpsilon < s &&
+            lane_segs.first.second - pnc::kMathEpsilon > s) {
+          dis = 0.0;
+        } else if (lane_segs.first.first - pnc::kMathEpsilon > s) {
+          dis = lane_segs.first.first - s;
+        } else {
+          dis = s - lane_segs.first.second;
+        }
+        distance->push_back(dis);
+      }
+    }
+  }
+}
+
 void ReferenceLine::AddHdMapLaneIds(const std::string& lane_id) {
   hd_map_lane_ids_.emplace_back(lane_id);
 }
@@ -740,6 +808,16 @@ void ReferenceLine::set_left_lane_marking_type(
 void ReferenceLine::set_right_lane_marking_type(
     const pnc::LaneMarkingType& type) {
   right_lane_marking_type_ = type;
+}
+
+void ReferenceLine::set_left_lane_marking_quality(
+    const pnc::LaneMarkingQuality& quality) {
+  left_lane_marking_quality_ = quality;
+}
+
+void ReferenceLine::set_right_lane_marking_quality(
+    const pnc::LaneMarkingQuality& quality) {
+  right_lane_marking_quality_ = quality;
 }
 
 void ReferenceLine::set_restricted_lane_type(

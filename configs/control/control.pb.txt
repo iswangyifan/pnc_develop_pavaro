@@ -16,8 +16,17 @@ default_task_config: {
 default_task_config: {  
   task_type: STEER_ANGLE_OPTIMIZER
 }
+
 default_task_config: {  
   task_type: MPC_SL_OPTIMIZER
+}
+
+default_task_config: {  
+  task_type: LAT_CONTROLLER
+}
+
+default_task_config: {  
+  task_type: LON_CONTROLLER
 }
 
 truck_state_config {

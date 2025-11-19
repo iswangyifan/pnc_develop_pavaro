@@ -24,6 +24,7 @@ struct PlatooningRefLineProperty {
     LEADING_VEHICLE_LANE_CHANGE_PATH,
     PRECEDING_VEHICLE_CRUISE_PATH,
     PRECEDING_VEHICLE_LANE_CHANGE_PATH,
+    SOCIAL_VEHICLE_CRUISE_PATH,
   };
   PlatooningRefLineProperty() = default;
   PlatooningRefLineProperty(const Type& _type, const std::string& _virtual_id,
@@ -68,6 +69,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   const bool is_right_turn_lane() const;
   bool is_from_platooning_member() const;
   PlatooningRefLineProperty platoon_property() const;
+  const pnc::LaneMarkingQuality left_lane_marking_quality() const;
+  const pnc::LaneMarkingQuality right_lane_marking_quality() const;
 
   const std::vector<pnc::PathPoint>& reference_points() const;
   
@@ -132,6 +135,12 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
       const double s, 
       std::vector<double>* const distance) const;
 
+  void DistanceToUTurn(const double s, double* const distance) const;
+
+  void DistanceToUTurn(
+      const double s, 
+      std::vector<double>* const distance) const;
+
   void AddHdMapLaneIds(const std::string& lane_id);
 
   void AddHdMapLinkIds(const std::string& link_id);
@@ -186,6 +195,10 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   void set_left_lane_marking_type(const pnc::LaneMarkingType& type);
 
   void set_right_lane_marking_type(const pnc::LaneMarkingType& type);
+
+  void set_left_lane_marking_quality(const pnc::LaneMarkingQuality& quality);
+
+  void set_right_lane_marking_quality(const pnc::LaneMarkingQuality& quality);
 
   void set_restricted_lane_type(const pnc::RestrictedLaneType& type);
 
@@ -243,6 +256,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   pnc::LaneMarkingType left_lane_marking_type_;
   pnc::LaneMarkingType right_lane_marking_type_;
+  pnc::LaneMarkingQuality left_lane_marking_quality_;
+  pnc::LaneMarkingQuality right_lane_marking_quality_;
   pnc::RestrictedLaneType restricted_lane_type_;
   pnc::LaneOrder lane_order_;
   pnc::LaneType lane_type_;

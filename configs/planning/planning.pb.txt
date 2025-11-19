@@ -11,7 +11,7 @@ default_task_config: {
     check_time_on_same_direction: 5.0
     check_time_on_opposite_direction: 8.0
     lateral_shift_distance_min: 0.2
-    lateral_shift_distance_max: 0.5
+    lateral_shift_distance_max: 0.3
     safe_count: 20
     hold_on_direction_count: 5
     hold_on_distance_count: 5
@@ -30,7 +30,7 @@ default_task_config: {
     forward_check_min_distance: 40.0
     default_lane_width: 3.75
     safe_distance_of_pass_obstacle: 0.2
-    pass_obstacle_max_invade_to_nudge: 1.0
+    pass_obstacle_max_invade_to_nudge: 1.5
     adjacent_obstacle_threshold: 20.0
     ego_lane_check_distance_front_nudge_obstacle: 30.0
     front_check_distance_lane_borrow_direction: 30.0
@@ -40,7 +40,7 @@ default_task_config: {
     hold_on_cancle_count: 10
     hold_on_nudge_obstacle_count: 5
     check_lane_marker: false
-    space_time_headway: 1.0
+    space_time_headway: 0.6
     space_min_safe_dist: 5.0
     space_predicted_time: 2.0
   }
@@ -59,11 +59,11 @@ default_task_config: {
     adc_buff_coeff: 0.0
     obstacles_bound_lat_max: 8.0
     passible_buff: 0.6
-    pull_over_approach_lon_distance_adjust_factor: 1.0
+    pull_over_approach_lon_distance_adjust_factor: 1.5
     pull_over_road_edge_buffer: 0.5
     pull_over_obstacle_buffer: 5.0
     pull_over_lon_search_coeff: 1.5
-    pull_over_lat_search_coeff: 1.5
+    pull_over_lat_search_coeff: 1.4
     adc_bound_convergence_start_s: 30.0
     adc_bound_convergence_rate: 0.05
     nudge_front_distance: 40.0
@@ -163,7 +163,7 @@ default_task_config: {
     lane_change_weights {
       speed: 2.78
       weights {
-        l: 10.0
+        l: 3.0
         theta: 0.77284
         beta: 0.0
         kappa: 222400.0
@@ -173,37 +173,37 @@ default_task_config: {
     lane_change_weights {
       speed: 5.56
       weights {
-        l: 10.0
+        l: 3.0
         theta: 3.09136
         beta: 0.0
         kappa: 444800.0
-        dkappa: 2780000.0
+        dkappa: 8000000.0
       }
     }
     lane_change_weights {
       speed: 8.33
       weights {
-        l: 10.0
+        l: 3.0
         theta: 6.93889
         beta: 0.0
         kappa: 666400.0
-        dkappa: 55533333.0
+        dkappa: 350000000.0
       }
     }
     lane_change_weights {
       speed: 11.11
       weights {
-        l: 10.0
+        l: 3.2
         theta: 12.34321
         beta: 0.0
         kappa: 888800.0
-        dkappa: 222200000.0
+        dkappa: 522200000.0
       }
     }
     lane_change_weights {
       speed: 13.89
       weights {
-        l: 10.0
+        l: 4.0
         theta: 19.29321
         beta: 0.0
         kappa: 1111200.0
@@ -213,7 +213,7 @@ default_task_config: {
     lane_change_weights {
       speed: 16.67
       weights {
-        l: 10.0
+        l: 6.0
         theta: 485.256
         beta: 0.0
         kappa: 1333600.0
@@ -223,7 +223,7 @@ default_task_config: {
     lane_change_weights {
       speed: 19.44
       weights {
-        l: 10.0
+        l: 8.0
         theta: 734.664
         beta: 0.0
         kappa: 1555200.0
@@ -261,12 +261,12 @@ default_task_config: {
   st_graph_decider_config {
     enabled: true
     boundary_buffer_l: 0.6
-    max_centric_acceleration_limit: 1.0
+    max_centric_acceleration_limit: 1.5
     minimal_kappa: 0.00001
     lowest_speed: 0.0
     static_obs_nudge_speed_ratio: 0.8
     dynamic_obs_nudge_speed_ratio: 1.0
-    enable_nudge_slow_down: true
+    enable_nudge_slow_down: false
     enable_preview_speed_limit: true
     preveiw_speed_limit_delta_s: 30
     ignore_back_obstacle: true

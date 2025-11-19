@@ -108,13 +108,35 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
       AWARN << "obstacle ptr is nullptr.";
       continue;
     }
-    ADEBUG << "obstacle id: " << obstacle_ptr->id() 
+    ADEBUG << "obstacle id: " << obstacle_ptr->id()
            << " , x: " << obstacle_ptr->perception_obstacle().position().x()
            << " , y: " << obstacle_ptr->perception_obstacle().position().y()
            << " , v: " << obstacle_ptr->speed()
            << " , a: " << obstacle_ptr->acceleration()
-           << " , prediction trajectory size is: " 
+           << " , prediction trajectory size is: "
            << obstacle_ptr->trajectory().trajectory_point_size();
+
+    // oncoming obst
+    if (obstacle_ptr->speed() *
+            cos(obstacle_ptr->perception_obstacle().heading()) <
+        -1.0) {
+      if (obstacle_ptr->perception_obstacle().type() ==
+              pnc::PerceptionObstacle::VEHICLE &&
+          obstacle_ptr->perception_obstacle().position().x() >=
+              FLAGS_longitudinal_range_oncoming_vehicle) {
+        ADEBUG << "obstacle is oncoming vehicle, x: "
+               << obstacle_ptr->perception_obstacle().position().x();
+        continue;
+      } else if (obstacle_ptr->perception_obstacle().type() ==
+                     pnc::PerceptionObstacle::BICYCLE &&
+                 obstacle_ptr->perception_obstacle().position().x() >=
+                     (FLAGS_longitudinal_range_oncoming_vehicle / 3)) {
+        ADEBUG << "obstacle is oncoming bicycle, x: "
+               << obstacle_ptr->perception_obstacle().position().x();
+        continue;
+      }
+    }
+
     // if (st_graph_config_.ignore_back_obstacle() &&
     //     IgnoreBackObstacleInCurrentLane(obstacle_ptr)) {
     //   continue;
@@ -249,7 +271,15 @@ void StBoundaryMapper::GenerateStopStBoundary(
     stop_dist_buffer = FLAGS_longitudinal_safe_distance;
   }
   st_boundary.set_longitudinal_distance_buffer(stop_dist_buffer);
+  
+  if (LeadVehicle::Instance()->is_valided() &&
+      LeadVehicle::Instance()->obstacle_ptr() &&
+      obstacle_ptr->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+    st_boundary.set_is_leading_vehicle(true);
+  }
+
   obstacle_ptr->set_st_boundary(st_boundary);
+  
   ADEBUG << "Generate Stop StBoundary" << ", id: " << obstacle_ptr->id();
 }
 
@@ -374,6 +404,14 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
     for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
       const auto& obs_trajectory_point = obs_trajectory.trajectory_point(i);
       double traj_point_time = obs_trajectory_point.relative_time();
+      // ADEBUG << "traj_point_time: " << traj_point_time;
+      if (obstacle.perception_obstacle().type() ==
+              pnc::PerceptionObstacle::BICYCLE &&
+          obstacle.speed() * cos(obstacle.perception_obstacle().heading()) <
+              -1.0 &&
+          traj_point_time > 4.0) {
+        break;
+      }
       if (traj_point_time < -1.0) {
         continue;
       }
@@ -411,9 +449,45 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         continue;
       }
 
+      if (obstacle.speed() * cos(obstacle.perception_obstacle().heading()) <
+          -1.0) {
+        double angle_diff =
+            pnc::AngleDiff(obstacle.perception_obstacle().heading(),
+                           frame_->planning_start_point().path_point().theta());
+        // ADEBUG << "id: " << obstacle.id() << ", angle_diff: " << angle_diff;
+
+        if (angle_diff < M_PI * 0.9) {
+          auto obstacle_cur_ref_line =
+              reference_line_info_->path_decision()->Find(obstacle.id());
+          if (obstacle_cur_ref_line &&
+              reference_line_info_->reference_line().IsOnLane(
+                  obstacle_cur_ref_line->sl_boundary())) {
+            if (traj_point_time > 4.0) {
+              break;
+            }
+          }
+        }
+
+        double ego_speed = frame_->planning_start_point().v();
+        double ego_time = std::numeric_limits<double>::infinity();
+        if (ego_speed > pnc::TruckConfigProvider::GetConfig()
+                            .tractor_config()
+                            .max_abs_speed_when_stopped()) {
+          ego_time = (match_point.s() -
+                      frame_->planning_start_point().path_point().s()) /
+                     ego_speed;
+        }
+        // ADEBUG << "id: " << obstacle.id() << ", ego_time: " << ego_time
+        //                       << ", traj_point_time: " << traj_point_time;
+        const double time_buffer = 6.0;
+        if (ego_time > traj_point_time + time_buffer) {
+          continue;
+        }
+      }
+
       pnc::SLPoint obs_traj_sl_point;
-      reference_line_info_->reference_line().XYToSL(
-          {obs_traj_x, obs_traj_y}, &obs_traj_sl_point);
+      reference_line_info_->reference_line().XYToSL({obs_traj_x, obs_traj_y},
+                                                    &obs_traj_sl_point);
       ADEBUG << "obs_traj_s = " << obs_traj_sl_point.s() << " ; obs_traj_l = " << obs_traj_sl_point.l();
       static constexpr double kObstacleLateralValue = 1.5;
       if ((obstacle.maneuver_type() == ManeuverType::LEFT_CHANGE || 
@@ -436,7 +510,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           bool find_low = false;
           bool find_up = false;
           double backward_distance = -kMinSampleDistance;
-          double forward_distance = truck_config_.tractor_config().length() +
+          double forward_distance = truck_config_.tractor_config().length() + 
                                     obs_box.length();
           if (frame_->truck_state().trailer_jointed()) {
             forward_distance += truck_config_.trailer_config().length();
@@ -498,7 +572,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
           if (find_low && find_up) {
             lower_st_points->emplace_back(lower_s, traj_point_time);
             upper_st_points->emplace_back(upper_s, traj_point_time);
-            // ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s - lower_s: " << upper_s - lower_s;
+            // ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s, lower_s: " << upper_s << ", " << lower_s;
           }
           break;
         }
@@ -511,15 +585,16 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
 
 double StBoundaryMapper::CalculateBoxDistance(
     const pnc::PathPoint& path_point, const pnc::Box2d& obs_box) {
-
   double l_buffer = st_graph_config_.boundary_buffer_l();
   const pnc::Box2d& tractor_box = GenerateTractorBox(path_point, l_buffer);
   double distance = pnc::Box2d::AccurateDistance(tractor_box, obs_box);
+
   if (frame_->truck_state().trailer_jointed()) {
     const pnc::Box2d& trailer_box = GenerateTrailerBox(path_point, l_buffer);
     double dis_trailer = pnc::Box2d::AccurateDistance(trailer_box, obs_box);
     distance = std::fmin(distance, dis_trailer);
   }
+
   return distance;
 }
 
@@ -539,10 +614,9 @@ bool StBoundaryMapper::CheckOverlap(const pnc::PathPoint& path_point,
 //calcuate tractor's box
 pnc::Box2d StBoundaryMapper::GenerateTractorBox(
     const pnc::PathPoint& path_point, const double l_buffer) {
-  double l = truck_config_.tractor_config().back_edge_to_center() - 
-      truck_config_.tractor_config().back_overhang_length();
-  double center_x = path_point.x() + std::cos(path_point.theta()) * l;
-  double center_y = path_point.y() + std::sin(path_point.theta()) * l;
+  double rear_axle_to_center = truck_config_.tractor_config().rear_axle_to_center();
+  double center_x = path_point.x() + std::cos(path_point.theta()) * rear_axle_to_center;
+  double center_y = path_point.y() + std::sin(path_point.theta()) * rear_axle_to_center;
 
   return pnc::Box2d(center_x, center_y, path_point.theta(), 
                     truck_config_.tractor_config().length(), 
@@ -552,14 +626,13 @@ pnc::Box2d StBoundaryMapper::GenerateTractorBox(
 // calcuate trailer's box
 pnc::Box2d StBoundaryMapper::GenerateTrailerBox(
     const pnc::PathPoint& path_point, const double l_buffer) {
-  double l = truck_config_.tractor_rear_axle_to_hitch();
-  double hitch_x = path_point.x() - std::cos(path_point.theta()) * l;
-  double hitch_y = path_point.y() - std::sin(path_point.theta()) * l;
+  double tractor_rear_axle_to_hitch = truck_config_.tractor_rear_axle_to_hitch();
+  double hitch_x = path_point.x() - std::cos(path_point.theta()) * tractor_rear_axle_to_hitch;
+  double hitch_y = path_point.y() - std::sin(path_point.theta()) * tractor_rear_axle_to_hitch;
   
-  l = truck_config_.trailer_config().front_edge_to_center() - 
-      truck_config_.trailer_config().front_overhang_length();
-  double center_x = hitch_x - std::cos(path_point.theta_sub()) * l;
-  double center_y = hitch_y - std::sin(path_point.theta_sub()) * l;
+  double front_axle_to_center = truck_config_.trailer_config().front_axle_to_center();
+  double center_x = hitch_x - std::cos(path_point.theta_sub()) * front_axle_to_center;
+  double center_y = hitch_y - std::sin(path_point.theta_sub()) * front_axle_to_center;
 
   return pnc::Box2d(center_x, center_y, path_point.theta_sub(),
                     truck_config_.trailer_config().length(), 
@@ -994,14 +1067,16 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
       double lead_traj_y = lead_traj_point.path_point().y();
       auto match_point = pnc::PathMatcher::MatchToPath(
           path_data_.planned_path(), lead_traj_x, lead_traj_y);
-      // ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
+      // ADEBUG << "time: " << i * 0.5;
+      // ADEBUG << "match_point: " << ", " << match_point.x() << ", " << match_point.y();
       pnc::SLPoint lead_veh_traj_sl_point;
       pnc::TrajectoryPoint lead_vehicle_traj_point;
+      pnc::Vec2d lead_veh_xy(lead_traj_x, lead_traj_y);
       reference_line_info_->reference_line().XYToSL(
-        {lead_traj_x, lead_traj_y}, &lead_veh_traj_sl_point);
-        
-      // ADEBUG << "lead_traj_x, lead_traj_y: " << lead_traj_x << ", " << lead_traj_y;
-      // ADEBUG << "lead_s=" << lead_veh_traj_sl_point.s() << " lead_l=" << lead_veh_traj_sl_point.l();
+        lead_veh_xy, &lead_veh_traj_sl_point);
+      // ADEBUG << "reference_line().length(): " << reference_line_info_->reference_line().length();
+      // ADEBUG << "lead_traj_x, lead_traj_y: " << ", " << lead_traj_x << ", " << lead_traj_y;
+      // ADEBUG << "lead_s, lead_l: " << lead_veh_traj_sl_point.s() << ", " << lead_veh_traj_sl_point.l();
       lead_veh_traj_sl_point.set_l(kDoubleEpsilon);
       pnc::Vec2d xy;
       reference_line_info_->reference_line().SLToXY(lead_veh_traj_sl_point, &xy);
@@ -1009,9 +1084,9 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
       lead_vehicle_traj_point.mutable_path_point()->set_x(xy.x());
       lead_vehicle_traj_point.mutable_path_point()->set_y(xy.y());
       lead_vehicle_traj_point.mutable_path_point()->set_theta(lead_traj_point.path_point().theta());
-      // ADEBUG << "lead_vehicle_traj_point.x, pre_lead_vehicle_traj_point_x: " 
+      // ADEBUG << "lead_vehicle_traj_point(x, y): " 
       //        << lead_vehicle_traj_point.path_point().x() << ", "
-      //        << pre_lead_vehicle_traj_point_x;
+      //        << lead_vehicle_traj_point.path_point().y();
 
       // if (std::abs(lead_vehicle_traj_point.path_point().x()-pre_lead_vehicle_traj_point_x) < 5.0 &&
       //     LeadVehicle::Instance()->speed() > 16.67) {
@@ -1031,6 +1106,8 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
           return false;
         }
         distance = CalculateBoxDistance(path_point, obs_box);
+        // ADEBUG << "distance: " << distance;
+        // ADEBUG << "pt_s, path_point x: " << path_point.x();
         // ADEBUG << "The distance between path_point_s: " << pt_s
         //        << " and obs id: " << obstacle.id()
         //        << " 's trajectory point: " << i << " is: " << distance;
@@ -1063,14 +1140,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
                 find_low = true;
                 // ADEBUG << "lower path_point: "
                 //        << " traj_point_time: " << traj_point_time
-                //        << " x: " << path_point.x() << "  y: " << path_point.y()
-                //        << "  z: " << path_point.z()
-                //        << "  theta: " << path_point.theta()
-                //        << "  k: " << path_point.kappa()
-                //        << "  dk: " << path_point.dkappa()
-                //        << "  ddk: " << path_point.ddkappa()
-                //        << "  s: " << path_point.s()
-                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
+                //        << "  s: " << path_point.s();
               }
             }
             if (!find_up) {
@@ -1084,14 +1154,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
                 find_up = true;
                 // ADEBUG << "upper path_point: "
                 //        << " traj_point_time: " << traj_point_time
-                //        << " x: " << path_point.x() << "  y: " << path_point.y()
-                //        << "  z: " << path_point.z()
-                //        << "  theta: " << path_point.theta()
-                //        << "  k: " << path_point.kappa()
-                //        << "  dk: " << path_point.dkappa()
-                //        << "  ddk: " << path_point.ddkappa()
-                //        << "  s: " << path_point.s()
-                //        << "  theta_sub: " << path_point.theta_sub() << "\n";
+                //        << "  s: " << path_point.s();
               }
             }
           }
@@ -1099,11 +1162,12 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
           upper_s = lower_s + obs_box.length();
           upper_s = std::fmin(path_data_.TotalLength(), upper_s);
           upper_s = std::fmax(upper_s, lower_s);
-          if (upper_s >= path_data_.TotalLength()) {
+          if (upper_s > path_data_.TotalLength() + kDoubleEpsilon) {
             break;
           }
           if (find_low && find_up) {
-            ADEBUG << "traj_point_time: " << traj_point_time  << ", and upper_s, lower_s: " << upper_s << ", " << lower_s;
+            ADEBUG << "traj_point_time: " << traj_point_time
+                   << ", and upper_s, lower_s: " << upper_s << ", " << lower_s;
             lower_st_points->emplace_back(STPoint(lower_s, traj_point_time));
             upper_st_points->emplace_back(STPoint(upper_s, traj_point_time));
             pre_lead_vehicle_traj_point_x = lead_vehicle_traj_point.path_point().x();

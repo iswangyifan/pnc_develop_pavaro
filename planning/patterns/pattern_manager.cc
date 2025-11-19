@@ -6,9 +6,11 @@
 
 #include "patterns/autonomy/autonomy_pattern.h"
 #include "patterns/platoon/platoon_pattern.h"
+#include "patterns/l2_plus/level_two_plus_pattern.h"
 #include "common/planning_gflags/planning_gflags.h"
-#include "platoon/platoon_fsm.h"
+#include "pattern_fsm.h"
 #include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 #include "common/math/math_utils.h"
 #include "common/util/truck_helper.h"
 
@@ -34,13 +36,42 @@ void PatternManager::Update(Frame& frame) {
     AERROR << "calculate platoon states error";
   }
 
-  if (current_pattern_->pattern_type() != PatternType::PLATOON &&
-      PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
-    pattern_type = PatternType::PLATOON;
-  }
-  if (current_pattern_->pattern_type() == PatternType::PLATOON &&
-      PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
-    pattern_type = PatternType::AUTONOMY;
+  // if (current_pattern_->pattern_type() != PatternType::PLATOON &&
+  //     PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+  //   pattern_type = PatternType::PLATOON;
+  // }
+  // if (current_pattern_->pattern_type() == PatternType::PLATOON &&
+  //     PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+  //   pattern_type = PatternType::AUTONOMY;
+  // }
+
+  switch (current_pattern_->pattern_type()) {
+    case PatternType::AUTONOMY:
+      if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+        pattern_type = PatternType::PLATOON;
+      } else if (PatternFsm::Instance()->pattern_type() ==
+                 PatternType::L2_PLUS) {
+        pattern_type = PatternType::L2_PLUS;
+      }
+      break;
+    case PatternType::PLATOON:
+      if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+        pattern_type = PatternType::AUTONOMY;
+      } else if (PatternFsm::Instance()->pattern_type() ==
+                 PatternType::L2_PLUS) {
+        pattern_type = PatternType::L2_PLUS;
+      }
+      break;
+    case PatternType::L2_PLUS:
+      if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+        pattern_type = PatternType::PLATOON;
+      } else if (PatternFsm::Instance()->pattern_type() ==
+                 PatternType::AUTONOMY) {
+        pattern_type = PatternType::AUTONOMY;
+      }
+      break;
+    default:
+      break;
   }
 
   if (current_pattern_->pattern_type() != pattern_type) {
@@ -64,6 +95,11 @@ bool PatternManager::RegisterPatterns() {
     AERROR << "Register pattern PLATOON ERROR.";
     return false;
   }
+  if (!Pattern::LoadConfig(FLAGS_pattern_level_two_plus_config_file, 
+                           &pattern_config_map_[PatternType::L2_PLUS])) {
+    AERROR << "Register pattern L2_PLUS ERROR.";
+    return false;
+  }
   return true;
 }
 
@@ -76,6 +112,9 @@ std::unique_ptr<Pattern> PatternManager::CreatePattern(
       break;
     case PatternType::PLATOON:
       ptr.reset(new PlatoonPattern(pattern_config_map_[pattern_type], internal_));
+      break;
+    case PatternType::L2_PLUS:
+      ptr.reset(new LevelTwoPlusPattern(pattern_config_map_[pattern_type], internal_));
       break;
     default:
       return nullptr;
@@ -94,7 +133,8 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   const auto& cur_refrence_line_info = frame.GetCurrentReferenceLineInfo();
   const auto& leader_refence_line_info =
       frame.GetPlatoonLeaderReferenceLineInfo();
-  
+  const auto& social_vehicle_reference_line_info =
+      frame.GetSocialTargetVehicleReferenceLineInfo();
 
   auto* join_platoon_status = internal_->mutable_planning_status()
                                   ->mutable_platooning_status()
@@ -105,6 +145,59 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   join_platoon_status->set_front_bumper_distance(0.0);
   join_platoon_status->set_is_in_same_lane(true);
   join_platoon_status->set_has_blocking_obstacles(false);
+
+  if (!LeadVehicle::Instance()->is_valided() &&
+      TargetVehicle::Instance()->has_target_vehicle()) {
+    ADEBUG << "follow social target vehicle";
+    if (!social_vehicle_reference_line_info) {
+      ADEBUG << "social_vehicle_reference_line_info is empty";
+      return false;
+    }
+    pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+    pnc::PathPoint ego_pos;
+    ego_pos.set_x(truck_state.tractor_state().x());
+    ego_pos.set_y(truck_state.tractor_state().y());
+    ego_pos.set_theta(truck_state.tractor_state().heading());
+    pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
+    SLBoundary ego_tractor_sl_boundary;
+    double ego_end_s =
+        social_vehicle_reference_line_info->tractor_sl_boundary().end_s();
+    if (social_vehicle_reference_line_info->reference_line().GetSLBoundary(
+            ego_tractor_box, &ego_tractor_sl_boundary)) {
+      ego_end_s = ego_tractor_sl_boundary.end_s();
+    }
+    ADEBUG << "ego_end_s: " << ego_end_s;
+
+    auto target_obstacle = TargetVehicle::Instance()->target_vehicle_obstacle();
+    double target_start_s, target_end_s;
+    if (target_obstacle) {
+      pnc::Vec2d target_xy{
+          target_obstacle->perception_obstacle().position().x(),
+          target_obstacle->perception_obstacle().position().y()};
+      pnc::SLPoint target_sl;
+      social_vehicle_reference_line_info->reference_line().XYToSL(target_xy,
+                                                                  &target_sl);
+
+      SLBoundary target_sl_boundary;
+
+      if (social_vehicle_reference_line_info->reference_line().GetSLBoundary(
+              target_obstacle->bounding_box(), &target_sl_boundary)) {
+        target_start_s = target_sl_boundary.start_s();
+        target_end_s = target_sl_boundary.end_s();
+      } else {
+        double length = target_obstacle->perception_obstacle().length();
+        target_start_s = target_sl.s() + length / 2;
+        target_end_s = target_sl.s() - length / 2;
+      }
+    }
+    ADEBUG << "target_start_s: " << target_start_s
+           << ", target_end_s: " << target_end_s;
+    double inter_distance = target_start_s - ego_end_s;
+
+    join_platoon_status->set_front_bumper_distance(inter_distance);
+
+    return false;
+  }
 
   if (leader_refence_line_info) {
     reference_line_info = leader_refence_line_info;
@@ -190,15 +283,18 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   double ego_speed = truck_state.tractor_state().linear_velocity();
   double leader_speed = LeadVehicle::Instance()->speed();
   double speed_difference = (leader_speed - ego_speed) * 3.6;
-  double front_bumper_distance = leader_end_s - ego_end_s;
   double inter_distance = leader_start_s - ego_end_s;
+  if (ego_xy.x() > leader_xy.x()) {
+    inter_distance = leader_xy.x() - ego_xy.x();
+  }
+  ADEBUG << "ego_x: " << ego_xy.x() << ", leader_x: " << leader_xy.x();
 
   double time_headway = 0.0;
   if (ego_speed >= pnc::TruckConfigProvider::GetConfig()
                        .tractor_config()
                        .max_abs_speed_when_stopped()) {
     time_headway =
-        (leader_start_s - ego_end_s - FLAGS_default_following_safe_distance) /
+        (inter_distance - FLAGS_default_following_safe_distance) /
         ego_speed;
   }
   time_headway = std::max(0.0, time_headway);
@@ -237,7 +333,6 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   ADEBUG << "time_headway: " << time_headway
          << ", speed_difference: " << speed_difference
          << ", heading_difference: " << heading_difference
-         << ", front_bumper_distance: " << front_bumper_distance
          << ", inter_distance: " << inter_distance
          << ", is_in_same_lane: " << is_in_same_lane
          << ", has_blocking_obstacles: " << has_blocking_obstacles;

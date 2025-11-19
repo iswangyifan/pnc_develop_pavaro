@@ -28,6 +28,7 @@ class EmergencyStopStageRecenter : public Stage {
   private:
     bool first_enter_stage_ = true;
     std::shared_ptr<ReferenceLineInfo> target_reference_line_info_;
+    bool IsCurReferenceLineUsable(Frame* const frame);
 };
 
 } // namespace planning

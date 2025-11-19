@@ -102,6 +102,10 @@ class ControlNode : public apollo::os::computing::Component<> {
 
   // for control test
   deepway::control::TrajectoryGenerator trajectory_generator_;
+
+  double planning_time_ = 0.0;
+
+  std::mutex mutex_;
 };
 
 #endif  // CONTROL_INTERFACE_ROS_CONTROL_NODE_H_

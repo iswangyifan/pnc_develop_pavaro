@@ -6,7 +6,7 @@
 
 #include "object_decision.pb.h"
 #include "common/planning_gflags/planning_gflags.h"
-#include "platoon/platoon_fsm.h"
+#include "patterns/pattern_fsm.h"
 
 namespace deepway {
 namespace planning {
@@ -37,15 +37,15 @@ bool PathDecider::Process(
     return false;
   }
 
-  if (internal_->planning_status().platooning_status().pattern_type() !=
-          PatternType::PLATOON ||
-      internal_->planning_status().platooning_status().platoon_mode() !=
-          PlatoonMode::FOLLOW_MODE) {
-    // reference_line_short stop wall
-    if (AddReferencelineEndStop(frame, reference_line_info) == -1) {
-      AERROR << "Creation of refernce_line_end_stop wall is failed ";
-    }
-  }
+  // if (internal_->planning_status().platooning_status().pattern_type() !=
+  //         PatternType::PLATOON ||
+  //     internal_->planning_status().platooning_status().platoon_mode() !=
+  //         PlatoonMode::FOLLOW_MODE) {
+  //   // reference_line_short stop wall
+  //   if (AddReferencelineEndStop(frame, reference_line_info) == -1) {
+  //     AERROR << "Creation of refernce_line_end_stop wall is failed ";
+  //   }
+  // }
 
   // path_end_stop wall
   if (blocking_obstacle_id.empty()) {
@@ -127,20 +127,41 @@ bool PathDecider::MakeStaticObstacleDecision(
       // STOP decision
       continue;
     }
+    if (internal_->planning_status().scenario_status().stage_type() ==
+            pnc::StageType::PLATOON_FOLLOW_STAGE &&
+        LeadVehicle::Instance()->is_valided()) {
+      pnc::Vec2d leader_xy{LeadVehicle::Instance()->current_path_point().x(),
+                           LeadVehicle::Instance()->current_path_point().y()};
+      pnc::SLPoint leader_sl;
+      reference_line_info_->reference_line().XYToSL(leader_xy, &leader_sl);
+      const double back_axel_to_front_edge =
+          pnc::TruckConfigProvider::GetConfig()
+              .tractor_config()
+              .front_overhang_length() +
+          pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+      if (obstacle->sl_boundary().start_s() >
+          leader_sl.s() + back_axel_to_front_edge) {
+        ADEBUG << "obstacle is beyond leading vehicle, ignore";
+        continue;
+      }
+    }
+
     if (obstacle->id() == blocking_obstacle_id) {
       // Add stop decision
       ADEBUG << "blocking obstacle id is: " << blocking_obstacle_id;
-      ObjectDecisionType object_decision;
-      *object_decision.mutable_stop() = GenerateObjectStopDecision(*obstacle);
-      ADEBUG << "stop distance is: "
-             << object_decision.mutable_stop()->distance_m();
-      ADEBUG << "stop point coordinate (x, y) = ("
-             << object_decision.mutable_stop()->mutable_stop_point()->x()
-             << " ,"
-             << object_decision.mutable_stop()->mutable_stop_point()->y()
-             << ")";
-      path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
-      continue;
+      if (obstacle->sl_boundary().start_s() > truck_front_s) {
+        ObjectDecisionType object_decision;
+        *object_decision.mutable_stop() = GenerateObjectStopDecision(*obstacle);
+        ADEBUG << "stop distance is: "
+               << object_decision.mutable_stop()->distance_m();
+        ADEBUG << "stop point coordinate (x, y) = ("
+               << object_decision.mutable_stop()->mutable_stop_point()->x()
+               << " ,"
+               << object_decision.mutable_stop()->mutable_stop_point()->y()
+               << ")";
+        path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
+        continue;
+      }
     }
 
     // IGNORE by default and if obstacle is not in path s at all.
@@ -249,11 +270,16 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
     AERROR << "planned path is empty.";
     return false;
   }
+  double lead_vehicle_stop_speed_thres = 0.3;
+  double leader_acc = LeadVehicle::Instance()->acceleration();
+  if (leader_acc < 0.1) {
+    lead_vehicle_stop_speed_thres = 0.8;
+  }
   ADEBUG << "lead vehicle speed: " << LeadVehicle::Instance()->speed()
+         << ", lead vehicle acc: " << LeadVehicle::Instance()->acceleration()
          << ", stop speed: "
-         << truck_config_.tractor_config().max_abs_speed_when_stopped();
-  if (LeadVehicle::Instance()->speed() <
-          truck_config_.tractor_config().max_abs_speed_when_stopped()) {
+         << lead_vehicle_stop_speed_thres;
+  if (LeadVehicle::Instance()->speed() < lead_vehicle_stop_speed_thres) {
     ADEBUG << "lead vehicle is stopped, speed: "
            << LeadVehicle::Instance()->speed();
     SLBoundary leader_sl_boundary;
@@ -268,7 +294,8 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
     const double half_width = truck_config_.tractor_config().width() / 2.0;
     double min_nudge_l =
         half_width + config_.path_decider_config().static_obstacle_buffer();
-    if (leader_sl_boundary.start_s() >= ego_front_s &&
+    constexpr double buffer = -5.0;
+    if (leader_sl_boundary.start_s() >= ego_front_s + buffer &&
         leader_sl_boundary.end_l() >= curr_l - min_nudge_l &&
         leader_sl_boundary.start_l() <= curr_l + min_nudge_l) {
       ADEBUG << "make lead vehicle stop decision";

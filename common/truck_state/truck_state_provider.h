@@ -57,11 +57,13 @@ class TruckStateProvider {
   static const double trailer_x();
   static const double trailer_y();
   static const double trailer_heading();
-  static const double GetComfortableAcceleration(const bool is_fully_loaded);
+  static const double GetComfortableAcceleration();
   static const double GetMaxAcceleration();
   static const double GetMaxDeceleration();
 
   static bool UpdateMaxDeceleration(const double value);
+
+  static bool UpdateVehicleMass(const double mass);
 
  private:
   static bool ConstructFromLocalization(

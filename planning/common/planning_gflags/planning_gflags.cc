@@ -26,7 +26,10 @@ DEFINE_string(pattern_autonomy_config_file,
     "vehicle autonomy pattern config file.");
 DEFINE_string(pattern_platoon_config_file, 
     "configs/planning/patterns/platoon_pattern_config.pb.txt", 
-    "plattern pattern config file.");
+    "platoon pattern config file.");
+DEFINE_string(pattern_level_two_plus_config_file, 
+    "configs/planning/patterns/level_two_plus_pattern_config.pb.txt", 
+    "l2 plus pattern config file.");
 
 // scenario config file
 DEFINE_string(scenario_lane_follow_config_file, 
@@ -41,6 +44,24 @@ DEFINE_string(scenario_platoon_config_file,
 DEFINE_string(scenario_interactive_config_file, 
     "configs/planning/scenarios/interactive_scenario_config.pb.txt", 
     "interactive scenario config file.");
+DEFINE_string(scenario_emergency_pull_over_config_file,
+              "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
+              "emergency pull over scenario config file.");
+DEFINE_string(scenario_emergency_stop_config_file,
+              "configs/planning/scenarios/emergency_stop_config.pb.txt",
+              "emergency stop scenario config file.");
+DEFINE_string(
+    scenario_vehicle_follow_config_file,
+    "configs/planning/scenarios/vehicle_follow_scenario_config.pb.txt",
+    "vehicle follow scenario config file.");
+DEFINE_string(
+    scenario_adaptive_cruise_config_file,
+    "configs/planning/scenarios/adaptive_cruise_scenario_config.pb.txt",
+    "adaptive cruise scenario config file.");
+DEFINE_string(
+    scenario_integrated_cruise_config_file,
+    "configs/planning/scenarios/integrated_cruise_scenario_config.pb.txt",
+    "integrated cruise scenario config file.");
 
 // scenario condition
 DEFINE_double(ramp_in_distance_threshold, 1500.0, 
@@ -49,12 +70,6 @@ DEFINE_double(ramp_out_distance_threshold, 1700.0,
     "Distance when out from RoadChange scenario.");
 DEFINE_double(ramp_near_distance_threshold, 500.0, 
     "Distance when judge extremely close to change point in RoadChange scenario.");
-DEFINE_string(scenario_emergency_pull_over_config_file,
-              "configs/planning/scenarios/emergency_pull_over_config.pb.txt",
-              "emergency pull over scenario config file.");
-DEFINE_string(scenario_emergency_stop_config_file,
-              "configs/planning/scenarios/emergency_stop_config.pb.txt",
-              "emergency stop scenario config file.");
 
 // lane decider default config file
 DEFINE_string(lane_decider_default_config_file,
@@ -171,6 +186,8 @@ DEFINE_double(longitudinal_safe_distance, 5,
               ", longitudinal safe distance, unit: m.");
 DEFINE_double(longitudinal_follow_time_gap, 2.5,
               "longitudinal time gap between vehicles in follow, unit: s.");
+DEFINE_double(longitudinal_follow_time_gap_tolerance, 0.5,
+              "longitudinal time gap tolerance between vehicles in follow, unit: s.");
 DEFINE_double(temparory_stop_time_for_epb_threshold, 120, 
               "temparory stop time threshold time for epb");
 DEFINE_double(temparory_stop_time_for_emergency_light_threshold, 20, 
@@ -192,12 +209,28 @@ DEFINE_bool(use_lane_level_routing, true, "use lane level routing");
 DEFINE_double(default_following_safe_distance, 10.0, "default following safe diatance, m");
 DEFINE_double(min_following_time_headway, 0.6, "min following time headway, s");
 DEFINE_double(max_following_time_headway, 3.0, "max following time headway, s");
-DEFINE_bool(use_leader_history_data, false, "use leader history trajectory");
+DEFINE_bool(use_leader_history_data, true, "use leader history trajectory");
+DEFINE_bool(use_quintic_curve_for_leader_vehicle, true, "use quintic curve for leader vehicle");
+DEFINE_bool(prioritize_follow_leader_reference_line_in_platoon, true, "prioritize following leader vehicle reference line in platoon pattern");
+DEFINE_bool(prioritize_follow_social_vehicle_in_autonomy, true, "prioritize following social vehicle in autonomy pattern");
+DEFINE_double(leader_vehicle_center_to_tractor_back_axle_distance, 2.535, "leader vehicle's center to tractor back axle distance, m. Mainly depends on the length of its trailer");
+
+// social vehicle following
+DEFINE_bool(force_follow_social_vehicle, false, "force follow social vehicle");
+DEFINE_bool(use_lane_center_line_follow_social_vehicle, false, "use lane center line to generate target vehicle following reference line");
+DEFINE_bool(enable_trajectory_stitcher_for_vehicle_follow, true, "enable trajectory stitcher for vehicle follow");
+DEFINE_bool(enable_vehicle_follow_scenario, true, "enable vehicle follow scenario");
+DEFINE_bool(use_target_vehicle_history_data, false, "use target vehicle's history trajectory");
+
+DEFINE_bool(set_current_lane_mark_invalid, false, "set current lane mark invalid");
 
 // mass
 DEFINE_bool(is_fully_loaded, false, "Is the vehicle fully loaded?");
 
 // traffic light
 DEFINE_bool(drive_off_must_see_green_light, true, "if stopped at red light, vehicle must see green light before drive off");
+
+DEFINE_double(longitudinal_range_oncoming_vehicle, 50.0, "the longitudinal range of oncoming vehicle");
+
 }  // namespace planning
 } // namesapce deepway

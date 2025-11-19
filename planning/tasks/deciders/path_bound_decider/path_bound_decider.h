@@ -28,26 +28,36 @@ class PathBoundDecider : public Task {
     size_t start_idx;
     size_t end_idx;
     std::string obstacle_id;
+    double start_l;
+    double end_l;
     std::vector<ObstacleBoundSection> obs_bounds;
 
     ObstacleBoundSection() = default;
 
     ObstacleBoundSection(
         const size_t input_start_idx, const size_t input_end_idx,
-        const std::string& input_id) {
+        const std::string& input_id, 
+        const double input_start_l,
+        const double input_end_l) {
       start_idx = input_start_idx;
       end_idx = input_end_idx;
       obstacle_id = input_id;
+      start_l = input_start_l;
+      end_l = input_end_l;
       obs_bounds.clear();
     }
 
     ObstacleBoundSection(
         const size_t input_start_idx, const size_t input_end_idx,
         const std::string& input_id,
+        const double input_start_l,
+        const double input_end_l,
         const std::vector<ObstacleBoundSection>& input_obs_bounds) {
       start_idx = input_start_idx;
       end_idx = input_end_idx;
       obstacle_id = input_id;
+      start_l = input_start_l;
+      end_l = input_end_l;
       obs_bounds = input_obs_bounds;
     }
 
@@ -56,6 +66,8 @@ class PathBoundDecider : public Task {
       end_idx = other.end_idx;
       obstacle_id = other.obstacle_id;
       obs_bounds = other.obs_bounds;
+      start_l = other.start_l;
+      end_l = other.end_l;
     }
 
     ObstacleBoundSection(
@@ -64,6 +76,8 @@ class PathBoundDecider : public Task {
       start_idx = other.start_idx;
       end_idx = other.end_idx;
       obstacle_id = other.obstacle_id;
+      start_l = other.start_l;
+      end_l = other.end_l;
       obs_bounds = input_obs_bounds;
     }
   };
@@ -330,6 +344,13 @@ class PathBoundDecider : public Task {
   void SmoothPathBound(PathBound* const path_bound);
 
   bool IsADCInRightTurn();
+
+  void PostProcessBound(
+      std::vector<std::pair<double, double>>* const lane_bounds,
+      std::vector<std::pair<double, double>>* const obstacle_bounds);
+
+  void AddLaneBoundBufferWhenLaneChangeFollowLeadVehicle(
+      double* const left_buffer, double* const right_buffer);
 
  private:
   double adc_frenet_s_ = 0.0;

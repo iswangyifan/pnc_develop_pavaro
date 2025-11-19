@@ -35,6 +35,8 @@ class LaneDecider {
 
   bool PlatooningProcess(Frame* const frame);
 
+  bool VehicleFollowProcess(Frame* const frame);
+
  private:
   bool LaneDeciderInit(Frame* const frame);
 
@@ -62,11 +64,13 @@ class LaneDecider {
 
   bool PreDecisionForPullOver(LaneChangeDirection* const direction);
       
-  bool CheckCurReferencelineShort(LaneChangeDirection* direction);
+  bool CheckCurReferencelineShort(Frame* const frame,
+                                  LaneChangeDirection* direction);
 
   bool CheckCurReferencelineShort();
 
-  bool CheckCurrentLaneDeath(LaneChangeDirection* const direction);
+  bool CheckCurrentLaneDeath(Frame* const frame,
+                             LaneChangeDirection* const direction);
 
   bool CheckCurrentLaneEmergency(LaneChangeDirection* const direction);
 
@@ -116,6 +120,9 @@ class LaneDecider {
 
   bool CheckLaneChangeEnd(Frame* const frame);
 
+  bool CheckRightLaneHasStaticObst(Frame* const frame,
+                                   const double obstacle_lon_position);
+
   bool CheckLongTimeOnNonRightRoad(
       Frame* const frame, LaneChangeDirection* const direction);
 
@@ -123,6 +130,9 @@ class LaneDecider {
                                     LaneChangeDirection* const direction);
 
   void CheckOnRecommendedLane(Frame* const frame);
+
+  bool CheckLaneChangeForTrafficLight(Frame* const frame,
+                                      LaneChangeDirection* const direction);
 
   void CheckLaneOrder();
 
@@ -143,6 +153,18 @@ class LaneDecider {
   bool CheckPlatoonInSameLane(Frame* const frame);
 
   bool IsChangeSuccessByFrontBumperPos(const LaneChangeDirection& direction);
+
+  void SelectPlatoonCruisingRefLine(
+      const std::shared_ptr<ReferenceLineInfo>& cur_ref_line,
+      const std::shared_ptr<ReferenceLineInfo>& leader_ref_line,
+      const bool& prioritize_follow_leader,
+      std::list<std::shared_ptr<ReferenceLineInfo>>* ref_line_list);
+
+  void FindLeaderTargetLaneId();
+
+  bool IsADCInRightTurn(Frame* const frame);
+
+  bool IsInUTurn();
 
   void DirectionDebugLog(const LaneChangeDirection& direction) const;
 
@@ -180,6 +202,11 @@ class LaneDecider {
   int left_left_lane_back_obs_index_ = -1;
   int right_right_lane_front_obs_index_ = -1;
   int right_right_lane_back_obs_index_ = -1;
+
+  std::vector<int> left_lane_obs_indexes_;
+  std::vector<int> left_left_lane_obs_indexes_;
+  std::vector<int> right_lane_obs_indexes_;
+  std::vector<int> right_right_lane_obs_indexes_;
 
   float current_lane_closest_obs_dist_front_;
   float current_lane_closest_obs_dist_back_;
@@ -219,6 +246,14 @@ class LaneDecider {
   bool reckless_lane_change_ = false;
   bool is_on_highway_ = false;
   static std::deque<uint8_t> has_low_speed_obst_queue_;
+  
+  bool is_leader_lane_change_ = false;
+  bool prioritize_follow_leader_ = false;
+  std::string leader_target_lane_id_ = "";
+  int space_satisfied_counter_ = 0;
+  LaneChangeStatus::Status last_lane_change_status_ = LaneChangeStatus::LANE_FOLLOW;
+
+  bool lane_change_for_traffic_light_ = false;
 };
 
 }  // namespace planning

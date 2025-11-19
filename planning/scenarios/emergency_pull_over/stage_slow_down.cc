@@ -7,6 +7,8 @@
 #include "common/time/time.h"
 #include "common/logger/logger.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -22,7 +24,19 @@ EmergencyPullOverStageSlowDown::EmergencyPullOverStageSlowDown(
 Stage::Status EmergencyPullOverStageSlowDown::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto reference_line_info = frame->GetCurrentReferenceLineInfo();
+  if (reference_line_info == nullptr) {
+    if (LeadVehicle::Instance()->is_valided() &&
+        frame->GetPlatoonLeaderReferenceLineInfo()) {
+      reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+    } else if (TargetVehicle::Instance()->has_target_vehicle() &&
+               frame->GetSocialTargetVehicleReferenceLineInfo()) {
+      reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
+    } else {
+      AERROR << "Current ref line is nullptr";
+      return Stage::Status::ERROR;
+    }
+  }
 
   const double target_slow_down_speed =
       scenario_config_->emergency_pull_over_config().target_slow_down_speed();

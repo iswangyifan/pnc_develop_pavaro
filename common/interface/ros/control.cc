@@ -25,6 +25,18 @@ void ControlConversion(const control_msgs::msg::Control& msg,
   proto->set_decelerate_isvalid(msg.decelerate_isvalid());
   proto->set_steering_isvalid(msg.steering_isvalid());
 
+  switch (msg->parking_brake) {
+    case 1:
+      proto->set_parking_brake(pnc::EpbRequest::APPLY);
+      break;
+    case 2:
+      proto->set_parking_brake(pnc::EpbRequest::RELEASE);
+      break;
+    default:
+      proto->set_parking_brake(pnc::EpbRequest::INVALID);
+      break;
+  }
+
   // gear
   switch (msg.gear_position()) {
     case chassis_msgs::msg::ChassisInfo::GEAR_UNKNOWN:
@@ -97,12 +109,23 @@ void ControlConversion(const control::ControlCommand& proto,
       break;
   }
 
-  msg->set_horn_request(proto.vehicle_body_control().horn());
-  msg->set_emergency_light(proto.vehicle_body_control().emergency_light());
-  msg->set_standstill_brake(proto.vehicle_body_control().temporary_stop_request());
-  msg->set_parking_brake(proto.vehicle_body_control().epb_request());
+  msg->horn_request = proto.vehicle_body_control().horn();
+  msg->emergency_light = proto.vehicle_body_control().emergency_light();
+  msg->standstill_brake = proto.vehicle_body_control().temporary_stop_request();
 
   msg->set_emergency_brake_flag(proto.emergency_brake_flag());
+
+  switch (proto.vehicle_body_control().epb_request()) {
+    case pnc::EpbRequest::APPLY:
+      msg->parking_brake = 1;
+      break;
+    case pnc::EpbRequest::RELEASE:
+      msg->parking_brake = 2;
+      break;
+    default:
+      msg->parking_brake = 0;
+      break;
+  }
 
   // gear
   switch (proto.gear()) {
@@ -393,6 +416,18 @@ void ControlConversion(const std::shared_ptr<control_msgs::msg::Control>& msg_pt
   proto->set_wheel_torque_isvalid(msg_ptr->wheel_torque_isvalid());
   proto->set_decelerate_isvalid(msg_ptr->decelerate_isvalid());
   proto->set_steering_isvalid(msg_ptr->steering_isvalid());
+
+  switch (msg.parking_brake) {
+    case 1:
+      proto->set_parking_brake(pnc::EpbRequest::APPLY);
+      break;
+    case 2:
+      proto->set_parking_brake(pnc::EpbRequest::RELEASE);
+      break;
+    default:
+      proto->set_parking_brake(pnc::EpbRequest::INVALID);
+      break;
+  }
 
   // gear
   switch (msg_ptr->gear_position()) {

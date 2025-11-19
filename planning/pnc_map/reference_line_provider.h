@@ -94,11 +94,13 @@ class ReferenceLineProvider {
 
   bool SmoothRefrenceLine(
       const bool is_right_turn_lane,
+      const bool is_u_turn_lane,
       std::vector<PathPoint>* const path_points);
 
   void SmoothPointsSample(
       const std::vector<PathPoint>& path_points,
       const bool is_right_turn_lane,
+      const bool is_u_turn_lane,
       std::vector<double>* const s_vec,
       std::vector<double>* const x_vec,
       std::vector<double>* const y_vec);
@@ -120,6 +122,8 @@ class ReferenceLineProvider {
       ReferenceLine* const reference_line);
 
   bool IsRightTurnLane(const LaneInfo& lane_info);
+
+  bool IsUTurnLane(const LaneInfo& lane_info);
 
   bool CheckLaneIdMatched(const std::shared_ptr<pnc::Routing>& routing,
                           const std::vector<std::string>& lane_ids);

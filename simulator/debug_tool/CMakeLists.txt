@@ -3,6 +3,7 @@ project(debug_tool_package)
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -pthread -std=c++14")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
+set(CMAKE_BUILD_TYPE "Release")
 
 # Default to C99
 if(NOT CMAKE_C_STANDARD)
@@ -68,6 +69,27 @@ find_package(tf2 REQUIRED)
 #find_package(rviz_2d_overlay_msgs REQUIRED)
 #find_package(tf2_geometry_msgs REQUIRED)
 #find_package(rclcpp_components REQUIRED)
+# find_package(absl REQUIRED)
+find_package(logutility REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(common_msgs REQUIRED)
+find_package(chart_msgs REQUIRED)
+find_package(chassis_msgs REQUIRED)
+find_package(control_msgs REQUIRED)
+find_package(localization_msgs REQUIRED)
+find_package(perception_em_msgs REQUIRED)
+find_package(planning_msgs REQUIRED)
+find_package(routing_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(perception_nn_msgs REQUIRED)
+find_package(rviz_2d_overlay_msgs REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(rclcpp_components REQUIRED)
+
+find_package(calibration_msgs REQUIRED)
+
+include_directories(${Python3_INCLUDE_DIRS})
 
 #find_package(calibration_msgs REQUIRED)
 

@@ -27,13 +27,18 @@ Stage::Status PlatoonAutonomousFollowStage::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
   bool lane_decider_status = lane_decider_ptr_->PlatooningProcess(frame);
-  if(!lane_decider_status) {
+  ADEBUG << "lane_decider_status: " << lane_decider_status;
+  if (!lane_decider_status) {
+    if (IsCurrentStageFinished(frame)) {
+      return FinishStage();
+    }
     return Stage::Status::ERROR;
   }
   auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
   const double now_time = frame->planning_start_time();
   for (auto& reference_line_info : reference_line_infos) {
     bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
+    ADEBUG << "PlatoonAutonomousFollowStage, status: " << status;
     if (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE && 
         !status) {
       ADEBUG << "update status lane_change to lane_follow";
@@ -44,15 +49,20 @@ Stage::Status PlatoonAutonomousFollowStage::Process(
       AERROR << "Counld not get planned trajectory";
       continue;
     }
+
+    if (IsCurrentStageFinished(frame)) {
+      return FinishStage();
+    }
+
     if (status) {
       bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
       if (!lane_break_decider_status) {
         return Stage::Status::ERROR;
       }
-      if (internal_->planning_status().lane_change_status().status() ==
-              LaneChangeStatus::LANE_FOLLOW && CheckPlatoonInSameLane(frame)) {
-        return FinishStage();
-      }
+      // if (internal_->planning_status().lane_change_status().status() ==
+      //         LaneChangeStatus::LANE_FOLLOW && CheckPlatoonInSameLane(frame)) {
+      //   return FinishStage();
+      // }
       return Stage::Status::PROCESSING;
     } else {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
@@ -75,6 +85,31 @@ void PlatoonAutonomousFollowStage::UpdateStatus(
   lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
 }
 
+bool PlatoonAutonomousFollowStage::IsCurrentStageFinished(Frame* const frame) {
+  bool is_current_lane_valid = frame->IsCurrentLaneMarkingValid();
+  ADEBUG << "is_current_lane_valid: " << is_current_lane_valid;
+  if (!is_current_lane_valid) {
+    return true;
+  }
+
+  if (!IsCurReferenceLineUsable(frame)) {
+    return true;
+  }
+
+  if (frame->GetIptsFuncModeReq() ==
+      pnc::VehicleBodyInfo::IptsFuncModeReq::
+          VehicleBodyInfo_IptsFuncModeReq_TRAJ_FOLLOW) {
+    return true;
+  }
+
+  if (LeadVehicle::Instance()->current_turn_signal() !=
+      pnc::TurnSignal::TURN_NONE) {
+    return true;
+  }
+
+  return false;
+}
+
 bool PlatoonAutonomousFollowStage::CheckPlatoonInSameLane(Frame* const frame) {
   bool is_in_same_lane = false;
   std::string leader_lane_id = LeadVehicle::Instance()->is_valided()
@@ -82,7 +117,7 @@ bool PlatoonAutonomousFollowStage::CheckPlatoonInSameLane(Frame* const frame) {
                                    : "";
   const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
   if (cur_refrence_line_info) {
-    if (leader_lane_id == cur_refrence_line_info->reference_line().id()) {
+    if (leader_lane_id == "" || leader_lane_id == cur_refrence_line_info->reference_line().id()) {
       is_in_same_lane = true;
     } else {
       if (RoadTopologyHelper::Instance()->IsOverlap(
@@ -92,6 +127,47 @@ bool PlatoonAutonomousFollowStage::CheckPlatoonInSameLane(Frame* const frame) {
     }
   }
   return is_in_same_lane;
+}
+
+bool PlatoonAutonomousFollowStage::IsCurReferenceLineUsable(Frame* const frame) {
+  auto planning_start_point = frame->planning_start_point();
+  auto cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
+  if (!cur_ref_line_info) {
+    return false;
+  }
+  pnc::SLPoint start_sl;
+  cur_ref_line_info->reference_line().XYToSL(
+      pnc::Vec2d(planning_start_point.path_point().x(),
+                 planning_start_point.path_point().y()),
+      &start_sl);
+
+  constexpr double front_length_thres = 10.0;
+  double front_length =
+      cur_ref_line_info->reference_line().reference_points().back().s() -
+      start_sl.s();
+  if (front_length < front_length_thres) {
+    ADEBUG << "Cur ref line is short, front_length is " << front_length
+           << ", shorter than " << front_length_thres;
+    return false;
+  }
+
+constexpr double lateral_offset_thres = 3.5;
+  if (std::fabs(start_sl.l()) > lateral_offset_thres) {
+    ADEBUG << "Lateral offset to cur ref line is " << start_sl.l()
+           << ", larger than " << lateral_offset_thres;
+    return false;
+  }
+  constexpr double longi_offset_thres = 5.0;
+  if (start_sl.s() < cur_ref_line_info->reference_line()
+                       .reference_points().front().s() - longi_offset_thres ||
+      start_sl.s() > cur_ref_line_info->reference_line()
+                       .reference_points().back().s() + longi_offset_thres) {
+    ADEBUG << "Longi offset to cur ref line is larger than "
+           << longi_offset_thres;
+    return false;
+  }
+
+  return true;
 }
 
 Stage::Status PlatoonAutonomousFollowStage::FinishStage() {

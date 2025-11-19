@@ -29,6 +29,10 @@ class AutonomyPattern : public Pattern {
 
   Status Process(
       Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
+
+ private:
+  bool IsCurReferenceLineUsable(Frame* const frame);
+  int emergency_counter_ = 0;
 };
 
 } // namespace planning

@@ -23,15 +23,16 @@ traffic_efficiency_ratio: 1.2
 ego_speed_limit_lane_change: 25 
 min_dis_thr: 20
 max_dis_thr: 140
-enable_lane_change: false
+enable_lane_change: true
 enable_lane_change_ego_speed: true
 enable_lane_change_reference_line_short: true
-enable_lane_change_non_right_road: true
+enable_lane_change_non_right_road: false
 enable_lane_change_static_obstacle: true
-enable_lane_change_low_speed_obstacle: true
+enable_lane_change_low_speed_obstacle: false
 enable_lane_change_away_death_lane: true
 enable_lane_change_away_emergency_lane: true
 enable_lane_change_recommended_lane: true
+enable_lane_change_traffic_light: false
 prepare_speed_lower_factor: {
   highway: 0.8
   city: 0.4
@@ -98,7 +99,7 @@ space_min_safe_dist: {
 }
 space_predicted_time_prepare: 5.0
 space_predicted_time_lane_change: 5.0
-highway_speed_threshold_kph: 52.0 
+highway_speed_threshold_kph: 62.0 
 highway_speed_hysteresis_buffer_kph: 10.0
 back_obst_overtake_speed_ratio: 1.1
 

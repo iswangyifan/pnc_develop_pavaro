@@ -8,6 +8,7 @@
 
 #include "Eigen/Dense"
 #include "common/control_gflags.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace control {
@@ -123,6 +124,7 @@ bool MassIdentification::Execute(const LocalView &local_view,
   }
 
   cmd->set_vehicle_mass(injector_->vehicle_mass());
+  pnc::TruckStateProvider::UpdateVehicleMass(injector_->vehicle_mass());
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
   return true;
@@ -195,11 +197,13 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
 
     if (whole_force_filter / acceleration_x_filter < 0.5 * 11446) {
       ADEBUG << "estimated value too small !!";
+      v_ego_last_ = v_ego_filter_;
       return true;
     }
 
     if (whole_force_filter / acceleration_x_filter > 1.5 * 49666) {
       ADEBUG << "estimated value too big !!";
+      v_ego_last_ = v_ego_filter_;
       return true;
     }
 
@@ -255,6 +259,7 @@ bool MassIdentification::EstimateVehicleMass(const LocalView &local_view,
       if (!EstimateVehicleMassSlowly(data_size, acceleration_x_filter,
                                      whole_force_filter)) {
         AWARN << "estimate vehicle mass slowly failed. ";
+        v_ego_last_ = v_ego_filter_;
         return false;
       }
     }

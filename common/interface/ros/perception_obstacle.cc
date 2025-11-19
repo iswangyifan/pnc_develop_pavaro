@@ -34,6 +34,8 @@ void PerceptionObstacleConversion(
   for (const auto& id : msg.lane_ids()) {
     proto_ptr->add_lane_ids(id);
   }
+
+  proto_ptr->set_message_source(msg.message_source);
 }
 
 }  // namespace pnc

@@ -10,6 +10,7 @@ import "vehicle_signal.proto";
 import "parking_space.proto";
 import "pattern.proto";
 import "platoon.proto";
+import "level_two_plus.proto";
 
 message PlanningStatus {
   optional ScenarioStatus scenario_status = 1;
@@ -22,6 +23,8 @@ message PlanningStatus {
   optional LaneBreakDeciderStatus lane_break_decider_status = 8;
   optional LaneBorrowStatus lane_borrow_status = 9;
   optional PlatooningStatus platooning_status = 10;
+  optional VehicleFollowStatus vehicle_follow_status = 11;
+  optional LevelTwoPlusStatus level_two_plus_status = 12;
 }
 
 message PathPointToPassThrough {
@@ -39,6 +42,15 @@ message PlatooningStatus {
   optional PatternType pattern_type = 1;
   optional PlatoonMode platoon_mode = 2;
   optional JoinPlatoonStatus join_platoon_status = 3;
+}
+
+message VehicleFollowStatus {
+  optional string follow_obstacle_id = 1;
+}
+
+message LevelTwoPlusStatus {
+  optional PatternType pattern_type = 1;
+  optional LevelTwoPlusMode level_two_plus_mode = 2;
 }
 
 message JoinPlatoonStatus {

@@ -54,50 +54,61 @@ void LocalizationConversion(
       proto_ptr->set_local_state(LocalLocalizeState::UNKNOWN_L);
   }
 
-  switch (msg_ptr->global_localize_state()) {
-    case localization_msgs::msg::LocalizeOutput::AHRS_NOT_READY_FOR_INIT:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT);
-      break;
-    case localization_msgs::msg::LocalizeOutput::AHRS_INITIALIZING:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_INITIALIZING);
-      break;
-    case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_IMU:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_IMU);
-      break;
-    case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_VEHICLE_SPEED:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_VEHICLE_SPEED);
-      break;
-    case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_GPS:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_GPS);
-      break;
+  // switch (msg_ptr->global_localize_state) {
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_NOT_READY_FOR_INIT:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT);
+  //     break;
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_INITIALIZING:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_INITIALIZING);
+  //     break;
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_IMU:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_IMU);
+  //     break;
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_VEHICLE_SPEED:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_VEHICLE_SPEED);
+  //     break;
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_GPS:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_GPS);
+  //     break;
 
-    case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_GPS_FIX:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_GPS_FIX);
-      break;
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_WAIT_GPS_FIX:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_GPS_FIX);
+  //     break;
 
-    case localization_msgs::msg::LocalizeOutput::AHRS_SENSOR_READY:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_SENSOR_READY);
-      break;
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_SENSOR_READY:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_SENSOR_READY);
+  //     break;
 
-    case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_GPS_POS_CONVERGED:
-      proto_ptr->set_global_state(
-          GlobalLocalizeState::AHRS_FUSE_GPS_POS_CONVERGED);
-      break;
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_GPS_POS_CONVERGED:
+  //     proto_ptr->set_global_state(
+  //         GlobalLocalizeState::AHRS_FUSE_GPS_POS_CONVERGED);
+  //     break;
 
-    case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_MATCH_POS_CONVERGED:
-      proto_ptr->set_global_state(
-          GlobalLocalizeState::AHRS_FUSE_MATCH_POS_CONVERGED);
-      break;
-    case localization_msgs::msg::LocalizeOutput::
-        AHRS_FUSE_MATCH_HEADING_CONVERGED:
-      proto_ptr->set_global_state(
-          GlobalLocalizeState::AHRS_FUSE_MATCH_HEADING_CONVERGED);
-      break;
-    case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_ALL_GOOD:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
-      break;
-    default:
-      proto_ptr->set_global_state(GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT);
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_MATCH_POS_CONVERGED:
+  //     proto_ptr->set_global_state(
+  //         GlobalLocalizeState::AHRS_FUSE_MATCH_POS_CONVERGED);
+  //     break;
+  //   case localization_msgs::msg::LocalizeOutput::
+  //       AHRS_FUSE_MATCH_HEADING_CONVERGED:
+  //     proto_ptr->set_global_state(
+  //         GlobalLocalizeState::AHRS_FUSE_MATCH_HEADING_CONVERGED);
+  //     break;
+  //   case localization_msgs::msg::LocalizeOutput::AHRS_FUSE_ALL_GOOD:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
+  //     break;
+  //   default:
+  //     proto_ptr->set_global_state(GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT);
+  // }
+
+  int global_loc_state = static_cast<int>(msg_ptr->global_localize_state);
+  if (global_loc_state >= 1 && global_loc_state <= 8) {
+    proto_ptr->set_global_state(GlobalLocalizeState::AHRS_INITIALIZING);
+  } else if (global_loc_state == 9 || (global_loc_state >= 20 && global_loc_state <= 29)) {
+    proto_ptr->set_global_state(GlobalLocalizeState::AHRS_WAIT_GPS);
+  } else if (global_loc_state >= 10 && global_loc_state <= 19) {
+    proto_ptr->set_global_state(GlobalLocalizeState::AHRS_FUSE_ALL_GOOD);
+  } else {
+    proto_ptr->set_global_state(GlobalLocalizeState::AHRS_NOT_READY_FOR_INIT);
   }
 
   proto_ptr->set_heading(msg_ptr->local_localize_result().euler_ypr().x());

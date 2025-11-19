@@ -29,6 +29,7 @@
 #include "common/math/box2d.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "platoon_state.pb.h"
+#include "common/util/coordinate.h"
 
 
 namespace deepway {
@@ -60,21 +61,24 @@ class LeadVehicle {
     double s;
     double speed;
     double acc;
+    std::string lane_id;
     TurnSignal turn_signal = TurnSignal::TURN_NONE;
 
     HistoryDate() = default;
 
     HistoryDate(const double time, const double _x, const double _y,
                 const double _theta, const double _s, const double _speed,
-                const double _acc, const TurnSignal& _turn_signal = TurnSignal::TURN_NONE)
-        : timestamp(time)
-        , x(_x)
-        , y(_y)
-        , theta(_theta)
-        , s(_s)
-        , speed(_speed)
-        , acc(_acc)
-        , turn_signal(_turn_signal) {}
+                const double _acc, const std::string _lane_id = "",
+                const TurnSignal& _turn_signal = TurnSignal::TURN_NONE)
+        : timestamp(time),
+          x(_x),
+          y(_y),
+          theta(_theta),
+          s(_s),
+          speed(_speed),
+          acc(_acc),
+          lane_id(_lane_id),
+          turn_signal(_turn_signal) {}
   };
 
   struct Statistics {
@@ -139,6 +143,10 @@ class LeadVehicle {
     return lane_id_;
   }
 
+  std::string lane_id_before_lane_change() const {
+    return lane_id_before_lane_change_;
+  }
+
   PathPoint current_path_point() const {
     return current_path_point_;
   }
@@ -155,7 +163,19 @@ class LeadVehicle {
   }
 
   PathPoint lane_change_start_point() const {
-    return lane_change_start_point_;
+    PathPoint pt = lane_change_start_point_;
+    if (!FLAGS_use_utm_coordinate) {
+      double x = pt.x();
+      double y = pt.y();
+      double theta = pt.theta();
+      pnc::TransformLocalToVehicleCoord(
+          origin_.x(), origin_.y(), ego_heading_,
+          &x, &y, &theta);
+      pt.set_x(x);
+      pt.set_y(y);
+      pt.set_theta(theta);
+    }
+    return pt;
   }
 
   // ReferenceLine reference_line() const {
@@ -169,11 +189,15 @@ class LeadVehicle {
   }
 
   std::vector<TrajectoryPoint> prediction_trajectroy() const {
-    return prediction_trajectroy_;
+    return prediction_;
   }
 
   bool is_valided() const {
     return is_valided_;
+  }
+
+  bool is_acc_invalid() const {
+    return is_acc_invalid_;
   }
 
   LocalizationPose current_localize() const {
@@ -268,6 +292,8 @@ class LeadVehicle {
 
   void set_prediction_trajectory();
 
+  void RemoveOverlappedSegment();
+
   bool EgoInHistoryPath();
 
   bool EgoInSupplementPath();
@@ -291,8 +317,10 @@ class LeadVehicle {
 
   void PolynomialPathByDubins();
 
-  void PolynomialPathByCubicCurve(const double& lead_x, const double& lead_y,
-                                  const double& lead_theta);
+  void PolynomialPathByCubicCurve(
+      const double lead_x, 
+      const double lead_y,
+      const double lead_theta);
 
   void PolynomialPathFromFrenet(
       const ReferenceLine& reference_line);
@@ -301,6 +329,7 @@ class LeadVehicle {
      std::vector<pnc::PathPoint>* const smoothed_path_points);
 
   void SmoothPointsSample(
+      const double seg_length,
       const std::vector<SXYPoint>& points,
       std::vector<double>* const s_vec,
       std::vector<double>* const x_vec,
@@ -407,8 +436,26 @@ class LeadVehicle {
   }
 
   void TransLaneChangePointToCurrent() {
-    lane_change_start_point_ = reference_line_.GetReferencePoint(
+    if (FLAGS_use_utm_coordinate) {
+      lane_change_start_point_ = reference_line_.GetReferencePoint(
         lane_change_start_point_.x(), lane_change_start_point_.y());
+    } else {
+      double x = lane_change_start_point_.x();
+      double y = lane_change_start_point_.y();
+      pnc::TransformLocalToVehicleCoord(
+          origin_.x(), origin_.y(), ego_heading_,
+          &x, &y);
+      lane_change_start_point_ = reference_line_.GetReferencePoint(x, y);
+      x = lane_change_start_point_.x();
+      y = lane_change_start_point_.y();
+      double theta = lane_change_start_point_.theta();
+      pnc::TransformVehicleToLocalCoord(
+          origin_.x(), origin_.y(), ego_heading_,
+          &x, &y, &theta);
+      lane_change_start_point_.set_x(x);
+      lane_change_start_point_.set_y(y);
+      lane_change_start_point_.set_theta(theta);
+    }
   }
 
   bool IsTurnAlongLane(
@@ -430,6 +477,22 @@ class LeadVehicle {
 
   bool CompleteLaneChange(const std::list<ReferenceLine>& reference_lines);
 
+  void ChangeFitParams(double* const weight, double* const seg_length);
+
+  bool IsNeedUseHistoryData(const std::list<ReferenceLine>& reference_lines);
+
+  void CheckIsOnHighway();
+
+  double CalculaterTimeHeadway();
+
+  bool IsMoveBack(
+      const pnc::Vec2d& origin_xy,
+      const double origin_theta,
+      const pnc::Vec2d& pt0, 
+      const pnc::Vec2d& pt1);
+
+  bool IsMoveBack(const HistoryDate& current_data);
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
 
@@ -443,6 +506,7 @@ class LeadVehicle {
   bool is_valided_ = true;
   pnc::LeadVehicle info_;
   double lead_vehicle_timestamp_ = 0.0;
+  uint32_t message_source_ = 2;
 
   pnc::Box2d box_;
   // Obstacle obstacle_;
@@ -451,18 +515,23 @@ class LeadVehicle {
   std::vector<LocalizationPose> histroy_trajectory_;
   std::vector<HistoryDate> history_datas_;
   ManeuverType maneuver_type_;
-  std::vector<TrajectoryPoint> prediction_trajectroy_;
+  // pose in local coord
+  std::vector<pnc::PathPoint> prediction_trajectroy_;
+  std::vector<pnc::TrajectoryPoint> prediction_;
 
-  // need to align time
+  // need to align time, vehicle coord
   PathPoint current_path_point_;
+  // local coord
   LocalizationPose current_localize_;
 
+  LocalizationPose prediction_localize_;
+
   std::string lane_id_;
+  std::string last_lane_id_;
   double lv_dis2_nearest_lane_ = 0.0;
   std::string lane_id_before_lane_change_;
   int virtual_lane_id_ = 9999;
   std::string last_ego_ref_line_id_;
-  
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
   PathPoint fist_time_lane_change_start_point_;
@@ -471,10 +540,11 @@ class LeadVehicle {
 
   ReferenceLine reference_line_;
 
+  // local loc, do not be origin of vehicle coord
   Vec2d origin_;
   double ego_heading_;
   double ego_speed_;
-  
+  // local coord
   std::vector<SXYPoint> supplement_points_;
   double last_history_s_ = 0.0;
   double forward_s_ = 0.0;
@@ -489,7 +559,7 @@ class LeadVehicle {
   bool is_horn_on_ = false;
   bool is_wiper_on_ = false;
   TurnSignal current_turn_signal_ = TurnSignal::TURN_NONE;
-  
+
   bool is_lead_vailed_;
   bool is_ego_vailed_;
   std::vector<PoseInfo> lv_pose_his_;
@@ -500,6 +570,11 @@ class LeadVehicle {
   Statistics current_statistics_;
   uint64_t speed_sequence_num_ = 0;
   uint64_t position_sequence_num_ = 0;
+
+  bool is_on_highway_ = false;
+  bool use_history_data_ = false;
+
+  bool is_acc_invalid_ = false;
 
  private:
   LeadVehicle() {}

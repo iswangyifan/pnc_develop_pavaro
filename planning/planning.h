@@ -46,12 +46,21 @@ class Planning {
 	void FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb);
 
   void FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb);
+
+  void FillIptsFunctionMode(ADCTrajectory* const ptr_trajectory_pb);
+
+  void FillScenarioStatus(ADCTrajectory* const ptr_trajectory_pb);
   
   void FillHeader(ADCTrajectory* const ptr_trajectory_pb);
 
   void GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb);
 
   void TransformLastPublishedTrajectory(
+      const pnc::LocalizePose& last_localize_pose,
+      const pnc::LocalizePose& current_localize_pose,
+      PublishableTrajectory* const prev_trajectory);
+
+  void TransformLastTrajForLocalStateChange(
       const pnc::LocalizePose& last_localize_pose,
       const pnc::LocalizePose& current_localize_pose,
       PublishableTrajectory* const prev_trajectory);
@@ -68,7 +77,9 @@ class Planning {
   std::shared_ptr<PlanningInternal> internal_;
   std::unique_ptr<ReferenceLineProvider> reference_line_provider_ptr_;
   pnc::LocalizePose last_localize_pose_;
+  
   PatternManager pattern_manager_;
+
 };
 
 } // namespace planning

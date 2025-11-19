@@ -10,6 +10,7 @@
 #include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
 #include "scenarios/platoon/platoon_scenario.h"
 #include "scenarios/interactive/interactive_scenario.h"
+#include "scenarios/vehicle_follow/vehicle_follow_scenario.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -49,9 +50,13 @@ std::unique_ptr<Scenario> ScenarioFactory::CreateScenario(
       ptr.reset(
           new PlatoonScenario(scenario_config_map_[scenario_type], internal));
       break;
-    case pnc::ScenarioType::INTERACTIVE:
+    case pnc::ScenarioType::VEHICLE_FOLLOW:
       ptr.reset(
-          new InteractivaScenario(scenario_config_map_[scenario_type], internal));
+          new VehicleFollowScenario(scenario_config_map_[scenario_type], internal));
+      break;
+    case pnc::ScenarioType::INTERACTIVE:
+      ptr.reset(new InteractivaScenario(scenario_config_map_[scenario_type],
+                                        internal));
       break;
     default:
       return nullptr;
@@ -90,6 +95,24 @@ bool ScenarioFactory::RegisterScenarios() {
           FLAGS_scenario_emergency_stop_config_file,
           &scenario_config_map_[pnc::ScenarioType::EMERGENCY_STOP])) {
     AERROR << "Register Scenario EMERGENCY_STOP ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(
+          FLAGS_scenario_vehicle_follow_config_file,
+          &scenario_config_map_[pnc::ScenarioType::VEHICLE_FOLLOW])) {
+    AERROR << "Register Scenario VEHICLE_FOLLOW ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(
+          FLAGS_scenario_adaptive_cruise_config_file,
+          &scenario_config_map_[pnc::ScenarioType::ADAPTIVE_CRUISE])) {
+    AERROR << "Register Scenario ADAPTIVE_CRUISE ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(
+          FLAGS_scenario_integrated_cruise_config_file,
+          &scenario_config_map_[pnc::ScenarioType::INTEGRATED_CRUISE])) {
+    AERROR << "Register Scenario INTEGRATED_CRUISE ERROR.";
     return false;
   }
   if (!Scenario::LoadConfig(

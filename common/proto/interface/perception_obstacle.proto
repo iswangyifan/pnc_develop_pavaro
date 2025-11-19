@@ -68,4 +68,5 @@ message PerceptionObstacle {
   optional double height_above_ground = 12 [default = 0];
 
   repeated uint32 lane_ids = 13;
+  optional uint32 message_source = 14; // 0: ego perception， 1: V2V， 2: both
 }

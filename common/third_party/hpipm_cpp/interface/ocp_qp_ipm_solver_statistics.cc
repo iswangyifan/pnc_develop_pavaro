@@ -6,7 +6,7 @@
 
 #include <iomanip>
 
-#include "absl/strings/str_cat.h"
+// #include "absl/strings/str_cat.h"
 
 namespace deepway {
 namespace pnc {
@@ -130,13 +130,22 @@ void OcpQpIpmSolverStatistics::disp(std::ostream& os) const {
 }
 
 std::string OcpQpIpmSolverStatistics::info() const {
-  return absl::StrCat("===== Hpipm Solver Statistics =====", "\n",
-                      "obj velue:    ", obj_val, "\n",
-                      "ipm iter:     ", iter, "\n",
-                      "max_res_stat: ", max_res_stat, "\n",
-                      "max_res_eq:   ", max_res_eq, "\n",
-                      "max_res_ineq: ", max_res_ineq, "\n",
-                      "max_res_comp: ", max_res_comp);
+  std::string log_str =
+      "===== Hpipm Solver Statistics =====" + std::string("\n") +
+      "obj value:    " + std::to_string(obj_val) + "\n" +
+      "ipm iter:     " + std::to_string(iter) + "\n" +
+      "max_res_stat: " + std::to_string(max_res_stat) + "\n" +
+      "max_res_eq:   " + std::to_string(max_res_eq) + "\n" +
+      "max_res_ineq: " + std::to_string(max_res_ineq) + "\n" +
+      "max_res_comp: " + std::to_string(max_res_comp);
+  return log_str;
+  // return absl::StrCat("===== Hpipm Solver Statistics =====", "\n",
+  //                     "obj velue:    ", obj_val, "\n",
+  //                     "ipm iter:     ", iter, "\n",
+  //                     "max_res_stat: ", max_res_stat, "\n",
+  //                     "max_res_eq:   ", max_res_eq, "\n",
+  //                     "max_res_ineq: ", max_res_ineq, "\n",
+  //                     "max_res_comp: ", max_res_comp);
 }
 
 std::ostream& operator<<(std::ostream& os, const OcpQpIpmSolverStatistics& stats) {

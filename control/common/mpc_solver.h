@@ -58,6 +58,9 @@ class MpcSolver {
   const int SolveStatus() { return solve_status_; };
   void ResetFirstControlBound();
 
+  void set_settings_eps_abs(double value) { settings_->eps_abs = value; }
+  void set_settings_eps_rel(double value) { settings_->eps_rel = value; }
+
  protected:
   void CalculateKernel(std::vector<c_float>* P_data,
                        std::vector<c_int>* P_indices,

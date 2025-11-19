@@ -74,6 +74,9 @@ class PlanningNode : public apollo::os::computing::Component<> {
   void platoon_state_callback(
       const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg);
 
+  void control_callback(
+      const control_msgs::msg::Control::SharedPtr msg);
+
   void PublishReferenceLins();
 
   void GetDestinationFromConfigs();
@@ -97,6 +100,27 @@ class PlanningNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> sub_traffic_lights_;
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::PredictionLeadVehicle>> sub_lead_vehicle_;
   std::shared_ptr<::apollo::os::computing::Subscriber<platoon_control_msgs::msg::PlatoonState>> sub_platoon_state_;
+  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+      sub_vehicle_body_;
+  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
+      sub_chassis_info_;
+
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
+      sub_panel_cmd_;
+  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr sub_routing_;
+
+  rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
+      sub_traffic_lights_;
+
+  rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicles>::SharedPtr
+      sub_lead_vehicles_;
+
+  rclcpp::Subscription<platoon_control_msgs::msg::PlatoonState>::SharedPtr
+      sub_platoon_state_;
+  
+  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr
+      sub_control_;
+
   // Publisher
   std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::Planning>> pub_planning_;
   std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::ReferenceLines>> pub_ref_lines_;
@@ -115,13 +139,17 @@ class PlanningNode : public apollo::os::computing::Component<> {
   std::string scenario_platoon_config_file_;
   std::string scenario_emergency_pull_over_config_file_;
   std::string scenario_emergency_stop_config_file_;
-  std::string scenario_interactive_stop_config_file_;
+  std::string scenario_vehicle_follow_config_file_;
+  std::string scenario_adaptive_cruise_config_file_;
+  std::string scenario_integrated_cruise_config_file_;
+  std::string scenario_interactive_config_file_;
   std::string lane_decider_default_config_file_;
   std::string truck_config_file_;
   std::string log_dir_;
 
   std::string pattern_autonomy_config_file_;
   std::string pattern_platoon_config_file_;
+  std::string pattern_level_two_plus_config_file_;
   std::string pattern_fsm_config_file_;
   uint64_t planning_timer_id{0};
 };

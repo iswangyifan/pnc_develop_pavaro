@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.5)
 
 project(rviz_deepway_panel LANGUAGES CXX)
-
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+ message(" not build in arm")
+ return()
+endif()
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -pthread -std=c++14")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
 
@@ -40,7 +43,7 @@ find_package(glog REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(Boost REQUIRED)
 find_package(osqp REQUIRED)
-find_package(absl REQUIRED)
+# find_package(absl REQUIRED)
 find_package(logutility REQUIRED) 
 find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)

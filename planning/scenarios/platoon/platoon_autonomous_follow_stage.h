@@ -27,7 +27,13 @@ class PlatoonAutonomousFollowStage : public Stage {
   void UpdateStatus(const LaneChangeStatus::Status status_code,
                     const double timestamp,
                     const std::string& path_id);
+
+  bool IsCurrentStageFinished(Frame* const frame);
+
   bool CheckPlatoonInSameLane(Frame* const frame);
+
+  bool IsCurReferenceLineUsable(Frame* const frame);
+  
   Stage::Status FinishStage();
 
  private:

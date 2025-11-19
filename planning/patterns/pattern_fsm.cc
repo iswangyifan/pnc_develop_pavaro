@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "platoon/platoon_fsm.h"
+#include "pattern_fsm.h"
 #include "platoon/lead_vehicle.h"
 #include "common/truck_state/truck_state_provider.h"
 
@@ -57,6 +57,41 @@ PlatoonMode PlatoonFsm::platoon_mode() const {
   return platoon_mode_;
 }
 
+
+void LevelTwoPlusFsm::Init(
+    const std::shared_ptr<PlanningInternal>& internal,
+    const LevelTwoPlusFsmConfig& config) {
+  internal_ = internal;
+  config_ = config;
+}
+
+bool LevelTwoPlusFsm::Update() {
+  LevelTwoPlusMode next_mode = level_two_plus_mode_;
+  switch(level_two_plus_mode_) {
+    case LevelTwoPlusMode::ACC:
+
+      break;
+    case LevelTwoPlusMode::ICA: 
+
+      break;
+    case LevelTwoPlusMode::IPA:
+
+      break;
+    default:
+      break;
+  }
+
+  ADEBUG << "level_two_plus_mode_: " << level_two_plus_mode_
+         << ", next_mode: " << next_mode;
+  level_two_plus_mode_ = next_mode;
+
+  return true;
+}
+
+LevelTwoPlusMode LevelTwoPlusFsm::level_two_plus_mode() const {
+  return level_two_plus_mode_;
+}
+
 bool PatternFsm::Init(const std::shared_ptr<PlanningInternal>& internal) {
   internal_ = internal;
   bool status = pnc::File::GetProtoConfig<PatternFsmConfig>(
@@ -67,12 +102,15 @@ bool PatternFsm::Init(const std::shared_ptr<PlanningInternal>& internal) {
   }
   ADEBUG << "pattern fsm config: " << config_.ShortDebugString();
   platoon_fsm_.Init(internal, config_.platoon_fsm_config());
+  level_two_plus_fsm_.Init(internal, config_.level_two_plus_fms_config());
+
   return true;
 }
 
 bool PatternFsm::Update(const pnc::PlatoonState& platoon_state,
                         const pnc::LeadVehicles& lead_vehicles) {
   ADEBUG << "platoon_state: " << platoon_state.state();
+  //TODO(wsy)：switch pattern by AVCU command
   if (pattern_type_ == PatternType::AUTONOMY) {
     if ((platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_MANOEUVRE ||
          platoon_state.state() == pnc::PlatoonState::FOLLOW_PLATOONING) &&
@@ -87,11 +125,16 @@ bool PatternFsm::Update(const pnc::PlatoonState& platoon_state,
         !LeadVehicle::Instance()->is_valided()) {
       pattern_type_ = PatternType::AUTONOMY;
     }
+  } else if (pattern_type_ == PatternType::L2_PLUS) {
+
+
   }
   ADEBUG << "pattern_type_: " << pattern_type_;
 
   if (pattern_type_ == PatternType::PLATOON) {
     platoon_fsm_.Update(platoon_state);
+  } else if (pattern_type_ == PatternType::L2_PLUS) {
+    level_two_plus_fsm_.Update();
   }
 
   CalculateDistanceToFirstLeader(lead_vehicles);
@@ -105,6 +148,10 @@ PatternType PatternFsm::pattern_type() const {
 
 PlatoonMode PatternFsm::platoon_mode() const {
   return platoon_fsm_.platoon_mode();
+}
+
+LevelTwoPlusMode PatternFsm::level_two_plus_mode() const {
+  return level_two_plus_fsm_.level_two_plus_mode();
 }
 
 void PatternFsm::CalculateDistanceToFirstLeader(

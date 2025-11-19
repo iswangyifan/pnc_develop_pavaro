@@ -40,7 +40,8 @@ class LateralShiftDecider : public Task {
       const Obstacle& obstacle,
       const ReferenceLineInfo& reference_line_info) const;
 
-  double CalculateShiftDistances(const double distance_to_bound) const;
+  double CalculateShiftDistances(const LateralShiftStatus::Type& type,
+                                 const double distance_to_bound) const;
 
   void SelectShiftDirection(
       const double lateral_shift_distance_left,
@@ -65,6 +66,10 @@ class LateralShiftDecider : public Task {
   bool IsRightTurnBeforeADC();
 
   bool IsObstacleAfterRightTurn(const SLBoundary& sl_boundary);
+
+  bool IsADCInRightMostLane() const;
+
+  bool IsADCInLeftMostLane() const;
 
  private:
   LateralShiftDeciderConfig task_config_;

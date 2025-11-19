@@ -55,12 +55,12 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
   }
 
   double max_kappa = 0.0;
-  for (size_t i = 0; i < frenet_points.size(); ++i) {
+  for (size_t i = 0; i < planned_path.size(); ++i) {
     max_kappa = std::max(std::fabs(planned_path.at(i).kappa()), max_kappa);
   }
   max_kappa = std::max(max_kappa, st_graph_config_.minimal_kappa());
   double min_radius = 1 / max_kappa;
-  min_radius = std::max(min_radius, 33.3);
+  min_radius = std::max(min_radius, 10.0);
   double max_centric_acceleration_limit = CalMaxCentricAccelerationLimit(min_radius);
   double max_centric_acceleration_limit_by_steer_angle = CalMaxCentricAccelerationLimit(steer_radius);
   ADEBUG << "max_centric_acceleration_limit, max_centric_acceleration_limit_by_steer_angle: " 
@@ -83,6 +83,8 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
         return false;
       }
     }
+    // ADEBUG << "final speed limit in " << planned_path.at(i).s() <<" m";
+    // ADEBUG << "speed_limit_from_reference_line: " << speed_limit_from_reference_line;
 
     // speed limit from centripetal acc
     double speed_limit_from_centripetal_acc = speed_limit_from_reference_line;
@@ -159,6 +161,8 @@ bool SpeedLimitDecider::GetSpeedLimit(SpeedLimit* const speed_limit) {
                              speed_limit_from_reference_line}));
     }
     speed_limit->AppendSpeedLimit(planned_path.at(i).s(), current_speed_limit);
+    // ADEBUG << "speed_limit_from_nudge: " << speed_limit_from_nudge;
+
     // ADEBUG << "final speed limit in " << planned_path.at(i).s() <<" m, is " << current_speed_limit;
   }
   return true;
@@ -230,11 +234,15 @@ double SpeedLimitDecider::CalMaxCentricAccelerationLimit(const double min_radius
   if (min_radius >= 250.0) {
     max_lat_acc = max_lat_acc * 1.0;
   } else if (min_radius >= 50.0 && min_radius < 250.0) {
-    max_lat_acc = max_lat_acc * (1.0 - ((250 - min_radius) / 100) * 0.1);
+    max_lat_acc = max_lat_acc * (1.0 - ((250 - min_radius) / 100) * 0.1); // 1~0.8
+  } else if (min_radius >= 10.0 && min_radius < 50.0) {
+    max_lat_acc = max_lat_acc * (0.1 + 0.7 * (min_radius - 10) / (50 - 10)); // 0.8~0.1
   } else {
-    max_lat_acc = max_lat_acc * 0.8;
+    max_lat_acc = max_lat_acc * 0.1;
   }
-  max_lat_acc = pnc::Clamp(max_lat_acc, 0.8, 1.0);
+  max_lat_acc = pnc::Clamp(max_lat_acc, 
+                           0.5 * st_graph_config_.max_centric_acceleration_limit(), 
+                           st_graph_config_.max_centric_acceleration_limit());
   return max_lat_acc;
 }
 

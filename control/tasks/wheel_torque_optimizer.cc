@@ -108,8 +108,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   preview_acceleration_reference_ = preview_point_.a();
   // 1. get raw acceleration
   double acceleration_cmd = injector_->acceleration();
-  // ADEBUG << "raw cmd after PathRemain: "
-  //  << acceleration_cmd;
+  ADEBUG << "raw cmd after lon_controller: " << acceleration_cmd;
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(debug, &acceleration_cmd);
@@ -119,8 +118,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 3. acceleration physics limit
   acceleration_cmd = pnc::Clamp(
-      acceleration_cmd, -1 * truck_param_.tractor_config().max_deceleration(),
-      truck_param_.tractor_config().max_acceleration());
+      acceleration_cmd, pnc::TruckStateProvider::GetMaxDeceleration(),
+      pnc::TruckStateProvider::GetMaxAcceleration());
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
   debug->set_acc_after_clamp(acceleration_cmd);
 
@@ -182,35 +181,29 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     debug->set_acc_after_phase_three(acceleration_cmd);
     ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
   }
-
-  // limit second start
-  double limit_second_start = 6.0;
-  const int stop_index = trajectory_message_->trajectory_point_size() - 1;
-  bool standstill_brake = trajectory_message_->vehicle_body_control().temporary_stop_request();
-  limit_second_start = std::min(config_.limit_second_start_threshold(), std::fabs(trajectory_message_->trajectory_point(stop_index).v()) * 4 + 8.0);
-  // if (trajectory_message_->trajectory_point(stop_index).v() < 1.2) {
-  //   if (path_remain_ <= limit_second_start && pnc::TruckStateProvider::speed() < 0.1 && previous_acceleration_cmd_ < 0.01) {
-  //     acceleration_cmd = -1.0;
-  //     // debug->set_acc_after_phase_two(acceleration_cmd);
-  //     // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
-  //   }
-  // }
-  if ((path_remain_ <= limit_second_start && pnc::TruckStateProvider::speed() < 0.5 && previous_acceleration_cmd_ < 0.01) || (pnc::TruckStateProvider::speed() < 0.2 && trajectory_message_->trajectory_point(stop_index).v() < 0.2)){
-    acceleration_cmd = -1.0;
-    // debug->set_acc_after_phase_two(acceleration_cmd);
-    // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
+  
+  // !!!Maintain a safe distance to the leader vehicle
+  // ADEBUG << "scenario_type: "
+  //        << trajectory_message_->scenario_status().scenario_type()
+  //        << ", preview_acceleration_reference_: " << preview_acceleration_reference_
+  //        << ", preview_speed_reference_: " << preview_speed_reference_
+  //        << ", front_bumper_distance: "
+  //        << trajectory_message_->platooning_status()
+  //               .join_platoon_status()
+  //               .front_bumper_distance();
+  if (trajectory_message_->scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON) {
+    if (preview_acceleration_reference_ < -0.5 &&
+        preview_speed_reference_ < 8.0 &&
+        pnc::TruckStateProvider::speed() > 0.5 &&
+        trajectory_message_->has_platooning_status() &&
+        trajectory_message_->platooning_status()
+                .join_platoon_status()
+                .front_bumper_distance() < 6.0) {
+      ADEBUG << "Too close to leader vehicle";
+      acceleration_cmd = std::min(-1.6, acceleration_cmd);
+    }
   }
-  ADEBUG << "stop_index v: " << trajectory_message_->trajectory_point(stop_index).v();
-  ADEBUG << "standstill_brake: " << standstill_brake;
-  ADEBUG << "limit_second_start: " << limit_second_start;
-  ADEBUG << "path_remain_: " << path_remain_;
-
-
-//   if (path_remain_ < -1.5) {
-//     acceleration_cmd = std::min(acceleration_cmd, -2.0);
-//     debug->set_acc_after_min_fixed_value(acceleration_cmd);
-//     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
-//   }
 
   // 5. acceleration rate limit
   if (previous_acceleration_cmd_ > 0.0) {
@@ -243,9 +236,67 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     debug->set_acc_after_mean_filter(acceleration_cmd);
     ADEBUG << "cmd after mean filter: " << acceleration_cmd;
   }
+  
+  // limit second start
+  double limit_second_start = 6.0;
+  const int stop_index = trajectory_message_->trajectory_point_size() - 1;
+  bool standstill_brake =
+      trajectory_message_->vehicle_body_control().temporary_stop_request();
+  limit_second_start = std::min(
+      config_.limit_second_start_threshold(),
+      std::fabs(trajectory_message_->trajectory_point(stop_index).v()) * 2 +
+          8.0);
+  // if (trajectory_message_->trajectory_point(stop_index).v() < 1.2) {
+  //   if (path_remain_ <= limit_second_start &&
+  //   pnc::TruckStateProvider::speed() < 0.1 && previous_acceleration_cmd_ <
+  //   0.01) {
+  //     acceleration_cmd = -1.0;
+  //     // debug->set_acc_after_phase_two(acceleration_cmd);
+  //     // ADEBUG << "enter phase_two_path_threshold, acc: " <<
+  //     acceleration_cmd;
+  //   }
+  // }
+  // if ((path_remain_ <= limit_second_start &&
+  //      pnc::TruckStateProvider::speed() < 0.5 &&
+  //      previous_acceleration_cmd_ < 0.01) ||
+  //     (pnc::TruckStateProvider::speed() < 0.2 &&
+  //      trajectory_message_->trajectory_point(stop_index).v() < 0.2) ||
+  //     (pnc::TruckStateProvider::speed() < 0.5 && standstill_brake)) {
+  //   acceleration_cmd = -1.0;
+  //   // debug->set_acc_after_phase_two(acceleration_cmd);
+  //   // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
+  // }
+  // ADEBUG << "stop_index v: "
+  //        << trajectory_message_->trajectory_point(stop_index).v();
+  // ADEBUG << "standstill_brake: " << standstill_brake;
+  // ADEBUG << "limit_second_start: " << limit_second_start;
+  // ADEBUG << "path_remain_: " << path_remain_;
+
+  if (trajectory_message_->replan_reason() == "lane_break" &&
+       trajectory_message_->is_replan()) {
+        if (pnc::TruckStateProvider::speed() < 0.3) {
+          acceleration_cmd = -2.0;
+        } else if (pnc::TruckStateProvider::speed() < 0.5) {
+          acceleration_cmd = -1.0;
+        }   
+    // debug->set_acc_after_phase_two(acceleration_cmd);
+    // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
+  }
+
+  ADEBUG << "replan_reason: "
+         << trajectory_message_->replan_reason();
+  ADEBUG << "is_replan: " << trajectory_message_->is_replan();
+  ADEBUG << "speed: " << pnc::TruckStateProvider::speed();
+
+  //   if (path_remain_ < -1.5) {
+  //     acceleration_cmd = std::min(acceleration_cmd, -2.0);
+  //     debug->set_acc_after_min_fixed_value(acceleration_cmd);
+  //     ADEBUG << "path_remain_ < -1 acc: " << acceleration_cmd;
+  //   }
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
+  wheel_torque_cmd = 1.4 * wheel_torque_cmd;
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
          << wheel_torque_cmd << ", real wheel torque"
@@ -271,6 +322,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     debug->set_acc_after_slope_compensation(acceleration_cmd);
     ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
   }
+
+  // previous_acceleration_cmd_ = acceleration_cmd;
 
   double critical_acc_using_negative_torque = 0.0;
   if (veh_mass > 12000 && veh_mass < 19500) {
@@ -300,10 +353,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
 
     ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
-           << " 0.9 * veh_max_rng_tq: " << 0.9 * veh_max_rng_tq;
+           << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
 
-    if ((wheel_torque_cmd < 0.9 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
+    if ((wheel_torque_cmd < 0.98 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
         acceleration_cmd < critical_acc_using_negative_torque) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
@@ -426,6 +479,31 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         std::min(wheel_torque_cmd, config_.wheel_torque_max_limit());
   }
 
+  if (last_stop_flag_ == 1 && trajectory_message_->replan_reason() != "lane_break") {
+    start_control_counter_ = 60;
+  }
+
+  if (start_control_counter_ > 1) {
+    start_control_counter_ = start_control_counter_ - 1;
+  }
+  ADEBUG << "start_control_counter_: " << start_control_counter_;
+
+  if (start_control_counter_ > 1 && pnc::TruckStateProvider::speed() < 10/3.6) {
+    wheel_torque_cmd = 12000;
+    wheel_torque_cmd = pnc::Clamp(
+      wheel_torque_cmd,
+      previous_wheel_torque_cmd_ - 12000 * FLAGS_control_period,
+      previous_wheel_torque_cmd_ + 12000 * FLAGS_control_period);
+    ADEBUG << "wheel_torque_cmd_start: " << wheel_torque_cmd;
+  }
+  if (trajectory_message_->replan_reason() == "lane_break") {
+    last_stop_flag_ = 1;
+  } else {
+    last_stop_flag_ = 0;
+  }
+  ADEBUG << "last_stop_flag_: " << last_stop_flag_;
+
+
   // 13. set control command for real vehicle
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
       local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
@@ -433,127 +511,136 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
 
-  if (veh_mass > 12000 && veh_mass < 19500) {
-    if (brake_acceleration_cmd > -0.180000 &&
-        brake_acceleration_cmd < 0.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_empty;
-      ADEBUG << "zeroth_for_empty: " << FLAGS_ctrl_dec_scale_zeroth_for_empty;
-    } else if (brake_acceleration_cmd > -0.300000 &&
-               brake_acceleration_cmd < -0.180000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_empty;
-      ADEBUG << "first_for_empty: " << FLAGS_ctrl_dec_scale_first_for_empty;
-    } else if (brake_acceleration_cmd > -0.600000 &&
-               brake_acceleration_cmd < -0.300000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_empty;
-      ADEBUG << "second_for_empty: " << FLAGS_ctrl_dec_scale_second_for_empty;
-    } else if (brake_acceleration_cmd > -0.800000 &&
-               brake_acceleration_cmd < -0.600000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_empty;
-      ADEBUG << "third_for_empty: " << FLAGS_ctrl_dec_scale_third_for_empty;
-    } else if (brake_acceleration_cmd > -1.000000 &&
-               brake_acceleration_cmd < -0.800000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_empty;
-      ADEBUG << "fourth_for_empty: " << FLAGS_ctrl_dec_scale_fourth_for_empty;
-    } else if (brake_acceleration_cmd > -1.200000 &&
-               brake_acceleration_cmd < -1.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_empty;
-      ADEBUG << "fifth_for_empty: " << FLAGS_ctrl_dec_scale_fifth_for_empty;
-    } else if (brake_acceleration_cmd > -1.400000 &&
-               brake_acceleration_cmd < -1.200000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_empty;
-      ADEBUG << "sixth_for_empty: " << FLAGS_ctrl_dec_scale_sixth_for_empty;
-    } else if (brake_acceleration_cmd > -2.000000 &&
-               brake_acceleration_cmd < -1.400000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_empty;
-      ADEBUG << "seventh_for_empty: " << FLAGS_ctrl_dec_scale_seventh_for_empty;
-    } else if (brake_acceleration_cmd > -2.500000 &&
-               brake_acceleration_cmd < -2.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_empty;
-      ADEBUG << "eighth_for_empty: " << FLAGS_ctrl_dec_scale_eighth_for_empty;
-    } else if (brake_acceleration_cmd > -3.000000 &&
-               brake_acceleration_cmd < -2.500000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_empty;
-      ADEBUG << "ninth_for_empty: " << FLAGS_ctrl_dec_scale_ninth_for_empty;
-    } else if (brake_acceleration_cmd > -4.000000 &&
-               brake_acceleration_cmd < -3.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_empty;
-      ADEBUG << "tenth_for_empty: " << FLAGS_ctrl_dec_scale_tenth_for_empty;
-    } else {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eleventh_for_empty;
-      ADEBUG << "eleventh_for_empty: "
-             << FLAGS_ctrl_dec_scale_eleventh_for_empty;
-    }
-  }
+  // if (path_remain_ > 5) {
+  //   if (veh_mass > 12000 && veh_mass < 19500) {
+  //     if (brake_acceleration_cmd > -0.180000 &&
+  //         brake_acceleration_cmd < 0.000000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_empty;
+  //       ADEBUG << "zeroth_for_empty: " << FLAGS_ctrl_dec_scale_zeroth_for_empty;
+  //     } else if (brake_acceleration_cmd > -0.300000 &&
+  //               brake_acceleration_cmd < -0.180000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_empty;
+  //       ADEBUG << "first_for_empty: " << FLAGS_ctrl_dec_scale_first_for_empty;
+  //     } else if (brake_acceleration_cmd > -0.600000 &&
+  //               brake_acceleration_cmd < -0.300000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_empty;
+  //       ADEBUG << "second_for_empty: " << FLAGS_ctrl_dec_scale_second_for_empty;
+  //     } else if (brake_acceleration_cmd > -0.800000 &&
+  //               brake_acceleration_cmd < -0.600000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_empty;
+  //       ADEBUG << "third_for_empty: " << FLAGS_ctrl_dec_scale_third_for_empty;
+  //     } else if (brake_acceleration_cmd > -1.000000 &&
+  //               brake_acceleration_cmd < -0.800000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_empty;
+  //       ADEBUG << "fourth_for_empty: " << FLAGS_ctrl_dec_scale_fourth_for_empty;
+  //     } else if (brake_acceleration_cmd > -1.200000 &&
+  //               brake_acceleration_cmd < -1.000000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_empty;
+  //       ADEBUG << "fifth_for_empty: " << FLAGS_ctrl_dec_scale_fifth_for_empty;
+  //     } else if (brake_acceleration_cmd > -1.400000 &&
+  //               brake_acceleration_cmd < -1.200000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_empty;
+  //       ADEBUG << "sixth_for_empty: " << FLAGS_ctrl_dec_scale_sixth_for_empty;
+  //     } else if (brake_acceleration_cmd > -2.000000 &&
+  //               brake_acceleration_cmd < -1.400000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_empty;
+  //       ADEBUG << "seventh_for_empty: " << FLAGS_ctrl_dec_scale_seventh_for_empty;
+  //     } else if (brake_acceleration_cmd > -2.500000 &&
+  //               brake_acceleration_cmd < -2.000000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_empty;
+  //       ADEBUG << "eighth_for_empty: " << FLAGS_ctrl_dec_scale_eighth_for_empty;
+  //     } else if (brake_acceleration_cmd > -3.000000 &&
+  //               brake_acceleration_cmd < -2.500000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_empty;
+  //       ADEBUG << "ninth_for_empty: " << FLAGS_ctrl_dec_scale_ninth_for_empty;
+  //     } else if (brake_acceleration_cmd > -4.000000 &&
+  //               brake_acceleration_cmd < -3.000000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_empty;
+  //       ADEBUG << "tenth_for_empty: " << FLAGS_ctrl_dec_scale_tenth_for_empty;
+  //     } else {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eleventh_for_empty;
+  //       ADEBUG << "eleventh_for_empty: "
+  //             << FLAGS_ctrl_dec_scale_eleventh_for_empty;
+  //     }
+  //   }
 
-  if (veh_mass > 33000) {
-    if (brake_acceleration_cmd > -0.200000 &&
-        brake_acceleration_cmd < 0.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_full;
-      ADEBUG << "zeroth_for_full: " << FLAGS_ctrl_dec_scale_zeroth_for_full;
-    } else if (brake_acceleration_cmd > -0.600000 &&
-               brake_acceleration_cmd < -0.200000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_full;
-      ADEBUG << "first_for_full: " << FLAGS_ctrl_dec_scale_first_for_full;
-    } else if (brake_acceleration_cmd > -0.800000 &&
-               brake_acceleration_cmd < -0.600000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_full;
-      ADEBUG << "second_for_full: " << FLAGS_ctrl_dec_scale_second_for_full;
-    } else if (brake_acceleration_cmd > -1.000000 &&
-               brake_acceleration_cmd < -0.800000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_full;
-      ADEBUG << "third_for_full: " << FLAGS_ctrl_dec_scale_third_for_full;
-    } else if (brake_acceleration_cmd > -1.30000 &&
-               brake_acceleration_cmd < -1.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_full;
-      ADEBUG << "fourth_for_full: " << FLAGS_ctrl_dec_scale_fourth_for_full;
-    } else if (brake_acceleration_cmd > -1.600000 &&
-               brake_acceleration_cmd < -1.300000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_full;
-      ADEBUG << "fifth_for_full: " << FLAGS_ctrl_dec_scale_fifth_for_full;
-    } else if (brake_acceleration_cmd > -2.000000 &&
-               brake_acceleration_cmd < -1.600000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_full;
-      ADEBUG << "sixth_for_full: " << FLAGS_ctrl_dec_scale_sixth_for_full;
-    } else if (brake_acceleration_cmd > -2.500000 &&
-               brake_acceleration_cmd < -2.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_full;
-      ADEBUG << "seventh_for_full: " << FLAGS_ctrl_dec_scale_seventh_for_full;
-    } else if (brake_acceleration_cmd > -3.000000 &&
-               brake_acceleration_cmd < -2.500000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_full;
-      ADEBUG << "eighth_for_full: " << FLAGS_ctrl_dec_scale_eighth_for_full;
-    } else if (brake_acceleration_cmd > -3.500000 &&
-               brake_acceleration_cmd < -3.000000) {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_full;
-      ADEBUG << "ninth_for_full: " << FLAGS_ctrl_dec_scale_ninth_for_full;
-    } else {
-      brake_acceleration_cmd =
-          brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_full;
-      ADEBUG << "tenth_for_full: " << FLAGS_ctrl_dec_scale_tenth_for_full;
-    }
-  }
+  //   if (veh_mass > 33000) {
+  //     if (brake_acceleration_cmd > -0.200000 &&
+  //         brake_acceleration_cmd < 0.000000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_full;
+  //       ADEBUG << "zeroth_for_full: " << FLAGS_ctrl_dec_scale_zeroth_for_full;
+  //     } else if (brake_acceleration_cmd > -0.600000 &&
+  //               brake_acceleration_cmd < -0.200000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_full;
+  //       ADEBUG << "first_for_full: " << FLAGS_ctrl_dec_scale_first_for_full;
+  //     } else if (brake_acceleration_cmd > -0.800000 &&
+  //               brake_acceleration_cmd < -0.600000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_full;
+  //       ADEBUG << "second_for_full: " << FLAGS_ctrl_dec_scale_second_for_full;
+  //     } else if (brake_acceleration_cmd > -1.000000 &&
+  //               brake_acceleration_cmd < -0.800000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_full;
+  //       ADEBUG << "third_for_full: " << FLAGS_ctrl_dec_scale_third_for_full;
+  //     } else if (brake_acceleration_cmd > -1.30000 &&
+  //               brake_acceleration_cmd < -1.000000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_full;
+  //       ADEBUG << "fourth_for_full: " << FLAGS_ctrl_dec_scale_fourth_for_full;
+  //     } else if (brake_acceleration_cmd > -1.600000 &&
+  //               brake_acceleration_cmd < -1.300000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_full;
+  //       ADEBUG << "fifth_for_full: " << FLAGS_ctrl_dec_scale_fifth_for_full;
+  //     } else if (brake_acceleration_cmd > -2.000000 &&
+  //               brake_acceleration_cmd < -1.600000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_full;
+  //       ADEBUG << "sixth_for_full: " << FLAGS_ctrl_dec_scale_sixth_for_full;
+  //     } else if (brake_acceleration_cmd > -2.500000 &&
+  //               brake_acceleration_cmd < -2.000000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_full;
+  //       ADEBUG << "seventh_for_full: " << FLAGS_ctrl_dec_scale_seventh_for_full;
+  //     } else if (brake_acceleration_cmd > -3.000000 &&
+  //               brake_acceleration_cmd < -2.500000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_full;
+  //       ADEBUG << "eighth_for_full: " << FLAGS_ctrl_dec_scale_eighth_for_full;
+  //     } else if (brake_acceleration_cmd > -3.500000 &&
+  //               brake_acceleration_cmd < -3.000000) {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_full;
+  //       ADEBUG << "ninth_for_full: " << FLAGS_ctrl_dec_scale_ninth_for_full;
+  //     } else {
+  //       brake_acceleration_cmd =
+  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_full;
+  //       ADEBUG << "tenth_for_full: " << FLAGS_ctrl_dec_scale_tenth_for_full;
+  //     }
+  //   }
+  // }
+
+  brake_acceleration_cmd = pnc::Clamp(
+    brake_acceleration_cmd,
+    previous_brake_acceleration_cmd_ -
+        config_.brake_acceleration_rate_limit() * 3 * FLAGS_control_period,
+    previous_brake_acceleration_cmd_ +
+        config_.brake_acceleration_rate_limit() * FLAGS_control_period);
 
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);

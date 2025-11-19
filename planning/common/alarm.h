@@ -17,11 +17,11 @@ namespace planning {
 enum class ErrorType : uint64_t {
   kOK = 0UL,
 
-  //Localization
+  // Localization
   kLocalizationLost = 1UL << 0,
   kLocalizationDelay = 1UL << 1,
 
-  //Chassis
+  // Chassis
   kBrakeInfoLost = 1UL << 2,
   kBrakeInfoDelay = 1UL << 3,
 
@@ -29,7 +29,7 @@ enum class ErrorType : uint64_t {
   kGearInfoDelay = 1UL << 5,
 
   kSteerInfoLost = 1UL << 6,
-  kSteerInfoDelay = 1UL << 7, 
+  kSteerInfoDelay = 1UL << 7,
 
   kThrottleInfoLost = 1UL << 8,
   kThrottleInfoDelay = 1UL << 9,
@@ -40,23 +40,23 @@ enum class ErrorType : uint64_t {
   kVehicleBodyInfoLost = 1UL << 12,
   kVehicleBodyInfoDelay = 1UL << 13,
 
-  //em lanes
+  // em lanes
   kEmLanesLost = 1UL << 14,
   kEmLanesDelay = 1UL << 15,
 
-  //prediction
+  // prediction
   kPredictionLost = 1UL << 16,
   kPredictionDelay = 1UL << 17,
 
-  //perception
+  // perception
   kTrailerDetectionLost = 1UL << 18,
   kTrailerDetectionDelay = 1UL << 19,
 
-  //routing
+  // routing
   kRoutingLost = 1UL << 20,
   kRoutingDelay = 1UL << 21,
 
-  //planning, task
+  // planning, task
   kLateralShiftDeciderFailed = 1UL << 22,
   kLaneBorrowDeciderFailed = 1UL << 23,
   kPathBoundDeciderFailed = 1UL << 24,
@@ -66,16 +66,21 @@ enum class ErrorType : uint64_t {
   kSpeedDeciderFailed = 1UL << 28,
   kSpeedOptimizerFailed = 1UL << 29,
 
-  //ReferenceLine
+  // ReferenceLine
   kReferenceLineEmpty = 1UL << 30,
   kHasReferenceLineFailed = 1UL << 31,
 
-  //Chassis
+  // Chassis
   KChassisInfoLost = 1UL << 32,
   KChassisInfoDelay = 1UL << 33,
-  
-  //Localization
-  kLocalizationNotReady = 1UL << 34,
+
+  // LeadVehicle
+  kLeadVehiclesError = 1UL << 34,
+
+  // Localization
+  kLocalizationNotReady = 1UL << 35,
+  kLocalizationGpsLost = 1UL << 36,
+  kLocalizationInitializing = 1UL << 37,
 
   //LeadVehicle
   kLeadVehiclesError = 1UL << 35,
@@ -275,7 +280,19 @@ class Alarm {
     }
 
     if (error_code >> 34 & just_num == 1) {
-      error_string.append("LocalizationNotReady ");
+      error_string.append("kLeadVehiclesError ");
+    }
+
+    if (error_code >> 35 & just_num == 1) {
+      error_string.append("kLocalizationNotReady ");
+    }
+
+    if (error_code >> 36 & just_num == 1) {
+      error_string.append("kLocalizationGpsLost ");
+    }
+
+    if (error_code >> 37 & just_num == 1) {
+      error_string.append("kLocalizationInitializing ");
     }
 
     if (error_code >> 35 & just_num == 1) {

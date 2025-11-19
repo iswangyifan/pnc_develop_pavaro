@@ -22,6 +22,7 @@ DECLARE_double(destination_y);
 DECLARE_string(pattern_fsm_config_file);
 DECLARE_string(pattern_autonomy_config_file);
 DECLARE_string(pattern_platoon_config_file);
+DECLARE_string(pattern_level_two_plus_config_file);
 
 // scenario config file
 DECLARE_string(scenario_lane_follow_config_file);
@@ -30,6 +31,9 @@ DECLARE_string(scenario_emergency_stop_config_file);
 DECLARE_string(scenario_ramp_config_file);
 DECLARE_string(scenario_platoon_config_file);
 DECLARE_string(scenario_interactive_config_file);
+DECLARE_string(scenario_vehicle_follow_config_file);
+DECLARE_string(scenario_adaptive_cruise_config_file);
+DECLARE_string(scenario_integrated_cruise_config_file);
 
 // scenario condition
 DECLARE_double(ramp_in_distance_threshold);
@@ -114,6 +118,7 @@ DECLARE_double(routing_msg_delay_threshold);
 DECLARE_double(fallback_counter_threshold);
 DECLARE_double(longitudinal_safe_distance);
 DECLARE_double(longitudinal_follow_time_gap);
+DECLARE_double(longitudinal_follow_time_gap_tolerance);
 DECLARE_double(temparory_stop_time_for_epb_threshold);
 DECLARE_double(temparory_stop_time_for_emergency_light_threshold);
 DECLARE_bool(enable_emergency_light_for_temparory_stop);
@@ -133,12 +138,28 @@ DECLARE_double(default_following_safe_distance);
 DECLARE_double(min_following_time_headway);
 DECLARE_double(max_following_time_headway);
 DECLARE_bool(use_leader_history_data);
+DECLARE_bool(use_quintic_curve_for_leader_vehicle);
+DECLARE_bool(prioritize_follow_leader_reference_line_in_platoon);
+DECLARE_bool(prioritize_follow_social_vehicle_in_autonomy);
+DECLARE_double(leader_vehicle_center_to_tractor_back_axle_distance);
+
+// social vehicle following
+DECLARE_bool(force_follow_social_vehicle);
+DECLARE_bool(use_lane_center_line_follow_social_vehicle);
+DECLARE_bool(enable_trajectory_stitcher_for_vehicle_follow);
+DECLARE_bool(enable_vehicle_follow_scenario);
+DECLARE_bool(use_target_vehicle_history_data);
+
+DECLARE_bool(set_current_lane_mark_invalid);
 
 // mass
 DECLARE_bool(is_fully_loaded);
 
 // traffic light
 DECLARE_bool(drive_off_must_see_green_light);
+
+DECLARE_double(longitudinal_range_oncoming_vehicle);
+
 } // namespace planning
 } // namesapce deepway
 

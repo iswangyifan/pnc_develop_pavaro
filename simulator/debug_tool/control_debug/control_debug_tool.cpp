@@ -6,6 +6,8 @@
 #include "control_debug_tool.h"
 #include "common/time/time.h"
 
+#include "common/math/math_utils.h"
+
 namespace deepway {
 namespace simulator {
 namespace control {
@@ -36,7 +38,7 @@ void DebugTool::DebugInfoCallback(
 
   PublishControlDebugInfo();
   //
-  PublishControlOverlayText();
+  // PublishControlOverlayText();
 }
 
 void DebugTool::ControlDebugInfoCallback(
@@ -239,11 +241,13 @@ void DebugTool::LocalizationCallback(
   } else {
     *localization_ = *msg;
     if (FLAGS_use_utm_coordinate) {
-      x_ = localization_->global_localize_result().global_level().mercator_x();
-      y_ = localization_->global_localize_result().global_level().mercator_y();
+      x_ = localization_->global_localize_result.global_level.mercator_x;
+      y_ = localization_->global_localize_result.global_level.mercator_y;
+      theta_ = pnc::NormalizeAngle(localization_->global_localize_result.global_level.yaw + M_PI_2);
     } else {
       x_ = 0.0;
       y_ = 0.0;
+      theta_ = 0.0;
     }
   }
 }
@@ -283,7 +287,7 @@ void DebugTool::PublishControlDebugInfo() {
     }
   }
   if (!flag) {
-    plt::figure_size("Control Debug Charts", 400 * col_num, 400 * row_num);
+    plt::figure_size("Control Debug Charts", 800 * col_num, 400 * row_num);
     flag = true;
   }
   plt::clf();
@@ -376,11 +380,19 @@ void DebugTool::PublishControlOverlayText() {
   std::stringstream control_ss;
   control_ss << std::fixed;
   if (control_command_) {
-    control_ss << "wheel_torque: " << control_command_->wheel_torque() << "\n";
-    control_ss << "accelerate: " << control_command_->acceleration() << "\n";
-    control_ss << "decelerate: " << control_command_->decelerate() << "\n";
-    control_ss << "steering: " << control_command_->steering() << "\n";
-    control_ss << "estimated mass: " << control_command_->vehicle_mass() << "\n";
+    auto roundAndFormat = [](double num) {
+        double rounded = std::round(num * 100) / 100;
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2) << rounded;
+        return oss.str();
+    };
+    control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << "\n";
+    control_ss << "accelerate: " << control_command_->acceleration << "\n";
+    control_ss << "decelerate: " << control_command_->decelerate << "\n";
+    control_ss << "steering: " << control_command_->steering << "\n";
+    control_ss << "steer_offset: "
+               << control_command_->debug.lateral_debug.steering_offset << "° \n";
+    control_ss << "estimated mass: " << control_command_->vehicle_mass << "\n";
 
     control_ss << "sl lon err: "
                << control_command_->debug().mpc_sl_debug().mpc_s_error() << "\n";
@@ -395,10 +407,9 @@ void DebugTool::PublishControlOverlayText() {
         << control_command_->debug().mpc_sl_debug().matched_point().path_point().kappa()
         << "\n";
     control_ss << "matched acc: "
-               << control_command_->debug().mpc_sl_debug().matched_point().a() << "\n";
-    // control_ss << "solver status: " <<
-    // control_command_->debug.mpc_sl_debug.solve_status
-    //            << "\n";
+               << control_command_->debug.mpc_sl_debug.matched_point.a << "\n";
+    control_ss << "solver status: " << std::fixed << std::setprecision(0)
+               << control_command_->debug.mpc_sl_debug.solve_status << "\n";
     control_ss << "sequence number: "
                << control_command_->common_header().sequence_num() << "\n";
     // control_ss << "record_time: "

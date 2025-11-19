@@ -18,8 +18,7 @@ class PlatoonPattern : public Pattern {
   bool Init(std::shared_ptr<PlanningInternal>& internal);
 
   Status Process(
-    Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
-
+      Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
 };
 
 } // namespace planning

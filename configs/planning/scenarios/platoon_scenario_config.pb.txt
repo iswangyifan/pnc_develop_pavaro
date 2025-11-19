@@ -18,14 +18,185 @@ stage_config: {
   task_config: {
     task_type: LATERAL_SHIFT_DECIDER
     lateral_shift_decider_config {
-      enabled: false
+      enabled: true
+      lat_safe_buff: 0.6
+      safe_count: 30
+      lateral_shift_distance_max: 0.3
     }
   }
 
   task_config: {
     task_type: LANE_BORROW_DECIDER
-    lateral_shift_decider_config {
+    lane_borrow_decider_config {
       enabled: false
+    }
+  }
+
+  task_config: {
+    task_type: PATH_OPTIMIZER
+    path_optimizer_config {
+      enabled: true
+      enable_multi_thread: true
+      default_weights {
+        speed: 2.78
+        weights {
+          l: 10.0
+          theta: 2.0
+          beta: 0.0
+          kappa: 222400.0
+          dkappa: 2780000.0
+        }
+      }
+      default_weights {
+        speed: 5.56
+        weights {
+          l: 10.0
+          theta: 6.0
+          beta: 0.0
+          kappa: 700000.0
+          dkappa: 3000000.0
+        }
+      }
+      default_weights {
+        speed: 8.33
+        weights {
+          l: 10.0
+          theta: 14.0
+          beta: 0.0
+          kappa: 100000.0
+          dkappa: 8000000.0
+        }
+      }
+      default_weights {
+        speed: 11.11
+        weights {
+          l: 10.0
+          theta: 24.0
+          beta: 0.0
+          kappa: 120000.0
+          dkappa: 300000000.0
+        }
+      }
+      default_weights {
+        speed: 13.89
+        weights {
+          l: 10.0
+          theta: 40.0
+          beta: 0.0
+          kappa: 2000000.0
+          dkappa: 10000000000.0
+        }
+      }
+      default_weights {
+        speed: 16.67
+        weights {
+          l: 5.0
+          theta: 60.0
+          beta: 0.0
+          kappa: 3000000.0
+          dkappa: 20000000000.0
+        }
+      }
+      default_weights {
+        speed: 19.44
+        weights {
+          l: 2.0
+          theta: 60.0
+          beta: 0.0
+          kappa: 4000000.0
+          dkappa: 30000000000.0
+        }
+      }
+      default_weights {
+        speed: 22.22
+        weights {
+          l: 2.0
+          theta: 60.0
+          beta: 0.0
+          kappa: 4500000.0
+          dkappa: 30000000000.0
+        }
+      }
+      lane_change_weights {
+        speed: 2.78
+        weights {
+          l: 10.0
+          theta: 0.77284
+          beta: 0.0
+          kappa: 222400.0
+          dkappa: 2780000.0
+        }
+      }
+      lane_change_weights {
+        speed: 5.56
+        weights {
+          l: 10.0
+          theta: 3.09136
+          beta: 0.0
+          kappa: 444800.0
+          dkappa: 2780000.0
+        }
+      }
+      lane_change_weights {
+        speed: 8.33
+        weights {
+          l: 10.0
+          theta: 6.93889
+          beta: 0.0
+          kappa: 666400.0
+          dkappa: 55533333.0
+        }
+      }
+      lane_change_weights {
+        speed: 11.11
+        weights {
+          l: 10.0
+          theta: 12.34321
+          beta: 0.0
+          kappa: 888800.0
+          dkappa: 222200000.0
+        }
+      }
+      lane_change_weights {
+        speed: 13.89
+        weights {
+          l: 10.0
+          theta: 19.29321
+          beta: 0.0
+          kappa: 1111200.0
+          dkappa: 1389000000.0
+        }
+      }
+      lane_change_weights {
+        speed: 16.67
+        weights {
+          l: 10.0
+          theta: 485.256
+          beta: 0.0
+          kappa: 1333600.0
+          dkappa: 1667000000.0
+        }
+      }
+      lane_change_weights {
+        speed: 19.44
+        weights {
+          l: 10.0
+          theta: 734.664
+          beta: 0.0
+          kappa: 1555200.0
+          dkappa: 3888000000.0
+        }
+      }
+      lane_change_weights {
+        speed: 22.22
+        weights {
+          l: 10.0
+          theta: 1097.065
+          beta: 0.0
+          kappa: 1777600.0
+          dkappa: 4444000000.0
+        }
+      }
     }
   }
 
@@ -47,7 +218,7 @@ stage_config: {
       st_graph_decider_config {
       enabled: true
       boundary_buffer_l: 0.6
-      max_centric_acceleration_limit: 1.0
+      max_centric_acceleration_limit: 1.5
       minimal_kappa: 0.00001
       lowest_speed: 0.0
       static_obs_nudge_speed_ratio: 1.0
@@ -248,12 +419,13 @@ stage_config: {
     task_type: LATERAL_SHIFT_DECIDER
     lateral_shift_decider_config {
       enabled: true
+      lateral_shift_distance_max: 0.5
     }
   }
 
   task_config: {
     task_type: LANE_BORROW_DECIDER
-    lateral_shift_decider_config {
+    lane_borrow_decider_config {
       enabled: true
     }
   }
@@ -276,7 +448,7 @@ stage_config: {
       st_graph_decider_config {
       enabled: true
       boundary_buffer_l: 0.6
-      max_centric_acceleration_limit: 1.0
+      max_centric_acceleration_limit: 1.5
       minimal_kappa: 0.00001
       lowest_speed: 0.0
       static_obs_nudge_speed_ratio: 0.8

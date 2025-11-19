@@ -15,6 +15,8 @@ source /deepway/integration/install_x86/setup.bash
 
 source_cmd="source /deepway/integration/install_x86/setup.bash;"
 
+# ros2 bag record -a -x /clock -o /deepway/asw/swcs/algorithm/pnc/bag/`date +"%Y%m%d-%H-%M-%S"` &
+
 prediction_remap="/perception/em/prediction:=/origin/perception/em/prediction"
 pred_lead_veh_remap="/perception/em/predictionleadervehicle:=/origin/perception/em/predictionleadervehicle"
 
@@ -28,6 +30,7 @@ control_remap="/pnc/control:=/origin/pnc/control
 
 debug_tool_remap="/debug_tool/viz/ego_model:=/origin/debug_tool/viz/ego_model
                   /debug_tool/viz/em_lanes:=/origin/debug_tool/viz/em_lanes
+                  /debug_tool/viz/vld:=/origin/debug_tool/viz/vld
                   /debug_tool/chassis_overlay:=/origin/debug_tool/chassis_overlay
                   /debug_tool/planning_overlay:=/origin/debug_tool/planning_overlay
                   /debug_tool/control_overlay:=/origin/debug_tool/control_overlay
@@ -157,6 +160,7 @@ fi
 if [ $control_cmd == true ]
   then
     terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml use_sim_time:=true" &
+    echo "control!"
 fi
 
 if [ $planning_cmd == true ]
@@ -164,7 +168,7 @@ if [ $planning_cmd == true ]
     terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml use_sim_time:=true" &
 fi
 
-ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=t publish_clock:=false &
+ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=t publish_clock:=false use_sim_time:=true&
 
 ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed --start-offset $start_offset $loop
 

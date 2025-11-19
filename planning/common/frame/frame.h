@@ -38,7 +38,7 @@ class Frame {
 
   bool Init(const double current_timestamp,
             const pnc::TruckState& truck_state,
-            const std::list<ReferenceLine>& reference_lines,
+            std::list<ReferenceLine>& reference_lines,
             const LocalView& local_view,
             const std::shared_ptr<PlanningInternal> internal,
             const bool is_replan,
@@ -103,6 +103,10 @@ class Frame {
     return platoon_leader_reference_line_info_;
   }
 
+  std::shared_ptr<ReferenceLineInfo> GetSocialTargetVehicleReferenceLineInfo() {
+    return social_target_vehicle_reference_line_info_;
+  }
+
   const std::shared_ptr<ReferenceLineInfo> FindDriveReferenceLineInfo();
 
   const std::vector<const Obstacle*> obstacles() const;
@@ -113,6 +117,7 @@ class Frame {
   const std::vector<std::string>& recommended_lane_ids() const;
   const bool has_emergency_lane() const;
   const std::tuple<bool, int, pnc::Vec2d> nearest_stop_line() const;
+  const double nearest_stop_line_distance() const;
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
@@ -126,6 +131,8 @@ class Frame {
   bool LaneChangeByPanelTriggerStatus() const;
   bool PulloverSignalByPanel() const;
 
+  bool IsCurrentLaneMarkingValid() const;
+
   double GetReflineInfoBuildTime() {
     return refline_info_build_time_;
   }
@@ -136,6 +143,23 @@ class Frame {
     return last_hnp_work_status_;
   }
 
+  const pnc::VehicleBodyInfo::IptsFuncModeReq GetIptsFuncModeReq() const {
+    return local_view_.chassis_info->vehicle_body_info()
+        .ipts_function_mode_req();
+  }
+
+  const pnc::GlobalLocalizeState GetGobalLocalizationState() const {
+    return local_view_.localization->global_state();
+  }
+
+  const pnc::GlobalLocalizeState GetLastGobalLocalizationState() const {
+    return last_global_localization_state_;
+  }
+
+  const pnc::ErrorCode GetPredictionErrorCode() const {
+    return local_view_.prediction_obstacles->error_code();
+  }
+
   const pnc::SteerInfo GetSteerInfo() const {
     if (local_view_.chassis_info != nullptr && 
         local_view_.chassis_info->has_steer_info()) {
@@ -144,6 +168,10 @@ class Frame {
       pnc::SteerInfo steer_info;
       return steer_info;
     }
+  }
+
+  const std::shared_ptr<pnc::TrafficLights> GetTrafficLightsInfo() const {
+    return local_view_.traffic_lights;
   }
 
   void SystemStatusTreatment(Frame* const frame);
@@ -195,6 +223,7 @@ class Frame {
   std::shared_ptr<ReferenceLineInfo> left_left_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> right_right_reference_line_info_ = nullptr;
   std::shared_ptr<ReferenceLineInfo> platoon_leader_reference_line_info_ = nullptr;
+  std::shared_ptr<ReferenceLineInfo> social_target_vehicle_reference_line_info_ = nullptr;
 
   std::list<std::shared_ptr<ReferenceLineInfo>>
       prioritized_reference_line_info_ptrs_;
@@ -211,6 +240,7 @@ class Frame {
   bool has_emergency_lane_ = false;
   static int traffic_light_red_counter_;
   std::tuple<bool, int, pnc::Vec2d> nearest_stop_line_; // <is_valid, id, center>
+  double nearest_stop_line_distance_ = 0.0;
   static int stopped_stop_line_id_;
   static std::deque<bool> light_color_queue_; // true: green, false: other
   static bool can_see_traffic_light_;
@@ -218,6 +248,7 @@ class Frame {
   static pnc::HNPStatus::Status last_hnp_work_status_;
   static bool start_hnp_near_destination_;
   bool is_near_destination_ = false;
+  static pnc::GlobalLocalizeState last_global_localization_state_;
 
   IndexedFollowVehicles follow_vehicles_;
 };

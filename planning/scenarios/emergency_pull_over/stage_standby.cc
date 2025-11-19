@@ -11,11 +11,13 @@
 #include "common/util/coordinate.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/util/util.h"
+#include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
 
-constexpr double kStopDistanceBuffer = 3.0;
+constexpr double kStopDistanceBuffer = 6.0;
 
 EmergencyPullOverStageStandby::EmergencyPullOverStageStandby(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
@@ -26,7 +28,20 @@ EmergencyPullOverStageStandby::EmergencyPullOverStageStandby(
 Stage::Status EmergencyPullOverStageStandby::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  const auto& reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto reference_line_info = frame->GetCurrentReferenceLineInfo();
+  if (reference_line_info == nullptr) {
+    if (LeadVehicle::Instance()->is_valided() &&
+        frame->GetPlatoonLeaderReferenceLineInfo()) {
+      reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+    } else if (TargetVehicle::Instance()->has_target_vehicle() &&
+               frame->GetSocialTargetVehicleReferenceLineInfo()) {
+      reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
+    } else {
+      AERROR << "Current ref line is nullptr";
+      return Stage::Status::ERROR;
+    }
+  }
+
   const auto& emergency_pull_over_status =
       internal_->planning_status().emergency_pull_over_status();
   auto localize_pose = pnc::TruckStateProvider::localize_pose();

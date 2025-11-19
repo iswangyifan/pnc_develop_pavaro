@@ -194,6 +194,13 @@ SimulationPanel::SimulationPanel(QWidget *parent) : rviz_common::Panel(parent) {
   connect(checkbox_idm_, SIGNAL(clicked()), this,
           SLOT(ClickCheckIDM()));
   grid->addWidget(checkbox_idm_, 6, 4);
+
+  // Vld check
+  checkbox_vld_ = new QCheckBox;
+  checkbox_vld_->setText("vld");
+  connect(checkbox_vld_, SIGNAL(clicked()), this,
+          SLOT(ClickCheckVld()));
+  grid->addWidget(checkbox_vld_, 6, 3);
 }
 
 void SimulationPanel::onInitialize() {
@@ -310,6 +317,17 @@ void SimulationPanel::ClickCheckIDM() {
   geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
   psd_obj_cmd.header.frame_id = "idm";
   if (checkbox_idm_->isChecked()) {
+    psd_obj_cmd.pose.covariance[0] = 1;
+  } else {
+    psd_obj_cmd.pose.covariance[0] = -1;
+  }
+  command_pub_->publish(psd_obj_cmd);
+}
+
+void SimulationPanel::ClickCheckVld() {
+  geometry_msgs::msg::PoseWithCovarianceStamped psd_obj_cmd;
+  psd_obj_cmd.header.frame_id = "vld";
+  if (checkbox_vld_->isChecked()) {
     psd_obj_cmd.pose.covariance[0] = 1;
   } else {
     psd_obj_cmd.pose.covariance[0] = -1;

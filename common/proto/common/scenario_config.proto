@@ -17,11 +17,14 @@ message ScenarioConfig {
     planning.EmergencyStopScenarioConfig emergency_stop_config = 4;
     planning.RampScenarioConfig ramp_scenario_config = 5;
     planning.PlatoonScenarioConfig platoon_scenario_config = 6;
-    planning.InteractiveScenarioConfig interactive_scenario_config = 7;
-
+    planning.VehicleFollowScenarioConfig vehicle_follow_scenario_config = 7;
+    planning.IntegratedCruiseScenarioConfig integrated_cruise_scenario_config = 8;
+    planning.AdaptiveCruiseScenarioConfig adaptive_cruise_scenario_config =9;
+    planning.InteractiveScenarioConfig interactive_scenario_config = 10;
+  
     // control
-    control.LaneFollowScenarioConfig control_lane_follow_config = 10;
-    control.AlignScenarioConfig align_config = 11;
+    control.LaneFollowScenarioConfig control_lane_follow_config = 16;
+    control.AlignScenarioConfig align_config = 17;
 
   }
   repeated StageType stage_type = 12;
@@ -38,6 +41,12 @@ enum ScenarioType {
   EMERGENCY_STOP = 3;
 
   PLATOON = 4;
+  VEHICLE_FOLLOW = 5;
+
+  INTEGRATED_CRUISE = 6;
+  ADAPTIVE_CRUISE = 7;
+
+  INTERACTIVE = 8;
 
   INTERACTIVE = 5;
 
