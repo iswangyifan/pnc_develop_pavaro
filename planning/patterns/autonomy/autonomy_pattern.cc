@@ -92,7 +92,9 @@ Pattern::Status AutonomyPattern::Process(
   bool is_current_ref_line_usable = IsCurReferenceLineUsable(frame);
   ADEBUG << "is_current_lane_valid: " << is_current_lane_valid
          << ", is_current_ref_line_usable: " << is_current_ref_line_usable;
-  if ((!is_current_lane_valid || !is_current_ref_line_usable) && !TargetVehicle::Instance()->has_target_vehicle()) {
+  if ((!is_current_lane_valid || !is_current_ref_line_usable) &&
+      (!TargetVehicle::Instance()->has_target_vehicle() ||
+       !FLAGS_enable_vehicle_follow_scenario)) {
     emergency_counter_++;
   } else {
     emergency_counter_ = 0;
