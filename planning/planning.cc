@@ -733,14 +733,16 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     //     true);
     // ptr_trajectory_pb->set_reach_destination_stop(true);
   }
-  if (frame_->is_near_destination()) {
-    if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
-        (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH &&
-         break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
-        break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
-      ptr_trajectory_pb->set_reach_destination_stop(true);
-      // ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
-    }
+
+  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
+      stage_type == pnc::StageType::EMERGENCY_STOP_STANDBY ||
+      (stage_type == pnc::StageType::EMERGENCY_STOP_APPROACH &&
+       break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
+      (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH &&
+       break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
+      break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
+    ptr_trajectory_pb->set_reach_destination_stop(true);
+    // ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
   }
 
   if ((FLAGS_enable_emergency_light_for_temparory_stop &&
@@ -851,12 +853,14 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     }
   }
 
-  if ((now - temporary_stop_request_start_time) >= 
-    FLAGS_temparory_stop_time_for_epb_threshold ||
-    break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::APPLY);
+  if ((now - temporary_stop_request_start_time) >=
+          FLAGS_temparory_stop_time_for_epb_threshold ||
+      ptr_trajectory_pb->reach_destination_stop()) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::APPLY);
   } else {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::RELEASE);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::RELEASE);
   }
 }
 
