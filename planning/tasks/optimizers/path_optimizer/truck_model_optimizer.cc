@@ -291,7 +291,7 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
       pnc::NormalizeAngle(start_point.theta() - reference_point.theta());
 
   double init_kappa = start_point.kappa();
-  if (is_replan_ && init_speed_ < 1.0 / 3.6) {
+  if (is_replan_ && init_speed_ < 18.0 / 3.6) {
     l = std::fabs(l) < 0.1 ? 0.0 : l;
     tractor_theta_error = std::fabs(tractor_theta_error) < 2.0 / 180.0 * M_PI ? 0.0 : tractor_theta_error;
     init_kappa = reference_point.kappa();
