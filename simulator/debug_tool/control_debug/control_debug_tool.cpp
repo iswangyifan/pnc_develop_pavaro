@@ -148,7 +148,7 @@ void DebugTool::ControlDebugInfoCallback(
         pt.y = point.y - y_;
         planning_marker.points.push_back(std::move(pt));
       }
-      debug_marker.markers.push_back(planning_marker);
+      // debug_marker.markers.push_back(planning_marker);
     }
 
     if (!msg->resample_trajectory.empty()) {
@@ -167,8 +167,8 @@ void DebugTool::ControlDebugInfoCallback(
         resample_marker.id = debug_marker.markers.size();
       }
 
-      resample_marker.scale.x = 0.1;
-      resample_marker.scale.y = 0.1;
+      resample_marker.scale.x = 0.5;
+      resample_marker.scale.y = 0.5;
       resample_marker.scale.z = 0.1;
 
       resample_marker.color.r = 1.0f;
@@ -187,7 +187,7 @@ void DebugTool::ControlDebugInfoCallback(
         pt.y = point.y - y_;
         resample_marker.points.push_back(std::move(pt));
       }
-      debug_marker.markers.push_back(resample_marker);
+      // debug_marker.markers.push_back(resample_marker);
     }
 
     if (!msg->predicted_trajectory.empty()) {
@@ -206,12 +206,12 @@ void DebugTool::ControlDebugInfoCallback(
         predicted_marker.id = debug_marker.markers.size();
       }
 
-      predicted_marker.scale.x = 0.1;
+      predicted_marker.scale.x = 0.5;
       predicted_marker.scale.y = 0.1;
-      predicted_marker.scale.z = 0.1;
+      predicted_marker.scale.z = 0.2;
 
-      predicted_marker.color.r = 0.0f;
-      predicted_marker.color.g = 0.0f;
+      predicted_marker.color.r = 1.0f;
+      predicted_marker.color.g = 1.0f;
       predicted_marker.color.b = 1.0f;
       predicted_marker.color.a = 1.0;
 
