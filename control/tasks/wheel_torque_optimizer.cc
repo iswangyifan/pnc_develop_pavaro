@@ -170,18 +170,20 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //   }
   // }
 
-  if (path_remain_ < phase_two_path_threshold) {
-    acceleration_cmd = std::min(phase_two_decelerate, acceleration_cmd);
-    debug->set_acc_after_phase_two(acceleration_cmd);
-    ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
-  }
+  // 蠕行下发-1，顿挫
+  // if (path_remain_ < phase_two_path_threshold) {
+  //   acceleration_cmd = std::min(phase_two_decelerate, acceleration_cmd);
+  //   debug->set_acc_after_phase_two(acceleration_cmd);
+  //   ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
+  // }
 
-  // if the vehicle pass stop point, take more brake
-  if (path_remain_ < phase_three_path_threshold) {
-    acceleration_cmd = std::min(acceleration_cmd, phase_three_decelerate);
-    debug->set_acc_after_phase_three(acceleration_cmd);
-    ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
-  }
+  // 蠕行下发-1.6，顿挫
+  // // if the vehicle pass stop point, take more brake
+  // if (path_remain_ < phase_three_path_threshold) {
+  //   acceleration_cmd = std::min(acceleration_cmd, phase_three_decelerate);
+  //   debug->set_acc_after_phase_three(acceleration_cmd);
+  //   ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
+  // }
   
   // !!!Maintain a safe distance to the leader vehicle
   // ADEBUG << "scenario_type: "
