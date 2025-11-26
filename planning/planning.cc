@@ -622,9 +622,11 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     }
   }
 
-  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
-             stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
-    turn_signal = pnc::TurnSignal::TURN_RIGHT;
+  if (scenario_type == pnc::ScenarioType::LANE_FOLLOW) {
+    if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
+        stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
+      turn_signal = pnc::TurnSignal::TURN_RIGHT;
+    }
   }
 
   auto cur_reference_line_info = frame_->GetCurrentReferenceLineInfo();
@@ -695,6 +697,11 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   } else if (scenario_type == pnc::ScenarioType::PLATOON) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
         PlatoonInstruction::Instance()->command().emergency_light());
+    if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN ||
+        stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH) {
+      ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+          true);
+    }
   } else {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
         false);
