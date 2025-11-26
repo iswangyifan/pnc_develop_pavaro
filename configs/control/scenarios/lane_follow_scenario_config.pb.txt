@@ -1142,9 +1142,9 @@ stage_config: {
       }
       low_speed_pid_conf {
         integrator_enable: true
-        integrator_saturation_level: 0.2  
-        kp: 0.5
-        ki: 0.1
+        integrator_saturation_level: 0.1  
+        kp: 0.1
+        ki: 0.05
         kd: 0.0
       }
       high_speed_pid_conf {
