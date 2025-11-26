@@ -606,6 +606,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
                            steer_blend_weight_ * steer_angle_yaw_rate +
                            steer_heading_error_compensation;
+  // ADEBUG << "control_cmd[0]: " << control_cmd[0]* 1421;
+  // ADEBUG << "steer_blend_weight_ " << steer_blend_weight_ << "  steer_angle_yaw_rate:" << steer_angle_yaw_rate* 1421;
+  // ADEBUG << "steer_heading_error_compensation: " << steer_heading_error_compensation* 1421;
 
   double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
 
@@ -616,7 +619,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   AINFO << "raw steering: " << steer_angle_raw_filter * 1421;
 
   // performance analysis
-  // PerformanceAnalysis(predicted_state, control_cmd, debug);
+  PerformanceAnalysis(predicted_state, control_cmd, debug);
   // CsvAnalysis(&predicted_state, &control_cmd, debug);
 
   // update previous result
@@ -696,8 +699,8 @@ void LatController::UpdateState(MpcSlDebug* const debug, const LocalView& local_
   matrix_state_(1, 0) = debug->heading_error();
   matrix_state_(2, 0) = real_steering_angle_;
 
-  ADEBUG << "l, theta, delta_real: " 
-         << debug->mpc_l_error() << ", " << debug->heading_error() * 180 / M_PI << ", " << real_steering_angle_;
+  ADEBUG << "l, theta, delta_real, kappa: " 
+         << debug->mpc_l_error() << ", " << debug->heading_error() * 180 / M_PI << ", " << real_steering_angle_ << ", " << matched_position_point_.path_point().kappa();
 }
 
 void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, const LocalView& local_view) {
@@ -729,6 +732,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   // }
   // debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
   ADEBUG << "config_.kappa_lateral_gain(): " << config_.kappa_lateral_gain();
+  ADEBUG << "local_view.hnp_status->status(): " << local_view.hnp_status->status();
 
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     is_first_lane_change_ = true;
@@ -1221,7 +1225,10 @@ void LatController::PredictedTrajectoryCalculation(
       predicted_trajectory_[i].mutable_path_point()->set_y(
           pnc::TruckStateProvider::tractor_y() + predicted_sum_y_);
     }
-    
+    // ADEBUG << "mpc predict (x,y) = " 
+    //      << predicted_trajectory_[i].mutable_path_point()->x() << "%, "
+    //      << predicted_trajectory_[i].mutable_path_point()->y() << "%";
+
     predicted_trajectory_[i].set_relative_time(
         resample_trajectory_[i].relative_time());
 
