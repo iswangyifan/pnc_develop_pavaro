@@ -159,15 +159,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     phase_three_decelerate = config_.phase_three_dec_for_full();
   }
 
-  if (pnc::TruckStateProvider::speed() > 0.01 &&
-      path_remain_ < phase_one_path_threshold) {
-    acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
-    debug->set_acc_after_phase_one(acceleration_cmd);
-    ADEBUG << "enter phase_one_path_threshold, acc: " << acceleration_cmd;
-    if (acceleration_cmd > -0.01) {
-      acceleration_cmd = -0.2;
-    }
-  }
+  // 蠕行会下发-0.2，顿挫
+  // if (pnc::TruckStateProvider::speed() > 0.01 &&
+  //     path_remain_ < phase_one_path_threshold) {
+  //   acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
+  //   debug->set_acc_after_phase_one(acceleration_cmd);
+  //   ADEBUG << "enter phase_one_path_threshold, acc: " << acceleration_cmd;
+  //   if (acceleration_cmd > -0.01) {
+  //     acceleration_cmd = -0.2;
+  //   }
+  // }
 
   if (path_remain_ < phase_two_path_threshold) {
     acceleration_cmd = std::min(phase_two_decelerate, acceleration_cmd);
@@ -296,7 +297,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
-  wheel_torque_cmd = 1.4 * wheel_torque_cmd;
+  
+  // 扭矩补偿
+  if (pnc::TruckStateProvider::speed() <= 2.0) {
+    wheel_torque_cmd = 1.0 * wheel_torque_cmd;
+  } else {
+    wheel_torque_cmd = 1.4 * wheel_torque_cmd;
+  }
+  
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
          << wheel_torque_cmd << ", real wheel torque"
@@ -356,7 +364,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
 
-    if ((wheel_torque_cmd < 0.98 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
+    // 加减速切换逻辑
+    if ((wheel_torque_cmd < 0.98 * veh_max_rng_tq && acceleration_cmd < -0.2) ||
         acceleration_cmd < critical_acc_using_negative_torque) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
@@ -378,6 +387,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       use_ebs_brake = false;
     } else if (count_acc2dec_ >= theshold_switching_acc_dec) {
       use_ebs_brake = true;
+    }
+
+    // 低速减速度缓冲区
+    if (pnc::TruckStateProvider::speed() <= 2.0) {
+      if (acceleration_cmd < 0 && acceleration_cmd >= -0.4) {
+        use_ebs_brake = false;
+      }
     }
 
     ADEBUG << "use_ebs_brake: " << use_ebs_brake;
@@ -488,14 +504,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
   ADEBUG << "start_control_counter_: " << start_control_counter_;
 
-  if (start_control_counter_ > 1 && pnc::TruckStateProvider::speed() < 10/3.6) {
-    wheel_torque_cmd = 12000;
-    wheel_torque_cmd = pnc::Clamp(
-      wheel_torque_cmd,
-      previous_wheel_torque_cmd_ - 12000 * FLAGS_control_period,
-      previous_wheel_torque_cmd_ + 12000 * FLAGS_control_period);
-    ADEBUG << "wheel_torque_cmd_start: " << wheel_torque_cmd;
-  }
+  // 起步12000Nm，顿挫，冲击感
+  // if (start_control_counter_ > 1 && pnc::TruckStateProvider::speed() < 10/3.6) {
+  //   wheel_torque_cmd = 12000;
+  //   wheel_torque_cmd = pnc::Clamp(
+  //     wheel_torque_cmd,
+  //     previous_wheel_torque_cmd_ - 12000 * FLAGS_control_period,
+  //     previous_wheel_torque_cmd_ + 12000 * FLAGS_control_period);
+  //   ADEBUG << "wheel_torque_cmd_start: " << wheel_torque_cmd;
+  // }
+
   if (trajectory_message_->replan_reason() == "lane_break") {
     last_stop_flag_ = 1;
   } else {
