@@ -287,8 +287,16 @@ void DebugTool::EmlanesCallback(
         points.emplace_back(x, y);
       }
     } else {
+      double s_diff = 5.0;
       for (const auto& it : lane_mark.pts_vehicle_coord) {
-        points.emplace_back(it.x - x_1_, it.y - y_1_);
+        if (points.empty()) {
+          points.emplace_back(it.x - x_1_, it.y - y_1_);
+        } else {
+          deepway::pnc::Vec2d last_pt = points.back();
+          if (std::hypot(it.x - x_1_ - last_pt.x(), it.y - y_1_ - last_pt.y()) > s_diff) {
+            points.emplace_back(it.x - x_1_, it.y - y_1_);
+          }
+        }
       }
     }
 
@@ -361,8 +369,17 @@ void DebugTool::EmlanesCallback(
         points.emplace_back(x - x_1_, y - y_1_);
       }
     } else {
+      double s_diff = 5.0;
       for (const auto& it : lane_info.pts_center) {
-        points.emplace_back(it.x - x_1_, it.y - y_1_);
+        if (points.empty()) {
+          points.emplace_back(it.x - x_1_, it.y - y_1_);
+        } else {
+          deepway::pnc::Vec2d last_pt = points.back();
+          if (std::hypot(it.x - x_1_ - last_pt.x(), it.y - y_1_ - last_pt.y()) >
+              s_diff) {
+            points.emplace_back(it.x - x_1_, it.y - y_1_);
+          }
+        }
       }
     }
 
@@ -525,9 +542,18 @@ void DebugTool::EmlanesCallback(
 
   // road boundaries
   if (!msg->left_road_boudary.empty()) {
+    double s_diff = 5.0;
     std::vector<deepway::pnc::Vec2d> left_boundary_points;
     for (const auto& it : msg->left_road_boudary) {
-      left_boundary_points.emplace_back(it.x - x_1_, it.y - y_1_);
+      if (left_boundary_points.empty()) {
+        left_boundary_points.emplace_back(it.x - x_1_, it.y - y_1_);
+      } else {
+        deepway::pnc::Vec2d last_pt = left_boundary_points.back();
+        if (std::hypot(it.x - x_1_ - last_pt.x(), it.y - y_1_ - last_pt.y()) >
+            s_diff) {
+          left_boundary_points.emplace_back(it.x - x_1_, it.y - y_1_);
+        }
+      }
     }
     int new_id = 0;
     if (marker_array.markers.empty()) {
@@ -549,9 +575,18 @@ void DebugTool::EmlanesCallback(
     marker_array.markers.push_back(ssl.GetMarker(new_id));
   }
   if (!msg->right_road_boudary.empty()) {
+    double s_diff = 5.0;
     std::vector<deepway::pnc::Vec2d> right_boundary_points;
     for (const auto& it : msg->right_road_boudary) {
-      right_boundary_points.emplace_back(it.x - x_1_, it.y - y_1_);
+      if (right_boundary_points.empty()) {
+        right_boundary_points.emplace_back(it.x - x_1_, it.y - y_1_);
+      } else {
+        deepway::pnc::Vec2d last_pt = right_boundary_points.back();
+        if (std::hypot(it.x - x_1_ - last_pt.x(), it.y - y_1_ - last_pt.y()) >
+            s_diff) {
+          right_boundary_points.emplace_back(it.x - x_1_, it.y - y_1_);
+        }
+      }
     }
     int new_id = 0;
     if (marker_array.markers.empty()) {
