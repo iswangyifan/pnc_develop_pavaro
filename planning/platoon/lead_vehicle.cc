@@ -448,11 +448,30 @@ bool LeadVehicle::IsLeadVehicleLegal() {
     return false;
   }
 
-  if (Distance(origin_, current_localize_) > 300.0) {
+  double distance = Distance(origin_, current_localize_);
+  if (distance > 300.0) {
     AERROR << "Lead vehicle far away from ego.";
     return false;
   }
-  
+
+  if (distance < 7.0) {
+    AERROR << "Lead vehicle is too closer to ego.";
+    return false;
+  }
+
+  double lead_x = current_localize_.x();
+  double lead_y = current_localize_.y();
+  double lead_theta = current_localize_.theta();
+  pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
+                                    &lead_x, &lead_y, &lead_theta);
+  auto tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  if (std::fabs(lead_theta) < M_PI / 2 &&
+      lead_x < tractor_config.wheel_base() +
+                   tractor_config.front_overhang_length()) {
+    AERROR << "Lead vehicle is behind ego.";
+    return false;
+  }
+
   return true;
 }
 
