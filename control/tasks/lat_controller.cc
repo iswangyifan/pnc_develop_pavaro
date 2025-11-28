@@ -436,7 +436,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // update state
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
   UpdateState(debug, local_view);
-  UpdateMpcTs(local_view);
+  UpdateMpcTs(v_temp,debug,local_view);
 
   // resample reference trajectory with mpc sampling time
   if(!RsampleTrajectory(debug)) {
@@ -943,9 +943,15 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   debug->set_lateral_jerk(lateral_jerk);
 }
 
-void LatController::UpdateMpcTs(const LocalView& local_view) {
+void LatController::UpdateMpcTs(const double v_ego, MpcSlDebug* const debug, const LocalView& local_view) {
   ADEBUG << "------Update Mpc Ts------";
   // increase ts in low speed
+  double mpc_ts_rate = 0.05;
+  double lat_rate_gain = 0.1;
+  double lat_rate = std::abs(debug->heading_error() * v_ego);
+  double v_base = 8.0;
+  double v_max = 12.0;
+  double gain_v = pnc::Clamp((v_ego - v_base)/(v_max - v_base), 0.0, 1.0);;
   double mpc_ts_target = config_.solver_config().mpc_ts();
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     mpc_ts_target = config_.solver_config().mpc_ts() * 2;
@@ -954,8 +960,10 @@ void LatController::UpdateMpcTs(const LocalView& local_view) {
               mpc_ts_interpolation_table_->Interpolate(
                   pnc::TruckStateProvider::speed());
   }
-  double mpc_ts_rate = 0.5;
-  mpc_ts_ += (mpc_ts_target - mpc_ts_) * mpc_ts_rate * FLAGS_control_period;
+  mpc_ts_target += gain_v * pnc::Clamp(lat_rate * lat_rate_gain, 0.0, 0.1);
+  double mps_ts_change_lim = mpc_ts_rate * FLAGS_control_period;
+  mpc_ts_ += pnc::Clamp(mpc_ts_target - mpc_ts_,-mps_ts_change_lim,mps_ts_change_lim); 
+  mpc_ts_ = pnc::Clamp(mpc_ts_, config_.solver_config().mpc_ts(), 2*config_.solver_config().mpc_ts());
   ADEBUG << "mpc_ts_:" << mpc_ts_;
 }
 
