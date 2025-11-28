@@ -441,7 +441,8 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       
       // const pnc::Box2d& obs_box = obs_box_info;
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(obs_trajectory_point);
-      // ADEBUG << "obs_traj_x, obs_traj_y: " << obs_traj_x << ", " << obs_traj_y;
+      ADEBUG << "obs_point(x, y, theta): " << obs_traj_x << ", " << obs_traj_y
+             << ", " << obs_trajectory_point.path_point().theta() * 57.3;
       // ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
       // ADEBUG << "obs_box: " << obs_box.DebugString();
       if (!CheckOverlap(match_point, obs_box)) {
@@ -604,10 +605,19 @@ bool StBoundaryMapper::CheckOverlap(const pnc::PathPoint& path_point,
 
   const pnc::Box2d& tractor_box = GenerateTractorBox(path_point, l_buffer);
   bool is_overlap = obs_box.IsOverlap(tractor_box);
-  if (frame_->truck_state().trailer_jointed()) {
-    const pnc::Box2d& trailer_box = GenerateTrailerBox(path_point, l_buffer);
-    is_overlap = (is_overlap || obs_box.IsOverlap(trailer_box));
-  }
+  // if (is_overlap) {
+  //   ADEBUG << "tractor_box is overlap";
+  //   ADEBUG << "obs_box: " << obs_box.DebugString();
+  //   ADEBUG << "tractor_box: " << tractor_box.DebugString();
+  // }
+  // if (frame_->truck_state().trailer_jointed()) {
+  //   const pnc::Box2d& trailer_box = GenerateTrailerBox(path_point, l_buffer);
+  //   is_overlap = (is_overlap || obs_box.IsOverlap(trailer_box));
+  //   if (is_overlap) {
+  //     ADEBUG << "trailer_box is overlap";
+  //     ADEBUG << "trailer_box: " << trailer_box.DebugString();
+  //   }
+  // }
   return  is_overlap;
 }
 
