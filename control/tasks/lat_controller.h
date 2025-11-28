@@ -56,7 +56,7 @@ class LatController : public Task {
 
   void ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, const LocalView& local_view);
 
-  void UpdateMpcTs();
+  void UpdateMpcTs(const LocalView& local_view);
 
   bool RsampleTrajectory(MpcSlDebug* const debug);
 

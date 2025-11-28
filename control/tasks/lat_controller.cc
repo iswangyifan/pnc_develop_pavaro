@@ -96,9 +96,9 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 
   // 创建方向盘转角滤波器对象
   steer_adaptive_filter_.Init(
-      0.30,  // tau_base
+      0.50,  // tau_base
       0.20,  // tau_min
-      0.05,  // k_v
+      0.04,  // k_v
       0.10,  // k_delta
       mpc_ts_   // dt
   );
@@ -436,7 +436,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // update state
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
   UpdateState(debug, local_view);
-  UpdateMpcTs();
+  UpdateMpcTs(local_view);
 
   // resample reference trajectory with mpc sampling time
   if(!RsampleTrajectory(debug)) {
@@ -943,13 +943,19 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   debug->set_lateral_jerk(lateral_jerk);
 }
 
-void LatController::UpdateMpcTs() {
+void LatController::UpdateMpcTs(const LocalView& local_view) {
   ADEBUG << "------Update Mpc Ts------";
   // increase ts in low speed
-  mpc_ts_ = config_.solver_config().mpc_ts() *
-            mpc_ts_interpolation_table_->Interpolate(
-                pnc::TruckStateProvider::speed());
-
+  double mpc_ts_target = config_.solver_config().mpc_ts();
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+    mpc_ts_target = config_.solver_config().mpc_ts() * 2;
+  }else{
+    mpc_ts_target = config_.solver_config().mpc_ts() *
+              mpc_ts_interpolation_table_->Interpolate(
+                  pnc::TruckStateProvider::speed());
+  }
+  double mpc_ts_rate = 0.5;
+  mpc_ts_ += (mpc_ts_target - mpc_ts_) * mpc_ts_rate * FLAGS_control_period;
   ADEBUG << "mpc_ts_:" << mpc_ts_;
 }
 
