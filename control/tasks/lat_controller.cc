@@ -96,9 +96,9 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 
   // 创建方向盘转角滤波器对象
   steer_adaptive_filter_.Init(
-      0.30,  // tau_base
+      0.50,  // tau_base
       0.20,  // tau_min
-      0.05,  // k_v
+      0.04,  // k_v
       0.10,  // k_delta
       mpc_ts_   // dt
   );
@@ -436,7 +436,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // update state
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
   UpdateState(debug, local_view);
-  UpdateMpcTs();
+  UpdateMpcTs(v_temp,debug,local_view);
 
   // resample reference trajectory with mpc sampling time
   if(!RsampleTrajectory(debug)) {
@@ -530,7 +530,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.025, 0.025);
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
-  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -5.0, 5.0);
+  steer_angle_yaw_rate *= 0.8 * pnc::Clamp(wheel_base_/v_temp, 0.0, 1.0);
+  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.007, 0.007);
   double max_kappa_factor = -100 * std::fabs(max_kappa) + 1;
   max_kappa_factor = pnc::Clamp(max_kappa_factor, 0.0, 1.0);
   steer_angle_yaw_rate = max_kappa_factor * steer_angle_yaw_rate;
@@ -943,13 +944,27 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   debug->set_lateral_jerk(lateral_jerk);
 }
 
-void LatController::UpdateMpcTs() {
+void LatController::UpdateMpcTs(const double v_ego, MpcSlDebug* const debug, const LocalView& local_view) {
   ADEBUG << "------Update Mpc Ts------";
   // increase ts in low speed
-  mpc_ts_ = config_.solver_config().mpc_ts() *
-            mpc_ts_interpolation_table_->Interpolate(
-                pnc::TruckStateProvider::speed());
-
+  double mpc_ts_rate = 0.05;
+  double lat_rate_gain = 0.1;
+  double lat_rate = std::abs(debug->heading_error() * v_ego);
+  double v_base = 8.0;
+  double v_max = 12.0;
+  double gain_v = pnc::Clamp((v_ego - v_base)/(v_max - v_base), 0.0, 1.0);;
+  double mpc_ts_target = config_.solver_config().mpc_ts();
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+    mpc_ts_target = config_.solver_config().mpc_ts() * 2;
+  }else{
+    mpc_ts_target = config_.solver_config().mpc_ts() *
+              mpc_ts_interpolation_table_->Interpolate(
+                  pnc::TruckStateProvider::speed());
+  }
+  mpc_ts_target += gain_v * pnc::Clamp(lat_rate * lat_rate_gain, 0.0, 0.1);
+  double mps_ts_change_lim = mpc_ts_rate * FLAGS_control_period;
+  mpc_ts_ += pnc::Clamp(mpc_ts_target - mpc_ts_,-mps_ts_change_lim,mps_ts_change_lim); 
+  mpc_ts_ = pnc::Clamp(mpc_ts_, config_.solver_config().mpc_ts(), 2*config_.solver_config().mpc_ts());
   ADEBUG << "mpc_ts_:" << mpc_ts_;
 }
 
