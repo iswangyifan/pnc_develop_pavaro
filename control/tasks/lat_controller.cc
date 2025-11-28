@@ -531,7 +531,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
   steer_angle_yaw_rate *= 0.8 * pnc::Clamp(wheel_base_/v_temp, 0.0, 1.0);
-  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -5.0, 5.0);
+  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.007, 0.007);
   double max_kappa_factor = -100 * std::fabs(max_kappa) + 1;
   max_kappa_factor = pnc::Clamp(max_kappa_factor, 0.0, 1.0);
   steer_angle_yaw_rate = max_kappa_factor * steer_angle_yaw_rate;
