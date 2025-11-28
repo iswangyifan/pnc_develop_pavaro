@@ -447,6 +447,26 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
 
     ADEBUG << "In right turn: " << l_convergence_rate;
   }
+  if (l_convergence_rate < 100) {
+    if (internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON &&
+        lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+      if (std::fabs(init_l - pass_through_target_l_) < 0.1 && 
+          std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
+        path_boundary_->is_path_boundary_clear()) {
+        l_convergence_rate = 1000.0;
+        ADEBUG << "In PLATOON && LANE_CHANGE: " << l_convergence_rate;
+      } else if (std::fabs(init_l - pass_through_target_l_) < 0.1 && 
+                 std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI) {
+        l_convergence_rate = 500.0;
+        ADEBUG << "In PLATOON && LANE_CHANGE && obstacle: " << l_convergence_rate;
+      } else if (std::fabs(init_l - pass_through_target_l_) < 0.2 && 
+                 std::fabs(init_theta_error) < 10.0 / 180.0 * M_PI) {
+        l_convergence_rate = 100.0;
+        ADEBUG << "In PLATOON && LANE_CHANGE && big init error: " << l_convergence_rate;
+      }
+    }
+  }
   ADEBUG << "l_convergence_rate: " << l_convergence_rate;
   return l_convergence_rate;
 }
@@ -914,6 +934,12 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   //        << ", weight kappa: " << weights_.kappa()
   //        << ", weight dkappa: " << weights_.dkappa();
   double ratio_com = lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE ? 0.0 : 1.0;
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON &&
+      lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+    ratio_com = 1.0;
+  }
+
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     tractor_Q_com_(0, 0) = i * ratio_com;
     tractor_ocp_qps_[i].Q = tractor_Q_ + tractor_Q_com_;
