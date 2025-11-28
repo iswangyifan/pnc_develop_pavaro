@@ -12,6 +12,7 @@
 #include "common/math/math_utils.h"
 #include "common/truck_state/truck_state_provider.h"
 
+
 namespace deepway {
 namespace control {
 
@@ -91,6 +92,17 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   pnc::LpfCoefficients(FLAGS_control_period, 10.0, &den, &num);
   steer_digital_filter_.set_coefficients(den, num);
   ADEBUG << "den, num: " << den << ", " << num;
+
+
+  // 创建方向盘转角滤波器对象
+  steer_adaptive_filter_.Init(
+      0.30,  // tau_base
+      0.20,  // tau_min
+      0.05,  // k_v
+      0.10,  // k_delta
+      mpc_ts_   // dt
+  );
+
 
   // csv
   if (enable_csv_) {
@@ -500,9 +512,17 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // yaw_rate i control
+  double kappa = debug->matched_position_point().path_point().kappa();
+  double yaw_rate_traj_ref = kappa * pnc::TruckStateProvider::speed();
+
   double yaw_rate = local_view.localization->angular_velocity().z();
   double yaw_rate_ref = control_cmd[0] * pnc::TruckStateProvider::speed() / wheel_base_;
-  double yaw_rate_error = yaw_rate - yaw_rate_ref;
+  double yaw_rate_cmd_error = yaw_rate_ref - yaw_rate_traj_ref;
+  double yaw_rate_traj_error = yaw_rate - yaw_rate_traj_ref;
+  double yaw_rate_error = yaw_rate_traj_error - 0.3 * yaw_rate_cmd_error;
+
+
+  // double yaw_rate_error = yaw_rate - yaw_rate_ref;
   // yaw_rate_error = yaw_rate_error_filter_.Filter(yaw_rate_error);
   yaw_rate_error = yaw_rate_error_mean_filter_.Update(yaw_rate_error);
   // double alpha = 0.5;
@@ -529,7 +549,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // steady heading error
-  double kappa = debug->matched_position_point().path_point().kappa();
+  // double kappa = debug->matched_position_point().path_point().kappa();
   double Cr = 5e6;
   double lf = wheel_base_ * 0.5;
   double lr = wheel_base_ * 0.5;
@@ -603,14 +623,19 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // mpc calculation result
   ADEBUG << "------Command Update------";
+  // double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
+  //                          steer_blend_weight_ * steer_angle_yaw_rate +
+  //                          steer_heading_error_compensation;
   double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
-                           steer_blend_weight_ * steer_angle_yaw_rate +
-                           steer_heading_error_compensation;
+                           steer_blend_weight_ * steer_angle_yaw_rate;
+
+  
   // ADEBUG << "control_cmd[0]: " << control_cmd[0]* 1421;
   // ADEBUG << "steer_blend_weight_ " << steer_blend_weight_ << "  steer_angle_yaw_rate:" << steer_angle_yaw_rate* 1421;
   // ADEBUG << "steer_heading_error_compensation: " << steer_heading_error_compensation* 1421;
 
-  double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
+  // double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
+  double steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw,v_temp);
 
   prev_steer_angle_raw_ = steer_angle_raw_filter;
   
@@ -1006,8 +1031,8 @@ void LatController::UpdateStateBound(
     double delta_r = std::atan(wheel_base_ * kappa);
 
     // kappa compensation
-    delta_r = delta_r *
-              compute_delta_r_scale_by_lat_error(kappa, debug->mpc_l_error());
+    // delta_r = delta_r *
+    //           compute_delta_r_scale_by_lat_error(kappa, debug->mpc_l_error());
     // ADEBUG << "delta_r :" << delta_r;
 
     if (std::fabs(delta_r) >= max_steer_degree_) {

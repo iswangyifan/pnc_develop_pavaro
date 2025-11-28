@@ -21,6 +21,7 @@
 
 #include <fstream>
 #include <memory>
+#include "common/filter/steering_adaptive_filter.h"
 
 namespace deepway {
 namespace control {
@@ -200,6 +201,7 @@ class LatController : public Task {
 
   // steer filter
   pnc::DigitalFilter steer_digital_filter_;
+  pnc::SteeringAdaptiveFilter steer_adaptive_filter_;
 
   double steer_blend_weight_ = 0.0;
 };
