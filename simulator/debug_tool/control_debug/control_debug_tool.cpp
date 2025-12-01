@@ -211,8 +211,8 @@ void DebugTool::ControlDebugInfoCallback(
       predicted_marker.scale.z = 0.2;
 
       predicted_marker.color.r = 1.0f;
-      predicted_marker.color.g = 0.0f;
-      predicted_marker.color.b = 0.0f;
+      predicted_marker.color.g = 1.0f;
+      predicted_marker.color.b = 1.0f;
       predicted_marker.color.a = 1.0;
 
       predicted_marker.pose.orientation.x = 0.0;

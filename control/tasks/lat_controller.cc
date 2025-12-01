@@ -1111,6 +1111,12 @@ void LatController::UpdateQRMatrix() {
   matrix_qf_updated_(0, 0) =
       matrix_qf_(0, 0) * lat_err_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
+  double v_lim =pnc::Clamp(pnc::TruckStateProvider::speed(),10.0,25.0);
+  // double q_lat_err = matrix_q_(0, 0) * lat_err_interpolation_table_->Interpolate(
+  //                           pnc::TruckStateProvider::speed());
+  // double q_heading_err = 0.5 * q_lat_err/(prediction_horizon_*v_lim*v_lim);
+  // matrix_q_updated_(1, 1) = q_heading_err;
+  // matrix_qf_updated_(1, 1) = q_heading_err;
   matrix_q_updated_(1, 1) =
       matrix_q_(1, 1) * heading_interpolation_table_->Interpolate(
                             pnc::TruckStateProvider::speed());
