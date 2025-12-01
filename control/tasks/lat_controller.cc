@@ -338,8 +338,8 @@ bool LatController::LoadMpcGainScheduler() {
   }
 
   pnc::Interpolation1DLinear::DataType k_delta_table{
-      {17000, 0.001},  // empty tailer
-      {49000, 0.003}   // fuller tailer
+      {17000, 0.0007},  // empty tailer
+      {49000, 0.0015}   // fuller tailer
   };
   k_delta_table_.reset(new pnc::Interpolation1DLinear);
   if (!k_delta_table_->Init(k_delta_table)) {
