@@ -15,6 +15,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "platoon/lead_vehicle.h"
+#include "platoon/platoon_instruction.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1.0e-6;
@@ -268,7 +269,14 @@ void StBoundaryMapper::GenerateStopStBoundary(
   } else if (obstacle_ptr->is_virtual()) {
     stop_dist_buffer = 5.0;
   } else {
-    stop_dist_buffer = FLAGS_longitudinal_safe_distance;
+    if (LeadVehicle::Instance()->is_valided() &&
+        LeadVehicle::Instance()->obstacle_ptr() &&
+        obstacle_ptr->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+      stop_dist_buffer = PlatoonInstruction::Instance()->command()
+                             .min_safe_following_distance();
+    } else {
+      stop_dist_buffer = FLAGS_longitudinal_safe_distance;
+    }
   }
   st_boundary.set_longitudinal_distance_buffer(stop_dist_buffer);
   
@@ -915,7 +923,8 @@ void StBoundaryMapper::ComputeLVSTBoundary(Obstacle* const obstacle_ptr) {
   // ADEBUG << "st_boundary is empty: " << st_boundary.IsEmpty();
   st_boundary.set_is_leading_vehicle(true);
   st_boundary.set_id(obstacle_ptr->id());
-  st_boundary.set_longitudinal_distance_buffer(FLAGS_longitudinal_safe_distance);
+  st_boundary.set_longitudinal_distance_buffer(
+      PlatoonInstruction::Instance()->command().min_safe_following_distance());
   obstacle_ptr->set_st_boundary(st_boundary);
   st_boundarys_.emplace_back(std::make_shared<STBoundary>(st_boundary));
   return;
