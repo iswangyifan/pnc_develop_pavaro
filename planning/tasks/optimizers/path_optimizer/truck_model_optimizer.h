@@ -167,6 +167,10 @@ class TruckModelOptimizer {
 
   bool IsRightTurnBeforeADC();
 
+  bool IsRightTurnBeforeADC(const double thdis_thrr);
+
+  int DistanceToRightTurn(const double kappa_thr=0.02);
+
   bool IsADCInRightTurn();
 
   void TrickLocalizeError();

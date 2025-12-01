@@ -872,17 +872,17 @@ void PathBoundDecider::InitPathBoundDecider(
       reference_line.max_speed_limit() : 90.0 /3.6;
 
   double s_range_end_to_turn = std::numeric_limits<double>::max();
-  if (internal_->planning_status().lane_change_status().status() 
-          == LaneChangeStatus::LANE_CHANGE) {
-    std::vector<double> distances;
-    reference_line_info.reference_line().DistanceToTurn(s_range_start_, &distances);
-    if (!distances.empty()) {
-      double dis = distances.front();
-      if (dis > pnc::kMathEpsilon) {
-        s_range_end_to_turn = s_range_start_ + dis + 20.0;
-      }
-    }
-  }
+  // if (internal_->planning_status().lane_change_status().status() 
+  //         == LaneChangeStatus::LANE_CHANGE) {
+  //   std::vector<double> distances;
+  //   reference_line_info.reference_line().DistanceToTurn(s_range_start_, &distances);
+  //   if (!distances.empty()) {
+  //     double dis = distances.front();
+  //     if (dis > pnc::kMathEpsilon) {
+  //       s_range_end_to_turn = s_range_start_ + dis + 20.0;
+  //     }
+  //   }
+  // }
 
   s_range_end_ =
       std::fmin(s_range_end_to_turn,
