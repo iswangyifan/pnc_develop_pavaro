@@ -338,8 +338,8 @@ bool LatController::LoadMpcGainScheduler() {
   }
 
   pnc::Interpolation1DLinear::DataType k_delta_table{
-      {17000, 0.0007},  // empty tailer
-      {49000, 0.0015}   // fuller tailer
+      {17000, 0.001},  // empty tailer
+      {49000, 0.003}   // fuller tailer
   };
   k_delta_table_.reset(new pnc::Interpolation1DLinear);
   if (!k_delta_table_->Init(k_delta_table)) {
@@ -530,8 +530,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.025, 0.025);
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
-  steer_angle_yaw_rate *= 0.8 * pnc::Clamp(wheel_base_/v_temp, 0.0, 1.0);
-  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.007, 0.007);
+  steer_angle_yaw_rate *= 1.0 * pnc::Clamp(wheel_base_/v_temp, 0.0, 1.0);
+  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.008, 0.008);
   double max_kappa_factor = -100 * std::fabs(max_kappa) + 1;
   max_kappa_factor = pnc::Clamp(max_kappa_factor, 0.0, 1.0);
   steer_angle_yaw_rate = max_kappa_factor * steer_angle_yaw_rate;
@@ -1111,10 +1111,10 @@ void LatController::UpdateQRMatrix() {
   matrix_qf_updated_(0, 0) =
       matrix_qf_(0, 0) * lat_err_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
-  double v_lim =pnc::Clamp(pnc::TruckStateProvider::speed(),10.0,25.0);
+  // double v_lim =pnc::Clamp(pnc::TruckStateProvider::speed(),10.0,25.0);
   // double q_lat_err = matrix_q_(0, 0) * lat_err_interpolation_table_->Interpolate(
   //                           pnc::TruckStateProvider::speed());
-  // double q_heading_err = 0.5 * q_lat_err/(prediction_horizon_*v_lim*v_lim);
+  // double q_heading_err = 0.1 * q_lat_err/(prediction_horizon_*v_lim*v_lim);
   // matrix_q_updated_(1, 1) = q_heading_err;
   // matrix_qf_updated_(1, 1) = q_heading_err;
   matrix_q_updated_(1, 1) =
