@@ -1226,9 +1226,9 @@ stage_config: {
       weight_a: 40
       weight_jerk: 800
 
-      weight_lat_error: 3 # 70
-      weight_heading_error: 5 # 200  
-      weight_steer_real: 7
+      weight_lat_error: 0 # 70
+      weight_heading_error: 0 # 200  
+      weight_steer_real: 0
       weight_lat_f: 30000 # 2000
       weight_heading_f: 50000 # 6000
       weight_steer_real_f: 0
@@ -1547,11 +1547,11 @@ stage_config: {
         }
         scheduler {
           speed: 20
-          ratio: 1.0
+          ratio: 1.2
         }
         scheduler {
           speed: 25
-          ratio: 1.0
+          ratio: 1.2
         }
       }
       steer_bound_gain_scheduler: {

@@ -38,7 +38,7 @@ void DebugTool::DebugInfoCallback(
 
   PublishControlDebugInfo();
   //
-  // PublishControlOverlayText();
+  PublishControlOverlayText();
 }
 
 void DebugTool::ControlDebugInfoCallback(
@@ -211,8 +211,8 @@ void DebugTool::ControlDebugInfoCallback(
       predicted_marker.scale.z = 0.2;
 
       predicted_marker.color.r = 1.0f;
-      predicted_marker.color.g = 1.0f;
-      predicted_marker.color.b = 1.0f;
+      predicted_marker.color.g = 0.0f;
+      predicted_marker.color.b = 0.0f;
       predicted_marker.color.a = 1.0;
 
       predicted_marker.pose.orientation.x = 0.0;
@@ -248,6 +248,7 @@ void DebugTool::LocalizationCallback(
       y_ = 0.0;
       theta_ = 0.0;
     }
+    roll_ = localization_->global_localize_result.global_level.roll;
   }
 }
 
@@ -385,6 +386,7 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "accelerate: " << control_command_->acceleration << "\n";
     control_ss << "decelerate: " << control_command_->decelerate << "\n";
     control_ss << "steering: " << control_command_->steering << "\n";
+    control_ss << "roll: " << roll_*57.3 << "\n";
     control_ss << "steer_offset: "
                << control_command_->debug.lateral_debug.steering_offset << "° \n";
     control_ss << "estimated mass: " << control_command_->vehicle_mass << "\n";

@@ -3281,7 +3281,7 @@ void DebugTool::ControlInfoCallback(
     *control_command_ = *msg;
   }
   last_control_timestamp_ = msg->common_header.timestamp_sec;
-  PublishControlOverlayText();
+  // PublishControlOverlayText();
 }
 
 void DebugTool::PublishControlOverlayText() {

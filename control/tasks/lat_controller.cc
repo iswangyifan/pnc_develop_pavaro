@@ -411,7 +411,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // wheel base
   wheel_base_ = truck_param_.tractor_config().wheel_base();
   double v_temp = pnc::TruckStateProvider::speed();
-  v_temp = pnc::Clamp(v_temp, 1.0, 20.0);
+  v_temp = pnc::Clamp(v_temp, 1.0, 25.0);
   wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
       v_temp * v_temp);
   ADEBUG << "wheel_base_: " << wheel_base_;
@@ -1265,9 +1265,9 @@ void LatController::PredictedTrajectoryCalculation(
       predicted_trajectory_[i].mutable_path_point()->set_y(
           pnc::TruckStateProvider::tractor_y() + predicted_sum_y_);
     }
-    // ADEBUG << "mpc predict (x,y) = " 
-    //      << predicted_trajectory_[i].mutable_path_point()->x() << "%, "
-    //      << predicted_trajectory_[i].mutable_path_point()->y() << "%";
+    ADEBUG << "mpc predict (x,y) = " 
+         << predicted_trajectory_[i].mutable_path_point()->x() << "%, "
+         << predicted_trajectory_[i].mutable_path_point()->y() << "%";
 
     predicted_trajectory_[i].set_relative_time(
         resample_trajectory_[i].relative_time());

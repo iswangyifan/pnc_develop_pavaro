@@ -111,6 +111,7 @@ class DebugTool : public rclcpp::Node {
   double x_ = 0.0;
   double y_ = 0.0;
   double theta_ = 0.0;
+  double roll_ = 0.0;
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
 };
 }  // namespace control
