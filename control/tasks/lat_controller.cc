@@ -516,7 +516,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double yaw_rate_traj_ref = kappa * pnc::TruckStateProvider::speed();
 
   double yaw_rate = local_view.localization->angular_velocity().z();
-  debug->set_yawrate_real(yaw_rate*57.3);
+  // debug->set_yawrate_real(yaw_rate*57.3);
   double yaw_rate_ref = control_cmd[0] * pnc::TruckStateProvider::speed() / wheel_base_;
   debug->set_yawrate_desired(yaw_rate_ref*57.3);
   double yaw_rate_cmd_error = yaw_rate_ref - yaw_rate_traj_ref;
