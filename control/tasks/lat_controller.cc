@@ -76,7 +76,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   yaw_rate_error_filter_ = pnc::SecondOrderLowPassFilter(
         FLAGS_control_period, 10.0);
   
-  yaw_rate_error_mean_filter_ = pnc::MeanFilter(static_cast<std::uint_fast8_t>(50));
+  yaw_rate_error_mean_filter_ = pnc::MeanFilter(static_cast<std::uint_fast8_t>(10));
 
   PidConf yaw_rate_pid_conf;
   yaw_rate_pid_conf.set_integrator_enable(true);
@@ -532,8 +532,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.025, 0.025);
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
-  steer_angle_yaw_rate *= 1.0 * pnc::Clamp(wheel_base_/v_temp, 0.0, 1.0);
-  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.008, 0.008);
+  steer_angle_yaw_rate *= 1.0 * pnc::Clamp(wheel_base_/v_temp, 0.7, 1.0);
+  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.01, 0.01);
   double max_kappa_factor = -100 * std::fabs(max_kappa) + 1;
   max_kappa_factor = pnc::Clamp(max_kappa_factor, 0.0, 1.0);
   steer_angle_yaw_rate = max_kappa_factor * steer_angle_yaw_rate;
@@ -628,8 +628,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "------Command Update------";
   // double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
   //                          steer_blend_weight_ * steer_angle_yaw_rate +
-  //                          steer_heading_error_compensation;
-  double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
+  //     
+  double control_cmd0 = control_cmd[0];
+  if control_cmd0>0
+    control_cmd0 *= 0.95;
+  end
+
+  double steer_angle_raw = control_cmd0  + 0 * steer_angle_e2_ss +
                            steer_blend_weight_ * steer_angle_yaw_rate;
 
   
