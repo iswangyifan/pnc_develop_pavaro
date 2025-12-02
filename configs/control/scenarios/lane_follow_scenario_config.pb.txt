@@ -1243,7 +1243,7 @@ stage_config: {
       vehicle_jerk_limit: 3.0
       steering_input_delay:0.24
       acceleration_input_delay:0.2
-      steering_tau:0.2
+      steering_tau:0.4
       admissible_position_error:25
       admissible_yaw_error: 0.5
       enable_control_reference:false

@@ -516,10 +516,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double yaw_rate_traj_ref = kappa * pnc::TruckStateProvider::speed();
 
   double yaw_rate = local_view.localization->angular_velocity().z();
+  debug->set_yawrate_real(yaw_rate*57.3);
   double yaw_rate_ref = control_cmd[0] * pnc::TruckStateProvider::speed() / wheel_base_;
+  debug->set_yawrate_desired(yaw_rate_ref*57.3);
   double yaw_rate_cmd_error = yaw_rate_ref - yaw_rate_traj_ref;
   double yaw_rate_traj_error = yaw_rate - yaw_rate_traj_ref;
-  double yaw_rate_error = yaw_rate_traj_error - 0.3 * yaw_rate_cmd_error;
+  double yaw_rate_error = yaw_rate_traj_error - 1.0 * yaw_rate_cmd_error;
 
 
   // double yaw_rate_error = yaw_rate - yaw_rate_ref;
@@ -955,13 +957,13 @@ void LatController::UpdateMpcTs(const double v_ego, MpcSlDebug* const debug, con
   double gain_v = pnc::Clamp((v_ego - v_base)/(v_max - v_base), 0.0, 1.0);;
   double mpc_ts_target = config_.solver_config().mpc_ts();
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
-    mpc_ts_target = config_.solver_config().mpc_ts() * 2;
+    mpc_ts_target = config_.solver_config().mpc_ts() * (1 + pnc::Clamp((10-v_ego)/10,0.0,1.0));
   }else{
     mpc_ts_target = config_.solver_config().mpc_ts() *
               mpc_ts_interpolation_table_->Interpolate(
                   pnc::TruckStateProvider::speed());
   }
-  mpc_ts_target += gain_v * pnc::Clamp(lat_rate * lat_rate_gain, 0.0, 0.1);
+  // mpc_ts_target += gain_v * pnc::Clamp(lat_rate * lat_rate_gain, 0.0, 0.1);
   double mps_ts_change_lim = mpc_ts_rate * FLAGS_control_period;
   mpc_ts_ += pnc::Clamp(mpc_ts_target - mpc_ts_,-mps_ts_change_lim,mps_ts_change_lim); 
   mpc_ts_ = pnc::Clamp(mpc_ts_, config_.solver_config().mpc_ts(), 2*config_.solver_config().mpc_ts());
