@@ -106,6 +106,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   preview_speed_reference_ = preview_point_.v();
   preview_acceleration_reference_ = preview_point_.a();
+  const double kEmergencyBrake = -4.0;
+  bool is_emergency_brake = false;
+  if (preview_acceleration_reference_ < kEmergencyBrake) {
+    is_emergency_brake = true;
+  }
+  ADEBUG << "preview(v, a): " << preview_speed_reference_ << ", "
+         << preview_acceleration_reference_;
+  ADEBUG << "is_emergency_brake: " << is_emergency_brake;
+
   // 1. get raw acceleration
   double acceleration_cmd = injector_->acceleration();
   ADEBUG << "raw cmd after lon_controller: " << acceleration_cmd;
@@ -209,20 +218,29 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   // 5. acceleration rate limit
-  if (previous_acceleration_cmd_ > 0.0) {
-    acceleration_cmd =
-        pnc::Clamp(acceleration_cmd,
-                   previous_acceleration_cmd_ -
-                       config_.vehicle_jerk_limit() * FLAGS_control_period,
-                   previous_acceleration_cmd_ + config_.vehicle_jerk_limit() *
-                                                    FLAGS_control_period * 0.1);
+  if (!is_emergency_brake) {
+    if (previous_acceleration_cmd_ > 0.0) {
+      acceleration_cmd = pnc::Clamp(
+          acceleration_cmd,
+          previous_acceleration_cmd_ -
+              config_.vehicle_jerk_limit() * FLAGS_control_period,
+          previous_acceleration_cmd_ +
+              config_.vehicle_jerk_limit() * FLAGS_control_period * 0.1);
+    } else {
+      pnc::Clamp(acceleration_cmd,
+                 previous_acceleration_cmd_ -
+                     config_.vehicle_jerk_limit() * FLAGS_control_period,
+                 previous_acceleration_cmd_ +
+                     config_.vehicle_jerk_limit() * FLAGS_control_period * 1.0);
+    }
   } else {
-    pnc::Clamp(acceleration_cmd,
-               previous_acceleration_cmd_ -
-                   config_.vehicle_jerk_limit() * FLAGS_control_period,
-               previous_acceleration_cmd_ +
-                   config_.vehicle_jerk_limit() * FLAGS_control_period * 1.0);
+    const double kEmergencyJerk = 10.0;
+    acceleration_cmd = pnc::Clamp(
+        acceleration_cmd,
+        previous_acceleration_cmd_ - kEmergencyJerk * FLAGS_control_period,
+        previous_acceleration_cmd_ + 0.5 * kEmergencyJerk * FLAGS_control_period * 0.1);
   }
+
   ADEBUG << "cmd after rate limit: " << acceleration_cmd
          << ", previous_acceleration_cmd_: " << previous_acceleration_cmd_;
   previous_acceleration_cmd_ = acceleration_cmd;

@@ -530,7 +530,7 @@ bool SpeedOptimizer::Process(
             double obs_factor = obs_time / 3.0;
             obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
             double s_max_approach = std::max(s_obs - safe_distance, 0.5); // 20 - 40 = -20
-            if (a_obs <= -0.2) {
+            if (a_obs <= -0.2 || FLAGS_is_l4_licence_test) {
               s_max_approach = std::max(s_obs - (safe_distance + v * thw), 0.5); // 20 - 40 = -20
             }
             double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
