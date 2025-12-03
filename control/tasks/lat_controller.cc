@@ -639,9 +639,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   //                          steer_blend_weight_ * steer_angle_yaw_rate +
   //     
   double control_cmd0 = control_cmd[0];
-  if (control_cmd0>0){
-    control_cmd0 *= 0.95;
-  }
+  // if (control_cmd0>0){
+  //   control_cmd0 *= 0.95;
+  // }
 
   double steer_angle_raw = control_cmd0  + 0 * steer_angle_e2_ss +
                            steer_blend_weight_ * steer_angle_yaw_rate;
@@ -742,7 +742,8 @@ void LatController::UpdateState(MpcSlDebug* const debug, const LocalView& local_
     l_error_add = laterror_pid_controller_.Control(0.0, FLAGS_control_period);
   }
   ADEBUG << "l_error_add: " << l_error_add;
-  matrix_state_(0, 0) = debug->mpc_l_error() + l_error_add;
+  // matrix_state_(0, 0) = debug->mpc_l_error() + l_error_add;
+  matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = debug->heading_error();
   matrix_state_(2, 0) = real_steering_angle_;
 
