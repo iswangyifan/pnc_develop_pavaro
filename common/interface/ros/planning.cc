@@ -81,22 +81,22 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
 
   if (proto.ipts_function_mode() ==
       planning::IptsFunctionMode::IPTS_NULL_MODE) {
-    msg_ptr->set_ipts_mode(planning_msgs::msg::Planning::IPTS_NULL_MODE);
+    msg_ptr->set_ipts_function_mode(planning_msgs::msg::Planning::IPTS_NULL_MODE);
   } else if (proto.ipts_function_mode() ==
              planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE) {
-    msg_ptr->set_ipts_mode(
+    msg_ptr->set_ipts_function_mode(
         planning_msgs::msg::Planning::IPTS_LANE_CRUISE_MODE);
   } else if (proto.ipts_function_mode() ==
              planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE) {
-    msg_ptr->set_ipts_mode(
+    msg_ptr->set_ipts_function_mode(
         planning_msgs::msg::Planning::IPTS_PLATOON_FOLLOW_MODE);
   } else if (proto.ipts_function_mode() ==
              planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE) {
-    msg_ptr->set_ipts_mode(
+    msg_ptr->set_ipts_function_mode(
         planning_msgs::msg::Planning::IPTS_VEHICLE_FOLLOW_MODE);
   } else if (proto.ipts_function_mode() ==
              planning::IptsFunctionMode::IPTS_MRC_MODE) {
-    msg_ptr->set_ipts_mode(planning_msgs::msg::Planning::IPTS_MRC_MODE);
+    msg_ptr->set_ipts_function_mode(planning_msgs::msg::Planning::IPTS_MRC_MODE);
   }
 
   if (proto.platooning_status().has_join_platoon_status()) {
@@ -564,22 +564,22 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
         StageType::VEHICLE_FOLLOW_STAGE);
   }
 
-  if (msg_ptr->ipts_mode() ==
+  if (msg_ptr->ipts_function_mode() ==
       planning_msgs::msg::Planning::IPTS_NULL_MODE) {
     proto->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_NULL_MODE);
-  } else if (msg_ptr->ipts_mode() ==
+  } else if (msg_ptr->ipts_function_mode() ==
              planning_msgs::msg::Planning::IPTS_LANE_CRUISE_MODE) {
     proto->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_LANE_CRUISE_MODE);
-  } else if (msg_ptr->ipts_mode() ==
+  } else if (msg_ptr->ipts_function_mode() ==
              planning_msgs::msg::Planning::IPTS_PLATOON_FOLLOW_MODE) {
     proto->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
-  } else if (msg_ptr->ipts_mode() ==
+  } else if (msg_ptr->ipts_function_mode() ==
              planning_msgs::msg::Planning::IPTS_VEHICLE_FOLLOW_MODE) {
     proto->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_VEHICLE_FOLLOW_MODE);
-  } else if (msg_ptr->ipts_mode() ==
+  } else if (msg_ptr->ipts_function_mode() ==
              planning_msgs::msg::Planning::IPTS_MRC_MODE) {
     proto->set_ipts_function_mode(planning::IptsFunctionMode::IPTS_MRC_MODE);
   }
