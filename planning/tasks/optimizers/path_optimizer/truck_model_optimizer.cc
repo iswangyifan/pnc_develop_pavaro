@@ -483,7 +483,7 @@ bool TruckModelOptimizer::IsLeadVehicleInTurn() {
     return false;
   }
 
-  pnc::LocalizationPose lv_pose = LeadVehicle::Instance()->current_localize();
+  pnc::PathPoint lv_pose = LeadVehicle::Instance()->current_path_point();
 
   pnc::SLPoint  ego_sl_point, lv_sl_point;
   reference_line_.XYToSL(pnc::Vec2d(planning_start_point_.x(), 
