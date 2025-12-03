@@ -76,7 +76,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   yaw_rate_error_filter_ = pnc::SecondOrderLowPassFilter(
         FLAGS_control_period, 10.0);
   
-  yaw_rate_error_mean_filter_ = pnc::MeanFilter(static_cast<std::uint_fast8_t>(50));
+  yaw_rate_error_mean_filter_ = pnc::MeanFilter(static_cast<std::uint_fast8_t>(10));
 
   PidConf yaw_rate_pid_conf;
   yaw_rate_pid_conf.set_integrator_enable(true);
@@ -86,6 +86,15 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   yaw_rate_pid_conf.set_kd(0.0);
 
   yaw_rate_pid_controller_.Init(yaw_rate_pid_conf);
+
+  PidConf laterror_pid_conf;
+  laterror_pid_conf.set_integrator_enable(true);
+  laterror_pid_conf.set_integrator_saturation_level(0.2);
+  laterror_pid_conf.set_kp(0.0);
+  laterror_pid_conf.set_ki(0.3);
+  laterror_pid_conf.set_kd(0.0);
+  laterror_pid_conf.set_integral_decay(0.996);
+  laterror_pid_controller_.Init(laterror_pid_conf);
 
   std::vector<double> den(3, 0.0);
   std::vector<double> num(3, 0.0);
@@ -411,7 +420,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // wheel base
   wheel_base_ = truck_param_.tractor_config().wheel_base();
   double v_temp = pnc::TruckStateProvider::speed();
-  v_temp = pnc::Clamp(v_temp, 1.0, 20.0);
+  v_temp = pnc::Clamp(v_temp, 1.0, 25.0);
   wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
       v_temp * v_temp);
   ADEBUG << "wheel_base_: " << wheel_base_;
@@ -516,10 +525,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double yaw_rate_traj_ref = kappa * pnc::TruckStateProvider::speed();
 
   double yaw_rate = local_view.localization->angular_velocity().z();
+  // debug->set_yawrate_real(yaw_rate*57.3);
   double yaw_rate_ref = control_cmd[0] * pnc::TruckStateProvider::speed() / wheel_base_;
+  debug->set_yawrate_desired(yaw_rate_ref*57.3);
   double yaw_rate_cmd_error = yaw_rate_ref - yaw_rate_traj_ref;
   double yaw_rate_traj_error = yaw_rate - yaw_rate_traj_ref;
-  double yaw_rate_error = yaw_rate_traj_error - 0.3 * yaw_rate_cmd_error;
+  double yaw_rate_error = yaw_rate_traj_error - 1.0 * yaw_rate_cmd_error;
 
 
   // double yaw_rate_error = yaw_rate - yaw_rate_ref;
@@ -530,8 +541,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.025, 0.025);
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
-  steer_angle_yaw_rate *= 0.8 * pnc::Clamp(wheel_base_/v_temp, 0.0, 1.0);
-  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.007, 0.007);
+  steer_angle_yaw_rate *= 1.0 * pnc::Clamp(wheel_base_/v_temp, 0.7, 1.0);
+  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.01, 0.01);
   double max_kappa_factor = -100 * std::fabs(max_kappa) + 1;
   max_kappa_factor = pnc::Clamp(max_kappa_factor, 0.0, 1.0);
   steer_angle_yaw_rate = max_kappa_factor * steer_angle_yaw_rate;
@@ -626,8 +637,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "------Command Update------";
   // double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
   //                          steer_blend_weight_ * steer_angle_yaw_rate +
-  //                          steer_heading_error_compensation;
-  double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
+  //     
+  double control_cmd0 = control_cmd[0];
+  // if (control_cmd0>0){
+  //   control_cmd0 *= 0.95;
+  // }
+
+  double steer_angle_raw = control_cmd0  + 0 * steer_angle_e2_ss +
                            steer_blend_weight_ * steer_angle_yaw_rate;
 
   
@@ -714,13 +730,19 @@ void LatController::UpdateControlBound() {
   ADEBUG << "lower_control_bound_: " << lower_control_bound_.transpose();
   ADEBUG << "upper_control_bound_: " << upper_control_bound_.transpose();
   ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_.transpose();
-  ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_.transpose();
 }
 
 void LatController::UpdateState(MpcSlDebug* const debug, const LocalView& local_view) {
   // TODO: 这里逻辑混乱
   ComputeLongitudinalLateralErrors(debug, local_view);
-
+  double l_error_add = 0.0;
+  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL && pnc::TruckStateProvider::speed()>8.3) {
+    l_error_add = laterror_pid_controller_.Control(debug->mpc_l_error(), FLAGS_control_period);
+  }else{
+    l_error_add = laterror_pid_controller_.Control(0.0, FLAGS_control_period);
+  }
+  ADEBUG << "l_error_add: " << l_error_add;
+  // matrix_state_(0, 0) = debug->mpc_l_error() + l_error_add;
   matrix_state_(0, 0) = debug->mpc_l_error();
   matrix_state_(1, 0) = debug->heading_error();
   matrix_state_(2, 0) = real_steering_angle_;
@@ -955,13 +977,13 @@ void LatController::UpdateMpcTs(const double v_ego, MpcSlDebug* const debug, con
   double gain_v = pnc::Clamp((v_ego - v_base)/(v_max - v_base), 0.0, 1.0);;
   double mpc_ts_target = config_.solver_config().mpc_ts();
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
-    mpc_ts_target = config_.solver_config().mpc_ts() * 2;
+    mpc_ts_target = config_.solver_config().mpc_ts() * (1 + pnc::Clamp((10-v_ego)/10,0.0,1.0));
   }else{
     mpc_ts_target = config_.solver_config().mpc_ts() *
               mpc_ts_interpolation_table_->Interpolate(
                   pnc::TruckStateProvider::speed());
   }
-  mpc_ts_target += gain_v * pnc::Clamp(lat_rate * lat_rate_gain, 0.0, 0.1);
+  // mpc_ts_target += gain_v * pnc::Clamp(lat_rate * lat_rate_gain, 0.0, 0.1);
   double mps_ts_change_lim = mpc_ts_rate * FLAGS_control_period;
   mpc_ts_ += pnc::Clamp(mpc_ts_target - mpc_ts_,-mps_ts_change_lim,mps_ts_change_lim); 
   mpc_ts_ = pnc::Clamp(mpc_ts_, config_.solver_config().mpc_ts(), 2*config_.solver_config().mpc_ts());
@@ -1111,6 +1133,12 @@ void LatController::UpdateQRMatrix() {
   matrix_qf_updated_(0, 0) =
       matrix_qf_(0, 0) * lat_err_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
+  // double v_lim =pnc::Clamp(pnc::TruckStateProvider::speed(),10.0,25.0);
+  // double q_lat_err = matrix_q_(0, 0) * lat_err_interpolation_table_->Interpolate(
+  //                           pnc::TruckStateProvider::speed());
+  // double q_heading_err = 0.1 * q_lat_err/(prediction_horizon_*v_lim*v_lim);
+  // matrix_q_updated_(1, 1) = q_heading_err;
+  // matrix_qf_updated_(1, 1) = q_heading_err;
   matrix_q_updated_(1, 1) =
       matrix_q_(1, 1) * heading_interpolation_table_->Interpolate(
                             pnc::TruckStateProvider::speed());
@@ -1265,9 +1293,9 @@ void LatController::PredictedTrajectoryCalculation(
       predicted_trajectory_[i].mutable_path_point()->set_y(
           pnc::TruckStateProvider::tractor_y() + predicted_sum_y_);
     }
-    // ADEBUG << "mpc predict (x,y) = " 
-    //      << predicted_trajectory_[i].mutable_path_point()->x() << "%, "
-    //      << predicted_trajectory_[i].mutable_path_point()->y() << "%";
+    ADEBUG << "mpc predict (x,y) = " 
+         << predicted_trajectory_[i].mutable_path_point()->x() << "%, "
+         << predicted_trajectory_[i].mutable_path_point()->y() << "%";
 
     predicted_trajectory_[i].set_relative_time(
         resample_trajectory_[i].relative_time());
