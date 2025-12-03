@@ -39,6 +39,13 @@ DynamicModelNode::DynamicModelNode() : Node("dynamic_model_simulator") {
   loc_pub_ = this->create_publisher<localization_msgs::msg::LocalizeOutput>(
     "/localization/output", 1);
 
+  lod_pub_ = 
+    this->create_publisher<perception_nn_msgs::msg::Objects>(
+      "/perception/nn/lod", 1);
+  trl_pub_ = 
+    this->create_publisher<perception_nn_msgs::msg::Objects>(
+      "/perception/nn/tlr", 1);
+
   chassis_info_pub_ =
     this->create_publisher<chassis_msgs::msg::ChassisInfo>(
       "/data_interface/chassis/chassis_info", 1);
@@ -63,6 +70,10 @@ DynamicModelNode::DynamicModelNode() : Node("dynamic_model_simulator") {
   timer_10Hz_ = rclcpp::create_timer(
     this, this->get_clock(), std::chrono::milliseconds(100),
     std::bind(&DynamicModelNode::TimerCallback10Hz, this));
+
+  lod_timer_10Hz_ = rclcpp::create_timer(
+    this, this->get_clock(), std::chrono::milliseconds(100),
+    std::bind(&DynamicModelNode::LodPubCallback10Hz, this));
 
   // sub
   reset_localization_sub_ = this->create_subscription<
@@ -441,6 +452,16 @@ void DynamicModelNode::TimerCallback10Hz() {
   trailer_pose_pub_->publish(std::move(trailer_pose_msg));
 }
 
+void DynamicModelNode::LodPubCallback10Hz() {
+  perception_nn_msgs::msg::Objects lod_msgs;
+  lod_msgs.common_header.timestamp_sec = pnc::Time::NowInSeconds();
+  lod_pub_->publish(lod_msgs);
+
+  perception_nn_msgs::msg::Objects trl_msgs;
+  trl_msgs.common_header.timestamp_sec = pnc::Time::NowInSeconds();
+  trl_pub_->publish(trl_msgs);
+}
+
 void DynamicModelNode::PlanningTrajCallback(
     const planning_msgs::msg::Planning::SharedPtr msg) {
   planning_traj_time_ = this->get_clock()->now();
@@ -586,11 +607,11 @@ void DynamicModelNode::PublishLoc() {
   uint32_t lane_id;
   deepway::map::MapEngineAdapter::get_instance().get_lane_id_by_gps(gps,
                                                                     &lane_id);
-  // ADEBUG << "DynamicModelNode, lane_id: " << lane_id << std::setprecision(8)
-  //        << ", x: " << loc.global_localize_result.global_level.mercator_x
-  //        << ", y: " << loc.global_localize_result.global_level.mercator_y
-  //        << ", lon: " << gps.lon << ", lat: " << gps.lat
-  //        << ", heading: " << gps.heading;
+  AERROR << "DynamicModelNode, lane_id: " << lane_id << std::setprecision(8)
+         << ", x: " << loc.global_localize_result.global_level.mercator_x
+         << ", y: " << loc.global_localize_result.global_level.mercator_y
+         << ", lon: " << gps.lon << ", lat: " << gps.lat
+         << ", heading: " << gps.heading;
   loc.global_localize_result.lane_level.lane_id = std::move(lane_id);
   // link_id
   uint32_t link_id;
