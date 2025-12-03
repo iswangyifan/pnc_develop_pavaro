@@ -3295,6 +3295,9 @@ void DebugTool::PublishControlOverlayText() {
         oss << std::fixed << std::setprecision(2) << rounded;
         return oss.str();
     };
+    auto boolToString = [](bool b) {
+        return b ? "true" : "false";
+    };
     control_ss << "control timestamp: " << pnc::Time::NowInDateWithSec(last_control_timestamp_) 
                << " (pub delay: " 
                << std::fixed << std::setprecision(0)
@@ -3304,6 +3307,7 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << " N·m \n";
     control_ss << "accelerate: " << roundAndFormat(control_command_->acceleration) << " m/s2 \n";
     control_ss << "decelerate: " << roundAndFormat(control_command_->decelerate) << " m/s2 \n";
+    control_ss << "emergency brake: " << boolToString(control_command_->emergency_brake_flag) << " \n";
     control_ss << "steering: " << roundAndFormat(control_command_->steering) << " ° \n";
     control_ss << "steering offset: "
                << roundAndFormat(control_command_->debug.lateral_debug.steering_offset) << " ° \n";

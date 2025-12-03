@@ -160,6 +160,9 @@ DECLARE_bool(drive_off_must_see_green_light);
 
 DECLARE_double(longitudinal_range_oncoming_vehicle);
 
+// l4牌照考试
+DECLARE_bool(is_l4_licence_test);
+
 } // namespace planning
 } // namesapce deepway
 

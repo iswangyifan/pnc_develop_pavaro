@@ -1355,14 +1355,17 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double v_ref = reference_line_info_->cruise_speed();
 
   // time headway and safety distance
+  if (FLAGS_is_l4_licence_test) {
+    FLAGS_longitudinal_follow_time_gap = 2.5;
+  }
   double thw = FLAGS_longitudinal_follow_time_gap;
   double safe_distance = FLAGS_longitudinal_safe_distance;
   double thw_tolerance = FLAGS_longitudinal_follow_time_gap_tolerance;
   if (params.leading_vehicle != nullptr && params.leading_vehicle->is_lead_vehicle()) {
     thw = PlatoonInstruction::Instance()->command().time_headway();
     safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
-    ADEBUG << "platoon-speed_decider-thw and s0: " << thw << ", " << safe_distance;
   }
+  ADEBUG << "thw and s0: " << thw << ", " << safe_distance;
   if (params.leading_vehicle != nullptr && params.leading_vehicle->is_virtual()) {
     ADEBUG << "leading vehicle is virtual";
     thw = 1.0;
@@ -1384,6 +1387,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   ADEBUG << "confortable_acceleration, soft_deceleration: " << params.max_acceleration << ", " << params.soft_deceleration;
   params.kDeltaDeceleration = 3.0;
   params.max_deceleration = FLAGS_longitudinal_acceleration_lower_bound;
+  if (FLAGS_is_l4_licence_test) {
+    params.max_deceleration = -1 * pnc::TruckConfigProvider::GetConfig()
+                                       .tractor_config()
+                                       .max_deceleration();
+  }
   if (params.leading_vehicle != nullptr && params.leading_vehicle->is_lead_vehicle()) {
     params.max_deceleration = std::fmin(params.max_deceleration, a_obs - params.kDeltaDeceleration);
     params.max_deceleration = std::fmax(params.max_deceleration,
@@ -1526,7 +1534,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
       double s_max_approach = std::max(s - safe_distance, 1.0); // 20 - 40 = -20
       double dec_safe = 0.0;
-      if (a_obs <= -0.2) {
+      if (a_obs <= -0.2 || FLAGS_is_l4_licence_test) {
         // 匀速模型
         s_max_approach = std::max(s - (safe_distance + v * thw), 0.5); // 20 - 40 = -20
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
@@ -1604,7 +1612,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       if (v_obs < 0.1 && s_obs < (safe_distance + 4.0)) {
         a_desired = std::min(a_desired, -0.1);
       }
-      
+
+      // 控制时域
+      if (FLAGS_is_l4_licence_test) {
+        const double kControlHorizon = 10;
+        if (i > kControlHorizon) {
+          a_desired = a_pre;
+        }
+      }
+
     } else {
       a_desired = frame_->planning_start_point().a();
     }
@@ -1629,10 +1645,16 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                             pnc::TruckStateProvider::GetMaxAcceleration());
 
     // jerk limit, except for emergency braking
-    if (a_obs > -1 * params.kDeltaDeceleration) {
+    if (a_obs > -1 * params.kDeltaDeceleration &&
+        a_desired > -1 * params.kDeltaDeceleration) {
       a_desired = pnc::Clamp(a_desired, 
                              a_pre - soft_jerk * params.unit_t, 
                              a_pre + soft_jerk * params.unit_t);
+    } else {
+      const double kEmergencyJerk = 10.0;
+      a_desired = pnc::Clamp(a_desired, 
+                             a_pre - kEmergencyJerk * params.unit_t, 
+                             a_pre + 0.5 * kEmergencyJerk * params.unit_t);
     }
 
     // update vector
