@@ -88,13 +88,20 @@ double SteeringOffsetEstimator::UpdateSteeringOffsetTwo(
     ADEBUG << "method two steering offset: "
            << (wheel_angle_offset_short_ + wheel_angle_offset_long_) *
                   steer_ratio_ * 57.3;
-    return (wheel_angle_offset_short_ + wheel_angle_offset_long_);
+    // return (wheel_angle_offset_short_ + wheel_angle_offset_long_);
+    return (wheel_angle_offset_long_);
   } else {
     return 0.0;
   }
 }
 
 bool SteeringOffsetEstimator::EstimateYawRateModel() {
+  // 分为三步：
+  // step1: 通过yawrate=0附近时，统计滑动窗口平均的方向盘转角偏移作为无模型的基准
+  // input：chassis_steer_angle, output: steer_offset_base
+  // step2: 通过yawrate的模型，计算长时间计算的基础偏差2
+  // input: chassis_steer_angle-steer_offset_base, output:wheel_angle_offset_long_
+  // step3: 通过yawrate的模型，计算段时间计算的偏差3
   double v_ego = pnc::TruckStateProvider::speed();
   double v_ego_kph = v_ego * 3.6;
   double steer_angle_deg =

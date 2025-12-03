@@ -87,6 +87,15 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 
   yaw_rate_pid_controller_.Init(yaw_rate_pid_conf);
 
+  PidConf laterror_pid_conf;
+  laterror_pid_conf.set_integrator_enable(true);
+  laterror_pid_conf.set_integrator_saturation_level(0.2);
+  laterror_pid_conf.set_kp(0.0);
+  laterror_pid_conf.set_ki(0.3);
+  laterror_pid_conf.set_kd(0.0);
+  laterror_pid_conf.set_integral_decay(0.996);
+  laterror_pid_controller_.Init(laterror_pid_conf);
+
   std::vector<double> den(3, 0.0);
   std::vector<double> num(3, 0.0);
   pnc::LpfCoefficients(FLAGS_control_period, 10.0, &den, &num);
@@ -630,9 +639,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   //                          steer_blend_weight_ * steer_angle_yaw_rate +
   //     
   double control_cmd0 = control_cmd[0];
-  if control_cmd0>0
+  if (control_cmd0>0){
     control_cmd0 *= 0.95;
-  end
+  }
 
   double steer_angle_raw = control_cmd0  + 0 * steer_angle_e2_ss +
                            steer_blend_weight_ * steer_angle_yaw_rate;
@@ -721,14 +730,19 @@ void LatController::UpdateControlBound() {
   ADEBUG << "lower_control_bound_: " << lower_control_bound_.transpose();
   ADEBUG << "upper_control_bound_: " << upper_control_bound_.transpose();
   ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_.transpose();
-  ADEBUG << "upper_control_rate_bound_: " << upper_control_rate_bound_.transpose();
 }
 
 void LatController::UpdateState(MpcSlDebug* const debug, const LocalView& local_view) {
   // TODO: 这里逻辑混乱
   ComputeLongitudinalLateralErrors(debug, local_view);
-
-  matrix_state_(0, 0) = debug->mpc_l_error();
+  double l_error_add = 0.0;
+  if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL && pnc::TruckStateProvider::speed()>8.3) {
+    l_error_add = laterror_pid_controller_.Control(debug->mpc_l_error(), FLAGS_control_period);
+  }else{
+    l_error_add = laterror_pid_controller_.Control(0.0, FLAGS_control_period);
+  }
+  ADEBUG << "l_error_add: " << l_error_add;
+  matrix_state_(0, 0) = debug->mpc_l_error() + l_error_add;
   matrix_state_(1, 0) = debug->heading_error();
   matrix_state_(2, 0) = real_steering_angle_;
 

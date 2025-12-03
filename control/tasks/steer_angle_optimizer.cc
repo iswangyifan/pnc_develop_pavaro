@@ -166,7 +166,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
 
   // 4.5 steering offset compensation
-  if (enable_steering_offset_ && pnc::TruckStateProvider::speed() >= 0.5) {
+  // if (enable_steering_offset_ && pnc::TruckStateProvider::speed() >= 0.5) {
+  if (enable_steering_offset_) {
     // wheel speed info
     steering_offset_estimator_->UpdateSteeringOffset(
         local_view.localization,
@@ -231,10 +232,11 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
     // steer_angle += steering_offset_estimator_->SteeringOffset();
 
-    debug->set_steering_offset(steering_offset_estimator_->SteeringOffset() *
+    debug->set_steering_offset(steer_zero_deg *
                                180 / M_PI * steer_ratio_);  // steering offset
     debug->set_steer_angle_after_offset(
         steer_angle + steering_offset_estimator_->SteeringOffset());  //
+    steer_angle += steer_zero_deg;
   }
 
   // 5.  steering wheel rate limit

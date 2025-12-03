@@ -189,6 +189,7 @@ class LatController : public Task {
   pnc::SecondOrderLowPassFilter yaw_rate_error_filter_;
   pnc::MeanFilter yaw_rate_error_mean_filter_;
   PIDController yaw_rate_pid_controller_;
+  PIDController laterror_pid_controller_;
 
   double prev_steer_angle_raw_ = 0.0;
   double prev_yaw_rate_error_ = 0.0;
