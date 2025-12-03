@@ -449,8 +449,8 @@ bool LeadVehicle::IsLeadVehicleLegal() {
   }
 
   double distance = Distance(origin_, current_localize_);
-  if (distance > 300.0) {
-    AERROR << "Lead vehicle far away from ego.";
+  if (distance > 800.0) {
+    AERROR << "Lead vehicle far away from ego, distance: " << distance;
     return false;
   }
 
@@ -584,6 +584,7 @@ bool LeadVehicle::IsMoveBack(const HistoryDate& current_data) {
 
 void LeadVehicle::set_history_trajectory() {
   if (IsLeadVehicleLegal() == false) {
+    ADEBUG << "clear history point due to leader illegal";
     histroy_trajectory_.clear();
     history_datas_.clear();
     last_history_s_ = 0.0;
@@ -591,12 +592,6 @@ void LeadVehicle::set_history_trajectory() {
   }
 
   if (history_datas_.size() != histroy_trajectory_.size()) {
-    histroy_trajectory_.clear();
-    history_datas_.clear();
-    last_history_s_ = 0.0;
-  }
-
-  if (speed_ < 0.5 / 3.6) {
     histroy_trajectory_.clear();
     history_datas_.clear();
     last_history_s_ = 0.0;
