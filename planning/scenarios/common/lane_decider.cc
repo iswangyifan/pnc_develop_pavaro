@@ -3261,6 +3261,16 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
       change_direction_enable_ = false;
     }
   }
+  if (config_.enable_lane_change_right_by_remote_control()) {
+    if (frame->TrafficLightLaneChangeByRemote()) {
+      ADEBUG << "lane change right by remote control";
+      change_direction_by_paddle_ = LaneChangeDirection::RIGHT;
+      change_direction_enable_ = true;
+    } else {
+      change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+      change_direction_enable_ = false;
+    }
+  }
 
   // Check lane status
   CheckLaneOrder();

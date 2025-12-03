@@ -79,4 +79,5 @@ message LaneDeciderConfig {
   optional double time_dist_to_leader_change_start_point_thres = 72;
   optional double max_platoon_lane_change_time = 73;
   optional bool enable_lane_change_traffic_light = 74; 
+  optional bool enable_lane_change_right_by_remote_control = 75;
  }
