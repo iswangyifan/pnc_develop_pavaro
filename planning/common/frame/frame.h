@@ -130,6 +130,7 @@ class Frame {
   pnc::TurnSignal LaneChangeByPanel() const;
   bool LaneChangeByPanelTriggerStatus() const;
   bool PulloverSignalByPanel() const;
+  bool TrafficLightLaneChangeByRemote() const;
 
   bool IsCurrentLaneMarkingValid() const;
 
