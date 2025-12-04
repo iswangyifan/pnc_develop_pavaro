@@ -38,7 +38,7 @@ void DebugTool::DebugInfoCallback(
 
   PublishControlDebugInfo();
   //
-  PublishControlOverlayText();
+  // PublishControlOverlayText();
 }
 
 void DebugTool::ControlDebugInfoCallback(

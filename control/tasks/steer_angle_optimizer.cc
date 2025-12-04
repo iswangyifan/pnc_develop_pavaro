@@ -234,10 +234,12 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
     debug->set_steering_offset(steering_offset_estimator_->SteeringOffset()  *
                                180 / M_PI * steer_ratio_);  // steering offset
-    // debug->set_steering_offset(steer_zero_deg *
-    //                            180 / M_PI * steer_ratio_);  // steering offset
     debug->set_steer_angle_after_offset(
-        steer_angle + steering_offset_estimator_->SteeringOffset());  //
+          steer_angle + steering_offset_estimator_->SteeringOffset());  //
+    // debug->set_steering_offset(steer_zero_deg *
+    //                              180 / M_PI * steer_ratio_);  // steering offset
+    // debug->set_steer_angle_after_offset(
+    //     steer_angle + steer_zero_deg);  //
     // steer_angle += steer_zero_deg;
   }
 
