@@ -710,7 +710,8 @@ bool PathBoundDecider::SearchPullOverPosition(
       const auto& pull_over_point = path_bound[pull_over_idx];
       const double pull_over_s = std::get<0>(pull_over_point);
       const double pull_over_l =
-          std::get<1>(pull_over_point) + pull_over_space_width / 2.0;
+          std::get<1>(pull_over_point) + pull_over_space_width / 2.0 +
+          config_.path_bound_decider_config().pull_over_lateral_offset();
       pnc::SLPoint pull_over_sl_point;
       pull_over_sl_point.set_s(pull_over_s);
       pull_over_sl_point.set_l(pull_over_l);
