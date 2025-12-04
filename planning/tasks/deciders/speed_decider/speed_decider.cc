@@ -1356,7 +1356,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
   // time headway and safety distance
   if (FLAGS_is_l4_licence_test) {
-    FLAGS_longitudinal_follow_time_gap = 2.5;
+    FLAGS_longitudinal_follow_time_gap = 2.0;
   }
   double thw = FLAGS_longitudinal_follow_time_gap;
   double safe_distance = FLAGS_longitudinal_safe_distance;
