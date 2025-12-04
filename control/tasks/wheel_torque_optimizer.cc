@@ -425,6 +425,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       brake_acceleration_cmd = 0.0;
     }
 
+    // 低于10km/h，不能使用负扭矩
+    if (pnc::TruckStateProvider::speed() <= 10 / 3.6) {
+      wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
+    }
+
     ADEBUG << "brake_acceleration_cmd: " << brake_acceleration_cmd
            << ", wheel_torque_cmd: " << wheel_torque_cmd;
 
