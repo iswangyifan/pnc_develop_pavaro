@@ -60,14 +60,15 @@ message PathBoundDeciderConfig {
   optional double pull_over_obstacle_buffer = 13;
   optional double pull_over_lon_search_coeff = 14;
   optional double pull_over_lat_search_coeff = 15;
-  optional double adc_bound_convergence_start_s = 16 [default = 0.0];
-  optional double adc_bound_convergence_rate = 17 [default = 0.0];
-  optional double nudge_front_distance = 18 [default = 30.0];
-  optional double nudge_back_distance = 19 [default = 30.0];
-  optional double nudge_obstacle_l_buffer_additional = 20 [default = 0.3];
-  optional double max_nudge_lane_bound = 21 [default = 2.7];
-  optional double regular_road_edge_buffer = 22 [default = 0.2];
-  optional int32 bound_filter_window = 23 [default = 10];
+  optional double pull_over_lateral_offset = 16;
+  optional double adc_bound_convergence_start_s = 17 [default = 0.0];
+  optional double adc_bound_convergence_rate = 18 [default = 0.0];
+  optional double nudge_front_distance = 19 [default = 30.0];
+  optional double nudge_back_distance = 20 [default = 30.0];
+  optional double nudge_obstacle_l_buffer_additional = 21 [default = 0.3];
+  optional double max_nudge_lane_bound = 22 [default = 2.7];
+  optional double regular_road_edge_buffer = 23 [default = 0.2];
+  optional int32 bound_filter_window = 24 [default = 10];
 }
 
 message PathOptimizerConfig {
