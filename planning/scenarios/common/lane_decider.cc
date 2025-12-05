@@ -3263,8 +3263,8 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   }
   if (config_.enable_lane_change_right_by_remote_control()) {
     if (frame->TrafficLightLaneChangeByRemote()) {
-      ADEBUG << "lane change right by remote control";
-      change_direction_by_paddle_ = LaneChangeDirection::RIGHT;
+      ADEBUG << "lane change left by remote control";
+      change_direction_by_paddle_ = LaneChangeDirection::LEFT;
       change_direction_enable_ = true;
     } else {
       change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
