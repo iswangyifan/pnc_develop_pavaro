@@ -95,7 +95,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   // csv
   if (enable_csv_) {
     lat_control_log_file_.close();
-    lat_control_log_file_.open("/deepway/log/lat_control_log.csv", std::ios::app);
+    lat_control_log_file_.open("/deepway/log/lat_control_log.csv", std::ios::out);
     lat_control_log_file_ << "e_y(m),"
                           << "e_theta(deg),"
                           << "e_theta_before(deg),"
@@ -507,7 +507,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   yaw_rate_error = yaw_rate_error_mean_filter_.Update(yaw_rate_error);
   // double alpha = 0.5;
   // yaw_rate_error = alpha * yaw_rate_error + (1 - alpha) * prev_yaw_rate_error_;
-  yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.025, 0.025);
+  if (pnc::TruckStateProvider::speed() <= 40 / 3.6) {
+    yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.025, 0.025);
+  } else {
+    yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.05, 0.05);
+  }
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
   steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -5.0, 5.0);
@@ -556,24 +560,26 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
     if (velocity < 0.0) velocity = 0.0;
 
-    double abs_kappa = std::fabs(max_kappa);
-    double kappa_gain = 0.0;
-    if (abs_kappa >= kappa_high) {
-      kappa_gain = 1.0;
-    } else if (abs_kappa > kappa_low) {
-      kappa_gain = (abs_kappa - kappa_low) / (kappa_high - kappa_low);
-    }
-
     double base_comp = -kHeading * heading_error;
 
-    double speed_factor = 1.0;
-    if (velocity >= speed_high) {
-      speed_factor = 0.0;
-    } else if (velocity > speed_low) {
-      speed_factor = (speed_high - velocity) / (speed_high - speed_low);
-    }
+    // double abs_kappa = std::fabs(max_kappa);
+    // double kappa_gain = 0.0;
+    // if (abs_kappa >= kappa_high) {
+    //   kappa_gain = 1.0;
+    // } else if (abs_kappa > kappa_low) {
+    //   kappa_gain = (abs_kappa - kappa_low) / (kappa_high - kappa_low);
+    // }
+    // kappa_gain = pnc::Clamp(kappa_gain, 0.0, 1.0);
 
-    return base_comp * kappa_gain * speed_factor;
+    // double speed_factor = 1.0;
+    // if (velocity >= speed_high) {
+    //   speed_factor = 0.0;
+    // } else if (velocity > speed_low) {
+    //   speed_factor = (speed_high - velocity) / (speed_high - speed_low);
+    // }
+    // speed_factor = pnc::Clamp(speed_factor, 0.0, 1.0);
+
+    return base_comp;
   };
 
   double steer_heading_error_compensation = compute_steer_heading_comp(
@@ -612,7 +618,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // mpc calculation result
   ADEBUG << "------Command Update------";
-  double steer_angle_raw = control_cmd[0] + 0 * steer_angle_e2_ss +
+  double steer_angle_raw = control_cmd[0] + steer_blend_weight_ * steer_angle_e2_ss +
                            steer_blend_weight_ * steer_angle_yaw_rate +
                            steer_heading_error_compensation;
 
