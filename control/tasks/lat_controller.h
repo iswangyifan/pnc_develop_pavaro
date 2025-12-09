@@ -21,7 +21,6 @@
 
 #include <fstream>
 #include <memory>
-#include "common/filter/steering_adaptive_filter.h"
 
 namespace deepway {
 namespace control {
@@ -56,7 +55,7 @@ class LatController : public Task {
 
   void ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, const LocalView& local_view);
 
-  void UpdateMpcTs(const double v_ego, MpcSlDebug* const debug, const LocalView& local_view);
+  void UpdateMpcTs();
 
   bool RsampleTrajectory(MpcSlDebug* const debug);
 
@@ -189,7 +188,6 @@ class LatController : public Task {
   pnc::SecondOrderLowPassFilter yaw_rate_error_filter_;
   pnc::MeanFilter yaw_rate_error_mean_filter_;
   PIDController yaw_rate_pid_controller_;
-  PIDController laterror_pid_controller_;
 
   double prev_steer_angle_raw_ = 0.0;
   double prev_yaw_rate_error_ = 0.0;
@@ -202,7 +200,6 @@ class LatController : public Task {
 
   // steer filter
   pnc::DigitalFilter steer_digital_filter_;
-  pnc::SteeringAdaptiveFilter steer_adaptive_filter_;
 
   double steer_blend_weight_ = 0.0;
 };
