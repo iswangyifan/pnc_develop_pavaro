@@ -11,3 +11,6 @@ file(GLOB DAG_FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/dag/*.dag
     )
 install(FILES ${DAG_FILES} DESTINATION dag/)
+
+install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/configs
+    DESTINATION conf/pnc)
