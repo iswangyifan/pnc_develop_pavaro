@@ -229,6 +229,10 @@ class DebugTool : public rclcpp::Node {
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model", 1);
 
+    ego_planning_loop_marker_pub_ =
+        this->create_publisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/ego_planning_loop_model", 1);
+
     lead_vehicle_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/lead_vehicle_model", 1);
@@ -418,6 +422,8 @@ class DebugTool : public rclcpp::Node {
 
   void ClearTimeOutTopicShow();
 
+  void UpdateDynamicModelWithPerfectControl();
+
  private:
   rclcpp::TimerBase::SharedPtr marker_timer_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
@@ -462,7 +468,7 @@ class DebugTool : public rclcpp::Node {
   // prls
 
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      ego_marker_pub_, lead_vehicle_marker_pub_,
+      ego_marker_pub_, lead_vehicle_marker_pub_, ego_planning_loop_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
       em_lanes_marker_pub_, vld_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
       traffic_lights_;
@@ -526,6 +532,14 @@ class DebugTool : public rclcpp::Node {
   double v_1_ = 0.0;
   double a_1_ = 0.0;
   double roll_ = 0.0;
+
+  double x_1_plannning_loop_ = 0.0;
+  double y_1_plannning_loop_ = 0.0;
+  double theta_1_plannning_loop_ = 0.0;
+  int prev_point_index_ = 0;
+  int next_point_index_ = 0;
+  common_msgs::msg::TrajectoryPoint prev_point_;
+  common_msgs::msg::TrajectoryPoint next_point_;
 
   int prediction_error_code_ = 0;
 
