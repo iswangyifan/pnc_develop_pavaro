@@ -1261,17 +1261,17 @@ bool LaneDecider::CheckAheadObsIsStatic(
       // if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
       //     (current_lane_closest_obs_dist_front_ < distance_thr)) {
       if (current_lane_closest_obs_dist_front_ < distance_thr && 
-          current_lane_closest_obs_dist_front_ > 15.0) {
+          current_lane_closest_obs_dist_front_ > 5.0) {
         counter++;
       } else {
         counter = 0;
       }
       int counter_thr = config_.static_obs_speed_counter_thr();
-      if (current_lane_closest_obs_dist_front_ < 30.0) {
-        counter_thr = 150;
-      } else if (current_lane_closest_obs_dist_front_ < 45.0) {
-        counter_thr = 80;
-      }
+      // if (current_lane_closest_obs_dist_front_ < 30.0) {
+      //   counter_thr = 150;
+      // } else if (current_lane_closest_obs_dist_front_ < 45.0) {
+      //   counter_thr = 80;
+      // }
       if (counter > counter_thr) {
         counter = counter_thr;
         // for static obst, right lane change is preferred, and not consider
