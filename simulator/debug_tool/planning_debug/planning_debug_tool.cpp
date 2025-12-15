@@ -2841,6 +2841,8 @@ void DebugTool::PublishChassisOverlayText() {
       << std::fixed << std::setprecision(2)
       << acceleration << " m/s2"
       << "\n"
+      << "motor_torque_actual: " 
+      << lead_vehicle_->chassis_info.motor_torque_actual << " Nm" << "\n"
       << "message source: " << int(lead_vehicle_->prediction_obstacle.perception_obstacle.message_source)
       << "\n"
       << "TurnSignal: " << trun_signal << ", Trailer: " << leader_trailer_status
