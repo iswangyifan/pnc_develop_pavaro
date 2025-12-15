@@ -2049,9 +2049,9 @@ bool LaneDecider::CheckLaneMarkSatisfied(
       cur_reference_line_info_->reference_line();
   pnc::LaneMarkingType left_lane_marker, right_lane_marker,
                        preview_left_lane_marker, preview_right_lane_marker;
-  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s(), &left_lane_marker,
+  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + 10.0, &left_lane_marker,
                                         &right_lane_marker);
-  const double preview_time = is_on_highway_ ? 6.0 : 4.0;
+  const double preview_time = is_on_highway_ ? 5.5 : 3.5;
   double preview_distance = std::max(cur_reference_line_info_->truck_state()
                   .tractor_state().linear_velocity() * preview_time, 10.0);
   cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + preview_distance,
