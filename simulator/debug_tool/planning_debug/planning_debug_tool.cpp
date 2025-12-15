@@ -2498,7 +2498,8 @@ void DebugTool::PublishPlanningOverlayText() {
                         : (planning_traj_->lateral_shift_obstacle.direction == 1
                                ? "LEFT"
                                : "RIGHT"))
-                << "  dis: " << planning_traj_->lateral_shift_obstacle.distance;
+                << "  dis: " << std::fixed << std::setprecision(2)
+                << planning_traj_->lateral_shift_obstacle.distance;
     planning_ss << "\n";
 
     planning_ss << "lane_change status: ";
