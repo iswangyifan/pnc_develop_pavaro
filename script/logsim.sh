@@ -47,6 +47,8 @@ start_offset=0.00001
 
 loop=""
 
+control_mode="control_mode:=r"
+
 prediction_cmd=false
 control_cmd=false
 planning_cmd=false
@@ -154,21 +156,25 @@ rviz2 -d $(ros2 pkg prefix rviz_deepway_panel)/share/rviz_deepway_panel/rviz_con
 if [ $prediction_cmd == true ]
   then
     pred_traj_marker=false
-    terminator --new-tab -x bash -c "$source_cmd ros2 launch prediction_package prediction.launch.xml use_sim_time:=true" &
+    terminator --new-tab -x bash -c "$source_cmd ros2 launch em_executor_pkg em_executor.launch.xml use_sim_time:=true" &
+    # terminator --new-tab -x bash -c "$source_cmd ros2 launch em_executor_pkg em_executor.launch.xml use_sim_time:=true" &
+    # ros2 launch prediction_package prediction.launch.xml use_sim_time:=true &
 fi
 
 if [ $control_cmd == true ]
   then
+    control_mode="control_mode:=p"
     terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml use_sim_time:=true" &
     echo "control!"
 fi
 
 if [ $planning_cmd == true ]
   then
+    control_mode="control_mode:=p"
     terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml use_sim_time:=true" &
 fi
 
-ros2 launch debug_tool_package debug_tool.launch.xml control_mode:=t publish_clock:=false use_sim_time:=true&
+ros2 launch debug_tool_package debug_tool.launch.xml $control_mode publish_clock:=false use_sim_time:=true&
 
 ros2 bag play $bag_dir --topic $bag_topics --clock --remap $remap -r $play_speed --start-offset $start_offset $loop
 

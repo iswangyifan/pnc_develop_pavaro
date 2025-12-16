@@ -1261,17 +1261,17 @@ bool LaneDecider::CheckAheadObsIsStatic(
       // if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
       //     (current_lane_closest_obs_dist_front_ < distance_thr)) {
       if (current_lane_closest_obs_dist_front_ < distance_thr && 
-          current_lane_closest_obs_dist_front_ > 15.0) {
+          current_lane_closest_obs_dist_front_ > 5.0) {
         counter++;
       } else {
         counter = 0;
       }
       int counter_thr = config_.static_obs_speed_counter_thr();
-      if (current_lane_closest_obs_dist_front_ < 30.0) {
-        counter_thr = 150;
-      } else if (current_lane_closest_obs_dist_front_ < 45.0) {
-        counter_thr = 80;
-      }
+      // if (current_lane_closest_obs_dist_front_ < 30.0) {
+      //   counter_thr = 150;
+      // } else if (current_lane_closest_obs_dist_front_ < 45.0) {
+      //   counter_thr = 80;
+      // }
       if (counter > counter_thr) {
         counter = counter_thr;
         // for static obst, right lane change is preferred, and not consider
@@ -2049,9 +2049,9 @@ bool LaneDecider::CheckLaneMarkSatisfied(
       cur_reference_line_info_->reference_line();
   pnc::LaneMarkingType left_lane_marker, right_lane_marker,
                        preview_left_lane_marker, preview_right_lane_marker;
-  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s(), &left_lane_marker,
+  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + 10.0, &left_lane_marker,
                                         &right_lane_marker);
-  const double preview_time = is_on_highway_ ? 4.0 : 2.0;
+  const double preview_time = is_on_highway_ ? 5.5 : 3.5;
   double preview_distance = std::max(cur_reference_line_info_->truck_state()
                   .tractor_state().linear_velocity() * preview_time, 10.0);
   cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + preview_distance,

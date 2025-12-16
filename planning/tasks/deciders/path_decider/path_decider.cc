@@ -279,7 +279,12 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
          << ", lead vehicle acc: " << LeadVehicle::Instance()->acceleration()
          << ", stop speed: "
          << lead_vehicle_stop_speed_thres;
-  if (LeadVehicle::Instance()->speed() < lead_vehicle_stop_speed_thres) {
+  double lead_vehicle_stop_torque_thres = 500.0;
+  double lead_vehicle_torque = LeadVehicle::Instance()->motor_torque_actual();
+  ADEBUG << "lead_vehicle_torque: " << lead_vehicle_torque
+         << ", thres: " << lead_vehicle_stop_torque_thres;
+  if (LeadVehicle::Instance()->speed() < lead_vehicle_stop_speed_thres &&
+      lead_vehicle_torque < lead_vehicle_stop_torque_thres) {
     ADEBUG << "lead vehicle is stopped, speed: "
            << LeadVehicle::Instance()->speed();
     SLBoundary leader_sl_boundary;

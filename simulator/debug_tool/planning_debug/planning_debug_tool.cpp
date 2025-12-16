@@ -7,6 +7,8 @@
 
 #include "planning/common/alarm.h"
 #include "simulator/common/color_bar.h"
+#include "common/math/linear_interpolation.h"
+#include "common/math/math_utils.h"
 #include "simulator/common/line_marker/line_marker.h"
 #include "std_msgs/msg/color_rgba.hpp"
 #include "common/gflags/global_gflags.h"
@@ -1655,6 +1657,110 @@ void DebugTool::PlanningTrajCallback(
 
   // 
   PublishTrackMarker();
+
+  UpdateDynamicModelWithPerfectControl();
+}
+
+void DebugTool::UpdateDynamicModelWithPerfectControl() {
+  if (!planning_traj_) {
+    return;
+  }
+
+  double current_time = this->get_clock()->now().seconds();
+  const auto& traj_points = planning_traj_->trajectory_point;
+  int size = traj_points.size();
+  if (size == 0) {
+    prev_point_index_ = next_point_index_;
+  } else if (size == 1) {
+    const auto& point = traj_points.front();
+    x_1_plannning_loop_ = point.path_point.x;
+    y_1_plannning_loop_ = point.path_point.y;
+    theta_1_plannning_loop_ = point.path_point.theta;
+    prev_point_index_ = next_point_index_;
+  } else {
+    for (int i = 0; i < size; i++) {
+      next_point_index_ = i;
+      if (traj_points[i].relative_time +
+              planning_traj_->common_header.timestamp_sec >
+          current_time) {
+        break;
+      }
+    }
+
+    prev_point_index_ = std::max(0, next_point_index_ - 1);
+    prev_point_ = traj_points[prev_point_index_];
+    next_point_ = traj_points[next_point_index_];
+
+    if (next_point_index_ == prev_point_index_) {
+      x_1_plannning_loop_ = next_point_.path_point.x;
+      y_1_plannning_loop_ = next_point_.path_point.y;
+      theta_1_plannning_loop_ = next_point_.path_point.theta;
+    } else if (current_time >= next_point_.relative_time + planning_traj_->common_header.timestamp_sec) {
+      x_1_plannning_loop_ = next_point_.path_point.x;
+      y_1_plannning_loop_ = next_point_.path_point.y;
+      theta_1_plannning_loop_ = next_point_.path_point.theta;
+    } else {
+      double ratio = (current_time -
+                      planning_traj_->common_header.timestamp_sec) /
+                     (next_point_.relative_time - prev_point_.relative_time);
+      x_1_plannning_loop_ =
+          pnc::lerp(prev_point_.path_point.x, next_point_.path_point.x, ratio);
+      y_1_plannning_loop_ =
+          pnc::lerp(prev_point_.path_point.y, next_point_.path_point.y, ratio);
+      theta_1_plannning_loop_ = pnc::AngleSlerp(prev_point_.path_point.theta,
+                                 next_point_.path_point.theta, ratio);
+    }
+  }
+  
+  if (control_mode_ == "PERFECT" || control_mode_ == "p") {
+
+    visualization_msgs::msg::MarkerArray marker_array;
+    // display tractor model
+    visualization_msgs::msg::Marker clear_marker;
+    clear_marker.action = visualization_msgs::msg::Marker::DELETEALL;
+    marker_array.markers.push_back(clear_marker);
+
+    visualization_msgs::msg::Marker tractor_marker;
+    // tractor_marker.header.frame_id = "local";
+    tractor_marker.header.frame_id = "vehicle";
+    if (FLAGS_use_utm_coordinate) {
+      tractor_marker.header.frame_id = "local";
+    }
+    // tractor_marker.header.stamp = this->get_clock()->now();
+    tractor_marker.ns = "tractor";
+    if (marker_array.markers.empty()) {
+      tractor_marker.id = 0;
+    } else {
+      tractor_marker.id = marker_array.markers.back().id + 1;
+    }
+    tractor_marker.type = 1;
+    tractor_marker.action = 0;
+    tractor_marker.scale.x = tractor_length_;
+    tractor_marker.scale.y = tractor_width_;
+    tractor_marker.scale.z = tractor_height_;
+    tractor_marker.color.b = 1;
+    tractor_marker.color.g = 1;
+    tractor_marker.color.r = 1;
+    tractor_marker.color.a = 0.5;
+
+    double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
+
+    tractor_marker.pose.position.x = x_1_plannning_loop_ + shift_dis * std::cos(theta_1_plannning_loop_);
+    tractor_marker.pose.position.y = y_1_plannning_loop_ + shift_dis * std::sin(theta_1_plannning_loop_);
+    tractor_marker.pose.position.z = 0.0;
+    tf2::Quaternion temp_qua;
+
+    temp_qua.setRPY(0.0, 0.0, 0.0);
+    temp_qua.setRPY(0.0, 0.0, theta_1_plannning_loop_);
+    tractor_marker.pose.orientation.x = temp_qua.x();
+    tractor_marker.pose.orientation.y = temp_qua.y();
+    tractor_marker.pose.orientation.z = temp_qua.z();
+    tractor_marker.pose.orientation.w = temp_qua.w();
+    marker_array.markers.push_back(tractor_marker);
+
+    ego_planning_loop_marker_pub_->publish(marker_array);
+  }
+
 }
 
 void DebugTool::OriginPlanningTrajCallback(
@@ -2392,7 +2498,8 @@ void DebugTool::PublishPlanningOverlayText() {
                         : (planning_traj_->lateral_shift_obstacle.direction == 1
                                ? "LEFT"
                                : "RIGHT"))
-                << "  dis: " << planning_traj_->lateral_shift_obstacle.distance;
+                << "  dis: " << std::fixed << std::setprecision(2)
+                << planning_traj_->lateral_shift_obstacle.distance;
     planning_ss << "\n";
 
     planning_ss << "lane_change status: ";
@@ -2734,6 +2841,8 @@ void DebugTool::PublishChassisOverlayText() {
       << std::fixed << std::setprecision(2)
       << acceleration << " m/s2"
       << "\n"
+      << "motor_torque_actual: " 
+      << lead_vehicle_->chassis_info.motor_torque_actual << " Nm" << "\n"
       << "message source: " << int(lead_vehicle_->prediction_obstacle.perception_obstacle.message_source)
       << "\n"
       << "TurnSignal: " << trun_signal << ", Trailer: " << leader_trailer_status
