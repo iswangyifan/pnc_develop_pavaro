@@ -584,7 +584,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   double steer_heading_error_compensation = compute_steer_heading_comp(
       max_kappa, debug->heading_error(), pnc::TruckStateProvider::speed());
-
+  steer_heading_error_compensation = pnc::Clamp(steer_heading_error_compensation, -0.01, 0.01);
   ADEBUG << "steer_heading_error_compensation: "
          << steer_heading_error_compensation * 57.3 * 24.8;
 
@@ -866,7 +866,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   if (!is_observer_initialized_) {
     heading_angle_kalman_filter_.Reset(lateral_error);
     is_observer_initialized_ = true;
-  } else {
+  } else if(linear_v > 2.0) {
     VectorXd in_lat_err(1);
     VectorXd in_v_sin_heading_err(1);
     in_lat_err << lateral_error;
@@ -876,12 +876,13 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
     double theta_bias_limit = 3.0 / 180 * M_PI;
     theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
+    theta_bias_ = theta_bias;
   }
-  theta_bias_ = theta_bias;
   heading_error_before_ = heading_error;
   ADEBUG << "is_observer_initialized_, theta_bias_: " << is_observer_initialized_ << ", " << theta_bias_;
 
-  heading_error = heading_error + theta_bias;
+  heading_error = heading_error + theta_bias_;
+  // heading_error = heading_error;
   // heading_error = heading_error_mean_filter_.Update(heading_error);
   debug->set_heading_error(heading_error);
   // debug->set_lateral_error_rate(theta_bias);
