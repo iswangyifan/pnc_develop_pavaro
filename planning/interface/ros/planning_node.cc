@@ -46,6 +46,7 @@ bool PlanningNode::Init(const std::string& mode) {
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
   deepway::pnc::File::LogGflagConfig(gflag_config_file_path_);
   ResetFilePath();
+  InitLocalView();
   // static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
   //     new deepway::pnc::GlogHelper{"planning"}};
   AINFO << "planning Node Created!";
@@ -153,7 +154,6 @@ bool PlanningNode::Init(const std::string& mode) {
       timer_task->set_name("run");
       planning_timer_id = timer_task->id();
   }
-  InitLocalView();
   // Init planner
   planning_.Init(proto_config_file_path_);
   return true;
