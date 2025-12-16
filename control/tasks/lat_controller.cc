@@ -559,31 +559,32 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double speed_high = 30.0 / 3.6;
 
     if (velocity < 0.0) velocity = 0.0;
-
-    double base_comp = -kHeading * heading_error;
-
+    
+    
     // double abs_kappa = std::fabs(max_kappa);
     // double kappa_gain = 0.0;
     // if (abs_kappa >= kappa_high) {
-    //   kappa_gain = 1.0;
-    // } else if (abs_kappa > kappa_low) {
-    //   kappa_gain = (abs_kappa - kappa_low) / (kappa_high - kappa_low);
-    // }
-    // kappa_gain = pnc::Clamp(kappa_gain, 0.0, 1.0);
-
-    // double speed_factor = 1.0;
-    // if (velocity >= speed_high) {
-    //   speed_factor = 0.0;
-    // } else if (velocity > speed_low) {
-    //   speed_factor = (speed_high - velocity) / (speed_high - speed_low);
-    // }
-    // speed_factor = pnc::Clamp(speed_factor, 0.0, 1.0);
-
+      //   kappa_gain = 1.0;
+      // } else if (abs_kappa > kappa_low) {
+        //   kappa_gain = (abs_kappa - kappa_low) / (kappa_high - kappa_low);
+        // }
+        // kappa_gain = pnc::Clamp(kappa_gain, 0.0, 1.0);
+        
+    double speed_factor = 1.0;
+    if (velocity <= speed_low) {
+      speed_factor = 0.0;
+    } else if (velocity > speed_high) {
+      speed_factor = (velocity - speed_low) / (speed_high - speed_low);
+    }
+    speed_factor = pnc::Clamp(speed_factor, 0.0, 1.0);
+        
+    double base_comp = -kHeading * speed_factor * heading_error;
     return base_comp;
   };
 
   double steer_heading_error_compensation = compute_steer_heading_comp(
       max_kappa, debug->heading_error(), pnc::TruckStateProvider::speed());
+
   ADEBUG << "steer_heading_error_compensation: "
          << steer_heading_error_compensation * 57.3 * 24.8;
 
