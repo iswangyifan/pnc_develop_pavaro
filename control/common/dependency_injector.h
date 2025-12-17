@@ -29,6 +29,11 @@ class DependencyInjector {
   }
   const double s_dot_matched() { return s_dot_matched_; }
 
+  void set_station_error(const double station_error) {
+    station_error_ = station_error;
+  }
+  const double station_error() { return station_error_; }
+
   void set_vehicle_mass(const double vehicle_mass) {
     vehicle_mass_ = vehicle_mass;
   }
@@ -56,6 +61,7 @@ class DependencyInjector {
   std::string estop_reason_;
   double s_matched_;
   double s_dot_matched_;
+  double station_error_ = 0.0;
   double vehicle_mass_ = 17946.0;
 
   // raw acceleration from mpc solver
