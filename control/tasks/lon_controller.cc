@@ -183,6 +183,11 @@ void LonController::ComputeLongitudinalErrors(MpcSlDebug* const debug) {
                              pre_station_error_ + 0.05);
   pre_station_error_ = station_error;
 
+  injector_->set_s_matched(s_matched);
+  injector_->set_s_dot_matched(s_dot_matched);
+  injector_->set_station_error(station_error);
+  debug->set_s_matched(s_matched);
+  debug->set_s_dot_matched(s_dot_matched);
   debug->set_mpc_s_error(station_error);
   debug->set_speed_error(speed_error);
 
