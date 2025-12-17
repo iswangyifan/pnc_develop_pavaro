@@ -91,7 +91,14 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   pnc::LpfCoefficients(FLAGS_control_period, 10.0, &den, &num);
   steer_digital_filter_.set_coefficients(den, num);
   ADEBUG << "den, num: " << den << ", " << num;
-
+  // 创建方向盘转角滤波器对象
+  steer_adaptive_filter_.Init(
+      0.30,  // tau_base
+      0.1,  // tau_min
+      0.04,  // k_v
+      0.10,  // k_delta
+      FLAGS_control_period   // dt
+  );
   // csv
   if (enable_csv_) {
     lat_control_log_file_.close();
@@ -555,8 +562,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double kHeading = 1.5;
     const double kappa_low = 1.0 / 500.0;
     const double kappa_high = 1.0 / 250.0;
-    const double speed_low = 10.0 / 3.6;
-    const double speed_high = 30.0 / 3.6;
+    const double speed_low = 5.0 / 3.6;
+    const double speed_high = 10.0 / 3.6;
 
     if (velocity < 0.0) velocity = 0.0;
     
@@ -623,8 +630,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                            steer_blend_weight_ * steer_angle_yaw_rate +
                            steer_heading_error_compensation;
 
-  double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
-
+  // double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
+  double steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw,v_temp);
   prev_steer_angle_raw_ = steer_angle_raw_filter;
   
   injector_->set_steering(steer_angle_raw_filter);
