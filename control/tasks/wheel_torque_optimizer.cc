@@ -195,23 +195,30 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // }
   
   // !!!Maintain a safe distance to the leader vehicle
-  // ADEBUG << "scenario_type: "
-  //        << trajectory_message_->scenario_status().scenario_type()
-  //        << ", preview_acceleration_reference_: " << preview_acceleration_reference_
-  //        << ", preview_speed_reference_: " << preview_speed_reference_
-  //        << ", front_bumper_distance: "
-  //        << trajectory_message_->platooning_status()
-  //               .join_platoon_status()
-  //               .front_bumper_distance();
+  ADEBUG << "scenario_type: "
+         << trajectory_message_->scenario_status().scenario_type()
+         << ", preview_acceleration_reference_: " << preview_acceleration_reference_
+         << ", preview_speed_reference_: " << preview_speed_reference_
+         << ", speed_difference: " 
+         << trajectory_message_->platooning_status()
+                .join_platoon_status()
+                .speed_difference()
+         << ", front_bumper_distance: "
+         << trajectory_message_->platooning_status()
+                .join_platoon_status()
+                .front_bumper_distance();
   if (trajectory_message_->scenario_status().scenario_type() ==
       pnc::ScenarioType::PLATOON) {
-    if (preview_acceleration_reference_ < -0.5 &&
-        preview_speed_reference_ < 8.0 &&
+    if (preview_acceleration_reference_ < 0.0 &&
+        preview_speed_reference_ < 8.0 / 3.6 &&
         pnc::TruckStateProvider::speed() > 0.5 &&
         trajectory_message_->has_platooning_status() &&
         trajectory_message_->platooning_status()
                 .join_platoon_status()
-                .front_bumper_distance() < 6.0) {
+                .front_bumper_distance() < 6.0 && 
+        trajectory_message_->platooning_status()
+                .join_platoon_status()
+                .speed_difference() <= -2.0) {
       ADEBUG << "Too close to leader vehicle";
       acceleration_cmd = std::min(-1.6, acceleration_cmd);
     }
@@ -415,6 +422,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         use_ebs_brake = false;
       }
     }
+
+    // 跟停处理，需要ebs
+    const double kStationError = -2.0;
+    double station_error = injector_->station_error();
+    if (station_error < kStationError || path_remain_ < kStationError) {
+      use_ebs_brake = true;
+    }
+    ADEBUG << "station_error, path_remain_: " << station_error << ", "
+           << path_remain_;
 
     ADEBUG << "use_ebs_brake: " << use_ebs_brake;
     if (use_ebs_brake) {
