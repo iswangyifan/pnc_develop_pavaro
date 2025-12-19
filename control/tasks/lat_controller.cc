@@ -576,13 +576,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
         //   kappa_gain = (abs_kappa - kappa_low) / (kappa_high - kappa_low);
         // }
         // kappa_gain = pnc::Clamp(kappa_gain, 0.0, 1.0);
-        
-    double speed_factor = 1.0;
-    if (velocity <= speed_low) {
-      speed_factor = 0.0;
-    } else if (velocity > speed_high) {
-      speed_factor = (velocity - speed_low) / (speed_high - speed_low);
-    }
+    
+    double speed_factor = (velocity - speed_low) / (speed_high - speed_low);
     speed_factor = pnc::Clamp(speed_factor, 0.0, 1.0);
         
     double base_comp = -kHeading * speed_factor * heading_error;
@@ -628,10 +623,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "------Command Update------";
   double steer_angle_raw = control_cmd[0] + steer_blend_weight_ * steer_angle_e2_ss +
                            steer_blend_weight_ * steer_angle_yaw_rate +
-                           steer_heading_error_compensation;
+                           steer_blend_weight_ * steer_heading_error_compensation;
 
-  // double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
-  double steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw,v_temp);
+  double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
+  // double steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw,v_temp);
   prev_steer_angle_raw_ = steer_angle_raw_filter;
   
   injector_->set_steering(steer_angle_raw_filter);
@@ -873,7 +868,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   if (!is_observer_initialized_) {
     heading_angle_kalman_filter_.Reset(lateral_error);
     is_observer_initialized_ = true;
-  } else if(linear_v > 2.0) {
+  } else {
     VectorXd in_lat_err(1);
     VectorXd in_v_sin_heading_err(1);
     in_lat_err << lateral_error;
@@ -888,7 +883,22 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   heading_error_before_ = heading_error;
   ADEBUG << "is_observer_initialized_, theta_bias_: " << is_observer_initialized_ << ", " << theta_bias_;
 
-  heading_error = heading_error + theta_bias_;
+  // 是否使用航向角修正
+  double target_weight = 1.0;
+  if (pnc::TruckStateProvider::speed() <= 20.0 / 3.6) {
+    target_weight = 0.0;
+  } else {
+    double target_weight = 1.0;
+  }
+  double dt = FLAGS_control_period;
+  double time_constant = 2.0;
+  double alpha = dt / (time_constant + dt);
+  theta_blend_weight_ =
+      theta_blend_weight_ + alpha * (target_weight - theta_blend_weight_);
+  theta_blend_weight_ = pnc::Clamp(theta_blend_weight_, 0.0, 1.0);
+  ADEBUG << "theta_blend_weight_: " << theta_blend_weight_;
+
+  heading_error = heading_error + theta_bias_ * theta_blend_weight_;
   // heading_error = heading_error;
   // heading_error = heading_error_mean_filter_.Update(heading_error);
   debug->set_heading_error(heading_error);

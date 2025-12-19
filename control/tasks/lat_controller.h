@@ -203,6 +203,7 @@ class LatController : public Task {
   pnc::DigitalFilter steer_digital_filter_;
   pnc::SteeringAdaptiveFilter steer_adaptive_filter_;
   double steer_blend_weight_ = 0.0;
+  double theta_blend_weight_ = 0.0;
 };
 
 }  // namespace control
