@@ -189,6 +189,7 @@ class LatController : public Task {
   pnc::SecondOrderLowPassFilter yaw_rate_error_filter_;
   pnc::MeanFilter yaw_rate_error_mean_filter_;
   PIDController yaw_rate_pid_controller_;
+  PIDController heading_comp_pid_controller_;
 
   double prev_steer_angle_raw_ = 0.0;
   double prev_yaw_rate_error_ = 0.0;
@@ -204,6 +205,7 @@ class LatController : public Task {
   pnc::SteeringAdaptiveFilter steer_adaptive_filter_;
   double steer_blend_weight_ = 0.0;
   double theta_blend_weight_ = 0.0;
+  double heading_comp_blend_weight_ = 0.0;
 };
 
 }  // namespace control

@@ -86,6 +86,15 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 
   yaw_rate_pid_controller_.Init(yaw_rate_pid_conf);
 
+  PidConf heading_comp_pid_conf;
+  heading_comp_pid_conf.set_integrator_enable(true);
+  heading_comp_pid_conf.set_integrator_saturation_level(0.006);
+  heading_comp_pid_conf.set_kp(1.5);
+  heading_comp_pid_conf.set_ki(0.2);
+  heading_comp_pid_conf.set_kd(0.0);
+
+  heading_comp_pid_controller_.Init(heading_comp_pid_conf);
+
   std::vector<double> den(3, 0.0);
   std::vector<double> num(3, 0.0);
   pnc::LpfCoefficients(FLAGS_control_period, 10.0, &den, &num);
@@ -554,12 +563,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   debug->set_lateral_jerk(steer_angle_e2_ss * 57.3 * 24.8);
 
   // heading error compensation
-  auto compute_steer_heading_comp = [](double max_kappa, double heading_error,
+  auto compute_steer_heading_comp = [&](double max_kappa, double heading_error,
                                        double velocity) -> double {
     ADEBUG << "max_kappa, heading_error, velocity: " << max_kappa << ", "
            << heading_error * 57.3 << ", " << velocity;
 
-    const double kHeading = 1.5;
     const double kappa_low = 1.0 / 500.0;
     const double kappa_high = 1.0 / 250.0;
     const double speed_low = 5.0 / 3.6;
@@ -576,11 +584,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
         //   kappa_gain = (abs_kappa - kappa_low) / (kappa_high - kappa_low);
         // }
         // kappa_gain = pnc::Clamp(kappa_gain, 0.0, 1.0);
-    
+
+    double base_comp = -1 * heading_comp_pid_controller_.Control(
+                                heading_error, FLAGS_control_period);
+
     double speed_factor = (velocity - speed_low) / (speed_high - speed_low);
     speed_factor = pnc::Clamp(speed_factor, 0.0, 1.0);
-        
-    double base_comp = -kHeading * speed_factor * heading_error;
+
+    base_comp = base_comp * speed_factor;
+
     return base_comp;
   };
 
@@ -598,7 +610,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double target_weight = 1.0;
   if (local_view.trajectory->lane_change_status().status() ==
           deepway::planning::LaneChangeStatus::LANE_CHANGE ||
-      std::fabs(max_kappa) >= 1 / 500) {
+      true) {
     ADEBUG << "lane change";
     target_weight = 0.0;
   } else {
@@ -619,11 +631,26 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "steer_angle_yaw_rate: "
          << steer_blend_weight_ * steer_angle_yaw_rate * 1421;
 
+  // 是否使用航向角补偿
+  double target_weight_2 = 1.0;
+  if (local_view.trajectory->lane_change_status().status() ==
+      deepway::planning::LaneChangeStatus::LANE_CHANGE) {
+    target_weight_2 = 0.0;
+  } else {
+    double target_weight_2 = 1.0;
+  }
+  heading_comp_blend_weight_ =
+      heading_comp_blend_weight_ +
+      alpha * (target_weight_2 - heading_comp_blend_weight_);
+  heading_comp_blend_weight_ = pnc::Clamp(heading_comp_blend_weight_, 0.0, 1.0);
+  ADEBUG << "heading_comp_blend_weight_: " << heading_comp_blend_weight_;
+
   // mpc calculation result
   ADEBUG << "------Command Update------";
-  double steer_angle_raw = control_cmd[0] + steer_blend_weight_ * steer_angle_e2_ss +
-                           steer_blend_weight_ * steer_angle_yaw_rate +
-                           steer_blend_weight_ * steer_heading_error_compensation;
+  double steer_angle_raw =
+      control_cmd[0] + steer_blend_weight_ * steer_angle_e2_ss +
+      steer_blend_weight_ * steer_angle_yaw_rate +
+      heading_comp_blend_weight_ * steer_heading_error_compensation;
 
   double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
   // double steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw,v_temp);
