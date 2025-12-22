@@ -51,6 +51,14 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
             << local_view->trajectory->header().timestamp_sec();
     }
     return;
+  } else if (local_view->trajectory->has_estop() &&
+             local_view->trajectory->estop().is_estop()) {
+    injector_->set_estop(true);
+    injector_->set_estop_reason("planning send estop.");
+    AERROR << "planning send estop, time :" << std::fixed
+           << std::setprecision(10)
+           << local_view->trajectory->header().timestamp_sec();
+    return;
   }
 
   if (local_view->trajectory->trajectory_point().size() < 1) {
