@@ -2762,9 +2762,14 @@ void DebugTool::PublishChassisOverlayText() {
       psm_state = "FOLLOW_LEAVE_FAILURE";
     } else if (psm_state_->self_state.psm_state == platoon_control_msgs::msg::PsmState::FAILURE) {
       psm_state = "FAILURE";
-    } 
+    }
     chassis_ss << "PSM State: " << psm_state << "\n";
     chassis_ss << "Vehicle ID: " << psm_state_->self_state.vehicle_id << "\n";
+    chassis_ss << "Target speed: " << std::fixed << std::setprecision(0)
+               << psm_state_->target_speed << "km/h, THW: " << std::fixed
+               << std::setprecision(1) << psm_state_->target_time_headway
+               << "s\n";
+
     chassis_ss << "PSM timestamp: " << pnc::Time::NowInDateWithSec(psm_state_->common_header.timestamp_sec) << "\n";
   }
 
