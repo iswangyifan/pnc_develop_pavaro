@@ -598,7 +598,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   double steer_heading_error_compensation = compute_steer_heading_comp(
       max_kappa, debug->heading_error(), pnc::TruckStateProvider::speed());
-  steer_heading_error_compensation = pnc::Clamp(steer_heading_error_compensation, -0.01, 0.01);
+  // steer_heading_error_compensation = pnc::Clamp(steer_heading_error_compensation, -0.01, 0.01);
   ADEBUG << "steer_heading_error_compensation: "
          << steer_heading_error_compensation * 57.3 * 24.8;
 
