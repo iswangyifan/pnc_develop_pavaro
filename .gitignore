@@ -58,3 +58,8 @@ cmake-build-debug/
 ./figure/*.png
 
 log
+
+/dependency/
+/thirdparty
+/tmp/
+/build

@@ -1,0 +1,39 @@
+{
+  "version": "0.1.1",
+  "project_type": "application",
+  "app_name": "pnc",
+  "default_feature": "j6m-linux-aarch64",
+  "feature_definition": [
+    {
+      "feature": "j6m-linux-aarch64",
+      "dependency": {
+        "binary": [
+          {
+            "name": "pavaro",
+            "repository": "git@gitcode.deepway-inc.com:products/middleware/pavaro.git",
+            "git_type": "commit",
+            "git_ref": "ef156fcdf03dfc4fbaee6cc34cab961ff1f9e977"
+          },
+          {
+            "name": "interface",
+            "repository": "git@gitcode.deepway-inc.com:products/common/interface.git",
+            "git_type": "tag",
+            "git_ref": "0.1.3"
+          },
+          {
+            "name": "ros2_dep",
+            "repository": "git@gitcode.deepway-inc.com:products/common/ros2_dep.git",
+            "git_type": "tag",
+            "git_ref": "0.1.2"
+          },
+          {
+            "name": "host-protobuf",
+            "repository": "git@gitcode.deepway-inc.com:products/middleware/protobuf.git",
+            "git_type": "tag",
+            "git_ref": "3.6.0"
+          }
+        ]
+      }
+    }
+  ]
+}

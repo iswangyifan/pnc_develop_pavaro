@@ -1,0 +1,3 @@
+[submodule "modules/devops"]
+	path = modules/devops
+	url = git@gitlab.dw.com:middleware-l2/pavaro_devops.git

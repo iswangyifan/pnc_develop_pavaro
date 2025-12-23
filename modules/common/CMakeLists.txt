@@ -1,21 +1,22 @@
 cmake_minimum_required(VERSION 3.5)
 
 project(pnc_common_package)
+
+# For sub-packages in modules/<module>/modules/<sub-package>/, path must be ../../cmake
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake")
+include(FindPavaroDeps)
+
 # Default to C99
 if(NOT CMAKE_C_STANDARD)
   set(CMAKE_C_STANDARD 99)
 endif()
 
-set(CMAKE_CXX_STANDARD 14)
-
-if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
-  # add_compile_options(-std=c++11 -g -Wall -Wextra -Wpedantic)
-  add_compile_options(-std=c++14)
+if (NOT CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 14)
+    if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_options(-std=c++14)
+    endif()
 endif()
-#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -g -pthread -std=c++14")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2  -pthread -std=c++14")
-#set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -DENABLE_DEBUG")
-set(CMAKE_BUILD_TYPE "Relese")
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=uninitialized")
@@ -27,23 +28,23 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-result")
 #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-parameter")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-local-addr")
 
-add_subdirectory(proto) 
+add_subdirectory(proto)
 
 #include(${CMAKE_PNC_CONFIG_DIR}/Pavaro.cmake)
 #include(${CMAKE_LOCALIZATION_CONFIG_DIR}/Protobuf.cmake)
 include(${CMAKE_INTERFACE_CONFIG_DIR}/Pavaro.cmake)
 include(${CMAKE_INTERFACE_CONFIG_DIR}/Protobuf.cmake)
 
-#find_package(ament_cmake REQUIRED) 
+#find_package(ament_cmake REQUIRED)
 #find_package(rclcpp REQUIRED)
-#find_package(Protobuf REQUIRED) 
+#find_package(Protobuf REQUIRED)
 find_package(gflags REQUIRED)
 find_package(glog REQUIRED)
-find_package(Eigen3 REQUIRED)
-find_package(Boost REQUIRED)
-find_package(osqp REQUIRED)
-find_package(absl REQUIRED)
-#find_package(logutility REQUIRED) 
+find_pavaro_dependency(Eigen3 REQUIRED)
+find_pavaro_dependency(Boost REQUIRED COMPONENTS system)
+find_pavaro_dependency(osqp REQUIRED)
+#find_pavaro_dependency(absl)  # Optional, commented out for now
+#find_package(logutility REQUIRED)
 #find_package(geometry_msgs REQUIRED)
 #find_package(visualization_msgs REQUIRED)
 #find_package(common_msgs REQUIRED)
@@ -53,9 +54,9 @@ find_package(absl REQUIRED)
 #find_package(localization_msgs REQUIRED)
 #find_package(perception_em_msgs REQUIRED)
 #find_package(planning_msgs REQUIRED)
-#find_package(routing_msgs REQUIRED)  
+#find_package(routing_msgs REQUIRED)
 #find_package(tf2 REQUIRED)
-#find_package(perception_nn_msgs REQUIRED) 
+#find_package(perception_nn_msgs REQUIRED)
 #find_package(platoon_control_msgs REQUIRED)
 
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto)
@@ -68,19 +69,28 @@ file(GLOB PNC_COMMON_FILES
      */*/*/*.c
      */*/*/*.cc
      */*/*/*/*.c
-     */*/*/*/*.cc 
+     */*/*/*/*.cc
      #${proto_gen_folder}/*.pb.cc
 )
 
 LIST(FILTER PNC_COMMON_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER PNC_COMMON_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
 
+# Must use target_include_directories with BEFORE to prioritize local headers
+# over dependency headers (avoids namespace collision with map package Vec2d)
 include_directories(
-    ${CMAKE_CURRENT_LIST_DIR}/../
     ${proto_gen_folder}
     ${ROS2_PROTO_MSG}
 )
 
+add_library(pnc_common SHARED
+            ${PNC_COMMON_FILES})
+
+# Add local include paths BEFORE others to avoid namespace collisions
+target_include_directories(pnc_common BEFORE PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/../
+)
 
 include_directories(${Boost_INCLUDE_DIRS})
 
@@ -102,10 +112,18 @@ link_directories(
   ${CURRENT_ROOT_INSTALL_DIR}/lib
 )
 
-add_library(pnc_common SHARED
-            ${PNC_COMMON_FILES})
- 
-set(dedependent 
+set(module_version $ENV{MODULE_VERSION})
+if(NOT module_version)
+    set(module_version "0.1.0")
+endif()
+string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ ${module_version})
+set(MODULE_SOVERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+set_target_properties(pnc_common PROPERTIES
+    VERSION ${module_version}
+    SOVERSION ${MODULE_SOVERSION}
+)
+
+set(dedependent
   geometry_msgs
   visualization_msgs
   common_msgs
@@ -124,11 +142,11 @@ target_link_libraries(pnc_common
   gflags
   glog::glog
   Eigen3::Eigen
-  ${Boost_LIBRARIES}
+  Boost::system
   osqp::osqp
   ${PROTOBUF_LIBRARIES}
   hpipm
-  blasfeo 
+  blasfeo
   pnc_proto
   #absl::strings
   ${dedependent}
@@ -148,7 +166,7 @@ target_link_libraries(pnc_common
 install(TARGETS pnc_common
       DESTINATION lib/ )
 
-install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/ 
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/
         DESTINATION include/common/
         FILES_MATCHING PATTERN "*.h"
         PATTERN "proto" EXCLUDE)
