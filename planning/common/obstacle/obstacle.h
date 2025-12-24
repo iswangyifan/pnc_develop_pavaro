@@ -60,7 +60,7 @@ class Obstacle {
   bool is_lead_vehicle() const { return is_lead_vehicle_; }
 
   pnc::Box2d bounding_box() const { return bounding_box_; }
-  pnc::Box2d GetBoundingBoxAtTime(const double t);
+  pnc::Box2d GetBoundingBoxAtTime(const double t) const;
   pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
   pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
 

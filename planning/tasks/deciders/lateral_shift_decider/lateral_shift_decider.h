@@ -36,18 +36,26 @@ class LateralShiftDecider : public Task {
       double* left_distance_to_boundary, 
       double* right_distance_to_boundary);
 
+  bool GetPredictedObstacleSlBoundary(
+      const ReferenceLineInfo& reference_line_info, const Obstacle& obstacle,
+      SLBoundary* const predicted_sl_boundary);
+
   bool IsNeedPayAttention(
+      const Obstacle& obstacle,
+      const ReferenceLineInfo& reference_line_info) const;
+
+  bool IsJaywalkingPedestrian(
       const Obstacle& obstacle,
       const ReferenceLineInfo& reference_line_info) const;
 
   double CalculateShiftDistances(const LateralShiftStatus::Type& type,
                                  const double distance_to_bound) const;
 
-  void SelectShiftDirection(
-      const double lateral_shift_distance_left,
-      const double lateral_shift_distance_right,
-      LateralShiftStatus::Type* const candidate_type,
-      double* const candidate_shift_distance);
+  void SelectShiftDirection(const ReferenceLineInfo& reference_line_info,
+                            const double lateral_shift_distance_left,
+                            const double lateral_shift_distance_right,
+                            LateralShiftStatus::Type* const candidate_type,
+                            double* const candidate_shift_distance);
 
   void UpdateLateralShiftStatus(
       const std::string& id,
