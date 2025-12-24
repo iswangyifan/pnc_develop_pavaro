@@ -115,7 +115,7 @@ pnc::TrajectoryPoint Obstacle::GetPointAtTime(
   }
 }
 
-pnc::Box2d Obstacle::GetBoundingBoxAtTime(const double t) {
+pnc::Box2d Obstacle::GetBoundingBoxAtTime(const double t) const {
   pnc::TrajectoryPoint point = GetPointAtTime(t);
   return GetBoundingBox(point);
 }
