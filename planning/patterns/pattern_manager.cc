@@ -213,6 +213,10 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
     return false;
   }
 
+  if (!LeadVehicle::Instance()->is_valided()) {
+    return false;
+  }
+
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   double ego_heading = truck_state.tractor_state().heading();
   pnc::Vec2d ego_xy{truck_state.tractor_state().x(),
