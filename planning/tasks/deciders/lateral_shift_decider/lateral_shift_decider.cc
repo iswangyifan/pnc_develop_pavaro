@@ -419,6 +419,8 @@ bool LateralShiftDecider::GetPredictedObstacleSlBoundary(
   }
 
   ADEBUG << "obst: " << obstacle.id() << ", encounter_time: " << encounter_time;
+  constexpr double max_encounter_time = 5.0;
+  encounter_time = std::min(encounter_time, max_encounter_time);
 
   const pnc::Box2d bounding_box = obstacle.GetBoundingBoxAtTime(encounter_time);
   if (!reference_line_info.reference_line().GetSLBoundary(
@@ -487,10 +489,20 @@ bool LateralShiftDecider::IsNeedPayAttention(
         (ego_v - obj_v) * task_config_.check_time_on_same_direction();
     attention_distance =
         std::max(attention_distance, task_config_.forward_detection_zone_min());
-    if (obj_sl_boundary.start_s() - adc_frenet_end_s_ < attention_distance) {
-      ADEBUG << "ego caught up with obj in pay attention distance with same direction.";
-      return true;
+    if (obj_v < ego_v) {
+      if (obj_sl_boundary.start_s() - adc_frenet_end_s_ < attention_distance) {
+        ADEBUG << "ego caught up with a slower obj in pay attention distance with same "
+                  "direction.";
+        return true;
+      }
+    } else {
+      if (obj_sl_boundary.start_s() < adc_frenet_end_s_) {
+        ADEBUG << "ego caught up with a faster obj in pay attention distance with same "
+                  "direction.";
+        return true;
+      }
     }
+
     ADEBUG << "Obstalce is out of attention range: " << attention_distance 
            << " m, with same direction.";
   } else if (!same_direction && obj_sl_boundary.start_s() > adc_frenet_s_) {
