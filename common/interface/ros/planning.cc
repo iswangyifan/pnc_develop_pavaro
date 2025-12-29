@@ -115,6 +115,14 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
             .has_blocking_obstacles();
     msg_ptr->join_platoon_status.distance_to_leader =
         proto.platooning_status().join_platoon_status().distance_to_leader();
+    msg_ptr->join_platoon_status.find_valid_leading_vehicle =
+        proto.platooning_status()
+            .join_platoon_status()
+            .find_valid_leading_vehicle();
+    msg_ptr->join_platoon_status.leading_vehicle_x =
+        proto.platooning_status().join_platoon_status().leading_vehicle_x();
+    msg_ptr->join_platoon_status.leading_vehicle_y =
+        proto.platooning_status().join_platoon_status().leading_vehicle_y();
   } else {
     msg_ptr->join_platoon_status.time_headway = 0.0;
     msg_ptr->join_platoon_status.speed_difference = 0.0;
@@ -123,6 +131,9 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     msg_ptr->join_platoon_status.is_in_same_lane = true;
     msg_ptr->join_platoon_status.has_blocking_obstacles = false;;
     msg_ptr->join_platoon_status.distance_to_leader = 0.0;
+    msg_ptr->join_platoon_status.find_valid_leading_vehicle = false;
+    msg_ptr->join_platoon_status.leading_vehicle_x = 0.0;
+    msg_ptr->join_platoon_status.leading_vehicle_y = 0.0;
   }
 
   if (proto.scenario_status().scenario_type() == ScenarioType::LANE_FOLLOW) {
