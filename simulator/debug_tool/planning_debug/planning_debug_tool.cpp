@@ -169,6 +169,7 @@ void DebugTool::LocalizationCallback(
     v_1_ = localization_->local_localize_result.velocity_in_vehicle.x;
     a_1_ = localization_->local_localize_result.linear_acceleration_in_vehicle.x;
     roll_ = localization_->global_localize_result.global_level.roll;
+    yawrate_ = localization_->local_localize_result.angular_velocity_in_vehicle.z;
   }
   last_localization_timestamp_ = msg->common_header.timestamp_sec;
   // publish tf
@@ -3422,7 +3423,7 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << " N·m \n";
     control_ss << "accelerate: " << roundAndFormat(control_command_->acceleration) << " m/s2 \n";
     control_ss << "decelerate: " << roundAndFormat(control_command_->decelerate) << " m/s2 \n";
-    control_ss << "steering: " << control_command_->steering << "\n";
+    control_ss << "yawrate: " << roundAndFormat(yawrate_*57.3) << " ° \n";
     control_ss << "emergency brake: " << boolToString(control_command_->emergency_brake_flag) << " \n";
     control_ss << "steering: " << roundAndFormat(control_command_->steering) << " ° \n";
     control_ss << "steering offset: "
@@ -3436,7 +3437,7 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "speed err: "
                << roundAndFormat(control_command_->debug.mpc_sl_debug.speed_error) << " m/s \n";
     control_ss << "heading err: "
-               << roundAndFormat(control_command_->debug.mpc_sl_debug.heading_error) << " ° \n";
+               << roundAndFormat(control_command_->debug.mpc_sl_debug.heading_error*57.3) << " ° \n";
     control_ss
         << "matched kappa: "
         << std::to_string(control_command_->debug.mpc_sl_debug.matched_point.path_point.kappa)

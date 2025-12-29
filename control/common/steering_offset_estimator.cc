@@ -234,44 +234,49 @@ void SteeringOffsetEstimator::UpdateSteeringOffset(
   double yaw_rate_raw = localization->angular_velocity().z();
   double yaw_rate = yaw_rate_filter1_.Filter(yaw_rate_raw);
   ADEBUG << "filtered yaw rate: " << yaw_rate;
-
+  
   const auto estimated_steer_angle =
-      std::atan2(yaw_rate * wheel_base_, pnc::TruckStateProvider::speed());
+  std::atan2(yaw_rate * wheel_base_, pnc::TruckStateProvider::speed());
   ADEBUG << "estimated_steer_angle by yaw rate: " << estimated_steer_angle;
 
   // calculate estimated_steer_angle by wheel speed
   const double wheel_distance = 2.090;
   double front_wheel_speed = 0.0;
   double rear_wheel_speed = 0.0;
-
+  
   const auto estimated_steer_angle_11 =
-      std::atan2((rear_wheel_speed - front_wheel_speed) * wheel_base_,
-                 rear_wheel_speed * wheel_distance);
+  std::atan2((rear_wheel_speed - front_wheel_speed) * wheel_base_,
+  rear_wheel_speed * wheel_distance);
   ADEBUG << "estimated_steer_angle by wheel speed: "
-         << estimated_steer_angle_11;
-
+  << estimated_steer_angle_11;
+  
   const auto steer_offset = steering - estimated_steer_angle;
-
+  
   // if (std::fabs((estimated_steer_angle - steering_offset_) /
   //               std::max(0.0001, steering_offset_)) > 0.5) {
-  //   AWARN << "estimated_steer_angle exceed average value. ";
-  //   return;
-  // }
-
-  steering_offset_storage_.push_back(steer_offset);
-  ADEBUG << "steering_offset_storage_.size(): "
-         << steering_offset_storage_.size();
-  if (steering_offset_storage_.size() > average_num_) {
-    steering_offset_storage_.pop_front();
+    //   AWARN << "estimated_steer_angle exceed average value. ";
+    //   return;
+    // }
+  double v_ego = pnc::TruckStateProvider::speed();
+  double v_ego_kph = v_ego * 3.6;
+  double roll_angle_deg = pnc::TruckStateProvider::roll() * 180 / M_PI;
+  if (v_ego_kph > 20.0 && std::fabs(roll_angle_deg) < 3.0 &&
+  std::fabs(yaw_rate) < 0.005) {
+    steering_offset_storage_.push_back(steer_offset);
+    if (steering_offset_storage_.size() > average_num_) {
+      steering_offset_storage_.pop_front();
+    }
   }
-
+    
+  ADEBUG << "steering_offset_storage_.size(): "
+  << steering_offset_storage_.size();
+  
   // add more detailed algorithm
-
+  
   steering_offset_ = std::accumulate(std::begin(steering_offset_storage_),
-                                     std::end(steering_offset_storage_), 0.0) /
-                     static_cast<double>(steering_offset_storage_.size());
+  std::end(steering_offset_storage_), 0.0) / average_num_;
 }
-
+  
 double SteeringOffsetEstimator::SteeringOffset() const {
   return pnc::Clamp(steering_offset_, -offset_limit_, offset_limit_);
 }

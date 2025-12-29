@@ -385,7 +385,7 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque) << "\n";
     control_ss << "accelerate: " << control_command_->acceleration << "\n";
     control_ss << "decelerate: " << control_command_->decelerate << "\n";
-    control_ss << "steering: " << control_command_->steering << "\n";
+    control_ss << "steering: control_debug" << control_command_->steering << "\n";
     control_ss << "roll: " << roll_*57.3 << "\n";
     control_ss << "steer_offset: "
                << control_command_->debug.lateral_debug.steering_offset << "° \n";
