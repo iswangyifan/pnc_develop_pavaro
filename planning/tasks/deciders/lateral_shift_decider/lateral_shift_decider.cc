@@ -137,7 +137,6 @@ void LateralShiftDecider::ShiftArbitration(
   if (lateral_shift_status.type() == LateralShiftStatus::NONE &&
       candidate_type == LateralShiftStatus::NONE) {
     ADEBUG << "Current Shift Direction and Last are None";
-    safe_count_ = 0;
     hold_on_direction_count_ = 0;
     hold_on_distance_count_ = 0;
     warnning_count_ = 0;
@@ -145,7 +144,6 @@ void LateralShiftDecider::ShiftArbitration(
     return;
   } else if (lateral_shift_status.type() == LateralShiftStatus::NONE &&
              candidate_type != LateralShiftStatus::NONE) {
-    safe_count_ = 0;
     hold_on_direction_count_ = 0;
     hold_on_distance_count_ = 0;
     ++warnning_count_;
@@ -165,18 +163,17 @@ void LateralShiftDecider::ShiftArbitration(
     return;
   } else if (lateral_shift_status.type() != LateralShiftStatus::NONE &&
              candidate_type == LateralShiftStatus::NONE) {
-    hold_on_direction_count_ = 0;
     hold_on_distance_count_ = 0;
+    ++hold_on_direction_count_;
     warnning_count_ = 0;
-    ++safe_count_;
     ADEBUG << "Last Shift Direction is "
            << LateralShiftDirection(lateral_shift_status.type())
-           << ", but current is None. safe_count_ : " << safe_count_;
-    ADEBUG << "target_obstacle disappers, safe_count " << safe_count_;
-    if (safe_count_ > task_config_.safe_count()) {
+           << ", but current is None. hold_on_direction_count_ : " << hold_on_direction_count_;
+    ADEBUG << "target_obstacle disappers, safe_count " << hold_on_direction_count_;
+    if (hold_on_direction_count_ > task_config_.hold_on_direction_count()) {
       UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
       ADEBUG << "Disable lateral shift.";
-      safe_count_ = 0;
+      hold_on_direction_count_ = 0;
     }
     return;
   } else {
@@ -184,7 +181,6 @@ void LateralShiftDecider::ShiftArbitration(
            << LateralShiftDirection(lateral_shift_status.type())
            << ", Current Shift Direction is " 
            << LateralShiftDirection(candidate_type);
-    safe_count_ = 0;
     warnning_count_ = 0;
     if (candidate_type != lateral_shift_status.type()) {
       hold_on_distance_count_ = 0;
@@ -630,18 +626,28 @@ void LateralShiftDecider::SelectShiftDirection(
       // ADEBUG << "is_same_direction_left: " << is_same_direction_left
       //        << ", is_same_direction_right: " << is_same_direction_right;
       if (is_same_direction_left) {
-        if (adc_speed_ > std::fabs(left_obstacle->speed())) {
-          encounter_time_left =
-              dist_to_left_obst / (adc_speed_ - std::fabs(left_obstacle->speed()));
+        if (dist_to_left_obst > 0.0) {
+          if (adc_speed_ > std::fabs(left_obstacle->speed())) {
+            encounter_time_left =
+                dist_to_left_obst /
+                (adc_speed_ - std::fabs(left_obstacle->speed()));
+          }
+        } else {
+          encounter_time_left = 0.0;
         }
       } else {
         encounter_time_left =
             dist_to_left_obst / (adc_speed_ + std::fabs(left_obstacle->speed()));
       }
       if (is_same_direction_right) {
-        if (adc_speed_ > std::fabs(right_obstacle->speed())) {
-          encounter_time_right =
-              dist_to_right_obst / (adc_speed_ - std::fabs(right_obstacle->speed()));
+        if (dist_to_right_obst > 0.0) {
+          if (adc_speed_ > std::fabs(right_obstacle->speed())) {
+            encounter_time_right =
+                dist_to_right_obst /
+                (adc_speed_ - std::fabs(right_obstacle->speed()));
+          }
+        } else {
+          encounter_time_right = 0.0;
         }
       } else {
         encounter_time_right =
@@ -650,30 +656,17 @@ void LateralShiftDecider::SelectShiftDirection(
       ADEBUG << "encounter_time_left: " << encounter_time_left
              << ", encounter_time_right: " << encounter_time_right;
       double time_diff = std::fabs(encounter_time_left - encounter_time_right);
-      constexpr double time_thres = 0.5;
-      if (encounter_time_left > time_thres && encounter_time_right > time_thres) {
-        if (time_diff < 2.0) {
-          *candidate_type = LateralShiftStatus::NONE;
-          *candidate_shift_distance = 0.0;
-        } else if (encounter_time_left < encounter_time_right &&
-                   dist_to_right_obst > 5.0) {
-          *candidate_type = LateralShiftStatus::RIGHT;
-          *candidate_shift_distance = lateral_shift_distance_left;
-          target_id_ = left_target_id_;
-        } else if (encounter_time_left > encounter_time_right &&
-                   dist_to_left_obst > 5.0) {
-          *candidate_type = LateralShiftStatus::LEFT;
-          *candidate_shift_distance = lateral_shift_distance_right;
-          target_id_ = right_target_id_;
-        } else {
-          *candidate_type = LateralShiftStatus::NONE;
-          *candidate_shift_distance = 0.0;
-        }
-      } else if (encounter_time_left > time_thres) {
+      constexpr double time_thres = 2.0;
+      if (time_diff < time_thres) {
+        *candidate_type = LateralShiftStatus::NONE;
+        *candidate_shift_distance = 0.0;
+      } else if (encounter_time_left < encounter_time_right &&
+                 dist_to_right_obst > 5.0) {
         *candidate_type = LateralShiftStatus::RIGHT;
         *candidate_shift_distance = lateral_shift_distance_left;
         target_id_ = left_target_id_;
-      } else if (encounter_time_right > time_thres) {
+      } else if (encounter_time_left > encounter_time_right &&
+                 dist_to_left_obst > 5.0) {
         *candidate_type = LateralShiftStatus::LEFT;
         *candidate_shift_distance = lateral_shift_distance_right;
         target_id_ = right_target_id_;

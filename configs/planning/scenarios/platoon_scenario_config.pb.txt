@@ -20,7 +20,7 @@ stage_config: {
     lateral_shift_decider_config {
       enabled: true
       lat_safe_buff: 0.6
-      safe_count: 20
+      safe_count: 10
       lateral_shift_distance_max: 0.5
     }
   }
