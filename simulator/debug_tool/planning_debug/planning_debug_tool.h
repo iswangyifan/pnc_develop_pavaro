@@ -532,6 +532,7 @@ class DebugTool : public rclcpp::Node {
   double v_1_ = 0.0;
   double a_1_ = 0.0;
   double roll_ = 0.0;
+  double yawrate_ = 0.0;
 
   double x_1_plannning_loop_ = 0.0;
   double y_1_plannning_loop_ = 0.0;
