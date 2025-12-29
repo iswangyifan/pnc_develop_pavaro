@@ -13,6 +13,7 @@
 #include "platoon/target_vehicle.h"
 #include "common/math/math_utils.h"
 #include "common/util/truck_helper.h"
+#include "common/util/coordinate.h"
 
 namespace deepway {
 namespace planning {
@@ -145,6 +146,10 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   join_platoon_status->set_front_bumper_distance(0.0);
   join_platoon_status->set_is_in_same_lane(true);
   join_platoon_status->set_has_blocking_obstacles(false);
+  join_platoon_status->set_find_valid_leading_vehicle(
+      LeadVehicle::Instance()->is_valided());
+  join_platoon_status->set_leading_vehicle_x(0.0);
+  join_platoon_status->set_leading_vehicle_y(0.0);
 
   if (!LeadVehicle::Instance()->is_valided() &&
       TargetVehicle::Instance()->has_target_vehicle()) {
@@ -207,9 +212,7 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
     ADEBUG << "leader_refence_line_info and cur_refrence_line_info are empty";
     return false;
   }
-  if (!LeadVehicle::Instance()->is_valided()) {
-    return false;
-  }
+
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   double ego_heading = truck_state.tractor_state().heading();
   pnc::Vec2d ego_xy{truck_state.tractor_state().x(),
@@ -330,12 +333,27 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
       }
     }
   }
+
+  pnc::LocalizationPose leader_pos =
+      LeadVehicle::Instance()->current_localize();
+  pnc::Vec2d ego_pos_localized =
+      pnc::Vec2d(pnc::TruckStateProvider::localize_pose().x,
+                 pnc::TruckStateProvider::localize_pose().y);
+  double egp_heading_localized = pnc::TruckStateProvider::localize_pose().heading;
+  double leader_x_vehicle = leader_pos.x();
+  double leader_y_vehicle = leader_pos.y();
+  pnc::TransformLocalToVehicleCoord(
+      ego_pos_localized.x(), ego_pos_localized.y(), egp_heading_localized,
+      &leader_x_vehicle, &leader_y_vehicle);
+
   ADEBUG << "time_headway: " << time_headway
          << ", speed_difference: " << speed_difference
          << ", heading_difference: " << heading_difference
          << ", inter_distance: " << inter_distance
          << ", is_in_same_lane: " << is_in_same_lane
-         << ", has_blocking_obstacles: " << has_blocking_obstacles;
+         << ", has_blocking_obstacles: " << has_blocking_obstacles
+         << ", leader_x_vehicle: " << leader_x_vehicle
+         << ", leader_y_vehicle: " << leader_y_vehicle;
 
   join_platoon_status->set_time_headway(time_headway);
   join_platoon_status->set_speed_difference(speed_difference);
@@ -343,6 +361,8 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   join_platoon_status->set_front_bumper_distance(inter_distance);
   join_platoon_status->set_is_in_same_lane(is_in_same_lane);
   join_platoon_status->set_has_blocking_obstacles(has_blocking_obstacles);
+  join_platoon_status->set_leading_vehicle_x(leader_x_vehicle);
+  join_platoon_status->set_leading_vehicle_y(leader_y_vehicle);
 
   return true;
 }

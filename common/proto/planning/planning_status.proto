@@ -61,6 +61,11 @@ message JoinPlatoonStatus {
   optional bool is_in_same_lane = 5; // if leading vehicel and ego vehicle are in the same lane
   optional bool has_blocking_obstacles = 6; // if there are obstacles between leading vehicel and ego vehicle
   optional double distance_to_leader = 7; // distance to platoon leader
+  // leading vehicle's x and y in ego body frame
+  optional double leading_vehicle_x = 8;
+  optional double leading_vehicle_y = 9;
+  // if can find a valid leading vehicle by pos and id
+  optional bool find_valid_leading_vehicle = 10;
 }
 
 message LaneChangeStatus {
