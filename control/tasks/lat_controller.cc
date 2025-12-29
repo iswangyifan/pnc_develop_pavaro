@@ -102,8 +102,8 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   ADEBUG << "den, num: " << den << ", " << num;
   // 创建方向盘转角滤波器对象
   steer_adaptive_filter_.Init(
-      0.30,  // tau_base
-      0.1,  // tau_min
+      0.20,  // tau_base
+      0.05,  // tau_min
       0.04,  // k_v
       0.10,  // k_delta
       FLAGS_control_period   // dt
@@ -1000,10 +1000,10 @@ void LatController::UpdateMpcTs(MpcSlDebug* const debug, const LocalView& local_
   ADEBUG << "------Update Mpc Ts------";
   // increase ts in low speed
   double mpc_ts_rate = 0.05;
-  double lat_rate = std::abs(debug->heading_error() * v_ego);
+  // double lat_rate = std::abs(debug->heading_error() * v_ego);
   double mpc_ts_target = config_.solver_config().mpc_ts();
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
-    mpc_ts_target = config_.solver_config().mpc_ts() * 2.0);
+    mpc_ts_target = config_.solver_config().mpc_ts() * 2.0;
   }else{
     mpc_ts_target = config_.solver_config().mpc_ts() *
               mpc_ts_interpolation_table_->Interpolate(
