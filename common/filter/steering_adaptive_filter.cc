@@ -43,7 +43,7 @@ double SteeringAdaptiveFilter::Filter(double u_opt, double v)
     // 速度越快 → 滤得少（响应快）
     // 转角越大 → 滤得多（过大弯时方向盘抖动小点）
     const double tau_max = 0.4;
-    double tau_eff = tau_base_ / (1.0 + k_v_ * v) + k_delta_ * abs_delta;
+    double tau_eff = tau_base_ - k_v_ * v + k_delta_ * abs_delta;
     if (tau_eff < tau_min_) tau_eff = tau_min_;
     if (tau_eff > tau_max) tau_eff = tau_max;
 
