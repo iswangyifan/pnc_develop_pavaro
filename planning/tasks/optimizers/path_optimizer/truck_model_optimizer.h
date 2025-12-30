@@ -20,6 +20,7 @@
 #include "planning_status.pb.h"
 #include "common/planning_internal/planning_internal.h"
 #include "patterns/pattern_fsm.h"
+#include "common/time/time.h"
 
 namespace deepway {
 namespace planning {
@@ -44,8 +45,10 @@ class TruckModelOptimizer {
   TruckModelOptimizer() = default;
   ~TruckModelOptimizer() = default;
 
-  void Init();
-  void set_weights(const PathOptimizerWeights& weights);
+  void Init(const Miscellaneous& miscellaneous);
+  void set_weights(
+      const PathOptimizerWeights& weights);
+
   void SetSpeedInfo(const double init_speed, const double target_speed);
 
   bool OptimizePath(
@@ -71,6 +74,19 @@ class TruckModelOptimizer {
 
   void set_is_replan(const bool is_replan) {
     is_replan_ = is_replan;
+    if (is_replan_) {
+      replan_start_time_ = pnc::Time::NowInSeconds();
+    }
+
+    if (!is_replan_ &&
+        pnc::Time::NowInSeconds() - replan_start_time_ > miscellaneous_.replan_delay_time()) {
+      is_replan_delacy_ = false;
+      replan_delacy_scale_ = 1.0;
+    } else {
+      is_replan_delacy_ = true;
+      double ratio = (pnc::Time::NowInSeconds() - replan_start_time_) / miscellaneous_.replan_delay_time();
+      replan_delacy_scale_ = (1.0 - ratio) * miscellaneous_.replan_delay_scale() + ratio * 1.0;
+    }
   }
 
   void set_lane_change_status(const LaneChangeStatus& lane_change_status) {
@@ -192,6 +208,11 @@ class TruckModelOptimizer {
   double cost_ = std::numeric_limits<double>::infinity();
   pnc::TruckConfig truck_config_;
   PathOptimizerWeights weights_;
+  Miscellaneous miscellaneous_;
+  double replan_start_time_ = pnc::Time::NowInSeconds();
+  double replan_delacy_scale_ = 1.0;
+  bool is_replan_delacy_ = false;
+
   double half_width_ = 1.25;
   double init_speed_ = 0.0;
   double cruise_speed_ = 0.0;
