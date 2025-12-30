@@ -18,6 +18,26 @@
 namespace deepway {
 namespace planning {
 
+class BufferTracker {
+private:
+    static constexpr size_t WINDOW_SIZE = 20;
+    std::array<double, WINDOW_SIZE> buffer_;
+    size_t write_index_ = 0;
+    size_t count_ = 0;
+
+public:
+    void Update(double new_val) {
+        buffer_[write_index_] = new_val;
+        write_index_ = (write_index_ + 1) % WINDOW_SIZE;
+        if (count_ < WINDOW_SIZE) ++count_;
+    }
+
+    double GetMax() const {
+        if (count_ == 0) return 0.0;
+        return *std::max_element(buffer_.begin(), buffer_.begin() + count_);
+    }
+};
+
 class SpeedDecider : public Task {
   struct ProblemParams {
     int time_index = 0;
@@ -147,6 +167,8 @@ class SpeedDecider : public Task {
   double pre_a_obs_ = 0.0;
 
   bool allow_cruising_without_deceleration_ = true;
+
+  BufferTracker max_accel_tracker_;
 };
 
 }  // namespace planning

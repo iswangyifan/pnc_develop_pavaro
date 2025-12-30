@@ -129,6 +129,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   acceleration_cmd = pnc::Clamp(
       acceleration_cmd, pnc::TruckStateProvider::GetMaxDeceleration(),
       pnc::TruckStateProvider::GetMaxAcceleration());
+  ADEBUG << "max acc limit: " << pnc::TruckStateProvider::GetMaxAcceleration();
   ADEBUG << "cmd after physics limit: " << acceleration_cmd;
   debug->set_acc_after_clamp(acceleration_cmd);
 
@@ -232,20 +233,20 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
           previous_acceleration_cmd_ -
               config_.vehicle_jerk_limit() * FLAGS_control_period,
           previous_acceleration_cmd_ +
-              config_.vehicle_jerk_limit() * FLAGS_control_period * 0.1);
+              config_.vehicle_jerk_limit() * FLAGS_control_period);
     } else {
       pnc::Clamp(acceleration_cmd,
                  previous_acceleration_cmd_ -
                      config_.vehicle_jerk_limit() * FLAGS_control_period,
                  previous_acceleration_cmd_ +
-                     config_.vehicle_jerk_limit() * FLAGS_control_period * 1.0);
+                     config_.vehicle_jerk_limit() * FLAGS_control_period);
     }
   } else {
     const double kEmergencyJerk = 10.0;
     acceleration_cmd = pnc::Clamp(
         acceleration_cmd,
         previous_acceleration_cmd_ - kEmergencyJerk * FLAGS_control_period,
-        previous_acceleration_cmd_ + 0.5 * kEmergencyJerk * FLAGS_control_period * 0.1);
+        previous_acceleration_cmd_ + 0.5 * kEmergencyJerk * FLAGS_control_period);
   }
 
   ADEBUG << "cmd after rate limit: " << acceleration_cmd
