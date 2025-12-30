@@ -241,6 +241,10 @@ default_task_config: {
         dkappa: 4444000000.0
       }
     }
+    miscellaneous {
+      replan_delay_scale: 0.02
+      replan_delay_time: 3.0
+    }
   }
 }
 
