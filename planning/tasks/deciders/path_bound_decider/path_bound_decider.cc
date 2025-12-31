@@ -919,14 +919,17 @@ void PathBoundDecider::InitPathBoundDecider(
     } 
   }
 
+  lead_vehicle_s_ = std::numeric_limits<double>::max();
   if (internal_->planning_status().scenario_status().scenario_type() ==
-        pnc::ScenarioType::PLATOON) {
+        pnc::ScenarioType::PLATOON &&
+      LeadVehicle::Instance()->is_valided()) {
     auto box = LeadVehicle::Instance()->box();
     SLBoundary sl_box;
     reference_line.GetSLBoundary(box, &sl_box);
     lead_vehicle_s_ = (sl_box.start_s() + sl_box.end_s()) / 2.0;
   } else if (internal_->planning_status().scenario_status().scenario_type() ==
-               pnc::ScenarioType::VEHICLE_FOLLOW) {
+               pnc::ScenarioType::VEHICLE_FOLLOW &&
+             TargetVehicle::Instance()->has_target_vehicle()) {
     const Obstacle* lv = TargetVehicle::Instance()->target_vehicle_obstacle();
     const auto box = lv->bounding_box();
     SLBoundary sl_box;
