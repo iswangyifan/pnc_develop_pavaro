@@ -621,7 +621,7 @@ bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
   //   ADEBUG << "obstacle : " << obstacle.id() << " is follow too close";
   //   return true;
   // }
-  const double ttc_safe = -0.25;
+  const double ttc_safe = -1.0;
   ADEBUG << "delta_v : " << delta_v << ", delta_s: " << distance
          << ", ttc: " << delta_v / (distance + kDoubleEpsilon);
   if (delta_v / (distance + kDoubleEpsilon) <= ttc_safe)  {
@@ -778,7 +778,7 @@ void SpeedDecider::GetTargetObstacleAcc() {
   target_obstacle_acceleration_ = pnc::Clamp(
       target_obstacle_acceleration_, 
       FLAGS_longitudinal_acceleration_lower_bound, 
-      FLAGS_longitudinal_acceleration_upper_bound - 1.0
+      FLAGS_longitudinal_acceleration_upper_bound
   );
   
   ADEBUG << "pre_obs_v_: " << pre_obs_v_;
@@ -1034,6 +1034,30 @@ double SpeedDecider::CalAccelerationWithPID(double v,
           << a_desired << ", "
           << a_desired_1 << ", "
           << a_desired_2 << ", ";
+  }
+
+  return a_desired;
+}
+
+double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
+                                             double s_ego, double s_obs,
+                                             double s_desired, double a_obs,
+                                             double v_ref,
+                                             const ProblemParams& params) {
+  (void)v_ref, params;
+
+  const double kP = 0.1;
+  const double kV = 0.1;
+  const double kA = 0.9;
+
+  double a_desired =
+      -kP * (s_ego - s_obs + s_desired) - kV * (v_ego - v_obs) + kA * a_obs;
+
+  int i = params.time_index;
+  if (i % 10 == 0) {
+    ADEBUG << "t: " << i * params.unit_t
+           << ", a_p, a_v, a_obs: " << -kP * (s_ego - s_obs + s_desired) << ", "
+           << -kV * (v_ego - v_obs) << ", " << kA * a_obs;
   }
 
   return a_desired;
@@ -1432,11 +1456,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // a_desired_normal = CalAccelerationWithIDM(v, v_obs, s, s_desired, a_obs, v_ref, params);
       // a_desired_economical = CalAccelerationWithIDM(v, v_obs, s, s_desired_economical, a_obs, v_ref, params);
 
-      a_desired_normal = CalAccelerationWithPID(v, v_obs, s, s_desired, a_obs, v_ref, params);
-      a_desired_economical = CalAccelerationWithPID(v, v_obs, s, s_desired_economical, a_obs, v_ref, params);
+      // a_desired_normal = CalAccelerationWithPID(v, v_obs, s, s_desired, a_obs, v_ref, params);
+      // a_desired_economical = CalAccelerationWithPID(v, v_obs, s, s_desired_economical, a_obs, v_ref, params);
+
+      s_desired = safe_distance + std::fmax(0.0, v * thw);
+      a_desired_normal = CalAccelerationWithCACC(v, v_obs, s_current, s_obs, s_desired, a_obs, v_ref, params);
+      a_desired_economical = a_desired_normal;
       
       // cal a_cruise
-      double gain_velocity = 0.4;
+      double gain_velocity = 1.0;
       a_cruise = gain_velocity * (v_ref - v);
       a_cruise = std::max(a_cruise, -0.5);      
 
@@ -1520,10 +1548,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // pull over 
       a_desired = std::fmin(a_desired, dec_pull_over);
 
-      // 防止二次起步
-      if (v_obs < 0.1 && s_obs < (safe_distance + 4.0)) {
-        a_desired = std::min(a_desired, -0.1);
-      }
+      // // 防止二次起步
+      // if (v_obs < 0.1 && s_obs < (safe_distance + 0.0)) {
+      //   a_desired = std::min(a_desired, -0.1);
+      // }
 
       // 控制时域
       // if (FLAGS_is_l4_licence_test) {

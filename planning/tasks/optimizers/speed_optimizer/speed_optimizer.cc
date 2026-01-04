@@ -815,7 +815,7 @@ void SpeedOptimizer::GetTargetObstacleAcc() {
   target_obstacle_acceleration_ = pnc::Clamp(
       target_obstacle_acceleration_, 
       FLAGS_longitudinal_acceleration_lower_bound, 
-      FLAGS_longitudinal_acceleration_upper_bound - 1.0
+      FLAGS_longitudinal_acceleration_upper_bound
   );
   
   ADEBUG << "pre_obs_v_: " << pre_obs_v_;

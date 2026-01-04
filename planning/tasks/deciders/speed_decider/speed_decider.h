@@ -110,21 +110,17 @@ class SpeedDecider : public Task {
 
   double MinVelocity(const double t, const double init_v, const double init_a);
 
-  double CalAccelerationWithIDM(double v,
-                                   double v_obs,
-                                   double s,
-                                   double s_desired,
-                                   double a_obs,
-                                   double v_ref,
-                                   const ProblemParams &params);
+  double CalAccelerationWithIDM(double v, double v_obs, double s,
+                                double s_desired, double a_obs, double v_ref,
+                                const ProblemParams& params);
 
-  double CalAccelerationWithPID(double v,
-                                   double v_obs,
-                                   double s,
-                                   double s_desired,
-                                   double a_obs,
-                                   double v_ref,
-                                   const ProblemParams &params);
+  double CalAccelerationWithPID(double v, double v_obs, double s,
+                                double s_desired, double a_obs, double v_ref,
+                                const ProblemParams& params);
+
+  double CalAccelerationWithCACC(double v_ego, double v_obs, double s_ego,
+                                 double s_obs, double s_desired, double a_obs,
+                                 double v_ref, const ProblemParams& params);
 
   bool OnLaneForwardSimulation(SpeedData* const speed_data);
 
