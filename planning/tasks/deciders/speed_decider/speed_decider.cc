@@ -38,17 +38,16 @@ SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
 
   pnc::ContinuousTimeSystem longitudinal_dynamics_model;
   pnc::StateSpace state_space;
-  int n = 4;
+  int n = 3;
   state_space.A = Eigen::MatrixXd::Zero(n, n);
   state_space.B = Eigen::MatrixXd::Zero(n, 1);
   state_space.C = Eigen::MatrixXd::Identity(n, n);
   state_space.D = Eigen::MatrixXd::Zero(n, 1);
 
-  double cut_freq = 2.5;
-  double damp_ratio = 0.6;
-  state_space.A.block(0, 1, 3, 3).setIdentity();
-  state_space.A.row(3) << 0.0, 0.0, -cut_freq * cut_freq, -2.0 * damp_ratio * cut_freq;
-  state_space.B(3) = cut_freq * cut_freq;
+  const double tau = 0.2;
+  state_space.A.block(0, 1, 2, 2).setIdentity();
+  state_space.A.row(2) << 0.0, 0.0, -1 / tau;
+  state_space.B(2) = 1 / tau;
   longitudinal_dynamics_model.init_model(state_space);
   longitudinal_dynamics_model_ = 
       std::make_shared<pnc::ContinuousTimeSystem>(longitudinal_dynamics_model);
@@ -1050,14 +1049,26 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
   const double kV = 0.1;
   const double kA = 0.9;
 
-  double a_desired =
-      -kP * (s_ego - s_obs + s_desired) - kV * (v_ego - v_obs) + kA * a_obs;
+  double s_gap = s_obs - s_ego;
+
+  double a_position = -kP * (s_desired - s_gap);
+  double a_velocity = -kV * (v_ego - v_obs);
+
+  auto CalcDistFactor = [s_desired](double s_gap) {
+    const double s_delta = 10.0;
+    return s_gap <= s_desired
+               ? 1.0
+               : std::max(0.0, 1.0 - (s_gap - s_desired) / s_delta);
+  };
+
+  double a_feedforward = CalcDistFactor(s_gap) * kA * a_obs;
+
+  double a_desired = a_position + a_velocity + a_feedforward;
 
   int i = params.time_index;
   if (i % 10 == 0) {
-    ADEBUG << "t: " << i * params.unit_t
-           << ", a_p, a_v, a_obs: " << -kP * (s_ego - s_obs + s_desired) << ", "
-           << -kV * (v_ego - v_obs) << ", " << kA * a_obs;
+    ADEBUG << "t: " << i * params.unit_t << ", a_p, a_v, a_obs: " << a_position
+           << ", " << a_velocity << ", " << a_feedforward;
   }
 
   return a_desired;
@@ -1361,10 +1372,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_ref_t0 = safe_distance + v * thw;
 
   // dynamic model
-  Eigen::VectorXd init_states(4);
+  Eigen::VectorXd init_states(3);
   double init_a = frame_->planning_start_point().a();
-  double init_da = frame_->planning_start_point().da();
-  init_states << s_current, v, init_a, init_da;
+  init_states << s_current, v, init_a;
   longitudinal_dynamics_model_->init_states(init_states);
 
   double pre_s_state = 0.0;
@@ -1393,7 +1403,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         v_ref = std::fmin(v_ref, lane_change_status.prepare_speed());
       }
 
-      if (i % 10 == 0) ADEBUG << "v_ref: " << v_ref;
+      // if (i % 10 == 0) ADEBUG << "v_ref: " << v_ref;
 
       // reference distance, <s, v>
       // if (t <= s_limit_end_t && i < s_v_limit.size() && 
@@ -1464,7 +1474,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       a_desired_economical = a_desired_normal;
       
       // cal a_cruise
-      double gain_velocity = 1.0;
+      double gain_velocity = 0.4;
       a_cruise = gain_velocity * (v_ref - v);
       a_cruise = std::max(a_cruise, -0.5);      
 
@@ -1530,20 +1540,12 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
 
       // 选择巡航或者跟随障碍物
-      if (i % 10 == 0) {
-        ADEBUG << "a_desired_normal, a_desired_economicalm, a_desired, a_cruise, dec_safe: " 
-               << a_desired_normal << ", " 
-               << a_desired_economical << ", " 
-               << a_desired << ", " 
-               << a_cruise << ", " 
-               << dec_safe << ", ";
-      }
       a_desired = std::min(a_desired, a_cruise);
 
-      // safe check
-      if (dec_safe <= -2.0) {
-        a_desired = std::fmin(a_desired, dec_safe);
-      }
+      // // safe check
+      // if (dec_safe <= -2.0) {
+      //   a_desired = std::fmin(a_desired, dec_safe);
+      // }
 
       // pull over 
       a_desired = std::fmin(a_desired, dec_pull_over);
@@ -1553,6 +1555,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       //   a_desired = std::min(a_desired, -0.1);
       // }
 
+      if (i % 10 == 0) {
+        ADEBUG << "a_desired_normal= " << a_desired_normal
+               << ", a_desired_economical=" << a_desired_economical
+               << ", a_cruise=" << a_cruise << ", dec_safe=" << dec_safe
+               << ", dec_pull_over=" << dec_pull_over;
+        ADEBUG << "a_desired: " << a_desired;
+      }
+
       // 控制时域
       // if (FLAGS_is_l4_licence_test) {
       //   const double kControlHorizon = 10;
@@ -1560,10 +1570,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       //     a_desired = a_pre;
       //   }
       // }
-      const double kControlHorizon = 10;
-      if (i > kControlHorizon) {
-        a_desired = a_pre;
-      }
+      // if (i > FLAGS_speed_control_horizon) {
+      //   a_desired = a_pre;
+      // }
 
     } else {
       a_desired = frame_->planning_start_point().a();
@@ -1621,14 +1630,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
     v = std::fmax(v_state, 0.0);
 
-    // if (i % 10 == 0) {
-    //   ADEBUG << "t, s_obs, v_obs, a_obs: " 
-    //          << t << ", " 
-    //          << s_obs << ", " 
-    //          << v_obs << ", " 
-    //          << a_obs;
-    // }
-
     // s_current += std::fmax(v * params.unit_t + 0.5 * a_desired * params.unit_t * params.unit_t, 0.0);
     // v += a_desired * params.unit_t;
     // v = std::fmax(v, 0.0);
@@ -1637,6 +1638,12 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     v_obs += a_obs * params.unit_t;
     v_obs = std::fmax(v_obs, 0.0);
 
+    if (i % 10 == 0) {
+      ADEBUG << "t, s, v, a: " << i * 0.1 << ", " << s_state << ", " << v_state
+             << ", " << a_desired;
+      ADEBUG << "t, s_obs, v_obs, a_obs: " << i * 0.1 << ", " << s_obs << ", "
+             << v_obs << ", " << a_obs;
+    }
   }
 
   // update speed data
