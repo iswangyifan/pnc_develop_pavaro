@@ -571,6 +571,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
 
+  // 14. limit max_wheel_torque
+  double veh_max_drv_tq =
+      local_view.chassis_info->throttle_info().veh_max_drv_tq();
+  ADEBUG << "wheel_torque_cmd, veh_max_drv_tq: " << wheel_torque_cmd << ", "
+         << veh_max_drv_tq;
+  wheel_torque_cmd = std::min(wheel_torque_cmd, veh_max_drv_tq);
+
   // if (path_remain_ > 5) {
   //   if (veh_mass > 12000 && veh_mass < 19500) {
   //     if (brake_acceleration_cmd > -0.180000 &&
