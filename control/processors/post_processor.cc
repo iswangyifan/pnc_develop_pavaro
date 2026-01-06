@@ -72,7 +72,6 @@ bool PostProcessor::Proc(const LocalView &local_view,
   control_command->mutable_header()->set_timestamp_sec(curent_time);
   control_command->mutable_header()->set_module_name("control");
   control_command->mutable_header()->set_sequence_num(++control_count_);
-
   if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
       local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
     control_command->set_decelerate_isvalid(true);
@@ -117,7 +116,6 @@ bool PostProcessor::Proc(const LocalView &local_view,
            << pnc::Time::NowInMilliSeconds() - visualization_debug_time
            << " ms.";
   }
-
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
 
@@ -146,7 +144,6 @@ void PostProcessor::ControlVisualization(
   chart_x_y->mutable_options()->mutable_y()->set_min(-1.0);
   chart_x_y->mutable_options()->mutable_y()->set_max(1.0);
   chart_x_y->mutable_options()->mutable_y()->set_label_string("y(m)");
-
   pnc::Line *line_resample = chart_x_y->add_line();
   line_resample->set_label("resample");
   (*line_resample->mutable_properties())["color"] = "k";

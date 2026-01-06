@@ -3,7 +3,7 @@ library : "libcontrol_component.so"
 component {
     name : "control"
     class_name : "ControlNode"
-    config : "conf/pnc/"
+    config : "conf/pnc/configs/"
     log {
         name : "pnc"
         level : DEBUG

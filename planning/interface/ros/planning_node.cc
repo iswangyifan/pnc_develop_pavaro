@@ -480,8 +480,9 @@ void PlanningNode::PublishReferenceLins() {
     } else {
       reference_line->set_length(ref_points.back().s() - ref_points.front().s());
     }
-    common_msgs::msg::Point2D* point = reference_line->add_reference_points();
+    
     for (int i = 0; i < ref_points.size(); i++) {
+      common_msgs::msg::Point2D* point = reference_line->add_reference_points();
       point->set_x(ref_points[i].x());
       point->set_y(ref_points[i].y());
       //reference_line.reference_points.emplace_back(point);

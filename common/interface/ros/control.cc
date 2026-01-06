@@ -87,7 +87,6 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->set_speed(proto.speed());
   msg->set_steering_rate(proto.steering_rate());
   msg->set_vehicle_mass(proto.vehicle_mass());
-
   msg->set_wheel_torque_isvalid(proto.wheel_torque_isvalid());
   msg->set_decelerate_isvalid(proto.decelerate_isvalid());
   msg->set_steering_isvalid(proto.steering_isvalid());
