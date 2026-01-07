@@ -594,6 +594,8 @@ class DebugTool : public rclcpp::Node {
   double last_lead_vehicle_tiemstamp_ = 0.0;
   double last_localization_timestamp_ =0.0;
   double last_control_timestamp_ =0.0;
+
+  bool use_rviz_sh_ = false;
 };
 
 inline std::string ToObsTypeString(int val) {
