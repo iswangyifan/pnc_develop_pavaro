@@ -28,6 +28,7 @@ void DebugTool::InitParam() {
   this->declare_parameter<std::string>("control_mode", "KINEMATICS");
   this->declare_parameter<std::string>("truck_config_file", "");
   this->declare_parameter<bool>("publish_clock", false);
+  this->declare_parameter<bool>("use_rviz_sh", false);
   std::string gflag_config_file_path, truck_config_file;
   this->get_parameter("gflag_config_file_path", gflag_config_file_path);
   this->get_parameter("control_mode", control_mode_);
@@ -43,6 +44,7 @@ void DebugTool::InitParam() {
   this->get_parameter("truck_config_file", truck_config_file);
   this->get_parameter("publish_clock", publish_clock_);
   this->get_parameter("use_sim_time", FLAGS_use_sim_time);
+  this->get_parameter("use_rviz_sh", use_rviz_sh_);
 
   // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
@@ -482,7 +484,7 @@ void DebugTool::EmlanesCallback(
       info_text.text = "STOP_LINE";
       marker_array.markers.push_back(info_text);
       // traffic light
-      if (pnc::Time::NowInSeconds() - last_traffic_lights_timestamp_ < 0.5) {
+      if (!use_rviz_sh_ && pnc::Time::NowInSeconds() - last_traffic_lights_timestamp_ < 0.5) {
         for (const auto& light : traffic_lights_map_) {
           std::string current_lane_id = std::to_string(lane_info.lane_id);
           current_lane_id += ',';
@@ -2098,7 +2100,10 @@ void DebugTool::MarkerTimerCallback() {
   // publish routing info
   PublishRouting();
 
-  ClearTimeOutTopicShow();
+  if (!use_rviz_sh_) {
+    ClearTimeOutTopicShow();
+  }
+  
 }
 
 void DebugTool::PublishPlanningDebugInfo() {
@@ -2921,7 +2926,7 @@ void DebugTool::PublishChassisOverlayText() {
   chassis_ss << "\n" << "\n" << "Emlane source: " << em_lane_source_ << ", quality: " << em_lane_quality_;
 
   chassis_ss << "\n" << "\n" << "Traffic_light: ";
-  if (pnc::Time::NowInSeconds() - last_traffic_lights_timestamp_ < 0.5) {
+  if (!use_rviz_sh_ && pnc::Time::NowInSeconds() - last_traffic_lights_timestamp_ < 0.5) {
     for (auto& light : traffic_lights_map_) {
       std::string color = "UNKNOWN";
       if (light.second == Color::RED) {
