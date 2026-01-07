@@ -28,7 +28,7 @@ using deepway::pnc::TrajectoryPoint;
 using deepway::pnc::kMathEpsilon;
 using deepway::pnc::FrenetFramePoint;
 
-void TruckModelOptimizer::Init() {
+void TruckModelOptimizer::Init(const Miscellaneous& miscellaneous) {
   truck_config_ = TruckConfigProvider::GetConfig();
   const double max_steer_angle = pnc::ToRadian(
       truck_config_.tractor_config().max_steer_angle() /
@@ -41,6 +41,7 @@ void TruckModelOptimizer::Init() {
   dkappa_limit_ = std::tan(max_steer_angle_rate) / 
       truck_config_.tractor_config().wheel_base();
   half_width_ = truck_config_.tractor_config().width() / 2.0;
+  miscellaneous_ = miscellaneous;
 }
 
 void TruckModelOptimizer::set_weights(
@@ -418,7 +419,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
   if (has_pass_through_target_) {
     if (std::fabs(init_l - pass_through_target_l_) < 0.1 && 
         std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
-        path_boundary_->is_path_boundary_clear()) {
+        path_boundary_->is_path_boundary_clear() &&
+        !is_replan_ &&
+        !is_replan_delacy_) {
       l_convergence_rate = 1000.0;
     }
   } else {
@@ -427,13 +430,17 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
         // init_speed_ < 50.0 / 3.6 &&
         lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW &&
-        (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_)) {
+        (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_) &&
+        !is_replan_ &&
+        !is_replan_delacy_) {
       l_convergence_rate = 1000.0;
     }
   }
   if ((IsRightTurnBeforeADC() || IsLeadVehicleInTurn()) && 
       init_speed_ < 55.0 / 3.6 &&
-      lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW) {
+      lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW &&
+      !is_replan_ &&
+      !is_replan_delacy_) {
     if (l_convergence_rate < 100.0) {
       l_convergence_rate = 500.0;
     }
@@ -447,7 +454,7 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
 
     ADEBUG << "In right turn, l_convergence_rate: " << l_convergence_rate;
   }
-  if (l_convergence_rate < 100) {
+  if (l_convergence_rate < 100 && !is_replan_ && !is_replan_delacy_) {
     if (internal_->planning_status().scenario_status().scenario_type() ==
           pnc::ScenarioType::PLATOON &&
         lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
@@ -954,13 +961,13 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     if (is_lane_change_right_turn && i >= right_trun_index) {
       tractor_Q_com_(0, 0) = i * 3000.0;
     }
-    tractor_ocp_qps_[i].Q = tractor_Q_ + tractor_Q_com_;
+    tractor_ocp_qps_[i].Q = (tractor_Q_ + tractor_Q_com_) * replan_delacy_scale_;
     tractor_ocp_qps_[i].R = tractor_R_;
     tractor_ocp_qps_[i].S = tractor_S_;
     // tractor_ocp_qps_[i].q = tractor_q_;
     tractor_ocp_qps_[i].r = tractor_r_;
     // Note: do not set this cost, which will make part of path deviate from the reference
-    tractor_q_[0] = -(weights_.l() * l_convergence_rate + i * ratio_com) * target_l_[i];
+    tractor_q_[0] = (-(weights_.l() * l_convergence_rate + i * ratio_com) * target_l_[i]) * replan_delacy_scale_;
     // tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
     tractor_ocp_qps_[i].q = tractor_q_;
   }

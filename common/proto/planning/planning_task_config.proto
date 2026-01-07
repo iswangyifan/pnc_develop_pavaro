@@ -76,6 +76,12 @@ message PathOptimizerConfig {
   optional bool enable_multi_thread = 2;
   repeated PathOptimizerWeightsScheduler default_weights = 3;
   repeated PathOptimizerWeightsScheduler lane_change_weights = 4;
+  optional Miscellaneous miscellaneous = 5;
+}
+
+message Miscellaneous {
+  optional double replan_delay_scale = 1 [default = 0.02];
+  optional double replan_delay_time = 2 [default = 3.0];
 }
 
 message PathDeciderConfig {

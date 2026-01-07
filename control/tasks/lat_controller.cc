@@ -75,13 +75,13 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   yaw_rate_error_filter_ = pnc::SecondOrderLowPassFilter(
         FLAGS_control_period, 10.0);
   
-  yaw_rate_error_mean_filter_ = pnc::MeanFilter(static_cast<std::uint_fast8_t>(50));
+  yaw_rate_error_mean_filter_ = pnc::MeanFilter(static_cast<std::uint_fast8_t>(10));
 
   PidConf yaw_rate_pid_conf;
   yaw_rate_pid_conf.set_integrator_enable(true);
   yaw_rate_pid_conf.set_integrator_saturation_level(0.006);
-  yaw_rate_pid_conf.set_kp(1.0);
-  yaw_rate_pid_conf.set_ki(0.0);
+  yaw_rate_pid_conf.set_kp(0.7);
+  yaw_rate_pid_conf.set_ki(0.3);
   yaw_rate_pid_conf.set_kd(0.0);
 
   yaw_rate_pid_controller_.Init(yaw_rate_pid_conf);
@@ -89,7 +89,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   PidConf heading_comp_pid_conf;
   heading_comp_pid_conf.set_integrator_enable(true);
   heading_comp_pid_conf.set_integrator_saturation_level(0.006);
-  heading_comp_pid_conf.set_kp(1.5);
+  heading_comp_pid_conf.set_kp(1.0);
   heading_comp_pid_conf.set_ki(0.2);
   heading_comp_pid_conf.set_kd(0.0);
 
@@ -102,8 +102,8 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   ADEBUG << "den, num: " << den << ", " << num;
   // 创建方向盘转角滤波器对象
   steer_adaptive_filter_.Init(
-      0.30,  // tau_base
-      0.1,  // tau_min
+      0.20,  // tau_base
+      0.05,  // tau_min
       0.04,  // k_v
       0.10,  // k_delta
       FLAGS_control_period   // dt
@@ -440,7 +440,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // update state
   auto debug = cmd->mutable_debug()->mutable_mpc_sl_debug();
   UpdateState(debug, local_view);
-  UpdateMpcTs();
+  // UpdateMpcTs();
+  UpdateMpcTs(debug,local_view);
 
   // resample reference trajectory with mpc sampling time
   if(!RsampleTrajectory(debug)) {
@@ -516,9 +517,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // yaw_rate i control
+  double kappa = debug->matched_position_point().path_point().kappa();
   double yaw_rate = local_view.localization->angular_velocity().z();
   double yaw_rate_ref = control_cmd[0] * pnc::TruckStateProvider::speed() / wheel_base_;
-  double yaw_rate_error = yaw_rate - yaw_rate_ref;
+  double yaw_rate_traj_ref = kappa * pnc::TruckStateProvider::speed();
+  double yaw_rate_cmd_error = yaw_rate_ref - yaw_rate_traj_ref;
+  double yaw_rate_traj_error = yaw_rate - yaw_rate_traj_ref;
+  double yaw_rate_error = yaw_rate_traj_error - 0.5 * yaw_rate_cmd_error;
+
+  // double yaw_rate_error = yaw_rate - yaw_rate_ref;
   // yaw_rate_error = yaw_rate_error_filter_.Filter(yaw_rate_error);
   yaw_rate_error = yaw_rate_error_mean_filter_.Update(yaw_rate_error);
   // double alpha = 0.5;
@@ -531,9 +538,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
   steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -5.0, 5.0);
+  steer_angle_yaw_rate *= pnc::Clamp(wheel_base_/v_temp, 0.3, 1.0);
   double max_kappa_factor = -100 * std::fabs(max_kappa) + 1;
   max_kappa_factor = pnc::Clamp(max_kappa_factor, 0.0, 1.0);
   steer_angle_yaw_rate = max_kappa_factor * steer_angle_yaw_rate;
+  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.007, 0.007);
+
   debug->set_lateral_error_rate(steer_angle_yaw_rate * 57.3 * 24.8);
 
   // dead control
@@ -549,7 +559,6 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // steady heading error
-  double kappa = debug->matched_position_point().path_point().kappa();
   double Cr = 5e6;
   double lf = wheel_base_ * 0.5;
   double lr = wheel_base_ * 0.5;
@@ -610,7 +619,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double target_weight = 1.0;
   if (local_view.trajectory->lane_change_status().status() ==
           deepway::planning::LaneChangeStatus::LANE_CHANGE ||
-      true) {
+      std::fabs(max_kappa) >= 1.0 / 250.0 || 
+      pnc::TruckStateProvider::speed() < 10) {
     ADEBUG << "lane change";
     target_weight = 0.0;
   } else {
@@ -634,7 +644,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // 是否使用航向角补偿
   double target_weight_2 = 1.0;
   if (local_view.trajectory->lane_change_status().status() ==
-      deepway::planning::LaneChangeStatus::LANE_CHANGE) {
+      deepway::planning::LaneChangeStatus::LANE_CHANGE || 
+    local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     target_weight_2 = 0.0;
   } else {
     double target_weight_2 = 1.0;
@@ -648,7 +659,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // mpc calculation result
   ADEBUG << "------Command Update------";
   double steer_angle_raw =
-      control_cmd[0] + steer_blend_weight_ * steer_angle_e2_ss +
+      control_cmd[0] + 0 * steer_angle_e2_ss +
       steer_blend_weight_ * steer_angle_yaw_rate +
       heading_comp_blend_weight_ * steer_heading_error_compensation;
 
@@ -975,15 +986,34 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   debug->set_lateral_jerk(lateral_jerk);
 }
 
-void LatController::UpdateMpcTs() {
+// void LatController::UpdateMpcTs() {
+//   ADEBUG << "------Update Mpc Ts------";
+//   // increase ts in low speed
+//   mpc_ts_ = config_.solver_config().mpc_ts() *
+//             mpc_ts_interpolation_table_->Interpolate(
+//                 pnc::TruckStateProvider::speed());
+
+//   ADEBUG << "mpc_ts_:" << mpc_ts_;
+// }
+
+void LatController::UpdateMpcTs(MpcSlDebug* const debug, const LocalView& local_view) {
   ADEBUG << "------Update Mpc Ts------";
   // increase ts in low speed
-  mpc_ts_ = config_.solver_config().mpc_ts() *
-            mpc_ts_interpolation_table_->Interpolate(
-                pnc::TruckStateProvider::speed());
-
+  double mpc_ts_rate = 0.05;
+  // double lat_rate = std::abs(debug->heading_error() * v_ego);
+  double mpc_ts_target = config_.solver_config().mpc_ts();
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+    mpc_ts_target = config_.solver_config().mpc_ts() * 2.0;
+  }else{
+    mpc_ts_target = config_.solver_config().mpc_ts() *
+              mpc_ts_interpolation_table_->Interpolate(
+                  pnc::TruckStateProvider::speed());
+  }
+  double mps_ts_change_lim = mpc_ts_rate * FLAGS_control_period;
+  mpc_ts_ += pnc::Clamp(mpc_ts_target - mpc_ts_,-mps_ts_change_lim,mps_ts_change_lim); 
   ADEBUG << "mpc_ts_:" << mpc_ts_;
 }
+
 
 bool LatController::RsampleTrajectory(MpcSlDebug* const debug) {
   double mpc_init_start_time = matched_position_point_.relative_time();

@@ -532,6 +532,7 @@ class DebugTool : public rclcpp::Node {
   double v_1_ = 0.0;
   double a_1_ = 0.0;
   double roll_ = 0.0;
+  double yawrate_ = 0.0;
 
   double x_1_plannning_loop_ = 0.0;
   double y_1_plannning_loop_ = 0.0;
@@ -593,6 +594,8 @@ class DebugTool : public rclcpp::Node {
   double last_lead_vehicle_tiemstamp_ = 0.0;
   double last_localization_timestamp_ =0.0;
   double last_control_timestamp_ =0.0;
+
+  bool use_rviz_sh_ = false;
 };
 
 inline std::string ToObsTypeString(int val) {

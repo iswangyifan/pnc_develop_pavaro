@@ -5,16 +5,16 @@ default_task_config: {
     lat_safe_buff: 0.8
     forward_check_distance: 150
     default_lane_width: 3.75
-    forward_detection_zone_min: 20.0
-    backward_detection_zone_min: 20.0
-    forward_detection_time_length: 8.0
+    forward_detection_zone_min: 10.0
+    backward_detection_zone_min: 5.0
+    forward_detection_time_length: 5.0
     check_time_on_same_direction: 5.0
     check_time_on_opposite_direction: 8.0
     lateral_shift_distance_min: 0.2
-    lateral_shift_distance_max: 0.3
+    lateral_shift_distance_max: 0.5
     safe_count: 20
-    hold_on_direction_count: 5
-    hold_on_distance_count: 5
+    hold_on_direction_count: 10
+    hold_on_distance_count: 10
     warnning_count: 5
     keep_shift_distance: 10.0
     keep_shift_count: 300
@@ -240,6 +240,10 @@ default_task_config: {
         kappa: 1777600.0
         dkappa: 4444000000.0
       }
+    }
+    miscellaneous {
+      replan_delay_scale: 0.02
+      replan_delay_time: 3.0
     }
   }
 }
