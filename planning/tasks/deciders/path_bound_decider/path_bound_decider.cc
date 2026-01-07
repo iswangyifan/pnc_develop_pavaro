@@ -18,6 +18,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/path_matcher.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
+#include "platoon/target_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -900,6 +901,53 @@ void PathBoundDecider::InitPathBoundDecider(
   //                        << FLAGS_trajectory_time_length << " " <<
   //  std::fmax(task_config_.s_horizon(), reference_line.max_speed_limit() * FLAGS_trajectory_time_length);
 
+  lead_vehicle_sl_.clear();
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+        pnc::ScenarioType::PLATOON ||
+      internal_->planning_status().scenario_status().scenario_type() ==
+        pnc::ScenarioType::VEHICLE_FOLLOW) {
+    for (const auto& pt : reference_line.reference_points()) {
+      pnc::Box2d box = GenerateTractorBox(pt);
+      SLBoundary sl_box;
+      if (reference_line.GetSLBoundary(box, &sl_box)) {
+        double s = (sl_box.start_s() + sl_box.end_s()) / 2.0;
+        lead_vehicle_sl_.emplace_back(s, sl_box.end_l(), sl_box.start_l());
+      } else {
+        lead_vehicle_sl_.clear();
+        break;
+      }
+    } 
+  }
+
+  lead_vehicle_s_ = std::numeric_limits<double>::max();
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+        pnc::ScenarioType::PLATOON &&
+      LeadVehicle::Instance()->is_valided()) {
+    auto box = LeadVehicle::Instance()->box();
+    SLBoundary sl_box;
+    reference_line.GetSLBoundary(box, &sl_box);
+    lead_vehicle_s_ = (sl_box.start_s() + sl_box.end_s()) / 2.0;
+  } else if (internal_->planning_status().scenario_status().scenario_type() ==
+               pnc::ScenarioType::VEHICLE_FOLLOW &&
+             TargetVehicle::Instance()->has_target_vehicle()) {
+    const Obstacle* lv = TargetVehicle::Instance()->target_vehicle_obstacle();
+    const auto box = lv->bounding_box();
+    SLBoundary sl_box;
+    reference_line.GetSLBoundary(box, &sl_box);
+    lead_vehicle_s_ = (sl_box.start_s() + sl_box.end_s()) / 2.0;
+  }
+}
+
+pnc::Box2d PathBoundDecider::GenerateTractorBox(
+    const pnc::PathPoint& path_point) const {
+  const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+  double rear_axle_to_center = truck_config.tractor_config().rear_axle_to_center();
+  double center_x = path_point.x() + std::cos(path_point.theta()) * rear_axle_to_center;
+  double center_y = path_point.y() + std::sin(path_point.theta()) * rear_axle_to_center;
+
+  return pnc::Box2d(center_x, center_y, path_point.theta(), 
+                    truck_config.tractor_config().length(), 
+                    truck_config.tractor_config().width());
 }
 
 void PathBoundDecider::FiltTrajectoryKappas(
@@ -1499,16 +1547,20 @@ bool PathBoundDecider::CheckBlocking(
 
     if (std::get<2>(lane_bound->at(i)) - std::get<1>(obstacles_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
-      block_type = BlockType::kRightObstacleLeftLane;
-      path_blocked_idx = static_cast<int>(i);
-      break;
+      if (BlockCheckInPlatoon(std::get<0>(lane_bound->at(i)), std::get<2>(lane_bound->at(i)), std::get<1>(lane_bound->at(i)))) {
+        block_type = BlockType::kRightObstacleLeftLane;
+        path_blocked_idx = static_cast<int>(i);
+        break;
+      }
     }
 
     if (std::get<2>(obstacles_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
-      block_type = BlockType::kLeftObstacleRightLane;
-      path_blocked_idx = static_cast<int>(i);
-      break;
+      if (BlockCheckInPlatoon(std::get<0>(lane_bound->at(i)), std::get<2>(lane_bound->at(i)), std::get<1>(lane_bound->at(i)))) {
+        block_type = BlockType::kLeftObstacleRightLane;
+        path_blocked_idx = static_cast<int>(i);
+        break;
+      }
     }
 
     if (std::get<2>(obstacles_bound->at(i)) -
@@ -1708,6 +1760,37 @@ bool PathBoundDecider::CheckBlocking(
   ADEBUG << " CheckBlocking , blocking_obstacle_id is " << *blocking_obstacle_id;
   TrimPathBounds(path_blocked_idx, lane_bound);
   TrimPathBounds(path_blocked_idx, obstacles_bound);
+  return true;
+}
+
+bool PathBoundDecider::BlockCheckInPlatoon(
+    const double s, const double left_l, const double right_l) const {
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON &&
+      internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::VEHICLE_FOLLOW) {
+    return true;
+  }
+
+  if (s > lead_vehicle_s_) {
+    return false;
+  }
+
+  auto func = [](const PathBoundPoint& ppt, const double ss) {
+    return std::get<0>(ppt) < ss;
+  };
+
+  auto it_lower = std::lower_bound(
+      lead_vehicle_sl_.begin(), 
+      lead_vehicle_sl_.end(), s, func);
+  AERROR << std::get<1>(*it_lower) << ", " << left_l << ", " << std::get<2>(*it_lower) << ", " <<  right_l;
+  if (std::get<1>(*it_lower) < left_l && std::get<2>(*it_lower) > right_l) {
+    AERROR << "not in lead vehicle path";
+    return false;
+  } if (std::get<1>(*it_lower) > left_l || std::get<2>(*it_lower) < right_l) {
+    AERROR << "in lead vehicle path";
+    return false;
+  }
   return true;
 }
 

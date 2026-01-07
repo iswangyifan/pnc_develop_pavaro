@@ -148,13 +148,14 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
 
-  if (std::fabs(pnc::TruckStateProvider::speed()) <
+  bool stop_flg = std::fabs(pnc::TruckStateProvider::speed()) <
           config_.steer_angle_not_move_threshold() &&
       (local_view.chassis_info->gear_info().gearbox_actual() ==
            pnc::GearPosition::GEAR_D ||
        local_view.chassis_info->gear_info().gearbox_actual() ==
            pnc::GearPosition::GEAR_R || local_view.chassis_info->gear_info().gearbox_actual() ==
-           pnc::GearPosition::GEAR_N)) {
+           pnc::GearPosition::GEAR_N);
+  if (stop_flg) {
     // how to judge the first frame
     if (!first_frame_) {
       steer_angle = pre_steering_angle_;
@@ -235,6 +236,9 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                                180 / M_PI * steer_ratio_);  // steering offset
     debug->set_steer_angle_after_offset(
         steer_angle + steering_offset_estimator_->SteeringOffset());  //
+    if(!stop_flg){
+      steer_angle += steering_offset_estimator_->SteeringOffset();
+    }
   }
 
   // 5.  steering wheel rate limit
