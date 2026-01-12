@@ -89,6 +89,8 @@ bool LateralShiftDecider::Process(
   //   return true;    
   // }
 
+  lateral_safe_buff_ = CalculateLateralSafeBuffer(*frame);
+
   // 3. Go through every obstacle and preprocess it.
   double left_distance_to_boundary = std::numeric_limits<double>::max();
   double right_distance_to_boundary = std::numeric_limits<double>::max();
@@ -101,8 +103,7 @@ bool LateralShiftDecider::Process(
       LateralShiftStatus::RIGHT, left_distance_to_boundary);
   double right_candidate_shift_distance = CalculateShiftDistances(
       LateralShiftStatus::LEFT, right_distance_to_boundary);
-  ADEBUG << "left_candidate_shift_distance = " 
-         << left_candidate_shift_distance
+  ADEBUG << "left_candidate_shift_distance = " << left_candidate_shift_distance
          << ", right_candidate_shift_distance = "
          << right_candidate_shift_distance;
 
@@ -315,9 +316,9 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       ADEBUG << "Obstacle is cross reference line.";
       continue;
     } else if (obj_predicted_sl_boundary.start_l() >
-                 lane_width_left + task_config_.lat_safe_buff() ||
+                 lane_width_left + lateral_safe_buff_ ||
                obj_predicted_sl_boundary.end_l() <
-                 -lane_width_right - task_config_.lat_safe_buff()) {  // 0.5
+                 -lane_width_right - lateral_safe_buff_) {  // 0.5
       ADEBUG << "Lateral obstacle (id:" << obstacle->id()
              << ", l:" << obj_predicted_sl_boundary.start_l() << "~"
              << obj_predicted_sl_boundary.end_l() << ") is far from ADC.";
@@ -350,13 +351,13 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
         left_candidate_obstacles.insert(
             std::pair<double, std::string>(distance_to_bound, obstacle->id()));
         ADEBUG << "Distacne to left lane bound is " << distance_to_bound
-               << " less than " << task_config_.lat_safe_buff();
+               << " less than " << lateral_safe_buff_;
       } else {
         distance_to_bound = -obj_predicted_sl_boundary.end_l() - lane_width_right;
         right_candidate_obstacles.insert(
             std::pair<double, std::string>(distance_to_bound, obstacle->id()));
         ADEBUG << "Distacne to right lane bound is " << distance_to_bound
-               << " less than " << task_config_.lat_safe_buff();
+               << " less than " << lateral_safe_buff_;
       }
     } else {
       ADEBUG << "No need pay attention to obstacle (id: " << obstacle->id() << ").";
@@ -561,7 +562,9 @@ bool LateralShiftDecider::IsJaywalkingPedestrian(
 double LateralShiftDecider::CalculateShiftDistances(
     const LateralShiftStatus::Type& type,
     const double distance_to_bound) const {
-  double shift_distance = task_config_.lat_safe_buff() - distance_to_bound;
+  auto stage_type = internal_->planning_status().scenario_status().stage_type();
+
+  double shift_distance = lateral_safe_buff_ - distance_to_bound;
   shift_distance =
       std::min(shift_distance,
                task_config_.lateral_shift_distance_max()); 
@@ -572,7 +575,6 @@ double LateralShiftDecider::CalculateShiftDistances(
 
   // TODO: need to check road boundary type
   double buffer = 0.0;
-  auto stage_type = internal_->planning_status().scenario_status().stage_type();
   if (stage_type != pnc::StageType::PLATOON_FOLLOW_STAGE &&
       stage_type != pnc::StageType::VEHICLE_FOLLOW_STAGE) {
     buffer = ((type == LateralShiftStatus::RIGHT && IsADCInRightMostLane()) ||
@@ -843,6 +845,26 @@ bool LateralShiftDecider::IsADCInLeftMostLane() const {
     return true;
   }
   return false;
+}
+
+double LateralShiftDecider::CalculateLateralSafeBuffer(const Frame& frame) {
+  double lat_safe_buff = task_config_.lat_safe_buff();
+  auto stage_type = internal_->planning_status().scenario_status().stage_type();
+  if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
+      stage_type == pnc::StageType::VEHICLE_FOLLOW_STAGE) {
+    if (internal_->planning_status().lane_change_status().status() !=
+        LaneChangeStatus::LANE_CHANGE) {
+      auto chassis_info = frame.GetChassisInfo();
+      if (chassis_info != nullptr && chassis_info->has_vehicle_body_info() &&
+          (chassis_info->vehicle_body_info().left_turn_signal() ||
+           chassis_info->vehicle_body_info().right_turn_signal())) {
+        lat_safe_buff += 0.5;
+        lat_safe_buff = std::min(lat_safe_buff, 1.0);
+      }
+    }
+  }
+  ADEBUG << "lat_safe_buff: " << lat_safe_buff;
+  return lat_safe_buff;
 }
 
 }  // namespace planning

@@ -79,6 +79,8 @@ class LateralShiftDecider : public Task {
 
   bool IsADCInLeftMostLane() const;
 
+  double CalculateLateralSafeBuffer(const Frame& frame);
+
  private:
   LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
@@ -94,6 +96,7 @@ class LateralShiftDecider : public Task {
   std::string left_target_id_ = "";
   std::string right_target_id_ = "";
   int keep_lateral_shift_count_ = 0;
+  double lateral_safe_buff_ = 0.0;
 };
 
 }  // namespace planning
