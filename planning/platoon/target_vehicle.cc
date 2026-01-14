@@ -153,7 +153,11 @@ void TargetVehicle::FindTargetVehicleByPosition() {
     }
     double type_cost = 0.0;
     if (obstacle->perception_obstacle().sub_type() !=
-        pnc::PerceptionObstacle::SubType::PerceptionObstacle_SubType_ST_TRUCK) {
+            pnc::PerceptionObstacle::SubType::
+                PerceptionObstacle_SubType_ST_TRUCK &&
+        obstacle->perception_obstacle().sub_type() !=
+            pnc::PerceptionObstacle::SubType::
+                PerceptionObstacle_SubType_ST_BUS) {
       type_cost = 1e6;
     }
     double target_change_cost = 0.0;
