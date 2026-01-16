@@ -90,6 +90,10 @@ class LaneBorrowDecider : public Task {
 
   bool ObstacleLive(const std::string& id);
 
+  void ReComputeLaneShift(
+      const LaneBorrowStatus::LaneBorrowDirection& direction,
+      const Obstacle& obstacle);
+
  private:
   LaneBorrowDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;

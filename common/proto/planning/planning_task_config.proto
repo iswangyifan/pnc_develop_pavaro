@@ -42,6 +42,7 @@ message LaneBorrowDeciderConfig {
   optional double space_time_headway = 17 [default = 1.0];
   optional double space_min_safe_dist = 18 [default = 5.0];
   optional double space_predicted_time = 19 [default = 2.0];
+  optional bool enable_lane_shift_reset = 20 [default = false];
 }
 
 message PathBoundDeciderConfig {
