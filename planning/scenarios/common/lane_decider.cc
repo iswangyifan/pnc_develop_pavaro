@@ -1235,6 +1235,38 @@ bool LaneDecider::CheckCurrentLaneEmergency(
   return false;
 }
 
+bool LaneDecider::IsJaywalkingPedestrian(const Obstacle* obst_ptr) {
+  if (!obst_ptr || !cur_reference_line_info_) {
+    return false;
+  }
+  constexpr double regular_speed_threshold = 0.5;
+  if (obst_ptr->perception_obstacle().type() ==
+      pnc::PerceptionObstacle::PEDESTRIAN) {
+    auto ref_point =
+        cur_reference_line_info_->reference_line().GetReferencePoint(
+            obst_ptr->perception_obstacle().position().x(),
+            obst_ptr->perception_obstacle().position().y());
+    pnc::Vec2d obst_velocity_vec(
+        obst_ptr->perception_obstacle().velocity().x(),
+        obst_ptr->perception_obstacle().velocity().y());
+    pnc::Vec2d ref_line_direction =
+        pnc::Vec2d::CreateUnitVec2d(ref_point.theta());
+    // ADEBUG << "obst heading: " << obst_ptr->perception_obstacle().heading()
+    //        << ", ref_point.theta(): " << ref_point.theta()
+    //        << ", v_x: " << obst_ptr->perception_obstacle().velocity().x()
+    //        << ", v_y: " << obst_ptr->perception_obstacle().velocity().y();
+    ref_line_direction.Normalize();
+    double velocity_regular = ref_line_direction.CrossProd(obst_velocity_vec);
+    ADEBUG << "pedestrian's speed: " << obst_ptr->speed()
+           << ", regular speed: " << velocity_regular;
+    if (std::fabs(velocity_regular) > regular_speed_threshold) {
+      ADEBUG << "encounter a jaywalking pedestrian";
+      return true;
+    }
+  }
+  return false;
+}
+
 // If static obstacle exists in self lane, it is possible for lanechange
 bool LaneDecider::CheckAheadObsIsStatic(
     Frame* const frame, LaneChangeDirection* const direction) {
@@ -1248,6 +1280,7 @@ bool LaneDecider::CheckAheadObsIsStatic(
                                .linear_velocity();
     if (obst_ptr &&
         obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
+        !IsJaywalkingPedestrian(obst_ptr) &&
         !IsObstacleNearStopLine(frame, obst_ptr)) {
       ADEBUG << "static obstacle speed = " << obst_ptr->speed();
       // double distance_thr = GetLaneChangeDistanceBySpeed(
@@ -1487,8 +1520,13 @@ bool LaneDecider::CheckAheadObsSpeedIsLow(
         has_low_speed_obst_queue_.clear();
         return false;
       }
-      if (IsObstacleNearStopLine(frame, obst_ptr)) {
+      if (IsObstacleNearStopLine(frame, obst_ptr, 150.0)) {
         ADEBUG << "Front moving obstacle is near stop line. IGNORE!";
+        has_low_speed_obst_queue_.clear();
+        return false;
+      }
+      if (IsJaywalkingPedestrian(obst_ptr)) {
+        ADEBUG << "Front moving obstacle is a jaywalking pedestrian. IGNORE!";
         has_low_speed_obst_queue_.clear();
         return false;
       }
@@ -2360,9 +2398,13 @@ bool LaneDecider::JudgeRightLaneEfficiencyToEgoSpeed(const double ego_speed,
             right_ok = false;
           }
         } else {
-          ADEBUG << "lane change to right is not needed by right_front "
-                    "obstacle, low efficient";
-          right_ok = false;
+          if (IsObstacleNearStopLine(frame, right_obst_ptr, 40.0)) {
+            right_ok = true;
+          } else {
+            ADEBUG << "lane change to right is not needed by right_front "
+                      "obstacle, low efficient";
+            right_ok = false;
+          }
         }
       } else {
         AERROR << "cannot find right front obstacle";
@@ -2421,9 +2463,13 @@ bool LaneDecider::JudgeLeftLaneEfficiencyToEgoSpeed(const double ego_speed,
             left_ok = false;
           }
         } else {
-          ADEBUG << "lane change to left is not needed by left_front "
-                    "obstacle, low efficient";
-          left_ok = false;
+          if (IsObstacleNearStopLine(frame, left_obst_ptr, 40.0)) {
+            left_ok = true;
+          } else {
+            ADEBUG << "lane change to left is not needed by left_front "
+                      "obstacle, low efficient";
+            left_ok = false;
+          }
         }
       } else {
         AERROR << "cannot find left front obstacle";
@@ -3108,11 +3154,17 @@ void LaneDecider::CheckIsOnHighway() {
 }
 
 bool LaneDecider::IsObstacleNearStopLine(Frame* const frame,
-                                         const Obstacle* obstacle) {
+                                         const Obstacle* obstacle,
+                                         double distance_thres) {
   if (!std::get<0>(frame->nearest_stop_line())) {
     return false;
   }
   const auto& reference_line = cur_reference_line_info_->reference_line();
+  if (cur_reference_line_info_->reference_line().is_right_turn_lane() &&
+      obstacle->speed() < config_.static_obstacle_speed_threshold()) {
+    ADEBUG << "current lane is right turn";
+    return false;
+  }
   pnc::SLPoint stop_line_center_sl;
   if (!reference_line.XYToSL(std::get<2>(frame->nearest_stop_line()),
                              &stop_line_center_sl)) {
@@ -3126,7 +3178,7 @@ bool LaneDecider::IsObstacleNearStopLine(Frame* const frame,
     return false;
   }
   double distance = obstacle_sl.s() - stop_line_center_sl.s();
-  if (distance < 10.0 && distance > -30.0) {
+  if (distance < 20.0 && distance > -distance_thres) {
     ADEBUG << "obstacle is near stop line, distance: " << distance;
     return true;
   } else {
