@@ -713,6 +713,18 @@ void LateralShiftDecider::SelectShiftDirection(
   } else {
     ADEBUG << "Shift distance of both sides is 0. No need Select shift direction.";
   }
+
+  if (*candidate_type != LateralShiftStatus::NONE) {
+    if (!IsSafeOnShiftDirection(
+             reference_line_info,
+             *candidate_type,
+             target_id_,
+             *candidate_shift_distance)) {
+      *candidate_type = LateralShiftStatus::NONE;
+      *candidate_shift_distance = 0.0;
+      ADEBUG << "Want to Shift, but Shift direction is not safe, Cancle Shift.";
+    }
+  }
 }
 
 bool LateralShiftDecider::UpdateADCState(
@@ -735,7 +747,8 @@ bool LateralShiftDecider::UpdateADCState(
   //                            .tractor_state()
   //                            .linear_velocity();
   adc_frenet_start_s_ = adc_frenet_s_ - pnc::TruckConfigProvider::GetConfig().tractor_config().back_overhang_length();
-  adc_frenet_end_s_ = adc_frenet_s_ + pnc::TruckConfigProvider::GetConfig().tractor_config().front_edge_to_center();
+  adc_frenet_end_s_ = adc_frenet_s_ + pnc::TruckConfigProvider::GetConfig().tractor_config().rear_axle_to_center()
+      + pnc::TruckConfigProvider::GetConfig().tractor_config().front_edge_to_center();
   if (reference_line_info.truck_state().trailer_state_valid()) {
     ADEBUG << "Trailer state is valid.";
     double tractor_heading =
@@ -744,9 +757,9 @@ bool LateralShiftDecider::UpdateADCState(
         reference_line_info.truck_state().trailer_state().heading();
     ADEBUG << "Trailer heading is " << trailer_heading << ", Tractor_heading is "
            << tractor_heading;
-    adc_frenet_start_s_ = adc_frenet_start_s_ - 
-        pnc::TruckConfigProvider::GetConfig().tractor_config().length() + 
-        pnc::TruckConfigProvider::GetConfig().tractor_config().front_overhang_length();
+    adc_frenet_start_s_ = adc_frenet_s_ - 
+        pnc::TruckConfigProvider::GetConfig().trailer_config().length() -
+        pnc::TruckConfigProvider::GetConfig().tractor_config().back_overhang_length();
     // if (std::fabs(trailer_heading - tractor_heading) > M_PI / 6.0) {
     //   AERROR << "Trailer and tractor heading error is too large.";
     //   return false;
@@ -865,6 +878,183 @@ double LateralShiftDecider::CalculateLateralSafeBuffer(const Frame& frame) {
   }
   ADEBUG << "lat_safe_buff: " << lat_safe_buff;
   return lat_safe_buff;
+}
+
+bool LateralShiftDecider::IsSafeOnShiftDirection(
+    const ReferenceLineInfo& reference_line_info,
+    const LateralShiftStatus::Type& shift_type,
+    const std::string& shift_obstacle_id,
+    const double shift_distance) {
+  if (shift_type == LateralShiftStatus::NONE) {
+    return true;
+  }
+
+  const Obstacle* shift_obstacle =
+      reference_line_info.path_decision().Find(shift_obstacle_id);
+
+  double lane_width_left = task_config_.default_lane_width() / 2.0;
+  double lane_width_right = task_config_.default_lane_width() / 2.0;
+
+  for (const auto* obstacle : reference_line_info.path_decision().obstacles().Items()) {
+    if (obstacle->id() == shift_obstacle_id) {
+      continue;
+    }
+
+    if (!unsafe_obstacle_id_.empty() && obstacle->id() == unsafe_obstacle_id_) {
+      if (StillUnsafe(reference_line_info, *shift_obstacle, *obstacle, shift_type, shift_distance)) {
+        return false;
+      } else {
+        continue;
+      }
+    }
+
+    const auto& obj_sl_boundary = obstacle->sl_boundary();
+    if (obj_sl_boundary.end_s() < adc_frenet_end_s_) {
+      continue;
+    }
+
+    double mid_s = (obj_sl_boundary.start_s() + obj_sl_boundary.end_s()) / 2.0;
+    if (!reference_line_info.reference_line().GetLaneWidth(
+            mid_s, &lane_width_left, &lane_width_right)) {
+      AWARN << "Failed to get lane width at s (" << mid_s << "). Use default lane width.";
+      lane_width_left = task_config_.default_lane_width() / 2.0;
+      lane_width_right = task_config_.default_lane_width() / 2.0;
+    }
+
+    if (obj_sl_boundary.end_l() < -lane_width_right - lateral_safe_buff_) {
+      continue;
+    } else if (obj_sl_boundary.start_l() > lane_width_left + lateral_safe_buff_) {
+      continue;
+    } else if (obj_sl_boundary.start_l() * obj_sl_boundary.end_l() < -pnc::kMathEpsilon) {
+      continue;
+    }
+
+    if ((shift_type == LateralShiftStatus::LEFT && 
+         obj_sl_boundary.start_l() < lane_width_left + lateral_safe_buff_ - pnc::kMathEpsilon) ||
+        (shift_type == LateralShiftStatus::RIGHT && 
+         obj_sl_boundary.end_l() > -lane_width_right - lateral_safe_buff_ - pnc::kMathEpsilon)) {
+      AERROR << "Unsafe obstacle: " << obstacle->id();
+      if (!IsSafe(reference_line_info, *shift_obstacle, *obstacle, shift_distance)) {
+        unsafe_obstacle_id_ = obstacle->id();
+        return false;
+      } else {
+        continue;
+      }
+    }
+  }
+  
+  return true;
+}
+
+bool LateralShiftDecider::IsSafe(
+    const ReferenceLineInfo& reference_line_info,
+    const Obstacle& shift_obstacle,
+    const Obstacle& unsafe_obstacle,
+    const double shift_distance) {
+  (void)shift_distance;
+  double unsafe_obstacle_min_s = 
+      (unsafe_obstacle.sl_boundary().start_s() + unsafe_obstacle.sl_boundary().end_s()) / 2.0;
+  double shift_obstacle_start_s = shift_obstacle.sl_boundary().start_s();
+  if (unsafe_obstacle_min_s > adc_frenet_end_s_ &&
+      unsafe_obstacle_min_s < shift_obstacle_start_s) {
+    return false;
+  }
+
+  double ego_heading =
+      reference_line_info.truck_state().tractor_state().heading();
+  double obst_heading = unsafe_obstacle.perception_obstacle().heading();
+  double heading_difference =
+      std::fabs(pnc::NormalizeAngle(obst_heading - ego_heading));
+  bool is_same_direction = heading_difference < (M_PI / 2.0);
+
+  double encounter_time = std::numeric_limits<double>::max();
+
+  double encounter_s = unsafe_obstacle.sl_boundary().start_s() - adc_frenet_end_s_;
+  if (encounter_s < 0.0) {
+    return true;
+  }
+
+  if (is_same_direction) {
+    if (adc_speed_ > std::fabs(unsafe_obstacle.speed())) {
+      encounter_time = encounter_s / (adc_speed_ - std::fabs(unsafe_obstacle.speed()));
+    }
+    
+  } else {
+    encounter_time = encounter_s / (adc_speed_ + std::fabs(unsafe_obstacle.speed()));
+  }
+
+  return encounter_time > 5.0;
+}
+
+bool LateralShiftDecider::StillUnsafe(
+    const ReferenceLineInfo& reference_line_info,
+    const Obstacle& shift_obstacle,
+    const Obstacle& unsafe_obstacle,
+    const LateralShiftStatus::Type& shift_type,
+    const double shift_distance) {
+
+  (void)shift_distance;
+  double shift_obstacle_start_s = shift_obstacle.sl_boundary().start_s();
+  double shift_obstacle_end_s = shift_obstacle.sl_boundary().end_s();
+
+  const auto& obj_sl_boundary = unsafe_obstacle.sl_boundary();
+
+  double mid_s = (obj_sl_boundary.start_s() + obj_sl_boundary.end_s()) / 2.0;
+  double lane_width_left = task_config_.default_lane_width() / 2.0;
+  double lane_width_right = task_config_.default_lane_width() / 2.0;
+  if (!reference_line_info.reference_line().GetLaneWidth(
+            mid_s, &lane_width_left, &lane_width_right)) {
+    AWARN << "Failed to get lane width at s (" << mid_s << "). Use default lane width.";
+    lane_width_left = task_config_.default_lane_width() / 2.0;
+    lane_width_right = task_config_.default_lane_width() / 2.0;
+  }
+
+
+  bool is_lateral_dis_safe = false;
+  if (shift_type == LateralShiftStatus::RIGHT) {
+    is_lateral_dis_safe = -lane_width_right - lateral_safe_buff_ - obj_sl_boundary.end_l() > 0.4;
+  } else if (shift_type == LateralShiftStatus::LEFT) {
+    is_lateral_dis_safe = obj_sl_boundary.start_l() - lane_width_left - lateral_safe_buff_ > 0.4;
+  }
+  
+  if (!is_lateral_dis_safe &&
+      shift_obstacle_start_s > adc_frenet_start_s_ &&
+      shift_obstacle_start_s < shift_obstacle_end_s) {
+    return true;
+  }
+
+  double ego_heading =
+      reference_line_info.truck_state().tractor_state().heading();
+  double obst_heading = unsafe_obstacle.perception_obstacle().heading();
+  double heading_difference =
+      std::fabs(pnc::NormalizeAngle(obst_heading - ego_heading));
+  bool is_same_direction = heading_difference < (M_PI / 2.0);
+  double encounter_time = std::numeric_limits<double>::max();
+  double encounter_s = unsafe_obstacle.sl_boundary().start_s() - adc_frenet_end_s_;
+
+  bool is_encounter_time_safe = false;
+  if (encounter_s < 0.0) {
+    is_encounter_time_safe = false;
+  }
+
+  if (is_same_direction) {
+    if (adc_speed_ > std::fabs(unsafe_obstacle.speed())) {
+      encounter_time = encounter_s / (adc_speed_ - std::fabs(unsafe_obstacle.speed()));
+    }
+    
+  } else {
+    encounter_time = encounter_s / (adc_speed_ + std::fabs(unsafe_obstacle.speed()));
+  }
+
+  is_encounter_time_safe = encounter_time > 6.0;
+
+  if (is_lateral_dis_safe == false && 
+      is_encounter_time_safe == false) {
+    return true;
+  }
+
+  unsafe_obstacle_id_ = "";
+  return false;
 }
 
 }  // namespace planning
