@@ -81,6 +81,25 @@ class LateralShiftDecider : public Task {
 
   double CalculateLateralSafeBuffer(const Frame& frame);
 
+  bool IsSafeOnShiftDirection(
+      const ReferenceLineInfo& reference_line_info,
+      const LateralShiftStatus::Type& shift_type,
+      const std::string& shift_obstacle_id,
+      const double shift_distance);
+
+  bool IsSafe(
+    const ReferenceLineInfo& reference_line_info,
+    const Obstacle& shift_obstacle,
+    const Obstacle& unsafe_obstacle,
+    const double shift_distance);
+
+  bool StillUnsafe(
+    const ReferenceLineInfo& reference_line_info,
+    const Obstacle& shift_obstacle,
+    const Obstacle& unsafe_obstacle,
+    const LateralShiftStatus::Type& shift_type,
+    const double shift_distance);
+
  private:
   LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
@@ -97,6 +116,8 @@ class LateralShiftDecider : public Task {
   std::string right_target_id_ = "";
   int keep_lateral_shift_count_ = 0;
   double lateral_safe_buff_ = 0.0;
+
+  std::string unsafe_obstacle_id_ = "";
 };
 
 }  // namespace planning
