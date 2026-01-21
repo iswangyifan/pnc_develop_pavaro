@@ -72,10 +72,12 @@ bool PostProcessor::Proc(const LocalView &local_view,
   control_command->mutable_header()->set_timestamp_sec(curent_time);
   control_command->mutable_header()->set_module_name("control");
   control_command->mutable_header()->set_sequence_num(++control_count_);
+  AERROR << "===> status: " << local_view.hnp_status->status();
   if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
       local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
     control_command->set_decelerate_isvalid(true);
     control_command->set_wheel_torque_isvalid(true);
+    AERROR << "===>set wheel_torque_isvalid is true";
     control_command->set_steering_isvalid(true);
     if (control_command->decelerate() < -4.000000 &&
         control_command->decelerate() > -8.000000) {
@@ -88,6 +90,8 @@ bool PostProcessor::Proc(const LocalView &local_view,
     control_command->set_wheel_torque_isvalid(false);
     control_command->set_steering_isvalid(false);
     control_command->set_emergency_brake_flag(false);
+    AERROR << "===>set wheel_torque_isvalid is false";
+
   }
 
   // directly transmission signal from planning module

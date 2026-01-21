@@ -5,8 +5,8 @@ component {
     class_name : "PlanningNode"
     config : "conf/pnc/configs/"
     log {
-        name : "pnc"
-        level : DEBUG
+        name : "planning"
+        level : INFO
         filesink : true
     }
     sched : {

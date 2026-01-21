@@ -338,9 +338,7 @@ void ControlNode::Run() {
   control_command.mutable_debug()->set_control_node_cost_time(
       control_node_cost_time_);
   pre_data_recorder_time_ = start_time;
-
   control_.Proc(local_view_, &control_command);
-
   auto msg = std::make_shared<control_msgs::msg::Control>();
   deepway::pnc::ControlConversion(control_command, msg);
   control_writer_->Publish(msg);
@@ -349,6 +347,7 @@ void ControlNode::Run() {
          << ", steering: " << control_command.steering()
          << ", decelerate: " << control_command.decelerate()
          << ", sequence_number: " << control_command.header().sequence_num();
+  ADEBUG << "===> wheel torque: " << control_command.wheel_torque_isvalid() << ", " << msg->wheel_torque_isvalid();
 
   PublishControlDebug(local_view_, control_command);
 
