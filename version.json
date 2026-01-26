@@ -11,8 +11,8 @@
           {
             "name": "pavaro",
             "repository": "git@gitcode.deepway-inc.com:products/middleware/pavaro.git",
-            "git_type": "commit",
-            "git_ref": "ef156fcdf03dfc4fbaee6cc34cab961ff1f9e977"
+            "git_type": "tag",
+            "git_ref": "0.7.425"
           },
           {
             "name": "interface",
