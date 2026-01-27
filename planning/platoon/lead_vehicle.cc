@@ -88,7 +88,9 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   length_ = info_.length();
   speed_ = info_.speed();
 
-  if (info_.accelerate() <= 2.0 && info_.accelerate() >= -7.0) {
+  double diff_accelerate = std::fabs(info_.accelerate() - accelerate_);
+  if (info_.accelerate() <= 2.0 && info_.accelerate() >= -7.0 &&
+      diff_accelerate <= 2.5) {
     accelerate_ = info_.accelerate();
     is_acc_invalid_ = false;
     ADEBUG << "accelerate is valid";
@@ -97,7 +99,6 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     is_acc_invalid_ = true;
     ADEBUG << "accelerate is invalid !!!";
   }
-  
 
   steer_angle_ = info_.steer_info().steer_angle_actual();
   is_valided_ = true;
