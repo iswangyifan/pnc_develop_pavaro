@@ -201,6 +201,11 @@ bool LaneBorrowDecider::IsNecessaryToBorrowLane(
 
   if (!HasReferenceLineInTargetDirection(static_obstacle, *direction)) {
     ADEBUG << "No lane in lane borrow direction, not to LaneBorrow.";
+  
+    if (task_config_.enable_lane_shift_reset()) {
+      ReComputeLaneShift(*direction, static_obstacle);
+    }
+
     return false;
   }
 
@@ -217,6 +222,44 @@ bool LaneBorrowDecider::IsNecessaryToBorrowLane(
 
   *nudge_obstacle_id = static_obstacle.id();
   return true;
+}
+
+void LaneBorrowDecider::ReComputeLaneShift(
+    const LaneBorrowStatus::LaneBorrowDirection& direction,
+    const Obstacle& obstacle) {
+  if (direction == LaneBorrowStatus::NONE) {
+    return;
+  }
+
+  const double lane_width = reference_line_info_->reference_line().lane_width() / 2.0;
+  const double adc_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
+
+  // const auto& obj_sl_boundary = obstacle->sl_boundary();
+  std::string obs_id = obstacle.id();
+  double shift_dis = lane_width - adc_width - 0.05;
+  if (direction == LaneBorrowStatus::LEFT_BORROW) {
+    internal_->mutable_planning_status()
+          ->mutable_lateral_shift_status()
+              ->set_obstacle_id(obs_id);
+      internal_->mutable_planning_status()
+          ->mutable_lateral_shift_status()
+              ->set_type(LateralShiftStatus::LEFT);
+      internal_->mutable_planning_status()
+          ->mutable_lateral_shift_status()
+              ->set_distance_m(shift_dis);
+  }
+
+  if (direction == LaneBorrowStatus::RIGHT_BORROW) {
+    internal_->mutable_planning_status()
+          ->mutable_lateral_shift_status()
+              ->set_obstacle_id(obs_id);
+      internal_->mutable_planning_status()
+          ->mutable_lateral_shift_status()
+              ->set_type(LateralShiftStatus::RIGHT);
+      internal_->mutable_planning_status()
+          ->mutable_lateral_shift_status()
+              ->set_distance_m(shift_dis);
+  }
 }
 
 bool LaneBorrowDecider::IsSingleReferenceLine() {

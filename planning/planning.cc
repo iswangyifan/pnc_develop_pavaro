@@ -874,9 +874,22 @@ void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {
 }
 
 void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajectory_pb) {
-  if (!internal_->planning_status().has_scenario_status()) {
+  auto hnp_status = local_view_.HNP_status->status();
+  if (hnp_status != pnc::HNPStatus::HNP_CONTROL &&
+      hnp_status != pnc::HNPStatus::HNP_MRM_1 &&
+      hnp_status != pnc::HNPStatus::HNP_MRM_2 &&
+      hnp_status != pnc::HNPStatus::HNP_MRM_3) {
+    ptr_trajectory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_NULL_MODE);
     return;
   }
+
+  if (!internal_->planning_status().has_scenario_status()) {
+    ptr_trajectory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_NULL_MODE);
+    return;
+  }
+
   auto scenario_status = internal_->planning_status().scenario_status();
   if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON) {
     if (scenario_status.stage_type() ==

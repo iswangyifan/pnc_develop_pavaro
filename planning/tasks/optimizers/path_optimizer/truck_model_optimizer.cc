@@ -1624,9 +1624,15 @@ void TruckModelOptimizer::DrawSLDebugInfo(
 
 bool TruckModelOptimizer::IsRightTurnBeforeADC() {
   double distance = 0.0;
-  reference_line_.DistanceToTurn(boundary_start_s_, &distance);
-  if (distance > -pnc::kMathEpsilon &&
+  RightTurnPosition right_turn_position = RightTurnPosition::UNKNOWNPOSITION;
+  reference_line_.DistanceToTurn(boundary_start_s_, &distance, &right_turn_position);
+  if ((right_turn_position == RightTurnPosition::RIGHTTURNFRONT) &&
+      distance > -pnc::kMathEpsilon &&
       distance < 100.0) {
+    return true;
+  } else if ((right_turn_position == RightTurnPosition::RIGHTTURNBACK) &&
+             distance > -pnc::kMathEpsilon &&
+             distance < 20.0) {
     return true;
   }
   return false;

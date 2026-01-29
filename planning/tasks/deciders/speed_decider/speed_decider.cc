@@ -1268,11 +1268,16 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
          << ", " << s_obs << ", " << v_obs << ", " << a_obs;
 
   // 交互障碍物的位置还原
-  double t_obs_diff = std::max(t_obs - 0.3, 0.0);
-  double s_obs_diff =
-      v_obs * t_obs_diff + 0.5 * a_obs * t_obs_diff * t_obs_diff;
-  s_obs = std::max(s_obs - s_obs_diff, 0.0);
-  ADEBUG << "update, id, t_obs, s_obs: " << obs_id << ", 0, " << s_obs;
+  if (params.leading_vehicle != nullptr &&
+      !params.leading_vehicle->is_lead_vehicle()) {
+    double t_obs_diff = std::max(t_obs - 0.3, 0.0);
+    double s_obs_diff =
+        v_obs * t_obs_diff + 0.5 * a_obs * t_obs_diff * t_obs_diff;
+    s_obs = std::max(s_obs - s_obs_diff, 0.0);
+    ADEBUG << "update, id, t_obs, s_obs: " << obs_id << ", 0, " << s_obs;
+  } else {
+    ADEBUG << "not update";
+  }
 
   double delta_s_obs = s_obs - pre_s_obs_;
   double delta_v_obs = v_obs - pre_v_obs_;
