@@ -90,7 +90,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   heading_comp_pid_conf.set_integrator_enable(true);
   heading_comp_pid_conf.set_integrator_saturation_level(0.006);
   heading_comp_pid_conf.set_kp(1.0);
-  heading_comp_pid_conf.set_ki(0.2);
+  heading_comp_pid_conf.set_ki(0.0);
   heading_comp_pid_conf.set_kd(0.0);
 
   heading_comp_pid_controller_.Init(heading_comp_pid_conf);
