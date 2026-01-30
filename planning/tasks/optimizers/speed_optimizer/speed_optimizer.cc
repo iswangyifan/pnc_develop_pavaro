@@ -484,6 +484,7 @@ bool SpeedOptimizer::Process(
   } else if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
     a_obs = target_obstacle_->acceleration();
   }
+  ADEBUG << "a_obs: " << a_obs;
   double is_dangerous = false;
   if (target_obstacle_) {
     if (target_obstacle_->is_lead_vehicle()) { // leading vehicle
@@ -507,7 +508,7 @@ bool SpeedOptimizer::Process(
           ADEBUG << "v, v_obs, s_obs, safe_distance, v * thw: " 
                 << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance << ", " << v * thw;
           ADEBUG << "leading vehicle, dec_safe: " << dec_safe;
-          if (dec_safe < -2.0) {
+          if (dec_safe < -2.0 || a_obs < -2.5) {
             AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
             is_dangerous = true;
           }
@@ -530,7 +531,7 @@ bool SpeedOptimizer::Process(
             double obs_factor = obs_time / 3.0;
             obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
             double s_max_approach = std::max(s_obs - safe_distance, 0.5); // 20 - 40 = -20
-            if (a_obs <= -0.2 || FLAGS_is_l4_licence_test) {
+            if (a_obs <= -0.2 || v > v_obs || FLAGS_is_l4_licence_test) {
               s_max_approach = std::max(s_obs - (safe_distance + v * thw), 0.5); // 20 - 40 = -20
             }
             double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
