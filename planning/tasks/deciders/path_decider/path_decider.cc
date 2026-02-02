@@ -134,13 +134,31 @@ bool PathDecider::MakeStaticObstacleDecision(
                            LeadVehicle::Instance()->current_path_point().y()};
       pnc::SLPoint leader_sl;
       reference_line_info_->reference_line().XYToSL(leader_xy, &leader_sl);
+
+      const auto& sl_boundary = obstacle->sl_boundary();
+      SLBoundary platoon_leader_sl_boundary;
+      if (!reference_line_info_->reference_line().GetSLBoundary(
+              LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+              &platoon_leader_sl_boundary)) {
+        AERROR << "platoon_leader_sl_boundary get failed";
+        return false;
+      }
+      bool is_overlap_with_platoon_leader = true;
+      if (platoon_leader_sl_boundary.start_l() > sl_boundary.end_l() ||
+          platoon_leader_sl_boundary.end_l() < sl_boundary.start_l()) {
+        ADEBUG << "id " << obstacle->id()
+               << " is not overlap with platoon leader";
+        is_overlap_with_platoon_leader = false;
+      }
+
       const double back_axel_to_front_edge =
           pnc::TruckConfigProvider::GetConfig()
               .tractor_config()
               .front_overhang_length() +
           pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
-      if (obstacle->sl_boundary().start_s() >
-          leader_sl.s() + back_axel_to_front_edge) {
+      if (is_overlap_with_platoon_leader &&
+          obstacle->sl_boundary().start_s() >
+              leader_sl.s() + back_axel_to_front_edge) {
         ADEBUG << "obstacle is beyond leading vehicle, ignore";
         continue;
       }
