@@ -199,10 +199,14 @@ class TruckModelOptimizer {
 
   bool IsTurnAround(const double s);
 
+  void CalculateLaneChangeLWeightScale();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
   LaneChangeStatus lane_change_status_;
+  // LaneChangeStatus last_lane_change_status_;
+  double lane_changle_l_weight_scale_ = 1.0;
   bool status_ = false;
   std::string boundary_label_;
   double cost_ = std::numeric_limits<double>::infinity();

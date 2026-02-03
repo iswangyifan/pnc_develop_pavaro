@@ -136,6 +136,8 @@ void TruckModelOptimizer::RsetTargetInfo() {
   pass_through_target_theta_error_ = 0.0;
   pass_through_target_index_ = std::numeric_limits<int>::max();
   target_lateral_shift_ = 0.0;
+
+  // last_lane_change_status_ = lane_change_status_;
 }
 
 bool TruckModelOptimizer::OptimizePath(
@@ -151,6 +153,8 @@ bool TruckModelOptimizer::OptimizePath(
 
   // 2. calculate reference points
   CalculateReferencePoints(reference_line);
+
+  CalculateLaneChangeLWeightScale();
 
   // 3. check
   if (!Check()) {
@@ -409,6 +413,22 @@ void TruckModelOptimizer::TrickLocalizeError() {
   }
 
   last_init_l_ = init_state_(0);
+}
+
+void TruckModelOptimizer::CalculateLaneChangeLWeightScale() {
+  if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) {
+    lane_changle_l_weight_scale_ = 1.0;
+    return;
+  }
+
+  if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+    constexpr double kDefaultLaneWidth = 3.6;
+    constexpr double kMaxLaneWidth = 4.5;
+    constexpr double kMinLWeightScale = 0.6;
+    double init_l = std::fabs(init_state_(0));
+    double sclae = (1.0 - kMinLWeightScale) / (kDefaultLaneWidth - kMaxLaneWidth) * (init_l - kDefaultLaneWidth) + 1.0;
+    lane_changle_l_weight_scale_ = std::fmin(1.0, std::fmax(kMinLWeightScale, sclae));
+  }
 }
 
 double TruckModelOptimizer::CalculateLateralConvergenceRate() {
@@ -961,13 +981,13 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     if (is_lane_change_right_turn && i >= right_trun_index) {
       tractor_Q_com_(0, 0) = i * 3000.0;
     }
-    tractor_ocp_qps_[i].Q = (tractor_Q_ + tractor_Q_com_) * replan_delacy_scale_;
+    tractor_ocp_qps_[i].Q = (tractor_Q_ + tractor_Q_com_) * replan_delacy_scale_ * lane_changle_l_weight_scale_;
     tractor_ocp_qps_[i].R = tractor_R_;
     tractor_ocp_qps_[i].S = tractor_S_;
     // tractor_ocp_qps_[i].q = tractor_q_;
     tractor_ocp_qps_[i].r = tractor_r_;
     // Note: do not set this cost, which will make part of path deviate from the reference
-    tractor_q_[0] = (-(weights_.l() * l_convergence_rate + i * ratio_com) * target_l_[i]) * replan_delacy_scale_;
+    tractor_q_[0] = (-(weights_.l() * l_convergence_rate + i * ratio_com) * target_l_[i]) * replan_delacy_scale_ * lane_changle_l_weight_scale_;
     // tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
     tractor_ocp_qps_[i].q = tractor_q_;
   }
