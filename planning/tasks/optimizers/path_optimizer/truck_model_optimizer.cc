@@ -154,8 +154,6 @@ bool TruckModelOptimizer::OptimizePath(
   // 2. calculate reference points
   CalculateReferencePoints(reference_line);
 
-  CalculateLaneChangeLWeightScale();
-
   // 3. check
   if (!Check()) {
     RsetTargetInfo();
@@ -417,7 +415,7 @@ void TruckModelOptimizer::TrickLocalizeError() {
 
 void TruckModelOptimizer::CalculateLaneChangeLWeightScale() {
   if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) {
-    lane_changle_l_weight_scale_ = 1.0;
+    lane_change_l_weight_scale_ = 1.0;
     return;
   }
 
@@ -426,8 +424,27 @@ void TruckModelOptimizer::CalculateLaneChangeLWeightScale() {
     constexpr double kMaxLaneWidth = 4.5;
     constexpr double kMinLWeightScale = 0.6;
     double init_l = std::fabs(init_state_(0));
-    double sclae = (1.0 - kMinLWeightScale) / (kDefaultLaneWidth - kMaxLaneWidth) * (init_l - kDefaultLaneWidth) + 1.0;
-    lane_changle_l_weight_scale_ = std::fmin(1.0, std::fmax(kMinLWeightScale, sclae));
+    double scale = (1.0 - kMinLWeightScale) / (kDefaultLaneWidth - kMaxLaneWidth) * (init_l - kDefaultLaneWidth) + 1.0;
+    lane_change_l_weight_scale_ = std::fmin(1.0, std::fmax(kMinLWeightScale, scale));
+    return;
+  }
+}
+
+void TruckModelOptimizer::CalculateLaneFollowLWeightScale() {
+  if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+    lane_follow_l_weight_scale_ = 1.0;
+    return;
+  }
+
+  if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) {
+    constexpr double kMaxL = 3.6;
+    constexpr double kMinL = 2.0;
+    constexpr double kMinLWeightScale = 0.15;
+    double init_l = std::fabs(init_state_(0));
+    double scale = (1.0 - kMinLWeightScale) / (kMinL - kMaxL) * (init_l - kMinL) + 1.0;
+    lane_follow_l_weight_scale_ = std::fmin(1.0, std::fmax(kMinLWeightScale, scale));
+    // AERROR << "lane_follow_l_weight_scale_: " << lane_follow_l_weight_scale_;
+    return;
   }
 }
 
@@ -922,6 +939,9 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   tractor_ocp_qps_.resize(num_of_knots_);
   SetWarmStartValue();
 
+  CalculateLaneChangeLWeightScale();
+  CalculateLaneFollowLWeightScale();
+
   // dynamics
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     double kappa = smooth_kappas_[i];
@@ -981,13 +1001,13 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     if (is_lane_change_right_turn && i >= right_trun_index) {
       tractor_Q_com_(0, 0) = i * 3000.0;
     }
-    tractor_ocp_qps_[i].Q = (tractor_Q_ + tractor_Q_com_) * replan_delacy_scale_ * lane_changle_l_weight_scale_;
+    tractor_ocp_qps_[i].Q = (tractor_Q_ + tractor_Q_com_) * replan_delacy_scale_ * lane_change_l_weight_scale_ * lane_follow_l_weight_scale_;
     tractor_ocp_qps_[i].R = tractor_R_;
     tractor_ocp_qps_[i].S = tractor_S_;
     // tractor_ocp_qps_[i].q = tractor_q_;
     tractor_ocp_qps_[i].r = tractor_r_;
     // Note: do not set this cost, which will make part of path deviate from the reference
-    tractor_q_[0] = (-(weights_.l() * l_convergence_rate + i * ratio_com) * target_l_[i]) * replan_delacy_scale_ * lane_changle_l_weight_scale_;
+    tractor_q_[0] = (-(weights_.l() * l_convergence_rate + i * ratio_com) * target_l_[i]) * replan_delacy_scale_ * lane_change_l_weight_scale_ * lane_follow_l_weight_scale_;
     // tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
     tractor_ocp_qps_[i].q = tractor_q_;
   }
