@@ -1045,8 +1045,8 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
                                              const ProblemParams& params) {
   (void)v_ref, params;
 
-  const double kP = 0.1;
-  const double kV = 0.1;
+  const double kP = 0.2;
+  const double kV = 0.4;
   const double kA = 0.9;
 
   double s_gap = s_obs - s_ego;
@@ -1547,10 +1547,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // 选择巡航或者跟随障碍物
       a_desired = std::min(a_desired, a_cruise);
 
-      // // safe check
-      // if (dec_safe <= -2.0) {
-      //   a_desired = std::fmin(a_desired, dec_safe);
-      // }
+      // safe check
+      if (dec_safe <= -2.0) {
+        a_desired = std::fmin(a_desired, dec_safe);
+      }
 
       // pull over 
       a_desired = std::fmin(a_desired, dec_pull_over);

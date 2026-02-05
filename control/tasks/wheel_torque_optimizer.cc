@@ -384,9 +384,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << config_.enable_negative_torque_dec()
            << ", veh_max_rng_tq: " << veh_max_rng_tq;
 
-    if (pnc::TruckStateProvider::speed() < 4.17) {
-      veh_max_rng_tq = std::max(veh_max_rng_tq, 0.0);
-    }
+    // if (pnc::TruckStateProvider::speed() < 4.17) {
+    //   veh_max_rng_tq = std::max(veh_max_rng_tq, 0.0);
+    // }
 
     ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
            << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
