@@ -1976,12 +1976,21 @@ void PathBoundDecider::ObstacleLateralBlockInfo(
     }
   }
 
+  double left_bound = std::get<2>(origin_obstacles_bound.at(path_blocked_idx));
+  // double right_bound = std::get<1>(origin_obstacles_bound.at(path_blocked_idx));
+
   for (const auto& left_section : externded_left_obstacle_bound_sections) {
     if (left_section.start_idx <= path_blocked_idx && left_section.end_idx >= path_blocked_idx) {
       for (const auto& right_section : externded_right_obstacle_bound_sections) {
         if (right_section.start_idx <= path_blocked_idx && right_section.end_idx >= path_blocked_idx) {
           for (const auto& left_sub_section : left_section.obs_bounds) {
+            if (left_bound < left_sub_section.start_l) {
+              AERROR << "Ignore obstacle: " << left_sub_section.obstacle_id;
+              continue;
+            }
+
             for (const auto& right_sub_section : right_section.obs_bounds) {
+              
               if (is_overlap(left_sub_section, right_sub_section)) {
                 auto over_sec = overlap_section(left_sub_section, right_sub_section);
                 size_t index = over_sec.start_idx;
