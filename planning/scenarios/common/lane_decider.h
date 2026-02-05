@@ -114,6 +114,10 @@ class LaneDecider {
                                       const double closest_obs_dist_front,
                                       const double closest_obs_dist_back);
 
+  bool CheckLateralSpaceByCurRefLine();
+
+  bool CheckLateralSpaceByCurRefLine(std::string direction);
+
   bool CheckSpaceByDirection(Frame* const frame);
 
   bool CheckLaneByDirection();
