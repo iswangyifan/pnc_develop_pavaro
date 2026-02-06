@@ -2144,10 +2144,11 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
          !CheckLateralSpaceByCurRefLine("left")) ||
         (static_cast<int>(leader_lane_order) <
              static_cast<int>(ego_lane_order) &&
-         !CheckLateralSpaceByCurRefLine("right")))
+         !CheckLateralSpaceByCurRefLine("right"))) {
       ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
                 "false";
       prioritize_follow_leader_ = false;
+    }
   }
   return true;
 }
