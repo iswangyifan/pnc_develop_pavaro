@@ -14,6 +14,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "patterns/pattern_fsm.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
+#include "common/util/truck_helper.h"
 
 namespace deepway {
 namespace planning {
@@ -1911,6 +1912,57 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
   return is_safe;
 }
 
+bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
+  if (cur_reference_line_info_ == nullptr) {
+    return true;
+  }
+
+  const auto& leader_reference_line_info =
+      frame->GetPlatoonLeaderReferenceLineInfo();
+  if (leader_reference_line_info == nullptr) {
+    return false;
+  }
+  const auto obstacles =
+      leader_reference_line_info->path_decision()->obstacles().Items();
+
+  double ego_speed = frame->planning_start_point().v();
+
+  pnc::SLPoint truck_sl;
+  leader_reference_line_info->reference_line().XYToSL(plannig_start_point_,
+                                                      &truck_sl);
+
+  if (std::fabs(truck_sl.l()) < 1.0) {
+    return true;
+  }
+
+  double init_s = truck_sl.s();
+  constexpr double dt = 0.2;
+  constexpr double horizon = 4.0;
+  constexpr double length_extend = 4.0;
+  constexpr double width_extend = 2.0;
+
+  for (double t = 0.0; t < horizon; t += dt) {
+    double cur_s = init_s + ego_speed * t;
+    pnc::PathPoint ego_pt =
+        leader_reference_line_info->reference_line().GetReferencePoint(cur_s);
+    pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+                             ? pnc::TruckHelper::TractorTrailerBox(ego_pt)
+                             : pnc::TruckHelper::TractorBox(ego_pt);
+    for (const auto obstacle : obstacles) {
+      if (obstacle->is_static()) {
+        continue;
+      }
+      pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(t);
+      obst_box.Extend(length_extend, width_extend);
+      if (ego_box.IsOverlap(obst_box)) {
+        ADEBUG << "not safe at time " << t << ", obst id: " << obstacle->id();
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool LaneDecider::PreDecisionForPullOver(LaneChangeDirection* const direction) {
   const auto& emergency_pull_over_status =
       internal_->planning_status().emergency_pull_over_status();
@@ -2108,6 +2160,9 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
           leader_iter == reference_line_infos.end()) {
         prioritize_follow_leader_ = true;
       }
+      // if (leader_target_lane_id_ == ego_lane_id) {
+      //   prioritize_follow_leader_ = false;
+      // }
       pre_desision_direction_ = LaneChangeDirection::FORWARD;
     }
     ADEBUG << "leader lane change, pre_desision_direction_ = ";
@@ -2141,13 +2196,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   }
 
   if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
-      prioritize_follow_leader_ && !CheckPlatoonInSameLane(frame)) {
-    if ((static_cast<int>(leader_lane_order) >
-             static_cast<int>(ego_lane_order) &&
-         !CheckLateralSpaceByCurRefLine("left")) ||
-        (static_cast<int>(leader_lane_order) <
-             static_cast<int>(ego_lane_order) &&
-         !CheckLateralSpaceByCurRefLine("right"))) {
+      prioritize_follow_leader_) {
+    if (!CheckFollowLeaderTrajSafety(frame)) {
       ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
                 "false";
       prioritize_follow_leader_ = false;
