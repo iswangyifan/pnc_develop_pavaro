@@ -87,6 +87,32 @@ class TruckHelper {
     return Box2d(x, y, pt.theta_sub(), trailer_length, trailer_width);
   }
 
+  static Box2d TractorTrailerBox(const PathPoint& pt) {
+    const TruckConfig& truck_config = TruckConfigProvider::GetConfig();
+    const double a = truck_config.trailer_config().back_edge_to_center();
+    const double b = truck_config.trailer_config().front_axle_to_center();
+    const double c = truck_config.tractor_rear_axle_to_hitch() +
+                     truck_config.tractor_config().rear_axle_to_center();
+    const double d = truck_config.tractor_config().front_edge_to_center();
+    const double trailer_center_to_tractor_trailer_center =
+        0.5 * (b + c + d - a);
+    const double tractor_trailer_center_to_hitch =
+        b - trailer_center_to_tractor_trailer_center;
+
+    const double hitch_x = pt.x() - truck_config.tractor_rear_axle_to_hitch() *
+                                        std::cos(pt.theta());
+    const double hitch_y = pt.y() - truck_config.tractor_rear_axle_to_hitch() *
+                                        std::sin(pt.theta());
+
+    double center_x = hitch_x - tractor_trailer_center_to_hitch * std::cos(pt.theta());
+    double center_y = hitch_y - tractor_trailer_center_to_hitch * std::sin(pt.theta());
+
+    double length = a + b + c + d;
+    double width = std::max(truck_config.tractor_config().width(),
+                            truck_config.trailer_config().width());
+    return Box2d(center_x, center_y, pt.theta(), length, width);
+  }
+
   static bool IsTruckStateValid(const TruckState& truck_state) {
     const auto& tractor_state = truck_state.tractor_state();
     if (std::isnan(tractor_state.x()) || std::isnan(tractor_state.y()) ||

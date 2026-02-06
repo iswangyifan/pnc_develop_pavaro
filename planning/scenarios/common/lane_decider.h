@@ -118,6 +118,8 @@ class LaneDecider {
 
   bool CheckLateralSpaceByCurRefLine(std::string direction);
 
+  bool CheckFollowLeaderTrajSafety(Frame* const frame);
+
   bool CheckSpaceByDirection(Frame* const frame);
 
   bool CheckLaneByDirection();
