@@ -1884,6 +1884,9 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
+    if (obstacle->is_static()) {
+      continue;
+    }
     if (obst_sl_boundary.start_s() > ego_front_end_s ||
         obst_sl_boundary.end_s() < ego_back_end_s) {
       continue;
