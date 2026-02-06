@@ -1375,15 +1375,15 @@ stage_config: {
       lat_err_gain_scheduler: {
         scheduler {
           speed: 1.5
-          ratio: 100.0 # 5.0
+          ratio: 10.0 # 5.0
         }
         scheduler {
           speed: 2.5
-          ratio: 100.0 # 10.0
+          ratio: 10.0 # 10.0
         }
         scheduler {
           speed: 5.6
-          ratio: 30.0 # 5.0
+          ratio: 10.0 # 5.0
         }
         scheduler {
           speed: 8.33
