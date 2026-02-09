@@ -3,7 +3,7 @@ library : "libplanning_component.so"
 component {
     name : "planning"
     class_name : "PlanningNode"
-    config : "conf/pnc/configs/"
+    config : "conf/pnc/"
     log {
         name : "planning"
         level : INFO

@@ -301,7 +301,7 @@ bool ControlNode::Init(const std::string& mode) {
   //                                      std::chrono::milliseconds(cycle_time),
   //                                      std::bind(&ControlNode::Run, this));
   auto timer_task = ::apollo::os::computing::Timer::Instance()->AddTask(
-        [this] {this->Run();}, nullptr, std::chrono::milliseconds(cycle_time));
+        [this] {this->Run();}, _node, std::chrono::milliseconds(cycle_time));
   if (timer_task != nullptr) {
       timer_task->set_name("run");
       run_timer_id_ = timer_task->id();

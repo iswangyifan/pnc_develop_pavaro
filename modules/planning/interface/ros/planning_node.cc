@@ -50,7 +50,7 @@ bool PlanningNode::Init(const std::string& mode) {
   // static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
   //     new deepway::pnc::GlogHelper{"planning"}};
   AINFO << "planning Node Created!";
-
+  planning_.Init(proto_config_file_path_);
   // Create Subscriptions
   // 1. Subscripte prediction
   std::string prediction_topic = "/perception/em/prediction";
@@ -145,17 +145,17 @@ bool PlanningNode::Init(const std::string& mode) {
   std::string ref_lines_topic = "/pnc/ref_lines";
   pub_ref_lines_=
       _node->CreatePublisher<planning_msgs::msg::ReferenceLines>(ref_lines_topic);
-
+  
   // Create Timer
   int cycle_time = static_cast<int>(1.0 / deepway::planning::FLAGS_planning_loop_rate * 1000.0);
   auto timer_task = ::apollo::os::computing::Timer::Instance()->AddTask(
-        [this] {this->Run();}, nullptr, std::chrono::milliseconds(cycle_time));
+        [this] {this->Run();}, _node, std::chrono::milliseconds(cycle_time));
   if (timer_task != nullptr) {
       timer_task->set_name("run");
       planning_timer_id = timer_task->id();
   }
   // Init planner
-  planning_.Init(proto_config_file_path_);
+
   return true;
 }
 
