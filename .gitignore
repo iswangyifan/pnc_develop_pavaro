@@ -63,4 +63,5 @@ log
 /thirdparty
 /tmp/
 /build
+.devcontainer/
 .deploy-config.json
