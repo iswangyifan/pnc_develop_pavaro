@@ -10,4 +10,5 @@ message PidConf {
   optional double kd = 5;
   optional double kaw = 6 [default = 0.0];
   optional double output_saturation_level = 7;
+  optional double integral_decay = 8 [default = 1.0];
 }

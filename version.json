@@ -1,5 +1,5 @@
 {
-  "version": "0.1.1",
+  "version": "0.1.2",
   "project_type": "application",
   "app_name": "pnc",
   "default_feature": "j6m-linux-aarch64",
@@ -18,7 +18,41 @@
             "name": "interface",
             "repository": "git@gitcode.deepway-inc.com:products/common/interface.git",
             "git_type": "tag",
-            "git_ref": "0.1.3"
+            "git_ref": "0.1.4"
+          },
+          {
+            "name": "ros2_dep",
+            "repository": "git@gitcode.deepway-inc.com:products/common/ros2_dep.git",
+            "git_type": "tag",
+            "git_ref": "0.1.2"
+          },
+          {
+            "name": "host-protobuf",
+            "repository": "git@gitcode.deepway-inc.com:products/middleware/protobuf.git",
+            "git_type": "tag",
+            "git_ref": "3.6.0"
+          }
+        ]
+      },
+      "install": {
+        "skip_thirdparty" : "true"
+      }
+    },
+    {
+      "feature": "acu-linux-x86_64",
+      "dependency": {
+        "binary": [
+          {
+            "name": "pavaro",
+            "repository": "git@gitcode.deepway-inc.com:products/middleware/pavaro.git",
+            "git_type": "tag",
+            "git_ref": "0.7.425"
+          },
+          {
+            "name": "interface",
+            "repository": "git@gitcode.deepway-inc.com:products/common/interface.git",
+            "git_type": "tag",
+            "git_ref": "0.1.4"
           },
           {
             "name": "ros2_dep",

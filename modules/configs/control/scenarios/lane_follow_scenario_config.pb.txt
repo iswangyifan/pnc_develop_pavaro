@@ -1142,9 +1142,9 @@ stage_config: {
       }
       low_speed_pid_conf {
         integrator_enable: true
-        integrator_saturation_level: 0.2  
-        kp: 0.5
-        ki: 0.1
+        integrator_saturation_level: 0.1  
+        kp: 0.1
+        ki: 0.05
         kd: 0.0
       }
       high_speed_pid_conf {
@@ -1226,12 +1226,12 @@ stage_config: {
       weight_a: 40
       weight_jerk: 800
 
-      weight_lat_error: 3 # 70
+      weight_lat_error: 30 # 70
       weight_heading_error: 5 # 200  
       weight_steer_real: 7
       weight_lat_f: 30000 # 2000
       weight_heading_f: 50000 # 6000
-      weight_steer_real_f: 0
+      weight_steer_real_f: 10
       weight_steer: 800
       weight_steer_rate: 8e4
 
@@ -1375,15 +1375,15 @@ stage_config: {
       lat_err_gain_scheduler: {
         scheduler {
           speed: 1.5
-          ratio: 1.0 # 5.0
+          ratio: 100.0 # 5.0
         }
         scheduler {
           speed: 2.5
-          ratio: 1.0 # 10.0
+          ratio: 100.0 # 10.0
         }
         scheduler {
           speed: 5.6
-          ratio: 1.0 # 5.0
+          ratio: 30.0 # 5.0
         }
         scheduler {
           speed: 8.33
@@ -1457,7 +1457,7 @@ stage_config: {
       steer_weight_gain_scheduler: {
         scheduler {
           speed: 0.25
-          ratio: 100.0 # 500.0
+          ratio: 1.0 # 500.0
         }
         scheduler {
           speed: 1.5
@@ -1507,19 +1507,19 @@ stage_config: {
         }
         scheduler {
           speed: 10
-          ratio: 0.1 # 100.0
+          ratio: 1.0 # 100.0
         }
         scheduler {
           speed: 15
-          ratio: 0.01 # 100.0
+          ratio: 1.0 # 100.0
         }
         scheduler {
           speed: 20
-          ratio: 0.001 # 100.0
+          ratio: 1.0 # 100.0
         }
         scheduler {
           speed: 25
-          ratio: 0.001 # 100.0
+          ratio: 1.0 # 100.0
         }
       }
 
@@ -1527,15 +1527,15 @@ stage_config: {
       mpc_ts_gain_scheduler: {
         scheduler {
           speed: 0.1
-          ratio: 2.0
+          ratio: 1.5
         }
         scheduler {
           speed: 1.5
-          ratio: 1.0
+          ratio: 0.7
         }
         scheduler {
           speed: 2.5
-          ratio: 1.0
+          ratio: 0.7
         }
         scheduler {
           speed: 5
@@ -1599,7 +1599,7 @@ stage_config: {
       steer_rate_bound_gain_scheduler: {
         scheduler {
           speed: 2.5
-          ratio: 1.2
+          ratio: 1.5
         }
         scheduler {
           speed: 4.17

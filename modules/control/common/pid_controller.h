@@ -51,6 +51,7 @@ protected:
     double output_saturation_high_ = 0.0;
     double output_saturation_low_ = 0.0;
     int output_saturation_status_ = 0;
+    double integral_decay_ = 1.0;
 };
 
 } // namespace control

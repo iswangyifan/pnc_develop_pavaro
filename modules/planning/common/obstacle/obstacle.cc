@@ -115,7 +115,7 @@ pnc::TrajectoryPoint Obstacle::GetPointAtTime(
   }
 }
 
-pnc::Box2d Obstacle::GetBoundingBoxAtTime(const double t) {
+pnc::Box2d Obstacle::GetBoundingBoxAtTime(const double t) const {
   pnc::TrajectoryPoint point = GetPointAtTime(t);
   return GetBoundingBox(point);
 }
@@ -168,6 +168,7 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     point.set_y(temp_prediction_obstacle.perception_obstacle().position().y());
     point.set_theta(temp_prediction_obstacle.perception_obstacle().heading());
     if (!FLAGS_use_utm_coordinate) {
+      ADEBUG << "id: " << perception_id;
       ADEBUG << " trans before " << point.x() << " " << point.y() << " " << point.theta();
       pnc::PathPointPropagate(from, to, &point);
       ADEBUG << " trans after " << point.x() << " " << point.y() << " " << point.theta();

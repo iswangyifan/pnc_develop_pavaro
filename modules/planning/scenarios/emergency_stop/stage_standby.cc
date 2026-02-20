@@ -20,7 +20,9 @@ constexpr double kDistanceBuffer = 10.0;
 
 EmergencyStopStageStandby::EmergencyStopStageStandby(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
-    : Stage(config, internal) {}
+    : Stage(config, internal) {
+  lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
+}
 
 Stage::Status EmergencyStopStageStandby::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
@@ -148,6 +150,13 @@ Stage::Status EmergencyStopStageStandby::Process(
   if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
     AERROR << "Counld not get planned trajectory";
     return Stage::Status::ERROR;
+  }
+
+  if (status) {
+    bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
+    if (!lane_break_decider_status) {
+      return Stage::Status::ERROR;
+    }
   }
 
   return Stage::Status::PROCESSING;

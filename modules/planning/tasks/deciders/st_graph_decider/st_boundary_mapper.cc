@@ -15,6 +15,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "platoon/lead_vehicle.h"
+#include "platoon/platoon_instruction.h"
 
 namespace {
 constexpr double kDoubleEpsilon = 1.0e-6;
@@ -268,7 +269,14 @@ void StBoundaryMapper::GenerateStopStBoundary(
   } else if (obstacle_ptr->is_virtual()) {
     stop_dist_buffer = 5.0;
   } else {
-    stop_dist_buffer = FLAGS_longitudinal_safe_distance;
+    if (LeadVehicle::Instance()->is_valided() &&
+        LeadVehicle::Instance()->obstacle_ptr() &&
+        obstacle_ptr->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+      stop_dist_buffer = PlatoonInstruction::Instance()->command()
+                             .min_safe_following_distance();
+    } else {
+      stop_dist_buffer = FLAGS_longitudinal_safe_distance;
+    }
   }
   st_boundary.set_longitudinal_distance_buffer(stop_dist_buffer);
   
@@ -441,7 +449,8 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       
       // const pnc::Box2d& obs_box = obs_box_info;
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(obs_trajectory_point);
-      // ADEBUG << "obs_traj_x, obs_traj_y: " << obs_traj_x << ", " << obs_traj_y;
+      ADEBUG << "obs_point(x, y, theta): " << obs_traj_x << ", " << obs_traj_y
+             << ", " << obs_trajectory_point.path_point().theta() * 57.3;
       // ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
       // ADEBUG << "obs_box: " << obs_box.DebugString();
       if (!CheckOverlap(match_point, obs_box)) {
@@ -604,10 +613,19 @@ bool StBoundaryMapper::CheckOverlap(const pnc::PathPoint& path_point,
 
   const pnc::Box2d& tractor_box = GenerateTractorBox(path_point, l_buffer);
   bool is_overlap = obs_box.IsOverlap(tractor_box);
-  if (frame_->truck_state().trailer_jointed()) {
-    const pnc::Box2d& trailer_box = GenerateTrailerBox(path_point, l_buffer);
-    is_overlap = (is_overlap || obs_box.IsOverlap(trailer_box));
-  }
+  // if (is_overlap) {
+  //   ADEBUG << "tractor_box is overlap";
+  //   ADEBUG << "obs_box: " << obs_box.DebugString();
+  //   ADEBUG << "tractor_box: " << tractor_box.DebugString();
+  // }
+  // if (frame_->truck_state().trailer_jointed()) {
+  //   const pnc::Box2d& trailer_box = GenerateTrailerBox(path_point, l_buffer);
+  //   is_overlap = (is_overlap || obs_box.IsOverlap(trailer_box));
+  //   if (is_overlap) {
+  //     ADEBUG << "trailer_box is overlap";
+  //     ADEBUG << "trailer_box: " << trailer_box.DebugString();
+  //   }
+  // }
   return  is_overlap;
 }
 
@@ -905,7 +923,8 @@ void StBoundaryMapper::ComputeLVSTBoundary(Obstacle* const obstacle_ptr) {
   // ADEBUG << "st_boundary is empty: " << st_boundary.IsEmpty();
   st_boundary.set_is_leading_vehicle(true);
   st_boundary.set_id(obstacle_ptr->id());
-  st_boundary.set_longitudinal_distance_buffer(FLAGS_longitudinal_safe_distance);
+  st_boundary.set_longitudinal_distance_buffer(
+      PlatoonInstruction::Instance()->command().min_safe_following_distance());
   obstacle_ptr->set_st_boundary(st_boundary);
   st_boundarys_.emplace_back(std::make_shared<STBoundary>(st_boundary));
   return;

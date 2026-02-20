@@ -623,10 +623,10 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     }
   }
 
-  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
-             stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
-    turn_signal = pnc::TurnSignal::TURN_RIGHT;
-  }
+  // if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
+  //     stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
+  //   turn_signal = pnc::TurnSignal::TURN_RIGHT;
+  // }
 
   auto cur_reference_line_info = frame_->GetCurrentReferenceLineInfo();
   if (cur_reference_line_info && turn_signal == pnc::TurnSignal::TURN_NONE) {
@@ -690,6 +690,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   // emergency signal
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(false);
   if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
+      stage_type == pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN ||
+      stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
       scenario_type == pnc::ScenarioType::EMERGENCY_STOP) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
         true);
@@ -734,14 +736,16 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     //     true);
     // ptr_trajectory_pb->set_reach_destination_stop(true);
   }
-  if (frame_->is_near_destination()) {
-    if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
-        (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH &&
-         break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
-        break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
-      ptr_trajectory_pb->set_reach_destination_stop(true);
-      // ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
-    }
+
+  if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
+      stage_type == pnc::StageType::EMERGENCY_STOP_STANDBY ||
+      (stage_type == pnc::StageType::EMERGENCY_STOP_APPROACH &&
+       break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
+      (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH &&
+       break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
+      break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
+    ptr_trajectory_pb->set_reach_destination_stop(true);
+    // ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
   }
 
   if ((FLAGS_enable_emergency_light_for_temparory_stop &&
@@ -852,12 +856,14 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     }
   }
 
-  if ((now - temporary_stop_request_start_time) >= 
-    FLAGS_temparory_stop_time_for_epb_threshold ||
-    break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::APPLY);
+  if ((now - temporary_stop_request_start_time) >=
+          FLAGS_temparory_stop_time_for_epb_threshold ||
+      ptr_trajectory_pb->reach_destination_stop()) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::APPLY);
   } else {
-    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::RELEASE);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::RELEASE);
   }
 }
 
@@ -869,9 +875,22 @@ void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {
 }
 
 void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajectory_pb) {
-  if (!internal_->planning_status().has_scenario_status()) {
+  auto hnp_status = local_view_.HNP_status->status();
+  if (hnp_status != pnc::HNPStatus::HNP_CONTROL &&
+      hnp_status != pnc::HNPStatus::HNP_MRM_1 &&
+      hnp_status != pnc::HNPStatus::HNP_MRM_2 &&
+      hnp_status != pnc::HNPStatus::HNP_MRM_3) {
+    ptr_trajectory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_NULL_MODE);
     return;
   }
+
+  if (!internal_->planning_status().has_scenario_status()) {
+    ptr_trajectory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_NULL_MODE);
+    return;
+  }
+
   auto scenario_status = internal_->planning_status().scenario_status();
   if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON) {
     if (scenario_status.stage_type() ==

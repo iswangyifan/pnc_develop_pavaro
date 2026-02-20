@@ -190,4 +190,6 @@ message MpcSlDebug {
   optional double lateral_jerk = 40;
   optional double steer_cost_precept = 41;
   optional double acceleration_cost_precept = 42;
+
+  optional double yawrate_desired = 43;
 }

@@ -25,17 +25,17 @@ PathOptimizer::PathOptimizer(
     const pnc::TaskConfig& config, 
     const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {
-  truck_model_optimizer_.Init();
+  truck_model_optimizer_.Init(config_.path_optimizer_config().miscellaneous());
   if (config_.path_optimizer_config().enable_multi_thread()) {
     for (auto& optimizer : truck_model_optimizers_) {
-      optimizer.Init();
+      optimizer.Init(config_.path_optimizer_config().miscellaneous());
     }
   }
 }
 
 void PathOptimizer::Init(const pnc::TaskConfig& config) {
   config_ = config;
-  truck_model_optimizer_.Init();
+  truck_model_optimizer_.Init(config_.path_optimizer_config().miscellaneous());
 }
 
 void PathOptimizer::Reset() {

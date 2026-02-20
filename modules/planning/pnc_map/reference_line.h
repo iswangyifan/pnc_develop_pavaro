@@ -17,6 +17,13 @@
 namespace deepway {
 namespace planning {
 
+enum RightTurnPosition {
+  UNKNOWNPOSITION,
+  RIGHTTURNFRONT,
+  RIGHTTURNBACK,
+  INRIGHTTURN,
+};
+
 struct PlatooningRefLineProperty {
   enum Type {
     LANE_CENTER_LINE = 0,
@@ -129,7 +136,10 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
       const double end_s,
       const pnc::LaneType& lane_type);
 
-  void DistanceToTurn(const double s, double* const distance) const;
+  void DistanceToTurn(
+      const double s, 
+      double* const distance,
+      RightTurnPosition* const position = nullptr) const;
 
   void DistanceToTurn(
       const double s, 

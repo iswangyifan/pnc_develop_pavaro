@@ -20,6 +20,10 @@
 #include "planning_msgs/msg/planning.hpp"
 #include "rclcpp/rclcpp.hpp"
 
+#include "perception_nn_msgs/msg/box3_d.hpp"
+#include "perception_nn_msgs/msg/boxes3_d.hpp"
+#include "perception_nn_msgs/msg/objects.hpp"
+
 namespace deepway {
 namespace simulator {
 
@@ -62,6 +66,8 @@ class DynamicModelNode : public rclcpp::Node {
 
   void TimerCallback10Hz();
 
+  void LodPubCallback10Hz();
+
   double CalAccFromTorque(double torque);
 
   void PublishLoc();
@@ -86,7 +92,14 @@ class DynamicModelNode : public rclcpp::Node {
   rclcpp::Publisher<perception_em_msgs::msg::TrailerDetection>::SharedPtr
       trailer_pose_pub_;
 
+  rclcpp::Publisher<perception_nn_msgs::msg::Objects>::SharedPtr
+      lod_pub_;
+  rclcpp::Publisher<perception_nn_msgs::msg::Objects>::SharedPtr
+      trl_pub_;
+
   rclcpp::TimerBase::SharedPtr timer_100Hz_, timer_50Hz_, timer_10Hz_;
+
+  rclcpp::TimerBase::SharedPtr lod_timer_10Hz_;
 
   //   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
   

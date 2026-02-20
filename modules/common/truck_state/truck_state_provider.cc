@@ -33,6 +33,7 @@ double TruckStateProvider::max_deceleration_ = -4.0;
 void TruckStateProvider::Init(const TruckStateConfig& config) {
   // AINFO << config.ShortDebugString();
   truck_config_ = TruckConfigProvider::GetConfig();
+  max_deceleration_ = -1 * truck_config_.tractor_config().max_deceleration();
   truck_state_config_ = config;
   mean_filter_ = MeanFilter(
       static_cast<std::uint_fast8_t>(truck_state_config_.mean_filter_window()));
@@ -221,10 +222,10 @@ const double TruckStateProvider::GetMaxDeceleration() {
 
 bool TruckStateProvider::UpdateMaxDeceleration(const double value) {
   max_deceleration_ = value;
-  max_deceleration_ = 
-      pnc::Clamp(max_deceleration_,
-                 -1 * truck_config_.tractor_config().max_deceleration(), 
-                 -4.0);
+  max_deceleration_ =
+      pnc::Clamp(max_deceleration_, -4.0,
+                 -1 * truck_config_.tractor_config().max_deceleration());
+
   return true;
 }
 

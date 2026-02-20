@@ -20,8 +20,8 @@ stage_config: {
     lateral_shift_decider_config {
       enabled: true
       lat_safe_buff: 0.6
-      safe_count: 30
-      lateral_shift_distance_max: 0.3
+      safe_count: 10
+      lateral_shift_distance_max: 0.5
     }
   }
 
@@ -266,6 +266,8 @@ stage_config: {
     enable_lane_change_away_death_lane: true
     enable_lane_change_away_emergency_lane: true
     enable_lane_change_recommended_lane: true
+    enable_lane_change_traffic_light: false
+    enable_lane_change_right_by_remote_control: false
     prepare_speed_lower_factor: {
       highway: 0.8
       city: 0.4
@@ -496,6 +498,8 @@ stage_config: {
     enable_lane_change_away_death_lane: true
     enable_lane_change_away_emergency_lane: true
     enable_lane_change_recommended_lane: true
+    enable_lane_change_traffic_light: false
+    enable_lane_change_right_by_remote_control: false
     prepare_speed_lower_factor: {
       highway: 0.8
       city: 0.4

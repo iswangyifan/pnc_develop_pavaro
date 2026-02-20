@@ -11,6 +11,7 @@
 #include <limits>
 
 #include "common/truck_state/truck_state_provider.h"
+#include "common/util/truck_helper.h"
 #include "common/obstacle/path_decision.h"
 #include "common/path/path_data.h"
 #include "common/planning_gflags/planning_gflags.h"
@@ -226,6 +227,7 @@ bool SpeedOptimizer::Process(
       }
     }
 
+    bool has_stop_obs = false;
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
@@ -277,6 +279,7 @@ bool SpeedOptimizer::Process(
       double safe_distance = FLAGS_longitudinal_safe_distance;
 
       if (lon_decision.has_stop()) {
+        has_stop_obs = true;
         if (obstacle_ptr->is_virtual()) {
           s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
         } else {
@@ -311,7 +314,7 @@ bool SpeedOptimizer::Process(
       return false;
     }
     double s_ref = speed_point.s() + lon_buffer;
-    if (v_lower >= 1.0) {
+    if (!has_stop_obs && v_lower >= 1.0) {
       s_upper_bound = std::max(s_ref, s_upper_bound);
     }
 
@@ -484,6 +487,7 @@ bool SpeedOptimizer::Process(
   } else if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
     a_obs = target_obstacle_->acceleration();
   }
+  ADEBUG << "a_obs: " << a_obs;
   double is_dangerous = false;
   if (target_obstacle_) {
     if (target_obstacle_->is_lead_vehicle()) { // leading vehicle
@@ -507,7 +511,7 @@ bool SpeedOptimizer::Process(
           ADEBUG << "v, v_obs, s_obs, safe_distance, v * thw: " 
                 << v << ", " << v_obs << ", " << s_obs << ", " << safe_distance << ", " << v * thw;
           ADEBUG << "leading vehicle, dec_safe: " << dec_safe;
-          if (dec_safe < -2.0) {
+          if (dec_safe < -2.0 || a_obs < -2.5) {
             AERROR << "Is dangerous! ++++++++++++++++++++++++++++++++++++++++++++++++";
             is_dangerous = true;
           }
@@ -530,7 +534,7 @@ bool SpeedOptimizer::Process(
             double obs_factor = obs_time / 3.0;
             obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
             double s_max_approach = std::max(s_obs - safe_distance, 0.5); // 20 - 40 = -20
-            if (a_obs <= -0.2) {
+            if (a_obs <= -0.2 || v > v_obs || FLAGS_is_l4_licence_test) {
               s_max_approach = std::max(s_obs - (safe_distance + v * thw), 0.5); // 20 - 40 = -20
             }
             double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
@@ -734,19 +738,56 @@ bool SpeedOptimizer::FindTargetObstacle() {
   double closest_distance = std::numeric_limits<double>::infinity();
 
   if (LeadVehicle::Instance()->is_valided()) {
-    auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
-    const auto& st_boundary = obstacle_ptr->st_boundary();
-    if (!st_boundary.IsEmpty()) {
-      const auto& lon_decision = obstacle_ptr->longitudinal_decision();
-      if (lon_decision.has_follow() || lon_decision.has_stop()) {
-        if (lon_decision.has_stop()) {
-          has_stop_obstacle_ = true;
-          stop_obstacle_ = obstacle_ptr;
+    // check overlap
+    pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+    pnc::PathPoint ego_pos;
+    ego_pos.set_x(truck_state.tractor_state().x());
+    ego_pos.set_y(truck_state.tractor_state().y());
+    ego_pos.set_theta(truck_state.tractor_state().heading());
+    pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
+    SLBoundary ego_tractor_sl_boundary;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            ego_tractor_box, &ego_tractor_sl_boundary)) {
+      AERROR << "ego_tractor_sl_boundary get failed";
+      return false;
+    }
+
+    SLBoundary platoon_leader_sl_boundary;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+            &platoon_leader_sl_boundary)) {
+      AERROR << "platoon_leader_sl_boundary get failed";
+      return false;
+    }
+    bool is_overlap = true;
+    if (platoon_leader_sl_boundary.start_l() >
+            ego_tractor_sl_boundary.end_l() ||
+        platoon_leader_sl_boundary.end_l() <
+            ego_tractor_sl_boundary.start_l()) {
+      ADEBUG << "ego is not overlap with platoon leader";
+      is_overlap = false;
+    }
+
+    if (is_overlap) {
+      auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+      ADEBUG << "leading vehicle is valid, id: " << obstacle_ptr->id();
+      const auto& st_boundary = obstacle_ptr->st_boundary();
+      if (!st_boundary.IsEmpty()) {
+        const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+        if (lon_decision.has_follow() || lon_decision.has_stop()) {
+          if (lon_decision.has_stop()) {
+            has_stop_obstacle_ = true;
+            stop_obstacle_ = obstacle_ptr;
+          }
+          if (closest_distance > st_boundary.bottom_left_point().s()) {
+            closest_distance = st_boundary.bottom_left_point().s();
+            target_obstacle_ = obstacle_ptr;
+          }
+        } else {
+          AERROR << "leading vehicle has not longitudinal decision";
         }
-        if (closest_distance > st_boundary.bottom_left_point().s()) {
-          closest_distance = st_boundary.bottom_left_point().s();
-          target_obstacle_ = obstacle_ptr;
-        }
+      } else {
+        AERROR << "leading vehicle' st_boundary is empty";
       }
     }
   }

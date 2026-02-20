@@ -84,6 +84,8 @@ bool PostProcessor::Proc(const LocalView &local_view,
       control_command->set_emergency_brake_flag(true);
       ADEBUG << "emergency brake flag: "
              << control_command->emergency_brake_flag();
+    } else {
+      control_command->set_emergency_brake_flag(false);
     }
   } else {
     control_command->set_decelerate_isvalid(false);

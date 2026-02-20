@@ -106,6 +106,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   preview_speed_reference_ = preview_point_.v();
   preview_acceleration_reference_ = preview_point_.a();
+  const double kEmergencyBrake = -4.0;
+  bool is_emergency_brake = false;
+  if (preview_acceleration_reference_ < kEmergencyBrake) {
+    is_emergency_brake = true;
+  }
+  ADEBUG << "preview(v, a): " << preview_speed_reference_ << ", "
+         << preview_acceleration_reference_;
+  ADEBUG << "is_emergency_brake: " << is_emergency_brake;
+
   // 1. get raw acceleration
   double acceleration_cmd = injector_->acceleration();
   ADEBUG << "raw cmd after lon_controller: " << acceleration_cmd;
@@ -159,67 +168,86 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     phase_three_decelerate = config_.phase_three_dec_for_full();
   }
 
-  if (pnc::TruckStateProvider::speed() > 0.01 &&
-      path_remain_ < phase_one_path_threshold) {
-    acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
-    debug->set_acc_after_phase_one(acceleration_cmd);
-    ADEBUG << "enter phase_one_path_threshold, acc: " << acceleration_cmd;
-    if (acceleration_cmd > -0.01) {
-      acceleration_cmd = -0.2;
-    }
-  }
+  // 蠕行会下发-0.2，顿挫
+  // if (pnc::TruckStateProvider::speed() > 0.01 &&
+  //     path_remain_ < phase_one_path_threshold) {
+  //   acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_kinematic_);
+  //   debug->set_acc_after_phase_one(acceleration_cmd);
+  //   ADEBUG << "enter phase_one_path_threshold, acc: " << acceleration_cmd;
+  //   if (acceleration_cmd > -0.01) {
+  //     acceleration_cmd = -0.2;
+  //   }
+  // }
 
-  if (path_remain_ < phase_two_path_threshold) {
-    acceleration_cmd = std::min(phase_two_decelerate, acceleration_cmd);
-    debug->set_acc_after_phase_two(acceleration_cmd);
-    ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
-  }
+  // 蠕行下发-1，顿挫
+  // if (path_remain_ < phase_two_path_threshold) {
+  //   acceleration_cmd = std::min(phase_two_decelerate, acceleration_cmd);
+  //   debug->set_acc_after_phase_two(acceleration_cmd);
+  //   ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
+  // }
 
-  // if the vehicle pass stop point, take more brake
-  if (path_remain_ < phase_three_path_threshold) {
-    acceleration_cmd = std::min(acceleration_cmd, phase_three_decelerate);
-    debug->set_acc_after_phase_three(acceleration_cmd);
-    ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
-  }
+  // 蠕行下发-1.6，顿挫
+  // // if the vehicle pass stop point, take more brake
+  // if (path_remain_ < phase_three_path_threshold) {
+  //   acceleration_cmd = std::min(acceleration_cmd, phase_three_decelerate);
+  //   debug->set_acc_after_phase_three(acceleration_cmd);
+  //   ADEBUG << "enter phase_three_path_threshold, acc: " << acceleration_cmd;
+  // }
   
   // !!!Maintain a safe distance to the leader vehicle
-  // ADEBUG << "scenario_type: "
-  //        << trajectory_message_->scenario_status().scenario_type()
-  //        << ", preview_acceleration_reference_: " << preview_acceleration_reference_
-  //        << ", preview_speed_reference_: " << preview_speed_reference_
-  //        << ", front_bumper_distance: "
-  //        << trajectory_message_->platooning_status()
-  //               .join_platoon_status()
-  //               .front_bumper_distance();
+  ADEBUG << "scenario_type: "
+         << trajectory_message_->scenario_status().scenario_type()
+         << ", preview_acceleration_reference_: " << preview_acceleration_reference_
+         << ", preview_speed_reference_: " << preview_speed_reference_
+         << ", speed_difference: " 
+         << trajectory_message_->platooning_status()
+                .join_platoon_status()
+                .speed_difference()
+         << ", front_bumper_distance: "
+         << trajectory_message_->platooning_status()
+                .join_platoon_status()
+                .front_bumper_distance();
   if (trajectory_message_->scenario_status().scenario_type() ==
       pnc::ScenarioType::PLATOON) {
-    if (preview_acceleration_reference_ < -0.5 &&
-        preview_speed_reference_ < 8.0 &&
+    if (preview_acceleration_reference_ < 0.0 &&
+        preview_speed_reference_ < 8.0 / 3.6 &&
         pnc::TruckStateProvider::speed() > 0.5 &&
         trajectory_message_->has_platooning_status() &&
         trajectory_message_->platooning_status()
                 .join_platoon_status()
-                .front_bumper_distance() < 6.0) {
+                .front_bumper_distance() < 6.0 && 
+        trajectory_message_->platooning_status()
+                .join_platoon_status()
+                .speed_difference() <= -2.0) {
       ADEBUG << "Too close to leader vehicle";
       acceleration_cmd = std::min(-1.6, acceleration_cmd);
     }
   }
 
   // 5. acceleration rate limit
-  if (previous_acceleration_cmd_ > 0.0) {
-    acceleration_cmd =
-        pnc::Clamp(acceleration_cmd,
-                   previous_acceleration_cmd_ -
-                       config_.vehicle_jerk_limit() * FLAGS_control_period,
-                   previous_acceleration_cmd_ + config_.vehicle_jerk_limit() *
-                                                    FLAGS_control_period * 0.1);
+  if (!is_emergency_brake) {
+    if (previous_acceleration_cmd_ > 0.0) {
+      acceleration_cmd = pnc::Clamp(
+          acceleration_cmd,
+          previous_acceleration_cmd_ -
+              config_.vehicle_jerk_limit() * FLAGS_control_period,
+          previous_acceleration_cmd_ +
+              config_.vehicle_jerk_limit() * FLAGS_control_period * 0.1);
+    } else {
+      pnc::Clamp(acceleration_cmd,
+                 previous_acceleration_cmd_ -
+                     config_.vehicle_jerk_limit() * FLAGS_control_period,
+                 previous_acceleration_cmd_ +
+                     config_.vehicle_jerk_limit() * FLAGS_control_period * 1.0);
+    }
   } else {
-    pnc::Clamp(acceleration_cmd,
-               previous_acceleration_cmd_ -
-                   config_.vehicle_jerk_limit() * FLAGS_control_period,
-               previous_acceleration_cmd_ +
-                   config_.vehicle_jerk_limit() * FLAGS_control_period * 1.0);
+    const double kEmergencyJerk = 10.0;
+    acceleration_cmd = pnc::Clamp(
+        acceleration_cmd,
+        previous_acceleration_cmd_ - kEmergencyJerk * FLAGS_control_period,
+        previous_acceleration_cmd_ + 0.5 * kEmergencyJerk * FLAGS_control_period * 0.1);
   }
+
   ADEBUG << "cmd after rate limit: " << acceleration_cmd
          << ", previous_acceleration_cmd_: " << previous_acceleration_cmd_;
   previous_acceleration_cmd_ = acceleration_cmd;
@@ -296,7 +324,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
-  wheel_torque_cmd = 1.4 * wheel_torque_cmd;
+  
+  // 扭矩补偿
+  if (pnc::TruckStateProvider::speed() <= 2.0) {
+    wheel_torque_cmd = 1.0 * wheel_torque_cmd;
+  } else {
+    wheel_torque_cmd = 1.4 * wheel_torque_cmd;
+  }
+  
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
          << wheel_torque_cmd << ", real wheel torque"
@@ -356,7 +391,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
 
-    if ((wheel_torque_cmd < 0.98 * veh_max_rng_tq && acceleration_cmd < 0.0) ||
+    // 加减速切换逻辑
+    if ((wheel_torque_cmd < 0.98 * veh_max_rng_tq && acceleration_cmd < -0.2) ||
         acceleration_cmd < critical_acc_using_negative_torque) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
@@ -380,6 +416,22 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       use_ebs_brake = true;
     }
 
+    // 低速减速度缓冲区
+    if (pnc::TruckStateProvider::speed() <= 2.0) {
+      if (acceleration_cmd < 0 && acceleration_cmd >= -0.4) {
+        use_ebs_brake = false;
+      }
+    }
+
+    // 跟停处理，需要ebs
+    const double kStationError = -2.0;
+    double station_error = injector_->station_error();
+    if (station_error < kStationError || path_remain_ < kStationError) {
+      use_ebs_brake = true;
+    }
+    ADEBUG << "station_error, path_remain_: " << station_error << ", "
+           << path_remain_;
+
     ADEBUG << "use_ebs_brake: " << use_ebs_brake;
     if (use_ebs_brake) {
       ADEBUG << "dec as using ebs: " << brake_acceleration_cmd;
@@ -387,6 +439,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       wheel_torque_cmd = 0.0;
     } else {
       brake_acceleration_cmd = 0.0;
+    }
+
+    // 低于10km/h，不能使用负扭矩
+    if (pnc::TruckStateProvider::speed() <= 10 / 3.6) {
+      brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
+      wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
     }
 
     ADEBUG << "brake_acceleration_cmd: " << brake_acceleration_cmd
@@ -488,14 +546,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
   ADEBUG << "start_control_counter_: " << start_control_counter_;
 
-  if (start_control_counter_ > 1 && pnc::TruckStateProvider::speed() < 10/3.6) {
-    wheel_torque_cmd = 12000;
-    wheel_torque_cmd = pnc::Clamp(
-      wheel_torque_cmd,
-      previous_wheel_torque_cmd_ - 12000 * FLAGS_control_period,
-      previous_wheel_torque_cmd_ + 12000 * FLAGS_control_period);
-    ADEBUG << "wheel_torque_cmd_start: " << wheel_torque_cmd;
-  }
+  // 起步12000Nm，顿挫，冲击感
+  // if (start_control_counter_ > 1 && pnc::TruckStateProvider::speed() < 10/3.6) {
+  //   wheel_torque_cmd = 12000;
+  //   wheel_torque_cmd = pnc::Clamp(
+  //     wheel_torque_cmd,
+  //     previous_wheel_torque_cmd_ - 12000 * FLAGS_control_period,
+  //     previous_wheel_torque_cmd_ + 12000 * FLAGS_control_period);
+  //   ADEBUG << "wheel_torque_cmd_start: " << wheel_torque_cmd;
+  // }
+
   if (trajectory_message_->replan_reason() == "lane_break") {
     last_stop_flag_ = 1;
   } else {
@@ -510,6 +570,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     wheel_torque_cmd =
         local_view.chassis_info->throttle_info().motor_torque_actual();
   }
+
+  // 14. limit max_wheel_torque
+  double veh_max_drv_tq =
+      local_view.chassis_info->throttle_info().veh_max_drv_tq();
+  ADEBUG << "wheel_torque_cmd, veh_max_drv_tq: " << wheel_torque_cmd << ", "
+         << veh_max_drv_tq;
+  wheel_torque_cmd = std::min(wheel_torque_cmd, veh_max_drv_tq);
 
   // if (path_remain_ > 5) {
   //   if (veh_mass > 12000 && veh_mass < 19500) {

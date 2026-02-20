@@ -134,13 +134,31 @@ bool PathDecider::MakeStaticObstacleDecision(
                            LeadVehicle::Instance()->current_path_point().y()};
       pnc::SLPoint leader_sl;
       reference_line_info_->reference_line().XYToSL(leader_xy, &leader_sl);
+
+      const auto& sl_boundary = obstacle->sl_boundary();
+      SLBoundary platoon_leader_sl_boundary;
+      if (!reference_line_info_->reference_line().GetSLBoundary(
+              LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+              &platoon_leader_sl_boundary)) {
+        AERROR << "platoon_leader_sl_boundary get failed";
+        return false;
+      }
+      bool is_overlap_with_platoon_leader = true;
+      if (platoon_leader_sl_boundary.start_l() > sl_boundary.end_l() ||
+          platoon_leader_sl_boundary.end_l() < sl_boundary.start_l()) {
+        ADEBUG << "id " << obstacle->id()
+               << " is not overlap with platoon leader";
+        is_overlap_with_platoon_leader = false;
+      }
+
       const double back_axel_to_front_edge =
           pnc::TruckConfigProvider::GetConfig()
               .tractor_config()
               .front_overhang_length() +
           pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
-      if (obstacle->sl_boundary().start_s() >
-          leader_sl.s() + back_axel_to_front_edge) {
+      if (is_overlap_with_platoon_leader &&
+          obstacle->sl_boundary().start_s() >
+              leader_sl.s() + back_axel_to_front_edge) {
         ADEBUG << "obstacle is beyond leading vehicle, ignore";
         continue;
       }
@@ -279,7 +297,12 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
          << ", lead vehicle acc: " << LeadVehicle::Instance()->acceleration()
          << ", stop speed: "
          << lead_vehicle_stop_speed_thres;
-  if (LeadVehicle::Instance()->speed() < lead_vehicle_stop_speed_thres) {
+  double lead_vehicle_stop_torque_thres = 500.0;
+  double lead_vehicle_torque = LeadVehicle::Instance()->motor_torque_actual();
+  ADEBUG << "lead_vehicle_torque: " << lead_vehicle_torque
+         << ", thres: " << lead_vehicle_stop_torque_thres;
+  if (LeadVehicle::Instance()->speed() < lead_vehicle_stop_speed_thres &&
+      lead_vehicle_torque < lead_vehicle_stop_torque_thres) {
     ADEBUG << "lead vehicle is stopped, speed: "
            << LeadVehicle::Instance()->speed();
     SLBoundary leader_sl_boundary;
@@ -395,7 +418,7 @@ int PathDecider::AddDestinationStop(
   pnc::SLPoint truck_destination_sl;
   reference_line_info->reference_line().XYToSL(destination,
                                                &truck_destination_sl);
-  const double stop_distance = -50.0;
+  const double stop_distance = -10.0;
   // if (truck_sl.s() > truck_destination_sl.s() + 10.0) {
   //   ADEBUG << "destination is behind truck. SKIP.";
   //   return 0;

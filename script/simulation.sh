@@ -26,7 +26,7 @@ echo "If coredump happens, core file will writing to \
 
 is_trailer="is_trailer:=false"
 
-control_mode="control_mode:=t" # p(perfect_control), k(kinematics_control) or t(torque_control)
+control_mode="control_mode:=p" # p(perfect_control), k(kinematics_control) or t(torque_control)
 
 if [[ $# -gt 0 ]] 
  then
@@ -42,10 +42,10 @@ publish_clock="publish_clock:=true" # true or false
 
 publish_pred_traj="publish_pred_traj:=true"
 
-platoon_mode="platoon_mode:=true"
+platoon_mode="platoon_mode:=false"
 lead_vehicle_cruise_speed="lead_vehicle_cruise_speed:=8.0"
 
-use_map_engine="false"
+use_map_engine="true"
 
 map_name="map"  #"map_wuhan"
 
@@ -54,6 +54,12 @@ if [ $use_map_engine == "false" ];then
 else
 # default_loc="x:=523899.2959292396 y:=4303104.423089111 heading:=-0.934914"
 # default_loc="x:=524011.82155045331455767 y:=4302676.5500524677336216 heading:=-0.194098066" # 外环起点
+#default_loc="x:=471470.5525 y:=4399963.1239 heading:=3.081047"  # 编队考试通州，长直道
+#default_loc="x:=471144.4852 y:=4398421.5593 heading:=0.0360236"  # 编队考试通州，弯道
+# default_loc="x:=471374.858 y:=4399615.788 heading:=3.20"  # 编队考试通州, 智能路直路起点
+default_loc="x:=471448.31 y:=4398714.67 heading:=3.20"  # 编队考试通州, 智能路直路中间 
+# default_loc="x:=471468.4220 y:=4398422.9253 heading:=3.20"  # 编队考试通州, 智能路接近终点
+
 
 # 加偏
 # 合肥
@@ -70,7 +76,7 @@ else
 # default_loc="x:=553699.384 y:=4329953.076 heading:=1.217859" # 高速演示路线
 # default_loc="x:=547545.552 y:=4331320.890 heading:=0.82" # 高速演示路线  四车道
 # default_loc="x:=551690.92460213 y:=4330331.68044003751128912 heading:=-1.5837387411273545" # 高速演示路线,返程
-default_loc="x:=553369.049 y:=4323931.133 heading:=1.3654988" # 塘沽1
+# default_loc="x:=553369.049 y:=4323931.133 heading:=1.3654988" # 塘沽1
 # default_loc="x:=550695.343 y:=4324543.792 heading:=1.177" # 塘沽2
 # default_loc="x:=540823.755 y:=4328014.251 heading:=1.392" # 塘沽3 2变4路段
 # default_loc="x:=481813.639 y:=4381500.798 heading:=-2.34022" # 廊坊
@@ -97,7 +103,7 @@ default_loc="x:=553369.049 y:=4323931.133 heading:=1.3654988" # 塘沽1
 # default_loc="x:=570023.50 y:=4317435.07 heading:=0.22" # Asia Road
 # default_loc="x:=470803.15541 y:=4399269.8108205 heading:=0.0477871141044" # 通州测试场右一车道起点
 # default_loc="x:=470799.90 y:=4399264.94 heading:=0.0477871141044" # 通州测试场右二车道起点
-# default_loc="x:=470857.75 y:=4399531.39 heading:=-3.056" # 通州测试场直道起点右一车道
+#   default_loc="x:=470857.75 y:=4399531.39 heading:=-3.056" # 通州测试场直道起点右一车道
 # default_loc="x:=470863.57 y:=4399542.19 heading:=-3.056" # 通州测试场直道起点右三车道
 # default_loc="x:=470866.32 y:=4399553.11 heading:=-3.056" # 通州测试场直道起点右四车道
 # default_loc="x:=523175.08021148707484826 y:=4303202.90602174960076809 heading:=-2.525107452" # 动态广场起点
@@ -142,7 +148,7 @@ if [[ $# -gt 0 ]]
 	if [[ $1 == "-p" ]]
 		then
 			terminator --new-tab -x bash -c "$source_cmd ros2 launch planning_package planning.launch.xml $use_sim_time" &
-			ros2 launch planning_package planning.launch.xml $use_sim_time &
+			# ros2 launch planning_package planning.launch.xml $use_sim_time &
 	elif [[ $1 == "-c" ]]
 		then
 			terminator --new-tab -x bash -c "$source_cmd ros2 launch control_package control.launch.xml $use_sim_time" &
@@ -173,7 +179,7 @@ ros2 launch debug_tool_package debug_tool.launch.xml $control_mode $publish_cloc
 if [ $use_map_engine == "false" ];then
 	ros2 launch emlanes_simulator_package emlanes_simulator.launch.xml $use_sim_time 
 else
-	source /deepway/integration_product/install_x86/setup.bash
+	# source /deepway/integration/install_x86/setup.bash
 	ros2 launch em_executor_pkg em_lane_track.launch.xml $use_sim_time
 fi
 

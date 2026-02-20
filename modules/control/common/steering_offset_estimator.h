@@ -33,6 +33,8 @@ class SteeringOffsetEstimator {
   bool Init();
   double UpdateSteeringOffsetTwo(const LocalView& local_view,
                                ControlCommand* const cmd);
+  double MeanSteeringOffset(const std::shared_ptr<pnc::Localization> localization,
+      const double steering);
 
  private:
   bool EstimateYawRateModel();

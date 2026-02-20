@@ -130,6 +130,7 @@ class Frame {
   pnc::TurnSignal LaneChangeByPanel() const;
   bool LaneChangeByPanelTriggerStatus() const;
   bool PulloverSignalByPanel() const;
+  bool TrafficLightLaneChangeByRemote() const;
 
   bool IsCurrentLaneMarkingValid() const;
 
@@ -172,6 +173,10 @@ class Frame {
 
   const std::shared_ptr<pnc::TrafficLights> GetTrafficLightsInfo() const {
     return local_view_.traffic_lights;
+  }
+
+  const std::shared_ptr<pnc::ChassisInfo> GetChassisInfo() const {
+    return local_view_.chassis_info;
   }
 
   void SystemStatusTreatment(Frame* const frame);

@@ -384,6 +384,8 @@ void ControlConversion(const control::ControlCommand& proto,
       proto.debug().mpc_sl_debug().steer_cost_precept());
   mpc_sl_debug->set_reserve_2(
       proto.debug().mpc_sl_debug().acceleration_cost_precept());
+  mpc_sl_debug->set_reserve_3(
+      proto.debug().mpc_sl_debug().yawrate_desired());
 
   // error code
   switch (proto.error_code()) {
