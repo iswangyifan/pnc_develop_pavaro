@@ -770,6 +770,10 @@ bool Frame::LaneChangeByPanelTriggerStatus() const {
   }
 }
 
+bool Frame::TrafficLightLaneChangeByRemote() const {
+    return local_view_.chassis_info->vehicle_body_info().sim_traffic_light();
+}
+
 bool Frame::PulloverSignalByPanel() const {
   return local_view_.lane_change_by_paddle->lane_change_command_from_panel ==
          2.0;

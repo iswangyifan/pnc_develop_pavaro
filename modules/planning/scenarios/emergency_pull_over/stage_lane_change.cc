@@ -13,7 +13,7 @@
 namespace deepway {
 namespace planning {
 
-constexpr double kInLaneOffset = 0.5;
+constexpr double kInLaneOffset = 0.8;
 
 EmergencyPullOverStageLaneChange::EmergencyPullOverStageLaneChange(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)

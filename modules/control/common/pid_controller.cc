@@ -27,6 +27,7 @@ double PIDController::Control(const double error, const double dt) {
     if (!integrator_enabled_) {
         integral_ = 0;
     } else if (!integrator_hold_) {
+        integral_ *= integral_decay_;
         integral_ += error * dt * ki_;
         // apply Ki before integrating to avoid steps when change Ki at steady
         // state
@@ -68,6 +69,7 @@ void PIDController::Init(const PidConf &pid_conf) {
     output_saturation_high_ = std::fabs(pid_conf.output_saturation_level());
     output_saturation_low_ = -std::fabs(pid_conf.output_saturation_level());
     output_saturation_status_ = 0;
+    integral_decay_ = pid_conf.integral_decay();
     SetPID(pid_conf);
 }
 

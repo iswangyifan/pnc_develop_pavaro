@@ -232,5 +232,8 @@ DEFINE_bool(drive_off_must_see_green_light, true, "if stopped at red light, vehi
 
 DEFINE_double(longitudinal_range_oncoming_vehicle, 50.0, "the longitudinal range of oncoming vehicle");
 
+// l4牌照考试
+DEFINE_bool(is_l4_licence_test, false, "Is l4 licence test?");
+
 }  // namespace planning
 } // namesapce deepway

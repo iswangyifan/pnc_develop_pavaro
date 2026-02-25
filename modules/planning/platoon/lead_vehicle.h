@@ -278,6 +278,10 @@ class LeadVehicle {
     return info_.vehicle_config().vehicle_id();
   }
 
+  const double motor_torque_actual() const {
+    return info_.throttle_info().motor_torque_actual();
+  }
+
  private:
   bool ChooseLeadVehicle(
       const pnc::LeadVehicles& lead_vehicles,

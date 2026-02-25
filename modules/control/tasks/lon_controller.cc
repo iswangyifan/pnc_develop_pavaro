@@ -84,7 +84,8 @@ bool LonController::ComputeControlCommand(
                                      station_error_limit);
   
   speed_offset_ = station_pid_controller_.Control(station_error_limited, ts);
-  // ADEBUG << "speed_offset: " << speed_offset_;
+  ADEBUG << "s_error, v_offset: " << station_controller_input << ", "
+         << speed_offset_;
 
   // 3.2 速度环
   /* 
@@ -112,6 +113,9 @@ bool LonController::ComputeControlCommand(
   double acceleration_cmd_closeloop = 
       speed_pid_controller_.Control(speed_controller_input_limited, ts);
 
+  ADEBUG << "v_error, a_offset: " << speed_controller_input_limited << ", "
+         << acceleration_cmd_closeloop;
+
   // TODO: 3.3 坡度补偿
 
   // 3.4 加速度前馈
@@ -121,12 +125,12 @@ bool LonController::ComputeControlCommand(
                                         pre_acceleration_feedforward_ + 0.1);
   pre_acceleration_feedforward_ = acceleration_feedforward;
 
+  ADEBUG << "a_ff: " << acceleration_feedforward;
+
   // 3.5 加速度总输出
   double acceleration_cmd = acceleration_cmd_closeloop + acceleration_feedforward;
 
-  AINFO << "acceleration_cmd_closeloop, acceleration_feedforward: " 
-        << acceleration_cmd_closeloop << ", " << acceleration_feedforward;
-  AINFO << "acceleration_cmd: " << acceleration_cmd;
+  AINFO << "a_cmd: " << acceleration_cmd;
 
   injector_->set_acceleration(acceleration_cmd);
   debug->set_acceleration(acceleration_cmd);
@@ -179,6 +183,11 @@ void LonController::ComputeLongitudinalErrors(MpcSlDebug* const debug) {
                              pre_station_error_ + 0.05);
   pre_station_error_ = station_error;
 
+  injector_->set_s_matched(s_matched);
+  injector_->set_s_dot_matched(s_dot_matched);
+  injector_->set_station_error(station_error);
+  debug->set_s_matched(s_matched);
+  debug->set_s_dot_matched(s_dot_matched);
   debug->set_mpc_s_error(station_error);
   debug->set_speed_error(speed_error);
 

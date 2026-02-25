@@ -88,7 +88,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   length_ = info_.length();
   speed_ = info_.speed();
 
-  if (info_.accelerate() <= 2.0 && info_.accelerate() >= -7.0) {
+  if (info_.accelerate() <= 2.0 && info_.accelerate() >= -10.0) {
     accelerate_ = info_.accelerate();
     is_acc_invalid_ = false;
     ADEBUG << "accelerate is valid";
@@ -97,7 +97,6 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     is_acc_invalid_ = true;
     ADEBUG << "accelerate is invalid !!!";
   }
-  
 
   steer_angle_ = info_.steer_info().steer_angle_actual();
   is_valided_ = true;
@@ -448,11 +447,30 @@ bool LeadVehicle::IsLeadVehicleLegal() {
     return false;
   }
 
-  if (Distance(origin_, current_localize_) > 300.0) {
-    AERROR << "Lead vehicle far away from ego.";
+  double distance = Distance(origin_, current_localize_);
+  if (distance > 800.0) {
+    AERROR << "Lead vehicle far away from ego, distance: " << distance;
     return false;
   }
-  
+
+  if (distance < 7.0) {
+    AERROR << "Lead vehicle is too closer to ego.";
+    return false;
+  }
+
+  double lead_x = current_localize_.x();
+  double lead_y = current_localize_.y();
+  double lead_theta = current_localize_.theta();
+  pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
+                                    &lead_x, &lead_y, &lead_theta);
+  auto tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  if (std::fabs(lead_theta) < M_PI / 2 &&
+      lead_x < tractor_config.wheel_base() +
+                   tractor_config.front_overhang_length()) {
+    AERROR << "Lead vehicle is behind ego.";
+    return false;
+  }
+
   return true;
 }
 
@@ -566,6 +584,7 @@ bool LeadVehicle::IsMoveBack(const HistoryDate& current_data) {
 
 void LeadVehicle::set_history_trajectory() {
   if (IsLeadVehicleLegal() == false) {
+    ADEBUG << "clear history point due to leader illegal";
     histroy_trajectory_.clear();
     history_datas_.clear();
     last_history_s_ = 0.0;
@@ -573,12 +592,6 @@ void LeadVehicle::set_history_trajectory() {
   }
 
   if (history_datas_.size() != histroy_trajectory_.size()) {
-    histroy_trajectory_.clear();
-    history_datas_.clear();
-    last_history_s_ = 0.0;
-  }
-
-  if (speed_ < 0.5 / 3.6) {
     histroy_trajectory_.clear();
     history_datas_.clear();
     last_history_s_ = 0.0;

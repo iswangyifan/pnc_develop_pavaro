@@ -512,24 +512,44 @@ void ReferenceLine::AddLaneType(
 }
 
 void ReferenceLine::DistanceToTurn(
-    const double s, double* const distance) const {
+    const double s, 
+    double* const distance,
+    RightTurnPosition* const position) const {
   *distance = std::numeric_limits<double>::max();
   if (lane_type_section_.empty()) {
     if (lane_type_ == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
       *distance = 0.0;
+      if (position) {
+        *position = RightTurnPosition::INRIGHTTURN;
+      }
     } else {
       *distance = std::numeric_limits<double>::max();
+      if (position) {
+        *position = RightTurnPosition::UNKNOWNPOSITION;
+      }
     }
   } else {
+    if (position) {
+      *position = RightTurnPosition::UNKNOWNPOSITION;
+    }
     for (const auto& lane_segs : lane_type_section_) {
       if (lane_segs.second == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
         if (lane_segs.first.first + pnc::kMathEpsilon < s &&
             lane_segs.first.second - pnc::kMathEpsilon > s) {
           *distance = 0.0;
+          if (position) {
+            *position = RightTurnPosition::INRIGHTTURN;
+          }
         } else if (lane_segs.first.first - pnc::kMathEpsilon > s) {
           *distance = lane_segs.first.first - s;
+          if (position) {
+            *position = RightTurnPosition::RIGHTTURNFRONT;
+          }
         } else {
           *distance = s - lane_segs.first.second;
+          if (position) {
+            *position = RightTurnPosition::RIGHTTURNBACK;
+          }
         }
         // return;
       }

@@ -1,0 +1,128 @@
+ ros_conf_path:[
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "gflag_config_file_path"
+        param_value: "planning/planning_l4_licence.conf"
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "proto_config_file_path"
+        param_value: "planning/planning.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_lane_follow_config_file"
+        param_value: "planning/scenarios/lane_follow_scenario_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_platoon_config_file"
+        param_value: "planning/scenarios/platoon_scenario_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_ramp_config_file"
+        param_value: "planning/scenarios/ramp_scenario_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_emergency_pull_over_config_file"
+        param_value: "planning/scenarios/emergency_pull_over_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_emergency_stop_config_file"
+        param_value: "planning/scenarios/emergency_stop_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_vehicle_follow_config_file"
+        param_value: "planning/scenarios/vehicle_follow_scenario_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_adaptive_cruise_config_file"
+        param_value: "planning/scenarios/adaptive_cruise_scenario_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_integrated_cruise_config_file"
+        param_value: "planning/scenarios/integrated_cruise_scenario_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "scenario_interactive_config_file"
+        param_value: "planning/scenarios/interactive_scenario_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "lane_decider_default_config_file"
+        param_value: "planning/lane_decider_default_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "pnc_map_config_file"
+        param_value: "planning/pnc_map_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "truck_config_file"
+        param_value: "common/truck_config.pb.txt"
+        
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "pattern_autonomy_config_file"
+        param_value: "planning/patterns/autonomy_pattern_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "pattern_platoon_config_file"
+        param_value: "planning/patterns/platoon_pattern_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "pattern_level_two_plus_config_file"
+        param_value: "planning/patterns/level_two_plus_pattern_config.pb.txt" 
+    },
+    {
+        base_location: "find-pkg-share"
+        package: "pnc_configs_package"
+        param_name: "pattern_fsm_config_file"
+        param_value: "planning/patterns/pattern_fsm_config.pb.txt" 
+    }
+]
+param_conf:[
+    {
+        param_name: "log_dir"
+        param_value: "/deepway/log"
+    },
+    {
+        param_name: "use_sim_time"
+        param_value: "false"
+    }
+]

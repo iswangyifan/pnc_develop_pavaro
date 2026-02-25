@@ -214,6 +214,11 @@ bool GriddedPathTimeGraph::CalculateTotalCost() {
 }
 
 bool GriddedPathTimeGraph::RetrieveSpeedProfile(SpeedData* const speed_data) {
+  if (cost_table_.empty()) {
+    AERROR << "cost_table_ is empty.";
+    return false;
+  }
+
   double min_cost = std::numeric_limits<double>::infinity();
   const StGraphPoint* best_end_point = nullptr;
   for (const StGraphPoint& cur_point : cost_table_.back()) {
@@ -224,6 +229,10 @@ bool GriddedPathTimeGraph::RetrieveSpeedProfile(SpeedData* const speed_data) {
   }
 
   for (const auto& row : cost_table_) {
+    if (row.empty()) {
+      AERROR << "Found empty row in cost_table_.";
+      return false;
+    }
     const StGraphPoint& cur_point = row.back();
     if (!std::isinf(cur_point.total_cost()) && cur_point.total_cost() < min_cost) {
       best_end_point = &cur_point;
@@ -253,6 +262,11 @@ bool GriddedPathTimeGraph::RetrieveSpeedProfile(SpeedData* const speed_data) {
     cur_point = cur_point->pre_point();
   }
   std::reverse(speed_profile.begin(), speed_profile.end());
+
+  if (speed_profile.empty()) {
+    AERROR << "Retrieved speed profile is empty.";
+    return false;
+  }
 
   static constexpr double kEpsilon = std::numeric_limits<double>::epsilon();
   if (speed_profile.front().t() > kEpsilon || speed_profile.front().s() > kEpsilon) {
@@ -294,6 +308,10 @@ bool GriddedPathTimeGraph::RetrieveSpeedProfile(SpeedData* const speed_data) {
     speed_profile[i].set_da(da);
   }
 
+  if (speed_profile.empty()) {
+    AERROR << "Retrieved speed profile is empty.";
+    return false;
+  }
   if (speed_profile.back().t() < FLAGS_trajectory_time_length) {
     double s = speed_profile.back().s();
     double v = speed_profile.back().v();

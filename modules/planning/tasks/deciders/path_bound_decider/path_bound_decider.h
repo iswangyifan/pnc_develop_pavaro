@@ -352,6 +352,12 @@ class PathBoundDecider : public Task {
   void AddLaneBoundBufferWhenLaneChangeFollowLeadVehicle(
       double* const left_buffer, double* const right_buffer);
 
+  bool BlockCheckInPlatoon (
+    const double s, const double left_l, const double right_l) const;
+
+  pnc::Box2d GenerateTractorBox (
+    const pnc::PathPoint& path_point) const;
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
@@ -376,7 +382,10 @@ class PathBoundDecider : public Task {
 
   PathBoundDeciderConfig task_config_;
 
- pnc::MeanFilter bound_filter_;
+  pnc::MeanFilter bound_filter_;
+  
+  double lead_vehicle_s_;
+  PathBound lead_vehicle_sl_;
 };
 
 }  // namespace planning

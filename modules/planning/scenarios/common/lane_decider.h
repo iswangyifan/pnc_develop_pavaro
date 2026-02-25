@@ -74,6 +74,8 @@ class LaneDecider {
 
   bool CheckCurrentLaneEmergency(LaneChangeDirection* const direction);
 
+  bool IsJaywalkingPedestrian(const Obstacle* obst_ptr);
+
   bool CheckAheadObsIsStatic(
       Frame* const frame, LaneChangeDirection* const direction);
 
@@ -138,7 +140,8 @@ class LaneDecider {
 
   void CheckIsOnHighway();
 
-  bool IsObstacleNearStopLine(Frame* const frame, const Obstacle* obstacle);
+  bool IsObstacleNearStopLine(Frame* const frame, const Obstacle* obstacle,
+                              double distance_thres = 80.0);
 
   bool SetPrioritizedReferenceLineInfos(
       const LaneChangeDirection& direction, Frame* const frame);
