@@ -58,11 +58,13 @@ void LeadVehicleConversion(
   
   proto_ptr->set_width(msg.prediction_obstacle().perception_obstacle().width());
   proto_ptr->set_length(msg.prediction_obstacle().perception_obstacle().length());
-  //double speed = std::hypot(msg.prediction_obstacle().perception_obstacle().velocity().x(), 
-  //                          msg.prediction_obstacle().perception_obstacle().velocity().y());
-  //double acceleration = msg.prediction_obstacle().perception_obstacle().v2v_chassis_acceleration();
 
+  double speed = std::hypot(msg.prediction_obstacle().perception_obstacle().velocity().x(), 
+                            msg.prediction_obstacle().perception_obstacle().velocity().y());
+  double acceleration = msg.prediction_obstacle().perception_obstacle().v2v_chassis_acceleration();
   proto_ptr->set_id(msg.id());
+  proto_ptr->set_speed(speed);
+  proto_ptr->set_accelerate(acceleration);
 
   proto_ptr->clear_prediction_trajectory();
   
@@ -80,9 +82,7 @@ void LeadVehicleConversion(
       }
       ++i;
     }
-    ++i;
   }
-
   HmiVehicleConfigConversion(msg.pred_v2v_hmi_veh_conf(), proto_ptr->mutable_vehicle_config());
   proto_ptr->set_message_source(msg.prediction_obstacle().perception_obstacle().message_source());
 }

@@ -84,7 +84,7 @@ class DebugTool : public apollo::os::computing::Component<> {
 
     PoseInfo() = default;
 
-    PoseInfo(const double _x, const double _y, 
+    PoseInfo(const double _x, const double _y,
              const double _theta, const double _s)
         : x(_x)
         , y(_y)
@@ -130,7 +130,7 @@ class DebugTool : public apollo::os::computing::Component<> {
 
     control_debug_marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
         "/pnc/control/predicted_trajectory_topic", 10);
-    
+
     control_overlay_pub_ =
         this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
             "/debug_tool/control_overlay", 1);
@@ -241,7 +241,7 @@ class DebugTool : public apollo::os::computing::Component<> {
     lead_vehicle_marker_pub_ =
         this->create_publisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/lead_vehicle_model", 1);
-    
+
     pub_debug_marker_ =
       this->create_publisher<visualization_msgs::msg::MarkerArray>(
           "/pnc/debug_marker", 10);
@@ -250,7 +250,7 @@ class DebugTool : public apollo::os::computing::Component<> {
       this->create_publisher<visualization_msgs::msg::MarkerArray>(
           "/origin/pnc/debug_marker", 10);
 
-    pub_track_marker_ = 
+    pub_track_marker_ =
       this->create_publisher<visualization_msgs::msg::MarkerArray>(
           "/pnc/track_marker", 10);
 
@@ -481,8 +481,8 @@ class DebugTool : public apollo::os::computing::Component<> {
       pub_prediction_debug_marker_;
   // prls
 
-  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
-      ego_marker_pub_, lead_vehicle_marker_pub_,
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+      ego_marker_pub_, lead_vehicle_marker_pub_, ego_planning_loop_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
       em_lanes_marker_pub_, vld_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
       traffic_lights_;

@@ -226,49 +226,49 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     } else if (obstacle.decision().has_stop()) {
       obstacle_decision_temp->set_decision_type(
           planning_msgs::msg::ObstacleDecision::STOP);
-      if (obstacle.decision().stop().has_fence_point() && 
+      if (obstacle.decision().stop().has_fence_point() &&
           obstacle.decision().stop().has_fence_heading()) {
-        obstacle_decision_temp->mutable_fence_point()->set_x( 
+        obstacle_decision_temp->mutable_fence_point()->set_x(
             obstacle.decision().stop().fence_point().x());
-        obstacle_decision_temp->mutable_fence_point()->set_y( 
+        obstacle_decision_temp->mutable_fence_point()->set_y(
             obstacle.decision().stop().fence_point().y());
-        obstacle_decision_temp->set_fence_heading( 
+        obstacle_decision_temp->set_fence_heading(
             obstacle.decision().stop().fence_heading());
       }
     } else if (obstacle.decision().has_follow()) {
       obstacle_decision_temp->set_decision_type(
           planning_msgs::msg::ObstacleDecision::FOLLOW);
-      if (obstacle.decision().follow().has_fence_point() && 
+      if (obstacle.decision().follow().has_fence_point() &&
           obstacle.decision().follow().has_fence_heading()) {
-        obstacle_decision_temp->mutable_fence_point()->set_x( 
+        obstacle_decision_temp->mutable_fence_point()->set_x(
             obstacle.decision().follow().fence_point().x());
-        obstacle_decision_temp->mutable_fence_point()->set_y( 
+        obstacle_decision_temp->mutable_fence_point()->set_y(
             obstacle.decision().follow().fence_point().y());
-        obstacle_decision_temp->set_fence_heading( 
+        obstacle_decision_temp->set_fence_heading(
             obstacle.decision().follow().fence_heading());
       }
     } else if (obstacle.decision().has_yield()) {
       obstacle_decision_temp->set_decision_type(
           planning_msgs::msg::ObstacleDecision::YIELD);
-      if (obstacle.decision().yield().has_fence_point() && 
+      if (obstacle.decision().yield().has_fence_point() &&
           obstacle.decision().yield().has_fence_heading()) {
-        obstacle_decision_temp->mutable_fence_point()->set_x( 
+        obstacle_decision_temp->mutable_fence_point()->set_x(
             obstacle.decision().yield().fence_point().x());
-        obstacle_decision_temp->mutable_fence_point()->set_y( 
+        obstacle_decision_temp->mutable_fence_point()->set_y(
             obstacle.decision().yield().fence_point().y());
-        obstacle_decision_temp->set_fence_heading( 
+        obstacle_decision_temp->set_fence_heading(
             obstacle.decision().yield().fence_heading());
       }
     } else if (obstacle.decision().has_overtake()) {
       obstacle_decision_temp->set_decision_type(
           planning_msgs::msg::ObstacleDecision::OVERTAKE);
-      if (obstacle.decision().overtake().has_fence_point() && 
+      if (obstacle.decision().overtake().has_fence_point() &&
           obstacle.decision().overtake().has_fence_heading()) {
-        obstacle_decision_temp->mutable_fence_point()->set_x( 
+        obstacle_decision_temp->mutable_fence_point()->set_x(
             obstacle.decision().overtake().fence_point().x());
-        obstacle_decision_temp->mutable_fence_point()->set_y( 
+        obstacle_decision_temp->mutable_fence_point()->set_y(
             obstacle.decision().overtake().fence_point().y());
-        obstacle_decision_temp->set_fence_heading( 
+        obstacle_decision_temp->set_fence_heading(
             obstacle.decision().overtake().fence_heading());
       }
     } else if (obstacle.decision().has_nudge()) {
@@ -447,9 +447,9 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     //TODO(liuzhenhuan):need fill for collision_risk
     msg_ptr->set_collision_risk(false);
   }
-  
+
   if (proto.has_parking_space()) {
-    msg_ptr->mutable_parking_space()->set_id(proto.parking_space().id()); 
+    msg_ptr->mutable_parking_space()->set_id(proto.parking_space().id());
     common_msgs::msg::Point3D* point_msg;
     for (const auto& point_proto : proto.parking_space().polygon()) {
       point_msg = msg_ptr->mutable_parking_space()->add_polygon();
