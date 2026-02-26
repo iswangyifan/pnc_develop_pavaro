@@ -227,6 +227,10 @@ void PlanningNode::LoadYamlConfig() {
   scenario_emergency_stop_config_file_ = planning_base_path + config.scenario_emergency_stop_config_file();
   lane_decider_default_config_file_ = planning_base_path + config.lane_decider_default_config_file();
   truck_config_file_ = planning_base_path + config.truck_config_file();
+  scenario_vehicle_follow_config_file_ = planning_base_path + config.scenario_vehicle_follow_config_file();
+  scenario_adaptive_cruise_config_file_ = planning_base_path + config.scenario_adaptive_cruise_config_file();
+  scenario_integrated_cruise_config_file_ = planning_base_path + config.scenario_integrated_cruise_config_file();
+  scenario_interactive_config_file_ = planning_base_path + config.scenario_interactive_config_file();
   log_dir_ = config.log_dir();
   deepway::planning::FLAGS_pnc_map_config_file = planning_base_path + config.pnc_map_config_file();
   pattern_autonomy_config_file_ = planning_base_path + config.pattern_autonomy_config_file();
