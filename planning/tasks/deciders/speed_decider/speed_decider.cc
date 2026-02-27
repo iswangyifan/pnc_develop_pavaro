@@ -1095,12 +1095,12 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // get ego vehicle position
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::PathPoint ego_pos;
-  ego_pos.set_x(truck_state.tractor_state().x());
-  ego_pos.set_y(truck_state.tractor_state().y());
-  ego_pos.set_theta(truck_state.tractor_state().heading());
-  // ego_pos.set_x(frame_->planning_start_point().path_point().x());
-  // ego_pos.set_y(frame_->planning_start_point().path_point().y());
-  // ego_pos.set_theta(frame_->planning_start_point().path_point().theta());
+  // ego_pos.set_x(truck_state.tractor_state().x());
+  // ego_pos.set_y(truck_state.tractor_state().y());
+  // ego_pos.set_theta(truck_state.tractor_state().heading());
+  ego_pos.set_x(frame_->planning_start_point().path_point().x());
+  ego_pos.set_y(frame_->planning_start_point().path_point().y());
+  ego_pos.set_theta(frame_->planning_start_point().path_point().theta());
   pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
   SLBoundary ego_tractor_sl_boundary;
   double ego_end_s = reference_line_info_->tractor_sl_boundary().end_s();
@@ -1160,6 +1160,18 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
   double platoon_s_obs = platoon_obs_start_s - ego_end_s;
   ADEBUG << "platoon_s_obs: " << platoon_s_obs;
+
+  // // box
+  // pnc::PathPoint ego_pos_act;
+  // ego_pos_act.set_x(truck_state.tractor_state().x());
+  // ego_pos_act.set_y(truck_state.tractor_state().y());
+  // ego_pos_act.set_theta(truck_state.tractor_state().heading());
+  // pnc::Box2d ego_tractor_act_box = pnc::TruckHelper::TractorBox(ego_pos_act);
+  // double box_s_diff =
+  //     ego_tractor_box.center_x() - ego_tractor_act_box.center_x();
+  // ADEBUG << "ego_tractor_act_box: " << ego_tractor_act_box.DebugString();
+  // ADEBUG << "ego_tractor_box: " << ego_tractor_box.DebugString();
+  // ADEBUG << "box_s_diff: " << box_s_diff;
 
   // get leading vehicle's position and speed
   double t_obs = 0.0;

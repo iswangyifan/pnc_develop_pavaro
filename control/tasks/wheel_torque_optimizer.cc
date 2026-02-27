@@ -384,10 +384,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << config_.enable_negative_torque_dec()
            << ", veh_max_rng_tq: " << veh_max_rng_tq;
 
-    // if (pnc::TruckStateProvider::speed() < 4.17) {
-    //   veh_max_rng_tq = std::max(veh_max_rng_tq, 0.0);
-    // }
-
     ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
            << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
@@ -415,6 +411,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       use_ebs_brake = false;
     } else if (count_acc2dec_ >= theshold_switching_acc_dec) {
       use_ebs_brake = true;
+      ADEBUG << "count_acc2dec, use ebs brake";
     }
 
     // 低速减速度缓冲区
@@ -427,8 +424,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     // 跟停处理，需要ebs
     const double kStationError = -2.0;
     double station_error = injector_->station_error();
-    if (station_error < kStationError || path_remain_ < kStationError) {
+    if (pnc::TruckStateProvider::speed() <= 2.0 &&
+        (station_error < kStationError || path_remain_ < kStationError)) {
       use_ebs_brake = true;
+      ADEBUG << "station error, use ebs brake";
     }
     ADEBUG << "station_error, path_remain_: " << station_error << ", "
            << path_remain_;

@@ -206,7 +206,7 @@ bool SpeedOptimizer::Process(
         }
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
-        if (v_lower <= 1e-3) {
+        if (v_lower <= 1e-3 && t < 1.0) {
           s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
         }
       } else if (lon_decision.has_overtake() && s_lower > 0.1) {
@@ -284,7 +284,7 @@ bool SpeedOptimizer::Process(
         }
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
-        if (v_lower <= 1e-3) {
+        if (v_lower <= 1e-3 && t < 1.0) {
           s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
         }
       } else if (lon_decision.has_overtake() && s_lower > 0.1) {
