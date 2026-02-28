@@ -289,11 +289,37 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     //        << " boundary_type is: " << st_boundary.boundary_type();
   }
 
+  SLBoundary platoon_leader_sl_boundary;
+  if (LeadVehicle::Instance()->is_valided()) {
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+            &platoon_leader_sl_boundary)) {
+      AERROR << "platoon_leader_sl_boundary get failed";
+      return false;
+    }
+  }
+  if (LeadVehicle::Instance()->is_valided()) {
+    ADEBUG << "lead vechile l: " << platoon_leader_sl_boundary.start_l() << ", "
+           << platoon_leader_sl_boundary.end_l();
+  }
+
   // em obstacle
   PathDecision* path_decision = reference_line_info_->path_decision();
   for (const auto* obstacle : path_decision->obstacles().Items()) {
     auto* mutable_obstacle = path_decision->Find(obstacle->id());
     const auto& st_boundary = mutable_obstacle->st_boundary();
+
+    const auto& sl_boundary = mutable_obstacle->sl_boundary();
+    ADEBUG << "id " << obstacle->id() << " l: " << sl_boundary.start_l() << ", "
+           << sl_boundary.end_l();
+
+    bool is_overlap_with_platoon_leader = true;
+    if (platoon_leader_sl_boundary.start_l() > sl_boundary.end_l() ||
+        platoon_leader_sl_boundary.end_l() < sl_boundary.start_l()) {
+      ADEBUG << "id " << obstacle->id()
+             << " is not overlap with platoon leader";
+      is_overlap_with_platoon_leader = false;
+    }
 
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
@@ -309,11 +335,14 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
       continue;
     }
 
-    if (LeadVehicle::Instance()->is_valided() && 
-        internal_->planning_status().scenario_status().stage_type() == 
+    if (LeadVehicle::Instance()->is_valided() &&
+        internal_->planning_status().scenario_status().stage_type() ==
             pnc::StageType::PLATOON_FOLLOW_STAGE &&
-        st_boundary.min_s() > 
+        is_overlap_with_platoon_leader &&
+        st_boundary.min_s() >
             LeadVehicle::Instance()->obstacle_ptr()->st_boundary().min_s()) {
+      ADEBUG << "id" << obstacle->id()
+             << " min_s greater than lead vehicle, ignore";
       continue;
     }
 
@@ -706,25 +735,57 @@ bool SpeedDecider::FindTargetObstacle() {
   double closest_distance = std::numeric_limits<double>::infinity();
 
   if (LeadVehicle::Instance()->is_valided()) {
-    auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
-    ADEBUG << "leading vehicle is valid, id: " << obstacle_ptr->id();
-    const auto& st_boundary = obstacle_ptr->st_boundary();
-    if (!st_boundary.IsEmpty()) {
-      const auto& lon_decision = obstacle_ptr->longitudinal_decision();
-      if (lon_decision.has_follow() || lon_decision.has_stop()) {
-        if (lon_decision.has_stop()) {
-          has_stop_obstacle_ = true;
-          stop_obstacle_ = obstacle_ptr;
-        }
-        if (closest_distance > st_boundary.bottom_left_point().s()) {
-          closest_distance = st_boundary.bottom_left_point().s();
-          target_obstacle_ = obstacle_ptr;
+    // check overlap
+    pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+    pnc::PathPoint ego_pos;
+    ego_pos.set_x(truck_state.tractor_state().x());
+    ego_pos.set_y(truck_state.tractor_state().y());
+    ego_pos.set_theta(truck_state.tractor_state().heading());
+    pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
+    SLBoundary ego_tractor_sl_boundary;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            ego_tractor_box, &ego_tractor_sl_boundary)) {
+      AERROR << "ego_tractor_sl_boundary get failed";
+      return false;
+    }
+
+    SLBoundary platoon_leader_sl_boundary;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+            &platoon_leader_sl_boundary)) {
+      AERROR << "platoon_leader_sl_boundary get failed";
+      return false;
+    }
+    bool is_overlap = true;
+    if (platoon_leader_sl_boundary.start_l() >
+            ego_tractor_sl_boundary.end_l() ||
+        platoon_leader_sl_boundary.end_l() <
+            ego_tractor_sl_boundary.start_l()) {
+      ADEBUG << "ego is not overlap with platoon leader";
+      is_overlap = false;
+    }
+
+    if (is_overlap) {
+      auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+      ADEBUG << "leading vehicle is valid, id: " << obstacle_ptr->id();
+      const auto& st_boundary = obstacle_ptr->st_boundary();
+      if (!st_boundary.IsEmpty()) {
+        const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+        if (lon_decision.has_follow() || lon_decision.has_stop()) {
+          if (lon_decision.has_stop()) {
+            has_stop_obstacle_ = true;
+            stop_obstacle_ = obstacle_ptr;
+          }
+          if (closest_distance > st_boundary.bottom_left_point().s()) {
+            closest_distance = st_boundary.bottom_left_point().s();
+            target_obstacle_ = obstacle_ptr;
+          }
+        } else {
+          AERROR << "leading vehicle has not longitudinal decision";
         }
       } else {
-        AERROR << "leading vehicle has not longitudinal decision";
+        AERROR << "leading vehicle' st_boundary is empty";
       }
-    } else {
-      AERROR << "leading vehicle' st_boundary is empty";
     }
   }
 
@@ -1501,7 +1562,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
       double s_max_approach = std::max(s - safe_distance, 1.0); // 20 - 40 = -20
       double dec_safe = 0.0;
-      if (a_obs <= -0.2 || FLAGS_is_l4_licence_test) {
+      if (a_obs <= -0.2 || v > v_obs || FLAGS_is_l4_licence_test) {
         // 匀速模型
         s_max_approach = std::max(s - (safe_distance + v * thw), 0.5); // 20 - 40 = -20
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
