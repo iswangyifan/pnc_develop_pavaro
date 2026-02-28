@@ -625,7 +625,7 @@ bool SpeedDecider::IsFollowTooClose(const Obstacle& obstacle) {
          << ", ttc: " << delta_v / (distance + kDoubleEpsilon);
   if (delta_v / (distance + kDoubleEpsilon) <= ttc_safe)  {
     ADEBUG << "obstacle : " << obstacle.id() << " is follow too close";
-    return true;
+    // return true;
   }
   return false;
 }

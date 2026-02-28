@@ -136,14 +136,39 @@ bool LonController::ComputeControlCommand(
 
   ADEBUG << "a_ff: " << acceleration_feedforward;
 
+  // 位置控制补偿
+  double station_error = debug->mpc_s_error();
+  double dead_threshold = 1.0;
+  if (fabs(station_error) <= dead_threshold) {
+    station_error = 0.0;
+  } else {
+    if (station_error > 0) {
+      station_error = station_error - dead_threshold;
+    } else {
+      station_error = station_error + dead_threshold;
+    }
+  }
+
+  const double kStation = 0.2;
+  double a_staion_comp = kStation * station_error;
+  a_staion_comp = std::min(a_staion_comp, 0.0);
+  ADEBUG << "a_staion_comp: " << a_staion_comp;
+
   // 速度控制补偿
-  const double kSpeed = 0.5;
+  const double kSpeed = 0.4;
   double a_speed_comp = kSpeed * debug->speed_error();
-  a_speed_comp = std::min(a_speed_comp, 0.1);
+  a_speed_comp = std::min(a_speed_comp, 0.0);
+  if (acceleration_feedforward >= 0) {
+    a_speed_comp = std::max(a_speed_comp, 0.0);
+  } else {
+    a_speed_comp = std::min(a_speed_comp, 0.0);
+  }
   ADEBUG << "a_speed_comp: " << a_speed_comp;
 
   // 3.5 加速度总输出
-  double acceleration_cmd = acceleration_cmd_closeloop + acceleration_feedforward + a_speed_comp;
+  double acceleration_cmd = acceleration_cmd_closeloop +
+                            acceleration_feedforward + a_staion_comp +
+                            a_speed_comp;
 
   AINFO << "a_cmd: " << acceleration_cmd;
 
