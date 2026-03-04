@@ -81,6 +81,10 @@ enum class ErrorType : uint64_t {
   kLocalizationNotReady = 1UL << 35,
   kLocalizationGpsLost = 1UL << 36,
   kLocalizationInitializing = 1UL << 37,
+  
+  // LeadVehicle
+  kLeadVehicleFromEMError = 1UL << 38,
+  kLeadVehicleInPlnningError = 1UL << 39,
 
 };
 
@@ -290,6 +294,14 @@ class Alarm {
 
     if (error_code >> 37 & just_num == 1) {
       error_string.append("kLocalizationInitializing ");
+    }
+
+    if (error_code >> 38 & just_num == 1) {
+      error_string.append("kLeadVehicleFromEMError ");
+    }
+
+    if (error_code >> 39 & just_num == 1) {
+      error_string.append("kLeadVehicleInPlnningError ");
     }
 
     return error_string;
