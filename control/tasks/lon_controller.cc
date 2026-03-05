@@ -138,14 +138,14 @@ bool LonController::ComputeControlCommand(
 
   // 位置控制补偿
   double station_error = debug->mpc_s_error();
-  double dead_threshold = 1.0;
-  if (fabs(station_error) <= dead_threshold) {
+  double station_dead_threshold = 1.0;
+  if (fabs(station_error) <= station_dead_threshold) {
     station_error = 0.0;
   } else {
     if (station_error > 0) {
-      station_error = station_error - dead_threshold;
+      station_error = station_error - station_dead_threshold;
     } else {
-      station_error = station_error + dead_threshold;
+      station_error = station_error + station_dead_threshold;
     }
   }
 
@@ -155,8 +155,10 @@ bool LonController::ComputeControlCommand(
   ADEBUG << "a_staion_comp: " << a_staion_comp;
 
   // 速度控制补偿
-  const double kSpeed = 0.4;
-  double a_speed_comp = kSpeed * debug->speed_error();
+  double speed_error = debug->speed_error();
+  const double kSpeed =
+      (pnc::TruckStateProvider::speed() <= 40.0 / 3.6) ? 0.2 : 0.4;
+  double a_speed_comp = kSpeed * speed_error;
   a_speed_comp = std::min(a_speed_comp, 0.0);
   if (acceleration_feedforward >= 0) {
     a_speed_comp = std::max(a_speed_comp, 0.0);
