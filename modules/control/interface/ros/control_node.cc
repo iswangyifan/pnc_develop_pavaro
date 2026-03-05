@@ -12,7 +12,7 @@
 #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
-#include "param_config.pb.h"
+#include "control_param_config.pb.h"
 //#include "tf2/utils.h"
 #include "pavaro/executor/timer.h"
 #include "pavaro/lib/module_loader.h"
@@ -36,14 +36,15 @@ void ControlNode::LoadYamlConfig() {
   this->get_parameter("truck_config_file", truck_config_file_);
   this->get_parameter("log_dir", log_dir_);
 */
-  std::string config_path = _node->config() + "common/param_config.conf";
+  std::string config_path = _node->config() + "common/config_param_config.conf";
   ::apollo::os::computing::ModuleLoader module_loader;
-  deepway::pnc::ParamConf config;
+  deepway::pnc::ControlParamConf config;
   bool res = module_loader.ReadConfig(config_path.c_str(), &config);
   if (!res) {
     AERROR << "read pnc config error." << config_path;
     return;
   }
+  AINFO << "read control config: " << config_path;
   std::string control_config_base_path = _node->config();
   proto_config_file_path_ = control_config_base_path + config.proto_config_file_path();
   gflag_config_file_path_ = control_config_base_path + config.gflag_config_file_path();

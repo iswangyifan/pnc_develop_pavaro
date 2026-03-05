@@ -2,7 +2,7 @@ syntax = "proto2";
 
 package deepway.pnc;
 
-message ParamConf {
+message ControlParamConf {
   optional string gflag_config_file_path = 1 [default = "control/control.conf"];
   optional string proto_config_file_path = 2 [default = "control/control.pb.txt"];
   optional string scenario_lane_follow_config_file = 3 [default = "control/scenarios/lane_follow_scenario_config.pb.txt"];
