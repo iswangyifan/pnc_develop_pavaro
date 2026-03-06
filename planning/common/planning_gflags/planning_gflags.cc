@@ -235,5 +235,7 @@ DEFINE_double(longitudinal_range_oncoming_vehicle, 50.0, "the longitudinal range
 // l4牌照考试
 DEFINE_bool(is_l4_licence_test, false, "Is l4 licence test?");
 
+DEFINE_uint64(speed_control_horizon, 10, "speed control horizon");
+
 }  // namespace planning
 } // namesapce deepway

@@ -98,6 +98,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     is_acc_invalid_ = true;
     ADEBUG << "accelerate is invalid !!!";
   }
+  
 
   steer_angle_ = info_.steer_info().steer_angle_actual();
   is_valided_ = true;

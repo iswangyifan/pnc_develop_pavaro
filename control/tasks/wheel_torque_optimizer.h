@@ -13,6 +13,8 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "tasks/task.h"
 
+#include "common/kalman_filter.h"
+
 namespace deepway {
 namespace control {
 class WheelTorqueOptimizer : public Task {
@@ -27,11 +29,13 @@ class WheelTorqueOptimizer : public Task {
 
  private:
   void InitFilters();
+  void InitKalmanFilter();
   void CalculateCommandByPathRemain(LongitudinalDebug* const debug,
                                     double* const acceleration_cmd);
   void GetPathRemain(LongitudinalDebug* const debug);
 
   double InverseLongitudinalModel(LongitudinalDebug* const debug,
+                                  const LocalView& local_view,
                                   const double& acceleration_cmd);
   void CalculateGearPositionCommand(const pnc::GearPosition& gear_position,
                                     ControlCommand* const cmd);
@@ -77,6 +81,10 @@ class WheelTorqueOptimizer : public Task {
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 
   double previous_brake_acceleration_cmd_ = 0.0;
+
+  // kalman filter
+  KalmanFilter acceleration_kalman_filter_;
+  bool is_observer_initialized_ = false;
 };
 
 }  // namespace control
