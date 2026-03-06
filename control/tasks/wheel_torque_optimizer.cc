@@ -31,6 +31,7 @@ bool WheelTorqueOptimizer::Init(const pnc::TaskConfig &config) {
 
   // init filers
   InitFilters();
+  InitKalmanFilter();
   if (!LoadScheduler()) {
     return false;
   }
@@ -81,6 +82,31 @@ void WheelTorqueOptimizer::InitFilters() {
         FLAGS_control_period, config_.pitch_angle_filter_cutoff_freq());
   }
 }
+
+void WheelTorqueOptimizer::InitKalmanFilter() {
+  // kalman filter
+  int n = 1;  // Number of states
+  int m = 1;  // Number of measurements
+  double dt = FLAGS_control_period;  // Time step, 0.02s
+  double gamma = 1.0; // error covariance value
+  double x0 = 0;
+  MatrixXd A(n, n);          // System dynamics matrix
+  MatrixXd B(n, 1);          // System dynamics matrix
+  MatrixXd C(m, n);          // Output matrix
+  MatrixXd D(m, 1);          // Output matrix
+  MatrixXd Q(n + 1, n + 1);  // Process noise covariance
+  MatrixXd R(m, m);          // Measurement noise covariance
+  MatrixXd P(n + 1, n + 1);  // Estimate error covariance
+  A << 0;
+  B << 1;
+  C << 1;
+  D << 0;
+  Q << 5e-2, 0, 0, 2e-2;
+  R << 1e-1;
+  P << gamma, 0, 0, gamma;
+  acceleration_kalman_filter_.Init(x0, dt, A, B, C, D, Q, R, P);
+}
+
 
 bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                                    ControlCommand *const cmd) {
@@ -324,7 +350,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   //   }
 
   // 6. vice longitudinal dynamics
-  double wheel_torque_cmd = InverseLongitudinalModel(debug, acceleration_cmd);
+  double wheel_torque_cmd = InverseLongitudinalModel(debug, local_view, acceleration_cmd);
   
   // 扭矩补偿
   if (pnc::TruckStateProvider::speed() <= 2.0) {
@@ -332,10 +358,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   } else {
     wheel_torque_cmd = 1.4 * wheel_torque_cmd;
   }
-  
+
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
-         << wheel_torque_cmd << ", real wheel torque"
+         << wheel_torque_cmd << ", real wheel torque: "
          << local_view.chassis_info->throttle_info().motor_torque_actual();
 
   // 7. acceleration and deceleration exchange strategy
@@ -574,9 +600,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 14. limit max_wheel_torque
   double veh_max_drv_tq =
       local_view.chassis_info->throttle_info().veh_max_drv_tq();
-  ADEBUG << "wheel_torque_cmd, veh_max_drv_tq: " << wheel_torque_cmd << ", "
+  double veh_max_rgn_tq =
+      local_view.chassis_info->throttle_info().veh_max_rgn_tq();
+  wheel_torque_cmd =
+      pnc::Clamp(wheel_torque_cmd, veh_max_rgn_tq, veh_max_drv_tq);
+  ADEBUG << "wheel_torque_cmd, veh_max_rgn_tq, veh_max_drv_tq: "
+         << wheel_torque_cmd << ", " << veh_max_rgn_tq << ", "
          << veh_max_drv_tq;
-  wheel_torque_cmd = std::min(wheel_torque_cmd, veh_max_drv_tq);
 
   // if (path_remain_ > 5) {
   //   if (veh_mass > 12000 && veh_mass < 19500) {
@@ -809,7 +839,8 @@ void WheelTorqueOptimizer::GetPathRemain(LongitudinalDebug *const debug) {
 }
 
 double WheelTorqueOptimizer::InverseLongitudinalModel(
-    LongitudinalDebug *const debug, const double &acceleration_cmd) {
+    LongitudinalDebug* const debug, const LocalView& local_view,
+    const double& acceleration_cmd) {
   const double vehicle_mass = injector_->vehicle_mass();  // 11446 22360 kg
   debug->set_vehicle_mass(vehicle_mass);
 
@@ -857,10 +888,38 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
                        force_grade_resistance;
   }
 
+  // kalman filter
+  double force_resistance_kalman = 0.0;
+  if (!is_observer_initialized_) {
+    acceleration_kalman_filter_.Reset(pnc::TruckStateProvider::speed());
+    is_observer_initialized_ = true;
+  } else {
+    VectorXd in_velocity(1);
+    VectorXd in_torque_divided_mass_radius(1);
+    in_velocity << pnc::TruckStateProvider::speed();
+    in_torque_divided_mass_radius
+        << local_view.chassis_info->throttle_info().motor_torque_actual() /
+               (injector_->vehicle_mass() *
+                truck_param_.wheel_rolling_radius());
+    double out_F_divided_m =
+        acceleration_kalman_filter_.Update(in_velocity,
+                                                in_torque_divided_mass_radius);
+    force_resistance_kalman = out_F_divided_m * injector_->vehicle_mass();
+    double force_resistance_kalman_limit = 1e6;
+    force_resistance_kalman =
+        pnc::Clamp(force_resistance_kalman, -force_resistance_kalman_limit,
+                   force_resistance_kalman_limit);
+  }
+  ADEBUG << "force_resistance_kalman, force_resistance: "
+         << force_resistance_kalman << " N" << ", " << force_resistance << "N";
+
+  // output
   double force_inertial = vehicle_mass * acceleration_cmd;
   ADEBUG << "force_inertial: " << force_inertial;
   double wheel_torque =
-      (force_resistance + force_inertial) * truck_param_.wheel_rolling_radius();
+      (force_resistance_kalman + force_inertial) * truck_param_.wheel_rolling_radius();
+
+
   return wheel_torque;
 }
 
@@ -879,6 +938,7 @@ void WheelTorqueOptimizer::Reset() {
   previous_acceleration_cmd_ = 0.0;
   previous_brake_acceleration_cmd_ = 0.0;
   full_stop_ = false;
+  InitKalmanFilter();
   acceleration_filter_.Reset();
   if (config_.enable_acceleration_mean_filter()) {
       acceleration_mean_filter_.Clear();
