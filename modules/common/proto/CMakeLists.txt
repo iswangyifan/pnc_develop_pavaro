@@ -153,6 +153,18 @@ target_link_libraries(
     pnc_proto
     ${PROTOBUF_LIBRARIES}
 )
+
+set(module_version $ENV{MODULE_VERSION})
+if(NOT module_version)
+    set(module_version "0.1.0")
+endif()
+string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ ${module_version})
+set(MODULE_SOVERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+set_target_properties(pnc_proto PROPERTIES
+    VERSION ${module_version}
+    SOVERSION ${MODULE_SOVERSION}
+)
+
 install(TARGETS pnc_proto EXPORT MyProjectTargets
         DESTINATION
         ARCHIVE DESTINATION lib 

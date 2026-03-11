@@ -36,7 +36,7 @@ void ControlNode::LoadYamlConfig() {
   this->get_parameter("truck_config_file", truck_config_file_);
   this->get_parameter("log_dir", log_dir_);
 */
-  std::string config_path = _node->config() + "common/config_param_config.conf";
+  std::string config_path = _node->config() + "common/control_param_config.conf";
   ::apollo::os::computing::ModuleLoader module_loader;
   deepway::pnc::ControlParamConf config;
   bool res = module_loader.ReadConfig(config_path.c_str(), &config);

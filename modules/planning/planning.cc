@@ -139,26 +139,31 @@ bool Planning::Process(const LocalView& local_view,
   if (!IsHNPStatuReady()) {
     LeadVehicle::Instance()->reset();
   }
+  AINFO << "=== 0";
   if (local_view_.platoon_state->vehicle_pos() != 0) {
     LeadVehicle::Instance()->UpdateInfo(start_timestamp,
                                         *local_view_.lead_vehicles,
                                         *local_view_.platoon_state);
+    AINFO << "=== 1";
   } else {
     LeadVehicle::Instance()->reset();
+    AINFO << "=== 2";
   }
 
   PlatoonInstruction::Instance()->Update(
       *local_view_.platoon_state,
       *local_view_.lead_vehicles);
   // Pattern Fsm and Platton Fsm
+  AINFO << "=== 3";
   PatternFsm::Instance()->Update(*local_view_.platoon_state,
                                  *local_view_.lead_vehicles);
-
+  AINFO << "=== 4";
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant
   std::list<ReferenceLine> reference_lines;
   status = reference_line_provider_ptr_->CreateReferenceLines(
       local_view_.routing, local_view_.em_lanes, &reference_lines);
+  AINFO << "=== 5";
   if (!status) {
     AERROR << "Create Reference Lines Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
@@ -169,19 +174,21 @@ bool Planning::Process(const LocalView& local_view,
 
   frame_->Init(start_timestamp, truck_state,
                reference_lines, local_view_, internal_, is_replan, &stitching_trajectory);
-
+  AINFO << "=== 6";
   // if (frame_->nearest_stop_line_distance() < 40.0) {
   //   PlatoonInstruction::Instance()->modify_safe_following_distance(6.0);
   // }
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
-
+  AINFO << "=== 7";
   if (status) {
     FillPlanningPb(is_replan, replan_reason, ptr_trajectory_pb);
     internal_->mutable_last_planning_status()->CopyFrom(
         internal_->planning_status());
     internal_->set_fallback_counter(0);
+    AINFO << "=== 8";
   } else {
     GenerateFallbackTrajectory(ptr_trajectory_pb);
+    AINFO << "=== 9";
   }
   AERROR << "LOG ERROR: " << Alarm::Instance()->GetErrorString();
   return true;
