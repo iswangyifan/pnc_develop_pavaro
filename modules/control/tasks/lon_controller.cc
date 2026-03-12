@@ -73,14 +73,14 @@ bool LonController::ComputeControlCommand(
   /* 3. 双闭环控制器 */
   // 3.1 位置环
   /* 
-   * Input : station_error 
+   * Input : station_error = s_ref - s_ego
    * output : speed_offset_
    * TODO：预瞄点位置误差效果 
   */
   double station_error_limit = config_.station_error_limit();
   double station_controller_input = debug->mpc_s_error();
   double station_error_limited = pnc::Clamp(station_controller_input,
-                                     -station_error_limit, 
+                                     -station_error_limit * 2.0, 
                                      station_error_limit);
   
   speed_offset_ = station_pid_controller_.Control(station_error_limited, ts);
@@ -89,7 +89,7 @@ bool LonController::ComputeControlCommand(
 
   // 3.2 速度环
   /* 
-   * Input : speed_error && speed_offset_
+   * Input : speed_error = v_ref - v_ego && speed_offset_
    * output : acceleration_cmd_closeloop
   */
   if (pnc::TruckStateProvider::speed() <= config_.switch_speed()) {
@@ -104,10 +104,19 @@ bool LonController::ComputeControlCommand(
 
   double speed_controller_input_limit = config_.speed_controller_input_limit();
   double speed_controller_input = speed_offset_ + debug->speed_error();
-  // ADEBUG << "speed_error: " << debug->speed_error()
-  //        << ", speed_controller_input: " << speed_controller_input;
+  if (pnc::TruckStateProvider::speed() <= config_.switch_speed()) {
+    ADEBUG << "a_station: " << speed_offset_ * config_.low_speed_pid_conf().kp()
+           << ", a_speed: "
+           << debug->speed_error() * config_.low_speed_pid_conf().kp();
+  } else {
+    ADEBUG << "a_station: "
+           << speed_offset_ * config_.high_speed_pid_conf().kp()
+           << ", a_speed: "
+           << debug->speed_error() * config_.high_speed_pid_conf().kp();
+  }
+
   double speed_controller_input_limited = pnc::Clamp(speed_controller_input, 
-                                                     -speed_controller_input_limit,
+                                                     -speed_controller_input_limit * 3.0,
                                                      speed_controller_input_limit);
   // ADEBUG << "speed_controller_input_limited: " << speed_controller_input_limited;
   double acceleration_cmd_closeloop = 
@@ -127,8 +136,41 @@ bool LonController::ComputeControlCommand(
 
   ADEBUG << "a_ff: " << acceleration_feedforward;
 
+  // 位置控制补偿
+  double station_error = debug->mpc_s_error();
+  double station_dead_threshold = 1.0;
+  if (fabs(station_error) <= station_dead_threshold) {
+    station_error = 0.0;
+  } else {
+    if (station_error > 0) {
+      station_error = station_error - station_dead_threshold;
+    } else {
+      station_error = station_error + station_dead_threshold;
+    }
+  }
+
+  const double kStation = 0.2;
+  double a_staion_comp = kStation * station_error;
+  a_staion_comp = std::min(a_staion_comp, 0.0);
+  ADEBUG << "a_staion_comp: " << a_staion_comp;
+
+  // 速度控制补偿
+  double speed_error = debug->speed_error();
+  const double kSpeed =
+      (pnc::TruckStateProvider::speed() <= 40.0 / 3.6) ? 0.2 : 0.4;
+  double a_speed_comp = kSpeed * speed_error;
+  a_speed_comp = std::min(a_speed_comp, 0.0);
+  if (acceleration_feedforward >= 0) {
+    a_speed_comp = std::max(a_speed_comp, 0.0);
+  } else {
+    a_speed_comp = std::min(a_speed_comp, 0.0);
+  }
+  ADEBUG << "a_speed_comp: " << a_speed_comp;
+
   // 3.5 加速度总输出
-  double acceleration_cmd = acceleration_cmd_closeloop + acceleration_feedforward;
+  double acceleration_cmd = acceleration_cmd_closeloop +
+                            acceleration_feedforward + a_staion_comp +
+                            a_speed_comp;
 
   AINFO << "a_cmd: " << acceleration_cmd;
 

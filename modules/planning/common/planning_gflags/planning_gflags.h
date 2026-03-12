@@ -163,6 +163,9 @@ DECLARE_double(longitudinal_range_oncoming_vehicle);
 // l4牌照考试
 DECLARE_bool(is_l4_licence_test);
 
+// speed decider and planning
+DECLARE_uint64(speed_control_horizon);
+
 } // namespace planning
 } // namesapce deepway
 

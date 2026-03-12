@@ -17,6 +17,7 @@
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include "common/util/coordinate.h"
 #include "common/gflags/global_gflags.h"
+#include "common/alarm.h"
 
 namespace deepway {
 namespace planning {
@@ -97,6 +98,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     is_acc_invalid_ = true;
     ADEBUG << "accelerate is invalid !!!";
   }
+  
 
   steer_angle_ = info_.steer_info().steer_angle_actual();
   is_valided_ = true;
@@ -543,10 +545,16 @@ void LeadVehicle::set_prediction_trajectory() {
     if (i == 0) {
       prediction_trajectroy_[i].set_s(0.0);
     } else {
+      double delta_s = std::hypot(x - prediction_trajectroy_[i - 1].x(),
+                                  y - prediction_trajectroy_[i - 1].y());
+      constexpr double kMaxDeltaS = 200.0 / 3.6 * 0.1;
+      if (delta_s > kMaxDeltaS) {
+        Alarm::Instance()->AddErrorType(ErrorType::kLeadVehicleFromEMError);
+        AERROR << "Prediction speed trj of lv is too fast.";
+      }
+
       prediction_trajectroy_[i].set_s(
-          prediction_trajectroy_[i - 1].s() +
-          std::hypot(x - prediction_trajectroy_[i - 1].x(),
-                     y - prediction_trajectroy_[i - 1].y()));
+          prediction_trajectroy_[i - 1].s() + delta_s);
     }
 
     point.set_x(info_.prediction_trajectory()[i].path_point().x());
@@ -1445,7 +1453,7 @@ bool LeadVehicle::GenerateReferencePoints(
 
   smoothed_path_points->clear();
   std::vector<double> s_vec, x_vec, y_vec;
-  double sampled_end_s;
+  double sampled_end_s = 0.0;
   double seg_length = 5.0;
   double weight_position = 0.01;
   ChangeFitParams(&weight_position, &seg_length);
@@ -1466,6 +1474,12 @@ bool LeadVehicle::GenerateReferencePoints(
         return false;
       }
     }
+  }
+
+  if (sampled_end_s > 500.0) {
+    AERROR << "Lead vehicle trajectory sample error.";
+    Alarm::Instance()->AddErrorType(ErrorType::kLeadVehicleInPlnningError);
+    return false;
   }
 
   Eigen::Map<Eigen::VectorXd> s_data(s_vec.data(), s_vec.size());

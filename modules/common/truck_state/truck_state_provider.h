@@ -61,6 +61,7 @@ class TruckStateProvider {
   static const double GetMaxAcceleration();
   static const double GetMaxDeceleration();
 
+  static bool UpdateMaxAcceleration(const double value);
   static bool UpdateMaxDeceleration(const double value);
 
   static bool UpdateVehicleMass(const double mass);
@@ -97,7 +98,8 @@ class TruckStateProvider {
   static LocalizePose last_localize_pose_;
   static Interpolation2D acceleration_capacity_scheduler_;
 
-  static double max_deceleration_;
+  static double max_acceleration_;
+  static double max_deceleration_; 
 
   DISALLOW_COPY_AND_ASSIGN(TruckStateProvider)
 };

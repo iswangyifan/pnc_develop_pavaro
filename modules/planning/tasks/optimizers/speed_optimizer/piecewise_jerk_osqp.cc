@@ -6,6 +6,7 @@
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -61,7 +62,7 @@ void PiecewiseJerkOSQP::CalculateKernelAndOffset(
 
   // s(i)^2 * weight_s_ref_
   for (int i = 0; i < n; i++) {
-    if (!terminal_constraints_flag_ || i != n - 1) {
+    if (!terminal_constraints_flag_ || i != FLAGS_speed_control_horizon) {
       columns[i].emplace_back(
           i, weight_s_ref_ / (scale_factor_[0] * scale_factor_[0]));
     } else {
@@ -74,7 +75,7 @@ void PiecewiseJerkOSQP::CalculateKernelAndOffset(
 
   // s(i)'^2 * (weight_a_c_ * kappa_ref_(i) + weight_ds_ref_)
   for (int i = 0; i < n; i++) {
-    if (!terminal_constraints_flag_ || i != n - 1) {
+    if (!terminal_constraints_flag_ || i != FLAGS_speed_control_horizon) {
       columns[n + i].emplace_back(
           n + i, (weight_a_c_ * std::fabs(kappa_ref_[i]) + weight_ds_ref_) /
                     (scale_factor_[1] * scale_factor_[1]));
@@ -143,7 +144,7 @@ void PiecewiseJerkOSQP::CalculateKernelAndOffset(
 
   q->resize(num_of_variables, 0.0);
   for (int i = 0; i < n; i++) {
-    if (!terminal_constraints_flag_ || i != n - 1) {
+    if (!terminal_constraints_flag_ || i != FLAGS_speed_control_horizon) {
       q->at(i) = -2.0 * weight_s_ref_ * s_ref_[i] / scale_factor_[0];  // s(i)
       q->at(n + i) =
         -2.0 * weight_ds_ref_ * ds_ref_[i] / scale_factor_[1];  // s(i)'

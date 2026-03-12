@@ -15,6 +15,7 @@
 #include "patterns/pattern_fsm.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include <iomanip>
+#include "common/util/truck_helper.h"
 
 namespace deepway {
 namespace planning {
@@ -139,7 +140,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
-      if (CheckSpaceByDirection(frame)) {
+      if (CheckSpaceByDirection(frame) &&
+          CheckLateralSpaceByCurRefLine()) {
         space_satisfied_counter_++;
       } else {
         space_satisfied_counter_ = 0;
@@ -1796,6 +1798,172 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
   return true;
 }
 
+bool LaneDecider::CheckLateralSpaceByCurRefLine() {
+  if (cur_reference_line_info_ == nullptr) {
+    return true;
+  }
+  if (pre_desision_direction_ == LaneChangeDirection::FORWARD) {
+    return true;
+  }
+  const auto obstacles_on_cur_lane =
+      cur_reference_line_info_->path_decision()->obstacles().Items();
+
+  double lon_buffer = 3.0;
+  double ego_front_end_s =
+      cur_reference_line_info_->tractor_sl_boundary().end_s() + lon_buffer;
+  double ego_back_end_s =
+      cur_reference_line_info_->tractor_sl_boundary().start_s() - lon_buffer;
+  double ego_start_l =
+      cur_reference_line_info_->tractor_sl_boundary().start_l();
+  double ego_end_l = cur_reference_line_info_->tractor_sl_boundary().end_l();
+
+  if (cur_reference_line_info_->trailer_sl_boundary_vailed()) {
+    ego_start_l = std::min(
+        ego_start_l, cur_reference_line_info_->trailer_sl_boundary().start_l());
+    ego_end_l = std::max(
+        ego_end_l, cur_reference_line_info_->trailer_sl_boundary().end_l());
+    ego_back_end_s =
+        cur_reference_line_info_->trailer_sl_boundary().start_s() - lon_buffer;
+  }
+
+  double lateral_buffer = 4.0;
+  bool is_safe = true;
+  for (const auto obstacle : obstacles_on_cur_lane) {
+    SLBoundary obst_sl_boundary = obstacle->sl_boundary();
+    if (obst_sl_boundary.start_s() > ego_front_end_s ||
+        obst_sl_boundary.end_s() < ego_back_end_s) {
+      continue;
+    }
+    if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
+      if (obst_sl_boundary.end_l() > ego_end_l &&
+          obst_sl_boundary.start_l() < ego_end_l + lateral_buffer) {
+        is_safe = false;
+        ADEBUG << "left obstacle exists, not safe";
+        break;
+      }
+    }
+    if (pre_desision_direction_ == LaneChangeDirection::RIGHT) {
+      if (obst_sl_boundary.start_l() < ego_start_l &&
+          obst_sl_boundary.end_l() > ego_start_l - lateral_buffer) {
+        is_safe = false;
+        ADEBUG << "right obstacle exists, not safe";
+        break;
+      }
+    }
+  }
+  return is_safe;
+}
+
+bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
+  if (cur_reference_line_info_ == nullptr) {
+    return true;
+  }
+  if (direction.empty()) {
+    return true;
+  }
+  const auto obstacles_on_cur_lane =
+      cur_reference_line_info_->path_decision()->obstacles().Items();
+
+  double lon_buffer = 5.0;
+  double ego_front_end_s =
+      cur_reference_line_info_->tractor_sl_boundary().end_s() + lon_buffer;
+  double ego_back_end_s =
+      cur_reference_line_info_->tractor_sl_boundary().start_s() - lon_buffer;
+  double ego_start_l =
+      cur_reference_line_info_->tractor_sl_boundary().start_l();
+  double ego_end_l = cur_reference_line_info_->tractor_sl_boundary().end_l();
+
+  if (cur_reference_line_info_->trailer_sl_boundary_vailed()) {
+    ego_start_l = std::min(
+        ego_start_l, cur_reference_line_info_->trailer_sl_boundary().start_l());
+    ego_end_l = std::max(
+        ego_end_l, cur_reference_line_info_->trailer_sl_boundary().end_l());
+    ego_back_end_s =
+        cur_reference_line_info_->trailer_sl_boundary().start_s() - lon_buffer;
+  }
+
+  double lateral_buffer = 4.0;
+  bool is_safe = true;
+  for (const auto obstacle : obstacles_on_cur_lane) {
+    SLBoundary obst_sl_boundary = obstacle->sl_boundary();
+    if (obstacle->is_static()) {
+      continue;
+    }
+    if (obst_sl_boundary.start_s() > ego_front_end_s ||
+        obst_sl_boundary.end_s() < ego_back_end_s) {
+      continue;
+    }
+    if (direction == "left") {
+      if (obst_sl_boundary.end_l() > ego_end_l &&
+          obst_sl_boundary.start_l() < ego_end_l + lateral_buffer) {
+        is_safe = false;
+        ADEBUG << "left obstacle exists, not safe";
+        break;
+      }
+    }
+    if (direction == "right") {
+      if (obst_sl_boundary.start_l() < ego_start_l &&
+          obst_sl_boundary.end_l() > ego_start_l - lateral_buffer) {
+        is_safe = false;
+        ADEBUG << "right obstacle exists, not safe";
+        break;
+      }
+    }
+  }
+  return is_safe;
+}
+
+bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
+  if (cur_reference_line_info_ == nullptr) {
+    return true;
+  }
+
+  const auto& leader_reference_line_info =
+      frame->GetPlatoonLeaderReferenceLineInfo();
+  if (leader_reference_line_info == nullptr) {
+    return false;
+  }
+  const auto obstacles =
+      leader_reference_line_info->path_decision()->obstacles().Items();
+
+  double ego_speed = frame->planning_start_point().v();
+
+  pnc::SLPoint truck_sl;
+  leader_reference_line_info->reference_line().XYToSL(plannig_start_point_,
+                                                      &truck_sl);
+
+  if (std::fabs(truck_sl.l()) < 1.0) {
+    return true;
+  }
+
+  double init_s = truck_sl.s();
+  constexpr double dt = 0.2;
+  constexpr double horizon = 4.0;
+  constexpr double length_extend = 4.0;
+  constexpr double width_extend = 2.0;
+
+  for (double t = 0.0; t < horizon; t += dt) {
+    double cur_s = init_s + ego_speed * t;
+    pnc::PathPoint ego_pt =
+        leader_reference_line_info->reference_line().GetReferencePoint(cur_s);
+    pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+                             ? pnc::TruckHelper::TractorTrailerBox(ego_pt)
+                             : pnc::TruckHelper::TractorBox(ego_pt);
+    for (const auto obstacle : obstacles) {
+      if (obstacle->is_static()) {
+        continue;
+      }
+      pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(t);
+      obst_box.Extend(length_extend, width_extend);
+      if (ego_box.IsOverlap(obst_box)) {
+        ADEBUG << "not safe at time " << t << ", obst id: " << obstacle->id();
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool LaneDecider::PreDecisionForPullOver(LaneChangeDirection* const direction) {
   const auto& emergency_pull_over_status =
       internal_->planning_status().emergency_pull_over_status();
@@ -1993,6 +2161,9 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
           leader_iter == reference_line_infos.end()) {
         prioritize_follow_leader_ = true;
       }
+      // if (leader_target_lane_id_ == ego_lane_id) {
+      //   prioritize_follow_leader_ = false;
+      // }
       pre_desision_direction_ = LaneChangeDirection::FORWARD;
     }
     ADEBUG << "leader lane change, pre_desision_direction_ = ";
@@ -2022,6 +2193,15 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
       ADEBUG
           << "leader not lane change, in same lane, pre_desision_direction_ = ";
       DirectionDebugLog(pre_desision_direction_);
+    }
+  }
+
+  if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
+      prioritize_follow_leader_) {
+    if (!CheckFollowLeaderTrajSafety(frame)) {
+      ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
+                "false";
+      prioritize_follow_leader_ = false;
     }
   }
   return true;
