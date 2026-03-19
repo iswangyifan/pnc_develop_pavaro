@@ -810,7 +810,8 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
     } else {
       enter_full_stop_count_ = 0;
     }
-    if (enter_full_stop_count_ > config_.enter_full_stop_threshold()) {
+    if (enter_full_stop_count_ > config_.enter_full_stop_threshold() &&
+        pnc::TruckStateProvider::speed() <= 1.0 / 3.6) {
       full_stop_ = true;
       enter_full_stop_count_ = 0;
     }
