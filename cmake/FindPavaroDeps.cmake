@@ -3,22 +3,16 @@
 # Supports: Boost, Eigen3, yaml-cpp, osqp, absl, glog, gflags
 
 function(find_pavaro_dependency dep_name)
-    message(STATUS "DEBUG: find_pavaro_dependency(${dep_name})")
-    message(STATUS "DEBUG: ENV{PROJECT_LOCAL_THRLIB}=$ENV{PROJECT_LOCAL_THRLIB}")
-    message(STATUS "DEBUG: ENV{TARGET_DESTDIR}=$ENV{TARGET_DESTDIR}")
 
     cmake_parse_arguments(ARG "REQUIRED" "" "" ${ARGN})
 
     # Try standard find_package first (without REQUIRED so we can fallback)
     # Pass unparsed arguments (like COMPONENTS)
     find_package(${dep_name} ${ARG_UNPARSED_ARGUMENTS} QUIET)
-    message(STATUS "DEBUG: After find_package, ${dep_name}_FOUND=${${dep_name}_FOUND}")
 
     # If not found, try to find in sysroot/thirdparty if we are cross-compiling or in standalone mode
     if(NOT ${dep_name}_FOUND)
-        message(STATUS "DEBUG: ${dep_name} not found via standard find_package")
         if(DEFINED ENV{PROJECT_LOCAL_THRLIB} AND DEFINED ENV{TARGET_DESTDIR})
-             message(STATUS "DEBUG: Environment variables defined")
              set(THIRDPARTY_DIR "$ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}")
 
              if(dep_name STREQUAL "yaml-cpp")
@@ -57,11 +51,9 @@ function(find_pavaro_dependency dep_name)
                  find_package(Eigen3 QUIET NO_DEFAULT_PATH PATHS "${THIRDPARTY_DIR}/eigen3")
              elseif(dep_name STREQUAL "Boost")
                  # Fallback for Boost in sysroot
-                 message(STATUS "DEBUG: TARGET_DESTDIR=$ENV{TARGET_DESTDIR}")
                  if(NOT DEFINED CMAKE_SYSROOT OR CMAKE_SYSROOT STREQUAL "")
                      if("$ENV{TARGET_DESTDIR}" MATCHES "j6m")
                          set(CMAKE_SYSROOT "/opt/aarch64-cross-system/aarch64-buildroot-linux-gnu/sysroot")
-                         message(STATUS "DEBUG: Set CMAKE_SYSROOT to ${CMAKE_SYSROOT}")
                      endif()
                  endif()
 
@@ -87,7 +79,6 @@ function(find_pavaro_dependency dep_name)
     endif()
 
     # Export variables to parent scope if found
-    message(STATUS "DEBUG: Before final check, ${dep_name}_FOUND=${${dep_name}_FOUND}")
     if(${${dep_name}_FOUND})
         if(DEFINED ${dep_name}_INCLUDE_DIRS)
             set(${dep_name}_INCLUDE_DIRS ${${dep_name}_INCLUDE_DIRS} PARENT_SCOPE)
@@ -96,7 +87,6 @@ function(find_pavaro_dependency dep_name)
             set(${dep_name}_LIBRARIES ${${dep_name}_LIBRARIES} PARENT_SCOPE)
         endif()
     else()
-        message(STATUS "DEBUG: Entering else block for ${dep_name}")
         if(ARG_REQUIRED)
             message(FATAL_ERROR "Could NOT find ${dep_name} (required)")
         endif()
