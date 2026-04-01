@@ -222,7 +222,7 @@ bool DebugTool::Init(const std::string& mode) {
         std::bind(&DebugTool::MarkerTimerCallback, this));
 */
     auto timer_task = ::apollo::os::computing::Timer::Instance()->AddTask(
-          [this] {this->MarkerTimerCallback();}, nullptr, std::chrono::milliseconds(20));
+          [this] {this->MarkerTimerCallback();}, _node, std::chrono::milliseconds(20));
     if (timer_task != nullptr) {
         timer_task->set_name("MarkerTimerCallback");
         debug_tool_timer_id = timer_task->id();
