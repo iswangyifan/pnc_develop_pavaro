@@ -10,14 +10,32 @@ include(${CMAKE_INTERFACE_CONFIG_DIR}/Protobuf.cmake)
 #file(GLOB PROTO_FILES ${CMAKE_CURRENT_SOURCE_DIR}/*.proto)
 #PROTOBUF_GENERATE_CPP(${CMAKE_CURRENT_BINARY_DIR} proto_srcs proto_hdrs "${PROTO_FILES}")
 
-set(PROTOBUF_IMPORT_DIRS 
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${PAVARO_BASE_PROTO}
-)
+if(NOT DEFINED ALGORITHM)
+    # Standalone build - use downloaded dependencies
+    set(ABS_THRLIB_DIR "$ENV{PROJECT_LOCAL_THRLIB}")
+    set(ABS_DEST_DIR "$ENV{TARGET_DESTDIR}")
+    set(PROTOBUF_IMPORT_DIRS
+        ${CMAKE_CURRENT_SOURCE_DIR}/
+        ${ABS_THRLIB_DIR}/${ABS_DEST_DIR}/interface/common_msgs/proto
+        ${ABS_THRLIB_DIR}/${ABS_DEST_DIR}/apollo/proto
+    )
+else()
+    # Workspace build - use workspace paths
+    set(PROTOBUF_IMPORT_DIRS
+        ${CMAKE_CURRENT_SOURCE_DIR}/
+        ${ALGORITHM}/interface/modules/interface_msgs
+        ${PAVARO_BASE_PROTO}
+    )
+endif()
 FILE(GLOB proto_files "${CMAKE_CURRENT_SOURCE_DIR}/*.proto")
 message(STATUS "proto_files in ${proto_files}")
 set(relative_path "")
 PROTOBUF_GENERATE_CPP_ROS("${CMAKE_CURRENT_BINARY_DIR}" "${relative_path}" proto_srcs proto_hdrs "${proto_files}")
+
+#FILE(GLOB proto_files "${CMAKE_CURRENT_SOURCE_DIR}/*.proto")
+#message(STATUS "proto_files in ${proto_files}")
+#set(relative_path "")
+#PROTOBUF_GENERATE_CPP_ROS("${CMAKE_CURRENT_BINARY_DIR}" "${relative_path}" proto_srcs proto_hdrs "${proto_files}")
 
 include_directories(
   ${ROS2_PROTO_MSG}

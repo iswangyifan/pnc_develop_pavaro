@@ -27,6 +27,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
 # set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=undefined")
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=unused-parameter")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-local-addr")
+include(${CMAKE_INTERFACE_CONFIG_DIR}/Pavaro.cmake)
 
 #find_package(ament_cmake_auto REQUIRED)
 find_package(glog REQUIRED)
@@ -88,7 +89,7 @@ include_directories(${Python3_INCLUDE_DIRS})
 #)
 #add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
 
-set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../)
+set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../)
 
 include_directories(
         ${ROS2_PROTO_MSG}
@@ -99,7 +100,9 @@ include_directories(
         ${TOP_PNC_CMAKE_BINARY_DIR}
         ${TOP_SWCS_SOURCE_DIR}/common/tf2/include
         ${TOP_SWCS_SOURCE_DIR}/common/tf2_ros/include
-        ${TOP_PNC_CMAKE_SOURCE_DIR}/build-special/proto)
+        ${PNC_SOURCE_DIR}/build-special/proto
+        ${PNC_SOURCE_DIR}
+        ${PNC_BINARY_DIR}/simulator/proto)
 
 link_directories(
     ${ROS2_PROTO_MSG}/geometry_msgs
@@ -113,7 +116,7 @@ link_directories(
     ${ROS2_PROTO_MSG}/planning_msgs
     ${ROS2_PROTO_MSG}/routing_msgs
     ${TOP_PNC_CMAKE_BINARY_DIR}/common
-    ${TOP_PNC_CMAKE_BINARY_DIR}/simulator/proto
+    ${PNC_BINSRY_DIR}/simulator/proto
 )
 set(dependencies
        geometry_msgs
@@ -235,16 +238,16 @@ target_link_libraries(planning_debug_tool_component
 #        calibration_msgs
 #)
 
-add_library(control_debug_tool_component SHARED
-        control_debug/control_debug_tool.cpp
-)
+#add_library(control_debug_tool_component SHARED
+#        control_debug/control_debug_tool.cpp
+#)
 
-target_link_libraries(control_debug_tool_component
-        ${Protobuf_LIBRARIES}
-        ${dependencies}
-        glog::glog
-        Python3::Python
-)
+#target_link_libraries(control_debug_tool_component
+#        ${Protobuf_LIBRARIES}
+#        ${dependencies}
+#        glog::glog
+#        Python3::Python
+#)
 
 #ament_target_dependencies(control_debug_tool_component
 #        rclcpp
@@ -281,8 +284,8 @@ install(TARGETS planning_debug_tool_component
         LIBRARY DESTINATION lib
         RUNTIME DESTINATION lib)
 
-install(TARGETS control_debug_tool_component
-        DESTINATION
-        ARCHIVE DESTINATION lib
-        LIBRARY DESTINATION lib
-        RUNTIME DESTINATION lib)
+#install(TARGETS control_debug_tool_component
+#        DESTINATION
+#        ARCHIVE DESTINATION lib
+#        LIBRARY DESTINATION lib
+#        RUNTIME DESTINATION lib)

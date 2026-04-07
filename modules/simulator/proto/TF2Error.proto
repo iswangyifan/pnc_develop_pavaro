@@ -1,0 +1,16 @@
+syntax = "proto2";
+
+package tf2_msgs.msg;
+
+message TF2Error {
+optional uint32 NO_ERROR = 1;
+optional uint32 LOOKUP_ERROR = 2;
+optional uint32 CONNECTIVITY_ERROR = 3;
+optional uint32 EXTRAPOLATION_ERROR = 4;
+optional uint32 INVALID_ARGUMENT_ERROR = 5;
+optional uint32 TIMEOUT_ERROR = 6;
+optional uint32 TRANSFORM_ERROR = 7;
+
+optional uint32 error = 8;
+optional string error_string = 9;
+}

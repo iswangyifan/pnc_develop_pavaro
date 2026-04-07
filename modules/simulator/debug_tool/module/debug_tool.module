@@ -1,0 +1,14 @@
+library : "libplanning_debug_tool_component.so"
+component {
+    name : "debug_tool"
+    class_name : "deepway::simulator::planning::DebugTool"
+    config : "conf/debug_tool"
+    log {
+        name : "DEBUG_TOOL"
+        level : INFO
+        filesink : true
+    }
+    sched {
+        group : "debug_tool"
+    }
+}
