@@ -28,6 +28,7 @@
   <build_depend>platoon_control_msgs</build_depend>
   
   <depend>logutility</depend>
+  <depend>guard_alarm_reporter</depend>
   <depend>rclcpp_components</depend>
   <depend>calibration_msgs</depend>
   <exec_depend>rclcpp</exec_depend>
@@ -47,6 +48,7 @@
   <exec_depend>chassis_msgs</exec_depend>
   <exec_depend>routing_msgs</exec_depend>
   <exec_depend>platoon_control_msgs</exec_depend>
+  <exec_depend>safety_msgs</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

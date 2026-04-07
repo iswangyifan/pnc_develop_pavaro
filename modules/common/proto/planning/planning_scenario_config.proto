@@ -40,3 +40,9 @@ message AdaptiveCruiseScenarioConfig {
 message InteractiveScenarioConfig {
 
 }
+
+message PlatoonTollGateScenarioConfig {
+  optional double max_stop_deceleration = 1 [default = 2.0];
+  optional double stop_distance = 2 [default = 0.0];
+  optional double target_creep_speed = 3 [default = 1.0];
+}

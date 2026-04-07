@@ -12,7 +12,7 @@
 #include "pnc_map/data_pool.h"
 #include "common/file/file.h"
 #include "common/time/time.h"
-#include "common/alarm.h"
+#include "common/alarm/alarm.h"
 #include "common/gflags/global_gflags.h"
 #include "platoon/lead_vehicle.h"
 
@@ -67,37 +67,31 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
       bool is_right_turn_lane = IsRightTurnLane(lane_info);
       bool is_u_turn_lane = IsUTurnLane(lane_info);
-      ADEBUG << "Cost Time of 1111: " << ((pnc::Time::NowInSeconds() - start) * 1000.0) << "ms";
 
       // get side lane marks
       if (!GetLaneMarkbyId(left_lane_mark_id, em_lanes->lane_mark(), &left_lane_mark_)) {
         AERROR << "Lane " << lane_id << " get left lanemark failed.";
         continue;
       }
-      ADEBUG << "Cost Time of 22222: " << ((pnc::Time::NowInSeconds() - start) * 1000.0) << "ms";
 
       if (!GetLaneMarkbyId(right_lane_mark_id, em_lanes->lane_mark(), &right_lane_mark_)) {
         AERROR << "Lane " << lane_id << " get right lanemark failed.";
         continue;
       }
-      ADEBUG << "Cost Time of 3333: " << ((pnc::Time::NowInSeconds() - start) * 1000.0) << "ms";
 
       std::vector<PathPoint> path_points;
       if (!ConstructPathPoints(lane_info.pts_center(), &path_points)) {
         AERROR << "Construct path points failed.";
         continue;
       }
-      ADEBUG << "Cost Time of 4444: " << ((pnc::Time::NowInSeconds() - start) * 1000.0) << "ms";
 
       if (config_.enable_pose_correction() && !FLAGS_use_utm_coordinate) {
         TransformCoordinate(&path_points);
       }
-      ADEBUG << "Cost Time of 5555: " << ((pnc::Time::NowInSeconds() - start) * 1000.0) << "ms";
 
       if (config_.enable_smooth()) {
         bool status = false;
         status = SmoothRefrenceLine(is_right_turn_lane, is_u_turn_lane, &path_points);
-        ADEBUG << "Cost Time of 6666: " << ((pnc::Time::NowInSeconds() - start) * 1000.0) << "ms";
         if (!status) {
           AERROR << "PolynomialCurve Reference Line smoother failed.";
           continue;
@@ -106,7 +100,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
         if (config_.pp_config().enable()) {
           FLAGS_enable_restrict_kappa_path_optimization = false;
           status = PurePursuitController::Instance()->Track(&path_points);
-          ADEBUG << "Cost Time of 77777: " << ((pnc::Time::NowInSeconds() - start) * 1000.0) << "ms";
         } else {
           FLAGS_enable_restrict_kappa_path_optimization = true;
         }
@@ -120,7 +113,6 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
       SetLaneProperties(routing, lane_info, em_lanes->lane_info(),
                         &reference_line);
-      ADEBUG << "Cost Time of 888888: " << ((pnc::Time::NowInSeconds() - start) * 1000.0) << "ms";
 
       reference_lines->emplace_back(reference_line);
     }
@@ -132,13 +124,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
   } else if (reference_lines->size() != em_lanes->lane_info_size()) {
     Alarm::Instance()->AddErrorType(ErrorType::kHasReferenceLineFailed);
   }
-  
-  auto time1 = pnc::Time::NowInSeconds();
+
   topology_cognition_.Process(*reference_lines);
-
-  time_delay_ms_ = (pnc::Time::NowInSeconds() - time1) * 1000.0;
-  ADEBUG << "Cost Time of topology_cognition_ is: " << time_delay_ms_ << "ms";
-
 
   time_delay_ms_ = (pnc::Time::NowInSeconds() - start) * 1000.0;
   ADEBUG << "Cost Time of Reference Line Provider is: " << time_delay_ms_ << "ms";
@@ -415,13 +402,12 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
   }
 
   std::vector<double> s_vec, x_vec, y_vec;
-  AINFO << "===> 111";
   SmoothPointsSample(
       *path_points, 
       is_right_turn_lane, 
       is_u_turn_lane, 
       &s_vec, &x_vec, &y_vec);
-  AINFO << "===> 222";
+
   Eigen::Map<Eigen::VectorXd> s_data(s_vec.data(), s_vec.size());
   Eigen::Map<Eigen::VectorXd> x_data(x_vec.data(), x_vec.size());
   Eigen::Map<Eigen::VectorXd> y_data(y_vec.data(), y_vec.size());
@@ -435,36 +421,22 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
       !is_right_turn_lane && !is_u_turn_lane) {
     weight_position = 0.0001;
   }
-  AINFO << "===> s_vec";
-  for (int i = 0; i < s_vec.size(); ++i) {
-    AINFO << s_vec[i] << " ";
-  }
-    AINFO << "===> x_vec";
-  for (int i = 0; i < x_vec.size(); ++i) {
-    AINFO << x_vec[i] << " ";
-  }
-    AINFO << "===> y_vec";
-  for (int i = 0; i < y_vec.size(); ++i) {
-    AINFO << y_vec[i] << " ";
-  }
-AINFO << "===> 3333";
+
   pnc::CubicSplineSmoother spline_xs, spline_ys;
   spline_xs.Init(s_data, x_data, weight_position);
   spline_ys.Init(s_data, y_data, weight_position);
-AINFO << "===> 44444";
+
   std::vector<PathPoint> smoothed_path_points;
   pnc::PathPoint path_point;
   double s_max = s_vec.back();
   if (config_.pp_config().enable()) {
     s_max += config_.pp_config().lookahead_distance();
   }
-  AERROR  << "sample points size: " << x_vec.size();
-  AERROR  << "sample ssss: " << s_vec.front() << ", " << s_max;
   for (double s = s_vec.front(); s <= s_max; s += config_.resolution()) {
     ConstructPointFromSpline(s, &spline_xs, &spline_ys, &path_point);
     smoothed_path_points.push_back(path_point);
   }
- AINFO << "===> 55555";
+
   *path_points = smoothed_path_points;
   return true;
 }

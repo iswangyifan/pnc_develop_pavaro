@@ -69,6 +69,11 @@ class Planning {
 
   bool IsHNPStatuReady();
 
+  void CalStitherInfo(
+    const std::vector<pnc::TrajectoryPoint>& stitching_trajectory);
+
+  void CalFollowVehicleID();
+
  private:
   uint32_t sequence_num_ = 0;
   PlanningConfig config_;
@@ -79,7 +84,8 @@ class Planning {
   pnc::LocalizePose last_localize_pose_;
   
   PatternManager pattern_manager_;
-
+  StitcherInfo sticher_info_;
+  std::string follow_vehicle_id_ = "";
 };
 
 } // namespace planning

@@ -13,6 +13,7 @@ import "object_decision.proto";
 import "latency_stats.proto";
 import "parking_space.proto";
 import "platoon.proto";
+import "stitcher_info.proto";
 
 message ADCTrajectory {
   optional pnc.Header header = 1;
@@ -77,4 +78,10 @@ message ADCTrajectory {
   optional PlatooningStatus platooning_status = 27;
 
   optional IptsFunctionMode ipts_function_mode = 28;
+
+  repeated pnc.PathPoint path_point = 29;
+
+  optional StitcherInfo stitcher_info = 30;
+
+  optional string follow_vehicle_id = 31;
 }

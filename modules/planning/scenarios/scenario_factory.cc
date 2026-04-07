@@ -11,6 +11,7 @@
 #include "scenarios/platoon/platoon_scenario.h"
 #include "scenarios/interactive/interactive_scenario.h"
 #include "scenarios/vehicle_follow/vehicle_follow_scenario.h"
+#include "scenarios/platoon_toll_gate/platoon_toll_gate_scenario.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/logger/logger.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -53,6 +54,10 @@ std::unique_ptr<Scenario> ScenarioFactory::CreateScenario(
     case pnc::ScenarioType::VEHICLE_FOLLOW:
       ptr.reset(
           new VehicleFollowScenario(scenario_config_map_[scenario_type], internal));
+      break;
+    case pnc::ScenarioType::PLATOON_TOLL_GATE:
+      ptr.reset(
+          new PlatoonTollGateScenario(scenario_config_map_[scenario_type], internal));
       break;
     case pnc::ScenarioType::INTERACTIVE:
       ptr.reset(new InteractivaScenario(scenario_config_map_[scenario_type],
@@ -113,6 +118,12 @@ bool ScenarioFactory::RegisterScenarios() {
           FLAGS_scenario_integrated_cruise_config_file,
           &scenario_config_map_[pnc::ScenarioType::INTEGRATED_CRUISE])) {
     AERROR << "Register Scenario INTEGRATED_CRUISE ERROR.";
+    return false;
+  }
+  if (!Scenario::LoadConfig(
+          FLAGS_scenario_platoon_toll_gate_config_file,
+          &scenario_config_map_[pnc::ScenarioType::PLATOON_TOLL_GATE])) {
+    AERROR << "Register Scenario PLATOON_TOLL_GATE ERROR.";
     return false;
   }
   if (!Scenario::LoadConfig(

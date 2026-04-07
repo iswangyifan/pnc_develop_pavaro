@@ -6,7 +6,6 @@
 
 #include <iostream>
 #include <queue>
-#include <iomanip>
 
 #include "common/file/file.h"
 #include "common/logger/logger.h"
@@ -18,10 +17,12 @@
 #include "tasks/task_factory.h"
 #include "scenarios/scenario_factory.h"
 #include "pnc_map/data_pool.h"
-#include "common/alarm.h"
+#include "common/alarm/alarm.h"
+#include "common/alarm/alarm_reporter.h"
 #include "common/util/coordinate.h"
 #include "patterns/pattern_fsm.h"
 #include "platoon/lead_vehicle.h"
+#include "platoon/target_vehicle.h"
 #include "platoon/platoon_instruction.h"
 #include "common/gflags/global_gflags.h"
 #include "common/truck_config/truck_config_provider.h"
@@ -139,31 +140,26 @@ bool Planning::Process(const LocalView& local_view,
   if (!IsHNPStatuReady()) {
     LeadVehicle::Instance()->reset();
   }
-  AINFO << "=== 0";
   if (local_view_.platoon_state->vehicle_pos() != 0) {
     LeadVehicle::Instance()->UpdateInfo(start_timestamp,
                                         *local_view_.lead_vehicles,
                                         *local_view_.platoon_state);
-    AINFO << "=== 1";
   } else {
     LeadVehicle::Instance()->reset();
-    AINFO << "=== 2";
   }
 
   PlatoonInstruction::Instance()->Update(
       *local_view_.platoon_state,
       *local_view_.lead_vehicles);
   // Pattern Fsm and Platton Fsm
-  AINFO << "=== 3";
   PatternFsm::Instance()->Update(*local_view_.platoon_state,
                                  *local_view_.lead_vehicles);
-  AINFO << "=== 4";
+
   //TODO(mpt): reference line and scenario are irrelevant
   // reference line and route are relevant
   std::list<ReferenceLine> reference_lines;
   status = reference_line_provider_ptr_->CreateReferenceLines(
       local_view_.routing, local_view_.em_lanes, &reference_lines);
-  AINFO << "=== 5";
   if (!status) {
     AERROR << "Create Reference Lines Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
@@ -174,21 +170,23 @@ bool Planning::Process(const LocalView& local_view,
 
   frame_->Init(start_timestamp, truck_state,
                reference_lines, local_view_, internal_, is_replan, &stitching_trajectory);
-  AINFO << "=== 6";
+
   // if (frame_->nearest_stop_line_distance() < 40.0) {
   //   PlatoonInstruction::Instance()->modify_safe_following_distance(6.0);
   // }
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
-  AINFO << "=== 7";
+
   if (status) {
+    // update stitcher info just when plan successfully, before update msg stitcher info
+    CalStitherInfo(stitching_trajectory);
+    CalFollowVehicleID();
+
     FillPlanningPb(is_replan, replan_reason, ptr_trajectory_pb);
     internal_->mutable_last_planning_status()->CopyFrom(
         internal_->planning_status());
     internal_->set_fallback_counter(0);
-    AINFO << "=== 8";
   } else {
     GenerateFallbackTrajectory(ptr_trajectory_pb);
-    AINFO << "=== 9";
   }
   AERROR << "LOG ERROR: " << Alarm::Instance()->GetErrorString();
   return true;
@@ -443,6 +441,7 @@ bool Planning::Plan(
 void Planning::FillPlanningPb(const bool replan,
                               const std::string& replan_reason,
                               ADCTrajectory* const ptr_trajectory_pb) {
+  AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
   double start_time = ptr_trajectory_pb->header().timestamp_sec();
   FillHeader(ptr_trajectory_pb);
   // modify trajectory relative time due to the timestamp change in header
@@ -577,6 +576,16 @@ void Planning::FillPlanningPb(const bool replan,
 
   ptr_trajectory_pb->set_error_code(
     static_cast<uint64_t>(Alarm::Instance()->error_code()));
+  
+  ptr_trajectory_pb->mutable_path_point()->Clear();
+  if (best_reference_line_info) {
+    const auto& planned_path = best_reference_line_info->path_data().planned_path();
+    ptr_trajectory_pb->mutable_path_point()->CopyFrom(
+        {planned_path.begin(), planned_path.end()});
+  }
+  ptr_trajectory_pb->mutable_stitcher_info()->CopyFrom(sticher_info_);
+
+  ptr_trajectory_pb->set_follow_vehicle_id(follow_vehicle_id_);
 }
 
 void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
@@ -923,6 +932,10 @@ void Planning::FillIptsFunctionMode(ADCTrajectory* const ptr_trajectory_pb) {
                  pnc::ScenarioType::EMERGENCY_PULL_OVER) {
     ptr_trajectory_pb->set_ipts_function_mode(
         planning::IptsFunctionMode::IPTS_MRC_MODE);
+  } else if (scenario_status.scenario_type() ==
+             pnc::ScenarioType::PLATOON_TOLL_GATE) {
+    ptr_trajectory_pb->set_ipts_function_mode(
+        planning::IptsFunctionMode::IPTS_PLATOON_FOLLOW_MODE);
   }
   return;
 }
@@ -937,6 +950,11 @@ void Planning::FillScenarioStatus(ADCTrajectory* const ptr_trajectory_pb) {
 
 void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   FillHeader(ptr_trajectory_pb);
+
+  // 
+  ptr_trajectory_pb->clear_path_point();
+  ptr_trajectory_pb->mutable_stitcher_info()->CopyFrom(sticher_info_);
+  ptr_trajectory_pb->set_follow_vehicle_id(follow_vehicle_id_);
 
   auto platoon_status = internal_->planning_status().platooning_status();
   auto scenario_status = internal_->planning_status().scenario_status();
@@ -964,7 +982,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     FillIptsFunctionMode(ptr_trajectory_pb);
     FillScenarioStatus(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
-    static_cast<uint64_t>(Alarm::Instance()->error_code()));
+        static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, last trajectory is empty, estop.";
     return;
   }
@@ -984,7 +1002,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     FillIptsFunctionMode(ptr_trajectory_pb);
     FillScenarioStatus(ptr_trajectory_pb);
     ptr_trajectory_pb->set_error_code(
-    static_cast<uint64_t>(Alarm::Instance()->error_code()));
+        static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory, localize is unvalid, estop.";
     return;
   }
@@ -1123,6 +1141,34 @@ void Planning::TransformLastTrajForLocalStateChange(
       iter->mutable_path_point()->set_y(y);
       iter->mutable_path_point()->set_theta(theta);
     }
+  }
+}
+
+void Planning::CalStitherInfo(
+    const std::vector<pnc::TrajectoryPoint>& stitching_trajectory) {
+  sticher_info_.mutable_stitcher_point()->CopyFrom(stitching_trajectory.back());
+  sticher_info_.set_index(
+    static_cast<int>(stitching_trajectory.size() - 1));
+}
+
+void Planning::CalFollowVehicleID() {
+  const auto& scenario_status = internal_->planning_status().scenario_status();
+  if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON) {
+    if (scenario_status.stage_type() == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+      if (LeadVehicle::Instance()->is_valided()) {
+        follow_vehicle_id_ = LeadVehicle::Instance()->vehicle_id();
+      } else {
+        follow_vehicle_id_ = "-1";
+      }
+    } else {
+      follow_vehicle_id_ = "-1";
+    }
+  } else if (scenario_status.scenario_type() == pnc::ScenarioType::VEHICLE_FOLLOW) {
+    if (TargetVehicle::Instance()->has_target_vehicle()) {
+      follow_vehicle_id_ = TargetVehicle::Instance()->target_vehicle_obstacle()->id();
+    }
+  } else {
+    follow_vehicle_id_ = "-1";
   }
 }
 

@@ -477,7 +477,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       init_speed_ < 55.0 / 3.6 &&
       lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW &&
       !is_replan_ &&
-      !is_replan_delacy_) {
+      !is_replan_delacy_ &&
+      std::fabs(init_l - target_lateral_shift_) < 0.1 && 
+      std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI) {
     if (l_convergence_rate < 100.0) {
       l_convergence_rate = 500.0;
     }

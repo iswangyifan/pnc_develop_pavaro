@@ -115,17 +115,27 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
         has_stop_obs = true;
       }
     }
+  } else if (LeadVehicle::Instance()->is_valided() &&
+             LeadVehicle::Instance()->obstacle_ptr()->st_boundary().IsEmpty() &&
+             has_stop_obs) {
+        if (LeadVehicle::Instance()->brake_info().epb_status() ==
+            pnc::BrakeInfo::APPLIED ||
+        PatternFsm::Instance()->platoon_mode() == PlatoonMode::TAIL_DEPARTURE ||
+        PatternFsm::Instance()->platoon_mode() == PlatoonMode::TAIL_JOINING) {
+      ADEBUG << "Lead vehicle is stopped, and has a stopped obstacle";
+      has_final_stop_point = true;
+    }
   }
 
   // time counting
-  if (has_stop_obs && ego_is_stop) {
-    ego_start_counter_ = 0;
-    ego_stop_counter_ ++;
-    ego_final_point_stop_counter_ = 0;
-  } else if (has_final_stop_point && ego_is_stop){
+  if (has_final_stop_point && ego_is_stop) {
     ego_start_counter_ = 0;
     ego_stop_counter_ = 0;
-    ego_final_point_stop_counter_ ++;
+    ego_final_point_stop_counter_++;
+  } else if (has_stop_obs && ego_is_stop) {
+    ego_start_counter_ = 0;
+    ego_stop_counter_++;
+    ego_final_point_stop_counter_ = 0;
   } else {
     ego_start_counter_++;
     ego_stop_counter_ = 0;

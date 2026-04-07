@@ -4,7 +4,14 @@
 
 #include "tasks/lat_controller.h"
 
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
 #include <iostream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #include "common/control_gflags.h"
 #include "common/logger/logger.h"
@@ -15,6 +22,314 @@
 namespace deepway {
 namespace control {
 
+namespace {
+constexpr double kRadToSteerDeg = 57.3 * 24.8;
+constexpr double kCartesianMpcSteerWheelBoundDeg = 1000.0;
+
+std::string SerializeDoubleVector(const std::vector<double>& values,
+                                  const double scale = 1.0,
+                                  const int precision = 6) {
+  std::ostringstream oss;
+  oss << std::fixed << std::setprecision(precision);
+  for (size_t i = 0; i < values.size(); ++i) {
+    oss << values[i] * scale;
+    if (i + 1 < values.size()) {
+      oss << ';';
+    }
+  }
+  return oss.str();
+}
+
+std::string SerializeControlComponentVector(
+    const std::vector<double>& controls,
+    const int control_dim,
+    const int component_index,
+    const double scale = 1.0,
+    const int precision = 6) {
+  if (control_dim <= 0 || component_index < 0 || component_index >= control_dim) {
+    return "";
+  }
+  std::ostringstream oss;
+  oss << std::fixed << std::setprecision(precision);
+  bool first = true;
+  for (size_t i = static_cast<size_t>(component_index); i < controls.size();
+       i += static_cast<size_t>(control_dim)) {
+    if (!first) {
+      oss << ';';
+    }
+    first = false;
+    oss << controls[i] * scale;
+  }
+  return oss.str();
+}
+
+std::string SerializeVectorXdComponentVector(
+    const std::vector<Eigen::VectorXd>& values,
+    const int component_index,
+    const double scale = 1.0,
+    const int precision = 6) {
+  if (component_index < 0) {
+    return "";
+  }
+  std::ostringstream oss;
+  oss << std::fixed << std::setprecision(precision);
+  bool first = true;
+  for (const auto& vec : values) {
+    if (component_index >= vec.size()) {
+      continue;
+    }
+    if (!first) {
+      oss << ';';
+    }
+    first = false;
+    oss << vec(component_index) * scale;
+  }
+  return oss.str();
+}
+
+std::string SerializeTrajectoryPoints(
+    const std::vector<pnc::TrajectoryPoint>& points,
+    const int precision = 6) {
+  std::ostringstream oss;
+  oss << std::fixed << std::setprecision(precision);
+  for (size_t i = 0; i < points.size(); ++i) {
+    const auto& point = points[i];
+    oss << point.path_point().x() << '|'
+        << point.path_point().y() << '|'
+        << point.path_point().theta() << '|'
+        << point.path_point().kappa() << '|'
+        << point.v() << '|'
+        << point.relative_time();
+    if (i + 1 < points.size()) {
+      oss << ';';
+    }
+  }
+  return oss.str();
+}
+
+std::string SerializeTrajectoryPointsWithSpeedFloor(
+    const std::vector<pnc::TrajectoryPoint>& points,
+    const double speed_floor,
+    const int precision = 6) {
+  std::ostringstream oss;
+  oss << std::fixed << std::setprecision(precision);
+  for (size_t i = 0; i < points.size(); ++i) {
+    const auto& point = points[i];
+    oss << point.path_point().x() << '|'
+        << point.path_point().y() << '|'
+        << point.path_point().theta() << '|'
+        << point.path_point().kappa() << '|'
+        << std::max(speed_floor, point.v()) << '|'
+        << point.relative_time();
+    if (i + 1 < points.size()) {
+      oss << ';';
+    }
+  }
+  return oss.str();
+}
+
+double ComputeArcLengthFromTrajectoryPoints(
+    const std::vector<pnc::TrajectoryPoint>& points) {
+  if (points.size() < 2) {
+    return 0.0;
+  }
+  double arc_len = 0.0;
+  for (size_t i = 1; i < points.size(); ++i) {
+    const double dx =
+        points[i].path_point().x() - points[i - 1].path_point().x();
+    const double dy =
+        points[i].path_point().y() - points[i - 1].path_point().y();
+    arc_len += std::hypot(dx, dy);
+  }
+  return arc_len;
+}
+
+std::string SerializePredictedXyTrajectory(
+    const std::vector<double>& predicted_state,
+    const int state_size,
+    const int precision = 6) {
+  if (state_size <= 0 || predicted_state.empty()) {
+    return "";
+  }
+  const size_t horizon = predicted_state.size() / static_cast<size_t>(state_size);
+  std::ostringstream oss;
+  oss << std::fixed << std::setprecision(precision);
+  for (size_t i = 0; i < horizon; ++i) {
+    const size_t base = i * static_cast<size_t>(state_size);
+    const double x = predicted_state[base + 0];
+    const double y = predicted_state[base + 1];
+    const double v = state_size > 2 ? predicted_state[base + 2] : 0.0;
+    const double phi = state_size > 3 ? predicted_state[base + 3] : 0.0;
+    oss << x << '|' << y << '|' << phi << '|' << v;
+    if (i + 1 < horizon) {
+      oss << ';';
+    }
+  }
+  return oss.str();
+}
+
+double ComputeArcLengthFromPredictedXyTrajectory(
+    const std::vector<double>& predicted_state,
+    const int state_size) {
+  if (state_size <= 0 ||
+      predicted_state.size() < static_cast<size_t>(state_size * 2)) {
+    return 0.0;
+  }
+  const size_t horizon = predicted_state.size() / static_cast<size_t>(state_size);
+  double arc_len = 0.0;
+  for (size_t i = 1; i < horizon; ++i) {
+    const size_t prev_base = (i - 1) * static_cast<size_t>(state_size);
+    const size_t curr_base = i * static_cast<size_t>(state_size);
+    const double dx = predicted_state[curr_base + 0] - predicted_state[prev_base + 0];
+    const double dy = predicted_state[curr_base + 1] - predicted_state[prev_base + 1];
+    arc_len += std::hypot(dx, dy);
+  }
+  return arc_len;
+}
+
+std::string SerializeErrorPredictedTrajectory(
+    const std::vector<double>& predicted_state,
+    const std::vector<pnc::TrajectoryPoint>& reference_trajectory,
+    const int state_size,
+    const int precision = 6) {
+  if (state_size <= 0 || predicted_state.empty() || reference_trajectory.empty()) {
+    return "";
+  }
+  const size_t horizon = std::min(
+      predicted_state.size() / static_cast<size_t>(state_size),
+      reference_trajectory.size());
+
+  std::ostringstream oss;
+  oss << std::fixed << std::setprecision(precision);
+  for (size_t i = 0; i < horizon; ++i) {
+    const size_t base = i * static_cast<size_t>(state_size);
+    const double e_y = predicted_state[base + 0];
+    const double e_theta = state_size > 1 ? predicted_state[base + 1] : 0.0;
+
+    const auto& ref = reference_trajectory[i].path_point();
+    const double theta_ref = ref.theta();
+    const double x_ref = ref.x();
+    const double y_ref = ref.y();
+    const double x = x_ref - std::sin(theta_ref) * e_y;
+    const double y = y_ref + std::cos(theta_ref) * e_y;
+    const double theta = pnc::NormalizeAngle(theta_ref + e_theta);
+    const double v = reference_trajectory[i].v();
+
+    oss << x << '|' << y << '|' << theta << '|' << v;
+    if (i + 1 < horizon) {
+      oss << ';';
+    }
+  }
+  return oss.str();
+}
+
+std::string SerializeErrorControlProjectedTrajectory(
+    const std::vector<double>& error_control_cmd,
+    const std::vector<double>& error_predicted_state,
+    const std::vector<pnc::TrajectoryPoint>& error_reference_trajectory,
+    const int error_state_size,
+    const double wheel_base,
+    const double mpc_ts,
+    const double steering_tau,
+    const double initial_delta,
+    const double max_steer_degree,
+    const int prediction_horizon,
+    double* const arc_length_m,
+    const int precision = 6) {
+  if (wheel_base <= 1e-6 || mpc_ts <= 1e-6 || steering_tau <= 1e-6 ||
+      prediction_horizon < 0) {
+    return "";
+  }
+
+  const int horizon = std::min(
+      prediction_horizon + 1,
+      static_cast<int>(error_reference_trajectory.size()));
+  if (horizon <= 0) {
+    return "";
+  }
+  std::vector<double> speed_seq(static_cast<size_t>(horizon), 2.0);
+  for (int i = 0; i < horizon; ++i) {
+    speed_seq[static_cast<size_t>(i)] =
+        std::max(2.0, error_reference_trajectory[static_cast<size_t>(i)].v());
+  }
+
+  // Align error2xy_pred start with error_pred start in Cartesian.
+  // error_pred state is [e_y, e_theta, delta, ...], projected by error_ref[0].
+  double x = pnc::TruckStateProvider::tractor_x();
+  double y = pnc::TruckStateProvider::tractor_y();
+  double phi = pnc::TruckStateProvider::tractor_heading();
+  if (error_state_size > 0 &&
+      error_predicted_state.size() >= static_cast<size_t>(error_state_size)) {
+    const auto& ref0 = error_reference_trajectory.front().path_point();
+    const double e_y0 = error_predicted_state[0];
+    const double e_theta0 = error_state_size > 1 ? error_predicted_state[1] : 0.0;
+    x = ref0.x() - std::sin(ref0.theta()) * e_y0;
+    y = ref0.y() + std::cos(ref0.theta()) * e_y0;
+    phi = pnc::NormalizeAngle(ref0.theta() + e_theta0);
+  }
+  double delta = pnc::Clamp(initial_delta, -max_steer_degree, max_steer_degree);
+  double v_state = speed_seq[0];
+
+  std::ostringstream oss;
+  oss << std::fixed << std::setprecision(precision);
+  double arc_len = 0.0;
+  for (int i = 0; i < horizon; ++i) {
+    oss << x << '|' << y << '|' << phi << '|' << speed_seq[static_cast<size_t>(i)];
+    if (i + 1 < horizon) {
+      oss << ';';
+    }
+
+    if (i + 1 >= horizon) {
+      continue;
+    }
+
+    const double v_ref = speed_seq[static_cast<size_t>(i)];
+    const double v_ref_next = speed_seq[static_cast<size_t>(i + 1)];
+    const double a_ref = (v_ref_next - v_ref) / mpc_ts;
+    const auto& ref = error_reference_trajectory[static_cast<size_t>(i)].path_point();
+    const double phi_ref = ref.theta();
+    const double delta_ref = pnc::Clamp(
+        std::atan(wheel_base * ref.kappa()),
+        -max_steer_degree,
+        max_steer_degree);
+    const double cos_delta_ref_sq =
+        std::cos(delta_ref) * std::cos(delta_ref);
+    const double sec_delta_ref_sq =
+        1.0 / std::max(1e-6, cos_delta_ref_sq);
+    const double u_cmd = static_cast<size_t>(i) < error_control_cmd.size()
+        ? pnc::Clamp(error_control_cmd[static_cast<size_t>(i)],
+                     -max_steer_degree, max_steer_degree)
+        : delta;
+
+    const double x_next =
+        x + mpc_ts * std::cos(phi_ref) * v_state
+          + (-mpc_ts * v_ref * std::sin(phi_ref)) * phi
+          + mpc_ts * v_ref * std::sin(phi_ref) * phi_ref;
+    const double y_next =
+        y + mpc_ts * std::sin(phi_ref) * v_state
+          + (mpc_ts * v_ref * std::cos(phi_ref)) * phi
+          - mpc_ts * v_ref * std::cos(phi_ref) * phi_ref;
+    const double v_next = v_state + mpc_ts * a_ref;
+    const double phi_next =
+        phi + mpc_ts * std::tan(delta_ref) / wheel_base * v_state
+            + mpc_ts * v_ref / wheel_base * sec_delta_ref_sq * delta
+            - mpc_ts * v_ref / wheel_base * sec_delta_ref_sq * delta_ref;
+    const double delta_next = delta + mpc_ts / steering_tau * (u_cmd - delta);
+
+    arc_len += std::hypot(x_next - x, y_next - y);
+    x = x_next;
+    y = y_next;
+    v_state = v_next;
+    phi = pnc::NormalizeAngle(phi_next);
+    delta = delta_next;
+  }
+  if (arc_length_m != nullptr) {
+    *arc_length_m = arc_len;
+  }
+  return oss.str();
+}
+}  // namespace
+
 LatController::LatController(
     const pnc::TaskConfig& config,
     const std::shared_ptr<DependencyInjector>& injector) 
@@ -24,6 +339,13 @@ LatController::~LatController() {}
 
 bool LatController::Init(const pnc::TaskConfig& config) {
   config_ = config.lat_controller_config();
+  use_configured_wheel_base_xy_ = false;
+  cartesian_lateral_error_input_limit_m_ = 0.0;
+  enable_steer_heading_compensation_limit_ =
+      config_.enable_steer_heading_compensation_limit();
+  AINFO << "steer heading compensation limit [deg], enable="
+        << enable_steer_heading_compensation_limit_
+        << ", formula=max(ref_max_kappa_steer_deg * 0.3, 20.0)";
 
   loadTruckParameter();
 
@@ -31,6 +353,8 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   mpc_ts_ = config_.solver_config().mpc_ts();
   prediction_horizon_ = config_.solver_config().prediction_horizon();
   control_horizon_ = config_.solver_config().control_horizon();
+  prediction_horizon_xy_ = prediction_horizon_;
+  control_horizon_xy_ = control_horizon_;
 
   // state:e_d, e_theta, control:delta
   state_size_ = 3;
@@ -39,14 +363,26 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   matrix_bd_ = Eigen::MatrixXd::Zero(state_size_, control_size_);
   matrix_wd_ = Eigen::VectorXd::Zero(state_size_);
 
+  state_size_xy_ = 5;
+  control_size_xy_ = 1;
+  matrix_ad_xy_ = Eigen::MatrixXd::Identity(state_size_xy_, state_size_xy_);
+  matrix_bd_xy_ = Eigen::MatrixXd::Zero(state_size_xy_, control_size_xy_);
+  matrix_cd_xy_ = Eigen::VectorXd::Zero(state_size_xy_);
+
   // init value
   matrix_state_ = Eigen::VectorXd::Zero(state_size_);
+  matrix_state_xy_ = Eigen::VectorXd::Zero(state_size_xy_);
 
   resample_trajectory_.resize(prediction_horizon_ + 1);
+  resample_trajectory_xy_.resize(prediction_horizon_xy_ + 1);
   predicted_trajectory_.resize(prediction_horizon_ + 1);
   matrix_a_vec_.resize(prediction_horizon_ + 1, matrix_ad_);
   matrix_b_vec_.resize(prediction_horizon_ + 1, matrix_bd_);
   matrix_wd_vec_.resize(prediction_horizon_ + 1, matrix_wd_);
+
+  matrix_a_vec_xy_.resize(prediction_horizon_xy_ + 1, matrix_ad_xy_);
+  matrix_b_vec_xy_.resize(prediction_horizon_xy_ + 1, matrix_bd_xy_);
+  matrix_wd_vec_xy_.resize(prediction_horizon_xy_ + 1, matrix_cd_xy_);
 
   // load Initial Q R State
   LoadInitialQRState();
@@ -62,14 +398,176 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                     matrix_rd_, config_.delta_lat(), config_.delta_heading(),
                     config_.delta_lon(), config_.delta_speed(),
                     config_.delta_steer());
-  
-  InitControlBound(); // bound may change by time
 
-  mpc_solver_->SetControlBound(lower_control_bound_, 
-                               upper_control_bound_,
-                               lower_control_rate_bound_,
-                               upper_control_rate_bound_);  
-  
+  matrix_q_xy_ = Eigen::MatrixXd::Zero(state_size_xy_, state_size_xy_);
+  matrix_qf_xy_ = matrix_q_xy_;
+  matrix_r_xy_ = Eigen::MatrixXd::Identity(control_size_xy_, control_size_xy_);
+  matrix_rd_xy_ = matrix_r_xy_;
+
+  matrix_q_xy_(0, 0) = config_.weight_lon_error();
+  matrix_q_xy_(1, 1) = config_.weight_lat_error();
+  matrix_q_xy_(2, 2) = config_.weight_speed_error();
+  matrix_q_xy_(3, 3) = config_.weight_heading_error();
+  matrix_q_xy_(4, 4) = config_.weight_steer_real();
+  matrix_qf_xy_(0, 0) = config_.weight_lon_f();
+  matrix_qf_xy_(1, 1) = config_.weight_lat_f();
+  matrix_qf_xy_(2, 2) = config_.weight_speed_f();
+  matrix_qf_xy_(3, 3) = config_.weight_heading_f();
+  matrix_qf_xy_(4, 4) = config_.weight_steer_real_f();
+
+  matrix_r_xy_(0, 0) = config_.weight_steer();
+  matrix_rd_xy_(0, 0) = config_.weight_steer_rate();
+
+  const auto& xy_config = config_.lat_controller_xy_config();
+  if (config_.has_lat_controller_xy_config()) {
+    if (xy_config.has_weight_lon_error()) {
+      matrix_q_xy_(0, 0) = xy_config.weight_lon_error();
+    }
+    if (xy_config.has_weight_lat_error()) {
+      matrix_q_xy_(1, 1) = xy_config.weight_lat_error();
+    }
+    if (xy_config.has_weight_speed_error()) {
+      matrix_q_xy_(2, 2) = xy_config.weight_speed_error();
+    }
+    if (xy_config.has_weight_heading_error()) {
+      matrix_q_xy_(3, 3) = xy_config.weight_heading_error();
+    }
+    if (xy_config.has_weight_lon_f()) {
+      matrix_qf_xy_(0, 0) = xy_config.weight_lon_f();
+    }
+    if (xy_config.has_weight_lat_f()) {
+      matrix_qf_xy_(1, 1) = xy_config.weight_lat_f();
+    }
+    if (xy_config.has_weight_speed_f()) {
+      matrix_qf_xy_(2, 2) = xy_config.weight_speed_f();
+    }
+    if (xy_config.has_weight_heading_f()) {
+      matrix_qf_xy_(3, 3) = xy_config.weight_heading_f();
+    }
+    if (xy_config.has_weight_steer()) {
+      matrix_r_xy_(0, 0) = xy_config.weight_steer();
+    }
+    if (xy_config.has_weight_steer_rate()) {
+      matrix_rd_xy_(0, 0) = xy_config.weight_steer_rate();
+    }
+    if (xy_config.has_prediction_horizon()) {
+      prediction_horizon_xy_ = xy_config.prediction_horizon();
+    }
+    if (xy_config.has_control_horizon()) {
+      control_horizon_xy_ = xy_config.control_horizon();
+    }
+    if (xy_config.has_run_both_mpc()) {
+      run_both_mpc_ = xy_config.run_both_mpc();
+    }
+    if (xy_config.has_enable_steer_reference_cost()) {
+      enable_xy_steer_reference_cost_ =
+          xy_config.enable_steer_reference_cost();
+    }
+    if (xy_config.has_wheel_base_m()) {
+      if (xy_config.wheel_base_m() > 1e-6) {
+        wheel_base_xy_ = xy_config.wheel_base_m();
+        use_configured_wheel_base_xy_ = true;
+      } else {
+        AERROR << "Invalid cartesian wheel_base_m: "
+               << xy_config.wheel_base_m()
+               << ". Use truck wheel base instead.";
+      }
+    }
+    if (xy_config.has_lateral_error_input_limit_m()) {
+      cartesian_lateral_error_input_limit_m_ =
+          std::max(0.0, xy_config.lateral_error_input_limit_m());
+    }
+
+    const auto* desc = xy_config.GetDescriptor();
+    const auto* refl = xy_config.GetReflection();
+    if (desc != nullptr && refl != nullptr) {
+      if (const auto* field =
+              desc->FindFieldByName("kCartesianEnterSpeed_mps")) {
+        if (refl->HasField(xy_config, field)) {
+          cartesian_enter_speed_mps_ =
+              std::max(0.0, refl->GetDouble(xy_config, field));
+        }
+      }
+      if (const auto* field =
+              desc->FindFieldByName("kCartesianExitSpeed_mps")) {
+        if (refl->HasField(xy_config, field)) {
+          cartesian_exit_speed_mps_ =
+              std::max(0.0, refl->GetDouble(xy_config, field));
+        }
+      }
+    }
+  }
+
+  if (cartesian_exit_speed_mps_ < cartesian_enter_speed_mps_) {
+    AERROR << "Invalid cartesian speed switch config: enter="
+           << cartesian_enter_speed_mps_ << ", exit="
+           << cartesian_exit_speed_mps_
+           << ". Adjust exit to enter + 0.1 mps.";
+    cartesian_exit_speed_mps_ = cartesian_enter_speed_mps_ + 0.1;
+  }
+  AINFO << "Cartesian speed switch [mps] enter=" << cartesian_enter_speed_mps_
+        << ", exit=" << cartesian_exit_speed_mps_
+        << ", run_both_mpc=" << run_both_mpc_
+        << ", enable_steer_reference_cost="
+        << enable_xy_steer_reference_cost_
+        << ", wheel_base_m=" << wheel_base_xy_
+        << ", wheel_base_override=" << use_configured_wheel_base_xy_
+        << ", lateral_error_input_limit_m="
+        << cartesian_lateral_error_input_limit_m_;
+
+  if (prediction_horizon_xy_ <= 0) {
+    AERROR << "Invalid cartesian prediction_horizon: "
+           << prediction_horizon_xy_
+           << ". Use error-model prediction_horizon: "
+           << prediction_horizon_;
+    prediction_horizon_xy_ = prediction_horizon_;
+  }
+  if (control_horizon_xy_ <= 0) {
+    AERROR << "Invalid cartesian control_horizon: " << control_horizon_xy_
+           << ". Use error-model control_horizon: "
+           << control_horizon_;
+    control_horizon_xy_ = control_horizon_;
+  }
+  if (control_horizon_xy_ > prediction_horizon_xy_) {
+    AERROR << "Cartesian control_horizon > prediction_horizon, control="
+           << control_horizon_xy_ << ", prediction=" << prediction_horizon_xy_
+           << ". Clamp control_horizon to prediction_horizon.";
+    control_horizon_xy_ = prediction_horizon_xy_;
+  }
+  AINFO << "Cartesian MPC horizons (prediction/control): "
+        << prediction_horizon_xy_ << "/" << control_horizon_xy_;
+
+  resample_trajectory_xy_.resize(prediction_horizon_xy_ + 1);
+  matrix_a_vec_xy_.resize(prediction_horizon_xy_ + 1, matrix_ad_xy_);
+  matrix_b_vec_xy_.resize(prediction_horizon_xy_ + 1, matrix_bd_xy_);
+  matrix_wd_vec_xy_.resize(prediction_horizon_xy_ + 1, matrix_cd_xy_);
+
+  matrix_q_xy_updated_ = matrix_q_xy_;
+  matrix_qf_xy_updated_ = matrix_qf_xy_;
+  matrix_r_xy_updated_ = matrix_r_xy_;
+  matrix_rd_xy_updated_ = matrix_rd_xy_;
+
+  MpcSolverConfig xy_solver_config = config_.solver_config();
+  xy_solver_config.set_prediction_horizon(prediction_horizon_xy_);
+  xy_solver_config.set_control_horizon(control_horizon_xy_);
+
+  mpc_xy_solver_ = std::make_shared<MpcXySolver>();
+  mpc_xy_solver_->Init(xy_solver_config, matrix_q_xy_, matrix_qf_xy_,
+                       matrix_r_xy_, matrix_rd_xy_, config_.delta_lon(),
+                       config_.delta_lat(), config_.delta_speed(),
+                       config_.delta_heading(), config_.delta_steer());
+
+  InitControlBound();  // bound may change by time
+  UpdateControlBound();
+  mpc_solver_->SetMpcTs(mpc_ts_);
+  mpc_xy_solver_->SetMpcTs(mpc_ts_);
+
+  // Initialize mode once. Runtime switching should only be done in
+  // UpdateMpcModeBlendWeight() to preserve hysteresis memory.
+  use_cartesian_mpc_ =
+      pnc::TruckStateProvider::speed() < cartesian_enter_speed_mps_;
+  cartesian_blend_weight_ = use_cartesian_mpc_ ? 1.0 : 0.0;
+
   InitKalmanFilter();
 
   yaw_rate_error_filter_ = pnc::SecondOrderLowPassFilter(
@@ -112,8 +610,12 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   if (enable_csv_) {
     lat_control_log_file_.close();
     lat_control_log_file_.open("/deepway/log/lat_control_log.csv", std::ios::out);
-    lat_control_log_file_ << "e_y(m),"
+    lat_control_log_file_ << "frame_id,"
+                          << "HNPStatus,"
+                          << "e_y(m),"
+                          << "e_y_raw(m),"
                           << "e_theta(deg),"
+                          << "e_theta_raw(deg),"
                           << "e_theta_before(deg),"
                           << "theta_bias(deg),"
                           << "kappa,"
@@ -130,7 +632,58 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "max_kappa,"
                           << "steer_angle_raw_before_filter(deg),"
                           << "mpc_steer_angle(deg),"
-                          << "steer_heading_error_compensation(deg)"
+                          << "mpc_steer_cmd_prev_deg,"
+                          << "steer_cmd_error_deg,"
+                          << "steer_cmd_cartesian_deg,"
+                          << "steer_yawrate_cmd_deg,"
+                          << "steer_heading_error_compensation(deg),"
+                          << "steer_heading_error_deg,"
+                          << "heading_comp_blend_weight_,"
+                          << "speed_mps,"
+                          << "mpc_blend_cartesian,"
+                          << "mpc_blend_error,"
+                          << "mpc_active_mode,"
+                          << "mpc_iteration_number,"
+                          << "wall_time_s,"
+                          << "mpc_ts_s,"
+                          << "solve_status,"
+                          << "error_solve_status_raw,"
+                          << "error_iteration_raw,"
+                          << "error_osqp_obj,"
+                          << "error_osqp_run_time_s,"
+                          << "error_osqp_rho_estimate,"
+                          << "error_warm_start_u0_deg,"
+                          << "error_ctrl_lower_deg,"
+                          << "error_ctrl_upper_deg,"
+                          << "error_ctrl_rate_upper_deg_s,"
+                          << "cartesian_solve_status_raw,"
+                          << "cartesian_iteration_raw,"
+                          << "cartesian_osqp_obj,"
+                          << "cartesian_osqp_run_time_s,"
+                          << "cartesian_osqp_rho_estimate,"
+                          << "cartesian_warm_start_u0_deg,"
+                          << "cartesian_first_u_lower_est_deg,"
+                          << "cartesian_first_u_upper_est_deg,"
+                          << "cartesian_ctrl_lower_deg,"
+                          << "cartesian_ctrl_upper_deg,"
+                          << "cartesian_ctrl_rate_upper_deg_s,"
+                          << "ego_x_m,"
+                          << "ego_y_m,"
+                          << "ego_heading_rad,"
+                          << "planning_traj_xy,"
+                          << "xy_ref_traj_xy,"
+                          << "error_ref_traj_xy,"
+                          << "xy_pred_traj_xy,"
+                          << "error_pred_traj_xy,"
+                          << "error2xy_pred_traj_xy,"
+                          << "arc_len_xy_ref_m,"
+                          << "arc_len_xy_pred_m,"
+                          << "arc_len_error2xy_pred_m,"
+                          << "mpc_steer_blended_deg,"
+                          << "final_steer_cmd_deg,"
+                          << "error_ctrl_seq_deg,"
+                          << "cartesian_ctrl_seq_deg,"
+                          << "cartesian_u_ref_seq_deg"
                           << std::endl;
   }
 
@@ -147,11 +700,23 @@ void LatController::Reset() {
   prev_yaw_rate_error_ = 0.0;
   prev_lateral_error_ = 0.0;
   yaw_rate_error_mean_filter_.Clear();
+
+  mpc_failure_count_ = 0;
+  mpc_xy_failure_count_ = 0;
+  pre_predicted_state_.clear();
+  pre_control_cmd_.clear();
+  pre_predicted_state_xy_.clear();
+  pre_control_cmd_xy_.clear();
+  previous_xy_ref_arc_len_m_ = -1.0;
+
+  // Keep mode memory across controller reset.
+  // Runtime mode switch is handled exclusively by UpdateMpcModeBlendWeight().
 }
 
 void LatController::loadTruckParameter() {
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   wheel_base_ = truck_param_.tractor_config().wheel_base();
+  wheel_base_xy_ = wheel_base_;
   // ADEBUG << "wheel_base: " << wheel_base_;
 
   steer_ratio_ = truck_param_.tractor_config().steer_ratio();
@@ -418,7 +983,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   v_temp = pnc::Clamp(v_temp, 1.0, 20.0);
   wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
       v_temp * v_temp);
-  ADEBUG << "wheel_base_: " << wheel_base_;
+  if (!use_configured_wheel_base_xy_) {
+    wheel_base_xy_ = wheel_base_;
+  }
+  ADEBUG << "wheel_base_: " << wheel_base_
+         << ", wheel_base_xy_: " << wheel_base_xy_;
 
   // yaw_rate control
   double vehicle_mass_curr = injector_->vehicle_mass();
@@ -442,17 +1011,86 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   UpdateState(debug, local_view);
   // UpdateMpcTs();
   UpdateMpcTs(debug,local_view);
+  UpdateMpcModeBlendWeight();
+  mpc_solver_->SetMpcTs(mpc_ts_);
+  mpc_xy_solver_->SetMpcTs(mpc_ts_);
+
+  if (FLAGS_use_utm_coordinate) {
+    matrix_state_xy_(0, 0) = pnc::TruckStateProvider::tractor_x();
+    matrix_state_xy_(1, 0) = pnc::TruckStateProvider::tractor_y();
+    matrix_state_xy_(3, 0) = pnc::TruckStateProvider::tractor_heading();
+  } else {
+    matrix_state_xy_(0, 0) = 0.0;
+    matrix_state_xy_(1, 0) = 0.0;
+    matrix_state_xy_(3, 0) = 0.0;
+  }
+  matrix_state_xy_(2, 0) = std::max(2.0, pnc::TruckStateProvider::speed());
+  matrix_state_xy_(4, 0) = real_steering_angle_;
 
   // resample reference trajectory with mpc sampling time
   if(!RsampleTrajectory(debug)) {
     AERROR << "resample trajectory failed";
     return false;
   }
+  if (!RsampleTrajectoryXy()) {
+    AERROR << "resample trajectory for cartesian mpc failed, use time sampling fallback.";
+    resample_trajectory_xy_ = resample_trajectory_;
+  }
+  if (!resample_trajectory_xy_.empty()) {
+    matrix_state_xy_(2, 0) = resample_trajectory_xy_.front().v();
+  }
+  if (cartesian_lateral_error_input_limit_m_ > 1e-6 &&
+      !resample_trajectory_xy_.empty()) {
+    const auto& xy_ref0 = resample_trajectory_xy_.front().path_point();
+    const double ref_theta = xy_ref0.theta();
+    const double lateral_nx = -std::sin(ref_theta);
+    const double lateral_ny = std::cos(ref_theta);
+    const double dx_xy = matrix_state_xy_(0, 0) - xy_ref0.x();
+    const double dy_xy = matrix_state_xy_(1, 0) - xy_ref0.y();
+    const double lateral_error_xy =
+        lateral_nx * dx_xy + lateral_ny * dy_xy;
+    const double clamped_lateral_error_xy =
+        pnc::Clamp(lateral_error_xy,
+                   -cartesian_lateral_error_input_limit_m_,
+                   cartesian_lateral_error_input_limit_m_);
+    if (std::fabs(clamped_lateral_error_xy - lateral_error_xy) > 1e-6) {
+      const double lateral_error_delta =
+          clamped_lateral_error_xy - lateral_error_xy;
+      matrix_state_xy_(0, 0) += lateral_error_delta * lateral_nx;
+      matrix_state_xy_(1, 0) += lateral_error_delta * lateral_ny;
+      ADEBUG << "Clamp cartesian lateral error input from "
+             << lateral_error_xy << " to "
+             << clamped_lateral_error_xy << " m";
+    }
+  }
   // ADEBUG << "before resample time = "
   //     << pnc::Time::NowInMilliSeconds() - task_start_time << " ms. ";
 
   // Updata state bound
   UpdateStateBound(resample_trajectory_, debug);
+  UpdateStateBoundXy(resample_trajectory_xy_);
+
+  // Reset XY warm start when XY reference arc-length jumps between frames.
+  // This avoids dragging previous-frame optimization state into a different
+  // planning geometry.
+  const double current_xy_ref_arc_len_m =
+      ComputeArcLengthFromTrajectoryPoints(resample_trajectory_xy_);
+  bool reset_xy_warm_start = false;
+  if (previous_xy_ref_arc_len_m_ > 1e-3 && current_xy_ref_arc_len_m > 1e-3) {
+    const double ratio = current_xy_ref_arc_len_m / previous_xy_ref_arc_len_m_;
+    const double delta =
+        std::fabs(current_xy_ref_arc_len_m - previous_xy_ref_arc_len_m_);
+    reset_xy_warm_start = (delta > 1.5) && (ratio < 0.65 || ratio > 1.35);
+  }
+  if (reset_xy_warm_start) {
+    pre_predicted_state_xy_.clear();
+    pre_control_cmd_xy_.clear();
+    mpc_xy_solver_->ResetFirstControlBound();
+    AERROR << "Reset cartesian warm start due to xy_ref arc-length jump: prev="
+           << previous_xy_ref_arc_len_m_ << "m, curr="
+           << current_xy_ref_arc_len_m << "m";
+  }
+  previous_xy_ref_arc_len_m_ = current_xy_ref_arc_len_m;
 
   double max_kappa = 0.0;
   int max_kappa_index = -1;
@@ -465,47 +1103,272 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // update QR matrix
   UpdateQRMatrix();
+  UpdateQRMatrixXy();
 
   // warm start
-  if (config_.solver_config().enable_warm_start() && mpc_failure_count_ == 0) {
+  const bool run_both_mpc = run_both_mpc_;
+  const bool run_cartesian_only = !run_both_mpc && use_cartesian_mpc_;
+  const bool run_error_only = !run_both_mpc && !use_cartesian_mpc_;
+  if (run_cartesian_only) {
+    // Error-model MPC is not executed in this frame.
+    // Clear its warm-start cache so next activation is a cold start.
+    pre_predicted_state_.clear();
+    pre_control_cmd_.clear();
+    mpc_solver_->ResetFirstControlBound();
+  } else if (run_error_only) {
+    // Cartesian MPC is not executed in this frame.
+    // Clear its warm-start cache so next activation is a cold start.
+    pre_predicted_state_xy_.clear();
+    pre_control_cmd_xy_.clear();
+    mpc_xy_solver_->ResetFirstControlBound();
+  }
+
+  bool cartesian_warm_start_applied = false;
+  double cartesian_warm_start_u0_input =
+      std::numeric_limits<double>::quiet_NaN();
+  if ((run_error_only || run_both_mpc) &&
+      config_.solver_config().enable_warm_start() &&
+      mpc_failure_count_ == 0 && !pre_predicted_state_.empty() &&
+      !pre_control_cmd_.empty()) {
     mpc_solver_->SetWarmStart(pre_predicted_state_, pre_control_cmd_);
+  }
+  if ((run_cartesian_only || run_both_mpc) &&
+      config_.solver_config().enable_warm_start() &&
+      mpc_xy_failure_count_ == 0 && !pre_predicted_state_xy_.empty() &&
+      !pre_control_cmd_xy_.empty()) {
+    mpc_xy_solver_->SetWarmStart(pre_predicted_state_xy_, pre_control_cmd_xy_);
+    cartesian_warm_start_applied = true;
+    cartesian_warm_start_u0_input = pre_control_cmd_xy_.front();
   }
 
   // solve
   ADEBUG << "------Mpc Update And Solve------";
   auto start_time = pnc::Time::NowInMilliSeconds();
+
   std::vector<double> predicted_state;
   std::vector<double> control_cmd;
-  mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
-                      matrix_state_, reference_state_vec_,
-                      reference_control_vec_);
-  if (!mpc_solver_->Solve(&predicted_state, &control_cmd)) {
-    mpc_failure_count_++;
-    AERROR << "MPC solver failed, count: " << mpc_failure_count_;
-    debug->set_solve_status(mpc_solver_->SolveStatus());
-    debug->set_iteration_number(static_cast<double>(mpc_solver_->IterationNumber()));
 
-    // calculate failure at first time
-    if (pre_control_cmd_.empty()) {
-      AERROR << "MPC solver failed at first time!";
-      return false;
+  std::vector<double> predicted_state_error;
+  std::vector<double> control_cmd_error;
+  bool error_solver_ready = false;
+  int error_solve_status = -3;
+  double error_iteration_number = 0.0;
+
+  std::vector<double> predicted_state_xy;
+  std::vector<double> control_cmd_xy;
+  bool cartesian_solver_ready = false;
+  int cartesian_solve_status = -3;
+  double cartesian_iteration_number = 0.0;
+
+  if (run_cartesian_only || run_both_mpc) {
+    mpc_xy_solver_->Update(matrix_a_vec_xy_, matrix_b_vec_xy_, matrix_wd_vec_xy_,
+                           matrix_state_xy_, reference_state_vec_xy_,
+                           reference_control_vec_xy_);
+    if (!mpc_xy_solver_->Solve(&predicted_state_xy, &control_cmd_xy)) {
+      mpc_xy_failure_count_++;
+      AERROR << "MPC cartesian-model solver failed, count: " << mpc_xy_failure_count_;
+      cartesian_solve_status = mpc_xy_solver_->SolveStatus();
+      cartesian_iteration_number =
+          static_cast<double>(mpc_xy_solver_->IterationNumber());
+
+      if (!pre_control_cmd_xy_.empty() && !pre_predicted_state_xy_.empty()) {
+        predicted_state_xy = pre_predicted_state_xy_;
+        control_cmd_xy = pre_control_cmd_xy_;
+        cartesian_solver_ready = true;
+      }
+
+      if (mpc_xy_failure_count_ > prediction_horizon_xy_) {
+        AERROR << "MPC cartesian-model solver failed too many times!";
+        cartesian_solver_ready = false;
+      }
+    } else {
+      cartesian_solve_status = mpc_xy_solver_->SolveStatus();
+      cartesian_iteration_number =
+          static_cast<double>(mpc_xy_solver_->IterationNumber());
+      mpc_xy_failure_count_ = 0;
+      cartesian_solver_ready = true;
     }
 
-    // use the command of last cycle
-    predicted_state = pre_predicted_state_;
-    control_cmd = pre_control_cmd_;
-
-    // mpc calculate failure too many times
-    if (mpc_failure_count_ > prediction_horizon_) {
-      AERROR << "MPC solver failed too many times !";
-      return false;
+    if (cartesian_solver_ready && control_cmd_xy.size() < 1) {
+      AERROR << "Cartesian MPC output dimension is invalid.";
+      cartesian_solver_ready = false;
     }
-  } else {
-    debug->set_solve_status(mpc_solver_->SolveStatus());
-    debug->set_iteration_number(static_cast<double>(mpc_solver_->IterationNumber()));
-    mpc_failure_count_ = 0;
-    ADEBUG << "MPC solver success !";
   }
+
+  if (run_error_only || run_both_mpc) {
+    mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
+                        matrix_state_, reference_state_vec_,
+                        reference_control_vec_);
+    if (!mpc_solver_->Solve(&predicted_state_error, &control_cmd_error)) {
+      mpc_failure_count_++;
+      AERROR << "MPC error-model solver failed, count: " << mpc_failure_count_;
+      error_solve_status = mpc_solver_->SolveStatus();
+      error_iteration_number =
+          static_cast<double>(mpc_solver_->IterationNumber());
+
+      if (!pre_control_cmd_.empty() && !pre_predicted_state_.empty()) {
+        predicted_state_error = pre_predicted_state_;
+        control_cmd_error = pre_control_cmd_;
+        error_solver_ready = true;
+      }
+
+      if (mpc_failure_count_ > prediction_horizon_) {
+        AERROR << "MPC error-model solver failed too many times!";
+        error_solver_ready = false;
+      }
+    } else {
+      error_solve_status = mpc_solver_->SolveStatus();
+      error_iteration_number =
+          static_cast<double>(mpc_solver_->IterationNumber());
+      mpc_failure_count_ = 0;
+      error_solver_ready = true;
+    }
+  }
+
+  if (!error_solver_ready && !cartesian_solver_ready) {
+    AERROR << "Both MPC solvers are unavailable.";
+    return false;
+  }
+
+  // Keep output switching strategy unchanged: still select by use_cartesian_mpc_.
+  const double cartesian_blend = use_cartesian_mpc_ ? 1.0 : 0.0;
+  const double error_blend = 1.0 - cartesian_blend;
+
+  AINFO << "MPC blend ratio(cartesian/error): "
+        << cartesian_blend << "/" << error_blend
+        << ", speed_mps: " << pnc::TruckStateProvider::speed()
+        << ", run_both_mpc: " << run_both_mpc
+        << ", active_mode: "
+        << (cartesian_blend >= 0.5 ? "cartesian" : "error_model");
+
+  const double kNaN = std::numeric_limits<double>::quiet_NaN();
+  const double steer_cmd_error =
+      error_solver_ready && !control_cmd_error.empty() ? control_cmd_error[0]
+                                                       : kNaN;
+  const double steer_cmd_cartesian =
+      cartesian_solver_ready && !control_cmd_xy.empty() ? control_cmd_xy[0]
+                                                        : kNaN;
+  double steer_cmd_blended = kNaN;
+  bool use_cartesian_output = false;
+  if (cartesian_blend >= 0.5 && std::isfinite(steer_cmd_cartesian)) {
+    steer_cmd_blended = steer_cmd_cartesian;
+    use_cartesian_output = true;
+  } else if (std::isfinite(steer_cmd_error)) {
+    steer_cmd_blended = steer_cmd_error;
+  } else if (std::isfinite(steer_cmd_cartesian)) {
+    steer_cmd_blended = steer_cmd_cartesian;
+    use_cartesian_output = true;
+  } else {
+    AERROR << "No valid steer command from active MPC solver.";
+    return false;
+  }
+  const double current_steer_bound =
+      std::max(std::fabs(lower_control_bound_(0)),
+               std::fabs(upper_control_bound_(0)));
+  steer_cmd_blended = pnc::Clamp(steer_cmd_blended, -current_steer_bound,
+                                 current_steer_bound);
+  const double mpc_steer_blended = steer_cmd_blended;
+
+  if (use_cartesian_output && cartesian_solver_ready) {
+    predicted_state = predicted_state_xy;
+  } else if (error_solver_ready) {
+    predicted_state = predicted_state_error;
+  } else if (cartesian_solver_ready) {
+    predicted_state = predicted_state_xy;
+  }
+  control_cmd = std::vector<double>(1, steer_cmd_blended);
+
+  int solve_status_to_debug = error_solve_status;
+  double iteration_to_debug = error_iteration_number;
+  if (use_cartesian_output && cartesian_solver_ready) {
+    solve_status_to_debug = cartesian_solve_status;
+    iteration_to_debug = cartesian_iteration_number;
+  } else if (!error_solver_ready && cartesian_solver_ready) {
+    solve_status_to_debug = cartesian_solve_status;
+    iteration_to_debug = cartesian_iteration_number;
+  }
+
+  debug->set_solve_status(solve_status_to_debug);
+  debug->set_iteration_number(iteration_to_debug);
+
+  const double error_osqp_obj =
+      error_solver_ready ? mpc_solver_->OsqpObjectiveValue() : kNaN;
+  const double error_osqp_run_time_s =
+      error_solver_ready ? mpc_solver_->OsqpRunTimeSec() : kNaN;
+  const double error_osqp_rho_estimate =
+      error_solver_ready ? mpc_solver_->OsqpRhoEstimate() : kNaN;
+  const double cartesian_osqp_obj =
+      cartesian_solver_ready ? mpc_xy_solver_->OsqpObjectiveValue() : kNaN;
+  const double cartesian_osqp_run_time_s =
+      cartesian_solver_ready ? mpc_xy_solver_->OsqpRunTimeSec() : kNaN;
+  const double cartesian_osqp_rho_estimate =
+      cartesian_solver_ready ? mpc_xy_solver_->OsqpRhoEstimate() : kNaN;
+
+  const double error_warm_start_u0 =
+      error_solver_ready ? mpc_solver_->WarmStartFirstControl() : kNaN;
+  const double error_ctrl_lower =
+      error_solver_ready ? mpc_solver_->ControlLowerBound0() : kNaN;
+  const double error_ctrl_upper =
+      error_solver_ready ? mpc_solver_->ControlUpperBound0() : kNaN;
+  const double error_ctrl_rate_upper =
+      error_solver_ready ? mpc_solver_->ControlRateUpperBound0() : kNaN;
+
+  // Log the warm-start u0 that is actually passed into SetWarmStart this frame.
+  // Internal solver cache can be stale and may not reflect this frame input.
+  const double cartesian_warm_start_u0 =
+      cartesian_warm_start_applied ? cartesian_warm_start_u0_input
+                                   : std::numeric_limits<double>::quiet_NaN();
+  const double cartesian_ctrl_lower = mpc_xy_solver_->ControlLowerBound0();
+  const double cartesian_ctrl_upper = mpc_xy_solver_->ControlUpperBound0();
+  const double cartesian_ctrl_rate_upper = mpc_xy_solver_->ControlRateUpperBound0();
+  const double kMinFirstStepRad = 2.0 / 57.3 / 24.8;
+  const double cartesian_du_limit =
+      std::max(kMinFirstStepRad, std::fabs(cartesian_ctrl_rate_upper) * mpc_ts_);
+  double cartesian_first_u_lower_est = std::numeric_limits<double>::quiet_NaN();
+  double cartesian_first_u_upper_est = std::numeric_limits<double>::quiet_NaN();
+  if (std::isfinite(cartesian_warm_start_u0) && std::isfinite(cartesian_ctrl_lower) &&
+      std::isfinite(cartesian_ctrl_upper) && std::isfinite(cartesian_du_limit)) {
+    cartesian_first_u_lower_est =
+        std::max(cartesian_ctrl_lower, cartesian_warm_start_u0 - cartesian_du_limit);
+    cartesian_first_u_upper_est =
+        std::min(cartesian_ctrl_upper, cartesian_warm_start_u0 + cartesian_du_limit);
+  }
+
+  const double max_iteration =
+      static_cast<double>(config_.solver_config().max_iteration());
+  const bool error_low_quality =
+      error_solver_ready &&
+      (error_solve_status != 1 || error_iteration_number >= 0.98 * max_iteration);
+  const bool cartesian_low_quality =
+      cartesian_solver_ready &&
+      (cartesian_solve_status != 1 ||
+       cartesian_iteration_number >= 0.98 * max_iteration);
+  if (error_low_quality || cartesian_low_quality) {
+    AERROR << "[MPC_DIAG] speed_mps=" << pnc::TruckStateProvider::speed()
+           << ", mpc_ts_s=" << mpc_ts_
+           << ", blend_cartesian=" << cartesian_blend
+           << ", err(status,iter,obj,run,rho)=("
+           << error_solve_status << ", " << error_iteration_number << ", "
+           << error_osqp_obj << ", " << error_osqp_run_time_s << ", "
+           << error_osqp_rho_estimate << ")"
+           << ", xy(status,iter,obj,run,rho)=("
+           << cartesian_solve_status << ", " << cartesian_iteration_number << ", "
+           << cartesian_osqp_obj << ", " << cartesian_osqp_run_time_s << ", "
+           << cartesian_osqp_rho_estimate << ")"
+           << ", xy_warm_u0_deg=" << cartesian_warm_start_u0 * kRadToSteerDeg
+           << ", xy_first_u_window_deg=["
+           << cartesian_first_u_lower_est * kRadToSteerDeg << ", "
+           << cartesian_first_u_upper_est * kRadToSteerDeg << "]"
+           << ", xy_ctrl_bound_deg=["
+           << cartesian_ctrl_lower * kRadToSteerDeg << ", "
+           << cartesian_ctrl_upper * kRadToSteerDeg << "]"
+           << ", xy_rate_bound_deg_s="
+           << cartesian_ctrl_rate_upper * kRadToSteerDeg;
+  }
+
+  ADEBUG << "cartesian_blend_weight: " << cartesian_blend
+         << ", steer_cmd_error: " << steer_cmd_error * 1421
+         << ", steer_cmd_cartesian: " << steer_cmd_cartesian * 1421;
   ADEBUG << "control_cmd[0]: " << control_cmd[0] * 1421;
 
   auto end_time = pnc::Time::NowInMilliSeconds();
@@ -514,6 +1377,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     mpc_solver_->ResetFirstControlBound();
+    mpc_xy_solver_->ResetFirstControlBound();
   }
 
   // yaw_rate i control
@@ -607,7 +1471,19 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   double steer_heading_error_compensation = compute_steer_heading_comp(
       max_kappa, debug->heading_error(), pnc::TruckStateProvider::speed());
-  // steer_heading_error_compensation = pnc::Clamp(steer_heading_error_compensation, -0.01, 0.01);
+  if (enable_steer_heading_compensation_limit_) {
+    const double ref_max_kappa_steer_deg =
+        std::atan(wheel_base_ * std::fabs(max_kappa)) * kRadToSteerDeg;
+    const double heading_comp_limit_deg =
+        std::max(ref_max_kappa_steer_deg * 0.3, 20.0);
+    const double heading_comp_limit_rad = heading_comp_limit_deg / kRadToSteerDeg;
+    steer_heading_error_compensation = pnc::Clamp(
+        steer_heading_error_compensation,
+        -heading_comp_limit_rad,
+        heading_comp_limit_rad);
+    ADEBUG << "heading_comp_limit_deg(dynamic): " << heading_comp_limit_deg
+           << ", ref_max_kappa_steer_deg: " << ref_max_kappa_steer_deg;
+  }
   ADEBUG << "steer_heading_error_compensation: "
          << steer_heading_error_compensation * 57.3 * 24.8;
 
@@ -656,14 +1532,22 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   heading_comp_blend_weight_ = pnc::Clamp(heading_comp_blend_weight_, 0.0, 1.0);
   ADEBUG << "heading_comp_blend_weight_: " << heading_comp_blend_weight_;
 
+  const double steer_yawrate_cmd =
+      steer_blend_weight_ * steer_angle_yaw_rate;
+  const double steer_heading_error =
+      heading_comp_blend_weight_ * steer_heading_error_compensation;
+
   // mpc calculation result
   ADEBUG << "------Command Update------";
   double steer_angle_raw =
       control_cmd[0] + 0 * steer_angle_e2_ss +
-      steer_blend_weight_ * steer_angle_yaw_rate +
-      heading_comp_blend_weight_ * steer_heading_error_compensation;
+      steer_yawrate_cmd + steer_heading_error;
+  steer_angle_raw =
+      pnc::Clamp(steer_angle_raw, -current_steer_bound, current_steer_bound);
 
   double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
+  steer_angle_raw_filter = pnc::Clamp(
+      steer_angle_raw_filter, -current_steer_bound, current_steer_bound);
   // double steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw,v_temp);
   prev_steer_angle_raw_ = steer_angle_raw_filter;
   
@@ -675,10 +1559,6 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // PerformanceAnalysis(predicted_state, control_cmd, debug);
   // CsvAnalysis(&predicted_state, &control_cmd, debug);
 
-  // update previous result
-  pre_predicted_state_ = std::move(predicted_state);
-  pre_control_cmd_ = std::move(control_cmd);
-
   // mpc cost time
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
@@ -687,8 +1567,47 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // csv
   if (enable_csv_) {
-    lat_control_log_file_ << debug->mpc_l_error() << ", "
+    static unsigned long long lat_csv_frame_id = 0ULL;
+    const std::string planning_traj_xy =
+        SerializeTrajectoryPoints(trajectory_analyzer_.trajectory_points());
+    const std::string xy_ref_traj_xy =
+        SerializeTrajectoryPoints(resample_trajectory_xy_);
+    const std::string error_ref_traj_xy =
+        SerializeTrajectoryPointsWithSpeedFloor(resample_trajectory_, 2.0);
+    const std::string xy_pred_traj_xy =
+        SerializePredictedXyTrajectory(predicted_state_xy, state_size_xy_);
+    const std::string error_pred_traj_xy = SerializeErrorPredictedTrajectory(
+        predicted_state_error, resample_trajectory_, state_size_);
+    const double arc_len_xy_ref_m =
+        ComputeArcLengthFromTrajectoryPoints(resample_trajectory_xy_);
+    const double arc_len_xy_pred_m =
+        ComputeArcLengthFromPredictedXyTrajectory(predicted_state_xy, state_size_xy_);
+    double arc_len_error2xy_pred_m = 0.0;
+    const std::string error2xy_pred_traj_xy = SerializeErrorControlProjectedTrajectory(
+        control_cmd_error, predicted_state_error, resample_trajectory_,
+        state_size_, wheel_base_, mpc_ts_, config_.steering_tau(),
+        real_steering_angle_, max_steer_degree_,
+        prediction_horizon_, &arc_len_error2xy_pred_m);
+
+    const double mpc_steer_blended_deg = mpc_steer_blended * kRadToSteerDeg;
+    const double final_steer_cmd_deg = steer_angle_raw_filter * kRadToSteerDeg;
+    const std::string error_ctrl_seq_deg =
+        SerializeDoubleVector(control_cmd_error, kRadToSteerDeg);
+    const std::string cartesian_ctrl_seq_deg =
+        SerializeDoubleVector(control_cmd_xy, kRadToSteerDeg);
+    const std::string cartesian_u_ref_seq_deg =
+        SerializeVectorXdComponentVector(reference_control_vec_xy_, 0,
+                                         kRadToSteerDeg);
+    const double pre_steer_cmd_deg =
+        (pre_control_cmd_.empty() ? control_cmd[0] : pre_control_cmd_[0]) *
+        kRadToSteerDeg;
+
+    lat_control_log_file_ << lat_csv_frame_id++ << ", "
+                          << local_view.hnp_status->status() << ", "
+                          << debug->mpc_l_error() << ", "
+                          << lateral_error_raw_ << ", "
                           << debug->heading_error() * 57.3 << ", "
+                          << heading_error_before_ * 57.3 << ", "
                           << heading_error_before_ * 57.3 << ", "
                           << theta_bias_ * 57.3 << ", "
                           << debug->matched_position_point().path_point().kappa() << ", "
@@ -704,9 +1623,70 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << (debug->mpc_l_error() - prev_lateral_error_) / FLAGS_control_period << ", "
                           << max_kappa << ", "
                           << steer_angle_raw * 57.3 * 24.8 << ", "
-                          << pre_control_cmd_[0] * 57.3 * 24.8 << ", "
+                          << mpc_steer_blended_deg << ", "
+                          << pre_steer_cmd_deg << ", "
+                          << steer_cmd_error * 57.3 * 24.8 << ", "
+                          << steer_cmd_cartesian * 57.3 * 24.8 << ", "
+                          << steer_yawrate_cmd * 57.3 * 24.8 << ", "
                           << steer_heading_error_compensation * 57.3 * 24.8 << ", "
+                          << steer_heading_error * 57.3 * 24.8 << ", "
+                          << heading_comp_blend_weight_ << ", "
+                          << pnc::TruckStateProvider::speed() << ", "
+                          << cartesian_blend << ", "
+                          << (1.0 - cartesian_blend) << ", "
+                          << static_cast<int>(cartesian_blend >= 0.5) << ", "
+                          << debug->iteration_number() << ", "
+                          << pnc::Time::NowInSeconds() << ", "
+                          << mpc_ts_ << ", "
+                          << solve_status_to_debug << ", "
+                          << error_solve_status << ", "
+                          << error_iteration_number << ", "
+                          << error_osqp_obj << ", "
+                          << error_osqp_run_time_s << ", "
+                          << error_osqp_rho_estimate << ", "
+                          << error_warm_start_u0 * kRadToSteerDeg << ", "
+                          << error_ctrl_lower * kRadToSteerDeg << ", "
+                          << error_ctrl_upper * kRadToSteerDeg << ", "
+                          << error_ctrl_rate_upper * kRadToSteerDeg << ", "
+                          << cartesian_solve_status << ", "
+                          << cartesian_iteration_number << ", "
+                          << cartesian_osqp_obj << ", "
+                          << cartesian_osqp_run_time_s << ", "
+                          << cartesian_osqp_rho_estimate << ", "
+                          << cartesian_warm_start_u0 * kRadToSteerDeg << ", "
+                          << cartesian_first_u_lower_est * kRadToSteerDeg << ", "
+                          << cartesian_first_u_upper_est * kRadToSteerDeg << ", "
+                          << cartesian_ctrl_lower * kRadToSteerDeg << ", "
+                          << cartesian_ctrl_upper * kRadToSteerDeg << ", "
+                          << cartesian_ctrl_rate_upper * kRadToSteerDeg << ", "
+                          << pnc::TruckStateProvider::tractor_x() << ", "
+                          << pnc::TruckStateProvider::tractor_y() << ", "
+                          << pnc::TruckStateProvider::tractor_heading() << ", "
+                          << planning_traj_xy << ", "
+                          << xy_ref_traj_xy << ", "
+                          << error_ref_traj_xy << ", "
+                          << xy_pred_traj_xy << ", "
+                          << error_pred_traj_xy << ", "
+                          << error2xy_pred_traj_xy << ", "
+                          << arc_len_xy_ref_m << ", "
+                          << arc_len_xy_pred_m << ", "
+                          << arc_len_error2xy_pred_m << ", "
+                          << mpc_steer_blended_deg << ", "
+                          << final_steer_cmd_deg << ", "
+                          << error_ctrl_seq_deg << ", "
+                          << cartesian_ctrl_seq_deg << ", "
+                          << cartesian_u_ref_seq_deg
                           << std::endl;
+  }
+
+  // update previous result
+  if (error_solver_ready) {
+    pre_predicted_state_ = std::move(predicted_state_error);
+    pre_control_cmd_ = std::move(control_cmd_error);
+  }
+  if (cartesian_solver_ready) {
+    pre_predicted_state_xy_ = std::move(predicted_state_xy);
+    pre_control_cmd_xy_ = std::move(control_cmd_xy);
   }
 
   prev_yaw_rate_error_ = yaw_rate_error;
@@ -718,12 +1698,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 void LatController::UpdateControlBound() {
   ADEBUG << "------Update Control Bound------";
   // control lower and upper bound, need change by model
-  lower_control_bound_ << -1.0 * max_steer_degree_ *
-                              steer_bound_interpolation_table_->Interpolate(
-                                  pnc::TruckStateProvider::speed() * 3.6);
-  upper_control_bound_ << max_steer_degree_ *
-                              steer_bound_interpolation_table_->Interpolate(
-                                  pnc::TruckStateProvider::speed() * 3.6);
+  const double steer_bound_ratio =
+      steer_bound_interpolation_table_->Interpolate(
+          pnc::TruckStateProvider::speed() * 3.6);
+  const double current_steer_bound = max_steer_degree_ * steer_bound_ratio;
+  const double cartesian_steer_bound = std::max(
+      current_steer_bound,
+      kCartesianMpcSteerWheelBoundDeg / 180.0 * M_PI / steer_ratio_);
+  lower_control_bound_ << -1.0 * current_steer_bound;
+  upper_control_bound_ << current_steer_bound;
 
   // control rate bound
   lower_control_rate_bound_ << -1.0 * max_steer_rate_ *
@@ -737,6 +1720,23 @@ void LatController::UpdateControlBound() {
                                upper_control_bound_,
                                lower_control_rate_bound_,
                                upper_control_rate_bound_);
+
+  lower_control_bound_xy_ = Eigen::VectorXd::Zero(control_size_xy_);
+  upper_control_bound_xy_ = Eigen::VectorXd::Zero(control_size_xy_);
+  lower_control_rate_bound_xy_ = Eigen::VectorXd::Zero(control_size_xy_);
+  upper_control_rate_bound_xy_ = Eigen::VectorXd::Zero(control_size_xy_);
+
+  lower_control_bound_xy_ << -1.0 * cartesian_steer_bound;
+  upper_control_bound_xy_ << cartesian_steer_bound;
+  lower_control_rate_bound_xy_ << lower_control_rate_bound_(0);
+  upper_control_rate_bound_xy_ << upper_control_rate_bound_(0);
+
+  if (mpc_xy_solver_) {
+    mpc_xy_solver_->SetControlBound(lower_control_bound_xy_,
+                                    upper_control_bound_xy_,
+                                    lower_control_rate_bound_xy_,
+                                    upper_control_rate_bound_xy_);
+  }
 
   ADEBUG << "lower_control_bound_: " << lower_control_bound_.transpose();
   ADEBUG << "upper_control_bound_: " << upper_control_bound_.transpose();
@@ -881,6 +1881,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
       std::sin(matched_position_point_.path_point().theta());
 
   double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
+  lateral_error_raw_ = lateral_error;
   // lateral_error = lateral_error_mean_filter_.Update(lateral_error);
  
   double diff_lateral_error = 
@@ -986,7 +1987,29 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   debug->set_lateral_jerk(lateral_jerk);
 }
 
+void LatController::UpdateMpcModeBlendWeight() {
+  constexpr double kCartesianToErrorSteerThreshDeg = 50.0;
+  const double speed = pnc::TruckStateProvider::speed();
+  if (use_cartesian_mpc_) {
+    if (speed > cartesian_exit_speed_mps_) {
+      const double steer_abs_deg = std::fabs(real_steering_angle_) * kRadToSteerDeg;
+      if (steer_abs_deg < kCartesianToErrorSteerThreshDeg) {
+        use_cartesian_mpc_ = false;
+      } else {
+        ADEBUG << "Keep cartesian MPC: steer_abs_deg=" << steer_abs_deg
+               << " >= " << kCartesianToErrorSteerThreshDeg;
+      }
+    }
+  } else if (speed < cartesian_enter_speed_mps_) {
+    use_cartesian_mpc_ = true;
+  }
+
+  // Hard switch between the two MPCs. No smoothing.
+  cartesian_blend_weight_ = use_cartesian_mpc_ ? 1.0 : 0.0;
+}
+
 // void LatController::UpdateMpcTs() {
+
 //   ADEBUG << "------Update Mpc Ts------";
 //   // increase ts in low speed
 //   mpc_ts_ = config_.solver_config().mpc_ts() *
@@ -1032,6 +2055,152 @@ bool LatController::RsampleTrajectory(MpcSlDebug* const debug) {
   debug->mutable_resample_trajectory()->CopyFrom(
     {resample_trajectory_.begin(), resample_trajectory_.end()});
   return true;
+}
+
+bool LatController::RsampleTrajectoryXy() {
+  constexpr double kLowSpeedSamplingThreshold = 2.0;
+  constexpr double kSIntervalEps = 1e-6;
+
+  const double speed = pnc::TruckStateProvider::speed();
+  const auto& trajectory_points = trajectory_analyzer_.trajectory_points();
+  if (trajectory_points.empty()) {
+    AERROR << "trajectory points are empty when resampling xy trajectory.";
+    return false;
+  }
+
+  if (trajectory_points.size() == 1) {
+    resample_trajectory_xy_.assign(prediction_horizon_xy_ + 1,
+                                   trajectory_points.front());
+    return true;
+  }
+
+  const double s_min = trajectory_points.front().path_point().s();
+  const double s_max = trajectory_points.back().path_point().s();
+  const double start_s =
+      pnc::Clamp(matched_position_point_.path_point().s(), s_min, s_max);
+
+  resample_trajectory_xy_.clear();
+  resample_trajectory_xy_.reserve(prediction_horizon_xy_ + 1);
+
+  size_t upper_index = 1;
+  while (upper_index < trajectory_points.size() &&
+         trajectory_points[upper_index].path_point().s() < start_s) {
+    ++upper_index;
+  }
+  upper_index = std::min(upper_index, trajectory_points.size() - 1);
+
+  double next_target_s = start_s;
+  double sampling_speed_ref = std::max(
+      kLowSpeedSamplingThreshold, trajectory_points[upper_index].v());
+
+  for (int i = 0; i <= prediction_horizon_xy_; ++i) {
+    const double query_s = std::min(next_target_s, s_max);
+    pnc::TrajectoryPoint sampled;
+    double next_sampling_speed_ref = sampling_speed_ref;
+
+    if (next_target_s <= s_max + kSIntervalEps) {
+      while (upper_index < trajectory_points.size() &&
+             trajectory_points[upper_index].path_point().s() < query_s) {
+        ++upper_index;
+      }
+      upper_index = std::min(upper_index, trajectory_points.size() - 1);
+      const size_t lower_index =
+          upper_index == 0 ? 0 : upper_index - 1;
+      const auto& p0 = trajectory_points[lower_index];
+      const auto& p1 = trajectory_points[upper_index];
+      const double s0 = p0.path_point().s();
+      const double s1 = p1.path_point().s();
+
+      sampled = p0;
+      if (std::fabs(s1 - s0) <= kSIntervalEps) {
+        sampled = p1;
+        next_sampling_speed_ref = std::max(kLowSpeedSamplingThreshold, p1.v());
+      } else {
+        const double ratio = pnc::Clamp((query_s - s0) / (s1 - s0), 0.0, 1.0);
+        sampled.mutable_path_point()->CopyFrom(
+            pnc::Interpolate(p0.path_point(), p1.path_point(), query_s));
+        sampled.set_relative_time((1.0 - ratio) * p0.relative_time() +
+                                  ratio * p1.relative_time());
+        next_sampling_speed_ref = std::max(
+            kLowSpeedSamplingThreshold, (1.0 - ratio) * p0.v() + ratio * p1.v());
+      }
+      sampled.set_v(0.0);
+      sampled.set_a(0.0);
+      if (sampled.has_da()) {
+        sampled.set_da(0.0);
+      }
+    } else {
+      // Extend the tail with constant-curvature motion instead of repeating
+      // the last planning point. This keeps the XY horizon geometrically valid.
+      const auto& base = resample_trajectory_xy_.empty()
+                             ? trajectory_points.back()
+                             : resample_trajectory_xy_.back();
+      sampled = base;
+      const double ds = sampling_speed_ref * mpc_ts_;
+      const double theta = base.path_point().theta();
+      const double kappa = base.path_point().kappa();
+      const double dtheta = kappa * ds;
+      sampled.mutable_path_point()->set_x(
+          base.path_point().x() + ds * std::cos(theta + 0.5 * dtheta));
+      sampled.mutable_path_point()->set_y(
+          base.path_point().y() + ds * std::sin(theta + 0.5 * dtheta));
+      sampled.mutable_path_point()->set_theta(
+          pnc::NormalizeAngle(theta + dtheta));
+      sampled.mutable_path_point()->set_s(base.path_point().s() + ds);
+      sampled.set_relative_time(base.relative_time() + mpc_ts_);
+      sampled.set_v(0.0);
+      sampled.set_a(0.0);
+      if (sampled.has_da()) {
+        sampled.set_da(0.0);
+      }
+    }
+
+    sampling_speed_ref = next_sampling_speed_ref;
+    resample_trajectory_xy_.emplace_back(std::move(sampled));
+    next_target_s += sampling_speed_ref * mpc_ts_;
+  }
+
+  if (resample_trajectory_xy_.empty()) {
+    return false;
+  }
+
+  if (resample_trajectory_xy_.size() == 1) {
+    resample_trajectory_xy_.front().set_v(kLowSpeedSamplingThreshold);
+    resample_trajectory_xy_.front().set_a(0.0);
+    if (resample_trajectory_xy_.front().has_da()) {
+      resample_trajectory_xy_.front().set_da(0.0);
+    }
+  } else {
+    const double dt = std::max(1e-6, mpc_ts_);
+    for (size_t i = 0; i + 1 < resample_trajectory_xy_.size(); ++i) {
+      const auto& curr = resample_trajectory_xy_[i].path_point();
+      const auto& next = resample_trajectory_xy_[i + 1].path_point();
+      const double ds =
+          std::hypot(next.x() - curr.x(), next.y() - curr.y());
+      resample_trajectory_xy_[i].set_v(
+          std::max(kLowSpeedSamplingThreshold, ds / dt));
+    }
+    resample_trajectory_xy_.back().set_v(
+        resample_trajectory_xy_[resample_trajectory_xy_.size() - 2].v());
+
+    for (size_t i = 0; i + 1 < resample_trajectory_xy_.size(); ++i) {
+      const double accel =
+          (resample_trajectory_xy_[i + 1].v() - resample_trajectory_xy_[i].v()) / dt;
+      resample_trajectory_xy_[i].set_a(accel);
+      if (resample_trajectory_xy_[i].has_da()) {
+        resample_trajectory_xy_[i].set_da(0.0);
+      }
+    }
+    resample_trajectory_xy_.back().set_a(0.0);
+    if (resample_trajectory_xy_.back().has_da()) {
+      resample_trajectory_xy_.back().set_da(0.0);
+    }
+  }
+
+  AINFO << "Use station-based sampling for cartesian MPC, speed_mps: "
+        << speed << ", speed_floor_mps: " << kLowSpeedSamplingThreshold;
+  return resample_trajectory_xy_.size() ==
+         static_cast<size_t>(prediction_horizon_xy_ + 1);
 }
 
 void LatController::UpdateStateBound(
@@ -1155,6 +2324,82 @@ void LatController::UpdateStateBound(
   // ADEBUG << "matrix_b_vec_: " << matrix_b_vec_.size();
   // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
 }
+
+void LatController::UpdateStateBoundXy(
+    const std::vector<pnc::TrajectoryPoint>& resample_trajectory) {
+  Eigen::VectorXd reference_state_xy = Eigen::VectorXd::Zero(state_size_xy_);
+  reference_state_vec_xy_.resize(prediction_horizon_xy_ + 1, reference_state_xy);
+
+  Eigen::VectorXd control_value_xy = Eigen::VectorXd::Zero(control_size_xy_);
+  reference_control_vec_xy_.resize(prediction_horizon_xy_ + 1, control_value_xy);
+  const bool enable_xy_control_reference =
+      config_.enable_control_reference() || enable_xy_steer_reference_cost_;
+
+  for (int i = 0; i < prediction_horizon_xy_ + 1; ++i) {
+    const double velocity = std::max(2.0, resample_trajectory[i].v());
+    const double acceleration_ref = resample_trajectory[i].a();
+    const double phi = resample_trajectory[i].path_point().theta();
+    const double kappa = resample_trajectory[i].path_point().kappa();
+
+    double delta = std::atan(wheel_base_xy_ * kappa);
+    auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
+    if (std::fabs(delta) >= max_steer_degree_) {
+      delta = max_steer_degree_ * static_cast<double>(sign(delta));
+    }
+
+    matrix_ad_xy_.setIdentity();
+    matrix_bd_xy_.setZero();
+    matrix_cd_xy_.setZero();
+
+    matrix_ad_xy_(0, 2) = mpc_ts_ * std::cos(phi);
+    matrix_ad_xy_(0, 3) = -mpc_ts_ * velocity * std::sin(phi);
+    matrix_ad_xy_(1, 2) = mpc_ts_ * std::sin(phi);
+    matrix_ad_xy_(1, 3) = mpc_ts_ * velocity * std::cos(phi);
+    matrix_ad_xy_(3, 2) = mpc_ts_ * std::tan(delta) / wheel_base_xy_;
+    matrix_ad_xy_(3, 4) =
+        mpc_ts_ * velocity / (wheel_base_xy_ * std::cos(delta) * std::cos(delta));
+    matrix_ad_xy_(4, 4) = 1.0 - mpc_ts_ / config_.steering_tau();
+
+    matrix_bd_xy_(4, 0) = mpc_ts_ / config_.steering_tau();
+
+    matrix_cd_xy_(0) = mpc_ts_ * velocity * std::sin(phi) * phi;
+    matrix_cd_xy_(1) = -mpc_ts_ * velocity * std::cos(phi) * phi;
+    // Keep same structure as 2-control XY MPC and inject speed-profile
+    // consistent acceleration as known input for the missing a channel.
+    matrix_cd_xy_(2) = mpc_ts_ * acceleration_ref;
+    matrix_cd_xy_(3) = -mpc_ts_ * velocity * delta /
+                       (wheel_base_xy_ * std::cos(delta) * std::cos(delta));
+
+    matrix_a_vec_xy_[i] = matrix_ad_xy_;
+    matrix_b_vec_xy_[i] = matrix_bd_xy_;
+    matrix_wd_vec_xy_[i] = matrix_cd_xy_;
+
+    reference_state_xy(0) = resample_trajectory[i].path_point().x();
+    reference_state_xy(1) = resample_trajectory[i].path_point().y();
+    reference_state_xy(2) = velocity;
+    reference_state_xy(3) = phi;
+    reference_state_xy(4) = delta;
+    reference_state_vec_xy_[i] = reference_state_xy;
+
+    control_value_xy(0) = delta;
+    if (enable_xy_control_reference) {
+      reference_control_vec_xy_[i] = control_value_xy;
+    }
+  }
+}
+
+
+void LatController::UpdateQRMatrixXy() {
+  // Cartesian MPC uses fixed Q/R from config; do not apply speed gain scheduling.
+  matrix_q_xy_updated_ = matrix_q_xy_;
+  matrix_qf_xy_updated_ = matrix_qf_xy_;
+  matrix_r_xy_updated_ = matrix_r_xy_;
+  matrix_rd_xy_updated_ = matrix_rd_xy_;
+
+  mpc_xy_solver_->SetQRUpdated(matrix_q_xy_updated_, matrix_qf_xy_updated_,
+                               matrix_r_xy_updated_, matrix_rd_xy_updated_);
+}
+
 
 void LatController::UpdateQRMatrix() {
   matrix_q_updated_(0, 0) =

@@ -29,6 +29,8 @@ class Control {
   std::shared_ptr<DependencyInjector> Injector() { return injector_; }
 
  private:
+  void ReportTrackingErrorAlarms(const LocalView& local_view,
+                                 const ControlCommand& cmd);
   bool VehicleMotionControl(const LocalView& local_view,
                             ControlCommand* const cmd);
 
@@ -39,6 +41,16 @@ class Control {
   PostProcessor post_processor_;
   ScenarioManager scenario_manager_;
   Scenario* scenario_ = nullptr;
+  double lateral_error_report_threshold_m_ = 0.0;
+  double longitudinal_error_report_threshold_m_ = 0.0;
+  double longitudinal_acc_response_error_report_threshold_mps2_ = 1.0;
+  double deceleration_request_enable_threshold_mps2_ = -0.1;
+  double longitudinal_acc_response_error_hold_ms_ = 500.0;
+  double longitudinal_acc_response_error_min_speed_mps_ = 5.0 / 3.6;
+  bool lateral_error_alarm_active_ = false;
+  bool longitudinal_error_alarm_active_ = false;
+  bool longitudinal_acc_response_error_alarm_active_ = false;
+  double longitudinal_acc_response_error_start_ms_ = 0.0;
 };
 
 }  // namespace control

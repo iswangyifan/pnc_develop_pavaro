@@ -8,7 +8,6 @@
 #include <vector>
 #include <string>
 #include <memory>
-#include <list>
 
 #include "follow_vehicle.pb.h"
 #include "common/indexed_list.h"

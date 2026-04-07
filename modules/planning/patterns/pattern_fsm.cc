@@ -118,11 +118,12 @@ bool PatternFsm::Update(const pnc::PlatoonState& platoon_state,
       pattern_type_ = PatternType::PLATOON;
     }
   } else if (pattern_type_ == PatternType::PLATOON) {
-    if (platoon_state.state() == pnc::PlatoonState::READY ||
-        platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_OPERATION ||
-        platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_FAILURE ||
-        platoon_state.state() == pnc::PlatoonState::FAILURE ||
-        !LeadVehicle::Instance()->is_valided()) {
+    if ((platoon_state.state() == pnc::PlatoonState::READY ||
+         platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_OPERATION ||
+         platoon_state.state() == pnc::PlatoonState::FOLLOW_JOIN_FAILURE ||
+         platoon_state.state() == pnc::PlatoonState::FAILURE ||
+         !LeadVehicle::Instance()->is_valided()) &&
+        platoon_state.state() != pnc::PlatoonState::FOLLOW_LEAVE_OPERATION) {
       pattern_type_ = PatternType::AUTONOMY;
     }
   } else if (pattern_type_ == PatternType::L2_PLUS) {

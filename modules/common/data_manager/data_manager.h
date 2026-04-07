@@ -21,8 +21,7 @@ struct LocalizePose {
 
 class DataManager {
  public:
-  //DataRingRepo<LocalizePose> localize_state_repo_ = DataRingRepo<LocalizePose>(50);
-  DataRingRepo<LocalizePose> localize_state_repo_{50};
+  DataRingRepo<LocalizePose> localize_state_repo_ = DataRingRepo<LocalizePose>(50);
 
  private:
   DataManager() {}

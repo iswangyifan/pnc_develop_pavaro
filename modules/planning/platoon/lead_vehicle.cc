@@ -12,12 +12,11 @@
 #include "common/third_party/dubins/dubins.h"
 #include "common/time/time.h"
 #include "common/util/truck_helper.h"
-#include "common/alarm.h"
+#include "common/alarm/alarm.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include "common/util/coordinate.h"
 #include "common/gflags/global_gflags.h"
-#include "common/alarm.h"
 
 namespace deepway {
 namespace planning {
@@ -517,7 +516,6 @@ void LeadVehicle::set_prediction_trajectory() {
   
   // setter
   int num = static_cast<int>(info_.prediction_trajectory().size());
-  num = std::max(0, num - 1);
   prediction_trajectroy_.resize(num);
   prediction_.resize(num);
 
@@ -583,9 +581,8 @@ bool LeadVehicle::IsMoveBack(const HistoryDate& current_data) {
                                  current_data.y));
   }
 
-  int size = static_cast<int>(history_datas_.size());
-  return IsMoveBack(pnc::Vec2d(history_datas_[size - 2].x, history_datas_[size - 2].y),
-                    history_datas_[size - 2].theta,
+  return IsMoveBack(pnc::Vec2d(history_datas_.back().x, history_datas_.back().y),
+                    history_datas_.back().theta,
                     pnc::Vec2d(history_datas_.back().x, history_datas_.back().y),
                     pnc::Vec2d(current_data.x, current_data.y));
 }
@@ -615,6 +612,7 @@ void LeadVehicle::set_history_trajectory() {
   }
 
   if (IsMoveBack(current_data)) {
+    ADEBUG << "Lead vehicle move back,";
     return;
   }
 
@@ -1037,10 +1035,6 @@ bool LeadVehicle::FindEgoReferenceLine(
   for (const auto& reference_line : reference_lines) {
     if (!(FLAGS_use_utm_coordinate && reference_line.XYToSL(origin_, &truck_sl) || 
           !FLAGS_use_utm_coordinate && reference_line.XYToSL(Vec2d(0.0, 0.0), &truck_sl))) {
-      continue;
-    }
-    if (truck_sl.s() < reference_line.reference_points().front().s() ||
-        truck_sl.s() > reference_line.reference_points().back().s()) {
       continue;
     }
     if (truck_sl.s() < reference_line.reference_points().front().s() ||
@@ -1703,22 +1697,18 @@ void LeadVehicle::SmoothPointsSample(
   ADEBUG << (sampled_pre == 1 ? "sample prediction points" : "NOT sample prediction points");
 }
 
-bool LeadVehicle::IsMoveBack(
-    const pnc::Vec2d& origin_xy,
-    const double origin_theta,
-    const pnc::Vec2d& pt0, 
-    const pnc::Vec2d& pt1) {
+bool LeadVehicle::IsMoveBack(const pnc::Vec2d& origin_xy,
+                             const double origin_theta, const pnc::Vec2d& pt0,
+                             const pnc::Vec2d& pt1) {
   double x0 = pt0.x();
   double y0 = pt0.y();
-  pnc::TransformLocalToVehicleCoord(
-      origin_xy.x(), origin_xy.y(), origin_theta,
-      &x0, &y0);
+  pnc::TransformLocalToVehicleCoord(origin_xy.x(), origin_xy.y(), origin_theta,
+                                    &x0, &y0);
 
   double x1 = pt1.x();
   double y1 = pt1.y();
-  pnc::TransformLocalToVehicleCoord(
-      origin_xy.x(), origin_xy.y(), origin_theta,
-      &x1, &y1);
+  pnc::TransformLocalToVehicleCoord(origin_xy.x(), origin_xy.y(), origin_theta,
+                                    &x1, &y1);
 
   double delta_x = x1 - x0;
   if (delta_x > pnc::kMathEpsilon) {

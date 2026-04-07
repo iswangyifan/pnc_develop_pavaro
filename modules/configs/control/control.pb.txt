@@ -165,3 +165,12 @@ pre_processor_config {
 post_processor_config {
   soft_estop_brake: -1.0
 }
+
+alarm_report_config {
+  lateral_error_report_threshold_m: 0.5
+  longitudinal_error_report_threshold_m: 6.0
+  longitudinal_acc_response_error_report_threshold_mps2: 1.0
+  deceleration_request_enable_threshold_mps2: -0.1
+  longitudinal_acc_response_error_hold_ms: 500.0
+  longitudinal_acc_response_error_min_speed_kph: 5.0
+}

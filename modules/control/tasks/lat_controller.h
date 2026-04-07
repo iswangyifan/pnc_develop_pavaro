@@ -12,6 +12,7 @@
 #include "common/filter/mean_filter.h"
 #include "common/filter/second_order_lowpass_filter.h"
 #include "common/mpc_lat_solver.h"
+#include "common/mpc_xy_solver.h"
 #include "common/kalman_filter.h"
 #include "common/pid_controller.h"
 #include "common/trajectory_analyzer.h"
@@ -60,12 +61,20 @@ class LatController : public Task {
   void UpdateMpcTs(MpcSlDebug* const debug, const LocalView& local_view);
 
   bool RsampleTrajectory(MpcSlDebug* const debug);
+  bool RsampleTrajectoryXy();
 
   void UpdateStateBound(
       const std::vector<pnc::TrajectoryPoint>& resample_trajectory,
       MpcSlDebug* const debug);
 
+  void UpdateStateBoundXy(
+      const std::vector<pnc::TrajectoryPoint>& resample_trajectory);
+
   void UpdateQRMatrix();
+
+  void UpdateQRMatrixXy();
+
+  void UpdateMpcModeBlendWeight();
 
   void PerformanceAnalysis(const std::vector<double>& predicted_state,
                            const std::vector<double>& control_cmd,
@@ -83,6 +92,9 @@ class LatController : public Task {
   LatControllerConfig config_;
   pnc::TruckConfig truck_param_;
   double wheel_base_ = 0.0;
+  double wheel_base_xy_ = 0.0;
+  bool use_configured_wheel_base_xy_ = false;
+  double cartesian_lateral_error_input_limit_m_ = 0.0;
   double steer_ratio_ = 0.0;
   double steer_single_direction_max_degree_ = 0.0;  // maximum turn of steer
   double max_steer_degree_ = 0.0;  // maximum turn of vehicle wheel
@@ -91,11 +103,16 @@ class LatController : public Task {
   // state: e_d, e_theta, s, v, delta, a
   int state_size_ = 3;
   int control_size_ = 1;
+  int state_size_xy_ = 5;
+  int control_size_xy_ = 1;
   Eigen::VectorXd matrix_state_;
+  Eigen::VectorXd matrix_state_xy_;
 
   double mpc_ts_ = 0.0;
   int prediction_horizon_ = 0;
   int control_horizon_ = 0;
+  int prediction_horizon_xy_ = 0;
+  int control_horizon_xy_ = 0;
 
   std::unique_ptr<pnc::Interpolation1DLinear> lat_err_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;
@@ -120,8 +137,18 @@ class LatController : public Task {
   Eigen::VectorXd matrix_wd_;
   std::vector<Eigen::VectorXd> matrix_wd_vec_;
 
+  Eigen::MatrixXd matrix_ad_xy_;
+  std::vector<Eigen::MatrixXd> matrix_a_vec_xy_;
+  Eigen::MatrixXd matrix_bd_xy_;
+  std::vector<Eigen::MatrixXd> matrix_b_vec_xy_;
+  Eigen::VectorXd matrix_cd_xy_;
+  std::vector<Eigen::VectorXd> matrix_wd_vec_xy_;
+
   std::vector<Eigen::VectorXd> reference_state_vec_;
   std::vector<Eigen::VectorXd> reference_control_vec_;
+
+  std::vector<Eigen::VectorXd> reference_state_vec_xy_;
+  std::vector<Eigen::VectorXd> reference_control_vec_xy_;
 
   // QR matrix
   Eigen::MatrixXd matrix_r_;
@@ -133,18 +160,44 @@ class LatController : public Task {
   Eigen::MatrixXd matrix_qf_;
   Eigen::MatrixXd matrix_qf_updated_;
 
+  Eigen::MatrixXd matrix_r_xy_;
+  Eigen::MatrixXd matrix_r_xy_updated_;
+  Eigen::MatrixXd matrix_rd_xy_;
+  Eigen::MatrixXd matrix_rd_xy_updated_;
+  Eigen::MatrixXd matrix_q_xy_;
+  Eigen::MatrixXd matrix_q_xy_updated_;
+  Eigen::MatrixXd matrix_qf_xy_;
+  Eigen::MatrixXd matrix_qf_xy_updated_;
+
   // state and control bound
   Eigen::VectorXd lower_control_bound_;
   Eigen::VectorXd upper_control_bound_;
   Eigen::VectorXd lower_control_rate_bound_;
   Eigen::VectorXd upper_control_rate_bound_;
 
+  Eigen::VectorXd lower_control_bound_xy_;
+  Eigen::VectorXd upper_control_bound_xy_;
+  Eigen::VectorXd lower_control_rate_bound_xy_;
+  Eigen::VectorXd upper_control_rate_bound_xy_;
+
   std::shared_ptr<MpcSolver> mpc_solver_;
+  std::shared_ptr<MpcSolver> mpc_xy_solver_;
 
   // for mpc calculate error
   std::vector<double> pre_predicted_state_;
   std::vector<double> pre_control_cmd_;
+  std::vector<double> pre_predicted_state_xy_;
+  std::vector<double> pre_control_cmd_xy_;
+  double previous_xy_ref_arc_len_m_ = -1.0;
   int mpc_failure_count_ = 0;
+  int mpc_xy_failure_count_ = 0;
+
+  bool use_cartesian_mpc_ = false;
+  bool run_both_mpc_ = false;
+  bool enable_xy_steer_reference_cost_ = false;
+  double cartesian_blend_weight_ = 0.0;
+  double cartesian_enter_speed_mps_ = 4.0;
+  double cartesian_exit_speed_mps_ = 5.0;
 
   TrajectoryAnalyzer trajectory_analyzer_;
 
@@ -156,6 +209,7 @@ class LatController : public Task {
   double previous_lon_acceleration_ = 0.0;
 
   std::vector<pnc::TrajectoryPoint> resample_trajectory_;
+  std::vector<pnc::TrajectoryPoint> resample_trajectory_xy_;
   std::vector<pnc::TrajectoryPoint> predicted_trajectory_;
 
   double predicted_sum_x_ = 0.0;
@@ -180,6 +234,7 @@ class LatController : public Task {
   KalmanFilter heading_angle_kalman_filter_;
   bool is_observer_initialized_ = false;
 
+  double lateral_error_raw_ = 0.0;
   double heading_error_before_ = 0.0;
   double theta_bias_ = 0.0;
 
@@ -207,6 +262,9 @@ class LatController : public Task {
   double steer_blend_weight_ = 0.0;
   double theta_blend_weight_ = 0.0;
   double heading_comp_blend_weight_ = 0.0;
+  bool enable_steer_heading_compensation_limit_ = false;
+  double steer_heading_compensation_min_deg_ = -14.21;
+  double steer_heading_compensation_max_deg_ = 14.21;
 };
 
 }  // namespace control

@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 #include "common/mpc_xy_solver.h"
+#include <cmath>
 
 namespace deepway {
 namespace control {
@@ -25,7 +26,21 @@ void MpcXySolver::Init(const MpcSolverConfig &config,
   control_dim_ = matrix_r.rows();
 
   delta_state_ = Eigen::VectorXd::Zero(state_dim_);
-  delta_state_ << delta_lat, delta_heading, delta_lon, delta_speed;
+  if (state_dim_ > 0) {
+    delta_state_(0) = delta_lat;
+  }
+  if (state_dim_ > 1) {
+    delta_state_(1) = delta_heading;
+  }
+  if (state_dim_ > 2) {
+    delta_state_(2) = delta_lon;
+  }
+  if (state_dim_ > 3) {
+    delta_state_(3) = delta_speed;
+  }
+  if (state_dim_ > 4) {
+    delta_state_(4) = delta_steer;
+  }
 
   state_num_ = state_dim_ * (prediction_horizon_ + 1);
   control_num_ = control_dim_ * control_horizon_;
@@ -115,7 +130,9 @@ void MpcXySolver::CalculateMatrixAc(
   std::vector<std::vector<std::pair<c_int, c_float>>> Ac_columns;
   Ac_columns.resize(total_param_num_);
 
-  size_t value_index = 0;
+  constexpr double kEpsilon = 1e-12;
+  const size_t state_dim = static_cast<size_t>(state_dim_);
+  const size_t control_dim = static_cast<size_t>(control_dim_);
   Eigen::MatrixXd state_identity_mat =
       Eigen::MatrixXd::Identity(state_dim_, state_dim_);
   Eigen::MatrixXd control_identity_mat =
@@ -123,63 +140,66 @@ void MpcXySolver::CalculateMatrixAc(
 
   // Left Top part
   for (size_t i = 0; i < prediction_horizon_ + 1; ++i) {
-    for (size_t j = 0; j < state_dim_; ++j) {
-      Ac_columns[i * state_dim_ + j].emplace_back(
-          i * state_dim_ + j, -1 * state_identity_mat(j, j));
-      ++value_index;
+    for (size_t j = 0; j < state_dim; ++j) {
+      Ac_columns[i * state_dim + j].emplace_back(
+          i * state_dim + j, -1 * state_identity_mat(j, j));
     }
   }
 
   // Top Matrix A and B
   for (size_t i = 0; i < prediction_horizon_; ++i) {
+    const auto &mat_a = matrix_a[i];
     // matrix A
-    for (size_t j = 0; j < state_dim_; ++j) {
-      Ac_columns[i * state_dim_ + j].emplace_back(
-          i * state_dim_ + j + state_dim_, matrix_a[i, i](j, j));
-      if (j == 2) {
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ - 2, matrix_a[i, i](j - 2, j));
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ - 1, matrix_a[i, i](j - 1, j));
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ + 1, matrix_a[i, i](j + 1, j));
-      }
-      if (j == 3) {
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ - 3, matrix_a[i, i](j - 3, j));
-        Ac_columns[i * state_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ - 2, matrix_a[i, i](j - 2, j));
+    for (size_t col = 0; col < state_dim; ++col) {
+      for (size_t row = 0; row < state_dim; ++row) {
+        const double coeff = mat_a(static_cast<int>(row), static_cast<int>(col));
+        if (std::fabs(coeff) < kEpsilon) {
+          continue;
+        }
+        Ac_columns[i * state_dim + col].emplace_back(
+            i * state_dim + state_dim + row, coeff);
       }
     }
 
+    const auto &mat_b = matrix_b[i];
     // matrix B
     if (i < control_horizon_) {
-      for (size_t j = 0; j < control_dim_; j++) {
-        // matrix B Top
-        Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
-            i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
-        ++value_index;
+      for (size_t col = 0; col < control_dim; ++col) {
+        for (size_t row = 0; row < state_dim; ++row) {
+          const double coeff = mat_b(static_cast<int>(row), static_cast<int>(col));
+          if (std::fabs(coeff) < kEpsilon) {
+            continue;
+          }
+          Ac_columns[i * control_dim + col + state_num_].emplace_back(
+              i * state_dim + state_dim + row, coeff);
+        }
       }
     } else {
       // matrix B Bottom
-      for (size_t j = 0; j < control_dim_; j++) {
-        Ac_columns[total_param_num_ - control_dim_ + j].emplace_back(
-            i * state_dim_ + j + state_dim_ + 2, matrix_b[i, i](j + 2, j));
+      for (size_t col = 0; col < control_dim; ++col) {
+        for (size_t row = 0; row < state_dim; ++row) {
+          const double coeff = mat_b(static_cast<int>(row), static_cast<int>(col));
+          if (std::fabs(coeff) < kEpsilon) {
+            continue;
+          }
+          Ac_columns[total_param_num_ - control_dim + col].emplace_back(
+              i * state_dim + state_dim + row, coeff);
+        }
       }
     }
   }
 
   // State constraints
   for (size_t i = 0; i < prediction_horizon_ + 1; ++i) {
-    for (size_t j = 0; j < state_dim_; ++j) {
-      Ac_columns[i * state_dim_ + j].emplace_back(
-          state_num_ + i * state_dim_ + j, state_identity_mat(j, j));
+    for (size_t j = 0; j < state_dim; ++j) {
+      Ac_columns[i * state_dim + j].emplace_back(
+          state_num_ + i * state_dim + j, state_identity_mat(j, j));
     }
   }
   // Control constraints
   for (size_t i = 0; i < control_horizon_; ++i) {
-    for (size_t j = 0; j < control_dim_; ++j) {
-      Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
+    for (size_t j = 0; j < control_dim; ++j) {
+      Ac_columns[i * control_dim + j + state_num_].emplace_back(
           i * control_dim_ + j + 2 * state_num_, control_identity_mat(j, j));
     }
   }
@@ -188,24 +208,22 @@ void MpcXySolver::CalculateMatrixAc(
   const size_t equal_state_num = 2 * state_num_ + control_num_;
 
   for (size_t i = 0; i < control_horizon_ - 1; ++i) {
-    for (size_t j = 0; j < control_dim_; ++j) {
+    for (size_t j = 0; j < control_dim; ++j) {
       if (i >= 1) {
-        Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
+        Ac_columns[i * control_dim + j + state_num_].emplace_back(
             i * control_dim_ + j + equal_state_num - control_dim_,
             control_identity_mat(j, j));
       }
-      Ac_columns[i * control_dim_ + j + state_num_].emplace_back(
+      Ac_columns[i * control_dim + j + state_num_].emplace_back(
           i * control_dim_ + j + equal_state_num,
           -1 * control_identity_mat(j, j));
       if (i == control_horizon_ - 2) {
-        Ac_columns[i * control_dim_ + j + state_num_ + control_dim_]
+        Ac_columns[i * control_dim + j + state_num_ + control_dim_]
             .emplace_back(equal_state_num + i * control_dim_ + j,
                           control_identity_mat(j, j));
       }
     }
   }
-
-  // CHECK_EQ(value_index, total_param_num_);
 
   int ind_p = 0;
   for (size_t i = 0; i < total_param_num_; ++i) {
@@ -242,6 +260,13 @@ void MpcXySolver::CalculateConstraintVectors(
         matrix_u_lower_;
     upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_, 1) =
         matrix_u_upper_;
+    // For 2-control XY MPC, hard-lock acceleration channel to reference:
+    // a(k) == a_ref(k). This removes longitudinal freedom and keeps the
+    // predicted arc-length aligned with xy_ref without weight retuning.
+    if (control_dim_ == 2 && i < matrix_u_ref_.size()) {
+      lowerInequality(control_dim_ * i + state_num_) = matrix_u_ref_[i](0);
+      upperInequality(control_dim_ * i + state_num_) = matrix_u_ref_[i](0);
+    }
   }
 
   // control dot u constraints
@@ -256,7 +281,7 @@ void MpcXySolver::CalculateConstraintVectors(
   Eigen::VectorXd lowerEquality = Eigen::MatrixXd::Zero(state_num_, 1);
   lowerEquality.block(0, 0, state_dim_, 1) = -1 * matrix_initial_x;
   for (size_t i = 1; i < prediction_horizon_ + 1; i++) {
-    lowerEquality.block(state_dim_ * i, 0, state_dim_, 1) = -1 * matrix_w[i];
+    lowerEquality.block(state_dim_ * i, 0, state_dim_, 1) = -1 * matrix_w[i - 1];
   }
 
   for (size_t i = 0; i < state_num_; i++) {

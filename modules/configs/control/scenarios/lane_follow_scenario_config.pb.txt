@@ -450,7 +450,7 @@ stage_config: {
       vehicle_jerk_limit: 3.0
       quit_full_stop_threshold: 10
       enter_full_stop_threshold: 10
-      preview_window: 5
+      preview_window: 10
       enable_brake_filter: true
       enable_acceleration_filter: true
       enable_acceleration_mean_filter: true
@@ -1127,7 +1127,7 @@ stage_config: {
       throttle_deadzone: 0.0
       speed_controller_input_limit: 2.0
       station_error_limit: 4.0
-      preview_window: 5.0 # 20.0
+      preview_window: 10 # 20.0
       standstill_acceleration: -2.0
       fullstop_out_count_threshold: 10
       fullstop_in_count_threshold: 10
@@ -1235,6 +1235,27 @@ stage_config: {
       weight_steer: 800
       weight_steer_rate: 8e4
 
+      lat_controller_xy_config: {
+        weight_lon_error: 30
+        weight_lat_error: 30
+        weight_speed_error: 10
+        weight_heading_error: 1000
+        weight_lon_f: 3000
+        weight_lat_f: 3000
+        weight_speed_f: 250
+        weight_heading_f: 30000
+        weight_steer: 2000
+        weight_steer_rate: 80000
+        prediction_horizon: 30
+        control_horizon: 30
+        run_both_mpc: false
+        enable_steer_reference_cost: true
+        kCartesianEnterSpeed_mps: 7.0
+        kCartesianExitSpeed_mps: 8.0
+        wheel_base_m: 5.3
+        lateral_error_input_limit_m: 0.5
+      }
+
       delta_lon:50.0
       delta_lat: 10.0
       delta_speed: 10.0
@@ -1247,6 +1268,7 @@ stage_config: {
       admissible_position_error:25
       admissible_yaw_error: 0.5
       enable_control_reference:false
+      enable_steer_heading_compensation_limit: true
       enable_steering_input_delay_compensation:false
       enable_delayed_model:false
       reference_acc_threshold: 1.4
@@ -1527,15 +1549,15 @@ stage_config: {
       mpc_ts_gain_scheduler: {
         scheduler {
           speed: 0.1
-          ratio: 1.5
+          ratio: 1.0
         }
         scheduler {
           speed: 1.5
-          ratio: 0.7
+          ratio: 1.0
         }
         scheduler {
           speed: 2.5
-          ratio: 0.7
+          ratio: 1.0
         }
         scheduler {
           speed: 5
@@ -1560,6 +1582,10 @@ stage_config: {
           ratio: 1.0
         }
         scheduler {
+          speed: 15.0
+          ratio: 1.0
+        }
+        scheduler {
           speed: 20.0
           ratio: 0.68125
         }
@@ -1573,7 +1599,7 @@ stage_config: {
         }
         scheduler {
           speed: 50.0
-          ratio: 0.2 # 0.14375
+          ratio: 0.14375
         }
         scheduler {
           speed: 60.0

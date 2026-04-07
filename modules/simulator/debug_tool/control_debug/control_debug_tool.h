@@ -13,49 +13,48 @@
 #include "common/gflags/global_gflags.h"
 // #include "common/logger/glog_helper.h"
 #include "common/logger/logger.h"
-#include "control_msgs/proto/Control.pb.h"
-#include "geometry_msgs/proto/PoseWithCovarianceStamped.pb.h"
-//#include "rclcpp/rclcpp.hpp"
-#include "simulator/proto/rviz_2d_overlay_msgs.pb.h"
+#include "control_msgs/msg/control.hpp"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
 #include "simulator/debug_tool/matplotlibcpp.h"
-#include "control_msgs/proto/ControlDebug.pb.h"
-#include "localization_msgs/proto/LocalizeOutput.pb.h"
-#include "visualization_msgs/proto/Marker.pb.h"
-#include "visualization_msgs/proto/MarkerArray.pb.h"
-#include "pavaro/component/component.h"
+#include "control_msgs/msg/control_debug.hpp"
+#include "localization_msgs/msg/localize_output.hpp"
+#include "visualization_msgs/msg/marker.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 namespace deepway {
 namespace simulator {
 namespace control {
-class DebugTool : public apollo::os::computing::Component<> {
+class DebugTool : public rclcpp::Node {
  public:
-  DebugTool(/*const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
-      : Node("debug_tool", options*/) {
-    open_debug_sub_ = _node->CreateSubscriber<
+  DebugTool(const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
+      : Node("debug_tool", options) {
+    open_debug_sub_ = this->create_subscription<
         geometry_msgs::msg::PoseWithCovarianceStamped>(
-        "/rviz_deepway_panel/command",
+        "/rviz_deepway_panel/command", 10,
         std::bind(&DebugTool::OpenDebugCallback, this, std::placeholders::_1));
 
-    debug_info_sub_ = _node->CreateSubscriber<control_msgs::msg::Control>(
-        "/pnc/control",
+    debug_info_sub_ = this->create_subscription<control_msgs::msg::Control>(
+        "/pnc/control", 10,
         std::bind(&DebugTool::DebugInfoCallback, this, std::placeholders::_1));
 
-    control_debug_info_sub_ = _node->CreateSubscriber<control_msgs::msg::ControlDebug>(
-        "/pnc/control_debug",
+    control_debug_info_sub_ = this->create_subscription<control_msgs::msg::ControlDebug>(
+        "/pnc/control_debug", 10,
         std::bind(&DebugTool::ControlDebugInfoCallback, this, std::placeholders::_1));
 
-    control_debug_marker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-        "/pnc/control/predicted_trajectory_topic");
+    control_debug_marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
+        "/pnc/control/predicted_trajectory_topic", 10);
     localization_sub_ =
-        _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
-            "/localization/output",
+        this->create_subscription<localization_msgs::msg::LocalizeOutput>(
+            "/localization/output", 10,
             std::bind(&DebugTool::LocalizationCallback, this, std::placeholders::_1));
     // // load yaml param
-    //this->declare_parameter<std::string>("gflag_config_file_path", "");
+    this->declare_parameter<std::string>("gflag_config_file_path", "");
     // this->declare_parameter<std::string>("log_dir", "");
-    std::string gflag_config_file_path = _node->config() + "/simulator.conf";
+    std::string gflag_config_file_path;
     // std::string log_dir;
-    //this->get_parameter("gflag_config_file_path", gflag_config_file_path);
+    this->get_parameter("gflag_config_file_path", gflag_config_file_path);
     // this->get_parameter("log_dir", log_dir);
 
     // // init gflag param
@@ -66,8 +65,8 @@ class DebugTool : public apollo::os::computing::Component<> {
     //     new pnc::GlogHelper{"debug_tool"}};
 
     control_overlay_pub_ =
-        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/control_overlay");
+        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/control_overlay", 1);
 
     AINFO << "debug_tool Node Created!";
   }
@@ -75,14 +74,14 @@ class DebugTool : public apollo::os::computing::Component<> {
 
  private:
   void OpenDebugCallback(
-      const std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped>& msg);
+      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
-  void DebugInfoCallback(const std::shared_ptr<control_msgs::msg::Control>& msg);
+  void DebugInfoCallback(const control_msgs::msg::Control::SharedPtr msg);
 
-  void ControlDebugInfoCallback(const std::shared_ptr<control_msgs::msg::ControlDebug>& msg);
+  void ControlDebugInfoCallback(const control_msgs::msg::ControlDebug::SharedPtr msg);
 
   void LocalizationCallback(
-      const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg);
+      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
 
@@ -93,14 +92,14 @@ class DebugTool : public apollo::os::computing::Component<> {
   void PublishControlOverlayText();
 
  private:
-  std::shared_ptr<apollo::os::computing::Subscriber<geometry_msgs::msg::PoseWithCovarianceStamped>>
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
       open_debug_sub_;
-  std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::Control>> debug_info_sub_;
-  std::shared_ptr<apollo::os::computing::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>>
+  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr debug_info_sub_;
+  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
       control_overlay_pub_;
-  std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::ControlDebug>> control_debug_info_sub_;
-  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>> control_debug_marker_pub_;
-  std::shared_ptr<apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>> localization_sub_;
+  rclcpp::Subscription<control_msgs::msg::ControlDebug>::SharedPtr control_debug_info_sub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr control_debug_marker_pub_;
+  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr localization_sub_;
 
   std::unique_ptr<localization_msgs::msg::LocalizeOutput> localization_ = nullptr;
 
@@ -111,6 +110,8 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   double x_ = 0.0;
   double y_ = 0.0;
+  double theta_ = 0.0;
+  double roll_ = 0.0;
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
 };
 }  // namespace control

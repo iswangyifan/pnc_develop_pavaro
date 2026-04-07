@@ -152,6 +152,11 @@ bool LonController::ComputeControlCommand(
   const double kStation = 0.2;
   double a_staion_comp = kStation * station_error;
   a_staion_comp = std::min(a_staion_comp, 0.0);
+  if (acceleration_feedforward >= 0) {
+    a_staion_comp = std::max(a_staion_comp, 0.0);
+  } else {
+    a_staion_comp = std::min(a_staion_comp, 0.0);
+  }
   ADEBUG << "a_staion_comp: " << a_staion_comp;
 
   // 速度控制补偿

@@ -203,7 +203,11 @@ bool SpeedOptimizer::Process(
         if (obstacle_ptr->is_virtual()) {
           s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
         } else {
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+          if (a_obs <= 0.0) {
+            s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+          } else {
+            s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+          }
         }
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
@@ -283,7 +287,11 @@ bool SpeedOptimizer::Process(
         if (obstacle_ptr->is_virtual()) {
           s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
         } else {
-          s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+          if (a_obs <= 0.0) {
+            s_upper_bound = std::fmin(s_upper_bound, s_upper - safe_distance);
+          } else {
+            s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
+          }
         }
       } else if (lon_decision.has_follow()) {
         s_upper_bound = std::fmin(s_upper_bound, s_upper - lon_buffer);
@@ -504,7 +512,7 @@ bool SpeedOptimizer::Process(
           double obs_factor = obs_time / 3.0;
           obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
           double s_max_approach = std::max(s_obs - safe_distance, 1.0); // 20 - 40 = -20
-          if (a_obs <= -0.2) {
+          if (a_obs <= -0.2 || target_obstacle_acceleration_ <= -0.2) {
             s_max_approach = std::max(s_obs - (safe_distance + v * thw), 1.0); // 20 - 40 = -20
           }
           double dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
@@ -832,25 +840,32 @@ bool SpeedOptimizer::FindTargetObstacle() {
 }
 
 void SpeedOptimizer::GetTargetObstacleAcc() {
-  std::string obs_id = "";
+    std::string obs_id = "";
   double obs_v = 0.0;
+  double obs_a = 0.0;
 
   if (target_obstacle_ != nullptr) {
     obs_id = target_obstacle_->id();
     obs_v = target_obstacle_->speed();
+    obs_a = target_obstacle_->acceleration();
   }
   ADEBUG << "pre_obs_id_: " << pre_obs_id_;
   ADEBUG << "obs_id: " << obs_id;
 
   if (obs_id == pre_obs_id_) {
     double acc = (obs_v - pre_obs_v_) / (1 / FLAGS_planning_loop_rate);
-    if (acc <= 2.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound) {
-      target_obstacle_acceleration_ = acc_mean_filter_.Update(acc);
+    if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound) {
+      double a_temp = acc_mean_filter_.Update(acc);
+      if (acc_mean_filter_.values_size() >= acc_mean_filter_.window_size()) {
+        target_obstacle_acceleration_ = a_temp;
+      } else {
+        target_obstacle_acceleration_ = obs_a;
+      }
     } else {
       AERROR << "Abnormal deceleration";
     }
   } else {
-    target_obstacle_acceleration_ = 0.0;
+    target_obstacle_acceleration_ = obs_a;
     acc_mean_filter_.Clear();
   }
   target_obstacle_acceleration_ = pnc::Clamp(

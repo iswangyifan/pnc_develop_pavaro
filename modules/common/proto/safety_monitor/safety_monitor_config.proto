@@ -1,0 +1,7 @@
+syntax = "proto2";
+
+package deepway.safety;
+
+message SafetyMonitorConfig {
+  optional double test = 1;
+}

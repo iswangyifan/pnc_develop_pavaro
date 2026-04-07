@@ -154,6 +154,9 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              ScenarioType::CONTROL_LANE_FOLLOW) {
   } else if (proto.scenario_status().scenario_type() ==
              ScenarioType::CONTROL_ALIGN) {
+  } else if (proto.scenario_status().scenario_type() ==
+             ScenarioType::PLATOON_TOLL_GATE) {
+    msg_ptr->set_scenario_type(planning_msgs::msg::Planning::PLATOON_TOLL_GATE);
   }
 
   if (proto.scenario_status().stage_type() == StageType::NO_STAGE) {
@@ -203,6 +206,12 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
              StageType::VEHICLE_FOLLOW_STAGE) {
     msg_ptr->set_stage_type(
         planning_msgs::msg::Planning::VEHICLE_FOLLOW_STAGE);
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::TOLL_GATE_STOP_STAGE) {
+    msg_ptr->set_stage_type(planning_msgs::msg::Planning::TOLL_GATE_STOP_STAGE);
+  } else if (proto.scenario_status().stage_type() ==
+             StageType::TOLL_GATE_CREEP_STAGE) {
+    msg_ptr->set_stage_type(planning_msgs::msg::Planning::TOLL_GATE_CREEP_STAGE);
   }
 
   planning_msgs::msg::ObstacleDecision* obstacle_decision_temp;
@@ -456,6 +465,55 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
       Point3DConversion(point_proto, point_msg);
       //msg_ptr->parking_space.polygon.emplace_back(point_msg);
     }
+  }
+
+  if (proto.has_stitcher_info()) {
+    if (proto.stitcher_info().has_stitcher_point()) {
+      TrajectoryPointConversion(
+        proto.stitcher_info().stitcher_point(),
+        msg_ptr->mutable_stitcher_info()->mutable_stitcher_point());
+    }
+    if (proto.stitcher_info().has_index()) {
+      msg_ptr->mutable_stitcher_info()->set_index(proto.stitcher_info().index());
+    }
+    if (proto.stitcher_info().has_velocity()) {
+      Point2DConversion(
+        proto.stitcher_info().velocity(),
+        msg_ptr->mutable_stitcher_info()->mutable_velocity());
+    }
+    if (proto.stitcher_info().has_acceleration()) {
+      Point2DConversion(
+        proto.stitcher_info().acceleration(),
+        msg_ptr->mutable_stitcher_info()->mutable_acceleration());
+    }
+    if (proto.stitcher_info().has_angular_velocity()) {
+      Point2DConversion(
+        proto.stitcher_info().angular_velocity(),
+        msg_ptr->mutable_stitcher_info()->mutable_angular_velocity());
+    }
+    if (proto.stitcher_info().has_angular_acceleration()) {
+      Point2DConversion(
+        proto.stitcher_info().angular_acceleration(),
+        msg_ptr->mutable_stitcher_info()->mutable_angular_acceleration());
+    }
+    if (proto.stitcher_info().has_throttle()) {
+      msg_ptr->mutable_stitcher_info()->set_throttle(proto.stitcher_info().throttle());
+    }
+    if (proto.stitcher_info().has_brake()) {
+      msg_ptr->mutable_stitcher_info()->set_brake(proto.stitcher_info().brake());
+    }
+  }
+
+  msg_ptr->clear_path_point();
+  for (const auto& pt : proto.path_point()) {
+    auto pt_temp = msg_ptr->add_path_point();
+    PathPointConversion(pt, pt_temp);
+  }
+  
+  if (proto.has_follow_vehicle_id()) {
+    msg_ptr->set_follow_vehicle_id(proto.follow_vehicle_id());
+  } else {
+    msg_ptr->sete_follow_vehicle_id(-1);
   }
 }
 

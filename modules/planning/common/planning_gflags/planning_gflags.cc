@@ -62,6 +62,9 @@ DEFINE_string(
     scenario_integrated_cruise_config_file,
     "configs/planning/scenarios/integrated_cruise_scenario_config.pb.txt",
     "integrated cruise scenario config file.");
+DEFINE_string(scenario_platoon_toll_gate_config_file,
+    "configs/planning/scenarios/platoon_toll_gate_scenario_config.pb.txt",
+    "platoon toll gate scenario config file.");
 
 // scenario condition
 DEFINE_double(ramp_in_distance_threshold, 1500.0, 

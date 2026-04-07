@@ -1,0 +1,47 @@
+scenario_type: PLATOON_TOLL_GATE
+platoon_toll_gate_scenario_config: {
+  max_stop_deceleration: 2.0
+  stop_distance: 0.0
+  target_creep_speed: 1.0
+}
+
+stage_type: TOLL_GATE_CREEP_STAGE
+stage_type: TOLL_GATE_STOP_STAGE
+
+stage_config: {
+  stage_type: TOLL_GATE_CREEP_STAGE
+  enabled: true
+  task_type: LATERAL_SHIFT_DECIDER
+  task_type: PATH_BOUND_DECIDER
+  task_type: PATH_OPTIMIZER
+  task_type: PATH_DECIDER
+  task_type: ST_GRAPH_DECIDER
+  task_type: SPEED_DECIDER
+  task_type: SPEED_OPTIMIZER
+
+  task_config: {
+    task_type: LATERAL_SHIFT_DECIDER
+    lateral_shift_decider_config {
+      enabled: true
+    }
+  }
+}
+
+stage_config: {
+  stage_type: TOLL_GATE_STOP_STAGE
+  enabled: true
+  task_type: LATERAL_SHIFT_DECIDER
+  task_type: PATH_BOUND_DECIDER
+  task_type: PATH_OPTIMIZER
+  task_type: PATH_DECIDER
+  task_type: ST_GRAPH_DECIDER
+  task_type: SPEED_DECIDER
+  task_type: SPEED_OPTIMIZER
+
+  task_config: {
+    task_type: LATERAL_SHIFT_DECIDER
+    lateral_shift_decider_config {
+      enabled: true
+    }
+  }
+}

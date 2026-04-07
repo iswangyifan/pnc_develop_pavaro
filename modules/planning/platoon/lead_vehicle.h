@@ -536,6 +536,7 @@ class LeadVehicle {
   std::string lane_id_before_lane_change_;
   int virtual_lane_id_ = 9999;
   std::string last_ego_ref_line_id_;
+
   bool is_lane_change_;
   PathPoint lane_change_start_point_;
   PathPoint fist_time_lane_change_start_point_;

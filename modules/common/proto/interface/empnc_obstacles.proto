@@ -1,0 +1,17 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+import "perception_obstacle.proto";
+import "error_code.proto";
+
+
+message EmpncObstacles {
+
+  optional Header header = 1; 
+  // optional LocalizationPose localization_pose = 2;
+  repeated PerceptionObstacle perception_obstacle = 3; 
+  optional ErrorCode error_code = 4 [default = OK];
+
+}

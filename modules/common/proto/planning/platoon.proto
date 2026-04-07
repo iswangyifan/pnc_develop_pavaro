@@ -39,6 +39,12 @@ message PlatoonCommand {
     RIGHT = 2;
   }
 
+  enum TollGateControlReq {
+    TOLL_GATE_CONTROL_NONE = 0;
+    TOLL_GATE_CONTROL_STOP = 1;
+    TOLL_GATE_CONTROL_CREEP = 2;
+  };
+
   optional string ego_vehicle_id = 1;
 
   // ego vechicle's position in platoon, 0: leader; -1: free vechicle; 1: 1st follower...
@@ -53,6 +59,8 @@ message PlatoonCommand {
   optional LaneChangeDirection lane_change_direction = 6;
 
   optional bool emergency_light = 7;
+
+  optional TollGateControlReq toll_gate_control_req = 8;
 
   // optional double overtaking_allowed = 7;
   

@@ -3,7 +3,6 @@
  *****************************************************************************/
 
 #include "common/math/golden_search.h"
-#include <cmath>
 
 namespace deepway {
 namespace pnc {

@@ -56,6 +56,35 @@ class MpcSolver {
                     const std::vector<double>& start_u);
   const size_t IterationNumber() { return iteration_number_; };
   const int SolveStatus() { return solve_status_; };
+  double OsqpObjectiveValue() const { return osqp_obj_value_; }
+  double OsqpRunTimeSec() const { return osqp_run_time_s_; }
+  double OsqpRhoEstimate() const { return osqp_rho_estimate_; }
+  double WarmStartFirstControl() const {
+    if (control_dim_ == 0 || start_x_.size() != total_param_num_ ||
+        start_x_.size() <= state_num_) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+    return start_x_[state_num_];
+  }
+  double ControlLowerBound0() const {
+    if (control_dim_ == 0 || matrix_u_lower_.size() == 0) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+    return matrix_u_lower_(0);
+  }
+  double ControlUpperBound0() const {
+    if (control_dim_ == 0 || matrix_u_upper_.size() == 0) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+    return matrix_u_upper_(0);
+  }
+  double ControlRateUpperBound0() const {
+    if (control_dim_ == 0 || matrix_dot_u_upper_.size() == 0) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+    return matrix_dot_u_upper_(0);
+  }
+  void SetMpcTs(const double mpc_ts) { config_.set_mpc_ts(mpc_ts); }
   void ResetFirstControlBound();
 
   void set_settings_eps_abs(double value) { settings_->eps_abs = value; }
@@ -124,6 +153,9 @@ class MpcSolver {
 
   int solve_status_ = -3;
   size_t iteration_number_ = 0;
+  double osqp_obj_value_ = std::numeric_limits<double>::quiet_NaN();
+  double osqp_run_time_s_ = std::numeric_limits<double>::quiet_NaN();
+  double osqp_rho_estimate_ = std::numeric_limits<double>::quiet_NaN();
 
   Eigen::VectorXd matrix_first_u_lower_;
   Eigen::VectorXd matrix_first_u_upper_;

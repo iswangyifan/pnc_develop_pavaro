@@ -1,0 +1,21 @@
+syntax = "proto2";
+
+package deepway.safety;
+
+message SafetyConfig {
+  optional double test = 1;
+  optional double ego_max_acc_limit = 2;
+
+  optional double ego_soft_brake_decel = 7;
+  optional double ego_max_brake_decel = 3;
+
+  optional double lead_max_brake_decel = 4;
+
+  optional double system_response_time = 5;
+
+  optional double vehicle_length = 6;
+  optional double safe_distance_buffer = 8;
+  optional double warning_time_threshold = 9;
+  optional double warning_ttc = 10;
+  
+}

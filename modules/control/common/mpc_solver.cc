@@ -109,6 +109,10 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
                       std::vector<double> *const control_cmd) {
   const double start_time = pnc::Time::NowInMilliSeconds();
 
+  osqp_obj_value_ = std::numeric_limits<double>::quiet_NaN();
+  osqp_run_time_s_ = std::numeric_limits<double>::quiet_NaN();
+  osqp_rho_estimate_ = std::numeric_limits<double>::quiet_NaN();
+
   OSQPWorkspace *osqp_workspace = nullptr;
   osqp_workspace = osqp_setup(work_data_, settings_);
   ADEBUG << "osqp_setup time = " << pnc::Time::NowInMilliSeconds() - start_time
@@ -131,6 +135,9 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
 
   solve_status_ = static_cast<int>(osqp_workspace->info->status_val);
   iteration_number_ = osqp_workspace->info->iter;
+  osqp_obj_value_ = osqp_workspace->info->obj_val;
+  osqp_run_time_s_ = osqp_workspace->info->run_time;
+  osqp_rho_estimate_ = osqp_workspace->info->rho_estimate;
 
   bool succeed =
       (solve_status_ == 1 || solve_status_ == 2 || solve_status_ == -2);

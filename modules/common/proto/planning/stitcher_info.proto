@@ -1,0 +1,30 @@
+syntax = "proto2";
+
+package deepway.planning;
+
+import "pnc_point.proto";
+
+message StitcherInfo {
+  optional pnc.TrajectoryPoint stitcher_point = 1;
+
+  // index of stitcher point in trajectory
+  optional int32 index = 2; 
+  
+  // vx, vy in coordinate of stitcher point
+  optional pnc.Point2D velocity = 3;
+
+  // ax, ay in coordinate of stitcher point
+  optional pnc.Point2D acceleration = 4;
+  
+  // redundant
+  optional pnc.Point2D angular_velocity = 5;
+  
+  // redundant
+  optional pnc.Point2D angular_acceleration = 6;
+
+  // redundant
+  optional double throttle = 7;
+  
+  // redundant
+  optional double brake = 8;   
+};

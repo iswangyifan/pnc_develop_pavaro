@@ -4,8 +4,6 @@
 
 #include "tasks/mass_identification.h"
 
-#include <numeric>  
-
 #include "Eigen/Dense"
 #include "common/control_gflags.h"
 #include "common/truck_state/truck_state_provider.h"

@@ -5,7 +5,7 @@ package deepway.planning;
 import "pnc_point.proto";
 import "scenario_config.proto";
 import "stage_config.proto";
-//import "object_decision.proto";
+import "object_decision.proto";
 import "vehicle_signal.proto";
 import "parking_space.proto";
 import "pattern.proto";
@@ -25,6 +25,7 @@ message PlanningStatus {
   optional PlatooningStatus platooning_status = 10;
   optional VehicleFollowStatus vehicle_follow_status = 11;
   optional LevelTwoPlusStatus level_two_plus_status = 12;
+  optional PlatoonTollGateStatus platoon_toll_gate_status = 13;
 }
 
 message PathPointToPassThrough {
@@ -109,6 +110,10 @@ message EmergencyPullOverStatus {
   optional double length_back = 6;
   optional double width_left = 7;
   optional double width_right = 8;
+}
+
+message PlatoonTollGateStatus {
+  optional pnc.Point2D local_stop_fence_point = 1;
 }
 
 message LaneBreakDeciderStatus {

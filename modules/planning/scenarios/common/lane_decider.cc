@@ -14,7 +14,6 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "patterns/pattern_fsm.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
-#include <iomanip>
 #include "common/util/truck_helper.h"
 
 namespace deepway {

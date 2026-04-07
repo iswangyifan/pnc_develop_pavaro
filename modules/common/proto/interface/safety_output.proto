@@ -1,0 +1,65 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+import "vehicle_signal.proto";
+
+message SafetyOutput {
+  optional pnc.Header header = 1;
+
+  enum RiskLevel {
+    NO_RISK = 0;
+    WARNING = 1;
+    IMMINENT_BRAKE = 2;
+    CRITICAL = 3;
+  }
+
+  optional RiskLevel risk_level = 2;
+
+  optional bool emergency_brake_required = 3;
+  optional bool emergency_steering_required = 4;
+
+  optional double decelerate = 5;  // target decelerate in m/s2
+  optional bool decelerate_isvalid = 6;
+
+  optional double steering = 7;       // target steering angle, in deg
+  optional double steering_rate = 8;  // steering rate, in deg/s
+  optional bool steering_isvalid = 9;
+
+  optional bool parking_brake = 10;
+  optional pnc.GearPosition gear = 11;
+
+  // replace turn_signal and emergency_light
+  optional pnc.VehicleBodyControl vehicle_body_control = 12;
+
+
+  enum ErrorCodeType {
+    NO_ERROR_CODE = 0;
+    CHECK_INPUT_ERROR = 1;
+    UPDATE_VEHICLE_STATE_ERROR = 2;
+    CAL_SAFETY_CONTROL_ERROR = 3;
+    CAL_SAFETY_MONITOR_ERROR = 4;
+    RESERVED_ERROR_1 = 5;
+    RESERVED_ERROR_2 = 6;
+  }
+
+  optional ErrorCodeType error_code = 16;
+
+  enum RiskType {
+    NO_RISK_TYPE = 0;
+    LON_LEAD_VEHICLE_RISK = 1;
+    LON_SOCIAL_VEHICLE_RISK = 2;
+    LON_NOT_VEHICLE_RISK = 3;
+    LAT_VEHICLE_RISK = 4;
+    LAT_NOT_VEHICLE_RISK = 5;
+    TRAJECTORY_OVERLAP_RISK = 6;
+  }
+  optional RiskType risk_type = 17;
+
+  optional double reserved_1 = 13;
+  optional double reserved_2 = 14;
+  optional double reserved_3 = 15;
+  optional double reserved_4 = 18;
+  optional double reserved_5 = 19;
+}

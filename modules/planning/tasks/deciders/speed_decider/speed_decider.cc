@@ -27,6 +27,8 @@ constexpr double kEpsilon = 1.0e-6;
 namespace deepway {
 namespace planning {
 
+const int kDebugStep = 1;
+
 SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
                            const std::shared_ptr<PlanningInternal>& internal)
     : Task(config, internal) {
@@ -816,10 +818,12 @@ bool SpeedDecider::FindTargetObstacle() {
 void SpeedDecider::GetTargetObstacleAcc() {
   std::string obs_id = "";
   double obs_v = 0.0;
+  double obs_a = 0.0;
 
   if (target_obstacle_ != nullptr) {
     obs_id = target_obstacle_->id();
     obs_v = target_obstacle_->speed();
+    obs_a = target_obstacle_->acceleration();
   }
   ADEBUG << "pre_obs_id_: " << pre_obs_id_;
   ADEBUG << "obs_id: " << obs_id;
@@ -827,12 +831,17 @@ void SpeedDecider::GetTargetObstacleAcc() {
   if (obs_id == pre_obs_id_) {
     double acc = (obs_v - pre_obs_v_) / (1 / FLAGS_planning_loop_rate);
     if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound) {
-      target_obstacle_acceleration_ = acc_mean_filter_.Update(acc);
+      double a_temp = acc_mean_filter_.Update(acc);
+      if (acc_mean_filter_.values_size() >= acc_mean_filter_.window_size()) {
+        target_obstacle_acceleration_ = a_temp;
+      } else {
+        target_obstacle_acceleration_ = obs_a;
+      }
     } else {
       AERROR << "Abnormal deceleration";
     }
   } else {
-    target_obstacle_acceleration_ = 0.0;
+    target_obstacle_acceleration_ = obs_a;
     acc_mean_filter_.Clear();
   }
   target_obstacle_acceleration_ = pnc::Clamp(
@@ -972,7 +981,7 @@ double SpeedDecider::CalAccelerationWithIDM(double v,
     s_ratio = std::fmin(s_ratio, kSRatioHighSpeed);
   }
 
-  if (i % 10 == 0) {
+  if (i % kDebugStep == 0 && i <= 10) {
     ADEBUG << "t: " << i * params.unit_t
           << ", s, s_desired: " << s << ", " << s_desired
           << ", v, v_ref, v_obs: " << v << ", " << v_ref << "," << v_obs
@@ -1017,7 +1026,7 @@ double SpeedDecider::CalAccelerationWithIDM(double v,
                                   std::tanh((a_iidm - a_cah) / params.soft_deceleration));
   }
   
-  if (i % 10 == 0) {
+  if (i % kDebugStep == 0 && i <= 10) {
     ADEBUG << "t: " << i * params.unit_t
           << ", a_desired: " << a_desired
           << ", s, s_desired: " << s << ", " << s_desired
@@ -1079,7 +1088,7 @@ double SpeedDecider::CalAccelerationWithPID(double v,
   }
 
   int i = params.time_index;
-  if (i % 10 == 0) {
+  if (i % kDebugStep == 0 && i <= 10) {
     ADEBUG << "t: " << i * params.unit_t
           // << ", speed_offset, speed_error_upper, speed_error_limit: "
           // << speed_offset << ", " << speed_error_upper << ", " << speed_error_limit << ", "
@@ -1104,19 +1113,32 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
                                              double s_desired, double a_obs,
                                              double v_ref,
                                              const ProblemParams& params) {
-  (void)v_ref, params;
-
-  const double kP = 0.2;
+  const double kP = 0.1;
   const double kV = 0.4;
   const double kA = 0.9;
 
   double s_gap = s_obs - s_ego;
 
-  double a_position = -kP * (s_desired - s_gap);
-  double a_velocity = -kV * (v_ego - v_obs);
+  double effective_s_desired = s_desired;
+  double transition_factor = 1.0;
+  if (params.leading_vehicle &&
+      params.leading_vehicle->is_lead_vehicle() == false) {
+    const double kMinGapBuffer = 1.0;  // 最小缓冲距离
+    double v_rel = v_ego - v_obs;
+    transition_factor = std::clamp((v_rel + 3.0) / 3.0, 0.0, 1.0);
+    double s_target_min = s_gap + kMinGapBuffer;
+    effective_s_desired = s_target_min * (1.0 - transition_factor) +
+                          s_desired * transition_factor;
+  }
+
+  double s_error = effective_s_desired - s_gap;
+  double a_position = -kP * s_error;
+
+  double v_error = v_ego - std::min(v_obs, v_ref);
+  double a_velocity = -kV * v_error;
 
   auto CalcDistFactor = [s_desired](double s_gap) {
-    const double s_delta = 10.0;
+    const double s_delta = 20.0;
     return s_gap <= s_desired
                ? 1.0
                : std::max(0.0, 1.0 - (s_gap - s_desired) / s_delta);
@@ -1127,9 +1149,12 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
   double a_desired = a_position + a_velocity + a_feedforward;
 
   int i = params.time_index;
-  if (i % 10 == 0) {
-    ADEBUG << "t: " << i * params.unit_t << ", a_p, a_v, a_obs: " << a_position
-           << ", " << a_velocity << ", " << a_feedforward;
+  if (i % kDebugStep == 0 && i <= 10) {
+    ADEBUG << "---t, v_ego, v_obs, s_ego, s_obs, s_desired, a_obs, v_ref: "
+           << i * 0.1 << ", " << v_ego << ", " << v_obs << ", " << s_ego << ", "
+           << s_obs << ", " << s_desired << ", " << a_obs << ", " << v_ref;
+    ADEBUG << "---a_p, a_v, a_obs: " << a_position << ", " << a_velocity << ", "
+           << a_feedforward;
   }
 
   return a_desired;
@@ -1481,7 +1506,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         v_ref = std::fmin(v_ref, lane_change_status.prepare_speed());
       }
 
-      // if (i % 10 == 0) ADEBUG << "v_ref: " << v_ref;
+      // if (i % kDebugStep == 0 && i <= 10) ADEBUG << "v_ref: " << v_ref;
 
       // reference distance, <s, v>
       // if (t <= s_limit_end_t && i < s_v_limit.size() && 
@@ -1511,7 +1536,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       double s_desired_min = safe_distance + std::fmax(0.0,
           v * (thw - thw_tolerance) + v_factor * v * (v - v_obs) / 
           (2 * std::sqrt(params.max_acceleration * params.soft_deceleration) + kEpsilon));
-      if (i % 10 == 0) {
+      if (i % kDebugStep == 0 && i <= 10) {
         // ADEBUG << "safe_distance, v * thw, v_factor, s_other: " 
         //        << safe_distance << ", "
         //        << v * thw << ", "
@@ -1525,6 +1550,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       }
 
       double s_desired_economical = s_desired;
+      double v_ref_temp = v_ref;
       if (params.leading_vehicle != nullptr) {
         // s_desired_economical
         double v_obs_temp = v_obs;
@@ -1537,8 +1563,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           s_desired_economical = s_desired;
         }
         // v_ref, IDM need v_obs_temp * 1.5
-        v_ref = std::fmin(v_obs_temp, v_ref); // target_speed
+        v_ref_temp = std::fmin(v_obs_temp, v_ref_temp); // target_speed
+
+        // // platoon
+        // if (params.leading_vehicle->is_lead_vehicle() == false &&
+        //     LeadVehicle::Instance()->is_valided()) {
+        //   v_ref_temp = std::fmin(LeadVehicle::Instance()->speed(), v_ref_temp);
+        // }
       }
+      v_ref = std::fmin(v_ref_temp, v_ref);
 
       /* select algorithm */
       // a_desired_normal = CalAccelerationWithIDM(v, v_obs, s, s_desired, a_obs, v_ref, params);
@@ -1550,7 +1583,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       s_desired = safe_distance + std::fmax(0.0, v * thw);
       a_desired_normal = CalAccelerationWithCACC(v, v_obs, s_current, s_obs, s_desired, a_obs, v_ref, params);
       a_desired_economical = a_desired_normal;
-      
+
       // cal a_cruise
       double gain_velocity = 0.4;
       a_cruise = gain_velocity * (v_ref - v);
@@ -1562,7 +1595,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
       double s_max_approach = std::max(s - safe_distance, 1.0); // 20 - 40 = -20
       double dec_safe = 0.0;
-      if (a_obs <= -0.2 || v > v_obs || FLAGS_is_l4_licence_test) {
+      if (a_obs <= -0.2 || target_obstacle_acceleration_ <= -0.2 || v > v_obs || FLAGS_is_l4_licence_test) {
         // 匀速模型
         s_max_approach = std::max(s - (safe_distance + v * thw), 0.5); // 20 - 40 = -20
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
@@ -1570,7 +1603,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_max_approach = std::max(s - safe_distance, 0.5);
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
       }
-      // if (i % 10 == 0) {
+      // if (i % kDebugStep == 0 && i <= 10) {
       //   ADEBUG << "v, v_obs, s, safe_distance + v * thw: " 
       //             << v << ", " << v_obs << ", " << s << ", " << safe_distance + v * thw;
       //   ADEBUG << "dec_safe: " << dec_safe;
@@ -1633,7 +1666,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       //   a_desired = std::min(a_desired, -0.1);
       // }
 
-      if (i % 10 == 0) {
+      if (i % kDebugStep == 0 && i <= 10) {
         ADEBUG << "a_desired_normal= " << a_desired_normal
                << ", a_desired_economical=" << a_desired_economical
                << ", a_cruise=" << a_cruise << ", dec_safe=" << dec_safe
@@ -1716,10 +1749,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     v_obs += a_obs * params.unit_t;
     v_obs = std::fmax(v_obs, 0.0);
 
-    if (i % 10 == 0) {
-      ADEBUG << "t, s, v, a: " << i * 0.1 << ", " << s_state << ", " << v_state
+    if (i % kDebugStep == 0 && i <= 10) {
+      ADEBUG << "t, s, v, a: " << (i + 1) * 0.1 << ", " << s_state << ", " << v_state
              << ", " << a_desired;
-      ADEBUG << "t, s_obs, v_obs, a_obs: " << i * 0.1 << ", " << s_obs << ", "
+      ADEBUG << "t, s_obs, v_obs, a_obs: " << (i + 1) * 0.1 << ", " << s_obs << ", "
              << v_obs << ", " << a_obs;
     }
   }
@@ -1750,7 +1783,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   ADEBUG << "On lane forward simulation successful";
   return true;
 }
-
 
 void SpeedDecider::DrawDebugInfo() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();

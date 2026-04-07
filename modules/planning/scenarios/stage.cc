@@ -16,7 +16,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "tasks/task_factory.h"
 #include "stage.h"
-#include "common/alarm.h"
+#include "common/alarm/alarm.h"
 
 namespace deepway {
 namespace planning {

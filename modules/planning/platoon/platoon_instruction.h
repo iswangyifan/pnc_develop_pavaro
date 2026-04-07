@@ -69,6 +69,16 @@ class PlatoonInstruction {
     }
     command_.set_emergency_light(vehicle_body_info.emergency_light_signal());
 
+    if (platoon_state.toll_gate_control_req() == pnc::PlatoonState::TOLL_GATE_CONTROL_NONE) {
+      command_.set_toll_gate_control_req(planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE);
+    } else if (platoon_state.toll_gate_control_req() == pnc::PlatoonState::TOLL_GATE_CONTROL_STOP) {
+      command_.set_toll_gate_control_req(planning::PlatoonCommand::TOLL_GATE_CONTROL_STOP);
+    } else if (platoon_state.toll_gate_control_req() == pnc::PlatoonState::TOLL_GATE_CONTROL_CREEP) {
+      command_.set_toll_gate_control_req(planning::PlatoonCommand::TOLL_GATE_CONTROL_CREEP);
+    } else {
+       command_.set_toll_gate_control_req(planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE);
+    }
+
     ADEBUG << "Platoon instruction, target_speed: " << command_.target_speed()
            << ", min_dist: " << command_.min_safe_following_distance()
            << ", thw: " << command_.time_headway()
@@ -76,7 +86,8 @@ class PlatoonInstruction {
            << ", ego_pos: " << command_.ego_position_in_platoon()
            << ", lane_change_direction: " << command_.lane_change_direction()
            << ", emergency_light: " << command_.emergency_light()
-           << ", v_ego_factor: " << v_ego_factor;
+           << ", v_ego_factor: " << v_ego_factor
+           << ", toll_gate_control_req: " << static_cast<int>(command_.toll_gate_control_req());
   }
 
   const PlatoonCommand command() const {

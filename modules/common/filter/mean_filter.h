@@ -47,6 +47,11 @@ class MeanFilter {
    */
   double Update(const double measurement);
   void Clear();
+
+  size_t window_size() { return static_cast<size_t>(window_size_); };
+  
+  size_t values_size() { return static_cast<size_t>(values_.size()); };
+
  private:
   void RemoveEarliest();
 

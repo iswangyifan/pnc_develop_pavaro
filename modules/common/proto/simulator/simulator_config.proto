@@ -3,8 +3,5 @@ syntax = "proto2";
 package deepway.simulator;
 
 message SimulatorConfig {
-  optional string control_mode = 1 [default = "p"];
-  optional bool publish_clock = 2 [default = false];
-  optional string gflag_config_file_path = 3 [default = "simulator/simulator.conf"];
-  optional string truck_config_file = 4 [default = "truck_config.pb.txt"];
+  
 }

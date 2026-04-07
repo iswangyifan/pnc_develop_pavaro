@@ -148,6 +148,23 @@ void PlatoonStateConversion(
   proto_ptr->set_vehicle_id(msg_ptr->self_state().vehicle_id());
   proto_ptr->set_target_speed(msg_ptr->target_speed());
   proto_ptr->set_time_headway(msg_ptr->target_time_headway());
+
+  if (msg_ptr->platoon_toll_station_control_req() ==
+      platoon_control_msgs::msg::PlatoonState::TOLL_STATION_NULL) {
+    proto_ptr->set_toll_gate_control_req(
+        pnc::PlatoonState::TOLL_GATE_CONTROL_NONE);
+  } else if (msg_ptr->platoon_toll_station_control_req() ==
+             platoon_control_msgs::msg::PlatoonState::TOLL_STATION_STOP) {
+    proto_ptr->set_toll_gate_control_req(
+        pnc::PlatoonState::TOLL_GATE_CONTROL_STOP);
+  } else if (msg_ptr->platoon_toll_station_control_req() ==
+             platoon_control_msgs::msg::PlatoonState::TOLL_STATION_CREEP) {
+    proto_ptr->set_toll_gate_control_req(
+        pnc::PlatoonState::TOLL_GATE_CONTROL_CREEP);
+  } else {
+    proto_ptr->set_toll_gate_control_req(
+        pnc::PlatoonState::TOLL_GATE_CONTROL_NONE);
+  }
 }
 
 } // namespace pnc

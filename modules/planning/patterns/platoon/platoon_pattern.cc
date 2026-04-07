@@ -19,6 +19,7 @@
 #include "platoon/lead_vehicle.h"
 #include "common/math/math_utils.h"
 #include "common/util/truck_helper.h"
+#include "platoon/platoon_instruction.h"
 
 namespace deepway {
 namespace planning {
@@ -50,6 +51,7 @@ Pattern::Status PlatoonPattern::Process(
            ->set_platoon_mode(PatternFsm::Instance()->platoon_mode());
 
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
+  auto command = PlatoonInstruction::Instance()->command();
 
   // pnc::ScenarioType scenario_type = pnc::ScenarioType::INTERACTIVE;
 
@@ -80,6 +82,10 @@ Pattern::Status PlatoonPattern::Process(
       if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       }
+      if (command.toll_gate_control_req() !=
+          planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE) {
+        scenario_type = pnc::ScenarioType::PLATOON_TOLL_GATE;
+      }
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
@@ -108,6 +114,21 @@ Pattern::Status PlatoonPattern::Process(
         }
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+      }
+      break;
+    case pnc::ScenarioType::PLATOON_TOLL_GATE:
+      if (command.toll_gate_control_req() ==
+          planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE) {
+        if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
+          scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+        } else {
+          scenario_type = pnc::ScenarioType::PLATOON;
+        }
+      }
+      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+        scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     default:

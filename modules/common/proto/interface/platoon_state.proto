@@ -31,6 +31,12 @@ message PlatoonState{
     FAILURE = 18;
   };
 
+  enum TollGateControlReq {
+    TOLL_GATE_CONTROL_NONE = 0;
+    TOLL_GATE_CONTROL_STOP = 1;
+    TOLL_GATE_CONTROL_CREEP = 2;
+  };
+
   optional Header header = 1;
 
   optional State state = 2;
@@ -46,4 +52,6 @@ message PlatoonState{
 
   // time headway, s
   optional double time_headway = 6;
+
+  optional TollGateControlReq toll_gate_control_req = 7;
 }

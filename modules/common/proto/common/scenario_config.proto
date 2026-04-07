@@ -21,6 +21,7 @@ message ScenarioConfig {
     planning.IntegratedCruiseScenarioConfig integrated_cruise_scenario_config = 8;
     planning.AdaptiveCruiseScenarioConfig adaptive_cruise_scenario_config =9;
     planning.InteractiveScenarioConfig interactive_scenario_config = 10;
+    planning.PlatoonTollGateScenarioConfig platoon_toll_gate_scenario_config = 11;
   
     // control
     control.LaneFollowScenarioConfig control_lane_follow_config = 16;
@@ -47,6 +48,8 @@ enum ScenarioType {
   ADAPTIVE_CRUISE = 7;
 
   INTERACTIVE = 8;
+
+  PLATOON_TOLL_GATE = 9;
 
   // control
   CONTROL_LANE_FOLLOW = 10; // default Control Scenario

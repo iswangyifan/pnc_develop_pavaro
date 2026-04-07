@@ -14,7 +14,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include "pavaro/util/os_util.h"
 
 namespace deepway {
 namespace pnc {
@@ -69,9 +68,7 @@ class ThreadPool {
 
     void operator()() {
       std::function<void()> func;  
-      bool dequeued;
-      std::string thread_name = "planning_p_" + std::to_string(m_id);
-      apollo::os::computing::util::SetThreadName(thread_name);             
+      bool dequeued;               
       while (!m_pool->m_shutdown) {
         {
           std::unique_lock<std::mutex> lock(m_pool->m_conditional_mutex);

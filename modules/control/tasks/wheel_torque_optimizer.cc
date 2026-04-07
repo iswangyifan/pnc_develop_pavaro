@@ -415,11 +415,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
 
     // 加减速切换逻辑
-    if ((wheel_torque_cmd < 0.98 * veh_max_rng_tq && acceleration_cmd < -0.2) ||
-        acceleration_cmd < critical_acc_using_negative_torque) {
+    if (acceleration_cmd <= -1.2) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
-    } else if (acceleration_cmd >= 0.0) {
+    } else if (acceleration_cmd >= -1.0) {
       count_acc2dec_ = 0;
       ++count_dec2acc_;
     }
@@ -810,8 +809,7 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
     } else {
       enter_full_stop_count_ = 0;
     }
-    if (enter_full_stop_count_ > config_.enter_full_stop_threshold() &&
-        pnc::TruckStateProvider::speed() <= 1.0 / 3.6) {
+    if (enter_full_stop_count_ > config_.enter_full_stop_threshold()) {
       full_stop_ = true;
       enter_full_stop_count_ = 0;
     }

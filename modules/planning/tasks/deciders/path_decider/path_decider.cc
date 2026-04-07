@@ -203,7 +203,8 @@ bool PathDecider::MakeStaticObstacleDecision(
       continue;
     }
     // 
-    if (sl_boundary.start_s() < truck_front_s) {
+    constexpr double kLongiIgnoreBuffer = 2.0;
+    if (sl_boundary.start_s() < truck_front_s - kLongiIgnoreBuffer) {
       path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
       continue;

@@ -272,6 +272,35 @@ message LatControllerConfig {
   optional double weight_steer_real_f = 57;
 
   optional GainScheduler steer_real_gain_scheduler = 58;
+
+  optional LatControllerXyConfig lat_controller_xy_config = 59;
+  optional bool enable_steer_heading_compensation_limit = 60 [default = false];
+  optional double steer_heading_compensation_min_deg = 61 [default = -14.21];
+  optional double steer_heading_compensation_max_deg = 62 [default = 14.21];
+}
+
+message LatControllerXyConfig {
+  optional double weight_lat_error = 1;
+  optional double weight_heading_error = 2;
+  optional double weight_lon_error = 3;
+  optional double weight_speed_error = 4;
+  optional double weight_lat_f = 5;
+  optional double weight_heading_f = 6;
+  optional double weight_lon_f = 7;
+  optional double weight_speed_f = 8;
+  reserved 9;
+  optional double weight_steer = 10;
+  reserved 11;
+  optional double weight_steer_rate = 12;
+  optional double first_control_window_steer_deg = 13 [default = 100.0];
+  optional double kCartesianEnterSpeed_mps = 14 [default = 4.0];
+  optional double kCartesianExitSpeed_mps = 15 [default = 5.0];
+  optional int32 prediction_horizon = 16;
+  optional int32 control_horizon = 17;
+  optional bool run_both_mpc = 18 [default = false];
+  optional bool enable_steer_reference_cost = 19 [default = false];
+  optional double wheel_base_m = 20;
+  optional double lateral_error_input_limit_m = 21 [default = 0.0];
 }
 
 message MassIdentificationConfig {
