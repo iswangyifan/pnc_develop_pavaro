@@ -8,8 +8,8 @@
 #include <iomanip>
 #include <sstream>
 
-#include "chassis_msgs/msg/chassis_info.hpp"
-#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "chassis_msgs/proto/ChassisInfo.pb.h"
+#include "chassis_msgs/proto/VehicleBodyInfo.pb.h"
 #include "common/file/file.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"

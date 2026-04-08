@@ -513,7 +513,7 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   if (proto.has_follow_vehicle_id()) {
     msg_ptr->set_follow_vehicle_id(proto.follow_vehicle_id());
   } else {
-    msg_ptr->sete_follow_vehicle_id(-1);
+    msg_ptr->set_follow_vehicle_id(std::to_string(-1));
   }
 }
 

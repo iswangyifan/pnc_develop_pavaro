@@ -74,7 +74,8 @@ find_package(rclcpp_components REQUIRED)
 find_package(calibration_msgs REQUIRED)
 find_package(safety_msgs REQUIRED)
 
-include_directories(${Python3_INCLUDE_DIRS})
+include_directories(${Python3_INCLUDE_DIRS}
+/usr/local/lib/python3.10/dist-packages/numpy/_core/include)
 
 include_directories(${pnc_common_package_INCLUDE_DIRS})
 include_directories(${guard_alarm_reporter_INCLUDE_DIRS})

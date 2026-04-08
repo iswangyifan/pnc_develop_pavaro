@@ -4,6 +4,8 @@
 
 #include "common/math/golden_search.h"
 
+#include <cmath>
+
 namespace deepway {
 namespace pnc {
 double GoldenSearch(const std::function<double(double)> &func,

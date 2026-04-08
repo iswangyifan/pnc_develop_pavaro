@@ -86,6 +86,7 @@ LIST(FILTER PNC_COMMON_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
 include_directories(
     ${proto_gen_folder}
     ${ROS2_PROTO_MSG}
+    ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 add_library(pnc_common SHARED

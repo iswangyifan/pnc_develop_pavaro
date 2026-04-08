@@ -87,6 +87,7 @@ include_directories(
     ${CMAKE_CURRENT_LIST_DIR}/../
     ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto
     ${ROS2_PROTO_MSG}
+    ${GUARD_DIR}/include/guard_alarm_reporter
 )
 
 include_directories(${Boost_INCLUDE_DIRS})
@@ -108,6 +109,7 @@ link_directories(
   ${ROS2_PROTO_MSG}/planning_msgs
   ${ROS2_PROTO_MSG}/routing_msgs
   ${CURRENT_ROOT_INSTALL_DIR}/lib
+  ${GUARD_DIR}/lib
 )
 
 # Create shared library
