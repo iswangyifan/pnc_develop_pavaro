@@ -59,11 +59,6 @@ PerceptionNode::PerceptionNode() : Node("perception_simulator") {
     this->create_publisher<perception_em_msgs::msg::EmObstacles>(
       "/perception/em/obstacles", 1);
 
-   safety_object_pub_ =
-    this->create_publisher<perception_em_msgs::msg::EmObstacles>(
-      "/perception/em/safety_related_obstacles", 1);
-
-
   // pre_lead_vehicle_pub_ = 
   //     this->create_publisher<perception_em_msgs::msg::PredictionLeadVehicle>(
   //       "/perception/em/predictionleadervehicle", 1);
@@ -1118,13 +1113,6 @@ void PerceptionNode::PublishObject() {
   }
 
   perception_em_msgs::msg::EmObstacles em_obs = GenerateEmObs();
-
-  if (safety_obstacles_test_)
-  {
-    safety_object_pub_->publish(em_obs);
-  }
-  
-
   em_object_pub_->publish(std::move(em_obs));
 
   if (publish_pred_traj_) {

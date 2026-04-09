@@ -41,7 +41,7 @@
         ]
       },
       "install": {
-        "skip_thirdparty" : "true"
+        "skip_thirdparty" : "false"
       }
     },
     {

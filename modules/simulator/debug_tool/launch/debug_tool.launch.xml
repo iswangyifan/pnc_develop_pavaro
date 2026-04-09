@@ -1,8 +1,6 @@
 <launch>
   <arg name="control_mode" default="p"/>
   <arg name="publish_clock" default="false"/>
-  <arg name="use_sim_time" default="false"/>
-  <arg name="use_rviz_sh" default="false"/>
   <!-- args that can be set from the command line or a default will be used -->
   <arg name="gflag_config_file_path" default="$(find-pkg-share pnc_configs_package)/simulator/simulator.conf"/>
   <arg name="truck_config_file" default="$(find-pkg-share pnc_configs_package)/common/truck_config.pb.txt"/>
@@ -12,8 +10,6 @@
     <param name="truck_config_file" value="$(var truck_config_file)"/>
     <param name="control_mode" value="$(var control_mode)"/>
     <param name="publish_clock" value="$(var publish_clock)"/>
-    <param name="use_sim_time" value="$(var use_sim_time)"/>
-    <param name="use_rviz_sh" value="$(var use_rviz_sh)"/>
   </node>
 
   <!-- <node pkg="debug_tool_package" exec="control_debug_tool_node" name="control_debug_tool">

@@ -135,6 +135,7 @@ set(dependences
         platoon_control_msgs
         pnc_common
         routing_msgs
+        guard_alarm_reporter
 )
 
 target_link_libraries(${PROJECT_NAME_LIB}

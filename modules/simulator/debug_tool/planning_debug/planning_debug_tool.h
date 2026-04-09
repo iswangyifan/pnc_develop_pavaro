@@ -9,8 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "chassis_msgs/msg/chassis_info.hpp"
-#include "chassis_msgs/msg/vehicle_body_info.hpp"
+#include "chassis_msgs/proto/ChassisInfo.pb.h"
+#include "chassis_msgs/proto/VehicleBodyInfo.pb.h"
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
 #include "common/logger/glog_helper.h"
@@ -18,49 +18,111 @@
 #include "common/math/vec2d.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
-#include "common_msgs/msg/vehicle_signal.hpp"
+#include "common_msgs/proto/VehicleSignal.pb.h"
 #include "em_lane.pb.h"
-#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
-#include "localization_msgs/msg/localize_output.hpp"
-#include "perception_em_msgs/msg/em_lanes.hpp"
-#include "perception_em_msgs/msg/em_obstacles.hpp"
-#include "perception_em_msgs/msg/prediction_obstacles.hpp"
-#include "perception_em_msgs/msg/trailer_detection.hpp"
-#include "perception_nn_msgs/msg/objects.hpp"
-#include "planning_msgs/msg/planning.hpp"
-#include "rclcpp/rclcpp.hpp"
-#include "rosgraph_msgs/msg/clock.hpp"
-#include "routing_msgs/msg/routing_info.hpp"
-#include "rviz_2d_overlay_msgs/msg/overlay_text.hpp"
+#include "geometry_msgs/proto/PoseWithCovarianceStamped.pb.h"
+#include "geometry_msgs/proto/TransformStamped.pb.h"
+#include "localization_msgs/proto/LocalizeOutput.pb.h"
+#include "perception_em_msgs/proto/EmLanes.pb.h"
+#include "perception_em_msgs/proto/EmObstacles.pb.h"
+#include "perception_em_msgs/proto/PredictionObstacles.pb.h"
+#include "perception_em_msgs/proto/TrailerDetection.pb.h"
+#include "calibration_msgs/proto/TransForms.pb.h"
+#include "perception_nn_msgs/proto/Objects.pb.h"
+#include "planning_msgs/proto/Planning.pb.h"
+//#include "rclcpp/rclcpp.hpp"
+#include "rosgraph_msgs/proto/Clock.pb.h"
+#include "routing_msgs/proto/RoutingInfo.pb.h"
+#include "rviz_2d_overlay_msgs.pb.h"
 #include "simulator/debug_tool/matplotlibcpp.h"
-#include "tf2/LinearMath/Quaternion.h"
-#include "tf2/utils.h"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "tf2_ros/transform_broadcaster.h"
-#include "visualization_msgs/msg/marker_array.hpp"
-#include "perception_em_msgs/msg/prediction_lead_vehicles.hpp"
-#include "platoon_control_msgs/msg/platoon_state.hpp"
-#include "planning_msgs/msg/reference_lines.hpp"
-#include "control_msgs/msg/control.hpp"
-#include "control_msgs/msg/control_debug.hpp"
-#include "calibration_msgs/msg/trans_forms.hpp"
-#include "perception_em_msgs/msg/prediction_reference_lines.hpp"
-#include "perception_em_msgs/msg/prediction_reference_line.hpp"
-#include "perception_nn_msgs/msg/lane_lines.hpp"
-#include "perception_nn_msgs/msg/lane_line.hpp"
-#include "perception_nn_msgs/msg/split_line3_f.hpp"
-#include "perception_nn_msgs/msg/point_xyz.hpp"
-#include "perception_nn_msgs/msg/lane_line_type.hpp"
+//#include "tf2/LinearMath/Quaternion.h"
+//#include "tf2/utils.h"
+//#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+//#include "tf2_ros/transform_broadcaster.h"
+#include "visualization_msgs/proto/MarkerArray.pb.h"
+#include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
+#include "platoon_control_msgs/proto/PlatoonState.pb.h"
+#include "planning_msgs/proto/ReferenceLines.pb.h"
+#include "control_msgs/proto/Control.pb.h"
+#include "control_msgs/proto/ControlDebug.pb.h"
+#include "perception_em_msgs/proto/PredictionReferenceLines.pb.h"
+#include "perception_em_msgs/proto/PredictionReferenceLine.pb.h"
+#include "pavaro/component/component.h"
 
-//safety
-#include "safety_msgs/msg/safety_output.hpp"
-
-
+#include "TFMessage.pb.h"
 
 namespace deepway {
 namespace simulator {
 namespace planning {
-class DebugTool : public rclcpp::Node {
+
+typedef double tf2Scalar;
+
+tf2Scalar tf2Cos(tf2Scalar x) { return cos(x); }
+tf2Scalar tf2Sin(tf2Scalar x) { return sin(x); }
+tf2Scalar tf2Tan(tf2Scalar x) { return tan(x); }
+
+class TransformBroadcaster {
+public:
+  TransformBroadcaster(std::shared_ptr<apollo::os::computing::Node>& node) {
+    publisher_ = node->CreatePublisher<tf2_msgs::msg::TFMessage>("/tf");
+  }
+  void sendTransform(geometry_msgs::msg::TransformStamped& transform) {
+    //std::vector<std::shared_ptr<geometry_msgs::msg::TransformStamped>> v1;
+    //v1.push_back(transform);
+    //sendTransform(v1);
+    auto tfmessage = std::make_shared<tf2_msgs::msg::TFMessage>();
+    auto* transfor = tfmessage->add_transforms();
+    transfor->CopyFrom(transform);
+    publisher_->Publish(tfmessage);
+  }
+  /*
+  void sendTransform(const std::vector<std::shared_ptr<geometry_msgs::msg::TransformStamped>>& transforms) {
+    auto message = std::make_shared<tf2_msgs::msg::TFMessage>();
+    for (std::vector<std::shared_ptr<geometry_msgs::msg::TransformStamped>>::const_iterator it
+       = transforms.begin(); it != transforms.end(); ++it) {
+       auto* transforms = 
+       message.transforms.push_back(*it);
+    }
+    // publisher_->Publish(message);
+  }
+*/
+private:
+  std::shared_ptr<apollo::os::computing::Publisher<tf2_msgs::msg::TFMessage>> publisher_;
+};
+
+class Quaternion {
+public:
+  Quaternion() {}
+  void setRPY(const tf2Scalar& roll, const tf2Scalar& pitch, const tf2Scalar& yaw) {
+		tf2Scalar halfYaw = tf2Scalar(yaw) * tf2Scalar(0.5);  
+		tf2Scalar halfPitch = tf2Scalar(pitch) * tf2Scalar(0.5);  
+		tf2Scalar halfRoll = tf2Scalar(roll) * tf2Scalar(0.5);  
+		tf2Scalar cosYaw = tf2Cos(halfYaw);
+		tf2Scalar sinYaw = tf2Sin(halfYaw);
+		tf2Scalar cosPitch = tf2Cos(halfPitch);
+		tf2Scalar sinPitch = tf2Sin(halfPitch);
+		tf2Scalar cosRoll = tf2Cos(halfRoll);
+		tf2Scalar sinRoll = tf2Sin(halfRoll);
+		setValue(sinRoll * cosPitch * cosYaw - cosRoll * sinPitch * sinYaw, //x
+                         cosRoll * sinPitch * cosYaw + sinRoll * cosPitch * sinYaw, //y
+                         cosRoll * cosPitch * sinYaw - sinRoll * sinPitch * cosYaw, //z
+                         cosRoll * cosPitch * cosYaw + sinRoll * sinPitch * sinYaw); //formerly yzx
+	}
+  void	setValue(const tf2Scalar& x, const tf2Scalar& y, const tf2Scalar& z,const tf2Scalar& w) {
+			m_floats[0]=x;
+			m_floats[1]=y;
+			m_floats[2]=z;
+			m_floats[3]=w;
+	}
+  const tf2Scalar& x() const { return m_floats[0]; }
+	const tf2Scalar& y() const { return m_floats[1]; }
+	const tf2Scalar& z() const { return m_floats[2]; }
+  const tf2Scalar& w() const { return m_floats[3]; }
+private:
+  tf2Scalar	m_floats[4];
+};
+
+class DebugTool : public apollo::os::computing::Component<> {
  public:
   struct Statistics {
     double left_position_error = 0.0;
@@ -102,286 +164,63 @@ class DebugTool : public rclcpp::Node {
   };
 
  public:
-  DebugTool(const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
-      : Node("debug_tool", options) {
-    InitParam();
-    open_debug_sub_ = this->create_subscription<
-        geometry_msgs::msg::PoseWithCovarianceStamped>(
-        "/rviz_deepway_panel/command", 1,
-        std::bind(&DebugTool::SimCmdCallback, this, std::placeholders::_1));
-
-    planning_traj_sub_ =
-        this->create_subscription<planning_msgs::msg::Planning>(
-            "/pnc/planning", 10,
-            std::bind(&DebugTool::PlanningTrajCallback, this,
-                      std::placeholders::_1));
-
-    control_info_sub_ = this->create_subscription<control_msgs::msg::Control>(
-        "/pnc/control", 10,
-        std::bind(&DebugTool::ControlInfoCallback, this, std::placeholders::_1));
-
-    control_debug_info_sub_ = this->create_subscription<control_msgs::msg::ControlDebug>(
-        "/pnc/control_debug", 10,
-        std::bind(&DebugTool::ControlDebugInfoCallback, this, std::placeholders::_1));
-
-    control_debug_marker_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
-        "/pnc/control/predicted_trajectory_topic", 10);
-    
-    control_overlay_pub_ =
-        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/control_overlay", 1);
-
-    ref_lines_sub_ =
-        this->create_subscription<planning_msgs::msg::ReferenceLines>(
-            "/pnc/ref_lines", 10,
-            std::bind(&DebugTool::ReferenceLinesCallback, this,
-                      std::placeholders::_1));
-
-    origin_ref_lines_sub_ =
-        this->create_subscription<planning_msgs::msg::ReferenceLines>(
-            "/origin/pnc/ref_lines", 10,
-            std::bind(&DebugTool::OriginReferenceLinesCallback, this,
-                      std::placeholders::_1));
-
-    origin_planning_traj_sub_ =
-        this->create_subscription<planning_msgs::msg::Planning>(
-            "/origin/pnc/planning", 10,
-            std::bind(&DebugTool::OriginPlanningTrajCallback, this,
-                      std::placeholders::_1));
-
-    localization_sub_ =
-        this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-            "/localization/output", 1,
-            std::bind(&DebugTool::LocalizationCallback, this,
-                      std::placeholders::_1));
-
-    trailer_sub_ =
-        this->create_subscription<perception_em_msgs::msg::TrailerDetection>(
-            "/perception/em/inner/lidar_trailer_detection", 1,
-            std::bind(&DebugTool::TrailerDetectionCallback, this,
-                      std::placeholders::_1));
-
-    traffic_lights_sub_ =
-        this->create_subscription<perception_nn_msgs::msg::Objects>(
-            "/perception/nn/tlr", 1,
-            std::bind(&DebugTool::TrafficLightsCallback, this,
-                      std::placeholders::_1));
-
-    em_lanes_sub_ = this->create_subscription<perception_em_msgs::msg::EmLanes>(
-        "/perception/em/lanes", 1,
-        std::bind(&DebugTool::EmlanesCallback, this, std::placeholders::_1));
-
-    vld_sub_ = this->create_subscription<perception_nn_msgs::msg::LaneLines>(
-        "/perception/nn/vld", 1,
-         std::bind(&DebugTool::VldCallback, this, std::placeholders::_1));
-
-    vehicle_body_sub_ =
-        this->create_subscription<chassis_msgs::msg::VehicleBodyInfo>(
-            "/data_interface/chassis/vehicle_body", 1,
-            std::bind(&DebugTool::VehicleBodyCallback, this,
-                      std::placeholders::_1));
-
-    chassis_info_sub_ = this->create_subscription<chassis_msgs::msg::ChassisInfo>(
-        "/data_interface/chassis/chassis_info", 1,
-        std::bind(&DebugTool::ChassisInfoCallback, this, std::placeholders::_1));
-
-    em_obstacles_sub_ =
-        this->create_subscription<perception_em_msgs::msg::EmObstacles>(
-            "/perception/em/obstacles", 1,
-            std::bind(&DebugTool::EmObstaclesCallback, this,
-                      std::placeholders::_1));
-
-    prediction_obstacles_sub_ =
-        this->create_subscription<perception_em_msgs::msg::PredictionObstacles>(
-            "/perception/em/prediction", 1,
-            std::bind(&DebugTool::PredictionObstaclesCallback, this,
-                      std::placeholders::_1));
-
-    prediction_lead_vehicle_sub_ =
-        this->create_subscription<perception_em_msgs::msg::PredictionLeadVehicles>(
-            "/perception/em/predictionleadervehicle", 1,
-            std::bind(&DebugTool::PredictionLeadVehicleCallback, this,
-                      std::placeholders::_1));
-
-    // prls
-    prls_sub_ = this->create_subscription<
-        perception_em_msgs::msg::PredictionReferenceLines>(
-        "/prediction/ref_lines", 10,
-        std::bind(&DebugTool::PRLsCallback, this, std::placeholders::_1));
-
-    pub_prediction_debug_marker_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/prediction/debug_marker", 10);
-    // prls
-
-    routing_sub_ = this->create_subscription<routing_msgs::msg::RoutingInfo>(
-        "/map/routing", 1,
-        std::bind(&DebugTool::RoutingCallback, this, std::placeholders::_1));
-
-    psm_sub_ = this->create_subscription<platoon_control_msgs::msg::PlatoonState>(
-        "/psc/state_output", 1,
-        std::bind(&DebugTool::PsmStateCallback, this, std::placeholders::_1));
-
-    v2v_lead_loc_sub_ = this->create_subscription<localization_msgs::msg::LocalizeOutput>(
-        "/v2v/localization/output", 1,
-        std::bind(&DebugTool::LeadVehLocCallback, this, std::placeholders::_1));
-
-    sensorparam_sub_ = this->create_subscription<calibration_msgs::msg::TransForms>(
-        "/sensorparam", 1,
-        std::bind(&DebugTool::SensorparamCallback, this, std::placeholders::_1));
-
-    //safety
-    safety_control_info_sub_ = this->create_subscription<safety_msgs::msg::SafetyOutput>(
-        "/pnc/safety_control", 10,
-        std::bind(&DebugTool::SafetyControlInfoCallback, this, std::placeholders::_1));
-    safety_monitor_info_sub_ = this->create_subscription<safety_msgs::msg::SafetyOutput>(
-        "/pnc/safety_monitor", 10,
-        std::bind(&DebugTool::SafetyMonitorInfoCallback, this, std::placeholders::_1));
-    safety_control_overlay_pub_ =
-        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/safety_control_overlay", 1);
-    safety_monitor_overlay_pub_ =
-        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/safety_monitor_overlay", 1);
-
-    ego_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/ego_model", 1);
-
-    ego_planning_loop_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/ego_planning_loop_model", 1);
-
-    lead_vehicle_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/lead_vehicle_model", 1);
-    
-    pub_debug_marker_ =
-      this->create_publisher<visualization_msgs::msg::MarkerArray>(
-          "/pnc/debug_marker", 10);
-
-    pub_origin_debug_marker_ =
-      this->create_publisher<visualization_msgs::msg::MarkerArray>(
-          "/origin/pnc/debug_marker", 10);
-
-    pub_track_marker_ = 
-      this->create_publisher<visualization_msgs::msg::MarkerArray>(
-          "/pnc/track_marker", 10);
-
-    planning_debug_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/planning_debug", 1);
-
-    origin_planning_debug_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/origin_planning_debug", 1);
-
-    em_lanes_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/em_lanes", 1);
-
-    vld_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/vld", 1);
-
-    planning_overlay_pub_ =
-        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/planning_overlay", 1);
-
-    chassis_overlay_pub_ =
-        this->create_publisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/chassis_overlay", 1);
-
-    em_object_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/perception/viz/object", 1);
-
-    pred_traj_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/prediction/viz/traj", 1);
-
-    routing_marker_pub_ =
-        this->create_publisher<visualization_msgs::msg::Marker>(
-            "/debug_tool/viz/routing", 1);
-
-    clock_pub_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 1);
-
-    marker_timer_ = rclcpp::create_timer(
-        this, this->get_clock(), std::chrono::milliseconds(20),
-        std::bind(&DebugTool::MarkerTimerCallback, this));
-
-    std::thread chart_thread(std::bind(&DebugTool::GenerateChart, this));
-    chart_thread.detach();
-
-    if (publish_clock_) {
-      real_time_ = this->get_clock()->now();
-      msg_.clock = real_time_;
-      std::thread clock_thread(&DebugTool::PublishClock, this);
-      clock_thread.detach();
-    }
-
-    // tf
-    tf_br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
-
-    AINFO << "debug_tool Node Created!";
-  }
-
+  DebugTool(/*const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
+      : Node("debug_tool", options*/) {}
+  bool Init(const std::string& mode);
   ~DebugTool() = default;
 
  private:
   void InitParam();
 
   void SimCmdCallback(
-      const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+      const std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped>& msg);
 
-  void PlanningTrajCallback(const planning_msgs::msg::Planning::SharedPtr msg);
+  void PlanningTrajCallback(const std::shared_ptr<planning_msgs::msg::Planning>& msg);
 
   void OriginPlanningTrajCallback(
-      const planning_msgs::msg::Planning::SharedPtr msg);
+      const std::shared_ptr<planning_msgs::msg::Planning>& msg);
 
   void LocalizationCallback(
-      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+      const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg);
 
   void TrailerDetectionCallback(
-      const perception_em_msgs::msg::TrailerDetection::SharedPtr msg);
+      const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
 
   void TrafficLightsCallback(
-      const perception_nn_msgs::msg::Objects::SharedPtr msg);
+      const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
 
-  void EmlanesCallback(const perception_em_msgs::msg::EmLanes::SharedPtr msg);
-
-  void VldCallback(const perception_nn_msgs::msg::LaneLines::SharedPtr msg);
+  void EmlanesCallback(const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg);
 
   void VehicleBodyCallback(
-      const chassis_msgs::msg::VehicleBodyInfo::SharedPtr msg);
+      const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg);
 
-  void ChassisInfoCallback(const chassis_msgs::msg::ChassisInfo::SharedPtr msg);
+  void ChassisInfoCallback(const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg);
 
   void EmObstaclesCallback(
-      const perception_em_msgs::msg::EmObstacles::SharedPtr msg);
+      const std::shared_ptr<perception_em_msgs::msg::EmObstacles>& msg);
 
   void PredictionObstaclesCallback(
-      const perception_em_msgs::msg::PredictionObstacles::SharedPtr msg);
+      const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg);
 
   void PredictionLeadVehicleCallback(
-      const perception_em_msgs::msg::PredictionLeadVehicles::SharedPtr msg);
+      const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg);
 
-  void RoutingCallback(const routing_msgs::msg::RoutingInfo msg);
+  void RoutingCallback(const std::shared_ptr<routing_msgs::msg::RoutingInfo>& msg);
 
   void PsmStateCallback(
-      const platoon_control_msgs::msg::PlatoonState::SharedPtr msg);
+      const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg);
 
   void LeadVehLocCallback(
-      const localization_msgs::msg::LocalizeOutput::SharedPtr msg);
+      const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg);
 
   void ReferenceLinesCallback(
-      const planning_msgs::msg::ReferenceLines::SharedPtr msg);
+      const std::shared_ptr<planning_msgs::msg::ReferenceLines>& msg);
 
   void OriginReferenceLinesCallback(
-      const planning_msgs::msg::ReferenceLines::SharedPtr msg);
+      const std::shared_ptr<planning_msgs::msg::ReferenceLines>& msg);
 
   void SensorparamCallback(
-      const calibration_msgs::msg::TransForms::SharedPtr msg);
+      const std::shared_ptr<calibration_msgs::msg::TransForms>& msg);
 
   std::string ToColorKeyWord(const float r, const float g, const float b);
 
@@ -406,19 +245,19 @@ class DebugTool : public rclcpp::Node {
   void ShowLaneID(const double& s_step, const std::string& lane_id,
                   const std::string& lane_order,
                   const std::vector<deepway::pnc::Vec2d>& center_pts,
-                  visualization_msgs::msg::MarkerArray* const marker_array);
+                  std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array);
 
   void CalculateOverlapPoints(
     const planning_msgs::msg::ReferenceLine& reference_line,
-    visualization_msgs::msg::MarkerArray* const marker_array);
+    std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array);
 
   // prls
   void CalculateOverlapPoints(
       const perception_em_msgs::msg::PredictionReferenceLine& reference_line,
-      visualization_msgs::msg::MarkerArray* const marker_array);
+      std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array);
 
   void PRLsCallback(
-      const perception_em_msgs::msg::PredictionReferenceLines::SharedPtr msg);
+      const std::shared_ptr<perception_em_msgs::msg::PredictionReferenceLines>& msg);
   // prls
 
   void HandlePoseHistory();
@@ -431,102 +270,87 @@ class DebugTool : public rclcpp::Node {
 
   void PublishTrackMarker();
 
-  void ControlInfoCallback(const control_msgs::msg::Control::SharedPtr msg);
+  void ControlInfoCallback(const std::shared_ptr<control_msgs::msg::Control>& msg);
 
-  void ControlDebugInfoCallback(const control_msgs::msg::ControlDebug::SharedPtr msg);
+  void ControlDebugInfoCallback(const std::shared_ptr<control_msgs::msg::ControlDebug>& msg);
 
   void PublishControlOverlayText();
 
   std::string HandleSensorParamsTopic();
 
-  void ClearTimeOutTopicShow();
-
-  void UpdateDynamicModelWithPerfectControl();
-  // safety
-  void SafetyControlInfoCallback(const safety_msgs::msg::SafetyOutput::SharedPtr msg);
-  void SafetyMonitorInfoCallback(const safety_msgs::msg::SafetyOutput::SharedPtr msg);
-  void PublishSafetyControlOverlayText();
-  void PublishSafetyMonitorOverlayText();
-
  private:
-  rclcpp::TimerBase::SharedPtr marker_timer_;
-  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+  //rclcpp::TimerBase::SharedPtr marker_timer_;
+  std::shared_ptr<apollo::os::computing::Subscriber<geometry_msgs::msg::PoseWithCovarianceStamped>>
       open_debug_sub_;
-  rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::Planning>>
       planning_traj_sub_,
       origin_planning_traj_sub_;
-  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>>
       localization_sub_;
-  rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>>
       trailer_sub_;
-  rclcpp::Subscription<perception_em_msgs::msg::EmLanes>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::EmLanes>>
       em_lanes_sub_;
-  rclcpp::Subscription<perception_nn_msgs::msg::LaneLines>::SharedPtr
-      vld_sub_;
-  rclcpp::Subscription<perception_nn_msgs::msg::Objects>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>>
       traffic_lights_sub_;
-  rclcpp::Subscription<chassis_msgs::msg::VehicleBodyInfo>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<chassis_msgs::msg::VehicleBodyInfo>>
       vehicle_body_sub_;
-  rclcpp::Subscription<chassis_msgs::msg::ChassisInfo>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<chassis_msgs::msg::ChassisInfo>>
       chassis_info_sub_;
-  rclcpp::Subscription<perception_em_msgs::msg::EmObstacles>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::EmObstacles>>
       em_obstacles_sub_;
-  rclcpp::Subscription<perception_em_msgs::msg::PredictionObstacles>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::PredictionObstacles>>
       prediction_obstacles_sub_;
-  rclcpp::Subscription<perception_em_msgs::msg::PredictionLeadVehicles>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::PredictionLeadVehicles>>
   prediction_lead_vehicle_sub_;
-  rclcpp::Subscription<platoon_control_msgs::msg::PlatoonState>::SharedPtr psm_sub_;
-  rclcpp::Subscription<localization_msgs::msg::LocalizeOutput>::SharedPtr v2v_lead_loc_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<platoon_control_msgs::msg::PlatoonState>> psm_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>> v2v_lead_loc_sub_;
 
-  rclcpp::Subscription<routing_msgs::msg::RoutingInfo>::SharedPtr routing_sub_;
-  rclcpp::Subscription<planning_msgs::msg::ReferenceLines>::SharedPtr ref_lines_sub_;
-  rclcpp::Subscription<planning_msgs::msg::ReferenceLines>::SharedPtr origin_ref_lines_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<routing_msgs::msg::RoutingInfo>> routing_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> ref_lines_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> origin_ref_lines_sub_;
 
-  rclcpp::Subscription<calibration_msgs::msg::TransForms>::SharedPtr sensorparam_sub_;
-
+ // prls
+  std::shared_ptr<apollo::os::computing::Subscriber<
+      perception_em_msgs::msg::PredictionReferenceLines>> prls_sub_;
+  //std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
+  //    pub_prediction_debug_marker_;
+  // prls
+  std::shared_ptr<apollo::os::computing::Subscriber<
+      calibration_msgs::msg::TransForms>> sensorparam_sub_;
    // prls
-  rclcpp::Subscription<
-      perception_em_msgs::msg::PredictionReferenceLines>::SharedPtr prls_sub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+  //std::shared_ptr<apollo::os::computing::Subscriber<
+  //    perception_em_msgs::msg::PredictionReferenceLines>> prls_sub_;
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
       pub_prediction_debug_marker_;
   // prls
 
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      ego_marker_pub_, lead_vehicle_marker_pub_, ego_planning_loop_marker_pub_,
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
+      ego_marker_pub_, lead_vehicle_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
-      em_lanes_marker_pub_, vld_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
+      em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
       traffic_lights_;
-  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::Marker>>
       routing_marker_pub_;
-  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>>
       planning_overlay_pub_,
       chassis_overlay_pub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
       pub_debug_marker_;
 
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
       pub_origin_debug_marker_;
 
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
       pub_track_marker_;
 
-  rclcpp::Subscription<control_msgs::msg::Control>::SharedPtr control_info_sub_;
-  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+  std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::Control>> control_info_sub_;
+  std::shared_ptr<apollo::os::computing::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>>
       control_overlay_pub_;
-  rclcpp::Subscription<control_msgs::msg::ControlDebug>::SharedPtr control_debug_info_sub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr control_debug_marker_pub_;
-
-  rclcpp::Subscription<safety_msgs::msg::SafetyOutput>::SharedPtr safety_control_info_sub_;
-  rclcpp::Subscription<safety_msgs::msg::SafetyOutput>::SharedPtr safety_monitor_info_sub_;
-  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
-      safety_control_overlay_pub_;
-  rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
-      safety_monitor_overlay_pub_;
-
+  std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::ControlDebug>> control_debug_info_sub_;
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>> control_debug_marker_pub_;
 
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
-  std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_command_ = nullptr;
-  std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_monitor_ = nullptr;
 
   bool figure_has_opened = false;
   int row_num = 0;
@@ -541,12 +365,13 @@ class DebugTool : public rclcpp::Node {
   double trailer_angle_ = 0.0;
   double trailer_rec_time_ = 0.0;
 
-  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_pub_;
+  std::shared_ptr<apollo::os::computing::Publisher<rosgraph_msgs::msg::Clock>> clock_pub_;
   bool publish_clock_ = false;
   double sim_rate_ = 1.0;
-  bool use_vld_ = false;
-  rclcpp::Time real_time_;
-  rosgraph_msgs::msg::Clock msg_;
+  //rclcpp::Time real_time_;
+  //rosgraph_msgs::msg::Clock msg_;
+  uint64_t real_time_;
+  std::shared_ptr<rosgraph_msgs::msg::Clock> msg_;
 
   std::string control_mode_;
   double tractor_rear_to_back_;
@@ -565,25 +390,10 @@ class DebugTool : public rclcpp::Node {
   double theta_1_ = 0.0;
   double v_1_ = 0.0;
   double a_1_ = 0.0;
-  double roll_ = 0.0;
-  double yawrate_ = 0.0;
-
-  double x_1_plannning_loop_ = 0.0;
-  double y_1_plannning_loop_ = 0.0;
-  double theta_1_plannning_loop_ = 0.0;
-  int prev_point_index_ = 0;
-  int next_point_index_ = 0;
-  common_msgs::msg::TrajectoryPoint prev_point_;
-  common_msgs::msg::TrajectoryPoint next_point_;
-
-  int prediction_error_code_ = 0;
-
-  int em_lane_quality_ = 0;
-  std::string em_lane_source_;
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
-  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br_;
+  std::unique_ptr<TransformBroadcaster> tf_br_;
 
   std::unique_ptr<perception_em_msgs::msg::PredictionLeadVehicles> pre_lead_vehicle_ = nullptr;
   std::unique_ptr<perception_em_msgs::msg::PredictionLeadVehicle> lead_vehicle_ = nullptr;
@@ -604,7 +414,6 @@ class DebugTool : public rclcpp::Node {
 
   bool is_lead_vailed_;
   bool is_ego_vailed_;
-  bool find_lead_vehicle_;
   std::vector<PoseInfo> lv_pose_his_;
   std::vector<PoseInfo> ego_pose_his_;
   std::vector<SpeedInfo> lv_speed_his_;
@@ -613,23 +422,7 @@ class DebugTool : public rclcpp::Node {
   Statistics current_statistics_;
   uint64_t speed_sequence_num_ = 0;
   uint64_t position_sequence_num_ = 0;
-  double ego_local_loc_x_ = 0.0;
-  double ego_local_loc_y_ = 0.0;
-  double ego_local_loc_theta_ = 0.0;
-
-  double trajectory_time_used_by_control_ = 0.0;
-
-  double last_planning_timestamp_ = 0.0;
-  double last_reference_lines_timestamp_ = 0.0;
-  double last_em_obstalces_timestamp_ = 0.0;
-  double last_em_lanes_timestamp_ = 0.0;
-  double last_prediction_timestamp_ = 0.0;
-  double last_traffic_lights_timestamp_ = 0.0;
-  double last_lead_vehicle_tiemstamp_ = 0.0;
-  double last_localization_timestamp_ =0.0;
-  double last_control_timestamp_ =0.0;
-
-  bool use_rviz_sh_ = false;
+  uint64_t debug_tool_timer_id = 0;
 };
 
 inline std::string ToObsTypeString(int val) {

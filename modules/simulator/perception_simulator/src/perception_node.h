@@ -83,9 +83,6 @@ class PerceptionNode : public rclcpp::Node {
   rclcpp::Publisher<perception_em_msgs::msg::EmObstacles>::SharedPtr
       em_object_pub_;
 
-  rclcpp::Publisher<perception_em_msgs::msg::EmObstacles>::SharedPtr
-      safety_object_pub_;
-
   rclcpp::Publisher<perception_em_msgs::msg::PredictionLeadVehicles>::SharedPtr
       pre_lead_vehicles_pub_;
 
@@ -142,7 +139,6 @@ class PerceptionNode : public rclcpp::Node {
 
   LeadVehicleSim lead_vehicle_sim_;
   double lead_vehicle_cruise_speed_ = 0.0;
-  bool safety_obstacles_test_ = false;
 };
 
 }  // namespace simulator

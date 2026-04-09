@@ -1,6 +1,7 @@
 modules {
     module : "module/planning.module"
     module : "module/control.module"
+    module : "module/debug_tool.module"
 }
 
 executor {
@@ -11,7 +12,7 @@ topology {
     enable_remote : true
 }
 log {
-    dir : "/opt/log/HAVP/"
+    dir : "./log"
     prefix : "debug_tool"
     level : DEBUG
     console : true

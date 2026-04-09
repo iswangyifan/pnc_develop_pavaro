@@ -147,6 +147,7 @@ set(dependencies
         planning_msgs
         routing_msgs
         pnc_common
+        guard_alarm_reporter
 )
 
 target_link_libraries(${PROJECT_NAME_LIB}
