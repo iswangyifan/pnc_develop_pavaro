@@ -2125,6 +2125,7 @@ void DebugTool::PublishPlanningDebugInfo() {
   traj_marker->mutable_color()->set_g(0.0);
   traj_marker->mutable_color()->set_b(0.0);
   traj_marker->mutable_color()->set_a(1.0);
+  traj_marker->mutable_pose()->mutable_orientation()->set_w(1.0);
   for (int i = 0; i < planning_traj_->trajectory_point_size(); i++) {
     geometry_msgs::msg::Point* point = traj_marker->add_points();
     point->set_x(planning_traj_->trajectory_point(i).path_point().x() - x_1_);
