@@ -249,12 +249,14 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   void CalculateOverlapPoints(
     const planning_msgs::msg::ReferenceLine& reference_line,
-    std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array);
+    std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array,
+    int* const unique_id);
 
   // prls
   void CalculateOverlapPoints(
       const perception_em_msgs::msg::PredictionReferenceLine& reference_line,
-      std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array);
+      std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array,
+      int* const unique_id);
 
   void PRLsCallback(
       const std::shared_ptr<perception_em_msgs::msg::PredictionReferenceLines>& msg);
@@ -414,6 +416,7 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   bool is_lead_vailed_;
   bool is_ego_vailed_;
+  bool find_lead_vehicle_;
   std::vector<PoseInfo> lv_pose_his_;
   std::vector<PoseInfo> ego_pose_his_;
   std::vector<SpeedInfo> lv_speed_his_;
@@ -422,6 +425,10 @@ class DebugTool : public apollo::os::computing::Component<> {
   Statistics current_statistics_;
   uint64_t speed_sequence_num_ = 0;
   uint64_t position_sequence_num_ = 0;
+  double ego_local_loc_x_ = 0.0;
+  double ego_local_loc_y_ = 0.0;
+  double ego_local_loc_theta_ = 0.0;
+  
   uint64_t debug_tool_timer_id = 0;
 };
 

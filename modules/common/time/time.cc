@@ -58,7 +58,7 @@ uint64_t Time::Now() {
         std::make_shared<rclcpp::Node>("time");
     return time_node->get_clock()->now().nanoseconds();
     */
-    return apollo::os::computing::time::NowRealUs();
+    return apollo::os::computing::time::NowNs();
   }
   auto now = high_resolution_clock::now();
   auto nano_time_point =
