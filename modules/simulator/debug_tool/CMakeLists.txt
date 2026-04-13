@@ -279,6 +279,17 @@ target_link_libraries(planning_debug_tool_component
 
 #install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
+set(module_version $ENV{MODULE_VERSION})
+if(NOT module_version)
+    set(module_version "0.1.0")
+endif()
+string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ ${module_version})
+set(MODULE_SOVERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+set_target_properties(planning_debug_tool_component PROPERTIES
+    VERSION ${module_version}
+    SOVERSION ${MODULE_SOVERSION}
+)
+
 install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../../configs/
         DESTINATION conf/pnc/)
 

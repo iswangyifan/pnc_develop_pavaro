@@ -46,6 +46,17 @@ link_directories(
 )
 add_library(${PROJECT_NAME} SHARED ${proto_srcs} ${proto_hdrs})
 
+set(module_version $ENV{MODULE_VERSION})
+if(NOT module_version)
+    set(module_version "0.1.0")
+endif()
+string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ ${module_version})
+set(MODULE_SOVERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+set_target_properties(${PROJECT_NAME} PROPERTIES
+    VERSION ${module_version}
+    SOVERSION ${MODULE_SOVERSION}
+)
+
 target_link_libraries(
   ${PROJECT_NAME}
   std_msgs
