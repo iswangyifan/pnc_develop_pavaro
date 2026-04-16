@@ -280,6 +280,15 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   std::string HandleSensorParamsTopic();
 
+  void ClearTimeOutTopicShow();
+
+  void UpdateDynamicModelWithPerfectControl();
+  // safety
+  //void SafetyControlInfoCallback(const safety_msgs::msg::SafetyOutput::SharedPtr msg);
+  //void SafetyMonitorInfoCallback(const safety_msgs::msg::SafetyOutput::SharedPtr msg);
+  //void PublishSafetyControlOverlayText();
+  //void PublishSafetyMonitorOverlayText();
+
  private:
   //rclcpp::TimerBase::SharedPtr marker_timer_;
   std::shared_ptr<apollo::os::computing::Subscriber<geometry_msgs::msg::PoseWithCovarianceStamped>>
@@ -345,6 +354,8 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
       pub_track_marker_;
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
+      ego_planning_loop_marker_pub_;
 
   std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::Control>> control_info_sub_;
   std::shared_ptr<apollo::os::computing::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>>
@@ -352,7 +363,17 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::ControlDebug>> control_debug_info_sub_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>> control_debug_marker_pub_;
 
+  //rclcpp::Subscription<safety_msgs::msg::SafetyOutput>::SharedPtr safety_control_info_sub_;
+  //rclcpp::Subscription<safety_msgs::msg::SafetyOutput>::SharedPtr safety_monitor_info_sub_;
+  //rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+  //    safety_control_overlay_pub_;
+  //rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+  //    safety_monitor_overlay_pub_;
+
+
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
+  //std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_command_ = nullptr;
+  //std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_monitor_ = nullptr;
 
   bool figure_has_opened = false;
   int row_num = 0;
@@ -370,6 +391,7 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::shared_ptr<apollo::os::computing::Publisher<rosgraph_msgs::msg::Clock>> clock_pub_;
   bool publish_clock_ = false;
   double sim_rate_ = 1.0;
+ bool use_vld_ = false;
   //rclcpp::Time real_time_;
   //rosgraph_msgs::msg::Clock msg_;
   uint64_t real_time_;
@@ -392,6 +414,21 @@ class DebugTool : public apollo::os::computing::Component<> {
   double theta_1_ = 0.0;
   double v_1_ = 0.0;
   double a_1_ = 0.0;
+  double roll_ = 0.0;
+  double yawrate_ = 0.0;
+
+  double x_1_plannning_loop_ = 0.0;
+  double y_1_plannning_loop_ = 0.0;
+  double theta_1_plannning_loop_ = 0.0;
+  int prev_point_index_ = 0;
+  int next_point_index_ = 0;
+  common_msgs::msg::TrajectoryPoint prev_point_;
+  common_msgs::msg::TrajectoryPoint next_point_;
+
+  int prediction_error_code_ = 0;
+
+  int em_lane_quality_ = 0;
+  std::string em_lane_source_;
 
   std::unique_ptr<chassis_msgs::msg::VehicleBodyInfo> vehicle_body_ = nullptr;
   std::unique_ptr<chassis_msgs::msg::ChassisInfo> chassis_info_ = nullptr;
@@ -428,8 +465,20 @@ class DebugTool : public apollo::os::computing::Component<> {
   double ego_local_loc_x_ = 0.0;
   double ego_local_loc_y_ = 0.0;
   double ego_local_loc_theta_ = 0.0;
-  
+
+  double trajectory_time_used_by_control_ = 0.0;
+
+  double last_planning_timestamp_ = 0.0;
+  double last_reference_lines_timestamp_ = 0.0;
+  double last_em_obstalces_timestamp_ = 0.0;
+  double last_em_lanes_timestamp_ = 0.0;
+  double last_prediction_timestamp_ = 0.0;
+  double last_traffic_lights_timestamp_ = 0.0;
+  double last_lead_vehicle_tiemstamp_ = 0.0;
+  double last_localization_timestamp_ =0.0;
+  double last_control_timestamp_ =0.0;
   uint64_t debug_tool_timer_id = 0;
+  bool use_rviz_sh_ = false;
 };
 
 inline std::string ToObsTypeString(int val) {
