@@ -249,14 +249,12 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   void CalculateOverlapPoints(
     const planning_msgs::msg::ReferenceLine& reference_line,
-    std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array,
-    int* const unique_id);
+    std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array);
 
   // prls
   void CalculateOverlapPoints(
       const perception_em_msgs::msg::PredictionReferenceLine& reference_line,
-      std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array,
-      int* const unique_id);
+      std::shared_ptr<visualization_msgs::msg::MarkerArray>& marker_array);
 
   void PRLsCallback(
       const std::shared_ptr<perception_em_msgs::msg::PredictionReferenceLines>& msg);
