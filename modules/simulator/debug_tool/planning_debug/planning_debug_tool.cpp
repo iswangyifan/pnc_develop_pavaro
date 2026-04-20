@@ -54,7 +54,7 @@ bool DebugTool::Init(const std::string& mode) {
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_planning_loop_model");
     control_overlay_pub_ =
-        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+        _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/control_overlay");
 
     ego_marker_pub_ =
@@ -90,11 +90,11 @@ bool DebugTool::Init(const std::string& mode) {
             "/debug_tool/viz/em_lanes");
 
     planning_overlay_pub_ =
-        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+        _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/planning_overlay");
 
     chassis_overlay_pub_ =
-        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+        _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/chassis_overlay");
 
     em_object_marker_pub_ =
@@ -261,13 +261,13 @@ void DebugTool::InitParam() {
   this->get_parameter("control_mode", control_mode_);
   */
   std::string gflag_config_file_path, truck_config_file;
-  std::string config_path = _node->config() + "/simulator/simulator_param.conf";
+  std::string config_path = _node->config() + "/simulator/simulator_config.conf";
   ::apollo::os::computing::ModuleLoader module_loader;
   deepway::simulator::SimulatorConfig config;
   bool res = module_loader.ReadConfig(config_path.c_str(), &config);
   if (!res) {
     AERROR << "read pnc planning config error." << config_path;
-    //return;
+    return;
   }
   FLAGS_use_utm_coordinate = false;
   control_mode_ = config.control_mode();
@@ -282,14 +282,14 @@ void DebugTool::InitParam() {
   }
   //this->get_parameter("truck_config_file", truck_config_file);
   //this->get_parameter("publish_clock", publish_clock_);
-  //truck_config_file = _node->config() + config.truck_config_file();
-  //publish_clock_ = config.publish_clock();
-  //gflag_config_file_path = _node->config() + config.gflag_config_file_path();
-  //AINFO << "truck_config_file: " << truck_config_file << ", gflag_config_file_path: "
-  //  << gflag_config_file_path << ", publish_clock_: " << publish_clock_ << ", control_mode_: " << control_mode_;
+  truck_config_file = _node->config() + config.truck_config_file();
+  publish_clock_ = config.publish_clock();
+  gflag_config_file_path = _node->config() + config.gflag_config_file_path();
+  AINFO << "truck_config_file: " << truck_config_file << ", gflag_config_file_path: "
+    << gflag_config_file_path << ", publish_clock_: " << publish_clock_ << ", control_mode_: " << control_mode_;
     // init gflag param
-  //deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
-  //FLAGS_truck_config_file = truck_config_file;
+  deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
+  FLAGS_truck_config_file = truck_config_file;
   // get truck config
   //auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
 
@@ -2697,7 +2697,7 @@ void DebugTool::PublishPlanningOverlayText() {
     ipts_func_mode = "MRC";
   } 
 
-  auto planning_ov_msg = std::make_shared<rviz_2d_overlay_msgs::msg::OverlayText>();
+  auto planning_ov_msg = std::make_shared<rviz_overlay_msgs::msg::OverlayText>();
   std::stringstream planning_ss;
   planning_ss << "IPTS_function_mode: " << ipts_func_mode << "\n";
   planning_ss << "Planning: " 
@@ -2986,7 +2986,7 @@ void DebugTool::PublishPlanningOverlayText() {
 
 void DebugTool::PublishChassisOverlayText() {
   // chassis overlay
-  auto chassis_ov_msg = std::make_shared<rviz_2d_overlay_msgs::msg::OverlayText>();
+  auto chassis_ov_msg = std::make_shared<rviz_overlay_msgs::msg::OverlayText>();
   std::stringstream chassis_ss;
   chassis_ss << "Localization:" << "\n";
   // chassis_ss << std::fixed;
@@ -3735,7 +3735,7 @@ void DebugTool::ControlInfoCallback(
 }
 
 void DebugTool::PublishControlOverlayText() {
-  auto control_overlay_msg = std::make_shared<rviz_2d_overlay_msgs::msg::OverlayText>();
+  auto control_overlay_msg = std::make_shared<rviz_overlay_msgs::msg::OverlayText>();
   std::stringstream control_ss;
   control_ss << std::fixed;
   if (control_command_) {
@@ -4022,7 +4022,7 @@ void DebugTool::SafetyMonitorInfoCallback(const safety_msgs::msg::SafetyOutput::
 }
 
 void DebugTool::PublishSafetyControlOverlayText() {
-  rviz_2d_overlay_msgs::msg::OverlayText safety_overlay_msg;
+  rviz_overlay_msgs::msg::OverlayText safety_overlay_msg;
   std::stringstream safety_ss;
   safety_ss << std::fixed;
   if (safety_command_) {
@@ -4072,7 +4072,7 @@ void DebugTool::PublishSafetyControlOverlayText() {
 }
 
 void DebugTool::PublishSafetyMonitorOverlayText() {
-  rviz_2d_overlay_msgs::msg::OverlayText safety_overlay_msg;
+  rviz_overlay_msgs::msg::OverlayText safety_overlay_msg;
   std::stringstream safety_ss;
   safety_ss << std::fixed;
   if (safety_monitor_) {

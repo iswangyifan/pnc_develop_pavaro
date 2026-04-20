@@ -1,7 +1,7 @@
         
 syntax = "proto2";
 
-package rviz_2d_overlay_msgs.msg;
+package rviz_overlay_msgs.msg;
 
 import "std_msgs/proto/ColorRGBA.proto";
 

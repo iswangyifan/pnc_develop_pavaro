@@ -64,20 +64,20 @@ tf2Scalar tf2Tan(tf2Scalar x) { return tan(x); }
 class TransformBroadcaster {
 public:
   TransformBroadcaster(std::shared_ptr<apollo::os::computing::Node>& node) {
-    publisher_ = node->CreatePublisher<tf2_msgs::msg::TFMessage>("/tf");
+    publisher_ = node->CreatePublisher<tf_msgs::msg::TFMessage>("/tf");
   }
   void sendTransform(geometry_msgs::msg::TransformStamped& transform) {
     //std::vector<std::shared_ptr<geometry_msgs::msg::TransformStamped>> v1;
     //v1.push_back(transform);
     //sendTransform(v1);
-    auto tfmessage = std::make_shared<tf2_msgs::msg::TFMessage>();
+    auto tfmessage = std::make_shared<tf_msgs::msg::TFMessage>();
     auto* transfor = tfmessage->add_transforms();
     transfor->CopyFrom(transform);
     publisher_->Publish(tfmessage);
   }
   /*
   void sendTransform(const std::vector<std::shared_ptr<geometry_msgs::msg::TransformStamped>>& transforms) {
-    auto message = std::make_shared<tf2_msgs::msg::TFMessage>();
+    auto message = std::make_shared<tf_msgs::msg::TFMessage>();
     for (std::vector<std::shared_ptr<geometry_msgs::msg::TransformStamped>>::const_iterator it
        = transforms.begin(); it != transforms.end(); ++it) {
        auto* transforms = 
@@ -87,7 +87,7 @@ public:
   }
 */
 private:
-  std::shared_ptr<apollo::os::computing::Publisher<tf2_msgs::msg::TFMessage>> publisher_;
+  std::shared_ptr<apollo::os::computing::Publisher<tf_msgs::msg::TFMessage>> publisher_;
 };
 
 class Quaternion {
@@ -341,7 +341,7 @@ class DebugTool : public apollo::os::computing::Component<> {
       traffic_lights_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::Marker>>
       routing_marker_pub_;
-  std::shared_ptr<apollo::os::computing::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>>
+  std::shared_ptr<apollo::os::computing::Publisher<rviz_overlay_msgs::msg::OverlayText>>
       planning_overlay_pub_,
       chassis_overlay_pub_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
@@ -356,16 +356,16 @@ class DebugTool : public apollo::os::computing::Component<> {
       ego_planning_loop_marker_pub_;
 
   std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::Control>> control_info_sub_;
-  std::shared_ptr<apollo::os::computing::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>>
+  std::shared_ptr<apollo::os::computing::Publisher<rviz_overlay_msgs::msg::OverlayText>>
       control_overlay_pub_;
   std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::ControlDebug>> control_debug_info_sub_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>> control_debug_marker_pub_;
 
   //rclcpp::Subscription<safety_msgs::msg::SafetyOutput>::SharedPtr safety_control_info_sub_;
   //rclcpp::Subscription<safety_msgs::msg::SafetyOutput>::SharedPtr safety_monitor_info_sub_;
-  //rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+  //rclcpp::Publisher<rviz_overlay_msgs::msg::OverlayText>::SharedPtr
   //    safety_control_overlay_pub_;
-  //rclcpp::Publisher<rviz_2d_overlay_msgs::msg::OverlayText>::SharedPtr
+  //rclcpp::Publisher<rviz_overlay_msgs::msg::OverlayText>::SharedPtr
   //    safety_monitor_overlay_pub_;
 
 

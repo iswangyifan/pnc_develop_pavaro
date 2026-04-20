@@ -2,7 +2,7 @@ library : "libplanning_debug_tool_component.so"
 component {
     name : "debug_tool"
     class_name : "deepway::simulator::planning::DebugTool"
-    config : "conf/debug_tool"
+    config : "conf/pnc/"
     log {
         name : "DEBUG_TOOL"
         level : INFO

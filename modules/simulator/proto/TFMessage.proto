@@ -1,7 +1,7 @@
 
 syntax = "proto2";
 
-package tf2_msgs.msg;
+package tf_msgs.msg;
 
 import "geometry_msgs/proto/TransformStamped.proto";
 

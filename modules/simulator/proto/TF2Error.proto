@@ -1,6 +1,6 @@
 syntax = "proto2";
 
-package tf2_msgs.msg;
+package tf_msgs.msg;
 
 message TF2Error {
 optional uint32 NO_ERROR = 1;
