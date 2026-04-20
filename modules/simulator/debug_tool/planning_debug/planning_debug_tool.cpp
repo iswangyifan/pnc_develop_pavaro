@@ -17,6 +17,7 @@
 #include "common/util/coordinate.h"
 #include "localization_pose.pb.h"
 #include "common/math/linear_interpolation.h"
+#include "pavaro/mlog/log.h"
 
 namespace deepway {
 namespace simulator {
@@ -49,8 +50,68 @@ bool DebugTool::Init(const std::string& mode) {
         geometry_msgs::msg::PoseWithCovarianceStamped>(
         "/rviz_deepway_panel/command",
         std::bind(&DebugTool::SimCmdCallback, this, std::placeholders::_1));
+    ego_planning_loop_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/ego_planning_loop_model");
+    control_overlay_pub_ =
+        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/control_overlay");
 
-    planning_traj_sub_ =
+    ego_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/ego_model");
+
+    lead_vehicle_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/lead_vehicle_model");
+    
+    pub_debug_marker_ =
+      _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+          "/pnc/debug_marker");
+
+    pub_origin_debug_marker_ =
+      _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+          "/origin/pnc/debug_marker");
+
+    pub_track_marker_ = 
+      _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+          "/pnc/track_marker");
+
+    planning_debug_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/planning_debug");
+
+    origin_planning_debug_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/origin_planning_debug");
+
+    em_lanes_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/em_lanes");
+
+    planning_overlay_pub_ =
+        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/planning_overlay");
+
+    chassis_overlay_pub_ =
+        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/chassis_overlay");
+
+    em_object_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/perception/viz/object");
+
+    pred_traj_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/prediction/viz/traj");
+
+    routing_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::Marker>(
+            "/debug_tool/viz/routing");
+
+    clock_pub_ = _node->CreatePublisher<rosgraph_msgs::msg::Clock>("/clock");
+
+        planning_traj_sub_ =
         _node->CreateSubscriber<planning_msgs::msg::Planning>(
             "/pnc/planning",
             std::bind(&DebugTool::PlanningTrajCallback, this,
@@ -67,10 +128,6 @@ bool DebugTool::Init(const std::string& mode) {
     control_debug_marker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
         "/pnc/control/predicted_trajectory_topic");
     
-    control_overlay_pub_ =
-        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/control_overlay");
-
     ref_lines_sub_ =
         _node->CreateSubscriber<planning_msgs::msg::ReferenceLines>(
             "/pnc/ref_lines",
@@ -165,63 +222,6 @@ bool DebugTool::Init(const std::string& mode) {
     sensorparam_sub_ = _node->CreateSubscriber<calibration_msgs::msg::TransForms>(
         "/sensorparam",
         std::bind(&DebugTool::SensorparamCallback, this, std::placeholders::_1));
-
-    ego_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/ego_model");
-
-    lead_vehicle_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/lead_vehicle_model");
-    
-    pub_debug_marker_ =
-      _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-          "/pnc/debug_marker");
-
-    pub_origin_debug_marker_ =
-      _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-          "/origin/pnc/debug_marker");
-
-    pub_track_marker_ = 
-      _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-          "/pnc/track_marker");
-
-    planning_debug_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/planning_debug");
-
-    origin_planning_debug_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/origin_planning_debug");
-
-    em_lanes_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/em_lanes");
-
-    planning_overlay_pub_ =
-        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/planning_overlay");
-
-    chassis_overlay_pub_ =
-        _node->CreatePublisher<rviz_2d_overlay_msgs::msg::OverlayText>(
-            "/debug_tool/chassis_overlay");
-
-    em_object_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/perception/viz/object");
-
-    pred_traj_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/prediction/viz/traj");
-
-    routing_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::Marker>(
-            "/debug_tool/viz/routing");
-
-    clock_pub_ = _node->CreatePublisher<rosgraph_msgs::msg::Clock>("/clock");
-    ego_planning_loop_marker_pub_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/debug_tool/viz/ego_planning_loop_model");
 /*
     marker_timer_ = rclcpp::create_timer(
         this, this->get_clock(), std::chrono::milliseconds(20),
@@ -1477,6 +1477,7 @@ void DebugTool::PRLsCallback(
 void DebugTool::PredictionObstaclesCallback(
     const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg) {
   //visualization_msgs::msg::MarkerArray marker_array;
+  last_prediction_timestamp_ = msg->common_header().timestamp_sec();
   auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
   visualization_msgs::msg::Marker clear_marker;
   clear_marker.set_action(visualization_msgs::msg::Marker::DELETEALL);
