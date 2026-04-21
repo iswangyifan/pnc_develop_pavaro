@@ -117,6 +117,12 @@ bool DebugTool::Init(const std::string& mode) {
             std::bind(&DebugTool::PlanningTrajCallback, this,
                       std::placeholders::_1));
 
+    safety_control_overlay_pub_ =
+        _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/safety_control_overlay");
+    safety_monitor_overlay_pub_ =
+        _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
+            "/debug_tool/safety_monitor_overlay");
     control_info_sub_ = _node->CreateSubscriber<control_msgs::msg::Control>(
         "/pnc/control",
         std::bind(&DebugTool::ControlInfoCallback, this, std::placeholders::_1));
@@ -127,7 +133,12 @@ bool DebugTool::Init(const std::string& mode) {
 
     control_debug_marker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
         "/pnc/control/predicted_trajectory_topic");
-    
+    safety_control_info_sub_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
+        "/pnc/safety_control", 
+        std::bind(&DebugTool::SafetyControlInfoCallback, this, std::placeholders::_1));
+    safety_monitor_info_sub_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
+        "/pnc/safety_monitor",
+        std::bind(&DebugTool::SafetyMonitorInfoCallback, this, std::placeholders::_1));
     ref_lines_sub_ =
         _node->CreateSubscriber<planning_msgs::msg::ReferenceLines>(
             "/pnc/ref_lines",
@@ -285,11 +296,16 @@ void DebugTool::InitParam() {
   truck_config_file = _node->config() + config.truck_config_file();
   publish_clock_ = config.publish_clock();
   gflag_config_file_path = _node->config() + config.gflag_config_file_path();
+  use_rviz_sh_ = config.use_rviz_sh();
+  bool use_sim_time = config.use_sim_time();
   AINFO << "truck_config_file: " << truck_config_file << ", gflag_config_file_path: "
-    << gflag_config_file_path << ", publish_clock_: " << publish_clock_ << ", control_mode_: " << control_mode_;
+    << gflag_config_file_path << ", publish_clock_: " << publish_clock_
+    << ", control_mode_: " << control_mode_ << ", use_rviz_sh: "
+    << use_rviz_sh_ << ", use sim time: " << use_sim_time;
     // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
   FLAGS_truck_config_file = truck_config_file;
+  FLAGS_use_sim_time = use_sim_time;
   // get truck config
   //auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
 
@@ -471,6 +487,7 @@ void DebugTool::PublishTF() {
   // t.transform = tf2::toMsg(tf2_tf);
 
   tf_br_->sendTransform(t);
+  MLOG(DEBUG_TOOL, INFO) << "send tf message";
 }
 
 void DebugTool::TrailerDetectionCallback(
@@ -3754,31 +3771,30 @@ void DebugTool::PublishControlOverlayText() {
                << ((pnc::Time::NowInSeconds() - last_control_timestamp_) * 1000) 
                << "ms)"
                << "\n";
-    control_ss << "wheel_torque: " << control_command_->wheel_torque() << "\n";
-    control_ss << "accelerate: " << control_command_->acceleration() << "\n";
-    control_ss << "decelerate: " << control_command_->decelerate() << "\n";
+    control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque()) << " N·m \n";
+    control_ss << "accelerate: " << roundAndFormat(control_command_->acceleration()) << " m/s2 \n";
+    control_ss << "decelerate: " << roundAndFormat(control_command_->decelerate()) << " m/s2 \n";
     control_ss << "yawrate: " << roundAndFormat(yawrate_*57.3) << " ° \n";
     control_ss << "standstill brake: " << boolToString(control_command_->standstill_brake()) << " \n";
     control_ss << "emergency brake: " << boolToString(control_command_->emergency_brake_flag()) << " \n";
-    control_ss << "steering: " << control_command_->steering() << "\n";
+    control_ss << "steering: " << roundAndFormat(control_command_->steering()) << "\n";
     control_ss << "steering offset: "
                << roundAndFormat(control_command_->debug().lateral_debug().steering_offset()) << " ° \n";
-    control_ss << "estimated mass: " << control_command_->vehicle_mass() << "\n";
-
+    control_ss << "estimated mass: " << roundAndFormat(control_command_->vehicle_mass()) << "\n";
     control_ss << "sl lon err: "
-               << control_command_->debug().mpc_sl_debug().mpc_s_error() << "\n";
+               << roundAndFormat(control_command_->debug().mpc_sl_debug().mpc_s_error()) << " m \n";
     control_ss << "lateral err: "
-               << control_command_->debug().mpc_sl_debug().mpc_l_error() << "\n";
+               << roundAndFormat(control_command_->debug().mpc_sl_debug().mpc_l_error()) << " m \n";
     control_ss << "speed err: "
-               << control_command_->debug().mpc_sl_debug().speed_error() << "\n";
+               << roundAndFormat(control_command_->debug().mpc_sl_debug().speed_error()) << " m/s \n";
     control_ss << "heading err: "
-               << control_command_->debug().mpc_sl_debug().heading_error() << "\n";
+               << roundAndFormat(control_command_->debug().mpc_sl_debug().heading_error()*57.3) << " ° \n";
     control_ss
         << "matched kappa: "
         << control_command_->debug().mpc_sl_debug().matched_point().path_point().kappa()
         << "\n";
     control_ss << "matched acc: "
-               << control_command_->debug().mpc_sl_debug().matched_point().a() << "\n";
+               << roundAndFormat(control_command_->debug().mpc_sl_debug().matched_point().a()) << " m/s2 \n";
      control_ss << "solver status: " <<
      control_command_->debug().mpc_sl_debug().solve_status()
                 << "\n";
@@ -3993,8 +4009,8 @@ void DebugTool::ControlDebugInfoCallback(
   control_debug_marker_pub_->Publish(debug_marker);
 }
 
-/*
-void DebugTool::SafetyControlInfoCallback(const safety_msgs::msg::SafetyOutput::SharedPtr msg)
+
+void DebugTool::SafetyControlInfoCallback(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg)
 {
   if (!safety_command_) {
     safety_command_ = std::make_unique<safety_msgs::msg::SafetyOutput>(*msg);
@@ -4004,11 +4020,9 @@ void DebugTool::SafetyControlInfoCallback(const safety_msgs::msg::SafetyOutput::
  
   AINFO << "SafetyControlInfoCallback. ";
   PublishSafetyControlOverlayText();
-  
-    
 }
 
-void DebugTool::SafetyMonitorInfoCallback(const safety_msgs::msg::SafetyOutput::SharedPtr msg)
+void DebugTool::SafetyMonitorInfoCallback(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg)
 {
   if (!safety_monitor_) {
     safety_monitor_ = std::make_unique<safety_msgs::msg::SafetyOutput>(*msg);
@@ -4022,7 +4036,7 @@ void DebugTool::SafetyMonitorInfoCallback(const safety_msgs::msg::SafetyOutput::
 }
 
 void DebugTool::PublishSafetyControlOverlayText() {
-  rviz_overlay_msgs::msg::OverlayText safety_overlay_msg;
+  auto safety_overlay_msg = std::make_shared<rviz_overlay_msgs::msg::OverlayText>();
   std::stringstream safety_ss;
   safety_ss << std::fixed;
   if (safety_command_) {
@@ -4036,30 +4050,30 @@ void DebugTool::PublishSafetyControlOverlayText() {
         return b ? "true" : "false";
     };
 
-    safety_ss << "risk_type: " << roundAndFormat(safety_command_->risk_type) << " \n";
-    safety_ss << "risk_level: " << roundAndFormat(safety_command_->risk_level) << " \n";
-    safety_ss << "emergency_brake_required: " << roundAndFormat(safety_command_->emergency_brake_required) << " \n";
-    safety_ss << "decelerate: " << roundAndFormat(safety_command_->decelerate) << " m/s2 \n";
+    safety_ss << "risk_type: " << roundAndFormat(safety_command_->risk_type()) << " \n";
+    safety_ss << "risk_level: " << roundAndFormat(safety_command_->risk_level()) << " \n";
+    safety_ss << "emergency_brake_required: " << roundAndFormat(safety_command_->emergency_brake_required()) << " \n";
+    safety_ss << "decelerate: " << roundAndFormat(safety_command_->decelerate()) << " m/s2 \n";
     safety_ss << "sequence number: "
-               << safety_command_->header.seq << "\n";
-    safety_ss << "error_code: " << roundAndFormat(safety_command_->error_code) << " \n";
-    safety_ss << "obs id: " << roundAndFormat(safety_command_->reserved_5) << " \n";
-    safety_ss << "obs distance: " << roundAndFormat(safety_command_->reserved_1) << " \n";
-    safety_ss << "d_min: " << roundAndFormat(safety_command_->reserved_3) << " \n";
+               << safety_command_->header().seq() << "\n";
+    safety_ss << "error_code: " << roundAndFormat(safety_command_->error_code()) << " \n";
+    safety_ss << "obs id: " << roundAndFormat(safety_command_->reserved_5()) << " \n";
+    safety_ss << "obs distance: " << roundAndFormat(safety_command_->reserved_1()) << " \n";
+    safety_ss << "d_min: " << roundAndFormat(safety_command_->reserved_3()) << " \n";
 
 
     // safety_ss << "Version: " << safety_command_->common_header.version
     //            << "\n";
   }
 
-  safety_overlay_msg.text = safety_ss.str();
-  safety_overlay_msg.fg_color.a = 1.0;
-  safety_overlay_msg.fg_color.r = 0.96f;
-  safety_overlay_msg.fg_color.g = 0.22f;
-  safety_overlay_msg.fg_color.b = 0.06f;
-  safety_overlay_msg.width = 200;
-  safety_overlay_msg.height = 20;
-  safety_overlay_msg.text_size = 12;
+  safety_overlay_msg->set_text(safety_ss.str());
+  safety_overlay_msg->mutable_fg_color()->set_a(1.0);
+  safety_overlay_msg->mutable_fg_color()->set_r(0.96f);
+  safety_overlay_msg->mutable_fg_color()->set_g(0.22f);
+  safety_overlay_msg->mutable_fg_color()->set_b(0.06f);
+  safety_overlay_msg->set_width(200);
+  safety_overlay_msg->set_height(20);
+  safety_overlay_msg->set_text_size(12);
 
   // safety_overlay_msg.horizontal_alignment = safety_overlay_msg.RIGHT;   // 左对齐
   // safety_overlay_msg.vertical_alignment = safety_overlay_msg.TOP;       // 顶部对齐
@@ -4067,12 +4081,12 @@ void DebugTool::PublishSafetyControlOverlayText() {
   // safety_overlay_msg.vertical_distance = 50;                            // 距离上边框10像素
 
 
-  safety_control_overlay_pub_->publish(safety_overlay_msg);
+  safety_control_overlay_pub_->Publish(safety_overlay_msg);
 
 }
 
 void DebugTool::PublishSafetyMonitorOverlayText() {
-  rviz_overlay_msgs::msg::OverlayText safety_overlay_msg;
+  auto safety_overlay_msg = std::make_shared<rviz_overlay_msgs::msg::OverlayText>();
   std::stringstream safety_ss;
   safety_ss << std::fixed;
   if (safety_monitor_) {
@@ -4086,10 +4100,10 @@ void DebugTool::PublishSafetyMonitorOverlayText() {
         return b ? "true" : "false";
     };
 
-    safety_ss << "risk_type: " << roundAndFormat(safety_monitor_->risk_type) << " \n";
-    safety_ss << "risk_level: " << roundAndFormat(safety_monitor_->risk_level) << " \n";
-    safety_ss << "sequence number: " << safety_monitor_->header.seq << "\n";
-    safety_ss << "error_code: " << roundAndFormat(safety_monitor_->error_code) << " \n";
+    safety_ss << "risk_type: " << roundAndFormat(safety_monitor_->risk_type()) << " \n";
+    safety_ss << "risk_level: " << roundAndFormat(safety_monitor_->risk_level()) << " \n";
+    safety_ss << "sequence number: " << safety_monitor_->header().seq() << "\n";
+    safety_ss << "error_code: " << roundAndFormat(safety_monitor_->error_code()) << " \n";
 
     // safety_ss << "emergency_brake_required: " << roundAndFormat(safety_monitor_->emergency_brake_required) << " \n";
     // safety_ss << "decelerate: " << roundAndFormat(safety_monitor_->decelerate) << " m/s2 \n";
@@ -4097,14 +4111,14 @@ void DebugTool::PublishSafetyMonitorOverlayText() {
     //            << "\n";
   }
 
-  safety_overlay_msg.text = safety_ss.str();
-  safety_overlay_msg.fg_color.a = 1.0;
-  safety_overlay_msg.fg_color.r = 0.96f;
-  safety_overlay_msg.fg_color.g = 0.22f;
-  safety_overlay_msg.fg_color.b = 0.06f;
-  safety_overlay_msg.width = 200;
-  safety_overlay_msg.height = 20;
-  safety_overlay_msg.text_size = 12;
+  safety_overlay_msg->set_text(safety_ss.str());
+  safety_overlay_msg->mutable_fg_color()->set_a(1.0);
+  safety_overlay_msg->mutable_fg_color()->set_r(0.96f);
+  safety_overlay_msg->mutable_fg_color()->set_g(0.22f);
+  safety_overlay_msg->mutable_fg_color()->set_b(0.06f);
+  safety_overlay_msg->set_width(200);
+  safety_overlay_msg->set_height(20);
+  safety_overlay_msg->set_text_size(12);
 
   // safety_overlay_msg.horizontal_alignment = safety_overlay_msg.RIGHT;
   // safety_overlay_msg.vertical_alignment = safety_overlay_msg.BOTTOM; 
@@ -4112,10 +4126,9 @@ void DebugTool::PublishSafetyMonitorOverlayText() {
   // safety_overlay_msg.vertical_distance = 50;              
 
 
-  safety_monitor_overlay_pub_->publish(safety_overlay_msg);
+  safety_monitor_overlay_pub_->Publish(safety_overlay_msg);
 
 }
-*/
 
 }  // namespace planning
 }  // namespace simulator

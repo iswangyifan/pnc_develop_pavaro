@@ -1,0 +1,11 @@
+library : "libplay_ebag.so"
+component {
+    name : "play_ebag"
+    class_name : "PlayEbag"
+    config : "conf/pnc/simulator/simulator_play_ebag.config"
+    log {
+        name : "PlayEbag"
+        level : INFO
+        filesink : true
+    }
+}

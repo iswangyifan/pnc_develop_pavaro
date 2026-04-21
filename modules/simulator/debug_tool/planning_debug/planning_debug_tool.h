@@ -47,6 +47,7 @@
 #include "control_msgs/proto/ControlDebug.pb.h"
 #include "perception_em_msgs/proto/PredictionReferenceLines.pb.h"
 #include "perception_em_msgs/proto/PredictionReferenceLine.pb.h"
+#include "safety_msgs/proto/SafetyOutput.pb.h"
 #include "pavaro/component/component.h"
 
 #include "TFMessage.pb.h"
@@ -282,10 +283,10 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   void UpdateDynamicModelWithPerfectControl();
   // safety
-  //void SafetyControlInfoCallback(const safety_msgs::msg::SafetyOutput::SharedPtr msg);
-  //void SafetyMonitorInfoCallback(const safety_msgs::msg::SafetyOutput::SharedPtr msg);
-  //void PublishSafetyControlOverlayText();
-  //void PublishSafetyMonitorOverlayText();
+  void SafetyControlInfoCallback(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
+  void SafetyMonitorInfoCallback(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
+  void PublishSafetyControlOverlayText();
+  void PublishSafetyMonitorOverlayText();
 
  private:
   //rclcpp::TimerBase::SharedPtr marker_timer_;
@@ -361,17 +362,17 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::ControlDebug>> control_debug_info_sub_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>> control_debug_marker_pub_;
 
-  //rclcpp::Subscription<safety_msgs::msg::SafetyOutput>::SharedPtr safety_control_info_sub_;
-  //rclcpp::Subscription<safety_msgs::msg::SafetyOutput>::SharedPtr safety_monitor_info_sub_;
-  //rclcpp::Publisher<rviz_overlay_msgs::msg::OverlayText>::SharedPtr
-  //    safety_control_overlay_pub_;
-  //rclcpp::Publisher<rviz_overlay_msgs::msg::OverlayText>::SharedPtr
-  //    safety_monitor_overlay_pub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<safety_msgs::msg::SafetyOutput>> safety_control_info_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<safety_msgs::msg::SafetyOutput>> safety_monitor_info_sub_;
+  std::shared_ptr<apollo::os::computing::Publisher<rviz_overlay_msgs::msg::OverlayText>>
+      safety_control_overlay_pub_;
+  std::shared_ptr<apollo::os::computing::Publisher<rviz_overlay_msgs::msg::OverlayText>>
+      safety_monitor_overlay_pub_;
 
 
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
-  //std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_command_ = nullptr;
-  //std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_monitor_ = nullptr;
+  std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_command_ = nullptr;
+  std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_monitor_ = nullptr;
 
   bool figure_has_opened = false;
   int row_num = 0;

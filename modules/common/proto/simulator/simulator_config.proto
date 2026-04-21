@@ -7,4 +7,6 @@ message SimulatorConfig {
   optional bool publish_clock = 2 [default = false];
   optional string gflag_config_file_path = 3 [default = "simulator/simulator.conf"];
   optional string truck_config_file = 4 [default = "truck_config.pb.txt"];
+  optional bool use_rviz_sh = 5 [default = false];
+  optional bool use_sim_time = 6 [default = false];
 }

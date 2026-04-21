@@ -116,6 +116,7 @@ link_directories(
     ${ROS2_PROTO_MSG}/perception_em_msgs
     ${ROS2_PROTO_MSG}/planning_msgs
     ${ROS2_PROTO_MSG}/routing_msgs
+    ${ROS2_PROTO_MSG}/safety_msgs
     ${TOP_PNC_CMAKE_BINARY_DIR}/common
     ${PNC_BINSRY_DIR}/simulator/proto
 )
@@ -136,6 +137,7 @@ set(dependencies
        rviz_2d_overlay
        rosgraph_msgs
        calibration_msgs
+       safety_msgs
 #        guard_alarm_reporter
 )
 
