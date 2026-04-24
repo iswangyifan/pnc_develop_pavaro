@@ -8,6 +8,8 @@
 #include "common/obstacle/obstacle.h"
 #include "tasks/task.h"
 
+#include <unordered_set>
+
 namespace deepway {
 namespace planning {
 
@@ -100,6 +102,11 @@ class LateralShiftDecider : public Task {
     const LateralShiftStatus::Type& shift_type,
     const double shift_distance);
 
+  bool IsSkipInFollowModel(const Obstacle& obstacle);
+
+  int CalHoldOnDistanceCount(
+      const LateralShiftStatus::Type& candidate_type);
+
  private:
   LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
@@ -118,6 +125,9 @@ class LateralShiftDecider : public Task {
   double lateral_safe_buff_ = 0.0;
 
   std::string unsafe_obstacle_id_ = "";
+
+  std::unordered_set<std::string> left_candidate_obstacle_id_set_;
+  std::unordered_set<std::string> right_candidate_obstacle_id_set_;
 };
 
 }  // namespace planning

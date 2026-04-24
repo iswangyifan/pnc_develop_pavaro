@@ -298,7 +298,7 @@ bool PathDecider::MakeLeaderStopDecision(const PathData& path_data,
          << ", lead vehicle acc: " << LeadVehicle::Instance()->acceleration()
          << ", stop speed: "
          << lead_vehicle_stop_speed_thres;
-  double lead_vehicle_stop_torque_thres = 500.0;
+  double lead_vehicle_stop_torque_thres = 1000.0;
   double lead_vehicle_torque = LeadVehicle::Instance()->motor_torque_actual();
   ADEBUG << "lead_vehicle_torque: " << lead_vehicle_torque
          << ", thres: " << lead_vehicle_stop_torque_thres;
@@ -407,7 +407,8 @@ int PathDecider::AddPathEndStop(
 int PathDecider::AddDestinationStop(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  if (!frame->is_near_destination()) {
+  if (!frame->is_near_destination() ||
+      PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
     return 0;
   }
 

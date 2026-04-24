@@ -584,15 +584,6 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 
   yaw_rate_pid_controller_.Init(yaw_rate_pid_conf);
 
-  PidConf heading_comp_pid_conf;
-  heading_comp_pid_conf.set_integrator_enable(true);
-  heading_comp_pid_conf.set_integrator_saturation_level(0.006);
-  heading_comp_pid_conf.set_kp(1.0);
-  heading_comp_pid_conf.set_ki(0.0);
-  heading_comp_pid_conf.set_kd(0.0);
-
-  heading_comp_pid_controller_.Init(heading_comp_pid_conf);
-
   std::vector<double> den(3, 0.0);
   std::vector<double> num(3, 0.0);
   pnc::LpfCoefficients(FLAGS_control_period, 10.0, &den, &num);
@@ -600,10 +591,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   ADEBUG << "den, num: " << den << ", " << num;
   // 创建方向盘转角滤波器对象
   steer_adaptive_filter_.Init(
-      0.20,  // tau_base
-      0.05,  // tau_min
-      0.04,  // k_v
-      0.10,  // k_delta
+      config_.steering_tau(),  // default tau, updated online by speed scheduler
       FLAGS_control_period   // dt
   );
   // csv
@@ -765,6 +753,10 @@ bool LatController::LoadMpcGainScheduler() {
   const auto& steer_bound_scheduler = config_.steer_bound_gain_scheduler();
   const auto& steer_rate_bound_scheduler =
       config_.steer_rate_bound_gain_scheduler();
+  const auto& steer_heading_comp_gain_scheduler =
+      config_.steer_heading_comp_gain_scheduler();
+  const auto& steer_filter_tau_gain_scheduler =
+      config_.steer_filter_tau_gain_scheduler();
 
   const auto& kappa_lateral_gain_scheduler =
       config_.kappa_lateral_gain_scheduler();
@@ -774,7 +766,7 @@ bool LatController::LoadMpcGainScheduler() {
       config_.acceleration_weight_gain_scheduler();
 
   pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8,
-      xy9, xy10, xy11, xy12, xy13;
+      xy9, xy10, xy11, xy12, xy13, xy14, xy15;
 
   for (const auto& scheduler : lat_err_scheduler.scheduler()) {
     xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
@@ -801,11 +793,15 @@ bool LatController::LoadMpcGainScheduler() {
   }
 
   for (const auto& scheduler : steer_bound_scheduler.scheduler()) {
-    xy8.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+    const double steer_bound =
+        scheduler.ratio() / 180.0 * M_PI / steer_ratio_;
+    xy8.emplace_back(std::make_pair(scheduler.speed(), steer_bound));
   }
 
   for (const auto& scheduler : steer_rate_bound_scheduler.scheduler()) {
-    xy9.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+    const double steer_rate_bound =
+        scheduler.ratio() / 180.0 * M_PI / steer_ratio_;
+    xy9.emplace_back(std::make_pair(scheduler.speed(), steer_rate_bound));
   }
 
   for (const auto& scheduler : kappa_lateral_gain_scheduler.scheduler()) {
@@ -820,6 +816,19 @@ bool LatController::LoadMpcGainScheduler() {
   }
   for (const auto& scheduler : steer_real_scheduler.scheduler()) {
     xy13.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : steer_heading_comp_gain_scheduler.scheduler()) {
+    xy14.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  for (const auto& scheduler : steer_filter_tau_gain_scheduler.scheduler()) {
+    xy15.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  if (xy15.empty()) {
+    xy15.emplace_back(std::make_pair(0.0, config_.steering_tau()));
+    xy15.emplace_back(std::make_pair(200.0, config_.steering_tau()));
+  } else if (xy15.size() == 1) {
+    xy15.emplace_back(std::make_pair(xy15.front().first + 1.0,
+                                     xy15.front().second));
   }
 
   lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
@@ -905,11 +914,24 @@ bool LatController::LoadMpcGainScheduler() {
               "scheduler.";
     return false;
   }
+  steer_heading_comp_gain_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_heading_comp_gain_table_->Init(xy14)) {
+    AERROR << "steer_heading_comp_gain_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  steer_filter_tau_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_filter_tau_table_->Init(xy15)) {
+    AERROR << "steer_filter_tau_table_ Fail to load gain scheduler.";
+    return false;
+  }
 
-  pnc::Interpolation1DLinear::DataType k_delta_table{
-      {17000, 0.001},  // empty tailer
-      {49000, 0.003}   // fuller tailer
-  };
+  pnc::Interpolation1DLinear::DataType k_delta_table;
+  const auto& k_delta_gain_scheduler = config_.k_delta_gain_scheduler();
+  for (const auto& scheduler : k_delta_gain_scheduler.scheduler()) {
+    k_delta_table.emplace_back(
+        std::make_pair(scheduler.mass_kg(), scheduler.ratio()));
+  }
   k_delta_table_.reset(new pnc::Interpolation1DLinear);
   if (!k_delta_table_->Init(k_delta_table)) {
     AERROR << "Fail to load k_delta schedule";
@@ -1441,30 +1463,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     ADEBUG << "max_kappa, heading_error, velocity: " << max_kappa << ", "
            << heading_error * 57.3 << ", " << velocity;
 
-    const double kappa_low = 1.0 / 500.0;
-    const double kappa_high = 1.0 / 250.0;
-    const double speed_low = 5.0 / 3.6;
-    const double speed_high = 10.0 / 3.6;
-
     if (velocity < 0.0) velocity = 0.0;
-    
-    
-    // double abs_kappa = std::fabs(max_kappa);
-    // double kappa_gain = 0.0;
-    // if (abs_kappa >= kappa_high) {
-      //   kappa_gain = 1.0;
-      // } else if (abs_kappa > kappa_low) {
-        //   kappa_gain = (abs_kappa - kappa_low) / (kappa_high - kappa_low);
-        // }
-        // kappa_gain = pnc::Clamp(kappa_gain, 0.0, 1.0);
+    const double heading_comp_gain =
+        steer_heading_comp_gain_table_->Interpolate(velocity);
+    double base_comp = -1.0 * heading_comp_gain * heading_error;
 
-    double base_comp = -1 * heading_comp_pid_controller_.Control(
-                                heading_error, FLAGS_control_period);
-
-    double speed_factor = (velocity - speed_low) / (speed_high - speed_low);
-    speed_factor = pnc::Clamp(speed_factor, 0.0, 1.0);
-
-    base_comp = base_comp * speed_factor;
+    ADEBUG << "heading_comp_gain: " << heading_comp_gain;
 
     return base_comp;
   };
@@ -1545,10 +1549,17 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   steer_angle_raw =
       pnc::Clamp(steer_angle_raw, -current_steer_bound, current_steer_bound);
 
-  double steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
+  double steer_angle_raw_filter = 0.0;
+  if (config_.enable_steer_adaptive_filter()) {
+    const double steer_filter_tau =
+        steer_filter_tau_table_->Interpolate(std::fabs(v_temp) * 3.6);
+    steer_adaptive_filter_.SetTau(steer_filter_tau);
+    steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw);
+  } else {
+    steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
+  }
   steer_angle_raw_filter = pnc::Clamp(
       steer_angle_raw_filter, -current_steer_bound, current_steer_bound);
-  // double steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw,v_temp);
   prev_steer_angle_raw_ = steer_angle_raw_filter;
   
   injector_->set_steering(steer_angle_raw_filter);
@@ -1698,10 +1709,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 void LatController::UpdateControlBound() {
   ADEBUG << "------Update Control Bound------";
   // control lower and upper bound, need change by model
-  const double steer_bound_ratio =
+  const double current_steer_bound =
       steer_bound_interpolation_table_->Interpolate(
           pnc::TruckStateProvider::speed() * 3.6);
-  const double current_steer_bound = max_steer_degree_ * steer_bound_ratio;
   const double cartesian_steer_bound = std::max(
       current_steer_bound,
       kCartesianMpcSteerWheelBoundDeg / 180.0 * M_PI / steer_ratio_);
@@ -1709,12 +1719,11 @@ void LatController::UpdateControlBound() {
   upper_control_bound_ << current_steer_bound;
 
   // control rate bound
-  lower_control_rate_bound_ << -1.0 * max_steer_rate_ *
-                                   steer_rate_bound_table_->Interpolate(
-                                       pnc::TruckStateProvider::speed());
-  upper_control_rate_bound_
-      << max_steer_rate_ * steer_rate_bound_table_->Interpolate(
-                               pnc::TruckStateProvider::speed());
+  const double current_steer_rate_bound =
+      steer_rate_bound_table_->Interpolate(
+          pnc::TruckStateProvider::speed() * 3.6);
+  lower_control_rate_bound_ << -1.0 * current_steer_rate_bound;
+  upper_control_rate_bound_ << current_steer_rate_bound;
 
   mpc_solver_->SetControlBound(lower_control_bound_, 
                                upper_control_bound_,

@@ -70,20 +70,20 @@ Pattern::Status AutonomyPattern::Process(
   //   }
   // }
 
-  if (current_scenario_->scenario_type() != pnc::ScenarioType::RAMP &&
-      (frame->DistToChangePoint() > 0.0 &&
-       frame->DistToChangePoint() < FLAGS_ramp_in_distance_threshold)) {
-    scenario_type = pnc::ScenarioType::RAMP;
-  }
-  if (current_scenario_->scenario_type() == pnc::ScenarioType::RAMP &&
-      (frame->DistToChangePoint() < 0.0 ||
-       frame->DistToChangePoint() > FLAGS_ramp_out_distance_threshold)) {
-    scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-    internal_->mutable_planning_status()->clear_path_point_to_pass_through();
-    internal_->mutable_planning_status()
-        ->mutable_lane_change_status()
-        ->set_turn_signal(pnc::TurnSignal::TURN_NONE);
-  }
+  // if (current_scenario_->scenario_type() != pnc::ScenarioType::RAMP &&
+  //     (frame->DistToChangePoint() > 0.0 &&
+  //      frame->DistToChangePoint() < FLAGS_ramp_in_distance_threshold)) {
+  //   scenario_type = pnc::ScenarioType::RAMP;
+  // }
+  // if (current_scenario_->scenario_type() == pnc::ScenarioType::RAMP &&
+  //     (frame->DistToChangePoint() < 0.0 ||
+  //      frame->DistToChangePoint() > FLAGS_ramp_out_distance_threshold)) {
+  //   scenario_type = pnc::ScenarioType::LANE_FOLLOW;
+  //   internal_->mutable_planning_status()->clear_path_point_to_pass_through();
+  //   internal_->mutable_planning_status()
+  //       ->mutable_lane_change_status()
+  //       ->set_turn_signal(pnc::TurnSignal::TURN_NONE);
+  // }
 
   // 车道线有效： lane_follow;  车道线无效 && 前面有目标：vehicle_follow
   // 车道线无效 && 前面没目标： emergency_stop
@@ -111,9 +111,11 @@ Pattern::Status AutonomyPattern::Process(
           scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
         }
       }
-      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 ||
+          frame->is_near_destination()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 || 
+                 frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
@@ -125,21 +127,25 @@ Pattern::Status AutonomyPattern::Process(
       }
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+                 frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_PULL_OVER:
       if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
-          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 &&
+          !frame->is_near_destination()) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+                 frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_STOP:
       if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
-          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 && 
+          !frame->EmergencyStopByRemote()) {
         if (is_current_lane_valid && is_current_ref_line_usable) {
           scenario_type = pnc::ScenarioType::LANE_FOLLOW;
         } else if (TargetVehicle::Instance()->has_target_vehicle() &&

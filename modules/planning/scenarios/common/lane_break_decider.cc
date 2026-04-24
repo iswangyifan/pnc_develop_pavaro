@@ -6,6 +6,8 @@
 
 #include "common/truck_state/truck_state_provider.h"
 #include "patterns/pattern_fsm.h"
+#include "common/util/truck_helper.h"
+#include <limits>
 
 namespace deepway {
 namespace planning {
@@ -57,24 +59,52 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
   // get obstacle vector
   auto obstacles = 
       best_reference_line_info_->path_decision()->obstacles().Items();
+  // get ego vehicle position
+  pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
+  pnc::PathPoint ego_pos;
+  ego_pos.set_x(truck_state.tractor_state().x());
+  ego_pos.set_y(truck_state.tractor_state().y());
+  ego_pos.set_theta(truck_state.tractor_state().heading());
+  pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
+  SLBoundary ego_tractor_sl_boundary;
+  double ego_end_s = best_reference_line_info_->tractor_sl_boundary().end_s();
+  if (best_reference_line_info_->reference_line().GetSLBoundary(
+          ego_tractor_box, &ego_tractor_sl_boundary)) {
+    ego_end_s = ego_tractor_sl_boundary.end_s();
+  }
+  ADEBUG << "ego_end_s: " << ego_end_s;
+
   // 2. stop obs flag
   bool has_stop_obs = false;
   bool has_final_stop_point = false;
   double lon_dis_buffer = 0.0;
+  double min_obs_delta_s = 300;
   for (auto obstacle_ptr : obstacles) {
     if (obstacle_ptr->st_boundary().IsEmpty()) {
       continue;
     }
-    double delta_s = obstacle_ptr->st_boundary().min_s();
-    ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s << ","
-           << "longitudinal_distance_buffer is : " 
+    // get obstacle position
+    SLBoundary obstacle_sl_boundary;
+    double obs_start_s = 300.0;
+    if (best_reference_line_info_->reference_line().GetSLBoundary(
+            obstacle_ptr->bounding_box(),
+            &obstacle_sl_boundary)) {
+      obs_start_s = obstacle_sl_boundary.start_s();
+    }
+    double delta_s = obs_start_s - ego_end_s;
+    if (delta_s < 0) {
+      continue;
+    }
+    min_obs_delta_s = std::min(min_obs_delta_s, delta_s);
+    ADEBUG << "[LaneBreakDecider]" << obstacle_ptr->id()
+           << ", delta_s is :" << delta_s << ","
+           << "longitudinal_distance_buffer is : "
            << obstacle_ptr->st_boundary().longitudinal_distance_buffer();
-    const double debounce_buffer =
-        internal_->mutable_planning_status()
-                    ->mutable_lane_break_decider_status()
-                    ->status() == LaneBreakDeciderStatus::FOLLOW ? 5.0 : 10.0;
-    lon_dis_buffer = obstacle_ptr
-        ->st_boundary().longitudinal_distance_buffer() + debounce_buffer;
+    // const double debounce_buffer =
+    //     internal_->mutable_planning_status()
+    //                 ->mutable_lane_break_decider_status()
+    //                 ->status() == LaneBreakDeciderStatus::FOLLOW ? 5.0 : 10.0;
+    lon_dis_buffer = obstacle_ptr->st_boundary().longitudinal_distance_buffer();
     if (obstacle_ptr->longitudinal_decision().has_stop() &&
       delta_s <= lon_dis_buffer) {
       if (obstacle_ptr->st_boundary().is_accurate_stop()) {
@@ -87,22 +117,33 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
 
   if (LeadVehicle::Instance()->is_valided() &&
       !LeadVehicle::Instance()->obstacle_ptr()->st_boundary().IsEmpty()) {
-    double delta_s =
-        LeadVehicle::Instance()->obstacle_ptr()->st_boundary().min_s();
+
+    // get lead vehicle position
+    SLBoundary platoon_leader_sl_boundary;
+    double platoon_obs_start_s = 300.0;
+    if (best_reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+            &platoon_leader_sl_boundary)) {
+      platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
+    }
+
+    // delta s
+    double delta_s = platoon_obs_start_s - ego_end_s;
     ADEBUG << "[LaneBreakDecider] lead vehicle: delta_s is :" << delta_s << ","
            << "longitudinal_distance_buffer is : "
            << LeadVehicle::Instance()->obstacle_ptr()->st_boundary()
                   .longitudinal_distance_buffer();
-    const double debounce_buffer =
-        internal_->mutable_planning_status()
-                    ->mutable_lane_break_decider_status()
-                    ->status() == LaneBreakDeciderStatus::FOLLOW ? 2.0 : 10.0;
-    lon_dis_buffer = LeadVehicle::Instance()->obstacle_ptr()->st_boundary()
-                         .longitudinal_distance_buffer() + debounce_buffer;
-    ADEBUG << "delta_s: " << delta_s << ", lon_dis_buffer: " << lon_dis_buffer;
+    // const double debounce_buffer =
+    //     internal_->mutable_planning_status()
+    //                 ->mutable_lane_break_decider_status()
+    //                 ->status() == LaneBreakDeciderStatus::FOLLOW ? 2.0 : 10.0;
+    lon_dis_buffer = LeadVehicle::Instance()
+                         ->obstacle_ptr()
+                         ->st_boundary()
+                         .longitudinal_distance_buffer();
     ADEBUG << "has_stop: " << LeadVehicle::Instance()->obstacle_ptr()->longitudinal_decision().has_stop();
     if (LeadVehicle::Instance()->obstacle_ptr()->longitudinal_decision().has_stop() 
-         && delta_s <= lon_dis_buffer) {
+         && delta_s <= lon_dis_buffer && delta_s < min_obs_delta_s) {
       ADEBUG << "LeadVehicle epb_status: "
              << LeadVehicle::Instance()->brake_info().epb_status();
       if (LeadVehicle::Instance()->brake_info().epb_status() ==
@@ -115,6 +156,7 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
         has_stop_obs = true;
       }
     }
+
   } else if (LeadVehicle::Instance()->is_valided() &&
              LeadVehicle::Instance()->obstacle_ptr()->st_boundary().IsEmpty() &&
              has_stop_obs) {

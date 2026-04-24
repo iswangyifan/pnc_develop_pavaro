@@ -24,8 +24,10 @@ namespace planning {
 
 std::string Frame::last_ego_lane_id_;
 int Frame::traffic_light_red_counter_ = 0;
+int Frame::traffic_light_yellow_blinking_counter_ = 0;
 int Frame::stopped_stop_line_id_ = 0;
-std::deque<bool> Frame::light_color_queue_;
+std::deque<bool> Frame::green_light_color_queue_;
+std::deque<bool> Frame::yellow_light_color_queue_;
 bool Frame::can_see_traffic_light_ = false;
 bool Frame::set_cruise_speed_for_traffic_light_ = false;
 pnc::HNPStatus::Status Frame::last_hnp_work_status_;
@@ -395,20 +397,31 @@ std::string Frame::FindExactAdjacentLaneId(const std::string& lane_id,
     }
     std::list<std::shared_ptr<ReferenceLineInfo>>::iterator adjacent_iter =
         reference_line_infos_.end();
-    if ((*cur_iter)->reference_line().is_matched_routing_links()) {
-      adjacent_iter = std::find_if(
-          reference_line_infos_.begin(), reference_line_infos_.end(),
-          [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-            return ref->reference_line().lane_order() == adjacent_lane_order &&
-                   ref->reference_line().is_matched_routing_links();
-          });
-    } else {
-      adjacent_iter = std::find_if(
-          reference_line_infos_.begin(), reference_line_infos_.end(),
-          [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-            return ref->reference_line().lane_order() == adjacent_lane_order;
-          });
-    }
+
+    
+    // if ((*cur_iter)->reference_line().is_matched_routing_links()) {
+    //   adjacent_iter = std::find_if(
+    //       reference_line_infos_.begin(), reference_line_infos_.end(),
+    //       [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+    //         return ref->reference_line().lane_order() == adjacent_lane_order &&
+    //                ref->reference_line().is_matched_routing_links();
+    //       });
+    // } else {
+    //   adjacent_iter = std::find_if(
+    //       reference_line_infos_.begin(), reference_line_infos_.end(),
+    //       [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+    //         return ref->reference_line().lane_order() == adjacent_lane_order;
+    //       });
+    // }
+
+    // not consider routing link matching for adjacent lane searching, 20260422
+    adjacent_iter = std::find_if(
+        reference_line_infos_.begin(), reference_line_infos_.end(),
+        [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+          return ref->reference_line().lane_order() == adjacent_lane_order;
+        });
+        
+
     if (adjacent_iter != reference_line_infos_.end()) {
       adjacent_id = (*adjacent_iter)->reference_line().id();
       ADEBUG << "curr_id: " << lane_id << ", direction: " << direction
@@ -631,6 +644,15 @@ const bool Frame::has_emergency_lane() const {
   return has_emergency_lane_;
 }
 
+const bool Frame::has_right_turn_lane() const {
+  for (auto const& reference_line_info : reference_line_infos_) {
+    if (reference_line_info->reference_line().is_right_turn_lane()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const std::tuple<bool, int, pnc::Vec2d> Frame::nearest_stop_line() const {
   return nearest_stop_line_;
 }
@@ -680,7 +702,7 @@ void Frame::CheckNearDestination() {
   //        << ", destination_sl.l(): " << destination_sl.l()
   //        << ", left_road_width: " << left_road_width
   //        << ", right_road_width: " << right_road_width;
-  if (distance < 120.0 && destination_sl.l() < left_road_width &&
+  if (distance < 100.0 && destination_sl.l() < left_road_width &&
       destination_sl.l() > -right_road_width) {
     is_near_destination_ = true;
   } else {
@@ -771,7 +793,11 @@ bool Frame::LaneChangeByPanelTriggerStatus() const {
 }
 
 bool Frame::TrafficLightLaneChangeByRemote() const {
-    return local_view_.chassis_info->vehicle_body_info().sim_traffic_light();
+  return local_view_.chassis_info->vehicle_body_info().sim_traffic_light();
+}
+
+bool Frame::EmergencyStopByRemote() const {
+  return local_view_.chassis_info->vehicle_body_info().sim_traffic_light();
 }
 
 bool Frame::PulloverSignalByPanel() const {
@@ -924,7 +950,8 @@ void Frame::TrafficLightDecider() {
   const auto& reference_line = cur_reference_line_info_->reference_line();
   if (!std::get<0>(nearest_stop_line_)) {
     traffic_light_red_counter_ = 0;
-    light_color_queue_.clear();
+    green_light_color_queue_.clear();
+    yellow_light_color_queue_.clear();
     can_see_traffic_light_ = false;
     set_cruise_speed_for_traffic_light_ = false;
     return;
@@ -970,13 +997,43 @@ void Frame::TrafficLightDecider() {
     AdjustCruiseSpeedForTrafficLight(has_valid_nearest_traffic_light,
                                      nearest_light, front_end_to_stop_line);
   }
-  bool is_blinking =
+  bool is_green_blinking =
       CheckGreenLightBlinking(has_valid_nearest_traffic_light, nearest_light);
+  bool is_yellow_blinking =
+      CheckYellowLightBlinking(has_valid_nearest_traffic_light, nearest_light);
+
+  if (is_yellow_blinking) {
+    traffic_light_yellow_blinking_counter_++;
+  } else {
+    traffic_light_yellow_blinking_counter_-= 2;
+    traffic_light_yellow_blinking_counter_ = traffic_light_yellow_blinking_counter_ < 0
+                                                 ? 0
+                                                 : traffic_light_yellow_blinking_counter_;
+  }
+  const int yellow_blinking_connter_thres = 20;
+  bool is_yellow_blinking_continuously = false;
+  if (traffic_light_yellow_blinking_counter_ > yellow_blinking_connter_thres) {
+    is_yellow_blinking_continuously = true;
+  }
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON) {
+    is_yellow_blinking = false;
+    is_yellow_blinking_continuously = false;
+  }
+  ADEBUG << "is_green_blinking: " << is_green_blinking
+         << ", is_yellow_blinking: " << is_yellow_blinking
+         << ", traffic_light_yellow_blinking_counter_: "
+         << traffic_light_yellow_blinking_counter_
+         << ", is_yellow_blinking_continuously: "
+         << is_yellow_blinking_continuously;
 
   const int max_counter = 10;
   const int counter_threshold = 2;
-  if (has_valid_nearest_traffic_light &&
-      nearest_light.color() != pnc::TrafficLight::GREEN) {
+  if ((has_valid_nearest_traffic_light && !is_yellow_blinking_continuously &&
+       (nearest_light.color() == pnc::TrafficLight::YELLOW ||
+        nearest_light.color() == pnc::TrafficLight::RED)) ||
+      is_green_blinking ||
+      (is_yellow_blinking && !is_yellow_blinking_continuously)) {
     traffic_light_red_counter_++;
     traffic_light_red_counter_ = traffic_light_red_counter_ > max_counter
                                      ? max_counter
@@ -995,35 +1052,38 @@ void Frame::TrafficLightDecider() {
         }
       } else {
         if (!has_valid_nearest_traffic_light ||
-            nearest_light.color() == pnc::TrafficLight::GREEN) {
+            nearest_light.color() == pnc::TrafficLight::GREEN ||
+            is_yellow_blinking_continuously) {
           traffic_light_red_counter_--;
           traffic_light_red_counter_ =
               traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
           ADEBUG << "drive_off_must_see_green_light = false, not has valid "
-                    "traffic light or nearest_light color is GREEN";
+                    "traffic light or nearest_light color is GREEN or yellow "
+                    "light blinking continuously";
         }
       }
 
     } else {
       if (!has_valid_nearest_traffic_light ||
-          nearest_light.color() == pnc::TrafficLight::GREEN) {
+          nearest_light.color() == pnc::TrafficLight::GREEN || is_yellow_blinking_continuously) {
         traffic_light_red_counter_--;
         traffic_light_red_counter_ =
             traffic_light_red_counter_ < 0 ? 0 : traffic_light_red_counter_;
-        ADEBUG << "not has valid traffic light or nearest_light color is GREEN";
+        ADEBUG << "not has valid traffic light or nearest_light color is GREEN "
+                  " or yellow light blinking continuously";
       }
     }
   }
   ADEBUG << "traffic_light_red_counter_: " << traffic_light_red_counter_;
 
-  if (traffic_light_red_counter_ > counter_threshold || is_blinking) {
+  if (traffic_light_red_counter_ > counter_threshold || is_green_blinking) {
     const double stop_buffer = -2.0;
     double stop_distance = 0.0;;
     double min_acc = -6.0;
     double min_jerk = -8.0;
     bool can_stop_before_stop_line = true;
     bool can_stop_back_end_before_stop_line = true;
-    if (is_blinking && traffic_light_red_counter_ <= counter_threshold) {
+    if (is_green_blinking && traffic_light_red_counter_ <= counter_threshold) {
       ADEBUG << "Green light is blinking, use comfortable acc and jerk";
       min_acc = -4.0;
       min_jerk = -3.0;
@@ -1173,7 +1233,7 @@ void Frame::RightTurnYieldDecider() {
     return;
   }
   
-  const double stop_speed = 1.5;
+  const double stop_speed = 2.0;
   if (distance >= 0.0 && distance < 10.0 &&
       pnc::TruckStateProvider::speed() < stop_speed) {
     ADEBUG << "Stopped in front of stop line["
@@ -1358,38 +1418,83 @@ bool Frame::CheckGreenLightBlinking(const bool& has_valid_nearest_traffic_light,
   bool is_blinking = false;
   if (has_valid_nearest_traffic_light &&
       nearest_light.color() == pnc::TrafficLight::GREEN) {
-    light_color_queue_.push_back(true);
+    green_light_color_queue_.push_back(true);
   } else {
-    light_color_queue_.push_back(false);
+    green_light_color_queue_.push_back(false);
   }
-  if (light_color_queue_.size() > 15) {
-    light_color_queue_.pop_front();
+  if (green_light_color_queue_.size() > 15) {
+    green_light_color_queue_.pop_front();
   }
-  if (!light_color_queue_.empty()) {
-    int size = static_cast<int>(light_color_queue_.size());
+  if (!green_light_color_queue_.empty()) {
+    int size = static_cast<int>(green_light_color_queue_.size());
     int i = 0, j = 0, k = 0;
     while (i < size && j < size && k < size) {
-      if (!light_color_queue_[i] && !light_color_queue_[j] &&
-          !light_color_queue_[k]) {
+      if (!green_light_color_queue_[i] && !green_light_color_queue_[j] &&
+          !green_light_color_queue_[k]) {
         i++;
         j++;
         k++;
-      } else if (light_color_queue_[i] && light_color_queue_[j] &&
-                 light_color_queue_[k]) {
+      } else if (green_light_color_queue_[i] && green_light_color_queue_[j] &&
+                 green_light_color_queue_[k]) {
         j++;
         k++;
-      } else if (light_color_queue_[i] && !light_color_queue_[j] &&
-                 !light_color_queue_[k]) {
+      } else if (green_light_color_queue_[i] && !green_light_color_queue_[j] &&
+                 !green_light_color_queue_[k]) {
         k++;
-      } else if (light_color_queue_[i] && !light_color_queue_[j] &&
-                 light_color_queue_[k]) {
+      } else if (green_light_color_queue_[i] && !green_light_color_queue_[j] &&
+                 green_light_color_queue_[k]) {
         break;
       }
     }
     if (j > i && k - j > 5 && k < size) {
       is_blinking = true;
     }
-    ADEBUG << "is_blinking: " << (is_blinking ? "true" : "false")
+    ADEBUG << "green is_blinking: " << (is_blinking ? "true" : "false")
+           << ", i: " << i << ", j: " << j << ", k: " << k;
+  }
+  return is_blinking;
+}
+
+bool Frame::CheckYellowLightBlinking(const bool& has_valid_nearest_traffic_light,
+                                    const pnc::TrafficLight& nearest_light) {
+  bool is_blinking = false;
+  if (has_valid_nearest_traffic_light &&
+      nearest_light.color() == pnc::TrafficLight::YELLOW) {
+    yellow_light_color_queue_.push_back(true);
+  } else {
+    yellow_light_color_queue_.push_back(false);
+  }
+  if (yellow_light_color_queue_.size() > 15) {
+    yellow_light_color_queue_.pop_front();
+  }
+  // for (const auto& light_color : yellow_light_color_queue_) {
+  //   ADEBUG << "light_color: " << (light_color ? "true" : "false");
+  // }
+  if (!yellow_light_color_queue_.empty()) {
+    int size = static_cast<int>(yellow_light_color_queue_.size());
+    int i = 0, j = 0, k = 0;
+    while (i < size && j < size && k < size) {
+      if (!yellow_light_color_queue_[i] && !yellow_light_color_queue_[j] &&
+          !yellow_light_color_queue_[k]) {
+        i++;
+        j++;
+        k++;
+      } else if (yellow_light_color_queue_[i] && yellow_light_color_queue_[j] &&
+                 yellow_light_color_queue_[k]) {
+        j++;
+        k++;
+      } else if (yellow_light_color_queue_[i] && !yellow_light_color_queue_[j] &&
+                 !yellow_light_color_queue_[k]) {
+        k++;
+      } else if (yellow_light_color_queue_[i] && !yellow_light_color_queue_[j] &&
+                 yellow_light_color_queue_[k]) {
+        break;
+      }
+    }
+    if (j > i && k - j > 3 && k < size) {
+      is_blinking = true;
+    }
+    ADEBUG << "yellow is_blinking: " << (is_blinking ? "true" : "false")
            << ", i: " << i << ", j: " << j << ", k: " << k;
   }
   return is_blinking;

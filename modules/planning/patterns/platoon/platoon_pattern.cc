@@ -74,7 +74,8 @@ Pattern::Status PlatoonPattern::Process(
       }
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+                 frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
@@ -88,25 +89,29 @@ Pattern::Status PlatoonPattern::Process(
       }
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+                 frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_PULL_OVER:
       if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
-          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 &&
+          !frame->EmergencyStopByRemote()) {
         if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
           scenario_type = pnc::ScenarioType::PLATOON;
         } else {
           scenario_type = pnc::ScenarioType::LANE_FOLLOW;
         }
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+                 frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_STOP:
       if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
-          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2) {
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 && 
+          !frame->EmergencyStopByRemote()) {
         if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
           scenario_type = pnc::ScenarioType::PLATOON;
         } else {
@@ -127,7 +132,8 @@ Pattern::Status PlatoonPattern::Process(
       }
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 || 
+                 frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;

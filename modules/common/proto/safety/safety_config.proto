@@ -18,4 +18,14 @@ message SafetyConfig {
   optional double warning_time_threshold = 9;
   optional double warning_ttc = 10;
   
+  optional double occ_point_x_threshold = 11;
+  optional double occ_point_y_threshold = 12;
+  optional double occ_speed_threshold = 13;
+  optional uint32 occ_warning_seq = 14;
+  optional uint32 occ_control_seq = 15;
+
+  optional bool enable_check_obs_safety = 16;
+  optional bool enable_check_occ_safety = 17;
+
+  
 }

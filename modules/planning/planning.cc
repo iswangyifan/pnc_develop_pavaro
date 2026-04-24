@@ -645,7 +645,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   // }
 
   auto cur_reference_line_info = frame_->GetCurrentReferenceLineInfo();
-  if (cur_reference_line_info && turn_signal == pnc::TurnSignal::TURN_NONE) {
+  if (cur_reference_line_info && turn_signal == pnc::TurnSignal::TURN_NONE &&
+      scenario_type == pnc::ScenarioType::LANE_FOLLOW) {
     // trick for open turn light
     // pnc::RestrictedLaneType type;
     // double preview_s =
@@ -669,13 +670,13 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     } else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_LEFT_TURN_AREA) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
-    } /* else if (cur_reference_line_info->reference_line().lane_type() ==
+    }  else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_ON_RAMP) {
       turn_signal = pnc::TurnSignal::TURN_LEFT;
     } else if (cur_reference_line_info->reference_line().lane_type() ==
                pnc::LaneType::LAT_OFF_RAMP) {
       turn_signal = pnc::TurnSignal::TURN_RIGHT;
-    } */
+    } 
   }
 
   const auto& steer_info = frame_->GetSteerInfo();
@@ -692,16 +693,25 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
 
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(turn_signal);
 
-  // beam_lamp
-  ptr_trajectory_pb->mutable_vehicle_body_control()->set_beam_lamp(
-      pnc::BeamLampType::BEAM_OFF);
-
-  // wiper
-  ptr_trajectory_pb->mutable_vehicle_body_control()->set_wiper(
-      pnc::WiperType::WIPER_OFF);
-
-  // horn
-  ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(false);
+  if (scenario_type == pnc::ScenarioType::PLATOON) {
+    // beam_lamp
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_low_beam(
+        PlatoonInstruction::Instance()->command().low_beam());
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_high_beam(
+        PlatoonInstruction::Instance()->command().high_beam());
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_front_fog_light(
+        PlatoonInstruction::Instance()->command().front_fog_light());
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_overtake_light(
+        PlatoonInstruction::Instance()->command().overtake_light());
+    // wiper
+    if (PlatoonInstruction::Instance()->command().wiper_valid()) {
+      ptr_trajectory_pb->mutable_vehicle_body_control()->set_wiper(
+          PlatoonInstruction::Instance()->command().wiper());
+    }
+    // horn
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
+        PlatoonInstruction::Instance()->command().horn());
+  }
 
   // emergency signal
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(false);
@@ -880,6 +890,20 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   } else {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
         pnc::EpbRequest::RELEASE);
+  }
+
+  if (scenario_type == pnc::ScenarioType::PLATOON &&
+      PlatoonInstruction::Instance()->command().manual_emergency_brake()) {
+    pnc::EStop estop;
+    estop.set_is_estop(true);
+    estop.set_reason("LEADER_MANUAL_EMERGENCY_BRAKE");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
+  } else if (local_view_.chassis_info->vehicle_body_info()
+                 .manual_emergency_brake()) {
+    pnc::EStop estop;
+    estop.set_is_estop(true);
+    estop.set_reason("EGO_MANUAL_EMERGENCY_BRAKE");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
   }
 }
 

@@ -85,6 +85,8 @@ class LaneDecider {
 
   bool CheckLaneMerge(const LaneChangeDirection& direction) const;
 
+  bool CheckRightLaneMergeEmergencyLane(Frame* const frame) const;
+
   bool CheckEgoSpeedSatisfied() const;
 
   bool CheckNearDestination(Frame* const frame) const;
@@ -134,6 +136,11 @@ class LaneDecider {
   bool CheckLongTimeOnNonRightRoad(
       Frame* const frame, LaneChangeDirection* const direction);
 
+  bool CheckRightRightLaneHasStaticObst(Frame* const frame);
+
+  bool CheckRightRightLaneHasStaticObst(Frame* const frame,
+                                        const double obstacle_lon_position);
+
   bool CheckChangeToRecommendedLane(Frame* const frame,
                                     LaneChangeDirection* const direction);
 
@@ -148,6 +155,11 @@ class LaneDecider {
 
   bool IsObstacleNearStopLine(Frame* const frame, const Obstacle* obstacle,
                               double distance_thres = 80.0);
+
+  bool CheckAjacentOncomingLaneSafe(const double& ego_speed,
+                                    const double& front_obst_dist,
+                                    const double& oncoming_vehicle_dist,
+                                    const Obstacle* obstacle);
 
   bool SetPrioritizedReferenceLineInfos(
       const LaneChangeDirection& direction, Frame* const frame);
@@ -253,9 +265,11 @@ class LaneDecider {
   pnc::HNPStatus::Status hnp_work_status_;
   pnc::HNPStatus::Status last_hnp_work_status_;
   bool reckless_lane_change_ = false;
+  bool ignore_target_lane_front_obst_ = false;
   bool is_on_highway_ = false;
   static std::deque<uint8_t> has_low_speed_obst_queue_;
-  
+  static bool allow_use_negative_direction_lane_;
+
   bool is_leader_lane_change_ = false;
   bool prioritize_follow_leader_ = false;
   std::string leader_target_lane_id_ = "";

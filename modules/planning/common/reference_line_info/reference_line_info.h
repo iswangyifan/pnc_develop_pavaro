@@ -40,7 +40,9 @@ class ReferenceLineInfo {
 
   bool Init(const std::vector<const Obstacle*>& obstacles);
   bool AddObstacles(const std::vector<const Obstacle*>& obstacles);
-  bool IsIrrelevantObstacle(const Obstacle& obstacle);
+  bool IsIrrelevantObstacle(
+      const Obstacle& obstacle,
+      const pnc::LineSegments* const ref_line_segments = nullptr);
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
@@ -118,12 +120,21 @@ class ReferenceLineInfo {
   bool CombinePathAndSpeedProfile(
       DiscretizedTrajectory* ptr_discretized_trajectory);
 
-  Obstacle* AddObstacle(const Obstacle* obstacle);
+  Obstacle* AddObstacle(
+      const Obstacle* obstacle,
+      const pnc::LineSegments* const ref_line_segments = nullptr);
+
   Obstacle* GetBlockingObstacle() const { return blocking_obstacle_; }
   void SetBlockingObstacle(const std::string& blocking_obstacle_id);
 
   pnc::LatencyStats* mutable_latency_stats() { return &latency_stats_; }
   const pnc::LatencyStats& latency_stats() const { return latency_stats_; }
+
+ private:
+  pnc::LineSegments SampleLineSegments();
+  bool IsTrajectoryOverlap(
+    const Obstacle& obstacle,
+    const pnc::LineSegments* const ref_line_segments = nullptr);
   
  private:
   bool drivable_ = false;

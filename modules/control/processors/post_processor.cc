@@ -96,14 +96,23 @@ bool PostProcessor::Proc(const LocalView &local_view,
   // directly transmission signal from planning module
   control_command->mutable_vehicle_body_control()->set_turn_signal(
       local_view.trajectory->vehicle_body_control().turn_signal());
-  control_command->mutable_vehicle_body_control()->set_beam_lamp(
-      local_view.trajectory->vehicle_body_control().beam_lamp());
+  control_command->mutable_vehicle_body_control()->set_low_beam(
+      local_view.trajectory->vehicle_body_control().low_beam());
+  control_command->mutable_vehicle_body_control()->set_high_beam(
+      local_view.trajectory->vehicle_body_control().high_beam());
+  control_command->mutable_vehicle_body_control()->set_overtake_light(
+      local_view.trajectory->vehicle_body_control().overtake_light());
+  control_command->mutable_vehicle_body_control()->set_front_fog_light(
+      local_view.trajectory->vehicle_body_control().front_fog_light());
+
   control_command->mutable_vehicle_body_control()->set_wiper(
       local_view.trajectory->vehicle_body_control().wiper());
   control_command->mutable_vehicle_body_control()->set_horn(
       local_view.trajectory->vehicle_body_control().horn());
+
   control_command->mutable_vehicle_body_control()->set_emergency_light(
       local_view.trajectory->vehicle_body_control().emergency_light());
+
   control_command->mutable_vehicle_body_control()->set_temporary_stop_request(
       local_view.trajectory->vehicle_body_control().temporary_stop_request());
   control_command->mutable_vehicle_body_control()->set_epb_request(

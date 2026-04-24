@@ -40,6 +40,9 @@ void LonController::Reset() {
   digital_filter_station_error_.Reset();
   digital_filter_speed_error_.Reset();
   digital_filter_acc_vehicle_x_.Reset();
+  
+  a_station_blend_weight_ = 0.0;
+  a_speed_blend_weight_ = 0.0;
 }
 
 bool LonController::Execute(const LocalView& local_view, ControlCommand* const cmd) {
@@ -80,7 +83,7 @@ bool LonController::ComputeControlCommand(
   double station_error_limit = config_.station_error_limit();
   double station_controller_input = debug->mpc_s_error();
   double station_error_limited = pnc::Clamp(station_controller_input,
-                                     -station_error_limit * 2.0, 
+                                     -station_error_limit * 10.0, 
                                      station_error_limit);
   
   speed_offset_ = station_pid_controller_.Control(station_error_limited, ts);
@@ -138,7 +141,7 @@ bool LonController::ComputeControlCommand(
 
   // 位置控制补偿
   double station_error = debug->mpc_s_error();
-  double station_dead_threshold = 1.0;
+  double station_dead_threshold = 0.5;
   if (fabs(station_error) <= station_dead_threshold) {
     station_error = 0.0;
   } else {
@@ -151,26 +154,49 @@ bool LonController::ComputeControlCommand(
 
   const double kStation = 0.2;
   double a_staion_comp = kStation * station_error;
-  a_staion_comp = std::min(a_staion_comp, 0.0);
-  if (acceleration_feedforward >= 0) {
-    a_staion_comp = std::max(a_staion_comp, 0.0);
-  } else {
-    a_staion_comp = std::min(a_staion_comp, 0.0);
-  }
   ADEBUG << "a_staion_comp: " << a_staion_comp;
+
+  double target_weight_station = 1.0;
+  if (acceleration_feedforward >= 0.1) {
+    target_weight_station = 0.0;
+  } else {
+    target_weight_station = 1.0;
+  }
+
+  double dt = FLAGS_control_period;
+  double time_constant = 2.0;
+  double alpha = dt / (time_constant + dt);
+
+  a_station_blend_weight_ =
+      a_station_blend_weight_ +
+      alpha * (target_weight_station - a_station_blend_weight_);
+  a_station_blend_weight_ = pnc::Clamp(a_station_blend_weight_, 0.0, 1.0);
+
+  a_staion_comp = a_station_blend_weight_ * a_staion_comp;
+  ADEBUG << "a_staion_comp, a_station_blend_weight_: " << a_staion_comp << ", "
+         << a_station_blend_weight_;
 
   // 速度控制补偿
   double speed_error = debug->speed_error();
   const double kSpeed =
       (pnc::TruckStateProvider::speed() <= 40.0 / 3.6) ? 0.2 : 0.4;
   double a_speed_comp = kSpeed * speed_error;
-  a_speed_comp = std::min(a_speed_comp, 0.0);
-  if (acceleration_feedforward >= 0) {
-    a_speed_comp = std::max(a_speed_comp, 0.0);
-  } else {
-    a_speed_comp = std::min(a_speed_comp, 0.0);
-  }
   ADEBUG << "a_speed_comp: " << a_speed_comp;
+
+  double target_weight_speed = 1.0;
+  if (acceleration_feedforward >= 0.1) {
+    target_weight_speed = 0.0;
+  } else {
+    target_weight_speed = 1.0;
+  }
+
+  a_speed_blend_weight_ = a_speed_blend_weight_ +
+                          alpha * (target_weight_speed - a_speed_blend_weight_);
+  a_speed_blend_weight_ = pnc::Clamp(a_speed_blend_weight_, 0.0, 1.0);
+
+  a_speed_comp = a_speed_blend_weight_ * a_speed_comp;
+  ADEBUG << "a_speed_comp, a_speed_blend_weight_: " << a_speed_comp << ", "
+         << a_speed_blend_weight_;
 
   // 3.5 加速度总输出
   double acceleration_cmd = acceleration_cmd_closeloop +

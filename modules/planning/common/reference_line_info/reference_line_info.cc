@@ -119,7 +119,10 @@ bool ReferenceLineInfo::Init(const std::vector<const Obstacle*>& obstacles) {
   return true;
 }
 
-Obstacle* ReferenceLineInfo::AddObstacle(const Obstacle* obstacle) {
+Obstacle* ReferenceLineInfo::AddObstacle(
+    const Obstacle* obstacle,
+    const pnc::LineSegments* const ref_line_segments) {
+
   if (!obstacle) {
     AERROR << "The provided obstacle is empty";
     return nullptr;
@@ -138,7 +141,7 @@ Obstacle* ReferenceLineInfo::AddObstacle(const Obstacle* obstacle) {
   }
   mutable_obstacle->set_sl_boundary(perception_sl);
 
-  if (IsIrrelevantObstacle(*mutable_obstacle)) {
+  if (IsIrrelevantObstacle(*mutable_obstacle, ref_line_segments)) {
     ObjectDecisionType ignore;
     ObjectIgnore* object_ignore_ptr = ignore.mutable_ignore();
     object_ignore_ptr->mutable_fence_point()->set_x(
@@ -157,8 +160,9 @@ Obstacle* ReferenceLineInfo::AddObstacle(const Obstacle* obstacle) {
 bool ReferenceLineInfo::AddObstacles(
     const std::vector<const Obstacle*>& obstacles) {
   //TODO(mpt): add multi thread to add obstacles
+  pnc::LineSegments ref_line_segments = SampleLineSegments();
   for (const auto* obstacle : obstacles) {
-    if (!AddObstacle(obstacle)) {
+    if (!AddObstacle(obstacle, &ref_line_segments)) {
       AERROR << "Failed to add obstacle " << obstacle->id();
       return false;
     }
@@ -166,7 +170,38 @@ bool ReferenceLineInfo::AddObstacles(
   return true;
 }
 
-bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
+pnc::LineSegments ReferenceLineInfo::SampleLineSegments() {
+  int min_dis_index = 0;
+  double min_dis = std::numeric_limits<double>::infinity();
+  for (int i = 0; i < reference_line_.reference_points().size(); ++i) {
+    double dis = std::fabs(reference_line_.reference_points().at(i).s() - adc_sl_boundary_.end_s());
+    if (dis < min_dis) {
+      min_dis = dis;
+      min_dis_index = i;
+    }
+  }
+
+  std::vector<pnc::Vec2d> vec2ds;
+  vec2ds.emplace_back(reference_line_.reference_points().at(min_dis_index).x(),
+                      reference_line_.reference_points().at(min_dis_index).y());
+  double s = reference_line_.reference_points().at(min_dis_index).s();
+  for (int i = min_dis_index; i < reference_line_.reference_points().size(); ++i) {
+    if (reference_line_.reference_points().at(i).s() - s > 20.0) {
+      vec2ds.emplace_back(reference_line_.reference_points().at(i).x(),
+                          reference_line_.reference_points().at(i).y());
+      s = reference_line_.reference_points().at(i).s();
+    }
+  }
+  if (vec2ds.size() == 1) {
+    vec2ds.emplace_back(reference_line_.reference_points().at(min_dis_index).x(),
+                       reference_line_.reference_points().at(min_dis_index).y());
+  }
+  return pnc::LineSegments(vec2ds);
+}
+
+bool ReferenceLineInfo::IsIrrelevantObstacle(
+    const Obstacle& obstacle,
+    const pnc::LineSegments* const ref_line_segments) {
   if (obstacle.is_caution()) {
     return false;
   }
@@ -180,12 +215,49 @@ bool ReferenceLineInfo::IsIrrelevantObstacle(const Obstacle& obstacle) {
   //TODO(mpt): refine
   double dis;
   reference_line_.DistanceToUTurn(tractor_sl_boundary_.end_s(), &dis);
+  bool is_obj_traj_overlap = IsTrajectoryOverlap(obstacle, ref_line_segments);
   // ADEBUG << "IsIrrelevantObstacle, end_s: " << tractor_sl_boundary_.end_s() << ", dist: " << dis;
   if (dis > 5.0 && (obstacle_boundary.start_l() > kOutOfReferenceLineL ||
-                    obstacle_boundary.end_l() < -kOutOfReferenceLineL)) {
+                    obstacle_boundary.end_l() < -kOutOfReferenceLineL) &&
+      !is_obj_traj_overlap) {
     ADEBUG << "obstacle_boundary.start_l: " << obstacle_boundary.start_l()
            << " , obstacle_boundary.end_l: " << obstacle_boundary.end_l();
     return true;
+  }
+  return false;
+}
+
+bool ReferenceLineInfo::IsTrajectoryOverlap(
+    const Obstacle& obstacle,
+    const pnc::LineSegments* const ref_line_segments) {
+  if (obstacle.is_static()) {
+    return false;
+  }
+
+  if (ref_line_segments == nullptr) {
+    return false;
+  }
+
+  if (ref_line_segments->empty()) {
+    return false;
+  }
+
+  if (!obstacle.HasTrajectory() ||
+      obstacle.trajectory().trajectory_point().size() < 2) {
+    return false;
+  }
+  
+  int nums = obstacle.trajectory().trajectory_point().size();
+  pnc::Vec2d obj_start_pt(obstacle.trajectory().trajectory_point(0).path_point().x(), 
+                          obstacle.trajectory().trajectory_point(0).path_point().y());
+  pnc::Vec2d obj_end_pt(obstacle.trajectory().trajectory_point(nums - 1).path_point().x(), 
+                        obstacle.trajectory().trajectory_point(nums - 1).path_point().y());
+  pnc::LineSegment2d obj_segment = pnc::LineSegment2d(obj_start_pt, obj_end_pt);
+
+  for (const auto& seg : *ref_line_segments) {
+    if (seg.HasIntersect(obj_segment)) {
+      return true;
+    }
   }
   return false;
 }

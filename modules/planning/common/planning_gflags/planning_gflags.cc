@@ -240,5 +240,8 @@ DEFINE_bool(is_l4_licence_test, false, "Is l4 licence test?");
 
 DEFINE_uint64(speed_control_horizon, 10, "speed control horizon");
 
+// 急刹安全距离增加
+DEFINE_double(test_emergency_brake_safe_distance, 0.0, "test the safe distance of emergency brake ");
+
 }  // namespace planning
 } // namesapce deepway

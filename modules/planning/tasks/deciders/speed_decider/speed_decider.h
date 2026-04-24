@@ -165,6 +165,8 @@ class SpeedDecider : public Task {
   bool allow_cruising_without_deceleration_ = true;
 
   BufferTracker max_accel_tracker_;
+
+  bool is_use_ego_position_ = false;
 };
 
 }  // namespace planning

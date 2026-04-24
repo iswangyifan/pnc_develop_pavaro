@@ -143,6 +143,11 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
     //   continue;
     // }
 
+    if (IgnoreFrontObstaclesInOppositeLane(obstacle_ptr)) {
+      ADEBUG << "On opposite lane, Ignore front obstacle";
+      continue;
+    }
+
     if (!obstacle_ptr->HasLongitudinalDecision()) {
       ComputeSTBoundary(obstacle_ptr);
       continue;
@@ -695,6 +700,37 @@ bool StBoundaryMapper::IgnoreBackObstacleInCurrentLane(
   return false;
 }
 
+bool StBoundaryMapper::IgnoreFrontObstaclesInOppositeLane(
+    const Obstacle* const obstacle_ptr) {
+  auto cur_reference_line_info = frame_->GetCurrentReferenceLineInfo();
+  if (!cur_reference_line_info) {
+    return false;
+  }
+  if (cur_reference_line_info->reference_line().travel_direction() !=
+      pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+    return false;
+  }
+  Obstacle* obstacle_in_cur_ref =
+      cur_reference_line_info->path_decision()->Find(obstacle_ptr->id());
+  if (!obstacle_in_cur_ref) {
+    return false;
+  }
+  SLBoundary obs_sl_boundary_cur = obstacle_in_cur_ref->sl_boundary();
+
+  double ego_end_s = cur_reference_line_info->tractor_sl_boundary().end_s();
+  double obs_s =
+      std::fmin(obs_sl_boundary_cur.end_s(), obs_sl_boundary_cur.start_s());
+  if (cur_reference_line_info->reference_line().IsOnLane(obs_sl_boundary_cur,
+                                                         0.3)) {
+    if (obs_s > ego_end_s + 10.0) {
+      ADEBUG << "On Opposite Lane, obs_s: " << obs_s
+             << ", ego_end_s: " << ego_end_s;
+      return true;
+    }
+  }
+  return false;
+}
+
 bool StBoundaryMapper::IgnoreBackObstacles(const Obstacle* const obstacle_ptr) {
   const auto& lane_change_status =
       internal_->planning_status().lane_change_status();
@@ -1119,6 +1155,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
         ADEBUG << "obstacle trajectory point is out of range";
         continue;
       }
+      double lower_s = 0.0;
       for (double pt_s = init_s; pt_s <= end_s; pt_s += distance) {
         pnc::PathPoint path_point;
         if (!path_data_.GetPathPointByS(pt_s, &path_point)) {
@@ -1141,7 +1178,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
             forward_distance += truck_config_.trailer_config().length();
           }
           double fine_tuning_step_length = 0.1;
-          double lower_s = std::fmax(0.0, pt_s + backward_distance);
+          lower_s = std::fmax(0.0, pt_s + backward_distance);
           double upper_s = pt_s + forward_distance;
 
           while (lower_s < upper_s) {
@@ -1195,6 +1232,7 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
         }
         distance = std::fmax(distance, kMinSampleDistance);
       }
+      init_s = lower_s;
     }
   }
 

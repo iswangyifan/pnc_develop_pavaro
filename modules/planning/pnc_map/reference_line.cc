@@ -70,6 +70,10 @@ const pnc::LaneOrder ReferenceLine::lane_order() const {
   return lane_order_;
 }
 
+const pnc::TravelDirection ReferenceLine::travel_direction() const {
+  return travel_direction_;
+}
+
 const pnc::LaneType ReferenceLine::lane_type() const {
   return lane_type_;
 }
@@ -854,6 +858,11 @@ void ReferenceLine::set_lane_type(const pnc::LaneType& type) {
   if (type == pnc::LaneType::LAT_RIGHT_TURN_LANE) {
     is_right_turn_lane_ = true;
   }
+}
+
+void ReferenceLine::set_travel_direction(
+    const pnc::TravelDirection& direction) {
+  travel_direction_ = direction;
 }
 
 void ReferenceLine::set_is_emergency_lane(const bool value) {

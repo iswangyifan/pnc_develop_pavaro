@@ -73,6 +73,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   double length() const;
   const pnc::LaneOrder lane_order() const;
   const pnc::LaneType lane_type() const;
+  const pnc::TravelDirection travel_direction() const;
   const bool is_right_turn_lane() const;
   bool is_from_platooning_member() const;
   PlatooningRefLineProperty platoon_property() const;
@@ -216,6 +217,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   void set_lane_type(const pnc::LaneType& type);
 
+  void set_travel_direction(const pnc::TravelDirection& direction);
+
   void set_is_emergency_lane(const bool value);
 
   void set_is_death_lane(const bool value, const double end_length);
@@ -271,6 +274,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   pnc::RestrictedLaneType restricted_lane_type_;
   pnc::LaneOrder lane_order_;
   pnc::LaneType lane_type_;
+  pnc::TravelDirection travel_direction_;
   bool is_right_turn_lane_ = false;
 
   bool is_emergency_lane_ = false;

@@ -566,7 +566,16 @@ void ReferenceLineProvider::SetLaneProperties(
   reference_line->set_is_emergency_lane(lane_info.lane_type() ==
                                         pnc::LaneType::LAT_EMERGENCY);
   reference_line->set_is_death_lane(lane_info.is_lane_ending(),
-                                    lane_info.lane_end_length());  
+                                    lane_info.lane_end_length());
+
+  reference_line->set_travel_direction(pnc::TravelDirection::IN_POSITIVE_DIRECTION);
+  for (int i = 0; i < lane_info.hdmap_lane_data().size(); ++i) {
+    if (lane_info.hdmap_lane_data()[i].travel_direction() == pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+      reference_line->set_travel_direction(pnc::TravelDirection::IN_NEGATIVE_DIRECTION);
+      break;
+    }
+  }
+  
   if (lane_info.hdmap_lane_data_size()) {
     ExtractSectionInfo(lane_info.hdmap_lane_data(), reference_line);
   }
@@ -589,7 +598,10 @@ void ReferenceLineProvider::SetLaneProperties(
          << ", matched_routing_links: "
          << reference_line->is_matched_routing_links()
          << ", recommended: " << reference_line->is_recommended_lane()
-         << ", right_turn: " << reference_line->is_right_turn_lane();
+         << ", right_turn: " << reference_line->is_right_turn_lane()
+         << ", travel_direction: " << reference_line->travel_direction()
+         << ", is_death: " << reference_line->is_death_lane().first
+         << ", death_dist: " << reference_line->is_death_lane().second;
 }
 
 void ReferenceLineProvider::ExtractSectionInfo (
@@ -697,6 +709,7 @@ bool ReferenceLineProvider::CheckLinkIdMatched(
   bool link_match_trigger = false;
   if (lane_link_ids.size() > 0 && routing->link_ids_size() > 0) {
     auto link_iter = routing->link_ids().begin();
+    int j = 0;
     for (int i = 0; i < lane_link_ids.size(); ++i) {
       if (!link_match_trigger) {
         link_iter = std::find(routing->link_ids().begin(),
@@ -707,10 +720,14 @@ bool ReferenceLineProvider::CheckLinkIdMatched(
         // ADEBUG << "found current link_id: " << lane_link_ids[i];
         link_match_trigger = true;
       }
+      if (j > 2) {  // only check three segments
+        break;
+      }
       if (link_iter != routing->link_ids().end() &&
           lane_link_ids[i] == *link_iter) {
         // ADEBUG << "link_iter id: " << *link_iter;
         link_iter = std::next(link_iter);
+        j++;
       } else {
         link_match_trigger = false;
         break;

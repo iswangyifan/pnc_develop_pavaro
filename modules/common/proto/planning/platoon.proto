@@ -8,6 +8,7 @@ import "localization_pose.proto";
 import "chassis.proto";
 import "prediction_obstacle.proto";
 import "control.proto";
+import "vehicle_signal.proto";
 
 enum IptsFunctionMode {
   IPTS_NULL_MODE = 0;
@@ -59,8 +60,16 @@ message PlatoonCommand {
   optional LaneChangeDirection lane_change_direction = 6;
 
   optional bool emergency_light = 7;
+  optional bool low_beam = 8;
+  optional bool high_beam = 9;
+  optional bool overtake_light = 10;
+  optional bool front_fog_light = 11;
+  optional pnc.WiperType wiper = 12;
+  optional bool wiper_valid = 13;
+  optional pnc.HornType horn = 14;
+  optional TollGateControlReq toll_gate_control_req = 15;
 
-  optional TollGateControlReq toll_gate_control_req = 8;
+  optional bool manual_emergency_brake = 16;
 
   // optional double overtaking_allowed = 7;
   

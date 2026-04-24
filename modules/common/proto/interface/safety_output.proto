@@ -33,15 +33,25 @@ message SafetyOutput {
   // replace turn_signal and emergency_light
   optional pnc.VehicleBodyControl vehicle_body_control = 12;
 
-
   enum ErrorCodeType {
     NO_ERROR_CODE = 0;
     CHECK_INPUT_ERROR = 1;
     UPDATE_VEHICLE_STATE_ERROR = 2;
     CAL_SAFETY_CONTROL_ERROR = 3;
     CAL_SAFETY_MONITOR_ERROR = 4;
-    RESERVED_ERROR_1 = 5;
-    RESERVED_ERROR_2 = 6;
+    NOT_RECEIVE_CONTROL_CMD_ERROR = 5;
+    NOT_RECEIVE_OCC_POINTS_ERROR = 6;
+    PLANNED_TRAJECTORY_EMPTY_ERROR = 7;
+    NOT_RECEIVE_VEHICLE_BODY_ERROR = 8;
+    NOT_RECEIVE_LOCALIZATION_ERROR = 9;
+    NOT_RECEIVE_SAFETY_OBS_ERROR = 17;
+    CHECK_PLANNING_TRAJECTORY_ERROR = 10;
+    CHECK_OCC_PLANNING_TRAJECTORY_ERROR = 11;
+    CHECK_VEHICLE_ROLLOVER_ERROR = 12;
+    CHECK_INSUFFICIENT_BRAKING_ERROR = 13;
+    CHECK_SLIPPERY_ROAD_ERROR = 14;
+    CHECK_LON_OBS_SAFETY_FAILED = 15;
+    CHECK_LON_OCC_SAFETY_FAILED = 16;
   }
 
   optional ErrorCodeType error_code = 16;
@@ -54,6 +64,13 @@ message SafetyOutput {
     LAT_VEHICLE_RISK = 4;
     LAT_NOT_VEHICLE_RISK = 5;
     TRAJECTORY_OVERLAP_RISK = 6;
+    LON_OCC_RISK = 7;
+    INSUFFICIENT_BRAKING_CAPACITY = 8;
+    SLIPPERY_ROAD_RISK = 9;
+    VEHICLE_ROLLOVER_RISK = 10;
+    LON_LAT_RISK = 11;
+    OCC_TRAJECTORY_OVERLAP_RISK = 12;
+    VEHICLE_DRIFTING_RISK = 13;
   }
   optional RiskType risk_type = 17;
 
@@ -62,4 +79,62 @@ message SafetyOutput {
   optional double reserved_3 = 15;
   optional double reserved_4 = 18;
   optional double reserved_5 = 19;
+
+  optional SafetyControlDebug safety_control_debug = 20;
+
+  optional SafetyMonitorDebug safety_monitor_debug = 21;
+
+  message SafetyControlDebug {
+    optional uint64 target_obstacle_id = 1;
+    optional double current_distance = 2;
+    optional double warning_distance = 3;
+    optional double d_min = 4;
+    optional double ttc = 5;
+    optional double occ_x = 6;
+    optional double occ_y = 7;
+    optional double occ_warning_distance = 8;
+    optional double occ_d_min = 9;
+
+    optional double reserved_1 = 13;
+    optional double reserved_2 = 14;
+    optional double reserved_3 = 15;
+    optional double reserved_4 = 18;
+    optional double reserved_5 = 19;
+  }
+
+  message SafetyMonitorDebug {
+    optional uint64 vehicle_mass_estimated_timer = 1;
+    optional uint64 insufficient_braking_timer = 2;
+    optional uint64 high_speed_wiper_timer = 3;
+    optional double vehicle_slip_rate = 4;
+    optional double cal_vehicle_lat_acceleration = 5;
+    optional double ltr = 6;
+    optional uint64 vehicle_rollover_timer = 7;
+    optional bool is_overlap = 8;
+    optional bool is_overlap_occ = 9;
+    optional uint64 is_overlap_occ_timer = 10;
+
+    optional double front_left_slip_rate = 11;
+    optional double front_right_slip_rate = 12;
+    optional double rear_left_slip_rate = 13;
+    optional double rear_right_slip_rate = 14;
+
+    optional double reserved_1 = 15;
+    optional double reserved_2 = 16;
+    optional double reserved_3 = 17;
+    optional double reserved_4 = 18;
+    optional double reserved_5 = 19;
+
+    optional uint64 front_left_slip_rate_timer = 20;
+    optional uint64 front_right_slip_rate_timer = 21;
+    optional uint64 rear_left_slip_rate_timer = 22;
+    optional uint64 rear_right_slip_rate_timer = 23;
+
+    optional double occ_x = 24;
+    optional double occ_y = 25;
+    optional uint64 target_obstacle_id = 26;
+    optional double target_obstacle_lon_distance = 27;
+    optional double yaw_rate_reference = 28;
+    optional uint64 vehicle_drifting_timer = 29;
+  }
 }

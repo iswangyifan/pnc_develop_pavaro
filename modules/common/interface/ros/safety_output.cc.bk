@@ -1,0 +1,118 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "common/interface/ros/conversion.h"
+#include "common/logger/logger.h"
+
+namespace deepway {
+namespace pnc {
+
+// proto 2 msg
+void SafetyOutputConversion(const SafetyOutput& proto,
+                                 safety_msgs::msg::SafetyOutput* const msg) {
+  HeaderConversion(proto.header(), &(msg->common_header));
+
+  switch (proto.risk_level()) {
+    case SafetyOutput::NO_RISK:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::NO_RISK;
+      break;
+    case pnc::SafetyOutput::WARNING:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::WARNING;
+      break;
+    case pnc::SafetyOutput::IMMINENT_BRAKE:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::IMMINENT_BRAKE;
+    case pnc::SafetyOutput::CRITICAL:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::CRITICAL;
+      break;
+    default:
+      break;
+  }
+
+  switch (proto.risk_type()) {
+    case SafetyOutput::NO_RISK_TYPE:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::NO_RISK_TYPE;
+      break;
+    case pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::LON_LEAD_VEHICLE_RISK;
+      break;
+    case pnc::SafetyOutput::LON_SOCIAL_VEHICLE_RISK:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::LON_SOCIAL_VEHICLE_RISK;
+    case pnc::SafetyOutput::LON_NOT_VEHICLE_RISK:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::LON_NOT_VEHICLE_RISK;
+      break;
+    case pnc::SafetyOutput::LAT_VEHICLE_RISK:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::LAT_VEHICLE_RISK;
+      break;
+    case pnc::SafetyOutput::LAT_NOT_VEHICLE_RISK:
+      msg->risk_level = safety_msgs::msg::SafetyOutput::LAT_NOT_VEHICLE_RISK;
+      break;
+    default:
+      break;
+  }
+
+  msg->decelerate = proto.decelerate();
+  msg->steering = proto.steering();
+  msg->steering_rate = proto.steering_rate();
+
+  msg->decelerate_isvalid = proto.decelerate_isvalid();
+  msg->steering_isvalid = proto.steering_isvalid();
+
+  msg->turn_signal =
+      static_cast<uint8_t>(proto.vehicle_body_control().turn_signal());
+
+  switch (proto.vehicle_body_control().beam_lamp()) {
+    case pnc::BeamLampType::BEAM_LOW:
+      msg->low_light = true;
+      break;
+    case pnc::BeamLampType::BEAM_HIGH:
+      msg->high_light = true;
+      break;
+    case pnc::BeamLampType::BEAM_FLASH:
+      msg->overtake_light = true;
+      break;
+    default:
+      break;
+  }
+
+  msg->horn_request = proto.vehicle_body_control().horn();
+  msg->emergency_light = proto.vehicle_body_control().emergency_light();
+
+
+  switch (proto.vehicle_body_control().epb_request()) {
+    case pnc::EpbRequest::APPLY:
+      msg->parking_brake = 1;
+      break;
+    case pnc::EpbRequest::RELEASE:
+      msg->parking_brake = 2;
+      break;
+    default:
+      msg->parking_brake = 0;
+      break;
+  }
+
+  // gear
+  switch (proto.gear()) {
+    case GearPosition::GEAR_UNKNOWN:
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_UNKNOWN;
+      break;
+    case GearPosition::GEAR_P:
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_P;
+      break;
+    case GearPosition::GEAR_R:
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_R;
+      break;
+    case GearPosition::GEAR_N:
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_N;
+      break;
+    case GearPosition::GEAR_D:
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_D;
+      break;
+    default:
+      msg->gear_position = chassis_msgs::msg::ChassisInfo::GEAR_UNKNOWN;
+      break;
+  }
+}
+
+}  // namespace pnc
+}  // namespace deepway

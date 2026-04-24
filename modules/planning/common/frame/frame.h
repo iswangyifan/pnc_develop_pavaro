@@ -116,6 +116,7 @@ class Frame {
   const std::string& ego_lane_id() const;
   const std::vector<std::string>& recommended_lane_ids() const;
   const bool has_emergency_lane() const;
+  const bool has_right_turn_lane() const;
   const std::tuple<bool, int, pnc::Vec2d> nearest_stop_line() const;
   const double nearest_stop_line_distance() const;
 
@@ -131,6 +132,7 @@ class Frame {
   bool LaneChangeByPanelTriggerStatus() const;
   bool PulloverSignalByPanel() const;
   bool TrafficLightLaneChangeByRemote() const;
+  bool EmergencyStopByRemote() const;
 
   bool IsCurrentLaneMarkingValid() const;
 
@@ -204,6 +206,8 @@ class Frame {
       const double& distance_to_stop_line);
   bool CheckGreenLightBlinking(const bool& has_valid_nearest_traffic_light,
                                const pnc::TrafficLight& nearest_light);
+  bool CheckYellowLightBlinking(const bool& has_valid_nearest_traffic_light,
+                               const pnc::TrafficLight& nearest_light);
 
   std::string FindExactAdjacentLaneId(const std::string& lane_id,
                                       const int lane_order,
@@ -244,10 +248,12 @@ class Frame {
   double refline_info_build_time_ = 0.0;
   bool has_emergency_lane_ = false;
   static int traffic_light_red_counter_;
+  static int traffic_light_yellow_blinking_counter_;
   std::tuple<bool, int, pnc::Vec2d> nearest_stop_line_; // <is_valid, id, center>
   double nearest_stop_line_distance_ = 0.0;
   static int stopped_stop_line_id_;
-  static std::deque<bool> light_color_queue_; // true: green, false: other
+  static std::deque<bool> green_light_color_queue_; // true: green, false: other
+  static std::deque<bool> yellow_light_color_queue_; //
   static bool can_see_traffic_light_;
   static bool set_cruise_speed_for_traffic_light_;
   static pnc::HNPStatus::Status last_hnp_work_status_;

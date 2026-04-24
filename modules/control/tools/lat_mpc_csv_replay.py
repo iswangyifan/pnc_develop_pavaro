@@ -53,6 +53,7 @@ COLOR_MPC_TOTAL = "#2f2f2f"
 COLOR_STEER_REAL = "#bcbd22"
 COLOR_STEER_YAWRATE = "#e377c2"
 COLOR_STEER_HEADING = "#2ca25f"
+COLOR_STEER_FROM_KAPPA = "#8c564b"
 COLOR_HNP = "#7f7f7f"
 COMPARE_LINESTYLE = "--"
 COMPARE_MARKER = "s"
@@ -167,6 +168,12 @@ def _estimate_wheel_base_m(
         return DEFAULT_WHEEL_BASE_M
     wb_candidates.sort()
     return wb_candidates[len(wb_candidates) // 2]
+
+
+def _kappa_to_steer_deg(kappa: float, wheel_base_m: float) -> float:
+    if not math.isfinite(kappa) or not math.isfinite(wheel_base_m) or wheel_base_m <= 0.0:
+        return float("nan")
+    return math.atan(wheel_base_m * kappa) * STEER_DEG_PER_RAD
 
 
 def _rollout_xy_pred_iter(
@@ -300,6 +307,8 @@ class FrameData:
     steer_cmd_final_deg: float
     steer_real_deg: float
     steer_heading_error_deg: float
+    current_kappa: float
+    steer_from_kappa_deg: float
 
     error_ctrl_seq_deg: List[float]
     cart_ctrl_seq_deg: List[float]
@@ -410,6 +419,7 @@ class CsvReplayApp:
                 "steer_cmd_final_deg": True,
                 "steer_real_deg": True,
                 "steer_heading_error_deg": True,
+                "steer_from_kappa_deg": True,
             },
             "speed": {
                 "speed_mps": True,
@@ -509,6 +519,8 @@ class CsvReplayApp:
                 steering_tau_s = _to_float(
                     row.get("steering_tau_s", row.get("steering_tau", "nan"))
                 )
+                wheel_base_m = _estimate_wheel_base_m(xy_ref_states, cart_u_ref_seq_deg)
+                current_kappa = _to_float(row.get("kappa", "nan"))
                 xy_pred_iter_xy = _rollout_xy_pred_iter(
                     xy_ref_states,
                     cart_ctrl_seq_deg,
@@ -571,6 +583,8 @@ class CsvReplayApp:
                         steer_heading_error_deg=_to_float(
                             row.get("steer_heading_error_deg", "nan")
                         ),
+                        current_kappa=current_kappa,
+                        steer_from_kappa_deg=_kappa_to_steer_deg(current_kappa, wheel_base_m),
                         error_ctrl_seq_deg=_parse_series(row.get("error_ctrl_seq_deg", "")),
                         cart_ctrl_seq_deg=cart_ctrl_seq_deg,
                         cart_u_ref_seq_deg=cart_u_ref_seq_deg,
@@ -2263,6 +2277,7 @@ class CsvReplayApp:
         steer_final = [fr.steer_cmd_final_deg for fr in self.frames[: self.idx + 1]]
         steer_real = [fr.steer_real_deg for fr in self.frames[: self.idx + 1]]
         steer_heading = [fr.steer_heading_error_deg for fr in self.frames[: self.idx + 1]]
+        steer_from_kappa = [fr.steer_from_kappa_deg for fr in self.frames[: self.idx + 1]]
         t, steer_err = self._downsample_series(t, steer_err, self.max_hist_points)
         _, steer_cart = self._downsample_series(self.time_s[: self.idx + 1], steer_cart, self.max_hist_points)
         _, steer_yawrate = self._downsample_series(
@@ -2274,6 +2289,9 @@ class CsvReplayApp:
         _, steer_heading = self._downsample_series(
             self.time_s[: self.idx + 1], steer_heading, self.max_hist_points
         )
+        _, steer_from_kappa = self._downsample_series(
+            self.time_s[: self.idx + 1], steer_from_kappa, self.max_hist_points
+        )
         if fr_b is not None:
             steer_err_b = [fr.steer_cmd_error_deg for fr in frames_b_hist]
             steer_cart_b = [fr.steer_cmd_cartesian_deg for fr in frames_b_hist]
@@ -2282,6 +2300,7 @@ class CsvReplayApp:
             steer_final_b = [fr.steer_cmd_final_deg for fr in frames_b_hist]
             steer_real_b = [fr.steer_real_deg for fr in frames_b_hist]
             steer_heading_b = [fr.steer_heading_error_deg for fr in frames_b_hist]
+            steer_from_kappa_b = [fr.steer_from_kappa_deg for fr in frames_b_hist]
             t_b, steer_err_b = self._downsample_series(t_b_hist, steer_err_b, self.max_hist_points)
             _, steer_cart_b = self._downsample_series(t_b_hist, steer_cart_b, self.max_hist_points)
             _, steer_yawrate_b = self._downsample_series(t_b_hist, steer_yawrate_b, self.max_hist_points)
@@ -2289,6 +2308,9 @@ class CsvReplayApp:
             _, steer_final_b = self._downsample_series(t_b_hist, steer_final_b, self.max_hist_points)
             _, steer_real_b = self._downsample_series(t_b_hist, steer_real_b, self.max_hist_points)
             _, steer_heading_b = self._downsample_series(t_b_hist, steer_heading_b, self.max_hist_points)
+            _, steer_from_kappa_b = self._downsample_series(
+                t_b_hist, steer_from_kappa_b, self.max_hist_points
+            )
         else:
             t_b = []
             steer_err_b = []
@@ -2298,6 +2320,7 @@ class CsvReplayApp:
             steer_final_b = []
             steer_real_b = []
             steer_heading_b = []
+            steer_from_kappa_b = []
         line_err = self.ax_steer.plot(
             t, steer_err, label="steer_cmd_error_deg", color=COLOR_ERROR_MODEL
         )[0]
@@ -2318,6 +2341,9 @@ class CsvReplayApp:
         )[0]
         line_heading = self.ax_steer.plot(
             t, steer_heading, label="steer_heading_error_deg", color=COLOR_STEER_HEADING
+        )[0]
+        line_kappa = self.ax_steer.plot(
+            t, steer_from_kappa, label="steer_from_kappa_deg", color=COLOR_STEER_FROM_KAPPA
         )[0]
         if t_b:
             self.ax_steer.plot(
@@ -2348,6 +2374,10 @@ class CsvReplayApp:
                 t_b, steer_heading_b, linestyle=COMPARE_LINESTYLE, color=COLOR_STEER_HEADING,
                 alpha=COMPARE_ALPHA, label="_nolegend_"
             )[0].set_visible(self.right_line_visible["steer"]["steer_heading_error_deg"])
+            self.ax_steer.plot(
+                t_b, steer_from_kappa_b, linestyle=COMPARE_LINESTYLE, color=COLOR_STEER_FROM_KAPPA,
+                alpha=COMPARE_ALPHA, label="_nolegend_"
+            )[0].set_visible(self.right_line_visible["steer"]["steer_from_kappa_deg"])
         line_err.set_visible(self.right_line_visible["steer"]["steer_cmd_error_deg"])
         line_cart.set_visible(self.right_line_visible["steer"]["steer_cmd_cartesian_deg"])
         line_yawrate.set_visible(self.right_line_visible["steer"]["steer_yawrate_cmd_deg"])
@@ -2355,6 +2385,7 @@ class CsvReplayApp:
         line_final.set_visible(self.right_line_visible["steer"]["steer_cmd_final_deg"])
         line_real.set_visible(self.right_line_visible["steer"]["steer_real_deg"])
         line_heading.set_visible(self.right_line_visible["steer"]["steer_heading_error_deg"])
+        line_kappa.set_visible(self.right_line_visible["steer"]["steer_from_kappa_deg"])
         if t:
             m1 = self.ax_steer.plot(
                 [t[-1]], [steer_err[-1]], "o", color=COLOR_ERROR_MODEL, ms=4
@@ -2377,6 +2408,9 @@ class CsvReplayApp:
             m7 = self.ax_steer.plot(
                 [t[-1]], [steer_heading[-1]], "o", color=COLOR_STEER_HEADING, ms=4
             )[0]
+            m8 = self.ax_steer.plot(
+                [t[-1]], [steer_from_kappa[-1]], "o", color=COLOR_STEER_FROM_KAPPA, ms=4
+            )[0]
             m1.set_visible(self.right_line_visible["steer"]["steer_cmd_error_deg"])
             m2.set_visible(self.right_line_visible["steer"]["steer_cmd_cartesian_deg"])
             m3.set_visible(self.right_line_visible["steer"]["steer_yawrate_cmd_deg"])
@@ -2384,6 +2418,7 @@ class CsvReplayApp:
             m5.set_visible(self.right_line_visible["steer"]["steer_cmd_final_deg"])
             m6.set_visible(self.right_line_visible["steer"]["steer_real_deg"])
             m7.set_visible(self.right_line_visible["steer"]["steer_heading_error_deg"])
+            m8.set_visible(self.right_line_visible["steer"]["steer_from_kappa_deg"])
         if t_b:
             self.ax_steer.plot(
                 [t_b[-1]], [steer_err_b[-1]], COMPARE_MARKER, color=COLOR_ERROR_MODEL, ms=4,
@@ -2413,6 +2448,10 @@ class CsvReplayApp:
                 [t_b[-1]], [steer_heading_b[-1]], COMPARE_MARKER, color=COLOR_STEER_HEADING, ms=4,
                 alpha=COMPARE_ALPHA
             )[0].set_visible(self.right_line_visible["steer"]["steer_heading_error_deg"])
+            self.ax_steer.plot(
+                [t_b[-1]], [steer_from_kappa_b[-1]], COMPARE_MARKER, color=COLOR_STEER_FROM_KAPPA, ms=4,
+                alpha=COMPARE_ALPHA
+            )[0].set_visible(self.right_line_visible["steer"]["steer_from_kappa_deg"])
         legend = self.ax_steer.legend(loc="upper left")
         self._register_right_legend_pick(
             legend,
@@ -2425,6 +2464,7 @@ class CsvReplayApp:
                 "steer_cmd_final_deg",
                 "steer_real_deg",
                 "steer_heading_error_deg",
+                "steer_from_kappa_deg",
             ],
         )
         self._apply_stored_zoom(self.ax_steer, "steer")

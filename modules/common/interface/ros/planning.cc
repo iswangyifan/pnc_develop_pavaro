@@ -435,24 +435,58 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
     }
 
     msg_ptr->set_emergency_light(proto.vehicle_body_control().emergency_light());
-    if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_OFF) {
-       msg_ptr->set_low_light(false);
-       msg_ptr->set_high_light(false);
-       msg_ptr->set_overtake_light(false);
-    } else if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_HIGH) {
-      msg_ptr->set_low_light(false);
-      msg_ptr->set_high_light(true);
-      msg_ptr->set_overtake_light(false);
-    } else if (proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_LOW) {
-      msg_ptr->set_low_light(true);
-      msg_ptr->set_high_light(false);
-      msg_ptr->set_overtake_light(false);
-    } else if(proto.vehicle_body_control().beam_lamp() == pnc::BeamLampType::BEAM_FLASH){
-      msg_ptr->set_low_light(false);
-      msg_ptr->set_high_light(false);
-      msg_ptr->set_overtake_light(true);
+    msg_ptr->set_low_light(proto.vehicle_body_control().low_beam());
+    msg_ptr->set_high_light(proto.vehicle_body_control().high_beam());
+    msg_ptr->set_overtake_light(proto.vehicle_body_control().overtake_light());
+    msg_ptr->set_front_fog_light(proto.vehicle_body_control().front_fog_light());
+    
+    if (proto.vehicle_body_control().wiper() == WiperType::WIPER_OFF) {
+      msg_ptr->set_wiper(0);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_AUTO_OFF) {
+      msg_ptr->set_wiper(1);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_OFF_MOVING) {
+      msg_ptr->set_wiper(2);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_MANUAL_OFF) {
+      msg_ptr->set_wiper(3);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_MANUAL_ON) {
+      msg_ptr->set_wiper(4);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_MANUAL_LOW) {
+      msg_ptr->set_wiper(5);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_MANUAL_HIGH) {
+      msg_ptr->set_wiper(6);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_MIST_FLICK) {
+      msg_ptr->set_wiper(7);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_WASH) {
+      msg_ptr->set_wiper(8);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_AUTO_LOW) {
+      msg_ptr->set_wiper(9);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_AUTO_HIGH) {
+      msg_ptr->set_wiper(10);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_COURTESY_WIPE) {
+      msg_ptr->set_wiper(11);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_AUTO_ADJUST) {
+      msg_ptr->set_wiper(12);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_RESERVED) {
+      msg_ptr->set_wiper(13);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_STALLED) {
+      msg_ptr->set_wiper(14);
+    } else if (proto.vehicle_body_control().wiper() == WiperType::WIPER_NO_DATA) {
+      msg_ptr->set_wiper(15);
+    } else {
+      msg_ptr->set_wiper(0);
     }
-    msg_ptr->set_horn_request(proto.vehicle_body_control().horn());
+
+    if (proto.vehicle_body_control().horn() == HornType::HORN_OFF) {
+      msg_ptr->set_horn_request(0);
+    } else if (proto.vehicle_body_control().horn() == HornType::HORN_ELECTRIC) {
+      msg_ptr->set_horn_request(1);
+    } else if (proto.vehicle_body_control().horn() == HornType::HORN_AIR) {
+      msg_ptr->set_horn_request(2);
+    } else if (proto.vehicle_body_control().horn() == HornType::HORN_BOTH) {
+      msg_ptr->set_horn_request(3);
+    } else {
+      msg_ptr->set_horn_request(0);
+    }
     //TODO(liuzhenhuan):need fill for collision_risk
     msg_ptr->set_collision_risk(false);
   }
@@ -757,16 +791,82 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
   }
 
   proto->mutable_vehicle_body_control()->set_emergency_light(msg_ptr->emergency_light());
-  if(msg_ptr->low_light()) {
-    proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_LOW);
-  } else if(msg_ptr->high_light()) {
-    proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_HIGH);
-  } else if(msg_ptr->overtake_light()){
-    proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_FLASH);
-  } else {
-    proto->mutable_vehicle_body_control()->set_beam_lamp(pnc::BeamLampType::BEAM_OFF);
+  proto->mutable_vehicle_body_control()->set_low_beam(msg_ptr->low_light());
+  proto->mutable_vehicle_body_control()->set_high_beam(msg_ptr->high_light());
+  proto->mutable_vehicle_body_control()->set_overtake_light(msg_ptr->overtake_light());
+  proto->mutable_vehicle_body_control()->set_front_fog_light(msg_ptr->front_fog_light());
+
+  switch (msg_ptr->wiper()) {
+    case 0:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_OFF);
+      break;
+    case 1:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_AUTO_OFF);
+      break;
+    case 2:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_OFF_MOVING);
+      break;
+    case 3:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_MANUAL_OFF);
+      break;
+    case 4:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_MANUAL_ON);
+      break;
+    case 5:   
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_MANUAL_LOW);
+      break;
+    case 6:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_MANUAL_HIGH);
+      break;
+    case 7:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_MIST_FLICK);
+      break;
+    case 8:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_WASH);
+      break;
+    case 9:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_AUTO_LOW);
+      break;
+    case 10:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_AUTO_HIGH);
+      break;
+    case 11:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_COURTESY_WIPE);
+      break;
+    case 12:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_AUTO_ADJUST);
+      break;
+    case 13:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_RESERVED);
+      break;
+    case 14:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_STALLED);
+      break;
+    case 15:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_NO_DATA);
+      break;
+    default:
+      proto->mutable_vehicle_body_control()->set_wiper(WiperType::WIPER_NO_DATA);
+      break;
   }
-  proto->mutable_vehicle_body_control()->set_horn(msg_ptr->horn_request());
+
+  switch (msg_ptr->horn_request()) {
+    case 0:
+      proto->mutable_vehicle_body_control()->set_horn(HornType::HORN_OFF);
+      break;
+    case 1:
+      proto->mutable_vehicle_body_control()->set_horn(HornType::HORN_ELECTRIC);
+      break;
+    case 2:
+      proto->mutable_vehicle_body_control()->set_horn(HornType::HORN_AIR);
+      break;
+    case 3:
+      proto->mutable_vehicle_body_control()->set_horn(HornType::HORN_BOTH);
+      break;
+    default:
+      proto->mutable_vehicle_body_control()->set_horn(HornType::HORN_OFF);
+      break;
+  }
 
 }
 

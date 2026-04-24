@@ -78,7 +78,7 @@ message SteerInfo {
 
   // unit Nm
   optional double steer_torque = 7;
- 
+
   optional bool steer_override = 8;
   optional bool steer_fault = 9;
 }
@@ -86,7 +86,7 @@ message SteerInfo {
 message ThrottleInfo {
   optional Header header = 1;
   // throttle pedal percentage 0 ~ 100.0
-  optional double pedal_output = 2;        
+  optional double pedal_output = 2;
   optional double pedal_command = 3;
 
   optional bool motor_torque_vaild = 4;
@@ -131,7 +131,7 @@ message VehicleBodyInfo {
   optional int32 hnp_work_status = 5;
 
   // for L4 license, fake traffic light, false: green, true: red
-  optional bool sim_traffic_light = 6; 
+  optional bool sim_traffic_light = 6;
 
   // Light signals
   optional bool high_beam_signal = 7;
@@ -139,10 +139,28 @@ message VehicleBodyInfo {
   optional bool left_turn_signal = 9;
   optional bool right_turn_signal = 10;
   optional bool emergency_light_signal = 11;
-  optional bool horn = 12;
-  optional bool wiper = 13;
+  optional uint32 horn = 12;
+  optional uint32 wiper = 13;
+  optional bool wiper_valid = 14;
+  optional bool front_fog_light = 15;
+  optional bool manual_emergency_brake = 16;
 
-  optional IptsFuncModeReq ipts_function_mode_req = 14;
+  optional IptsFuncModeReq ipts_function_mode_req = 17;
+
+  optional double vehicle_mass_kg = 18;
+}
+
+message WheelSpeedInfo {
+  optional double front_left_speed = 1;
+  optional double front_right_speed = 2;
+  optional double rear_right_speed = 3;
+  optional double rear_left_speed = 4;
+
+  optional bool front_left_valid = 5;
+  optional bool front_right_valid = 6;
+  optional bool rear_right_valid = 7;
+  optional bool rear_left_valid = 8;
+  optional Header header = 9;
 }
 
 message ChassisInfo {
@@ -153,4 +171,5 @@ message ChassisInfo {
   optional ThrottleInfo throttle_info = 5;
   optional VehicleSpeedInfo vehicle_speed_info = 6;
   optional VehicleBodyInfo vehicle_body_info = 7;
+  optional WheelSpeedInfo wheel_speed_info = 8;
 }

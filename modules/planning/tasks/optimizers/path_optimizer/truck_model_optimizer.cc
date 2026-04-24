@@ -96,7 +96,35 @@ void TruckModelOptimizer::CalculateTargetInfo(
   }
 
   target_lateral_shift_ = 0.0;
-  if (internal_->planning_status().has_lateral_shift_status()) {
+  if (internal_->planning_status().has_lateral_shift_status() &&
+      internal_->planning_status().has_lane_borrow_status() && 
+      internal_->planning_status().lane_borrow_status().side_pass_direction() != LaneBorrowStatus::NONE) {
+    if (internal_->planning_status().lateral_shift_status().type() == 
+          LateralShiftStatus::LEFT &&
+        internal_->planning_status().lane_borrow_status().side_pass_direction() ==
+          LaneBorrowStatus::LEFT_BORROW) {
+      target_lateral_shift_ = 
+          internal_->planning_status().lateral_shift_status().distance_m();
+      target_lateral_shift_ = std::fmax(target_lateral_shift_, init_state_(0));
+    } else if (internal_->planning_status().lateral_shift_status().type() == 
+                 LateralShiftStatus::RIGHT && 
+               internal_->planning_status().lane_borrow_status().side_pass_direction() ==
+                 LaneBorrowStatus::RIGHT_BORROW) {
+      target_lateral_shift_ = 
+          -internal_->planning_status().lateral_shift_status().distance_m();
+      target_lateral_shift_ = std::fmin(target_lateral_shift_, init_state_(0));
+    } else if (internal_->planning_status().lateral_shift_status().type() == 
+                 LateralShiftStatus::LEFT) {
+      target_lateral_shift_ = 
+          internal_->planning_status().lateral_shift_status().distance_m();
+    } else if (internal_->planning_status().lateral_shift_status().type() == 
+                 LateralShiftStatus::RIGHT) {
+      target_lateral_shift_ = 
+          -internal_->planning_status().lateral_shift_status().distance_m();
+    } else {
+      target_lateral_shift_ = 0.0;
+    }
+  } else if (internal_->planning_status().has_lateral_shift_status()) {
     if (internal_->planning_status().lateral_shift_status().type() == 
           LateralShiftStatus::LEFT) {
       target_lateral_shift_ = 
@@ -108,8 +136,7 @@ void TruckModelOptimizer::CalculateTargetInfo(
     } else {
       target_lateral_shift_ = 0.0;
     }
-  }
-
+  } 
 
   if (std::fabs(target_lateral_shift_) < 0.01) {
     target_lateral_shift_ = 0.0;
@@ -343,7 +370,8 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   ADEBUG << "Start Point: " << start_point.DebugString();
   ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
-  // TrickLocalizeError();
+  TrickLocalizeError();
+  last_init_l_ = init_state_(0);
 }
 
 void TruckModelOptimizer::TrickLocalizeError() {
@@ -476,18 +504,24 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
   if ((IsRightTurnBeforeADC() || IsLeadVehicleInTurn()) && 
       init_speed_ < 55.0 / 3.6 &&
       lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW &&
+      (internal_->planning_status().has_lateral_shift_status() &&
+       internal_->planning_status().lateral_shift_status().type() 
+           == LateralShiftStatus::NONE &&
+       internal_->planning_status().has_lane_borrow_status() &&
+       internal_->planning_status().lane_borrow_status().side_pass_direction() 
+           == LaneBorrowStatus::NONE) &&
       !is_replan_ &&
       !is_replan_delacy_ &&
-      std::fabs(init_l - target_lateral_shift_) < 0.1 && 
-      std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI) {
+      (std::fabs(init_l - target_lateral_shift_) < 0.2 || std::fabs(init_l - last_init_l_) < 0.2) && 
+      std::fabs(init_theta_error) < 10.0 / 180.0 * M_PI) {
     if (l_convergence_rate < 100.0) {
       l_convergence_rate = 500.0;
     }
 
     double target_l = target_lateral_shift_;
-    if (std::fabs(init_l - target_l) < 0.1 &&
-        std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
-        path_boundary_->is_path_boundary_clear()) {
+    if ((std::fabs(init_l - target_l) < 0.15 || std::fabs(init_l - last_init_l_) < 0.2) &&
+        std::fabs(init_theta_error) < 8.0 / 180.0 * M_PI &&
+        (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_)) {
       l_convergence_rate = 1000.0;
     }
 
@@ -670,6 +704,7 @@ bool TruckModelOptimizer::InitLocalVirables(
   ADEBUG << "boundary_delta_s_: " << boundary_delta_s_;
   ADEBUG << "boundary_end_s_: " << boundary_end_s_;
   ADEBUG << "planning_end_s_: " << planning_end_s_;
+  CalculatePathBoundClear();
   return true;
 }
 
@@ -692,6 +727,10 @@ bool TruckModelOptimizer::Check() {
 void TruckModelOptimizer::CalculatePathBoundClear() {
   is_path_boundary_clear_ = true;
   int bound_size = static_cast<int>(path_boundary_->lane_boundary().size());
+  int obs_bound_size = static_cast<int>(path_boundary_->obstacle_boundary().size());
+  if (bound_size != obs_bound_size) {
+    return;
+  }
   for (int i = 0; i < bound_size; ++i) {
     if (path_boundary_->lane_boundary().at(i).first < 
             path_boundary_->obstacle_boundary().at(i).first + pnc::kMathEpsilon ||
@@ -1676,6 +1715,8 @@ bool TruckModelOptimizer::IsRightTurnBeforeADC() {
              distance > -pnc::kMathEpsilon &&
              distance < 20.0) {
     return true;
+  } else if (right_turn_position == RightTurnPosition::INRIGHTTURN) {
+    return true;
   }
   return false;
 }
@@ -1713,7 +1754,9 @@ bool TruckModelOptimizer::IsADCInRightTurn() {
 }
 
 bool TruckModelOptimizer::IsTurnAround() {
-  if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+  if ((internal_->planning_status().scenario_status().scenario_type() ==
+         pnc::ScenarioType::LANE_FOLLOW &&
+       lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE)) {
     return false;
   }
 

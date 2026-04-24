@@ -1,0 +1,295 @@
+Using 4 parallel jobs (half of 24 cores minus 1)
+gargs : -qpa
+project native native root directory: /
+project native target root directory: /
+project local thirdparty library directory: /workspace/thirdparty
+project local dependency directory: /workspace/dependency
+project local temp directory: /workspace/tmp
+project local output directory: /workspace/output
+project target env type: linux-x86_64
+project target arch type: x86_64
+project system base library directory: /
+project compile_option: -DCMAKE_TOOLCHAIN_FILE=/workspace/modules/devops/src/build/platform/linux/cmake/toolchain/linux-x86_64.cmake
+project common.cmake: /workspace/modules/devops/src/build/platform/linux/cmake/common.cmake
+[40;36m********************************     Information    *********************************
+=====================================================================================
+Quick build mode: skipping dependency downloads 
+=====================================================================================
+[0m
+compile list: /workspace/scripts/build/pnc.sh
+[40;36m********************************     Information    *********************************
+=====================================================================================
+build /workspace/scripts/build/pnc.sh ... 
+=====================================================================================
+[0m
+DEBUG: Running pnc.sh
+-- MODULE_VERSION auto-detected from version.json: 0.1.7
+-- Pavaro/Apollo configured:
+--   PAVARO_ROOT: /apollo
+--   Libraries: /apollo/lib
+--   Core libraries: dpwlog;apollo-class_loader;apollo-base;apollo-dds;apollo-rtps;pavaro_proto;pavaro_runtime;pavaro_common
+-- pnc module version: 0.1.7
+-- Pavaro/Apollo configured:
+--   PAVARO_ROOT: /apollo
+--   Libraries: /apollo/lib
+--   Core libraries: dpwlog;apollo-class_loader;apollo-base;apollo-dds;apollo-rtps;pavaro_proto;pavaro_runtime;pavaro_common
+-- Using host protoc (fallback): /workspace/thirdparty/host_acu-linux-x86_64/protobuf/bin/protoc
+-- Protobuf configured:
+--   protoc: /workspace/thirdparty/host_acu-linux-x86_64/protobuf/bin/protoc
+--   Libraries: /apollo/lib
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /workspace/build/pavaro_alog/build
+[ 67%] Built target pnc_proto
+[100%] Built target pnc_common
+Install the project...
+-- Install configuration: "Debug"
+-- Installing: /workspace/dependency/linux-x86_64/dag/test_planning.dag
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/common
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/common/control_param_config.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/common/planning_param.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/common/truck_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/control
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/control/README.md
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/control/control.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/control/control.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/control/scenarios
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/control/scenarios/algin_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/control/scenarios/lane_follow_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/lane_decider_default_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/patterns
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/patterns/autonomy_pattern_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/patterns/level_two_plus_pattern_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/patterns/pattern_fsm_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/patterns/platoon_pattern_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/planning.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/planning.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/planning_l4_licence.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/pnc_map_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/adaptive_cruise_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/emergency_pull_over_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/emergency_stop_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/integrated_cruise_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/interactive_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/lane_follow_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/platoon_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/platoon_toll_gate_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/ramp_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/planning/scenarios/vehicle_follow_scenario_config.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/hdmap
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/hdmap/Town01.osm
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/hdmap/Town02.osm
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/hdmap/Town03.osm
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/hdmap/Town04.osm
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/hdmap/Town05.osm
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/simulator.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/simulator_config.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/simulator/simulator_play_ebag.config
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/safety
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/safety/safety.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/safety/safety.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/safety_monitor
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/safety_monitor/safety_monitor.conf
+-- Installing: /workspace/dependency/linux-x86_64/conf/pnc/safety_monitor/safety_monitor.pb.txt
+-- Installing: /workspace/dependency/linux-x86_64/lib/libpnc_common.so.0.1.7
+-- Installing: /workspace/dependency/linux-x86_64/lib/libpnc_common.so.0.1
+-- Set runtime path of "/workspace/dependency/linux-x86_64/lib/libpnc_common.so.0.1.7" to ""
+-- Installing: /workspace/dependency/linux-x86_64/lib/libpnc_common.so
+-- Installing: /workspace/dependency/linux-x86_64/include/common/
+-- Installing: /workspace/dependency/linux-x86_64/include/common//cybernetics
+-- Installing: /workspace/dependency/linux-x86_64/include/common//cybernetics/continuous_system.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//cybernetics/system_model.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//data_manager
+-- Installing: /workspace/dependency/linux-x86_64/include/common//data_manager/data_ring_repo.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//data_manager/data_manager.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//design_pattern
+-- Installing: /workspace/dependency/linux-x86_64/include/common//design_pattern/singleton.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//file
+-- Installing: /workspace/dependency/linux-x86_64/include/common//file/file.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter/biquad_filter.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter/butter_worth_filter.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter/digital_filter.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter/first_order_lowpass_filter.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter/kalman_filter.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter/mean_filter.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter/second_order_lowpass_filter.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//filter/steering_adaptive_filter.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//gflags
+-- Installing: /workspace/dependency/linux-x86_64/include/common//gflags/global_gflags.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//idm
+-- Installing: /workspace/dependency/linux-x86_64/include/common//idm/intelligent_driver_model.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//interface
+-- Installing: /workspace/dependency/linux-x86_64/include/common//interface/ros
+-- Installing: /workspace/dependency/linux-x86_64/include/common//interface/ros/conversion.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//logger
+-- Installing: /workspace/dependency/linux-x86_64/include/common//logger/glog_helper.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//logger/logger.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/box2d.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/cartesian_frenet_conversion.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/curve_math.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/euler_angles_zxy.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/golden_search.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/interpolation_1d.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/interpolation_1d_linear.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/interpolation_2d.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/lbfgs.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/lbfgs_raw.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/line_segment2d.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/line_segments.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/linear_interpolation.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/linear_quadratic_regulator.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/math_utils.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/matrix_operations.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/path_matcher.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/polygon2d.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/polynomial_x_order.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/qp_solver
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/qp_solver/qp_solver.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/smoothness
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/smoothness/cubic_spline_smoother.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/smoothness/fem_pos_deviation_osqp_interface.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/spline
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/spline/polynomial_xd.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//math/vec2d.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/collision_lib
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/collision_lib/gjk.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/dubins
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/dubins/dubins.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp/hpipm_cpp.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp/interface
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp/interface/ocp_qp.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp/interface/ocp_qp_dim.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp/interface/ocp_qp_ipm_solver.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp/interface/ocp_qp_ipm_solver_settings.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp/interface/ocp_qp_ipm_solver_statistics.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//third_party/hpipm_cpp/interface/ocp_qp_solution.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//thread_pool
+-- Installing: /workspace/dependency/linux-x86_64/include/common//thread_pool/thread_pool.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//time
+-- Installing: /workspace/dependency/linux-x86_64/include/common//time/time.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//truck_config
+-- Installing: /workspace/dependency/linux-x86_64/include/common//truck_config/truck_config_provider.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//truck_state
+-- Installing: /workspace/dependency/linux-x86_64/include/common//truck_state/truck_model.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//truck_state/truck_state_provider.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//util
+-- Installing: /workspace/dependency/linux-x86_64/include/common//util/coordinate.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//util/custom_merge.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//util/point_factory.h
+-- Installing: /workspace/dependency/linux-x86_64/include/common//util/truck_helper.h
+-- Installing: /workspace/dependency/linux-x86_64/lib/libpnc_proto.so
+-- Installing: /workspace/dependency/linux-x86_64/include/align.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/control_param_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/debug.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/error_code.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/estop.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/header.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/latency_stats.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/localization_pose.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/planning_param_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/pnc_point.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/scenario_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/stage_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/task_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/truck_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/truck_state.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/vehicle_signal.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/control.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/control_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/control_scenario_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/control_task_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/gain_scheduler_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/leadlag_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/mpc_solver_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/pid_conf.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/chassis.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/em_lane.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/empnc_obstacles.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/follow_vehicle.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/hnp_status.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/lead_vehicle.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/localization.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/occpnc_detection.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/perception_obstacle.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/platoon_state.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/prediction_obstacle.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/routing.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/safety_output.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/traffic_lights.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/trailer_detection.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/lane_change_scheduler_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/lane_decider_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/level_two_plus.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/object_decision.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/parking_space.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/pattern.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/planning.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/planning_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/planning_scenario_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/planning_status.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/planning_task_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/platoon.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/pnc_map_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/sl_boundary.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/stitcher_info.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/safety_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/safety_monitor_config.pb.h
+-- Installing: /workspace/dependency/linux-x86_64/include/simulator_config.pb.h
+[40;36m********************************     Information    *********************************
+=====================================================================================
+build /workspace/scripts/build/pnc.sh done 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+start output_project for x86_64 ... 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+Project type: application 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+Application output directory: pnc 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+install skip thirdparty: true 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+Copying dependencies in application mode (deployment structure)... 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+Application mode: files organized under pnc/ with lib/, module/, conf/, dag/, bin/ 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+Copied setup.bash from pavaro dependency 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+output_project for x86_64 done 
+=====================================================================================
+[0m
+[40;36m********************************     Information    *********************************
+=====================================================================================
+PROJECT_TYPE: application, Output directory: pnc/ 
+=====================================================================================
+[0m

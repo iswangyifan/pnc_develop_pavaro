@@ -57,6 +57,9 @@ class LonController : public Task {
   double speed_offset_ = 0.0;
   double acc_vehicle_x_ = 0.0;
   double pre_acceleration_feedforward_ = 0.0;
+
+  double a_station_blend_weight_ = 0.0;
+  double a_speed_blend_weight_ = 0.0;
 };
 
 }  // namespace control

@@ -79,25 +79,25 @@ enum LaneMarkingQuality {
 }
 
 enum LaneMarkingSourceType {
-  PERCEPTION = 0;   // lane line is from PERCEPTION
-  HDMAP = 1;        // lane line is from HDMAP
-  FUSION = 2;       // part from HDMAP, part from PERCEPTION
-  OTHER = 3;        // reserve
+  PERCEPTION = 0; // lane line is from PERCEPTION
+  HDMAP = 1; // lane line is from HDMAP
+  FUSION = 2; // part from HDMAP, part from PERCEPTION
+  OTHER = 3; // reserve
 }
 
 // Lane type 
 enum LaneType {
-  LAT_NORMA                   = 0;  // 普通
-  LAT_ENTRY                   = 1;  // 入口
-  LAT_EXIT                    = 2;  // 出口
-  LAT_EMERGENCY               = 3;  // 应急车道
-  LAT_ON_RAMP                 = 4;  // 进入匝道
-  LAT_OFF_RAMP                = 5;  // 退出匝道
-  LAT_CONNECT_RAMP            = 6;  // 连接匝道
-  LAT_ACCELERATE              = 7;  // 加速车道
-  LAT_DECELERATE              = 8;  // 减速车道
-  LAT_DIVERSION               = 9;  // 导流区车道
-  LAT_EMERGENCY_PARKING_STRIP = 10;  // 紧急停车带
+  LAT_NORMA                   = 0; // 普通
+  LAT_ENTRY                   = 1; // 入口
+  LAT_EXIT                    = 2; // 出口
+  LAT_EMERGENCY               = 3; // 应急车道
+  LAT_ON_RAMP                 = 4; // 进入匝道
+  LAT_OFF_RAMP                = 5; // 退出匝道
+  LAT_CONNECT_RAMP            = 6; // 连接匝道
+  LAT_ACCELERATE              = 7; // 加速车道
+  LAT_DECELERATE              = 8; // 减速车道
+  LAT_DIVERSION               = 9; // 导流区车道
+  LAT_EMERGENCY_PARKING_STRIP = 10; // 紧急停车带
   LAT_CLIMBING                = 11; // 爬坡车道
   LAT_ESCAPE                  = 12; // 避险车道
   LAT_DEDICATED_CUSTOMS       = 13; // 海关专用车道
@@ -116,26 +116,34 @@ enum LaneType {
 }
 
 enum RestrictedLaneType {
-  RESTRICTED_LANE_TYPE_NONE   = 0;  // 无
-  RESTRICTED_LANE_TYPE_TIDAL  = 1;  // 潮汐车道
-  RESTRICTED_LANE_TYPE_BRT    = 2;  // 公交专用道
-  RESTRICTED_LANE_TYPE_HOV    = 3;  // HOV车道
-  RESTRICTED_LANE_TYPE_TAXI   = 4;  // 出租车专用道
-  RESTRICTED_LANE_TYPE_OTHER  = 5;  // 其他车道
+  RESTRICTED_LANE_TYPE_NONE   = 0; // 无
+  RESTRICTED_LANE_TYPE_TIDAL  = 1; // 潮汐车道
+  RESTRICTED_LANE_TYPE_BRT    = 2; // 公交专用道
+  RESTRICTED_LANE_TYPE_HOV    = 3; // HOV车道
+  RESTRICTED_LANE_TYPE_TAXI   = 4; // 出租车专用道
+  RESTRICTED_LANE_TYPE_OTHER  = 5; // 其他车道
+}
+
+enum TravelDirection {
+  UNKNOWN_DIRECTION = 0;
+  IN_POSITIVE_DIRECTION = 1; // 正向
+  IN_NEGATIVE_DIRECTION = 2; // 反向
+  IN_BOTH_DIRECTIONS_PROHIBIT = 3; // 双向禁止
+  IN_BOTH_DIRECTIONS = 4; // 双向
 }
 
 // Lane quality status 
 enum LaneMarkingQualityStatus {
-  NORMAL = 0;                       // lane line is good
-  ERROR_POSE = 1;                   // lane line is bad because input pose error
-  ERROR_LENGTH = 2;                 // lane line is bad because length is short
-  ERROR_POINT_NUM = 3;              // lane line is bad because observe points num is little
-  ERROR_JUMP = 4;                   // lane line is bad because the jump distance between last status is big
-  ERROR_CURVATURE = 5;              // lane line is bad because the radius of curvature is small
-  ERROR_POSITION = 6;               // lane line is bad because intersection or spread of two lane
-  ERROR_CONFIDENCE = 7;             // lane line is bad because confidence is low
-  ERROR_OUTLIER_RATIO = 8;          // lane line is bad because outliter ratio is high
-  ERROR_OTHER = 9;                  // reserve
+  NORMAL = 0; // lane line is good
+  ERROR_POSE = 1; // lane line is bad because input pose error
+  ERROR_LENGTH = 2; // lane line is bad because length is short
+  ERROR_POINT_NUM = 3; // lane line is bad because observe points num is little
+  ERROR_JUMP = 4; // lane line is bad because the jump distance between last status is big
+  ERROR_CURVATURE = 5; // lane line is bad because the radius of curvature is small
+  ERROR_POSITION = 6; // lane line is bad because intersection or spread of two lane
+  ERROR_CONFIDENCE = 7; // lane line is bad because confidence is low
+  ERROR_OUTLIER_RATIO = 8; // lane line is bad because outliter ratio is high
+  ERROR_OTHER = 9; // reserve
 }
 
 message LaneMarkingTypeSection {
@@ -160,7 +168,8 @@ message HdmapLaneUnit{
   repeated int32 curvature_set = 7; 
   optional LaneType lane_type = 8;  
   optional RestrictedLaneType restricted_lane_type = 9; 
-  repeated float curvature_set_offset = 10;              
+  repeated float curvature_set_offset = 10;    
+  optional TravelDirection travel_direction = 11;          
 }
 
 message LaneMark {
@@ -207,6 +216,7 @@ message LaneInfo {
   optional float lane_end_length = 14; 
   optional LaneOrder lane_order = 15;
   optional RoadMark road_mark = 18;
+  optional TravelDirection travel_direction = 19;
 }
 
 message EmLanes {

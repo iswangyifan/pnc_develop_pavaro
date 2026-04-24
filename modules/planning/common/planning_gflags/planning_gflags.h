@@ -167,6 +167,9 @@ DECLARE_bool(is_l4_licence_test);
 // speed decider and planning
 DECLARE_uint64(speed_control_horizon);
 
+// 急刹安全距离增加
+DECLARE_double(test_emergency_brake_safe_distance);
+
 } // namespace planning
 } // namesapce deepway
 

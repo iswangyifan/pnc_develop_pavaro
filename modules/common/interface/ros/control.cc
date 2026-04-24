@@ -87,33 +87,23 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->set_speed(proto.speed());
   msg->set_steering_rate(proto.steering_rate());
   msg->set_vehicle_mass(proto.vehicle_mass());
-  //AERROR << "set value = " << proto.wheel_torque_isvalid();
+
   msg->set_wheel_torque_isvalid(proto.wheel_torque_isvalid());
-  //AERROR << "after set = " << msg->wheel_torque_isvalid();
   msg->set_decelerate_isvalid(proto.decelerate_isvalid());
   msg->set_steering_isvalid(proto.steering_isvalid());
 
   msg->set_turn_signal(
       static_cast<uint8_t>(proto.vehicle_body_control().turn_signal()));
 
-  switch (proto.vehicle_body_control().beam_lamp()) {
-    case pnc::BeamLampType::BEAM_LOW:
-      msg->set_low_light(true);
-      break;
-    case pnc::BeamLampType::BEAM_HIGH:
-      msg->set_high_light(true);
-      break;
-    case pnc::BeamLampType::BEAM_FLASH:
-      msg->set_overtake_light(true);
-      break;
-    default:
-      break;
-  }
-
-  msg->set_horn_request(proto.vehicle_body_control().horn());
+  msg->set_low_light(proto.vehicle_body_control().low_beam());
+  msg->set_high_light(proto.vehicle_body_control().high_beam());
+  msg->set_overtake_light(proto.vehicle_body_control().overtake_light());
+  msg->set_front_fog_light(proto.vehicle_body_control().front_fog_light());
   msg->set_emergency_light(proto.vehicle_body_control().emergency_light());
-  msg->set_standstill_brake(proto.vehicle_body_control().temporary_stop_request());
+  msg->set_horn_request(static_cast<uint8_t>(proto.vehicle_body_control().horn()));
+  msg->set_wiper(static_cast<uint8_t>(proto.vehicle_body_control().wiper()));
 
+  msg->set_standstill_brake(proto.vehicle_body_control().temporary_stop_request());
   msg->set_emergency_brake_flag(proto.emergency_brake_flag());
 
   switch (proto.vehicle_body_control().epb_request()) {

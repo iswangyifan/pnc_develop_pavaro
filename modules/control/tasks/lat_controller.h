@@ -125,10 +125,12 @@ class LatController : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> steer_bound_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_bound_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> k_delta_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_heading_comp_gain_table_;
 
   std::unique_ptr<pnc::Interpolation1DLinear> kappa_lateral_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> kappa_steer_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> acceleration_weight_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_filter_tau_table_;
 
   Eigen::MatrixXd matrix_ad_;
   std::vector<Eigen::MatrixXd> matrix_a_vec_;
@@ -245,7 +247,6 @@ class LatController : public Task {
   pnc::SecondOrderLowPassFilter yaw_rate_error_filter_;
   pnc::MeanFilter yaw_rate_error_mean_filter_;
   PIDController yaw_rate_pid_controller_;
-  PIDController heading_comp_pid_controller_;
 
   double prev_steer_angle_raw_ = 0.0;
   double prev_yaw_rate_error_ = 0.0;

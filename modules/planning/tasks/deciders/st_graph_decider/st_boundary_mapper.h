@@ -62,6 +62,8 @@ class StBoundaryMapper {
 
   bool IgnoreBackObstacleInCurrentLane(const Obstacle* const obstacle_ptr);
 
+  bool IgnoreFrontObstaclesInOppositeLane(const Obstacle* const obstacle_ptr);
+
   bool IgnoreBackObstacles(const Obstacle* const obstacle_ptr);
 
   void PostProcess();

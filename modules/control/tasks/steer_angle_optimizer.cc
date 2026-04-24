@@ -4,6 +4,8 @@
 
 #include "tasks/steer_angle_optimizer.h"
 
+#include <algorithm>
+
 #include "common/control_gflags.h"
 
 namespace deepway {
@@ -67,7 +69,9 @@ bool SteerAngleOptimizer::LoadSteerLimitTable() {
   const auto& steer_scheduler = config_.steer_gain_scheduler();
   pnc::Interpolation1DLinear::DataType xy;
   for (const auto& scheduler : steer_scheduler.scheduler()) {
-    xy.push_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+    xy.push_back(std::make_pair(
+        scheduler.speed() / 3.6,
+        scheduler.ratio() / steer_ratio_ / 180.0 * M_PI));
   }
   steer_angle_limit_table_.reset(new pnc::Interpolation1DLinear);
   if (!steer_angle_limit_table_->Init(xy)) {
@@ -79,7 +83,9 @@ bool SteerAngleOptimizer::LoadSteerLimitTable() {
   const auto& steer_rate_scheduler = config_.steer_rate_gain_scheduler();
   pnc::Interpolation1DLinear::DataType xy1;
   for (const auto& scheduler : steer_rate_scheduler.scheduler()) {
-    xy1.push_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+    xy1.push_back(std::make_pair(
+        scheduler.speed() / 3.6,
+        scheduler.ratio() / steer_ratio_ / 180.0 * M_PI));
   }
   steer_rate_limit_table_.reset(new pnc::Interpolation1DLinear);
   if (!steer_rate_limit_table_->Init(xy1)) {
@@ -89,6 +95,46 @@ bool SteerAngleOptimizer::LoadSteerLimitTable() {
   }
 
   return true;
+}
+
+double SteerAngleOptimizer::ApplyStopVariableFilter(
+    const double target_steer_angle, const double initial_steer_angle,
+    const bool stop_flg, const bool use_stop_min_alpha) {
+  const double transition_time_s =
+      std::max(config_.stop_filter_transition_time_s(), FLAGS_control_period);
+  const double stop_min_alpha =
+      use_stop_min_alpha
+          ? std::max(config_.stop_filter_min_alpha(),
+                     config_.stop_filter_stop_min_alpha())
+          : config_.stop_filter_min_alpha();
+  const double stop_alpha_step =
+      (config_.stop_filter_max_alpha() - stop_min_alpha) *
+      FLAGS_control_period / transition_time_s;
+  const double release_alpha_step =
+      (config_.stop_filter_max_alpha() - config_.stop_filter_min_alpha()) *
+      FLAGS_control_period / transition_time_s;
+
+  if (!stop_filter_initialized_) {
+    stop_filter_alpha_ = config_.stop_filter_min_alpha();
+    stop_filter_steering_angle_ = initial_steer_angle;
+    stop_filter_initialized_ = true;
+  }
+
+  if (stop_flg) {
+    stop_filter_alpha_ = std::max(stop_min_alpha, stop_filter_alpha_);
+    stop_filter_alpha_ =
+        std::min(config_.stop_filter_max_alpha(),
+                 stop_filter_alpha_ + stop_alpha_step);
+  } else {
+    stop_filter_alpha_ =
+        std::max(config_.stop_filter_min_alpha(),
+                 stop_filter_alpha_ - release_alpha_step);
+  }
+
+  stop_filter_steering_angle_ =
+      stop_filter_alpha_ * stop_filter_steering_angle_ +
+      (1.0 - stop_filter_alpha_) * target_steer_angle;
+  return stop_filter_steering_angle_;
 }
 
 bool SteerAngleOptimizer::Execute(const LocalView& local_view,
@@ -122,7 +168,6 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
   // 2. limit steer angle by current vehicle speed
   const double steer_limited_by_speed =
-      max_steer_degree_ *
       steer_angle_limit_table_->Interpolate(pnc::TruckStateProvider::speed());
   steer_angle = pnc::Clamp(steer_angle, -1 * steer_limited_by_speed,
                            steer_limited_by_speed);
@@ -148,21 +193,44 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
 
-  bool stop_flg = std::fabs(pnc::TruckStateProvider::speed()) <
+  double trajectory_length = local_view.trajectory->total_path_length();
+  if (trajectory_length <= 0.0 &&
+      local_view.trajectory->trajectory_point_size() >= 2) {
+    trajectory_length =
+        local_view.trajectory->trajectory_point(
+            local_view.trajectory->trajectory_point_size() - 1)
+            .path_point()
+            .s() -
+        local_view.trajectory->trajectory_point(0).path_point().s();
+  }
+  const bool short_trajectory_flg =
+      config_.short_trajectory_stop_threshold() > 0.0 &&
+      trajectory_length < config_.short_trajectory_stop_threshold();
+
+  bool stop_flg = (std::fabs(pnc::TruckStateProvider::speed()) <
           config_.steer_angle_not_move_threshold() &&
       (local_view.chassis_info->gear_info().gearbox_actual() ==
            pnc::GearPosition::GEAR_D ||
        local_view.chassis_info->gear_info().gearbox_actual() ==
            pnc::GearPosition::GEAR_R || local_view.chassis_info->gear_info().gearbox_actual() ==
-           pnc::GearPosition::GEAR_N);
+           pnc::GearPosition::GEAR_N)) ||
+      short_trajectory_flg;
+  const bool use_stop_min_alpha =
+      stop_flg &&
+      std::fabs(pnc::TruckStateProvider::speed()) * 3.6 <=
+          config_.stop_filter_max_speed_kph();
+  const double initial_steer_angle =
+      !first_frame_ ? pre_steering_angle_ : real_steer_angel_limit;
+  if (config_.enable_stop_variable_filter()) {
+    steer_angle = ApplyStopVariableFilter(
+        steer_angle, initial_steer_angle, stop_flg, use_stop_min_alpha);
+  } else if (stop_flg) {
+      steer_angle = initial_steer_angle;
+  }
   if (stop_flg) {
-    // how to judge the first frame
-    if (!first_frame_) {
-      steer_angle = pre_steering_angle_;
-    } else {
-      steer_angle = real_steer_angel_limit;
-    }
-
+    ADEBUG << "stop_flg triggered, vehicle_speed: "
+           << pnc::TruckStateProvider::speed()
+           << ", trajectory_length: " << trajectory_length;
     ADEBUG << "steer_angle in standstill: " << steer_angle;
   }
 
@@ -243,7 +311,6 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
   // 5.  steering wheel rate limit
   double steer_rate_limited_by_speed =
-      max_steer_rate_ *
       steer_rate_limit_table_->Interpolate(pnc::TruckStateProvider::speed());
 
   if ((std::fabs(real_steer_angel_limit - injector_->steering()) > 0.017 * 4) &&
@@ -318,7 +385,11 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   return true;
 }
 
-void SteerAngleOptimizer::Reset() {}
+void SteerAngleOptimizer::Reset() {
+  stop_filter_initialized_ = false;
+  stop_filter_alpha_ = 0.0;
+  stop_filter_steering_angle_ = 0.0;
+}
 
 }  // namespace control
 

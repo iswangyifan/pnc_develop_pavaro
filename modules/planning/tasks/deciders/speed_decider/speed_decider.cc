@@ -64,6 +64,7 @@ void SpeedDecider::Init(const pnc::TaskConfig& config) {
 void SpeedDecider::Reset() {
   reference_line_info_ = nullptr;
   frame_ = nullptr;
+  is_use_ego_position_ = false;
 }
 
 bool SpeedDecider::Process(
@@ -289,6 +290,7 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
 
     // ADEBUG << "st_boundary id: " << st_boundary.id()
     //        << " boundary_type is: " << st_boundary.boundary_type();
+    ADEBUG << "lead_vehicle_min_s: " << st_boundary.min_s();
   }
 
   SLBoundary platoon_leader_sl_boundary;
@@ -311,17 +313,19 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     auto* mutable_obstacle = path_decision->Find(obstacle->id());
     const auto& st_boundary = mutable_obstacle->st_boundary();
 
+    ADEBUG << "id " << obstacle->id() << " min s: " << st_boundary.min_s();
+
     const auto& sl_boundary = mutable_obstacle->sl_boundary();
     ADEBUG << "id " << obstacle->id() << " l: " << sl_boundary.start_l() << ", "
            << sl_boundary.end_l();
 
-    bool is_overlap_with_platoon_leader = true;
-    if (platoon_leader_sl_boundary.start_l() > sl_boundary.end_l() ||
-        platoon_leader_sl_boundary.end_l() < sl_boundary.start_l()) {
-      ADEBUG << "id " << obstacle->id()
-             << " is not overlap with platoon leader";
-      is_overlap_with_platoon_leader = false;
-    }
+    // bool is_overlap_with_platoon_leader = true;
+    // if (platoon_leader_sl_boundary.start_l() > sl_boundary.end_l() ||
+    //     platoon_leader_sl_boundary.end_l() < sl_boundary.start_l()) {
+    //   ADEBUG << "id " << obstacle->id()
+    //          << " is not overlap with platoon leader";
+    //   is_overlap_with_platoon_leader = false;
+    // }
 
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
@@ -340,7 +344,7 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     if (LeadVehicle::Instance()->is_valided() &&
         internal_->planning_status().scenario_status().stage_type() ==
             pnc::StageType::PLATOON_FOLLOW_STAGE &&
-        is_overlap_with_platoon_leader &&
+        // is_overlap_with_platoon_leader &&
         st_boundary.min_s() >
             LeadVehicle::Instance()->obstacle_ptr()->st_boundary().min_s()) {
       ADEBUG << "id" << obstacle->id()
@@ -736,6 +740,7 @@ bool SpeedDecider::FindTargetObstacle() {
 
   double closest_distance = std::numeric_limits<double>::infinity();
 
+  SLBoundary platoon_leader_sl_boundary;
   if (LeadVehicle::Instance()->is_valided()) {
     // check overlap
     pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
@@ -751,7 +756,6 @@ bool SpeedDecider::FindTargetObstacle() {
       return false;
     }
 
-    SLBoundary platoon_leader_sl_boundary;
     if (!reference_line_info_->reference_line().GetSLBoundary(
             LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
             &platoon_leader_sl_boundary)) {
@@ -807,6 +811,9 @@ bool SpeedDecider::FindTargetObstacle() {
         target_obstacle_ = path_decision->Find(obstacle_ptr->id());
       }
     }
+  }
+  if (stop_obstacle_) {
+    ADEBUG << "find stop obstacle, id: " << stop_obstacle_->id();
   }
   if (target_obstacle_) {
     ADEBUG << "find target obstacle, id: " << target_obstacle_->id();
@@ -1113,7 +1120,7 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
                                              double s_desired, double a_obs,
                                              double v_ref,
                                              const ProblemParams& params) {
-  const double kP = 0.1;
+  double kP = 0.2;
   const double kV = 0.4;
   const double kA = 0.9;
 
@@ -1123,6 +1130,7 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
   double transition_factor = 1.0;
   if (params.leading_vehicle &&
       params.leading_vehicle->is_lead_vehicle() == false) {
+    kP = 0.1;
     const double kMinGapBuffer = 1.0;  // 最小缓冲距离
     double v_rel = v_ego - v_obs;
     transition_factor = std::clamp((v_rel + 3.0) / 3.0, 0.0, 1.0);
@@ -1150,11 +1158,13 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
 
   int i = params.time_index;
   if (i % kDebugStep == 0 && i <= 10) {
-    ADEBUG << "---t, v_ego, v_obs, s_ego, s_obs, s_desired, a_obs, v_ref: "
-           << i * 0.1 << ", " << v_ego << ", " << v_obs << ", " << s_ego << ", "
-           << s_obs << ", " << s_desired << ", " << a_obs << ", " << v_ref;
-    ADEBUG << "---a_p, a_v, a_obs: " << a_position << ", " << a_velocity << ", "
-           << a_feedforward;
+    ADEBUG << "---t=" << i * 0.1 << ", v_ego=" << v_ego << ", v_obs=" << v_obs
+           << ", s_ego=" << s_ego << ",s_obs=" << s_obs
+           << ", s_desired=" << s_desired << ", a_obs=" << a_obs
+           << ", effective_s_desired=" << effective_s_desired
+           << ", s_gap=" << s_gap << ", v_ref=" << v_ref;
+    ADEBUG << "---a_p=" << a_position << ", a_v=" << a_velocity
+           << ", a_obs=" << a_feedforward;
   }
 
   return a_desired;
@@ -1181,12 +1191,20 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   // get ego vehicle position
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::PathPoint ego_pos;
-  // ego_pos.set_x(truck_state.tractor_state().x());
-  // ego_pos.set_y(truck_state.tractor_state().y());
-  // ego_pos.set_theta(truck_state.tractor_state().heading());
-  ego_pos.set_x(frame_->planning_start_point().path_point().x());
-  ego_pos.set_y(frame_->planning_start_point().path_point().y());
-  ego_pos.set_theta(frame_->planning_start_point().path_point().theta());
+  if (pnc::TruckStateProvider::speed() <= 20.0 / 3.6) {
+    is_use_ego_position_ = false;
+  } else if (pnc::TruckStateProvider::speed() <= 30.0 / 3.6) {
+    is_use_ego_position_ = true;
+  }
+  if (is_use_ego_position_) {
+    ego_pos.set_x(truck_state.tractor_state().x());
+    ego_pos.set_y(truck_state.tractor_state().y());
+    ego_pos.set_theta(truck_state.tractor_state().heading());
+  } else {
+    ego_pos.set_x(frame_->planning_start_point().path_point().x());
+    ego_pos.set_y(frame_->planning_start_point().path_point().y());
+    ego_pos.set_theta(frame_->planning_start_point().path_point().theta());
+  }
   pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
   SLBoundary ego_tractor_sl_boundary;
   double ego_end_s = reference_line_info_->tractor_sl_boundary().end_s();
@@ -1201,6 +1219,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   const StGraphData& st_graph_data = reference_line_info_->st_graph_data();
   const auto& speed_limit = st_graph_data.speed_limit();
   if (target_obstacle_ == nullptr) {
+    ADEBUG << "target_obstale is null";
+    SLBoundary leading_vehicle_sl_boundary;
     for (const auto* boundary : st_graph_data.st_boundaries()) {
       Obstacle* obstacle = nullptr;
       if (boundary->is_leading_vehicle()) { 
@@ -1208,18 +1228,25 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       } else {
         obstacle = path_decision->Find(boundary->id());
       }
+      ADEBUG << "id: " << boundary->id();
 
       SLBoundary sl_boundary;
       if (obstacle != nullptr && 
           reference_line_info_->reference_line().GetSLBoundary(
                             obstacle->bounding_box(), &sl_boundary)) {
+        ADEBUG << "start_s=" << sl_boundary.start_s()
+               << ", end_s=" << sl_boundary.end_s();
         if (params.leading_vehicle == nullptr && 
           obstacle != nullptr &&
-          sl_boundary.end_s() >= ego_end_s) {
+          sl_boundary.start_s() >= ego_end_s) {
           params.leading_vehicle = const_cast<Obstacle*>(obstacle);
+          leading_vehicle_sl_boundary = sl_boundary;
+          ADEBUG << "自车前方";
         } else if (obstacle != nullptr && sl_boundary.end_s() >= ego_end_s &&
-            sl_boundary.end_s() < params.leading_vehicle->sl_boundary().end_s()) {
+            sl_boundary.start_s() < leading_vehicle_sl_boundary.start_s()) {
           params.leading_vehicle = const_cast<Obstacle*>(obstacle);
+          leading_vehicle_sl_boundary = sl_boundary;
+          ADEBUG << "自车前方更近的车";
         }
       }
     }
@@ -1408,7 +1435,6 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     thw = PlatoonInstruction::Instance()->command().time_headway();
     safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
   }
-  ADEBUG << "thw and s0: " << thw << ", " << safe_distance;
   if (params.leading_vehicle != nullptr && params.leading_vehicle->is_virtual()) {
     ADEBUG << "leading vehicle is virtual";
     thw = 1.0;
@@ -1419,6 +1445,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   params.safe_distance = safe_distance;
   // double thw_ratio = CalThwRatio(obs_id);
   // thw = thw * thw_ratio;
+  ADEBUG << "thw and s0: " << thw << ", " << safe_distance;
 
   double obs_time = GetObsTime(obs_id);
   ADEBUG << "obs_time: " << obs_time;
@@ -1432,6 +1459,21 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
   max_accel_tracker_.Update(params.max_acceleration);
   params.max_acceleration = max_accel_tracker_.GetMax();
+
+  const auto& steer_info = frame_->GetSteerInfo();
+  double steer_angle_actual = steer_info.steer_angle_actual() * 57.3;  // deg
+  double max_acc_factor =
+      1.0 + (0.2 - 1.0) * (std::fabs(steer_angle_actual) - 30) / (180 - 30);
+  max_acc_factor = pnc::Clamp(max_acc_factor, 0.2, 1.0);
+  double max_acc_limit_by_steer_angle =
+      max_acc_factor * params.max_acceleration;
+  params.max_acceleration =
+      std::fmin(params.max_acceleration, max_acc_limit_by_steer_angle);
+  ADEBUG << "steer_angle_actual=" << steer_angle_actual
+         << ", max_acc_factor=" << max_acc_factor
+         << ", max_acceleration=" << params.max_acceleration
+         << ", max_acc_limit_by_steer_angle=" << max_acc_limit_by_steer_angle;
+
   pnc::TruckStateProvider::UpdateMaxAcceleration(params.max_acceleration);
   ADEBUG << "max_acceleration, soft_deceleration: " << params.max_acceleration << ", " << params.soft_deceleration;
   
@@ -1474,6 +1516,22 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double s_obs_t0 = s_obs;
   double s_ref_t0 = safe_distance + v * thw;
 
+  double stop_s_obs = 300.0;
+  double stop_v_obs = 0.0;
+  double stop_a_obs = 0.0;
+  if (has_stop_obstacle_) {
+    SLBoundary stop_obstacle_sl_boundary;
+    stop_s_obs = 300.0;
+    if (reference_line_info_->reference_line().GetSLBoundary(
+            stop_obstacle_->bounding_box(), &stop_obstacle_sl_boundary)) {
+      stop_s_obs = stop_obstacle_sl_boundary.start_s();
+    }
+    stop_v_obs = stop_obstacle_->speed();
+    stop_a_obs = stop_obstacle_->acceleration();
+    ADEBUG << "stop-s_obs, v_obs, a_obs: " << stop_s_obs << ", " << stop_v_obs
+           << ", " << stop_a_obs;
+  }
+
   // dynamic model
   Eigen::VectorXd init_states(3);
   double init_a = frame_->planning_start_point().a();
@@ -1492,6 +1550,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   for (int i = 0; i <= params.dimension_t; i++) {
     params.time_index = i;
     // double t = i * params.unit_t;
+    double v_ref_prefered = reference_line_info_->cruise_speed();
     if (i > 0) {
       // reference speed
       speed_limit.GetSpeedLimitByS(s_current + v * thw, &v_limit); // map speed limit
@@ -1505,6 +1564,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE_PREPARE) {
         v_ref = std::fmin(v_ref, lane_change_status.prepare_speed());
       }
+      v_ref_prefered = v_ref;
 
       // if (i % kDebugStep == 0 && i <= 10) ADEBUG << "v_ref: " << v_ref;
 
@@ -1580,7 +1640,24 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // a_desired_normal = CalAccelerationWithPID(v, v_obs, s, s_desired, a_obs, v_ref, params);
       // a_desired_economical = CalAccelerationWithPID(v, v_obs, s, s_desired_economical, a_obs, v_ref, params);
 
+      // 时距距离
       s_desired = safe_distance + std::fmax(0.0, v * thw);
+
+      // // 安全距离
+      // if (params.leading_vehicle &&
+      //     params.leading_vehicle->is_lead_vehicle() == false) {
+      //   const double AObsMax = -6.0;
+      //   const double AEgoSoft = -3.0;
+      //   double s_safe =
+      //       (v_obs * v_obs) / (2 * AObsMax) - (v * v) / (2 * AEgoSoft);
+
+      //   if (i % kDebugStep == 0 && i <= 10) {
+      //     ADEBUG << "s_desired=" << s_desired << ", s_safe=" << s_safe;
+      //   }
+
+      //   s_desired = std::max(s_desired, s_safe);
+      // }
+
       a_desired_normal = CalAccelerationWithCACC(v, v_obs, s_current, s_obs, s_desired, a_obs, v_ref, params);
       a_desired_economical = a_desired_normal;
 
@@ -1661,6 +1738,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // pull over 
       a_desired = std::fmin(a_desired, dec_pull_over);
 
+      // 加速度限值、
+      a_desired = std::fmin(a_desired, params.max_acceleration);
+
       // // 防止二次起步
       // if (v_obs < 0.1 && s_obs < (safe_distance + 0.0)) {
       //   a_desired = std::min(a_desired, -0.1);
@@ -1739,6 +1819,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     s_current = std::fmax(pre_s_state + s_delta_state, 0.0);
     pre_s_state = s_current;
 
+    v_state = std::fmin(v_state, v_ref_prefered);
     v = std::fmax(v_state, 0.0);
 
     // s_current += std::fmax(v * params.unit_t + 0.5 * a_desired * params.unit_t * params.unit_t, 0.0);
@@ -1748,6 +1829,12 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     s_obs += std::fmax(v_obs * params.unit_t + 0.5 * a_obs * params.unit_t * params.unit_t, 0.0);
     v_obs += a_obs * params.unit_t;
     v_obs = std::fmax(v_obs, 0.0);
+
+    if (has_stop_obstacle_ && stop_s_obs < s_obs) {
+      s_obs = stop_s_obs;
+      v_obs = stop_v_obs;
+      a_obs = stop_a_obs;
+    }
 
     if (i % kDebugStep == 0 && i <= 10) {
       ADEBUG << "t, s, v, a: " << (i + 1) * 0.1 << ", " << s_state << ", " << v_state
@@ -1762,9 +1849,31 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   for (int i = 0; i <= params.dimension_t; i++) {
     pnc::SpeedPoint speed_point;
     speed_point.set_t(i * params.unit_t);
-    speed_point.set_s(s_vec[i]);
-    speed_point.set_v(v_vec[i]);
-    speed_point.set_a(a_vec[i]);
+    if (i == 0) {
+      speed_point.set_s(s_vec[i]);
+      speed_point.set_v(v_vec[i]);
+      double initial_a = (v_vec[i] <= 0.0) ? 0.0 : a_vec[i]; 
+      speed_point.set_a(initial_a);
+    } else {
+      double v_theoretical = v_vec[i - 1] + a_vec[i] * params.unit_t;
+      double v = std::fmax(v_theoretical, 0.0);
+      
+      double a = a_vec[i];
+      double delta_s = 0.0;
+      if (v <= 1e-3) { 
+        a = 0.0;
+        delta_s = 0.0;
+      } else {
+        delta_s = v_vec[i - 1] * params.unit_t + 0.5 * a_vec[i] * params.unit_t * params.unit_t;
+        delta_s = std::fmax(delta_s, 0.0);
+      }
+      double s = s_vec[i - 1] + delta_s;
+
+      speed_point.set_s(s);
+      speed_point.set_v(v);
+      speed_point.set_a(a);
+    }
+
     speed_point.set_da(0.0);
     speed_profile.push_back(speed_point);
   }

@@ -7,6 +7,15 @@ import "leadlag_config.proto";
 import "mpc_solver_config.proto";
 import "pid_conf.proto";
 
+message MassGainScheduler {
+  repeated MassGainSchedulerInfo scheduler = 1;
+}
+
+message MassGainSchedulerInfo {
+  optional double mass_kg = 1;
+  optional double ratio = 2;
+}
+
 message MpcOptimizerConfig {
   optional double weight_x = 1;
   optional double weight_y = 2;
@@ -105,17 +114,24 @@ message SteerAngleOptimizerConfig {
   optional LeadlagConfig leadlag_config = 2;
   optional double angle_filter_cutoff_freq = 3;
   optional double steer_angle_not_move_threshold = 4;
-  optional GainScheduler steer_gain_scheduler = 5;
+  optional GainScheduler steer_gain_scheduler = 5;  // speed in kph, ratio = steering wheel angle limit in deg
   optional double real_steer_limit = 6;
   optional bool enable_leadlag_controller = 7;
   optional bool enable_steer_angle_filter = 8;
-  optional GainScheduler steer_rate_gain_scheduler = 9;
+  optional GainScheduler steer_rate_gain_scheduler = 9;  // speed in kph, ratio = steering wheel rate limit in deg/s
   optional bool enable_steering_offset = 10;
 
   optional double steering_offset_speed_threshold = 11;
   optional double steering_offset_steer_threshold = 12;
   optional int32 steering_offset_buffer_length = 13;
   optional double steering_offset_max_limit = 14;
+  optional double short_trajectory_stop_threshold = 15 [default = 0.0];
+  optional bool enable_stop_variable_filter = 16 [default = false];
+  optional double stop_filter_transition_time_s = 17 [default = 1.0];
+  optional double stop_filter_min_alpha = 18 [default = 0.02];
+  optional double stop_filter_max_alpha = 19 [default = 0.98];
+  optional double stop_filter_stop_min_alpha = 20 [default = 0.5];
+  optional double stop_filter_max_speed_kph = 21 [default = 5.0];
 }
 
 message MpcSlOptimizerConfig {
@@ -277,6 +293,10 @@ message LatControllerConfig {
   optional bool enable_steer_heading_compensation_limit = 60 [default = false];
   optional double steer_heading_compensation_min_deg = 61 [default = -14.21];
   optional double steer_heading_compensation_max_deg = 62 [default = 14.21];
+  optional GainScheduler steer_heading_comp_gain_scheduler = 63;
+  optional MassGainScheduler k_delta_gain_scheduler = 64;
+  optional bool enable_steer_adaptive_filter = 65 [default = false];
+  optional GainScheduler steer_filter_tau_gain_scheduler = 66;  // speed = kph, ratio = tau(s)
 }
 
 message LatControllerXyConfig {

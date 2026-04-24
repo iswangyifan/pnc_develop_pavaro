@@ -169,8 +169,13 @@ post_processor_config {
 alarm_report_config {
   lateral_error_report_threshold_m: 0.5
   longitudinal_error_report_threshold_m: 6.0
-  longitudinal_acc_response_error_report_threshold_mps2: 1.0
+  longitudinal_acc_response_error_report_threshold_mps2: 2.0
   deceleration_request_enable_threshold_mps2: -0.1
-  longitudinal_acc_response_error_hold_ms: 500.0
+  longitudinal_acc_response_error_hold_ms: 200.0
   longitudinal_acc_response_error_min_speed_kph: 5.0
+  ehps_steering_response_error_threshold_deg: 20.0
+  ehps_steering_response_error_hold_ms: 200.0
+  vdcu_torque_response_error_threshold_nm: 2000.0
+  vdcu_torque_response_error_hold_ms: 200.0
+  heading_error_report_threshold_deg: 5.0
 }

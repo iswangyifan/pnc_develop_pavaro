@@ -28,6 +28,10 @@ class SteerAngleOptimizer : public Task {
 
  private:
   bool LoadSteerLimitTable();
+  double ApplyStopVariableFilter(const double target_steer_angle,
+                                 const double initial_steer_angle,
+                                 const bool stop_flg,
+                                 const bool use_stop_min_alpha);
 
  private:
   SteerAngleOptimizerConfig config_;
@@ -47,6 +51,9 @@ class SteerAngleOptimizer : public Task {
   double pre_steering_angle_ = 0.0;
 
   bool first_frame_ = true;
+  bool stop_filter_initialized_ = false;
+  double stop_filter_alpha_ = 0.0;
+  double stop_filter_steering_angle_ = 0.0;
 
   double previous_sim_steering_ = 0.0;
 

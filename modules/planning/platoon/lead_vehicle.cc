@@ -88,7 +88,9 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   length_ = info_.length();
   speed_ = info_.speed();
 
-  if (info_.accelerate() <= 2.0 && info_.accelerate() >= -10.0) {
+  const double kMaxAccChange = 4.0;
+  double acc_diff = std::fabs(prev_accelerate_ - info_.accelerate());
+  if (info_.accelerate() <= 5.0 && info_.accelerate() >= -10.0 && acc_diff <= kMaxAccChange) {
     accelerate_ = info_.accelerate();
     is_acc_invalid_ = false;
     ADEBUG << "accelerate is valid";
@@ -97,6 +99,11 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     is_acc_invalid_ = true;
     ADEBUG << "accelerate is invalid !!!";
   }
+  ADEBUG << "info_.accelerate(): " << info_.accelerate();
+  ADEBUG << "prev_accelerate_, accelerate_: " << prev_accelerate_ << ", "
+         << accelerate_;
+
+  prev_accelerate_ = accelerate_;
   
 
   steer_angle_ = info_.steer_info().steer_angle_actual();
@@ -424,6 +431,10 @@ void LeadVehicle::set_current_localize() {
       x = x + shift_dis * cos(theta);
       y = y + shift_dis * sin(theta);
     }
+
+    leader_pose_in_ego_.set_x(x);
+    leader_pose_in_ego_.set_y(y);
+    leader_pose_in_ego_.set_theta(theta);
 
     pnc::TransformVehicleToLocalCoord(
         prediction_localize_.x(), prediction_localize_.y(),
@@ -755,6 +766,35 @@ bool LeadVehicle::GenerateReferenceLine(
     }
   }
   reference_line_.set_path_points(path_points);
+
+  pnc::PathPoint ego_pos;
+  ego_pos.set_x(TruckStateProvider::tractor_x());
+  ego_pos.set_y(TruckStateProvider::tractor_y());
+  ego_pos.set_theta(TruckStateProvider::tractor_heading());
+  pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
+  double width = pnc::TruckConfigProvider::GetConfig().tractor_config().width();
+  ego_tractor_box.Extend(0.0, width);
+  SLPoint leader_sl;
+  reference_line_.XYToSL(Vec2d(leader_pose_in_ego_.x(), leader_pose_in_ego_.y()), &leader_sl);
+  size_t index = 0;
+  for (size_t i = 0; i < path_points.size(); ++i) {
+    const pnc::PathPoint& pt = path_points[i];
+    if (pt.s() < leader_sl.s() + 15.0) {
+      continue;
+    }
+
+    pnc::Box2d leader_box = pnc::TruckHelper::TractorBox(pt);
+    if (ego_tractor_box.IsOverlap(leader_box)) {
+      index = i;
+      break;
+    }
+  }
+  // 把path_points中序号比index大的点都删除掉，保证生成的参考线不会穿过ego车
+  if (index > 0 && index < path_points.size()) {
+    path_points.erase(path_points.begin() + index, path_points.end());
+    reference_line_.set_path_points(path_points);
+  }
+
   CalculateLaneChangeProperty(*reference_lines);
   bool has_map = reference_lines->empty() ? false : true;
   SetReferenceLineProperties(&reference_line_, has_map);
@@ -1436,6 +1476,11 @@ void LeadVehicle::ChangeFitParams(
   double l = kLengthMin * (1 - ratio) + kLengthMax * ratio;
   *weight = std::fmin(kWeightMax, std::fmax(kWeightMin, w));
   *seg_length = std::fmin(kLengthMax, std::fmax(kLengthMin, l));
+
+  if (v < 10 / 3.6) {
+    *weight = 0.15;
+    *seg_length = 3.5;
+  }
 }
 
 bool LeadVehicle::GenerateReferencePoints(

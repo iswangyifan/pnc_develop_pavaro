@@ -20,6 +20,7 @@ namespace deepway {
 namespace planning {
 
 std::deque<uint8_t> LaneDecider::has_low_speed_obst_queue_;
+bool LaneDecider::allow_use_negative_direction_lane_ = false;
 
 LaneDecider::LaneDecider(std::shared_ptr<PlanningInternal>& internal)
     : internal_(internal) {
@@ -224,6 +225,7 @@ bool LaneDecider::VehicleFollowProcess(Frame* const frame) {
 
 bool LaneDecider::Process(Frame* const frame) {
   ADEBUG << "reckless_lane_change_ = " << reckless_lane_change_;
+  ADEBUG << "ignore_target_lane_front_obst_ = " << ignore_target_lane_front_obst_;
   auto* lane_change_status =
       internal_->mutable_planning_status()->mutable_lane_change_status();
   auto reference_line_infos = frame->GetReferenceLineInfos();
@@ -321,6 +323,7 @@ bool LaneDecider::Process(Frame* const frame) {
                 "lane_change_prepare to lane_follow";
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
       reckless_lane_change_ = false;
+      ignore_target_lane_front_obst_ = false;
     }
   } else if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
     PreDecisionForPullOver(&change_direction_);
@@ -351,6 +354,7 @@ bool LaneDecider::Process(Frame* const frame) {
           pre_desision_direction_ = LaneChangeDirection::FORWARD;
           change_direction_ = LaneChangeDirection::FORWARD;
           reckless_lane_change_ = false;
+          ignore_target_lane_front_obst_ = false;
           ADEBUG << "update status lane_change to lane_follow, lane change "
                     "failure, space is not content";
         }
@@ -376,6 +380,7 @@ bool LaneDecider::Process(Frame* const frame) {
           change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
           change_direction_enable_ = false;
           reckless_lane_change_ = false;
+          ignore_target_lane_front_obst_ = false;
           ADEBUG << "update status lane_change to lane_follow, lane change "
                     "success w/o checking lane change start point";
         } else {
@@ -405,6 +410,7 @@ bool LaneDecider::Process(Frame* const frame) {
             change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
             change_direction_enable_ = false;
             reckless_lane_change_ = false;
+            ignore_target_lane_front_obst_ = false;
             ADEBUG << "update status lane_change to lane_follow, lane change "
                       "success with checking lane change start point";
           }
@@ -1274,6 +1280,7 @@ bool LaneDecider::CheckAheadObsIsStatic(
     Frame* const frame, LaneChangeDirection* const direction) {
   static uint64_t counter = 0;
   constexpr int max_front_obsts_num = 3;
+  bool is_front_obst_blocking = false;
   if (current_lane_front_obs_index_ >= 0) {
     auto* obst_ptr = frame->obstacles()[current_lane_front_obs_index_];
 
@@ -1289,33 +1296,45 @@ bool LaneDecider::CheckAheadObsIsStatic(
       //     ego_speed, obst_ptr->speed());
       double distance_thr = ego_speed * config_.front_static_obst_time_thr();
       distance_thr = std::min(std::max(60.0, distance_thr), 200.0);
+      if (cur_reference_line_info_->reference_line().is_right_turn_lane()) {
+        distance_thr = 45.0;
+      }
       ADEBUG << "static obstacle lane change distance: " << distance_thr;
       const double adjacent_lane_obst_check_thres = 2.0;
       double leading_distance =
           ego_speed * adjacent_lane_obst_check_thres + 10.0;
       // if (obst_ptr->speed() < config_.static_obstacle_speed_threshold() &&
       //     (current_lane_closest_obs_dist_front_ < distance_thr)) {
-      if (current_lane_closest_obs_dist_front_ < distance_thr && 
-          current_lane_closest_obs_dist_front_ > 5.0) {
+      if (current_lane_closest_obs_dist_front_ < distance_thr &&
+          current_lane_closest_obs_dist_front_ > 3.0) {
         counter++;
       } else {
         counter = 0;
       }
-      int counter_thr = config_.static_obs_speed_counter_thr();
-      // if (current_lane_closest_obs_dist_front_ < 30.0) {
-      //   counter_thr = 150;
-      // } else if (current_lane_closest_obs_dist_front_ < 45.0) {
-      //   counter_thr = 80;
-      // }
-      if (counter > counter_thr) {
-        counter = counter_thr;
+      ADEBUG << "CheckAheadObsIsStatic, counter: " << counter;
+      if (counter > config_.static_obs_speed_counter_thr()) {
+        SLBoundary obst_sl_boundary;
+        Obstacle* obstacle_in_cur_ref =
+            cur_reference_line_info_->path_decision()->Find(obst_ptr->id());
+        if (obstacle_in_cur_ref) {
+          obst_sl_boundary = obstacle_in_cur_ref->sl_boundary();
+        }
+        if (obst_sl_boundary.end_l() > -0.8 &&
+            obst_sl_boundary.start_l() < 0.0) {
+          is_front_obst_blocking = true;
+        }
+        ADEBUG << "is_front_obst_blocking: " << is_front_obst_blocking;
+
         // for static obst, right lane change is preferred, and not consider
         // current lane order
         if (right_reference_line_info_ &&
             CheckLaneMerge(LaneChangeDirection::RIGHT) &&
+            CheckRightLaneMergeEmergencyLane(frame) &&
             (!frame->has_emergency_lane() ||
              (frame->has_emergency_lane() &&
-              ego_lane_order_ != pnc::LaneOrder::FIRST_LANE))) {
+              ego_lane_order_ != pnc::LaneOrder::FIRST_LANE)) &&
+            !CheckRightRightLaneHasStaticObst(
+                frame, current_lane_closest_obs_dist_front_)) {
           if (right_lane_front_obs_index_ >= 0) {
             auto* obst_right_ptr =
                 frame->obstacles()[right_lane_front_obs_index_];
@@ -1395,6 +1414,16 @@ bool LaneDecider::CheckAheadObsIsStatic(
                 }
                 if (!has_left_static_obst) {
                   *direction = LaneChangeDirection::LEFT;
+                  if (counter > 40 && is_front_obst_blocking  &&
+                      left_reference_line_info_->reference_line()
+                              .travel_direction() ==
+                          pnc::TravelDirection::IN_NEGATIVE_DIRECTION ) {
+                    if (CheckAjacentOncomingLaneSafe(
+                            ego_speed, current_lane_closest_obs_dist_front_,
+                            left_lane_closest_obs_dist_front_, obst_left_ptr)) {
+                      allow_use_negative_direction_lane_ = true;
+                    }
+                  }
                   return true;
                 }
               }
@@ -1403,15 +1432,45 @@ bool LaneDecider::CheckAheadObsIsStatic(
                 ADEBUG << "left front obstacle is in front of current front "
                           "obstacle";
                 *direction = LaneChangeDirection::LEFT;
+                if (counter > 40 && is_front_obst_blocking  &&
+                    left_reference_line_info_->reference_line()
+                            .travel_direction() ==
+                        pnc::TravelDirection::IN_NEGATIVE_DIRECTION ) {
+                  if (CheckAjacentOncomingLaneSafe(
+                          ego_speed, current_lane_closest_obs_dist_front_,
+                          left_lane_closest_obs_dist_front_, obst_left_ptr)) {
+                    allow_use_negative_direction_lane_ = true;
+                  }
+                }
                 return true;
               } else {
                 if (left_left_reference_line_info_ &&
-                    !left_left_reference_line_info_->
-                            reference_line().is_death_lane().first &&
-                    left_left_lane_front_obs_index_ < 0) {
-                  ADEBUG << "left left lane has no front obstacle";
-                  *direction = LaneChangeDirection::LEFT;
-                  return true;
+                    !left_left_reference_line_info_->reference_line()
+                         .is_death_lane()
+                         .first) {
+                  if (left_left_lane_front_obs_index_ < 0) {
+                    ADEBUG << "left left lane has no front obstacle";
+                    *direction = LaneChangeDirection::LEFT;
+                    return true;
+                  } else {
+                    ADEBUG << "left left lane has front obstacle";
+                    auto* left_left_obst_ptr =
+                        frame->obstacles()[left_left_lane_front_obs_index_];
+                    if (left_left_obst_ptr &&
+                        left_left_obst_ptr->speed() >=
+                            config_.static_obstacle_speed_threshold()) {
+                      ADEBUG << "left left lane has no front static obstacle";
+                      *direction = LaneChangeDirection::LEFT;
+                      return true;
+                    }
+                  }
+                  if (cur_reference_line_info_->reference_line().lane_type() ==
+                      pnc::LaneType::LAT_ON_RAMP) {
+                    ADEBUG << "exit ramp, allow change left";
+                    *direction = LaneChangeDirection::LEFT;
+                    ignore_target_lane_front_obst_ = true;
+                    return true;
+                  }
                 }
               }
               if (obst_left_ptr->id() == obst_ptr->id()) {
@@ -1433,18 +1492,32 @@ bool LaneDecider::CheckAheadObsIsStatic(
                         left_reference_line_info_->reference_line().id(),
                         obst_sl_left.s())) {
                   if (left_left_reference_line_info_ &&
-                      !left_left_reference_line_info_->
-                            reference_line().is_death_lane().first &&
-                      left_left_lane_front_obs_index_ < 0) {
-                    ADEBUG << "obst in left lane and in cur lane is the same "
-                              "one, left and cur lane are overlapped, and has "
-                              "a left left lane";
-                    *direction = LaneChangeDirection::LEFT;
-                    // ADEBUG
-                    //   << "enable reckless lane change due to static obst on "
-                    //      "overlapped lane";
-                    // reckless_lane_change_ = true;
-                    return true;
+                      !left_left_reference_line_info_->reference_line()
+                           .is_death_lane()
+                           .first) {
+                    if (left_left_lane_front_obs_index_ < 0) {
+                      ADEBUG << "left left lane has no front obstacle";
+                      *direction = LaneChangeDirection::LEFT;
+                      return true;
+                    } else {
+                      ADEBUG << "left left lane has front obstacle";
+                      auto* left_left_obst_ptr =
+                          frame->obstacles()[left_left_lane_front_obs_index_];
+                      if (left_left_obst_ptr &&
+                          left_left_obst_ptr->speed() >=
+                              config_.static_obstacle_speed_threshold()) {
+                        ADEBUG << "left left lane has no front static obstacle";
+                        *direction = LaneChangeDirection::LEFT;
+                        return true;
+                      }
+                    }
+                    if (cur_reference_line_info_->reference_line()
+                            .lane_type() == pnc::LaneType::LAT_ON_RAMP) {
+                      ADEBUG << "exit ramp, allow change left";
+                      *direction = LaneChangeDirection::LEFT;
+                      ignore_target_lane_front_obst_ = true;
+                      return true;
+                    }
                   }
                 }
               }
@@ -1452,6 +1525,12 @@ bool LaneDecider::CheckAheadObsIsStatic(
           } else {
             ADEBUG << "left lane not has front obstacle";
             *direction = LaneChangeDirection::LEFT;
+            if (counter > 40 && is_front_obst_blocking  &&
+                left_reference_line_info_->reference_line()
+                        .travel_direction() ==
+                    pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+              allow_use_negative_direction_lane_ = true;
+            }
             return true;
           }
         }
@@ -1462,11 +1541,13 @@ bool LaneDecider::CheckAheadObsIsStatic(
       }
     } else {
       ADEBUG << "front obstacle is not static or near stop line. IGNORE!";
+      allow_use_negative_direction_lane_ = false;
       counter = 0;
       return false;
     }
   } else {
     counter = 0;
+    allow_use_negative_direction_lane_ = false;
     return false;
   }
   return false;
@@ -1622,6 +1703,10 @@ bool LaneDecider::CheckCurrentLaneBackSpace(
       LaneChangeStatus::LANE_CHANGE) {
     return true;
   }
+  if (cur_reference_line_info_->reference_line().travel_direction() ==
+      pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+    return true;
+  }
   const double min_safe_dist = is_on_highway_
                                    ? config_.space_min_safe_dist().highway()
                                    : config_.space_min_safe_dist().city();
@@ -1719,8 +1804,11 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
   double prepare_remain_time =
       is_on_highway_ ? config_.lane_change_prepare_keep_time().highway()
                      : config_.lane_change_prepare_keep_time().city();
+  bool ignore_static_obst = false;
   if (internal_->planning_status().lane_change_status().status() ==
-      LaneChangeStatus::LANE_CHANGE) {    
+      LaneChangeStatus::LANE_CHANGE) {
+    prepare_remain_time = 0.0;
+    ignore_static_obst = true;
     double lane_change_duration =  current_time_ -
          internal_->planning_status().lane_change_status().timestamp();
     lane_change_duration =
@@ -1751,22 +1839,41 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     if (!front_obstacle_ptr) {
       return false;
     }
-    double judge_speed =
-        std::max(0.0, std::min(ego_speed, front_obstacle_ptr->speed()));
-    ADEBUG << "ego speed: " << ego_speed
-           << ", front obst speed: " << front_obstacle_ptr->speed()
-           << ", judge_speed: " << judge_speed;
-    double speed_diff = front_obstacle_ptr->speed() - ego_speed;
-    double distance_threshold = judge_speed * time_headway + min_safe_dist -
-                                speed_diff * predicted_time;
-    distance_threshold =
-        std::max(distance_threshold, min_safe_dist) + dist_buffer;
-    ADEBUG << "front distance_threshold: " << distance_threshold;
-    if (closest_obs_dist_front < min_safe_dist ||
-        closest_obs_dist_front < distance_threshold) {
-      ADEBUG << "closest_obs_dist_front: " << closest_obs_dist_front
-             << " is smaller than distance_threshold";
-      return false;
+    if (!front_obstacle_ptr->is_static() || !ignore_static_obst) {
+      double judge_speed =
+          std::max(0.0, std::min(ego_speed, front_obstacle_ptr->speed()));
+      ADEBUG << "ego speed: " << ego_speed
+             << ", front obst speed: " << front_obstacle_ptr->speed()
+             << ", judge_speed: " << judge_speed;
+      double speed_diff = front_obstacle_ptr->speed() - ego_speed;
+      double distance_threshold = judge_speed * time_headway + min_safe_dist -
+                                  speed_diff * predicted_time;
+      double distance_threshold_prepare_over =
+          judge_speed * time_headway + min_safe_dist -
+          speed_diff * predicted_time - speed_diff * prepare_remain_time;
+      distance_threshold =
+          std::max(distance_threshold, min_safe_dist) + dist_buffer;
+      distance_threshold_prepare_over =
+          std::max(distance_threshold_prepare_over, min_safe_dist) +
+          dist_buffer;
+      ADEBUG << "front distance_threshold: " << distance_threshold
+             << ", distance_threshold_prepare_over: "
+             << distance_threshold_prepare_over;
+      ADEBUG << "ignore_target_lane_front_obst_: "
+             << ignore_target_lane_front_obst_;
+      if (!ignore_target_lane_front_obst_ &&
+          (closest_obs_dist_front < min_safe_dist ||
+           closest_obs_dist_front < distance_threshold)) {
+        ADEBUG << "closest_obs_dist_front: " << closest_obs_dist_front
+               << " is smaller than distance_threshold";
+        return false;
+      }
+      if (!ignore_target_lane_front_obst_ &&
+          closest_obs_dist_front < distance_threshold_prepare_over) {
+        ADEBUG << "closest_obs_dist_front: " << closest_obs_dist_front
+               << " is smaller than distance_threshold_prepare_over";
+        return false;
+      }
     }
   }
   if (closest_obs_back_index >= 0) {
@@ -1776,22 +1883,48 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
     if (!back_obstacle_ptr) {
       return false;
     }
-    double judge_speed =
-        std::max(0.0, std::min(ego_speed, back_obstacle_ptr->speed()));
-    ADEBUG << "ego speed: " << ego_speed
-           << ", back obst speed: " << back_obstacle_ptr->speed()
-           << ", judge_speed: " << judge_speed; 
-    double speed_diff = ego_speed - back_obstacle_ptr->speed();
-    double distance_threshold = judge_speed * time_headway + min_safe_dist -
-                                speed_diff * predicted_time;                               
-    distance_threshold =
-        std::max(distance_threshold, min_safe_dist) + dist_buffer;
-    ADEBUG << "back distance_threshold: " << distance_threshold;
-    if (closest_obs_dist_back < min_safe_dist ||
-        closest_obs_dist_back < distance_threshold) {
-      ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
-             << " is smaller than distance_threshold";
-      return false;
+    if (!back_obstacle_ptr->is_static() || !ignore_static_obst) {
+      double judge_speed =
+          std::max(0.0, std::min(ego_speed, back_obstacle_ptr->speed()));
+      ADEBUG << "ego speed: " << ego_speed
+             << ", back obst speed: " << back_obstacle_ptr->speed()
+             << ", judge_speed: " << judge_speed;
+      double speed_diff = ego_speed - back_obstacle_ptr->speed();
+      double distance_threshold = judge_speed * time_headway + min_safe_dist -
+                                  speed_diff * predicted_time;
+      double distance_threshold_prepare_over =
+          judge_speed * time_headway + min_safe_dist -
+          speed_diff * predicted_time - speed_diff * prepare_remain_time;
+      distance_threshold =
+          std::max(distance_threshold, min_safe_dist) + dist_buffer;
+      distance_threshold_prepare_over =
+          std::max(distance_threshold_prepare_over, min_safe_dist) +
+          dist_buffer;
+      ADEBUG << "back distance_threshold: " << distance_threshold
+             << ", distance_threshold_prepare_over: "
+             << distance_threshold_prepare_over;
+      double back_dist_buffer = 0.0;
+      if (back_obstacle_ptr->is_static()) {
+        double ego_start_s =
+            cur_reference_line_info_->trailer_sl_boundary_vailed()
+                ? cur_reference_line_info_->trailer_sl_boundary().start_s()
+                : cur_reference_line_info_->tractor_sl_boundary().start_s();
+        back_dist_buffer =
+            cur_reference_line_info_->tractor_sl_boundary().end_s() -
+            ego_start_s;
+      }
+      if (closest_obs_dist_back < min_safe_dist - back_dist_buffer ||
+          closest_obs_dist_back < distance_threshold - back_dist_buffer) {
+        ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
+               << " is smaller than distance_threshold";
+        return false;
+      }
+      if (closest_obs_dist_back <
+          distance_threshold_prepare_over - back_dist_buffer) {
+        ADEBUG << "closest_obs_dist_back: " << closest_obs_dist_back
+               << " is smaller than distance_threshold_prepare_over";
+        return false;
+      }
     }
   }
   return true;
@@ -2043,6 +2176,8 @@ bool LaneDecider::PreLaneChangeDesision(
       (CheckAheadObsIsStatic(frame, direction))) {
     ADEBUG << "Static obstacle is front, need to change lane,direction is = ";
     DirectionDebugLog(*direction);
+    ADEBUG << "allow_use_negative_direction_lane_: "
+           << allow_use_negative_direction_lane_;
     return true;
   }
 
@@ -2235,7 +2370,19 @@ bool LaneDecider::CheckLaneTypeSatisfied(
     pnc::RestrictedLaneType type;
     left_reference_line_info_->reference_line().GetRestrictedLaneType(
         front_bumper_sl_.s(), &type);
-    if (!left_reference_line_info_->reference_line().is_death_lane().first &&
+    if (left_reference_line_info_->reference_line().travel_direction() ==
+        pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+      if (allow_use_negative_direction_lane_) {
+        return true;
+      } else {
+        return false;
+      }
+    }
+    if (reckless_lane_change_) {
+      return true;
+    }
+    if ((!left_reference_line_info_->reference_line().is_death_lane().first || 
+         left_reference_line_info_->reference_line().is_death_lane().second > 80.0) &&
         !left_reference_line_info_->reference_line().is_emergency_lane() /* &&
         type == pnc::RestrictedLaneType::RESTRICTED_LANE_TYPE_NONE */) {
       return true;
@@ -2246,6 +2393,9 @@ bool LaneDecider::CheckLaneTypeSatisfied(
   }
 
   if (right_reference_line_info_ && direction == LaneChangeDirection::RIGHT) {
+    if (reckless_lane_change_) {
+      return true;
+    }
     pnc::RestrictedLaneType type;
     right_reference_line_info_->reference_line().GetRestrictedLaneType(
         truck_sl_.s(), &type);
@@ -2263,6 +2413,9 @@ bool LaneDecider::CheckLaneTypeSatisfied(
 
 bool LaneDecider::CheckLaneMarkSatisfied(
     const LaneChangeDirection& direction) const {
+  if (reckless_lane_change_) {
+    return true;
+  }
   const ReferenceLine cur_reference_line =
       cur_reference_line_info_->reference_line();
   pnc::LaneMarkingType left_lane_marker, right_lane_marker,
@@ -2275,8 +2428,13 @@ bool LaneDecider::CheckLaneMarkSatisfied(
   cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + preview_distance,
                                         &preview_left_lane_marker,
                                         &preview_right_lane_marker);
+  if (cur_reference_line.travel_direction() == pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+    ADEBUG << "cur lane is IN_POSITIVE_DIRECTION";
+    return true;
+  }
   if (direction == LaneChangeDirection::LEFT) {
-    if ((left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
+    if (cur_reference_line.lane_type() == pnc::LaneType::LAT_ON_RAMP ||   // trick for hefei exit ramp obst avoiding, 20241213
+      (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_NONE ||
         left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE ||
         left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_LEFT_SOLID_LINE_RIGHT_DASHED_LINE ||
         left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_WHITE_DOUBLE_YELLOW_DASHED_LINE ||
@@ -2288,6 +2446,11 @@ bool LaneDecider::CheckLaneMarkSatisfied(
         preview_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE)) {
       return true;
     } else {
+      if (allow_use_negative_direction_lane_ &&
+          left_reference_line_info_->reference_line().travel_direction() ==
+              pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+        return true;
+      }
       ADEBUG << "left lane mark is not content for lane change";
       return false;
     }
@@ -2351,6 +2514,33 @@ bool LaneDecider::CheckLaneMerge(const LaneChangeDirection& direction) const {
              << ", dist_forward: " << dist_forward;
       if (dist_forward < distance_thres) {
         ADEBUG << "current lane will merge to right lane, dist_forward: "
+               << dist_forward;
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool LaneDecider::CheckRightLaneMergeEmergencyLane(Frame* const frame) const {
+  const double distance_thres = 80.0;
+  if (right_reference_line_info_ && right_right_reference_line_info_ &&
+      right_right_reference_line_info_->reference_line().is_emergency_lane()) {
+    auto right_id = right_reference_line_info_->reference_line().id();
+    auto right_right_id =
+        right_right_reference_line_info_->reference_line().id();
+    if (RoadTopologyHelper::Instance()->IsOverlap(right_id, right_right_id) &&
+        RoadTopologyHelper::Instance()->OverlapType(right_id, right_right_id) ==
+            OverlapInfo::Type::KMerge) {
+      pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
+                          frame->planning_start_point().path_point().y()};
+      pnc::SLPoint truck_sl;
+      right_reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+      double dist_forward, dist_backward;
+      RoadTopologyHelper::Instance()->DistanceIntoOverlap(
+          right_id, truck_sl.s(), &dist_backward, &dist_forward);
+      if (dist_forward < distance_thres) {
+        ADEBUG << "right lane will merge to emergency lane, dist_forward: "
                << dist_forward;
         return false;
       }
@@ -2750,6 +2940,89 @@ bool LaneDecider::CheckRightLaneHasStaticObst(
   return false;
 }
 
+bool LaneDecider::CheckRightRightLaneHasStaticObst(Frame* const frame) {
+  if (!cur_reference_line_info_ || !right_right_reference_line_info_) {
+    return false;
+  }
+  double ego_speed =
+      cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
+  double lon_distance_thr = ego_speed * config_.front_static_obst_time_thr();
+  lon_distance_thr = std::min(std::max(120.0, lon_distance_thr), 200.0);
+  ADEBUG << "right right lane static obstacle lane change distance: "
+         << lon_distance_thr;
+
+  if (!right_right_lane_obs_indexes_.empty()) {
+    for (const auto& index : right_right_lane_obs_indexes_) {
+      auto* obst_ptr = frame->obstacles()[index];
+      if (obst_ptr &&
+          (obst_ptr->speed() < config_.static_obstacle_speed_threshold() ||
+           obst_ptr->speed() < ego_speed * config_.obs_speed_ratio()) &&
+          obst_ptr->perception_obstacle().type() ==
+              pnc::PerceptionObstacle::VEHICLE) {
+        SLBoundary obstacle_sl_boundary_cur;
+        Obstacle* obstacle_in_cur_ref =
+            cur_reference_line_info_->path_decision()->Find(obst_ptr->id());
+        if (obstacle_in_cur_ref) {
+          obstacle_sl_boundary_cur = obstacle_in_cur_ref->sl_boundary();
+        }
+        double ego_start_s =
+            cur_reference_line_info_->trailer_sl_boundary_vailed()
+                ? cur_reference_line_info_->trailer_sl_boundary().start_s()
+                : cur_reference_line_info_->tractor_sl_boundary().start_s();
+        double lon_distance =
+            obstacle_sl_boundary_cur.end_s() - ego_start_s;
+        if (lon_distance < lon_distance_thr && lon_distance > 0.0) {
+          ADEBUG << "right right lane has low speed vehicle";
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+bool LaneDecider::CheckRightRightLaneHasStaticObst(
+    Frame* const frame, const double obstacle_lon_position) {
+  if (!cur_reference_line_info_ || !right_right_reference_line_info_) {
+    return false;
+  }
+  double ego_speed =
+      cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
+  double lon_distance_thr = ego_speed * config_.front_static_obst_time_thr();
+  lon_distance_thr =
+      std::min(std::max(60.0, lon_distance_thr), obstacle_lon_position);
+  ADEBUG << "right right lane static obstacle lane change distance: "
+         << lon_distance_thr
+         << ", obstacle_lon_position: " << obstacle_lon_position;
+
+  if (!right_right_lane_obs_indexes_.empty()) {
+    for (const auto& index : right_right_lane_obs_indexes_) {
+      auto* obst_ptr = frame->obstacles()[index];
+      if (obst_ptr &&
+          (obst_ptr->speed() < config_.static_obstacle_speed_threshold() ||
+           obst_ptr->speed() < ego_speed * config_.obs_speed_ratio()) &&
+          obst_ptr->perception_obstacle().type() ==
+              pnc::PerceptionObstacle::VEHICLE) {
+        SLBoundary obstacle_sl_boundary_cur;
+        Obstacle* obstacle_in_cur_ref =
+            cur_reference_line_info_->path_decision()->Find(obst_ptr->id());
+        if (obstacle_in_cur_ref) {
+          obstacle_sl_boundary_cur = obstacle_in_cur_ref->sl_boundary();
+        }
+        double lon_distance =
+            obstacle_sl_boundary_cur.start_s() - truck_sl_.s();
+        if (lon_distance < lon_distance_thr && lon_distance > 0.0) {
+          ADEBUG << "right right lane has low speed vehicle";
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
 bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
   change_direction_ = LaneChangeDirection::FORWARD;
   // v of feasible_state initials with crusing speed
@@ -2803,6 +3076,10 @@ bool LaneDecider::CheckSpaceByDirection(Frame* const frame) {
   //   return false;
   // }
   if (pre_desision_direction_ == LaneChangeDirection::LEFT) {
+    if (allow_use_negative_direction_lane_) {
+      ADEBUG << "allow use negative direction lane, skip left space check";
+      return true;
+    }
     if (CheckNearLaneFrontAndBackSpace(*frame, left_lane_front_obs_index_,
                                        left_lane_back_obs_index_,
                                        left_lane_closest_obs_dist_front_,
@@ -2943,7 +3220,9 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(
                      : config_.non_right_lane_running_time().city();
   if (is_on_non_rightmost_lane_ && right_reference_line_info_ &&
       (current_time_ - non_right_lane_time_) > non_right_lane_running_time &&
-      JudgeRightLaneEfficiencyToEgoSpeed(ego_speed, frame)) {
+      JudgeRightLaneEfficiencyToEgoSpeed(ego_speed, frame) &&
+      !CheckRightRightLaneHasStaticObst(frame) &&
+      CheckRightLaneMergeEmergencyLane(frame)) {
     *direction = LaneChangeDirection::RIGHT;
     ADEBUG << "Truck is on non-right road for a long time, need change to "
               "right lane";
@@ -2955,9 +3234,22 @@ bool LaneDecider::CheckLongTimeOnNonRightRoad(
 
 bool LaneDecider::CheckChangeToRecommendedLane(
     Frame* const frame, LaneChangeDirection* const direction) {
+  bool ignore_judge_efficiency = false;
   double not_on_recommended_lane_running_time =
       is_on_highway_ ? config_.not_on_recommended_lane_running_time().highway()
                      : config_.not_on_recommended_lane_running_time().city();
+  if (cur_reference_line_info_->reference_line().travel_direction() ==
+      pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+    not_on_recommended_lane_running_time = 1.0;
+    ignore_judge_efficiency = true;
+  }
+  if (frame->has_right_turn_lane() &&
+      !cur_reference_line_info_->reference_line().is_right_turn_lane() &&
+      right_reference_line_info_ != nullptr &&
+      !right_reference_line_info_->reference_line().is_right_turn_lane()) {
+    not_on_recommended_lane_running_time = 1.0;
+    ignore_judge_efficiency = true;
+  }
   ADEBUG << std::fixed << std::setprecision(10)
          << "not_on_recommended_lane_time_: " << not_on_recommended_lane_time_
          << ", current_time_: " << current_time_;
@@ -2971,6 +3263,7 @@ bool LaneDecider::CheckChangeToRecommendedLane(
     pnc::LaneOrder target_lane_order = ego_lane_order;
     std::string target_lane_id = ego_lane_id;
     auto reference_line_infos = frame->GetReferenceLineInfos();
+    bool found_recommended_lane = false;
     for (auto& lane_id : frame->recommended_lane_ids()) {
       std::list<std::shared_ptr<ReferenceLineInfo>>::iterator recomm_iter =
           std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
@@ -2978,21 +3271,25 @@ bool LaneDecider::CheckChangeToRecommendedLane(
                          return ref->reference_line().id() == lane_id;
                        });
       if (recomm_iter == reference_line_infos.end()) {
-        ADEBUG << "not found recommended lane";
-        return false;
+        continue;
       }
+      found_recommended_lane= true;
       pnc::LaneOrder recommended_lane_order =
           (*recomm_iter)->reference_line().lane_order();
       int order_diff = std::abs(static_cast<int>(recommended_lane_order) -
                                 static_cast<int>(ego_lane_order));
-      ADEBUG << "recommended_lane_id: " << lane_id
-             << ", order_diff: " << order_diff << ", min_order_diff: "
-             << min_order_diff;
+      // ADEBUG << "recommended_lane_id: " << lane_id
+      //        << ", order_diff: " << order_diff << ", min_order_diff: "
+      //        << min_order_diff;
       if (order_diff < min_order_diff) {
         target_lane_order = recommended_lane_order;
         target_lane_id = lane_id;
         min_order_diff = order_diff;
       }
+    }
+    if (!found_recommended_lane) {
+      ADEBUG << "not found recommended lane";
+      return false;
     }
     ADEBUG << "target_lane_order: " << target_lane_order
            << ", target_lane_id: " << target_lane_id
@@ -3008,13 +3305,15 @@ bool LaneDecider::CheckChangeToRecommendedLane(
                            .linear_velocity();
     if (static_cast<int>(target_lane_order) <
             static_cast<int>(ego_lane_order) &&
-        JudgeRightLaneEfficiencyToEgoSpeed(ego_speed, frame)) {
+        (ignore_judge_efficiency ||
+         JudgeRightLaneEfficiencyToEgoSpeed(ego_speed, frame))) {
       *direction = LaneChangeDirection::RIGHT;
       ADEBUG << "recommonded lane is on right, efficiency is OK";
       return true;
     } else if (static_cast<int>(target_lane_order) >
                    static_cast<int>(ego_lane_order) &&
-               JudgeLeftLaneEfficiencyToEgoSpeed(ego_speed, frame)) {
+               (ignore_judge_efficiency ||
+                JudgeLeftLaneEfficiencyToEgoSpeed(ego_speed, frame))) {
       *direction = LaneChangeDirection::LEFT;
       ADEBUG << "recommonded lane is on left, efficiency is OK";
       return true;
@@ -3366,6 +3665,69 @@ bool LaneDecider::IsObstacleNearStopLine(Frame* const frame,
   }
 }
 
+bool LaneDecider::CheckAjacentOncomingLaneSafe(
+    const double& ego_speed, const double& front_obst_dist,
+    const double& oncoming_vehicle_dist, const Obstacle* oncoming_vehicle) {
+  double heading_diff = std::fabs(
+      pnc::NormalizeAngle(oncoming_vehicle->perception_obstacle().heading() -
+                          pnc::TruckStateProvider::tractor_heading()));
+  if (heading_diff < M_PI * 2 / 3) {
+    ADEBUG << "oncoming vehicle heading_diff: " << heading_diff;
+    return true;
+  }
+  // if (front_obst_dist < 20.0 && oncoming_vehicle_dist > 20.0) {
+  //   ADEBUG << "too close to front obst, force lane change!";
+  //   return true;
+  // }
+  if (front_obst_dist < 40.0) {
+    ADEBUG << "too close to front obst, force decelarate";
+    double target_speed = std::max(cur_reference_line_info_->truck_state()
+                                           .tractor_state()
+                                           .linear_velocity() -
+                                       2.0,
+                                   0.0);
+    cur_reference_line_info_->set_cruise_speed(target_speed);
+  }
+  double ego_meeting_time = std::numeric_limits<float>::max();
+  double oncoming_vehicle_meeting_time = std::numeric_limits<float>::max();
+  double standstill_speed = pnc::TruckConfigProvider::GetConfig()
+                                .tractor_config()
+                                .max_abs_speed_when_stopped();
+  if (ego_speed > standstill_speed) {
+    ego_meeting_time = front_obst_dist / ego_speed;
+  }
+  double oncoming_vehicle_dist_to_front_obst =
+      oncoming_vehicle_dist - front_obst_dist;
+  ADEBUG << "oncoming_vehicle_dist_to_front_obst: "
+         << oncoming_vehicle_dist_to_front_obst
+         << ", oncoming speed: " << std::fabs(oncoming_vehicle->speed());
+  if (std::fabs(oncoming_vehicle->speed()) > standstill_speed) {
+    if (oncoming_vehicle_dist_to_front_obst > 40.0) {
+      oncoming_vehicle_meeting_time = oncoming_vehicle_dist_to_front_obst /
+                                      std::fabs(oncoming_vehicle->speed());
+    } else {
+      oncoming_vehicle_meeting_time = 0.0;
+    }
+  } else {
+    if (oncoming_vehicle_dist_to_front_obst < 30.0) {
+      oncoming_vehicle_meeting_time = 0.0;
+    }
+  }
+  constexpr double hysteresis_time = 1.0;
+  constexpr double time_threshold = 2.0;
+  double time_buffer = allow_use_negative_direction_lane_
+                           ? time_threshold - hysteresis_time
+                           : time_threshold + hysteresis_time;
+  ADEBUG << "ego_meeting_time: " << ego_meeting_time
+         << ", oncoming_vehicle_meeting_time: " << oncoming_vehicle_meeting_time
+         << ", time_buffer: " << time_buffer;
+  if (ego_meeting_time < oncoming_vehicle_meeting_time - time_buffer) {
+    ADEBUG << "ego is closer in meeting time";
+    return true;
+  }
+  return false;
+}
+
 void LaneDecider::UpdateStatus(
     const LaneChangeStatus::Status& status_code,
     const double timestamp, const std::string& path_id) {
@@ -3493,16 +3855,16 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
       change_direction_enable_ = false;
     }
   }
-  if (config_.enable_lane_change_right_by_remote_control()) {
-    if (frame->TrafficLightLaneChangeByRemote()) {
-      ADEBUG << "lane change left by remote control";
-      change_direction_by_paddle_ = LaneChangeDirection::LEFT;
-      change_direction_enable_ = true;
-    } else {
-      change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
-      change_direction_enable_ = false;
-    }
-  }
+  // if (config_.enable_lane_change_right_by_remote_control()) {
+  //   if (frame->TrafficLightLaneChangeByRemote()) {
+  //     ADEBUG << "lane change left by remote control";
+  //     change_direction_by_paddle_ = LaneChangeDirection::LEFT;
+  //     change_direction_enable_ = true;
+  //   } else {
+  //     change_direction_by_paddle_ = LaneChangeDirection::FORWARD;
+  //     change_direction_enable_ = false;
+  //   }
+  // }
 
   // Check lane status
   CheckLaneOrder();
@@ -3589,6 +3951,7 @@ void LaneDecider::SystemStatusTreatment(Frame* const frame) {
       UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_, frame->ego_lane_id());
       is_hnp_work_status_first_run = false;
       reckless_lane_change_ = false;
+      ignore_target_lane_front_obst_ = false;
     }
     if (!is_on_non_rightmost_lane_) {
       non_right_lane_time_ = pnc::Time::NowInSeconds();
@@ -3601,6 +3964,7 @@ void LaneDecider::SystemStatusTreatment(Frame* const frame) {
     non_right_lane_time_ = pnc::Time::NowInSeconds();
     not_on_recommended_lane_time_ = pnc::Time::NowInSeconds();
     reckless_lane_change_ = false;
+    ignore_target_lane_front_obst_ = false;
   }
   last_hnp_work_status_ = hnp_work_status_;
 }

@@ -505,6 +505,7 @@ class LeadVehicle {
   double length_;
   double speed_;
   double accelerate_;
+  double prev_accelerate_ = 0.0;
   double steer_angle_;
   double planning_start_time_;
   bool is_valided_ = true;
@@ -527,6 +528,8 @@ class LeadVehicle {
   PathPoint current_path_point_;
   // local coord
   LocalizationPose current_localize_;
+
+  LocalizationPose leader_pose_in_ego_;
 
   LocalizationPose prediction_localize_;
 

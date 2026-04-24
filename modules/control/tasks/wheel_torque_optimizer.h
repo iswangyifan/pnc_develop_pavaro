@@ -85,6 +85,10 @@ class WheelTorqueOptimizer : public Task {
   // kalman filter
   KalmanFilter acceleration_kalman_filter_;
   bool is_observer_initialized_ = false;
+
+  bool flag_use_ebs_brake_ = false;
+
+  bool is_in_lane_break_hold_mode_ = false;
 };
 
 }  // namespace control

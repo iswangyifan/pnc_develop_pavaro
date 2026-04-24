@@ -322,8 +322,8 @@ bool SpeedOptimizer::Process(
       return false;
     }
     double s_ref = speed_point.s() + lon_buffer;
-    if (!has_stop_obs && v_lower >= 1.0) {
-      s_upper_bound = std::max(s_ref, s_upper_bound);
+    if (!has_stop_obs && v_lower >= 1.0 && s_ref > s_lower_bound) {
+      s_upper_bound = std::min(s_ref, s_upper_bound);
     }
 
     // ADEBUG << "t, s_lower_bound, s_upper_bound: " 
@@ -461,7 +461,10 @@ bool SpeedOptimizer::Process(
       }
       const double lon_v_buffer = 0.1;
       double v_ref = speed_point.v() + lon_v_buffer;
-      upper_bound = std::max(v_ref, upper_bound);
+      if (v_ref >= 1.0) {
+        upper_bound = std::min(v_ref, upper_bound);
+      }
+      
     }
 
     ds_bounds_.emplace_back(0.0, upper_bound);
@@ -482,9 +485,9 @@ bool SpeedOptimizer::Process(
   }
   // AERROR << st_graph_data.speed_limit().DebugString();
 
-  if (frame_->planning_start_point().v() <= 30 / 3.6) {
+  if (frame_->planning_start_point().v() <= 10 / 3.6) {
     piecewise_jerk_speed_optimizer->set_terminal_constraints_flag(true);
-  } else if (frame_->planning_start_point().v() >= 40 / 3.6) {
+  } else if (frame_->planning_start_point().v() >= 20 / 3.6) {
     piecewise_jerk_speed_optimizer->set_terminal_constraints_flag(false);
   }
 
@@ -528,6 +531,9 @@ bool SpeedOptimizer::Process(
     } else { // em vehicle
       for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
         if (obstacle_ptr->id() == target_obstacle_->id()) {
+          if (obstacle_ptr->is_virtual()) {
+            continue;
+          }
           const auto& st_boundary = obstacle_ptr->st_boundary();
           if (st_boundary.IsEmpty()) {
             continue;
@@ -1071,12 +1077,18 @@ void SpeedOptimizer::DrawDebugInfo(const bool res) {
         line_ptr->set_label("obs_v");
         (*line_ptr->mutable_properties())["color"] = "b";
         (*line_ptr->mutable_properties())["linestyle"] = "dotted";
-        for (int i = 0; i < target_obstacle_->trajectory().trajectory_point_size(); ++i){
+        for (int i = 0;
+             i < target_obstacle_->trajectory().trajectory_point_size(); ++i) {
           pnc::Point2D* point2d = line_ptr->add_point();
-          point2d->set_x(
-              target_obstacle_->trajectory().trajectory_point(i).relative_time());
-          point2d->set_y(
-              target_obstacle_->trajectory().trajectory_point(i).v());
+          double t = target_obstacle_->trajectory()
+                         .trajectory_point(i)
+                         .relative_time();
+          double v = target_obstacle_->trajectory().trajectory_point(i).v();
+          if (target_obstacle_->is_lead_vehicle() == false) {
+            v = v + target_obstacle_acceleration_ * t;
+          }
+          point2d->set_x(t);
+          point2d->set_y(v);
         }
       }
       if (res) {

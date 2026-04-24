@@ -327,16 +327,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // ADEBUG << "limit_second_start: " << limit_second_start;
   // ADEBUG << "path_remain_: " << path_remain_;
 
-  if (trajectory_message_->replan_reason() == "lane_break" &&
-       trajectory_message_->is_replan()) {
-        if (pnc::TruckStateProvider::speed() < 0.3) {
-          acceleration_cmd = -2.0;
-        } else if (pnc::TruckStateProvider::speed() < 0.5) {
-          acceleration_cmd = -1.0;
-        }   
-    // debug->set_acc_after_phase_two(acceleration_cmd);
-    // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
-  }
+  // if (trajectory_message_->replan_reason() == "lane_break" &&
+  //      trajectory_message_->is_replan()) {
+  //       if (pnc::TruckStateProvider::speed() < 0.3) {
+  //         acceleration_cmd = -2.0;
+  //       } else if (pnc::TruckStateProvider::speed() < 0.5) {
+  //         acceleration_cmd = -1.0;
+  //       }   
+  //   // debug->set_acc_after_phase_two(acceleration_cmd);
+  //   // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
+  // }
 
   ADEBUG << "replan_reason: "
          << trajectory_message_->replan_reason();
@@ -351,7 +351,43 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, local_view, acceleration_cmd);
-  
+  double acceleration_cmd_for_torque = acceleration_cmd;
+
+  // 上下坡跟停逻辑
+  if (is_in_lane_break_hold_mode_ ||
+      (trajectory_message_->replan_reason() == "lane_break" &&
+       trajectory_message_->is_replan())) {
+    if (trajectory_message_->replan_reason() == "lane_break" &&
+        trajectory_message_->is_replan()) {
+      is_in_lane_break_hold_mode_ = true;
+      ADEBUG << "LaneBreak Logic: Triggered, entering hold mode.";
+    }
+
+    if (pnc::TruckStateProvider::speed() < 0.3) {
+      acceleration_cmd = -2.0;
+    } else if (pnc::TruckStateProvider::speed() < 0.5) {
+      acceleration_cmd = -1.0;
+    }
+
+    ADEBUG << "LaneBreak Logic: Applying brake with acc_cmd: "
+           << acceleration_cmd;
+
+  }
+
+  if (pnc::TruckStateProvider::speed() <= 1e-3) {
+    is_in_lane_break_hold_mode_ = true;
+    acceleration_cmd = -2.0;
+    ADEBUG << "STOP Logic: Triggered, entering hold mode.";
+  }
+
+  if (is_in_lane_break_hold_mode_ &&
+      local_view.chassis_info->throttle_info().motor_torque_actual() > 100.0 &&
+      wheel_torque_cmd > 200.0) {
+    is_in_lane_break_hold_mode_ = false;
+    acceleration_cmd = acceleration_cmd_for_torque;
+    ADEBUG << "LaneBreak Logic: wheel_torque start, exiting hold mode.";
+  }
+
   // 扭矩补偿
   if (pnc::TruckStateProvider::speed() <= 2.0) {
     wheel_torque_cmd = 1.0 * wheel_torque_cmd;
@@ -414,11 +450,21 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
     ADEBUG << "acceleration_cmd: " << acceleration_cmd;
 
+    // 判断负扭矩是否可用
+    double acc_change_value = -1.0;
+    if (std::fabs(veh_max_rng_tq) <= 1e-3) {
+      acc_change_value = 0.0;
+      ADEBUG << "negative torque is unavailable";
+    } else {
+      acc_change_value = -1.0;
+    }
+
     // 加减速切换逻辑
-    if (acceleration_cmd <= -1.2) {
+    const double kAccChangeBuffer = 0.2;
+    if (acceleration_cmd <= acc_change_value - kAccChangeBuffer) {
       ++count_acc2dec_;
       count_dec2acc_ = 0;
-    } else if (acceleration_cmd >= -1.0) {
+    } else if (acceleration_cmd >= acc_change_value) {
       count_acc2dec_ = 0;
       ++count_dec2acc_;
     }
@@ -439,38 +485,61 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       ADEBUG << "count_acc2dec, use ebs brake";
     }
 
-    // 低速减速度缓冲区
-    if (pnc::TruckStateProvider::speed() <= 2.0) {
-      if (acceleration_cmd < 0 && acceleration_cmd >= -0.4) {
-        use_ebs_brake = false;
-      }
-    }
+    // // 低速减速度缓冲区
+    // if (pnc::TruckStateProvider::speed() <= 2.0) {
+    //   if (acceleration_cmd < 0 && acceleration_cmd >= -0.4) {
+    //     use_ebs_brake = false;
+    //   }
+    // }
 
-    // 跟停处理，需要ebs
-    const double kStationError = -2.0;
-    double station_error = injector_->station_error();
-    if (pnc::TruckStateProvider::speed() <= 2.0 &&
-        (station_error < kStationError || path_remain_ < kStationError)) {
-      use_ebs_brake = true;
-      ADEBUG << "station error, use ebs brake";
-    }
-    ADEBUG << "station_error, path_remain_: " << station_error << ", "
-           << path_remain_;
+    // // 跟停处理，需要ebs
+    // const double kStationError = -2.0;
+    // double station_error = injector_->station_error();
+    // if (pnc::TruckStateProvider::speed() <= 2.0 &&
+    //     (station_error < kStationError || path_remain_ < kStationError)) {
+    //   use_ebs_brake = true;
+    //   ADEBUG << "station error, use ebs brake";
+    // }
+    // ADEBUG << "station_error, path_remain_: " << station_error << ", "
+    //        << path_remain_;
 
+    // 使用EBS制动
+    static bool ebs_brake_was_active = false;
+    static double ebs_active_time = 0.0;
+    double current_time = pnc::Time::NowInSeconds();
+    double ebs_time_diff = current_time - ebs_active_time;
     ADEBUG << "use_ebs_brake: " << use_ebs_brake;
+    ADEBUG << "ebs_time_diff: " << ebs_time_diff;
     if (use_ebs_brake) {
       ADEBUG << "dec as using ebs: " << brake_acceleration_cmd;
       brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
-      wheel_torque_cmd = 0.0;
+
+      // 切换ebs气制动延迟扭矩300ms
+      const double kTorqueKeepTime = 0.3;
+      if (!ebs_brake_was_active) {
+        ebs_brake_was_active = true;
+        ebs_active_time = current_time;
+      }
+      if (ebs_time_diff >= kTorqueKeepTime && !is_in_lane_break_hold_mode_) {
+        wheel_torque_cmd = 0.0;
+      }
     } else {
       brake_acceleration_cmd = 0.0;
+      ebs_brake_was_active = false;
     }
 
-    // 低于10km/h，不能使用负扭矩
-    if (pnc::TruckStateProvider::speed() <= 10 / 3.6) {
+    // 低于10km/h，不能使用负扭矩（10以下负扭矩有问题）
+    if (pnc::TruckStateProvider::speed() <= 10.0 / 3.6) {
       brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
       wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
+      if (brake_acceleration_cmd == 0.0) {
+        use_ebs_brake = false;
+      } else {
+        use_ebs_brake = true;
+      }
     }
+
+    flag_use_ebs_brake_ = use_ebs_brake;
 
     ADEBUG << "brake_acceleration_cmd: " << brake_acceleration_cmd
            << ", wheel_torque_cmd: " << wheel_torque_cmd;
@@ -547,9 +616,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         pnc::Clamp(wheel_torque_cmd, config_.wheel_torque_max_limit(),
                    config_.wheel_torque_min_limit());
     ADEBUG << "torque_cmd after physics limit: " << wheel_torque_cmd;
-    if (brake_acceleration_cmd < -0.01) {
-      wheel_torque_cmd = 0.0;
-    }
   } else {
     wheel_torque_cmd = pnc::Clamp(
       wheel_torque_cmd,
@@ -570,16 +636,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     start_control_counter_ = start_control_counter_ - 1;
   }
   ADEBUG << "start_control_counter_: " << start_control_counter_;
-
-  // 起步12000Nm，顿挫，冲击感
-  // if (start_control_counter_ > 1 && pnc::TruckStateProvider::speed() < 10/3.6) {
-  //   wheel_torque_cmd = 12000;
-  //   wheel_torque_cmd = pnc::Clamp(
-  //     wheel_torque_cmd,
-  //     previous_wheel_torque_cmd_ - 12000 * FLAGS_control_period,
-  //     previous_wheel_torque_cmd_ + 12000 * FLAGS_control_period);
-  //   ADEBUG << "wheel_torque_cmd_start: " << wheel_torque_cmd;
-  // }
 
   if (trajectory_message_->replan_reason() == "lane_break") {
     last_stop_flag_ = 1;
@@ -606,130 +662,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "wheel_torque_cmd, veh_max_rgn_tq, veh_max_drv_tq: "
          << wheel_torque_cmd << ", " << veh_max_rgn_tq << ", "
          << veh_max_drv_tq;
-
-  // if (path_remain_ > 5) {
-  //   if (veh_mass > 12000 && veh_mass < 19500) {
-  //     if (brake_acceleration_cmd > -0.180000 &&
-  //         brake_acceleration_cmd < 0.000000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_empty;
-  //       ADEBUG << "zeroth_for_empty: " << FLAGS_ctrl_dec_scale_zeroth_for_empty;
-  //     } else if (brake_acceleration_cmd > -0.300000 &&
-  //               brake_acceleration_cmd < -0.180000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_empty;
-  //       ADEBUG << "first_for_empty: " << FLAGS_ctrl_dec_scale_first_for_empty;
-  //     } else if (brake_acceleration_cmd > -0.600000 &&
-  //               brake_acceleration_cmd < -0.300000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_empty;
-  //       ADEBUG << "second_for_empty: " << FLAGS_ctrl_dec_scale_second_for_empty;
-  //     } else if (brake_acceleration_cmd > -0.800000 &&
-  //               brake_acceleration_cmd < -0.600000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_empty;
-  //       ADEBUG << "third_for_empty: " << FLAGS_ctrl_dec_scale_third_for_empty;
-  //     } else if (brake_acceleration_cmd > -1.000000 &&
-  //               brake_acceleration_cmd < -0.800000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_empty;
-  //       ADEBUG << "fourth_for_empty: " << FLAGS_ctrl_dec_scale_fourth_for_empty;
-  //     } else if (brake_acceleration_cmd > -1.200000 &&
-  //               brake_acceleration_cmd < -1.000000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_empty;
-  //       ADEBUG << "fifth_for_empty: " << FLAGS_ctrl_dec_scale_fifth_for_empty;
-  //     } else if (brake_acceleration_cmd > -1.400000 &&
-  //               brake_acceleration_cmd < -1.200000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_empty;
-  //       ADEBUG << "sixth_for_empty: " << FLAGS_ctrl_dec_scale_sixth_for_empty;
-  //     } else if (brake_acceleration_cmd > -2.000000 &&
-  //               brake_acceleration_cmd < -1.400000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_empty;
-  //       ADEBUG << "seventh_for_empty: " << FLAGS_ctrl_dec_scale_seventh_for_empty;
-  //     } else if (brake_acceleration_cmd > -2.500000 &&
-  //               brake_acceleration_cmd < -2.000000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_empty;
-  //       ADEBUG << "eighth_for_empty: " << FLAGS_ctrl_dec_scale_eighth_for_empty;
-  //     } else if (brake_acceleration_cmd > -3.000000 &&
-  //               brake_acceleration_cmd < -2.500000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_empty;
-  //       ADEBUG << "ninth_for_empty: " << FLAGS_ctrl_dec_scale_ninth_for_empty;
-  //     } else if (brake_acceleration_cmd > -4.000000 &&
-  //               brake_acceleration_cmd < -3.000000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_empty;
-  //       ADEBUG << "tenth_for_empty: " << FLAGS_ctrl_dec_scale_tenth_for_empty;
-  //     } else {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eleventh_for_empty;
-  //       ADEBUG << "eleventh_for_empty: "
-  //             << FLAGS_ctrl_dec_scale_eleventh_for_empty;
-  //     }
-  //   }
-
-  //   if (veh_mass > 33000) {
-  //     if (brake_acceleration_cmd > -0.200000 &&
-  //         brake_acceleration_cmd < 0.000000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_zeroth_for_full;
-  //       ADEBUG << "zeroth_for_full: " << FLAGS_ctrl_dec_scale_zeroth_for_full;
-  //     } else if (brake_acceleration_cmd > -0.600000 &&
-  //               brake_acceleration_cmd < -0.200000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_first_for_full;
-  //       ADEBUG << "first_for_full: " << FLAGS_ctrl_dec_scale_first_for_full;
-  //     } else if (brake_acceleration_cmd > -0.800000 &&
-  //               brake_acceleration_cmd < -0.600000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_second_for_full;
-  //       ADEBUG << "second_for_full: " << FLAGS_ctrl_dec_scale_second_for_full;
-  //     } else if (brake_acceleration_cmd > -1.000000 &&
-  //               brake_acceleration_cmd < -0.800000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_third_for_full;
-  //       ADEBUG << "third_for_full: " << FLAGS_ctrl_dec_scale_third_for_full;
-  //     } else if (brake_acceleration_cmd > -1.30000 &&
-  //               brake_acceleration_cmd < -1.000000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fourth_for_full;
-  //       ADEBUG << "fourth_for_full: " << FLAGS_ctrl_dec_scale_fourth_for_full;
-  //     } else if (brake_acceleration_cmd > -1.600000 &&
-  //               brake_acceleration_cmd < -1.300000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_fifth_for_full;
-  //       ADEBUG << "fifth_for_full: " << FLAGS_ctrl_dec_scale_fifth_for_full;
-  //     } else if (brake_acceleration_cmd > -2.000000 &&
-  //               brake_acceleration_cmd < -1.600000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_sixth_for_full;
-  //       ADEBUG << "sixth_for_full: " << FLAGS_ctrl_dec_scale_sixth_for_full;
-  //     } else if (brake_acceleration_cmd > -2.500000 &&
-  //               brake_acceleration_cmd < -2.000000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_seventh_for_full;
-  //       ADEBUG << "seventh_for_full: " << FLAGS_ctrl_dec_scale_seventh_for_full;
-  //     } else if (brake_acceleration_cmd > -3.000000 &&
-  //               brake_acceleration_cmd < -2.500000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_eighth_for_full;
-  //       ADEBUG << "eighth_for_full: " << FLAGS_ctrl_dec_scale_eighth_for_full;
-  //     } else if (brake_acceleration_cmd > -3.500000 &&
-  //               brake_acceleration_cmd < -3.000000) {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_ninth_for_full;
-  //       ADEBUG << "ninth_for_full: " << FLAGS_ctrl_dec_scale_ninth_for_full;
-  //     } else {
-  //       brake_acceleration_cmd =
-  //           brake_acceleration_cmd * FLAGS_ctrl_dec_scale_tenth_for_full;
-  //       ADEBUG << "tenth_for_full: " << FLAGS_ctrl_dec_scale_tenth_for_full;
-  //     }
-  //   }
-  // }
 
   brake_acceleration_cmd = pnc::Clamp(
     brake_acceleration_cmd,
@@ -888,8 +820,8 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   }
 
   // kalman filter
-  double force_resistance_kalman = 0.0;
-  if (!is_observer_initialized_) {
+  double force_resistance_kalman = force_resistance;
+  if (!is_observer_initialized_ || flag_use_ebs_brake_ || is_in_lane_break_hold_mode_) {
     acceleration_kalman_filter_.Reset(pnc::TruckStateProvider::speed());
     is_observer_initialized_ = true;
   } else {
