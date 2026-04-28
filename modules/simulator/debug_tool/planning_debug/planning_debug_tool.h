@@ -467,16 +467,16 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   double trajectory_time_used_by_control_ = 0.0;
 
-  double last_planning_timestamp_ = 0.0;
-  double last_reference_lines_timestamp_ = 0.0;
-  double last_em_obstalces_timestamp_ = 0.0;
-  double last_em_lanes_timestamp_ = 0.0;
-  double last_prediction_timestamp_ = 0.0;
-  double last_traffic_lights_timestamp_ = 0.0;
-  double last_lead_vehicle_tiemstamp_ = 0.0;
-  double last_localization_timestamp_ =0.0;
-  double last_control_timestamp_ =0.0;
-  uint64_t debug_tool_timer_id = 0;
+  std::atomic<double> last_planning_timestamp_{0.0};
+  std::atomic<double> last_reference_lines_timestamp_{0.0};
+  std::atomic<double> last_em_obstalces_timestamp_{0.0};
+  std::atomic<double> last_em_lanes_timestamp_{0.0};
+  std::atomic<double> last_prediction_timestamp_{0.0};
+  std::atomic<double> last_traffic_lights_timestamp_{0.0};
+  std::atomic<double> last_lead_vehicle_tiemstamp_{0.0};
+  std::atomic<double> last_localization_timestamp_{0.0};
+  std::atomic<double> last_control_timestamp_{0.0};
+
   bool use_rviz_sh_ = false;
 };
 
