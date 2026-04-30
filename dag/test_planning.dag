@@ -1,4 +1,5 @@
 modules {
+    module : "module/base/health_master.module"
     module : "module/planning.module"
     module : "module/control.module"
     module : "module/debug_tool.module"
@@ -7,7 +8,7 @@ modules {
 }
 
 executor {
-    thread_pool_size : 15
+    thread_pool_size : 30
 }
 
 executor {

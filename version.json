@@ -2,7 +2,7 @@
   "version": "0.1.7",
   "project_type": "application",
   "app_name": "pnc",
-  "default_feature": "j6m-linux-aarch64",
+  "default_feature": "acu-linux-x86_64",
   "feature_definition": [
     {
       "feature": "j6m-linux-aarch64",

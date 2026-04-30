@@ -238,7 +238,7 @@ bool DebugTool::Init(const std::string& mode) {
           [this] {this->MarkerTimerCallback();}, _node, std::chrono::milliseconds(20));
     if (timer_task != nullptr) {
         timer_task->set_name("MarkerTimerCallback");
-        debug_tool_timer_id = timer_task->id();
+        // debug_tool_timer_id = timer_task->id();
     }
     std::thread chart_thread(std::bind(&DebugTool::GenerateChart, this));
     chart_thread.detach();
