@@ -65,6 +65,7 @@ log
 /build
 .claude/
 .devcontainer/
+.planning/
 .deploy-config.json
 *.ebag
 build_acu-linux-x86_64/

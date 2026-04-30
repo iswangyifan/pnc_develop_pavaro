@@ -1,7 +1,7 @@
 #!/bin/bash
 echo "DEBUG: Running pnc.sh"
 
-build_install=${PROJECT_LOCAL_DEPENDENCY}/${TARGET_ENV_TYPE}
+build_install=${PROJECT_LOCAL_DEPENDENCY}/${TARGET_ENV_TYPE}/${BUILD_TYPE,,}
 [ -d ${build_install} ] && rm -rf ${build_install}
 mkdir -p ${build_install}
 

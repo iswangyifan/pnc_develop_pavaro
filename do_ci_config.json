@@ -1,0 +1,58 @@
+{
+    "project": {
+        "name": "pnc",
+        "description": "Planning and control module for autonomous driving"
+    },
+    "language": {
+        "type": "c++",
+        "version": "17"
+    },
+    "build": {
+        "script": "./do_build.sh",
+        "args": [],
+        "output": [
+            {
+                "kind": "include",
+                "path": "./dependency/linux-x86_64/debug/include/"
+            },
+            {
+                "kind": "lib",
+                "arch": "x86_64",
+                "build_type": "debug",
+                "path": "./dependency/linux-x86_64/debug/*"
+            },
+            {
+                "kind": "lib",
+                "arch": "x86_64",
+                "build_type": "release",
+                "path": "./dependency/linux-x86_64/release/*"
+            },
+            {
+                "kind": "lib",
+                "arch": "aarch64",
+                "build_type": "debug",
+                "path": "./dependency/linux-aarch64/debug/*"
+            },
+            {
+                "kind": "lib",
+                "arch": "aarch64",
+                "build_type": "release",
+                "path": "./dependency/linux-aarch64/release/*"
+            }
+        ]
+    },
+    "extensions": {
+        "lint": {
+            "enable": false,
+            "script": null,
+            "args": [],
+            "output": null
+        },
+        "test": {
+            "enable": false,
+            "script": null,
+            "args": [],
+            "output": null
+        }
+    }
+}
