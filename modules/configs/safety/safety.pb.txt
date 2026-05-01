@@ -15,3 +15,6 @@ occ_warning_seq: 3
 occ_control_seq: 3
 enable_check_obs_safety: true
 enable_check_occ_safety: true
+emergency_brake_required: false
+imminent_brake_cmd: 0.0
+decelerate_isvalid: false

@@ -27,5 +27,7 @@ message SafetyConfig {
   optional bool enable_check_obs_safety = 16;
   optional bool enable_check_occ_safety = 17;
 
-  
+  optional double imminent_brake_cmd = 18;
+  optional bool decelerate_isvalid = 19;
+  optional bool emergency_brake_required = 20;
 }
