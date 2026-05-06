@@ -304,7 +304,6 @@ int SafetyMonitorNode::Run() {
   deepway::pnc::SafetyOutputConversion(safe_output_proto, safe_output_msg);
 
   pub_safety_monitor_->Publish(safe_output_msg);
-  AERROR << "SafetyMonitorNode::Run";
   return 0;
 }
 

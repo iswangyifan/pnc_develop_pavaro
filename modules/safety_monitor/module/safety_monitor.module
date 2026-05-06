@@ -1,7 +1,7 @@
 library : "libsafety_monitor_component.so"
 
 component {
-    name : "safety"
+    name : "safety_monitor"
     class_name : "SafetyMonitorNode"
     config : "conf/pnc/"
     log {
@@ -9,7 +9,7 @@ component {
         level : INFO
         filesink : true
     }
-    sched : {
+    sched {
       group : "pnc"
     }
 }
