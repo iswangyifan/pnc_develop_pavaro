@@ -5,7 +5,7 @@
 #include "scenarios/common/lane_change_speed_decider.h"
 
 #include "common/file/file.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/planning_gflags/planning_gflags.h"

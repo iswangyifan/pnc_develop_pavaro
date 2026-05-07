@@ -7,7 +7,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/util/util.h"
 #include "common/time/time.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {

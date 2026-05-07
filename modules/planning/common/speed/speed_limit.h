@@ -8,7 +8,7 @@
 #include <vector>
 #include <algorithm>
 #include <fstream>
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

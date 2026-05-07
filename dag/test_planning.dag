@@ -21,7 +21,7 @@ executor {
 
 
 executor {
-    group_name : "debug_tool"
+    group_name : "pnc"
     thread_pool_size : 10
     nice : -1
 }
@@ -38,7 +38,7 @@ broker {
 
 log {
     dir : "./log"
-    prefix : "debug_tool"
+    prefix : "pnc"
     level : INFO
     console : true
     size : 10

@@ -4,7 +4,7 @@
 
 #include "scenarios/emergency_pull_over/stage_standby.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"

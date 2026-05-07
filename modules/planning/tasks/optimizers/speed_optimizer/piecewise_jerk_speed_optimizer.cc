@@ -4,7 +4,7 @@
 
 #include "tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

@@ -6,7 +6,7 @@
 
 #include "scenarios/platoon_toll_gate/toll_gate_creep_stage.h"
 #include "scenarios/platoon_toll_gate/toll_gate_stop_stage.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

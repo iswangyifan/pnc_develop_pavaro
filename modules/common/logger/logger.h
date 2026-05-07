@@ -10,6 +10,10 @@
 #include "common/gflags/global_gflags.h"
 #include "pavaro/mlog/log.h"
 
+#ifndef MODULE_NAME
+#define MODULE_NAME pnc
+#endif
+
 //#include "logutility/deepway_log_common_api.hpp"
 /*
 #define ADEBUG DEEPWAY_DEBUG
@@ -17,10 +21,10 @@
 #define AWARN DEEPWAY_WARN
 #define AERROR AWARN
 */
-#define ADEBUG MLOG(planning, DEBUG)
-#define AINFO MLOG(planning, INFO)
-#define AWARN MLOG(planning, WARNING)
-#define AERROR MLOG(planning, ERROR)
+#define ADEBUG MLOG(MODULE_NAME, DEBUG)
+#define AINFO MLOG(MODULE_NAME, INFO)
+#define AWARN MLOG(MODULE_NAME, WARNING)
+#define AERROR MLOG(MODULE_NAME, ERROR)
 // #define AERROR DEEPWAY_ERROR
 // #define AFATAL DEEPWAY_FATAL
 

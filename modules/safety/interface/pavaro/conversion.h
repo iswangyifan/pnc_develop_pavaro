@@ -14,7 +14,7 @@
 #include "empnc_obstacles.pb.h"
 #include "perception_em_msgs/proto/EmObstacles.pb.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 
 namespace deepway {

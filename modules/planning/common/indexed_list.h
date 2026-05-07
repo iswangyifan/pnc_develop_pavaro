@@ -9,7 +9,7 @@
 #include <vector>
 #include <boost/thread/shared_mutex.hpp>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

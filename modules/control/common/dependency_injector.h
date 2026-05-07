@@ -5,7 +5,7 @@
 #ifndef CONTROL_COMMON_DEPENDENCY_INJECTOR_H_
 #define CONTROL_COMMON_DEPENDENCY_INJECTOR_H_
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace control {

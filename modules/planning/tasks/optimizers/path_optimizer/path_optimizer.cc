@@ -8,7 +8,7 @@
 #include <fstream>
 #include <future>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/util/truck_helper.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/linear_interpolation.h"

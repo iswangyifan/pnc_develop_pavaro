@@ -5,7 +5,7 @@
 #include "scenarios/platoon/platoon_autonomous_follow_stage.h"
 
 #include "common/time/time.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 
 namespace deepway {

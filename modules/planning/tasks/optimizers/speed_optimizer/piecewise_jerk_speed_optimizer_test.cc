@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "gtest/gtest.h"
 #include "planning_task_config.pb.h"
 #include "planning_config.pb.h"

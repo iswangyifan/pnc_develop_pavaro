@@ -4,7 +4,7 @@
 
 #include "tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"

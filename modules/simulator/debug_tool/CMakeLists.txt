@@ -91,9 +91,12 @@ include_directories(${Python3_INCLUDE_DIRS})
 
 set(INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../)
 
+message("===================== ${INCLUDE_DIRECTORIES}")
+
 include_directories(
         ${ROS2_PROTO_MSG}
         ${INCLUDE_DIRECTORIES}
+        ${CMAKE_CURRENT_LIST_DIR}/planning_debug/
         ${proto_gen_folder}
         ${TOP_PNC_CMAKE_SOURCE_DIR}
         ${PNC_SIMULATOR_SOURCE_DIR}

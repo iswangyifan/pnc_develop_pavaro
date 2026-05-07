@@ -4,7 +4,7 @@
 
 #include "common/obstacle/obstacle.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
 #include "common/math/polygon2d.h"

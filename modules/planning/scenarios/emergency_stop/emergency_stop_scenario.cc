@@ -6,7 +6,7 @@
 #include "scenarios/emergency_stop/stage_recenter.h"
 #include "scenarios/emergency_stop/stage_approach.h"
 #include "scenarios/emergency_stop/stage_standby.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

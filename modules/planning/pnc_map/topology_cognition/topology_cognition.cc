@@ -13,7 +13,7 @@
 
 #include "pnc_point.pb.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/math_utils.h"
 
 namespace deepway {

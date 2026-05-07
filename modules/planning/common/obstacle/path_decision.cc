@@ -4,7 +4,7 @@
 
 #include "common/obstacle/path_decision.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

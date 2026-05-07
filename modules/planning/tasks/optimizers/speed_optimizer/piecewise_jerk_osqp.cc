@@ -4,7 +4,7 @@
 
 #include "tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/time/time.h"
 #include "common/planning_gflags/planning_gflags.h"
 

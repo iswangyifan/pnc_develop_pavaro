@@ -5,7 +5,7 @@
 #include "scenarios/platoon_toll_gate/toll_gate_stop_stage.h"
 
 #include "common/time/time.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/util/coordinate.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/truck_config/truck_config_provider.h"

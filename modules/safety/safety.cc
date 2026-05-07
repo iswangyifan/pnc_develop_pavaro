@@ -6,7 +6,7 @@
 
 // #include "common/alarm.h"
 #include "common/file/file.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/safety_gflags.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"

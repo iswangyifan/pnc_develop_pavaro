@@ -6,7 +6,7 @@
 
 #include "scenarios/platoon/platoon_follow_stage.h"
 #include "scenarios/platoon/platoon_autonomous_follow_stage.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

@@ -7,7 +7,7 @@
 #include <math.h>
 #include <deque>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/reference_line_info/reference_line_info.h"

@@ -6,7 +6,7 @@
 
 #include "gtest/gtest.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

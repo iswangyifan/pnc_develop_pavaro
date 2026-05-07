@@ -11,7 +11,7 @@
 #include "scenarios/vehicle_follow/vehicle_follow_scenario.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "planning_scenario_config.pb.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "scenarios/scenario_factory.h"
 #include "platoon/target_vehicle.h"

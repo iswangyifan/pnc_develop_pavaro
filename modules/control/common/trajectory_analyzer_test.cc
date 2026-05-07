@@ -4,7 +4,7 @@
 
 #include "common/trajectory_analyzer.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 #include "gtest/gtest.h"
 

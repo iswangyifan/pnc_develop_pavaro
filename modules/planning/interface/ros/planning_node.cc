@@ -11,7 +11,7 @@
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
 #include "common/logger/glog_helper.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "common/planning_gflags/planning_gflags.h"

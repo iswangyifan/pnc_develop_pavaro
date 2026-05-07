@@ -8,7 +8,7 @@
 #include <limits>
 #include <unordered_map>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/vec2d.h"
 #include "common/time/time.h"
 #include "common/util/point_factory.h"

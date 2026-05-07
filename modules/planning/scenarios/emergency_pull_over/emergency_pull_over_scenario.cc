@@ -8,7 +8,7 @@
 #include "scenarios/emergency_pull_over/stage_approach.h"
 #include "scenarios/emergency_pull_over/stage_standby.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

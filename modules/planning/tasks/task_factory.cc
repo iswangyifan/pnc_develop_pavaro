@@ -14,7 +14,7 @@
 #include "tasks/optimizers/speed_optimizer/speed_optimizer.h"
 #include "tasks/deciders/eudm/eudm.h"
 #include "tasks/optimizers/trajectory_optimizer/trajectory_optimizer.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/util/custom_merge.h"
 
 namespace deepway {

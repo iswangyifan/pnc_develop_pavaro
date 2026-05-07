@@ -5,7 +5,7 @@
 #include "lat_safety.h"
 
 #include "common/file/file.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/safety_gflags.h"
 #include "common/truck_state/truck_state_provider.h"
 

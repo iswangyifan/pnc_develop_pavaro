@@ -5,7 +5,7 @@
 #include "safety_monitor.h"
 
 #include "common/file/file.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/box2d.h"
 #include "common/math/math_utils.h"
 #include "common/safety_monitor_gflags.h"

@@ -6,7 +6,7 @@
 
 #include <limits>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/linear_interpolation.h"
 
 namespace deepway {

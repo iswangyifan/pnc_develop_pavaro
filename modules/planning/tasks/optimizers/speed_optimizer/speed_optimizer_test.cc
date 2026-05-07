@@ -7,7 +7,7 @@
 #include <memory>
 
 #include "common/file/file.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "gtest/gtest.h"
 #include "common/frame/frame.h"
 #include "common/planning_internal/planning_internal.h"

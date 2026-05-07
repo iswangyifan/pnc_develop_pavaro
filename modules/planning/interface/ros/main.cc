@@ -8,7 +8,7 @@
 
 #include "rclcpp/rclcpp.hpp"
 #include "interface/ros/planning_node.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 #ifndef VERSION
 #define VERSION "UNKNOWN"

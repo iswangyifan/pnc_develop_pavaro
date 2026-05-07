@@ -5,7 +5,7 @@
 #ifndef CONTROL_SCENARIOS_LANE_FOLLOW_SCENARIO_H_
 #define CONTROL_SCENARIOS_LANE_FOLLOW_SCENARIO_H_
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "scenarios/scenario.h"
 
 namespace deepway {
