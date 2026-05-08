@@ -56,7 +56,8 @@ bool DebugTool::Init(const std::string& mode) {
     control_overlay_pub_ =
         _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/control_overlay");
-
+    control_debug_marker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+        "/pnc/control/predicted_trajectory_topic");
     ego_marker_pub_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model");
@@ -111,12 +112,10 @@ bool DebugTool::Init(const std::string& mode) {
 
     clock_pub_ = _node->CreatePublisher<rosgraph_msgs::msg::Clock>("/clock");
 
-        planning_traj_sub_ =
-        _node->CreateSubscriber<planning_msgs::msg::Planning>(
-            "/pnc/planning",
-            std::bind(&DebugTool::PlanningTrajCallback, this,
-                      std::placeholders::_1));
-
+    pub_prediction_debug_marker_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/prediction/debug_marker");
+            
     safety_control_overlay_pub_ =
         _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/safety_control_overlay");
@@ -131,8 +130,6 @@ bool DebugTool::Init(const std::string& mode) {
         "/pnc/control_debug",
         std::bind(&DebugTool::ControlDebugInfoCallback, this, std::placeholders::_1));
 
-    control_debug_marker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-        "/pnc/control/predicted_trajectory_topic");
     safety_control_info_sub_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
         "/pnc/safety_control", 
         std::bind(&DebugTool::SafetyControlInfoCallback, this, std::placeholders::_1));
@@ -212,10 +209,6 @@ bool DebugTool::Init(const std::string& mode) {
         perception_em_msgs::msg::PredictionReferenceLines>(
         "/prediction/ref_lines",
         std::bind(&DebugTool::PRLsCallback, this, std::placeholders::_1));
-
-    pub_prediction_debug_marker_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/prediction/debug_marker");
     // prls
 
     routing_sub_ = _node->CreateSubscriber<routing_msgs::msg::RoutingInfo>(
@@ -229,7 +222,11 @@ bool DebugTool::Init(const std::string& mode) {
     v2v_lead_loc_sub_ = _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
         "/v2v/localization/output",
         std::bind(&DebugTool::LeadVehLocCallback, this, std::placeholders::_1));
-
+    planning_traj_sub_ =
+        _node->CreateSubscriber<planning_msgs::msg::Planning>(
+            "/pnc/planning",
+            std::bind(&DebugTool::PlanningTrajCallback, this,
+                      std::placeholders::_1));
     sensorparam_sub_ = _node->CreateSubscriber<calibration_msgs::msg::TransForms>(
         "/sensorparam",
         std::bind(&DebugTool::SensorparamCallback, this, std::placeholders::_1));
