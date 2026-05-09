@@ -2,7 +2,7 @@
  * Copyright 2025 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/pid_controller.h"
 
 #include "cmath"

@@ -5,7 +5,7 @@ component {
     class_name : "ControlNode"
     config : "conf/pnc/"
     log {
-        name : "planning"
+        name : "control"
         level : INFO
         filesink : true
     }

@@ -9,7 +9,7 @@
 #include <fstream>
 #include "common/util/point_factory.h"
 #include "common/math/linear_interpolation.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

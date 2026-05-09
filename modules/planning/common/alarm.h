@@ -9,7 +9,7 @@
 #include <string>
 
 #include "common/design_pattern/singleton.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

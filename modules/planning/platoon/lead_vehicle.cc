@@ -5,7 +5,7 @@
 #include "platoon/lead_vehicle.h"
 
 #include "common/math/math_utils.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/util/coordinate.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include "pnc_map/pure_pursuite_controller.h"

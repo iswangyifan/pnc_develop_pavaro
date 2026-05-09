@@ -5,7 +5,7 @@
 #include "scenarios/lane_follow/lane_follow_scenario.h"
 
 #include "scenarios/lane_follow/lane_follow_stage.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

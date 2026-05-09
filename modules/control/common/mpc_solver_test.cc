@@ -5,7 +5,7 @@
 #include "common/mpc_solver.h"
 
 #include "common/time/time.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "gtest/gtest.h"
 
 namespace deepway {

@@ -15,7 +15,7 @@
 #include "common/file/file.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/frame/frame.h"
 #include "common/local_view.h"
 

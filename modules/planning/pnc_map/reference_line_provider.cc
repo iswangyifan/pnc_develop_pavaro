@@ -6,7 +6,7 @@
 
 #include "pnc_map/pnc_map_gflags/pnc_map_gflags.h"
 #include "pnc_map/discrete_points_math.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/time/time.h"
 #include "common/util/coordinate.h"
 #include "pnc_map/data_pool.h"

@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/math_utils.h"
 
 namespace deepway {

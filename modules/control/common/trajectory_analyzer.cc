@@ -6,7 +6,7 @@
 
 #include "Eigen/Core"
 #include "common/control_gflags.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/golden_search.h"
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"

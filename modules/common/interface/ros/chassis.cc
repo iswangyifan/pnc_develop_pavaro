@@ -222,5 +222,21 @@ void GearBoxInfoConversion(
   proto_ptr->set_gearbox_fault(msg.gearbox_fault());
 }
 
+void WheelSpeedInfoConversion(
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg,
+    WheelSpeedInfo* const proto_ptr) {
+  HeaderConversion(msg->common_header(), proto_ptr->mutable_header());
+  proto_ptr->set_front_left_valid(msg->front_left_valid());
+  proto_ptr->set_front_right_valid(msg->front_right_valid());
+  proto_ptr->set_rear_left_valid(msg->rear_left_valid());
+  proto_ptr->set_rear_right_valid(msg->rear_right_valid());
+
+  proto_ptr->set_front_left_speed(msg->front_left_speed());
+  proto_ptr->set_front_right_speed(msg->front_right_speed());
+  proto_ptr->set_rear_left_speed(msg->rear_left_speed());
+  proto_ptr->set_rear_right_speed(msg->rear_right_speed());
+
+}
+
 }  // namespace pnc
 }  // namespace deepway

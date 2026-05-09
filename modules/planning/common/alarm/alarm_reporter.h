@@ -11,7 +11,7 @@
 #include <unordered_set>
 
 #include "common/design_pattern/singleton.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/alarm/error_code.h"
 
 #include "guard_alarm_reporter/alarm_reporter.h"

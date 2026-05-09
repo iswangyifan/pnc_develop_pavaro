@@ -6,7 +6,7 @@
 #define PLANNING_PLATOON_PLATOON_INSTRUCTION_H_
 
 #include "common/design_pattern/singleton.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/math_utils.h"
 #include "platoon.pb.h"
 #include "lead_vehicle.pb.h"

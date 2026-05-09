@@ -1,0 +1,10 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+message SafetyMonitorParamConf {
+  optional string gflag_config_file_path = 1 [default = "safety_monitor/safety_monitor.conf"];
+  optional string proto_config_file_path = 2 [default = "safety_monitor/safety_monitor.pb.txt"];
+  optional string truck_config_file = 3 [default = "common/truck_config.pb.txt"];
+  optional bool use_sim_time = 4 [default = false];
+}

@@ -12,7 +12,7 @@
 #include "common/file/file.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "pnc_map/reference_line.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/time/time.h"
 
 namespace deepway {

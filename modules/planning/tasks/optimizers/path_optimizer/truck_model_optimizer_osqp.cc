@@ -9,9 +9,9 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/math_utils.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/planning_gflags/planning_gflags.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/linear_interpolation.h"
 
 namespace deepway {

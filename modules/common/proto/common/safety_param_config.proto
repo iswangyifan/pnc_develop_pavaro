@@ -1,0 +1,9 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+message SafetyParamConf {
+  optional string gflag_config_file_path = 1 [default = "safety/safety.conf"];
+  optional string proto_config_file_path = 2 [default = "safety/safety.pb.txt"];
+  optional bool use_sim_time = 3 [default = false];
+}

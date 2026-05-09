@@ -12,7 +12,7 @@
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
 // #include "common/logger/glog_helper.h"
-#include "common/logger/logger.h"
+#include "logger.h"
 #include "control_msgs/proto/Control.pb.h"
 #include "geometry_msgs/proto/PoseWithCovarianceStamped.pb.h"
 //#include "rclcpp/rclcpp.hpp"

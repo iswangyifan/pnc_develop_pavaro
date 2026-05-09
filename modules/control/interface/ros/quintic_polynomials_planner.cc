@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <vector>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "math.h"
 
 namespace deepway {

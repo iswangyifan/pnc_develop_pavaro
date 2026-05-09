@@ -11,7 +11,7 @@
 
 #include "common/math/linear_interpolation.h"
 #include "common/math/math_utils.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/cartesian_frenet_conversion.h"
 
 namespace deepway {

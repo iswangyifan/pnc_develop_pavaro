@@ -7,7 +7,7 @@
 #include <cmath>
 #include <limits>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/thread_pool/thread_pool.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"

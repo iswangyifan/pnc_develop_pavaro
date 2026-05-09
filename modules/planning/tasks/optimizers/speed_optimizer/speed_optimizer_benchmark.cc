@@ -11,7 +11,7 @@
 
 #include "benchmark/benchmark.h"
 #include "common/logger/glog_helper.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "gtest/gtest.h"
 #include "common/planning_gflags/planning_gflags.h"
 // #include "tasks/optimizers/speed_optimizer/piecewise_jerk_speed_optimizer.h"

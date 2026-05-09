@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "common/logger/glog_helper.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "gtest/gtest.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "planning_task_config.pb.h"

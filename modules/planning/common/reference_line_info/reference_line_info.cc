@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/truck_helper.h"
 #include "common/math/vec2d.h"

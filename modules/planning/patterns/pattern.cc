@@ -5,7 +5,7 @@
 #include "patterns/pattern.h"
 
 #include "common/file/file.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

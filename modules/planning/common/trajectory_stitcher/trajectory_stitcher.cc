@@ -6,7 +6,7 @@
 
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/math/vec2d.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "vehicle_signal.pb.h"
 #include "common/math/math_utils.h"
 #include "common/truck_state/truck_model.h"

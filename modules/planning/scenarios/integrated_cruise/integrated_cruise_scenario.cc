@@ -5,7 +5,7 @@
 #include "scenarios/integrated_cruise/integrated_cruise_scenario.h"
 
 #include "scenarios/integrated_cruise/integrated_cruise_stage.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

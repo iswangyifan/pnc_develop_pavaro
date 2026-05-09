@@ -7,7 +7,7 @@
 #include <iomanip>
 
 #include "common/control_gflags.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 
 

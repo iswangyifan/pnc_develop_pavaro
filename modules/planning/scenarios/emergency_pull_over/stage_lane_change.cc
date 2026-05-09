@@ -5,7 +5,7 @@
 #include "scenarios/emergency_pull_over/stage_lane_change.h"
 
 #include "common/time/time.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"

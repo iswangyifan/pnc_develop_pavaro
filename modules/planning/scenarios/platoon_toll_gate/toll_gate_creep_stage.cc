@@ -7,7 +7,7 @@
 #include "platoon/platoon_instruction.h"
 
 #include "common/time/time.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

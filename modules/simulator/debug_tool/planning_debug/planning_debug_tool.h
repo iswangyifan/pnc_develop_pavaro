@@ -14,7 +14,7 @@
 #include "common/file/file.h"
 #include "common/gflags/global_gflags.h"
 #include "common/logger/glog_helper.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/vec2d.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"

@@ -56,7 +56,8 @@ bool DebugTool::Init(const std::string& mode) {
     control_overlay_pub_ =
         _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/control_overlay");
-
+    control_debug_marker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+        "/pnc/control/predicted_trajectory_topic");
     ego_marker_pub_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model");
@@ -111,12 +112,10 @@ bool DebugTool::Init(const std::string& mode) {
 
     clock_pub_ = _node->CreatePublisher<rosgraph_msgs::msg::Clock>("/clock");
 
-        planning_traj_sub_ =
-        _node->CreateSubscriber<planning_msgs::msg::Planning>(
-            "/pnc/planning",
-            std::bind(&DebugTool::PlanningTrajCallback, this,
-                      std::placeholders::_1));
-
+    pub_prediction_debug_marker_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/prediction/debug_marker");
+            
     safety_control_overlay_pub_ =
         _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/safety_control_overlay");
@@ -131,8 +130,6 @@ bool DebugTool::Init(const std::string& mode) {
         "/pnc/control_debug",
         std::bind(&DebugTool::ControlDebugInfoCallback, this, std::placeholders::_1));
 
-    control_debug_marker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-        "/pnc/control/predicted_trajectory_topic");
     safety_control_info_sub_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
         "/pnc/safety_control", 
         std::bind(&DebugTool::SafetyControlInfoCallback, this, std::placeholders::_1));
@@ -212,10 +209,6 @@ bool DebugTool::Init(const std::string& mode) {
         perception_em_msgs::msg::PredictionReferenceLines>(
         "/prediction/ref_lines",
         std::bind(&DebugTool::PRLsCallback, this, std::placeholders::_1));
-
-    pub_prediction_debug_marker_ =
-        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
-            "/prediction/debug_marker");
     // prls
 
     routing_sub_ = _node->CreateSubscriber<routing_msgs::msg::RoutingInfo>(
@@ -229,7 +222,11 @@ bool DebugTool::Init(const std::string& mode) {
     v2v_lead_loc_sub_ = _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
         "/v2v/localization/output",
         std::bind(&DebugTool::LeadVehLocCallback, this, std::placeholders::_1));
-
+    planning_traj_sub_ =
+        _node->CreateSubscriber<planning_msgs::msg::Planning>(
+            "/pnc/planning",
+            std::bind(&DebugTool::PlanningTrajCallback, this,
+                      std::placeholders::_1));
     sensorparam_sub_ = _node->CreateSubscriber<calibration_msgs::msg::TransForms>(
         "/sensorparam",
         std::bind(&DebugTool::SensorparamCallback, this, std::placeholders::_1));
@@ -303,9 +300,9 @@ void DebugTool::InitParam() {
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
   FLAGS_truck_config_file = truck_config_file;
   FLAGS_use_sim_time = use_sim_time;
+  #endif
   // get truck config
   //auto truck_config = deepway::pnc::TruckConfigProvider::GetConfig();
-#endif
   // tractor_rear_to_back_ = truck_config.tractor_config().back_overhang_length();
   // tractor_length_ = truck_config.tractor_config().length();
   // tractor_width_ = truck_config.tractor_config().width();
@@ -362,22 +359,26 @@ void DebugTool::SimCmdCallback(
 void DebugTool::ClearTimeOutTopicShow() {
   double now = pnc::Time::NowInSeconds();
   if (now - last_planning_timestamp_.load(std::memory_order_relaxed) > 0.5) {
-      auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
-      visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
-      clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
-      //marker_array.markers.push_back(clear_msg);
-      MLOG(DEBUG_TOOL, WARNING)  << std::fixed << std::setprecision(3)
-        << "clear planning debug marker. now: " << now << ", last time: " << last_planning_timestamp_;
-      planning_debug_marker_pub_->Publish(marker_array);
+    auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
+    visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
+    clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
+     std::ostringstream oss;
+     oss  << std::fixed << std::setprecision(3) << "planning now: " << now
+     << ", last planning time: " << last_planning_timestamp_.load(std::memory_order_relaxed)
+     << ", diff time: " << now - last_planning_timestamp_.load(std::memory_order_relaxed);
+    MLOG(DEBUG_TOOL, WARNING) << oss.str();
+    planning_debug_marker_pub_->Publish(marker_array);
   }
 
   if (now - last_reference_lines_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
-    //marker_array.markers.push_back(clear_msg);
-    MLOG(DEBUG_TOOL, WARNING) << std::fixed << std::setprecision(3)
-       << "clear debug marker. now: " << now << ", last time: " << last_reference_lines_timestamp_;
+    std::ostringstream oss;
+    oss  << std::fixed << std::setprecision(3) << "referline now: " << now
+     << ", last reference time: " << last_reference_lines_timestamp_.load(std::memory_order_relaxed)
+     << ", diff time: " << now -  last_reference_lines_timestamp_.load(std::memory_order_relaxed);
+    MLOG(DEBUG_TOOL, WARNING) << oss.str();
     pub_debug_marker_->Publish(marker_array);
   }
   
@@ -385,9 +386,11 @@ void DebugTool::ClearTimeOutTopicShow() {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
-    //marker_array.markers.push_back(clear_msg);
-    MLOG(DEBUG_TOOL, WARNING) << std::fixed << std::setprecision(3)
-      << "clear em object marker. now: " << now << ", last time: " << last_em_obstalces_timestamp_;
+    std::ostringstream oss;
+    oss  << std::fixed << std::setprecision(3)<< "em object now: " << now
+      << ", last em object time: " << last_em_obstalces_timestamp_.load(std::memory_order_relaxed)
+      << ", diff time: " << now - last_em_obstalces_timestamp_.load(std::memory_order_relaxed);
+    MLOG(DEBUG_TOOL, WARNING) << oss.str();
     em_object_marker_pub_->Publish(marker_array);
   }
 
@@ -395,9 +398,11 @@ void DebugTool::ClearTimeOutTopicShow() {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
-    //marker_array.markers.push_back(clear_msg);
-    MLOG(DEBUG_TOOL, WARNING)  << std::fixed << std::setprecision(3)
-       << "clear em lanes marker. now: " << now << ", last time: " << last_em_lanes_timestamp_;
+    std::ostringstream oss;
+    oss  << std::fixed << std::setprecision(3)<< "em_lane now: " << now
+      << ", last em_lane time: " << last_em_lanes_timestamp_.load(std::memory_order_relaxed)
+      << ", diff time: " << now - last_em_lanes_timestamp_.load(std::memory_order_relaxed);
+    MLOG(DEBUG_TOOL, WARNING) << oss.str();
     em_lanes_marker_pub_->Publish(marker_array);
   }
 
@@ -405,9 +410,11 @@ void DebugTool::ClearTimeOutTopicShow() {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
-    //marker_array.markers.push_back(clear_msg);
-    MLOG(DEBUG_TOOL, WARNING) << std::fixed << std::setprecision(3) 
-      << "clear pred traj marker. now: " << now << ", last time: " << last_prediction_timestamp_;
+    std::ostringstream oss;
+    oss  << std::fixed << std::setprecision(3)<< "prediction now: " << now
+      << ", last prediction time: " << last_prediction_timestamp_.load(std::memory_order_relaxed)
+      << ", diff time: " << now - last_prediction_timestamp_.load(std::memory_order_relaxed);
+    MLOG(DEBUG_TOOL, WARNING) << oss.str();
     pred_traj_marker_pub_->Publish(marker_array);
   }
 
@@ -415,9 +422,11 @@ void DebugTool::ClearTimeOutTopicShow() {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
-    //marker_array.markers.push_back(clear_msg);
-    MLOG(DEBUG_TOOL, WARNING) << std::fixed << std::setprecision(3) 
-      << "clear lead vehicle marker. now: " << now << ", last time: " << last_lead_vehicle_tiemstamp_;
+    std::ostringstream oss;
+    oss  << std::fixed << std::setprecision(3)<< "lead_vehicle now: " << now
+       << ", last lead_vehicle time: " << last_lead_vehicle_tiemstamp_.load(std::memory_order_relaxed)
+       << ", diff time: " << now - last_lead_vehicle_tiemstamp_.load(std::memory_order_relaxed);
+    MLOG(DEBUG_TOOL, WARNING) << oss.str();
     lead_vehicle_marker_pub_->Publish(marker_array);
   }
 
@@ -425,9 +434,11 @@ void DebugTool::ClearTimeOutTopicShow() {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
-    //marker_array.markers.push_back(clear_msg);
-    MLOG(DEBUG_TOOL, WARNING) << std::fixed << std::setprecision(3)
-      << "clear ego marker. now: " << now << ", last time: " << last_localization_timestamp_;
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(3)<< "localization now: " << now
+      << ", last localization time: " << last_localization_timestamp_.load(std::memory_order_relaxed)
+      << ", diff time: " << now - last_localization_timestamp_.load(std::memory_order_relaxed);
+    MLOG(DEBUG_TOOL, WARNING) << oss.str();
     ego_marker_pub_->Publish(marker_array);
   }
 }

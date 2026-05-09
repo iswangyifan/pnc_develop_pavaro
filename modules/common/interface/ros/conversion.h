@@ -72,6 +72,9 @@
 #include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
 #include "hmi_msgs/proto/HmiVehicleConfig.pb.h"
 
+//occ msg
+#include "occpnc_detection.pb.h"
+
 namespace deepway {
 namespace pnc {
 
@@ -264,6 +267,14 @@ void PlatoonStateConversion(
 void HmiVehicleConfigConversion(
     const hmi_msgs::msg::HmiVehicleConfig& msg_ptr,
     HmiVehicleConfig* const proto_ptr);
+
+void OccpncDetectionConversion(
+    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg_ptr,
+    OccpncDetection* const proto_ptr);
+
+void WheelSpeedInfoConversion(
+    const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg,
+    WheelSpeedInfo* const proto_ptr);
 
 }  // namespace pnc
 }  // namespace deepway

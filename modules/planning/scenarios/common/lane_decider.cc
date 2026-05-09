@@ -5,7 +5,7 @@
 #include "scenarios/common/lane_decider.h"
 
 #include "common/file/file.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/util/coordinate.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"

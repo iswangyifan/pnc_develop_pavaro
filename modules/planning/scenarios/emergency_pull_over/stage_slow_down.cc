@@ -5,7 +5,7 @@
 #include "scenarios/emergency_pull_over/stage_slow_down.h"
 
 #include "common/time/time.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"

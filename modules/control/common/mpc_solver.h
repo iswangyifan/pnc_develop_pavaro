@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "Eigen/Eigen"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/time/time.h"
 #include "mpc_solver_config.pb.h"
 #include "osqp/osqp.h"

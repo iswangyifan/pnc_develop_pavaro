@@ -5,7 +5,7 @@
 #include "scenarios/ramp/ramp_scenario.h"
 
 #include "scenarios/ramp/ramp_stage.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace planning {

@@ -5,7 +5,7 @@
 #include "scenarios/emergency_stop/stage_standby.h"
 
 #include "common/time/time.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/util/coordinate.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/util.h"
