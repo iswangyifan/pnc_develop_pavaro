@@ -398,29 +398,20 @@ std::string Frame::FindExactAdjacentLaneId(const std::string& lane_id,
     std::list<std::shared_ptr<ReferenceLineInfo>>::iterator adjacent_iter =
         reference_line_infos_.end();
 
-    
-    // if ((*cur_iter)->reference_line().is_matched_routing_links()) {
-    //   adjacent_iter = std::find_if(
-    //       reference_line_infos_.begin(), reference_line_infos_.end(),
-    //       [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-    //         return ref->reference_line().lane_order() == adjacent_lane_order &&
-    //                ref->reference_line().is_matched_routing_links();
-    //       });
-    // } else {
-    //   adjacent_iter = std::find_if(
-    //       reference_line_infos_.begin(), reference_line_infos_.end(),
-    //       [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-    //         return ref->reference_line().lane_order() == adjacent_lane_order;
-    //       });
-    // }
-
-    // not consider routing link matching for adjacent lane searching, 20260422
-    adjacent_iter = std::find_if(
-        reference_line_infos_.begin(), reference_line_infos_.end(),
-        [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
-          return ref->reference_line().lane_order() == adjacent_lane_order;
-        });
-        
+    if ((*cur_iter)->reference_line().is_matched_routing_links()) {
+      adjacent_iter = std::find_if(
+          reference_line_infos_.begin(), reference_line_infos_.end(),
+          [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+            return ref->reference_line().lane_order() == adjacent_lane_order &&
+                   ref->reference_line().is_matched_routing_links();
+          });
+    } else {
+      adjacent_iter = std::find_if(
+          reference_line_infos_.begin(), reference_line_infos_.end(),
+          [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+            return ref->reference_line().lane_order() == adjacent_lane_order;
+          });
+    }
 
     if (adjacent_iter != reference_line_infos_.end()) {
       adjacent_id = (*adjacent_iter)->reference_line().id();
@@ -702,7 +693,7 @@ void Frame::CheckNearDestination() {
   //        << ", destination_sl.l(): " << destination_sl.l()
   //        << ", left_road_width: " << left_road_width
   //        << ", right_road_width: " << right_road_width;
-  if (distance < 100.0 && destination_sl.l() < left_road_width &&
+  if (distance < 70.0 && destination_sl.l() < left_road_width &&
       destination_sl.l() > -right_road_width) {
     is_near_destination_ = true;
   } else {
@@ -935,6 +926,7 @@ const pnc::Routing::DirectionType& Frame::DirectionToChangePoint() const {
 }
 
 void Frame::TrafficRuleDecider() {
+  SetCruiseSpeedForDeathLane();
   CalculateNearestStopLine();
   TrafficLightDecider();
   if (internal_->planning_status().scenario_status().scenario_type() ==
@@ -1017,8 +1009,9 @@ void Frame::TrafficLightDecider() {
   }
   if (internal_->planning_status().scenario_status().scenario_type() ==
       pnc::ScenarioType::PLATOON) {
-    is_yellow_blinking = false;
-    is_yellow_blinking_continuously = false;
+    if (is_yellow_blinking || nearest_light.color() == pnc::TrafficLight::YELLOW) {
+      is_yellow_blinking_continuously = true;
+    }
   }
   ADEBUG << "is_green_blinking: " << is_green_blinking
          << ", is_yellow_blinking: " << is_yellow_blinking
@@ -1234,7 +1227,7 @@ void Frame::RightTurnYieldDecider() {
   }
   
   const double stop_speed = 2.0;
-  if (distance >= 0.0 && distance < 10.0 &&
+  if (distance >= 0.0 && distance < 20.0 &&
       pnc::TruckStateProvider::speed() < stop_speed) {
     ADEBUG << "Stopped in front of stop line["
            << std::get<1>(nearest_stop_line_) << "], distance: " << distance;
@@ -1280,6 +1273,72 @@ void Frame::RightTurnYieldDecider() {
                                         right_reference_line_info_);
     }
   }
+}
+
+void Frame::SetCruiseSpeedForDeathLane() {
+  // set criuse speed for death lane considering lane order (trick
+  // for Hefei demo)
+  if (cur_reference_line_info_ == nullptr) {
+    return;
+  }
+  std::pair<bool, double> is_current_lane_death =
+      cur_reference_line_info_->reference_line().is_death_lane();
+  if (!is_current_lane_death.first ||
+      cur_reference_line_info_->reference_line().is_right_turn_lane()) {
+    return;
+  }
+  pnc::LaneOrder cur_lane_order =
+      cur_reference_line_info_->reference_line().lane_order();
+  // find the nearest non-death lane
+  int min_order_diff = std::numeric_limits<int>::max();
+  bool has_non_death_lane = false;
+  for (auto& reference_line_info : reference_line_infos_) {
+    if (reference_line_info == nullptr) {
+      continue;
+    }
+    auto& reference_line = reference_line_info->reference_line();
+    if (reference_line.is_death_lane().first) {
+      continue;
+    }
+    has_non_death_lane = true;
+    int order_diff = std::abs(static_cast<int>(reference_line.lane_order()) -
+                              static_cast<int>(cur_lane_order));
+    if (order_diff < min_order_diff) {
+      min_order_diff = order_diff;
+    }
+  }
+
+  if (!has_non_death_lane) {
+    ADEBUG << "all lanes are death lane";
+    return;
+  }
+
+  constexpr double speed_step = 25.0;
+  const double min_target_speed = 3.0;
+  const double slow_down_start = 200.0 + min_order_diff * speed_step;
+  const double slow_down_end = 25.0 + min_order_diff * speed_step;
+  ADEBUG << "min_order_diff: " << min_order_diff
+         << ", slow_down_start: " << slow_down_start
+         << ", slow_down_end: " << slow_down_end;
+
+  double speed_limit = 120.0 / 3.6;
+  pnc::Vec2d truck_xy{planning_start_point_.path_point().x(),
+                      planning_start_point_.path_point().y()};
+  pnc::SLPoint truck_sl;
+  cur_reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+  if (FLAGS_enable_map_speed_limit &&
+      !cur_reference_line_info_->reference_line().GetSpeedLimitFromS(
+          truck_sl.s(), &speed_limit)) {
+    AERROR << "Error in get frenet points speed limit";
+    return;
+  }
+  double target_speed = std::min(speed_limit, FLAGS_default_cruise_speed);
+  // double target_speed = FLAGS_default_cruise_speed;
+  double speed = (is_current_lane_death.second - slow_down_end) /
+                 (slow_down_start - slow_down_end) * target_speed;
+  speed = std::max(min_target_speed, std::min(speed, target_speed));
+  ADEBUG << "target_speed: " << target_speed << ", speed: " << speed;
+  cur_reference_line_info_->set_cruise_speed(speed);
 }
 
 void Frame::CalculateNearestStopLine() {

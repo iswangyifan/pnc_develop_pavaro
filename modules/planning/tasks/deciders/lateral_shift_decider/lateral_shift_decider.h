@@ -107,6 +107,20 @@ class LateralShiftDecider : public Task {
   int CalHoldOnDistanceCount(
       const LateralShiftStatus::Type& candidate_type);
 
+  void AmendLaneWidth(
+      double* const lane_width_left, 
+      double* const lane_width_right);
+
+  void PlatoonInNarrowLane();
+
+  bool IsParralVehiles(
+      const LateralShiftStatus::Type& shift_type,
+      const std::string& shift_obstacle_id);
+
+  bool IsOverlap(
+      const SLBoundary& ls_boundary_0,
+      const SLBoundary& ls_boundary_1);
+
  private:
   LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
@@ -128,6 +142,8 @@ class LateralShiftDecider : public Task {
 
   std::unordered_set<std::string> left_candidate_obstacle_id_set_;
   std::unordered_set<std::string> right_candidate_obstacle_id_set_;
+
+  bool is_platoon_in_narrow_lane_ = false;
 };
 
 }  // namespace planning

@@ -358,6 +358,14 @@ class PathBoundDecider : public Task {
   pnc::Box2d GenerateTractorBox (
     const pnc::PathPoint& path_point) const;
 
+  bool IsWithinPathDeciderScopeObstacle(const Obstacle& obstacle);
+
+  void CalLaneChangeInfo();
+
+  void CalLaneChangeTargetObs();
+
+  void CalNudegeBuffer();
+
  private:
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
@@ -386,6 +394,14 @@ class PathBoundDecider : public Task {
   
   double lead_vehicle_s_;
   PathBound lead_vehicle_sl_;
+  
+  // lane change obstalce info 
+  std::string lane_change_target_obstacle_id_ = "";
+  bool is_last_status_lane_change_ = false;
+  bool lane_change_status_cancle_delay_time_thr_ = 2.0; //s
+  double lance_change_cancle_time_ = 0.0;
+
+  double nudge_obstacle_l_buffer_additional_ = 0.0;
 };
 
 }  // namespace planning

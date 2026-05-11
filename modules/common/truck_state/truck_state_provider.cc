@@ -12,6 +12,7 @@
 #include "common/time/time.h"
 #include "common/math/math_utils.h"
 #include "common/gflags/global_gflags.h"
+#include "common/util/projection_tool.h"
 
 namespace deepway {
 namespace pnc {
@@ -25,6 +26,8 @@ double TruckStateProvider::p_ = 0.0;
 MeanFilter TruckStateProvider::mean_filter_;
 double TruckStateProvider::go_straight_distance_ = 0.0;
 bool TruckStateProvider::is_first_compute_ = true;
+LocalizePose TruckStateProvider::utm_localize_pose_;
+LocalizePose TruckStateProvider::global_localize_pose_;
 LocalizePose TruckStateProvider::localize_pose_;
 LocalizePose TruckStateProvider::last_localize_pose_;
 Interpolation2D TruckStateProvider::acceleration_capacity_scheduler_;
@@ -120,6 +123,14 @@ const TractorState TruckStateProvider::tractor_state() {
 
 const LocalizePose TruckStateProvider::localize_pose() {
   return localize_pose_;
+}
+
+const LocalizePose TruckStateProvider::global_localize_pose() {
+  return global_localize_pose_;
+}
+
+const LocalizePose TruckStateProvider::utm_localize_pose() {
+  return utm_localize_pose_;
 }
   
 const double TruckStateProvider::tractor_x() {
@@ -266,6 +277,17 @@ bool TruckStateProvider::ConstructFromLocalization(
 
   localize_pose_.x = localization.position().x();
   localize_pose_.y = localization.position().y();
+
+  global_localize_pose_.is_valid = true;
+  global_localize_pose_.x = localization.gloal_localize().x();
+  global_localize_pose_.y = localization.gloal_localize().y();
+  global_localize_pose_.heading = localization.gloal_localize().theta();
+
+  utm_localize_pose_.is_valid = true;
+  ProjectionTool::convert_lonlat2utm(
+      localization.longitude(), localization.latitude(),
+      utm_localize_pose_.x, utm_localize_pose_.y);
+  utm_localize_pose_.heading = localization.gloal_localize().theta();
   
   if (localization.has_header()) {
     truck_state_.set_timestamp(localization.header().timestamp_sec());
@@ -322,17 +344,18 @@ bool TruckStateProvider::ConstructFromLocalization(
     }
   }
 
-  if (chassis_info.has_vehicle_speed_info() && 
-      chassis_info.vehicle_speed_info().has_acceleration()) {
-    if (std::fabs(chassis_info.vehicle_speed_info().acceleration()) >= 0.01) { 
-      mutable_tractor_state->set_linear_acceleration(
-          chassis_info.vehicle_speed_info().acceleration());
-    } else {
-      mutable_tractor_state->set_linear_acceleration(0.0);
-    }
-  } else if (localization.has_linear_acceleration()) {
-    AWARN << "Invalid vehicle_speed_info input. Or vehicle_speed_info acceleration is empty. "
-          << "Using localization input.";
+  // if (chassis_info.has_vehicle_speed_info() && 
+  //     chassis_info.vehicle_speed_info().has_acceleration()) {
+  //   if (std::fabs(chassis_info.vehicle_speed_info().acceleration()) >= 0.01) { 
+  //     mutable_tractor_state->set_linear_acceleration(
+  //         chassis_info.vehicle_speed_info().acceleration());
+  //   } else {
+  //     mutable_tractor_state->set_linear_acceleration(0.0);
+  //   }
+  // } else 
+  if (localization.has_linear_acceleration()) {
+    // AWARN << "Invalid vehicle_speed_info input. Or vehicle_speed_info acceleration is empty. "
+    //       << "Using localization input.";
     if (std::fabs(localization.linear_acceleration().x()) >= 0.05) {
       mutable_tractor_state->set_linear_acceleration(localization.linear_acceleration().x());
     } else {

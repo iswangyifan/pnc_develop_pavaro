@@ -61,10 +61,18 @@ bool PostProcessor::Proc(const LocalView &local_view,
           truck_param_.tractor_config().steer_ratio() * 180 / M_PI);  //
     }
 
-    control_command->set_decelerate(control_conf_.soft_estop_brake());
+    if (local_view.trajectory->has_estop() &&
+        (local_view.trajectory->estop().reason() == "LEADER_MANUAL_EMERGENCY_BRAKE" ||
+         local_view.trajectory->estop().reason() == "EGO_MANUAL_EMERGENCY_BRAKE")) {
+      control_command->set_acceleration(-3.5);
+      control_command->set_decelerate(-3.5);
+    } else {
+      control_command->set_acceleration(control_conf_.soft_estop_brake());
+      control_command->set_decelerate(control_conf_.soft_estop_brake());
+    }
     control_command->set_gear(pnc::GearPosition::GEAR_D);
     control_command->set_steering_rate(495.0);
-    control_command->set_acceleration(control_conf_.soft_estop_brake());
+    
   }
   pre_steering_target_ = control_command->steering();
   const double curent_time = pnc::Time::NowInSeconds();
@@ -112,9 +120,8 @@ bool PostProcessor::Proc(const LocalView &local_view,
 
   control_command->mutable_vehicle_body_control()->set_emergency_light(
       local_view.trajectory->vehicle_body_control().emergency_light());
-
-  control_command->mutable_vehicle_body_control()->set_temporary_stop_request(
-      local_view.trajectory->vehicle_body_control().temporary_stop_request());
+  // control_command->mutable_vehicle_body_control()->set_temporary_stop_request(
+  //     local_view.trajectory->vehicle_body_control().temporary_stop_request());
   control_command->mutable_vehicle_body_control()->set_epb_request(
       local_view.trajectory->vehicle_body_control().epb_request());
 

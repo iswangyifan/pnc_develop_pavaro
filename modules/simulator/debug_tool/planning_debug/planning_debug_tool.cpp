@@ -110,6 +110,10 @@ bool DebugTool::Init(const std::string& mode) {
         _node->CreatePublisher<visualization_msgs::msg::Marker>(
             "/debug_tool/viz/routing");
 
+    occ_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/occ_detection");
+
     clock_pub_ = _node->CreatePublisher<rosgraph_msgs::msg::Clock>("/clock");
 
     pub_prediction_debug_marker_ =
@@ -202,6 +206,12 @@ bool DebugTool::Init(const std::string& mode) {
         _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicles>(
             "/perception/em/predictionleadervehicle",
             std::bind(&DebugTool::PredictionLeadVehicleCallback, this,
+                      std::placeholders::_1));
+
+    occ_info_sub_ = 
+        _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
+            "/perception/em/occ_points",
+            std::bind(&DebugTool::OccInfoCallback, this,
                       std::placeholders::_1));
 
     // prls
@@ -4152,6 +4162,61 @@ void DebugTool::PublishSafetyMonitorOverlayText() {
 
   safety_monitor_overlay_pub_->Publish(safety_overlay_msg);
 
+}
+
+void DebugTool::OccInfoCallback(
+    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
+  if (!occ_detection_) {
+    occ_detection_ = std::make_unique<perception_em_msgs::msg::TrailerDetection>(*msg);
+  } else {
+    *occ_detection_ = *msg;
+  }
+ 
+  AINFO << "OccInfoCallback. ";
+  PublishOccPointClouds();
+}
+
+void DebugTool::PublishOccPointClouds() {
+  // auto timer = occ_detection_->header.timestamp_sec;
+
+  auto debug_marker = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.set_action(visualization_msgs::msg::Marker::DELETEALL);
+  debug_marker->add_markers()->CopyFrom(clear_marker);
+
+  if (occ_detection_->body_pts_size()) {
+    visualization_msgs::msg::Marker occ_marker;
+    occ_marker.mutable_header()->set_frame_id("vehicle");
+    occ_marker.set_ns("occ_points");
+    occ_marker.set_type(visualization_msgs::msg::Marker::POINTS);
+    occ_marker.set_action(visualization_msgs::msg::Marker::ADD);
+
+    if (debug_marker->markers_size() == 0) {
+      occ_marker.set_id(0);
+    } else {
+      occ_marker.set_id(debug_marker->markers_size());
+    }
+
+    occ_marker.mutable_scale()->set_x(0.2);
+    occ_marker.mutable_scale()->set_y(0.2);
+    occ_marker.mutable_scale()->set_z(0.1);
+
+    occ_marker.mutable_color()->set_r(0.0f);
+    occ_marker.mutable_color()->set_g(1.0f);
+    occ_marker.mutable_color()->set_b(0.0f);
+    occ_marker.mutable_color()->set_a(1.0);
+
+    for (const auto& point : occ_detection_->body_pts()) {
+      geometry_msgs::msg::Point* pt = occ_marker.add_points();
+      pt->set_x(point.x());
+      pt->set_y(point.y());
+    }
+
+    debug_marker->add_markers()->CopyFrom(occ_marker);
+  }
+
+  AINFO << "pub occ points.";
+  occ_marker_pub_->Publish(debug_marker);
 }
 
 }  // namespace planning

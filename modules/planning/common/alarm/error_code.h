@@ -83,6 +83,7 @@ enum class ErrorType : uint64_t {
   kLeadVehicleFromEMError = 1UL << 38,
   kLeadVehicleInPlnningError = 1UL << 39,
 
+  kRegularPathOptimizerFailed = 1UL << 40,
 };
 
 static const std::unordered_map<ErrorType, uint32_t> 

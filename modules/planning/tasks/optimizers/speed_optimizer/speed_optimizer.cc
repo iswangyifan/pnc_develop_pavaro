@@ -316,14 +316,18 @@ bool SpeedOptimizer::Process(
     }
 
     // ref s check
-    pnc::SpeedPoint speed_point;
-    if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
-      AERROR << "EvaluateByTime error, t = " << t;
-      return false;
-    }
-    double s_ref = speed_point.s() + lon_buffer;
-    if (!has_stop_obs && v_lower >= 1.0 && s_ref > s_lower_bound) {
-      s_upper_bound = std::min(s_ref, s_upper_bound);
+    if (!reference_line_info_->reference_line().is_death_lane().first &&
+        internal_->planning_status().platooning_status().pattern_type() ==
+            PatternType::PLATOON) {
+      pnc::SpeedPoint speed_point;
+      if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
+        AERROR << "EvaluateByTime error, t = " << t;
+        return false;
+      }
+      double s_ref = speed_point.s() + lon_buffer;
+      if (!has_stop_obs && v_lower >= 1.0 && s_ref > s_lower_bound) {
+        s_upper_bound = std::min(s_ref, s_upper_bound);
+      }
     }
 
     // ADEBUG << "t, s_lower_bound, s_upper_bound: " 
@@ -751,6 +755,7 @@ bool SpeedOptimizer::FindTargetObstacle() {
 
   double closest_distance = std::numeric_limits<double>::infinity();
 
+  SLBoundary platoon_leader_sl_boundary;
   if (LeadVehicle::Instance()->is_valided()) {
     // check overlap
     pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
@@ -766,7 +771,6 @@ bool SpeedOptimizer::FindTargetObstacle() {
       return false;
     }
 
-    SLBoundary platoon_leader_sl_boundary;
     if (!reference_line_info_->reference_line().GetSLBoundary(
             LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
             &platoon_leader_sl_boundary)) {
@@ -789,12 +793,16 @@ bool SpeedOptimizer::FindTargetObstacle() {
       if (!st_boundary.IsEmpty()) {
         const auto& lon_decision = obstacle_ptr->longitudinal_decision();
         if (lon_decision.has_follow() || lon_decision.has_stop()) {
+          double distance_m = std::numeric_limits<double>::infinity();
           if (lon_decision.has_stop()) {
             has_stop_obstacle_ = true;
-            stop_obstacle_ = obstacle_ptr;
+            stop_obstacle_ = path_decision->Find(obstacle_ptr->id());
+            distance_m = lon_decision.stop().distance_m();
+          } else if (lon_decision.has_follow()) {
+            distance_m = lon_decision.follow().distance_m();
           }
-          if (closest_distance > st_boundary.bottom_left_point().s()) {
-            closest_distance = st_boundary.bottom_left_point().s();
+          if (closest_distance > distance_m) {
+            closest_distance = distance_m;
             target_obstacle_ = obstacle_ptr;
           }
         } else {
@@ -813,30 +821,23 @@ bool SpeedOptimizer::FindTargetObstacle() {
     }
     const auto& lon_decision = obstacle_ptr->longitudinal_decision();
     if (lon_decision.has_follow() || lon_decision.has_stop()) {
+      double distance_m = std::numeric_limits<double>::infinity();
       if (lon_decision.has_stop()) {
         has_stop_obstacle_ = true;
         stop_obstacle_ = path_decision->Find(obstacle_ptr->id());
+        distance_m = lon_decision.stop().distance_m();
+      } else if (lon_decision.has_follow()) {
+        distance_m = lon_decision.follow().distance_m();
       }
-      if (closest_distance > st_boundary.bottom_left_point().s()) {
-        closest_distance = st_boundary.bottom_left_point().s();
+      ADEBUG << "id, distance: " << obstacle_ptr->id() << ", " << distance_m;
+      if (closest_distance > distance_m) {
+        closest_distance = distance_m;
         target_obstacle_ = path_decision->Find(obstacle_ptr->id());
       }
     }
   }
-  if (target_obstacle_) {
-    ADEBUG << "find target obstacle, id: " << target_obstacle_->id();
-    return true;
-  }
-  closest_distance = std::numeric_limits<double>::infinity();
-  for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
-    const auto& st_boundary = obstacle_ptr->st_boundary();
-    const auto& lon_decision = obstacle_ptr->longitudinal_decision();
-    if (lon_decision.has_overtake()) {
-      if (closest_distance > st_boundary.upper_left_point().s()) {
-        closest_distance = st_boundary.upper_left_point().s();
-        target_obstacle_ = path_decision->Find(obstacle_ptr->id());
-      }
-    }
+  if (stop_obstacle_) {
+    ADEBUG << "find stop obstacle, id: " << stop_obstacle_->id();
   }
   if (target_obstacle_) {
     ADEBUG << "find target obstacle, id: " << target_obstacle_->id();

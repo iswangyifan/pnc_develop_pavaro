@@ -30,4 +30,20 @@ message SafetyConfig {
   optional double imminent_brake_cmd = 18;
   optional bool decelerate_isvalid = 19;
   optional bool emergency_brake_required = 20;
+
+
+  optional bool enable_locp_function = 21;
+  optional bool emergency_steering_required = 22;
+  optional double steering = 23;
+  optional bool steering_isvalid = 24;
+  optional double steering_rate = 25;
+  optional double active_max_base_sec = 26;
+  optional double locp_min_vehicle_speed = 27;
+  optional double locp_max_vehicle_speed = 28;
+  optional double hold_duration_sec = 29;
+  optional double recover_max_sec = 30;
+
+
+
+  
 }

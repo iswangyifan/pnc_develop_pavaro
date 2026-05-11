@@ -83,6 +83,8 @@ message PathOptimizerConfig {
 message Miscellaneous {
   optional double replan_delay_scale = 1 [default = 0.02];
   optional double replan_delay_time = 2 [default = 3.0];
+  optional double shift_delay_scale = 3 [default = 0.02];
+  optional double shift_delay_time = 4 [default = 1.5];
 }
 
 message PathDeciderConfig {

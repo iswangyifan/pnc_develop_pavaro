@@ -326,6 +326,14 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       ADEBUG << "Fake vehicle obstacle at the back, skip it. obstacle id: "
              << obstacle->id();
       continue;
+    } else if (obj_sl_boundary.start_s() < adc_frenet_start_s_) {
+      ADEBUG << "Back obstacle (id:" << obstacle->id();
+      continue;
+    } else if (obj_sl_boundary.end_s() > adc_frenet_start_s_ &&
+               obj_sl_boundary.start_s() < adc_frenet_end_s_ &&
+               obstacle->speed() > adc_speed_ + 3.0 / 3.6) {
+      ADEBUG << "obstacle (id: " << obstacle->id() << ") is overlap with Ego, but speed is greater than ego, ingore.";
+      continue;
     }
 
     // if ((obstacle->is_static() || obstacle->speed() < pnc::kMathEpsilon) &&
@@ -350,12 +358,16 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       lane_width_left = task_config_.default_lane_width() / 2.0;
       lane_width_right = task_config_.default_lane_width() / 2.0;
     }
+    AmendLaneWidth(&lane_width_left, &lane_width_right);
     
     double invade_ego_lane_buffer = obstacle->is_static() ? 0.0 : 0.3;
     ADEBUG << "obstacle start_l: " << obj_predicted_sl_boundary.start_l()
            << ", end_l: " << obj_predicted_sl_boundary.end_l()
            << ", right_width: " << lane_width_right
-           << ", left_width: " << lane_width_left;
+           << ", left_width: " << lane_width_left
+           << ", invade_ego_lane_buffer: " << invade_ego_lane_buffer 
+           << ", lateral_safe_buff: " << lateral_safe_buff_;
+    
     if (obj_predicted_sl_boundary.start_l() * obj_predicted_sl_boundary.end_l() < pnc::kMathEpsilon) {
       ADEBUG << "Obstacle is cross reference line.";
       continue;
@@ -419,6 +431,73 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
          << ", distance to right boundary: " << *right_distance_to_boundary;
 }
 
+void LateralShiftDecider::AmendLaneWidth(
+    double* const lane_width_left, 
+    double* const lane_width_right) {
+  if (is_platoon_in_narrow_lane_) {
+    *lane_width_left = 1.5;
+    *lane_width_right = 1.5;
+  }
+}
+
+void LateralShiftDecider::PlatoonInNarrowLane() {
+  if (internal_->planning_status().scenario_status().stage_type() != 
+          pnc::StageType::PLATOON_FOLLOW_STAGE) {
+    is_platoon_in_narrow_lane_ = false;
+    return;
+  }
+
+  // constexpr double kStartX = -1032.64;
+  // constexpr double kStartY = -224.01;
+  // constexpr double kEndX = -1114.63;
+  // constexpr double kEndY = -223.84;
+
+  // double ego_x = pnc::TruckStateProvider::global_localize_pose().x;
+  // double ego_y = pnc::TruckStateProvider::global_localize_pose().y;
+  
+  // longitude: 119.94517234312919, latitude: 31.020100639108133
+  constexpr double kStartX = 781163.4859978464;  
+  constexpr double kStartY = 3435555.640773805;
+  // longitude: 119.94422503131754, latitude: 31.020107879286748
+  constexpr double kEndX = 781072.9911636142;    
+  constexpr double kEndY = 3435554.0452820426;
+
+  double ego_x = pnc::TruckStateProvider::utm_localize_pose().x;
+  double ego_y = pnc::TruckStateProvider::utm_localize_pose().y;
+
+  double dot1 = (ego_x - kStartX) * (kEndX - kStartX) + (ego_y - kStartY) * (kEndY - kStartY);
+  double dot2 = (ego_x - kEndX) * (kStartX - kEndX) + (ego_y - kEndY) * (kStartY - kEndY);
+  if (dot1 < 1e-5 || dot2 < 1e-5) {
+    is_platoon_in_narrow_lane_ = false;
+    return;
+  }
+  
+  double dis = std::numeric_limits<double>::max();
+  double dx = kEndX - kStartX;
+  double dy = kEndY - kStartY;
+  double len2 = dx * dx + dy * dy;
+  if (len2 < 0.1) {
+    dis = std::hypot(ego_x - kStartX, ego_y - kStartY);
+  } else {
+    double t = ((ego_x - kStartX) * dx + (ego_y - kStartY) * dy) / len2;
+    if (t < 1e-5) {
+      dis = std::hypot(ego_x - kStartX, ego_y - kStartY);
+    } else if (t > 1.0 - 1e-5) {
+      dis = std::hypot(ego_x - kEndX, ego_y - kEndY);
+    } else {
+      double proj_x = kStartX + t * dx;
+      double proj_y = kStartY + t * dy;
+      dis = std::hypot(ego_x - proj_x, ego_y - proj_y);
+    }
+  }
+
+  if (dis > 1.0 + 1e-5) {
+    is_platoon_in_narrow_lane_ = false;
+  } else {
+    is_platoon_in_narrow_lane_ = true;
+  }
+}
+
 bool LateralShiftDecider::IsSkipInFollowModel(const Obstacle& obstacle) {
   auto stage_type = internal_->planning_status().scenario_status().stage_type();
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
@@ -426,16 +505,24 @@ bool LateralShiftDecider::IsSkipInFollowModel(const Obstacle& obstacle) {
       auto* lv_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
       double lv_x = lv_ptr->perception_obstacle().position().x();
       double obs_x = obstacle.perception_obstacle().position().x();
-      if (lv_x > 5.0 && obs_x > lv_x - 0.5) {
+      if (lv_x > 5.0 && 
+          obs_x + obstacle.perception_obstacle().length() / 2.0 > 
+              lv_x - lv_ptr->perception_obstacle().length() / 2.0 - 0.5) {
         return true;
       }
+
+      // if (obstacle.is_static() || obstacle.speed() < 0.5 / 3.6) {
+      //   return true;
+      // }
     }
   } else if (stage_type == pnc::StageType::VEHICLE_FOLLOW_STAGE) {
     if (TargetVehicle::Instance()->has_target_vehicle()) {
       const Obstacle* lv_ptr = TargetVehicle::Instance()->target_vehicle_obstacle();
       double lv_x = lv_ptr->perception_obstacle().position().x();
       double obs_x = obstacle.perception_obstacle().position().x();
-      if (lv_x > 5.0 && obs_x > lv_x - 0.5) {
+      if (lv_x > 5.0 && 
+          obs_x  + obstacle.perception_obstacle().length() / 2.0 > 
+              lv_x - lv_ptr->perception_obstacle().length() / 2.0 - 0.5) {
         return true;
       }
     }
@@ -837,6 +924,8 @@ bool LateralShiftDecider::UpdateADCState(
   } else {
     ADEBUG << "Trailer state is invalid.";
   }
+
+  PlatoonInNarrowLane();
   return true;
 }
 
@@ -947,7 +1036,88 @@ double LateralShiftDecider::CalculateLateralSafeBuffer(const Frame& frame) {
     }
   }
   ADEBUG << "lat_safe_buff: " << lat_safe_buff;
+  if (is_platoon_in_narrow_lane_) {
+    lat_safe_buff = 0.3;
+    ADEBUG << "platoon_in_narrow_lane, lat_safe_buff: " << lat_safe_buff;
+  }
   return lat_safe_buff;
+}
+
+bool LateralShiftDecider::IsParralVehiles(
+    const LateralShiftStatus::Type& shift_type,
+    const std::string& shift_obstacle_id) {
+  const Obstacle* shift_target_obs_ptr = nullptr;
+  for (const auto* obstacle : reference_line_info_->path_decision()->obstacles().Items()) {
+    if (obstacle->id() == shift_obstacle_id) {
+      shift_target_obs_ptr = obstacle;
+    }
+  }
+  if (!shift_target_obs_ptr) {
+    return true;
+  }
+  const auto& target_sl_boundary = shift_target_obs_ptr->sl_boundary();
+
+  if (shift_type == LateralShiftStatus::LEFT && 
+      !left_candidate_obstacle_id_set_.empty()) {
+    for (const auto& id : left_candidate_obstacle_id_set_) {
+      for (const auto* obstacle : reference_line_info_->path_decision()->obstacles().Items()) {
+        if (obstacle->id() == id) {
+          if (IsOverlap(target_sl_boundary, obstacle->sl_boundary())) {
+            return true;
+          }
+        }
+      }
+    }
+  } else if (shift_type == LateralShiftStatus::RIGHT && 
+             !right_candidate_obstacle_id_set_.empty()) {
+    for (const auto& id : right_candidate_obstacle_id_set_) {
+      for (const auto* obstacle : reference_line_info_->path_decision()->obstacles().Items()) {
+        if (obstacle->id() == id) {
+          if (IsOverlap(target_sl_boundary, obstacle->sl_boundary())) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+
+  for (const auto* obstacle : reference_line_info_->path_decision()->obstacles().Items()) {
+    if (left_candidate_obstacle_id_set_.count(obstacle->id()) ||
+        right_candidate_obstacle_id_set_.count(obstacle->id())) {
+      continue;
+    }
+
+    if (IsOverlap(target_sl_boundary, obstacle->sl_boundary()) &&
+        std::fabs(shift_target_obs_ptr->speed() - obstacle->speed() < 10.0 / 3.6)) {
+      if (shift_type == LateralShiftStatus::RIGHT &&
+          obstacle->sl_boundary().end_l() < 0.0) {
+        if (target_sl_boundary.start_l() - obstacle->sl_boundary().end_l() < 3.75 + 1.0) {
+          AERROR << "parral vehile in shife direction, obstacle id : " << obstacle->id();
+          return true;
+        }
+      }
+      
+      if (shift_type == LateralShiftStatus::LEFT &&
+          obstacle->sl_boundary().start_l() > 0.0) {
+        if (obstacle->sl_boundary().start_l() - target_sl_boundary.end_l() < 3.75 + 1.0) {
+          AERROR << "parral vehile in shife direction, obstacle id : " << obstacle->id();
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+bool LateralShiftDecider::IsOverlap(
+    const SLBoundary& ls_boundary_0,
+    const SLBoundary& ls_boundary_1) {
+  if (ls_boundary_0.start_s() - 10.0 > ls_boundary_1.end_s() ||
+      ls_boundary_1.start_s() - 10.0 > ls_boundary_0.end_s()) {
+    return false;      
+  }
+  return true;
 }
 
 bool LateralShiftDecider::IsSafeOnShiftDirection(
@@ -957,6 +1127,10 @@ bool LateralShiftDecider::IsSafeOnShiftDirection(
     const double shift_distance) {
   if (shift_type == LateralShiftStatus::NONE) {
     return true;
+  }
+
+  if (IsParralVehiles(shift_type, shift_obstacle_id)) {
+    return false;
   }
 
   const Obstacle* shift_obstacle =
@@ -990,6 +1164,8 @@ bool LateralShiftDecider::IsSafeOnShiftDirection(
       lane_width_left = task_config_.default_lane_width() / 2.0;
       lane_width_right = task_config_.default_lane_width() / 2.0;
     }
+
+    AmendLaneWidth(&lane_width_left, &lane_width_right);
 
     if (obj_sl_boundary.end_l() < -lane_width_right - lateral_safe_buff_) {
       continue;
@@ -1085,7 +1261,8 @@ bool LateralShiftDecider::StillUnsafe(
     lane_width_left = task_config_.default_lane_width() / 2.0;
     lane_width_right = task_config_.default_lane_width() / 2.0;
   }
-
+ 
+  AmendLaneWidth(&lane_width_left, &lane_width_right);
 
   bool is_lateral_dis_safe = false;
   if (shift_type == LateralShiftStatus::RIGHT) {

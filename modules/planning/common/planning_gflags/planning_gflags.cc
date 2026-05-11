@@ -184,7 +184,7 @@ DEFINE_double(trailer_msg_delay_threshold, 0.5, "trailer msg delay threshold, un
 DEFINE_bool(ignore_routing_message_delay, true, "ignore routing message delay.");
 DEFINE_double(routing_msg_delay_threshold, 1.0, "trailer msg delay threshold, unit: s.");
 
-DEFINE_double(fallback_counter_threshold, 1, "fallback counter threshold");
+DEFINE_double(fallback_counter_threshold, 10, "fallback counter threshold");
 DEFINE_double(longitudinal_safe_distance, 5,
               ", longitudinal safe distance, unit: m.");
 DEFINE_double(longitudinal_follow_time_gap, 2.5,

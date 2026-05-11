@@ -222,7 +222,7 @@ class Alarm {
     }
 
     if (error_code >> 34 & just_num == 1) {
-      error_string.append("kLeadVehiclesError ");
+      error_string.append("LeadVehiclesError ");
     }
 
     if (error_code >> 35 & just_num == 1) {
@@ -230,19 +230,23 @@ class Alarm {
     }
 
     if (error_code >> 36 & just_num == 1) {
-      error_string.append("kLocalizationGpsLost ");
+      error_string.append("LocalizationGpsLost ");
     }
 
     if (error_code >> 37 & just_num == 1) {
-      error_string.append("kLocalizationInitializing ");
+      error_string.append("LocalizationInitializing ");
     }
 
     if (error_code >> 38 & just_num == 1) {
-      error_string.append("kLeadVehicleFromEMError ");
+      error_string.append("LeadVehicleFromEMError ");
     }
 
     if (error_code >> 39 & just_num == 1) {
-      error_string.append("kLeadVehicleInPlnningError ");
+      error_string.append("LeadVehicleInPlnningError ");
+    }
+
+    if (error_code >> 40 & just_num == 1) {
+      error_string.append("RegularPathOptimizerFailed ");
     }
 
     return error_string;

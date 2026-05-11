@@ -196,6 +196,7 @@ class Frame {
   void CheckNearDestination();
 
   void TrafficRuleDecider();
+  void SetCruiseSpeedForDeathLane();
   void TrafficLightDecider();
   void RightTurnYieldDecider();
   void CalculateNearestStopLine();

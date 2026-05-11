@@ -160,7 +160,7 @@ void PatternFsm::CalculateDistanceToFirstLeader(
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   double ego_x = truck_state.tractor_state().x();
   double ego_y = truck_state.tractor_state().y();
-  double distance = 0.0;
+  double distance = pnc::kMathBigEpsilon;
 
   int leader_id = 99990;
   double leader_x = ego_x;

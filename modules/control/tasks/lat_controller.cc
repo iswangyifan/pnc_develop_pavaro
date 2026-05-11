@@ -1946,7 +1946,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   theta_blend_weight_ = pnc::Clamp(theta_blend_weight_, 0.0, 1.0);
   ADEBUG << "theta_blend_weight_: " << theta_blend_weight_;
 
-  heading_error = heading_error + theta_bias_ * theta_blend_weight_;
+  heading_error = heading_error + theta_bias_ * theta_blend_weight_ * 0;
   // heading_error = heading_error;
   // heading_error = heading_error_mean_filter_.Update(heading_error);
   debug->set_heading_error(heading_error);

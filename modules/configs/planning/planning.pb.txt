@@ -31,7 +31,7 @@ default_task_config: {
     default_lane_width: 3.75
     safe_distance_of_pass_obstacle: 0.2
     pass_obstacle_max_invade_to_nudge: 1.5
-    adjacent_obstacle_threshold: 20.0
+    adjacent_obstacle_threshold: 30.0
     ego_lane_check_distance_front_nudge_obstacle: 30.0
     front_check_distance_lane_borrow_direction: 30.0
     back_check_distance_lane_borrow_direction: 30.0
@@ -60,7 +60,7 @@ default_task_config: {
     adc_buff_coeff: 0.0
     obstacles_bound_lat_max: 8.0
     passible_buff: 0.6
-    pull_over_approach_lon_distance_adjust_factor: 2.5
+    pull_over_approach_lon_distance_adjust_factor: 2.0
     pull_over_road_edge_buffer: 0.5
     pull_over_obstacle_buffer: 5.0
     pull_over_lon_search_coeff: 1.5
@@ -245,6 +245,8 @@ default_task_config: {
     miscellaneous {
       replan_delay_scale: 0.02
       replan_delay_time: 3.0
+      shift_delay_scale: 0.02
+      shift_delay_time: 1.5
     }
   }
 }

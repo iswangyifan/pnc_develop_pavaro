@@ -27,7 +27,7 @@ class ScenarioManager {
   virtual bool Init(
       const std::shared_ptr<PlanningInternal>& interval);
 
-  virtual void Update(const Frame& frame);
+  virtual void Update(const Frame* frame);
 
   Scenario* current_scenario() {
     return current_scenario_.get();
@@ -41,7 +41,7 @@ class ScenarioManager {
   pnc::ScenarioType default_scenario_type_;
   std::unique_ptr<Scenario> current_scenario_;
   std::shared_ptr<PlanningInternal> internal_;
-  Frame* frame_;
+  const Frame* frame_ = nullptr;
 };
 
 } // namespace planning

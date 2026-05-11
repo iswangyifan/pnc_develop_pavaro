@@ -27,3 +27,4 @@ enable_check_vehicle_rollover: true
 enable_check_vehicle_drifting: true
 enable_check_insufficient_braking: true
 enable_check_slippery_road: true
+control_cmd_dec_threshold: -0.5

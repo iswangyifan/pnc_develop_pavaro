@@ -35,6 +35,8 @@ class TruckStateProvider {
   static const TractorState tractor_state();
 
   static const LocalizePose localize_pose();
+  static const LocalizePose global_localize_pose();
+  static const LocalizePose utm_localize_pose();
   
   static const double tractor_x();
   static const double tractor_y();
@@ -94,6 +96,8 @@ class TruckStateProvider {
   static bool is_first_compute_;
 
   // localize
+  static LocalizePose utm_localize_pose_;
+  static LocalizePose global_localize_pose_;
   static LocalizePose localize_pose_;
   static LocalizePose last_localize_pose_;
   static Interpolation2D acceleration_capacity_scheduler_;

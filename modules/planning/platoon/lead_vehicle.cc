@@ -430,6 +430,14 @@ void LeadVehicle::set_current_localize() {
         is_trailer_towing()) {
       x = x + shift_dis * cos(theta);
       y = y + shift_dis * sin(theta);
+      if (info_.prediction_trajectory_size()) {
+        for (auto& point : *info_.mutable_prediction_trajectory()) {
+          double temp_x = point.path_point().x();
+          double temp_y = point.path_point().y();
+          point.mutable_path_point()->set_x(temp_x + shift_dis * cos(theta));
+          point.mutable_path_point()->set_y(temp_y + shift_dis * sin(theta));
+        }
+      }
     }
 
     leader_pose_in_ego_.set_x(x);
@@ -460,8 +468,14 @@ bool LeadVehicle::IsLeadVehicleLegal() {
   }
 
   double distance = Distance(origin_, current_localize_);
-  if (distance > 800.0) {
-    AERROR << "Lead vehicle far away from ego, distance: " << distance;
+
+  constexpr double time_factor = 12.0;
+  double valid_distance_threshold =
+      std::max(220.0, TruckStateProvider::speed() * time_factor);
+
+  if (distance > valid_distance_threshold) {
+    AERROR << "Lead vehicle far away from ego, distance: " << distance
+           << ", threshold: " << valid_distance_threshold;
     return false;
   }
 
@@ -476,7 +490,7 @@ bool LeadVehicle::IsLeadVehicleLegal() {
   pnc::TransformLocalToVehicleCoord(origin_.x(), origin_.y(), ego_heading_,
                                     &lead_x, &lead_y, &lead_theta);
   auto tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
-  if (std::fabs(lead_theta) < M_PI / 2 &&
+  if (std::fabs(lead_theta) < M_PI / 4 &&
       lead_x < tractor_config.wheel_base() +
                    tractor_config.front_overhang_length()) {
     AERROR << "Lead vehicle is behind ego.";
@@ -1477,7 +1491,7 @@ void LeadVehicle::ChangeFitParams(
   *weight = std::fmin(kWeightMax, std::fmax(kWeightMin, w));
   *seg_length = std::fmin(kLengthMax, std::fmax(kLengthMin, l));
 
-  if (v < 10 / 3.6) {
+  if (v < 10 / 3.6 && std::fabs(current_path_point_.theta()) > M_PI / 4.0) {
     *weight = 0.15;
     *seg_length = 3.5;
   }
@@ -1535,11 +1549,11 @@ bool LeadVehicle::GenerateReferencePoints(
     smoothed_path_points->push_back(path_point);
   }
 
-  bool status = PurePursuitController::Instance()->Track(smoothed_path_points);
-  if (!status) {
-    AERROR << "PP controller smoother failed!";
-    return false;
-  }
+  // bool status = PurePursuitController::Instance()->Track(smoothed_path_points);
+  // if (!status) {
+  //   AERROR << "PP controller smoother failed!";
+  //   return false;
+  // }
   
   // last_ref_line_pts_.clear();
   // PoseInfo ref_pose;
