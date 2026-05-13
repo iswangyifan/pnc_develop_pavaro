@@ -9,4 +9,8 @@ message SimulatorConfig {
   optional string truck_config_file = 4 [default = "truck_config.pb.txt"];
   optional bool use_rviz_sh = 5 [default = false];
   optional bool use_sim_time = 6 [default = false];
+  optional bool enable_em_lane = 7 [default = true];
+  optional bool enable_em_obstalces = 8 [default = true];
+  optional bool enable_prediction = 9  [default = true];
+  optional bool enable_lead_vehicle = 10 [default = true];
 }

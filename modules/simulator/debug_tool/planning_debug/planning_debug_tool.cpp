@@ -301,11 +301,17 @@ void DebugTool::InitParam() {
   publish_clock_ = config.publish_clock();
   gflag_config_file_path = _node->config() + config.gflag_config_file_path();
   use_rviz_sh_ = config.use_rviz_sh();
+  enable_em_obstalces_ = config.enable_em_obstalces();
+  enable_em_lane_ = config.enable_em_lane();
+  enable_prediction_ = config.enable_prediction();
+  enable_lead_vehicle_ = config.enable_lead_vehicle();
   bool use_sim_time = config.use_sim_time();
   AINFO << "truck_config_file: " << truck_config_file << ", gflag_config_file_path: "
     << gflag_config_file_path << ", publish_clock_: " << publish_clock_
     << ", control_mode_: " << control_mode_ << ", use_rviz_sh: "
-    << use_rviz_sh_ << ", use sim time: " << use_sim_time;
+    << use_rviz_sh_ << ", use sim time: " << use_sim_time << ", enable_em_obstalces: "
+    << enable_em_obstalces_ << ", enable_em_lane: " << enable_em_lane_
+    << ", enable_prediction: " << enable_prediction_ << ", enable_lead_vehicle: " << enable_lead_vehicle_; 
     // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
   FLAGS_truck_config_file = truck_config_file;
@@ -392,7 +398,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     pub_debug_marker_->Publish(marker_array);
   }
   
-  if (now - last_em_obstalces_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (enable_em_obstalces_ && now - last_em_obstalces_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -404,7 +410,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     em_object_marker_pub_->Publish(marker_array);
   }
 
-  if (now - last_em_lanes_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (enable_em_lane_ && now - last_em_lanes_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -416,7 +422,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     em_lanes_marker_pub_->Publish(marker_array);
   }
 
-  if (now - last_prediction_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (enable_prediction_ && now - last_prediction_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -428,7 +434,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     pred_traj_marker_pub_->Publish(marker_array);
   }
 
-  if (now - last_lead_vehicle_tiemstamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (enable_lead_vehicle_ && now - last_lead_vehicle_tiemstamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);

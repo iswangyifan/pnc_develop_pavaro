@@ -484,6 +484,10 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::atomic<double> last_control_timestamp_{0.0};
 
   bool use_rviz_sh_ = false;
+  bool enable_em_obstalces_ = true;
+  bool enable_em_lane_ = true;
+  bool enable_prediction_ = true;
+  bool enable_lead_vehicle_ = true;
 };
 
 inline std::string ToObsTypeString(int val) {

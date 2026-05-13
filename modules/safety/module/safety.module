@@ -9,7 +9,7 @@ component {
         level : INFO
         filesink : true
     }
-    sched : {
-      group : "pnc"
+    sched {
+      group : "safety"
     }
 }
