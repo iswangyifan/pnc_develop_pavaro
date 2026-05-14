@@ -49,6 +49,7 @@ file(GLOB DAG_FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/dag/*.dag
 )
 install(FILES ${DAG_FILES} DESTINATION dag/)
+install(FILES ${DAG_FILES} DESTINATION apollo/dag/)
 
 # Install config directory (now in modules/)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/modules/configs/
