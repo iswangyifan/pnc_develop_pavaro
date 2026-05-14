@@ -1,1 +1,1 @@
-modules/devops/src/build/platform/linux/scripts/build_scripts.sh
+script/logsim_pavaro.sh
