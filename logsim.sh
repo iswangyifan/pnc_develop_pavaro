@@ -20,7 +20,13 @@ CONFIG_MODIFIED=0
 DAG_MODIFIED=0
 MESSAGE_MODIFIED=0
 
-# 还原函数
+# 是否自动清理额外进程（默认0，即不自动清理；加上 --clean-extra 后为1）
+CLEAN_EXTRA=0
+
+# 临时脚本文件（在启动额外终端时创建，终端执行后自动删除）
+TEMP_SCRIPT=""
+
+# 还原函数（中断时调用）
 restore_config() {
     if [ $CONFIG_MODIFIED -eq 1 ] && [ -f "$BACKUP_CONFIG" ]; then
         echo "检测到中断，正在还原配置文件..."
@@ -40,6 +46,13 @@ restore_config() {
         rm -f "$BACKUP_MESSAGE"
         echo "Message config 已还原"
     fi
+
+    # Ctrl+C 时，无论 CLEAN_EXTRA 如何，都杀掉桥接和 rviz，从而关闭额外终端
+    echo "正在关闭额外终端（终止 pavaro_bridge 和 rviz2）..."
+    pkill -f "pavaro_bridge" 2>/dev/null
+    pkill -f "rviz2" 2>/dev/null
+    # 清理可能的临时脚本
+    [ -n "$TEMP_SCRIPT" ] && rm -f "$TEMP_SCRIPT" 2>/dev/null
     stty sane 2>/dev/null
     exit 0
 }
@@ -74,6 +87,10 @@ while [ $# -gt 0 ]; do
             MODIFY_SAFETY=1
             shift 1
             ;;
+        --clean-extra)   # 正常退出时是否自动清理额外进程
+            CLEAN_EXTRA=1
+            shift 1
+            ;;
         *)
             echo "未知选项: $1"
             exit 1
@@ -83,7 +100,7 @@ done
 
 source output/acu-linux-x86_64/pnc/setup.bash
 
-# ========== 修改 message_buffer.config ==========
+# ========== 1. 修改 message_buffer.config ==========
 if [ -f "$MESSAGE_CONFIG" ]; then
     if grep -q 'history : 1' "$MESSAGE_CONFIG" && grep -q '^[[:space:]]*#allow_addrs' "$MESSAGE_CONFIG"; then
         echo "message config 已经是目标状态，无需修改"
@@ -229,11 +246,63 @@ if [ $NEED_MODIFY -eq 1 ]; then
     fi
 fi
 
-# ========== 4. 启动 pavaro ==========
+# ========== 4. 启动额外终端（pavaro_bridge + rviz2） ==========
+# 检查可用的终端模拟器
+TERM_CMD=""
+if command -v gnome-terminal &>/dev/null; then
+    TERM_CMD="gnome-terminal"
+elif command -v terminator &>/dev/null; then
+    TERM_CMD="terminator"
+else
+    echo "警告：未找到 gnome-terminal 或 terminator，无法启动额外终端。"
+fi
+
+if [ -n "$TERM_CMD" ]; then
+    # 创建临时脚本，内容为启动 bridge 和 rviz2 并等待
+    TEMP_SCRIPT=$(mktemp)
+    cat > "$TEMP_SCRIPT" <<'EOF'
+#!/bin/bash
+export FASTRTPS_DEFAULT_PROFILES_FILE=/workspace/whitelist.xml
+export ROS_HOME=~/.ros
+mkdir -p $ROS_HOME
+if [ -d .ros ]; then cp -r /workspace/.ros/* $ROS_HOME/ 2>/dev/null; fi
+source /workspace/debug_tool_new/setup.bash
+ros2 run pavaro-ros2-bridge pavaro_bridge > /dev/null 2>&1 &
+BRIDGE_PID=$!
+rviz2 -d /workspace/config.rviz > /dev/null 2>&1 &
+RVIZ_PID=$!
+echo "pavaro_bridge (PID $BRIDGE_PID) 和 rviz2 (PID $RVIZ_PID) 已启动"
+echo "等待主程序结束关闭..."
+wait $BRIDGE_PID $RVIZ_PID 2>/dev/null
+EOF
+    chmod +x "$TEMP_SCRIPT"
+    echo "正在启动额外终端（pavaro_bridge + rviz2）..."
+    if [ "$TERM_CMD" = "gnome-terminal" ]; then
+        gnome-terminal -- bash -c "$TEMP_SCRIPT; rm -f $TEMP_SCRIPT" &
+    else
+        terminator --new-tab -x bash -c "$TEMP_SCRIPT; rm -f $TEMP_SCRIPT" &
+    fi
+    sleep 2  # 等待终端启动
+fi
+
+# ========== 5. 启动 pavaro ==========
 $EXEC_CMD
 EXIT_CODE=$?
 
-# 如果异常退出，还原所有修改并恢复终端
+# 清理额外进程的函数（根据 CLEAN_EXTRA 决定）
+cleanup_extra() {
+    if [ $CLEAN_EXTRA -eq 1 ]; then
+        echo "正在清理额外进程（pavaro_bridge / rviz2）..."
+        pkill -f "pavaro_bridge" 2>/dev/null
+        pkill -f "rviz2" 2>/dev/null
+    else
+        echo "注意：额外终端中的 rviz2 未关闭，请手动关闭以结束 pavaro_bridge 进程。"
+    fi
+    # 清理可能残留的临时脚本
+    [ -n "$TEMP_SCRIPT" ] && rm -f "$TEMP_SCRIPT" 2>/dev/null
+}
+
+# 如果异常退出，还原所有修改
 if [ $EXIT_CODE -ne 0 ]; then
     echo "检测到 pavaro 异常退出 (exit code: $EXIT_CODE)，正在还原所有配置..."
     if [ $CONFIG_MODIFIED -eq 1 ] && [ -f "$BACKUP_CONFIG" ]; then
@@ -251,11 +320,12 @@ if [ $EXIT_CODE -ne 0 ]; then
         rm -f "$BACKUP_MESSAGE"
         echo "Message config 已还原"
     fi
+    cleanup_extra
     stty sane 2>/dev/null
     exit $EXIT_CODE
 fi
 
-# ========== 5. 正常结束，保留修改，仅删除备份 ==========
+# ========== 6. 正常结束，保留修改，仅删除备份 ==========
 if [ -f "$BACKUP_CONFIG" ]; then
     rm -f "$BACKUP_CONFIG"
     echo "脚本正常结束，配置文件修改已保留（备份已清理）"
@@ -268,4 +338,6 @@ if [ -f "$BACKUP_MESSAGE" ]; then
     rm -f "$BACKUP_MESSAGE"
     echo "脚本正常结束，Message config 修改已保留（备份已清理）"
 fi
+
+cleanup_extra
 stty sane 2>/dev/null

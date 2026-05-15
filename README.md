@@ -16,16 +16,25 @@
 
 ## 2 logsim 用法
 
-| 选项               | 说明                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------- |
-| `-b <ebag_path>` | 指定 ebag 文件路径，写入配置文件 `simulator_play_ebag.config` 的 `ebag_name` 字段 |
-| `-p`             | 启用 planning 模块                                                                    |
-| `-c`             | 启用 control 模块                                                                     |
-| `-s`             | 启用 safety 模块                                                                      |
+| 选项               | 说明               |
+| ------------------ | ------------------ |
+| `-b <ebag_path>` | 指定 ebag 文件路径 |
+| `-p`             | 启用 planning 模块 |
+| `-c`             | 启用 control 模块  |
+| `-s`             | 启用 safety 模块   |
 
-**示例**
+进行logsim仿真之前需要进行编译，并安装第三方库，如下
+
+* 运行 `./pnc_build_x86.sh`
+* `output/acu-linux-x86_64/pnc/bin/`下会出现pavaro相关文件
+
+logsim会同时启动pavaro_bridge和rviz2，如下
 
 * 播包，`/logsim.sh -b bag/a.ebag`
 * 规划仿真，`/logsim.sh -b bag/a.ebag -p`
 * 控制仿真，`/logsim.sh -b bag/a.ebag -c`
 * 安全仿真，`/logsim.sh -b bag/a.ebag -s`
+
+logsim保留了pavaro播包的相关操作
+
+* 空格，暂停和继续播放

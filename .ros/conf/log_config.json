@@ -1,0 +1,20 @@
+{
+    "enable": true,
+    "min_level": "DEBUG",
+    "console": true,
+    "async_console": false,
+    "async_error_log": true,
+    "file": true,
+    "file_size": 50,
+    "file_number": 20,
+    "module": [
+        {
+            "name": "MW",
+            "level": "INFO",
+            "filesink": false
+        }
+,{ "name": "rmw_fastrtps_cpp", "level":"INFO","filesink":false }
+,{ "name": "rclcpp", "level":"INFO","filesink":false }
+,{ "name": "rcl", "level":"INFO","filesink":false }
+    ]
+}

@@ -1,0 +1,67 @@
+{
+    "enable": true,
+    "min_level": "WARN",
+    "prefix": "fastdds",
+    "console": false,
+    "async_console": false,
+    "async_error_log": true,
+    "file_size": 50,
+    "file_number": 20,
+    "module": [
+        {
+            "name": "STATISTICS",
+            "level": "INFO",
+            "filesink": true
+        },
+        {
+            "name": "RTPS_RDR",
+            "level": "ERROR",
+            "filesink": false
+        },
+        {
+            "name": "RTPS_WTR",
+            "level": "ERROR",
+            "filesink": false
+        },
+        {
+            "name": "RTPS_READER",
+            "level": "ERROR",
+            "filesink": false
+        },
+        {
+            "name": "RTPS_WRITER",
+            "level": "ERROR",
+            "filesink": false
+        },
+        {
+            "name": "DDSListener",
+            "level": "ERROR",
+            "filesink": false
+        },
+        {
+            "name": "Monitor",
+            "level": "ERROR",
+            "filesink": false
+        },
+        {
+            "name": "MW",
+            "level": "ERROR",
+            "filesink": false
+        },
+        {
+            "name": "CONDITION",
+            "level": "WARN",
+            "filesink": false
+        },
+        {
+            "name": "RTPS_EDP",
+            "level": "ERROR",
+            "filesink": false
+        },
+        {
+            "name": "XMLPARSER",
+            "level": "WARN",
+            "filesink": false
+        }
+    ]
+}
