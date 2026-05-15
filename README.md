@@ -28,6 +28,11 @@
 * 运行 `./pnc_build_x86.sh`
 * `output/acu-linux-x86_64/pnc/bin/`下会出现pavaro相关文件
 
+如果ebag有多个，需要合并ebag包，如下
+
+* `./merge_ebag.sh -b bag/3382/L4-14607/`
+* 会在 `L4-14607`下面生成`merged.ebag`
+
 logsim会同时启动pavaro_bridge和rviz2，如下
 
 * 播包，`/logsim.sh -b bag/a.ebag`
